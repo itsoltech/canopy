@@ -14,6 +14,8 @@ import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { Schema } from "effect";
 import type { AntigravityInstance } from "./launch.ts";
+import { antigravityPrivateHome } from "./home.ts";
+import { antigravitySkillEntries } from "./skill-catalog.ts";
 import { AntigravityThreads } from "./threads.ts";
 
 const temp = tempDirs();
@@ -146,7 +148,7 @@ live(
     const scratch = join(device, "scratch");
     mkdirSync(cwd, { recursive: true });
     mkdirSync(scratch);
-    mkdirSync(join(project, ".git"));
+    expect(Bun.spawnSync(["git", "init", "-q", project]).exitCode).toBe(0);
     const prompts: string[] = [];
     const marker = "Updated managed skill body from the library.";
     const assigned = join(root, "worker", "antigravity-home", "skills", "managed-skill", "SKILL.md");
@@ -177,6 +179,9 @@ live(
 
     try {
       skill(join(options.dataDir, "antigravity-home"), "managed-skill");
+      skill(join(project, ".agents"), "project-shared");
+      skill(join(cwd, ".agent"), "project-local");
+      skill(join(cwd, ".agents"), "managed-skill", "Workspace skill with the same name.");
       skill(join(device, ".gemini", "antigravity-cli"), "device-cli");
       skill(join(device, ".gemini", "config"), "device-shared");
       skill(join(device, ".gemini"), "device-legacy");
@@ -192,6 +197,13 @@ live(
         expect(prompt.includes("Marker_managed-skill")).toBe(true);
         expect(prompt.includes("PROJECT_RULE_FIXTURE")).toBe(path === cwd);
         expect(/DEVICE_RULE_FIXTURE|Marker_device-(cli|shared|agents|legacy)/.test(prompt)).toBe(false);
+        const catalog = await antigravitySkillEntries(antigravityPrivateHome(options.dataDir, options.profile), path);
+        expect(catalog.map((entry) => entry.name)).toEqual(
+          path === cwd ? ["managed-skill", "project-local", "project-shared"] : ["managed-skill"],
+        );
+        expect(catalog[0]?.path).toBe(assigned);
+        expect(prompt.includes("Marker_project-shared")).toBe(path === cwd);
+        expect(prompt.includes("Marker_project-local")).toBe(path === cwd);
 
         if (path === cwd) {
           skill(join(options.dataDir, "antigravity-home"), "managed-skill", marker);

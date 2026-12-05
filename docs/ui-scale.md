@@ -1,5 +1,9 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią rozmiar
+lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
+krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
+
 Status (2026-12-04, kod źródłowy). W stopce sidebara web, desktop i mobile
 środki ikon skrótów leżą w równych odstępach. Licznik workerów jest za
 ostatnią ikoną. Osobna grupa limitów i połączenia wyrównuje się do końca
@@ -178,6 +182,9 @@ Zakotwiczony panel `Popover` (menu, pickery, selecty, comboboxy, submenu) otwart
 ring, cień i rogi panelu i przejeżdża z pudełka wyzwalacza do pudełka panelu w `--duration-fast`
 na `--ease-spring`, z lekkim przestrzeleniem, wyostrzając się z rozmycia `--blur-medium`. W tym
 czasie panel nie maluje własnej powierzchni, a treść wchodzi z tego samego rozmycia od 30% ruchu.
+Gdy panel zmienia wymiary lub położenie podczas otwierania, powierzchnia kontynuuje ruch
+od aktualnie widocznego prostokąta do nowych krawędzi na `--ease-smooth-out`.
+Wejście treści i tła kończy się w pierwotnie zaplanowanym momencie.
 Zamknięcie prowadzi powierzchnię z powrotem do wyzwalacza w `--duration-quick` na
 `--ease-smooth-out`, rozmywając ją; treść gaśnie i rozmywa się pierwsza. Cały stan morpha trzymają
 animacje Web Animations, więc ich koniec albo anulowanie przywraca panel. Panel otwarty

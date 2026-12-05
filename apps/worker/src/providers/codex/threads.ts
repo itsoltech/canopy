@@ -14,6 +14,7 @@ import { CodexThreadError, type CodexThreadsOptions, type CodexThreadContext, ty
 import { serverRequestHandler } from "./dynamic-tools.ts";
 import { threadEvents, threadExit } from "./thread-events.ts";
 import { threadCatalog, threadTurnSettings } from "./thread-catalog.ts";
+import { codexMentionCatalog } from "./mention-catalog.ts";
 import { prepareCodexProvider } from "./provider-switch.ts";
 import { threadSessions } from "./thread-sessions.ts";
 import { codexConnectorMcp } from "./connector-mcp.ts";
@@ -247,7 +248,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       prepareProvider: (spec, candidate) => prepareCodexProvider(ctx, spec, candidate),
       ...codexThreadCommands(ctx, sessions, turnSettings),
       listModels: catalog.listModels,
-      listMentionCatalog: catalog.listMentionCatalog,
+      listMentionCatalog: codexMentionCatalog(ctx, scope),
       permitsAdvisorInspection: (spec, turnId) => acceptsAdvisorTurn(ctx, spec, turnId),
       running: (id) => runningTurn(ctx.byPlatform.get(id)),
       backgroundProcessScope: codex.backgroundProcessScope,

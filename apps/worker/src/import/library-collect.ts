@@ -1,5 +1,6 @@
 import { t3Library } from "./t3-library.ts";
 import { basename, dirname, join } from "node:path";
+import { isWithin } from "../git/worktrees.ts";
 import { claudeServers, codexServers, MCP_FILES, serverDigest, serverFragment } from "./library-mcp.ts";
 import { pluginFacts } from "./library-plugins.ts";
 import { itemMaker, readConfig, scanLibrary, sha256, type LibraryItemInit, type MakeItem } from "./library-scan.ts";
@@ -20,6 +21,7 @@ export function collectLibrary(
   key: Buffer,
   masker: Masker,
   skillDirectories: SkillDirectories,
+  sharedDirectory: string | undefined,
 ): LibraryItemInit[] {
   const { kind } = root;
 
@@ -30,9 +32,9 @@ export function collectLibrary(
   const agents = kind === "agents";
   const origins = agents ? skillOrigins(readConfig(root, ".skill-lock.json")) : undefined;
   const items = agents ? [] : scanLibrary(root, key, masker, kind === "gemini");
-  items.push(...skills(root, masker, item, "skills", skillDirectories, origins));
+  items.push(...skills(root, masker, item, "skills", skillDirectories, sharedDirectory, origins));
 
-  if (kind === "gemini") items.push(...skills(root, masker, item, "config/skills", skillDirectories));
+  if (kind === "gemini") items.push(...skills(root, masker, item, "config/skills", skillDirectories, sharedDirectory));
 
   if (agents || kind === "gemini") return items;
   items.push(...commands(root, masker, item), ...connectors(root, item));
@@ -111,6 +113,7 @@ function skills(
   item: MakeItem,
   base: string,
   skillDirectories: SkillDirectories,
+  sharedDirectory: string | undefined,
   origins?: ReadonlyMap<string, string>,
 ): LibraryItemInit[] {
   const folder = skillDirectories.get(join(root.path, base));
@@ -131,7 +134,9 @@ function skills(
         bytes: BigInt(read.files.reduce((sum, f) => sum + f.content.length, 0)),
         files: read.files.length,
         source: origins?.get(name) ?? "",
-        sharedSkills: origins !== undefined,
+        sharedSkills:
+          origins !== undefined ||
+          Boolean(read.physicalPath && sharedDirectory && isWithin(sharedDirectory, read.physicalPath)),
         reason: read.problem,
         warnings: secretsWarning(read),
       },

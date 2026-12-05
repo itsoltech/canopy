@@ -15,6 +15,15 @@ import { cliName, liveKey, type LibraryContext } from "./library.ts";
 
 const ORDER: readonly string[] = importAgentClis;
 
+/** Keep the scanned CLI sources distinct from the destinations of a shared skill. */
+export function skillImportHarnesses(candidate: Pick<ui.ImportLibraryCandidate, "agentClis" | "sharedSkills">) {
+  const harnesses = candidate.agentClis.filter(isSkillHarness);
+
+  if (candidate.sharedSkills && !harnesses.includes("antigravity")) harnesses.push("antigravity");
+
+  return harnesses;
+}
+
 /** owner/repo and https://github.com/owner/repo(.git) are the same marketplace. */
 export function marketplaceSource(source: string): string {
   const short = /^([\w.-]+)\/([\w.-]+)$/.exec(source);
@@ -70,7 +79,7 @@ export function skillCandidates(
   return groups.map((group) => {
     const item = group[0]!;
     const common = { ...base(group), sharedSkills: group.some((i) => i.sharedSkills) };
-    const clis = common.agentClis.filter(isSkillHarness).map(cliName).join(", ");
+    const clis = skillImportHarnesses(common).map(cliName).join(", ");
     const what = item.kind === "command" ? `Skill from ${item.detail}` : item.detail;
     const source = group.find((i) => i.source)?.source;
     const detail = [what, source && `from ${source}`].filter(Boolean).join(" · ");

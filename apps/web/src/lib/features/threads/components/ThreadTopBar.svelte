@@ -1,16 +1,20 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
+  import { SvelteSet } from "svelte/reactivity";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import type { ThreadState } from "#lib/features/threads/thread-state.svelte.ts";
   import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
   import WorkspaceFilesToggle from "#lib/features/workspace/WorkspaceFilesToggle.svelte";
   import WorkspaceTabs from "#lib/features/workspace/WorkspaceTabs.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
+  import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import { useThreadActions } from "../thread-actions.svelte.ts";
   import ThreadMenuItems from "./ThreadMenuItems.svelte";
   import ThreadSyncProgress from "./ThreadSyncProgress.svelte";
   import ThreadSyncStatus from "./ThreadSyncStatus.svelte";
@@ -43,6 +47,21 @@
     ontogglefiles: () => void;
     ontogglepreview: () => void;
   } = $props();
+
+  const threadActions = useThreadActions();
+  const archiving = new SvelteSet<string>();
+  const canArchive = $derived(thread && thread.status !== "archived" && !thread.deletedAt);
+
+  async function archive(target: ui.Thread) {
+    if (archiving.has(target.id)) return;
+    archiving.add(target.id);
+
+    try {
+      await threadActions.run("archive", target);
+    } finally {
+      archiving.delete(target.id);
+    }
+  }
 </script>
 
 <TopBar description={worktreeRemoved ? "Read-only · Worktree removed" : away ? `Read-only. ${away}` : undefined}>
@@ -76,11 +95,26 @@
       {pending}
     />{/snippet}
   {#snippet actions()}
+    {#if thread && canArchive}
+      {@const target = thread}
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="archive-box"
+        aria-label="Archive thread"
+        disabled={Boolean(away)}
+        loading={archiving.has(target.id)}
+        onclick={() => void archive(target)}
+        {@attach tooltip("Archive thread", { placement: "bottom" })}
+      >
+        <span class="hidden lg:inline">Archive</span>
+      </Button>
+    {/if}
     <ThreadSyncProgress status={view.syncStatus} />
     {#if thread}<div class="max-sm:hidden">
         <DropdownMenu label="Thread actions" placement="bottom-end">
           {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Thread actions" {...props} />{/snippet}
-          {#if thread}<ThreadMenuItems {thread} omit={["open"]} />{/if}
+          <ThreadMenuItems {thread} omit={canArchive ? ["open", "archive"] : ["open"]} />
           <MenuItem icon="magnifying-glass" onselect={onsearch}>Search thread</MenuItem>
         </DropdownMenu>
       </div>{/if}

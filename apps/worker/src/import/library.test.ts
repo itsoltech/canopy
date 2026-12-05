@@ -409,7 +409,7 @@ test.each(["entry", "directory"])(
 
     const { library } = await service.scan(["claude"]);
     const skill = library.find((item) => item.agentCli === "claude" && item.name === "shared-notes")!;
-    expect(skill).toMatchObject({ kind: "skill", reason: "", files: 1 });
+    expect(skill).toMatchObject({ kind: "skill", reason: "", files: 1, sharedSkills: true });
     expect(skill.digest).toBeTruthy();
     const [file] = read(service, skill.sourceKey, skill.digest).files;
     expect(file?.path).toBe("SKILL.md");

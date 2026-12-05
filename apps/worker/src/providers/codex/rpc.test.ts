@@ -49,6 +49,25 @@ describe("JsonRpcPeer", () => {
     expect((error as RpcError).code).toBe(-32600);
   });
 
+  test("a cancelled lookup can be retried before Codex answers the original request", async () => {
+    const server = fakeServer();
+
+    try {
+      const controller = new AbortController();
+      const cancelled = server.peer.request("skills/list", { cwds: ["/a"] }, controller.signal);
+      controller.abort(new Error("Catalog deadline"));
+      await expect(cancelled).rejects.toThrow("Catalog deadline");
+
+      const retry = server.peer.request("skills/list", { cwds: ["/a"] });
+      server.push({ id: 1, result: { data: ["obsolete"] } });
+      server.push({ id: 2, result: { data: ["current"] } });
+      expect(await retry).toEqual({ data: ["current"] });
+    } finally {
+      server.close();
+      await server.running;
+    }
+  });
+
   test("notifications go to the handler; garbage lines are ignored", async () => {
     const server = fakeServer();
     server.push({ method: "turn/started", params: { turnId: "t1" } });

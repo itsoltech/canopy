@@ -133,10 +133,9 @@
     <div class="min-w-0 flex-1">
       <h2 class="truncate text-base/6 font-semibold text-zinc-950 dark:text-white">{instanceName(instance)}</h2>
       <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-        <span>{harnessName(instance.harness)}</span><span aria-hidden="true">·</span><span class="font-mono"
-          >{instance.id}</span
-        >{#if instance.harness !== Provider.ACP}<span aria-hidden="true">·</span><span>{kindLabel(instance.kind)}</span
-          >{/if}
+        {#if instanceName(instance) !== harnessName(instance.harness)}<span>{harnessName(instance.harness)}</span>{/if}
+        {#if !instance.builtIn}<span class="font-mono">{instance.id}</span>{/if}
+        {#if instance.harness !== Provider.ACP}<span>{kindLabel(instance.kind)}</span>{/if}
         {#if instance.builtIn}<Badge>Built-in</Badge>{/if}
         {#if instance.threadCount > 0}<Badge tone="sky"
             >{instance.threadCount} thread{instance.threadCount === 1 ? "" : "s"}</Badge
@@ -234,9 +233,10 @@
   {:else}
     <DefinitionForm
       {instance}
+      {providers}
       onsaved={(saved) => {
         providers.put(saved);
-        void providers.reload();
+        void providers.reload().catch(() => {});
       }}
     />
   {/if}

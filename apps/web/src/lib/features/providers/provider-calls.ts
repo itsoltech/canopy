@@ -22,6 +22,7 @@ const actions = {
 export type ProviderAction = keyof typeof actions;
 
 export const providerActions = actions;
+export const providerGatewayHeader = "x-canopy-gateway-scope";
 
 type RequestOf<A extends ProviderAction> = (typeof actions)[A][0];
 
@@ -32,15 +33,28 @@ export async function providerCall<A extends ProviderAction>(
   request: MessageInitShape<RequestOf<A>>,
   timeoutMs = 30_000,
   signal?: AbortSignal,
+  gatewayScope?: string,
 ): Promise<import("@bufbuild/protobuf").MessageShape<ResponseOf<A>>> {
   const requestSchema: RequestOf<A> = actions[action][0];
   const responseSchema: ResponseOf<A> = actions[action][1];
   const message = create(requestSchema, request);
-  const json = await requestJson("POST", `/api/providers/${action}`, encode(requestSchema, message), timeoutMs, signal);
+
+  const json = await requestJson(
+    "POST",
+    `/api/providers/${action}`,
+    encode(requestSchema, message),
+    timeoutMs,
+    signal,
+    gatewayScope === undefined ? undefined : { [providerGatewayHeader]: gatewayScope },
+  );
 
   return decode(responseSchema, json);
 }
 
-export async function listInstances(): Promise<ui.ProviderInstance[]> {
-  return decode(ui.ListProviderInstancesResponseSchema, await requestJson("GET", "/api/providers")).instances;
+export async function listInstances(gatewayScope: string): Promise<ui.ProviderInstance[]> {
+  const body = await requestJson("GET", "/api/providers", undefined, undefined, undefined, {
+    [providerGatewayHeader]: gatewayScope,
+  });
+
+  return decode(ui.ListProviderInstancesResponseSchema, body).instances;
 }

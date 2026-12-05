@@ -2187,6 +2187,8 @@ message ListMentionCatalog {
   string cwd = 3;
   // Bez pamięci podręcznej workera.
   bool refresh = 4;
+  // Antigravity: cwd należy do wątku lub projektu. Szkic No project i starsze gatewaye pokazują tylko skille instancji.
+  bool include_project_skills = 5;
 }
 
 // Wyszukiwanie plików w katalogu wątku (fuzzy, tylko w nim, z .gitignore). Wynik: CommandResult.file_search.

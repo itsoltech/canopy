@@ -1,5 +1,9 @@
 # Adapter Claude (Agent SDK)
 
+Aktualizacja (2026-12-05, kod źródłowy). Picker `$` pokazuje nazwę osobistego
+skilla bez prefiksu `canopy-user:`. Nazwa przekazywana przy wywołaniu skilla
+nadal zawiera przestrzeń nazw pluginu.
+
 Aktualizacja (2026-11-28). Przy zmianie instancji worker oddzielnie wybiera
 poświadczenia celu i katalog transkryptu. Sprawdza powiązanie sesji, ostatni UUID
 wiadomości i oznaczenie sekretu projektu. Zgodny zapis w tym samym domu można

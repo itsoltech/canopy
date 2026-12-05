@@ -100,7 +100,7 @@ appear only as the literal name used by an external tool).
 | instance | configured access to a provider (Settings → Providers) | account, connection |
 | provider account | the account an agent CLI is signed in with on a worker; its action is `Sign in` (no login), `Sign in again` (expired or rejected login) or `Change account` (signed in) | switch account, sign in again (while the login is fine) |
 | profile | how an agent reaches its model | config, preset |
-| user configuration | personal Claude settings and optional global instructions, skills and hooks | user profile |
+| user configuration | personal Claude settings and optional global instructions, skills and hooks. In web and desktop settings, use `Personal settings` for the section and `Settings and history` for the choice that also controls where Canopy stores new thread history. | user profile |
 | proxy | a CLIProxyAPI instance from Settings → Proxies | relay, tunnel |
 | proxy account | an upstream provider account a proxy sends requests through (Settings → Proxies → Accounts) | auth file, credential, upstream |
 | pace | reported limit use compared with even use until reset; differences use percentage points (pp) | burn rate, velocity |
@@ -115,7 +115,7 @@ appear only as the literal name used by an external tool).
 | project | a set of directories (workspaces) on workers | repo, repository |
 | No project | the choice for threads that run in a private scratch directory on a worker | unassigned project, scratch project |
 | workspace | a project's directory on one worker | folder, path |
-| directory | a directory on disk | folder (exception: a "skill folder" picked in the file manager) |
+| directory | a directory on disk. Use `folder` for paths in Claude settings and for a skill folder picked in the file manager. | folder (outside those exceptions) |
 | worktree | a git worktree, managed by Canopy or created outside it | branch copy, checkout |
 | bot | a conversational partner on the gateway that remembers the conversation | assistant, agent |
 | Activity notch | the optional desktop status indicator for threads and bots: a notch at the top, a tab on a screen edge or a floating pill | |

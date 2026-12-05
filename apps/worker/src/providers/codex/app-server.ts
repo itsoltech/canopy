@@ -217,7 +217,7 @@ export class CodexAppServer extends Context.Service<
 
       const call = (method: string, params: InitializeParams | CodexMethods[keyof CodexMethods]["params"]) =>
         Effect.tryPromise({
-          try: () => peer.request(method, decodeJson(JSON.parse(JSON.stringify(params)))),
+          try: (signal) => peer.request(method, decodeJson(JSON.parse(JSON.stringify(params))), signal),
           catch: (error) => appServerFailure(method, error instanceof Error ? error : new Error(String(error))),
         });
 

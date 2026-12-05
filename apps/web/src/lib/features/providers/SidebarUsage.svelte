@@ -76,7 +76,7 @@
             {#each rows as row (row.provider)}<UsageSummaryRow {row} />{/each}
           </ul>
         {:else if !notes.length}
-          <p class="text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">No limit readings yet.</p>
+          <p class="text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">No limits reported yet.</p>
         {/if}
         {#each notes as note (note.proxyId)}
           <p

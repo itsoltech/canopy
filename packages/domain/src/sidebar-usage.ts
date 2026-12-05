@@ -26,28 +26,40 @@ export function usageTone(percent: number, extra = false): UsageTone {
 
 /** Worker overview is the only source; disabled and proxy instances do not contribute. */
 export function sidebarUsageAccounts(workers: readonly ui.Worker[], now = Date.now()): SidebarUsageAccount[] {
-  return workers.flatMap((worker) =>
-    worker.providerInstances.flatMap((instance) => {
-      const usage = instance.usage;
+  const accounts = new Map<string, SidebarUsageAccount>();
+
+  for (const worker of workers)
+    for (const instance of worker.providerInstances) {
+      const { usage, harness, account } = instance;
+
+      if (!instance.enabled || instance.kind === ProviderProfileKind.CLIPROXYAPI || !usage) continue;
+
+      const key = `${worker.id}:${harness}:${instance.id}`;
+      const codexKey = harness === Provider.CODEX && usage.codexQuota?.accountKey;
+
+      if (harness === Provider.CODEX && (account?.state === "signed_out" || account?.state === "expired")) continue;
+      const group = codexKey ? `codex:${codexKey}` : key;
+      const previous = accounts.get(group)?.usage.observedAt;
+      const current = usage.observedAt;
 
       if (
-        !instance.enabled ||
-        instance.kind === ProviderProfileKind.CLIPROXYAPI ||
-        !usage ||
-        (!activeUsageWindows(usage, now).length && !usageBillingNotice(usage, now))
+        previous &&
+        (!current ||
+          current.seconds < previous.seconds ||
+          (current.seconds === previous.seconds && current.nanos <= previous.nanos))
       )
-        return [];
+        continue;
+      accounts.set(group, {
+        key,
+        provider: harness,
+        label: instance.label || (instance.id === "native" ? "Device login" : instance.id),
+        computer: worker.name || worker.hostname,
+        usage,
+      });
+    }
 
-      return [
-        {
-          key: `${worker.id}:${instance.harness}:${instance.id}`,
-          provider: instance.harness,
-          label: instance.label || (instance.id === "native" ? "Device login" : instance.id),
-          computer: worker.name || worker.hostname,
-          usage,
-        },
-      ];
-    }),
+  return [...accounts.values()].filter(
+    ({ usage }) => activeUsageWindows(usage, now).length || usageBillingNotice(usage, now),
   );
 }
 

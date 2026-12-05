@@ -1,5 +1,8 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
+nie wstrzymuje listy skilli w kompozytorze. [Wzmianki](#wzmianki)
+
 Aktualizacja (2026-12-03, kod źródłowy). Worker ponawia usuwanie katalogu
 tymczasowego po izolowanej generacji tekstu. Gdy nadal nie może go usunąć,
 przekazuje gotową odpowiedź doradcy, a w logu zapisuje `scratch_cleanup`
@@ -299,6 +302,12 @@ uzupełnić tylko trwały zapis pierwotnej tury.
 ## Wzmianki
 
 - **Katalog** (`codex/catalog.ts`, `ListMentionCatalog`): `skills/list { cwds: [folder wątku], forceReload }` → skille (`enabled`; `interface.displayName`, `shortDescription`, `iconSmall` jako data URI do 24 KB, `brandColor`; zakres `repo` jako `project`), `plugin/list` → zainstalowane i włączone pluginy (`plugin://<id>`), `app/list` → dostępne i włączone aplikacje (`app://<id>`), tylko gdy worker włączył konektory. Komend Codex nie ma (jego `/komendy` to TUI).
+- Odczyt skilli korzysta z limitu czasu całego zapytania gatewaya. Worker czyta
+  pluginy i aplikacje równolegle. Gdy po 2 s dalej czeka na wynik,
+  podaje skille i ewentualne wcześniejsze wyniki. Dokończenie odczytu ma limit
+  35 s i działa w zakresie procesu danej instancji. Równoczesne odczyty
+  współdzielą odpytywanie o pluginy dla folderu i o aplikacje dla instancji.
+  Spóźniona odpowiedź może uzupełnić kolejny odczyt z workera.
 - **Wejście** (`codex/input.ts`): tekst z `text_elements` (zakres bajtów UTF-8 + znacznik, jak zapisuje je kompozytor Codexa), itemy `skill`, `mention` i `localImage` (wspomniany plik obrazu). Plik zostaje jako `@ścieżka` w tekście.
 - **Skille użytkownika:** proces platformowy zachowuje `HOME` i konfigurację narzędzi shella. Przy starcie app-servera worker wyłącza znalezione `~/.agents/skills/**/SKILL.md` przez natywne `skills.config` z selektorami ścieżek. Zachowuje skille biblioteki w izolowanym `$CODEX_HOME/skills`, skille projektu i własne skille systemowe w `$CODEX_HOME/skills/.system`; katalog pokazuje ich źródło. CLI 0.164.0 nadal odkrywa skille, gdy rozszerzenie ich wymaga, mimo `features.skip_host_skill_discovery=true`, więc ta flaga nie wystarcza. Lista wyłączeń jest snapshotem przy starcie procesu; po dodaniu skilli urządzenia trzeba zrestartować app-server (worker).
 

@@ -3,8 +3,13 @@ import { homedir } from "node:os";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { Provider, type Command } from "@canopy/contracts";
 import { Effect } from "effect";
+import { defaultAntigravityHome } from "../config/homes.ts";
+import type { ListedCatalog } from "../mentions/catalog.ts";
+import { antigravityPrivateHome } from "../providers/antigravity/home.ts";
+import { antigravitySkillEntries } from "../providers/antigravity/skill-catalog.ts";
 import { claudeCatalogStamp } from "../providers/claude/catalog.ts";
 import { claudeConfigurationHomes } from "../providers/claude/configuration-homes.ts";
+import { antigravityHomeProblem } from "../providers/home-paths.ts";
 import { providersOf } from "../providers/profiles.ts";
 import { searchFiles } from "../files/search.ts";
 
@@ -32,32 +37,35 @@ export class QueryCommands {
   }
 
   async listMentionCatalog(kind: Extract<Command["kind"], { case: "listMentionCatalog" }>): Promise<CommandOutput> {
-    const { provider, refresh } = kind.value;
+    const { provider, refresh, includeProjectSkills } = kind.value;
     const cwd = kind.value.cwd || homedir();
     const profileId = provider === Provider.ACP ? kind.value.profileId : kind.value.profileId || "native";
     this.ctx.ops.checkCwd(cwd);
     const folder = realpathSync(cwd);
 
-    const listed = acpHarness(provider)
-      ? { entries: [], notes: ["The mention catalog is unavailable for this agent."] }
-      : provider === Provider.CLAUDE
-        ? await this.ctx.ops.runClaude(
-            (threads) =>
-              Effect.promise(() =>
-                this.ctx.state.catalogs.get(
-                  `claude|${profileId}|${folder}`,
-                  this.#claudeStamp(folder, profileId),
-                  () => this.ctx.ops.runIn(threads.listMentionCatalog(profileId, folder)),
-                  refresh,
-                ),
-              ),
-            profileId,
-          )
-        : await this.ctx.ops.runCodex(
-            provider,
-            (threads) => threads.listMentionCatalog(folder, refresh),
-            this.ctx.ops.codexGroupOf(profileId),
-          );
+    const listed =
+      provider === Provider.ANTIGRAVITY
+        ? await this.#antigravityCatalog(profileId, includeProjectSkills && kind.value.cwd ? folder : undefined)
+        : acpHarness(provider)
+          ? { entries: [], notes: ["The mention catalog is unavailable for this agent."] }
+          : provider === Provider.CLAUDE
+            ? await this.ctx.ops.runClaude(
+                (threads) =>
+                  Effect.promise(() =>
+                    this.ctx.state.catalogs.get(
+                      `claude|${profileId}|${folder}`,
+                      this.#claudeStamp(folder, profileId),
+                      () => this.ctx.ops.runIn(threads.listMentionCatalog(profileId, folder)),
+                      refresh,
+                    ),
+                  ),
+                profileId,
+              )
+            : await this.ctx.ops.runCodex(
+                provider,
+                (threads) => threads.listMentionCatalog(folder, refresh),
+                this.ctx.ops.codexGroupOf(profileId),
+              );
 
     return {
       mentionCatalog: {
@@ -69,6 +77,22 @@ export class QueryCommands {
         listedAt: timestampNow(),
       },
     };
+  }
+
+  async #antigravityCatalog(profileId: string, cwd: string | undefined): Promise<ListedCatalog> {
+    const { state } = this.ctx;
+
+    const profile = state.config?.profiles.find(
+      ({ resolved }) => resolved?.id === profileId && resolved.providers.includes("antigravity"),
+    )?.resolved;
+
+    if (!profile) return { entries: [], notes: ["Antigravity instance unavailable."] };
+    const home = antigravityPrivateHome(state.options.dataDir, profile);
+    const problem = antigravityHomeProblem(home, state.deviceHomes.antigravity ?? defaultAntigravityHome());
+
+    return problem
+      ? { entries: [], notes: [problem] }
+      : { entries: await antigravitySkillEntries(home, cwd), notes: [] };
   }
 
   #claudeStamp(folder: string, profileId: string): string {

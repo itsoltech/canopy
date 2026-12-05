@@ -3,7 +3,7 @@ import { InvalidError } from "../core/core-context.ts";
 import { orderT3Plan, t3Target } from "./t3-settings-plan.ts";
 import { choosable, type LibraryContext } from "./library.ts";
 import type { NewLibraryItem } from "./library-store.ts";
-import { unsafeConnectorUrl, unsafeMarketplaceSource } from "./library-kinds.ts";
+import { skillImportHarnesses, unsafeConnectorUrl, unsafeMarketplaceSource } from "./library-kinds.ts";
 import { toJson } from "@bufbuild/protobuf";
 
 /**
@@ -15,7 +15,7 @@ import { toJson } from "@bufbuild/protobuf";
  * connector its endpoint, transport, header slots and the secrets the owner chose to bring.
  */
 function valueOf(item: ImportLibraryItem, candidate: ui.ImportLibraryCandidate, secrets: readonly string[]): string {
-  if (SKILLS.has(item.kind)) return candidate.agentClis.join(",");
+  if (SKILLS.has(item.kind)) return skillImportHarnesses(candidate).join(",");
 
   if (item.kind === "marketplace") return item.source;
 

@@ -153,7 +153,12 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     const { scanId, items, of } = await library();
     const notes = of("skill", "shared-notes");
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ sharedSkills: true, agentCli: "claude", agentClis: ["claude", "codex", "pi"] });
+    expect(notes[0]).toMatchObject({
+      sharedSkills: true,
+      agentCli: "claude",
+      agentClis: ["claude", "codex", "pi"],
+      proposed: "New skill for Claude Code, Codex, Antigravity",
+    });
     expect(notes[0]?.detail).toContain("fixture/skills.git");
 
     const documents = items.filter(
@@ -229,7 +234,12 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
       harnesses: ["antigravity"],
       selector: { workerIds: [f.workerId] },
     });
-    expect(saved.skills.find((s) => s.name === "shared-notes")?.harnesses).toEqual(["claude", "codex"]);
+    expect(saved.skills.find((s) => s.name === "shared-notes")).toMatchObject({
+      harnesses: ["claude", "codex", "antigravity"],
+      selector: { workerIds: [f.workerId] },
+      platformHome: true,
+      deviceHome: false,
+    });
     await f.gw.api.undoImportRun({ runId: run.id });
     const after = await environment();
     expect(after.skills).toHaveLength(0);
@@ -419,19 +429,21 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
       expectedRevision: added.revision,
     });
     const before = (await environment()).skills.find((s) => s.id === initial.id)!;
-    const local = join(f.home, ".claude", "skills", "repository-review");
+    const local = join(f.home, ".agents", "skills", "repository-review");
     mkdirSync(local, { recursive: true });
     writeFileSync(
       join(local, "SKILL.md"),
       "---\nname: repository-review\ndescription: Local copy.\n---\nLocal content.\n",
     );
     const { scanId, of } = await library();
+    const replacement = of("skill", "repository-review")[0]!;
+    expect(replacement).toMatchObject({ sharedSkills: true, status: "conflict" });
 
     const run = await finished(
       (
         await f.gw.api.startImport({
           scanId,
-          library: [{ key: of("skill", "repository-review")[0]!.key, action: "replace" }],
+          library: [{ key: replacement.key, action: "replace" }],
         })
       ).id,
     );
@@ -439,6 +451,7 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     const replaced = (await environment()).skills.find((s) => s.id === initial.id)!;
     expect(replaced.source).toBeUndefined();
     expect(replaced.version).toBe(2n);
+    expect(replaced.harnesses).toEqual(["claude"]);
 
     const [row] = await f.sql(
       (sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}::uuid`,

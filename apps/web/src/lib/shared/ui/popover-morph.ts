@@ -99,6 +99,10 @@ function frame({ left, top, width, height, radius }: Box): Keyframe {
   };
 }
 
+function sameBox(a: Box, b: Box): boolean {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && a.radius === b.radius;
+}
+
 function paint(panel: HTMLElement): Paint {
   const style = getComputedStyle(panel);
 
@@ -116,6 +120,46 @@ function blurred(): string {
 
 /** The surface: the panel's `::before`. */
 const SURFACE = { pseudoElement: "::before" } as const;
+
+function drawnSurface(panel: HTMLElement): Keyframe {
+  const { left, top, width, height, borderRadius } = getComputedStyle(panel, SURFACE.pseudoElement);
+
+  return { left, top, width, height, borderRadius };
+}
+
+function openSurface(panel: HTMLElement, trigger: Element, ms: number, origin?: DOMRect) {
+  const look = paint(panel);
+  // Ease the segment so the effect's progress remains a linear offset on the original timeline.
+  const start = { ...frame(box(trigger, origin)), ...look, easing: easing("spring") };
+  let destination = box(panel, origin);
+  const surface = panel.animate([start, { ...frame(destination), ...look }], { ...SURFACE, duration: ms });
+  const effect = surface.effect;
+
+  if (!(effect instanceof KeyframeEffect)) return { surface };
+
+  return {
+    surface,
+    reposition: () => {
+      if (surface.playState === "finished") return;
+      const next = box(panel, origin);
+
+      if (sameBox(destination, next)) return;
+      destination = next;
+      const end = { ...frame(destination), ...look };
+      const progress = effect.getComputedTiming().progress;
+
+      if (!progress) {
+        effect.setKeyframes([start, end]);
+
+        return;
+      }
+
+      // Continue from the drawn bounds to keep the surface continuous at this point on the timeline.
+      const current = { ...drawnSurface(panel), ...look, offset: progress, easing: easing("smooth-out") };
+      effect.setKeyframes([start, current, end]);
+    },
+  };
+}
 
 /** Without a trigger to morph from, the panel still fades (it keeps full opacity in motion.css). */
 function fade(panel: HTMLElement, show: boolean, ms: number): Animation {
@@ -158,25 +202,9 @@ export function popoverMorph(containingBlock?: () => HTMLElement) {
         return;
       }
 
-      const look = paint(panel);
       const origin = containingBlock?.().getBoundingClientRect();
-      const from = box(trigger, origin);
-
-      const surfaceFrames = () => [
-        { ...frame(from), ...look },
-        { ...frame(box(panel, origin)), ...look },
-      ];
-
-      const surface = panel.animate(surfaceFrames(), { ...SURFACE, duration: ms, easing: easing("spring") });
-      // Floating placement can settle again while the surface is travelling. Keep its original
-      // start and timeline, but hand the background back at the panel's current bounds.
-      const effect = surface.effect;
-
-      if (effect instanceof KeyframeEffect) {
-        updateDestination = () => {
-          if (surface.playState !== "finished") effect.setKeyframes(surfaceFrames());
-        };
-      }
+      const { surface, reposition } = openSurface(panel, trigger, ms, origin);
+      updateDestination = reposition;
 
       running.push(
         surface,

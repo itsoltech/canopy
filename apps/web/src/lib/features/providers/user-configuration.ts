@@ -31,9 +31,24 @@ export function configurationInput(harness: Provider, value: UserConfigurationDr
 }
 
 export const configurationModes = [
-  { value: "isolated", label: "Isolated", mode: ProviderConfigurationMode.ISOLATED },
-  { value: "local", label: "Use local configuration", mode: ProviderConfigurationMode.LOCAL },
-  { value: "shared", label: "Share a directory", mode: ProviderConfigurationMode.SHARED },
+  {
+    value: "isolated",
+    label: "Keep settings separate",
+    description: "Uses Canopy’s folder for settings and new thread history.",
+    mode: ProviderConfigurationMode.ISOLATED,
+  },
+  {
+    value: "local",
+    label: "Use local settings",
+    description: "Keeps new thread history in Canopy.",
+    mode: ProviderConfigurationMode.LOCAL,
+  },
+  {
+    value: "shared",
+    label: "Share settings and history",
+    description: "Stores new thread history in your Claude Code folder.",
+    mode: ProviderConfigurationMode.SHARED,
+  },
 ] as const;
 
 /** Mode changes start with safe import defaults; a stored explicit choice is preserved on load. */

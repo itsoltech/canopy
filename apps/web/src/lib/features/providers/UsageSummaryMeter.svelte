@@ -9,7 +9,7 @@
     window: reading,
   }: {
     segments: readonly SummarySegment[];
-    window?: SummaryWindow;
+    window?: SummaryWindow | undefined;
   } = $props();
 
   const period = $derived(reading?.name ?? "5-hour");

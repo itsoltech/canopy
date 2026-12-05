@@ -1,5 +1,9 @@
 # Import z CLI agentów
 
+Aktualizacja (2026-12-05, kod źródłowy). Nowe skille importowane ze wspólnego
+katalogu `~/.agents/skills` trafiają także do sesji Antigravity na wybranych
+komputerach. [Skille i pluginy](#skille-i-pluginy)
+
 Status (2026-11-30). Import obejmuje projekty, historię i wybrane ustawienia T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille z dowiązanych katalogów, w tym wspólny folder skilli w repozytorium dotfiles.
 
 Aktualizacja (2026-12-03, kod źródłowy). Start importu i kontynuacja w nowym wątku pytają workera o katalogi i worktree poza transakcją bazy. Szczegóły: [Blokady](#blokady).
@@ -367,7 +371,11 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
   albo **Choose…** (istniejący selektor komputerów i tagów). Addytywne pole `ImportLibraryChoice.skill_selector`
   przenosi wybór; brak pola zachowuje przypisanie do workera źródłowego. Gateway waliduje własność komputerów
   przez istniejącą ścieżkę zapisu skilla. Wybór dotyczy nowych skilli i komend zamienianych na skille;
-  **Replace** zachowuje poprzednie przypisanie. Skille pochodzące wyłącznie z Pi lub Oh My Pi można zapisać do biblioteki bez instalacji na workerze. Skill o tej nazwie w bibliotece z tym samym checksumem to *Same in Canopy*; z innym:
+  nowy skill ze wspólnego katalogu `~/.agents/skills` (także przez rozpoznane
+  dowiązanie) dostaje cel Antigravity obok obsługiwanych CLI z podglądu.
+  **Replace** zachowuje poprzednie przypisanie. Starszy import można przypisać
+  do Antigravity w **Settings → Agent environment → Skills**, edytując listę
+  agentów skilla. Skille pochodzące wyłącznie z Pi lub Oh My Pi można zapisać do biblioteki bez instalacji na workerze. Skill o tej nazwie w bibliotece z tym samym checksumem to *Same in Canopy*; z innym:
   **Replace** dodaje nową wersję (przypisanie zostaje). Undo usuwa skill albo wraca do poprzedniej wersji, tylko
   gdy cała definicja (wersja, harnessy, przypisanie i nadpisania maszyn, domy, źródło; odcisk `fingerprint`
   w pokwitowaniu) jest nadal ta z importu; inaczej `kept`. Pokwitowanie Replace zapisuje poprzednią pełną

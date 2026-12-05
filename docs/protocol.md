@@ -483,8 +483,9 @@ snapshot po sprawdzeniu właściciela, instancji i bieżącej wersji konfiguracj
 Starsze gatewaye pomijają nowe pole; numer protokołu pozostaje bez zmian.
 `ProviderUsageSnapshot.codex_quota` (6) niesie ostatni pełny odczyt Codexa,
 skrót konta i identyfikator sesji odczytu. Gateway uzupełnia `link_epoch`
-przy odczycie z bieżącego łącza. Snapshot starszy od tego łącza zachowuje
-mierniki, ale nie dostarcza danych do alertu.
+przy odczycie z bieżącego łącza. Dla starszego snapshotu gateway zachowuje
+mierniki i zweryfikowany skrót do łączenia kont w sidebarze. Dane okien
+potwierdzające reset pochodzą wyłącznie z bieżącego łącza.
 Źródła, częstotliwość odczytów i ograniczenia kredytów: [provider-accounts.md](provider-accounts.md#limity-planu-i-dodatkowe-użycie).
 
 Harness Antigravity używa addytywnego `PROVIDER_ANTIGRAVITY = 4`, pola `WorkerConfig.antigravity` i capability `antigravity_acp_v1`. Gateway przekazuje konfigurację, komendy wątków i przypisania skilli Antigravity workerom z tą capability. Starsze workery nadal dostają przypisania dla obsługiwanych harnessów. Transport ACP i obsługa sesji są wspólne z Grokiem. [Adapter Antigravity](antigravity-adapter.md)
@@ -1356,12 +1357,13 @@ Wiadomość może nieść wzmianki (`UserInput.mentions`, numery od 140; kontrak
 
 - Codex: `turn/start` i `turn/steer` dostają tekst z `text_elements` (zakres bajtów UTF-8 i znacznik każdej wzmianki) oraz itemy `skill {name, path}`, `mention {name, path}` (aplikacje, pluginy) i `localImage` (wspomniany obraz). Echo `userMessage` z `clientId` tury albo steera dostaje te wzmianki w `UserMessage.mentions`.
 - Claude: sam tekst (komenda już na początku); item `user_message` niesie wzmianki.
+- Antigravity: tekst ACP zawiera notatkę z nazwami wybranych skilli z listy dostępnej w sesji.
 
 Komendy zapytań (wynik nie jest zapamiętywany w dzienniku: ponowione dostarczenie liczy się od nowa):
 
 | Komenda | Efekt | Wynik |
 |---|---|---|
-| `ListMentionCatalog` (140) | komendy, skille i pluginy dostawcy dla istniejącego folderu (`cwd`, pusty = home workera), bez modelu: Codex `skills/list`, `plugin/list`, `app/list`; Claude `supportedCommands()` | `CommandResult.mention_catalog` |
+| `ListMentionCatalog` (140) | komendy, skille i pluginy dostawcy dla istniejącego folderu (`cwd`, pusty = home workera), bez modelu: Codex `skills/list`, `plugin/list`, `app/list`; Claude `supportedCommands()`; Antigravity odczytuje definicje skilli instancji oraz projektu z `include_project_skills` (5). | `CommandResult.mention_catalog` |
 | `SearchFiles` (141) | wyszukiwanie fuzzy w folderze: `git ls-files --cached --others --exclude-standard` (śledzone i nieśledzone bez ignorowanych), bez gita przegląd do 20 000 wpisów i 12 poziomów bez ukrytych folderów, zależności i dowiązań; lista w pamięci 10 s; najwyżej 200 wyników | `CommandResult.file_search` |
 
 Wyszukiwanie plików jest własne workera (nie Codexowe `fuzzyFileSearch`), bo musi działać na workerze tylko z Claude i w kompozytorze nowego wątku przed wyborem dostawcy, z tymi samymi wynikami dla obu.

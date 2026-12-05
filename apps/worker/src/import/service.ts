@@ -277,10 +277,12 @@ export class WorkerImport {
 
     const roots = this.libraryRoots();
     const directories = librarySkillDirectories(roots);
+    const sharedRoot = roots.find((root) => root.kind === "agents");
+    const sharedDirectory = sharedRoot && directories.get(join(sharedRoot.path, "skills"))?.path;
 
     for (const root of roots) {
       if (!includes(root.agentCli)) continue;
-      const found = collectLibrary(root, this.key, masker, directories);
+      const found = collectLibrary(root, this.key, masker, directories, sharedDirectory);
       items.push(...found);
 
       if ((found.length || root.kind === "agents") && !listedIds.has(root.id)) {

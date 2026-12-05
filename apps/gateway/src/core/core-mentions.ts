@@ -340,7 +340,9 @@ export const coreMentionsMethods: CoreMentionsMethods = {
     request: ui.ListMentionCatalogRequest,
   ): Promise<ui.ListMentionCatalogResponse> {
     const scope = await coreMentionScope(this, request.scope);
-    const key = `${scope.workerId}|${scope.provider}|${scope.profileId}|${scope.cwd}`;
+    // A scratch draft has no project skills. Its worker home is only a placeholder cwd.
+    const includeProjectSkills = scope.provider === Provider.ANTIGRAVITY && !scope.scratchDraft && !!scope.cwd;
+    const key = JSON.stringify([scope.workerId, scope.provider, scope.profileId, scope.cwd, includeProjectSkills]);
     const cached = this[coreState].catalogs.get(key);
     let catalog = !request.refresh && cached && Date.now() - cached.at < CATALOG_TTL_MS ? cached.catalog : undefined;
 
@@ -356,7 +358,13 @@ export const coreMentionsMethods: CoreMentionsMethods = {
           scope.workerId,
           {
             case: "listMentionCatalog",
-            value: { provider: scope.provider, profileId: scope.profileId, cwd: scope.cwd, refresh: request.refresh },
+            value: {
+              provider: scope.provider,
+              profileId: scope.profileId,
+              cwd: scope.cwd,
+              refresh: request.refresh,
+              includeProjectSkills,
+            },
           },
           45_000,
         ).then((result) => {

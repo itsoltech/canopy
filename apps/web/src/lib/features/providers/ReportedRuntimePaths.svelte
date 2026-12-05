@@ -8,17 +8,17 @@
   const paths = $derived(
     status?.reported
       ? [
-          { label: "Login source", value: status.loginHomePath },
-          { label: "Configuration source", value: status.configurationHomePath },
-          { label: "Thread history", value: status.sessionHomePath },
-          { label: "Private state", value: status.privateHomePath },
+          { label: "Claude login folder", value: status.loginHomePath },
+          { label: "Claude settings folder", value: status.configurationHomePath },
+          { label: "Thread history folder", value: status.sessionHomePath },
+          { label: "Canopy data folder", value: status.privateHomePath },
         ].filter((path) => path.value)
       : [],
   );
 </script>
 
 {#if paths.length > 0}
-  <SettingsSection title="Reported paths">
+  <SettingsSection title="Folders in use">
     <dl class="grid min-w-0 gap-3 text-base/6 sm:text-sm/6">
       {#each paths as path (path.label)}
         <div class="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[9rem_minmax(0,1fr)]">
@@ -33,7 +33,7 @@
       {/each}
     </dl>
     <p class="text-sm/5 text-pretty text-zinc-500 dark:text-zinc-400">
-      Existing threads may keep their previous history directory.
+      Existing threads can keep using their original folder.
     </p>
   </SettingsSection>
 {/if}

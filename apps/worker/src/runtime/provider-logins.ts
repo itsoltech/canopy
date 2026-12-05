@@ -10,7 +10,7 @@ import { startCodexDeviceLogin } from "../providers/codex/login.ts";
 import { codexAppServerLaunch } from "../providers/codex/launch.ts";
 import { directCodexHome, prepareCodexHome } from "../providers/codex/home.ts";
 import { codexCliHomeProblem } from "../providers/home-paths.ts";
-import { prepareClaudeHome } from "../providers/claude/home.ts";
+import { claudeLoginHome, prepareClaudeHome } from "../providers/claude/home.ts";
 import { grokAuthPath } from "../providers/grok/home.ts";
 import { CommandError, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
@@ -104,6 +104,7 @@ export class ProviderLogins {
         linkDeviceLogin: false,
         deviceClaudeHome: runtime.homePath || this.ctx.state.deviceHomes.claude,
         protectedDeviceHome: this.ctx.state.deviceHomes.claude,
+        ...(!runtime.homePath && { deviceSecureStorage: this.ctx.state.deviceHomes.claudeSecureStorage }),
       });
     const env: NodeJS.ProcessEnv = { ...process.env };
 
@@ -129,7 +130,7 @@ export class ProviderLogins {
     const store = authPath
       ? dirname(authPath)
       : harness === "claude"
-        ? env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] || home
+        ? claudeLoginHome(home, env["CLAUDE_SECURESTORAGE_CONFIG_DIR"])
         : home;
 
     mkdirSync(store, { recursive: true, mode: 0o700 });

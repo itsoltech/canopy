@@ -169,7 +169,10 @@
         </SettingsSection>
       {/if}
 
-      <SettingsSection title="Runtime on {worker.name}" description="Empty fields use the instance settings.">
+      <SettingsSection
+        title="{instance.harness === Provider.CLAUDE ? 'Claude Code' : 'Runtime'} on {worker.name}"
+        description="Leave fields empty to use “All workers” settings."
+      >
         {#if instance.harness === Provider.ACP}
           <AcpCommandFields
             bind:binaryPath={text.binaryPath}
@@ -199,7 +202,7 @@
       </SettingsSection>
 
       {#if instance.harness === Provider.CLAUDE}
-        <SettingsSection title="Claude configuration on {worker.name}">
+        <SettingsSection title="Personal settings on {worker.name}">
           <UserConfigurationFields
             bind:value={draft.userConfiguration}
             inherited={configurationDraftOf(inheritedRuntime?.userConfiguration, instance.harness)}
@@ -225,7 +228,7 @@
       >
         {#if instance.env.length > 0}
           <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">
-            Definition: <span class="font-mono"
+            All workers <span class="font-mono"
               >{instance.env.map((v) => (v.secret ? `${v.name}=••••` : `${v.name}=${v.value}`)).join("  ")}</span
             >
           </p>

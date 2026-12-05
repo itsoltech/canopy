@@ -6,7 +6,13 @@ import {
   claudeConfigurationHomeProblem,
   userConfigurationProblem,
 } from "../providers/claude/configuration-homes.ts";
-import { antigravityHomeProblem, codexCliHomeProblem, providerHomeProblem } from "../providers/home-paths.ts";
+import {
+  antigravityHomeProblem,
+  codexCliHomeProblem,
+  expandHomePath,
+  providerHomeProblem,
+} from "../providers/home-paths.ts";
+import { claudeLoginHome } from "../providers/claude/home.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
 import { antigravitySessionRoot } from "../providers/antigravity/home.ts";
 import { loginRevision } from "../providers/account-parser.ts";
@@ -18,6 +24,21 @@ function unavailable(status: ProfileStatus, problem: string): ProfileStatus {
   const { resolved: _, ...rest } = status;
 
   return { ...rest, problem, authenticated: false };
+}
+
+/** Keep the same effective login source for downstream commands, including when a login is missing. */
+export function expandClaudeLoginPath(status: ProfileStatus): ProfileStatus {
+  const runtime = status.config.runtime;
+  const path = runtime?.homePath && expandHomePath(runtime.homePath);
+
+  if (!path) return status;
+  const effective = { ...runtime, homePath: path };
+
+  return {
+    ...status,
+    config: { ...status.config, runtime: effective },
+    ...(status.resolved && { resolved: { ...status.resolved, runtime: effective } }),
+  };
 }
 
 /** A bad configuration directory disables only this instance; probing never changes filesystem state. */
@@ -53,7 +74,10 @@ export function inspectProfilePaths(
       };
     }
 
-    const loginSource = runtime?.homePath || homes[harness];
+    const loginSource =
+      runtime?.homePath ||
+      (harness === "claude" ? claudeLoginHome(homes.claude, homes.claudeSecureStorage) : homes.codex);
+
     const loginHomePath = runtime?.ownLogin || !linkDeviceLogin ? privateHome : resolve(loginSource);
 
     if (harness === "claude") {

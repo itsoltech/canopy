@@ -1,7 +1,12 @@
 # Antigravity CLI przez ACP
 
-Aktualizacja (2026-12-02, kod źródłowy). Canopy pokazuje pule limitów konta
-Antigravity od CLI 1.5.22. [Limity planu](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
+Aktualizacja (2026-12-05, kod źródłowy). Picker `$` w kompozytorze Antigravity
+pokazuje skille z prywatnego katalogu instancji i bieżącego projektu.
+[Konfiguracja i skille](#konfiguracja-i-skille)
+
+Aktualizacja (2026-12-05, kod źródłowy). Canopy pokazuje pule limitów konta
+Antigravity od CLI 1.5.22. Podgląd w sidebarze pokazuje wszystkie aktywne pule
+procentowe zgłoszone przez CLI. [Limity planu](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
 
 Status (2026-11-29). W **Settings → Workers → Agent CLIs** właściciel może
 zainstalować Antigravity i aktualizować natywne CLI na wybranym workerze.
@@ -38,7 +43,8 @@ po potwierdzeniu dostępu. [Status kont dostawców](provider-accounts.md)
 
 **Settings → Providers → Antigravity** pokazuje pozostały procent dla każdej
 puli i termin resetu, jeśli CLI go podaje. Wskaźnik **Provider limits** w pasku
-bocznym pokazuje najniższy pozostały procent. Dane dotyczą logowania urządzenia.
+bocznym pokazuje najniższy pozostały procent. Po rozwinięciu pokazuje odczyty
+według puli z dostępnych workerów. Dane dotyczą logowania urządzenia.
 
 ## Sesje i narzędzia
 
@@ -102,6 +108,13 @@ także w trybie Read only. Worker sprawdza rzeczywistą ścieżkę pliku w katal
 skilli instancji przed udzieleniem zgody na jego odczyt.
 Przypisania dla kilku harnessów zachowują swoje pozostałe cele na starszych
 workerach. [Synchronizacja skilli](agent-environment.md)
+
+Picker `$` odczytuje definicje skilli z tego samego katalogu instancji oraz
+z `.agent/skills` i `.agents/skills` projektu, od folderu wątku do korzenia
+repozytorium. Przed utworzeniem wątku **No project** pokazuje tylko skille
+instancji. Katalogi CLI urządzenia pozostają osobne. Zaznaczenie skilla
+przekazuje do sesji jego nazwę z poleceniem odczytania `SKILL.md` z listy
+dostępnych skilli na zasadach danej sesji.
 
 Projekt może przekazać agentowi instrukcje z `AGENTS.md`, `GEMINI.md` i katalogów
 reguł. Worker wyłącza dziedziczenie projektowych hooków i serwerów MCP.

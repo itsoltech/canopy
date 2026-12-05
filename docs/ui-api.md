@@ -4,6 +4,17 @@ Status (2026-12-05, kod źródłowy). Kompozytor web i desktop wskazuje komputer
 na którym brakuje pamięci, zapowiada automatyczny start oczekujących tur
 i umożliwia anulowanie startu czekającego na wysłanie. [Kolejka](#kolejka)
 
+Status gałęzi rozwojowej (2026-12-05). W webie i Desktopie konfiguracja
+istniejącej instancji Claude z logowaniem urządzenia w zakresie **All workers**
+zapisuje pola **Claude Code** i **Personal settings** po wyjściu z pola
+tekstowego, naciśnięciu Enter lub zmianie opcji. Canopy dodaje te edycje
+do ostatniej potwierdzonej rewizji definicji na gatewayu, z którego ją pobrał.
+Pozostałe zmiany formularza, w tym sekrety, wymagają zatwierdzenia.
+Ustawienia konkretnego workera zatwierdza osobny przycisk.
+Pola **Claude login folder** i **Claude settings folder** wskazują odpowiednio
+konto zalogowane w Claude Code i źródło ustawień. Menu **Settings and history**
+opisuje, gdzie trafi historia nowych wątków, jeszcze przed wyborem trybu.
+
 Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i desktop
 kompozytor pokazuje, że sprawdza poprzednią wysyłkę. Jeśli wynik pozostaje
 nieznany po zakończeniu sprawdzania, można ponowić tę samą wiadomość albo
@@ -3037,6 +3048,10 @@ Agent odczytuje ją jako wskazanie roli przy delegacji przez szynę.
 
 ### Wzmianki
 
+Status (2026-12-05, kod źródłowy). Lista skilli otwiera się w webie i Desktopie
+także wtedy, gdy Codex nadal czeka na katalog pluginów lub aplikacji.
+[Katalog Codexa](codex-adapter.md#wzmianki)
+
 Zwinięty kompozytor wątku pokazuje po lewej ikony z licznikami załączników
 i poszczególnych rodzajów wzmianek. Cytaty pozostają tokenami w pierwszej linii szkicu,
 bez osobnego licznika. Pomija puste grupy; etykiety dostępności i tooltipy
@@ -3054,8 +3069,10 @@ ostrzeżenia z kont, których nie udało się przeszukać. Szczegóły dostępu 
 [konektory](connectors.md#zgłoszenia-w-kompozytorze-wątku).
 
 Katalog zakresu (wątek albo workspace, dostawca, profil i folder) jest współdzielony przez kompozytory
-karty lub parowania przez minutę, a `agentEnvironmentChanged` unieważnia go wcześniej; pusty katalog też
-jest wczytany, a nieudany nie zastępuje wartości i czyta się ponownie przy następnym kompozytorze.
+karty lub parowania przez minutę. Pusty katalog jest pełnym wynikiem. Web i Desktop sprawdzają katalog
+po otwarciu listy lub zmianie zakresu. Wpisywanie kolejnych liter filtruje wyświetlaną listę.
+Po błędzie kompozytor zachowuje ostatni wynik dla tego zakresu, jeśli jest dostępny,
+i pokazuje komunikat do zamknięcia listy. Ponowne otwarcie ponawia nieudany odczyt.
 Gateway łączy równoczesne zapytania o ten sam niezbuforowany zakres w jedno zapytanie workera.
 Wyszukiwania plików i wątków z tym samym tekstem są ponownie używane przez 8 s. Po ponownym otwarciu listy kompozytor na nowo sprawdza źródła zewnętrzne.
 
@@ -3119,6 +3136,8 @@ Wątek wspomniany przez użytkownika agent może czytać (`get_thread`, `read_th
 
 - Codex: `skills/list` dla folderu wątku: `repo` (`.agents/skills` repozytorium, w UI `project`), `user` (`$CODEX_HOME/skills` oraz `~/.agents/skills` właściciela urządzenia: Codex czyta je mimo izolowanego `CODEX_HOME`), `system` (wbudowane, z ikonami i nazwami wyświetlanymi); `plugin/list` (zainstalowane i włączone; w izolowanym domu brak), `app/list` (konektory konta, tylko gdy worker je włączył, `NativeToolsConfig.connectors`). Komend brak.
 - Claude: `Query.supportedCommands()` procesu uruchomionego jak tura (folder wątku, faktyczny izolowany `CLAUDE_CONFIG_DIR`, `settingSources` project + local), bez promptu. Skillem jest wiersz odpowiadający folderowi `.claude/skills/<nazwa>/SKILL.md` projektu lub `skills/` katalogu konfiguracji, a także `canopy-environment:<nazwa>` z jawnie ładowanego lokalnego pluginu Canopy; reszta to komendy (wbudowane, `.claude/commands` projektu, MCP). Wbudowane komendy terminala, sesji i ustawień, które trzyma platforma (`model`, `effort`, `clear`, `config`, …), subagentów i harmonogramu (gdy wyłączone) oraz natywny `/goal` (zastępuje go `/goal` platformy) są pominięte. Pluginy urządzenia i prywatne `~/.claude/skills` pozostają poza izolowanym domem; skille projektu i zarządzane przez Canopy są widoczne.
+  Osobisty skill z dołączonej kopii ustawień Claude ma w pickerze etykietę bez prefiksu `canopy-user:`. Pełna nazwa nadal identyfikuje skill przy wywołaniu.
+- Antigravity: zarządzane skille z prywatnego katalogu instancji oraz skille bieżącego projektu. W wiadomości nazwa wybranego skilla wskazuje agentowi, którą definicję odczytać z dostępnych w sesji. [Katalog Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
 
 ### Cytaty
 
@@ -3529,19 +3548,19 @@ Trasy:
 - `/settings/providers`: klientowy `+page.ts` pobiera instancje i pełne katalogi modeli; strona działa też w nakładce. Zakres All workers / worker, status i wersja CLI instancji, definicja (id, kolor, połączenie, runtime i zmienne), nadpisania workera, modele (filtry, ukrywanie, ulubione, własne id i tagi), logowanie, usuwanie. „Add” prowadzi przez Provider → Identity → Config (`pageSlide`). Na telefonie lista i szczegóły są osobnymi panelami.
 
   Claude ma wspólne `UserConfigurationFields` w tworzeniu, definicji i nadpisaniach workera.
-  `Isolated` zachowuje dotychczasową izolację; `Use local configuration` korzysta z lokalnych
-  ustawień i preferencji, zachowując prywatny stan rozmów. `Share a directory` współdzieli
+  **Keep settings separate** zachowuje izolację. **Use local settings** korzysta z lokalnych
+  ustawień i preferencji, zachowując prywatną historię rozmów. **Share settings and history** współdzieli
   pliki sesji z terminalowym Claude Code w katalogu źródłowym. Oba tryby mają osobne przełączniki
   globalnych instrukcji, osobistych skills i hooks; hooks pozostają domyślnie wyłączone.
   Preferencje przechodzą przez kontrolowaną nakładkę: lokalne ustawienia nie zastępują
-  uwierzytelnienia, uprawnień ani narzędzi MCP Canopy. Formularz przypomina o kontroli
-  uprawnień i podłączonych narzędzi. Worker nie przygotowuje ani nie sprząta katalogu
+  uwierzytelnienia, uprawnień ani narzędzi MCP Canopy. Formularz informuje, że hooki mogą
+  zaakceptować wywołanie narzędzia bez pytania. Worker nie przygotowuje ani nie sprząta katalogu
   współdzielonego. Źródło konfiguracji jest niezależne od
-  `Login source` (`home_path`) oraz `Private state directory` (`shadow_home_path`). Puste
+  **Claude login folder** (`home_path`) oraz **Canopy data folder** (`shadow_home_path`). Puste
   `source_path` oznacza wykryty katalog konfiguracji Claude workera; `~/…` rozwija worker
   względem swojego katalogu użytkownika. Wybór lokalnej albo
   współdzielonej konfiguracji rozpoczyna od instrukcji i skills włączonych, hooks wyłączonych;
-  stary brak konfiguracji oznacza `Isolated` i wszystkie trzy opcje wyłączone.
+  stary brak konfiguracji oznacza tryb izolowany i wszystkie trzy opcje wyłączone.
   `InstanceRuntime.user_configuration` ustala definicję; obecne
   `InstanceOverrides[Input].user_configuration` zastępuje cały obiekt, a brak dziedziczy
   definicję (jawna opcja `Inherit definition`). Zapisy i odczyty zachowują tę obecność,
