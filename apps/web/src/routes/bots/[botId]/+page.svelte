@@ -293,6 +293,10 @@
         exchangeHref={(segment) => `/bots/${data.bot.id}/exchanges/${segment.exchangeId}`}
         onsend={chat.send}
         onretry={canAct ? chat.retry : undefined}
+        onprofile={(button) => {
+          detailsToggle = button;
+          void detailsLayout?.show();
+        }}
         onchangemodel={canAct ? openChangeModel : undefined}
         onchangeworker={canAct ? () => openBotSettings(bot.id) : undefined}
         class="flex-1"

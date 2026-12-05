@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-05, kod źródłowy). Ekran tworzenia bota pokazuje podgląd maskotki, pole nazwy i paletę. Przy skonfigurowanym workerze z dostępnym modelem wystarczy podać nazwę. Dotknięcie nazwy lub awatara w rozmowie otwiera profil. W nim można edytować bota i sprawdzać jego rutyny.
+
 Status (2026-12-05, kod źródłowy). W zwykłym wątku data i godzina są widoczne
 pod zapisaną wiadomością użytkownika oraz pod ukończoną wypowiedzią agenta.
 [Czas wiadomości na osi wątku](timeline-folding.md)
@@ -295,11 +297,6 @@ workera oraz po opuszczeniu kompozytora.
 
 Status (2026-11-24): Agent environment ma cztery zakładki i kompaktowe wiersze biblioteki.
 Każda zakładka zachowuje pozycję przewinięcia podczas korzystania z ustawień.
-
-Status (2026-11-24): Create bot zaczyna się od nazwy i modelu, pokazuje wielowierszowe
-instrukcje oraz zachowuje przycisk utworzenia pod przewijaną treścią.
-Opcje workera, wygląd i uprawnienia są w rozwijanych sekcjach.
-Dostępność w kanałach określa [promocja wydań](release.md).
 
 Aktualizacja (2026-11-24): instrukcje parowania telefonu i wyboru relaya uwzględniają zakładki ustawień web/desktop.
 
@@ -1802,7 +1799,8 @@ Jeśli jego rozmowa jest otwarta, telefon wraca do listy Bots, a szeroki układ
 pokazuje w prawym panelu wybór rozmowy. Usunięcie innego bota pozostawia otwartą rozmowę.
 Sekcja **Archived bots** udostępnia archiwum i przywracanie rozmów.
 
-Kreator otwiera wybór pierwszego modelu. Walidacja nazwy (w tym duplikatów)
+Kreator podpowiada model z katalogu dostępnych instancji. Gdy workery tej samej instancji oferują różne modele,
+wybiera wspólny model lub przypina bota do workera z odpowiednim katalogiem. W **More options** można zmienić oba wybory. Walidacja nazwy (w tym duplikatów)
 i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `client-state/bot-draft`.
 Gateway nadal waliduje zapis. Oczekująca karta zgody oferuje **Change approval policy**
 przez istniejący `UpdateBot`; zmiana polityki nie stanowi odpowiedzi na kartę.
@@ -3039,14 +3037,13 @@ nie subskrybują katalogu.
 
 Zmiana gatewaya/nazwy telefonu wymaga ponownego parowania. Boty mają
 listę, czat ze streamem, wysyłanie/stop, karty pytań/zgód z odpowiedziami oraz sheet
-szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień. „Bot settings”
-pozwala edytować nazwę, instrukcje, wygląd, model, effort, worker i politykę zgód.
-Przycisk Create bot obok wyszukiwarki listy Bots otwiera formularz z podglądem awatara
-przy polu nazwy, jawnym wyborem modelu i opcjonalnymi instrukcjami. Worker, wysiłek i prędkość
-są w sekcji Worker and model options. Zmiana workera wymaga ponownego wyboru modelu.
-Wygląd i uprawnienia mają własne sekcje.
-Pole koloru w zapisie szesnastkowym pojawia się po wybraniu Enter a custom color.
-Przycisk Create bot pozostaje pod przewijaną treścią również przy otwartej klawiaturze.
+szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień.
+W profilu przycisk **Edit bot** otwiera ustawienia nazwy, instrukcji, wyglądu, modelu, workera i zgód.
+Sekcja **Automation** pozwala rozwinąć listę rutyn, wyzwalaczy lub przypomnień.
+Przycisk **Create bot** obok wyszukiwarki otwiera formularz z maskotką nad polem nazwy.
+Wybranie kształtu lub koloru od razu aktualizuje podgląd. Opcja własnego koloru pokazuje pole HEX.
+**More options** zawiera wybór workera, modelu i jego parametrów, dodatkowe instrukcje i uprawnienia.
+Przycisk **Create** pozostaje pod przewijaną treścią również przy otwartej klawiaturze.
 Tworzenie zachowuje `client_request_id` przy ponowieniu niepotwierdzonego zapisu.
 Wspólna walidacja szkicu wykrywa powtórzone nazwy na tym samym komputerze i normalizuje
 kolor #RGB do #RRGGBB. Gateway pozostaje źródłem walidacji. Nieudana odpowiedź ma Retry

@@ -9,8 +9,8 @@
   import AvatarStack from "./AvatarStack.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import type { MascotState } from "../behaviour.ts";
-  import { openBotSettings } from "../settings/open.ts";
   import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
+  import { openBotSettings } from "../settings/open.ts";
   import { useBotHome } from "../home.svelte.ts";
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
@@ -25,6 +25,7 @@
   let {
     conversation,
     subtitle,
+    onprofile,
     actions,
     state = "idle",
     event,
@@ -33,6 +34,7 @@
   }: {
     conversation: ConversationView;
     subtitle?: string | undefined;
+    onprofile?: ((button: HTMLButtonElement) => void) | undefined;
     actions?: Snippet;
     state?: MascotState;
     event?: unknown;
@@ -44,6 +46,12 @@
   const descriptionId = $props.id();
   const title = $derived(conversationTitle(conversation));
   const home = useBotHome(() => conversation.nodeId);
+  const actionLabel = $derived(onprofile ? `View profile for ${title}` : `Edit ${title}`);
+
+  function openProfile(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    if (onprofile) onprofile(event.currentTarget);
+    else openBotSettings(conversation.id);
+  }
 </script>
 
 <header
@@ -76,11 +84,13 @@
       <button
         type="button"
         class="relative rounded-full focus-ring"
-        disabled={Boolean(home.reason)}
-        aria-label="Edit {title}"
-        onclick={() => openBotSettings(conversation.id)}
-        ><BotAvatar participant={conversation.bots[0]} size="sm" {state} {event} /><TouchTarget /></button
+        aria-label={actionLabel}
+        disabled={!onprofile && Boolean(home.reason)}
+        onclick={openProfile}
       >
+        <BotAvatar participant={conversation.bots[0]} size="sm" {state} {event} />
+        <TouchTarget />
+      </button>
     {:else}
       <AvatarStack
         participants={conversation.bots}
@@ -102,9 +112,9 @@
           {#if conversation.kind === "direct"}<button
               type="button"
               class="relative truncate rounded focus-ring"
-              disabled={Boolean(home.reason)}
-              aria-label="Edit {title}"
-              onclick={() => openBotSettings(conversation.id)}>{title}<TouchTarget /></button
+              aria-label={actionLabel}
+              disabled={!onprofile && Boolean(home.reason)}
+              onclick={openProfile}>{title}<TouchTarget /></button
             >{:else}<span class="truncate">{title}</span>{/if}
           {#if conversation.kind === "group"}<span
               class="shrink-0 font-normal text-zinc-500 tabular-nums dark:text-zinc-400"

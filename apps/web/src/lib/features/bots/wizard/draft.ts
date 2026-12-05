@@ -11,6 +11,9 @@ export interface BotProviderInstance {
   readonly models: readonly ModelOption[];
   readonly modelsByWorker?: ReadonlyMap<string, readonly ModelOption[]>;
   readonly automaticModels?: readonly ModelOption[];
+  /** Choices every eligible local worker can run when using Automatic placement. */
+  readonly readyAutomaticModels?: readonly ModelOption[];
+  readonly readyModelsByWorker?: ReadonlyMap<string, readonly ModelOption[]>;
 }
 
 export interface BotAppearanceDraft extends BotAppearance {

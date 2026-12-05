@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
-import { Skeleton } from "../../ui/Skeleton";
+import { Icon } from "../../ui/Icon";
 import { Redirect, router } from "expo-router";
 import { ScreenFrame } from "../../ui/ScreenFrame";
 import { TimelineList } from "../composer/TimelineList";
@@ -18,7 +18,7 @@ import { useBotSnapshot } from "../../state/bot";
 import { HistoryFooter } from "../../ui/HistoryFooter";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
 import { IconButton, Notice, ScreenHeader } from "../../ui/components";
-import { styles } from "../../ui/theme";
+import { styles, useColors } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { ChatRowView, useChatRows } from "./ChatTimeline";
 import { OpenMessengerMessages } from "./MessengerMessage";
@@ -357,23 +357,35 @@ function BotChatHeader({
   onDetails: () => void;
 }) {
   const { wide } = useLayout();
+  const c = useColors();
+  const name = bot?.configuration?.name || "Bot";
 
   return (
     <ScreenHeader
-      title={bot?.configuration?.name ?? ""}
+      title={name}
       loading={!bot}
       subtitle={syncing ? "Syncing…" : undefined}
       left={wide ? <SidebarToggle /> : undefined}
-      right={
-        <View style={styles.row}>
-          {bot ? (
+      titleControl={
+        bot && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`View profile for ${name}`}
+            onPress={onDetails}
+            style={({ pressed }) => [
+              styles.row,
+              { alignSelf: "flex-start", maxWidth: "100%", minHeight: 44, opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
             <BotAvatar bot={bot} state={state} event={event} size={32} alive={alive} />
-          ) : (
-            <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />
-          )}
-          <IconButton icon="ellipsis-horizontal" label="Bot details" onPress={onDetails} />
-        </View>
+            <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, color: c.text }]}>
+              {name}
+            </Text>
+            <Icon name="chevron-right" color={c.muted} />
+          </Pressable>
+        )
       }
+      right={!bot && <IconButton icon="information-circle" label="Bot details" onPress={onDetails} />}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { splitId } from "@canopy/domain/computers";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { providerKeyOf } from "#lib/features/threads/providers.ts";
 import type { bots, ui } from "@canopy/contracts";
@@ -125,6 +126,56 @@ export function botWizardInstances(
       },
     ];
   });
+}
+
+/** Prefer an online worker for a new bot without removing offline choices from the picker. */
+export function botCreationInstances(
+  instances: readonly ui.ProviderInstance[],
+  catalogs: readonly ui.WorkerModels[],
+  workers: readonly ui.Worker[],
+): BotProviderInstance[] {
+  return botWizardInstances(instances, catalogs).map((instance) => {
+    const custom = instances.find((p) => instanceKeyOf(p) === instance.id)?.models?.custom;
+    const readyByWorker = new Map<string, readonly ModelOption[]>();
+    const local: Set<string>[] = [];
+
+    for (const worker of workers) {
+      const provider = worker.providerInstances.find((p) => instanceKeyOf(p) === instance.id);
+
+      if (!worker.online || !provider?.enabled || !provider.available) continue;
+      const status = provider.status;
+      const account = status?.account ?? provider.account;
+
+      const ready =
+        (!status || (status.reported && status.synced)) &&
+        !["signed_out", "expired", "error"].includes(account?.state ?? "");
+
+      const models = ready ? (instance.modelsByWorker?.get(worker.id) ?? []) : [];
+      readyByWorker.set(worker.id, models);
+
+      // Automatic placement routes by instance. Its model must work on every candidate.
+      if (!worker.nodeId) local.push(new Set([...models.map((m) => m.model), ...(ready ? (custom ?? []) : [])]));
+    }
+
+    return {
+      ...instance,
+      readyModelsByWorker: readyByWorker,
+      readyAutomaticModels: instance.models.filter((m) => local.length > 0 && local.every((ids) => ids.has(m.model))),
+    };
+  });
+}
+
+/** Pin a local worker only when Automatic cannot reliably place a supported model. */
+export function defaultBotWorker(instances: readonly BotProviderInstance[]): string {
+  if (instances.some((i) => (i.readyAutomaticModels ?? i.automaticModels ?? i.models).length)) return "";
+
+  for (const instance of instances) {
+    for (const [id, models] of instance.readyModelsByWorker ?? []) {
+      if (models.length && !splitId(id).node) return id;
+    }
+  }
+
+  return "";
 }
 
 export function botInstancesOnWorker(

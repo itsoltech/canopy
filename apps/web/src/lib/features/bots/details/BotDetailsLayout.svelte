@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
 
@@ -17,6 +17,7 @@
     class?: ClassValue;
   } = $props();
 
+  let viewport = $state<HTMLDivElement>();
   let desktop = $state(false);
   let loadedOwner = $state("");
   let mobileOpen = $state(false);
@@ -70,6 +71,22 @@
     else mobileOpen = !mobileOpen;
   }
 
+  export async function show() {
+    if (!desktop) {
+      mobileOpen = true;
+
+      return;
+    }
+
+    open = true;
+    await tick();
+
+    if (viewport) {
+      viewport.scrollTop = 0;
+      viewport.querySelector<HTMLElement>("[data-profile-heading]")?.focus({ preventScroll: true });
+    }
+  }
+
   export function close() {
     if (desktop) open = false;
     else mobileOpen = false;
@@ -90,6 +107,7 @@
   {#if desktop}
     <aside {id} aria-label="Bot details" class="shrink-0 overflow-hidden" class:is-open={open} inert={!open}>
       <div
+        bind:this={viewport}
         class="t-panel-slide h-full w-84 scroll-stable overflow-y-auto overscroll-contain border-l border-zinc-950/6 bg-zinc-50/60 dark:border-white/8 dark:bg-zinc-950/60"
         data-open={open ? "true" : "false"}
       >

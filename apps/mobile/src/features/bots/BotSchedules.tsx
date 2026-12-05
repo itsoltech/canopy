@@ -6,6 +6,8 @@ import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { confirm } from "../../ui/Confirm";
 import { styles, useColors } from "../../ui/theme";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { SettingsDisclosure } from "../settings/SettingsDisclosure";
 import { PanelRow } from "../threads/ThreadPanel";
 import { BotTriggers } from "./BotTriggers";
 
@@ -16,25 +18,27 @@ export function BotSchedules({ conversation, readOnly }: { conversation: bots.Bo
   if (!botId) return null;
 
   return (
-    <>
-      <Text style={[styles.heading, { color: c.text }]}>Routines</Text>
-      {conversation.routines.length ? (
-        conversation.routines.map((routine) => (
-          <RoutineRow key={routine.id} botId={botId} routine={routine} readOnly={readOnly} />
-        ))
-      ) : (
-        <Text style={[styles.meta, { color: c.muted }]}>No routines</Text>
-      )}
+    <SettingsGroup title="Automation">
+      <SettingsDisclosure title={`Routines · ${conversation.routines.length}`}>
+        {conversation.routines.length ? (
+          conversation.routines.map((routine) => (
+            <RoutineRow key={routine.id} botId={botId} routine={routine} readOnly={readOnly} />
+          ))
+        ) : (
+          <Text style={[styles.meta, { color: c.muted }]}>Ask your bot to set up a routine.</Text>
+        )}
+      </SettingsDisclosure>
       <BotTriggers botId={botId} triggers={conversation.triggers} readOnly={readOnly} />
-      <Text style={[styles.heading, { color: c.text }]}>Reminders</Text>
-      {conversation.reminders.length ? (
-        conversation.reminders.map((reminder) => (
-          <ReminderRow key={reminder.id} botId={botId} reminder={reminder} readOnly={readOnly} />
-        ))
-      ) : (
-        <Text style={[styles.meta, { color: c.muted }]}>No reminders</Text>
-      )}
-    </>
+      <SettingsDisclosure title={`Reminders · ${conversation.reminders.length}`}>
+        {conversation.reminders.length ? (
+          conversation.reminders.map((reminder) => (
+            <ReminderRow key={reminder.id} botId={botId} reminder={reminder} readOnly={readOnly} />
+          ))
+        ) : (
+          <Text style={[styles.meta, { color: c.muted }]}>No reminders</Text>
+        )}
+      </SettingsDisclosure>
+    </SettingsGroup>
   );
 }
 
