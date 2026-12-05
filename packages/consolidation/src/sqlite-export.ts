@@ -1,5 +1,5 @@
 import { packedBotTools, readCommand } from "@canopy/db/stored-command";
-import { toBinary } from "@bufbuild/protobuf";
+import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { Database as NativeDatabase } from "bun:sqlite";
 import { open } from "node:fs/promises";
@@ -81,7 +81,11 @@ async function exportTable(db: NativeDatabase, table: SelectedTable, owner: stri
     ? " AND EXISTS(SELECT 1 FROM workers w WHERE w.id=s.worker_id AND w.owner_user_id=?1)"
     : "";
 
-  const from = `FROM main.${ident(name)} s WHERE (${table.filter.replaceAll("$1", "?1")})${worker}`;
+  // Historical runBotTurn payloads can contain the entire room packet, even after its room was removed.
+  const roomCommand =
+    name === "worker_commands" ? " AND (s.kind<>'runBotTurn' OR NOT canopy_room_command(s.payload))" : "";
+
+  const from = `FROM main.${ident(name)} s WHERE (${table.filter.replaceAll("$1", "?1")})${worker}${roomCommand}`;
 
   for (const row of db
     .query<{ payload: string }, [string]>(
@@ -138,6 +142,11 @@ export async function exportSqliteProjection(
 
   using db = new NativeDatabase(path, { readonly: true });
   registerSqliteSchemaFunctions(db);
+  db.function("canopy_room_command", { deterministic: true }, (payload: Uint8Array) => {
+    const { kind } = fromBinary(CommandSchema, payload);
+
+    return Number(kind.case === "runBotTurn" && !!kind.value.room);
+  });
   db.function("canopy_export_command", { deterministic: true }, (payload: Uint8Array, tools: Uint8Array | null) =>
     tools ? toBinary(CommandSchema, readCommand({ payload, tool_payload: tools })) : payload,
   );
