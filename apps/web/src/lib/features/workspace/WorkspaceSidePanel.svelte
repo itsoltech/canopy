@@ -59,10 +59,16 @@
   });
 </script>
 
-{#snippet content(active: boolean)}
-  <div class="density-chrome flex h-full min-h-0 min-w-0 flex-col bg-surface">
-    <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-divider px-3">
+{#snippet content(active: boolean, docked = false)}
+  <div class="density-chrome @container/workspace-panel flex h-full min-h-0 min-w-0 flex-col bg-surface">
+    <div
+      class="flex h-12 shrink-0 items-center justify-between gap-2 px-3"
+      data-window-end={docked || undefined}
+      data-window-drag={docked || undefined}
+      data-workspace-panel-header={docked || undefined}
+    >
       <SegmentedChoice
+        class="workspace-panel-modes"
         label="Side panel"
         bind:value={workspace.panelMode}
         options={[
@@ -71,9 +77,14 @@
           { value: "preview", label: "Preview" },
         ]}
       />
-      <IconButton size="sm" icon="x-mark" label="Close side panel" onclick={() => (workspace.panelOpen = false)} />
+      <IconButton
+        size="sm"
+        icon={docked ? "panel-right" : "x-mark"}
+        label="Close side panel"
+        onclick={() => (workspace.panelOpen = false)}
+      />
     </div>
-    <div class="min-h-0 flex-1">
+    <div class="workspace-panel-views min-h-0 flex-1 border-t border-divider">
       {#if unavailable}<EmptyState title="Worktree removed" description={unavailable} />{:else}
         <div
           class="h-full min-h-0"
@@ -130,15 +141,12 @@
 {#if workspace.wide}
   <aside
     aria-label="Side panel"
-    class="relative min-h-0 min-w-0 overflow-hidden"
+    class="workspace-panel-viewport min-h-0 min-w-0 overflow-hidden"
     inert={!open}
     data-collapsed={!open || undefined}
   >
-    <div
-      class="t-panel absolute inset-y-0 left-0 flex min-h-0 flex-col border-l border-divider bg-surface"
-      style:width={`${width}px`}
-    >
-      {#if used}{@render content(open)}{/if}
+    <div class="t-panel absolute inset-y-0 flex min-h-0 flex-col bg-surface" style:width={`${width}px`}>
+      {#if used}{@render content(open, true)}{/if}
     </div>
   </aside>
 {:else}

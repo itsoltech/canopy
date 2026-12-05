@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status (2026-12-05, kod źródłowy). Na Windows i Linuksie górny pasek otwartego
+panelu Files/Diff/Preview ma wspólne tło z kontrolkami okna. W najwęższym
+ustawieniu panel przenosi przełącznik trybu i przycisk zwijania do wiersza
+poniżej kontrolek okna. [Pasek okna](#kolory-okna-i-paski-tytułu)
+
 Status (2026-12-03, kod źródłowy). Desktop zapisuje położenie głównego okna przed
 ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy ponownym
 uruchomieniu używa zapisanego monitora, jeśli nadal jest dostępny.
@@ -509,8 +514,9 @@ regionem przeciągania nagłówka; w pełnym ekranie są ukryte. Skalują się z
 dlatego `--window-safe-top` (48 px) i rezerwa `--window-controls-width` (7,5 rem)
 nie dzielą się przez zoom. Rezerwę po prawej dostają paski przy prawej krawędzi:
 nagłówki stron (`data-window-titlebar`), chyba że obok stoi otwarty panel
-(`data-window-side-panel`: `xl` dla panelu wątku, `shown` dla panelu bota), oraz
-górne paski paneli (`data-window-end`). Panel szczegółów wątku ma na każdej
+(`data-window-side-panel`), oraz górne paski paneli (`data-window-end`). W panelu
+Files/Diff/Preview rezerwę uwzględnia wiersz przełącznika trybu, a paski narzędzi
+poniżej korzystają z całej szerokości. Panel szczegółów wątku ma na każdej
 platformie desktop pasek tytułu 48 px, więc jego treść zaczyna się pod
 kontrolkami. Otwarty modal przykrywa kontrolki backdropem jak resztę okna; na
 Windows 11 nie ma menu Snap Layouts przy maximize (Win+Z działa). Zmiana schematu

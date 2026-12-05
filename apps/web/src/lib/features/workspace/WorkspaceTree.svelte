@@ -169,8 +169,7 @@
 
 <div class="density-chrome relative flex h-full min-h-60 min-w-0 flex-col" aria-label="Files">
   <span class="pointer-events-none invisible absolute h-8 pointer-coarse:h-12" bind:clientHeight={rowHeight}></span>
-  <!-- The 48px strip lines up with the thread's top bar and keeps clear of the window controls. -->
-  <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-divider pr-2 pl-3" data-window-end>
+  <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-divider pr-2 pl-3">
     <p class="flex min-w-0 items-baseline gap-1.5 text-sm">
       <span class="shrink-0 font-medium">Files</span>
       {#if root}<span class="truncate text-muted" title={root}>{root}</span>{/if}
