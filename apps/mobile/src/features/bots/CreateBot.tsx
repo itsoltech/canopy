@@ -9,8 +9,7 @@ import { nameError, normalizeColor } from "@canopy/client-state/bot-draft";
 import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
-import { BotAppearancePreview } from "./BotAppearanceSettings";
-import { BotAppearancePalette } from "./BotAppearancePalette";
+import { BotAppearanceSettings } from "./BotAppearanceSettings";
 import { BotFormSection } from "./BotFormSection";
 import { BotModelFields } from "./BotModelSettings";
 import { BotPermissionSettings } from "./BotPermissionSettings";
@@ -84,6 +83,7 @@ export function CreateBot({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet
+      scroll="track-visibility"
       title="Create bot"
       visible
       onClose={() => {
@@ -99,24 +99,13 @@ export function CreateBot({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <View style={{ alignItems: "center" }}>
-        <BotAppearancePreview id="preview" config={draft} size={136} />
-      </View>
-      <View style={{ gap: 8, maxWidth: 360, alignSelf: "center", width: "100%" }}>
-        <Field
-          label="Bot name"
-          hideLabel
-          placeholder="Name your bot"
-          value={draft.name}
-          editable={!busy}
-          style={{ textAlign: "center" }}
-          maxLength={80}
-          onChangeText={(name) => change({ ...draft, name })}
-        />
-        {name && nameIssue ? <Notice error>{nameIssue}</Notice> : null}
-      </View>
-      <BotAppearancePalette config={draft} onChange={change} disabled={busy} />
-      {!color && <Notice error>Enter a color as #RGB or #RRGGBB.</Notice>}
+      <BotAppearanceSettings
+        id="preview"
+        config={draft}
+        onChange={change}
+        disabled={busy}
+        nameIssue={name ? nameIssue : undefined}
+      />
       <CreationOptions model={model} draft={draft} busy={busy} change={change} />
     </Sheet>
   );
@@ -158,7 +147,7 @@ function CreationOptions({
           onChangeText={(instructions) => change({ ...draft, instructions })}
         />
         <BotFormSection title="Permissions" disabled={busy}>
-          <BotPermissionSettings selectedRule="" config={draft} onChange={change} disabled={busy} showHeading={false} />
+          <BotPermissionSettings config={draft} onChange={change} disabled={busy} />
         </BotFormSection>
       </View>
     </BotFormSection>

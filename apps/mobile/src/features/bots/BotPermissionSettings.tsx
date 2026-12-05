@@ -5,26 +5,19 @@ import { PermissionMode, type bots } from "@canopy/contracts";
 import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
 import { PickerSheet, SelectField } from "../../ui/Picker";
 import { styles, useColors } from "../../ui/theme";
-import { BotApprovalRules } from "./BotApprovalRules";
 import { BotCapabilitySettings } from "./BotCapabilitySettings";
 import { pickPermission } from "../threads/permissions";
 
 export function BotPermissionSettings({
-  botId,
-  selectedRule,
   config,
   onChange,
   projectAccess,
   disabled,
-  showHeading = true,
 }: {
-  botId?: string;
-  selectedRule: string;
   config: bots.BotConfiguration;
   onChange: (config: bots.BotConfiguration) => void;
   projectAccess?: ReactNode;
   disabled: boolean;
-  showHeading?: boolean;
 }) {
   const c = useColors();
   const { threadsEnabled } = useAppearance();
@@ -36,7 +29,6 @@ export function BotPermissionSettings({
 
   return (
     <View style={{ gap: 12 }}>
-      {showHeading && <Text style={[styles.heading, { color: c.text }]}>Permissions</Text>}
       <Text style={[styles.meta, { color: c.muted }]}>
         Protected actions and changes to the bot’s model or permissions always ask first.
       </Text>
@@ -53,7 +45,6 @@ export function BotPermissionSettings({
         disabled={disabled}
         onPress={() => setPicker("policy")}
       />
-      {botId && <BotApprovalRules botId={botId} selectedRule={selectedRule} />}
       {threadsEnabled && (
         <>
           <SelectField

@@ -96,7 +96,7 @@ export function Sheet({
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
-  scroll?: boolean;
+  scroll?: boolean | "track-visibility";
   footer?: ReactNode;
   snap?: boolean;
   /** Compact chrome for a sheet of summary rows rather than a form. */

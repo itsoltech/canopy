@@ -1,6 +1,6 @@
 # Tworzenie bota i edycja wyglądu
 
-Status (2026-12-05, kod źródłowy). W webie i na desktopie właściciel od razu widzi nazwę, maskotkę, kształty i kolory. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
+Status (2026-12-05, kod źródłowy). W webie i na desktopie właściciel od razu widzi nazwę, maskotkę, kształty i kolory. Przy tworzeniu i edycji wyglądu kontur maskotki płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
 
 Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
 
@@ -80,7 +80,7 @@ Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edyc
 
 `AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. `MascotFace` renderuje te same ścieżki SVG w podglądzie i `BotAvatar`.
 
-Podgląd używa crossfade ze skalą według przepisu icon swap z `transitions-dev` i istniejących tokenów ruchu. Kolor przechodzi płynnie; wpisanie nazwy powoduje małe podbicie; oczy mrugają co 5,5 s. `prefers-reduced-motion` wyłącza te animacje. Oczy wybierają biały lub ciemny kolor według kontrastu luminancji sRGB, niezależnie od motywu.
+Po wybraniu innego kształtu kontur maskotki i położenie oczu zmieniają się płynnie. Przy domyślnej prędkości trwa to 400 ms. Kolejny wybór w trakcie animacji rozpoczyna przejście od widocznej sylwetki. W spoczynku maskotka delikatnie się kołysze, oddycha i mruga. Animuje się też miniatura wybranego kształtu. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd. Oczy są białe lub ciemne zależnie od kontrastu z kolorem maskotki.
 
 Każda siatka radiowa ma jeden tab stop. Lewo/prawo przechodzi po opcjach, góra/dół odpowiada liczbie widocznych kolumn, Home/End przechodzi do krańców. Enter w nazwie, HEX lub siatce zatwierdza formularz; wewnątrz pickerów zachowuje ich własną obsługę. Suwaki HSV obsługują strzałki, Shift+strzałka, PageUp/PageDown, Home/End oraz przeciąganie. Nie ma natywnych `select`, `color`, `range` ani `radio`.
 

@@ -37,6 +37,7 @@
   const finePointer = new MediaQuery("(pointer: fine)");
   let touched = $state(false);
   let customOpen = $state(false);
+  let selection = $state(0);
   const shapes = mascotShapes.map((s) => ({ ...s, value: s.id }));
   const colors = [...mascotColors, { label: "Custom color", value: "custom" }];
   const selectedColor = $derived(customOpen || !mascotColors.some((c) => c.value === color) ? "custom" : color);
@@ -44,7 +45,7 @@
 
 <div class={["grid min-w-0 gap-4", className]}>
   <div class={["grid min-w-0 items-center gap-3", !creating && "grid-cols-[4rem_minmax(0,1fr)]"]}>
-    <MascotPreview {shape} {color} {name} compact={!creating} />
+    <MascotPreview {shape} {color} {name} {selection} compact={!creating} />
     <Field
       label="Name your bot"
       error={touched || submitted ? nameError(name, existingNames, originalName) : undefined}
@@ -67,13 +68,23 @@
       label="Bot shape"
       options={shapes}
       value={shape}
-      onchange={(v) => (shape = v as MascotShapeId)}
+      onchange={(value) => {
+        shape = value as MascotShapeId;
+        selection++;
+      }}
       {disabled}
       class="grid-cols-5 sm:grid-cols-7"
     >
       {#snippet children(option, selected)}
         <div class={["grid size-10 place-items-center rounded-lg", selected && "ring-2 ring-zinc-950 dark:ring-white"]}>
-          <MascotFace shape={option.id} {color} alive={false} class="size-10" />
+          <MascotFace
+            shape={option.id}
+            {color}
+            alive={selected}
+            playful
+            event={selected ? selection : undefined}
+            class="size-10"
+          />
         </div>
       {/snippet}
     </ChoiceGrid>

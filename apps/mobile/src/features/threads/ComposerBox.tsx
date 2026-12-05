@@ -53,7 +53,7 @@ export interface ComposerBoxProps {
   pending?: readonly ComposerPendingItem[];
   /** Bot chats keep their one-row pill when expanded; long drafts still grow. */
   inline?: boolean;
-  /** An action slot before Send in an inline composer. Keeps the Send button visible. */
+  /** An action alongside Send while the bot is answering. */
   beforeSend?: ReactNode;
   onExpand?: () => void;
   placeholder?: string;
@@ -134,7 +134,7 @@ export function ComposerBox({
           backgroundColor: c.surface,
           borderRadius: inline ? 24 : 16,
           flexDirection: inline ? "row" : "column",
-          alignItems: inline ? "center" : undefined,
+          alignItems: inline ? "flex-end" : undefined,
           borderWidth: 1,
           borderColor: shell ? c.danger : c.line,
           boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
@@ -145,7 +145,7 @@ export function ComposerBox({
             {top}
           </ComposerFold>
         ) : null}
-        {inline && attachment ? <View style={{ paddingLeft: 4, flexShrink: 0 }}>{attachment}</View> : null}
+        {inline && attachment ? <View style={{ padding: 6, flexShrink: 0 }}>{attachment}</View> : null}
 
         <ComposerInput
           text={text}
@@ -172,30 +172,28 @@ export function ComposerBox({
             </ComposerControls>
           </ComposerFold>
         )}
-        {!inline || beforeSend || !empty || running ? (
-          <Animated.View
-            onLayout={(event) => setSendWidth(event.nativeEvent.layout.width)}
-            style={[
-              styles.row,
-              inline
-                ? { padding: 4, paddingLeft: 0, flexShrink: 0 }
-                : [{ position: "absolute", right: 10 }, sendPosition],
-              { gap: 4 },
-            ]}
-          >
-            {beforeSend}
-            <SendButtons
-              alternate={running && !empty ? onAlternate : undefined}
-              primary={primary}
-              onSend={stop ? onStop : onSend}
-              stop={stop}
-              running={running}
-              disabled={stop ? unavailable : disabled}
-              busy={busy}
-              unavailable={unavailable}
-            />
-          </Animated.View>
-        ) : null}
+        <Animated.View
+          onLayout={inline ? undefined : (event) => setSendWidth(event.nativeEvent.layout.width)}
+          style={[
+            styles.row,
+            inline
+              ? { padding: 6, gap: 12, flexShrink: 0 }
+              : [{ position: "absolute", right: 10, gap: 4 }, sendPosition],
+          ]}
+        >
+          {beforeSend}
+          <SendButtons
+            hitSlop={inline ? 6 : undefined}
+            alternate={running && !empty ? onAlternate : undefined}
+            primary={primary}
+            onSend={stop ? onStop : onSend}
+            stop={stop}
+            running={running}
+            disabled={stop ? unavailable : disabled}
+            busy={busy}
+            unavailable={unavailable}
+          />
+        </Animated.View>
       </View>
     </View>
   );

@@ -13,6 +13,7 @@ export const SPLIT_SEND_WIDTH = 124;
  * or queue for the next one (holding it does the other), and the chevron offers both with what each does.
  */
 export function SendButtons({
+  hitSlop,
   alternate,
   primary,
   onSend,
@@ -22,6 +23,7 @@ export function SendButtons({
   busy,
   unavailable,
 }: {
+  hitSlop?: number | undefined;
   alternate?: () => void;
   primary: "steer" | "queue";
   onSend?: () => void;
@@ -46,6 +48,7 @@ export function SendButtons({
       accessibilityRole="button"
       accessibilityLabel={stop ? "Stop the turn" : queue ? "Queue for the next turn" : "Send message"}
       accessibilityState={{ busy: busy && !stop, disabled: unavailable }}
+      hitSlop={hitSlop}
       disabled={unavailable}
       onPress={onSend}
       style={({ pressed }) => ({

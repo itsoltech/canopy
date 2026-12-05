@@ -10,6 +10,8 @@ import { palette } from "@canopy/domain/design/palette";
 
 export interface MascotShape {
   body: string;
+  /** Use the path's first point as its top landmark when interpolating outlines. */
+  morphFromStart?: boolean;
   /** Vertical centre of the eyes for this body. */
   eyeY: number;
 }
@@ -104,6 +106,8 @@ export const mascotShapes = [
   {
     id: "pumpkin",
     label: "Pumpkin",
+    // The base of the hooked stem corresponds to the top of the other bodies.
+    morphFromStart: true,
     body: "M18 10V5q0-2 3-2h3v4h-3v3c14-6 20 20 6 24q-4 2-7 0-3 2-7 0C-1 30 4 4 18 10Z",
     eyeY: 22,
   },

@@ -8,13 +8,17 @@ import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 export function BotFormSection({
   title,
   disabled,
+  detail,
+  initiallyOpen = false,
   children,
 }: {
   title: string;
   disabled: boolean;
+  detail?: string;
+  initiallyOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const c = useColors();
   const type = useTypography();
   const target = useMinimumTouchTarget();
@@ -46,6 +50,11 @@ export function BotFormSection({
         <Text style={[type.body, weightedFont(type.body.fontFamily, "medium"), { flex: 1, color: c.text }]}>
           {title}
         </Text>
+        {detail && !open ? (
+          <Text numberOfLines={1} style={[type.chrome, { flexShrink: 1, maxWidth: "55%", color: c.muted }]}>
+            {detail}
+          </Text>
+        ) : null}
         <Chevron open={open} color={c.icon} />
       </Pressable>
       {reduced ? open && panel : <Expand open={open}>{panel}</Expand>}

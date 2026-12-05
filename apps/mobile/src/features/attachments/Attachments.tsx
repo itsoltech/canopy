@@ -20,9 +20,11 @@ export function AttachButton({
   draft,
   disabled,
   onFindReference,
+  hitSlop,
 }: {
   draft: Draft;
   disabled?: boolean;
+  hitSlop?: number;
   onFindReference?: (() => void) | undefined;
 }) {
   const c = useColors();
@@ -63,6 +65,8 @@ export function AttachButton({
           onFindReference ? "Attach files or add a reference" : draft.imagesOnly ? "Attach images" : "Attach files"
         }
         disabled={disabled || busy}
+        accessibilityState={{ disabled: disabled || busy, busy }}
+        hitSlop={hitSlop}
         onPress={() => void show()}
         style={({ pressed }) => ({
           width: 36,

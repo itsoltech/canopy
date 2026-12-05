@@ -17,10 +17,14 @@ import { useAppActive } from "../../ui/active";
 import { useReducedMotion } from "../../ui/motion";
 import { OverlayParent, ROOT_OVERLAY, screenCovered, overlayNested, subscribeOverlays } from "../../ui/overlay-stack";
 import { useViewportVisibility } from "../../ui/viewport";
+import { MorphingMascot } from "./MorphingMascot";
 import { AnimatedMascot } from "./AnimatedMascot";
 import { MascotEyes, MascotSmile, MascotSclera } from "./MascotEyes";
 
 export interface MascotCues {
+  playful?: boolean | undefined;
+  /** Wall-clock time of a shape pick, shared by the preview and its newly mounted swatch. */
+  selectedAt?: number | undefined;
   state?: MascotState | undefined;
   event?: string | number | undefined;
   reaction?: string | undefined;
@@ -29,6 +33,7 @@ export interface MascotCues {
 interface AvatarOptions extends MascotCues {
   size?: number;
   alive?: boolean;
+  morphShape?: boolean;
 }
 
 export interface MascotDrawing {
@@ -81,8 +86,9 @@ function LiveAvatar({
   name,
   size,
   still,
+  morphShape,
   ...mascot
-}: MascotCues & MascotDrawing & { name: string | undefined; size: number; still: ReactElement }) {
+}: MascotCues & MascotDrawing & { name: string | undefined; size: number; still: ReactElement; morphShape?: boolean }) {
   const device = useDevicePreferences();
   const active = useAppActive();
   const reduced = useReducedMotion();
@@ -93,6 +99,8 @@ function LiveAvatar({
     host === ROOT_OVERLAY ? screenCovered() : overlayNested(host),
   );
 
+  const Drawing = morphShape ? MorphingMascot : AnimatedMascot;
+
   const animate =
     !covered && device.loaded && device.values.animatedMascots === "on" && !reduced && active && viewport.visible;
 
@@ -100,7 +108,7 @@ function LiveAvatar({
     <View ref={viewport.ref} onLayout={viewport.onLayout} collapsable={false} style={{ width: size, height: size }}>
       {animate ? (
         <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityLabel={name}>
-          <AnimatedMascot {...mascot} />
+          <Drawing {...mascot} />
         </Svg>
       ) : (
         still

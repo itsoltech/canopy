@@ -5,6 +5,7 @@ import Animated, {
   useAnimatedProps,
   useFrameCallback,
   useSharedValue,
+  type DerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
 import {
@@ -65,12 +66,18 @@ function Part({
   children,
   fillOpacity,
   strokeOpacity,
+  offsetY,
 }: Pick<PartProps, "fillOpacity" | "strokeOpacity"> & {
   frame: SharedValue<Groups | null>;
+  offsetY?: DerivedValue<number> | undefined;
   name: keyof Groups;
   children: ReactNode;
 }) {
-  const props = useAnimatedProps<PartProps>(() => frame.get()?.[name] ?? {});
+  const props = useAnimatedProps<PartProps>(() => {
+    const part = frame.get()?.[name] ?? {};
+
+    return offsetY ? { ...part, matrix: [1, 0, 0, 1, 0, offsetY.get()] } : part;
+  });
 
   return (
     <AnimatedGroup fillOpacity={fillOpacity} strokeOpacity={strokeOpacity} animatedProps={props}>
@@ -80,7 +87,16 @@ function Part({
 }
 
 /** Runs only while visible. The UI thread moves existing SVG groups without rerendering the chat. */
-export function AnimatedMascot({ state = "idle", event, reaction, ...drawing }: MascotCues & MascotDrawing) {
+export function AnimatedMascot({
+  state = "idle",
+  event,
+  reaction,
+  playful,
+  selectedAt,
+  faceOffset,
+  bodyPath,
+  ...drawing
+}: MascotCues & MascotDrawing & { faceOffset?: DerivedValue<number>; bodyPath?: ReactNode }) {
   const { body, fill, legacy } = drawing;
   const pupils = legacy?.eyes === "round";
   const id = useId();
@@ -96,10 +112,16 @@ export function AnimatedMascot({ state = "idle", event, reaction, ...drawing }: 
         "worklet";
         const character = model.get() ?? createMascotMotion(timestamp);
         const before = previous.get();
-        const cues = { state, event, reaction };
+        const cues = { state, event, reaction, selectedAt };
         const cheer = before ? cheerForChange(before, cues) : undefined;
 
-        if (cheer === true) {
+        // A newly selected swatch can mount a frame after the preview. Both follow the original gesture.
+        const picked = selectedAt !== before?.selectedAt && selectedAt !== undefined;
+        const age = picked ? Math.max(0, Date.now() - selectedAt) : Infinity;
+
+        if (age < timings.cheer.small) {
+          character.cheer = { start: timestamp - age, big: false };
+        } else if (cheer === true) {
           releaseAttention(id);
           character.cheer = { start: timestamp, big: true };
         } else if (cheer === false && !character.cheer?.big && (attentionOwner.get() ?? id) === id) {
@@ -107,14 +129,20 @@ export function AnimatedMascot({ state = "idle", event, reaction, ...drawing }: 
           character.cheer = { start: timestamp, big: false };
         }
 
-        if (!before || before.state !== state || before.event !== event || before.reaction !== reaction)
+        if (
+          !before ||
+          before.state !== state ||
+          before.event !== event ||
+          before.reaction !== reaction ||
+          before.selectedAt !== selectedAt
+        )
           previous.set(cues);
 
         const wasCheering = character.cheer !== undefined;
 
         const pose = advanceMascotMotion(
           character,
-          { state, shape: body, pupils },
+          { state, shape: body, pupils, playful },
           timestamp,
           timeSincePreviousFrame ?? 16,
           timings,
@@ -124,7 +152,7 @@ export function AnimatedMascot({ state = "idle", event, reaction, ...drawing }: 
         model.set(character);
         frame.set(groupsForFrame(pose, body.eyeY));
       },
-      [id, body, pupils, state, event, reaction, frame, model, previous],
+      [id, body, pupils, playful, selectedAt, state, event, reaction, frame, model, previous],
     ),
   );
 
@@ -140,8 +168,8 @@ export function AnimatedMascot({ state = "idle", event, reaction, ...drawing }: 
       </Part>
       <Part frame={frame} name="morph" fillOpacity={1}>
         <Part frame={frame} name="body">
-          {path}
-          <Part frame={frame} name="face" fillOpacity={1} strokeOpacity={1}>
+          {bodyPath ?? path}
+          <Part frame={frame} name="face" offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
             <Part frame={frame} name="lids">
               <MascotSclera {...drawing} />
               <Part frame={frame} name="gaze">

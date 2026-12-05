@@ -3,6 +3,8 @@ import { View, useWindowDimensions } from "react-native";
 
 /** One scroll-driven measurement queue for images and animation loops in the mounted list window. */
 export class Viewport {
+  constructor(readonly measureWithin?: (view: ComponentRef<typeof View>, report: (visible: boolean) => void) => void) {}
+
   #readers = new Set<() => void>();
   #frame: number | undefined;
 
@@ -57,9 +59,19 @@ export function useViewportVisibility() {
     let active = true;
 
     const unregister = viewport.register(() => {
-      ref.current?.measureInWindow((x, y, w, h) => {
-        if (active) setVisible(w > 0 && h > 0 && x < width && x + w > 0 && y < height && y + h > 0);
-      });
+      const view = ref.current;
+
+      if (!view) return;
+
+      const report = (inBounds: boolean) => {
+        if (active) setVisible(inBounds);
+      };
+
+      if (viewport.measureWithin) viewport.measureWithin(view, report);
+      else
+        view.measureInWindow((x, y, w, h) =>
+          report(w > 0 && h > 0 && x < width && x + w > 0 && y < height && y + h > 0),
+        );
     });
 
     return () => {
