@@ -4,7 +4,7 @@ import { bots, MentionKind, ProfileModelsSchema, Provider, ProviderProfileKind }
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import type { ModelInput } from "../../apps/gateway/src/bots/types.ts";
@@ -156,8 +156,8 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     ]);
     expect(lastInput(seen[0]!)).toContain(text);
     expect(lastInput(seen[0]!)).toContain(`"Kropek" (bot_id ${target.id})`);
-    expect(lastInput(seen[0]!)).toContain("> Wątek został zarchiwizowany.\n> Status: interrupted");
-    expect(lastInput(seen[0]!)).toContain(`Comment: ${quotes[0]!.comment}`);
+    const quoteData = lastInput(seen[0]!).split("\n")[1]!;
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.JsonObject)))(quoteData)).toMatchObject(quotes);
     await send(bot.id, "and now?");
     await settled(bot.id);
     expect(seen[1]!.messages[0]!.text).toContain(`bot_id ${target.id}`);

@@ -320,9 +320,15 @@ konfiguracji procesu i sesjom, a prywatne HOME nie zmienia `GROK_AUTH_PATH`.
 Nie kopiujemy pozostałych plików katalogu użytkownika. Proxy przekazuje klucz
 w środowisku zamiast używać loginu plikowego.
 
+### Odpowiedź końcowa
+
+Codex wskazuje wiadomość fazą `final_answer`, Claude przekazuje końcowy wynik SDK, a Grok kończy wiadomość przy `end_turn` w ACP. Gateway zapisuje wybraną odpowiedź w rozmowie i kieruje ją do adresata. Pusty finał pozwala zakończyć turę po cichu. Użycie Stop może zachować tekst przerwanej odpowiedzi. Dla starszego workera bez fazy tekstu gateway wybiera ostatnią ukończoną wypowiedź. Jeśli w takim zapisie brakuje także późniejszego zdarzenia narzędzia, nie da się ustalić, czy po wypowiedzi nastąpiła cicha operacja.
+
 ### Wznowienie sesji
 
-Zdarzenie harnessu `bot_session` podaje dostawcę, tryb (`new`, `resumed` lub `rebuilt`) i przyczynę. Przykładowo `transcript_missing` oznacza utratę zapisu u dostawcy. Treść rozmowy i argumenty narzędzi pozostają poza tym zdarzeniem.
+Każdy adapter dostaje bieżące wejście z metadanymi tury. Gateway określa źródło, adresata odpowiedzi oraz identyfikator i czas wiadomości, gdy są dostępne. W starszej historii pozostają odwołania do plików. Podczas odbudowy model może również otrzymać potwierdzenia operacji. Notatki pamięci i streszczenia przekazania między modelami służą do odnalezienia wcześniejszych ustaleń. Aktualny stan zlecenia bot może sprawdzić w zapisach wykonania.
+
+Zdarzenie harnessu `bot_session` podaje dostawcę, tryb (`new`, `resumed` lub `rebuilt`) i przyczynę. Przykładowo `transcript_missing` oznacza utratę zapisu u dostawcy, a `operation_read` oznacza odbudowę po odczycie potwierdzeń w poprzedniej sesji. Treść rozmowy i argumenty narzędzi pozostają poza tym zdarzeniem.
 
 Claude zapisuje sesję i wznawia ją przez `resume`, Codex przez `thread/resume`,
 Grok przez `session/load`. Identyfikator sesji jest cache'em. Transkrypt
@@ -346,6 +352,8 @@ konta, którego narzędzi bot w sesji nie użył, również pozwala zachować se
 Worker przekazuje modelowi zmiany katalogu oraz włączenie lub wyłączenie dostępu
 do plików i sieci. O dopuszczeniu wywołania nadal rozstrzyga gateway przy każdym
 żądaniu. Cofnięcie dostępu do treści użytej w sesji może wymagać odbudowy.
+
+Worker zapamiętuje odciski potwierdzeń, które rzeczywiście przekazał modelowi przy odbudowie. Pojawienie się nowego potwierdzenia w gatewayu pozwala zachować zgodną sesję. Jeśli któryś z przekazanych wpisów zniknie z dozwolonego zestawu lub zmieni stan, worker odtwarza kontekst (`operation_changed`). Jawny odczyt przez `read_bot_operation` także wymaga odbudowy kolejnej wspólnej tury.
 
 Prywatne notatki, handoff, treść załącznika lub wynik narzędzia pracującego
 w zakresie źródła ograniczają dalsze użycie sesji. Dotyczy to m.in. narzędzi
@@ -678,6 +686,8 @@ fixtures i wygenerowanym kodem. Endpointy inferencji oraz klienci HTTP SDK powod
 błąd CI; generowanie tytułów nie ma wyjątku.
 
 ## Testy
+
+Test `tests/integration/bot-operation-recovery.test.ts` prowadzi rozmowę od prywatnej wiadomości z plikiem przez restart workera i utratę sesji do odczytu potwierdzenia. Po cofnięciu grantu sprawdza wejście adaptera, odpowiedź dostarczoną do testowego Telegrama i liczbę wywołań odbiorcy.
 
 `codex-bot-profile-login.test.ts` sprawdza przez WorkerHost i kontrolowany
 app-server wybór loginu instancji, zwykłą turę i wznowienie bota przy odmowie

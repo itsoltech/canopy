@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
-import { AgentToolCallSchema, Provider } from "@canopy/contracts";
+import { create, fromBinary } from "@bufbuild/protobuf";
+import { AgentToolCallSchema, CommandSchema, Provider } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import { eventually } from "./support/gateway.ts";
@@ -266,6 +266,136 @@ test.each(botTestDatabases)(
     } finally {
       await f.close();
       await telegram.close();
+    }
+  },
+  30_000,
+);
+
+test.each(botTestDatabases)(
+  "[%s] paged operation reads and an offline rebuild reflect a reminder cancellation without rescheduling",
+  async (database) => {
+    const f = await harnessBotsFor(database);
+
+    try {
+      const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
+      await f.send(bot.id, heldInput);
+      const card = await pending(f, bot.id);
+
+      const call = (toolName: string, args: JsonObject) =>
+        f.gw.core.bots.harnessTools.handle(
+          create(AgentToolCallSchema, {
+            callId: crypto.randomUUID(),
+            threadId: bot.id,
+            botId: bot.id,
+            turnId: card.turnId,
+            toolName,
+            argumentsJson: JSON.stringify(args),
+          }),
+          f.workerId,
+        );
+
+      const runAt = new Date(Date.now() + 3_600_000).toISOString();
+      const prompt = "sensitive reminder contents";
+      const ids: string[] = [];
+
+      for (let suffix = 0; suffix < 9; suffix++) {
+        const result = await call("schedule_wakeup", { run_at: runAt, prompt: prompt + suffix });
+        expect(result.isError).toBe(false);
+        ids.push(
+          Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ schedule_id: Schema.String })))(result.resultJson)
+            .schedule_id,
+        );
+      }
+
+      const parseReceipts = Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            operations: Schema.Array(
+              Schema.Struct({ operation_id: Schema.String, outcome: Schema.String, cancelled: Schema.Boolean }),
+            ),
+            page: Schema.Struct({ next_before: Schema.NullOr(Schema.String) }),
+          }),
+        ),
+      );
+
+      const page = async (before?: string) => {
+        const result = await call("read_bot_operation", { turn_id: card.turnId, limit: 5, ...(before && { before }) });
+        expect(result.isError).toBe(false);
+        expect(result.resultJson).not.toContain(prompt);
+
+        return parseReceipts(result.resultJson);
+      };
+
+      const first = await page();
+      const cursor = first.page.next_before;
+
+      if (!cursor) throw new Error("Missing operation cursor");
+      const second = await page(cursor);
+      expect(second.page.next_before).toBeNull();
+      expect([...first.operations, ...second.operations]).toEqual(
+        ids
+          .sort()
+          .reverse()
+          .map((operation_id) => ({ operation_id, outcome: "performed", cancelled: false })),
+      );
+      expect((await call("read_bot_operation", { turn_id: card.turnId, limit: 21 })).isError).toBe(true);
+      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Continue" });
+      await f.settled(bot.id);
+      const oldest = ids.at(-1)!;
+
+      for (const reminderId of ids.slice(0, -1)) await f.gw.api.cancelBotReminder({ botId: bot.id, reminderId });
+      await f.disconnect();
+      const queued = await f.send(bot.id, "Check my reminders");
+
+      const [old] = await eventually(
+        () =>
+          f.query<{ id: string; payload: Uint8Array }>(
+            "SELECT c.id,c.payload FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id WHERE h.turn_id=$1",
+            [queued.turnId],
+          ),
+        (rows) => rows.length === 1,
+      );
+
+      expect(old).toBeDefined();
+      const kind = fromBinary(CommandSchema, old!.payload).kind;
+
+      if (kind.case !== "runBotTurn") throw new Error("Missing bot command");
+
+      const history = Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Array(
+            Schema.Struct({
+              kind: Schema.optionalKey(Schema.String),
+              text: Schema.String,
+            }),
+          ),
+        ),
+      )(kind.value.historyJson);
+
+      const evidence = history.find((entry) => entry.kind === "bot_operations")?.text;
+
+      if (!evidence) throw new Error("Missing recovery evidence");
+
+      const records = Schema.decodeSync(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ operation_id: Schema.String }))),
+      )(evidence);
+
+      expect(records.map((row) => row.operation_id)).toEqual([oldest, ...ids.slice(0, 7)]);
+      await f.gw.api.cancelBotReminder({ botId: bot.id, reminderId: oldest });
+      await f.reconnect();
+      expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+      expect(await f.query("SELECT result->>'errorCode' AS error FROM worker_commands WHERE id=$1", [old!.id])).toEqual(
+        [{ error: "BOT_HISTORY_CHANGED" }],
+      );
+
+      const reminders = await f.query<{ id: string; cancelled: boolean | number }>(
+        "SELECT id,cancelled FROM bot_wakeups WHERE bot_id=$1 ORDER BY id DESC",
+        [bot.id],
+      );
+
+      expect(reminders.map((r) => [r.id, Boolean(r.cancelled)])).toEqual(ids.map((id) => [id, true]));
+    } finally {
+      await f.close();
     }
   },
   30_000,

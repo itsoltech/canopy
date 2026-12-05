@@ -15,7 +15,7 @@ export function activeBotRoutes(sql: SqlClient.SqlClient, owner: string, botId: 
 }
 
 /** DMs use an actual provider conversation in which an enrolled participant contacted this bot. */
-function destinations(sql: SqlClient.SqlClient, owner: string, botId: string) {
+export function messagingDestinations(sql: SqlClient.SqlClient, owner: string, botId: string) {
   const channels = isSqlite(sql)
     ? sql`json_each(r.channel_ids) AS listed`
     : sql`unnest(r.channel_ids) AS listed(value)`;
@@ -44,7 +44,7 @@ export function listMessagingDestinations(sql: SqlClient.SqlClient, owner: strin
         provider: MessengerProvider;
         channel: string;
         direct: boolean;
-      }>`${destinations(sql, owner, turn.bot_id)} SELECT r.account_id,r.account,r.provider,d.channel,d.direct
+      }>`${messagingDestinations(sql, owner, turn.bot_id)} SELECT r.account_id,r.account,r.provider,d.channel,d.direct
           FROM destinations d JOIN routes r ON r.id=d.route_id ORDER BY r.account,r.account_id,d.channel`.pipe(
         Effect.map((rows) => rows.map((row) => ({ ...row, direct: Boolean(row.direct) }))),
       );
@@ -63,7 +63,7 @@ export function postRevision(
   return Effect.gen(function* () {
     yield* requireMessagingTurn(sql, owner, turn);
 
-    const [target] = yield* sql<{ revision: string }>`${destinations(sql, owner, turn.bot_id)}
+    const [target] = yield* sql<{ revision: string }>`${messagingDestinations(sql, owner, turn.bot_id)}
       SELECT CAST(r.revision AS TEXT) AS revision FROM destinations d JOIN routes r ON r.id=d.route_id
       WHERE r.account_id=${accountId} AND r.provider=${provider} AND d.channel=${channel} LIMIT 1`;
 

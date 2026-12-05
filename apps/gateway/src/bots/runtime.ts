@@ -213,6 +213,7 @@ export class BotsRuntime {
 
         const reply = await this.#reply(turn.bot_id, {
           ...input,
+          ...(conversation && { conversation }),
           // A snapshot: model implementations may keep their input, and the loop appends to its own list.
           messages: [...messages],
           instructions: [

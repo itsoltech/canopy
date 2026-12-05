@@ -1,3 +1,5 @@
+import { operationRecoveryText } from "./store-operations.ts";
+import { operationHistoryKey } from "./operation-history.ts";
 import { uuidSet, rowLock, jsonObjectFunction, databaseNow } from "./storage.ts";
 import type { RunBotTurn } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -76,11 +78,17 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
       ? (yield* sql`SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND ${sharedBotTurn(sql)}`).length > 0
       : !turn.conversation_id || (yield* activeChannelTurn(sql, turn.id));
 
+    const operationKey =
+      valid && input.configurationKey.includes("/operations/")
+        ? operationHistoryKey(yield* operationRecoveryText(sql, turn.owner, turn))
+        : "";
+
     if (
       valid &&
       (!input.sharedSession ||
         ((yield* currentFiles(sql, turn, input)) &&
-          input.configurationKey === `${turn.id}/${yield* botConversationAccessKey(sql, turn.owner, turn.bot_id)}`)) &&
+          input.configurationKey ===
+            `${turn.id}/${yield* botConversationAccessKey(sql, turn.owner, turn.bot_id)}${operationKey}`)) &&
       (!cursor || sharedHistoryCursor(yield* sharedHistoryReferences(sql, turn), turn.id).parentCursor === cursor)
     )
       return true;

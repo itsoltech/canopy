@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-05, kod źródłowy). Rutyny rozróżniają oczekiwanie na zgodę, przyjęcie żądania, wykonanie, odmowę, błąd i niepotwierdzony wynik.
+Status (2026-12-05, kod źródłowy). Bot może sprawdzić, co stało się z wcześniejszą wysyłką lub zleceniem po odbudowie sesji. Rutyny rozróżniają oczekiwanie na zgodę, przyjęcie żądania, wykonanie, odmowę, błąd i niepotwierdzony wynik. [Historia i potwierdzenia](#odczyt-historii-przez-bota)
 
 Status (2026-12-05, kod źródłowy). W webie, na desktopie i telefonie formularz tworzenia bota pokazuje podgląd maskotki, nazwę, kształty i kolory. Przy dostępnym modelu wystarczy wpisać nazwę i zatwierdzić. Profil grupuje rutyny, wyzwalacze i przypomnienia. [Kreator](bots-wizard.md) · [Panel rozmowy](#panel-rozmowy)
 
@@ -1206,6 +1206,12 @@ dostępu do projektu bot zleca wątkowi, a wynik odczytuje przez `read_thread`,
 jeśli ma do niego dostęp. Przyjęcie wiadomości przez wątek potwierdza jej
 dostarczenie do kolejki lub aktywnej tury. Dostępność raportu określa osobne pole
 wyniku `send_message`.
+
+### Potwierdzenia operacji
+
+Kiedy bot wraca do pytania o wcześniejszą operację, może użyć `read_bot_operation` z jej `operation_id`. Może też podać `turn_id` i przejrzeć dostępne wyniki tej tury stronami. Pole `page.next_before` jest kursorem następnej strony. Gateway uwzględnia aktualny dostęp do rozmowy, konektora lub delegowanego wątku oraz granicę historii po resecie. Do odbudowy wybiera ograniczoną liczbę wyników, z pierwszeństwem dla otwartych działań.
+
+Potwierdzenie podaje identyfikatory, źródło, czas obserwacji i ostatni ustalony stan. Przy delegacji przyjęcie zlecenia, stan pracy i przekazanie raportu to osobne zdarzenia. Konektor może potwierdzić przyjęcie żądania przez `structuredContent.status = "accepted"`. Jeśli zapis się urwał lub jego wynik nie pozwala ustalić skutku, bot powinien sprawdzić stan u odbiorcy przed ponowną wysyłką. Odczyt historii sam nie uruchamia operacji.
 
 ## Szkice i załączniki w rozmowie
 

@@ -19,12 +19,7 @@ const size = (entry: HistoryEntry) => JSON.stringify(entry).length;
  * The newest messages that fit, and a marked note for the omitted ones. The current input (the last user
  * message and everything after it) is always kept whole; the current user message is sent separately.
  */
-export function budgetedHistory(messages: readonly ModelMessage[]): HistoryEntry[] {
-  const inputAt = Math.max(
-    0,
-    messages.findLastIndex((m) => m.role === "user"),
-  );
-
+export function budgetedHistory(messages: readonly ModelMessage[], inputAt: number): HistoryEntry[] {
   const current = messages.slice(inputAt);
   const budget = DEFAULT_CONTEXT_WINDOW_TOKENS * HISTORY_SHARE * CHARS_PER_TOKEN;
   let used = current.reduce((sum, m) => sum + size(m), 0) + (messages[inputAt]?.text.length ?? 0);

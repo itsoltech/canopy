@@ -81,9 +81,10 @@ describe.skipIf(!dockerAvailable)("bot context on the harness runtime", () => {
     expect(prompt).not.toContain(omitted);
     expect(answer).toContain(transcript.messages.find((m) => m.text === sent[0])!.id);
     const messageId = transcript.messages.find((m) => m.text === current)!.id;
-    expect(input).toStartWith(`Owner message ID: ${messageId}\n\n${current}\n\n`);
+    expect(input).toContain(`"message_id":"${messageId}"`);
+    expect(input).toContain(`\n\nMessage:\n${current}\n\n`);
     // The default window is 128k tokens; half of it at three characters per token.
-    expect(prompt.length).toBeLessThan(192_000 + 300);
+    expect(prompt.length).toBeLessThan(192_000 + 800);
 
     expect(transcript.messages.slice(0, -1).map((m) => m.text)).toEqual([
       ...sent.flatMap((text) => [text, "FIXTURE_OK"]),

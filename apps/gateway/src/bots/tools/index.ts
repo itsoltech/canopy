@@ -21,12 +21,15 @@ import { proposeCanopyTheme } from "./theme-proposal.ts";
 import { proposePlugin } from "./plugin-proposal.ts";
 import { readConversationHistoryTool } from "./conversation-history.ts";
 
+import { readBotOperationTool } from "./read-operation.ts";
+
 const skills = createSkillTools();
 export const skillToolAvailable = skills.available;
 
 /** Grouped in the model's catalogue; a single allowlisted descriptor owns dispatch and status. */
 export const areaTools = [
   readConversationHistoryTool,
+  readBotOperationTool,
   ...attachmentTools,
   ...workspaceTools,
   ...outgoingFileTools,

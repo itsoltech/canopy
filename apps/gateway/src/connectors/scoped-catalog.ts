@@ -22,6 +22,7 @@ export async function scopedConnectorCatalog(
   const rows = await service.run((s) => s.list(user, scope));
   const tools: ConnectorTool[] = [];
   const repositoryRevisions = new Map<string, string>();
+  const accountRevisions = new Map(rows.map((row) => [row.id, String(row.revision)]));
 
   const workerId = "workerId" in scope ? scope.workerId : undefined;
 
@@ -63,5 +64,5 @@ export async function scopedConnectorCatalog(
   }
 
   // A bounded prompt; account catalog pages are separately capped at 256.
-  return { tools: tools.slice(0, 256), repositoryRevisions };
+  return { tools: tools.slice(0, 256), accountRevisions, repositoryRevisions };
 }

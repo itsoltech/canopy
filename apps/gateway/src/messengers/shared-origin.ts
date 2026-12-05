@@ -75,7 +75,7 @@ function delegationCalls(sql: SqlClient.SqlClient) {
 }
 
 /** A bot_turns alias t, including historical turns. The caller scopes the bot and fences live actions separately. */
-export function sharedBotTurn(sql: SqlClient.SqlClient) {
+export function sharedBotTurn(sql: SqlClient.SqlClient, delegationAccess?: Statement.Fragment) {
   // SQLite must resolve the callback's call ID before looking up its parent. Reversing
   // those joins walks the bot's historical turns and reruns the correlated origin query.
   const parentJoin = isSqlite(sql) ? sql`CROSS JOIN` : sql`JOIN`;
@@ -95,7 +95,7 @@ export function sharedBotTurn(sql: SqlClient.SqlClient) {
           AND parent.conversation_id IS NOT DISTINCT FROM child.conversation_id
           AND parent.slack_context_epoch IS NOT DISTINCT FROM child.slack_context_epoch
           AND ${ordinaryTurn(sql, sql`parent`)}
-      WHERE child.hops>0
+      WHERE child.hops>0 ${delegationAccess ? sql`AND ${delegationAccess}` : sql``}
     ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql, true)}
       AND NOT EXISTS (SELECT 1 FROM sources step JOIN bot_turns callback ON callback.id=step.id
         WHERE callback.conversation_id IS NOT NULL AND ${withdrawnChannelInput(sql, sql`callback`)})) END)`;

@@ -5,6 +5,7 @@ import type { JsonObject, JsonValue } from "@canopy/domain";
 export function fakeConnector(
   options: {
     call?: (name: string, args: JsonValue) => JsonValue;
+    toolResult?: JsonObject;
     accountId?: string;
     clientMetadata?: { clientId: string; redirect: string };
     tokenMetadata?: () => JsonObject;
@@ -206,6 +207,8 @@ export function fakeConnector(
 
       if (body.method === "tools/call") {
         calls.push({ name: body.params!.name, args: body.params!.arguments });
+
+        if (options.toolResult) return Response.json({ jsonrpc: "2.0", id: body.id, result: options.toolResult });
 
         if (options.call)
           return Response.json({

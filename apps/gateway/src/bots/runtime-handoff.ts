@@ -23,14 +23,14 @@ export async function runHandoff(
   let reason = "";
 
   try {
-    const messages = turn.checkpoint.length ? turn.checkpoint : await runtime.run((s) => s.history(turn));
-    const saved = messages.at(-1)?.role === "assistant" ? messages.at(-1) : undefined;
+    const saved = turn.checkpoint.at(-1);
 
-    if (saved) {
+    if (saved?.role === "assistant") {
       if (saved.calls?.length || !saved.text.trim()) throw new Error("invalid handoff response");
       note = saved.text;
     } else {
       if (remaining <= 0) throw new Error("handoff deadline exceeded");
+      const messages = await runtime.run((s) => s.history(turn));
       const context = await runtime.run((s) => s.handoffContext(turn));
 
       const timezone =
@@ -59,7 +59,8 @@ export async function runHandoff(
           {
             configuration: config,
             turn,
-            instructions: `You are ${config.name}, a conversational assistant inside Canopy. ${time}\n${config.instructions}\n\n${HANDOFF_PROMPT}\n\n${context}`,
+            instructions: `You are ${config.name}, a conversational assistant inside Canopy. ${time}\n${config.instructions}\n\n${HANDOFF_PROMPT}`,
+            memoryContext: context,
             messages,
             tools: [],
             signal: abort.signal,

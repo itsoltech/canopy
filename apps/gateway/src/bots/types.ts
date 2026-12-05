@@ -1,6 +1,7 @@
 import type { JsonValue as ProtoJson } from "@bufbuild/protobuf";
 import type { bots } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import type { ConversationContext } from "../messengers/types.ts";
 import type { BotConversationAccess } from "./conversation-access-key.ts";
 import type { PreparedAttachment } from "../attachments/prepare.ts";
 import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
@@ -14,6 +15,8 @@ export interface ToolSpec {
   parameters: JsonObject;
   source: "platform" | "mcp";
   serverId?: string;
+  /** Account binding at admission, used to authorize later operation reads. */
+  connectorAccessRevision?: string;
   /** Native GitHub approvals are bound to the grant and account revisions offered to the bot. */
   repositoryAccessRevision?: string;
   serverName?: string;
@@ -31,6 +34,13 @@ export interface ToolCall {
 export interface ModelMessage {
   role: "user" | "assistant" | "tool";
   text: string;
+  attachmentNotice?: string;
+  sourceFiles?: readonly {
+    message_id: string;
+    attachment_id?: string;
+    status: "attached" | "unavailable";
+    reason?: "files_disabled";
+  }[];
   attachments?: readonly import("../store/attachments.ts").StoredAttachment[];
   messageId?: string;
   ownerMessage?: boolean;
@@ -66,11 +76,13 @@ export interface ModelReply {
 export interface ModelInput {
   turn?: BotTurn;
   memoryContext?: string;
+  handoffContext?: string;
   slackContextKey?: string;
   isolatedInput?: boolean;
   sharedConversation?: boolean;
   historyGeneration?: string;
   conversationAccess?: BotConversationAccess;
+  conversation?: ConversationContext;
   sourceScopedContext?: boolean;
   configuration: bots.BotConfiguration;
   instructions: string;
@@ -110,6 +122,7 @@ export interface BotRow {
 }
 
 export interface BotTurn {
+  created_at?: Date | string;
   reaction_input?: boolean;
   client_request_id: string;
   /** Null for the private owner conversation; external history is scoped to this UUID. */

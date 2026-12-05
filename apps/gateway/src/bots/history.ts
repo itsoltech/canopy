@@ -11,6 +11,7 @@ import type { BotTurn, ModelMessage } from "./types.ts";
 
 type HistoryRow = Pick<MessageRow, "mentions" | "quotes" | "attachments" | "created_at" | "sender_id" | "reactions"> & {
   message_id: string | null;
+  turn_order: string;
   owner_message: boolean;
   model_text: string;
 };
@@ -46,13 +47,17 @@ function scopedBotHistory(
       Effect.map((rows): ModelMessage[] => [
         ...rows.map((r): ModelMessage => ({
           role: r.sender_id === turn.bot_id ? "assistant" : "user",
+          turnId: r.turn_order,
+          source: { provider: "canopy", sender: r.message_id ? r.sender_id : "reaction" },
           text: modelInput(r.model_text, storedMentions(r.mentions), r.quotes),
           ...(r.owner_message && r.reactions.length > 0 && { botReactions: r.reactions }),
           ...(r.message_id && { messageId: r.message_id, attachments: r.attachments }),
           ...(includeOwnerMessageIds && r.owner_message && { ownerMessage: true }),
           createdAt: new Date(r.created_at).toISOString(),
         })),
-        ...(turn.routine_id || turn.handoff_configuration ? [{ role: "user" as const, text: turn.input }] : []),
+        ...(turn.routine_id || turn.handoff_configuration
+          ? [{ role: "user" as const, text: turn.input, turnId: turn.id }]
+          : []),
       ]),
     );
 }
@@ -75,7 +80,7 @@ export function botHistory(
       if (useShared) {
         const messages = yield* sharedBotHistory(sql, turn, includeOwnerMessageIds);
 
-        if (turn.handoff_configuration) messages.push({ role: "user", text: turn.input });
+        if (turn.handoff_configuration) messages.push({ role: "user", text: turn.input, turnId: turn.id });
         else if (!messages.some((message) => message.turnId === turn.id && message.role === "user"))
           return yield* Effect.fail(new Invalid("Bot conversation input is unavailable"));
 

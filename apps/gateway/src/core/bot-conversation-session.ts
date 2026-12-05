@@ -57,6 +57,7 @@ export function botConversationSession(
   input: ModelInput,
   turn: BotTurn,
   conversation: ConversationContext | undefined,
+  operationKey = "",
 ) {
   const { configuration } = input;
 
@@ -118,7 +119,7 @@ export function botConversationSession(
   return {
     // Older workers don't know about a shared native transcript. Their source-scoped session
     // must rebuild on every turn, including when a source becomes unavailable between turns.
-    configurationKey: `${turn.id}/${access?.key}`,
+    configurationKey: `${turn.id}/${access?.key}${operationKey}`,
     sharedSession: {
       configurationKey,
       ...sharedHistoryCursor(input.messages, turn.id),

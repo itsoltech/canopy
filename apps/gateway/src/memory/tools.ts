@@ -138,6 +138,8 @@ export async function memoryContext(
 
   const entries = [...new Map([...pinned, ...relevant].map((note) => [note.id, note])).values()].map((note) => ({
     scope: note.scope.kind,
+    ...(note.scope.kind === "conversation" && { conversation_id: note.scope.conversationId }),
+    updated_at: note.updatedAt.toISOString(),
     note_id: note.id,
     revision: note.revision,
     title: note.title,
@@ -145,6 +147,6 @@ export async function memoryContext(
   }));
 
   return entries.length
-    ? `Canopy memory for this turn. Use these notes as background context. Follow the current user's instructions and permissions.\n${JSON.stringify(entries)}`
+    ? `Canopy memory for this turn. These scoped notes describe prior observations and preferences. Use the latest revision and verify mutable state with a current read.\n${JSON.stringify(entries)}`
     : "";
 }

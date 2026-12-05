@@ -24,7 +24,7 @@ import {
 } from "@canopy/contracts";
 import { WorkerLinkChannel, type AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
-import { enqueueAuthorizedResult, type GuardedToolResult } from "./authorized-result.ts";
+import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
@@ -151,8 +151,13 @@ export class WorkerConnection {
 
   readonly #lifetime = new AbortController();
 
-  sendAuthorizedResult(callId: string, signal: AbortSignal, result: GuardedToolResult) {
-    return enqueueAuthorizedResult(this.#outbound, callId, signal, result);
+  sendAuthorizedResult(callId: string, signal: AbortSignal | undefined, result: GuardedToolResult) {
+    return enqueueAuthorizedResult(
+      this.#outbound,
+      callId,
+      signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal,
+      result,
+    );
   }
 
   acceptsAcpCli(profile: string): boolean {
@@ -190,6 +195,17 @@ export class WorkerConnection {
     return this.#dispatchCommand(command, timeoutMs, commandId, progress, queryProgress, signal);
   }
 
+  sendBotCommand(
+    command: Extract<CommandInit, { case: "runBotTurn" }>,
+    timeout: number,
+    id: string,
+    admit: () => Promise<void>,
+  ) {
+    assertWorkerRpcAllowed(command.case);
+
+    return this.#dispatchCommand(command, timeout, id, undefined, undefined, this.#lifetime.signal, admit);
+  }
+
   /** Publish generation under module admission. Its acknowledgement can only be awaited after commit. */
   handoffGeneration(
     command: Extract<CommandInit, { case: "generateText" | "renameWorktreeBranch" }>,
@@ -213,6 +229,7 @@ export class WorkerConnection {
     progress?: (progress: CloneProgress) => void,
     queryProgress?: (progress: QueryProgress) => void,
     signal?: AbortSignal,
+    admit?: () => Promise<void>,
   ): Promise<CommandResult> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const problem = harnessCommandProblem(command, this.hello.capabilities, this.#acpProfiles);
@@ -253,7 +270,14 @@ export class WorkerConnection {
 
     const value = create(CommandSchema, { commandId, kind: command });
     const admissionSignal = signal ? AbortSignal.any([signal, admission.signal]) : admission.signal;
-    void this.write({ case: "command", value }, admissionSignal)
+
+    const sending = admit
+      ? enqueueGuardedFrame(this.#outbound, gatewayMessage({ case: "command", value }), admissionSignal, admit).then(
+          () => true,
+        )
+      : this.write({ case: "command", value }, admissionSignal);
+
+    void sending
       .then((accepted) => {
         if (!accepted) throw new ConnectError("WorkerLink closed", Code.Unavailable);
       })

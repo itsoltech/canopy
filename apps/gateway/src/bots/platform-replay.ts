@@ -12,6 +12,7 @@ export async function replayBotPlatform(host: BotPlatformHost, turn: BotTurn, ca
   if (
     call.tool.source === "platform" &&
     (call.tool.name === "read_conversation_history" ||
+      call.tool.name === "read_bot_operation" ||
       (call.tool.name === BOT_READ_ATTACHMENT_TOOL && readBotAttachmentResult(call.result)))
   )
     return botPlatform(host, turn, call);
