@@ -11,7 +11,7 @@
   import { formatLocalDateTime } from "#lib/shared/format.ts";
   import { fullDateLabel } from "../chat-timeline.ts";
   import { contextMenu } from "../context-menu.ts";
-  import { mentionRanges, structuredMentionRanges } from "../mentions.ts";
+  import { structuredMentionRanges } from "../mentions.ts";
   import { retainStreamWidth } from "../stream-width.ts";
   import { messengerPreview, type ChatMessageView, type ParticipantView } from "@canopy/domain/bot-chat";
   import ActionItems from "./ActionItems.svelte";
@@ -29,9 +29,8 @@
   import { useRemembered } from "#lib/shared/ui/memory.ts";
 
   /**
-   * One message in a run. Bots write markdown (safe renderer) on soft grey, other bots named in it become
-   * chips in their colour; your messages are plain text on the dark neutral (light in dark mode), on the
-   * right. The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
+   * One message in a run. Bots write markdown on soft grey. Your messages are plain text on the right,
+   * on a dark background (light in dark mode). The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
    * the sender's name above the first (groups and watched chats). Actions (reply, copy, …) appear beside
    * the bubble on hover or focus; on touch screens a long press opens them as a menu. Slack, Telegram and
    * Discord messages are folded to one line until opened, so they don't crowd the conversation.
@@ -65,7 +64,7 @@
     showName?: boolean;
     /** Name of the author of the quoted message. */
     replyToName?: string | undefined;
-    /** Bots whose names become chips in the text. */
+    /** Directory for resolving stored bot mention ids. */
     bots?: readonly ParticipantView[];
     conversationId?: string;
     /** Selected reactions when this message supports the owner's reaction action. */
@@ -114,29 +113,16 @@
 
   const sentAt = $derived(message.delivery ? undefined : message.at);
 
-  const mentions = $derived(
-    (mine
-      ? [
-          ...structuredMentionRanges(message.text, message.mentions ?? [], bots).map((r) => ({
-            ...r,
-            connector: undefined,
-          })),
-          ...(message.mentions ?? [])
-            .filter((m) => m.kind === MentionKind.CONNECTOR && m.start < m.end && m.end <= message.text.length)
-            .map((m) => ({ start: m.start, end: m.end, connector: m, bot: undefined })),
-        ]
-      : mentionRanges(
-          message.text,
-          bots.filter((b) => b.id !== message.senderId),
-        ).map((r) => ({ ...r, connector: undefined }))
-    )
-      .map((m) => ({ ...m, quote: undefined }))
-      .sort((a, b) => a.start - b.start),
-  );
-
   const inline = $derived(
     [
-      ...mentions,
+      ...structuredMentionRanges(message.text, message.mentions ?? [], bots).map((range) => ({
+        ...range,
+        connector: undefined,
+        quote: undefined,
+      })),
+      ...(message.mentions ?? [])
+        .filter((m) => m.kind === MentionKind.CONNECTOR && m.start < m.end && m.end <= message.text.length)
+        .map((m) => ({ start: m.start, end: m.end, connector: m, bot: undefined, quote: undefined })),
       ...(message.quotes ?? []).flatMap((quote) =>
         quote.start !== undefined && quote.end !== undefined
           ? [{ start: quote.start, end: quote.end, quote, connector: undefined, bot: undefined }]

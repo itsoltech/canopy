@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-05, kod źródłowy). W panelu **Bots** w web i Desktop możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+Status (2026-12-05, kod źródłowy). W panelu **Bots** w web i Desktop możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
 
@@ -2567,9 +2567,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   aby ponowne parsowanie markdown nie powodowało zwężania. Limit nadal reaguje na zmianę
   szerokości okna. Po zakończeniu odpowiedź dopasowuje się do treści; miejsce na akcje jest zarezerwowane.
   Akapity i listy markdown mają limit 78ch, tabele i kod korzystają z całej szerokości dymka.
-  Twoje wiadomości pozostają po prawej, do 36rem. Inne boty wymienione z nazwy w tekście są
-  chipami z awatarem w ich kolorze (`BotChip`, `mentions.ts`). W Twoich wiadomościach chipy
-  wynikają ze strukturalnych ID i zakresów, nie ze zgadywania nazwy. `CitationChip` pokazuje
+  Twoje wiadomości pozostają po prawej, do 36rem. Dymek pokazuje nazwę bota z awatarem
+  tylko w zakresie zapisanej wzmianki, a bota rozpoznaje po jej ID. Nazwa wpisana
+  w zwykłym tekście, także w odpowiedzi bota, zachowuje formatowanie autora. `CitationChip` pokazuje
   cytaty w tekście. W Twoich wiadomościach etykieta, ikona i obrys fokusu używają
   koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
   a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
