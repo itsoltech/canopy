@@ -2,7 +2,7 @@ import { error, json } from "@sveltejs/kit";
 import type { Client } from "@connectrpc/connect";
 import { FileResolution, type ui } from "@canopy/contracts";
 import { attachmentRange, videoType } from "@canopy/domain";
-import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
+import { isExactThreadFilePath, THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
 import { fileDisposition } from "./files.ts";
 
 type FileApi = Pick<Client<typeof ui.GatewayService>, "readThreadFile">;
@@ -52,6 +52,7 @@ export async function threadFileStream(api: FileApi, target: Target, request: Re
   const video = mode === "video";
   const limit = video ? VIDEO_HEADER_BYTES : THREAD_FILE_DOWNLOAD_CHUNK_BYTES;
   const first = await api.readThreadFile({ ...target, downloadRange: { maxBytes: limit } }, options);
+  const resumePath = isExactThreadFilePath(target.path) ? target.path : first.path;
 
   if (first.resolution === FileResolution.AMBIGUOUS || first.searchIncomplete)
     error(409, "Canopy could not choose one file. Use the full path.");
@@ -132,7 +133,7 @@ export async function threadFileStream(api: FileApi, target: Target, request: Re
                   const chunk = await api.readThreadFile(
                     {
                       threadId: target.threadId,
-                      path: first.path,
+                      path: resumePath,
                       downloadRange: { offset: BigInt(offset), expectedRevision: revision, maxBytes },
                     },
                     options,

@@ -1,5 +1,7 @@
 import { CommandError } from "../runtime/host-types.ts";
 
+export type FileOpenMode = "read" | "write" | "delete";
+
 export interface MutationStat {
   /** The object's identity on its volume; stays the same while its content changes. */
   readonly id: string;

@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-05, kod źródłowy). Agenci dostają instrukcję podawania zweryfikowanych
+ścieżek do utworzonych plików. Linki `./` otwierają dokładny plik w podglądzie
+wątku w webie, Desktopie, iOS i Androidzie. [Pliki wątku](#pliki-wątku)
+
 Status (2026-12-05, kod źródłowy). Kompozytor web i desktop wskazuje komputer,
 na którym brakuje pamięci, zapowiada automatyczny start oczekujących tur
 i umożliwia anulowanie startu czekającego na wysłanie. [Kolejka](#kolejka)
@@ -4351,6 +4355,23 @@ zachowują własne viewery.
 rozszerzenia; sama nazwa bez folderu musi mieć znane rozszerzenie (także obrazu). Wspólny parser
 `@canopy/domain/file-references` obsługuje web i mobile. Kontekst
 ustawia `provideThreadDirectory`, więc działa tylko w wątku; poza nim ścieżki zostają zwykłym kodem.
+
+W odpowiedzi z gotowym plikiem agent sprawdza jego istnienie i podaje link
+Markdown z pełną ścieżką względem katalogu wątku, np.
+`[report.sql](./output/report.sql)` lub `[report.sql](./report.sql)` dla pliku
+w korzeniu. Ścieżka `./` może wskazywać plik bez rozszerzenia i przyjmuje
+zakodowane spacje, np. `./output/sample%20report.sql`. Takie odnośniki zawsze
+otwierają podgląd Canopy. Nie korzystają z podpowiedzi ani wyszukiwania po nazwie.
+Jeśli plik zniknie, podgląd zgłosi brak. Jeśli agent nie potwierdzi jednoznacznego
+pliku, nie podaje linku.
+
+Dostęp do linku wymaga uprawnień do wątku oraz aktualnego gatewaya i osiągalnego
+workera obsługującego dokładne ścieżki. Odczyt używa bieżącego katalogu wątku.
+Po przełączeniu worktree, przeniesieniu lub usunięciu pliku wynik może się zmienić.
+Link nie jest trwałą kopią ani adresem do wklejenia w komunikatorze. Jeśli
+podgląd jest niedostępny, agent może podać zweryfikowaną ścieżkę względną
+razem z kontekstem projektu lub worktree, o ile wolno ją ujawnić odbiorcy.
+W komunikatorze obowiązuje [dostarczenie załącznika przez bota](bots.md#połączenie-z-wątkami).
 
 Zaznaczenie i kopiowanie zachowują widoczny tekst linków, wzmianek i chipów załączników.
 **Cite** zachowuje także ścieżki plików. Zwykłe kliknięcie lub Enter otwiera plik;

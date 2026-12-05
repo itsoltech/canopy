@@ -9,6 +9,7 @@
   import { fileName, type FilePosition } from "@canopy/domain/file-references";
   import type { WorkspaceFileTarget } from "@canopy/domain/workspace-file";
   import { workspaceVideoUrl } from "./api.ts";
+  import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 
   /**
    * A read file, read-only: Markdown rendered, everything else highlighted by its extension with line numbers
@@ -36,15 +37,18 @@
     position?: FilePosition | undefined;
     target: WorkspaceFileTarget;
   } = $props();
+
+  const mediaPath = $derived(
+    isExactThreadFilePath(target.path) ? target.path : file?.path || file?.relativePath || target.path,
+  );
 </script>
 
 {#if !file || (video && loading)}
   {#if loading}<p role="status" class="p-4 text-sm text-muted">Opening the file…</p>{/if}
 {:else if video}
-  {@const path = file.path || file.relativePath || target.path}
-  {@const src = workspaceVideoUrl(target.threadId, path, target.itemId)}
+  {@const src = workspaceVideoUrl(target.threadId, mediaPath, target.itemId)}
   {#key `${src}:${file.modifiedMs}:${file.size}:${file.sha256}`}
-    <VideoPlayer {src} label={fileName(path)} placement="workspace" />
+    <VideoPlayer {src} label={fileName(mediaPath)} placement="workspace" />
   {/key}
 {:else if file.truncated && file.binary}
   <p class="p-4 text-sm text-muted">This file exceeds the 2 MB preview limit. Open it on the thread’s computer.</p>
@@ -65,7 +69,7 @@
   >
     <WorkspaceMarkdown
       {text}
-      path={file.path || file.relativePath || target.path}
+      path={mediaPath}
       loadImage={async (path) => workspaceImageUrl(target.threadId, path, target.itemId ?? "")}
     />
   </div>

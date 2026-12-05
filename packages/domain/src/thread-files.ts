@@ -2,6 +2,23 @@ import { FileResolution } from "@canopy/contracts";
 
 export const THREAD_FILE_DOWNLOAD_CHUNK_BYTES = 1024 * 1024;
 
+/** An explicit link to one file under the thread's current working directory. */
+export const isExactThreadFilePath = (path: string): boolean => path.startsWith("./");
+
+export function validExactThreadFilePath(path: string): boolean {
+  return (
+    isExactThreadFilePath(path) &&
+    path.length <= 4096 &&
+    !/[\\:#<>|?*"\p{Cc}\p{Bidi_Control}]/u.test(path) &&
+    path
+      .slice(2)
+      .split("/")
+      .every(
+        (part) => part.trim() === part && part !== "" && part !== "." && part !== ".." && part.toLowerCase() !== ".git",
+      )
+  );
+}
+
 /** An absolute path on any worker OS: POSIX `/…`, `~`, a Windows drive `C:\…` / `C:/…` or a UNC `\\…`. */
 export const isAbsoluteFilePath = (path: string): boolean =>
   path.startsWith("/") ||

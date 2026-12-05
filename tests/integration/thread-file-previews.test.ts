@@ -15,7 +15,9 @@ import sharp from "sharp";
 import { create, toJson } from "@bufbuild/protobuf";
 import { FileResolution, ItemSchema, ItemStatus, type ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { THREAD_FILE_DOWNLOAD_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_EXACT_FILE_PATH_CAPABILITY, THREAD_FILE_DOWNLOAD_CAPABILITY } from "@canopy/domain/release/protocol";
+import { fileLinkHrefOf } from "@canopy/domain/file-references";
+import { isToken, lexMarkdown } from "@canopy/domain/markdown";
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -105,7 +107,12 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     mkdirSync(data);
     home = await worktreeFixture(data, {
       role: "desktop",
-      capabilities: ["thread_files_v1", "thread_file_preview_v1", THREAD_FILE_DOWNLOAD_CAPABILITY],
+      capabilities: [
+        "thread_files_v1",
+        "thread_file_preview_v1",
+        THREAD_FILE_DOWNLOAD_CAPABILITY,
+        THREAD_EXACT_FILE_PATH_CAPABILITY,
+      ],
     });
     thread = await home.tree();
     mkdirSync(join(thread.cwd, "public"));
@@ -183,6 +190,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       [caller.api, q(), q(source)],
     ] as const) {
       expect(text(await api.readThreadFile({ threadId, itemId, path: "hint.txt" }))).toBe("preferred");
+      expect(text(await api.readThreadFile({ threadId, itemId, path: "./hint.txt" }))).toBe("root");
     }
 
     const fallback = await caller.api.readThreadFile({ threadId: q(), itemId: q(foreign), path: "hint.txt" });
@@ -192,6 +200,40 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     const absoluteSource = await turnItems(thread.id, ["Open `absolute.txt`", `cat ${absolute}`]);
     const hinted = await caller.api.readThreadFile({ threadId: q(), itemId: q(absoluteSource), path: "absolute.txt" });
     expect(text(hinted)).toBe("absolute hint");
+  });
+
+  test("an exact generated-file link on a linked computer opens and downloads only the named worktree path", async () => {
+    put("public/sample report.sql", "nested");
+    const [paragraph] = lexMarkdown("Open [the report](./sample%20report.sql).");
+
+    const link =
+      paragraph && isToken(paragraph, "paragraph") && paragraph.tokens.find((token) => isToken(token, "link"));
+
+    const path = link ? fileLinkHrefOf(link.href) : undefined;
+
+    expect(path).toBe("./sample report.sql");
+
+    const target = { threadId: q(), path: path || "" };
+    const missing = await caller.api.readThreadFile(target);
+    expect(missing.resolution).toBe(FileResolution.NOT_FOUND);
+    expect(missing.searchedPaths).toEqual(["sample report.sql"]);
+    expect(missing.content).toHaveLength(0);
+
+    const output = put("sample report.sql", "root file");
+    expect(text(await caller.api.readThreadFile(target))).toBe("root file");
+    const first = await caller.api.readThreadFile({ ...target, downloadRange: { maxBytes: 4 } });
+    expect(text(first)).toBe("root");
+
+    const rest = await caller.api.readThreadFile({
+      ...target,
+      downloadRange: { offset: 4n, expectedRevision: first.downloadChunk?.revision ?? "" },
+    });
+
+    expect(text(rest)).toBe(" file");
+    expect(rest.downloadChunk?.revision).toBe(first.downloadChunk?.revision);
+
+    unlinkSync(output);
+    expect((await caller.api.readThreadFile(target)).resolution).toBe(FileResolution.NOT_FOUND);
   });
 
   test("fresh gitignore-aware lookup sees new files and distinguishes absence from disappearance", async () => {
@@ -412,7 +454,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       [home.gw.api, privateThread],
       [caller.api, q(privateThread)],
     ] as const) {
-      for (const path of ["private.txt", outside]) {
+      for (const path of ["private.txt", "./private.txt", outside]) {
         const error = await failure(api.readThreadFile({ threadId, path }));
         expect(error).toContain("Thread unavailable");
         expect(error).not.toContain("private bytes");
@@ -449,6 +491,13 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
           sha256: "",
         });
         expect(text(file)).toBe(readFileSync(target, "utf8"));
+      }
+
+      for (const path of ["./escape.txt", "./escape-dir/outside.txt"]) {
+        expect(await failure(api.readThreadFile({ threadId, path }))).toContain("outside the thread's folders");
+        expect(await failure(api.readThreadFile({ threadId, path, downloadRange: {} }))).toContain(
+          "outside the thread's folders",
+        );
       }
     }
   });
@@ -650,7 +699,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     );
 
     try {
-      expect(await failure(caller.api.readThreadFile({ threadId: q(), path: "README.md" }))).toContain("offline");
+      expect(await failure(caller.api.readThreadFile({ threadId: q(), path: "./README.md" }))).toContain("offline");
     } finally {
       await home.connect();
     }

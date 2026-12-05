@@ -44,7 +44,7 @@ export function botToolGuidance(
       "Use list_attachments to find the ID of an accessible file. Use that ID with a delivery tool that accepts attachments.",
     conversation?.delivery === "reply" &&
       names.has("send_attachment") &&
-      "When replying to the source chat, use send_attachment with its attachment_id or workspace path. Finish the turn to deliver queued files. You can send a file with no accompanying text.",
+      "When replying to the source chat, use send_attachment with its attachment_id or conversation workspace path. Finish the turn to deliver queued files. You can send a file with no accompanying text. A Canopy thread file link or filename in a delegated report does not deliver the file. If you need the file itself, ask the delegated thread to send the verified file through message_delegating_bot, and attach it only if the source chat is allowed to receive it. If delivery is unavailable, explain that without sharing worker paths.",
     conversation &&
       names.has("message_user") &&
       "Use message_user when you need to send the owner a private message in Canopy.",
@@ -82,6 +82,8 @@ export function delegationPrompt(turn: Pick<BotTurn, "conversation_id">, task: s
   if (!turn.conversation_id || !task.trim()) return task;
 
   return `This task comes from an external chat conversation managed by Canopy Messages. The delegating bot receives the final answer for this delegated turn and handles delivery to the requested destination. If the bot needs a question or update while you continue working, use message_delegating_bot when available. In later turns without automatic reporting, use the tool to explicitly message the bot. Ordinary commentary stays in the thread. After sending, report only new information. Route updates through the delegating bot so participants receive one reply.
+
+For a file requested in the external conversation, send the verified workspace file to the delegating bot with message_delegating_bot and attachment_paths when the intended recipient is authorized and this tool is available. The bot handles delivery to the authorized destination. If you cannot attach it, tell the bot what prevented delivery. Keep internal paths private, since Canopy thread file links require access to this thread.
 
 ${task}`;
 }

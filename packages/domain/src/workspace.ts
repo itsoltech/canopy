@@ -1,6 +1,7 @@
 import { AgentTool, type ui } from "@canopy/contracts";
 import { threadCheckoutKey } from "./git-heads.ts";
 import { fileLocation } from "./file-references.ts";
+import { isExactThreadFilePath } from "./thread-files.ts";
 import { restoreWorkspace, workspaceMetadata } from "./workspace-storage.ts";
 import {
   WorkspaceFile,
@@ -94,14 +95,15 @@ export class Workspace {
   open(target: WorkspaceFileTarget): void {
     const location = fileLocation(target.path);
     const next = { ...target, ...location };
+    const exact = isExactThreadFilePath(next.path);
 
     const existing = this.files.find(
       (tab) =>
         !tab.document.rootChanged &&
         tab.document.target.threadId === target.threadId &&
-        (tab.document.path === next.path ||
-          tab.document.target.path === next.path ||
-          tab.document.file?.relativePath === next.path),
+        tab.document.exactPath === exact &&
+        (tab.document.target.path === next.path ||
+          (!exact && (tab.document.path === next.path || tab.document.file?.relativePath === next.path))),
     );
 
     if (existing) {
@@ -198,6 +200,8 @@ export class Workspace {
         !other.document.rootChanged &&
         !tab.document.rootChanged &&
         other.document.target.threadId === tab.document.target.threadId &&
+        !other.document.exactPath &&
+        !tab.document.exactPath &&
         other.document.path === tab.document.path,
     );
 

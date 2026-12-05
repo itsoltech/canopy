@@ -2,7 +2,7 @@ import { accessSync, constants } from "node:fs";
 import { isAbsolute } from "node:path";
 import { isWithin } from "../git/worktrees.ts";
 import { CommandError } from "../runtime/host-types.ts";
-import { fileChanged, type FileMutation } from "./file-mutation.ts";
+import { fileChanged, type FileMutation, type FileOpenMode } from "./file-mutation.ts";
 import { openUnixMutation } from "./file-mutation-unix.ts";
 import { openWindowsMutation } from "./file-mutation-windows.ts";
 
@@ -13,10 +13,10 @@ import { openWindowsMutation } from "./file-mutation-windows.ts";
  * `writing: false` opens the file for the delete. Other platforms and any redirect, hard link or special file
  * are refused instead of falling back to a pathname.
  */
-export function openFileMutation(path: string, writing: boolean, roots: readonly string[]): FileMutation {
+export function openFileMutation(path: string, mode: FileOpenMode, roots: readonly string[]): FileMutation {
   if (!isAbsolute(path) || !roots.some((root) => isWithin(root, path))) throw fileChanged();
 
-  if (writing) {
+  if (mode === "write") {
     // Only chooses the error message; the open below is what decides.
     try {
       accessSync(path, constants.W_OK);
@@ -29,7 +29,7 @@ export function openFileMutation(path: string, writing: boolean, roots: readonly
     }
   }
 
-  if (process.platform === "win32") return openWindowsMutation(path, writing);
+  if (process.platform === "win32") return openWindowsMutation(path, mode);
 
-  return openUnixMutation(path, writing);
+  return openUnixMutation(path, mode === "write");
 }

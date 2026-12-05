@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-05, kod źródłowy). Instrukcje dla wątku delegowanego
+z komunikatora wskazują przekazanie zweryfikowanego pliku botowi, jeśli
+rozmowa źródłowa może go otrzymać. [Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-04, kod źródłowy). W czacie botów w webie i na desktopie przyciski
 załączania i wysyłania są wyśrodkowane w pionie przy jednej linii tekstu.
 [Kompozytor](#7-ui-czatu)
