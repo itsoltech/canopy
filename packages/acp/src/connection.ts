@@ -8,7 +8,7 @@ import { isWireObject, isCount, isList, isText } from "./wire.ts";
 interface Pending {
   resolve(value: WireValue | undefined): void;
   reject(error: Error): void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /** One owned CLI process. NDJSON duplex requests stay independent of slow client callbacks. */
@@ -76,13 +76,17 @@ export abstract class AcpConnection {
     method: string,
     params: WireObject,
     read: (value: WireValue | undefined) => T,
-    timeoutMs = this.options.requestTimeoutMs ?? 30_000,
+    timeoutMs: number | null = this.options.requestTimeoutMs ?? 30_000,
   ): Promise<T> {
     if (this.#closed) return Promise.reject(this.#closed);
     const id = this.#nextId++;
 
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => this.fail(new AcpError(`ACP ${method} timed out`)), timeoutMs);
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => this.fail(new AcpError(`ACP ${method} timed out`)), timeoutMs);
+
       this.#pending.set(id, {
         resolve(value) {
           try {
@@ -92,7 +96,7 @@ export abstract class AcpConnection {
           }
         },
         reject,
-        timer,
+        ...(timer && { timer }),
       });
       void this.#send({ id, method, params }).catch((error: Error) => this.fail(error));
     });
@@ -139,7 +143,7 @@ export abstract class AcpConnection {
     this.onClose(error);
 
     for (const p of this.#pending.values()) {
-      clearTimeout(p.timer);
+      if (p.timer) clearTimeout(p.timer);
       p.reject(error);
     }
 
@@ -230,7 +234,8 @@ export abstract class AcpConnection {
     const error = message["error"];
     const cause = error ? this.remoteError(error) : undefined;
     this.#pending.delete(id);
-    clearTimeout(pending.timer);
+
+    if (pending.timer) clearTimeout(pending.timer);
 
     if (cause) pending.reject(cause);
     else pending.resolve(message["result"]);

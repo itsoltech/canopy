@@ -5,7 +5,7 @@ import { object, string } from "./wire.ts";
 /** A prompt submission and foreground work settle independently, in either wire order. */
 export class V2Prompt extends EventStream {
   readonly tools = new Map<string, ToolCall>();
-  readonly #deadline: ReturnType<typeof setTimeout>;
+  readonly #deadline: ReturnType<typeof setTimeout> | undefined;
   #accepted: "current" | "early-preview" | undefined;
   #active = false;
   #idle: WireObject | undefined;
@@ -13,12 +13,14 @@ export class V2Prompt extends EventStream {
   constructor(
     limit: number,
     fail: (error: Error) => void,
-    timeoutMs: number,
+    timeoutMs: number | undefined,
     readonly remoteError: (error: WireValue) => Error,
   ) {
     super(limit, fail);
-    // The JSON-RPC timeout stops at acceptance. Keep the original turn deadline through idle.
-    this.#deadline = setTimeout(() => fail(new AcpError("ACP session/prompt timed out waiting for idle")), timeoutMs);
+
+    // When an explicit turn deadline is set, keep it armed past acceptance through idle.
+    if (timeoutMs !== undefined)
+      this.#deadline = setTimeout(() => fail(new AcpError("ACP session/prompt timed out waiting for idle")), timeoutMs);
   }
 
   /** The idle transition can precede the prompt response. Subsequent session activity belongs to other work. */
@@ -89,7 +91,7 @@ export class V2Prompt extends EventStream {
   }
 
   override end(error?: Error): void {
-    clearTimeout(this.#deadline);
+    if (this.#deadline) clearTimeout(this.#deadline);
     super.end(error);
   }
 }

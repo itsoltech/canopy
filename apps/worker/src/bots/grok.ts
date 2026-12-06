@@ -1,4 +1,3 @@
-import { roomQuestionTimeout } from "./room-session.ts";
 import { recordBotSession } from "./session-notice.ts";
 import { AcpClient, AcpError, type SessionUpdate } from "@canopy/acp";
 import type { JsonValue } from "@canopy/domain";
@@ -58,11 +57,8 @@ export async function runGrokBot(ctx: BotHarnessContext): Promise<void> {
     },
   });
 
-  const questionWait = roomQuestionTimeout(input);
-
   const client = new AcpClient({
     ...launch.options,
-    ...(questionWait && { promptTimeoutMs: questionWait }),
     // Every CLI permission is denied. Canopy MCP approvals are enforced independently in the gateway.
     callbacks: { requestPermission: async () => ({ outcome: { outcome: "cancelled" } }) },
   });

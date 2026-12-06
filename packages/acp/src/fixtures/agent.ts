@@ -113,5 +113,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id: promptId, result: { stopReason: "end_turn" } });
   } else if (m.method === "session/cancel" && !ignoreCancel)
     send({ id: promptId, result: { stopReason: "cancelled" } });
+  else if (m.method === "_fixture/hang") continue;
   else if (m.id) send({ id: m.id, result: {} });
 }
