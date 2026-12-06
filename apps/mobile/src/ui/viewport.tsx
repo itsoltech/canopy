@@ -1,12 +1,16 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { View, useWindowDimensions } from "react-native";
 
+const REFRESH_THROTTLE_MS = 120;
+
 /** One scroll-driven measurement queue for images and animation loops in the mounted list window. */
 export class Viewport {
   constructor(readonly measureWithin?: (view: ComponentRef<typeof View>, report: (visible: boolean) => void) => void) {}
 
   #readers = new Set<() => void>();
   #frame: number | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #lastRun = 0;
 
   register(read: () => void) {
     this.#readers.add(read);
@@ -15,20 +19,44 @@ export class Viewport {
     return () => {
       this.#readers.delete(read);
 
-      if (!this.#readers.size && this.#frame !== undefined) {
-        cancelAnimationFrame(this.#frame);
-        this.#frame = undefined;
+      if (!this.#readers.size) {
+        if (this.#frame !== undefined) {
+          cancelAnimationFrame(this.#frame);
+          this.#frame = undefined;
+        }
+
+        if (this.#timer !== undefined) {
+          clearTimeout(this.#timer);
+          this.#timer = undefined;
+        }
       }
     };
   }
 
-  refresh = () => {
+  #scheduleFrame() {
     if (this.#frame !== undefined || !this.#readers.size) return;
     this.#frame = requestAnimationFrame(() => {
       this.#frame = undefined;
+      this.#lastRun = Date.now();
 
       for (const read of this.#readers) read();
     });
+  }
+
+  refresh = () => {
+    if (this.#frame !== undefined || this.#timer !== undefined || !this.#readers.size) return;
+    const elapsed = Date.now() - this.#lastRun;
+
+    if (elapsed >= REFRESH_THROTTLE_MS) {
+      this.#scheduleFrame();
+
+      return;
+    }
+
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.#scheduleFrame();
+    }, REFRESH_THROTTLE_MS - elapsed);
   };
 }
 
@@ -47,7 +75,7 @@ export function VisibilityScope({ visible, children }: { visible: boolean; child
 }
 
 /** Outside a timeline, mounted controls are eligible immediately. No continuous JS/rAF loop. */
-export function useViewportVisibility() {
+export function useViewportVisibility(enabled = true) {
   const viewport = useContext(ViewportContext);
   const disclosed = useVisibility();
   const ref = useRef<ComponentRef<typeof View>>(null);
@@ -55,7 +83,7 @@ export function useViewportVisibility() {
   const [visible, setVisible] = useState(!viewport);
 
   useEffect(() => {
-    if (!viewport || !disclosed) return;
+    if (!enabled || !viewport || !disclosed) return;
     let active = true;
 
     const unregister = viewport.register(() => {
@@ -78,7 +106,11 @@ export function useViewportVisibility() {
       active = false;
       unregister();
     };
-  }, [viewport, height, width, disclosed]);
+  }, [enabled, viewport, height, width, disclosed]);
 
-  return { ref, visible: disclosed && (!viewport || visible), onLayout: disclosed ? viewport?.refresh : undefined };
+  return {
+    ref,
+    visible: disclosed && (!enabled || !viewport || visible),
+    onLayout: enabled && disclosed ? viewport?.refresh : undefined,
+  };
 }

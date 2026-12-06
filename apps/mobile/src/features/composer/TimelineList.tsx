@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement, type Ref } from "react";
+import { useCallback, type ComponentType, type ReactElement, type Ref } from "react";
 import { Platform, FlatList, View, type FlatListProps, type ScrollViewProps } from "react-native";
 import {
   KeyboardChatScrollView,
@@ -21,6 +21,15 @@ import { IOSChatScrollView } from "./IOSChatScrollView";
 import { keyboardLift, useKeyboardFrame } from "../../ui/KeyboardWindow";
 
 const android = Platform.OS === "android";
+
+// Reanimated's convenience FlatList replaces CellRendererComponent. Hoist the base wrapper to module scope so
+// threads can measure actual cells without creating a new component class on every timeline mount.
+const BaseAnimatedFlatList = Animated.createAnimatedComponent(FlatList);
+
+function animatedTimelineList<Item>() {
+  // SAFETY: Animated.createAnimatedComponent(FlatList) preserves FlatList's generic Item parameter at runtime.
+  return BaseAnimatedFlatList as ComponentType<AnimatedProps<FlatListProps<Item>> & { ref?: Ref<FlatList<Item>> }>;
+}
 
 /** Keep the newest row beside the composer throughout IME motion. Both use the current keyboard frame. */
 function AndroidThreadReserve({ bottom, composerInset }: { bottom: number; composerInset: SharedValue<number> }) {
@@ -73,9 +82,7 @@ export function TimelineList<Item>({
   const insets = useContentStyleInsets();
   // Android inverts the scroller on both axes. Cells flip back, but their container padding still swaps sides.
   const mirrorPadding = android && props.inverted;
-  // Reanimated's convenience FlatList replaces CellRendererComponent. Use its base wrapper so the
-  // thread can measure actual cells, while keeping the component identity stable for this list's lifetime.
-  const [AnimatedTimelineList] = useState(() => Animated.createAnimatedComponent(FlatList<Item>));
+  const AnimatedTimelineList = animatedTimelineList<Item>();
   const manualAnchor = useManualFeedAnchor();
   // Android also shifts its first visible row when an inverted list prepends entries. Let the tapped
   // header own that scroll until expansion settles; ordinary arrivals still use native anchoring.
@@ -100,6 +107,10 @@ export function TimelineList<Item>({
   return (
     <ImageViewportContext.Provider value={viewport}>
       <AnimatedTimelineList
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        updateCellsBatchingPeriod={32}
         {...props}
         ListHeaderComponent={
           android ? (

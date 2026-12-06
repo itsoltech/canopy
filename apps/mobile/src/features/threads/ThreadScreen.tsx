@@ -3,6 +3,7 @@ import { BackHandler, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ConversationSkeleton } from "../../ui/Skeleton";
 import { Redirect } from "expo-router";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
@@ -232,26 +233,26 @@ function useThreadComposer(state: ThreadState) {
   };
 }
 
-export function ThreadScreen({ id }: { id: string }) {
-  const state = useThreadState(id);
-  const { viewLoaded } = useDevicePreferences();
+function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
   const { warming } = useOverview();
   const { workspace: store } = useSession();
   const workspace = useSyncExternalStore(store.subscribe, () => store.view(id));
   useSyncExternalStore(store.subscribe, () => workspace.active);
+
   useEffect(() => {
-    if (state.thread) store.bindCheckout(workspace, state.thread);
-  }, [store, workspace, state.thread]);
-  const fileTab = workspace.currentFile;
-  const activeTab = workspace.current;
+    if (thread) store.bindCheckout(workspace, thread);
+  }, [store, workspace, thread]);
+
   useEffect(() => {
     warming?.yieldToNavigation();
   }, [warming, workspace.active]);
+
   useEffect(() => {
     store.touch(workspace);
 
     return () => workspace.currentFile?.document.cancel();
   }, [store, workspace]);
+
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (workspace.active === "thread") return false;
@@ -262,6 +263,16 @@ export function ThreadScreen({ id }: { id: string }) {
 
     return () => subscription.remove();
   }, [workspace]);
+
+  return workspace;
+}
+
+export function ThreadScreen({ id }: { id: string }) {
+  const state = useThreadState(id);
+  const { viewLoaded } = useDevicePreferences();
+  const workspace = useThreadWorkspace(id, state.thread);
+  const fileTab = workspace.currentFile;
+  const activeTab = workspace.current;
   const composer = useThreadComposer(state);
 
   const [sheet, setSheet] = useState<"goal" | "side" | "files" | "preview" | null>(null);
@@ -276,6 +287,7 @@ export function ThreadScreen({ id }: { id: string }) {
   return (
     <WorkspaceContext.Provider value={workspace}>
       <ChatScreenFrame
+        blurContent={false}
         header={
           <>
             <ThreadHeader
@@ -325,7 +337,9 @@ export function ThreadScreen({ id }: { id: string }) {
           >
             <VisibilityScope visible={!activeTab}>
               <DropZone draft={state.dropDraft} disabled={blocked || state.home.away}>
-                {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
+                <ChatBlurTarget>
+                  {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
+                </ChatBlurTarget>
                 <ThreadComposerDock
                   id={id}
                   draft={state.draft}
@@ -340,10 +354,19 @@ export function ThreadScreen({ id }: { id: string }) {
             </VisibilityScope>
           </View>
           {fileTab && (
-            <WorkspaceFile key={`${id}:${fileTab.id}`} view={workspace} tab={fileTab} removed={state.worktreeRemoved} />
+            <ChatBlurTarget>
+              <WorkspaceFile
+                key={`${id}:${fileTab.id}`}
+                view={workspace}
+                tab={fileTab}
+                removed={state.worktreeRemoved}
+              />
+            </ChatBlurTarget>
           )}
           {activeTab?.kind === "module" && (
-            <WorkspaceModule key={`${id}:${activeTab.id}`} state={state} target={activeTab} />
+            <ChatBlurTarget>
+              <WorkspaceModule key={`${id}:${activeTab.id}`} state={state} target={activeTab} />
+            </ChatBlurTarget>
           )}
         </ChatKeyboard>
         <ThreadSheets state={state} sheet={sheet} onClose={() => setSheet(null)} />

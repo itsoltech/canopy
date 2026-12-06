@@ -61,6 +61,10 @@ export function LicenseList() {
       data={shown}
       keyExtractor={licenseKey}
       renderItem={renderItem}
+      initialNumToRender={20}
+      maxToRenderPerBatch={15}
+      windowSize={5}
+      updateCellsBatchingPeriod={32}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustContentInsets={false}
       scrollIndicatorInsets={insets}

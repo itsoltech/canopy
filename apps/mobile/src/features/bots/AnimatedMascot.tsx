@@ -14,12 +14,16 @@ import {
   createMascotMotion,
   mascotMatrices,
   mascotTimings,
+  type MascotState,
 } from "@canopy/ui/mascot-expression";
 import { scheduleOnUI } from "react-native-worklets";
 import type { MascotCues, MascotDrawing } from "./BotAvatar";
 import { HappyEyes, MascotEyes, MascotSclera, MascotSmile } from "./MascotEyes";
 
 const timings = mascotTimings();
+
+// Calm idle breathing is a ±0.5 px 4-second wave; updating every 100 ms keeps it smooth while cutting SVG redraws ~85%.
+const IDLE_BREATH_INTERVAL_MS = 100;
 
 // A message can reach several avatars at once. Only one plays the small attention cue.
 const attentionOwner = makeMutable<string | null>(null);
@@ -36,6 +40,64 @@ interface PartProps {
   matrix?: number[];
   fillOpacity?: number;
   strokeOpacity?: number;
+}
+
+function sameMatrix(a: number[] | undefined, b: number[] | undefined) {
+  "worklet";
+
+  if (a === b) return true;
+
+  if (!a || !b || a.length !== b.length) return false;
+
+  for (let i = 0; i < a.length; i++) {
+    if (Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > 1e-4) return false;
+  }
+
+  return true;
+}
+
+function samePart(prev: PartProps, next: PartProps) {
+  "worklet";
+
+  if (prev.fillOpacity !== next.fillOpacity || prev.strokeOpacity !== next.strokeOpacity) return false;
+
+  // Skip matrix updates for fully transparent parts so hidden loader dots and joy eyes never trigger SVG redraws.
+  if (next.fillOpacity === 0 || next.strokeOpacity === 0) return true;
+
+  return sameMatrix(prev.matrix, next.matrix);
+}
+
+function setPart(slot: SharedValue<PartProps>, next: PartProps) {
+  "worklet";
+
+  if (!samePart(slot.get(), next)) slot.set(next);
+}
+
+function isCalmIdle(
+  character: ReturnType<typeof createMascotMotion>,
+  state: MascotState,
+  playful: boolean | undefined,
+  timestamp: number,
+) {
+  "worklet";
+
+  if ((state !== "idle" && state !== "done") || playful || character.cheer) return false;
+
+  if (character.blinkStart !== 0 || timestamp >= character.blinkAt) return false;
+
+  if (timestamp < character.glanceUntil || timestamp >= character.glanceAt) return false;
+
+  if (Math.abs(character.gaze.x) >= 0.005 || Math.abs(character.gaze.y) >= 0.005) return false;
+  const { mix } = character;
+
+  return (
+    mix.dots === 0 &&
+    mix.velocity === 0 &&
+    mix.happy < 0.002 &&
+    mix.sad < 0.002 &&
+    mix.typing < 0.002 &&
+    mix.waiting < 0.002
+  );
 }
 
 function groupsForFrame({ pose, gaze, blink }: ReturnType<typeof advanceMascotMotion>, eyeY: number) {
@@ -58,25 +120,21 @@ function groupsForFrame({ pose, gaze, blink }: ReturnType<typeof advanceMascotMo
   };
 }
 
-type Groups = ReturnType<typeof groupsForFrame>;
-
 function Part({
-  frame,
-  name,
+  part,
   children,
   fillOpacity,
   strokeOpacity,
   offsetY,
 }: Pick<PartProps, "fillOpacity" | "strokeOpacity"> & {
-  frame: SharedValue<Groups | null>;
+  part: SharedValue<PartProps>;
   offsetY?: DerivedValue<number> | undefined;
-  name: keyof Groups;
   children: ReactNode;
 }) {
   const props = useAnimatedProps<PartProps>(() => {
-    const part = frame.get()?.[name] ?? {};
+    const current = part.get();
 
-    return offsetY ? { ...part, matrix: [1, 0, 0, 1, 0, offsetY.get()] } : part;
+    return offsetY ? { ...current, matrix: [1, 0, 0, 1, 0, offsetY.get()] } : current;
   });
 
   return (
@@ -84,6 +142,33 @@ function Part({
       {children}
     </AnimatedGroup>
   );
+}
+
+function useMascotParts() {
+  const left = useSharedValue<PartProps>({ fillOpacity: 0 });
+  const right = useSharedValue<PartProps>({ fillOpacity: 0 });
+  const morph = useSharedValue<PartProps>({ fillOpacity: 1 });
+  const body = useSharedValue<PartProps>({});
+  const face = useSharedValue<PartProps>({ fillOpacity: 1, strokeOpacity: 1 });
+  const lids = useSharedValue<PartProps>({});
+  const gaze = useSharedValue<PartProps>({});
+  const joy = useSharedValue<PartProps>({ strokeOpacity: 0 });
+
+  return { left, right, morph, body, face, lids, gaze, joy };
+}
+
+type MascotParts = ReturnType<typeof useMascotParts>;
+
+function applyParts(parts: MascotParts, next: ReturnType<typeof groupsForFrame>) {
+  "worklet";
+  setPart(parts.left, next.left);
+  setPart(parts.right, next.right);
+  setPart(parts.morph, next.morph);
+  setPart(parts.body, next.body);
+  setPart(parts.face, next.face);
+  setPart(parts.lids, next.lids);
+  setPart(parts.gaze, next.gaze);
+  setPart(parts.joy, next.joy);
 }
 
 /** Runs only while visible. The UI thread moves existing SVG groups without rerendering the chat. */
@@ -100,9 +185,10 @@ export function AnimatedMascot({
   const { body, fill, legacy } = drawing;
   const pupils = legacy?.eyes === "round";
   const id = useId();
-  const frame = useSharedValue<Groups | null>(null);
+  const parts = useMascotParts();
   const model = useSharedValue<ReturnType<typeof createMascotMotion> | null>(null);
   const previous = useSharedValue<MascotCues | null>(null);
+  const lastEmit = useSharedValue(-Infinity);
 
   useEffect(() => () => scheduleOnUI(releaseAttention, id), [id]);
 
@@ -129,14 +215,23 @@ export function AnimatedMascot({
           character.cheer = { start: timestamp, big: false };
         }
 
-        if (
+        const cueChanged =
           !before ||
           before.state !== state ||
           before.event !== event ||
           before.reaction !== reaction ||
-          before.selectedAt !== selectedAt
-        )
-          previous.set(cues);
+          before.selectedAt !== selectedAt;
+
+        if (cueChanged) previous.set(cues);
+
+        if (
+          !cueChanged &&
+          lastEmit.get() > -Infinity &&
+          isCalmIdle(character, state, playful, timestamp) &&
+          timestamp - lastEmit.get() < IDLE_BREATH_INTERVAL_MS
+        ) {
+          return;
+        }
 
         const wasCheering = character.cheer !== undefined;
 
@@ -150,9 +245,10 @@ export function AnimatedMascot({
 
         if (wasCheering && !character.cheer) releaseAttention(id);
         model.set(character);
-        frame.set(groupsForFrame(pose, body.eyeY));
+        lastEmit.set(timestamp);
+        applyParts(parts, groupsForFrame(pose, body.eyeY));
       },
-      [id, body, pupils, playful, selectedAt, state, event, reaction, frame, model, previous],
+      [id, body, pupils, playful, selectedAt, state, event, reaction, parts, model, previous, lastEmit],
     ),
   );
 
@@ -160,23 +256,23 @@ export function AnimatedMascot({
 
   return (
     <>
-      <Part frame={frame} name="left" fillOpacity={0}>
+      <Part part={parts.left} fillOpacity={0}>
         {path}
       </Part>
-      <Part frame={frame} name="right" fillOpacity={0}>
+      <Part part={parts.right} fillOpacity={0}>
         {path}
       </Part>
-      <Part frame={frame} name="morph" fillOpacity={1}>
-        <Part frame={frame} name="body">
+      <Part part={parts.morph} fillOpacity={1}>
+        <Part part={parts.body}>
           {bodyPath ?? path}
-          <Part frame={frame} name="face" offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
-            <Part frame={frame} name="lids">
+          <Part part={parts.face} offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
+            <Part part={parts.lids}>
               <MascotSclera {...drawing} />
-              <Part frame={frame} name="gaze">
+              <Part part={parts.gaze}>
                 <MascotEyes {...drawing} />
               </Part>
             </Part>
-            <Part frame={frame} name="joy" strokeOpacity={0}>
+            <Part part={parts.joy} strokeOpacity={0}>
               <HappyEyes {...drawing} />
             </Part>
             <MascotSmile {...drawing} />

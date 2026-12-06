@@ -1,16 +1,15 @@
-import { useEffect, type ComponentProps } from "react";
-import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, type ComponentProps } from "react";
+import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import Animated, {
   interpolate,
   measure,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
-  useFrameCallback,
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import type { AnchoredSurface } from "./AnchoredSurface";
 import { useKeyboardFrame } from "./KeyboardWindow";
 import { useAppActive } from "./active";
@@ -35,23 +34,27 @@ function sameBox(a: Box, b: Box) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-/** Measure in the portal's own native window, including a moving keyboard, split pane or sheet. */
+/** Measure in the portal's own native window on layout, keyboard, and transition changes without idle vsync polling. */
 function useMorphBounds(
-  { content: { anchor, maxHeight }, host, insets }: SurfaceProps,
+  { content: { anchor, anchorLayout, maxHeight }, host, hostLayout, insets }: SurfaceProps,
   panelWidth: number,
   coverAnchor: boolean,
+  open: boolean,
+  progress: SharedValue<number>,
 ) {
   const start = useSharedValue(empty);
   const viewport = useSharedValue({ width: 0, height: 0 });
   const bodyHeight = useSharedValue(0);
   const keyboard = useKeyboardFrame();
   const active = useAppActive();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
-  const frames = useFrameCallback(() => {
+  const measureOnce = useCallback(() => {
+    "worklet";
     const frame = measure(host);
     const pill = measure(anchor);
 
-    if (!frame || !pill) return;
+    if (!frame || !pill) return false;
     const next = { x: pill.pageX - frame.pageX, y: pill.pageY - frame.pageY, width: pill.width, height: pill.height };
 
     if (!sameBox(next, start.get())) start.set(next);
@@ -59,13 +62,37 @@ function useMorphBounds(
 
     if (previous.width !== frame.width || previous.height !== frame.height)
       viewport.set({ width: frame.width, height: frame.height });
-  }, false);
+
+    return pill.width > 0 && frame.width > 0 && frame.height > 0;
+  }, [host, anchor, start, viewport]);
+
+  const syncWithRetry = useCallback(
+    (retries: number) => {
+      "worklet";
+
+      if (measureOnce() || retries <= 0) return;
+      requestAnimationFrame(() => syncWithRetry(retries - 1));
+    },
+    [measureOnce],
+  );
+
+  useAnimatedReaction(
+    () => {
+      if (!active) return null;
+      const t = progress.get();
+
+      return [keyboard.height.get(), anchorLayout.get(), hostLayout?.get() ?? 0, t > 0 && t < 1 ? t : -1];
+    },
+    (inputs) => {
+      if (!inputs) return;
+      measureOnce();
+    },
+  );
 
   useEffect(() => {
-    frames.setActive(active);
-
-    return () => frames.setActive(false);
-  }, [active, frames]);
+    if (!active) return;
+    scheduleOnUI(syncWithRetry, 8);
+  }, [active, open, syncWithRetry, windowWidth, windowHeight, insets]);
 
   const end = useDerivedValue(() => {
     const origin = start.get();
@@ -114,7 +141,7 @@ export function AnchoredMorphSurface({
 }) {
   const c = useColors();
   const { content } = props;
-  const { start, end, bodyHeight } = useMorphBounds(props, width, coverAnchor);
+  const { start, end, bodyHeight } = useMorphBounds(props, width, coverAnchor, open, progress);
   const reduced = useReducedMotion();
 
   useAnimatedReaction(

@@ -7,7 +7,6 @@ import type { bots, ui } from "@canopy/contracts";
 import { compareConversations } from "@canopy/domain/bot-chat";
 import { useViewportScroll } from "../../ui/useViewportScroll";
 import { ViewportContext } from "../../ui/viewport";
-import { useMotion } from "../../ui/motion";
 import { useArrivals } from "../../ui/MotionViews";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { Button, EmptyState, Notice } from "../../ui/components";
@@ -89,7 +88,6 @@ export const SidebarBotChats = memo(function SidebarBotChats({
 }) {
   const pinned = useAppearance().user?.sidebar?.pinnedBotIds;
   const activeKey = useActiveChatKey();
-  const { layout } = useMotion();
   const { view, setView } = useDevicePreferences();
   const result = useRoomList();
   const { viewport, scroll } = useViewportScroll(header.listProps.onScroll);
@@ -178,7 +176,10 @@ export const SidebarBotChats = memo(function SidebarBotChats({
       <Animated.FlatList
         data={shown}
         keyExtractor={chatEntryKey}
-        itemLayoutAnimation={layout}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={32}
         {...header.listProps}
         onScroll={scroll}
         onContentSizeChange={viewport.refresh}

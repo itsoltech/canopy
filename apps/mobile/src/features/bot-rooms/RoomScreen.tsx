@@ -9,6 +9,7 @@ import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { useColors } from "../../ui/theme";
 import { KeyboardViewport } from "../../ui/KeyboardViewport";
 import { Button, Notice } from "../../ui/components";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ComposerViewport } from "../composer/ComposerViewport";
 import { RoomComposer } from "./RoomComposer";
@@ -57,6 +58,7 @@ function Conversation({ roomId }: { roomId: string }) {
 
   return (
     <ChatScreenFrame
+      blurContent={false}
       header={
         <>
           <RoomHeader
@@ -86,15 +88,17 @@ function Conversation({ roomId }: { roomId: string }) {
       <RoomBody>
         {view && room && (
           <>
-            <RoomTimeline
-              view={view}
-              onReply={reply}
-              onControl={actions.request}
-              busy={actions.busy || !online}
-              onEarlier={history.earlier}
-              onJump={history.reveal}
-              target={target}
-            />
+            <ChatBlurTarget>
+              <RoomTimeline
+                view={view}
+                onReply={reply}
+                onControl={actions.request}
+                busy={actions.busy || !online}
+                onEarlier={history.earlier}
+                onJump={history.reveal}
+                target={target}
+              />
+            </ChatBlurTarget>
             {!room.archived && (
               <ComposerViewport>
                 <RoomComposer

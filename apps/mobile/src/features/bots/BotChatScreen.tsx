@@ -30,6 +30,7 @@ import { BotQuestionDraftProvider } from "./BotQuestionWizard";
 import { OpenMessengerMessages } from "./MessengerMessage";
 import { BotDetailsPanel } from "./BotDetailsPanel";
 import { BotChatHeader } from "./BotChatHeader";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { useFollowingList } from "../../ui/useFollowingList";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -270,6 +271,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
 
   return (
     <ChatScreenFrame
+      blurContent={false}
       header={
         <>
           <BotChatHeader
@@ -287,13 +289,15 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
       <ChatKeyboard composerHeight={composer.height}>
         <DropZone draft={state.dropDraft} disabled={!live || busy || !draftLoaded}>
           <View style={styles.fill}>
-            <OpenMessengerMessages.Provider value={openMessages}>
-              <BotQuestionDraftProvider approvals={state.approvals}>
-                <MessageSwipeScope>
-                  <BotChatFeed state={state} />
-                </MessageSwipeScope>
-              </BotQuestionDraftProvider>
-            </OpenMessengerMessages.Provider>
+            <ChatBlurTarget>
+              <OpenMessengerMessages.Provider value={openMessages}>
+                <BotQuestionDraftProvider approvals={state.approvals}>
+                  <MessageSwipeScope>
+                    <BotChatFeed state={state} />
+                  </MessageSwipeScope>
+                </BotQuestionDraftProvider>
+              </OpenMessengerMessages.Provider>
+            </ChatBlurTarget>
             <BotComposerDock
               id={id}
               composerState={state.composerState}

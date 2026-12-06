@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type RefObject } from "react";
+import { useRef, useState, type ComponentRef, type RefObject } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { motion, useTween } from "../../ui/motion";
@@ -22,6 +22,7 @@ interface EffortSliderProps {
 export function EffortSlider({ steps, value, preview, onPreview, onSelect, sliderRef }: EffortSliderProps) {
   const c = useColors();
   const [width, setWidth] = useState(0);
+  const lastPreview = useRef<string | undefined>(undefined);
   const index = steps.indexOf(preview ?? value);
   const last = Math.max(1, steps.length - 1);
   const span = Math.max(0, width - rail);
@@ -33,7 +34,14 @@ export function EffortSlider({ steps, value, preview, onPreview, onSelect, slide
     return steps[Math.max(0, Math.min(steps.length - 1, Math.round(((x - inset) / Math.max(span, 1)) * last)))];
   }
 
+  function updatePreview(next: string | undefined) {
+    if (next === lastPreview.current) return;
+    lastPreview.current = next;
+    onPreview(next);
+  }
+
   function commit(step: string | undefined) {
+    lastPreview.current = undefined;
     onPreview(undefined);
 
     if (step !== undefined) onSelect(step);
@@ -65,10 +73,10 @@ export function EffortSlider({ steps, value, preview, onPreview, onSelect, slide
       }}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       onStartShouldSetResponder={() => width > rail}
-      onResponderGrant={({ nativeEvent }) => onPreview(stepAt(nativeEvent.locationX))}
-      onResponderMove={({ nativeEvent }) => onPreview(stepAt(nativeEvent.locationX))}
+      onResponderGrant={({ nativeEvent }) => updatePreview(stepAt(nativeEvent.locationX))}
+      onResponderMove={({ nativeEvent }) => updatePreview(stepAt(nativeEvent.locationX))}
       onResponderRelease={({ nativeEvent }) => commit(stepAt(nativeEvent.locationX))}
-      onResponderTerminate={() => onPreview(undefined)}
+      onResponderTerminate={() => updatePreview(undefined)}
       onResponderTerminationRequest={() => false}
       style={{ minHeight: 48, justifyContent: "center" }}
     >

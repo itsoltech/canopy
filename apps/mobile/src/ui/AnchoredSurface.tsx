@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { AccessibilityInfo, BackHandler, Keyboard, Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { AccessibilityInfo, BackHandler, Keyboard, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   measure,
+  useAnimatedReaction,
   useAnimatedStyle,
-  useFrameCallback,
   useSharedValue,
   type AnimatedRef,
+  type SharedValue,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import type { AnchoredContent } from "./AnchoredOverlay";
 import { useKeyboardFrame } from "./KeyboardWindow";
@@ -18,19 +20,26 @@ import { IconButton } from "./Button";
 import { styles, useColors } from "./theme";
 import { useAppActive } from "./active";
 
-/** Measure on the UI thread so the portal follows scrolling, folding, rotation and every native keyboard frame. */
-function useAnchorBounds(content: AnchoredContent, host: AnimatedRef<ComponentRef<typeof View>>, insets: EdgeInsets) {
+/** Measure on the UI thread when layout, keyboard or window dimensions change instead of polling every vsync. */
+function useAnchorBounds(
+  content: AnchoredContent,
+  host: AnimatedRef<ComponentRef<typeof View>>,
+  insets: EdgeInsets,
+  hostLayout?: SharedValue<number>,
+) {
   const keyboard = useKeyboardFrame();
-  const { anchor: anchorRef, maxHeight, attached } = content;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { anchor: anchorRef, anchorLayout, maxHeight, attached } = content;
   const bounds = useSharedValue({ left: 0, bottom: 0, width: 0, maxHeight: 0 });
   const [positioned, setPositioned] = useState(false);
   const active = useAppActive();
 
-  const frames = useFrameCallback(() => {
+  const measureOnce = useCallback(() => {
+    "worklet";
     const frame = measure(host);
     const anchor = measure(anchorRef);
 
-    if (!frame || !anchor) return;
+    if (!frame || !anchor) return false;
 
     const edge = Math.min(
       anchor.pageY + (attached ? anchor.height : 0) - frame.pageY,
@@ -57,13 +66,43 @@ function useAnchorBounds(content: AnchoredContent, host: AnimatedRef<ComponentRe
       next.maxHeight !== previous.maxHeight
     )
       bounds.set(next);
-  }, false);
+
+    return next.width > 0 && next.maxHeight > 0;
+  }, [
+    host,
+    anchorRef,
+    attached,
+    keyboard.height,
+    insets.bottom,
+    insets.left,
+    insets.right,
+    insets.top,
+    maxHeight,
+    bounds,
+  ]);
+
+  const syncWithRetry = useCallback(
+    (retries: number) => {
+      "worklet";
+
+      if (measureOnce() || retries <= 0) return;
+      requestAnimationFrame(() => syncWithRetry(retries - 1));
+    },
+    [measureOnce],
+  );
+
+  useAnimatedReaction(
+    () => (active ? [keyboard.height.get(), anchorLayout.get(), hostLayout?.get() ?? 0] : null),
+    (inputs) => {
+      if (!inputs) return;
+      measureOnce();
+    },
+  );
 
   useEffect(() => {
-    frames.setActive(active);
-
-    return () => frames.setActive(false);
-  }, [frames, active]);
+    if (!active) return;
+    scheduleOnUI(syncWithRetry, 8);
+  }, [active, syncWithRetry, windowWidth, windowHeight, content]);
 
   return { style: useAnimatedStyle(() => bounds.get()), positioned };
 }
@@ -72,16 +111,18 @@ function useAnchorBounds(content: AnchoredContent, host: AnimatedRef<ComponentRe
 export function AnchoredSurface({
   content,
   host,
+  hostLayout,
   insets,
 }: {
   content: AnchoredContent;
   host: AnimatedRef<ComponentRef<typeof View>>;
+  hostLayout?: SharedValue<number>;
   insets: EdgeInsets;
 }) {
   const c = useColors();
   const { dropdown } = useMotion();
   const disclosure = useDisclosureMotion();
-  const bounds = useAnchorBounds(content, host, insets);
+  const bounds = useAnchorBounds(content, host, insets, hostLayout);
   const swipe = useOverlaySwipe(content.onClose);
   const heading = useRef<ComponentRef<typeof Text>>(null);
   const focused = useRef(false);
@@ -107,12 +148,9 @@ export function AnchoredSurface({
 
   return (
     <View collapsable={false} pointerEvents="box-none" style={{ position: "absolute", inset: 0 }}>
-      <Pressable
-        accessible={false}
-        onPress={content.onClose}
-        style={{ position: "absolute", inset: 0 }}
-        {...swipe.handlers}
-      />
+      <GestureDetector gesture={swipe.backdropGesture}>
+        <Pressable accessible={false} onPress={content.onClose} style={{ position: "absolute", inset: 0 }} />
+      </GestureDetector>
       <Animated.View
         entering={content.disclosure ? disclosure.entering : dropdown.entering}
         exiting={content.disclosure ? disclosure.exiting : dropdown.exiting}
@@ -150,37 +188,40 @@ export function AnchoredSurface({
         ]}
       >
         {!content.attached && (
-          <View {...swipe.handlers} style={[styles.row, { paddingLeft: 12, paddingRight: 4, minHeight: 40 }]}>
-            <Text
-              ref={heading}
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={[styles.overlayHeading, { color: c.muted, flex: 1 }]}
-            >
-              {content.label}
-            </Text>
-            <IconButton
-              icon="x-mark"
-              label={`Close ${content.label.toLowerCase()}`}
-              size="sm"
-              onPress={content.onClose}
-            />
-          </View>
+          <GestureDetector gesture={swipe.headerGesture}>
+            <View style={[styles.row, { paddingLeft: 12, paddingRight: 4, minHeight: 40 }]}>
+              <Text
+                ref={heading}
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={[styles.overlayHeading, { color: c.muted, flex: 1 }]}
+              >
+                {content.label}
+              </Text>
+              <IconButton
+                icon="x-mark"
+                label={`Close ${content.label.toLowerCase()}`}
+                size="sm"
+                onPress={content.onClose}
+              />
+            </View>
+          </GestureDetector>
         )}
-        <ScrollView
-          bounces={false}
-          nestedScrollEnabled
-          keyboardShouldPersistTaps="always"
-          keyboardDismissMode="none"
-          showsVerticalScrollIndicator
-          onScroll={swipe.onScroll}
-          scrollEventThrottle={16}
-          {...swipe.scrollHandlers}
-          style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}
-          contentContainerStyle={content.attached ? { padding: 4 } : { padding: 4, paddingRight: 12 }}
-        >
-          {content.children}
-        </ScrollView>
+        <GestureDetector gesture={swipe.scrollGesture}>
+          <Animated.ScrollView
+            bounces={false}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="always"
+            keyboardDismissMode="none"
+            showsVerticalScrollIndicator
+            onScroll={swipe.onScroll}
+            scrollEventThrottle={16}
+            style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}
+            contentContainerStyle={content.attached ? { padding: 4 } : { padding: 4, paddingRight: 12 }}
+          >
+            {content.children}
+          </Animated.ScrollView>
+        </GestureDetector>
       </Animated.View>
     </View>
   );

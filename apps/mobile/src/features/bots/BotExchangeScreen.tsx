@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Redirect } from "expo-router";
@@ -21,6 +21,9 @@ import { useFollowingList } from "../../ui/useFollowingList";
 import { ChatRowView } from "./ChatTimeline";
 import { BotAvatar } from "./BotAvatar";
 import { HistoryFooter } from "../../ui/HistoryFooter";
+
+const emptyApprovals: never[] = [];
+const exchangeRowKey = (row: ChatRow) => row.id;
 
 /** The same history behind “Message from” and grouped exchanges, with a persistent read-only snapshot. */
 export function BotExchangeScreen({ id, botId }: { id: string; botId?: string }) {
@@ -60,6 +63,20 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
     return { directory, latestFirst };
   }, [snapshot, participants]);
 
+  const renderItem = useCallback(
+    ({ item, index }: { item: ChatRow; index: number }) => (
+      <ChatRowView
+        row={item}
+        approvals={emptyApprovals}
+        participants={directory}
+        firstRow={index === latestFirst.length - 1}
+        gutter
+        readOnly
+      />
+    ),
+    [directory, latestFirst.length],
+  );
+
   if (!session) return <Redirect href="/pair" />;
 
   return (
@@ -90,18 +107,13 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
         }}
         onEndReachedThreshold={0.3}
         data={latestFirst}
-        keyExtractor={(row) => row.id}
+        keyExtractor={exchangeRowKey}
+        initialNumToRender={10}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        updateCellsBatchingPeriod={32}
         contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1 }]}
-        renderItem={({ item, index }) => (
-          <ChatRowView
-            row={item}
-            approvals={[]}
-            participants={directory}
-            firstRow={index === latestFirst.length - 1}
-            gutter
-            readOnly
-          />
-        )}
+        renderItem={renderItem}
         ListFooterComponent={
           <View style={{ gap: 12 }}>
             <HistoryFooter hasMore={snapshot?.historyHasMore} history={history} />

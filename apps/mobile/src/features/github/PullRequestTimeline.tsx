@@ -158,6 +158,10 @@ export function PullRequestTimeline({
           {...scroll}
           data={rows}
           keyExtractor={(row) => row.key}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          updateCellsBatchingPeriod={32}
           contentContainerStyle={padding}
           ListHeaderComponent={
             <View style={{ gap: 12 }}>

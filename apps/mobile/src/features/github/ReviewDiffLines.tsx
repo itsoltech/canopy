@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { selectedLine, type DiffPoint, type DiffRange, type DiffSide } from "@canopy/domain/diff-anchors";
 import { HorizontalScroll } from "../../ui/HorizontalScroll";
@@ -61,7 +61,7 @@ function LineNumber({ side, line, options }: { side: DiffSide; line: number; opt
   );
 }
 
-function ReviewLine({
+const ReviewLine = memo(function ReviewLine({
   row,
   side,
   split,
@@ -101,7 +101,7 @@ function ReviewLine({
       </Text>
     </View>
   );
-}
+});
 
 export function ReviewDiffLines({
   rows,
@@ -126,20 +126,36 @@ export function ReviewDiffLines({
   const minWrappedWidth = gutterWidth * 2 + (split ? 2 : 1) * Math.ceil(glyphWidth * 8 + 18);
   const scrollWrapped = wrapped && frameWidth > 0 && minWrappedWidth > frameWidth;
 
-  const options: LineOptions = {
-    wrapped,
-    gutterWidth,
-    selection,
-    onSelect,
-    colors: {
-      text: c.text,
-      muted: c.muted,
-      selected: c.sky,
-      addition: values.diffColors === "blue-orange" ? c.sky : c.success,
-      deletion: values.diffColors === "blue-orange" ? c.warning : c.danger,
-    },
-    mono,
-  };
+  const options = useMemo<LineOptions>(
+    () => ({
+      wrapped,
+      gutterWidth,
+      selection,
+      onSelect,
+      colors: {
+        text: c.text,
+        muted: c.muted,
+        selected: c.sky,
+        addition: values.diffColors === "blue-orange" ? c.sky : c.success,
+        deletion: values.diffColors === "blue-orange" ? c.warning : c.danger,
+      },
+      mono,
+    }),
+    [
+      wrapped,
+      gutterWidth,
+      selection,
+      onSelect,
+      c.text,
+      c.muted,
+      c.sky,
+      c.success,
+      c.warning,
+      c.danger,
+      values.diffColors,
+      mono,
+    ],
+  );
 
   function header(row: DiffRow, key: number, hidden = false) {
     return (

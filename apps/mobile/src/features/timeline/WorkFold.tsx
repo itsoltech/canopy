@@ -35,6 +35,7 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
       style={{ flexShrink: 0, maxWidth: "100%" }}
     >
       <LiveText
+        visible={viewport.visible}
         containerStyle={{ flexShrink: 0, maxWidth: "100%" }}
         style={[styles.body, { fontFamily: font.medium, fontVariant: ["tabular-nums"] }]}
       >

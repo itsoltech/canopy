@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
 import { fileRows } from "@canopy/domain/github-read";
@@ -44,6 +44,90 @@ function CodeListHeader({
   );
 }
 
+type CodeSection = ReturnType<typeof fileRows>[number] & { data: github.PullRequestFile[] };
+
+function CodeSectionHeader({
+  section,
+  collapsed,
+  selectedPath,
+  snapshot,
+  stale,
+  onToggleFolder,
+  onToggleFile,
+  onViewedState,
+  onViewedSettled,
+}: {
+  section: CodeSection;
+  collapsed: Set<string>;
+  selectedPath: string | undefined;
+  snapshot: github.PullRequestSnapshot;
+  stale: boolean;
+  onToggleFolder: (key: string) => void;
+  onToggleFile: (file: github.PullRequestFile) => void;
+  onViewedState: ReturnType<typeof useViewedCount>["change"];
+  onViewedSettled: () => Promise<void>;
+}) {
+  const c = useColors();
+
+  if (section.kind === "folder") {
+    return (
+      <CodeFolder
+        depth={section.depth}
+        name={section.name}
+        open={!collapsed.has(section.key)}
+        onPress={() => onToggleFolder(section.key)}
+      />
+    );
+  }
+
+  return (
+    <View style={[styles.fileHeader, { backgroundColor: c.background, borderColor: c.line }]}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <CodeFileHeader
+          file={section.file}
+          depth={section.depth}
+          active={selectedPath === section.file.path}
+          onPress={() => onToggleFile(section.file)}
+        />
+      </View>
+      <ViewedCheckbox
+        file={section.file}
+        snapshot={snapshot}
+        stale={stale}
+        onState={onViewedState}
+        onSettled={onViewedSettled}
+      />
+    </View>
+  );
+}
+
+function useCodeTree(files: readonly github.PullRequestFile[], selectedPath: string | undefined) {
+  const [tree, setTree] = useState(false);
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const rows = useMemo(() => fileRows(files, tree, collapsed), [files, tree, collapsed]);
+
+  const sections = useMemo<CodeSection[]>(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        data: row.kind === "file" && selectedPath === row.file.path ? [row.file] : [],
+      })),
+    [rows, selectedPath],
+  );
+
+  const toggleFolder = useCallback((key: string) => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+
+      if (!next.delete(key)) next.add(key);
+
+      return next;
+    });
+  }, []);
+
+  return { tree, setTree, collapsed, sections, toggleFolder };
+}
+
 export function PullRequestCode({
   snapshot,
   header,
@@ -53,7 +137,6 @@ export function PullRequestCode({
   header: ReactNode;
   active?: boolean;
 }) {
-  const c = useColors();
   const padding = useContentPadding();
   const scroll = usePanelScroll("code");
 
@@ -63,24 +146,70 @@ export function PullRequestCode({
   );
 
   const [picker, setPicker] = useState(false);
-  const [tree, setTree] = useState(false);
-  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const pickerOpened = useRef(false);
+
+  if (picker) pickerOpened.current = true;
   const files = pages.current?.files ?? [];
-  const rows = fileRows(files, tree, collapsed);
+  const { tree, setTree, collapsed, sections, toggleFolder } = useCodeTree(files, selected?.path);
   const viewed = useViewedCount(pages.current);
   const draft = useReviewDraft(snapshot);
   const fileCount = commitSha ? `${files.length}${pages.current?.page?.nextCursor ? "+" : ""}` : String(snapshot.files);
+
+  const refreshPages = useCallback(() => pages.read(false, true), [pages]);
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: CodeSection }) => (
+      <CodeSectionHeader
+        section={section}
+        collapsed={collapsed}
+        selectedPath={selected?.path}
+        snapshot={snapshot}
+        stale={!!pages.current?.page?.stale}
+        onToggleFolder={toggleFolder}
+        onToggleFile={toggle}
+        onViewedState={viewed.change}
+        onViewedSettled={refreshPages}
+      />
+    ),
+    [
+      collapsed,
+      pages.current?.page?.stale,
+      refreshPages,
+      selected?.path,
+      snapshot,
+      toggle,
+      toggleFolder,
+      viewed.change,
+    ],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: github.PullRequestFile }) => (
+      <CodeFileDiff
+        file={item}
+        patch={patch}
+        busy={busy}
+        error={error}
+        onRetry={() => void open(item)}
+        snapshot={snapshot}
+        draft={draft}
+        historical={!!commitSha}
+      />
+    ),
+    [busy, commitSha, draft, error, open, patch, snapshot],
+  );
 
   return (
     <>
       <ReviewBar snapshot={snapshot} draft={draft} />
       <SectionList
         {...scroll}
-        sections={rows.map((row) => ({
-          ...row,
-          data: row.kind === "file" && selected?.path === row.file.path ? [row.file] : [],
-        }))}
+        sections={sections}
         keyExtractor={(file) => file.path}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        updateCellsBatchingPeriod={32}
         stickySectionHeadersEnabled
         contentContainerStyle={padding}
         ListEmptyComponent={!pages.current && !pages.error ? <ListSkeleton rows={4} inset={false} /> : undefined}
@@ -95,54 +224,8 @@ export function PullRequestCode({
             onCommit={() => setPicker(true)}
           />
         }
-        renderSectionHeader={({ section }) =>
-          section.kind === "folder" ? (
-            <CodeFolder
-              depth={section.depth}
-              name={section.name}
-              open={!collapsed.has(section.key)}
-              onPress={() =>
-                setCollapsed((previous) => {
-                  const next = new Set(previous);
-
-                  if (!next.delete(section.key)) next.add(section.key);
-
-                  return next;
-                })
-              }
-            />
-          ) : (
-            <View style={[styles.fileHeader, { backgroundColor: c.background, borderColor: c.line }]}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <CodeFileHeader
-                  file={section.file}
-                  depth={section.depth}
-                  active={selected?.path === section.file.path}
-                  onPress={() => toggle(section.file)}
-                />
-              </View>
-              <ViewedCheckbox
-                file={section.file}
-                snapshot={snapshot}
-                stale={!!pages.current?.page?.stale}
-                onState={viewed.change}
-                onSettled={() => pages.read(false, true)}
-              />
-            </View>
-          )
-        }
-        renderItem={({ item }) => (
-          <CodeFileDiff
-            file={item}
-            patch={patch}
-            busy={busy}
-            error={error}
-            onRetry={() => void open(item)}
-            snapshot={snapshot}
-            draft={draft}
-            historical={!!commitSha}
-          />
-        )}
+        renderSectionHeader={renderSectionHeader}
+        renderItem={renderItem}
         ListFooterComponent={
           <PageControls
             page={pages.current?.page}
@@ -154,16 +237,18 @@ export function PullRequestCode({
           />
         }
       />
-      <CommitFilter
-        open={picker}
-        value={commitSha}
-        pages={commits}
-        onClose={() => setPicker(false)}
-        onSelect={(sha) => {
-          setCommit(sha);
-          setPicker(false);
-        }}
-      />
+      {pickerOpened.current && (
+        <CommitFilter
+          open={picker}
+          value={commitSha}
+          pages={commits}
+          onClose={() => setPicker(false)}
+          onSelect={(sha) => {
+            setCommit(sha);
+            setPicker(false);
+          }}
+        />
+      )}
     </>
   );
 }

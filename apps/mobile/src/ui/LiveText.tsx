@@ -15,22 +15,31 @@ import { useColors } from "./theme";
 import { useAppActive } from "./active";
 import { useViewportVisibility } from "./viewport";
 
-// Narrow clipped copies approximate the web's soft linear gradient without a native mask dependency.
-const slices = Array.from({ length: 24 }, (_, index) => index);
 const shimmer = motion.shimmer;
+
+// Three concentric clipped highlight bands feather the sweep edge with 6 animated nodes instead of 48.
+const bands = [
+  { widthFraction: 1, opacity: 0.25 },
+  { widthFraction: 0.64, opacity: 0.35 },
+  { widthFraction: 0.32, opacity: 0.5 },
+] as const;
 
 interface LiveTextProps {
   children: string;
   style?: StyleProp<TextStyle>;
   containerStyle?: StyleProp<ViewStyle>;
+  /** Pass when a parent already tracks viewport visibility to avoid registering a second reader. */
+  visible?: boolean;
 }
 
 /** Muted live text with the web's left-to-right sweep. Only the base text participates in layout or accessibility. */
-export function LiveText({ children, style, containerStyle }: LiveTextProps) {
+export function LiveText({ children, style, containerStyle, visible }: LiveTextProps) {
   const c = useColors();
   const reduced = useReducedMotion();
-  const viewport = useViewportVisibility();
-  const active = useAppActive() && viewport.visible;
+  const trackOwn = visible === undefined;
+  const viewport = useViewportVisibility(trackOwn);
+  const shown = visible ?? viewport.visible;
+  const active = useAppActive() && shown;
   const progress = useSharedValue(0);
   const [width, setWidth] = useState(0);
   const [inkWidth, setInkWidth] = useState(0);
@@ -56,10 +65,12 @@ export function LiveText({ children, style, containerStyle }: LiveTextProps) {
     return () => cancelAnimation(progress);
   }, [progress, reduced, active]);
 
+  const highlightWidth = Math.min(width, inkWidth);
+
   return (
     <View
-      ref={viewport.ref}
-      onLayout={viewport.onLayout}
+      ref={trackOwn ? viewport.ref : undefined}
+      onLayout={trackOwn ? viewport.onLayout : undefined}
       collapsable={false}
       style={[{ minWidth: 0, flexShrink: 1, overflow: "hidden" }, containerStyle]}
     >
@@ -71,7 +82,7 @@ export function LiveText({ children, style, containerStyle }: LiveTextProps) {
       >
         {children}
       </Text>
-      {!reduced && width > 0 && inkWidth > 0 && (
+      {!reduced && active && highlightWidth > 0 && (
         <View
           pointerEvents="none"
           accessible={false}
@@ -79,17 +90,18 @@ export function LiveText({ children, style, containerStyle }: LiveTextProps) {
           importantForAccessibility="no-hide-descendants"
           style={StyleSheet.absoluteFill}
         >
-          {slices.map((index) => (
-            <HighlightSlice
-              key={index}
-              index={index}
+          {bands.map((band) => (
+            <HighlightBand
+              key={band.widthFraction}
+              widthFraction={band.widthFraction}
+              opacity={band.opacity}
               progress={progress}
               width={width}
-              inkWidth={Math.min(width, inkWidth)}
+              inkWidth={highlightWidth}
               style={[style, { color: c.shimmerHighlight }]}
             >
               {children}
-            </HighlightSlice>
+            </HighlightBand>
           ))}
         </View>
       )}
@@ -97,37 +109,41 @@ export function LiveText({ children, style, containerStyle }: LiveTextProps) {
   );
 }
 
-function HighlightSlice({
-  index,
+function HighlightBand({
+  widthFraction,
+  opacity,
   progress,
   width,
   inkWidth,
   children,
   style,
-}: LiveTextProps & { index: number; progress: SharedValue<number>; width: number; inkWidth: number }) {
+}: {
+  widthFraction: number;
+  opacity: number;
+  progress: SharedValue<number>;
+  width: number;
+  inkWidth: number;
+  children: string;
+  style?: StyleProp<TextStyle>;
+}) {
   const backgroundWidth = inkWidth * shimmer.backgroundSize;
-  const sliceWidth = (backgroundWidth * (shimmer.end - shimmer.start)) / slices.length;
-  const stop = shimmer.start + ((index + 0.5) / slices.length) * (shimmer.end - shimmer.start);
-
-  const opacity =
-    stop < shimmer.peak
-      ? (stop - shimmer.start) / (shimmer.peak - shimmer.start)
-      : (shimmer.end - stop) / (shimmer.end - shimmer.peak);
-
-  const offset = backgroundWidth * (shimmer.start - shimmer.peak) + index * sliceWidth;
+  const fullBand = backgroundWidth * (shimmer.end - shimmer.start);
+  const bandWidth = fullBand * widthFraction;
+  const offset = backgroundWidth * (shimmer.start - shimmer.peak) + (fullBand - bandWidth) * 0.5;
+  const travel = inkWidth * shimmer.travel;
 
   const windowStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.get() * inkWidth * shimmer.travel + offset }],
+    transform: [{ translateX: progress.get() * travel + offset }],
   }));
 
   const textStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -(progress.get() * inkWidth * shimmer.travel + offset) }],
+    transform: [{ translateX: -(progress.get() * travel + offset) }],
   }));
 
   return (
     <Animated.View
       style={[
-        { position: "absolute", top: 0, bottom: 0, left: 0, width: sliceWidth, overflow: "hidden", opacity },
+        { position: "absolute", top: 0, bottom: 0, left: 0, width: bandWidth, overflow: "hidden", opacity },
         windowStyle,
       ]}
     >

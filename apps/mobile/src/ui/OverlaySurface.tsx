@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { LayoutAnimationConfig, type SharedValue } from "react-native-reanimated";
 import { SheetHandle, SheetDragContext } from "./SheetDragArea";
@@ -42,10 +42,11 @@ export function OverlaySurface({
     snap,
   );
 
-  const handlers = useSheetGesture(progress, velocity, travel, sheetHeight, visible, onClose, offset, snap && !wide);
+  const drag = useSheetGesture(progress, velocity, travel, sheetHeight, visible, onClose, offset, snap && !wide);
+  const dragContext = useMemo(() => ({ drag, close: onClose }), [drag, onClose]);
 
   return (
-    <SheetDragContext.Provider value={{ handlers, close: onClose }}>
+    <SheetDragContext.Provider value={dragContext}>
       <View pointerEvents={visible ? "auto" : "none"} style={{ flex: 1 }}>
         <Animated.View style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, scrim]}>
           <Pressable
