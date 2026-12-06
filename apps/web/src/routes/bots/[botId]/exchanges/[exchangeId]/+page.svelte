@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GatewayConnectionBanner from "#lib/features/navigation/GatewayConnectionBanner.svelte";
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { goto } from "$app/navigation";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
@@ -79,6 +80,7 @@
     onclose={close}
     class="h-full"
   >
+    {#snippet headerNotice()}<GatewayConnectionBanner />{/snippet}
     {#snippet notice()}{#if history.error}<Alert tone="warning" banner title="Sync interrupted">{history.error}</Alert
         >{/if}{/snippet}
   </ChatView>

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie ostrzeżenie o utracie połączenia z gatewayem zajmuje osobny wiersz pod nagłówkiem wątku, rozmowy z botem, wymiany botów i grupy botów.
+
 Status (2026-12-06, kod źródłowy). Właściciel może w konfiguracji bota przyznać uprawnienia prywatnego czatu również rozmówcom z komunikatorów i innym botom. [Uprawnienia bota](bots.md#uprawnienia-bota-w-różnych-turach)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie odpowiedź agenta w wątku pojawia się linia po linii bez pulsującego kursora. Zakończenie odpowiedzi odsłania także ostatnią niepełną linię.
@@ -3868,7 +3870,13 @@ Wcześniej sprawdza surowy `Host` (DNS rebinding): adresy IP, `localhost`, `CANO
 
 Listener `vite:preloadError` nigdy nie wywołuje `preventDefault()`: Vite rozwiązałby wtedy nieudany import do `undefined`, a router SvelteKit czytałby z niego węzeł trasy (`Cannot read properties of undefined (reading 'component')`). Odrzucony import węzła trasy obsługuje SvelteKit: przy zmienionej wersji robi pełną nawigację, w przeciwnym razie `handleError` zwraca błąd ze `scope: "assets"`, a `+error.svelte` pokazuje „Could not load this page” z przyciskiem Reload (bez banera nowej wersji i bez ponawiania przez gateway). Gdy nie pobierze się start aplikacji (entry, root layout lub root error), `app.html` zamienia szkielet `#canopy-boot` na „Could not start …” z przyciskiem Reload; root layout usuwa ten element po zamontowaniu.
 
-`live-source.ts` sam zamyka uszkodzony EventSource i otwiera nowy z opóźnieniami 1/2/4/8/16/30 s oraz jitterem 80–100%. Reguły backoffu i zatrzaskiwania stanu są wspólne z mobile (`client-state/connection-recovery`, [stany i przejścia](mobile.md#stany-połączenia-i-ponawianie)). Udane otwarcie z resynchronizacją zeruje backoff. Retry czeka w ukrytej/offline karcie; focus, widoczność, online i „Reconnect now” wznawiają je od razu z zerowym backoffem. Zdrowy strumień może działać w tle. Heartbeat ma watchdog 30 s; HTTP 200 bez ramki `ready` nie oznacza połączenia. Overview pobiera świeży stan po przerwie i buforuje równoczesne aktualizacje; wątek dostaje nowy snapshot. Status stopki otwiera popover z aktywnością w stałym wierszu i ręcznym ponowieniem. Popover pozostaje otwarty podczas retry i powrotu połączenia; baner jest nakładką bez przesuwania treści.
+`live-source.ts` sam zamyka uszkodzony EventSource i otwiera nowy z opóźnieniami 1/2/4/8/16/30 s oraz jitterem 80–100%. Reguły backoffu i zatrzaskiwania stanu są wspólne z mobile (`client-state/connection-recovery`, [stany i przejścia](mobile.md#stany-połączenia-i-ponawianie)). Udane otwarcie z resynchronizacją zeruje backoff. Retry czeka w ukrytej/offline karcie; focus, widoczność, online i „Reconnect now” wznawiają je od razu z zerowym backoffem. Zdrowy strumień może działać w tle. Heartbeat ma watchdog 30 s; HTTP 200 bez ramki `ready` nie oznacza połączenia. Overview pobiera świeży stan po przerwie i buforuje równoczesne aktualizacje; wątek dostaje nowy snapshot. Status stopki otwiera popover z aktywnością w stałym wierszu i ręcznym ponowieniem. Popover pozostaje otwarty podczas retry i powrotu połączenia.
+
+W otwartym wątku i rozmowach botów baner stanu gatewaya jest bezpośrednio pod
+nagłówkiem, przed osią czasu. Widok rozmowy uwzględnia jego wysokość, także
+gdy tekst zawija się w wąskim oknie. Po odzyskaniu połączenia wiersz znika.
+Na pozostałych stronach i podczas ładowania lub błędu trasy baner wyświetla
+powłoka aplikacji.
 
 Pierwsza porażka, również jawne SSE `failure` i nieudana resynchronizacja, pokazuje
 Reconnecting… do 3 nieudanych prób lub 12 sekund bez sukcesu. Potem status przechodzi

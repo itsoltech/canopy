@@ -37,7 +37,7 @@
   import { queries } from "#lib/shared/queries.svelte.ts";
   import { bffReadKey } from "#lib/shared/bff-reads.ts";
   import { objectOf, str } from "#lib/shared/json.ts";
-  import Alert from "#lib/shared/ui/Alert.svelte";
+  import GatewayConnectionBanner from "./GatewayConnectionBanner.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Drawer from "#lib/shared/ui/Drawer.svelte";
   import Toaster from "#lib/shared/ui/Toaster.svelte";
@@ -217,6 +217,19 @@
 
   const showGatewayUnavailable = $derived(
     initialGatewayUnavailable && !page.error && !capabilities.incompatible && capabilities.supports(page.url.pathname),
+  );
+
+  const showBannerInConversation = $derived(
+    ready &&
+      firstRun !== "loading" &&
+      !page.error &&
+      !redirect &&
+      !showIntroduction &&
+      !capabilities.incompatible &&
+      capabilities.supports(page.url.pathname) &&
+      ["/threads/[threadId]", "/bots/[botId]", "/bots/[botId]/exchanges/[exchangeId]", "/bots/rooms/[roomId]"].includes(
+        page.route.id ?? "",
+      ),
   );
 
   $effect(() => {
@@ -454,19 +467,8 @@
       <!-- Keep banners, loading and error content below a static native title strip. -->
       <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
     {/if}
-    {#if overview.connection === "unavailable" && !showGatewayUnavailable}
-      <div class="absolute inset-x-0 top-12 z-10 bg-surface">
-        <Alert tone="warning" banner>
-          The gateway is not responding. {overview.resyncs > 0 ? "Showing the last known state. " : ""}Retrying
-          automatically.
-          {#if desktop.remoteAddress}
-            <div class="mt-2">
-              <Button size="sm" onclick={() => window.canopyDesktop?.openSettings()}>Edit gateway address</Button>
-            </div>
-          {/if}
-          <div class="mt-2 empty:hidden"><MigrationRecoveryLink /></div>
-        </Alert>
-      </div>
+    {#if overview.connection === "unavailable" && !showGatewayUnavailable && !showBannerInConversation}
+      <div class="absolute inset-x-0 top-12 z-10"><GatewayConnectionBanner /></div>
     {/if}
     <main class="flex min-h-0 flex-1 flex-col">
       <!-- A settings page loaded on its own shows in the settings dialog, until it goes over the new thread. -->

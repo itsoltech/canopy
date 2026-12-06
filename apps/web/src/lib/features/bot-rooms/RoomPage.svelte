@@ -4,6 +4,7 @@
   import type { ui } from "@canopy/contracts";
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
+  import GatewayConnectionBanner from "#lib/features/navigation/GatewayConnectionBanner.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -118,6 +119,7 @@
         {/if}
       {/snippet}
     </RoomHeader>
+    <GatewayConnectionBanner />
     {#if history.error}<Alert tone="error"
         >{history.error}{#snippet actions()}<Button
             size="sm"
