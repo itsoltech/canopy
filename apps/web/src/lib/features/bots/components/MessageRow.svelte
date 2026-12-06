@@ -21,7 +21,9 @@
     gutter = true,
     state = "idle",
     event,
+    before,
     children,
+    after,
     class: className,
   }: {
     sender: ParticipantView | undefined;
@@ -32,29 +34,36 @@
     gutter?: boolean;
     state?: MascotState;
     event?: unknown;
+    before?: Snippet;
     children: Snippet;
+    after?: Snippet;
     class?: ClassValue;
   } = $props();
+
+  const end = $derived(side === "end");
+  const align = $derived(end ? "items-end" : "items-start");
 </script>
 
-<div class={["flex items-end gap-2", side === "end" && "flex-row-reverse", className]}>
-  {#if !mine && gutter}
-    <span class="w-7 shrink-0">
-      {#if showAvatar && sender}<BotAvatar participant={sender} size="sm" {state} {event} />{/if}
-    </span>
+<div class={["flex min-w-0 flex-col gap-1", align, !mine && gutter && (end ? "pe-9" : "ps-9"), className]}>
+  {#if showName && sender}
+    <p
+      class={[
+        "max-w-full px-3 text-sm/5 font-medium wrap-anywhere sm:text-xs/5",
+        sender.kind === "bot" ? botTextTone(sender) : "text-zinc-500 dark:text-zinc-400",
+      ]}
+      style:--bot-color={sender.color}
+    >
+      {sender.name}
+    </p>
   {/if}
-  <div class={["flex min-w-0 flex-1 flex-col gap-1", side === "end" ? "items-end" : "items-start"]}>
-    {#if showName && sender}
-      <p
-        class={[
-          "max-w-full px-3 text-sm/5 font-medium wrap-anywhere sm:text-xs/5",
-          sender.kind === "bot" ? botTextTone(sender) : "text-zinc-500 dark:text-zinc-400",
-        ]}
-        style:--bot-color={sender.color}
-      >
-        {sender.name}
-      </p>
+  {@render before?.()}
+  <div class={["relative flex min-w-0 flex-col self-stretch", align]}>
+    {#if !mine && gutter && showAvatar && sender}
+      <span class={["absolute inset-y-0 flex w-7 items-center", end ? "-end-9" : "-start-9"]}>
+        <BotAvatar participant={sender} size="sm" {state} {event} />
+      </span>
     {/if}
     {@render children()}
   </div>
+  {@render after?.()}
 </div>

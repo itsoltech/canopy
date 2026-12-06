@@ -199,20 +199,22 @@
   {gutter}
   class={["group/message", className]}
 >
-  {#if message.replyTo}
-    <p
-      class={[
-        "flex items-center gap-1.5 px-3 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
-        mine ? "max-w-[min(85%,var(--chat-user-bubble-width))]" : "max-w-(--chat-bubble-width)",
-        end && "flex-row-reverse",
-      ]}
-    >
-      <Icon name="arrow-uturn-left" class="size-3.5 shrink-0 fill-zinc-400 dark:fill-zinc-500" />
-      <span class="min-w-0 truncate select-text"
-        ><span class="font-medium">{replyToName ?? "Reply"}</span>: {message.replyTo.excerpt}</span
+  {#snippet before()}
+    {#if message.replyTo}
+      <p
+        class={[
+          "flex items-center gap-1.5 px-3 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
+          mine ? "max-w-[min(85%,var(--chat-user-bubble-width))]" : "max-w-(--chat-bubble-width)",
+          end && "flex-row-reverse",
+        ]}
       >
-    </p>
-  {/if}
+        <Icon name="arrow-uturn-left" class="size-3.5 shrink-0 fill-zinc-400 dark:fill-zinc-500" />
+        <span class="min-w-0 truncate select-text"
+          ><span class="font-medium">{replyToName ?? "Reply"}</span>: {message.replyTo.excerpt}</span
+        >
+      </p>
+    {/if}
+  {/snippet}
   <div class={["relative flex max-w-full min-w-0 items-center gap-1", !mine && "w-full", end && "flex-row-reverse"]}>
     <DropdownMenu label="Message actions" bind:open={touchMenuOpen} placement={end ? "bottom-end" : "bottom-start"}>
       {#snippet trigger(props)}
@@ -284,55 +286,57 @@
       </WideMessagePreview>
     {/if}
   </div>
-  {#if !messenger}{@render supplementalContent()}{/if}
-  {#if activeReactions.length}
-    <ul
-      role="list"
-      aria-label={mine ? "Bot reactions" : "Your reactions"}
-      class={["flex max-w-full flex-wrap items-center gap-1", end && "justify-end"]}
-    >
-      {#each activeReactions as { emoji, label } (emoji)}
-        <li>
-          {#if react}
-            <button
-              type="button"
-              aria-label={`Remove reaction: ${label}`}
-              class={[reactionPill, "font-emoji focus-ring hover:bg-zinc-200 dark:hover:bg-zinc-700"]}
-              {@attach tooltip(`Remove reaction: ${label}`)}
-              onclick={() => {
-                document.getElementById(reactionTriggerId)?.focus({ preventScroll: true });
-                react?.(emoji, false);
-              }}>{emoji}</button
-            >
-          {:else}
-            <span class={reactionPill} title={label}>
-              <span class="font-emoji" aria-hidden="true">{emoji}</span><span class="sr-only">{label}</span>
-            </span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  {#if sentAt}
-    <time
-      datetime={sentAt.toISOString()}
-      data-quote-skip
-      class={[
-        "max-w-full px-3 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
-        end && "text-right",
-      ]}
-    >
-      {formatLocalDateTime(sentAt)}
-    </time>
-  {/if}
-  {#if message.delivery}
-    <p
-      role="status"
-      class={message.delivery === "failed"
-        ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
-        : "sr-only"}
-    >
-      {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
-    </p>
-  {/if}
+  {#snippet after()}
+    {#if !messenger}{@render supplementalContent()}{/if}
+    {#if activeReactions.length}
+      <ul
+        role="list"
+        aria-label={mine ? "Bot reactions" : "Your reactions"}
+        class={["flex max-w-full flex-wrap items-center gap-1", end && "justify-end"]}
+      >
+        {#each activeReactions as { emoji, label } (emoji)}
+          <li>
+            {#if react}
+              <button
+                type="button"
+                aria-label={`Remove reaction: ${label}`}
+                class={[reactionPill, "font-emoji focus-ring hover:bg-zinc-200 dark:hover:bg-zinc-700"]}
+                {@attach tooltip(`Remove reaction: ${label}`)}
+                onclick={() => {
+                  document.getElementById(reactionTriggerId)?.focus({ preventScroll: true });
+                  react?.(emoji, false);
+                }}>{emoji}</button
+              >
+            {:else}
+              <span class={reactionPill} title={label}>
+                <span class="font-emoji" aria-hidden="true">{emoji}</span><span class="sr-only">{label}</span>
+              </span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if sentAt}
+      <time
+        datetime={sentAt.toISOString()}
+        data-quote-skip
+        class={[
+          "max-w-full px-3 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
+          end && "text-right",
+        ]}
+      >
+        {formatLocalDateTime(sentAt)}
+      </time>
+    {/if}
+    {#if message.delivery}
+      <p
+        role="status"
+        class={message.delivery === "failed"
+          ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
+          : "sr-only"}
+      >
+        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
+      </p>
+    {/if}
+  {/snippet}
 </MessageRow>
