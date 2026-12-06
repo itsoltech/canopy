@@ -51,7 +51,7 @@ Status (2026-12-06, kod źródłowy). W wątkach, prywatnych rozmowach z botem i
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem można przejść przez zestaw pytań w jednej karcie. W pytaniu wielokrotnego wyboru można zaznaczyć kilka opcji, a ponowne dotknięcie odznacza opcję. Można też wpisać własną odpowiedź, pominąć pytanie lub wrócić do poprzedniego przed wysłaniem zestawu. [Pytania bota](bots.md#zgody-pytania-i-edycja)
 
-Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i grupy botów sparowanego gatewaya. W grupie widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Awatar autora jest wyśrodkowany w pionie względem dymka, a data wysłania znajduje się pod wiadomością. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Grupy botów](pokoje-botow.md)
+Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i grupy botów sparowanego gatewaya. Przy aktywnej grupie menu z trzema kropkami udostępnia edycję i archiwizację, jeśli obsługuje je gateway. Po archiwizacji historię można otworzyć w **Archived chats**. W grupie widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Awatar autora jest wyśrodkowany w pionie względem dymka, a data wysłania znajduje się pod wiadomością. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Grupy botów](pokoje-botow.md)
 
 Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.
 
@@ -1845,7 +1845,8 @@ wiersza) obsługuje przypinanie, edycję, archiwizację, usuwanie i przenoszenie
 Po potwierdzeniu usunięcia przez gateway klient usuwa bota ze wspólnej listy.
 Jeśli jego rozmowa jest otwarta, telefon wraca do listy Bots, a szeroki układ
 pokazuje w prawym panelu wybór rozmowy. Usunięcie innego bota pozostawia otwartą rozmowę.
-Sekcja **Archived bots** udostępnia archiwum i przywracanie rozmów.
+Sekcja **Archived chats** zawiera zarchiwizowane prywatne rozmowy i grupy.
+Menu prywatnej rozmowy pozwala ją przywrócić. Historię zarchiwizowanej grupy można odczytać.
 
 Kreator podpowiada model z katalogu dostępnych instancji. Gdy workery tej samej instancji oferują różne modele,
 wybiera wspólny model lub przypina bota do workera z odpowiednim katalogiem. W **More options** można zmienić oba wybory. Walidacja nazwy (w tym duplikatów)

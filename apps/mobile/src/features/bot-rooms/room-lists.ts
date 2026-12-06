@@ -30,6 +30,8 @@ export function useRoomCapabilities() {
     read,
     independent,
     create: read && independent && methods.includes("CreateBotRoom"),
+    edit: read && independent && methods.includes("UpdateBotRoom"),
+    archive: read && methods.includes("ControlBotRoom"),
     error: caps.error,
     reload: caps.reload,
   };
@@ -66,6 +68,8 @@ export function useRoomList() {
     error: result.error || caps.error,
     reload: caps.error ? caps.reload : result.reload,
     rooms: read ? result.data : undefined,
+    canEdit: caps.edit,
+    canArchive: caps.archive,
     pending: watch && !result.loaded && !result.error,
   };
 }

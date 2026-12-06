@@ -15,6 +15,7 @@ import { useLayout } from "../../state/layout";
 import { BotListItem } from "../bots/BotListItem";
 import { useDevicePreferences } from "../settings/device-preferences";
 import type { SidebarListHeader } from "./SidebarListHeader";
+import { useRoomListMenu } from "../bot-rooms/RoomListActions";
 import { RoomListItem } from "../bot-rooms/RoomListItem";
 import { useRoomList } from "../bot-rooms/room-lists";
 
@@ -119,14 +120,26 @@ export const SidebarBotChats = memo(function SidebarBotChats({
   const shownKeys = useMemo(() => shown.map(chatEntryKey), [shown]);
   const arrive = useArrivals(shownKeys, botsLoaded && !result.pending);
 
+  const onReloadRooms = useCallback(() => {
+    void result.reload().catch(() => undefined);
+  }, [result.reload]);
+
+  const { open: openRoomMenu, menu: roomMenu } = useRoomListMenu(result, onReloadRooms);
+
   const renderChatRow = useCallback(
     (item: ChatEntry) =>
       item.bot ? (
         <BotListItem key={item.key} bot={item.bot} activityLive={botActivityLive} active={activeKey === item.key} />
       ) : (
-        <RoomListItem key={item.key} room={item.room} botsById={byId} active={activeKey === item.key} />
+        <RoomListItem
+          key={item.key}
+          room={item.room}
+          botsById={byId}
+          active={activeKey === item.key}
+          onActions={item.room.archived ? undefined : openRoomMenu}
+        />
       ),
-    [botActivityLive, activeKey, byId],
+    [botActivityLive, activeKey, byId, openRoomMenu],
   );
 
   const renderItem = useCallback(
@@ -151,10 +164,6 @@ export const SidebarBotChats = memo(function SidebarBotChats({
   );
 
   const toggleArchived = useCallback(() => setView({ archivedBotsExpanded: !archivedOpen }), [setView, archivedOpen]);
-
-  const onReloadRooms = useCallback(() => {
-    void result.reload().catch(() => undefined);
-  }, [result.reload]);
 
   const listFooter = useMemo(
     () => (
@@ -187,6 +196,7 @@ export const SidebarBotChats = memo(function SidebarBotChats({
         ListEmptyComponent={listEmpty}
         ListFooterComponent={listFooter}
       />
+      {roomMenu}
     </ViewportContext.Provider>
   );
 });

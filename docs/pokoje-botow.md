@@ -8,6 +8,8 @@ Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek grupy pokaz
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie po najechaniu na grupę na liście **Bots** pojawia się przycisk archiwizacji i menu z trzema kropkami. To samo menu otwiera prawy przycisk myszy. Po potwierdzeniu **Archive group** bieżąca praca botów w tej grupie zostaje zatrzymana, a historia rozmowy jest dostępna w **Archived chats**.
 
+Status (2026-12-06, kod źródłowy). Na iOS i Androidzie trzy kropki przy aktywnej grupie lub długie przytrzymanie jej wiersza na liście **Bots** otwierają menu grupy. W zależności od obsługi przez gateway menu zawiera **Edit group** i **Archive group**. Archiwizacja wymaga potwierdzenia, a historię grupy można potem otworzyć w **Archived chats**.
+
 ## Pytanie do grupy
 
 W panelu **Bots** otwórz **New chat → Create group**. Nadaj grupie nazwę i wybierz od 1 do 32 botów. Możesz wskazać domyślnego prowadzącego.
