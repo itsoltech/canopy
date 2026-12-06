@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). Na iOS powrót na koniec wątku i prywatnego czatu z botem nie cofa pozycji przewijania ani nie ucina sprężystego odbicia przy stałym insecie kompozytora; `IOSChatScrollView` wysyła `contentOffset` wyłącznie przy pierwszym montażu, zmianie insetu podczas śledzenia końca albo zwężeniu insetu poza bieżącą pozycję.
+
 Status (2026-12-06, kod źródłowy). Optymalizacja wydajności klienta mobilnego obejmuje pięć obszarów:
 - **Renderowanie:** przewijanie wątku, pisanie w kompozytorze oraz strumieniowanie nie wywołują kaskadowych przerenderowań drzewa aplikacji ani poprzednich tur osi czasu; zamknięte arkusze i kontrolki bez stanu ładowania nie utrzymują zbędnych subskrypcji.
 - **Sieć i RPC:** strumień `WatchComposerDrafts` wysyła stan początkowy i identyfikator urządzenia (eliminując powtarzane 40-sekundowe wznowienia i echa własnych zapisów), zapytania startowe o możliwości serwera i katalog modeli są współdzielone i ograniczane, a przejścia przez stan `inactive` na iOS nie zrywają aktywnych strumieni.
@@ -2178,7 +2180,11 @@ Podczas czytania historii natywna kotwica utrzymuje wiadomość na ekranie.
 W czacie bota `KeyboardChatScrollView` podnosi treść także podczas czytania starszych wiadomości.
 Na iOS `IOSChatScrollView` aktualizuje inset i offset w tej samej klatce. Jeśli lista
 śledzi najnowszą wiadomość, utrzymuje ją nad polem również wtedy, gdy pole i klawiatura
-jednocześnie zmieniają wysokość. Przy czytaniu historii zachowuje pozycję przewijania.
+jednocześnie zmieniają wysokość. Niezmieniony inset nie zapisuje `contentOffset` przy
+przerenderowaniach Reacta (np. zmianie `atBottom` blisko końca), więc nie cofa trwającego
+rozpędu ani nie ucina sprężystego odbicia UIKit. Przy czytaniu historii wzrost insetu
+aktualizuje tylko `contentInset`, a zmniejszenie insetu ogranicza offset wyłącznie wtedy,
+gdy bieżąca pozycja znalazłaby się poniżej nowego minimum.
 Podczas interaktywnego chowania klawiatury przewijaniem steruje UIKit.
 Inset safe area jest oddzielony od pomiaru kompozytora; pod klawiaturą zastępuje go IME.
 `useFollowingList` normalizuje ujemny offset insetu iOS; kotwica foldu i „Show latest”
