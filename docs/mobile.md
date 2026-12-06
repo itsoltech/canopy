@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). Dotknięcie wzmianki o wątku w wysłanej
+wiadomości otwiera wskazany wątek. Systemowy powrót prowadzi do poprzedniego widoku.
+
 Status (2026-12-06, kod źródłowy). W otwartym wątku pomiar kompozytora uruchamia się
 przy zmianach rozmiaru treści, animacji pola lub zmianie miejsca nad klawiaturą.
 Nieruchomy kompozytor nie jest mierzony w każdej klatce.

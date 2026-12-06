@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { Linking, Text, type TextStyle } from "react-native";
+import { router } from "expo-router";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import type { InlineElements } from "../../ui/markdown";
@@ -122,6 +123,17 @@ export function mentionElements(
 
       if (!mention) return null;
       const marker = text.slice(mention.start, mention.end);
+
+      if (mention.kind === MentionKind.THREAD && mention.name) {
+        return (
+          <MentionBadge
+            text={marker}
+            role="link"
+            onPress={() => router.push({ pathname: "/thread/[id]", params: { id: mention.name } })}
+          />
+        );
+      }
+
       const href = mention.kind === MentionKind.ISSUE ? parseIssueUrl(mention.path)?.href : undefined;
 
       return (
