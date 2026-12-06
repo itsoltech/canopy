@@ -1,6 +1,6 @@
 # Canopy na iOS i Android
 
-Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i pokoje sparowanego gatewaya. W pokoju widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Pokoje projektowe](pokoje-botow.md)
+Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i pokoje sparowanego gatewaya. W pokoju widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Awatar autora jest wyśrodkowany w pionie względem dymka, a data wysłania znajduje się pod wiadomością. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Pokoje projektowe](pokoje-botow.md)
 
 Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.
 

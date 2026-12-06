@@ -81,38 +81,51 @@ export function ChatBubble({
     </>
   );
 
+  const alignItems = end ? "flex-end" : "flex-start";
+  const avatarSize = 28;
+  const avatarSpace = !mine && gutter ? avatarSize + 8 : 0;
+
   return (
-    <View style={{ flexDirection: end ? "row-reverse" : "row", alignItems: "flex-end", gap: 8 }}>
-      {!mine && gutter && (
-        <View style={{ width: 28 }}>
-          {last && sender && (
-            <MascotAvatar id={sender.id} name={sender.name} shape={sender.shape} color={sender.color} size={28} />
-          )}
+    <View style={[{ gap: 4, alignItems }, end ? { paddingEnd: avatarSpace } : { paddingStart: avatarSpace }]}>
+      {showName && !message.messengerDirection && sender && (
+        <Text
+          style={[
+            styles.meta,
+            { paddingHorizontal: 12, fontFamily: font.medium, color: botInk(sender.color, c.dark, c.muted) },
+          ]}
+        >
+          {sender.name}
+        </Text>
+      )}
+      {message.replyTo && (
+        <View
+          style={[
+            styles.row,
+            { gap: 6, maxWidth: bubbleWidth, paddingHorizontal: 12, flexDirection: end ? "row-reverse" : "row" },
+            mine && { width: "85%" },
+          ]}
+        >
+          <Icon name="arrow-uturn-left" size={14} color={c.faint} />
+          <Text numberOfLines={1} style={[styles.meta, { flexShrink: 1, color: c.muted }]}>
+            <Text style={{ fontFamily: font.medium }}>{replyToName ?? "Reply"}</Text>: {message.replyTo.excerpt}
+          </Text>
         </View>
       )}
-      <View style={{ flex: 1, minWidth: 0, gap: 4, alignItems: end ? "flex-end" : "flex-start" }}>
-        {showName && !message.messengerDirection && sender && (
-          <Text
-            style={[
-              styles.meta,
-              { paddingHorizontal: 12, fontFamily: font.medium, color: botInk(sender.color, c.dark, c.muted) },
-            ]}
-          >
-            {sender.name}
-          </Text>
-        )}
-        {message.replyTo && (
+      <View style={{ alignSelf: "stretch", alignItems }}>
+        {!mine && gutter && last && sender && (
           <View
             style={[
-              styles.row,
-              { gap: 6, maxWidth: bubbleWidth, paddingHorizontal: 12, flexDirection: end ? "row-reverse" : "row" },
-              mine && { width: "85%" },
+              { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
+              end ? { end: -avatarSpace } : { start: -avatarSpace },
             ]}
           >
-            <Icon name="arrow-uturn-left" size={14} color={c.faint} />
-            <Text numberOfLines={1} style={[styles.meta, { flexShrink: 1, color: c.muted }]}>
-              <Text style={{ fontFamily: font.medium }}>{replyToName ?? "Reply"}</Text>: {message.replyTo.excerpt}
-            </Text>
+            <MascotAvatar
+              id={sender.id}
+              name={sender.name}
+              shape={sender.shape}
+              color={sender.color}
+              size={avatarSize}
+            />
           </View>
         )}
         {message.messengerDirection ? (
@@ -126,37 +139,35 @@ export function ChatBubble({
             {supplements}
           </MessengerMessage>
         ) : (
-          <>
-            <TextBubble
-              message={message}
-              sender={sender}
-              mine={mine}
-              end={end}
-              first={first}
-              last={last}
-              maxWidth={bubbleWidth}
-              canReact={!!message.reactions && !mine && !!onSetReaction}
-              onActions={() => setActions(true)}
-            />
-            {supplements}
-          </>
-        )}
-        <ChatMessageActions
-          message={message}
-          mine={mine}
-          onSetReaction={onSetReaction}
-          visible={actions}
-          onClose={() => setActions(false)}
-          onReply={onReply ? () => onReply(message) : undefined}
-        />
-        {sentAt && <MessageTime at={sentAt} end={end} />}
-        {message.delivery === "failed" && (
-          <View style={[styles.row, { gap: 4, paddingHorizontal: 12 }]}>
-            <Icon name="exclamation-circle" size={14} color={rose} />
-            <Text style={[styles.meta, { color: rose }]}>Not sent</Text>
-          </View>
+          <TextBubble
+            message={message}
+            sender={sender}
+            mine={mine}
+            end={end}
+            first={first}
+            last={last}
+            maxWidth={bubbleWidth}
+            canReact={!!message.reactions && !mine && !!onSetReaction}
+            onActions={() => setActions(true)}
+          />
         )}
       </View>
+      {!message.messengerDirection && supplements}
+      <ChatMessageActions
+        message={message}
+        mine={mine}
+        onSetReaction={onSetReaction}
+        visible={actions}
+        onClose={() => setActions(false)}
+        onReply={onReply ? () => onReply(message) : undefined}
+      />
+      {sentAt && <MessageTime at={sentAt} end={end} />}
+      {message.delivery === "failed" && (
+        <View style={[styles.row, { gap: 4, paddingHorizontal: 12 }]}>
+          <Icon name="exclamation-circle" size={14} color={rose} />
+          <Text style={[styles.meta, { color: rose }]}>Not sent</Text>
+        </View>
+      )}
     </View>
   );
 }
