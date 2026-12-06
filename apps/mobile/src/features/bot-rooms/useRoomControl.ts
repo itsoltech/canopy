@@ -20,7 +20,10 @@ const confirmations = new Map([
   ],
   [
     "archive",
-    { label: "Archive group", description: "Current work stops. You can still read this group after archiving it." },
+    {
+      label: "Archive group",
+      description: "Current work stops. You can still read the group’s history in Archived chats.",
+    },
   ],
   [
     "revoke_material",
