@@ -15,12 +15,53 @@ import { ReviewBar } from "./ReviewBar";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { usePanelScroll } from "./panel-view";
 
-export function PullRequestCode({ snapshot, header }: { snapshot: github.PullRequestSnapshot; header: ReactNode }) {
+function CodeListHeader({
+  header,
+  commitSha,
+  count,
+  tree,
+  viewed,
+  onTree,
+  onCommit,
+}: {
+  header: ReactNode;
+  commitSha: string;
+  count: string;
+  tree: boolean;
+  viewed: string;
+  onTree: () => void;
+  onCommit: () => void;
+}) {
   const c = useColors();
   const type = useTypography();
+
+  return (
+    <View style={{ gap: 12 }}>
+      {header}
+      <CodeToolbar commit={commitSha} count={count} tree={tree} onTree={onTree} onCommit={onCommit} viewed={viewed} />
+      {!!commitSha && <Text style={[type.meta, { color: c.muted }]}>Changes against this commit’s first parent</Text>}
+    </View>
+  );
+}
+
+export function PullRequestCode({
+  snapshot,
+  header,
+  active = true,
+}: {
+  snapshot: github.PullRequestSnapshot;
+  header: ReactNode;
+  active?: boolean;
+}) {
+  const c = useColors();
   const padding = useContentPadding();
   const scroll = usePanelScroll("code");
-  const { pages, commits, commitSha, setCommit, selected, patch, busy, error, open, toggle } = useCodeRead(snapshot);
+
+  const { pages, commits, commitSha, setCommit, selected, patch, busy, error, open, toggle } = useCodeRead(
+    snapshot,
+    active,
+  );
+
   const [picker, setPicker] = useState(false);
   const [tree, setTree] = useState(false);
   const [collapsed, setCollapsed] = useState(new Set<string>());
@@ -28,6 +69,7 @@ export function PullRequestCode({ snapshot, header }: { snapshot: github.PullReq
   const rows = fileRows(files, tree, collapsed);
   const viewed = useViewedCount(pages.current);
   const draft = useReviewDraft(snapshot);
+  const fileCount = commitSha ? `${files.length}${pages.current?.page?.nextCursor ? "+" : ""}` : String(snapshot.files);
 
   return (
     <>
@@ -43,22 +85,15 @@ export function PullRequestCode({ snapshot, header }: { snapshot: github.PullReq
         contentContainerStyle={padding}
         ListEmptyComponent={!pages.current && !pages.error ? <ListSkeleton rows={4} inset={false} /> : undefined}
         ListHeaderComponent={
-          <View style={{ gap: 12 }}>
-            {header}
-            <CodeToolbar
-              commit={commitSha}
-              count={
-                commitSha ? `${files.length}${pages.current?.page?.nextCursor ? "+" : ""}` : String(snapshot.files)
-              }
-              tree={tree}
-              onTree={() => setTree(!tree)}
-              onCommit={() => setPicker(true)}
-              viewed={viewed.label}
-            />
-            {!!commitSha && (
-              <Text style={[type.meta, { color: c.muted }]}>Changes against this commit’s first parent</Text>
-            )}
-          </View>
+          <CodeListHeader
+            header={header}
+            commitSha={commitSha}
+            count={fileCount}
+            tree={tree}
+            viewed={viewed.label}
+            onTree={() => setTree(!tree)}
+            onCommit={() => setPicker(true)}
+          />
         }
         renderSectionHeader={({ section }) =>
           section.kind === "folder" ? (

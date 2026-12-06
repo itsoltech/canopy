@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Image, Text, View } from "react-native";
+import { splitId } from "@canopy/domain/computers";
 import { useColors, useTypography } from "../../ui/theme";
 import { useSession } from "../../state/session";
 import { useSharedQuery } from "../../state/queries";
@@ -18,13 +19,15 @@ export function GitHubAvatar({
   accountId?: string;
   compact?: boolean;
 }) {
-  const { client } = useSession();
+  const { client, mediaQueries } = useSession();
+  const node = pullRequestId ? splitId(pullRequestId).node : "";
 
   const read = useSharedQuery<github.PullRequestAvatar>(
-    `GitHubAvatar:${pullRequestId}:${accountId}:${url}`,
-    () => client!.api.getPullRequestAvatar({ pullRequestId, url, accountId }),
+    `GitHubAvatar:${node}:${accountId}:${url}`,
+    (signal) => client!.api.getPullRequestAvatar({ pullRequestId, url, accountId }, { signal }),
     !!client && ((!!url && !!pullRequestId) || !!accountId),
     86_400_000,
+    mediaQueries,
   );
 
   const c = useColors();

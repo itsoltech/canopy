@@ -159,10 +159,13 @@ function useSessionState() {
   const client = usePairedClient(session, persistence, setError);
   const networkChanges = useSessionConnections(client, setActive);
   const { epoch } = networkChanges;
+  // A private tailnet gateway may be reachable even when public internet probes fail.
+  const online = network.isConnected !== false;
+  const internetReachable = network.isInternetReachable === true;
   const threadCreations = useThreadCreations(client?.api, drafts, active, epoch);
   const workspace = useWorkspaceStore(client, session);
   useEffect(() => (client ? startMobileDiagnostics(client.api) : undefined), [client]);
-  useDraftWatch(client, drafts, active, epoch);
+  useDraftWatch(client, drafts, active, online, epoch);
 
   const modelCatalog = useMemo(() => new ModelCatalogCache(client?.api), [client]);
   const threadPlacement = useRememberedThreadProject(session, persistence);
@@ -177,7 +180,7 @@ function useSessionState() {
   );
 
   const removal = useSessionRemoval(client, session?.deviceId, clearHistory);
-  const { queries, searches } = useSessionQueries(client, removal.expired);
+  const { queries, searches, mediaQueries } = useSessionQueries(client, removal.expired);
 
   const rememberModules = useCallback(
     (id: string, order: string) => persistence.rememberModules(id, order),
@@ -188,10 +191,6 @@ function useSessionState() {
     (value: DeviceSession) => applyPairing(value, () => threadCreations?.dispose()),
     [applyPairing, threadCreations],
   );
-
-  // A private tailnet gateway may be reachable even when public internet probes fail.
-  const online = network.isConnected !== false;
-  const internetReachable = network.isInternetReachable === true;
 
   return useMemo(
     () => ({
@@ -206,6 +205,7 @@ function useSessionState() {
       modelCatalog,
       queries,
       searches,
+      mediaQueries,
       workspace,
       threadCache,
       archivedCache,
@@ -232,6 +232,7 @@ function useSessionState() {
       modelCatalog,
       queries,
       searches,
+      mediaQueries,
       workspace,
       threadCache,
       archivedCache,
@@ -281,27 +282,30 @@ function useSessionQueries(
     [client],
   );
 
-  // Recent mention searches never push shared reads out of the LRU.
+  // Recent mention searches and PR media never push shared settings/capabilities out of the main LRU.
   const searches = useMemo(() => (client ? new QueryCache({ idle: 64 }) : unpaired), [client]);
+  const mediaQueries = useMemo(() => (client ? new QueryCache({ idle: 64 }) : unpaired), [client]);
   useEffect(() => () => queries.dispose(), [queries]);
   useEffect(() => () => searches.dispose(), [searches]);
+  useEffect(() => () => mediaQueries.dispose(), [mediaQueries]);
 
-  return { queries, searches };
+  return { queries, searches, mediaQueries };
 }
 
 function useDraftWatch(
   client: ReturnType<typeof routedMobileClient> | null,
   drafts: MobileDrafts | null,
   active: boolean,
+  online: boolean,
   epoch: number,
 ) {
   useEffect(() => {
-    if (!client || !drafts || !active) return;
+    if (!client || !drafts || !active || !online) return;
     const controller = new AbortController();
     void drafts.watch(client.api, controller.signal);
 
     return () => controller.abort();
-  }, [client, drafts, active, epoch]);
+  }, [client, drafts, active, online, epoch]);
 }
 
 function historyMessage(cleared: boolean, revoked: boolean) {

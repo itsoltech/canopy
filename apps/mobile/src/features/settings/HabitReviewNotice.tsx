@@ -16,16 +16,22 @@ export function HabitReviewNotice() {
   const { connection } = useOverviewStream();
   const { loaded, values } = useDevicePreferences();
   const pathname = usePathname();
-  const { data, error, loading, stale } = useMemoryHabits();
-  const baseline = useRef<Baseline>({ changed: false });
-  const dismiss = useRef<(() => void) | undefined>(undefined);
   const live = active && online && connection === "live";
-  const canNotify = live && loaded && values.inAppNotifications === "on" && pathname !== "/settings/memory";
+  const wantsNotice = loaded && values.inAppNotifications === "on";
+  const { data, error, loading, stale } = useMemoryHabits(wantsNotice);
+  const baseline = useRef<Baseline>({ changed: false });
+  const sawSnapshot = useRef(false);
+  const dismiss = useRef<(() => void) | undefined>(undefined);
+  const canNotify = live && wantsNotice && pathname !== "/settings/memory";
 
   useOverviewEvents(({ change }) => {
     if (change.case === "mobileSnapshot") {
       baseline.current = { changed: false };
-      queries.invalidate(MEMORY_HABITS);
+      const snapshot = queries.snapshot(MEMORY_HABITS);
+
+      // Avoid double-firing GetMemoryHabits right beside the initial mount read.
+      if (sawSnapshot.current || (snapshot.loaded && !snapshot.loading)) queries.invalidate(MEMORY_HABITS);
+      sawSnapshot.current = true;
     } else if (change.case === "memoryHabitsChanged" && change.value) {
       baseline.current.changed = true;
       queries.invalidate(MEMORY_HABITS);

@@ -94,27 +94,53 @@ function useUpdatePolling({
 }) {
   const { client, active, online } = useSession();
   const { pushed, nudge } = useUpdateNotices(active, online);
+  const scheduleRef = useRef({ busy, pushed });
+  const reschedule = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => {
+    scheduleRef.current = { busy, pushed };
+    reschedule.current?.();
+  }, [busy, pushed]);
 
   useEffect(() => {
     if (!client || !active || !online) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const delay = busy ? 2500 : pushed ? undefined : 60_000;
+    let inFlight = false;
 
-    const tick = async () => {
-      await reload(controller.signal);
+    const scheduleNext = () => {
+      if (controller.signal.aborted || inFlight) return;
+      clearTimeout(timer);
+      timer = undefined;
+      const { busy: isBusy, pushed: isPushed } = scheduleRef.current;
+      const delay = isBusy ? 2500 : isPushed ? undefined : 60_000;
 
-      if (!controller.signal.aborted && delay !== undefined) timer = setTimeout(() => void tick(), delay);
+      if (delay !== undefined) timer = setTimeout(() => void tick(), delay);
     };
 
+    const tick = async () => {
+      timer = undefined;
+      inFlight = true;
+
+      try {
+        await reload(controller.signal);
+      } finally {
+        inFlight = false;
+      }
+
+      scheduleNext();
+    };
+
+    reschedule.current = scheduleNext;
     // A change notice is merged with others arriving in the same moment.
     timer = setTimeout(() => void tick(), nudge ? 150 : 0);
 
     return () => {
+      reschedule.current = undefined;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, active, online, reload, busy, pushed, nudge]);
+  }, [client, active, online, reload, nudge]);
 }
 
 /** Observes route changes outside UpdatesProvider so navigation never cascades to every useUpdates() consumer. */

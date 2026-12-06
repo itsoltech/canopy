@@ -50,6 +50,7 @@ export function indexChangesArchived(before: ReadonlyMap<string, ui.Thread>, aft
 
 type Load = (
   request: ArchivedFilter & { pageToken: string; countOnly: boolean },
+  signal?: AbortSignal,
 ) => Promise<ui.ListArchivedThreadsResponse>;
 
 const empty = (): ArchivedPageState => ({
@@ -77,6 +78,7 @@ export class ArchivedThreadsPager {
   #fresh = false;
   #first: Pick<ArchivedPageState, "threads" | "sideThreads" | "nextPageToken"> | undefined;
   #prefetching: Promise<void> | undefined;
+  #controller: AbortController | undefined;
   #filter: ArchivedFilter = { projectIds: [], query: "" };
   constructor(
     private load: Load,
@@ -134,6 +136,7 @@ export class ArchivedThreadsPager {
       // Nothing changed since the count / pages (a settings write re-ran the caller): no request, and
       // closing drops a pending "load more".
       if (closing) {
+        this.#abort();
         this.#epoch += 1;
         this.#set({ loading: false });
       }
@@ -152,13 +155,16 @@ export class ArchivedThreadsPager {
       if (this.#fresh) return;
     }
 
+    this.#abort();
+    const controller = new AbortController();
+    this.#controller = controller;
     const epoch = ++this.#epoch;
     this.#set({ loading: true, error: "" });
 
-    if (expanded) return this.#loadPages(epoch, this.#pages);
+    if (expanded) return this.#loadPages(epoch, this.#pages, false, controller.signal);
 
     try {
-      const page = await this.load({ ...filter, pageToken: "", countOnly: true });
+      const page = await this.load({ ...filter, pageToken: "", countOnly: true }, controller.signal);
 
       if (epoch === this.#epoch) this.#set({ totalCount: page.totalCount, loading: false });
     } catch (cause) {
@@ -169,10 +175,13 @@ export class ArchivedThreadsPager {
   /** Warm the first page while collapsed (hover, focus, idle): cheap, once per change, errors stay quiet. */
   prefetch(): void {
     if (this.#expanded || !this.#key || this.#fresh || this.#prefetching || this.state.totalCount === 0) return;
+    this.#abort();
+    const controller = new AbortController();
+    this.#controller = controller;
     const epoch = ++this.#epoch;
     this.#set({ loading: true });
 
-    const run = this.#loadPages(epoch, this.saved ? this.#pages : 1, true).finally(() => {
+    const run = this.#loadPages(epoch, this.saved ? this.#pages : 1, true, controller.signal).finally(() => {
       if (this.#prefetching === run) this.#prefetching = undefined;
     });
 
@@ -182,12 +191,18 @@ export class ArchivedThreadsPager {
   async more(): Promise<void> {
     if (!this.#expanded || this.state.loading || !this.state.nextPageToken) return;
     this.state = this.saved?.(this.#filter) ?? this.state;
+    this.#abort();
+    const controller = new AbortController();
+    this.#controller = controller;
     const epoch = ++this.#epoch;
     const revision = this.revision?.();
     this.#set({ loading: true, error: "" });
 
     try {
-      const page = await this.load({ ...this.#filter, pageToken: this.state.nextPageToken, countOnly: false });
+      const page = await this.load(
+        { ...this.#filter, pageToken: this.state.nextPageToken, countOnly: false },
+        controller.signal,
+      );
 
       if (!this.#current(epoch, revision)) return;
       this.#pages += 1;
@@ -205,10 +220,16 @@ export class ArchivedThreadsPager {
   }
 
   dispose() {
+    this.#abort();
     this.#epoch += 1;
   }
 
-  async #loadPages(epoch: number, pages: number, quiet = false): Promise<void> {
+  #abort() {
+    this.#controller?.abort();
+    this.#controller = undefined;
+  }
+
+  async #loadPages(epoch: number, pages: number, quiet = false, signal?: AbortSignal): Promise<void> {
     const revision = this.revision?.();
 
     try {
@@ -218,7 +239,7 @@ export class ArchivedThreadsPager {
       let first = this.#first;
 
       for (let i = 0; i < pages; i++) {
-        const page = await this.load({ ...this.#filter, pageToken, countOnly: false });
+        const page = await this.load({ ...this.#filter, pageToken, countOnly: false }, signal);
 
         if (!this.#current(epoch, revision)) return;
 

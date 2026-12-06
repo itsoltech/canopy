@@ -83,9 +83,15 @@ message DeleteComposerDraftRequest {
   uint64 expected_revision = 2;
   string device_id = 3;
 }
-message WatchComposerDraftsRequest { uint64 after_revision = 1; }
+message WatchComposerDraftsRequest {
+  uint64 after_revision = 1;
+  bool include_initial = 2;
+}
 // Invalidation only: clients query the bounded page they currently show.
-message ComposerDraftChange { uint64 revision = 1; }
+message ComposerDraftChange {
+  uint64 revision = 1;
+  string device_id = 2;
+}
 
 // Read-only recovery: checks the owner receipt and the target's durable admission.
 message GetComposerDraftDeliveryRequest {

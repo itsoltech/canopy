@@ -56,7 +56,7 @@ export function useRoomList() {
     key,
     (signal) => readRoomList(client!, queries, (source) => void expired(source), legacyProjects, signal),
     watch,
-    0,
+    10_000,
   );
 
   useQueryRefresh(key, 15_000, watch);

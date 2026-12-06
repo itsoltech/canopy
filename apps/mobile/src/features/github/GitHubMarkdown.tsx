@@ -18,7 +18,7 @@ function GitHubImage({
   pullRequestId: string;
   contentId: string;
 }) {
-  const { client } = useSession();
+  const { client, mediaQueries } = useSession();
   const c = useColors();
   const viewport = useViewportVisibility();
   const window = useWindowDimensions();
@@ -29,9 +29,10 @@ function GitHubImage({
 
   const read = useSharedQuery(
     `GitHubImage:${pullRequestId}:${contentId}:${url}`,
-    () => client!.api.getPullRequestImage({ pullRequestId, contentId, url }),
+    (signal) => client!.api.getPullRequestImage({ pullRequestId, contentId, url }, { signal }),
     !!client && !!url && (small || viewport.visible),
     300_000,
+    mediaQueries,
   );
 
   const [failed, setFailed] = useState("");

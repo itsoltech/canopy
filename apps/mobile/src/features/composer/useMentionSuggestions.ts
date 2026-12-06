@@ -89,7 +89,7 @@ export function useMentionSuggestions(
     // Composers of one scope share a listing for a minute; skill changes invalidate it sooner.
     const listed = await queries.read(
       `ListMentionCatalog:${scopeKey}`,
-      () => client.api.listMentionCatalog({ scope }, { timeoutMs: 50_000 }),
+      (signal) => client.api.listMentionCatalog({ scope }, { signal, timeoutMs: 50_000 }),
       CATALOG_MAX_AGE_MS,
     );
 
@@ -113,12 +113,17 @@ export function useMentionSuggestions(
   }, [needsCatalog, scopeKey]);
 
   // Reads the current scope and trigger; the effect below runs again only when the search key changes.
-  const search = useEffectEvent(async (): Promise<MentionOption[]> => {
+  const search = useEffectEvent(async (cancel: AbortSignal): Promise<MentionOption[]> => {
     if (!client || !scope || trigger?.char !== "@") return [];
+    const queryKey = `SearchFiles:${scopeKey}:${trigger.query}`;
 
     const { result } = await searches.read(
-      `SearchFiles:${scopeKey}:${trigger.query}`,
-      () => client.api.searchFiles({ scope, query: trigger.query, limit: LIMIT }, { timeoutMs: 25_000 }),
+      queryKey,
+      (cacheSignal) =>
+        client.api.searchFiles(
+          { scope, query: trigger.query, limit: LIMIT },
+          { signal: AbortSignal.any([cacheSignal, cancel]), timeoutMs: 25_000 },
+        ),
       SEARCH_MAX_AGE_MS,
     );
 
@@ -137,18 +142,21 @@ export function useMentionSuggestions(
 
   useEffect(() => {
     if (!searchKey) return;
-    let active = true;
+    const controller = new AbortController();
 
     const timer = setTimeout(
       () =>
-        void search()
-          .then((options) => active && setFound({ key: searchKey, options }))
-          .catch((cause: unknown) => active && setFound({ key: searchKey, options: [], error: failure(cause) })),
+        void search(controller.signal)
+          .then((options) => !controller.signal.aborted && setFound({ key: searchKey, options }))
+          .catch(
+            (cause: unknown) =>
+              !controller.signal.aborted && setFound({ key: searchKey, options: [], error: failure(cause) }),
+          ),
       searchKey.endsWith("|") ? 0 : 120,
     );
 
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [searchKey]);

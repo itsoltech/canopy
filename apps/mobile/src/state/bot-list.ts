@@ -115,6 +115,7 @@ export function useBotListSync() {
   const { botsEnabled, modulesReady } = useAppearance();
   const [pushed, setPushed] = useState(false);
   const started = useRef(false);
+  const sawFeeds = useRef(false);
 
   useOverviewEvents((update) => {
     const change = update.change;
@@ -123,7 +124,14 @@ export function useBotListSync() {
       const next = change.value.pushed.includes("bots");
       setPushed(next);
 
-      if (next) queries.invalidate(BOT_LIST);
+      // Avoid invalidating the initial mount read that just started; always invalidate on subsequent resubscriptions.
+      if (next) {
+        const snapshot = queries.snapshot(BOT_LIST);
+
+        if (sawFeeds.current || (snapshot.loaded && !snapshot.loading)) queries.invalidate(BOT_LIST);
+      }
+
+      sawFeeds.current = true;
     }
 
     if (change.case === "bot" && queries.snapshot(BOT_LIST).loaded)
@@ -143,6 +151,10 @@ export function useBotListSync() {
 
   // The stream is down while in the background or offline: nothing is pushed then.
   if (pushed && (!active || !online)) setPushed(false);
+
+  useEffect(() => {
+    if (!active || !online) sawFeeds.current = false;
+  }, [active, online]);
 
   useEffect(() => {
     if (!client || !active || !online || !modulesReady || !botsEnabled) return;

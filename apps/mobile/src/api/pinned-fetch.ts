@@ -66,13 +66,55 @@ function failure(event: ErrorEvent) {
   );
 }
 
+interface RequestHandlers {
+  onResponse: (event: ResponseEvent) => void;
+  onData: (event: DataEvent) => void;
+  onEnd: (event: EndEvent) => void;
+  onError: (event: ErrorEvent) => void;
+}
+
+/** Single shared native listener table per transport: O(1) chunk dispatch instead of O(N) fan-out across requests. */
+class PinnedEventDispatcher {
+  readonly #handlers = new Map<string, RequestHandlers>();
+  #subscriptions: { remove(): void }[] = [];
+
+  constructor(private readonly native: PinnedNative) {}
+
+  register(id: string, handlers: RequestHandlers): () => void {
+    if (this.#handlers.size === 0) this.#attach();
+    this.#handlers.set(id, handlers);
+
+    return () => {
+      this.#handlers.delete(id);
+
+      if (this.#handlers.size === 0) this.#detach();
+    };
+  }
+
+  #attach() {
+    this.#subscriptions = [
+      this.native.addListener("onResponse", (event) => this.#handlers.get(event.id)?.onResponse(event)),
+      this.native.addListener("onData", (event) => this.#handlers.get(event.id)?.onData(event)),
+      this.native.addListener("onEnd", (event) => this.#handlers.get(event.id)?.onEnd(event)),
+      this.native.addListener("onError", (event) => this.#handlers.get(event.id)?.onError(event)),
+    ];
+  }
+
+  #detach() {
+    for (const subscription of this.#subscriptions) subscription.remove();
+    this.#subscriptions = [];
+  }
+}
+
 export function createPinnedTransport(native: PinnedNative, timing: PinnedTiming = TIMING): PinnedTransport {
   let sequence = 0;
+  const dispatcher = new PinnedEventDispatcher(native);
 
   return {
     probe: (origin, fingerprint, signal, timeoutMs = timing.probeMs) =>
       probePinned(native, `probe-${++sequence}`, origin, fingerprint, signal, timeoutMs),
-    fetch: (url, init, fingerprint) => fetchPinned(native, timing, `canopy-${++sequence}`, url, init, fingerprint),
+    fetch: (url, init, fingerprint) =>
+      fetchPinned(native, dispatcher, timing, `canopy-${++sequence}`, url, init, fingerprint),
     reset: () => native.reset(),
   };
 }
@@ -80,6 +122,7 @@ export function createPinnedTransport(native: PinnedNative, timing: PinnedTiming
 /** Streaming Fetch adapter for Connect. TLS pinning runs natively before request bytes leave the phone. */
 function fetchPinned(
   native: PinnedNative,
+  dispatcher: PinnedEventDispatcher,
   timing: PinnedTiming,
   id: string,
   url: string,
@@ -99,14 +142,14 @@ function fetchPinned(
   return new Promise((resolve, reject) => {
     let controller: ReadableStreamDefaultController<Uint8Array>;
     let finished = false;
-    const subscriptions: { remove(): void }[] = [];
+    let unregister: (() => void) | undefined;
 
     const cleanup = () => {
       finished = true;
       clearTimeout(waiting);
       init?.signal?.removeEventListener("abort", abort);
-
-      for (const subscription of subscriptions) subscription.remove();
+      unregister?.();
+      unregister = undefined;
     };
 
     const fail = (error: Error) => {
@@ -138,9 +181,9 @@ function fetchPinned(
       },
     });
 
-    subscriptions.push(
-      native.addListener("onResponse", (event) => {
-        if (event.id !== id || finished) return;
+    unregister = dispatcher.register(id, {
+      onResponse: (event) => {
+        if (finished) return;
 
         if (event.fingerprint && event.fingerprint !== fingerprint) {
           fail(new ProbeError("pin", PIN_CHANGED));
@@ -150,9 +193,9 @@ function fetchPinned(
 
         clearTimeout(waiting);
         resolve(streamResponse(stream, event));
-      }),
-      native.addListener("onData", (event) => {
-        if (event.id !== id || finished) return;
+      },
+      onData: (event) => {
+        if (finished) return;
         let chunk: Uint8Array;
 
         try {
@@ -164,16 +207,16 @@ function fetchPinned(
         }
 
         if (chunk.byteLength) controller.enqueue(chunk);
-      }),
-      native.addListener("onEnd", (event) => {
-        if (event.id !== id || finished) return;
+      },
+      onEnd: () => {
+        if (finished) return;
         cleanup();
         controller.close();
-      }),
-      native.addListener("onError", (event) => {
-        if (event.id === id) fail(failure(event));
-      }),
-    );
+      },
+      onError: (event) => {
+        fail(failure(event));
+      },
+    });
     init?.signal?.addEventListener("abort", abort, { once: true });
 
     if (init?.signal?.aborted) {

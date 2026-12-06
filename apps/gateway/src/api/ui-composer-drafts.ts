@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { notifyDrafts, subscribeDrafts } from "../drafts/events.ts";
+import { notifyDrafts, ownDraftWriteDevice, subscribeDrafts } from "../drafts/events.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { actorUserId } from "./actor.ts";
@@ -55,9 +55,13 @@ export function composerDraftHandlers(
         const userId = actorUserId(core, context);
         const title = await remoteDraftTitle(core, request.draft?.target, context.signal);
 
-        const saved = await core[coreState].actions.run(ownerComposerDrafts(userId).save(request, title));
+        const {
+          draft: saved,
+          clock,
+          ownOnly,
+        } = await core[coreState].actions.run(ownerComposerDrafts(userId).save(request, title));
 
-        notifyDrafts(core);
+        notifyDrafts(core, ownOnly ? { revision: clock, deviceId: saved.deviceId } : undefined);
 
         return saved;
       }),
@@ -85,6 +89,7 @@ export function composerDraftHandlers(
     watchComposerDrafts: async function* (request, context) {
       const userId = actorUserId(core, context);
       let revision = request.afterRevision;
+      let emitted = false;
       const subscription = subscribeDrafts(core);
       const close = () => subscription.close();
       context.signal.addEventListener("abort", close, { once: true });
@@ -96,9 +101,11 @@ export function composerDraftHandlers(
 
           const next = await draftGuard(() => core[coreState].actions.run(ownerComposerDrafts(userId).clock()));
 
-          if (next !== revision) {
+          if (next !== revision || (request.includeInitial && !emitted)) {
+            const deviceId = emitted ? ownDraftWriteDevice(core, revision, next) : "";
             revision = next;
-            yield create(ui.ComposerDraftChangeSchema, { revision });
+            emitted = true;
+            yield create(ui.ComposerDraftChangeSchema, { revision, deviceId });
           }
         }
       } finally {

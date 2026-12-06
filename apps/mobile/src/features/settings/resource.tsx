@@ -24,7 +24,7 @@ const SETTINGS_MAX_AGE_MS = 30_000;
  */
 export function useSettingsResource<T>(
   key: string,
-  fetch: (api: SettingsApi) => Promise<T>,
+  fetch: (api: SettingsApi, signal: AbortSignal) => Promise<T>,
   enabled = true,
   describeFailure?: DescribeSettingsFailure,
 ) {
@@ -32,7 +32,7 @@ export function useSettingsResource<T>(
 
   const shared = useSharedQuery<T>(
     key,
-    () => (client ? fetch(client.api) : Promise.reject(new Error("Not paired"))),
+    (signal) => (client ? fetch(client.api, signal) : Promise.reject(new Error("Not paired"))),
     Boolean(client) && enabled,
     SETTINGS_MAX_AGE_MS,
   );

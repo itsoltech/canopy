@@ -116,23 +116,34 @@ export function useSessionConnections(
     let reachability: boolean | undefined;
 
     const app = AppState.addEventListener("change", (next) => {
-      if (next === "background") suspended = true;
+      if (next === "background") {
+        suspended = true;
+        setActive(false);
 
-      if (next === "active" && suspended) {
-        suspended = false;
-        client?.reset();
+        return;
       }
 
-      setActive(next === "active");
+      if (next === "active") {
+        if (suspended) {
+          suspended = false;
+          client?.reset();
+        }
+
+        setActive(true);
+      }
+      // Transient iOS "inactive" overlays (Control Center, photo picker, Face ID) preserve prior active state.
     });
 
     const network = addNetworkStateListener((event) => {
-      // Reachability also catches Android VPN changes with identical Wi-Fi/cellular state.
+      // Reachability also catches Android VPN changes with identical Wi-Fi/cellular state,
+      // while a working private/Tailscale route survives public internet probe flaps.
       const next = `${event.type}:${event.isConnected}`;
+      const pathChanged = Boolean(path && path !== next);
+      const reachabilityChanged = Boolean(path && reachability !== event.isInternetReachable);
 
-      if (path && (path !== next || reachability !== event.isInternetReachable)) {
+      if (pathChanged || (reachabilityChanged && !client?.diagnostics.snapshot().active)) {
         client?.reset();
-        advanceNetwork(path !== next);
+        advanceNetwork(pathChanged);
       }
 
       path = next;

@@ -282,6 +282,42 @@ describe.skipIf(!dockerAvailable)("owner composer drafts", () => {
     await watch.return?.();
   });
 
+  test("watch with includeInitial flushes headers immediately and attributes single-step own saves", async () => {
+    const page = await gw.api.listComposerDrafts({ deviceId: "desktop" });
+    const abort = new AbortController();
+
+    const watch = gw.api
+      .watchComposerDrafts({ afterRevision: page.changeRevision, includeInitial: true }, { signal: abort.signal })
+      [Symbol.asyncIterator]();
+
+    try {
+      const initial = await watch.next();
+      expect(initial.value?.revision).toBe(page.changeRevision);
+      expect(initial.value?.deviceId).toBe("");
+
+      const nextSave = watch.next();
+      const created = await save();
+      const ownEvent = await nextSave;
+      expect(ownEvent.value?.revision).toBe(page.changeRevision + 1n);
+      expect(ownEvent.value?.deviceId).toBe("phone");
+
+      const nextMove = watch.next();
+      await gw.api.continueComposerDraft({
+        id: created.id,
+        expectedRevision: created.revision,
+        deviceId: "desktop",
+        deviceName: "Desktop",
+        mutationId: crypto.randomUUID(),
+      });
+      const moveEvent = await nextMove;
+      expect(moveEvent.value?.revision).toBeGreaterThan(ownEvent.value!.revision);
+      expect(moveEvent.value?.deviceId).toBe("");
+    } finally {
+      abort.abort();
+      await watch.return?.();
+    }
+  });
+
   test("unsaved send receipts never advance or wake the drafts list and recover from native admission", async () => {
     const before = await gw.api.listComposerDrafts({ deviceId: "desktop" });
     const subscription = subscribeDrafts(gw.core);

@@ -3,26 +3,38 @@ import { Text } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
+import { useVisibility } from "../../ui/viewport";
 import { styles, useColors } from "../../ui/theme";
 import { Icon } from "../../ui/Icon";
 
 export function DraftMarker({ threadId, compact = false }: { threadId: string; compact?: boolean }) {
   const c = useColors();
-  const { drafts, client } = useSession();
-  const [remote, setRemote] = useState(false);
+  const { drafts, client, online } = useSession();
+  const visible = useVisibility();
+  const [remote, setRemote] = useState(() => Boolean(drafts?.remote.peek()?.threadIds.includes(threadId)));
   useEffect(() => {
+    if (!visible || !client || !drafts) return;
+
     const update = () => {
-      if (client && drafts)
-        void drafts.remote
-          .load(client.api, drafts.deviceId)
-          .then((page) => setRemote(page.threadIds.includes(threadId)))
-          .catch(() => {});
+      const cached = drafts.remote.peek();
+
+      if (cached) {
+        setRemote(cached.threadIds.includes(threadId));
+
+        return;
+      }
+
+      if (!online) return;
+      void drafts.remote
+        .load(client.api, drafts.deviceId)
+        .then((page) => setRemote(page.threadIds.includes(threadId)))
+        .catch(() => {});
     };
 
     update();
 
-    return drafts?.subscribeRemote(update);
-  }, [drafts, client, threadId]);
+    return drafts.subscribeRemote(update);
+  }, [drafts, client, online, threadId, visible]);
   const target = useMemo(() => create(ui.ComposerDraftTargetSchema, { threadId }), [threadId]);
 
   const subscribe = useCallback(

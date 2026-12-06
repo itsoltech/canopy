@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { ui } from "@canopy/contracts";
+import { useAppearance } from "../../state/appearance";
 import { FinishFinding } from "./FinishFinding";
 import { useFinishAccess, useFinishFindings } from "./finish-read";
 
@@ -15,12 +16,13 @@ export function ThreadFinishFindings({
   children: ReactNode;
   live: boolean;
 }) {
-  const access = useFinishAccess();
+  const { botsEnabled } = useAppearance();
+  const access = useFinishAccess(botsEnabled);
 
   const result = useFinishFindings(
     "project",
     thread?.projectId ?? "",
-    access.findings && live && !thread?.nodeId && !thread?.archivedAt,
+    botsEnabled && access.findings && live && !thread?.nodeId && !thread?.archivedAt,
   );
 
   const items = useMemo(() => {
