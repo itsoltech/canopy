@@ -33,6 +33,7 @@
     me,
     directory = [],
     firstUnreadId,
+    overlayHeight,
     answering = {},
     retrying = false,
     policy,
@@ -58,6 +59,7 @@
     /** Other bots you have: names and avatars in markers, mentions in messages. */
     directory?: readonly ParticipantView[];
     firstUnreadId?: string | undefined;
+    overlayHeight: number;
     /** Question or approval id → answer being sent. */
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
@@ -176,7 +178,18 @@
   });
 
   const scrollMemory = untrack((): FeedScrollMemory | undefined =>
-    firstUnreadId ? { initial: { mode: "anchor", key: `unread:${firstUnreadId}`, offset: 0 }, save() {} } : undefined,
+    firstUnreadId
+      ? {
+          initial: {
+            mode: "anchor",
+            key: `unread:${firstUnreadId}`,
+            get offset() {
+              return -overlayHeight;
+            },
+          },
+          save() {},
+        }
+      : undefined,
   );
 
   export const reveal = (id: string) => feed?.reveal(id) ?? Promise.resolve(false);
@@ -297,7 +310,9 @@
 </VirtualFeed>
 
 {#if history?.historyError || history?.loadingOlder}
-  <div class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4">
+  <div
+    class="pointer-events-none absolute inset-x-0 top-[calc(var(--feed-header-height,0px)+--spacing(2))] z-10 flex justify-center px-4"
+  >
     <div
       class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 rounded-xl bg-surface px-3 py-1.5 text-center text-sm text-muted shadow-sm ring-1 ring-divider"
     >

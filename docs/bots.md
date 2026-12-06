@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W prywatnej rozmowie z botem w webie i Desktopie wiadomości przewijają się pod rozmytym nagłówkiem. Kliknięcie wyśrodkowanej maskotki lub nazwy pod nią otwiera profil bota. [Panel rozmowy](#panel-rozmowy)
+
 Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
@@ -1554,6 +1556,8 @@ bez przeładowania i bez technicznego wpisu w czacie. UI API wystawia tylko wł�
 usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez rozmowę.
 
 ### Panel rozmowy
+
+W webie i Desktopie maskotka prywatnej rozmowy jest wyśrodkowana względem kolumny czatu, z nazwą i modelem poniżej. Przewijane wiadomości rozmywają się za nagłówkiem. W przeglądarce na telefonie maskotka i przyciski mieszczą się poniżej bezpiecznego obszaru ekranu.
 
 Na `/bots/:botId` kliknięcie nazwy, awatara lub przycisku **Bot details** w nagłówku otwiera prawą kolumnę
 336 px od `lg` (1024 px). Czat dostaje pozostałą szerokość. Preferencja desktopowa jest

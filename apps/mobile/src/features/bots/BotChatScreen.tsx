@@ -1,13 +1,11 @@
 import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
 import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
-import { Icon } from "../../ui/Icon";
 import { Redirect, router } from "expo-router";
 import { ScreenFrame } from "../../ui/ScreenFrame";
 import { TimelineList } from "../composer/TimelineList";
-import type { bots } from "@canopy/contracts";
 import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
 import { useComputerHome } from "../computers/presence";
@@ -19,8 +17,8 @@ import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useBotSnapshot } from "../../state/bot";
 import { HistoryFooter } from "../../ui/HistoryFooter";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
-import { IconButton, Notice, ScreenHeader } from "../../ui/components";
-import { styles, useColors } from "../../ui/theme";
+import { Notice } from "../../ui/components";
+import { styles } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { ChatRowView, useChatRows } from "./ChatTimeline";
 import { OpenMessengerMessages } from "./MessengerMessage";
@@ -28,10 +26,9 @@ import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
 import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
 import { BotStatusRow } from "./ChatRows";
 import { BotDetailsPanel } from "./BotDetailsPanel";
-import { BotAvatar } from "./BotAvatar";
+import { BotChatHeader } from "./BotChatHeader";
+import { BotChatBackdrop } from "./BotChatBackdrop";
 import { useFollowingList } from "../../ui/useFollowingList";
-import { useLayout } from "../../state/layout";
-import { SidebarToggle } from "../navigation/SidebarToggle";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
 import { useBotMessage } from "./useBotMessage";
@@ -203,6 +200,8 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
 
   return (
     <ScreenFrame
+      headerBackgroundColor="transparent"
+      headerBackdrop={<BotChatBackdrop />}
       header={
         <>
           <BotChatHeader
@@ -369,54 +368,5 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
         }
       />
     </FeedAnchorProvider>
-  );
-}
-
-function BotChatHeader({
-  bot,
-  state,
-  event,
-  alive,
-  syncing,
-  onDetails,
-}: {
-  bot: bots.Bot | undefined;
-  state: MascotState;
-  event: string | undefined;
-  alive: boolean;
-  syncing: boolean;
-  onDetails: () => void;
-}) {
-  const { wide } = useLayout();
-  const c = useColors();
-  const name = bot?.configuration?.name || "Bot";
-
-  return (
-    <ScreenHeader
-      title={name}
-      loading={!bot}
-      subtitle={syncing ? "Syncing…" : undefined}
-      left={wide ? <SidebarToggle /> : undefined}
-      titleControl={
-        bot && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`View profile for ${name}`}
-            onPress={onDetails}
-            style={({ pressed }) => [
-              styles.row,
-              { alignSelf: "flex-start", maxWidth: "100%", minHeight: 44, opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            <BotAvatar bot={bot} state={state} event={event} size={32} alive={alive} />
-            <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, color: c.text }]}>
-              {name}
-            </Text>
-            <Icon name="chevron-right" color={c.muted} />
-          </Pressable>
-        )
-      }
-      right={!bot && <IconButton icon="information-circle" label="Bot details" onPress={onDetails} />}
-    />
   );
 }
