@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek rozmowy z botem pokazuje ikonę synchronizacji po 250 ms. [Historia na urządzeniu](#historia-na-urządzeniu-i-odczyt-przyrostowy)
+
 Status (2026-12-06, kod źródłowy). W prywatnym czacie na iOS i Androidzie przesunięcie rozmowy w lewo pokazuje godziny widocznych wiadomości. Przesunięcie dymka w prawo otwiera odpowiedź z cytatem. [Panel rozmowy](#panel-rozmowy)
 
 Status (2026-12-06, kod źródłowy). W prywatnej rozmowie z botem w webie i Desktopie wiadomości przewijają się pod rozmytym nagłówkiem. Kliknięcie wyśrodkowanej maskotki lub nazwy pod nią otwiera profil bota. [Panel rozmowy](#panel-rozmowy)
@@ -1135,8 +1137,10 @@ Web przechowuje rozmowy i wymiany w pamięci bieżącej sesji SPA: łącznie 16 
 IndexedDB i innych trwałych kopii w przeglądarce. Zamknięcie powłoki lub `pagehide`
 usuwa cache. Lista botów usuwa wpisy zarchiwizowanych, usuniętych i przeniesionych
 botów. Zimny widok pokazuje szkielet; nagłówek bierze nazwę i awatar z listy.
-Przy ponownym otwarciu snapshot jest widoczny przed odczytem sieciowym, z cichym
-„Syncing…”. Composer i karty są nieaktywne do potwierdzenia bieżącej subskrypcji.
+Przy ponownym otwarciu snapshot jest widoczny przed odczytem sieciowym. Jeśli
+synchronizacja trwa dłużej niż 250 ms, w stałym miejscu w nagłówku pojawia się
+ikona. Pole wiadomości zachowuje swoją podpowiedź. Composer i karty są nieaktywne
+do potwierdzenia bieżącej subskrypcji.
 W prywatnym czacie dymki zachowują szerokość, gdy po potwierdzeniu subskrypcji
 udostępniany jest przycisk reakcji.
 

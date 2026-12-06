@@ -283,7 +283,7 @@
         answering={chat.answering}
         retrying={chat.retrying}
         {policy}
-        composerDisabledReason={home.reason || (!history.live ? "Syncing…" : undefined)}
+        composerDisabledReason={home.reason}
         loading={!history.snapshot}
         syncing={!history.live}
         onreact={canAct ? chat.setReaction : undefined}

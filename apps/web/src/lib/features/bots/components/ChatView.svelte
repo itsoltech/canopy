@@ -115,6 +115,7 @@
   let draftMentions = $state<Mention[]>([]);
   const quoteDrafts = useQuoteDrafts();
   const quoteKey = $derived(`bot:${conversation.id}`);
+  const composerUnavailable = $derived(syncing || Boolean(composerDisabledReason));
   let composerRegion = $state<HTMLElement>();
   const intake = new FileIntake();
 
@@ -310,10 +311,10 @@
                 sending={sending || composerDraft?.sending}
                 {running}
                 {stopping}
-                onstop={composerDisabledReason ? undefined : onstop}
+                onstop={composerUnavailable ? undefined : onstop}
                 files={composerDraft?.files}
                 durable={Boolean(composerDraft)}
-                disabled={Boolean(composerDisabledReason) || Boolean(composerDraft && !composerDraft.loaded)}
+                disabled={composerUnavailable || Boolean(composerDraft && !composerDraft.loaded)}
                 disabledReason={composerDisabledReason}
                 onsend={send}
                 {onattach}

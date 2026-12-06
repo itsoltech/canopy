@@ -3,6 +3,7 @@
   import type { ClassValue } from "svelte/elements";
   import HeaderNavigation from "#lib/features/navigation/HeaderNavigation.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import SyncStatus from "#lib/shared/ui/SyncStatus.svelte";
   import ChatProfileHeader from "./ChatProfileHeader.svelte";
   import { conversationTitle, type ConversationView } from "@canopy/domain/bot-chat";
   import AvatarStack from "./AvatarStack.svelte";
@@ -61,7 +62,7 @@
 
 {#snippet syncStatus()}
   {#if syncing !== undefined}
-    <span role="status" class="w-16 shrink-0 text-right text-xs text-muted" class:invisible={!syncing}>Syncing…</span>
+    <SyncStatus {syncing} delayMs={250} />
   {/if}
 {/snippet}
 
