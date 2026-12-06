@@ -11,6 +11,83 @@ import { MarkdownScopeProvider, useMarkdownScope, type InlineElements } from "./
 
 const identityRestore = (code: string) => code;
 
+interface LexEntry {
+  source: string;
+  breaks: boolean;
+  tokens: Token[];
+  settledLen: number;
+  settledTokens: Token[];
+}
+
+const LEX_CACHE_LIMIT = 24;
+const lexCache: LexEntry[] = [];
+
+interface SettledPrefix {
+  settledLen: number;
+  settledTokens: Token[];
+}
+
+const EMPTY_SETTLED: SettledPrefix = { settledLen: 0, settledTokens: [] };
+
+function settlePrefix(source: string, tokens: Token[]): SettledPrefix {
+  // Keep the last 2 blocks unfrozen so setext underlines or list continuations can update them safely.
+  if (tokens.length < 3 || tokens.some((token) => token.type === "def")) return EMPTY_SETTLED;
+
+  const settledTokens = tokens.slice(0, -2);
+  let settledLen = 0;
+
+  for (const token of settledTokens) {
+    if (!token.raw) return EMPTY_SETTLED;
+    settledLen += token.raw.length;
+  }
+
+  return source.startsWith(settledTokens.map((t) => t.raw).join("")) ? { settledLen, settledTokens } : EMPTY_SETTLED;
+}
+
+/**
+ * Pure bounded LRU + incremental prefix lexer for streaming Markdown.
+ * Reuses settled Token object identities so memoized MarkdownBlock rows skip re-renders while streaming.
+ */
+function lexMarkdownCached(source: string, breaks: boolean): Token[] {
+  for (let i = lexCache.length - 1; i >= 0; i--) {
+    const entry = lexCache[i]!;
+
+    if (entry.breaks !== breaks) continue;
+
+    if (entry.source === source) {
+      lexCache.splice(i, 1);
+      lexCache.push(entry);
+
+      return entry.tokens;
+    }
+
+    if (
+      entry.settledLen > 0 &&
+      source.length > entry.source.length &&
+      source.startsWith(entry.source) &&
+      !source.slice(entry.settledLen).includes("]:")
+    ) {
+      const tail = lexMarkdown(source.slice(entry.settledLen), breaks);
+
+      if (!tail.some((token) => token.type === "def")) {
+        const tokens = [...entry.settledTokens, ...tail];
+        const next: LexEntry = { source, breaks, tokens, ...settlePrefix(source, tokens) };
+        lexCache.splice(i, 1);
+        lexCache.push(next);
+
+        return tokens;
+      }
+    }
+  }
+
+  const tokens = lexMarkdown(source, breaks);
+  lexCache.push({ source, breaks, tokens, ...settlePrefix(source, tokens) });
+
+  if (lexCache.length > LEX_CACHE_LIMIT) lexCache.shift();
+
+  return tokens;
+}
+
 function StreamingBlocks({ tokens }: { tokens: Token[] }) {
   const scope = useMarkdownScope();
   const { stream } = useMotion();
@@ -60,7 +137,7 @@ export const Markdown = memo(function Markdown({
   // By the ranges, not the elements: callers build `elements` on every render.
   const marked = useMemo(() => (ranges && ranges.length > 0 ? withSentinels(text, ranges) : undefined), [text, ranges]);
   const source = marked?.text ?? text;
-  const tokens = useMemo(() => lexMarkdown(source, breaks), [source, breaks]);
+  const tokens = useMemo(() => lexMarkdownCached(source, breaks), [source, breaks]);
   const ink = color ?? c.body;
   const strong = color ?? c.text;
   const restore = marked?.restore ?? identityRestore;

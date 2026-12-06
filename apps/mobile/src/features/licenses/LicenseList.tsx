@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useCallback, useMemo, useRef } from "react";
 import { router } from "expo-router";
 import { FlatList, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../ui/Icon";
@@ -13,6 +13,8 @@ import notices from "./notices.generated.json";
 const usePackageQuery = createSettingsViewState("");
 
 type PackageNotice = (typeof notices)[number];
+
+const licenseKey = ({ name, version }: PackageNotice) => `${name}\0${version}`;
 
 export function LicenseListScreen() {
   return (
@@ -34,23 +36,31 @@ export function LicenseList() {
 
   const padding = useContentPadding(20);
   const insets = useContentInsets();
-  const terms = query.toLowerCase().match(/\S+/g) ?? [];
 
-  const shown = terms.length
-    ? notices.filter(({ name, version, license }) => {
+  const { hasTerms, shown } = useMemo(() => {
+    const terms = query.toLowerCase().match(/\S+/g) ?? [];
+
+    if (!terms.length) return { hasTerms: false, shown: notices };
+
+    return {
+      hasTerms: true,
+      shown: notices.filter(({ name, version, license }) => {
         const searchable = `${name} ${version} ${license}`.toLowerCase();
 
         return terms.every((term) => searchable.includes(term));
-      })
-    : notices;
+      }),
+    };
+  }, [query]);
+
+  const renderItem = useCallback(({ item }: { item: PackageNotice }) => <LicenseRow notice={item} />, []);
 
   return (
     <FlatList
       ref={list}
       {...position}
       data={shown}
-      keyExtractor={({ name, version }) => JSON.stringify([name, version])}
-      renderItem={({ item }) => <LicenseRow notice={item} />}
+      keyExtractor={licenseKey}
+      renderItem={renderItem}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustContentInsets={false}
       scrollIndicatorInsets={insets}
@@ -59,14 +69,12 @@ export function LicenseList() {
       contentContainerStyle={[styles.page, padding, { gap: 0 }]}
       ListHeaderComponentStyle={{ marginBottom: 12 }}
       ListHeaderComponent={<SearchField label="Search packages" value={query} onChange={setQuery} />}
-      ListEmptyComponent={
-        <EmptyState title={terms.length ? "No packages match your search" : "No licenses available"} />
-      }
+      ListEmptyComponent={<EmptyState title={hasTerms ? "No packages match your search" : "No licenses available"} />}
     />
   );
 }
 
-function LicenseRow({ notice: { name, version, license } }: { notice: PackageNotice }) {
+const LicenseRow = memo(function LicenseRow({ notice: { name, version, license } }: { notice: PackageNotice }) {
   const c = useColors();
   const type = useTypography();
 
@@ -96,4 +104,4 @@ function LicenseRow({ notice: { name, version, license } }: { notice: PackageNot
       <Icon name="chevron-right" color={c.icon} />
     </Pressable>
   );
-}
+});

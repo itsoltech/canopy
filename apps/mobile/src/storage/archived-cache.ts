@@ -1,4 +1,4 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, equals, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
 import { isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
@@ -147,10 +147,14 @@ export class PersistentArchivedCache {
 
   rememberMetadata(projects: ui.Project[], workers: ui.Worker[]) {
     if (this.#closed) return;
-    this.metadata = create(ui.GetOverviewResponseSchema, {
+
+    const next = create(ui.GetOverviewResponseSchema, {
       projects: [...new Map([...this.metadata.projects, ...projects].map((row) => [row.id, row])).values()],
       workers: [...new Map([...this.metadata.workers, ...workers].map((row) => [row.id, row])).values()],
     });
+
+    if (equals(ui.GetOverviewResponseSchema, this.metadata, next)) return;
+    this.metadata = next;
     this.#filtered.clear();
     this.#dirty.add("metadata");
 
@@ -159,38 +163,45 @@ export class PersistentArchivedCache {
 
   /** Overview absence is not deletion: only explicit lifecycle events remove saved rows. */
   reconcile(thread: ui.Thread) {
-    if (this.#closed) return;
-    this.#filtered.clear();
+    return this.reconcileMany([thread]);
+  }
 
-    if (
-      isArchivedSidebarThread(thread) &&
-      !thread.parentThreadId &&
-      !this.#entries.has(archiveKey({ projectIds: [], query: "" }))
-    ) {
-      const filter = { projectIds: [], query: "" };
-      this.#entries.set(archiveKey(filter), {
-        filter,
-        id: String(++this.#nextId),
-        state: {
-          threads: [],
-          sideThreads: [],
-          totalCount: undefined,
-          loaded: false,
-          loading: false,
-          error: "",
-          nextPageToken: "",
-        },
-      });
+  /** Reconcile a full snapshot or computer batch in one pass and one disk flush. */
+  reconcileMany(threads: readonly ui.Thread[]) {
+    if (this.#closed || !threads.length) return;
+    const defaultKey = archiveKey({ projectIds: [], query: "" });
+    let changed = false;
+
+    for (const thread of threads) {
+      if (isArchivedSidebarThread(thread) && !thread.parentThreadId && !this.#entries.has(defaultKey)) {
+        const filter = { projectIds: [], query: "" };
+        this.#entries.set(defaultKey, {
+          filter,
+          id: String(++this.#nextId),
+          state: {
+            threads: [],
+            sideThreads: [],
+            totalCount: undefined,
+            loaded: false,
+            loading: false,
+            error: "",
+            nextPageToken: "",
+          },
+        });
+      }
+
+      for (const [key, entry] of this.#entries) {
+        const state = mergeArchivedThread(entry.state, thread, entry.filter, this.metadata.projects);
+
+        if (state === entry.state) continue;
+        entry.state = state;
+        changed = true;
+        this.revision++;
+        this.#dirty.add(key);
+      }
     }
 
-    for (const [key, entry] of this.#entries) {
-      const state = mergeArchivedThread(entry.state, thread, entry.filter, this.metadata.projects);
-
-      if (state === entry.state) continue;
-      entry.state = state;
-      this.revision++;
-      this.#dirty.add(key);
-    }
+    if (changed) this.#filtered.clear();
 
     return this.#dirty.size ? this.#persist() : undefined;
   }

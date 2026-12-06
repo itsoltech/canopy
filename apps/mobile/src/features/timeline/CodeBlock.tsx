@@ -79,9 +79,19 @@ export function OutputBlock({
 }) {
   const c = useColors();
   const [all, setAll] = useState(false);
-  const lines = output.replace(/\n$/, "").split("\n");
-  const cut = tail !== undefined && lines.length > tail;
-  const shown = cut && !all ? lines.slice(-tail).join("\n") : output;
+
+  const lines = useMemo(
+    () => (tail !== undefined && output ? output.replace(/\n$/, "").split("\n") : undefined),
+    [output, tail],
+  );
+
+  const cut = tail !== undefined && lines !== undefined && lines.length > tail;
+
+  const shown = useMemo(
+    () => (cut && !all && lines ? lines.slice(-tail).join("\n") : output),
+    [cut, all, lines, tail, output],
+  );
+
   const size = useMemo(() => (cut ? formatBytes(new TextEncoder().encode(output).byteLength) : ""), [cut, output]);
 
   return (
@@ -89,7 +99,7 @@ export function OutputBlock({
       {output ? (
         <>
           <CodeBlock text={shown} label={label} />
-          {cut && (
+          {cut && lines && (
             <MoreButton
               expanded={all}
               onPress={() => setAll(!all)}

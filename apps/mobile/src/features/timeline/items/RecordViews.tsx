@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { ItemStatus, type ContextCompaction, type ModelChange, type Image, type ProviderItem } from "@canopy/contracts";
@@ -156,15 +156,20 @@ function MilestoneDetails({ label, children, whenOpen }: { label: string; childr
 }
 
 /** Provider event without a view of its own: its type in words and its JSON (web: ProviderItemView). */
-export function ProviderItemView({ item, status }: { item: ProviderItem; status: ItemStatus }) {
+export const ProviderItemView = memo(function ProviderItemView({
+  item,
+  status,
+}: {
+  item: ProviderItem;
+  status: ItemStatus;
+}) {
   return (
     <ItemFrame
       icon="ellipsis-horizontal"
       status={status}
       label={`Provider event ${item.type}`}
       title={<RowTitle lead="Provider event" subject={humanizeEnum(item.type) || "Unknown"} />}
-    >
-      <CodeBlock text={prettyJson(item.json)} label="Event" />
-    </ItemFrame>
+      renderBody={() => <CodeBlock text={prettyJson(item.json)} label="Event" />}
+    />
   );
-}
+});

@@ -124,7 +124,13 @@ function useOverviewData() {
   const pending = useRef<ui.OverviewUpdate["change"][] | undefined>(undefined);
 
   useEffect(() => {
-    if (loaded) void archivedCache?.rememberMetadata(projects, workers)?.catch(() => {});
+    if (!loaded || !archivedCache) return;
+
+    const timer = setTimeout(() => {
+      void archivedCache.rememberMetadata(projects, workers)?.catch(() => {});
+    }, 500);
+
+    return () => clearTimeout(timer);
   }, [archivedCache, loaded, projects, workers]);
 
   useWarmModels(workers, computers);
@@ -202,8 +208,7 @@ function useOverviewData() {
 
   function applySnapshot(snapshot: ui.MobileOverviewSnapshot) {
     pending.current = undefined;
-
-    for (const thread of snapshot.threads) void archivedCache?.reconcile(thread)?.catch(() => {});
+    void archivedCache?.reconcileMany(snapshot.threads)?.catch(() => {});
     const next = snapshot.overview;
     const peers = next?.computers ?? [];
     setProjects((rows) => retainProjects(rows, next?.projects ?? [], peers));
@@ -244,8 +249,7 @@ function useOverviewData() {
 
     if (change.case === "thread") void archivedCache?.reconcile(change.value)?.catch(() => {});
 
-    if (change.case === "computerSnapshot")
-      for (const thread of change.value.threads) void archivedCache?.reconcile(thread)?.catch(() => {});
+    if (change.case === "computerSnapshot") void archivedCache?.reconcileMany(change.value.threads)?.catch(() => {});
 
     const changes = pending.current;
 

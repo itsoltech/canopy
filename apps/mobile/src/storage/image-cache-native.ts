@@ -5,15 +5,27 @@ import { imageScopeKey, ImmutableImageCache, type CachedImage, type ImageStorage
 export const imageDigest = (value: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
 const markerName = /^(\d+)-([a-f0-9]{64})\.lru$/;
 
+const TOUCH_DEBOUNCE_MS = 10_000;
+
 /** Data paths stay stable when LRU markers move, including while a native Image decodes a file. */
 class NativeImageStorage implements ImageStorage {
   #markers = new Map<string, File>();
+  #index: Map<string, CachedImage> | undefined;
+  #dirCreated = false;
   #time = Date.now();
 
   constructor(readonly directory: Directory) {}
 
   async list(): Promise<CachedImage[]> {
-    if (!this.directory.exists) return [];
+    if (this.#index) return [...this.#index.values()];
+
+    if (!this.directory.exists) {
+      this.#index = new Map();
+
+      return [];
+    }
+
+    this.#dirCreated = true;
     this.#markers.clear();
     const files = this.directory.list();
     const entries = new Map<string, CachedImage>();
@@ -37,6 +49,7 @@ class NativeImageStorage implements ImageStorage {
     for (const marker of this.#markers.values()) kept.add(marker.name);
 
     for (const file of files) if (!kept.has(file.name)) file.delete();
+    this.#index = entries;
 
     return [...entries.values()];
   }
@@ -49,19 +62,35 @@ class NativeImageStorage implements ImageStorage {
 
   async write(key: string, data: Uint8Array) {
     if (!/^[a-f0-9]{64}$/.test(key)) throw new Error("Invalid private image key");
-    this.directory.create({ intermediates: true, idempotent: true });
+
+    if (!this.#dirCreated) {
+      this.directory.create({ intermediates: true, idempotent: true });
+      this.#dirCreated = true;
+    }
+
     const pending = new File(this.directory, "pending");
     await pending.write(data);
     const file = new File(this.directory, `${key}.bin`);
     await pending.move(file, { overwrite: true });
     const image = { key, uri: file.uri, bytes: data.length, accessed: this.#next() };
-    await this.touch(image);
+    await this.#writeMarker(image);
+    this.#index?.set(key, image);
 
     return image;
   }
 
   async touch(image: CachedImage) {
-    const marker = new File(this.directory, `${this.#next()}-${image.key}.lru`);
+    const existing = this.#index?.get(image.key);
+    const hasMarker = this.#markers.has(image.key);
+
+    if (hasMarker && existing && Date.now() - existing.accessed < TOUCH_DEBOUNCE_MS) return;
+    const accessed = this.#next();
+    await this.#writeMarker({ ...image, accessed });
+    this.#index?.set(image.key, { ...image, accessed });
+  }
+
+  async #writeMarker(image: CachedImage) {
+    const marker = new File(this.directory, `${image.accessed}-${image.key}.lru`);
     marker.create();
     const previous = this.#markers.get(image.key);
 
@@ -77,10 +106,13 @@ class NativeImageStorage implements ImageStorage {
 
     if (marker?.exists) marker.delete();
     this.#markers.delete(image.key);
+    this.#index?.delete(image.key);
   }
 
   async clear() {
     this.#markers.clear();
+    this.#index = new Map();
+    this.#dirCreated = false;
 
     if (this.directory.exists) this.directory.delete();
   }
