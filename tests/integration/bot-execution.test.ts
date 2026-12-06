@@ -11,6 +11,7 @@ import {
   ui,
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { uiRoutes } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -153,6 +154,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     expect(await eventually(async () => worker.started.has(turn.id), Boolean)).toBe(true);
     await stream.expectDelegated(1, 0, beforeStart);
     const beforeWait = stream.updates.length;
+    const seen = botSeen(undefined, (await listed(botId))!);
     const requestId = crypto.randomUUID();
     worker.ask({
       requestId,
@@ -163,12 +165,13 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       requestJson: "{}",
     });
 
-    expect(
-      await eventually(
-        () => listed(botId),
-        (bot) => bot?.pendingApproval?.id === requestId,
-      ),
-    ).toMatchObject({ executing: true, pendingApproval: { id: requestId, threadId: thread.id } });
+    const summary = await eventually(
+      () => listed(botId),
+      (bot) => bot?.pendingApproval?.id === requestId,
+    );
+
+    expect(summary).toMatchObject({ executing: true, pendingApproval: { id: requestId, threadId: thread.id } });
+    expect(botEvent(seen, summary!, Date.now())).toMatchObject({ kind: "approval", approval: { id: requestId } });
     await stream.expectDelegated(0, 0, beforeWait);
     await gw.api.answerInteraction({ requestId, allow: false });
     const beforeFinish = stream.updates.length;

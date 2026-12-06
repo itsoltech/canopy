@@ -137,6 +137,8 @@ message BotApproval {
   repeated BotQuestion questions = 1116;
   // Owner-facing source and disclosure notice, also prefixed to prompt for older clients.
   string source_context = 1117;
+  // The projected permission belongs to a bot-started thread turn. Keep the card silent.
+  bool thread_turn_started_by_bot = 1118;
 }
 message BotQuestion {
   string question = 1;

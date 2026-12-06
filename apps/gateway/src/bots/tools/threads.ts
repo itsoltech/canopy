@@ -1,9 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ItemSchema, ui } from "@canopy/contracts";
-import { decodeUserAnswers, type JsonObject, type JsonValue, type UserAnswer, type UserQuestion } from "@canopy/domain";
-import { Match, Result } from "effect";
-import { Invalid, NotFound } from "../../store/store.ts";
-import { isJsonArray, isJsonObject } from "../json.ts";
+import type { JsonObject } from "@canopy/domain";
+import { answerInteraction, interactionView } from "./answer-interaction.ts";
 import { readThreadPage, threadPageFields, wantsThreadPage } from "./read-thread-page.ts";
 import { archiveThreadTool } from "./thread-archive.ts";
 import {
@@ -17,7 +15,6 @@ import {
   permissionSchema,
   str,
   strings,
-  type PlatformTool,
   type ToolContext,
 } from "./shared.ts";
 
@@ -26,176 +23,6 @@ async function snapshot(c: ToolContext) {
 }
 
 const threadPhrase = (verb: string) => (a: JsonObject) => `${verb} ${label(a["thread_name"], "a thread")}`;
-
-/** Pending interactions with their request parsed, and for questions the exact answer shape. */
-export function interactionView(i: ui.Interaction) {
-  const { requestJson: _, ...rest } = jsonObject(ui.InteractionSchema, i);
-  let request: JsonValue | undefined = undefined;
-
-  try {
-    request = JSON.parse(i.requestJson);
-  } catch {
-    /* opaque request */
-  }
-
-  return {
-    ...rest,
-    request,
-    ...(questionsOf(i) && {
-      answer_with:
-        'answer_interaction answers: one entry per question id: {id, kind:"choice", labels:[exact option labels]} | {id, kind:"text", text} | {id, kind:"skipped"}',
-    }),
-  };
-}
-
-function questionsOf(i: ui.Interaction): readonly UserQuestion[] | undefined {
-  try {
-    const request: JsonValue = JSON.parse(i.requestJson);
-    const questions = isJsonObject(request) ? request["questions"] : undefined;
-
-    // SAFETY: only the array is checked, as before: ask_user stores AskUser-decoded question sets and provider
-    // user-input requests use the same id/question/options fields; answerJson re-validates every answer against them.
-    return isJsonArray(questions) ? (questions as readonly UserQuestion[]) : undefined;
-  } catch {
-    // Malformed stored questions cannot be used to validate an answer.
-    return undefined;
-  }
-}
-
-const answerSchema = object(
-  { id: str, kind: { type: "string", enum: ["choice", "text", "skipped"] }, labels: strings, text: str },
-  ["id", "kind"],
-);
-
-/** The structured answer the UI would send, validated against the question set before any approval card. */
-/** The answers as sent to the interaction and as decoded against its questions. */
-interface CheckedAnswers {
-  json: string;
-  answers: readonly UserAnswer[];
-}
-
-function answerJson(c: ToolContext, questions: readonly UserQuestion[]): CheckedAnswers {
-  const answers = c.args["answers"];
-
-  const value = JSON.stringify({
-    answers: (isJsonArray(answers) ? answers.filter(isJsonObject) : []).map((a) =>
-      Match.value(a["kind"]).pipe(
-        Match.when("choice", () => ({ id: a["id"], kind: "choice", labels: a["labels"] ?? [] })),
-        Match.when("text", () => ({ id: a["id"], kind: "text", text: a["text"] ?? "" })),
-        Match.orElse(() => ({ id: a["id"], kind: "skipped" })),
-      ),
-    ),
-  });
-
-  const decoded = decodeUserAnswers(value, questions);
-
-  if (Result.isFailure(decoded)) {
-    const expected = questions
-      .map(
-        (q) =>
-          `${q.id} (${q.kind}${q.options?.length ? `: ${q.options.map((o) => JSON.stringify(o.label)).join(", ")}` : ""})`,
-      )
-      .join("; ");
-
-    throw new Invalid(`answers rejected: ${decoded.failure}. Expected one entry per question: ${expected}`);
-  }
-
-  return { json: value, answers: decoded.success };
-}
-
-async function pendingInteraction(c: ToolContext) {
-  const s = await snapshot(c);
-  const interaction = s.interactions.find((i) => i.requestId === c.string("request_id"));
-
-  if (!interaction || interaction.status !== "pending")
-    throw new NotFound("pending interaction not found in this thread; read_thread lists the pending ones");
-
-  return interaction;
-}
-
-const answerInteraction: PlatformTool = {
-  ...define(
-    "answer_interaction",
-    'Threads: answer a pending question or permission request from read_thread (its request_id). Questions: answers has one entry per question id — {id, kind:"choice", labels:[exact option labels]}, {id, kind:"text", text} or {id, kind:"skipped"}; or cancelled=true to dismiss. Permissions: allow (and allow_for_session) or allow=false to deny, optional message. Every answer requires the user\'s approval.',
-    object(
-      {
-        thread_id: str,
-        request_id: str,
-        answers: { type: "array", items: answerSchema, maxItems: 4 },
-        allow: bool,
-        allow_for_session: bool,
-        message: str,
-        cancelled: bool,
-      },
-      ["thread_id", "request_id"],
-    ),
-    threadPhrase("Answering a question in"),
-    (c) =>
-      c.action(async () => {
-        const interaction = await pendingInteraction(c);
-        const questions = questionsOf(interaction);
-        const cancelled = c.args["cancelled"] === true;
-
-        return json(
-          ui.InteractionSchema,
-          await c.host.answerInteraction(
-            create(ui.AnswerInteractionRequestSchema, {
-              requestId: interaction.requestId,
-              allow: c.args["allow"] === true,
-              allowForSession: c.args["allow_for_session"] === true,
-              message: c.optional("message"),
-              answerJson: questions && !cancelled ? answerJson(c, questions).json : "",
-              cancelled,
-            }),
-            { id: c.turn.bot_id, callId: c.call.id },
-          ),
-        );
-      }),
-    "approval",
-  ),
-  async prepare(c) {
-    const interaction = await pendingInteraction(c);
-    const thread = await c.host.linkedAgents.thread(c.string("thread_id"), "bot-thread");
-    const questions = questionsOf(interaction);
-    const head = `Needs approval · Answering in “${label(thread.title, "a thread")}”`;
-
-    if (c.args["cancelled"] === true)
-      return { prompt: `${head}\nDismiss the ${questions ? "questions" : "request"} without answering` };
-
-    if (questions) {
-      const { answers } = answerJson(c, questions);
-
-      return {
-        prompt: [
-          head,
-          ...questions.map((q) => {
-            const a = answers.find((x) => x.id === q.id)!;
-
-            const answer = Match.value(a).pipe(
-              Match.when({ kind: "choice" }, (choice) => choice.labels.join(", ")),
-              Match.when({ kind: "text" }, (text) => text.text),
-              Match.orElse(() => "Skipped"),
-            );
-
-            return `${q.question}\nAnswer: ${answer}`;
-          }),
-        ].join("\n\n"),
-      };
-    }
-
-    const decision =
-      c.args["allow"] === true ? (c.args["allow_for_session"] === true ? "Allow for this session" : "Allow") : "Deny";
-
-    return {
-      prompt: [
-        head,
-        `Request: ${label(interaction.toolName, "permission request")}`,
-        `Decision: ${decision}`,
-        ...(c.optional("message") ? [`Message: ${c.optional("message")}`] : []),
-      ].join("\n"),
-    };
-  },
-};
 
 export const threadTools = [
   define(

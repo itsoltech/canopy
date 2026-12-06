@@ -42,13 +42,15 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
         .join(" ") + (questions.length > 1 ? ` · +${questions.length - 1}` : "")
     : "";
 
-  const by = prompt.answeredByThreadId
-    ? `answered by ${answeredBy?.title || "the parent agent"}`
-    : prompt.answeredByUserId
-      ? "answered by you"
-      : prompt.routedTo === "parent" && !prompt.outcome
-        ? "for the parent agent"
-        : "";
+  const by = prompt.answeredByBot
+    ? "answered by the bot"
+    : prompt.answeredByThreadId
+      ? `answered by ${answeredBy?.title || "the parent agent"}`
+      : prompt.answeredByUserId
+        ? "answered by you"
+        : prompt.routedTo === "parent" && !prompt.outcome
+          ? "for the parent agent"
+          : "";
 
   const look = statusLook(prompt.outcome || "pending");
 

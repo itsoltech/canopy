@@ -12,6 +12,7 @@ export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: Interact
     const itemId = `interaction-${row.id}`;
     const pending = row.status === "pending";
     const response = row.response;
+    const answeredByBot = Boolean(row.answered_by_bot_id || response?.answeredByBotId);
 
     if (row.status === "expired")
       yield* sql`UPDATE turns SET status = 'cancelled', completed_at = ${databaseNow(sql)}
@@ -32,7 +33,8 @@ export function writeInteractionTimeline(sql: SqlClient.SqlClient, row: Interact
           toolName: row.tool_name,
           requestJson: JSON.stringify(row.request),
           responseJson: response?.answerJson || (response ? JSON.stringify(response) : ""),
-          answeredByUserId: row.answered_by ?? "",
+          answeredByBot,
+          answeredByUserId: answeredByBot ? "" : (row.answered_by ?? ""),
           answeredByThreadId: row.answered_by_thread_id ?? "",
           outcome: pending ? "" : row.status,
           routedTo: row.routed_to,

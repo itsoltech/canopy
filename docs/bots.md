@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). Gdy obserwowana tura czeka na uprawnienie, bot, który ją uruchomił, dostaje prośbę i może przez `answer_interaction` jednorazowo zezwolić na działanie lub odmówić. Dotyczy to wszystkich trybów zgód bota. W historii wątku widać, że decyzję podjął bot. [Reguły zgody](#stałe-reguły-zgody)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek rozmowy z botem pokazuje ikonę synchronizacji po 250 ms. [Historia na urządzeniu](#historia-na-urządzeniu-i-odczyt-przyrostowy)
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie na iOS i Androidzie przesunięcie rozmowy w lewo pokazuje godziny widocznych wiadomości. Przesunięcie dymka w prawo otwiera odpowiedź z cytatem. [Panel rozmowy](#panel-rozmowy)
@@ -246,7 +248,7 @@ starsze strony podczas przewijania, zachowując pozycję czytania.
 Kolejne wiadomości tekstowe w prywatnym czacie mogą dołączyć do trwającej tury bota.
 Limit automatycznej wymiany wynosi 256 kroków; walidacja budżetu przed zgodą
 i diagnostyka wyników narzędzi są zaimplementowane. Bot zlecający pracę lokalnej
-turze dostaje powiadomienia o oczekujących pytaniach i zakończeniu tury.
+turze dostaje powiadomienia o oczekujących pytaniach, prośbach o uprawnienia we własnej turze i zakończeniu tury.
 Długie tytuły są skracane w tych powiadomieniach, aby zmieściły się w limicie wejścia bota.
 `download_file` wysyła identyfikator klienta `Canopy-Bot` w nagłówku `User-Agent`.
 Boty i rutyny mogą sprawdzić w opublikowanych changelogach Canopy wersję według numeru PR-a.
@@ -1951,7 +1953,9 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    Odrębne tury wątku mają osobne raporty, nawet gdy zawierają ten sam tekst.
    W lokalnych powiadomieniach tytuł zajmuje do 200 jednostek
    UTF-16, a treść raportu końcowego do 80 000. Pełny tytuł i wynik pozostają
-   zapisane w wątku. Prośby o uprawnienia nadal obsługują karty zgód.
+   zapisane w wątku. Przy oczekującej prośbie o uprawnienie gateway może obudzić bota,
+   który uruchomił tę turę. Właściciel również może rozstrzygnąć kartę. Obowiązuje
+   pierwsza zapisana decyzja.
 5. Przed zdalnym MCP oraz zapisem lub usunięciem pliku bota zapisujemy `running`. Gdy lease zostaje przejęty po awarii,
    takie wywołanie staje się `interrupted`, z opisem nieznanego wyniku. Model dostaje
    ten wynik, a nie ponowione żądanie MCP. Dokładnie jednokrotnego wykonania obcego
@@ -2046,12 +2050,18 @@ nie wymagają kart, więc nie potrzebują reguł.
 Zestaw **zawsze pytaj**, niezależny od reguł i full auto: `create_bot`, `archive_project`,
 `add_workspace`, `update_workspace`, `remove_workspace`, `set_project_defaults`, `set_instance_worker`, `set_instance_models`,
 `set_thread_model`, `archive_threads`, `delete_thread`, `fork_thread`, `set_thread_permission`,
-`answer_interaction`, `stop_background_task`, `cancel_schedule`, `set_canopy_preference`. `update_self` zawsze pyta
+`stop_background_task`, `cancel_schedule`, `set_canopy_preference`. `update_self` zawsze pyta
 o model, effort, dostawcę, instancję i politykę; nie przyjmuje reguł ani ustawień uprawnień
 wątków. `update_settings.thread_defaults` też zawsze pyta.
 `ask_user` pozostaje pytaniem. Nieznane narzędzie nie dostaje opcji stałej reguły.
 `archive_thread` pozostaje chronione i nie ma opcji stałej reguły. Wyjątek dotyczy
 archiwizacji wątków o potwierdzonym pochodzeniu od wywołującego bota.
+Przy `answer_interaction` bot może samodzielnie zezwolić albo odmówić tylko dla
+pojedynczej prośby o uprawnienie z tury, którą sam uruchomił. Gateway sprawdza
+zapisane pochodzenie tury oraz bieżący dostęp do wątku. Samo założenie wątku,
+obserwowanie go lub dodanie wiadomości do trwającej tury nie daje tego uprawnienia.
+Zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
+wymagają zatwierdzenia przez właściciela.
 Dodanie lub zmiana workspace’u zawsze pyta, także przy zmianie samej etykiety;
 reguła projektu nie może posłużyć do przekierowania pracy do innego katalogu.
 
@@ -2151,7 +2161,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `set_goal` | `set`, `pause`, `resume`, `clear`; budżet tylko dla Codexa | P |
 | `regenerate_title` | Generacja tytułu z historii i ustawień użytkownika | P |
 | `set_thread_permission` | Domyślny tryb uprawnień przyszłych tur | A |
-| `answer_interaction` | Odpowiedź na oczekujące pytanie lub zgodę danego wątku: dla pytań tablica `answers` (`choice` z dokładnymi etykietami, `text`, `skipped`; `read_thread` zwraca pytania i `answer_with`). Błędna odpowiedź wraca do bota z oczekiwanym kształtem jeszcze przed kartą; karta pokazuje pytanie i wybraną odpowiedź | A |
+| `answer_interaction` | Odpowiedź na oczekujące pytanie lub zgodę danego wątku: dla pytań tablica `answers` (`choice` z dokładnymi etykietami, `text`, `skipped`; `read_thread` zwraca pytania i `answer_with`). Błędna odpowiedź wraca do bota z oczekiwanym kształtem jeszcze przed kartą; karta pokazuje pytanie i wybraną odpowiedź. Bot może jednorazowo zezwolić lub odmówić we własnej turze | A, [z wyjątkiem jednorazowej decyzji](#stałe-reguły-zgody) |
 | `list_background_tasks` | Zadania w tle z widocznej osi czasu, status i output | R |
 | `stop_background_task` | Stop działającego zadania po item id | A |
 

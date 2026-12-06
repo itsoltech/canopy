@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-12-06, kod źródłowy). Gdy oba bezpośrednio połączone gatewaye obsługują `bot_turn_permission_v1`, bot dostaje prośbę o uprawnienia z obserwowanej tury, którą uruchomił na drugim komputerze. Może jednorazowo zezwolić na działanie albo odmówić. Przy starszej wersji lub połączeniu przez pośrednika propozycję odpowiedzi bota zatwierdza właściciel. [Wywołania szyny](#wywołania-szyny-i-autoryzacja)
+
 Status (2026-12-05, kod źródłowy). Odczyt dokładnego linku do pliku `./`
 przez połączenie wymaga obsługi `thread_exact_file_path_v1` w domu wątku.
 [Podglądy plików workspace](#podglądy-plików-workspace)
@@ -1956,6 +1958,11 @@ Operacje obejmują `spawn`, `send`, `get_thread`, `read_thread`, `answer`, `inte
 `close_thread`, `question`, `report` i `send_isolated_bot_message`. Dom odbiorcy
 bez obsługi izolowanej operacji odrzuca takie wywołanie. Nie ma arbitralnego wywoływania
 handlerów ani routingu dalej.
+
+Przy `bot_turn_permission_v1` gateway bota wywołuje `check_bot_permission` przed
+wykonaniem narzędzia. Przy `decide_bot_permission` dom wątku ponownie sprawdza,
+czy prośba nadal oczekuje i czy turę uruchomił ten bot z tego komputera.
+Zapisuje decyzję razem z kwalifikowanym identyfikatorem bota.
 
 `list_agents` pokazuje nazwy komputerów, status/błąd, projekty/workspace'y, workery, boty i modele.
 Katalogi botów również oznaczają dom nazwą. Model przekazuje kwalifikowane id bez zmian:

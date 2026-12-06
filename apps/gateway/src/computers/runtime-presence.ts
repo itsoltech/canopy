@@ -5,6 +5,7 @@ import {
   MIRROR_PAUSED,
   AGENT_MEMORY_AUDIENCE,
   AGENT_START_THREAD,
+  LINKED_BOT_PERMISSION,
   BOT_THREAD_ACCESS,
   AGENT_PREVIEW_CLIENT_ACK,
   PROJECT_CONNECTOR_ACCESS,
@@ -210,6 +211,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
         BOT_HISTORY_RESET,
         PROJECT_ROLE_CATALOG,
         QUEUED_PROMPT_EDIT,
+        LINKED_BOT_PERMISSION,
       );
 
     return hello;

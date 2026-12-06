@@ -57,6 +57,7 @@ export function threadRows(sql: SqlClient.SqlClient) {
                 "snoozed",
                 "marked_unread",
                 "has_pending_requests",
+                "notice_waiting_input",
                 "turn_starting",
               ] as const) {
                 if (row[key] != null) result[key] = Boolean(row[key]);

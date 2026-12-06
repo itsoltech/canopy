@@ -375,6 +375,17 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
       () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id=$1", [permissionId]),
       (rows) => rows[0]?.status === "pending",
     );
+    await deliver();
+    await deliver();
+
+    const permissionNotices = () =>
+      query("SELECT bot_id, routine_id, input FROM bot_turns WHERE client_request_id=$1", [
+        `thread-question:${work.callId}:${permissionId}`,
+      ]);
+
+    expect(await permissionNotices()).toEqual([
+      { bot_id: id, routine_id: routine, input: expect.stringContaining(permissionId) },
+    ]);
     await suite.gw.api.answerInteraction({ requestId: permissionId, allow: false });
 
     const answer = await eventually(
@@ -384,11 +395,7 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
 
     expect(answer).toEqual({ requestId: permissionId, allow: false });
     await deliver();
-    expect(
-      await query("SELECT id FROM bot_turns WHERE client_request_id=$1", [
-        `thread-question:${work.callId}:${permissionId}`,
-      ]),
-    ).toEqual([]);
+    expect(await permissionNotices()).toHaveLength(1);
 
     result(thread, work.turn, "Routine result");
     await expectStatus(work.turn, "completed");

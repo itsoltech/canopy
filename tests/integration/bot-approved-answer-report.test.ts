@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { InteractionKind } from "@canopy/contracts";
+import { GatewayStore } from "@canopy/gateway/store";
+import type { JsonObject } from "@canopy/domain";
 import { SqlClient } from "effect/sql";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
@@ -143,4 +146,137 @@ describe.each(botTestDatabases)("approved bot answers on %s", (database) => {
     },
     20_000,
   );
+
+  test("only the bot that started a turn can decide its one-time permission without owner approval", async () => {
+    const { api, runtime } = suite.gw;
+    const worker = suite.currentWorker;
+    const author = await add("Permission coordinator", { approvalPolicy: "always" });
+    const peer = await add("Permission observer", { approvalPolicy: "full_auto" });
+    const title = "Inspect the export";
+    let args: JsonObject = {};
+    const callbackRequest = Bun.randomUUIDv7();
+    let callbackThread = "";
+
+    suite.model = async (input) => {
+      if (input.messages.at(-1)?.role === "tool") return reply("Done.");
+      const prompt = lastInput(input);
+
+      if (prompt === title)
+        return tool("start_thread", {
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          title,
+          prompt,
+        });
+
+      if (prompt.includes(callbackRequest))
+        return tool("answer_interaction", { thread_id: callbackThread, request_id: callbackRequest, allow: true });
+
+      return prompt === "Answer the request" ? tool("answer_interaction", args) : reply("Received.");
+    };
+
+    const card = (botId: string) =>
+      eventually(async () => (await read(botId)).approvals.find((a) => !a.threadId && a.status === "pending"), Boolean);
+
+    const decideCard = async (botId: string, approve: boolean) => {
+      const proposed = await card(botId);
+
+      if (!proposed) throw new Error("Missing bot approval for the proposed action");
+      await api.answerBotApproval({ approvalId: proposed.id, approve });
+
+      return proposed;
+    };
+
+    worker.holdTurns = true;
+
+    try {
+      await send(author.id, title);
+      expect((await decideCard(author.id, true)).prompt).toContain("Starting");
+
+      const [started] = await eventually(
+        () =>
+          runtime.runPromise(
+            SqlClient.SqlClient.use(
+              (sql) =>
+                sql<{ thread_id: string; turn_id: string }>`SELECT th.id AS thread_id, u.id AS turn_id
+        FROM threads th JOIN turns u ON u.thread_id=th.id WHERE th.title=${title} AND u.status='running'`,
+            ),
+          ),
+        (rows) => rows.length === 1,
+      );
+
+      if (!started) throw new Error("The delegated turn did not start");
+      const { thread_id: threadId, turn_id: turnId } = started;
+
+      const ask = async (id: string, kind: InteractionKind, sourceTurn: string) => {
+        worker.ask({
+          threadId,
+          turnId: sourceTurn,
+          requestId: id,
+          kind,
+          toolName: "shell",
+          requestJson: '{"command":"pwd"}',
+        });
+
+        const pending = await eventually(
+          async () => (await runtime.runPromise(GatewayStore.use((s) => s.pendingInteractions(threadId, [id]))))[0],
+          Boolean,
+        );
+
+        expect(pending?.status).toBe("pending");
+      };
+
+      const propose = async (botId: string, id: string, fields: JsonObject) => {
+        args = { thread_id: threadId, request_id: id, ...fields };
+        await send(botId, "Answer the request");
+      };
+
+      const request = Bun.randomUUIDv7();
+      await ask(request, InteractionKind.PERMISSION, turnId);
+      await propose(peer.id, request, { allow: true });
+      expect((await decideCard(peer.id, false)).prompt).toContain("Decision: Allow");
+      await propose(author.id, request, { allow: true, allow_for_session: true });
+      expect((await decideCard(author.id, false)).prompt).toContain("Allow for this session");
+      await propose(author.id, request, { allow: false });
+      expect(
+        await eventually(async () => worker.interactionAnswers.find((a) => a.requestId === request), Boolean),
+      ).toEqual({ requestId: request, allow: false });
+
+      callbackThread = threadId;
+      worker.ask({
+        threadId,
+        turnId,
+        requestId: callbackRequest,
+        kind: InteractionKind.PERMISSION,
+        toolName: "shell",
+        requestJson: '{"command":"pwd"}',
+      });
+      expect(
+        await eventually(async () => worker.interactionAnswers.find((a) => a.requestId === callbackRequest), Boolean),
+      ).toEqual({ requestId: callbackRequest, allow: true });
+
+      const opaque = Bun.randomUUIDv7();
+      await ask(opaque, InteractionKind.ELICITATION, turnId);
+      await propose(author.id, opaque, { allow: true });
+      expect((await decideCard(author.id, false)).prompt).toContain("Needs approval");
+      expect(worker.interactionAnswers.some((a) => a.requestId === opaque)).toBe(false);
+
+      worker.finish(threadId, turnId);
+      const next = await api.sendMessage({ threadId, text: "Owner follow-up", clientRequestId: Bun.randomUUIDv7() });
+      const nextId = next.turn!.id;
+      const ownerRequest = Bun.randomUUIDv7();
+      await ask(ownerRequest, InteractionKind.PERMISSION, nextId);
+      await propose(author.id, ownerRequest, { allow: true });
+      expect((await decideCard(author.id, true)).prompt).toContain("Decision: Allow");
+      expect(
+        await eventually(async () => worker.interactionAnswers.find((a) => a.requestId === ownerRequest), Boolean),
+      ).toEqual({ requestId: ownerRequest, allow: true });
+    } finally {
+      worker.holdTurns = false;
+      await suite.current.bots.remove(author.id);
+      await suite.current.bots.remove(peer.id);
+    }
+  }, 30_000);
 });

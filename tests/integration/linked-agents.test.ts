@@ -11,6 +11,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { BotModel, ModelInput } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { expectLinkedBotFailure, disconnectedBotModel } from "./support/agent-report.ts";
+import { checkLinkedPermissionDecision } from "./support/linked-permission-decision.ts";
 import { checkLinkedChildQuestion } from "./support/linked-child-question.ts";
 import { checkLinkedDelegatingBot } from "./support/delegating-bot-linked.ts";
 import { answerWithoutWaitingForPeer, checkLinkedBotApproval } from "./support/bot-approval-linked.ts";
@@ -397,6 +398,12 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     await a.api.updateBot({ botId: botA, configuration: original });
     modelA = async (i) => reply(`A: ${input(i)}`);
   }, 20000);
+
+  test("a linked bot decides permissions only on its own turn and can propose an answer on the owner's turn", async () => {
+    await checkLinkedPermissionDecision(a, b, botA, project, workspace, modelA, (model) => {
+      modelA = model;
+    });
+  }, 30_000);
 
   test.each([
     ["routine", "completed"],

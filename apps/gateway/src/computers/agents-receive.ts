@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { AgentBusStore } from "../store/index.ts";
 
 import {
+  isLinkedPermissionOperation,
   requireLinkedChainCapacity,
   SEND_ISOLATED_BOT_MESSAGE,
   START_INDEPENDENT_THREAD,
@@ -21,6 +22,7 @@ import {
 } from "./agents-context.ts";
 import { targetKind, requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { receiveBotPermission } from "./bot-permission.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
 import { ConfigIds } from "../api/routed-config.ts";
 import { threadNotice } from "../bots/thread-notice.ts";
@@ -84,14 +86,23 @@ export async function agentsDeliverAtHome(
   const status = text(args, "status", true);
   const failure = call.operation === "report" && status === "failed" ? text(args, "failure", true) : "";
 
+  const permission = ref.actor_kind === "bot" && call.operation === "question" && args["kind"] === "permission";
+
+  // Older homes sent permission callbacks for any parent-routed turn of a spawned thread.
+  if (
+    permission &&
+    (ref.target_kind !== "thread" ||
+      !["spawn", "send"].includes(ref.operation) ||
+      args["permission_origin_call_id"] !== ref.call_id)
+  )
+    return { delivered: false };
+
   const displayText =
     call.operation === "report" && ref.target_kind === "thread"
       ? threadNotice(text(args, "title", true), status, await hostContext.machine(node), failure)
-      : failure || undefined;
-
-  // The owner answers the original permission request from the bot's chat.
-  if (ref.actor_kind === "bot" && call.operation === "question" && args["kind"] === "permission")
-    return { delivered: true };
+      : permission
+        ? `“${text(args, "title", true) || "Thread"}” needs approval`
+        : failure || undefined;
 
   if (ref.actor_kind === "bot")
     return deliverLinkedBotReport(hostContext, node, call, ref, { args, text: input, key, displayText });
@@ -157,6 +168,8 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
       return fail("Invalid linked agent arguments");
     }
 
+    if (isLinkedPermissionOperation(call.operation)) return receiveBotPermission(this, node, call, args);
+
     if (call.operation === "message_delegating_bot") return receiveDelegatingBotMessage(this, node, call, args);
 
     if (["report", "question"].includes(call.operation)) return this.deliver(node, call, args);
@@ -200,6 +213,7 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
       let id = target;
 
       if (call.operation === "answer") {
+        if (call.actorKind !== "thread") return fail("Only a parent thread can answer through this operation.");
         const request = text(args, "request_id");
 
         if (!uuid(request)) return fail("Invalid interaction id");
@@ -213,8 +227,8 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
       }
 
       const owned = await this.query(
-        "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND actor_id=$3 AND target_id=$4 AND parent_link AND direction='incoming' AND NOT detached",
-        [this.owner, node, call.actorId, id || null],
+        "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND actor_id=$3 AND target_id=$4 AND actor_kind=$5 AND parent_link AND direction='incoming' AND NOT detached",
+        [this.owner, node, call.actorId, id || null, call.actorKind],
       );
 
       if (!owned.length) return fail("You can only control threads you spawned on this computer");

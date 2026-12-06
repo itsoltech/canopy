@@ -1,5 +1,14 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-06, kod źródłowy). Gdy bot uruchamia turę w wątku, jej wynik,
+błąd, zatrzymanie, pytania i prośby o zgodę są wyciszone w powiadomieniach push
+i w aplikacji. Dotyczy to również alertu o karcie zgody widocznej w czacie bota.
+Kartę może rozstrzygnąć właściciel lub bot, który uruchomił obserwowaną turę.
+Bot dostaje do rozpatrzenia prośbę o jednorazowe uprawnienie, a po zakończeniu tury
+otrzymuje zamówiony raport. [Zgody botów](bots.md#stałe-reguły-zgody)
+Tura uruchomiona przez użytkownika w tym samym wątku powiadamia na zwykłych zasadach.
+Wyciszenie alertów z połączonego komputera wymaga obsługi tej reguły przez jego gateway i klienta.
+
 Aktualizacja (2026-12-02, kod źródłowy). Na macOS i Windows nakładka aktywności ma własną sekcję **Settings → Notch**. [Activity notch](desktop.md#activity-notch)
 
 Aktualizacja (2026-12-02). Toasty w webie i na desktopie zachowują pozycję
@@ -95,7 +104,7 @@ Błąd tury przechodzi najpierw przez `safeFailureDetail`. Karta zgody bota daje
 pierwszą linię (akcję), bez argumentów. Aplikacja nie ma opcji ukrywania treści, a systemy
 same ukrywają podgląd zgodnie z ustawieniem ekranu blokady (np. macOS „Show previews”).
 
-Gateway liczy podgląd wątku w `threadSelect` (pola `Thread` 1000–1002) tylko dla wątku
+Gateway liczy podgląd wątku w `threadSelect` (pola `Thread` 1000–1005) tylko dla wątku
 z czymś do pokazania: najnowsze żądanie do człowieka albo nieobejrzana tura. Po
 `MarkThreadSeen` podgląd znika, więc overview nie rośnie o stare odpowiedzi. Wątek
 z połączonego komputera dostaje pola z gatewaya domu. Starszy dom daje pusty podgląd
@@ -204,8 +213,10 @@ Web Audio okna.
 ## Bez duplikatów
 
 Każde zdarzenie ma klucz wspólny dla kart, okien i komputerów, z identyfikatorem bez
-kwalifikatora komputera (`~node`): `thread:<id>:<zdarzenie>:<last_seq>:<pending>`,
-`bot:<id>:message:<seq>`, `bot:<id>:<approval|answer>:<id karty>`.
+kwalifikatora komputera (`~node`). Dla wątku klucz `thread:<id>:<zdarzenie>:<rewizja>`
+zawiera numer sekwencji wyniku albo identyfikator prośby. Gdy brakuje tych danych,
+klient używa `<last_seq>:<pending>`. Bot używa `bot:<id>:message:<seq>` dla wiadomości
+i `bot:<id>:<approval|answer>:<id karty>` dla karty.
 Alert Claude używa klucza `claude:<okno>:<poprzedni reset>`, wspólnego dla
 odczytów bezpośrednich i z proxy. Równoczesny reset tego samego typu okna daje
 jeden alert. Toast i alert systemowy rezerwują klucze osobno, żeby karta w tle
@@ -230,7 +241,7 @@ z nich. To osobne urządzenia; na jednym komputerze zdarzenie pokazuje się raz.
 Desktop i iOS liczą po jednym na aktywny wątek z nieprzeczytanym wynikiem albo
 prośbą do użytkownika, każdą nieprzeczytaną wiadomość bota i po jednej otwartej
 karcie na aktywnego bota. Licznik uwzględnia włączone moduły oraz pomija subagentów,
-uśpione wątki i tury zatrzymane przez użytkownika. Znika przy zerze.
+uśpione wątki, tury uruchomione przez bota i tury zatrzymane przez użytkownika. Znika przy zerze.
 
 Desktop uwzględnia połączone komputery z bieżącego widoku. Odczyt wyniku lub wiadomości
 i rozstrzygnięcie prośby aktualizują licznik na podstawie stanu z gatewaya,
@@ -344,7 +355,7 @@ Push powstaje na sparowanym gatewayu po zakończeniu, błędzie lub systemowym
 przerwaniu tury, prośbie o zgodę lub pytaniu z wątku oraz po wiadomości, prośbie
 o zgodę lub pytaniu bota. Lokalna transakcja zapisuje identyfikatory zdarzenia
 i urządzeń w kolejce. Filtry uwzględniają włączone moduły, archiwum,
-subagentów, odczytane wyniki i rozstrzygnięte interakcje. Kolejka przeżywa restart.
+subagentów, tury uruchomione przez bota, odczytane wyniki i rozstrzygnięte interakcje. Kolejka przeżywa restart.
 Wyciszenie wątku wstrzymuje wysyłkę oczekujących alertów z tego wątku i jego
 ręcznych wątków bocznych. Zdarzenia z okresu wyciszenia nie trafiają do kolejki.
 Lustra połączonych komputerów nie tworzą nowych powiadomień. Próby wysłania

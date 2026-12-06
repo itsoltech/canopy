@@ -13,6 +13,7 @@ import {
   triggerTarget,
 } from "../bots/store-thread-audience.ts";
 import { isJsonArray } from "../bots/json.ts";
+import { oneTimePermissionDecision } from "../bots/tools/interaction-permission.ts";
 import { usesThreadConnection } from "../bots/thread-tools.ts";
 import { Predicate } from "effect";
 import { splitId } from "@canopy/domain/computers";
@@ -125,7 +126,8 @@ async function deliveredQuestion(core: GatewayCore, turn: BotTurn, call: StoredC
   if (!Predicate.isString(id) || !isUuid(id) || !["answer_interaction", "read_thread"].includes(call.tool.name)) return;
   const { actions, options } = core[coreState];
 
-  const request = await actions.run(deliveredQuestionRequest(options.userId, turn, id));
+  if (turn.conversation_id) return;
+  const request = (await actions.run(deliveredQuestionRequest(options.userId, turn, id)))?.request_id;
 
   if (request && (call.tool.name === "read_thread" || call.arguments["request_id"] === request)) return request;
 
@@ -212,6 +214,20 @@ export async function authorizeBotThreadCall(
 
   if (await triggerThreadReads(core, turn)) await requireTriggerThreads(core, call);
   const name = call.tool.name;
+
+  if (name === "answer_interaction" && turn.conversation_id) {
+    const { actions, options } = core[coreState];
+    const request = await actions.run(deliveredQuestionRequest(options.userId, turn));
+
+    if (
+      !request ||
+      request.thread_id !== call.arguments["thread_id"] ||
+      request.request_id !== call.arguments["request_id"] ||
+      !oneTimePermissionDecision(call.arguments)
+    )
+      throw new Invalid(THREAD_AUDIENCE_ERROR);
+  }
+
   const audiences = await botThreadAudiences(core, turn, ["get_thread", "read_thread", "send_message"].includes(name));
 
   const keys = ["request_id", "bot_id"];

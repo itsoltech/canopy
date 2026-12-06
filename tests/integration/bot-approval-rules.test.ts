@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { notificationEvent } from "@canopy/domain/thread-notification";
+import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import type { JsonObject } from "@canopy/domain";
@@ -428,6 +430,8 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
 
     expect(thread.permissionMode).toBe(PermissionMode.ASK);
     const snapshot = await suite.gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(thread.id)));
+    const listed = async () => (await suite.gw.api.listBots({})).bots.find((b) => b.id === bot.id)!;
+    const seen = botSeen(undefined, await listed());
     const requestId = Bun.randomUUIDv7();
     suite.gw.worker.ask({
       requestId,
@@ -443,7 +447,16 @@ describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
       (s) => s.approvals.some((a) => a.requestId === requestId),
     );
 
-    expect(mirrored.approvals.find((a) => a.id === requestId)?.threadId).toBe(thread.id);
+    expect(mirrored.approvals.find((a) => a.id === requestId)).toMatchObject({
+      threadId: thread.id,
+      threadTurnStartedByBot: true,
+    });
+    const summary = await listed();
+    expect(summary.pendingApproval?.id).toBe(requestId);
+    expect(botEvent(seen, summary, Date.now())).toBeUndefined();
+    const asking = (await suite.gw.api.getThread({ threadId: thread.id })).thread!;
+    expect(asking.pendingInteractions).toBe(1);
+    expect(notificationEvent(thread, asking)).toBeUndefined();
 
     const foreignUser = await suite.gw.runtime.runPromise(
       GatewayStore.use((s) => s.ensureUser("thread-other@test.local", "Other")),

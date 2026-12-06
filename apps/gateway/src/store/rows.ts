@@ -118,7 +118,8 @@ export interface ThreadRow {
   /** Joined: the latest ended turn the owner has not seen, with its last answer and error. */
   unseen_turn?: UnseenTurnColumns | null;
   /** Joined: the newest pending request routed to a person. */
-  notice_interaction?: NoticeInteractionColumns | null;
+  notice_waiting_input?: boolean | null;
+  notice_interaction?: (NoticeInteractionColumns & { id: string; count: number }) | null;
   /** Joined: how the latest ended turn ended. */
   last_turn_status?: string | null;
   /** The git worktree the thread works in (docs/worktrees.md); NULL = the workspace's checkout. */
@@ -138,6 +139,7 @@ export interface ThreadRow {
 }
 
 export interface UnseenTurnColumns {
+  notice_seq: string;
   status: string;
   interrupt_source: string | null;
   error: string | null;
@@ -272,6 +274,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  answeredByBotId?: string;
   allow?: boolean;
   allowForSession?: boolean;
   message?: string;
@@ -294,6 +297,7 @@ export interface InteractionRow {
   created_at: Date;
   answered_by?: string | null;
   answered_by_thread_id?: string | null;
+  answered_by_bot_id?: string | null;
   question_call_id?: string | null;
   question_wait?: boolean | null;
   answer_delivery?: string | null;

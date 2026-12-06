@@ -65,7 +65,10 @@ export interface BotPlatformHost {
   readonly actions: BotActions;
   readonly bots: Pick<BotsRuntime, "run" | "get" | "list" | "now">;
   readonly messengers: Pick<MessengerRuntime, "run">;
-  readonly linkedAgents: Pick<LinkedAgents, "peer" | "machine" | "overview" | "thread" | "ui" | "botTool" | "snapshot">;
+  readonly linkedAgents: Pick<
+    LinkedAgents,
+    "peer" | "machine" | "overview" | "thread" | "ui" | "botTool" | "snapshot" | "canDecidePermission"
+  >;
 
   attachmentLimits(): Promise<AttachmentLimits>;
   connection(workerId: string): WorkerConnection | undefined;

@@ -203,7 +203,14 @@ export function historyItem(item: Item, blobs: ReadonlyMap<string, string>): His
 
       if (v.kind !== InteractionKind.QUESTION)
         return make("platform", "interaction", [v.toolName, v.outcome].filter(Boolean).join(" "));
-      const answerer = v.answeredByThreadId ? "agent" : v.answeredByUserId ? "user" : "platform";
+
+      const answerer = v.answeredByBot
+        ? "bot"
+        : v.answeredByThreadId
+          ? "agent"
+          : v.answeredByUserId
+            ? "user"
+            : "platform";
 
       return make("platform", "question", `Question: ${v.requestJson}\n${answerer} answer: ${v.responseJson}`);
     }

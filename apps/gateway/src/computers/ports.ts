@@ -156,7 +156,7 @@ export interface LinkedAgentsHost {
     request: ui.SendMessageRequest,
     linked?: LinkedMessageInput,
   ): Promise<{ turn?: ui.Turn | undefined; steer?: ui.Steer | undefined }>;
-  answerInteraction(request: ui.AnswerInteractionRequest): Promise<ui.Interaction>;
+  answerInteraction(request: ui.AnswerInteractionRequest, linkedBotId?: string): Promise<ui.Interaction>;
   interrupt(threadId: string): Promise<void>;
   setThreadArchived(threadId: string, archived: boolean): Promise<ui.Thread>;
 

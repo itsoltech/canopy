@@ -1909,6 +1909,8 @@ message InteractionPrompt {
   string routed_to = 8;
   // Gdy odpowiedział agent wątku nadrzędnego (answer_interaction).
   string answered_by_thread_id = 9;
+  // The gateway recorded a bot as the actor for this decision.
+  bool answered_by_bot = 252;
   bool asynchronous = 250;
   google.protobuf.Timestamp expires_at = 251;
 }

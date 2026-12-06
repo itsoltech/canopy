@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bots as contracts, Provider } from "@canopy/contracts";
+import { notificationEvent } from "@canopy/domain/thread-notification";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
@@ -146,6 +147,10 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
       }
 
       await waitForAnswer(revisedSkill.instructions, previous);
+      const done = (await suite.gw.api.getThread({ threadId: thread.id })).thread!;
+      expect(done.unseenResult).toBe("completed");
+      expect(done.noticeResultSeq).toBe(0n);
+      expect(notificationEvent(thread, done)).toBeUndefined();
       expect(followUpContext?.messages).toContain(ownerTask);
       expect(followUpContext?.tools).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
       expect(followUpContext?.tools).not.toContain("save_skill");
