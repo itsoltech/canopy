@@ -1,6 +1,14 @@
 /** Increase only for a breaking WorkerLink contract; additive fields do not need a bump. */
 export const WORKER_LINK_PROTOCOL = 1;
 
+/**
+ * EventAck credit of one WorkerLink: unacknowledged transcript events the worker may have in flight. An event is
+ * charged its encoded length, at most the per-thread byte credit. Gateways size their inbox for the whole credit, so
+ * raise a value only after gateways that admit it; an older gateway falls back to backpressure.
+ */
+export const EVENT_CREDIT = { events: 1000, bytes: 16 * 1024 * 1024 } as const;
+export const THREAD_EVENT_CREDIT = { events: 250, bytes: 4 * 1024 * 1024 } as const;
+
 /** Native Antigravity ACP threads and skill destinations. */
 export const ANTIGRAVITY_ACP_CAPABILITY = "antigravity_acp_v1";
 

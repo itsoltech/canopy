@@ -4,6 +4,9 @@ import { AsyncChannel } from "./channel.ts";
 const MiB = 1024 * 1024;
 const overflow = () => new ConnectError("WorkerLink queue exhausted", Code.ResourceExhausted);
 
+/** EventAck frames that may pass waiting data frames. The head of the data lane then takes one turn. */
+const ACK_RUN = 32;
+
 const controlFrames = new Set([
   "hello",
   "welcome",
@@ -34,13 +37,16 @@ export class WorkerLinkChannel<T extends { payload: { case?: string | undefined 
   readonly #signal = new AbortController().signal;
   #wake: (() => void) | undefined;
   #cause?: unknown;
+  #ackRun = 0;
 
   constructor(
     readonly sizeOf: (message: T) => number,
     readonly prioritize = true,
     readonly threadOf?: (message: T) => string | undefined,
+    /** Bounds of the single FIFO an unprioritized channel uses. */
+    fifo = { maxItems: 256, maxBytes: 16 * MiB },
   ) {
-    this.#data = prioritize ? lane<T>(1280, 32 * MiB, 1024, 16 * MiB) : lane<T>(256, 16 * MiB);
+    this.#data = prioritize ? lane<T>(1280, 32 * MiB, 1024, 16 * MiB) : lane<T>(fifo.maxItems, fifo.maxBytes);
   }
 
   get closed() {
@@ -95,9 +101,27 @@ export class WorkerLinkChannel<T extends { payload: { case?: string | undefined 
     this.#wake?.();
   }
 
+  /**
+   * Control frames go first. An ingest that keeps acknowledging would hold commands, config and secrets back for as
+   * long as it runs, so once ACK_RUN EventAck frames have passed waiting data, the head of the data lane takes one
+   * turn. Other control frames do not count. Each lane keeps its own order.
+   */
   takeIf(matches: (value: T) => boolean) {
-    if (this.#control.queuedItems) return this.#control.takeIf(matches);
+    const waiting = this.#data.queuedItems > 0;
+
+    if (!waiting) this.#ackRun = 0;
+
+    if (this.#control.queuedItems && this.#ackRun < ACK_RUN) {
+      const control = this.#control.takeIf(matches);
+
+      if (waiting && control?.payload.case === "eventAck") this.#ackRun++;
+
+      return control;
+    }
+
     const message = this.#data.takeIf(matches);
+
+    if (message) this.#ackRun = 0;
     const thread = message && this.threadOf?.(message);
 
     if (thread) {

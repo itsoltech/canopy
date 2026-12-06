@@ -156,6 +156,15 @@ export class WorkerStorageCleanup {
   async #clean(): Promise<void> {
     if (this.#users) return;
     const state = this.ctx.state;
+    const grants = await state.options.runtime.runPromise(Journal.use((j) => j.pendingStorageCleanup()));
+
+    // An idle cleanup tick must not hold incoming commands behind provider startup.
+    if (!grants.length) {
+      this.#replyRequests();
+
+      return;
+    }
+
     const previous = state.runtimeReconcile;
     const gate = Promise.withResolvers<void>();
     state.runtimeReconcile = previous.then(() => gate.promise);
@@ -163,7 +172,7 @@ export class WorkerStorageCleanup {
     let failure: unknown;
 
     try {
-      await this.#remove();
+      await this.#remove(grants);
     } catch (error) {
       failure = error;
     } finally {
@@ -174,7 +183,7 @@ export class WorkerStorageCleanup {
 
     if (failure) throw failure;
   }
-  async #remove(): Promise<void> {
+  async #remove(grants: readonly StorageCleanupGrant[]): Promise<void> {
     const state = this.ctx.state;
 
     // Import roots are configuration-owned. Before config arrives, neither source ownership nor the managed home is
@@ -206,14 +215,6 @@ export class WorkerStorageCleanup {
     );
 
     if (journalBusy) return;
-    const grants = await state.options.runtime.runPromise(Journal.use((j) => j.pendingStorageCleanup()));
-
-    if (!grants.length) {
-      this.#replyRequests();
-
-      return;
-    }
-
     const ready: StorageCleanupGrant[] = [];
 
     for (const grant of grants) {

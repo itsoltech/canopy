@@ -1,13 +1,14 @@
 import type { EventAck, ThreadEvent } from "@canopy/contracts";
+import { EVENT_CREDIT, THREAD_EVENT_CREDIT } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import type { Journal } from "../journal/index.ts";
 import { writeWorkerFrame, type GatewayLink } from "./link.ts";
 
 const MiB = 1024 * 1024;
-const MAX_EVENTS = 1000;
-const MAX_BYTES = 16 * MiB;
-const THREAD_EVENTS = 250;
-const THREAD_BYTES = 4 * MiB;
+const MAX_EVENTS = EVENT_CREDIT.events;
+const MAX_BYTES = EVENT_CREDIT.bytes;
+const THREAD_EVENTS = THREAD_EVENT_CREDIT.events;
+const THREAD_BYTES = THREAD_EVENT_CREDIT.bytes;
 const STALL_MS = 30_000;
 
 class ThreadWindow {
@@ -72,13 +73,31 @@ export class JournalWindow {
     this.#schedule();
   }
 
-  /** Tool calls and interaction requests can depend on an already published turn_started. */
-  afterPublished(threadId: string): Promise<void> | undefined {
+  /**
+   * Wait for this thread's current published prefix to reach the link. Used by dependent tool calls,
+   * interactions and interrupt replies. Closing the window releases all waiters. Aborting releases just this waiter.
+   */
+  afterPublished(threadId: string, signal?: AbortSignal): Promise<boolean> | undefined {
     const lane = this.#threads.get(threadId);
 
     if (!lane || lane.sent >= lane.through || this.#closed) return;
 
-    return new Promise((resolve) => lane.barriers.set(resolve, lane.through));
+    if (signal?.aborted) return Promise.resolve(false);
+
+    return new Promise((resolve) => {
+      const abort = () => {
+        lane.barriers.delete(published);
+        resolve(false);
+      };
+
+      const published = () => {
+        signal?.removeEventListener("abort", abort);
+        resolve(true);
+      };
+
+      lane.barriers.set(published, lane.through);
+      signal?.addEventListener("abort", abort, { once: true });
+    });
   }
 
   hasUnsent(threadId: string) {
@@ -112,7 +131,7 @@ export class JournalWindow {
     this.#schedule();
   }
 
-  ack({ threadId, ackSeq }: EventAck) {
+  ack({ threadId, ackSeq }: Pick<EventAck, "threadId" | "ackSeq">) {
     const lane = this.#threads.get(threadId);
 
     if (!lane || this.#closed) return;
