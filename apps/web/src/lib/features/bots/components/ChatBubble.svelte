@@ -151,6 +151,8 @@
 {#snippet agentText()}
   <Markdown
     text={message.text}
+    {streaming}
+    animateProse={streaming}
     class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
     elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
   />
@@ -185,7 +187,7 @@
       class="text-base/7 text-pretty whitespace-pre-wrap text-zinc-800 sm:text-sm/6 dark:text-zinc-200"
     >
       {message.text}
-    </p>{:else}<div bind:this={previewSource} data-quote-kind="agent_message">
+    </p>{:else}<div bind:this={previewSource} data-quote-kind="agent_message" aria-busy={streaming || undefined}>
       {@render agentText()}
     </div>{/if}
 {/snippet}

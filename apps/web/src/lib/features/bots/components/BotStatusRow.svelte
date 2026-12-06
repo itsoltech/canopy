@@ -19,7 +19,7 @@
 </script>
 
 <div role="status" aria-atomic="true">
-  {#if step}<BotStatusLine {bot} text={step.label} class="pb-2" />{/if}
+  {#if step}<BotStatusLine {bot} text={step.label} active={step.active} class="pb-2" />{/if}
 </div>
 {#if activity === bots.BotChatActivity.WAITING_FOR_WORKER && onchangeworker}
   <div class="pb-2 pl-9">

@@ -12,11 +12,13 @@ export function BotStatusLine({
   bot,
   text,
   state,
+  active,
   named = false,
 }: {
   bot: ParticipantView;
   text: string;
   state: MascotState;
+  active: boolean;
   named?: boolean;
 }) {
   const c = useColors();
@@ -40,7 +42,7 @@ export function BotStatusLine({
           </Text>
         )}
         <Swap value={text} style={{ maxWidth: "100%" }}>
-          {state === "working" || state === "typing" ? (
+          {active ? (
             <LiveText style={styles.body}>{text}</LiveText>
           ) : (
             <Text style={[styles.body, { color: c.muted }]}>{text}</Text>

@@ -1,11 +1,24 @@
 import { useMemo, type ReactNode } from "react";
 import type { GitHubImage } from "@canopy/domain/github-images";
+import type { Token } from "marked";
 import { View } from "react-native";
 import { lexMarkdown, withSentinels } from "@canopy/domain/markdown";
+import { useMotion } from "../motion";
 import { useColors } from "../theme";
 import { Blocks } from "./Blocks";
 import { FencedText } from "./FencedText";
-import { MarkdownScopeProvider, type InlineElements } from "./scope";
+import { MarkdownScopeProvider, useMarkdownScope, type InlineElements } from "./scope";
+
+function StreamingBlocks({ tokens }: { tokens: Token[] }) {
+  const scope = useMarkdownScope();
+  const { stream } = useMotion();
+
+  return (
+    <MarkdownScopeProvider value={{ ...scope, stream: { entering: stream } }}>
+      <Blocks tokens={tokens} />
+    </MarkdownScopeProvider>
+  );
+}
 
 /**
  * Markdown from agents, bots and people as native views (web: Markdown), from the same token tree as the web
@@ -15,11 +28,13 @@ import { MarkdownScopeProvider, type InlineElements } from "./scope";
  * `color`: the text colour of the whole message (commentary and reasoning are quieter; tinted bubbles pass their
  * tint, which also colours headings and bold). `breaks`: single newlines break the line (what people type).
  * `elements`: the caller's inline elements over ranges of `text` (mention badges).
+ * `streaming`: fade newly mounted blocks and rows. The caller passes only the complete lines it can show.
  */
 export function Markdown({
   text,
   color,
   breaks = false,
+  streaming = false,
   fencedCodeOnly = false,
   elements,
   selectable = true,
@@ -28,6 +43,7 @@ export function Markdown({
   text: string;
   color?: string | undefined;
   breaks?: boolean;
+  streaming?: boolean;
   /** Keep prose literal in outgoing bot-chat messages. */
   fencedCodeOnly?: boolean;
   elements?: InlineElements | undefined;
@@ -54,7 +70,13 @@ export function Markdown({
   return (
     <MarkdownScopeProvider value={scope}>
       <View style={{ gap: 12 }}>
-        {fencedCodeOnly ? <FencedText text={source} tokens={tokens} /> : <Blocks tokens={tokens} />}
+        {fencedCodeOnly ? (
+          <FencedText text={source} tokens={tokens} />
+        ) : streaming ? (
+          <StreamingBlocks tokens={tokens} />
+        ) : (
+          <Blocks tokens={tokens} />
+        )}
       </View>
     </MarkdownScopeProvider>
   );
