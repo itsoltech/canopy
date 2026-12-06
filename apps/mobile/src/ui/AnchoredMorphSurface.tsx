@@ -11,11 +11,11 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import type { AnchoredSurface } from "../../ui/AnchoredSurface";
-import { useKeyboardFrame } from "../../ui/KeyboardWindow";
-import { useAppActive } from "../../ui/active";
-import { useReducedMotion } from "../../ui/motion";
-import { useColors } from "../../ui/theme";
+import type { AnchoredSurface } from "./AnchoredSurface";
+import { useKeyboardFrame } from "./KeyboardWindow";
+import { useAppActive } from "./active";
+import { useReducedMotion } from "./motion";
+import { useColors } from "./theme";
 
 type SurfaceProps = ComponentProps<typeof AnchoredSurface>;
 
@@ -28,8 +28,6 @@ interface Box {
 
 const empty = { x: 0, y: 0, width: 0, height: 0 };
 const gutter = 8;
-const panelWidth = 256;
-const panelRadius = 26;
 
 function sameBox(a: Box, b: Box) {
   "worklet";
@@ -38,7 +36,11 @@ function sameBox(a: Box, b: Box) {
 }
 
 /** Measure in the portal's own native window, including a moving keyboard, split pane or sheet. */
-function useMorphBounds({ content: { anchor, maxHeight }, host, insets }: SurfaceProps) {
+function useMorphBounds(
+  { content: { anchor, maxHeight }, host, insets }: SurfaceProps,
+  panelWidth: number,
+  coverAnchor: boolean,
+) {
   const start = useSharedValue(empty);
   const viewport = useSharedValue({ width: 0, height: 0 });
   const bodyHeight = useSharedValue(0);
@@ -75,9 +77,10 @@ function useMorphBounds({ content: { anchor, maxHeight }, host, insets }: Surfac
     const width = Math.min(panelWidth, Math.max(0, right - left));
     const height = Math.min(bodyHeight.get(), maxHeight, Math.max(0, bottom - top));
 
-    const above = origin.y - gutter - top;
-    const below = bottom - origin.y - origin.height - gutter;
-    const y = above >= height || above >= below ? origin.y - gutter - height : origin.y + origin.height + gutter;
+    const upperEdge = coverAnchor ? origin.y + origin.height : origin.y - gutter;
+    const lowerEdge = coverAnchor ? origin.y : origin.y + origin.height + gutter;
+    const above = upperEdge - top;
+    const y = above >= height || above >= bottom - lowerEdge ? upperEdge - height : lowerEdge;
 
     return {
       x: Math.max(left, Math.min(origin.x, right - width)),
@@ -91,15 +94,27 @@ function useMorphBounds({ content: { anchor, maxHeight }, host, insets }: Surfac
 }
 
 /** One clipped surface interpolates both boxes and radii. Its children lay out once at the destination width. */
-export function EffortMorphSurface({
+export function AnchoredMorphSurface({
   open,
   progress,
   didPosition,
+  width = 256,
+  triggerRadius = 6,
+  radius = 26,
+  coverAnchor = false,
   ...props
-}: SurfaceProps & { open: boolean; progress: SharedValue<number>; didPosition: () => void }) {
+}: SurfaceProps & {
+  open: boolean;
+  progress: SharedValue<number>;
+  didPosition: () => void;
+  width?: number;
+  triggerRadius?: number;
+  radius?: number;
+  coverAnchor?: boolean;
+}) {
   const c = useColors();
   const { content } = props;
-  const { start, end, bodyHeight } = useMorphBounds(props);
+  const { start, end, bodyHeight } = useMorphBounds(props, width, coverAnchor);
   const reduced = useReducedMotion();
 
   useAnimatedReaction(
@@ -119,7 +134,7 @@ export function EffortMorphSurface({
       top: from.y + (to.y - from.y) * t,
       width: from.width + (to.width - from.width) * t,
       height: from.height + (to.height - from.height) * t,
-      borderRadius: 6 + (panelRadius - 6) * t,
+      borderRadius: triggerRadius + (radius - triggerRadius) * t,
       opacity: interpolate(progress.get(), [0, 0.22], [0, 1], "clamp"),
     };
   });

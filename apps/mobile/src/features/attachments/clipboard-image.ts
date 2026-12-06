@@ -1,7 +1,7 @@
 import { Alert } from "react-native";
 import * as Clipboard from "expo-clipboard";
 
-/** Reads only after the user selects Paste image, after the attachment menu dismisses. */
+/** Reads only after the user selects Paste image. */
 export async function clipboardImage() {
   try {
     const image = await Clipboard.getImageAsync({ format: "png" });

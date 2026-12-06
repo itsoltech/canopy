@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). W rozmowie z botem i w kompozytorach wątków menu
+załączników rozwija się z przycisku w oknie rozmowy. Otwarcie menu i zamknięcie go
+dotknięciem poza opcjami zachowują klawiaturę i pozycję kursora. Przy ograniczonym
+ruchu menu pojawia się od razu.
+
 Status (2026-12-06, kod źródłowy). Nagłówek pokoju pokazuje maskotki uczestników, nazwę pokoju i projekt. Na Androidzie kapsułka jest obok przycisku nawigacji, a na iOS na środku nagłówka. Wiadomości przewijają się pod nagłówkiem tak jak w prywatnym czacie. Dotknięcie nazwy lub maskotek otwiera pełny skład pokoju i jego ustawienia. Skład można sprawdzić również bez połączenia, jeśli pokój jest już otwarty.
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie na Androidzie przycisk profilu łączy animowaną maskotkę i nazwę bota w jednej kapsułce obok przycisku nawigacji. Tło paska stanu stopniowo przechodzi w przewijane wiadomości. Na iOS maskotka jest wyśrodkowana nad nazwą, a rozmycie wiadomości płynnie zanika poniżej nagłówka. Dotknięcie maskotki lub nazwy otwiera profil na obu platformach. Rozmycie na iOS wymaga nowego buildu natywnego.
@@ -2302,7 +2307,7 @@ Dolny pasek zachowuje własną wysokość i miejsce na wysyłanie/stop; podgląd
 Wybory i załączniki zostają, bo kontrolki pozostają zamontowane. Po utracie fokusu albo
 zamknięciu klawiatury dodatkowy wiersz wraca w rozwiniętym kompozytorze. Android po
 zamknięciu klawiatury zostawia fokus w polu, więc kompozytor sam go wtedy zdejmuje.
-Na iOS i Androidzie każdy modal (w tym wybór modelu i menu załączników) najpierw czeka na
+Na iOS i Androidzie każdy modal (np. wybór modelu) najpierw czeka na
 `KeyboardController.dismiss()`, a następnie prezentuje własne okno. Nie ma stałego timeoutu.
 Wyszukiwanie w pickerze otwiera nową klawiaturę, śledzoną przez provider jego okna.
 Scrim pokrywa pełne okno niezależnie od insetów klawiatury; dolny sheet nie skaluje się
@@ -3085,14 +3090,12 @@ Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie 
 
 ### Wklejanie i upuszczanie
 
-Menu załączników zamyka się przed otwarciem Photos, Files lub odczytem „Paste image”.
-`Overlay` kończy animację wyjścia, a potem czeka na natywne zamknięcie modala:
-`Modal.onDismiss` na iOS, usunięcie nieanimowanego Dialog w commicie na Androidzie.
-`PickerSheet.onDismiss` uruchamia zapamiętaną akcję tylko raz. Samo `onClose` ani
-koniec animacji nie wystarczają do prezentacji kolejnego kontrolera UIKit.
-Zamykana nakładka nie przyjmuje dotyku; spinacz jest zablokowany do zakończenia
-wyboru lub wklejania. Anulowanie odblokowuje go bez komunikatu, błędy pokazują krótki
-komunikat z możliwością zamknięcia i ponowienia akcji. Photos and videos używa systemowego
+Menu załączników otwiera się w oknie kompozytora. Nakładka śledzi położenie
+przycisku oraz klawiatury, a jej rozmiar dopasowuje się do dostępnych opcji.
+Dotknięcie Photos lub Files uruchamia systemowy wybór i zwija menu. W wątku
+Mention wstawia znak `#` w miejscu kursora i otwiera podpowiedzi.
+Przycisk załączników jest zablokowany do zakończenia wyboru lub wklejania.
+Anulowanie odblokowuje go bez komunikatu. Po błędzie można zamknąć komunikat i ponowić akcję. Photos and videos używa systemowego
 wyboru obrazów i filmów bez wcześniejszego żądania pełnego dostępu do biblioteki; brak takiej
 zgody nie blokuje wyboru. Kompozytor nie ma akcji robienia zdjęcia kamerą.
 
