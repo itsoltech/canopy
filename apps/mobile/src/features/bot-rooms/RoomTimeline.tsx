@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import type { bots, ui } from "@canopy/contracts";
 import { botParticipant, type ParticipantView } from "@canopy/domain/bot-chat";
@@ -121,6 +121,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
         data={rows.latestFirst}
         keyExtractor={(row) => row.id}
         contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1, paddingBottom: top + 16 }]}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
         keyboardShouldPersistTaps="handled"
         onScrollToIndexFailed={jump.failed}
         renderItem={({ item }) => (

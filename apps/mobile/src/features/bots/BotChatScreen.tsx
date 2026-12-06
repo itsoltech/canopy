@@ -1,7 +1,7 @@
 import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
-import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { useLayoutEffect, useMemo, useState } from "react";
+import { Platform, View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
 import { TimelineList } from "../composer/TimelineList";
@@ -317,6 +317,12 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
   const { chat, live, message, approvals, rows, arrival, composer, onViewableItemsChanged } = state;
   const { following, history, conversation } = chat;
   const anchor = useFeedAnchor(following);
+  const inset = Platform.OS === "ios" ? following.composerInset : undefined;
+  const height = composer.height;
+
+  // A resizable row in the inverted iOS feed also triggers native scroll anchoring.
+  // Reserve the settled composer height in the same inset as the keyboard.
+  useLayoutEffect(() => inset?.set(height), [inset, height]);
 
   return (
     <FeedAnchorProvider value={anchor}>
@@ -324,6 +330,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
         disclosureAddsRows
         CellRendererComponent={FeedAnchorCell}
         {...composer.listProps}
+        composerInset={inset}
         onViewableItemsChanged={onViewableItemsChanged}
         onScrollToIndexFailed={state.findingNav.failed}
         style={styles.fill}
@@ -379,7 +386,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
                 <BotStatusLine {...state.activity} />
               </View>
             )}
-            <View style={{ height: composer.height }} />
+            {!inset && <View style={{ height }} />}
           </>
         }
       />

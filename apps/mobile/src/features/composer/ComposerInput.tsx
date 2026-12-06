@@ -49,7 +49,6 @@ export function ComposerInput({
   useKeyboardBlur(input);
 
   const lines = useSharedValue(0);
-  const resting = useSharedValue(0);
 
   const expand = () => {
     onExpand?.();
@@ -63,7 +62,7 @@ export function ComposerInput({
     // A bot's inline field grows at its native line breaks and scrolls inside this cap.
     if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
 
-    const writes = writing.get() * t;
+    const writingRoom = room.get() * writing.get() * t;
     const padTop = interpolate(t, [0, 1], [10, expandedPadding.top]);
     const padBottom = interpolate(t, [0, 1], [10, expandedPadding.bottom]);
     const max = interpolate(t, [0, 1], [compactInputHeight, 160]);
@@ -71,11 +70,9 @@ export function ComposerInput({
 
     const natural = Math.min(max, Math.max(min, lines.get() + padTop + padBottom));
 
-    const writingSize = Math.max(natural, resting.get() + room.get());
-
     return {
-      minHeight: natural + (writingSize - natural) * writes,
-      maxHeight: max + room.get() * writes,
+      minHeight: natural + writingRoom,
+      maxHeight: max + writingRoom,
       paddingRight: interpolate(t, [0, 1], [sendInset, 16]),
       paddingTop: padTop,
       paddingBottom: padBottom,
@@ -104,14 +101,6 @@ export function ComposerInput({
             onChange(next);
           }}
           onFocus={() => {
-            // A rapid refocus must not capture the extra room from an unfinished blur animation.
-            if (!inline)
-              resting.set(
-                Math.min(
-                  160,
-                  Math.max(composerGeometry.input, lines.get() + expandedPadding.top + expandedPadding.bottom),
-                ),
-              );
             onExpand?.();
             onFocus(true);
           }}

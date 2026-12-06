@@ -69,7 +69,6 @@ export function useFloatingComposer<Item>(
   const room = useSharedValue(0);
   // The controls folding away for writing, or coming back.
   const shifting = useSharedValue(false);
-  const focusedNow = useRef(false);
   const measured = useRef(0);
   const accessoryMeasured = useRef(0);
   const [accessory, setAccessory] = useState(0);
@@ -77,7 +76,7 @@ export function useFloatingComposer<Item>(
 
   const settle = useCallback(() => {
     if ((!focusDriven && folded.get()) || opening.get() || moving.get() || shifting.get()) return;
-    setHeight((reserve) => (focusedNow.current ? Math.max(reserve, measured.current) : measured.current));
+    setHeight(measured.current);
   }, [focusDriven, folded, opening, moving, shifting]);
 
   const fold = useCallback(
@@ -124,7 +123,6 @@ export function useFloatingComposer<Item>(
   // Writing: the controls fold away and the field grows into their room (`fast`, the same both ways).
   const onFocus = useCallback(
     (next: boolean) => {
-      focusedNow.current = next;
       reset();
       setFocused(next);
       shifting.set(true);
@@ -175,11 +173,13 @@ export function useFloatingComposer<Item>(
       opening.set(false);
     }
 
-    if (focused ? measured.current > height : Math.abs(measured.current - height) >= 1) {
+    if (Math.abs(measured.current - height) >= 1) {
       reset();
       settle();
     }
   }
+
+  const listProps = focusDriven ? following.listProps : { ...following.listProps, onScroll };
 
   return {
     compact,
@@ -194,7 +194,7 @@ export function useFloatingComposer<Item>(
     measure,
     measureAccessory,
     // FlatList already accounts for ListHeaderComponent; index 0 is the newest turn, not the reserve.
-    listProps: focusDriven ? following.listProps : { ...following.listProps, onScroll },
+    listProps: { ...listProps, shouldFollow: following.shouldFollow },
     restoreReading: () => {
       if (!focusDriven) restoreReading(motionState, folded, setScrollCompact);
     },

@@ -15,8 +15,8 @@ import { useKeyboardFrame } from "../../ui/KeyboardWindow";
 /** Inverted iOS chat: commit inset and offset together on each native frame, retaining distance from the end. */
 export const IOSChatScrollView = forwardRef<
   ComponentRef<typeof ScrollView>,
-  ScrollViewProps & { composerInset?: SharedValue<number> }
->(function IOSChatScrollView({ composerInset, ...props }, ref) {
+  ScrollViewProps & { composerInset?: SharedValue<number>; shouldFollow: () => boolean }
+>(function IOSChatScrollView({ composerInset, shouldFollow, ...props }, ref) {
   const safe = useContentInsets().bottom;
   const keyboard = useKeyboardFrame();
   const scroll = useAnimatedRef<ComponentRef<typeof ScrollView>>();
@@ -24,7 +24,6 @@ export const IOSChatScrollView = forwardRef<
   const y = useSharedValue(initial.current.y);
   useScrollOffset(scroll, y);
   const inset = useSharedValue(safe + (composerInset?.get() ?? 0));
-  const relative = useSharedValue(0);
   const target = useSharedValue(initial.current.y);
   const emitted = useSharedValue<number | null>(null);
   const interactive = useSharedValue(false);
@@ -37,41 +36,35 @@ export const IOSChatScrollView = forwardRef<
     return view;
   }, [scroll]);
 
-  // Safe areas may change without any keyboard event, including a rotation with the keyboard closed.
+  // The keyboard and the composer can resize in the same frame. A native scroll event may still
+  // carry the previous offset, so use the feed's follow intent for both changes.
+  const resize = (next: number) => {
+    "worklet";
+    inset.set(next);
+
+    if (!interactive.get()) target.set(shouldFollow() ? -next : Math.max(-next, y.get()));
+  };
+
   useAnimatedReaction(
     () => safe + (composerInset?.get() ?? 0),
-    () => {
-      const next =
-        Math.max(0, -keyboard.height.get() + safe * (1 - keyboard.progress.get())) + (composerInset?.get() ?? 0);
-
-      relative.set(y.get() + inset.get());
-      const follows = relative.get() <= 96;
-      inset.set(next);
-      target.set(follows ? -next : Math.max(-next, y.get()));
-    },
+    () => resize(Math.max(safe, -keyboard.height.get()) + (composerInset?.get() ?? 0)),
   );
 
   const move = (event: NativeEvent) => {
     "worklet";
-    const next = Math.max(0, event.height + safe * (1 - event.progress)) + (composerInset?.get() ?? 0);
-    inset.set(next);
-
-    // UIKit owns contentOffset during an interactive drag and its final release animation.
-    if (!interactive.get()) target.set(relative.get() <= 96 ? relative.get() - next : Math.max(-next, y.get()));
+    resize(Math.max(safe, event.height) + (composerInset?.get() ?? 0));
   };
 
   useKeyboardHandler(
     {
-      onStart: () => {
-        "worklet";
-
-        if (!interactive.get()) relative.set(y.get() + inset.get());
-      },
       onMove: move,
       onInteractive: (event) => {
         "worklet";
         interactive.set(true);
         move(event);
+
+        // A cancelled drag can return to the docked frame without another end event.
+        if (event.progress >= 1) interactive.set(false);
       },
       onEnd: (event) => {
         "worklet";
@@ -79,7 +72,7 @@ export const IOSChatScrollView = forwardRef<
         interactive.set(false);
       },
     },
-    [safe, y, inset, relative, target, interactive],
+    [safe, y, inset, target, interactive, shouldFollow, composerInset],
   );
 
   const animatedProps = useAnimatedProps(() => {
