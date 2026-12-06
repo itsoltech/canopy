@@ -6,9 +6,6 @@ public class CanopyHeaderBlurModule: Module {
     Name("CanopyHeaderBlur")
 
     View(CanopyHeaderBlurView.self) {
-      Prop("fadeDistance") { (view: CanopyHeaderBlurView, distance: Double) in
-        view.fadeDistance = CGFloat(distance)
-      }
       Prop("dark") { (view: CanopyHeaderBlurView, dark: Bool) in
         view.overrideUserInterfaceStyle = dark ? .dark : .light
       }
@@ -17,14 +14,11 @@ public class CanopyHeaderBlurModule: Module {
 }
 
 public class CanopyHeaderBlurView: ExpoView {
-  fileprivate var fadeDistance: CGFloat = 0 {
-    didSet {
-      titleBlur.mask = nil
-      setNeedsLayout()
-    }
-  }
-  private let titleBlur = HeaderMaterialView(intensity: 0.38)
-  private let edgeBlur = HeaderMaterialView(intensity: 0.12)
+  // The weaker band reaches the clear edge. Both bands overlap behind the status bar.
+  private let bands = [
+    HeaderBlurBand(intensity: 0.10, heightFraction: 1),
+    HeaderBlurBand(intensity: 0.20, heightFraction: 0.72),
+  ]
   private let reducedTransparencySurface = UIView()
 
   public required init(appContext: AppContext? = nil) {
@@ -41,13 +35,11 @@ public class CanopyHeaderBlurView: ExpoView {
 
   @objc private func updateTransparency() {
     if UIAccessibility.isReduceTransparencyEnabled {
-      edgeBlur.removeFromSuperview()
-      titleBlur.removeFromSuperview()
+      for band in bands { band.removeFromSuperview() }
       addSubview(reducedTransparencySurface)
     } else {
       reducedTransparencySurface.removeFromSuperview()
-      addSubview(edgeBlur)
-      addSubview(titleBlur)
+      for band in bands { addSubview(band) }
     }
     setNeedsLayout()
   }
@@ -55,27 +47,25 @@ public class CanopyHeaderBlurView: ExpoView {
   public override func layoutSubviews() {
     super.layoutSubviews()
     if reducedTransparencySurface.superview != nil {
-      resizeHeaderSurface(reducedTransparencySurface, frame: bounds, stops: [0, 0.88, 1])
-      return
+      resizeHeaderSurface(reducedTransparencySurface, frame: bounds, fadeStart: 0.88)
+    } else {
+      for band in bands {
+        var frame = bounds
+        frame.size.height *= band.heightFraction
+        resizeHeaderSurface(band, frame: frame, fadeStart: 0.55)
+      }
     }
-
-    // Only the weaker blur extends all the way to the clear edge below the controls.
-    let distance = min(max(fadeDistance, 0), bounds.height)
-    let (edge, header) = bounds.divided(atDistance: distance, from: .maxYEdge)
-    resizeHeaderSurface(edgeBlur, frame: edge, stops: [0, NSNumber(value: 1.0 / 3), 0.5, 1], fadesIn: true)
-    var title = bounds
-    title.size.height = header.height + distance / 2
-    let fadeStart = title.height > 0 ? header.height / title.height : 0
-    resizeHeaderSurface(titleBlur, frame: title, stops: [0, NSNumber(value: Double(fadeStart)), 1])
   }
 }
 
-private final class HeaderMaterialView: UIVisualEffectView {
+private final class HeaderBlurBand: UIVisualEffectView {
+  let heightFraction: CGFloat
   private let intensity: CGFloat
   private var animator: UIViewPropertyAnimator?
 
-  init(intensity: CGFloat) {
+  init(intensity: CGFloat, heightFraction: CGFloat) {
     self.intensity = intensity
+    self.heightFraction = heightFraction
     super.init(effect: nil)
   }
 
@@ -87,6 +77,16 @@ private final class HeaderMaterialView: UIVisualEffectView {
     animator = nil
     effect = nil
     guard window != nil else { return }
+
+    // UIKit can mount the header with animations disabled, which applies the full material
+    // immediately. Start scrubbing after the mounting transaction has returned.
+    DispatchQueue.main.async { [weak self] in
+      self?.installMaterial()
+    }
+  }
+
+  private func installMaterial() {
+    guard window != nil, animator == nil else { return }
 
     let material = UIBlurEffect(style: .systemUltraThinMaterial)
     let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
@@ -100,17 +100,15 @@ private final class HeaderMaterialView: UIVisualEffectView {
 }
 
 @MainActor
-private func resizeHeaderSurface(_ surface: UIView, frame: CGRect, stops: [NSNumber], fadesIn: Bool = false) {
-  guard surface.frame != frame || surface.mask == nil else { return }
+private func resizeHeaderSurface(_ surface: UIView, frame: CGRect, fadeStart: NSNumber) {
+  guard surface.frame != frame else { return }
   surface.frame = frame
   // UIKit copies masks applied directly to effect views. Reassign after every bounds change.
   let mask = UIView(frame: surface.bounds)
   let gradient = CAGradientLayer()
   gradient.frame = mask.bounds
-  let opaque = UIColor.black.cgColor
-  let clear = UIColor.clear.cgColor
-  gradient.colors = fadesIn ? [clear, opaque, opaque, clear] : [opaque, opaque, clear]
-  gradient.locations = stops
+  gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+  gradient.locations = [0, fadeStart, 1]
   mask.layer.addSublayer(gradient)
   surface.mask = mask
 }
