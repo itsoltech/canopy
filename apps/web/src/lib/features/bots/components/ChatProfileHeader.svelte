@@ -45,6 +45,9 @@
   ]}
   data-window-drag={titlebar || undefined}
 >
+  {#each [1, 2, 4, 8, 16] as radius, index (radius)}
+    <span aria-hidden="true" class="blur-layer" style:--radius={`${radius}px`} style:--start={`${index * 20}%`}></span>
+  {/each}
   <div
     class="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top,0px)] flex h-14 items-center justify-between gap-2 px-2 sm:px-4"
     data-window-titlebar={titlebar || undefined}
@@ -84,14 +87,26 @@
     }
   }
 
-  .bot-profile-header::before {
-    content: "";
+  .blur-layer,
+  .bot-profile-header::after {
     position: absolute;
-    inset: 0 0 -0.75rem;
+    inset: 0 0 -1.25rem;
     z-index: -1;
     pointer-events: none;
-    background: color-mix(in srgb, var(--color-canvas) 64%, transparent);
-    backdrop-filter: blur(14px);
-    mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
+  }
+
+  .blur-layer {
+    backdrop-filter: blur(var(--radius));
+    mask-image: linear-gradient(
+      to top,
+      transparent var(--start),
+      black calc(var(--start) + 20%) calc(var(--start) + 40%),
+      transparent calc(var(--start) + 60%)
+    );
+  }
+
+  .bot-profile-header::after {
+    content: "";
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--color-canvas) 64%, transparent) 72%, transparent);
   }
 </style>

@@ -1,9 +1,13 @@
 import { StyleSheet, View } from "react-native";
 import { useColors } from "../../ui/theme";
+import { hasAndroidChatBlur, headerFadeDistance } from "../navigation/ChatBlurTarget";
 
-/** Android keeps message shapes visible under the controls as the status-bar shade fades out. */
 export function BotChatBackdrop() {
   const { background } = useColors();
+
+  const gradient = hasAndroidChatBlur
+    ? `${background}80, ${background}66 45%, ${background}00`
+    : `${background}fa, ${background}dc 35%, ${background}8c 63%, ${background}26 85%, ${background}00`;
 
   return (
     <View
@@ -11,8 +15,8 @@ export function BotChatBackdrop() {
       style={[
         StyleSheet.absoluteFill,
         {
-          bottom: -24,
-          backgroundImage: `linear-gradient(to bottom, ${background}fa, ${background}dc 35%, ${background}8c 63%, ${background}26 85%, ${background}00)`,
+          bottom: -headerFadeDistance,
+          backgroundImage: `linear-gradient(to bottom, ${gradient})`,
         },
       ]}
     />
