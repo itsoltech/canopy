@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-06, kod źródłowy). W rozmowie z botem pole `BotApproval.questions` zawiera uporządkowaną listę pytań i opcji. Pole `BotQuestion.multiple` (3) włącza wielokrotny wybór dla pojedynczego pytania. Dla zadania z komunikatora `source_context` wskazuje źródło i odbiorcę odpowiedzi. Pole `prompt` nadal zawiera pełną treść karty dla starszych klientów. Klient rozstrzyga cały zestaw jednym wywołaniem `AnswerBotApproval`. [Pytania bota](bots.md#zgody-pytania-i-edycja)
+
 Status (2026-12-05, kod źródłowy). Gdy web, Desktop lub mobile ponownie zapisuje ten sam szkic,
 klient czeka na zakończenie poprzedniego zapisu, łącznie z odzyskaniem szkicu po konflikcie rewizji.
 Dopiero wtedy wysyła kolejne edycje.

@@ -133,6 +133,16 @@ message BotApproval {
   bool parked = 1113;
   // What started the run that asked: routine or trigger; empty for other turns.
   string routine_kind = 1115;
+  // Structured ask_user batch. The prompt also describes every question for older clients.
+  repeated BotQuestion questions = 1116;
+  // Owner-facing source and disclosure notice, also prefixed to prompt for older clients.
+  string source_context = 1117;
+}
+message BotQuestion {
+  string question = 1;
+  repeated string options = 2;
+  // The owner can select several options and add their own text.
+  bool multiple = 3;
 }
 message BotApprovalRule {
   string id = 1;

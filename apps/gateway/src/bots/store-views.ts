@@ -13,6 +13,7 @@ import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
+import { storedBotQuestions } from "./ask-user.ts";
 import { isJsonObject } from "./json.ts";
 import { storedBotProjectScope } from "./project-scope.ts";
 
@@ -62,6 +63,7 @@ export interface ApprovalRow {
   answer: string;
   created_at: Date;
   options?: unknown;
+  source_context?: string | null;
   proposed_bot: JsonValue | null;
   routine_title?: string;
   routine_kind?: string | null;
@@ -226,20 +228,24 @@ export function messageView(row: MessageRow) {
   });
 }
 
-export const approvalView = (row: ApprovalRow) =>
-  create(bots.BotApprovalSchema, {
+export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
+  const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
+
+  return create(bots.BotApprovalSchema, {
     id: row.id,
     botId: row.bot_id,
     turnId: row.turn_id,
     kind: row.kind,
     prompt: row.prompt,
+    sourceContext: row.source_context ?? "",
+    questions,
     fields: row.archive_batch
       ? [{ label: "Threads", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
       : row.preference_change
         ? [{ label: "Effect", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
         : row.prepared
           ? [{ label: "Proposed answer", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-          : row.arguments
+          : row.arguments && !questions.length
             ? [
                 ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
                 ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
@@ -267,6 +273,7 @@ export const approvalView = (row: ApprovalRow) =>
     allowedByRule: row.allowed_by_rule ? fromJson(bots.BotApprovalRuleSchema, row.allowed_by_rule) : undefined,
     parked: Boolean(row.parked),
   });
+}
 
 export const uuid = () => Bun.randomUUIDv7();
 export const MAX_BOTS_PER_USER = 50;

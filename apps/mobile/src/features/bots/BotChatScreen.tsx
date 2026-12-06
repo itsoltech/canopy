@@ -23,6 +23,7 @@ import { IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { styles, useColors } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { ChatRowView, useChatRows } from "./ChatTimeline";
+import { BotQuestionDraftProvider } from "./BotQuestionWizard";
 import { OpenMessengerMessages } from "./MessengerMessage";
 import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
 import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
@@ -221,7 +222,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
         <DropZone draft={draft.files} disabled={!live || busy || !message.loaded}>
           <View style={styles.fill}>
             <OpenMessengerMessages.Provider value={openMessages}>
-              <BotChatFeed state={state} />
+              <BotQuestionDraftProvider approvals={state.approvals}>
+                <BotChatFeed state={state} />
+              </BotQuestionDraftProvider>
             </OpenMessengerMessages.Provider>
             <FloatingComposer
               overlay={

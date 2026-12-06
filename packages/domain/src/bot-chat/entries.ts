@@ -161,6 +161,7 @@ function questionView(a: bots.BotApproval): QuestionView {
     expiresAt: a.expiresAt ? dateOf(a.expiresAt) : undefined,
     askedBy: a.botId,
     prompt: a.prompt,
+    ...(a.questions.length > 0 && { questions: a.questions, sourceContext: a.sourceContext || undefined }),
     options,
     freeText: true,
     expired: a.status === "expired",

@@ -19,6 +19,7 @@ import { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { RequestExpired } from "../store/errors.ts";
 import { routineActivity } from "./routine-activity.ts";
+import { botQuestionPrompt } from "./ask-user.ts";
 import { proposedBot } from "./creation.ts";
 import type { BotRow, BotTurn, ModelMessage, StoredCall, ToolSpec } from "./types.ts";
 import { approvalView, botConfiguration, uuid, type ApprovalRow } from "./store-views.ts";
@@ -215,6 +216,16 @@ function proposalPrompt(config: bots.BotConfiguration) {
   ].join("\n");
 }
 
+function ownedApproval(sql: SqlClient.SqlClient, user: string, id: string) {
+  return sql<Pick<ApprovalRow, "bot_id" | "turn_id" | "arguments">>`SELECT a.bot_id, a.turn_id,
+    CASE WHEN a.kind='question' THEN c.arguments END AS arguments
+    FROM bot_approvals a JOIN bots b ON b.id = a.bot_id LEFT JOIN bot_tool_calls c ON c.id=a.id
+    WHERE a.id = ${id} AND b.owner_user_id = ${user} AND b.deleted_at IS NULL`.pipe(
+    approvalRows(sql),
+    Effect.map(([card]) => card),
+  );
+}
+
 /** Approvals and questions a turn waits on. */
 export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
   const { owned, changed, fenced, validate, creationHop } = core;
@@ -241,6 +252,8 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
             ))[0];
 
           if (previous) return approvalView(previous);
+
+          if (question) prompt = yield* botQuestionPrompt(call.arguments);
 
           const source = yield* sql`SELECT id FROM bot_tool_calls WHERE id=${call.id} AND turn_id=${turn.id}
             AND status<>'interrupted' AND NOT EXISTS (SELECT 1 FROM bot_harness_turns WHERE turn_id=${turn.id} AND outcome IS NOT NULL)`;
@@ -308,17 +321,14 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
         Effect.gen(function* () {
           yield* core.requireEnabled(user);
 
-          const candidates =
-            yield* sql<ApprovalRow>`SELECT a.* FROM bot_approvals a JOIN bots b ON b.id = a.bot_id WHERE a.id = ${request.approvalId} AND b.owner_user_id = ${user} AND b.deleted_at IS NULL`.pipe(
-              approvalRows(sql),
-            );
+          const candidate = yield* ownedApproval(sql, user, request.approvalId);
 
-          if (!candidates[0]) return undefined;
-          yield* owned(user, candidates[0].bot_id, true);
+          if (!candidate) return undefined;
+          yield* owned(user, candidate.bot_id, true);
 
           // Same turn -> approval lock order as wait().
           const turns =
-            yield* sql<BotTurn>`SELECT *, CAST(slack_context_epoch AS TEXT) AS slack_context_epoch FROM bot_turns WHERE id = ${candidates[0].turn_id} ${rowLock(sql)}`.pipe(
+            yield* sql<BotTurn>`SELECT *, CAST(slack_context_epoch AS TEXT) AS slack_context_epoch FROM bot_turns WHERE id = ${candidate.turn_id} ${rowLock(sql)}`.pipe(
               turnRows(sql),
             );
 
@@ -330,7 +340,7 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           if (row.status === "expired") return yield* Effect.fail(new RequestExpired());
 
           // A retried decision returns its durable result even after the turn finishes.
-          if (row.status !== "pending") return approvalView(row);
+          if (row.status !== "pending") return approvalView(row, candidate.arguments);
 
           if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())
             return yield* Effect.fail(new RequestExpired());
@@ -368,7 +378,7 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           else yield* sql`UPDATE bot_turns SET status = 'queued' WHERE id = ${row.turn_id} AND status = 'waiting'`;
           yield* changed(row.bot_id);
 
-          return approvalView(updated);
+          return approvalView(updated, candidate.arguments);
         }),
       ),
   };

@@ -764,10 +764,25 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
   test("owner questions stay private and identify the external task; disabling a source fences new tools", async () => {
     const { bot, route } = await source(Provider.CODEX);
-    const turnId = await begin(route, 'TOOL:ask_user\nARGS:{"question":"Which task notebook should I use?"}');
+
+    const questions = [
+      { question: "Which task notebook should I use?", options: ["Team notebook", "Personal notebook"] },
+      { question: "Which section?", options: ["Inbox", "Planning"] },
+    ];
+
+    const turnId = await begin(route, `TOOL:ask_user\nARGS:${JSON.stringify({ questions })}`);
     const card = await pending(bot.id);
     expect(card.kind).toBe("question");
-    expect(card.prompt).toContain("Your answer goes to the bot for this external task");
+    expect(card.questions.map(({ question, options }) => ({ question, options }))).toEqual(questions);
+    expect(card.sourceContext).toContain("Your answer goes to the bot for this external task");
+    expect(card.prompt).toContain(card.sourceContext);
+
+    for (const step of questions) {
+      expect(card.prompt).toContain(step.question);
+
+      for (const option of step.options) expect(card.prompt).toContain(option);
+    }
+
     expect(await output(turnId)).toEqual([]);
     await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "The team task notebook" });
     expect((await finished(turnId))[0]?.text).toContain("The team task notebook");

@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel może wybrać jedną lub kilka opcji zgodnie z typem pytania, dopisać własny tekst i wysłać odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
+
 Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
@@ -1496,9 +1498,10 @@ Zatwierdzone działanie wykonuje się wyłącznie w kontynuacji, przed modelem, 
 podglądem bota i wątkiem z ograniczoną widocznością, zapisują się w kontynuacji, więc
 restart nie powtarza efektu. Wynik trafia do wejścia tury raz. Karty działań na plikach
 bota nie są parkowane: kontynuacja dostałaby nowy workspace bez plików przebiegu, więc
-przebieg czeka na decyzję jak dotąd. Kontynuacja niesie skrót karty (pytanie do 8000
-znaków, odpowiedź właściciela w całości), więc zmieści się w kolejce niezależnie od
-rozmiaru karty. Kontynuacja rutyny ma uprawnienia przebiegu, który zapytał (zapis wątków
+przebieg czeka na decyzję jak dotąd. Po odpowiedzi na pytanie kontynuacja zawiera
+treść karty do 32 000 znaków i pełną odpowiedź właściciela. Dzięki temu model może
+odczytać również opcje z ostatniego pytania zestawu. Dla pozostałych decyzji skrót
+karty ma do 8000 znaków. Kontynuacja rutyny ma uprawnienia przebiegu, który zapytał (zapis wątków
 właściciela i notatek), ustalone po zweryfikowanych krawędziach `parked:` → karta → tura.
 Kontynuacja pobudki zachowuje dostęp do wątków delegowanych tej pobudce. Powtórka
 zaparkowanego przebiegu po restarcie zwraca wynik `parked` i nie wykonuje działania,
@@ -1921,7 +1924,10 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    lub publikacji; taki błąd nie nadpisuje sukcesu i nie zachęca modelu do powtórzenia akcji.
    Oczekujące pytanie lub formularz obserwowanej lokalnej tury kolejkuje osobne
    powiadomienie dla bota raz na zakres odbiorcy i interakcję. Bot może odczytać pytanie
-   przez `read_thread` i zaproponować odpowiedź przez `answer_interaction`. Zapis
+   przez `read_thread`. Gdy wybór należy do właściciela, bot może pokazać pytania
+   i opcje w swoim czacie przez `ask_user`. Po otrzymaniu odpowiedzi proponuje ją
+   w wątku przez `answer_interaction`, z osobnym zatwierdzeniem właściciela.
+   Odrzucenie karty bota pozostawia pierwotne pytanie w wątku otwarte. Zapis
    powiadomienia i jego deduplikacja są atomowe. Dla zatwierdzonej odpowiedzi
    asynchronicznej dostarczonej przez steer do pytającej tury gateway sprawdza
    źródło wywołania `answer_interaction` razem z pozostałymi wejściami przy
@@ -2202,7 +2208,7 @@ z czytelnym komunikatem (etap 5). Opcje dostępne przez narzędzia i API, bez no
 | `list_bots` | Boty właściciela | R |
 | `create_bot` | Nowy bot na istniejącej instancji harnessu, bez sekretów/MCP | A |
 | `send_bot_message` | Wiadomość do innego bota właściciela, odpowiedź jako follow-up | P |
-| `ask_user` | Trwałe pytanie i do sześciu opcji | Karta pytania |
+| `ask_user` | Jedno pytanie lub zestaw do czterech pytań, każde z maksymalnie sześcioma opcjami | Karta pytania |
 
 W `list_schedules` podaj `limit` (np. 10, maks. 100). Limit obejmuje łącznie
 harmonogramy użytkownika i własne pobudki bota, w tej kolejności. `scope=platform`
@@ -2501,8 +2507,14 @@ czatu, pokazuje pierwsze cztery linie i pozwala rozwinąć oraz skopiować cało
 **Discard** odrzuca, **Edit** pozwala przepisać podgląd i wysłać własną wersję: to
 `AnswerBotApproval{approve:false, answer:<tekst>}`; nic nie jest wykonywane, a model dostaje
 wynik `changes_requested` z treścią użytkownika (niezaufaną) i proponuje akcję ponownie.
-`ask_user` przyjmuje opcjonalne `options`; karta pytania pokazuje je jako A, B, C…, pozwala
-odpowiedzieć własnymi słowami albo pominąć (Skip = odrzucenie).
+`ask_user` przyjmuje pojedyncze `question` z opcjonalnymi `options` albo listę `questions`
+zawierającą od jednego do czterech takich pytań. Dla pojedynczego `question` kliknięcie opcji
+od razu wysyła odpowiedź. Dla listy pytań karta pokazuje po jednym pytaniu i wskazuje postęp.
+Właściciel może wybrać opcję, wpisać własny tekst, pominąć pytanie i wrócić do wcześniejszych
+wyborów. Pole `multiple: true` przy elemencie listy `questions` pozwala zaznaczyć kilka opcji
+i dopisać własną odpowiedź w tym samym kroku. Cały zestaw trafia do bota w jednej odpowiedzi.
+Przy każdym pytaniu widzi on zaznaczone opcje w kolejności z karty i dopisany tekst albo informację o pominięciu. Zamknięcie karty lub pominięcie wszystkich pytań odrzuca prośbę. Starszy klient
+wyświetla cały zestaw w treści pytania i pozwala odpowiedzieć tekstem.
 
 Zgoda i pytanie mają trwały stan `expired`, jeśli oczekujące wywołanie MCP zostało
 anulowane (również po timeoutcie) albo pytająca tura się zakończyła lub została

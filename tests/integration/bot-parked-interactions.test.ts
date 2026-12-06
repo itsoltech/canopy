@@ -157,8 +157,15 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
   test("a parked question ends the run, keeps the chat free and its answer starts a continuation", async () => {
     const id = await add();
-    const { r, card, snapshot } = await parkWith(id, "ask_user", { question: "Ship 2.1?" }, "Asked about 2.1");
 
+    // An older client's free-form answer can refer to a choice past the ordinary 8000-character preview.
+    const questions = ["Which release?", "Which target?", "Who should review?", "When?"].map((question, index) => ({
+      question: question.padEnd(2000, "."),
+      options: index === 3 ? ["Ship tomorrow", "Hold the release"] : ["First", "Second"],
+    }));
+
+    const { r, card, snapshot } = await parkWith(id, "ask_user", { questions }, "Asked about 2.1");
+    expect(card.questions.map((q) => q.question)).toEqual(questions.map((q) => q.question));
     expect(card.kind).toBe("question");
     expect(card.status).toBe("pending");
     expect(card.routineTitle).toBe(r.title);
@@ -185,9 +192,9 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
       return reply("Continued");
     };
 
-    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship it" });
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship tomorrow" });
     // A retried decision returns the stored one and queues nothing new.
-    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship it" });
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship tomorrow" });
     await idle(id);
 
     const next = await continuations(id);
@@ -195,7 +202,8 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     expect(next[0]!.routine_id).toBe(r.id);
     expect(next[0]!.status).toBe("completed");
     expect(next[0]!.resume_approval_id).toBeNull();
-    expect(inputOf(seen[0]!)).toContain("The owner answered: Yes, ship it");
+    expect(inputOf(seen[0]!)).toContain("Hold the release");
+    expect(inputOf(seen[0]!)).toContain("The owner answered: Yes, ship tomorrow");
     expect(inputOf(seen[0]!)).toContain("Asked about 2.1");
     expect(seen[0]!.instructions).toContain("HIDDEN BACKGROUND RUN");
   });
