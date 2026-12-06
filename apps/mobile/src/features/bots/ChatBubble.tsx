@@ -10,7 +10,7 @@ import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { MascotAvatar } from "./BotAvatar";
 import { botInk } from "./bot-ink";
-import { MessageSpans, mentionElements } from "../composer/MessageText";
+import { BubbleMentionColor, MessageSpans, mentionElements } from "../composer/MessageText";
 import { QuotePreview } from "../quotes/QuotePreview";
 import { ChatMessageActions, type SetMessageReaction } from "./ChatMessageActions";
 import { MessageAttachments } from "../attachments/MessageAttachments";
@@ -242,7 +242,9 @@ function TextBubble({
         },
       ]}
     >
-      <MessageBody message={message} mine={mine} />
+      <BubbleMentionColor.Provider value={mine ? c.botUserText : undefined}>
+        <MessageBody message={message} mine={mine} />
+      </BubbleMentionColor.Provider>
     </Pressable>
   );
 }
