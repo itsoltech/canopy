@@ -2,6 +2,10 @@
 
 Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli oddzielnie dla projektu, grupy oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie ustalenia kontroli pozostają
+widoczne w prywatnych czatach i wątkach podczas aktualizacji metadanych w tym samym
+zakresie kontroli. Dotyczy to również oznaczeń sprostowań w prywatnym czacie.
+
 ## Polityka właściciela
 
 Polityka projektu jest dostępna w jego zakładce **Threads**, a polityka prywatnego bota w szczegółach rozmowy. Kontrola jest domyślnie wyłączona. Okno pierwszego włączenia dla projektu lub bota podpowiada **Correct the reply**. Właściciel ustawia politykę grupy w jej szczegółach. Pierwotna odpowiedź jest widoczna podczas oceny.

@@ -5,24 +5,31 @@
 
   let { source, text, children }: { source: HTMLElement | undefined; text: string; children: Snippet } = $props();
 
+  // A fresh message object can carry the same text and use the same rendered blocks.
+  const content = $derived(text);
   let available = $state(false);
   let open = $state(false);
   let mounted = $state(false);
 
-  function intrinsicTableWidth(table: HTMLElement) {
-    // A rendered table can fit by wrapping its cells, so scrollWidth alone misses it.
-    const previous = table.style.width;
-    table.style.width = "max-content";
-    const width = table.offsetWidth;
-    table.style.width = previous;
+  function intrinsicTableWidth(table: HTMLElement, parent: HTMLElement) {
+    // Unwrapping the live table can shrink the feed and clamp its scroll position during layout.
+    const probe = document.createElement("div");
+    probe.className = "invisible fixed start-0 top-0 size-0 overflow-clip [contain:strict]";
+    probe.inert = true;
+    const copy = document.importNode(table, true);
+    copy.style.width = "max-content";
+    probe.append(copy);
+    parent.append(probe);
+    const width = copy.offsetWidth;
+    probe.remove();
 
     return width;
   }
 
-  function watchWidth(node: HTMLElement, content: string) {
+  function watchWidth(node: HTMLElement, text: string) {
     available = false;
 
-    if (!content) return;
+    if (!text) return;
 
     const blocks = [...node.querySelectorAll<HTMLElement>("table, pre, .diff-surface")];
 
@@ -40,12 +47,15 @@
         !node.closest("[hidden], [inert]") &&
         blocks.some((block) => {
           const table = block.tagName === "TABLE";
-          const inlineWidth = (table ? block.parentElement : block)?.clientWidth ?? 0;
+          const inline = table ? block.parentElement : block;
+
+          if (!inline) return false;
+          const inlineWidth = inline.clientWidth;
           const availableWidth = previewWidth - (node.clientWidth - inlineWidth);
 
           if (!inlineWidth || availableWidth < inlineWidth + minimumGain) return false;
 
-          const naturalWidth = table ? intrinsicTableWidth(block) : block.scrollWidth;
+          const naturalWidth = table ? intrinsicTableWidth(block, inline) : block.scrollWidth;
 
           return naturalWidth >= inlineWidth + minimumGain;
         });
@@ -66,7 +76,7 @@
   }
 
   $effect(() => {
-    if (source) return watchWidth(source, text);
+    if (source) return watchWidth(source, content);
     available = false;
   });
 </script>

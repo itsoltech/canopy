@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
+na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
+[Szeroki podgląd wiadomości](#7-ui-czatu)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie prywatny czat z botem i czat grupowy używają wspólnego pola wiadomości. W obu czatach ma tę samą wysokość przy jednej linii i tak samo rośnie przy dłuższej wiadomości. [Grupy botów](pokoje-botow.md#pytanie-do-grupy)
 
 Status (2026-12-06, kod źródłowy). Bot otrzymuje wynik obserwowanej tury,
@@ -2595,9 +2599,9 @@ JSON i składanych logów pracy.
 Przy zakończonej wiadomości z szeroką tabelą lub kodem pojawia się akcja
 **Open wide preview**, jeśli okno daje treści co najmniej 2 rem dodatkowej
 szerokości. Aplikacja mierzy również tabele, które mieszczą się w dymku dzięki
-zawijaniu tekstu. Podgląd otwiera pojedynczą wiadomość w dialogu nad rozmową
-i zamyka się przyciskiem **Close** lub klawiszem Escape. Zmiana rozmiaru okna
-aktualizuje dostępność akcji.
+zawijaniu tekstu, bez zmiany wysokości wiersza w rozmowie. Podgląd otwiera
+pojedynczą wiadomość w dialogu nad rozmową i zamyka się przyciskiem **Close**
+lub klawiszem Escape. Zmiana rozmiaru okna aktualizuje dostępność akcji.
 
 Menu wiersza i przypiętego kafelka, menu rozmowy oraz ustawienia bota mają akcję
 **Delete bot** obok **Archive bot** lub **Unarchive bot**. Wspólne potwierdzenie opisuje

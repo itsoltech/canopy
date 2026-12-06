@@ -5,12 +5,13 @@ import { finishFindings } from "./api.ts";
 
 export function watchFindings(kind: "project" | "bot", scope: () => string | undefined) {
   const capabilities = useGatewayCapabilities();
+  const scopeId = $derived(capabilities?.supportsMethod("ListBotFinishFindings") === false ? undefined : scope());
   let items = $state.raw<ui.BotFinishFinding[]>([]);
   $effect(() => {
-    const id = scope();
+    const id = scopeId;
     items = [];
 
-    if (!id || capabilities?.supportsMethod("ListBotFinishFindings") === false) return;
+    if (!id) return;
     let active = true;
     let pending = false;
 
