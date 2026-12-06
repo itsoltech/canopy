@@ -1,7 +1,7 @@
 import type { ui } from "@canopy/contracts";
 import type { BotView, ConversationView } from "@canopy/domain/bot-chat";
 import { queries, revalidateEvery, SharedRead } from "#lib/shared/queries.svelte.ts";
-import { listSidebarRooms } from "./api.ts";
+import { listSidebarRooms, onRoomArchived } from "./api.ts";
 import { roomParticipants } from "./room-view.ts";
 
 export function sidebarRoomRead(scope: string, legacyProjects: readonly ui.Project[]) {
@@ -19,6 +19,17 @@ export function followSidebarRooms(key: string) {
   };
 
   const stop = revalidateEvery(key, 15_000);
+
+  const stopArchive = onRoomArchived(({ room }) => {
+    const current = queries.snapshot<ui.BotRoom[]>(key).data;
+
+    if (room && current?.some((item) => item.id === room.id))
+      queries.set(
+        key,
+        current.map((item) => (item.id === room.id ? room : item)),
+      );
+  });
+
   window.addEventListener("bot-rooms-changed", refresh);
   window.addEventListener("focus", refreshVisible);
   window.addEventListener("online", refreshVisible);
@@ -26,6 +37,7 @@ export function followSidebarRooms(key: string) {
 
   return () => {
     stop();
+    stopArchive();
     window.removeEventListener("bot-rooms-changed", refresh);
     window.removeEventListener("focus", refreshVisible);
     window.removeEventListener("online", refreshVisible);

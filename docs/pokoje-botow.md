@@ -4,6 +4,8 @@ Status (2026-12-06, kod źródłowy). W webie, Desktopie oraz natywnych aplikacj
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek grupy pokazuje na środku maskotki uczestniczących botów, nazwę grupy i listę uczestników. Przewijane wiadomości rozmywają się za nagłówkiem. Kliknięcie maskotek lub nazwy aktywnej grupy otwiera **Edit group**.
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie po najechaniu na grupę na liście **Bots** pojawia się przycisk archiwizacji i menu z trzema kropkami. To samo menu otwiera prawy przycisk myszy. Po potwierdzeniu **Archive group** bieżąca praca botów w tej grupie zostaje zatrzymana, a historia rozmowy jest dostępna w **Archived chats**.
+
 ## Pytanie do grupy
 
 W panelu **Bots** otwórz **New chat → Create group**. Nadaj grupie nazwę i wybierz od 1 do 32 botów. Możesz wskazać domyślnego prowadzącego.
