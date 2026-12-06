@@ -1,6 +1,13 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-12-02, kod źródłowy). Agent Desktop domyślnie pokazuje niebieski
+Status (2026-12-06, kod źródłowy). Na Windows worker uruchamia Agent Desktop
+bezpośrednio z pliku EXE dla swojej architektury, dołączonego do zarządzanego pakietu npm.
+Sprawdzenie wersji może trwać do 10 sekund. Worker sprawdza dostęp do pulpitu
+w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
+Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
+MCP przed wątkami, które mają dostęp do pulpitu.
+
+Aktualizacja (2026-12-02). Agent Desktop domyślnie pokazuje niebieski
 kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
 Kliknięcie oznacza pierścieniem. [Kursor agenta](#kursor-agenta)
 
@@ -85,8 +92,8 @@ Uchwyty viewportu leżą poza obrazem; przeciąganie pokazuje lokalną ramkę,
 a zmianę rozmiaru wysyła dopiero puszczenie wskaźnika.
 Gotowość Desktop wymaga uprawnienia Screen Recording tylko na macOS;
 linuksowy stan `unknown` nie blokuje zainstalowanego narzędzia.
-Na Windows worker uruchamia bezrozszerzeniowy skrypt Node pakietu Desktop przez Node.js
-i zapisuje przyczynę nieudanego sprawdzenia wersji w logu instalacji.
+Jeśli pakiet Desktop na Windows nie zawiera pliku EXE w oczekiwanym miejscu,
+worker używa wpisu `bin` z manifestu npm. Przyczyna nieudanego sprawdzenia wersji trafia do logu instalacji.
 Ten opis dotyczy stanu kodu i nie oznacza, że funkcja jest już w wydanym buildzie.
 Dostępność nightly/beta/stable wynika ze zwykłej promocji wydań
 ([release.md](release.md)).
