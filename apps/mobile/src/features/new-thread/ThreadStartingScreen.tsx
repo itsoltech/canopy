@@ -1,16 +1,13 @@
 import { useEffect, useLayoutEffect } from "react";
 import { Redirect, router, useIsFocused, usePathname } from "expo-router";
 import { useSession } from "../../state/session";
-import { ScreenFrame } from "../../ui/ScreenFrame";
+import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ScreenScroll } from "../../ui/ScreenScroll";
 import { Button, EmptyState } from "../../ui/components";
 import { useOverview } from "../../state/overview";
-import { useColors } from "../../ui/theme";
 import { ThreadHeaderBar } from "../threads/ThreadHeaderBar";
 import { PreparationConversation } from "./PreparationConversation";
 import { useThreadCreation } from "./useThreadCreation";
-
-const idle = () => {};
 
 export function ThreadStartingScreen({ id }: { id: string }) {
   const { session, threadCreations } = useSession();
@@ -18,7 +15,6 @@ export function ThreadStartingScreen({ id }: { id: string }) {
   const pathname = usePathname();
   const job = useThreadCreation(id);
   const { projects } = useOverview();
-  const c = useColors();
   const threadId = job?.threadId;
 
   useLayoutEffect(() => {
@@ -33,18 +29,12 @@ export function ThreadStartingScreen({ id }: { id: string }) {
   if (!session) return <Redirect href="/pair" />;
 
   return (
-    <ScreenFrame
-      headerBackgroundColor={c.sidebar}
+    <ChatScreenFrame
       header={
         <ThreadHeaderBar
           project={projects.find((project) => project.id === job?.request.projectId)}
           preparingTitle="New thread"
           syncing={false}
-          onActions={idle}
-          onSearch={idle}
-          onDetails={idle}
-          onFiles={idle}
-          onPreview={idle}
         />
       }
     >
@@ -59,6 +49,6 @@ export function ThreadStartingScreen({ id }: { id: string }) {
           />
         </ScreenScroll>
       )}
-    </ScreenFrame>
+    </ChatScreenFrame>
   );
 }

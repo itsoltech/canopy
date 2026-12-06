@@ -14,13 +14,11 @@ export function WorkspaceTabs({
   title,
   loading = false,
   expanded = false,
-  onThreadActions,
 }: {
   view: Workspace;
   title: string;
   loading?: boolean;
   expanded?: boolean;
-  onThreadActions?: () => void;
 }) {
   useSyncExternalStore(view.store.subscribe, view.store.getVersion);
   const [open, setOpen] = useState(false);
@@ -53,7 +51,7 @@ export function WorkspaceTabs({
           preview={current?.preview}
           loading={loading}
           onPress={() => setOpen(true)}
-          onLongPress={current ? () => setActions(current) : onThreadActions}
+          onLongPress={current ? () => setActions(current) : undefined}
         />
       </View>
       <WorkspaceTabPicker
@@ -61,7 +59,6 @@ export function WorkspaceTabs({
         title={title}
         visible={open}
         onClose={() => setOpen(false)}
-        onThreadActions={onThreadActions}
         onTabActions={setActions}
       />
       <WorkspaceTabActions view={view} tab={actions} onClose={() => setActions(undefined)} />
@@ -103,11 +100,11 @@ function TabButton({
       disabled={loading}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [s.tab, { backgroundColor: pressed ? c.pressed : active ? c.background : "transparent" }]}
+      style={({ pressed }) => [s.tab, { backgroundColor: pressed ? c.pressed : "transparent" }]}
     >
       {loading ? (
         <View style={s.name}>
-          <Skeleton style={{ width: "80%", height: 16 }} />
+          <Skeleton style={{ width: 80, height: 16 }} />
         </View>
       ) : (
         <Text
@@ -125,7 +122,7 @@ function TabButton({
       )}
       {switcher && (
         <>
-          <View style={s.dirty}>{dirty && <View style={[s.dot, { backgroundColor: c.text }]} />}</View>
+          <View style={[s.dot, { backgroundColor: dirty ? c.text : "transparent" }]} />
           <Icon name="chevron-down" color={c.icon} />
         </>
       )}
@@ -134,19 +131,17 @@ function TabButton({
 }
 
 const s = StyleSheet.create({
-  tabs: { flex: 1, minWidth: 0, flexDirection: "row", alignSelf: "stretch" },
+  tabs: { flexShrink: 1, minWidth: 0, flexDirection: "row", alignSelf: "stretch" },
   tab: {
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
-    minHeight: 48,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
-    borderTopLeftRadius: 8,
-    borderTopRightRadius: 8,
+    paddingHorizontal: 4,
+    borderRadius: 20,
   },
-  name: { flex: 1, minWidth: 0 },
-  dirty: { width: 8, flexShrink: 0, alignItems: "center" },
+  name: { flexShrink: 1, minWidth: 0 },
   dot: { width: 5, height: 5, borderRadius: 3 },
 });

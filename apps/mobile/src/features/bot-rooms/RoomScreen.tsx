@@ -5,11 +5,11 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { waitingQuestions } from "@canopy/client-state/room-view";
 import { useSession } from "../../state/session";
-import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
+import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { useColors } from "../../ui/theme";
 import { KeyboardViewport } from "../../ui/KeyboardViewport";
 import { Button, Notice } from "../../ui/components";
-import { BotChatBackdrop } from "../bots/BotChatBackdrop";
+import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { RoomComposer } from "./RoomComposer";
 import { RoomTimeline } from "./RoomTimeline";
 import { RoomHeader } from "./RoomHeader";
@@ -55,9 +55,7 @@ function Conversation({ roomId }: { roomId: string }) {
   }
 
   return (
-    <ScreenFrame
-      headerBackgroundColor="transparent"
-      headerBackdrop={<BotChatBackdrop />}
+    <ChatScreenFrame
       header={
         <>
           <RoomHeader
@@ -110,7 +108,7 @@ function Conversation({ roomId }: { roomId: string }) {
           </>
         )}
       </RoomBody>
-    </ScreenFrame>
+    </ChatScreenFrame>
   );
 }
 

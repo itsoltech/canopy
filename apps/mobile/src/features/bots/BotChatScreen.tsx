@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
-import { ScreenFrame } from "../../ui/ScreenFrame";
 import { TimelineList } from "../composer/TimelineList";
 import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
@@ -29,7 +28,7 @@ import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed
 import { BotStatusRow } from "./ChatRows";
 import { BotDetailsPanel } from "./BotDetailsPanel";
 import { BotChatHeader } from "./BotChatHeader";
-import { BotChatBackdrop } from "./BotChatBackdrop";
+import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { useFollowingList } from "../../ui/useFollowingList";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -201,9 +200,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
   if (!chat.session) return <Redirect href="/pair" />;
 
   return (
-    <ScreenFrame
-      headerBackgroundColor="transparent"
-      headerBackdrop={<BotChatBackdrop />}
+    <ChatScreenFrame
       header={
         <>
           <BotChatHeader
@@ -300,7 +297,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           if (rule) router.setParams({ rule: "" });
         }}
       />
-    </ScreenFrame>
+    </ChatScreenFrame>
   );
 }
 

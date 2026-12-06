@@ -9,20 +9,33 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+import { threadSyncLabel, threadSyncVisible } from "@canopy/domain/thread-sync-display";
+import type { ui } from "@canopy/contracts";
 import { Icon } from "../../ui/Icon";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 import { useAppActive } from "../../ui/active";
 
 /** Reuses the project mark's slot; brief checkpoint refreshes stay invisible and silent. */
-export function ThreadSyncStatus({ syncing, children }: { syncing: boolean; children: ReactNode }) {
+export function ThreadSyncStatus({
+  syncing,
+  children,
+  status,
+  projectName,
+}: {
+  syncing: boolean;
+  children: ReactNode;
+  status?: ui.ThreadSyncStatus;
+  projectName?: string;
+}) {
   const [shown, setShown] = useState(false);
   const reduced = useReducedMotion();
   const active = useAppActive();
   const opacity = useSharedValue(0);
   const rotation = useSharedValue(0);
+  const refreshing = syncing && !status?.reason;
 
   useEffect(() => {
-    if (!syncing) {
+    if (!refreshing) {
       setShown(false);
 
       return;
@@ -35,9 +48,12 @@ export function ThreadSyncStatus({ syncing, children }: { syncing: boolean; chil
       clearTimeout(reveal);
       clearTimeout(announce);
     };
-  }, [syncing]);
+  }, [refreshing]);
 
-  const visible = syncing && shown;
+  const progress = status && threadSyncVisible(status) ? status : undefined;
+  const visible = Boolean(progress) || (refreshing && shown);
+  const spinning = visible && !progress?.reason;
+  const label = visible ? (progress ? threadSyncLabel(progress) : "Syncing…") : projectName;
 
   useEffect(() => {
     opacity.set(
@@ -49,9 +65,9 @@ export function ThreadSyncStatus({ syncing, children }: { syncing: boolean; chil
     );
     cancelAnimation(rotation);
 
-    if (reduced) rotation.set(0);
+    if (reduced || !spinning) rotation.set(0);
 
-    if (active && visible && !reduced) {
+    if (active && spinning && !reduced) {
       rotation.set(0);
       rotation.set(
         withRepeat(
@@ -69,7 +85,7 @@ export function ThreadSyncStatus({ syncing, children }: { syncing: boolean; chil
     }
 
     return () => cancelAnimation(rotation);
-  }, [visible, reduced, active, opacity, rotation]);
+  }, [visible, spinning, reduced, active, opacity, rotation]);
 
   const markStyle = useAnimatedStyle(() => ({ opacity: 1 - opacity.get() }));
 
@@ -79,20 +95,22 @@ export function ThreadSyncStatus({ syncing, children }: { syncing: boolean; chil
   }));
 
   return (
-    <View style={{ width: 18, height: 18 }}>
+    <View
+      accessible={Boolean(label)}
+      accessibilityRole="image"
+      accessibilityLabel={label}
+      style={{ width: 18, height: 18 }}
+    >
       <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={markStyle}>
         {children}
       </Animated.View>
       <Animated.View
-        accessible={visible}
-        accessibilityRole="image"
-        accessibilityLabel="Syncing…"
-        accessibilityElementsHidden={!visible}
-        importantForAccessibility={visible ? "yes" : "no-hide-descendants"}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
         style={[{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center" }, iconStyle]}
       >
-        <Icon name="arrow-path" />
+        <Icon name={progress?.reason ? "exclamation-triangle" : "arrow-path"} />
       </Animated.View>
     </View>
   );
