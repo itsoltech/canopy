@@ -54,12 +54,13 @@
 {:else}
   <span class={["flex shrink-0 items-center -space-x-1.5", className]} aria-hidden="true">
     {#each shown as participant (participant.id)}
-      <BotAvatar {participant} {alive} {state} {event} size="sm" class={ring} />
+      <BotAvatar {participant} {alive} {state} {event} size={size === "lg" ? "md" : "sm"} class={ring} />
     {/each}
     {#if extra > 0}
       <span
         class={[
-          "grid size-7 place-items-center bg-zinc-200 text-[0.6875rem] font-medium text-zinc-700 tabular-nums dark:bg-zinc-800 dark:text-zinc-200",
+          "grid place-items-center bg-zinc-200 font-medium text-zinc-700 tabular-nums dark:bg-zinc-800 dark:text-zinc-200",
+          size === "lg" ? "size-10 text-xs" : "size-7 text-[0.6875rem]",
           ...ring,
         ]}>+{extra}</span
       >

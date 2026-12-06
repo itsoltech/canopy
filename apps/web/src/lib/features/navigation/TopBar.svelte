@@ -1,10 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { usePalette } from "#lib/features/commands/commands.svelte.ts";
-  import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import { useShell } from "./shell.ts";
-  import SidebarToggle from "./SidebarToggle.svelte";
+  import SearchCommandsButton from "./SearchCommandsButton.svelte";
+  import HeaderNavigation from "./HeaderNavigation.svelte";
 
   /**
    * Page top bar: menu button on small screens (sidebar toggle on desktop), breadcrumb, actions on the right
@@ -20,7 +18,6 @@
   }: { children: Snippet; actions?: Snippet; description?: string; workspace?: Snippet } = $props();
 
   const descriptionId = $props.id();
-  const shell = useShell();
   const palette = usePalette();
 </script>
 
@@ -29,8 +26,7 @@
   data-window-titlebar
   data-workspace-header={workspace ? "" : undefined}
 >
-  <IconButton icon="bars-3" label="Open menu" class="lg:hidden" onclick={() => shell.openMenu()} />
-  <SidebarToggle />
+  <HeaderNavigation />
   <nav
     aria-label="Breadcrumb"
     aria-describedby={description ? descriptionId : undefined}
@@ -51,14 +47,7 @@
   {#if palette || actions}
     <div class="flex shrink-0 items-center gap-1">
       {#if palette && !workspace}
-        <IconButton
-          icon="magnifying-glass"
-          label="Search and commands"
-          aria-haspopup="dialog"
-          tooltipOptions={{ hotkey: keybindings.get("command-palette")[0] }}
-          class="lg:pointer-fine:hidden"
-          onclick={() => palette.show()}
-        />
+        <SearchCommandsButton />
       {/if}
       {@render actions?.()}
     </div>

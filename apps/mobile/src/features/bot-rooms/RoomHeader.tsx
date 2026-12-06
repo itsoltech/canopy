@@ -1,15 +1,13 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { memberLabel } from "@canopy/client-state/room-members";
 import { useAppearance } from "../../state/appearance";
-import { useLayout } from "../../state/layout";
 import { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
-import { IconButton, ScreenHeader, Sheet } from "../../ui/components";
+import { Sheet } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
-import { useColors, useTypography } from "../../ui/theme";
-import { SidebarToggle } from "../navigation/SidebarToggle";
+import { ChatIdentityHeader } from "../navigation/ChatIdentityHeader";
+import { RoomHeaderAvatars } from "./RoomHeaderAvatars";
 import { useFinishAccess } from "./finish-read";
 import { ProjectRooms } from "./ProjectRooms";
 import { RoomEditor } from "./RoomEditor";
@@ -33,10 +31,7 @@ export function RoomHeader({
 }) {
   const { online } = useSession();
   const { threadsEnabled } = useAppearance();
-  const { wide } = useLayout();
   const { projects } = useOverview();
-  const c = useColors();
-  const type = useTypography();
   const [panel, setPanel] = useState("");
   const policy = useFinishAccess().read;
   const project = projects.find((item) => item.id === room?.projectId);
@@ -45,40 +40,26 @@ export function RoomHeader({
 
   return (
     <>
-      <ScreenHeader
-        title={room?.name ?? "Room"}
+      <ChatIdentityHeader
+        name={room?.name ?? "Room"}
+        label={room ? `View room details for ${room.name}` : "Room"}
         loading={!room && loading}
-        subtitle={project?.name}
-        left={wide ? <SidebarToggle /> : undefined}
-        right={
-          room && (
-            <IconButton
-              label="Room settings"
-              icon="ellipsis-horizontal"
-              disabled={!online || busy}
-              onPress={() => setPanel("menu")}
-            />
-          )
-        }
+        subtitle={[room?.archived && "Archived", project?.name].filter(Boolean).join(" · ")}
+        onPress={() => setPanel("menu")}
+        renderAvatar={room && ((size) => <RoomHeaderAvatars room={room} size={size} online={online} />)}
       />
-      {room && (
-        <View style={{ paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1, borderColor: c.line }}>
-          <Text numberOfLines={2} style={[type.small, { color: c.muted }]}>
-            {room.archived ? "Archived · " : ""}
-            {members}
-          </Text>
-        </View>
-      )}
       {room && (
         <>
           <PickerSheet
-            title="Room settings"
+            title={room.name}
             visible={panel === "menu"}
             onClose={close}
             sections={[
               {
+                title: members,
+                wrapTitle: true,
                 options: [
-                  { value: "project", label: "View project rooms" },
+                  { value: "project", label: "View project rooms", suffix: project?.name ?? "" },
                   ...(!room.archived
                     ? [
                         ...(threadsEnabled && !project?.archivedAt ? [{ value: "edit", label: "Edit room" }] : []),
@@ -87,7 +68,7 @@ export function RoomHeader({
                         { value: "archive", label: "Archive room", tone: "danger" as const },
                       ]
                     : []),
-                ],
+                ].map((option) => ({ ...option, disabled: !online || busy })),
               },
             ]}
             onSelect={(action) => {

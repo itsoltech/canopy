@@ -5,6 +5,7 @@
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import DiscussionControls from "./DiscussionControls.svelte";
@@ -18,6 +19,7 @@
 
   let {
     history,
+    headerHeight,
     questions,
     footer,
     busy,
@@ -25,6 +27,7 @@
     oncontrol,
   }: {
     history: RoomHistory;
+    headerHeight: number;
     questions: ui.BotRoomEntry[];
     footer: Snippet;
     busy: boolean;
@@ -79,12 +82,30 @@
 
   const inserted = (row: Row) => (row.entry && row.entry.sequence > shownThrough ? "unfold" : undefined);
 
+  const linkedEntry = () => (location.hash.startsWith("#entry-") ? location.hash.slice(7) : "");
+  const initialEntry = linkedEntry();
+  let positioned = $state(!initialEntry);
+
+  // The feed measures the target window before focusing a fragment from the initial URL.
+  const scrollMemory: FeedScrollMemory | undefined = initialEntry
+    ? {
+        initial: {
+          mode: "anchor",
+          key: initialEntry,
+          get offset() {
+            return -headerHeight;
+          },
+        },
+        save() {},
+      }
+    : undefined;
+
   let pending = $state("");
   let searched = $state("");
   let missing = $state(false);
 
   function followHash() {
-    pending = location.hash.startsWith("#entry-") ? location.hash.slice(7) : "";
+    pending = linkedEntry();
     searched = "";
     missing = false;
   }
@@ -115,6 +136,7 @@
     if (!pending || !view || !feed || history.loading || history.error) return;
 
     if (entries.has(pending)) {
+      if (!positioned) return;
       void feed.reveal(pending);
       pending = "";
     } else if (view.nextBeforeSequence !== undefined && searched !== pending) {
@@ -145,6 +167,8 @@
     loading={!view && !history.error}
     {footer}
     {inserted}
+    {scrollMemory}
+    onready={() => (positioned = true)}
   >
     {#snippet top()}
       {#if view?.nextBeforeSequence !== undefined}
@@ -225,7 +249,7 @@
     {/snippet}
   </VirtualFeed>
   {#if missing}
-    <div class="absolute inset-x-4 top-1 z-10 mx-auto w-fit">
+    <div class="absolute inset-x-4 top-[calc(var(--feed-header-height,0px)+--spacing(1))] z-10 mx-auto w-fit">
       <Alert
         >The linked message is unavailable.{#snippet actions()}<Button size="xs" onclick={() => (missing = false)}
             >Dismiss</Button

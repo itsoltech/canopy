@@ -2,6 +2,8 @@
 
 Status (2026-12-06, kod źródłowy). W webie, Desktopie oraz natywnych aplikacjach iOS i Android lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w pokoju. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Awatar autora jest wyśrodkowany względem dymka, a data wysłania znajduje się pod wiadomością. Podczas pracy na osi czatu widać aktywność poszczególnych botów. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek pokoju pokazuje na środku maskotki uczestniczących botów, nazwę pokoju i listę uczestników. Przewijane wiadomości rozmywają się za nagłówkiem. Kliknięcie maskotek lub nazwy aktywnego pokoju otwiera **Edit room**, a link z nazwą projektu prowadzi do jego zakładki **Rooms**.
+
 ## Pytanie do pokoju
 
 W panelu **Bots** otwórz **New chat → Create room**. Wybierz projekt, nadaj pokojowi nazwę i zaznacz boty z dostępem do projektu. Pokój mieści do 32 botów. Możesz wskazać domyślnego prowadzącego. Pokój można też założyć w zakładce **Rooms** wybranego projektu.

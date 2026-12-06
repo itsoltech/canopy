@@ -5,8 +5,7 @@
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-  import TopBar from "#lib/features/navigation/TopBar.svelte";
-  import Badge from "#lib/shared/ui/Badge.svelte";
+  import RoomHeader from "./RoomHeader.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
@@ -19,7 +18,6 @@
   import RoomEditor from "./RoomEditor.svelte";
   import FinishPolicy from "./FinishPolicy.svelte";
   import { RoomHistory } from "./room-history.svelte.ts";
-  import { memberLabel } from "@canopy/client-state/room-members";
   import { waitingQuestions } from "./room-view.ts";
   import { controlRoom, retryKey, type Control } from "./api.ts";
 
@@ -39,6 +37,7 @@
   let quote = $state.raw<ui.BotRoomEntry>();
   let busy = $state(false);
   let error = $state("");
+  let headerHeight = $state(0);
   let editEpoch = $state(0);
 
   usePageTitle(() => [room?.name, project?.name]);
@@ -101,46 +100,37 @@
 </script>
 
 <div
-  class="flex h-full min-h-0 min-w-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]"
+  style:--feed-header-height={`${headerHeight}px`}
+  class="relative flex h-full min-h-0 min-w-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]"
 >
-  <TopBar>
-    {#if room}<li class="max-w-[45%] min-w-0 truncate">
-        <a
-          href={`/settings/projects/${room.projectId}#topic-rooms`}
-          title={project?.name}
-          class="rounded focus-ring hover:underline">{project?.name ?? "Project rooms"}</a
-        >
-      </li>
-      <li aria-hidden="true">/</li>{/if}
-    <li class="max-w-[72%] min-w-0 shrink-0" aria-current="page">
-      <h1 class="truncate font-medium" title={room?.name}>{room?.name ?? "Room"}</h1>
-    </li>
-    {#snippet actions()}
-      {#if room && !room.archived}
-        <DropdownMenu label="Room settings" placement="bottom-end">
-          {#snippet trigger(props)}<IconButton {...props} icon="ellipsis-horizontal" label="Room settings" />{/snippet}
-          <MenuItem onselect={() => (edit = true)}>Edit room</MenuItem>
-          <MenuItem onselect={() => (policy = true)}>Change finish check</MenuItem>
-          <MenuItem onselect={() => request({ action: "reset" })}>Reset room</MenuItem>
-          <MenuItem onselect={() => request({ action: "archive" })}>Archive room</MenuItem>
-        </DropdownMenu>
-      {/if}
-    {/snippet}
-  </TopBar>
-  {#if history.error}<Alert tone="error"
-      >{history.error}{#snippet actions()}<Button size="sm" disabled={history.loading} onclick={() => history.refresh()}
-          >Retry</Button
-        >{/snippet}</Alert
-    >{/if}
-  {#if error && !confirm}<Alert tone="error">{error}</Alert>{/if}
-  {#if room}
-    {@const members = ["You", ...room.members.map((m) => memberLabel(m, room.members))].join(", ")}
-    <div class="flex shrink-0 items-center gap-2 border-b border-divider px-4 pb-2 text-sm text-muted sm:px-6">
-      <p class="min-w-0 truncate" title={members}>{members}</p>
-      {#if room.archived}<Badge>Archived</Badge>{/if}
-    </div>
-  {/if}
-  <RoomTimeline bind:this={timeline} {history} {questions} {busy} onreply={message} oncontrol={request}>
+  <div class="absolute inset-x-0 top-0 z-20" bind:clientHeight={headerHeight}>
+    <RoomHeader {room} projectName={project?.name} onedit={() => (edit = true)}>
+      {#snippet actions()}
+        {#if room && !room.archived}
+          <DropdownMenu label="Room settings" placement="bottom-end">
+            {#snippet trigger(props)}<IconButton
+                {...props}
+                icon="ellipsis-horizontal"
+                label="Room settings"
+              />{/snippet}
+            <MenuItem onselect={() => (edit = true)}>Edit room</MenuItem>
+            <MenuItem onselect={() => (policy = true)}>Change finish check</MenuItem>
+            <MenuItem onselect={() => request({ action: "reset" })}>Reset room</MenuItem>
+            <MenuItem onselect={() => request({ action: "archive" })}>Archive room</MenuItem>
+          </DropdownMenu>
+        {/if}
+      {/snippet}
+    </RoomHeader>
+    {#if history.error}<Alert tone="error"
+        >{history.error}{#snippet actions()}<Button
+            size="sm"
+            disabled={history.loading}
+            onclick={() => history.refresh()}>Retry</Button
+          >{/snippet}</Alert
+      >{/if}
+    {#if error && !confirm}<Alert tone="error">{error}</Alert>{/if}
+  </div>
+  <RoomTimeline bind:this={timeline} {headerHeight} {history} {questions} {busy} onreply={message} oncontrol={request}>
     {#snippet footer()}
       {#if room && !room.archived}
         <RoomComposer
