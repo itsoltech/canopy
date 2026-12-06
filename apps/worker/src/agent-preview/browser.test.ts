@@ -20,7 +20,8 @@ import { browserPreview } from "./browser.ts";
 import { AgentPreviews } from "./index.ts";
 import { sendBrowserText } from "./browser-support.ts";
 import { PreviewRuntime } from "./runtime.ts";
-import type { PreviewContext, PreviewUpdate } from "./types.ts";
+import { FrameDemand } from "./frame-demand.ts";
+import type { PacedPreviewContext, PreviewUpdate } from "./types.ts";
 
 const temp = tempDirs();
 
@@ -39,12 +40,17 @@ function fixture(enabled: boolean, connected = true, viewport = { width: 512, he
   const state = join(root, "state.json");
   const sockets = new Set<ServerWebSocket<undefined>>();
   const messages: string[] = [];
+  const connections: URL[] = [];
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
-      if (server.upgrade(request)) return;
+      if (server.upgrade(request)) {
+        connections.push(new URL(request.url));
+
+        return;
+      }
 
       return new Response("WebSocket required", { status: 400 });
     },
@@ -123,10 +129,13 @@ console.log(JSON.stringify({ success: true, data }));
 
   let active = true;
 
-  const context: PreviewContext = {
+  const demand = new FrameDemand();
+
+  const context: PacedPreviewContext = {
     runtime,
     signal: controller.signal,
     active: () => active,
+    waitForCapacity: (signal) => demand.wait(signal, () => (active ? 0 : Infinity)),
     emit(update) {
       updates.push(update);
 
@@ -139,6 +148,7 @@ console.log(JSON.stringify({ success: true, data }));
     runtime,
     updates,
     messages,
+    connections,
     [Symbol.asyncDispose]: () => server.stop(true),
     sockets,
     controller,
@@ -155,6 +165,7 @@ console.log(JSON.stringify({ success: true, data }));
     }),
     capacity: () => {
       active = true;
+      demand.changed();
     },
     send: (value: string) => {
       for (const socket of sockets) socket.send(value);
@@ -270,6 +281,8 @@ test("browser group replays one bounded frame to late viewers without a repaint 
     expect(frames("two")[0]).toMatchObject({ frameId: 1n, targetId: "t7", mimeType: "image/jpeg" });
     expect(frames("two")[0]?.data).toEqual(frames("one")[0]?.data);
     expect(f.sockets.size).toBe(1);
+    expect(f.connections[0]?.searchParams.get("pacing")).toBe("ack");
+    expect(f.connections[0]?.searchParams.get("maxFps")).toBe("20");
     expect(f.calls().filter((args) => args[0] === "eval")).toHaveLength(1);
     f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t8", title: "Next", url: "about:blank", active: true }] }));
     await until(() => events.some((update) => update.targetId === "t8"));
