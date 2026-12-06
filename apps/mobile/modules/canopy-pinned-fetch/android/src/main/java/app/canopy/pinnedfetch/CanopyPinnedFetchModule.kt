@@ -13,6 +13,9 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -72,7 +75,8 @@ private fun pinFailure(error: Throwable?): Boolean {
 class CanopyPinnedFetchModule : Module() {
   private data class Clients(val unary: OkHttpClient, val streaming: OkHttpClient)
 
-  private val lifecycle = Any()
+  // Read lock allows concurrent stream/RPC bridge emissions; write lock forms an exclusive OnDestroy/reset boundary.
+  private val lifecycle = ReentrantReadWriteLock()
   @Volatile private var destroyed = false
   private val calls = ConcurrentHashMap<String, Call>()
   private val clients = ConcurrentHashMap<String, Clients>()
@@ -128,8 +132,8 @@ class CanopyPinnedFetchModule : Module() {
     return if (streaming) pair.streaming else pair.unary
   }
 
-  /** Expo posts OnDestroy before clearing its registry. Serialize bridge access with that boundary. */
-  private fun emit(name: String, body: Map<String, Any?>): Boolean = synchronized(lifecycle) {
+  /** Expo posts OnDestroy before clearing its registry. Serialize teardown against concurrent bridge access. */
+  private fun emit(name: String, body: Map<String, Any?>): Boolean = lifecycle.read {
     if (destroyed) false else {
       sendEvent(name, body)
       true
@@ -145,7 +149,7 @@ class CanopyPinnedFetchModule : Module() {
   }
 
   private fun destroy() {
-    synchronized(lifecycle) {
+    lifecycle.write {
       if (destroyed) return
       destroyed = true
     }
@@ -179,7 +183,7 @@ class CanopyPinnedFetchModule : Module() {
     OnDestroy { destroy() }
 
     AsyncFunction("start") { id: String, url: String, method: String, headers: Map<String, String>, body: ByteArray?, pin: String ->
-      synchronized(lifecycle) {
+      lifecycle.read {
         check(!destroyed) { "Pinned transport is destroyed" }
         if (!url.startsWith("https://")) throw IllegalArgumentException("Only HTTPS addresses are allowed")
         val type = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.toMediaTypeOrNull()
@@ -204,12 +208,12 @@ class CanopyPinnedFetchModule : Module() {
     Function("reset") {
       // evictAll() only removes idle connections. A shared pool can still reuse an active, half-open h2
       // connection, so discard the clients and give future requests a separate pool instead.
-      synchronized(lifecycle) { if (!destroyed) evictClients() }
+      lifecycle.write { if (!destroyed) evictClients() }
     }
 
     // A TLS handshake only: is this route the paired computer, and how fast? Nothing is sent.
     AsyncFunction("probe") { host: String, port: Int, pin: String, timeoutMs: Int, id: String, promise: Promise ->
-      synchronized(lifecycle) {
+      lifecycle.read {
         check(!destroyed) { "Pinned transport is destroyed" }
         val raw = Socket()
         probeSockets[id] = raw
@@ -244,7 +248,7 @@ class CanopyPinnedFetchModule : Module() {
       // Off the module thread nothing rejects the promise for us: report failures to a live bridge.
       mapOf("ok" to false, "kind" to if (pinFailure(error)) "pin" else "connect", "code" to code(error))
     }
-    synchronized(lifecycle) { if (!destroyed) promise.resolve(result) }
+    lifecycle.read { if (!destroyed) promise.resolve(result) }
   }
 
   private fun callback(id: String, pool: ConnectionPool) = object : Callback {
