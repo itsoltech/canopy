@@ -5,6 +5,7 @@ import { serveLink, WorkerHost } from "@canopy/worker/runtime";
  * The gateway side is a fake store that persists by event_id and remembers cursors per journal_id.
  */
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { ItemDeltaField, type ThreadEvent } from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
@@ -130,6 +131,66 @@ describe("durable delivery from the worker journal", () => {
     };
 
     expect(await id(join(dir, "a.db"))).not.toBe(await id(join(dir, "b.db")));
+  });
+
+  test("buffered cumulative ACKs commit together up to the next control frame", async () => {
+    const path = join(dir, "ack-burst.db");
+    const runtime = ManagedRuntime.make(Journal.layer(path));
+    const gateway = await startGateway();
+    const link = await connectWorker(gateway.server.url);
+
+    try {
+      const journal = await runtime.runPromise(Journal);
+
+      for (const id of ["a", "a", "a", "b", "b"]) await runtime.runPromise(journal.append(id, delta("text")));
+      const connection = await gateway.nextConnection();
+
+      const ack = (threadId: string, ackSeq: bigint) =>
+        connection.send({ case: "eventAck", value: { threadId, ackSeq } });
+
+      ack("a", 2n);
+      ack("b", 1n);
+      ack("a", 1n);
+      connection.send({ case: "interactionResponse", value: { requestId: "barrier" } });
+      ack("b", 2n);
+      connection.close();
+      await link.closed;
+
+      const [first] = await take(link.messages, 1);
+
+      if (first?.payload.case !== "eventAck") throw new Error("Missing first acknowledgement");
+      const firstAck = first.payload.value;
+      const buffered = link.takeBufferedAcks();
+      using db = new Database(path);
+      db.exec(
+        "CREATE TRIGGER reject_b BEFORE DELETE ON events WHEN OLD.thread_id='b' BEGIN SELECT RAISE(ABORT,'busy journal'); END",
+      );
+      const apply = () => runtime.runPromise(applyAck(firstAck, buffered));
+      await expect(apply()).rejects.toMatchObject({ operation: "ack" });
+      expect((await runtime.runPromise(journal.pending(new Map()))).map((row) => row.threadId)).toEqual([
+        "a",
+        "a",
+        "a",
+        "b",
+        "b",
+      ]);
+      db.exec("DROP TRIGGER reject_b");
+      expect(await apply()).toBe(3);
+      const left = await runtime.runPromise(journal.pending(new Map()));
+      expect(left.map((row) => [row.threadId, row.journalSeq])).toEqual([
+        ["a", 3n],
+        ["b", 2n],
+      ]);
+      expect((await take(link.messages, 2)).map((row) => row.payload.case)).toEqual([
+        "interactionResponse",
+        "eventAck",
+      ]);
+    } finally {
+      link.close();
+      await gateway.link.shutdown();
+      await gateway.server.close(0);
+      await runtime.dispose();
+    }
   });
 });
 

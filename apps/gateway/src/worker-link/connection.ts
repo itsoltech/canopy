@@ -17,13 +17,13 @@ import {
   type GatewayMessage,
   type Hello,
   type WorkerMessage,
-  workerFrameBytes,
   type NetworkRouteStatus,
   type ThreadFilesUpdate,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
-import { WorkerLinkChannel, type AsyncChannel } from "@canopy/transport";
+import type { AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
+import { turnNotRunning, workerIngress } from "./ingress.ts";
 import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
@@ -53,6 +53,10 @@ interface PendingCommand {
   progress?: (progress: CloneProgress) => void;
   queryProgress?: (progress: QueryProgress) => void;
   observation: RpcObservation | undefined;
+  /** InterruptTurn: the thread whose earlier events must be persisted before TURN_NOT_RUNNING settles. */
+  fence?: string;
+  /** The result waits for ingest through the thread's watermark observed when it arrived. */
+  held?: { threadId: string; through: bigint; result: CommandResult };
 }
 
 /** One live WorkerLinkService.Connect stream, seen from the gateway. */
@@ -85,7 +89,7 @@ export class WorkerConnection {
   // Some control frames are handled inside deliver() and never reach the core's inbox.
   readonly #firstDelta = new WeakSet<ThreadEvent>();
   #previousDelta: { threadId: string; turnId: string; itemId: string; field: ItemDeltaField } | undefined;
-  readonly #inbound = new WorkerLinkChannel(workerFrameBytes, false);
+  readonly #inbound = workerIngress();
   readonly #pending = new Map<string, PendingCommand>();
   readonly #unpersisted = new Map<string, bigint>();
   readonly #acpProfiles = new Map<string, boolean>();
@@ -129,6 +133,14 @@ export class WorkerConnection {
     const last = this.#unpersisted.get(threadId);
 
     if (last !== undefined && through >= last) this.#unpersisted.delete(threadId);
+
+    for (const [commandId, { held, timer, resolve, observation }] of this.#pending) {
+      if (held?.threadId !== threadId || through < held.through) continue;
+      clearTimeout(timer);
+      this.#pending.delete(commandId);
+      observation?.finish(Code.Unknown);
+      resolve(held.result);
+    }
   }
 
   send(payload: GatewayPayloadInit): void {
@@ -266,6 +278,7 @@ export class WorkerConnection {
       observation,
       ...(progress && { progress }),
       ...(queryProgress && { queryProgress }),
+      ...(command.case === "interruptTurn" && command.value.threadId && { fence: command.value.threadId }),
     });
 
     const value = create(CommandSchema, { commandId, kind: command });
@@ -420,13 +433,27 @@ export class WorkerConnection {
     }
 
     if (message.payload.case === "commandResult") {
-      const pending = this.#pending.get(message.payload.value.commandId);
+      const result = message.payload.value;
+      const pending = this.#pending.get(result.commandId);
+
+      if (pending?.held) return;
 
       if (pending) {
+        const threadId = pending.fence && turnNotRunning(result) ? pending.fence : undefined;
+        const through = threadId && this.#unpersisted.get(threadId);
+
+        // Ending the turn before its already received events would replace their outcome. Only the watermark seen
+        // now counts; later turns of the thread may keep streaming. The command deadline and disconnect still apply.
+        if (threadId && through) {
+          pending.held = { threadId, through, result };
+
+          return;
+        }
+
         clearTimeout(pending.timer);
-        this.#pending.delete(message.payload.value.commandId);
-        pending.observation?.finish(message.payload.value.ok ? 0 : Code.Unknown);
-        pending.resolve(message.payload.value);
+        this.#pending.delete(result.commandId);
+        pending.observation?.finish(result.ok ? 0 : Code.Unknown);
+        pending.resolve(result);
 
         return;
       }

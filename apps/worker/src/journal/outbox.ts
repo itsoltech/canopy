@@ -10,6 +10,14 @@ export function journalOutbox(
 ) {
   const remove = db.query("DELETE FROM events WHERE thread_id=? AND journal_seq<=?");
 
+  const removeAcknowledged = db.transaction((cursors: ReadonlyMap<string, bigint>) => {
+    let removed = 0;
+
+    for (const [thread, seq] of cursors) removed += remove.run(thread, seq).changes;
+
+    return removed;
+  });
+
   const cursors = db
     .query<{ thread_id: string; last_seq: bigint }, []>(
       "SELECT thread_id, MAX(journal_seq) AS last_seq FROM events GROUP BY thread_id ORDER BY thread_id",
@@ -46,6 +54,7 @@ export function journalOutbox(
 
   return {
     ack: (thread: string, seq: bigint) => attempt("ack", () => remove.run(thread, seq).changes),
+    ackBatch: (confirmed: ReadonlyMap<string, bigint>) => attempt("ack", () => removeAcknowledged(confirmed)),
     cursors: () => attempt("cursors", snapshot),
     reconcileDelivery: (persisted: ReadonlyMap<string, bigint>) =>
       attempt("reconcileDelivery", () => reconcile(persisted)),

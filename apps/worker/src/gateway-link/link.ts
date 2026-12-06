@@ -6,6 +6,7 @@ import {
   workerFrameBytes,
   WorkerLinkService,
   type GatewayMessage,
+  type EventAck,
   gatewayFrameBytes,
   type Welcome,
 } from "@canopy/contracts";
@@ -51,6 +52,8 @@ export interface GatewayLink {
   readonly welcome: Welcome;
   /** Gateway messages after Welcome. Ends when the stream ends; throws ConnectError on failure. */
   readonly messages: AsyncIterable<GatewayMessage>;
+  /** Consecutive ACKs already buffered after the frame just consumed, up to 32 frames including the first. */
+  takeBufferedAcks?(): EventAck[];
   /** Resolves when the stream ends; carries the error if it ended abnormally. */
   readonly closed: Promise<{ error?: ConnectError }>;
   readonly heldThreads?: ReadonlySet<string>;
@@ -65,7 +68,7 @@ export interface GatewayLink {
 /** Opens the bidi stream, sends Hello and waits for Welcome. Rejects with ConnectError on auth/handshake failure. */
 export async function openGatewayLink(
   options: GatewayLinkOptions,
-): Promise<GatewayLink & Required<Pick<GatewayLink, "write">>> {
+): Promise<GatewayLink & Required<Pick<GatewayLink, "write" | "takeBufferedAcks">>> {
   const transport = createGrpcClientTransport({
     baseUrl: options.baseUrl,
     ...(options.fingerprint && { fingerprint: options.fingerprint }),
@@ -161,6 +164,18 @@ export async function openGatewayLink(
   return {
     welcome: first.value.payload.value,
     messages: inbound,
+    takeBufferedAcks() {
+      const acks: EventAck[] = [];
+
+      while (acks.length < 31) {
+        const next = inbound.takeIf(({ payload }) => payload.case === "eventAck");
+
+        if (next?.payload.case !== "eventAck") break;
+        acks.push(next.payload.value);
+      }
+
+      return acks;
+    },
     closed,
     heldThreads,
     send(payload, replay = false) {
