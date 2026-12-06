@@ -399,12 +399,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     expect((await suite.gw.api.listBots({})).bots.find((b) => b.id === bot.id)?.pendingApproval).toBeUndefined();
   });
 
-  test("questions persist and approvals resume after a gateway restart; interrupt and delete work", async () => {
+  test("batched questions persist and one answer resumes the turn after a gateway restart", async () => {
     const bot = await add("Questions");
+    const questions = [{ question: "Which project?", options: ["CRM", "Docs"] }, { question: "When?" }];
+    const answer = "1. Which project?\nCRM\n\n2. When?\nAfter the review";
     suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool"
-        ? reply(i.messages.at(-1)!.text)
-        : tool("ask_user", { question: "Which project?", options: ["CRM", "Docs"] });
+      i.messages.at(-1)?.role === "tool" ? reply(i.messages.at(-1)!.text) : tool("ask_user", { questions });
     await send(bot.id, "question");
 
     const pending = await eventually(
@@ -412,16 +412,27 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       (s) => s.approvals.some((a) => a.status === "pending"),
     );
 
-    expect(pending.approvals[0]!.options).toEqual(["CRM", "Docs"]);
+    expect(pending.approvals).toHaveLength(1);
+    const card = pending.approvals[0]!;
+    expect(card).toMatchObject({
+      questions: [
+        { question: "Which project?", options: ["CRM", "Docs"] },
+        { question: "When?", options: [] },
+      ],
+      prompt: "1. Which project?\n- CRM\n- Docs\n\n2. When?",
+      options: [],
+    });
     await restart();
-    await suite.current.bots.answer(
-      create(bots.AnswerBotApprovalRequestSchema, {
-        approvalId: pending.approvals[0]!.id,
-        approve: true,
-        answer: "CRM",
-      }),
-    );
-    expect((await settled(bot.id)).messages.at(-1)?.text).toContain("CRM");
+    expect((await read(bot.id)).approvals).toEqual([card]);
+
+    const decide = (text: string) =>
+      suite.current.bots.answer(
+        create(bots.AnswerBotApprovalRequestSchema, { approvalId: card.id, approve: true, answer: text }),
+      );
+
+    expect(await decide(answer)).toMatchObject({ status: "approved", answer, questions: card.questions });
+    expect((await settled(bot.id)).messages.at(-1)?.text).toBe(JSON.stringify({ answer }));
+    expect(await decide("Late reply")).toMatchObject({ status: "approved", answer, questions: card.questions });
     await send(bot.id, "another question");
     await eventually(
       () => read(bot.id),
@@ -432,6 +443,40 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.current.bots.remove(bot.id);
     expect((await suite.current.bots.list()).some((b) => b.id === bot.id)).toBe(false);
   }, 20_000);
+  test("malformed question batches return a tool error without creating a card", async () => {
+    const bot = await add("Question validation");
+    const q = { question: "When?" };
+
+    const calls = [
+      { questions: [] },
+      { questions: Array.from({ length: 5 }, () => q) },
+      { questions: [{ question: " " }] },
+      { questions: [{ question: "a".repeat(2001) }] },
+      { questions: [{ ...q, options: ["a".repeat(201)] }] },
+      { questions: [{ ...q, options: ["a", "b", "c", "d", "e", "f", "g"] }] },
+      { questions: [{ ...q, options: [" "] }] },
+      { questions: [{ ...q, options: [3] }] },
+      { questions: [{ ...q, options: ["today", " today "] }] },
+      { question: "Which?", questions: [q] },
+      { options: ["today"], questions: [q] },
+    ].map((args, index) => ({ id: String(index), name: "ask_user", arguments: args }));
+
+    suite.model = async (input) => {
+      if (input.messages.at(-1)?.role !== "tool") return { text: "", calls };
+      const errors = input.messages.filter((m) => m.role === "tool").map((m) => m.text);
+
+      return reply(errors.join("\n"));
+    };
+
+    await send(bot.id, "Ask for input");
+    const snapshot = await settled(bot.id);
+    expect(snapshot.approvals).toHaveLength(0);
+    const errors = snapshot.messages.at(-1)?.text.split("\n") ?? [];
+    expect(errors).toHaveLength(calls.length);
+
+    for (const error of errors) expect(error).toMatch(/^\{"error":"(?:Use |Option labels)/);
+  });
+
   test("harness aliases stay intact; failed replies are marked and can be retried", async () => {
     await suite.gw.api.saveProviderInstance({
       harness: Provider.CLAUDE,

@@ -1,21 +1,16 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import Icon from "#lib/shared/ui/Icon.svelte";
+  import { formatBotQuestionAnswers, type QuestionView } from "@canopy/domain/bot-chat";
   import Button from "#lib/shared/ui/Button.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
-  import Spinner from "#lib/shared/ui/Spinner.svelte";
   import RequestHeader from "#lib/shared/ui/RequestHeader.svelte";
   import { useRemembered } from "#lib/shared/ui/memory.ts";
   import { timeLabel } from "../chat-timeline.ts";
-  import type { QuestionView } from "@canopy/domain/bot-chat";
   import ChatCard from "./ChatCard.svelte";
+  import QuestionOptions, { optionLetters } from "./QuestionOptions.svelte";
 
-  /**
-   * A bot asks you something: options lettered A, B, C… (a click, Enter or the option's letter while the
-   * card has focus answers), your own words when `freeText`, or Skip. Once answered the choice or your
-   * words stay and the card is read-only. Without `onanswer` (a watched chat) it only shows the question.
-   * `onanswer` gets an option id, `text:…` for your words, or `discard` for Skip.
-   */
   let {
     question,
     onanswer,
@@ -28,114 +23,150 @@
     class?: ClassValue;
   } = $props();
 
-  const id = $props.id();
-  const memory = useRemembered<string>("question-answer");
-  let text = $state(memory?.get() ?? "");
-  const letters = "ABCDEFGHIJ";
-  const answered = $derived(Boolean(question.answer) || question.expired === true);
-  const open = $derived(!answered && !answering && Boolean(onanswer));
+  type Draft = { option: number } | { text: string };
 
-  $effect(() => memory?.set(answered ? "" : text));
+  const id = $props.id();
+  const memory = useRemembered<{ step: number; drafts: (Draft | undefined)[] }>("question-drafts");
+  const saved = memory?.get();
+  let step = $state(saved?.step ?? 0);
+  let drafts = $state<(Draft | undefined)[]>(saved?.drafts ?? []);
+  let heading: HTMLHeadingElement;
+  const questions = $derived(question.questions);
+  const current = $derived(questions?.[step]);
+
+  const options = $derived(
+    current?.options.map((label, index) => ({ id: `option:${index}`, label })) ?? question.options,
+  );
+
+  const resolved = $derived(Boolean(question.answer) || question.expired === true);
+  const open = $derived(!resolved && !answering && Boolean(onanswer));
+  const editingSet = $derived(current && !resolved && Boolean(onanswer));
+  const summary = $derived(current && question.answer?.text && !question.answer.skipped);
+  const draft = $derived(drafts[step]);
+  const text = $derived(draft && "text" in draft ? draft.text : "");
+
+  const selected = $derived(
+    current
+      ? editingSet && draft && "option" in draft
+        ? options[draft.option]?.id
+        : undefined
+      : question.answer?.optionId || answering,
+  );
+
+  const last = $derived(step + 1 === questions?.length);
+
+  const answers = $derived(
+    questions?.map((q, i) => {
+      const value = drafts[i];
+
+      return value && ("option" in value ? q.options[value.option] : value.text.trim() || undefined);
+    }),
+  );
+
+  const skippingSends = $derived(last && answers?.slice(0, step).some(Boolean));
+  const formatted = $derived(questions && answers ? formatBotQuestionAnswers(questions, answers) : "");
+  const tooLong = $derived(formatted.length > 32_000);
+
+  $effect(() => memory?.set(resolved ? { step: 0, drafts: [] } : { step, drafts: $state.snapshot(drafts) }));
+
+  function select(index: number) {
+    if (!open) return;
+
+    if (current) drafts[step] = { option: index };
+    else onanswer?.(options[index]!.id);
+  }
 
   function onkeydown(event: KeyboardEvent) {
+    if (!open || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.key.length !== 1) return;
+
     if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true]")) return;
+    const index = optionLetters.indexOf(event.key.toUpperCase());
 
-    if (!open || event.altKey || event.ctrlKey || event.metaKey || event.key.length !== 1) return;
-    const option = question.options[letters.indexOf(event.key.toUpperCase())];
-
-    if (!option) return;
+    if (!options[index]) return;
     event.preventDefault();
-    onanswer?.(option.id);
+    select(index);
+
+    if (current && event.currentTarget instanceof HTMLElement)
+      event.currentTarget.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${optionLetters[index]}"]`)?.focus();
+  }
+
+  async function go(to: number) {
+    step = to;
+    await tick();
+    heading?.focus();
+  }
+
+  function advance(skip = false) {
+    if (!open) return;
+
+    if (!current) {
+      if (text.trim()) onanswer?.(`text:${text.trim()}`);
+
+      return;
+    }
+
+    if (!skip && (!answers?.[step] || tooLong)) return;
+
+    if (skip) drafts[step] = undefined;
+
+    if (!last) void go(step + 1);
+    else if (!tooLong) onanswer?.(answers?.some(Boolean) ? `text:${formatted}` : "discard");
   }
 </script>
 
 <ChatCard labelledby="{id}-prompt" class={["p-1", className]} {onkeydown}>
-  {#if question.routineTitle}<p class="px-3 pt-2 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
+  {#if question.routineTitle}<p class="px-3 pt-2 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
       From {question.routineKind === "trigger" ? "event trigger" : "routine"} “{question.routineTitle}”{#if question.parked}{" "}·
         Your answer starts a new run{/if}
     </p>{/if}
+  {#if question.sourceContext}<p
+      class="px-3 pt-2 text-sm/5 wrap-anywhere whitespace-pre-line text-zinc-600 dark:text-zinc-300"
+    >
+      {question.sourceContext}
+    </p>{/if}
   <div class="flex items-start gap-2 px-3 pt-2.5 pb-2 text-base/6 sm:text-sm/6">
-    <RequestHeader expiresAt={question.expiresAt} pending={!answered}>
+    <RequestHeader expiresAt={question.expiresAt} pending={!resolved}>
       <h3
+        bind:this={heading}
         id="{id}-prompt"
+        tabindex="-1"
+        aria-describedby={current && !summary ? `${id}-progress` : undefined}
         class="font-medium text-pretty wrap-anywhere whitespace-pre-line text-zinc-950 select-text dark:text-white"
       >
-        {question.prompt}
+        {summary ? "Your answers" : (current?.question ?? question.prompt)}
       </h3>
     </RequestHeader>
+    {#if editingSet}<IconButton
+        icon="x-mark"
+        size="sm"
+        label="Dismiss questions without sending answers"
+        disabled={!open}
+        onclick={() => onanswer?.("discard")}
+      />{/if}
   </div>
-  {#if question.options.length > 0}
-    <ul role="list" class="grid gap-0.5">
-      {#each question.options as option, index (option.id)}
-        {@const chosen = question.answer?.optionId === option.id || answering === option.id}
-        <li>
-          {#if question.expired}
-            <div class="flex items-start gap-3 px-3 py-2.5 text-base/6 opacity-50 sm:py-2 sm:text-sm/6">
-              <span class="flex h-lh items-center">
-                <span
-                  class="grid size-6 shrink-0 place-items-center rounded-md font-mono text-xs/none font-medium text-zinc-600 ring-1 ring-zinc-950/15 sm:size-5 dark:text-zinc-300 dark:ring-white/15"
-                  >{letters[index]}</span
-                >
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="text-zinc-950 dark:text-white">{option.label}</span>
-                {#if option.description}<span class="block text-zinc-500 dark:text-zinc-400">{option.description}</span
-                  >{/if}
-              </span>
-            </div>
-          {:else}
-            <button
-              type="button"
-              disabled={!open}
-              aria-pressed={chosen}
-              aria-keyshortcuts={letters[index]}
-              class={[
-                "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left text-base/6 focus-ring not-disabled:hover:bg-zinc-950/4 aria-pressed:bg-zinc-950/5 sm:py-2 sm:text-sm/6 dark:not-disabled:hover:bg-white/5 dark:aria-pressed:bg-white/8",
-                !open && !chosen && "opacity-50",
-              ]}
-              onclick={() => onanswer?.(option.id)}
-            >
-              <span class="flex h-lh items-center">
-                <span
-                  class={[
-                    "grid size-6 shrink-0 place-items-center rounded-md font-mono text-xs/none font-medium ring-1 sm:size-5",
-                    chosen
-                      ? "bg-zinc-900 text-white ring-zinc-900 dark:bg-white dark:text-zinc-950 dark:ring-white"
-                      : "text-zinc-600 ring-zinc-950/15 dark:text-zinc-300 dark:ring-white/15",
-                  ]}
-                >
-                  {letters[index]}
-                </span>
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="text-zinc-950 dark:text-white">{option.label}</span>
-                {#if option.description}<span class="block text-zinc-500 dark:text-zinc-400">{option.description}</span
-                  >{/if}
-              </span>
-              {#if answering === option.id}
-                <span class="flex h-lh items-center"><Spinner class="size-3.5" /></span>
-              {:else if chosen}
-                <Icon name="check" class="h-lh shrink-0" label="Your answer" />
-              {/if}
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+  {#if options.length && !summary}
+    <QuestionOptions
+      {options}
+      {selected}
+      {answering}
+      disabled={!open}
+      expired={question.expired === true}
+      onselect={select}
+    />
   {/if}
   {#if question.answer && !question.answer.optionId && !question.answer.skipped && question.answer.text}
     <p
-      class="mx-3 mb-1 rounded-xl bg-zinc-950/4 px-3 py-2 text-base/6 whitespace-pre-wrap text-zinc-800 select-text sm:text-sm/6 dark:bg-white/5 dark:text-zinc-200"
+      class="mx-3 mb-1 rounded-xl bg-zinc-950/4 px-3 py-2 text-base/6 wrap-anywhere whitespace-pre-wrap text-zinc-800 select-text sm:text-sm/6 dark:bg-white/5 dark:text-zinc-200"
     >
-      <span class="sr-only">Your answer: </span>{question.answer.text}
+      {#if !summary}<span class="sr-only">Your answer: </span>{/if}{question.answer.text}
     </p>
   {/if}
-  {#if question.freeText && open}
+  {#if editingSet || (question.freeText && open)}
     <form
       class="flex items-end gap-2 px-2 pt-1 pb-1"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (text.trim() && open) onanswer?.(`text:${text.trim()}`);
+      onsubmit={(e) => {
+        e.preventDefault();
+        advance();
       }}
     >
       <label class="sr-only" for="{id}-answer">Your answer</label>
@@ -143,31 +174,58 @@
         <Input
           id="{id}-answer"
           name="answer"
-          bind:value={text}
+          value={text}
+          oninput={(event) => (drafts[step] = { text: event.currentTarget.value })}
           maxlength={32000}
           autocomplete="off"
-          placeholder={question.options.length > 0 ? "Or answer in your own words" : "Your answer"}
+          disabled={!open}
+          placeholder={options.length ? "Or answer in your own words" : "Your answer"}
         />
       </div>
-      <Button type="submit" size="sm" variant="primary" disabled={!text.trim()}>Send</Button>
+      {#if !current}<Button type="submit" size="sm" variant="primary" disabled={!text.trim()}>Send</Button>{/if}
     </form>
   {/if}
-  <div class="flex items-center justify-between gap-3 px-3 pt-1 pb-2">
-    <p role="status" class="text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
-      {#if question.expired}
-        Expired. The bot no longer needs an answer.
-      {:else if question.answer?.skipped}
-        Skipped
-      {:else if question.answer}
-        Answered {timeLabel(question.answer.at)}
-      {:else if answering}
-        Sending your answer…
-      {:else if onanswer}
-        {question.options.length > 0 ? "Press a letter to select its option." : "The bot is waiting for your answer."}
-      {:else}
-        Waiting for an answer.
-      {/if}
-    </p>
-    {#if open}<Button size="sm" variant="ghost" onclick={() => onanswer?.("discard")}>Skip</Button>{/if}
+  {#if editingSet && tooLong}<p role="alert" class="px-3 py-1 text-sm/5 text-red-700 dark:text-red-400">
+      Your answers exceed 32,000 characters. Shorten an answer or skip a question.
+    </p>{/if}
+  <div class="flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-2">
+    {#if questions && current && !summary}
+      <p id="{id}-progress" class="text-sm/5 text-zinc-500 tabular-nums sm:text-xs/5 dark:text-zinc-400">
+        Question {step + 1} of {questions.length}
+      </p>
+      <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
+        {#if step > 0}<Button variant="ghost" size="sm" disabled={Boolean(answering)} onclick={() => void go(step - 1)}
+            >Back</Button
+          >{/if}
+        {#if editingSet}
+          <Button size="sm" variant="ghost" disabled={!open} onclick={() => advance(true)}
+            >{skippingSends ? "Skip and send" : "Skip"}</Button
+          >
+          <Button size="sm" variant="primary" disabled={!open || !answers?.[step] || tooLong} onclick={() => advance()}
+            >{last ? "Send" : "Next"}</Button
+          >
+        {:else if !last}
+          <Button size="sm" variant="secondary" onclick={() => void go(step + 1)}>Next</Button>
+        {/if}
+      </div>
+    {/if}
+    {#if !current || resolved || answering || !onanswer}
+      <p role="status" class={["text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400", current && "basis-full"]}>
+        {#if question.expired}
+          Expired. The bot no longer needs an answer.
+        {:else if question.answer?.skipped}
+          Skipped
+        {:else if question.answer}
+          Answered {timeLabel(question.answer.at)}
+        {:else if answering}
+          Sending your answer…
+        {:else if onanswer}
+          {options.length ? "Press a letter to select its option." : "The bot is waiting for your answer."}
+        {:else}
+          Waiting for an answer.
+        {/if}
+      </p>
+    {/if}
+    {#if !current && open}<Button size="sm" variant="ghost" onclick={() => onanswer?.("discard")}>Skip</Button>{/if}
   </div>
 </ChatCard>

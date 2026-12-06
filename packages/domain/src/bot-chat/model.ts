@@ -116,13 +116,20 @@ export interface QuestionOptionView {
   description?: string | undefined;
 }
 
-/** A bot asks you to pick one of a few options. */
+export interface BotQuestionStep {
+  question: string;
+  options: readonly string[];
+}
+
+/** A bot can collect several answers in one card. */
 export interface QuestionView {
   expiresAt?: Date | undefined;
   id: string;
   askedBy: string;
   at: Date;
   prompt: string;
+  questions?: readonly BotQuestionStep[] | undefined;
+  sourceContext?: string | undefined;
   routineTitle?: string | undefined;
   /** What started the asking run: a routine or an event trigger. */
   routineKind?: "routine" | "trigger" | undefined;

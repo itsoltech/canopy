@@ -193,8 +193,8 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     await run((store) => store.finish(past, "completed", "Past answer"));
 
     const active = await claim(bot.id, "Active request");
-    const approval = await plan(active, "question", "ask_user");
-    await run((store) => store.approval(active, approval, "Continue?", true));
+    const approval = await plan(active, "question", "ask_user", { question: "Continue?" });
+    await run((store) => store.approval(active, approval, "", true));
     const pending = await reminder(active, "Still pending");
     const scheduled = await routine(active);
     const watch = await watchThread(active, project.id);

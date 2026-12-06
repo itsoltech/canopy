@@ -65,8 +65,8 @@ type Outcome = "approved" | "discarded" | "expired";
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…` : text);
 
 function continuationInput(row: ParkedRow, outcome: Outcome) {
-  // The owner's answer (up to 32 000 characters) arrives whole; the card's own text takes what is left.
-  const prompt = clip(row.prompt, 8000);
+  // A free-form reply from an older client can refer to any option in a batch.
+  const prompt = clip(row.prompt, row.kind === "question" && outcome === "approved" ? 32_000 : 8000);
   const asked = row.kind === "question" ? `Question: ${prompt}` : `Proposed action: ${prompt}`;
 
   const decision =
