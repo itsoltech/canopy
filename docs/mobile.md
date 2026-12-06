@@ -2,6 +2,8 @@
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem kolejne linie odpowiedzi pojawiają się w całości, tak jak w wątku. Koniec odpowiedzi odsłania także ostatnią linię bez znaku nowej linii. W wątku i czacie z botem tekst pojawia się bez kursora. Dymek bota pojawia się wraz z pierwszą widoczną treścią.
 
+Status (2026-12-06, kod źródłowy). Nagłówek wątku pozostaje nad przewijaną rozmową. Na Androidzie tytuł ze znakiem projektu znajduje się obok przycisku powrotu, a na iOS na środku. Dotknięcie tytułu otwiera listę kart przestrzeni roboczej. Menu pod przyciskiem z trzema kropkami zawiera szczegóły wątku, pliki, podgląd, wyszukiwanie i dostępne działania. Otwarcie menu i zamknięcie go dotknięciem poza panelem zachowuje klawiaturę i pozycję kursora w szkicu. Lista działań przewija się, gdy brakuje miejsca.
+
 Status (2026-12-06, kod źródłowy). W wątku i w prywatnym czacie z botem przesunięcie rozmowy w lewo odsłania godziny przy widocznych wiadomościach. Dymki przesuwają się przez boczny margines aż do krawędzi rozmowy. Po puszczeniu godziny znikają. Przesunięcie wiadomości tekstowej w prawo dodaje jej cytat do szkicu odpowiedzi i otwiera klawiaturę. [Czas wiadomości w wątku](timeline-folding.md)
 
 Status (2026-12-06, kod źródłowy). W rozmowie z botem i w kompozytorach wątków menu
@@ -431,8 +433,7 @@ Pole nie powiększa się od kolejnych cykli fokusu i chowania klawiatury.
 Na iOS pierwsze tapnięcie przycisku po wpisaniu tekstu uruchamia jego akcję także przy otwartej klawiaturze.
 Subagenci i kolejka otwierają wspólne arkusze z przewijaną listą zamiast małych popoverów;
 akcja „Steer” ma widoczną etykietę obok ikony.
-Safe area nad wątkiem ma tło chrome nagłówka, karta ma górny odstęp,
-a powrót do listy używa strzałki.
+Nad wątkiem tło nagłówka płynnie przechodzi w rozmowę, a powrót do listy używa strzałki.
 Switch tab pozwala zamykać karty plików i podglądów bezpośrednio z listy.
 Wątek z usuniętym worktree pozostaje tylko do odczytu i pozwala kontynuować w nowym worktree.
 Zarchiwizowany wątek pokazuje informację o archiwizacji i akcję odarchiwizowania zamiast kompozytora.
@@ -897,18 +898,16 @@ limitu również bez liczby użytego procentu.
 
 ## Transport: czy React Native obsługuje gRPC?
 
-W otwartym wątku pliki zajmują lokalne zakładki obok rozmowy. Nagłówek ma jedno
-tło chrome, sygnet projektu i aktywną kartę z arkuszem Switch tab. Kartą rozmowy
-jest tytuł wątku, także na liście kart; nie dublujemy go etykietą `Thread`.
-Safe area nad nagłówkiem dzieli jego tło chrome, także przy notchu i po obrocie.
-Pas kart ma 4 dp górnego paddingu ponad celami dotykowymi 48 dp, odsłaniając
-zaokrąglenia aktywnej karty; jej dolna krawędź nadal łączy się z treścią bez szczeliny.
+W otwartym wątku pliki zajmują lokalne zakładki obok rozmowy. Kapsułka łączy
+sygnet projektu i nazwę aktywnej karty. Dotknięcie nazwy otwiera arkusz Switch tab.
+Kartą rozmowy jest tytuł wątku, także na liście kart. Tło nagłówka obejmuje pasek
+stanu i stopniowo odsłania przewijane wiadomości.
 Na telefonie `Back to threads` ma ikonę strzałki w lewo i wraca do listy;
 hamburger pozostaje przełącznikiem sidebara w szerokim układzie.
 Telefon pokazuje aktywną kartę,
 a od 600 dp rzeczywistej szerokości nagłówka obok otwartego pliku widać również
 kartę rozmowy. Długie tytuły i ścieżki mają ellipsis oraz pełne dostępne nazwy;
-wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Akcje mają cele 48 dp.
+wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Wiersze arkusza kart mają cele 48 dp.
 Arkusz obsługuje Keep tab, Move up/down i zamykanie z potwierdzeniem szkicu.
 Każda karta pliku lub modułu ma osobny przycisk `Close tab` (×) w wierszu
 Switch tab. Zamykanie nie wybiera karty ani nie zamyka listy; usunięcie aktywnej

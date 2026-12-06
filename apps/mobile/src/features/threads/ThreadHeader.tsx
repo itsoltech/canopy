@@ -2,8 +2,12 @@ import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadSearchSheet } from "./ThreadSearchSheet";
-import { ThreadActionsSheet } from "./ThreadActionsSheet";
+import { ThreadActionControls, type ThreadMenuAction } from "./ThreadActionControls";
+import { ThreadHeaderMenu } from "./ThreadHeaderMenu";
+import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
+
+type NavigationAction = "details" | "search" | "files" | "preview";
 
 export function ThreadHeader({
   thread,
@@ -36,11 +40,39 @@ export function ThreadHeader({
   readOnly?: boolean;
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
-  const [sheet, setSheet] = useState<"actions" | "search" | null>(null);
+  const [search, setSearch] = useState(false);
   const sidebar = useOverviewThread(thread?.id);
 
   const actionThread =
     thread && sidebar ? { ...thread, snoozed: sidebar.snoozed, snoozedUntil: sidebar.snoozedUntil } : thread;
+
+  const removed = Boolean(thread?.worktree?.removedAt);
+
+  const navigation: PickerSection<NavigationAction> = {
+    options: [
+      { value: "details", label: "Show thread details", icon: "information-circle" },
+      { value: "files", label: "Open files", icon: "folder", disabled: removed },
+      ...(onPreview
+        ? [{ value: "preview" as const, label: "Open preview", icon: "eye" as const, disabled: removed }]
+        : []),
+      { value: "search", label: "Search thread", icon: "magnifying-glass" },
+    ],
+  };
+
+  function menu(sections: PickerSection<ThreadMenuAction>[] = [], select?: (action: ThreadMenuAction) => void) {
+    return (
+      <ThreadHeaderMenu<NavigationAction | ThreadMenuAction>
+        sections={[navigation, ...sections]}
+        onSelect={(action) => {
+          if (action === "details") onDetails();
+          else if (action === "files") onFiles();
+          else if (action === "preview") onPreview?.();
+          else if (action === "search") setSearch(true);
+          else select?.(action);
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -49,29 +81,27 @@ export function ThreadHeader({
         project={project}
         syncing={syncing}
         syncStatus={syncStatus}
-        onActions={() => setSheet("actions")}
-        onSearch={() => setSheet("search")}
-        onDetails={onDetails}
-        onFiles={onFiles}
-        onPreview={onPreview}
+        menu={
+          actionThread ? (
+            <ThreadActionControls
+              thread={actionThread}
+              readOnly={readOnly}
+              onSideThread={onSideThread}
+              onGoal={onGoal}
+              goalOpen={goalOpen}
+            >
+              {menu}
+            </ThreadActionControls>
+          ) : (
+            menu()
+          )
+        }
       />
-      {actionThread && (
-        <ThreadActionsSheet
-          thread={actionThread}
-          visible={sheet === "actions"}
-          onClose={() => setSheet(null)}
-          onSearch={() => setSheet("search")}
-          readOnly={readOnly}
-          onSideThread={onSideThread}
-          onGoal={onGoal}
-          goalOpen={goalOpen}
-        />
-      )}
       <ThreadSearchSheet
-        visible={sheet === "search"}
+        visible={search}
         turns={turns}
         items={snapshot?.items ?? []}
-        onClose={() => setSheet(null)}
+        onClose={() => setSearch(false)}
         history={history}
         hasMore={Boolean(snapshot?.historyHasMore || snapshot?.historyItemsHasMore)}
       />

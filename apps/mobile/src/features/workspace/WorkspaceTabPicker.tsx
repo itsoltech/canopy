@@ -13,14 +13,12 @@ export function WorkspaceTabPicker({
   title,
   visible,
   onClose,
-  onThreadActions,
   onTabActions,
 }: {
   view: Workspace;
   title: string;
   visible: boolean;
   onClose: () => void;
-  onThreadActions?: () => void;
   onTabActions: (tab: WorkspaceEntry) => void;
 }) {
   const c = useColors();
@@ -67,15 +65,6 @@ export function WorkspaceTabPicker({
       }}
       footer={
         <View style={{ padding: 8, gap: 8 }}>
-          {onThreadActions && (
-            <Button
-              title="Thread actions"
-              onPress={() => {
-                onClose();
-                onThreadActions();
-              }}
-            />
-          )}
           {view.error ? (
             <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
               {view.error}
