@@ -23,7 +23,7 @@ function useBubbleWidth(mine: boolean): NonNullable<ViewStyle["maxWidth"]> {
   const { width } = useWindowDimensions();
   const { appearance } = useAppearance();
 
-  if (mine) return 576;
+  if (mine) return width <= 576 ? "100%" : 576;
 
   if (width < 640) return "100%";
 
@@ -46,7 +46,7 @@ interface ChatBubbleProps {
 }
 
 /**
- * One message in a run (web: ChatBubble, MessageRow). Bots write markdown on soft grey; your messages are plain text
+ * One message in a run (web: ChatBubble, MessageRow). Bots write markdown on soft grey; your messages support fenced code
  * on the dark neutral (light in dark mode), on the right. Corners facing the rest of the run are tighter. Group and
  * watched chats add an avatar beside the last bubble and the sender's name above the first; a 1:1 chat has neither.
  */
@@ -265,6 +265,7 @@ function MessageTime({ text, end }: { text: string; end: boolean }) {
 function MessageBody({ message, mine }: { message: ChatMessageView; mine: boolean }) {
   const c = useColors();
   const type = useTypography();
+  const plain = message.senderId === "channel" || (mine && !/^ {0,3}(?:`{3,}|~{3,})/m.test(message.text));
 
   return (
     <View style={{ gap: 8 }}>
@@ -273,12 +274,14 @@ function MessageBody({ message, mine }: { message: ChatMessageView; mine: boolea
         .map((quote, index) => (
           <QuotePreview key={index} quote={quote} mine={mine} />
         ))}
-      {mine || message.senderId === "channel" ? (
+      {plain ? (
         <Text style={[type.body, { color: mine ? c.botUserText : c.text }]}>
           <MessageSpans value={{ text: message.text, mentions: message.mentions ?? [], quotes: message.quotes }} />
         </Text>
       ) : (
         <Markdown
+          fencedCodeOnly={mine}
+          color={mine ? c.botUserText : undefined}
           selectable={false}
           text={message.text}
           elements={mentionElements(message.text, message.mentions ?? [], undefined, message.quotes)}

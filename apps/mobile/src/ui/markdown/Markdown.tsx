@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { lexMarkdown, withSentinels } from "@canopy/domain/markdown";
 import { useColors } from "../theme";
 import { Blocks } from "./Blocks";
+import { FencedText } from "./FencedText";
 import { MarkdownScopeProvider, type InlineElements } from "./scope";
 
 /**
@@ -19,6 +20,7 @@ export function Markdown({
   text,
   color,
   breaks = false,
+  fencedCodeOnly = false,
   elements,
   selectable = true,
   image,
@@ -26,6 +28,8 @@ export function Markdown({
   text: string;
   color?: string | undefined;
   breaks?: boolean;
+  /** Keep prose literal in outgoing bot-chat messages. */
+  fencedCodeOnly?: boolean;
   elements?: InlineElements | undefined;
   /** Chat bubbles supply their own long-press Reply/Copy menu. */
   selectable?: boolean;
@@ -35,7 +39,8 @@ export function Markdown({
   const ranges = elements?.ranges;
   // By the ranges, not the elements: callers build `elements` on every render.
   const marked = useMemo(() => (ranges && ranges.length > 0 ? withSentinels(text, ranges) : undefined), [text, ranges]);
-  const tokens = useMemo(() => lexMarkdown(marked?.text ?? text, breaks), [marked, text, breaks]);
+  const source = marked?.text ?? text;
+  const tokens = useMemo(() => lexMarkdown(source, breaks), [source, breaks]);
 
   const scope = {
     image,
@@ -49,7 +54,7 @@ export function Markdown({
   return (
     <MarkdownScopeProvider value={scope}>
       <View style={{ gap: 12 }}>
-        <Blocks tokens={tokens} />
+        {fencedCodeOnly ? <FencedText text={source} tokens={tokens} /> : <Blocks tokens={tokens} />}
       </View>
     </MarkdownScopeProvider>
   );

@@ -25,7 +25,15 @@ export function SidewaysScroll({ children, wrap = false }: { children: ReactNode
  * A fenced code block of markdown (web: CodeFence, CodeFrame): a faint wash with a ring, the language above a
  * divider, then the code in the reader's monospace. Lines scroll sideways unless Wrap code is on.
  */
-export function CodeFence({ code, lang }: { code: string; lang: string | undefined }) {
+export function CodeFence({
+  code,
+  lang,
+  opaque = false,
+}: {
+  code: string;
+  lang: string | undefined;
+  opaque?: boolean;
+}) {
   const { selectable } = useMarkdownScope();
   const c = useColors();
   const type = useTypography();
@@ -35,7 +43,13 @@ export function CodeFence({ code, lang }: { code: string; lang: string | undefin
   return (
     <View
       accessibilityLabel={lang ? `Code, ${lang}` : "Code"}
-      style={{ overflow: "hidden", borderRadius: 8, borderWidth: 1, borderColor: c.rule, backgroundColor: c.well }}
+      style={{
+        overflow: "hidden",
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: c.rule,
+        backgroundColor: opaque ? c.background : c.well,
+      }}
     >
       <View
         style={{
