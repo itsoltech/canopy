@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { View, type TextStyle } from "react-native";
 import type { Tokens } from "marked";
+import Animated from "react-native-reanimated";
 import { useColors, useTypography } from "../theme";
 import { Inline } from "./Inline";
 import { useMarkdownScope } from "./scope";
@@ -46,7 +47,8 @@ const alignOf = (align: Tokens.Table["align"][number] | undefined): TextStyle["t
 export function MarkdownTable({ table }: { table: Tokens.Table }) {
   const c = useColors();
   const type = useTypography();
-  const { ink, strong, selectable } = useMarkdownScope();
+  const { ink, strong, selectable, stream } = useMarkdownScope();
+  const Row = stream ? Animated.View : View;
   const [frame, setFrame] = useState(0);
   // web: text-sm/6, a step under the message with its line height.
   const fontSize = (type.body.fontSize * 14) / 16;
@@ -81,13 +83,17 @@ export function MarkdownTable({ table }: { table: Tokens.Table }) {
   return (
     <HorizontalScroll onLayout={(event) => setFrame(event.nativeEvent.layout.width)}>
       <View>
-        <View style={{ flexDirection: "row", borderBottomWidth: 1, borderColor: c.line }}>
+        <Row entering={stream?.entering} style={{ flexDirection: "row", borderBottomWidth: 1, borderColor: c.line }}>
           {row(table.header, true)}
-        </View>
+        </Row>
         {table.rows.map((cells, index) => (
-          <View key={index} style={{ flexDirection: "row", borderTopWidth: index === 0 ? 0 : 1, borderColor: c.rule }}>
+          <Row
+            key={index}
+            entering={stream?.entering}
+            style={{ flexDirection: "row", borderTopWidth: index === 0 ? 0 : 1, borderColor: c.rule }}
+          >
             {row(cells, false)}
-          </View>
+          </Row>
         ))}
       </View>
     </HorizontalScroll>

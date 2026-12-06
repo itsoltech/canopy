@@ -7,6 +7,7 @@
   import BotApprovalRules from "#lib/features/bots/settings/BotApprovalRules.svelte";
   import { bots, Provider, ui } from "@canopy/contracts";
   import { create } from "@bufbuild/protobuf";
+  import { streamingText } from "@canopy/ui/streaming";
   import { modelDisplayName } from "#lib/features/models/catalog.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
@@ -123,7 +124,13 @@
 
   const expiredNotice = $derived(chat.connection === expiredAnswer);
 
-  const entries = $derived<ChatEntry[]>([...botEntries(snapshot), ...pendingEntries(chat.pending, yours)]);
+  const entries = $derived.by<ChatEntry[]>(() => {
+    // Let the typing status carry the wait until Markdown has a complete line to show.
+    const reply = snapshot.streamingText;
+    const visible = reply && !streamingText(reply, true).trim() ? { ...snapshot, streamingText: "" } : snapshot;
+
+    return [...botEntries(visible), ...pendingEntries(chat.pending, yours)];
+  });
 
   const policy = $derived<ApprovalPolicy>(
     config.approvalPolicy === "always" || config.approvalPolicy === "full_auto" ? config.approvalPolicy : "safe",

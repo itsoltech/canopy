@@ -286,6 +286,7 @@ function MessageBody({ message, mine }: { message: ChatMessageView; mine: boolea
           color={mine ? c.botUserText : undefined}
           selectable={false}
           text={message.text}
+          streaming={message.id.startsWith("stream:")}
           elements={mentionElements(message.text, message.mentions ?? [], undefined, message.quotes)}
         />
       )}

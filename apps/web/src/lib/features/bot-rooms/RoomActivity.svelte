@@ -92,7 +92,13 @@
             {@const step = jobStep(job, asked(job))}
             <li class="min-w-0" in:rise>
               <div role="status" aria-atomic="true">
-                <BotStatusLine bot={participant(job.botId)} text={step.label} state={step.state} named />
+                <BotStatusLine
+                  bot={participant(job.botId)}
+                  text={step.label}
+                  state={step.state}
+                  active={step.active}
+                  named
+                />
               </div>
             </li>
           {/each}
@@ -103,6 +109,7 @@
                   bot={participant(workspaceThreadBotId)}
                   text={waitingForThreadResult.label}
                   state={waitingForThreadResult.state}
+                  active={waitingForThreadResult.active}
                   named
                 />
               </div>

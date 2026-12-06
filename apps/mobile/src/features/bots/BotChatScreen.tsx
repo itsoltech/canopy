@@ -118,8 +118,9 @@ function currentActivity(conversation: bots.BotConversation | undefined, waiting
   // Older gateways only send the working flag and a status line.
   if (!conversation.working && !conversation.statusLine) return;
   const label = conversation.statusLine || (waiting ? "Waiting for you" : "Typing…");
+  const state = waiting ? "waiting" : stateForStatus(label);
 
-  return { label, state: waiting ? ("waiting" as const) : stateForStatus(label) };
+  return { label, state, active: state === "working" || state === "typing" };
 }
 
 function useBotConversation(id: string, rule: string) {
@@ -192,7 +193,7 @@ function useBotConversation(id: string, rule: string) {
     findingNav,
     activity:
       step && conversation?.bot
-        ? { bot: botParticipant(conversation.bot), text: step.label, state: step.state }
+        ? { bot: botParticipant(conversation.bot), text: step.label, state: step.state, active: step.active }
         : undefined,
     mascotState,
     rows,
