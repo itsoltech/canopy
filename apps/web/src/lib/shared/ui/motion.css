@@ -926,7 +926,7 @@ html[data-canopy-platform="win32"] {
   }
 }
 
-/* --- Skeleton pulse (14): placeholders (and the streaming caret) breathe until their content arrives. -- */
+/* --- Skeleton pulse (14): placeholders breathe until their content arrives. -- */
 [data-motion-paused="true"],
 [data-motion-paused="true"] * {
   animation-play-state: paused !important;

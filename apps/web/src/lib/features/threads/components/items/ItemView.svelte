@@ -33,8 +33,7 @@
 
   /**
    * One transcript item (docs/transcript.md); every type has a view. `nested` = its child items.
-   * `turnEnded`: its turn is over, so text or output still marked in progress stops streaming (shows in
-   * full, no caret).
+   * `turnEnded`: show the full text or output even if the item is still marked in progress.
    */
   let { item, nested, turnEnded = false }: { item: Item; nested?: Snippet | undefined; turnEnded?: boolean } = $props();
   const content = $derived(item.content);

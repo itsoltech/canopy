@@ -15,6 +15,7 @@ import {
   type ChatMessageView,
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
+import { streamingText } from "@canopy/ui/streaming";
 import { ApprovalCard } from "./ApprovalCard";
 import type { SetMessageReaction } from "./ChatMessageActions";
 import { ChatBubble } from "./ChatBubble";
@@ -37,10 +38,12 @@ export function useChatRows(
 
   const bot = conversation?.bot;
 
-  const entries = useMemo(
-    () => (conversation ? botEntries({ ...conversation, approvals: [...approvals] }) : []),
-    [conversation, approvals],
-  );
+  const entries = useMemo(() => {
+    if (!conversation) return [];
+    const visible = streamingText(conversation.streamingText, true);
+
+    return botEntries({ ...conversation, approvals: [...approvals], streamingText: visible.trim() ? visible : "" });
+  }, [conversation, approvals]);
 
   const latestMessage = useMemo(
     () =>
