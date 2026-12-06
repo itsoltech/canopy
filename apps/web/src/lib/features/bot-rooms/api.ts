@@ -107,6 +107,22 @@ export type Control = {
   materialId?: string;
 };
 
+class RoomArchivedEvent extends Event {
+  constructor(readonly view: ui.BotRoomView) {
+    super("bot-room-archived");
+  }
+}
+
+export function onRoomArchived(listener: (view: ui.BotRoomView) => void) {
+  const receive = (event: Event) => {
+    if (event instanceof RoomArchivedEvent) listener(event.view);
+  };
+
+  window.addEventListener("bot-room-archived", receive);
+
+  return () => window.removeEventListener("bot-room-archived", receive);
+}
+
 export async function controlRoom(room: ui.BotRoom, control: Control, key: ReturnType<typeof retryKey>) {
   const request = { ...control, expectedEpoch: room.epoch };
 
@@ -114,6 +130,8 @@ export async function controlRoom(room: ui.BotRoom, control: Control, key: Retur
     ui.BotRoomViewSchema,
     await requestJson("POST", roomPath(room.id) + "/control", { ...request, clientRequestId: key(request) }),
   );
+
+  if (control.action === "archive") window.dispatchEvent(new RoomArchivedEvent(view));
 
   if (control.action === "archive" || control.action === "reset") window.dispatchEvent(new Event("bot-rooms-changed"));
 

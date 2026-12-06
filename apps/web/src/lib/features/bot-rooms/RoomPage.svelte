@@ -13,6 +13,7 @@
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import ArchiveGroupDialog from "./ArchiveGroupDialog.svelte";
   import RoomTimeline from "./RoomTimeline.svelte";
   import RoomComposer from "./RoomComposer.svelte";
   import RoomEditor from "./RoomEditor.svelte";
@@ -27,6 +28,7 @@
   const questions = $derived(history.view ? waitingQuestions(history.view) : []);
   let composer = $state<RoomComposer>();
   let timeline = $state<RoomTimeline>();
+  let archiveDialog = $state<ArchiveGroupDialog>();
   let key = retryKey();
   let edit = $state(false);
   let policy = $state(false);
@@ -58,7 +60,7 @@
   }
 
   function request(input: Control) {
-    if (["reset", "archive", "revoke_material"].includes(input.action)) {
+    if (["reset", "revoke_material"].includes(input.action)) {
       destructive = input;
       editEpoch = room?.epoch ?? 0;
       confirm = true;
@@ -88,13 +90,7 @@
     }
   });
 
-  const destructiveLabel = $derived(
-    destructive?.action === "archive"
-      ? "Archive group"
-      : destructive?.action === "reset"
-        ? "Reset group"
-        : "Revoke access",
-  );
+  const destructiveLabel = $derived(destructive?.action === "reset" ? "Reset group" : "Revoke access");
 </script>
 
 <div
@@ -114,7 +110,7 @@
             {#if capabilities?.independentBotGroups}<MenuItem onselect={() => (edit = true)}>Edit group</MenuItem>
               <MenuItem onselect={() => (policy = true)}>Change finish check</MenuItem>{/if}
             <MenuItem onselect={() => request({ action: "reset" })}>Reset group</MenuItem>
-            <MenuItem onselect={() => request({ action: "archive" })}>Archive group</MenuItem>
+            <MenuItem onselect={() => room && void archiveDialog?.confirm(room)}>Archive group</MenuItem>
           </DropdownMenu>
         {/if}
       {/snippet}
@@ -148,11 +144,9 @@
     <Dialog bind:open={confirm} title={destructiveLabel} dismissible={!busy}>
       <div class="grid gap-4">
         <p class="text-sm">
-          {destructive?.action === "archive"
-            ? "Current work stops. You can still read this group after archiving it."
-            : destructive?.action === "reset"
-              ? "Current work stops and bots start with an empty history. You can still read earlier messages."
-              : "Bots will lose access to this material. Anything already shared may remain in their replies."}
+          {destructive?.action === "reset"
+            ? "Current work stops and bots start with an empty history. You can still read earlier messages."
+            : "Bots will lose access to this material. Anything already shared may remain in their replies."}
         </p>
         {#if error}<Alert tone="error">{error}</Alert>{/if}
         <DialogActions
@@ -165,4 +159,5 @@
       </div>
     </Dialog>
   {/if}
+  <ArchiveGroupDialog bind:this={archiveDialog} />
 </div>

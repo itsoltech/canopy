@@ -56,7 +56,12 @@
     conversation.delegatedThreadsWorking === null || (conversation.delegatedThreadsWorking ?? 0) > 0,
   );
 
-  const items = $derived(conversationMenu(conversation, home.reason ? {} : handlers));
+  const items = $derived(
+    conversationMenu(
+      conversation,
+      home.reason ? {} : { ...handlers, onArchive: handlers.onArchive && (() => archive()) },
+    ),
+  );
 
   function pluginAction(action: string) {
     if (action !== "bot.open") return false;
@@ -65,9 +70,9 @@
     return true;
   }
 
-  async function archive(event: MouseEvent) {
-    event.preventDefault();
-    event.stopPropagation();
+  async function archive(event?: MouseEvent) {
+    event?.preventDefault();
+    event?.stopPropagation();
 
     if (archiving || home.reason || !handlers.onArchive) return;
     const focusNext = focusAfterArchive(rowBox);
@@ -75,8 +80,7 @@
     archiving = true;
 
     try {
-      await handlers.onArchive(conversation);
-      focusNext();
+      if ((await handlers.onArchive(conversation)) !== false) focusNext();
     } finally {
       archiving = false;
     }
@@ -175,7 +179,9 @@
   {#if handlers.onArchive && !home.reason}
     <SidebarQuickArchive
       archived={conversation.archived ?? false}
-      label="{conversation.archived ? 'Unarchive' : 'Archive'} bot {title}"
+      label="{conversation.archived ? 'Unarchive' : 'Archive'} {conversation.kind === 'group'
+        ? 'group'
+        : 'bot'} {title}"
       loading={archiving}
       onclick={(event) => void archive(event)}
       class="right-(--sidebar-row-padding) bottom-[0.6875rem] sm:bottom-2.5"

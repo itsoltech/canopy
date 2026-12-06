@@ -2,7 +2,7 @@ import { ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { applyRoomActivity, hasRoomActivity } from "@canopy/client-state/room-activity";
 import { HttpError } from "#lib/shared/http.ts";
-import { getRoom, getRoomActivity } from "./api.ts";
+import { getRoom, getRoomActivity, onRoomArchived } from "./api.ts";
 
 function combine(newest: ui.BotRoomView, older: ui.BotRoomView[]) {
   const oldest = older.at(-1);
@@ -164,12 +164,18 @@ export class RoomHistory {
 
     refresh();
     const timer = setInterval(() => void poll(), 1250);
+
+    const stopArchive = onRoomArchived((view) => {
+      if (view.room?.id === this.id) this.apply(view);
+    });
+
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
 
     return () => {
       this.#generation++;
       clearInterval(timer);
+      stopArchive();
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
     };

@@ -13,6 +13,7 @@
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { sidebarRoomRead, followSidebarRooms, roomConversation } from "#lib/features/bot-rooms/sidebar.ts";
   import { roomHref } from "#lib/features/bot-rooms/api.ts";
+  import ArchiveGroupDialog from "#lib/features/bot-rooms/ArchiveGroupDialog.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { queries } from "#lib/shared/queries.svelte.ts";
 
@@ -21,6 +22,7 @@
   const settings = useSettings();
   const capabilities = useGatewayCapabilities();
   const showDelegatedThreads = $derived(settings.moduleEnabled("threads"));
+  let archiveGroupDialog = $state<ArchiveGroupDialog>();
 
   const overview = useOverview();
   const currentHref = $derived(page.params.roomId ? roomHref(page.params.roomId) : `/bots/${page.params.botId ?? ""}`);
@@ -77,6 +79,12 @@
     }
   }
 
+  function archiveGroup(conversation: ConversationView) {
+    const room = rooms?.data?.find((item) => item.id === conversation.id);
+
+    return (room && archiveGroupDialog?.confirm(room)) ?? false;
+  }
+
   const move = (c: ConversationView) => window.dispatchEvent(new CustomEvent("move-bot", { detail: c.id }));
 
   function remove(c: ConversationView) {
@@ -105,7 +113,7 @@
     {query}
     {currentHref}
     {hrefOf}
-    groupHandlers={{}}
+    groupHandlers={{ onArchive: capabilities?.methods?.includes("ControlBotRoom") ? archiveGroup : undefined }}
     onEdit={(c) => openBotSettings(c.id)}
     onArchive={archive}
     onDelete={remove}
@@ -143,3 +151,4 @@
     />
   </details>
 {/if}
+<ArchiveGroupDialog bind:this={archiveGroupDialog} />

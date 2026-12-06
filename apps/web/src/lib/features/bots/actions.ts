@@ -12,7 +12,8 @@ export interface BotAction {
 /** What a conversation in the list can do; a missing handler hides its item. */
 export interface ConversationHandlers {
   onEdit?: ((conversation: ConversationView) => void) | undefined;
-  onArchive?: ((conversation: ConversationView) => void | Promise<void>) | undefined;
+  /** Return false when a requested archive was cancelled or failed. */
+  onArchive?: ((conversation: ConversationView) => void | boolean | Promise<void | boolean>) | undefined;
   onDelete?: ((conversation: ConversationView) => void) | undefined;
   /** Pin or unpin (pins will be a user setting in the gateway). */
   onTogglePin?: ((conversation: ConversationView) => void) | undefined;
@@ -45,7 +46,7 @@ export function conversationMenu(
 
   if (onArchive)
     items.push({
-      label: conversation.archived ? "Unarchive bot" : "Archive bot",
+      label: conversation.kind === "group" ? "Archive group" : conversation.archived ? "Unarchive bot" : "Archive bot",
       icon: "archive-box",
       onselect: () => void onArchive(conversation),
     });
