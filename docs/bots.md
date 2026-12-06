@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie prywatny czat z botem i czat grupowy używają wspólnego pola wiadomości. W obu czatach ma tę samą wysokość przy jednej linii i tak samo rośnie przy dłuższej wiadomości. [Grupy botów](pokoje-botow.md#pytanie-do-grupy)
+
 Status (2026-12-06, kod źródłowy). Bot otrzymuje wynik obserwowanej tury,
 gdy w jej trakcie wiadomość lub raport końcowy zwróci bezpośredni subagent
 uruchomiony z tej samej tury bez dodatkowych wejść.
