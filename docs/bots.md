@@ -4,7 +4,7 @@ Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek rozmowy z b
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie na iOS i Androidzie przesunięcie rozmowy w lewo pokazuje godziny widocznych wiadomości. Przesunięcie dymka w prawo otwiera odpowiedź z cytatem. [Panel rozmowy](#panel-rozmowy)
 
-Status (2026-12-06, kod źródłowy). W prywatnej rozmowie z botem w webie i Desktopie wiadomości przewijają się pod rozmytym nagłówkiem. Kliknięcie wyśrodkowanej maskotki lub nazwy pod nią otwiera profil bota. [Panel rozmowy](#panel-rozmowy)
+Status (2026-12-06, kod źródłowy). W webie i Desktopie rozmycie wiadomości stopniowo narasta od dolnej krawędzi nagłówka ku górze w rozmowach prywatnych i pokojach. Kliknięcie wyśrodkowanej maskotki lub nazwy pod nią otwiera profil bota. [Panel rozmowy](#panel-rozmowy)
 
 Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel może wybrać jedną lub kilka opcji zgodnie z typem pytania, dopisać własny tekst i wysłać odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
 
@@ -1566,7 +1566,7 @@ usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez
 
 ### Panel rozmowy
 
-W webie i Desktopie maskotka prywatnej rozmowy jest wyśrodkowana względem kolumny czatu, z nazwą i modelem poniżej. Przewijane wiadomości rozmywają się za nagłówkiem. W przeglądarce na telefonie maskotka i przyciski mieszczą się poniżej bezpiecznego obszaru ekranu.
+W webie i Desktopie maskotka prywatnej rozmowy jest wyśrodkowana względem kolumny czatu, z nazwą i modelem poniżej. Podczas przewijania tekst wiadomości pozostaje ostry poniżej nagłówka i rozmywa się coraz mocniej w miarę zbliżania się do jego górnej krawędzi. W przeglądarce na telefonie maskotka i przyciski mieszczą się poniżej bezpiecznego obszaru ekranu.
 
 Na `/bots/:botId` kliknięcie nazwy, awatara lub przycisku **Bot details** w nagłówku otwiera prawą kolumnę
 336 px od `lg` (1024 px). Czat dostaje pozostałą szerokość. Preferencja desktopowa jest
