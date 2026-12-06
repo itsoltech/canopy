@@ -14,11 +14,10 @@ public class CanopyHeaderBlurModule: Module {
 }
 
 public class CanopyHeaderBlurView: ExpoView {
-  // The weakest band reaches the clear edge. The stronger bands overlap it towards the top.
+  // The weaker band reaches the clear edge. Both bands overlap behind the status bar.
   private let bands = [
-    HeaderBlurBand(intensity: 0.16, heightFraction: 1),
-    HeaderBlurBand(intensity: 0.45, heightFraction: 0.78),
-    HeaderBlurBand(intensity: 1, heightFraction: 0.56),
+    HeaderBlurBand(intensity: 0.10, heightFraction: 1),
+    HeaderBlurBand(intensity: 0.20, heightFraction: 0.72),
   ]
   private let reducedTransparencySurface = UIView()
 
@@ -53,7 +52,7 @@ public class CanopyHeaderBlurView: ExpoView {
       for band in bands {
         var frame = bounds
         frame.size.height *= band.heightFraction
-        resizeHeaderSurface(band, frame: frame, fadeStart: 0.64)
+        resizeHeaderSurface(band, frame: frame, fadeStart: 0.55)
       }
     }
   }
@@ -79,17 +78,15 @@ private final class HeaderBlurBand: UIVisualEffectView {
     effect = nil
     guard window != nil else { return }
 
-    let material = UIBlurEffect(style: .systemMaterial)
-    if intensity == 1 {
-      effect = material
-    } else {
-      // Scrub the blur itself to a fixed strength, leaving the view at full opacity.
-      let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
-        self?.effect = material
-      }
-      animator.fractionComplete = intensity
-      self.animator = animator
+    // Keep the color of messages visible through the overlapping blur bands.
+    let material = UIBlurEffect(style: .systemUltraThinMaterial)
+    let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
+      self?.effect = material
     }
+    animator.scrubsLinearly = true
+    animator.pauseAnimation()
+    animator.fractionComplete = intensity
+    self.animator = animator
   }
 }
 
