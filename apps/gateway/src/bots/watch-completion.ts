@@ -1,7 +1,7 @@
 import { timeAfter, isSqlite, databaseNow, rowLock, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
-import { canReportBotTurn } from "./report-origin.ts";
+import { canReportBotTurn, noUnscopedInteractionInput } from "./report-origin.ts";
 import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
@@ -38,17 +38,6 @@ export function watchNeedsCheck(sql: SqlClient.SqlClient) {
   return sql`(w.continuation_checked_seq IS NULL OR th.last_seq<>w.continuation_checked_seq
     OR w.continuation_check_at<=${databaseNow(sql)} OR th.rewind_pending_id IS NOT NULL
     OR th.archived_at IS NOT NULL OR th.deleted_at IS NOT NULL)`;
-}
-
-/** An interaction can add text to the model without producing a steer or a client message ID. */
-export function noUnscopedInteractionInput(
-  sql: SqlClient.SqlClient,
-  thread: Statement.Fragment,
-  turn: Statement.Fragment,
-) {
-  return sql`NOT EXISTS(SELECT 1 FROM interaction_requests q
-    WHERE q.thread_id=${thread} AND q.turn_id=${turn}
-      AND (q.status='answered' OR coalesce(q.response->>'message','')<>''))`;
 }
 
 /** Hello can retire a turn just before the same connection replays its real result. */

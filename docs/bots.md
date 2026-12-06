@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). Bot otrzymuje wynik obserwowanej tury,
+gdy w jej trakcie wiadomość lub raport końcowy zwróci bezpośredni subagent
+uruchomiony z tej samej tury bez dodatkowych wejść.
+[Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie zdarzenia wątków w prywatnym czacie bota pokazują skrócony tytuł w odnośniku z oznaczeniem projektu oraz fragment odpowiedzi z raportowanej tury, gdy jest dostępny. [Połączenie z wątkami](#połączenie-z-wątkami)
 
 Status (2026-12-06, kod źródłowy). Web i Desktop pokazują zapisany status
@@ -449,7 +454,10 @@ Bot może odszukać i kontynuować swój wątek, o ile wciąż ma dostęp do jeg
 projektu. Gdy właściciel w prywatnym czacie poleci botowi uzupełnić przez
 `steer` własną trwającą turę w lokalnym wątku, bot dostaje jeden raport
 z jej zakończenia. Gateway sprawdza właściciela wejść tej tury oraz źródło
-wiadomości bota. Rutyna, wymiana między botami i delegacja z połączonego
+wiadomości bota. Wiadomość i raport z pierwszej tury bezpośredniego subagenta
+dziedziczą pochodzenie obserwowanej tury, jeżeli ta uruchomiła subagenta
+w tym samym zakresie odbiorców, a subagent nie otrzymał dodatkowego sterowania
+ani treści z interakcji. Rutyna, wymiana między botami i delegacja z połączonego
 komputera mają własne reguły
 dostarczania. Przy niepotwierdzonym pochodzeniu wynik pozostaje w historii wątku.
 
