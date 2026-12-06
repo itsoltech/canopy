@@ -19,12 +19,47 @@ export default function WorkspaceMarkdownPreview({ document, text }: { document:
   const path = document.path;
   const theme = themeOf(appearance, dark ? "dark" : "light");
 
+  const { interfaceFont, interfaceSize, monoFont, monoSize, contrast, wrapCode, wrapDiffs, diffLayout, diffColors } =
+    values;
+
   const source = useMemo(
     () => ({
       id: randomUUID(),
-      html: markdownPreviewDocument({ text, path, theme, dark, fontScale, preferences: values }),
+      html: markdownPreviewDocument({
+        text,
+        path,
+        theme,
+        dark,
+        fontScale,
+        preferences: {
+          interfaceFont,
+          interfaceSize,
+          monoFont,
+          monoSize,
+          contrast,
+          wrapCode,
+          wrapDiffs,
+          diffLayout,
+          diffColors,
+        },
+      }),
     }),
-    [text, path, theme, dark, fontScale, values],
+    [
+      text,
+      path,
+      theme,
+      dark,
+      fontScale,
+      interfaceFont,
+      interfaceSize,
+      monoFont,
+      monoSize,
+      contrast,
+      wrapCode,
+      wrapDiffs,
+      diffLayout,
+      diffColors,
+    ],
   );
 
   return <PreviewFrame key={source.id} document={document} html={source.html} />;

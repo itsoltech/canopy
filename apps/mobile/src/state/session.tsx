@@ -28,7 +28,7 @@ import { pairedQueries } from "../features/bot-rooms/read-room-list";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { startMobileDiagnostics } from "../features/settings/client-diagnostics";
 import { clearDiagnosticLogs } from "../features/settings/diagnostics-log-file";
-import { useWorkspaceStore, forgetWorkspace } from "../features/workspace/store";
+import { useWorkspaceStore, forgetWorkspace, prepareWorkspaceMetadata } from "../features/workspace/store";
 import { prepareMobileDrafts } from "../features/drafts/storage";
 import { clearVisualCaches } from "../features/visuals/visual-source";
 import type { MobileDrafts } from "../features/drafts/store";
@@ -53,17 +53,27 @@ function useSessionCaches(persistence: SessionPersistence) {
   const [archivedCache, setArchivedCache] = useState<PersistentArchivedCache | null>(null);
   const [botCache, setBotCache] = useState<PersistentBotCache | null>(null);
   const [imageCache, setImageCache] = useState<ImmutableImageCache | null>(null);
+  const [workspaceMetadata, setWorkspaceMetadata] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     void persistence
       .load()
       .then(async (value) => {
-        const loadedDrafts = await prepareMobileDrafts(value);
-        setThreadCache(await prepareThreadCache(value));
-        setArchivedCache(await prepareArchivedCache(value));
-        setBotCache(await prepareBotCache(value));
-        setImageCache(await prepareImageCache(value));
+        const [loadedDrafts, threads, archived, bots, images, workspace] = await Promise.all([
+          prepareMobileDrafts(value),
+          prepareThreadCache(value),
+          prepareArchivedCache(value),
+          prepareBotCache(value),
+          prepareImageCache(value),
+          prepareWorkspaceMetadata(value),
+        ]);
+
+        setThreadCache(threads);
+        setArchivedCache(archived);
+        setBotCache(bots);
+        setImageCache(images);
+        setWorkspaceMetadata(workspace);
         setPairing({ session: value, drafts: loadedDrafts });
       })
       .catch((cause) =>
@@ -75,22 +85,30 @@ function useSessionCaches(persistence: SessionPersistence) {
   const applyPairing = useCallback(
     async (value: DeviceSession, disposeCreations: () => void) => {
       disposeCreations();
-      await clearVisualCaches();
-      await drafts?.close();
-      const nextDrafts = await prepareMobileDrafts(value);
-      await threadCache?.close();
-      await archivedCache?.close();
-      await botCache?.close();
-      await imageCache?.close();
-      const cache = await prepareThreadCache(value);
-      const archive = await prepareArchivedCache(value);
-      const botHistory = await prepareBotCache(value);
-      const images = await prepareImageCache(value);
+      await Promise.all([
+        clearVisualCaches(),
+        drafts?.close(),
+        threadCache?.close(),
+        archivedCache?.close(),
+        botCache?.close(),
+        imageCache?.close(),
+      ]);
+
+      const [nextDrafts, cache, archive, botHistory, images, workspace] = await Promise.all([
+        prepareMobileDrafts(value),
+        prepareThreadCache(value),
+        prepareArchivedCache(value),
+        prepareBotCache(value),
+        prepareImageCache(value),
+        prepareWorkspaceMetadata(value),
+      ]);
+
       await persistence.save(value);
       setThreadCache(cache);
       setArchivedCache(archive);
       setBotCache(botHistory);
       setImageCache(images);
+      setWorkspaceMetadata(workspace);
       setPairing({ session: value, drafts: nextDrafts });
       setError("");
     },
@@ -105,6 +123,7 @@ function useSessionCaches(persistence: SessionPersistence) {
       await drafts?.close();
       await prepareMobileDrafts(null);
       setPairing({ session: null, drafts: null });
+      setWorkspaceMetadata(null);
       clearDiagnosticLogs();
 
       const cleared = await clearPairedHistory([threadCache, botCache, archivedCache, imageCache], () =>
@@ -128,6 +147,7 @@ function useSessionCaches(persistence: SessionPersistence) {
     archivedCache,
     botCache,
     imageCache,
+    workspaceMetadata,
     error,
     setError,
     applyPairing,
@@ -146,6 +166,7 @@ function useSessionState() {
     archivedCache,
     botCache,
     imageCache,
+    workspaceMetadata,
     error,
     setError,
     applyPairing,
@@ -163,7 +184,7 @@ function useSessionState() {
   const online = network.isConnected !== false;
   const internetReachable = network.isInternetReachable === true;
   const threadCreations = useThreadCreations(client?.api, drafts, active, epoch);
-  const workspace = useWorkspaceStore(client, session);
+  const workspace = useWorkspaceStore(client, session, workspaceMetadata);
   useEffect(() => (client ? startMobileDiagnostics(client.api) : undefined), [client]);
   useDraftWatch(client, drafts, active, online, epoch);
 

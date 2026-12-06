@@ -9,16 +9,18 @@ import type { VisualState } from "@canopy/domain/visuals";
  */
 const MAX_ENTRIES = 64;
 const MAX_BYTES = 256 * 1024;
+const SAVE_DEBOUNCE_MS = 250;
 const file = () => new File(Paths.cache, "visual-state.json");
 
-let entries: [string, VisualState][] | undefined;
+let entries: { key: string; state: VisualState; json: string }[] | undefined;
 let loading: Promise<void> | undefined;
 let writing = Promise.resolve();
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 // Bumped by a clear, so a read that started before it can't bring the old entries back.
 let generation = 0;
 
-function parse(raw: string): [string, VisualState][] {
+function parse(raw: string): { key: string; state: VisualState; json: string }[] {
   const stored = parseJson(raw);
 
   if (!isJsonArray(stored)) return [];
@@ -33,7 +35,9 @@ function parse(raw: string): [string, VisualState][] {
       ),
     );
 
-    return [[entry[0], state]];
+    const key = entry[0];
+
+    return [{ key, state, json: JSON.stringify([key, state]) }];
   });
 }
 
@@ -42,7 +46,7 @@ export function loadVisualStates(): Promise<void> {
   const started = generation;
 
   loading ??= (async () => {
-    let read: [string, VisualState][] = [];
+    let read: { key: string; state: VisualState; json: string }[] = [];
 
     try {
       const stored = file();
@@ -58,31 +62,49 @@ export function loadVisualStates(): Promise<void> {
 }
 
 export function savedVisualState(visualId: string, version: number): VisualState | undefined {
-  return entries?.find(([key]) => key === `${visualId}@${version}`)?.[1];
+  return entries?.find((entry) => entry.key === `${visualId}@${version}`)?.state;
 }
 
 export function saveVisualState(visualId: string, version: number, state: VisualState): void {
   const key = `${visualId}@${version}`;
-  const next: [string, VisualState][] = [...(entries ?? []).filter(([existing]) => existing !== key), [key, state]];
+  const json = JSON.stringify([key, state]);
+  const next = [...(entries ?? []).filter((entry) => entry.key !== key), { key, state, json }];
+  // Total JSON array length is `[` + entries joined by `,` + `]`.
+  let totalLength = 2 + next.reduce((sum, entry) => sum + entry.json.length, 0) + Math.max(0, next.length - 1);
 
-  while (next.length > MAX_ENTRIES || JSON.stringify(next).length > MAX_BYTES) next.shift();
+  while (next.length > MAX_ENTRIES || totalLength > MAX_BYTES) {
+    const removed = next.shift();
+
+    if (!removed) break;
+    totalLength -= removed.json.length + (next.length ? 1 : 0);
+  }
+
   entries = next;
-  const text = JSON.stringify(next);
+  const scheduledGeneration = generation;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
 
-  writing = writing
-    .then(async () => {
-      const stored = file();
+    if (scheduledGeneration !== generation || !entries) return;
+    const text = `[${entries.map((entry) => entry.json).join(",")}]`;
+    writing = writing
+      .then(async () => {
+        if (scheduledGeneration !== generation) return;
+        const stored = file();
 
-      if (!stored.exists) stored.create();
-      await stored.write(text);
-    })
-    // Storage full or unavailable: the visual keeps working from its initial state.
-    .catch(() => undefined);
+        if (!stored.exists) stored.create();
+        await stored.write(text);
+      })
+      // Storage full or unavailable: the visual keeps working from its initial state.
+      .catch(() => undefined);
+  }, SAVE_DEBOUNCE_MS);
 }
 
 /** Unpairing and a new pairing drop the previous gateway's control state, in memory and on disk. */
 export async function clearVisualStates(): Promise<void> {
   generation++;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
   entries = [];
   loading = Promise.resolve();
 

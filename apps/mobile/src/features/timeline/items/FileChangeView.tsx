@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ItemStatus, type BlobRef, type FileChange } from "@canopy/contracts";
 import type { Tone } from "@canopy/domain/status-look";
@@ -14,9 +14,16 @@ import { Chevron } from "../../../ui/MotionViews";
 import { TextViewerButton } from "../../viewers/TextViewerButton";
 
 /** Files the agent added, edited, moved or deleted, each with its diff (web: FileChangeView). */
-export function FileChangeView({ change, status }: { change: FileChange; status: ItemStatus }) {
+export const FileChangeView = memo(function FileChangeView({
+  change,
+  status,
+}: {
+  change: FileChange;
+  status: ItemStatus;
+}) {
   const verb = status === ItemStatus.IN_PROGRESS ? "Editing" : status === ItemStatus.DECLINED ? "Proposed" : "Edited";
-  const names = change.changes.map((c) => basename(c.path)).join(", ") || "files";
+  const names = useMemo(() => change.changes.map((c) => basename(c.path)).join(", ") || "files", [change.changes]);
+  const counts = useMemo(() => diffCounts(change.changes), [change.changes]);
 
   return (
     <ItemFrame
@@ -26,17 +33,20 @@ export function FileChangeView({ change, status }: { change: FileChange; status:
       title={<RowTitle lead={verb} subject={names} />}
       aside={
         <>
-          <DiffCounts {...diffCounts(change.changes)} />
+          <DiffCounts {...counts} />
           {change.changes.length > 1 && <Aside>{change.changes.length} files</Aside>}
         </>
       }
-    >
-      {change.changes.map((entry, index) => (
-        <FileDiffEntry key={index} {...entry} />
-      ))}
-    </ItemFrame>
+      renderBody={() => (
+        <>
+          {change.changes.map((entry, index) => (
+            <FileDiffEntry key={index} {...entry} />
+          ))}
+        </>
+      )}
+    />
   );
-}
+});
 
 const KINDS = new Map<string, { label: string; tone: Tone }>([
   ["add", { label: "Added", tone: "emerald" }],
@@ -46,7 +56,7 @@ const KINDS = new Map<string, { label: string; tone: Tone }>([
 ]);
 
 /** One changed file: what happened to it, its path, lines added and removed, and its diff (web: FileDiffEntry). */
-function FileDiffEntry({
+const FileDiffEntry = memo(function FileDiffEntry({
   path,
   kind,
   movePath,
@@ -65,6 +75,7 @@ function FileDiffEntry({
   const [expanded, setExpanded] = useState<boolean>();
   const shown = expanded ?? values.diffFileState === "expanded";
   const look = KINDS.get(kind) ?? { label: "Changed", tone: "neutral" as const };
+  const entryCounts = useMemo(() => (diff ? diffCounts([{ diff }]) : undefined), [diff]);
 
   return (
     <View style={{ gap: 6 }}>
@@ -81,10 +92,10 @@ function FileDiffEntry({
           {path}
           {movePath ? ` → ${movePath}` : ""}
         </Text>
-        {diff ? <DiffCounts {...diffCounts([{ diff }])} /> : null}
+        {entryCounts ? <DiffCounts {...entryCounts} /> : null}
       </Pressable>
       {diff && shown ? <Diff bare diff={diff} label={`Diff of ${path}`} /> : null}
       {diffBlob && shown ? <TextViewerButton blob={diffBlob} label={`Diff of ${path}`} diff /> : null}
     </View>
   );
-}
+});

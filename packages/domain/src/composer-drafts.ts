@@ -84,6 +84,7 @@ export class ComposerLocalStore {
   #listeners = new Set<() => void>();
   #keys = new Map<string, Set<() => void>>();
   #serialized = new Map<string, string>();
+  #dirty = new Set<string>();
   #writes: ComposerDraftWrites;
   #timer: ReturnType<typeof setTimeout> | undefined;
   error = "";
@@ -119,7 +120,7 @@ export class ComposerLocalStore {
   }
   /** Cross-tab changes affect only their target and never rewrite another tab's data. */
   receive(key: string, raw: string | null): "accepted" | "pending" | "expired" | "invalid" {
-    if (this.#writes.has(key)) return "pending";
+    if (this.#dirty.has(key) || this.#writes.has(key)) return "pending";
     const had = this.#entries.has(key);
 
     try {
@@ -245,9 +246,7 @@ export class ComposerLocalStore {
 
     next.touchedAtMs = BigInt(Date.now());
     this.#entries.set(key, next);
-    const raw = toJsonString(ui.LocalComposerDraftSchema, next);
-    this.#serialized.set(key, raw);
-    this.#writes.set(key, raw);
+    this.#dirty.add(key);
     this.#save();
     this.#emitKey(key, !previous);
   }
@@ -257,6 +256,7 @@ export class ComposerLocalStore {
 
     if (!this.#entries.delete(key)) return;
     this.#serialized.delete(key);
+    this.#dirty.delete(key);
     this.#writes.set(key, null);
     this.#save();
     this.#emitKey(key, true);
@@ -265,7 +265,23 @@ export class ComposerLocalStore {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.flush(), 250);
   }
+  #materializeDirty() {
+    if (!this.#dirty.size) return;
+
+    for (const key of this.#dirty) {
+      const entry = this.#entries.get(key);
+
+      if (!entry) continue;
+      const raw = toJsonString(ui.LocalComposerDraftSchema, entry);
+      this.#serialized.set(key, raw);
+      this.#writes.set(key, raw);
+    }
+
+    this.#dirty.clear();
+  }
   #prune() {
+    this.#materializeDirty();
+
     const sorted = this.list()
       .filter((e) => Date.now() - Number(e.touchedAtMs) < maxAge)
       .sort((a, b) => Number(b.touchedAtMs - a.touchedAtMs));

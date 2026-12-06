@@ -66,7 +66,7 @@ function DisplayMath({ raw }: { raw: string }) {
   );
 }
 
-export function MarkdownBlock({ token }: { token: Token }) {
+export const MarkdownBlock = memo(function MarkdownBlock({ token }: { token: Token }) {
   const c = useColors();
   const { restore, selectable, image } = useMarkdownScope();
 
@@ -107,7 +107,7 @@ export function MarkdownBlock({ token }: { token: Token }) {
   if (isToken(token, "html")) return <Prose>{image ? <Html text={token.raw} /> : token.raw.trimEnd()}</Prose>;
 
   return null;
-}
+});
 
 /**
  * Block tokens of a message (web: MarkdownBlocks). `quiet`: inside a quote, where the text steps down to the

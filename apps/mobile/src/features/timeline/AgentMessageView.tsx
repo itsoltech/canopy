@@ -1,6 +1,7 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Pressable, Text } from "react-native";
 import type { AgentMessage } from "@canopy/contracts";
+import type { GitHubImage } from "@canopy/domain/github-images";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { streamingText } from "@canopy/ui/streaming";
 import { Markdown } from "../../ui/markdown";
@@ -14,7 +15,7 @@ import { ReplyMessageContext } from "./ReplySuggestions";
 import { ThreadMessageSwipe } from "./ThreadMessageSwipe";
 
 /** Agent prose stays primary reading content, inside work folds and in the answer slot (web: AgentMessageView). */
-export function AgentMessageView({
+export const AgentMessageView = memo(function AgentMessageView({
   message,
   streaming,
   itemId,
@@ -39,20 +40,18 @@ export function AgentMessageView({
   const type = useTypography();
   const [selected, setSelected] = useState<number>();
 
+  const renderImage = useCallback(
+    (value: GitHubImage) => (
+      <MessageImage {...{ value, message, streaming }} onOpen={(image) => setSelected(message.images.indexOf(image))} />
+    ),
+    [message, streaming],
+  );
+
   return (
     <ThreadFileLinks itemId={itemId}>
       <ThreadMessageSwipe at={completedAt} onReply={actions.reply}>
         <Pressable {...actions.trigger} accessibilityState={{ busy: streaming }}>
-          <Markdown
-            text={visibleText}
-            selectable={!actions.available}
-            image={(value) => (
-              <MessageImage
-                {...{ value, message, streaming }}
-                onOpen={(image) => setSelected(message.images.indexOf(image))}
-              />
-            )}
-          />
+          <Markdown text={visibleText} selectable={!actions.available} image={renderImage} />
           {message.imageError ? (
             <Text accessibilityRole="alert" style={[type.small, { color: colors.muted, marginTop: 8 }]}>
               {message.imageError}
@@ -71,4 +70,4 @@ export function AgentMessageView({
       ) : null}
     </ThreadFileLinks>
   );
-}
+});

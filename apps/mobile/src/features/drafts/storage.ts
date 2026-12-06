@@ -47,15 +47,31 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
     () => Crypto.randomUUID(),
   );
 
-  for (const record of records.list()) {
-    if (!(record instanceof File) || !record.name.endsWith(".json")) continue;
-    const raw = await record.text();
+  const recordFiles = records
+    .list()
+    .filter((record): record is File => record instanceof File && record.name.endsWith(".json"));
+
+  const readResults = await Promise.all(
+    recordFiles.map(async (record) => {
+      try {
+        return { record, raw: await record.text() };
+      } catch {
+        return { record, raw: undefined };
+      }
+    }),
+  );
+
+  for (const { record, raw } of readResults) {
+    if (raw === undefined) {
+      local.error = "Could not restore a draft. Start a new draft.";
+      continue;
+    }
 
     try {
       const entry = fromJsonString(ui.LocalComposerDraftSchema, raw);
 
       if (entry.draft?.target && local.receive(composerTargetKey(entry.draft.target), raw) === "expired") {
-        if (record.exists && record.textSync() === raw) record.delete();
+        if (record.exists) record.delete();
       }
     } catch {
       local.error = "Could not restore a draft. Start a new draft.";

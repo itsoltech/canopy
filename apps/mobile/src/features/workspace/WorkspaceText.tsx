@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View, VirtualizedList, type VirtualizedListInstance } from "react-native";
 import type { WorkspaceFile } from "@canopy/domain/workspace-file";
 import type { SourceIndex, SourceRow } from "@canopy/syntax/source";
-import { plainByDefault, sourceShape } from "@canopy/syntax/layout";
+import { isPlainByDefault } from "@canopy/syntax/layout";
 import { Button } from "../../ui/Button";
 import { useColors, useTypography } from "../../ui/theme";
 import { useSourceIndex } from "./useSourceIndex";
@@ -33,7 +33,7 @@ export function WorkspaceText({ document, draft, plain = false }: WorkspaceTextP
   const [enabled, setEnabled] = useState(false);
 
   // Known before indexing, so the notice and colours never switch once the full index arrives.
-  const large = useMemo(() => plainByDefault(sourceShape(source)), [source]);
+  const large = useMemo(() => isPlainByDefault(source), [source]);
   const [preparing, setPreparing] = useState(false);
 
   const first = index.row(Math.min(top, index.rows - 1)).line;

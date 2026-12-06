@@ -30,6 +30,7 @@ export function ItemFrame({
   title,
   aside,
   children,
+  renderBody,
   nested,
   label,
 }: {
@@ -40,6 +41,7 @@ export function ItemFrame({
   title: ReactNode;
   aside?: ReactNode;
   children?: ReactNode;
+  renderBody?: () => ReactNode;
   nested?: ReactNode;
   /** What a screen reader says for the row. */
   label?: string;
@@ -55,7 +57,7 @@ export function ItemFrame({
   const rose = useTone("rose").dot;
 
   const iconColor = tone === "violet" ? violet : tone === "rose" || status === ItemStatus.FAILED ? rose : c.icon;
-  const body = Boolean(children || nested);
+  const body = Boolean(children || renderBody || nested);
 
   // The disclosure chevron leads an expandable row (web: Disclosure); a row without details keeps its place empty.
   const row = (pressed = false) => (
@@ -96,7 +98,7 @@ export function ItemFrame({
       </Animated.View>
       {open && (
         <View style={[activityHeader.body, !grouped && activityHeader.insetBody]}>
-          {children}
+          {renderBody ? renderBody() : children}
           {lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto />}
           {nested && <View style={{ gap: 4, borderLeftWidth: 2, borderColor: c.rule, paddingLeft: 12 }}>{nested}</View>}
         </View>

@@ -5,24 +5,38 @@ const filename = /^(\d+)-([a-z0-9_~-]+)\.bin$/;
 
 class NativeThreadStorage implements ThreadCacheStorage {
   #time = Date.now();
+  #files: Map<string, CacheFile> | undefined;
+  #dirCreated = false;
   constructor(readonly directory: Directory) {}
 
   async list(): Promise<CacheFile[]> {
-    if (!this.directory.exists) return [];
+    if (this.#files) return [...this.#files.values()];
 
-    return this.directory.list().flatMap((file) => {
+    if (!this.directory.exists) {
+      this.#files = new Map();
+
+      return [];
+    }
+
+    this.#dirCreated = true;
+    const files = new Map<string, CacheFile>();
+
+    for (const file of this.directory.list()) {
       const match = filename.exec(file.name);
 
       if (!(file instanceof File) || !match) {
         file.delete();
-
-        return [];
+        continue;
       }
 
-      this.#time = Math.max(this.#time, Number(match[1]));
+      const accessed = Number(match[1]);
+      this.#time = Math.max(this.#time, accessed);
+      files.set(file.name, { name: file.name, accessed, id: match[2]!, bytes: file.size });
+    }
 
-      return [{ name: file.name, accessed: Number(match[1]), id: match[2]!, bytes: file.size }];
-    });
+    this.#files = files;
+
+    return [...files.values()];
   }
 
   read(name: string) {
@@ -30,26 +44,43 @@ class NativeThreadStorage implements ThreadCacheStorage {
   }
 
   async write(id: string, bytes: Uint8Array) {
-    this.directory.create({ idempotent: true, intermediates: true });
+    if (!this.#dirCreated) {
+      this.directory.create({ idempotent: true, intermediates: true });
+      this.#dirCreated = true;
+    }
+
     const temp = new File(this.directory, "pending");
     await temp.write(bytes);
-    await temp.move(new File(this.directory, this.#name(id)), { overwrite: true });
+    const name = this.#name(id);
+    await temp.move(new File(this.directory, name), { overwrite: true });
+    this.#files?.set(name, { name, accessed: this.#time, id, bytes: bytes.byteLength });
   }
 
   async touch(name: string, id: string) {
     const destination = this.#name(id);
 
-    if (destination !== name)
-      await new File(this.directory, name).move(new File(this.directory, destination), { overwrite: true });
+    if (destination === name) return;
+    await new File(this.directory, name).move(new File(this.directory, destination), { overwrite: true });
+
+    if (this.#files) {
+      const existing = this.#files.get(name);
+      this.#files.delete(name);
+
+      if (existing) this.#files.set(destination, { ...existing, name: destination, accessed: this.#time });
+    }
   }
 
   async remove(name: string) {
     const file = new File(this.directory, name);
 
     if (file.exists) file.delete();
+    this.#files?.delete(name);
   }
 
   async clear() {
+    this.#files = new Map();
+    this.#dirCreated = false;
+
     if (this.directory.exists) this.directory.delete();
   }
 

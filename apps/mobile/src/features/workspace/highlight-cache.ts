@@ -1,11 +1,15 @@
-import { toBinary } from "@bufbuild/protobuf";
-import { ThreadFileHighlightSchema, type ThreadFileHighlight } from "@canopy/contracts";
+import type { ThreadFileHighlight } from "@canopy/contracts";
 import type { WorkspaceFile } from "@canopy/domain/workspace-file";
 import type { routedMobileClient } from "../../api/routes";
 
 type HighlightClient = ReturnType<typeof routedMobileClient>;
 
-const caches = new WeakMap<HighlightClient, Map<string, { value: ThreadFileHighlight; bytes: number }>>();
+interface HighlightBucket {
+  entries: Map<string, { value: ThreadFileHighlight; bytes: number }>;
+  bytes: number;
+}
+
+const caches = new WeakMap<HighlightClient, HighlightBucket>();
 const identities = new WeakMap<WorkspaceFile, number>();
 
 export const clearHighlights = (client: HighlightClient): void => {
@@ -13,6 +17,14 @@ export const clearHighlights = (client: HighlightClient): void => {
 };
 
 let serial = 0;
+
+function estimateHighlightBytes(value: ThreadFileHighlight): number {
+  let bytes = 64 + value.sha256.length + value.draftRevision.length;
+
+  for (const line of value.lines) bytes += 16 + line.spans.length * 16;
+
+  return bytes;
+}
 
 export function highlightKey(document: WorkspaceFile, start: number, draft: boolean): string {
   let id = identities.get(document);
@@ -24,30 +36,37 @@ export function highlightKey(document: WorkspaceFile, start: number, draft: bool
 
 /** Pairing-client-scoped LRU. Keys never retain documents, sources, drafts or credentials. */
 export function cachedHighlight(client: HighlightClient, key: string): ThreadFileHighlight | undefined {
-  const cache = caches.get(client);
-  const entry = cache?.get(key);
+  const bucket = caches.get(client);
+  const entry = bucket?.entries.get(key);
 
-  if (entry && cache) {
-    cache.delete(key);
-    cache.set(key, entry);
+  if (entry && bucket) {
+    bucket.entries.delete(key);
+    bucket.entries.set(key, entry);
   }
 
   return entry?.value;
 }
 
 export function rememberHighlight(client: HighlightClient, key: string, value: ThreadFileHighlight): void {
-  let cache = caches.get(client);
+  let bucket = caches.get(client);
 
-  if (!cache) caches.set(client, (cache = new Map()));
-  cache.delete(key);
-  cache.set(key, { value, bytes: toBinary(ThreadFileHighlightSchema, value).byteLength });
-  let bytes = [...cache.values()].reduce((sum, entry) => sum + entry.bytes, 0);
+  if (!bucket) caches.set(client, (bucket = { entries: new Map(), bytes: 0 }));
+  const previous = bucket.entries.get(key);
 
-  while (cache.size > 128 || bytes > 2 * 1024 * 1024) {
-    const first = cache.entries().next().value;
+  if (previous) {
+    bucket.bytes -= previous.bytes;
+    bucket.entries.delete(key);
+  }
+
+  const bytes = estimateHighlightBytes(value);
+  bucket.entries.set(key, { value, bytes });
+  bucket.bytes += bytes;
+
+  while (bucket.entries.size > 128 || bucket.bytes > 2 * 1024 * 1024) {
+    const first = bucket.entries.entries().next().value;
 
     if (!first) break;
-    cache.delete(first[0]);
-    bytes -= first[1].bytes;
+    bucket.entries.delete(first[0]);
+    bucket.bytes -= first[1].bytes;
   }
 }

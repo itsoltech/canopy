@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { useIsFocused } from "expo-router";
-import { create, toJsonString } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { ComposerSync } from "@canopy/client-state/composer-sync";
 import { ui } from "@canopy/contracts";
 import { composerTargetKey } from "@canopy/domain/composer-drafts";
@@ -78,7 +78,8 @@ export function usePersistentMessage(targetOrState: ui.ComposerDraftTarget | Mob
       if (client) await state.publish(client.api);
     });
 
-    const update = () => sync.update(toJsonString(ui.ComposerDraftContentSchema, state.content()));
+    // Track state.version instead of serializing protobuf JSON on every keystroke; publish() deduplicates content.
+    const update = () => sync.update(String(state.version));
     update();
     const stop = state.subscribe(update);
     state.flush = () => {
