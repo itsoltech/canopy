@@ -138,7 +138,7 @@ export function TimelineTurn({
           <ShellMessage command={turn.shellCommand} result={turn.shellResult} status={turn.status} error={turn.error} />
         ) : hasInput ? (
           <ThreadScrollItem id="input">
-            <TurnInput turn={turn} />
+            <TurnInput turn={turn} entries={entries} />
           </ThreadScrollItem>
         ) : null}
         {segments.map((segment, index) => {

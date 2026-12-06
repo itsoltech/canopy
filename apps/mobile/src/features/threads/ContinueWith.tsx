@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ThreadState } from "./ThreadScreen";
 import { ReplySendContext } from "../timeline/ReplySuggestions";
+import { MessageSwipeScope } from "../../ui/MessageSwipe";
 import { Button } from "../../ui/Button";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
 import { speedLabel, SpeedPickerSheet } from "../models/SpeedPicker";
@@ -25,7 +26,7 @@ export function TimelineSendProvider({ state, children }: { state: ThreadState; 
       <ContinueWithContext.Provider
         value={{ thread: state.thread, sections: state.settings.sections, send: state.replies.continueTurn }}
       >
-        {children}
+        <MessageSwipeScope>{children}</MessageSwipeScope>
       </ContinueWithContext.Provider>
     </ReplySendContext.Provider>
   );

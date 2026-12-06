@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Platform, View, type ScrollViewProps } from "react-native";
 import { GestureHandlerRootView, ScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { useMessageSwipeGestures } from "./MessageSwipe";
 import { useColors } from "./theme";
 
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
@@ -18,6 +19,7 @@ export function HorizontalScroll({
   onLayout?: ScrollViewProps["onLayout"];
 }) {
   const c = useColors();
+  const messageGestures = useMessageSwipeGestures();
   const frame = useSharedValue(0);
   const content = useSharedValue(0);
   const offset = useSharedValue(0);
@@ -32,6 +34,7 @@ export function HorizontalScroll({
     <ScrollFrame style={{ minWidth: 0, maxWidth: "100%" }}>
       <AnimatedScrollView
         horizontal
+        block={messageGestures}
         nestedScrollEnabled
         directionalLockEnabled
         showsHorizontalScrollIndicator

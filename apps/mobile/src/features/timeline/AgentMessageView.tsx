@@ -14,7 +14,7 @@ import { MessageImage } from "./MessageImage";
 import { GalleryViewer } from "../attachments/GalleryViewer";
 import { splitReplySuggestions } from "@canopy/domain/reply-suggestions";
 import { ReplyMessageContext } from "./ReplySuggestions";
-import { MessageTime } from "./MessageTime";
+import { ThreadMessageSwipe } from "./ThreadMessageSwipe";
 
 /** Agent prose stays primary reading content, inside work folds and in the answer slot (web: AgentMessageView). */
 export function AgentMessageView({
@@ -37,32 +37,33 @@ export function AgentMessageView({
     if (final) replies.resolve(itemId, message.text);
   }, [final, itemId, message.text, replies]);
   const visibleText = streamingText(text, streaming);
-  const actions = useMessageActions(visibleText, "agent_message");
+  const actions = useMessageActions(visibleText, "agent_message", { at: completedAt });
   const colors = useColors();
   const type = useTypography();
   const [selected, setSelected] = useState<number>();
 
   return (
     <ThreadFileLinks itemId={itemId}>
-      <Pressable {...actions.trigger} accessibilityState={{ busy: streaming }}>
-        <Markdown
-          text={visibleText}
-          selectable={!actions.available}
-          image={(value) => (
-            <MessageImage
-              {...{ value, message, streaming }}
-              onOpen={(image) => setSelected(message.images.indexOf(image))}
-            />
-          )}
-        />
-        {message.imageError ? (
-          <Text accessibilityRole="alert" style={[type.small, { color: colors.muted, marginTop: 8 }]}>
-            {message.imageError}
-          </Text>
-        ) : null}
-        {streaming && <Caret />}
-      </Pressable>
-      <MessageTime at={completedAt} completed style={{ marginTop: 4 }} />
+      <ThreadMessageSwipe at={completedAt} onReply={actions.reply}>
+        <Pressable {...actions.trigger} accessibilityState={{ busy: streaming }}>
+          <Markdown
+            text={visibleText}
+            selectable={!actions.available}
+            image={(value) => (
+              <MessageImage
+                {...{ value, message, streaming }}
+                onOpen={(image) => setSelected(message.images.indexOf(image))}
+              />
+            )}
+          />
+          {message.imageError ? (
+            <Text accessibilityRole="alert" style={[type.small, { color: colors.muted, marginTop: 8 }]}>
+              {message.imageError}
+            </Text>
+          ) : null}
+          {streaming && <Caret />}
+        </Pressable>
+      </ThreadMessageSwipe>
       {actions.menu}
       {selected !== undefined ? (
         <GalleryViewer

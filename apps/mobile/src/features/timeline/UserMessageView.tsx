@@ -18,7 +18,7 @@ import { storedAttachmentKind } from "../attachments/attachment-display";
 import { AttachmentViewer } from "../attachments/AttachmentViewer";
 import { MessageQuotes } from "../quotes/MessageQuotes";
 import { useMessageActions } from "./useMessageActions";
-import { MessageTime } from "./MessageTime";
+import { ThreadMessageSwipe } from "./ThreadMessageSwipe";
 
 /** A line above a message: what happens to it (queued, steering into the turn, steered) (web: MessageNote). */
 export interface MessageNote {
@@ -81,7 +81,14 @@ export function UserMessageView({
   const placed = new Set(mentions.flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : [])));
   const loose = attachments.filter((a) => !placed.has(a.id) || storedAttachmentKind(a) === "image");
   const body = !opening && !mentions.length && hasPlatformNote(text) ? withoutIds(text) : text;
-  const actions = useMessageActions(body, agent ? "agent_message" : undefined, !pending, onEdit);
+
+  const actions = useMessageActions(body, agent ? "agent_message" : "text_selection", {
+    enabled: !pending,
+    author: agent ? sender?.title || "Agent" : "You",
+    at: sentAt,
+    onEdit,
+  });
+
   const color = note?.tone === "amber" ? amber : agent ? violet : c.muted;
 
   const icon =
@@ -107,72 +114,72 @@ export function UserMessageView({
 
   const status = opening?.label ?? note?.text;
 
-  if (agent && status) {
-    return (
-      <>
-        <AgentSteer
-          sourceId={sender?.threadId || sourceThreadId || ""}
-          sender={sender}
-          botId={opening?.botId}
-          text={body.trim() || quotes[0]?.text || attachments[0]?.name || ""}
-          status={status}
-          pending={pending}
-          icon={icon}
-          actions={actions.trigger}
-          onActions={actions.available ? actions.openMenu : undefined}
-        >
-          {files}
-          {hasContent && (
-            <Pressable {...actions.trigger} disabled={!actions.available}>
-              {content}
-            </Pressable>
-          )}
-        </AgentSteer>
-        <MessageTime at={sentAt} style={{ alignSelf: "flex-end", marginTop: 4 }} />
-        {overlays}
-      </>
+  const message =
+    agent && status ? (
+      <AgentSteer
+        sourceId={sender?.threadId || sourceThreadId || ""}
+        sender={sender}
+        botId={opening?.botId}
+        text={body.trim() || quotes[0]?.text || attachments[0]?.name || ""}
+        status={status}
+        pending={pending}
+        icon={icon}
+        actions={actions.trigger}
+        onActions={actions.available ? actions.openMenu : undefined}
+      >
+        {files}
+        {hasContent && (
+          <Pressable {...actions.trigger} disabled={!actions.available}>
+            {content}
+          </Pressable>
+        )}
+      </AgentSteer>
+    ) : (
+      <View style={{ alignItems: "flex-end", gap: 4 }}>
+        {agent || note ? (
+          <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
+            {icon}
+            <Text style={[styles.meta, { flexShrink: 1, color }]}>
+              {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+        ) : null}
+        {files}
+        {hasContent && agent ? (
+          <AgentMessageBubble
+            text={body || quotes[0]?.text || ""}
+            rich={!!quotes.length}
+            dim={pending}
+            actions={actions.trigger}
+          >
+            {content}
+          </AgentMessageBubble>
+        ) : hasContent ? (
+          <Pressable
+            {...actions.trigger}
+            style={{
+              maxWidth: "85%",
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              borderRadius: 16,
+              borderBottomRightRadius: 6,
+              backgroundColor: c.userBubble,
+              opacity: pending ? 0.7 : 1,
+            }}
+          >
+            <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
+          </Pressable>
+        ) : null}
+      </View>
     );
-  }
 
   return (
-    <View style={{ alignItems: "flex-end", gap: 4 }}>
-      {agent || note ? (
-        <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
-          {icon}
-          <Text style={[styles.meta, { flexShrink: 1, color }]}>
-            {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
-          </Text>
-        </View>
-      ) : null}
-      {files}
-      {hasContent && agent ? (
-        <AgentMessageBubble
-          text={body || quotes[0]?.text || ""}
-          rich={!!quotes.length}
-          dim={pending}
-          actions={actions.trigger}
-        >
-          {content}
-        </AgentMessageBubble>
-      ) : hasContent ? (
-        <Pressable
-          {...actions.trigger}
-          style={{
-            maxWidth: "85%",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            borderRadius: 16,
-            borderBottomRightRadius: 6,
-            backgroundColor: c.userBubble,
-            opacity: pending ? 0.7 : 1,
-          }}
-        >
-          <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
-        </Pressable>
-      ) : null}
-      <MessageTime at={sentAt} />
+    <>
+      <ThreadMessageSwipe at={sentAt} onReply={actions.reply}>
+        {message}
+      </ThreadMessageSwipe>
       {overlays}
-    </View>
+    </>
   );
 }
 

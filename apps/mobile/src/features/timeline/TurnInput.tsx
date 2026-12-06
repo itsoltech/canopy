@@ -14,6 +14,9 @@ import { BotSender, SenderLabel } from "./SenderLabel";
 import { UserMessageView } from "./UserMessageView";
 import { MessageAttachments } from "../attachments/MessageAttachments";
 import { useMessageActions } from "./useMessageActions";
+import { QuoteItem } from "../quotes/QuoteAction";
+import { isSteer } from "./turn-plan";
+import { ThreadMessageSwipe } from "./ThreadMessageSwipe";
 import { useThreadCreation } from "../new-thread/useThreadCreation";
 import { ThreadPreparation } from "../new-thread/ThreadPreparation";
 
@@ -75,7 +78,19 @@ const VERBS = new Map([
  * message, violet, naming the sender's thread), a report from a thread it follows, a side thread's question, a
  * schedule, a bot, or the platform's note about ended background tasks.
  */
-export function TurnInput({ turn }: { turn: ui.Turn }) {
+export function TurnInput({ turn, entries }: { turn: ui.Turn; entries: readonly ui.TimelineItem[] }) {
+  const input = entries.find(
+    ({ item }) => item?.content.case === "userMessage" && !item.parentItemId && !isSteer(item, turn.id),
+  );
+
+  return (
+    <QuoteItem.Provider value={input?.item?.itemId ?? ""}>
+      <TurnInputContent turn={turn} />
+    </QuoteItem.Provider>
+  );
+}
+
+function TurnInputContent({ turn }: { turn: ui.Turn }) {
   const origin = turnOrigin(turn);
 
   if (origin.kind === "background_task" || origin.kind === "pr_checks") return <PlatformNoteRow origin={origin} />;
@@ -88,6 +103,7 @@ export function TurnInput({ turn }: { turn: ui.Turn }) {
   if (opening)
     return (
       <UserMessageView
+        sentAt={turn.queuedAt}
         opening={{ label: hops ? `${opening} · ${hops}` : opening, botId: turn.botId }}
         sender={turn.sender}
         sourceThreadId={turn.sourceThreadId}
@@ -112,7 +128,13 @@ function SourcedTurnInput({ turn, origin, hops }: { turn: ui.Turn; origin: TurnO
 
   const tone: Tone = origin.kind === "question" ? "amber" : origin.kind === "schedule" ? "sky" : "violet";
   const look = useTone(tone);
-  const actions = useMessageActions(turn.messageText, "agent_message", fromAgent);
+
+  const actions = useMessageActions(turn.messageText, "agent_message", {
+    enabled: fromAgent,
+    author: turn.sender?.title || "Agent",
+    at: turn.queuedAt,
+  });
+
   const icon = <Icon name={ICONS.get(origin.kind) ?? "sparkles"} size={14} color={look.text} />;
 
   const line = (children: React.ReactNode) => (
@@ -155,49 +177,53 @@ function SourcedTurnInput({ turn, origin, hops }: { turn: ui.Turn; origin: TurnO
   );
 
   return (
-    <View style={{ alignItems: "flex-end", gap: 4 }}>
-      <View style={[styles.row, { gap: 6, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
-        {!turn.botId && !fromAgent && icon}
-        {source}
-        {hops && !fromAgent ? <Text style={[styles.meta, { color: c.muted }]}>· {hops}</Text> : null}
-      </View>
-      {turn.attachments.length > 0 && <MessageAttachments files={turn.attachments} pending={false} />}
-      {fromAgent ? (
-        <AgentMessageBubble
-          text={turn.messageText || "(no message)"}
-          label={origin.kind === "report" ? "Show the whole report" : undefined}
-          actions={actions.trigger}
-        >
-          <Markdown
-            text={turn.messageText || "(no message)"}
-            breaks
-            selectable={!actions.available}
-            color={look.panel.text}
-          />
-        </AgentMessageBubble>
-      ) : (
-        <View
-          style={{
-            maxWidth: "85%",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            borderRadius: 16,
-            borderBottomRightRadius: 6,
-            borderWidth: 1,
-            borderColor: look.panel.ring,
-            backgroundColor: look.panel.background,
-          }}
-        >
-          {origin.kind === "question" ? (
-            <Text style={[type.body, { color: look.panel.text }]}>
-              The agent here answers it; you can answer in the side thread instead.
-            </Text>
+    <>
+      <ThreadMessageSwipe at={turn.queuedAt} onReply={actions.reply}>
+        <View style={{ alignItems: "flex-end", gap: 4 }}>
+          <View style={[styles.row, { gap: 6, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
+            {!turn.botId && !fromAgent && icon}
+            {source}
+            {hops && !fromAgent ? <Text style={[styles.meta, { color: c.muted }]}>· {hops}</Text> : null}
+          </View>
+          {turn.attachments.length > 0 && <MessageAttachments files={turn.attachments} pending={false} />}
+          {fromAgent ? (
+            <AgentMessageBubble
+              text={turn.messageText || "(no message)"}
+              label={origin.kind === "report" ? "Show the whole report" : undefined}
+              actions={actions.trigger}
+            >
+              <Markdown
+                text={turn.messageText || "(no message)"}
+                breaks
+                selectable={!actions.available}
+                color={look.panel.text}
+              />
+            </AgentMessageBubble>
           ) : (
-            <Markdown text={turn.messageText} breaks color={look.panel.text} />
+            <View
+              style={{
+                maxWidth: "85%",
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 16,
+                borderBottomRightRadius: 6,
+                borderWidth: 1,
+                borderColor: look.panel.ring,
+                backgroundColor: look.panel.background,
+              }}
+            >
+              {origin.kind === "question" ? (
+                <Text style={[type.body, { color: look.panel.text }]}>
+                  The agent here answers it; you can answer in the side thread instead.
+                </Text>
+              ) : (
+                <Markdown text={turn.messageText} breaks color={look.panel.text} />
+              )}
+            </View>
           )}
         </View>
-      )}
+      </ThreadMessageSwipe>
       {actions.menu}
-    </View>
+    </>
   );
 }

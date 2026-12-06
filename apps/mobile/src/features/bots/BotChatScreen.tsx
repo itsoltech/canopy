@@ -16,6 +16,7 @@ import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useBotSnapshot } from "../../state/bot";
 import { HistoryFooter } from "../../ui/HistoryFooter";
+import { MessageSwipeScope } from "../../ui/MessageSwipe";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
 import { Notice } from "../../ui/components";
 import { styles } from "../../ui/theme";
@@ -222,7 +223,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           <View style={styles.fill}>
             <OpenMessengerMessages.Provider value={openMessages}>
               <BotQuestionDraftProvider approvals={state.approvals}>
-                <BotChatFeed state={state} />
+                <MessageSwipeScope>
+                  <BotChatFeed state={state} />
+                </MessageSwipeScope>
               </BotQuestionDraftProvider>
             </OpenMessengerMessages.Provider>
             <FloatingComposer
@@ -330,6 +333,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
             ) : (
               <ChatRowView
                 row={item}
+                swipeMessages
                 findings={state.findings}
                 onJump={state.findingNav.open}
                 participants={rows.participants}
@@ -339,7 +343,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
                 onAnswer={chat.answer}
                 onSetReaction={message.setReaction}
                 onReply={
-                  message.busy
+                  message.busy || !message.loaded || !chat.online
                     ? undefined
                     : (value) => {
                         composer.expand();

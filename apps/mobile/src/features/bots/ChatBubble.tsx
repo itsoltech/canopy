@@ -3,6 +3,7 @@ import { Pressable, Text, View, type ViewStyle, useWindowDimensions } from "reac
 import { ui } from "@canopy/contracts";
 import type { ChatMessageView, ParticipantView } from "@canopy/domain/bot-chat";
 import { Icon } from "../../ui/Icon";
+import { MessageSwipe } from "../../ui/MessageSwipe";
 import { useAppearance } from "../../state/appearance";
 import { Markdown } from "../../ui/markdown";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
@@ -38,6 +39,7 @@ interface ChatBubbleProps {
   last: boolean;
   showName: boolean;
   gutter: boolean;
+  swipe?: boolean;
   replyToName?: string | undefined;
   onReply?: ((message: ChatMessageView) => void) | undefined;
   onSetReaction?: SetMessageReaction | undefined;
@@ -57,35 +59,27 @@ export function ChatBubble({
   last,
   showName,
   gutter,
+  swipe = false,
   replyToName,
   onReply,
   onSetReaction,
 }: ChatBubbleProps) {
   const c = useColors();
+  const clock = useClock();
   const [actions, setActions] = useState(false);
   const rose = useTone("rose").text;
   const sentAt = message.delivery ? undefined : message.at;
+  const reply = onReply ? () => onReply(message) : undefined;
   const end = side === "end";
   const bubbleWidth = useBubbleWidth(mine);
 
-  const supplements = (
-    <>
-      <ChatMessageLinks links={message.links} end={end} />
-      {message.attachments?.length ? (
-        <MessageAttachments
-          files={message.attachments}
-          pending={message.delivery === "sending"}
-          align={end ? "end" : "start"}
-        />
-      ) : null}
-    </>
-  );
+  const supplements = <BubbleSupplements message={message} end={end} />;
 
   const alignItems = end ? "flex-end" : "flex-start";
   const avatarSize = 28;
   const avatarSpace = !mine && gutter ? avatarSize + 8 : 0;
 
-  return (
+  const bubble = (
     <View style={[{ gap: 4, alignItems }, end ? { paddingEnd: avatarSpace } : { paddingStart: avatarSpace }]}>
       {showName && !message.messengerDirection && sender && (
         <Text
@@ -159,9 +153,9 @@ export function ChatBubble({
         onSetReaction={onSetReaction}
         visible={actions}
         onClose={() => setActions(false)}
-        onReply={onReply ? () => onReply(message) : undefined}
+        onReply={reply}
       />
-      {sentAt && <MessageTime at={sentAt} end={end} />}
+      {!swipe && sentAt && <MessageTime text={clock.messageTime(sentAt)} end={end} />}
       {message.delivery === "failed" && (
         <View style={[styles.row, { gap: 4, paddingHorizontal: 12 }]}>
           <Icon name="exclamation-circle" size={14} color={rose} />
@@ -169,6 +163,29 @@ export function ChatBubble({
         </View>
       )}
     </View>
+  );
+
+  return swipe ? (
+    <MessageSwipe time={sentAt && clock.time(sentAt)} onReply={message.text.trim() ? reply : undefined}>
+      {bubble}
+    </MessageSwipe>
+  ) : (
+    bubble
+  );
+}
+
+function BubbleSupplements({ message, end }: { message: ChatMessageView; end: boolean }) {
+  return (
+    <>
+      <ChatMessageLinks links={message.links} end={end} />
+      {message.attachments?.length ? (
+        <MessageAttachments
+          files={message.attachments}
+          pending={message.delivery === "sending"}
+          align={end ? "end" : "start"}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -230,9 +247,8 @@ function TextBubble({
   );
 }
 
-function MessageTime({ at, end }: { at: Date; end: boolean }) {
+function MessageTime({ text, end }: { text: string; end: boolean }) {
   const c = useColors();
-  const clock = useClock();
 
   return (
     <Text
@@ -241,7 +257,7 @@ function MessageTime({ at, end }: { at: Date; end: boolean }) {
         { color: c.muted, maxWidth: "100%", paddingHorizontal: 12, textAlign: end ? "right" : "left" },
       ]}
     >
-      {clock.messageTime(at)}
+      {text}
     </Text>
   );
 }
