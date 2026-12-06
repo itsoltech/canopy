@@ -16,31 +16,36 @@ import { ListSkeleton } from "../../ui/Skeleton";
 import { Viewport, ViewportContext } from "../../ui/viewport";
 import { usePanelScroll } from "./panel-view";
 
-function useTimelineRead(id: string, kind: string, oldestFirst: boolean, scope: string) {
+function useTimelineRead(id: string, kind: string, oldestFirst: boolean, scope: string, active: boolean) {
   const { client } = useSession();
 
   const pages = usePages(
     useCallback(
-      (cursor: string, refresh: boolean) =>
-        client!.api.listPullRequestTimeline({ pullRequestId: id, cursor, refresh, kind, oldestFirst }),
+      (cursor: string, refresh: boolean, signal?: AbortSignal) =>
+        client!.api.listPullRequestTimeline(
+          { pullRequestId: id, cursor, refresh, kind, oldestFirst },
+          { ...(signal && { signal }) },
+        ),
       [client, id, kind, oldestFirst],
     ),
     id,
     `${id}:reviews`,
     false,
     `timeline:${scope}:${kind}:${oldestFirst}`,
+    active,
   );
 
   const reviews = usePages(
     useCallback(
-      (cursor: string, refresh: boolean) =>
-        client!.api.listPullRequestReviewThreads({ pullRequestId: id, cursor, refresh }),
+      (cursor: string, refresh: boolean, signal?: AbortSignal) =>
+        client!.api.listPullRequestReviewThreads({ pullRequestId: id, cursor, refresh }, { ...(signal && { signal }) }),
       [client, id],
     ),
     id,
     `${id}:reviews`,
     false,
     `reviews:${scope}`,
+    active,
   );
 
   return { pages, reviews };
@@ -57,14 +62,55 @@ function TimelineOrder({ oldestFirst, onPress }: { oldestFirst: boolean; onPress
   );
 }
 
+function TimelineFooter({
+  id,
+  snapshot,
+  pages,
+  reviews,
+  includeThreads,
+  onMore,
+}: {
+  id: string;
+  snapshot: github.PullRequestSnapshot;
+  pages: ReturnType<typeof useTimelineRead>["pages"];
+  reviews: ReturnType<typeof useTimelineRead>["reviews"];
+  includeThreads: boolean;
+  onMore: () => void;
+}) {
+  return (
+    <View style={{ gap: 8, paddingTop: 16 }}>
+      {(!!pages.current?.page?.nextCursor || (includeThreads && !!reviews.current?.page?.nextCursor)) && (
+        <Button title="Show more activity" variant="ghost" disabled={pages.busy || reviews.busy} onPress={onMore} />
+      )}
+      <PageStatus
+        page={pages.current?.page}
+        busy={pages.busy}
+        error={pages.error}
+        retry={() => void pages.read(false, true)}
+      />
+      {includeThreads && (
+        <PageStatus
+          page={reviews.current?.page}
+          busy={reviews.busy}
+          error={reviews.error}
+          retry={() => void reviews.read(false, true)}
+        />
+      )}
+      <CommentComposer key={`${snapshot.accountId}:${id}`} snapshot={snapshot} />
+    </View>
+  );
+}
+
 export function PullRequestTimeline({
   id,
   snapshot,
   header,
+  active = true,
 }: {
   id: string;
   snapshot: github.PullRequestSnapshot;
   header: ReactNode;
+  active?: boolean;
 }) {
   const padding = useContentPadding(),
     c = useColors(),
@@ -84,6 +130,7 @@ export function PullRequestTimeline({
     kind,
     oldestFirst,
     `${snapshot.accountId}:${snapshot.accessRevision}:${snapshot.summary?.headSha}`,
+    active,
   );
 
   const rows = pullRequestActivity(
@@ -142,31 +189,14 @@ export function PullRequestTimeline({
             ) : undefined
           }
           ListFooterComponent={
-            <View style={{ gap: 8, paddingTop: 16 }}>
-              {(!!pages.current?.page?.nextCursor || (includeThreads && !!reviews.current?.page?.nextCursor)) && (
-                <Button
-                  title="Show more activity"
-                  variant="ghost"
-                  disabled={pages.busy || reviews.busy}
-                  onPress={() => void more()}
-                />
-              )}
-              <PageStatus
-                page={pages.current?.page}
-                busy={pages.busy}
-                error={pages.error}
-                retry={() => void pages.read(false, true)}
-              />
-              {includeThreads && (
-                <PageStatus
-                  page={reviews.current?.page}
-                  busy={reviews.busy}
-                  error={reviews.error}
-                  retry={() => void reviews.read(false, true)}
-                />
-              )}
-              <CommentComposer key={`${snapshot.accountId}:${id}`} snapshot={snapshot} />
-            </View>
+            <TimelineFooter
+              id={id}
+              snapshot={snapshot}
+              pages={pages}
+              reviews={reviews}
+              includeThreads={includeThreads}
+              onMore={() => void more()}
+            />
           }
         />
       </ViewportContext.Provider>

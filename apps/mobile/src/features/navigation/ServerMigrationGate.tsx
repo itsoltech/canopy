@@ -9,7 +9,9 @@ import { ServerMigrationScreen } from "./ServerMigrationScreen";
 
 /** Outside the router, including push/deep-link destinations and all native sheets. Keyed by the pairing above. */
 export function ServerMigrationGate({ children }: { children: ReactNode }) {
-  const { active, online, client, session, epoch, pairingSignal, rememberServerMigration, reconnect } = useSession();
+  const { active, online, client, queries, session, epoch, pairingSignal, rememberServerMigration, reconnect } =
+    useSession();
+
   const { connection } = useOverviewStream();
   const [notice, setNotice] = useState(session?.pendingServerMigration);
   const route = useRouteStatus();
@@ -22,6 +24,7 @@ export function ServerMigrationGate({ children }: { children: ReactNode }) {
   const accepting = useRef(false);
   const owner = session?.deviceId;
   const pending = Boolean(notice);
+  const needsCheck = !checked || pending || Boolean(failure);
 
   const remember = useCallback(
     (next: ServerMigrationNotice | undefined) => {
@@ -40,12 +43,19 @@ export function ServerMigrationGate({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    if (!active || !online || !client || saving) return;
-    const controller = new AbortController();
+    if (!active || !online || !client || saving || !needsCheck) return;
+    let cancelled = false;
     const version = ++request.current;
-    const current = () => !controller.signal.aborted && !pairingSignal.aborted && version === request.current;
-    void client.api
-      .getClientCapabilities({}, { signal: controller.signal, timeoutMs: 12_000 })
+    const current = () => !cancelled && !pairingSignal.aborted && version === request.current;
+    const freshCheck = attempt > 0 || pending;
+
+    if (freshCheck) queries.invalidate("GetClientCapabilities");
+    void queries
+      .read(
+        "GetClientCapabilities",
+        (signal) => client.api.getClientCapabilities({}, { signal, timeoutMs: 12_000 }),
+        freshCheck ? 0 : 30_000,
+      )
       .then((caps) => {
         if (current()) received(caps.gatewayRole === "server" ? caps.serverSqliteMigration : undefined);
       })
@@ -59,8 +69,16 @@ export function ServerMigrationGate({ children }: { children: ReactNode }) {
         }
       });
 
-    return () => controller.abort();
-  }, [active, online, client, epoch, reachable, connection, attempt, saving, pairingSignal]);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, online, client, queries, epoch, attempt, saving, needsCheck, pending, pairingSignal]);
+
+  // Retry immediately if the route or overview stream recovers after a failed check.
+  useEffect(() => {
+    if (failure === "read" && active && online && !saving && (reachable || connection === "live"))
+      setAttempt((n) => n + 1);
+  }, [failure, active, online, saving, reachable, connection]);
 
   // The gateway can reject WatchOverview until another client accepts. Recheck even without stream events.
   useEffect(() => {

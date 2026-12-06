@@ -7,20 +7,18 @@ import { pushReceiptId } from "./push-receipt";
 import { useMobilePush } from "./PushProvider";
 
 const batchSize = 100;
+const RECONCILE_DEBOUNCE_MS = 1_500;
 
 export function DismissReadPushes() {
   const { active, client, online, epoch, pairingSignal } = useSession();
   const { state } = useMobilePush();
   const enabled = state?.requested && !state.saving;
-  const schedule = useRef<() => void>(undefined);
+  const schedule = useRef<(force?: boolean) => void>(undefined);
 
   useOverviewEvents(({ change }) => {
     // Read acknowledgements and answers broadcast the changed thread or bot after committing.
-    if (
-      change.case === "mobileSnapshot" ||
-      ((change.case === "thread" || change.case === "bot") && !change.value.nodeId)
-    )
-      schedule.current?.();
+    if (change.case === "mobileSnapshot") schedule.current?.(true);
+    else if ((change.case === "thread" || change.case === "bot") && !change.value.nodeId) schedule.current?.(false);
   });
 
   useEffect(() => {
@@ -32,6 +30,8 @@ export function DismissReadPushes() {
     let running = false;
     let queued = false;
     let supported = true;
+    let trayEmpty = false;
+    let receivedSubscription: { remove(): void } | undefined;
 
     async function reconcile() {
       const native = await loadNotifications();
@@ -51,6 +51,7 @@ export function DismissReadPushes() {
       }
 
       const receipts = [...identifiers.keys()];
+      trayEmpty = receipts.length === 0;
 
       for (let start = 0; start < receipts.length; start += batchSize) {
         if (signal.aborted) return;
@@ -67,8 +68,12 @@ export function DismissReadPushes() {
       }
     }
 
-    function queue() {
+    function queue(force = false) {
       if (signal.aborted || !supported) return;
+
+      if (force) trayEmpty = false;
+
+      if (trayEmpty) return;
       queued = true;
 
       if (running || timer) return;
@@ -85,15 +90,24 @@ export function DismissReadPushes() {
 
             if (queued) queue();
           });
-      }, 250);
+      }, RECONCILE_DEBOUNCE_MS);
     }
 
+    void loadNotifications().then((native) => {
+      if (!signal.aborted && native) {
+        receivedSubscription = native.addNotificationReceivedListener(() => {
+          trayEmpty = false;
+        });
+      }
+    });
+
     schedule.current = queue;
-    queue();
+    queue(true);
 
     return () => {
       controller.abort();
       clearTimeout(timer);
+      receivedSubscription?.remove();
       schedule.current = undefined;
     };
   }, [active, client, online, epoch, pairingSignal, enabled]);

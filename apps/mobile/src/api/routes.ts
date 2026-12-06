@@ -59,17 +59,22 @@ export function routedMobileClient(options: {
     const source = new URL(input instanceof Request ? input.url : String(input));
     const started = Date.now();
 
-    const succeeded = () => {
-      if (generation === selector.generation) {
-        const changed = selector.succeeded(route);
+    let lastActivity = 0;
 
-        if (changed) options.changed?.(connection());
-      }
+    const succeeded = (force = false) => {
+      if (generation !== selector.generation) return;
+      const now = Date.now();
+
+      if (!force && now - lastActivity < 1_000) return;
+      lastActivity = now;
+      const changed = selector.succeeded(route);
+
+      if (changed) options.changed?.(connection());
     };
 
     try {
       const response = await options.transport.fetch(`${address}${source.pathname}${source.search}`, init, fingerprint);
-      succeeded();
+      succeeded(true);
 
       return observeResponse(
         response,
@@ -77,7 +82,7 @@ export function routedMobileClient(options: {
           if (!init?.signal?.aborted && generation === selector.generation)
             selector.failedRequest(route, routeFailure(error instanceof ProbeError ? error.code : ""), started);
         },
-        succeeded,
+        () => succeeded(false),
         ATTACHMENT_PATHS.has(source.pathname) ? MAX_ATTACHMENT_RPC_BYTES : undefined,
       );
     } catch (error) {

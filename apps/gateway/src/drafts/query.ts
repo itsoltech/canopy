@@ -5,15 +5,10 @@ import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
-import { decodeDraft, draftColumns, type DraftRow } from "./store.ts";
+import { decodeDraft, draftClock, draftColumns, type DraftRow } from "./store.ts";
 import { uuid } from "./content.ts";
 
-export const draftClock = (sql: SqlClient.SqlClient, owner: string) =>
-  sql<{
-    revision: bigint;
-  }>`SELECT CAST(revision AS text) AS revision FROM composer_draft_clock WHERE owner_user_id=${owner}`.pipe(
-    Effect.map((rows) => BigInt(rows[0]?.revision ?? 0)),
-  );
+export { draftClock };
 
 export function listComposerDrafts(sql: SqlClient.SqlClient, owner: string, request: ui.ListComposerDraftsRequest) {
   return sql.withTransaction(

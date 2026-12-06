@@ -1,23 +1,26 @@
 import { useCallback } from "react";
-import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSession } from "../../state/session";
 import type { github } from "@canopy/contracts";
 import { invalidations } from "./invalidations";
 
+const RETRY_INITIAL_MS = 2_000;
+const RETRY_MAX_MS = 30_000;
+
 export function usePullRequestWatch(id: string, changed: (update: github.PullRequestUpdate) => void) {
-  const { client, queries } = useSession();
+  const { client, queries, active, online } = useSession();
   useFocusEffect(
     useCallback(() => {
-      if (!client) return;
+      if (!client || !active || !online) return;
       let controller: AbortController | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let stopped = false;
+      let delay = RETRY_INITIAL_MS;
       const key = `PullRequestWatch:${id}`;
       let revision = queries.snapshot<string>(key).data ?? "";
 
       async function watch() {
-        if (stopped || AppState.currentState !== "active") return;
+        if (stopped) return;
         controller?.abort();
         controller = new AbortController();
 
@@ -26,6 +29,8 @@ export function usePullRequestWatch(id: string, changed: (update: github.PullReq
             { pullRequestId: id, visibility: "view", revision },
             { signal: controller.signal, timeoutMs: 0 },
           )) {
+            delay = RETRY_INITIAL_MS;
+
             if (update.gap) invalidations.publish(id);
             else if (!revision || revision !== update.revision)
               for (const resource of update.invalidated) invalidations.publish(`${id}:${resource}`);
@@ -37,15 +42,11 @@ export function usePullRequestWatch(id: string, changed: (update: github.PullReq
           /* The existing query retains the last verified snapshot while the home is offline. */
         }
 
-        if (!stopped && AppState.currentState === "active") timer = setTimeout(() => void watch(), 2000);
+        if (!stopped) {
+          timer = setTimeout(() => void watch(), delay);
+          delay = Math.min(RETRY_MAX_MS, delay * 2);
+        }
       }
-
-      const listener = AppState.addEventListener("change", (state) => {
-        clearTimeout(timer);
-        controller?.abort();
-
-        if (state === "active") void watch();
-      });
 
       void watch();
 
@@ -53,8 +54,7 @@ export function usePullRequestWatch(id: string, changed: (update: github.PullReq
         stopped = true;
         clearTimeout(timer);
         controller?.abort();
-        listener.remove();
       };
-    }, [client, queries, id, changed]),
+    }, [client, queries, active, online, id, changed]),
   );
 }

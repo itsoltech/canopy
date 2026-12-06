@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { useIsFocused } from "expo-router";
 import { create, toJsonString } from "@bufbuild/protobuf";
@@ -70,6 +70,9 @@ export function usePersistentMessage(targetOrState: ui.ComposerDraftTarget | Mob
     persistent: state,
   });
 
+  const saveRef = useRef<() => void>(() => {});
+  const activeRef = useRef(focused && visible);
+
   useEffect(() => {
     const sync = new ComposerSync(async () => {
       if (client) await state.publish(client.api);
@@ -89,20 +92,29 @@ export function usePersistentMessage(targetOrState: ui.ComposerDraftTarget | Mob
       void sync.flush();
     };
 
-    if (!focused || !visible) save();
+    saveRef.current = save;
 
     const listener = AppState.addEventListener("change", (next) => {
-      if (next !== "active") save();
+      if (next === "background") save();
     });
 
     return () => {
       listener.remove();
       stop();
       state.flush = undefined;
+      saveRef.current = () => {};
+
       save();
       sync.cancel();
     };
-  }, [state, client, focused, visible, drafts]);
+  }, [state, client, drafts]);
+
+  useEffect(() => {
+    const isActive = focused && visible;
+
+    if (activeRef.current && !isActive) saveRef.current();
+    activeRef.current = isActive;
+  }, [focused, visible]);
 
   return { ...message, persistent: state };
 }

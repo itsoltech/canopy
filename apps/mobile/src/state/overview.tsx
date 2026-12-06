@@ -85,6 +85,32 @@ function useInitialOverview(
   return bootstrap;
 }
 
+function useLinkedReload(reload: (signal?: AbortSignal) => Promise<void>) {
+  const linked = useRef<{ timer?: ReturnType<typeof setTimeout>; controller?: AbortController }>({});
+
+  useEffect(() => {
+    const current = linked.current;
+
+    return () => {
+      clearTimeout(current.timer);
+      current.timer = undefined;
+      current.controller?.abort();
+      current.controller = undefined;
+    };
+  }, [reload]);
+
+  return useCallback(() => {
+    clearTimeout(linked.current.timer);
+    linked.current.timer = setTimeout(() => {
+      linked.current.timer = undefined;
+      linked.current.controller?.abort();
+      const controller = new AbortController();
+      linked.current.controller = controller;
+      void reload(controller.signal).catch(() => undefined);
+    }, 50);
+  }, [reload]);
+}
+
 function useOverviewData() {
   const { client, archivedCache } = useSession();
   const [threadStore] = useState(() => new OverviewThreads());
@@ -188,6 +214,7 @@ function useOverviewData() {
     receiveLastUsedAgent(snapshot.overview?.lastUsedAgent);
   }
 
+  const scheduleLinkedReload = useLinkedReload(reload);
   const bootstrap = useInitialOverview(Boolean(client) && !loaded, reload, applySnapshot);
   useEffect(() => {
     const requests = pending;
@@ -204,7 +231,7 @@ function useOverviewData() {
       setLinkedReads((revisions) => ({ ...revisions, [change.value]: (revisions[change.value] ?? 0) + 1 }));
 
     if (change.case === "linkedReadCompleted" && ["GetOverview", "ListThreads"].includes(change.value))
-      void reload().catch(() => undefined);
+      scheduleLinkedReload();
 
     if (change.case === "mobileSnapshot") {
       bootstrap.take();
@@ -292,15 +319,24 @@ function useOverviewState() {
   };
 }
 
-/** Warm model names and efforts before a composer mounts. */
+/** Warm model names and efforts before a composer mounts in one batched request. */
 function useWarmModels(workers: ui.Worker[], computers: ui.LinkedComputer[]) {
   const { client, modelCatalog } = useSession();
-  useEffect(() => {
-    if (!client) return;
 
-    for (const worker of workersWithAvailability(workers, computers))
-      if (worker.online) void modelCatalog.load(worker.id).catch(() => {});
-  }, [client, modelCatalog, workers, computers]);
+  const onlineIds = useMemo(
+    () =>
+      workersWithAvailability(workers, computers)
+        .filter((worker) => worker.online)
+        .map((worker) => worker.id)
+        .sort()
+        .join(","),
+    [workers, computers],
+  );
+
+  useEffect(() => {
+    if (!client || !onlineIds) return;
+    void modelCatalog.loadAll(onlineIds.split(",")).catch(() => {});
+  }, [client, modelCatalog, onlineIds]);
 }
 
 const Context = createContext<ReturnType<typeof useOverviewState>["overview"] | null>(null);

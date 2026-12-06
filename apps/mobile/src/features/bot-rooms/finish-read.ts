@@ -28,13 +28,13 @@ export function finishScope(kind: FinishScope, id: string) {
   return { target: { case: name[kind], value: id } };
 }
 
-export function useFinishAccess() {
+export function useFinishAccess(enabled = true) {
   const { client } = useSession();
 
   const caps = useSharedQuery(
     "GetClientCapabilities",
     (signal) => client!.api.getClientCapabilities({}, { signal }),
-    !!client,
+    !!client && enabled,
     30_000,
   );
 

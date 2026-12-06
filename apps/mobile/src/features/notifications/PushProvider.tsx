@@ -6,16 +6,21 @@ import { PushRegistration } from "./push-registration";
 const Context = createContext<PushRegistration | null>(null);
 
 export function PushProvider({ children }: { children: ReactNode }) {
-  const { active, client, session, online, epoch, pairingSignal, rememberMobilePush } = useSession();
+  const { active, client, queries, session, online, epoch, pairingSignal, rememberMobilePush } = useSession();
 
   const registration = useMemo(
     () =>
       client && session
-        ? new PushRegistration(client.api, session.deviceId, pairingSignal, session.mobilePush, (value) =>
-            rememberMobilePush(session.deviceId, value),
+        ? new PushRegistration(
+            client.api,
+            session.deviceId,
+            pairingSignal,
+            session.mobilePush,
+            (value) => rememberMobilePush(session.deviceId, value),
+            queries,
           )
         : null,
-    [client, session, pairingSignal, rememberMobilePush],
+    [client, queries, session, pairingSignal, rememberMobilePush],
   );
 
   useEffect(() => {

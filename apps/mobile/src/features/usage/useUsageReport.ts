@@ -12,7 +12,7 @@ type UsageReport =
   | (SettledUsageReport & { reload: () => void });
 
 export function useUsageReport(request: MessageInitShape<typeof ui.GetUsageStatsRequestSchema>): UsageReport {
-  const { client, epoch } = useSession();
+  const { client, queries, epoch } = useSession();
   const active = useAppActive();
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision((value) => value + 1), []);
@@ -28,7 +28,7 @@ export function useUsageReport(request: MessageInitShape<typeof ui.GetUsageStats
     if (!client || !active) return;
     const controller = new AbortController();
 
-    void requestUsageReport(client.api, request, controller.signal).then(
+    void requestUsageReport(client.api, request, controller.signal, queries).then(
       (result) => {
         if (!controller.signal.aborted) setSettled({ read, result });
       },

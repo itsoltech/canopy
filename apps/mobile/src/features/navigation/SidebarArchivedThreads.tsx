@@ -18,18 +18,87 @@ import { Button, Notice } from "../../ui/components";
 import { ListSkeleton } from "../../ui/Skeleton";
 import type { useSidebarThreads } from "./useSidebarThreads";
 
+function useArchiveRevision(
+  loaded: boolean,
+  threads: readonly ui.Thread[],
+  epoch: number,
+  linkedReads: Record<string, number>,
+  live: boolean,
+) {
+  // Status and activity of active threads leave the archive as it is: only changes that reach it fetch pages again.
+  const [archivedChanges, setArchivedChanges] = useState(0);
+  const indexed = useRef<ReadonlyMap<string, ui.Thread> | undefined>(undefined);
+  useEffect(() => {
+    if (!loaded) return;
+    const before = indexed.current;
+    indexed.current = new Map(threads.map((thread) => [thread.id, thread]));
+
+    // Initial hydration after bootstrap does not represent a live archive mutation.
+    if (before && indexChangesArchived(before, threads)) setArchivedChanges((value) => value + 1);
+  }, [loaded, threads]);
+
+  const [revision, setRevision] = useState(0);
+
+  const stateRef = useRef({
+    mounted: false,
+    sawLive: live,
+    wasLive: live,
+    linkedCount: Object.keys(linkedReads).length,
+  });
+
+  const linkedCount = Object.keys(linkedReads).length;
+
+  useEffect(() => {
+    const state = stateRef.current;
+    const reconnected = state.sawLive && live && !state.wasLive;
+
+    if (live) state.sawLive = true;
+    state.wasLive = live;
+
+    if (!state.mounted) {
+      state.mounted = true;
+      state.linkedCount = linkedCount;
+
+      return;
+    }
+
+    const linkedChanged = linkedCount !== state.linkedCount;
+    state.linkedCount = linkedCount;
+
+    if (!reconnected && !archivedChanges && !epoch && !linkedChanged) return;
+    const timer = setTimeout(() => setRevision((value) => value + 1), 150);
+
+    return () => clearTimeout(timer);
+  }, [archivedChanges, epoch, linkedCount, live]);
+
+  return revision;
+}
+
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
   const { client, archivedCache, online, epoch } = useSession();
   const device = useDevicePreferences();
   const threads = useVisibleOverviewThreads();
-  const { projects, workers, stream, linkedReads } = useOverview();
+  const { projects, workers, stream, linkedReads, loaded } = useOverview();
   const { current, activeThreadId, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
   const projectsKey = settings.projectIds.join(",");
 
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  useEffect(() => {
+    if (!query) {
+      setDebouncedQuery("");
+
+      return;
+    }
+
+    const timer = setTimeout(() => setDebouncedQuery(query), 250);
+
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const filter = useMemo(
-    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query }),
-    [projectsKey, query],
+    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query: debouncedQuery }),
+    [projectsKey, debouncedQuery],
   );
 
   const [, render] = useState(0);
@@ -37,39 +106,25 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   const pager = useMemo(
     () =>
       new ArchivedThreadsPager(
-        async (request) => {
+        async (request, signal) => {
           if (!client || !online) throw new Error("Gateway is not connected.");
 
-          const page = await client.api.listArchivedThreads(request);
+          const page = await client.api.listArchivedThreads(request, { ...(signal && { signal }) });
 
           return archivedCache?.withSavedPeers(request, page) ?? page;
         },
         () => render((revision) => revision + 1),
-        (filter) => archivedCache?.peek(filter),
-        (filter, state) => {
-          void archivedCache?.remember(filter, state)?.catch(() => {});
+        (nextFilter) => archivedCache?.peek(nextFilter),
+        (nextFilter, state) => {
+          void archivedCache?.remember(nextFilter, state)?.catch(() => {});
         },
         () => archivedCache?.revision ?? 0,
       ),
-    [client, archivedCache, online, filter],
+    [client, archivedCache, online],
   );
 
-  // Status and activity of active threads leave the archive as it is: only changes that reach it fetch pages again.
-  const [archivedChanges, setArchivedChanges] = useState(0);
-  const indexed = useRef<ReadonlyMap<string, ui.Thread>>(new Map());
-  useEffect(() => {
-    const before = indexed.current;
-    indexed.current = new Map(threads.map((thread) => [thread.id, thread]));
-
-    if (indexChangesArchived(before, threads)) setArchivedChanges((value) => value + 1);
-  }, [threads]);
-
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const timer = setTimeout(() => setRevision((value) => value + 1), 100);
-
-    return () => clearTimeout(timer);
-  }, [archivedChanges, epoch, linkedReads, stream.connection]);
+  const live = stream.connection === "live";
+  const revision = useArchiveRevision(loaded, threads, epoch, linkedReads, live);
   useEffect(() => {
     void pager.refresh(filter, expanded, String(revision));
   }, [pager, filter, expanded, revision]);
@@ -77,14 +132,14 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   const page = pager.state;
 
   useEffect(() => {
-    if (expanded || !online || !page.totalCount) return;
-    const timer = setTimeout(() => pager.prefetch(), 500);
+    if (expanded || !online || !live || !page.totalCount) return;
+    const timer = setTimeout(() => pager.prefetch(), 1500);
 
     return () => clearTimeout(timer);
-  }, [pager, expanded, online, page.totalCount, revision]);
+  }, [pager, expanded, online, live, page.totalCount, revision]);
 
   const saved = archivedCache?.peek(filter);
-  const live = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
+  const liveMap = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
   const rows = saved ?? page;
   // Live updates reach the saved rows at once and the pager only after a refetch: the count follows the rows it
   // describes, so a row and its "Archived · N" change in the same frame.
@@ -104,7 +159,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
     return grouped;
   }, [rows.sideThreads]);
 
-  const sticky = collapsedArchivedThread(current, expanded, live, settings.projectIds, query, projectName);
+  const sticky = collapsedArchivedThread(current, expanded, liveMap, settings.projectIds, query, projectName);
   const metadata = archivedCache?.metadata;
 
   const rowProjects = useMemo(

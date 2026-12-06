@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { AppState } from "react-native";
 import type { DevicePushToken } from "expo-notifications";
+import type { QueryCache } from "@canopy/domain/shared-query";
 import type { mobileClient } from "../../api/client";
 import type { MobilePushPreference } from "../../storage/session";
 import { ManagedPushAttestation, ManagedPushDeviceUnavailable, managedPushSupport } from "./managed-push-attestation";
@@ -87,6 +88,7 @@ export class PushRegistration {
     private readonly lifetime: AbortSignal,
     saved: MobilePushPreference | undefined,
     private readonly save: (value: MobilePushPreference | undefined) => Promise<void>,
+    private readonly queries?: QueryCache,
   ) {
     this.#preference = saved;
     this.#snapshot = { requested: saved === "on", canEnable: false, saving: false, phase: "checking" };
@@ -193,7 +195,13 @@ export class PushRegistration {
       return;
     }
 
-    const caps = await this.api.getClientCapabilities({}, this.#options);
+    const caps = this.queries
+      ? await this.queries.read(
+          "GetClientCapabilities",
+          (signal) => this.api.getClientCapabilities({}, { signal, timeoutMs: requestTimeout }),
+          30_000,
+        )
+      : await this.api.getClientCapabilities({}, this.#options);
 
     if (!current()) return;
     const managed = caps.managedMobilePush && !caps.mobilePush;

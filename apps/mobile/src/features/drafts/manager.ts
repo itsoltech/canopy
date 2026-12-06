@@ -4,9 +4,13 @@ import { Code, ConnectError, type Client } from "@connectrpc/connect";
 import { MobileRemoteDrafts } from "./remote";
 import { MobileComposerState } from "./store";
 
+const WATCH_RETRY_INITIAL_MS = 2_000;
+const WATCH_RETRY_MAX_MS = 30_000;
+
 export class MobileDrafts {
   readonly remote = new MobileRemoteDrafts();
   #revision = 0n;
+  #initialized = false;
   #live = new Map<string, MobileComposerState>();
   #remote = new Set<() => void>();
   subscribeRemote = (listener: () => void) => {
@@ -17,16 +21,28 @@ export class MobileDrafts {
     };
   };
   async watch(api: Client<typeof ui.GatewayService>, signal: AbortSignal) {
+    let delay = WATCH_RETRY_INITIAL_MS;
+
     while (!signal.aborted) {
       try {
         for await (const change of api.watchComposerDrafts(
-          { afterRevision: this.#revision },
+          { afterRevision: this.#revision, includeInitial: true },
           { signal, timeoutMs: 0 },
         )) {
+          delay = WATCH_RETRY_INITIAL_MS;
+          const unchanged = change.revision === this.#revision;
+          const ownEcho = this.#initialized && Boolean(change.deviceId) && change.deviceId === this.deviceId;
+          const alreadyLoaded = !this.#initialized && this.remote.peek()?.changeRevision === change.revision;
           this.#revision = change.revision;
-          this.remote.invalidate();
+          this.#initialized = true;
 
-          const page = await this.remote.load(api, this.deviceId, false, this.local.sourceDraftIds());
+          if (unchanged || ownEcho || alreadyLoaded) continue;
+          this.remote.invalidate();
+          const sourceDraftIds = this.local.sourceDraftIds();
+
+          if (!this.#remote.size && !sourceDraftIds.length) continue;
+
+          const page = await this.remote.load(api, this.deviceId, false, sourceDraftIds);
 
           for (const move of page.moves) {
             for (const entry of this.local.list())
@@ -47,11 +63,12 @@ export class MobileDrafts {
           resolve();
         };
 
-        const timer = setTimeout(done, 2000);
+        const timer = setTimeout(done, delay);
         signal.addEventListener("abort", done, { once: true });
 
         if (signal.aborted) done();
       });
+      delay = Math.min(WATCH_RETRY_MAX_MS, delay * 2);
     }
   }
   async close() {

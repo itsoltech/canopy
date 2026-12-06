@@ -10,6 +10,13 @@ import { SettingsConflict } from "../store/settings.ts";
 import { draftTargetKey, uuid, validateDraft } from "./content.ts";
 import { splitId } from "@canopy/domain/computers";
 
+export const draftClock = (sql: SqlClient.SqlClient, owner: string) =>
+  sql<{
+    revision: bigint;
+  }>`SELECT CAST(revision AS text) AS revision FROM composer_draft_clock WHERE owner_user_id=${owner}`.pipe(
+    Effect.map((rows) => BigInt(rows[0]?.revision ?? 0)),
+  );
+
 export interface DraftRow {
   owner_user_id: string;
   id: string;
@@ -62,6 +69,24 @@ function writeDraft(sql: SqlClient.SqlClient, selected: boolean, update: Stateme
   return sql`SELECT set_config('canopy.sandbox_profile_draft_write', '1', true)`.pipe(Effect.andThen(update));
 }
 
+function removeDraft(sql: SqlClient.SqlClient, owner: string, request: ui.DeleteComposerDraftRequest) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      const row = yield* lockDraft(sql, owner, request.id);
+
+      // Explicit recovery may discard an uncertain send, including its unsaved receipt.
+      const unsavedSend = row.device_id === "send-receipt" && row.sending_request_id && request.expectedRevision === 0n;
+
+      if (
+        !unsavedSend &&
+        (BigInt(row.revision) !== request.expectedRevision || (row.taken_by ?? row.device_id) !== request.deviceId)
+      )
+        return yield* Effect.fail(conflict());
+      yield* sql`DELETE FROM composer_drafts WHERE id=${request.id.toLowerCase()}`;
+    }),
+  );
+}
+
 export function composerDraftStore(sql: SqlClient.SqlClient, owner: string) {
   return {
     save: (request: ui.SaveComposerDraftRequest, remoteTitle?: string) =>
@@ -85,7 +110,7 @@ export function composerDraftStore(sql: SqlClient.SqlClient, owner: string) {
           if (row && (row.sent || row.sending_request_id || (row.taken_by ?? row.device_id) !== draft.deviceId))
             return yield* Effect.fail(conflict());
 
-          if (row?.mutation_id === request.mutationId) return decodeDraft(row);
+          if (row?.mutation_id === request.mutationId) return { draft: decodeDraft(row), clock: 0n, ownOnly: false };
 
           if (
             BigInt(row?.revision ?? 0) !== request.expectedRevision ||
@@ -144,7 +169,9 @@ export function composerDraftStore(sql: SqlClient.SqlClient, owner: string) {
           for (const file of saved.content?.attachments ?? [])
             yield* sql`INSERT INTO composer_draft_attachments VALUES(${saved.id.toLowerCase()},${file.id.toLowerCase()})`;
 
-          return saved;
+          const clock = yield* draftClock(sql, owner);
+
+          return { draft: saved, clock, ownOnly: !row?.taken_by };
         }),
       ),
     continue: (request: ui.ContinueComposerDraftRequest) =>
@@ -190,22 +217,6 @@ export function composerDraftStore(sql: SqlClient.SqlClient, owner: string) {
           return draft;
         }),
       ),
-    remove: (request: ui.DeleteComposerDraftRequest) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          const row = yield* lockDraft(sql, owner, request.id);
-
-          // Explicit recovery may discard an uncertain send, including its unsaved receipt.
-          const unsavedSend =
-            row.device_id === "send-receipt" && row.sending_request_id && request.expectedRevision === 0n;
-
-          if (
-            !unsavedSend &&
-            (BigInt(row.revision) !== request.expectedRevision || (row.taken_by ?? row.device_id) !== request.deviceId)
-          )
-            return yield* Effect.fail(conflict());
-          yield* sql`DELETE FROM composer_drafts WHERE id=${request.id.toLowerCase()}`;
-        }),
-      ),
+    remove: (request: ui.DeleteComposerDraftRequest) => removeDraft(sql, owner, request),
   };
 }

@@ -23,7 +23,7 @@ export function ThreadPullRequests({ thread, onClose }: { thread: ui.Thread; onC
 
   const read = useSharedQuery<github.ThreadPullRequestsResponse>(
     key,
-    () => client!.api.listThreadPullRequests({ threadId: thread.id, pageSize: 20, offset }),
+    (signal) => client!.api.listThreadPullRequests({ threadId: thread.id, pageSize: 20, offset }, { signal }),
     !!client,
     60_000,
   );

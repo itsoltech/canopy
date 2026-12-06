@@ -31,17 +31,20 @@ export function usePullRequestRead(id: string) {
 
   const read = useSharedQuery<github.PullRequestSnapshot>(
     key,
-    async () => {
+    async (signal) => {
       try {
-        const value = await client!.api.getPullRequest({ pullRequestId: id });
+        const value = await client!.api.getPullRequest({ pullRequestId: id }, { signal });
         setDenied(false);
         setAccessError("");
 
         return value;
       } catch (cause) {
-        setAccessError(accountAccessError(cause));
+        if (!signal.aborted) {
+          setAccessError(accountAccessError(cause));
 
-        if (deniedRead(ConnectError.from(cause).code)) setDenied(true);
+          if (deniedRead(ConnectError.from(cause).code)) setDenied(true);
+        }
+
         throw cause;
       }
     },

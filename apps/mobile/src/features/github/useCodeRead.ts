@@ -10,7 +10,7 @@ interface CodeView {
 }
 
 /** Pin every lazy patch to the selected comparison and discard obsolete responses. */
-export function useCodeRead(snapshot: github.PullRequestSnapshot) {
+export function useCodeRead(snapshot: github.PullRequestSnapshot, active = true) {
   const { client, queries } = useSession();
   const id = snapshot.summary?.ref?.id ?? "";
   const headSha = snapshot.summary?.headSha ?? "";
@@ -31,25 +31,31 @@ export function useCodeRead(snapshot: github.PullRequestSnapshot) {
 
   const pages = usePages(
     useCallback(
-      (cursor: string, refresh: boolean) =>
-        client!.api.listPullRequestFiles({ pullRequestId: id, cursor, refresh, headSha, baseSha, commitSha }),
+      (cursor: string, refresh: boolean, signal?: AbortSignal) =>
+        client!.api.listPullRequestFiles(
+          { pullRequestId: id, cursor, refresh, headSha, baseSha, commitSha },
+          { ...(signal && { signal }) },
+        ),
       [client, id, headSha, baseSha, commitSha],
     ),
     id,
     "",
     true,
     `files:${snapshot.accountId}:${snapshot.accessRevision}:${headSha}:${baseSha}:${commitSha}`,
+    active,
   );
 
   const commits = usePages(
     useCallback(
-      (cursor: string, refresh: boolean) => client!.api.listPullRequestCommits({ pullRequestId: id, cursor, refresh }),
+      (cursor: string, refresh: boolean, signal?: AbortSignal) =>
+        client!.api.listPullRequestCommits({ pullRequestId: id, cursor, refresh }, { ...(signal && { signal }) }),
       [client, id],
     ),
     id,
     "",
     false,
     `commits:${snapshot.accountId}:${snapshot.accessRevision}:${headSha}`,
+    active,
   );
 
   const currentPage = pages.current;

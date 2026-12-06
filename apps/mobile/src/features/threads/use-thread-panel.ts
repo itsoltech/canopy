@@ -9,8 +9,9 @@ export function useThreadPanel(threadId: string, enabled: boolean) {
   const active = useAppActive();
   const watching = enabled && !!client && online && active;
   const key = `GetThreadPanel:${threadId}`;
-  const read = useSharedQuery(key, () => client!.api.getThreadPanel({ threadId }), watching, 5000);
-  useQueryRefresh(key, 5000, watching);
+  // OverviewInvalidation refreshes GetThreadPanel on computer, worker, schedule, connector and environment events.
+  const read = useSharedQuery(key, (signal) => client!.api.getThreadPanel({ threadId }, { signal }), watching, 30_000);
+  useQueryRefresh(key, 30_000, watching);
 
   return {
     ...read,
