@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-06, kod źródłowy). Po zmianie palety w **Settings → Appearance**
+obszar wokół obrysu Activity notch pozostaje przezroczysty. [Activity notch](#activity-notch)
+
 Status (2026-12-06, kod źródłowy). Po wybraniu **Run** własny HTML agenta
 działa bezpośrednio w karcie rozmowy. Chromium obsługuje rysowanie,
 zaznaczanie tekstu i wejście użytkownika. [Izolacja podglądu i DNS](agent-visuals.md#desktop-osobna-sesja)
