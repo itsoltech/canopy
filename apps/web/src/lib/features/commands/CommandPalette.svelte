@@ -9,6 +9,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { matchesHotkey } from "#lib/shared/ui/hotkeys.ts";
   import { keybindings } from "./keybindings.svelte.ts";
+  import { shortcutHeld } from "./view-commands.ts";
   import { exitDuration, pageIn } from "#lib/shared/ui/motion.ts";
   import type { PaletteState } from "./commands.svelte.ts";
   import CommandCrumb from "./CommandCrumb.svelte";
@@ -280,7 +281,7 @@
     if (palette.open || document.querySelector("dialog:modal")) return;
     const command = registry.bindings().find((c) => c.hotkeys?.some((k) => matchesHotkey(event, k)));
 
-    if (!command || command.disabled) return;
+    if (!command || command.disabled || shortcutHeld(command)) return;
 
     if (isEditable(event.target) && !command.hotkeys?.some((k) => matchesHotkey(event, k) && hasModifier(k))) return;
     event.preventDefault();

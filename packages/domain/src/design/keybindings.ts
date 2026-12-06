@@ -1,4 +1,4 @@
-export type BindingContext = "global" | "thread" | "composer" | "selection" | "models" | "workspace" | "file";
+export type BindingContext = "global" | "views" | "thread" | "composer" | "selection" | "models" | "workspace" | "file";
 
 export type BindingGroup = "Navigation" | "Threads" | "Composer" | "Messages" | "Models" | "Appearance" | "Settings";
 
@@ -27,8 +27,22 @@ export const bindingCatalogue: readonly BindingDefinition[] = [
   define("new-thread", "Create thread in current project", "Threads", "global", "Outside modal dialogs", [
     "Mod+Shift+O",
   ]),
-  define("toggle-sidebar", "Toggle sidebar", "Navigation", "global", "Outside modal dialogs", ["Mod+B"]),
+  define("toggle-sidebar", "Toggle sidebar", "Navigation", "global", "Outside modal dialogs and open menus", ["Mod+B"]),
   define("open-settings", "Open settings", "Navigation", "global", "Outside modal dialogs"),
+  ...(
+    [
+      ["threads", "Threads"],
+      ["bots", "Bots"],
+      ["connectors", "Connectors"],
+      ["issues", "Issues"],
+      ["pull-requests", "Pull requests"],
+      ["projects", "Projects"],
+    ] as const
+  ).map(([id, label], i) =>
+    define(`view:${id}`, `Go to ${label}`, "Navigation", "views", "Outside modal dialogs and open menus", [
+      `Mod+${i + 1}`,
+    ]),
+  ),
   define(
     "workspace:next",
     "Switch to next tab",
@@ -111,7 +125,10 @@ export const bindingCatalogue: readonly BindingDefinition[] = [
   ),
 ];
 
-/** Hide shortcuts for views and controls that belong to Threads. */
+/**
+ * Hide shortcuts for views and controls that belong to Threads. The view shortcuts stay: a turned-off module keeps
+ * its place in the navigation rail and leads to the setting that turns it back on.
+ */
 export function bindingEnabled(definition: BindingDefinition, modules: readonly string[]): boolean {
   if (modules.includes("threads")) return true;
 
@@ -124,8 +141,11 @@ export function bindingEnabled(definition: BindingDefinition, modules: readonly 
   );
 }
 
+/** View shortcuts act like global ones, except inside the model picker, which handles its own number keys first. */
 export function contextsOverlap(a: BindingContext, b: BindingContext): boolean {
   if (a === b || a === "global" || b === "global") return true;
+
+  if (a === "views" || b === "views") return a !== "models" && b !== "models";
 
   if (
     (a === "workspace" && (b === "file" || b === "composer")) ||

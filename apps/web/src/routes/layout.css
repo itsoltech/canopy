@@ -73,11 +73,11 @@ html[data-canopy-platform][data-window-fullscreen] {
 html[data-canopy-platform] :is([data-window-drag], [data-window-titlebar]) {
   min-height: var(--window-titlebar-height);
 }
-html[data-canopy-platform="darwin"] .canopy-sidebar-header {
-  padding-left: calc(var(--window-controls-inset) + 8px);
-}
+/* The navigation rail (`--rail-width`, 0 in the drawer) takes the first part of the clearance under the window
+ * controls; the column beside it keeps the rest, never less than 8px. */
+html[data-canopy-platform="darwin"] .canopy-sidebar-header,
 html[data-canopy-platform="darwin"] [data-sidebar="hidden"] [data-window-titlebar]:not([data-window-offset] *) {
-  padding-left: calc(var(--window-controls-inset) + 8px);
+  padding-left: calc(max(0px, var(--window-controls-inset) - var(--rail-width, 0px)) + 8px);
 }
 /* A toggled sidebar column eases its width (motion.css `t-sidebar`): the header's clearance eases on the same
  * duration and curve, so the header's left edge moves smoothly between the column edge and the clearance and
@@ -385,7 +385,7 @@ html[data-motion="off"] ::backdrop {
   max-width: var(--chat-span);
   margin-left: clamp(
     0px,
-    50vw - var(--chat-span) / 2 - var(--sidebar-extent) - var(--chat-area-start, 0px),
+    50vw - var(--chat-span) / 2 - var(--rail-width, 0px) - var(--sidebar-extent) - var(--chat-area-start, 0px),
     var(--chat-room) - var(--chat-span)
   );
 }

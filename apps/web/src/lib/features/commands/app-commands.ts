@@ -3,6 +3,7 @@ import type { OverviewState } from "#lib/features/overview/overview-state.svelte
 import { webSettingsSections } from "#lib/features/settings/sections.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
 import { SIDEBAR_HOTKEY, type SidebarLayout } from "#lib/features/navigation/sidebar-layout.svelte.ts";
+import type { ShellView } from "#lib/features/navigation/shell-view.svelte.ts";
 import { defaultProject } from "#lib/features/projects/placement.ts";
 import { activityOf, byActivity } from "#lib/features/threads/activity.ts";
 import { threadAcpAgent } from "@canopy/domain/provider-instances";
@@ -14,6 +15,7 @@ import { threadActions } from "#lib/features/threads/thread-actions.ts";
 import type { ThreadActions } from "#lib/features/threads/thread-actions.svelte.ts";
 import { awayReason } from "#lib/features/computers/computers.ts";
 import { appearanceCommands } from "./appearance-commands.ts";
+import { viewCommands } from "./view-commands.ts";
 import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import type { AddProjectState } from "#lib/features/projects/add/add-project.svelte.ts";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
@@ -26,6 +28,7 @@ export interface AppCommandContext {
   readonly overview: OverviewState;
   readonly settings: SettingsState;
   readonly sidebar: SidebarLayout;
+  readonly shellView: ShellView;
   readonly threadActions: ThreadActions;
   readonly addProject: AddProjectState;
   /** Opens the navigation drawer (narrow screens, where the sidebar is not shown). */
@@ -128,8 +131,11 @@ function appActions(context: AppCommandContext): Command[] {
       keywords: "navigation collapse expand hide show",
       hotkey: SIDEBAR_HOTKEY,
       rank: 10,
-      // The desktop sidebar from lg; below it the navigation is a drawer.
-      run: () => (matchMedia("(min-width: 64rem)").matches ? context.sidebar.toggle() : context.openMenu()),
+      // The desktop sidebar from lg, where views without one have nothing to toggle; below it the navigation is a drawer.
+      run: () => {
+        if (!matchMedia("(min-width: 64rem)").matches) context.openMenu();
+        else if (context.shellView.hasSidebar) context.sidebar.toggle();
+      },
     },
     ...appearanceCommands(context.settings),
     {
@@ -265,6 +271,7 @@ export function appCommands(context: AppCommandContext): CommandSource {
 
     return [
       ...appActions(context),
+      ...viewCommands(settings),
       ...(settings.moduleEnabled("threads") ? threadModuleCommands(context) : []),
       ...sections,
     ];

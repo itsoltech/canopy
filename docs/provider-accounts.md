@@ -1,10 +1,13 @@
 # Status kont dostawców
 
-Aktualizacja (2026-12-06, kod źródłowy). Zakładka **Settings → Providers → Limits**
-w web, desktop i mobile pozwala ukrywać wybrane okna limitów z podglądu **Provider limits**
-oraz wybierać, który limit zasila pasek danego dostawcy w stopce sidebara (domyślny,
-najniższy z widocznych, wskazany limit lub ukryty). Ustawienie zapisuje się w `UserSettings`
-gatewaya (`provider_limits`) i synchronizuje między połączonymi komputerami.
+Aktualizacja (2026-12-07, kod źródłowy). W web i desktopie kompaktowy wskaźnik
+**Provider limits** jest na dole szyny nawigacji (`1,5 rem` / `24 px` w kwadratowym
+przycisku z popoverem otwieranym w prawo), a na mobile pozostaje w stopce sidebara.
+Zakładka **Settings → Providers → Limits** w web, desktop i mobile pozwala ukrywać
+wybrane okna limitów z podglądu **Provider limits** oraz wybierać, który limit zasila
+pasek danego dostawcy w tym wskaźniku (domyślny, najniższy z widocznych, wskazany limit
+lub ukryty). Ustawienie zapisuje się w `UserSettings` gatewaya (`provider_limits`)
+i synchronizuje między połączonymi komputerami.
 
 Aktualizacja (2026-12-03, kod źródłowy). W web i desktopie ostrzeżenie o limicie
 jest wierszem wspólnego panelu kolejki i subagentów nad edytorem wątku, również po
@@ -388,14 +391,16 @@ potwierdzenie dostępnego limitu w tym samym oknie. Termin nowego okna może
 pozostać taki sam. Raporty trafiają do Canopy podczas zwykłych odczytów lub
 po użyciu **Refresh** w ustawieniach dostawcy. [Wznowienie kolejki](threads.md#wznowienie-po-resecie-limitu)
 
-Dolny pasek sidebara web/desktop i mobile rezerwuje stały slot na kompaktowy
-wskaźnik użycia. W web/desktop paski mają szerokość 2,5 rem (40 px przy domyślnej
-skali), a przycisk i rezerwowany slot mieszczą je z poziomym paddingiem bez zmiany
-wysokości. Wskaźnik w stopce pokazuje dla każdego dostawcy pozostałą część najdłuższego
+Dolna sekcja szyny nawigacji w web/desktop oraz stopka sidebara w mobile rezerwują
+stały slot na kompaktowy wskaźnik użycia. W web/desktop wskaźnik zajmuje kwadratowy
+slot narzędzia w szynie nawigacji (`size-9 sm:size-8`) i wyświetla paski o szerokości
+1,5 rem (24 px przy domyślnej skali) bez zmiany wysokości ani położenia sąsiednich
+ikon, a podgląd **Provider limits** otwiera się jako popover w prawo od szyny.
+Kompaktowy wskaźnik pokazuje dla każdego dostawcy pozostałą część najdłuższego
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
 Dostępność kredytów sama nie oznacza ich używania.
-W stopce Antigravity pokazuje pulę z najniższym pozostałym procentem.
+Dla Antigravity wskaźnik pokazuje pulę z najniższym pozostałym procentem.
 W podglądzie **Provider limits** każda aktywna pula procentowa Antigravity ma
 własny pasek. Dla tej samej puli na kilku workerach podgląd pokazuje najniższy
 odczyt z terminem resetu. `agy usage --json` nie podaje tożsamości konta,
@@ -405,7 +410,7 @@ statusie instancji.
 W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
 Podgląd Claude pokazuje także dostępne okna modelowe. Gdy raport zawiera tylko
-odczyty modelowe, wskaźnik w stopce pokazuje limit z najmniejszym pozostałym zapasem.
+odczyty modelowe, kompaktowy wskaźnik pokazuje limit z najmniejszym pozostałym zapasem.
 Dla kont proxy wynik uwzględnia jednostki planów; po zestawieniu go z odczytami
 instancji bezpośrednich dla danego okna zostaje niższa wartość.
 Podział paska jest taki sam dla wszystkich okien dostawcy. Szerokość segmentu wynika
@@ -423,7 +428,7 @@ Ukośne kreski oznaczają plan bez limitu 5 h (**No limit**), przerywany obrys o
 brak aktualnego odczytu (**No reading**), a pusty jednolity tor i **0%** — wyczerpany limit.
 Wiersz 5 h pojawia się, gdy przynajmniej jedno konto dostawcy ma aktualny odczyt 5 h
 lub potwierdzony plan z takim limitem. Wtedy obejmuje także pozostałe konta tego dostawcy.
-Kliknięcie paska w stopce otwiera Settings → Providers, gdzie sekcja **Proxy limits** pokazuje odczyty
+Kliknięcie kompaktowego wskaźnika otwiera Settings → Providers, gdzie sekcja **Proxy limits** pokazuje odczyty
 poszczególnych kont używanych proxy. Limity bezpośrednie są w statusie instancji
 ([proxies.md](proxies.md#konta-upstream-management-api-cliproxyapi)). Dostawca bez odczytu
 nie ma wiersza. Brak danych ukrywa przycisk, zachowując miejsce. Minione okna nie podnoszą
@@ -436,12 +441,12 @@ Zmiana mobile obejmuje tylko JS, bez zależności i konfiguracji natywnej.
 Właściciel może dostosować wyświetlanie w **Settings → Providers → Limits** (także przez skrót
 **Configure limits** w nagłówku podglądu **Provider limits**). Wszystkie raportowane limity są
 domyślnie widoczne (model opt-out); ukrycie limitu usuwa go z podglądu oraz wyklucza z domyślnego
-i najniższego wskaźnika w stopce (w tym z koloru ostrzegawczego i alarmowego). Dla każdego
-dostawcy można osobno wybrać pasek w stopce: domyślny (**Default**, u Antigravity równy
-**Lowest visible**), **Lowest visible**, konkretny limit (wtedy szerokość i kolor wynikają wyłącznie
-z aktualnego odczytu tego limitu) albo **Hidden** (dostawca znika z pasków w stopce, lecz zostaje
-w podglądzie). Gdy wszystkie paski w stopce są ukryte, ale podgląd zawiera widoczne limity, przycisk
-zachowuje neutralną ikonę. Zapamiętane nazwy dynamicznych pul (np. Antigravity) pozwalają zarządzać
+i najniższego wskaźnika w szynie nawigacji (i stopce sidebara na mobile, w tym z koloru
+ostrzegawczego i alarmowego). Dla każdego dostawcy można osobno wybrać wyświetlany pasek:
+domyślny (**Default**, u Antigravity równy **Lowest visible**), **Lowest visible**, konkretny
+limit (wtedy szerokość i kolor wynikają wyłącznie z aktualnego odczytu tego limitu) albo
+**Hidden** (dostawca znika z kompaktowych pasków, lecz zostaje w podglądzie). Gdy wszystkie paski
+są ukryte, ale podgląd zawiera widoczne limity, przycisk zachowuje neutralną ikonę. Zapamiętane nazwy dynamicznych pul (np. Antigravity) pozwalają zarządzać
 ukrytymi regułami także wtedy, gdy dana pula chwilowo nie jest raportowana. Konfiguracja należy do
 ustawień konta (`UserSettings.provider_limits`) i synchronizuje się między urządzeniami oraz
 połączonymi komputerami.

@@ -459,9 +459,19 @@ Natywne nagłówki i karty mają minimum 48 dp dla dotyku. W lokalnym wariancie 
 wiersz mieści tytuł, status oraz oznaczenia po prawej bez dodatkowej pustej linii.
 Szczegóły: [mobile.md](mobile.md).
 
-## Praca w zakładkach Threads i Bots
+## Praca w widokach Threads i Bots
 
-Przełącznik **Threads | Bots** nad listą pokazuje przy etykiecie spinner
+Status (2026-12-06, kod źródłowy, web i desktop). Szyna nawigacji zastąpiła przełącznik.
+Ikona widoku Threads i Bots ma w rogu kropkę: bursztynową, gdy coś wymaga użytkownika
+(w Threads wątki czekające na decyzję, poza uśpionymi; w Bots oczekująca zgoda),
+fioletową dla nieprzeczytanych wiadomości botów i pulsującą błękitną, gdy coś pracuje.
+Bots pokazuje najpierw nieprzeczytane, potem zgodę, potem pracę; Threads najpierw
+oczekujące wątki, potem pracę. Liczby są w dostępnej nazwie („Threads, 2 threads working”).
+Wyłączony moduł zostawia ikonę w szynie, przygaszoną, z odnośnikiem do Settings → General.
+Liczenie pracy jest takie samo jak niżej. Web i desktop nie mają przełącznika, spinnera
+ani liczby przy etykiecie; poniższy opis dotyczy aplikacji mobilnej.
+
+W aplikacji mobilnej przełącznik **Threads | Bots** nad listą pokazuje przy etykiecie spinner
 i liczbę elementów, które w tej chwili pracują. Oznaczenie jest widoczne na obu zakładkach,
 także na otwartej, i znika, gdy nic nie pracuje. Threads liczy drzewa wątków, w których
 trwa lub startuje tura wątku głównego albo bocznego (także subagenta); drzewo liczy się raz,
@@ -473,9 +483,8 @@ wykonaniem (`Bot.executing`); oczekująca zgoda wstrzymuje je tak samo jak w wie
 Spinner i liczba stoją przed etykietą, w kolorze pracy z wierszy wątków. Za etykietą
 nieaktywnej zakładki pojawia się liczba nieprzeczytanych wiadomości botów lub bursztynowa
 kropka „wymaga Ciebie”. Niezobaczone wyniki są oznaczone przy wątkach na liście. Żadne
-oznaczenie nie przesuwa etykiety. W sidebarze węższym niż 17 rem w web/desktop lub
-272 dp w aplikacji mobilnej zostaje sam spinner. Liczba pozostaje w tekście dla
-czytnika ekranu („Threads, 2 working”) oraz w podpowiedzi web/desktop.
+oznaczenie nie przesuwa etykiety. W sidebarze węższym niż 272 dp zostaje sam spinner.
+Liczba pozostaje w tekście dla czytnika ekranu („Threads, 2 working”).
 Oznaczenie pojawia się i znika animacją pop, z samą zmianą krycia przy ograniczonym ruchu.
 
 ## Usypianie

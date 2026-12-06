@@ -12,8 +12,14 @@
   import CompactUpdates from "#lib/features/workers/CompactUpdates.svelte";
   import { updatesHeadline } from "#lib/features/workers/updates-headline.ts";
   import type { FooterPopover } from "#lib/features/navigation/footer-popovers.svelte.ts";
+  import type { Placement } from "#lib/shared/ui/floating.ts";
 
-  let { panel, class: className }: { panel: FooterPopover; class?: ClassValue } = $props();
+  let {
+    panel,
+    placement,
+    class: className,
+  }: { panel: FooterPopover; placement?: Placement; class?: ClassValue } = $props();
+
   const updates = new DesktopUpdatesState();
   const center = updateCenter;
   const overview = useOverview();
@@ -70,6 +76,7 @@
   {panel}
   label="Updates"
   class={className}
+  {placement}
   scrollable={false}
   panelClass="w-[min(22rem,calc(100vw-1rem))]"
 >

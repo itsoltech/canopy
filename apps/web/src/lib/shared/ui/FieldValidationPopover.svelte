@@ -60,6 +60,7 @@
   role="none"
   placement="bottom-start"
   focusOnOpen={false}
+  passive
   onHoverExit={() => {
     if (!focused) open = false;
   }}

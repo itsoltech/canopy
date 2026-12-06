@@ -69,6 +69,7 @@
     scrollable = true,
     focusOnOpen = true,
     morph = true,
+    passive = false,
     initialFocus,
     triggerKeydown,
     panelKeydown,
@@ -99,6 +100,11 @@
     focusOnOpen?: boolean;
     /** Morph the trigger into the panel when a press opens it (popover-morph.ts); false for hover-only surfaces. */
     morph?: boolean;
+    /**
+     * The panel only shows information (a validation message): app shortcuts keep working while it is open. Any
+     * other open panel (a menu, a picker, suggestions while typing) holds the shortcuts that change the view.
+     */
+    passive?: boolean;
     /** Custom first focus (menus focus their first item); return false to fall back to the default. */
     initialFocus?: ((panel: HTMLElement) => boolean | void) | undefined;
     /** Extra key handling on the trigger (menus open on ArrowDown). */
@@ -363,6 +369,7 @@
     tabindex="-1"
     data-sheet={narrow || undefined}
     data-menu-panel={role === "menu" || undefined}
+    data-popover-panel={passive ? "passive" : "active"}
     inert={closing || undefined}
     style:max-height={!narrow ? maxHeight : undefined}
     {onkeydown}

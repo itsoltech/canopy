@@ -177,7 +177,7 @@ Klienci ignorują odczyt rozpoczęty przed nowszą akcją, aby stary cache nie
 przywracał odrzuconego błędu.
 Zmiana telefonu dotyczy wyłącznie JS/TS i nie wymaga nowego runtime ani builda EAS.
 
-W web i Electronie ikona Updates w stopce wskazuje dostępność, postęp pobierania,
+W web i Electronie ikona Updates na dole szyny nawigacji wskazuje dostępność, postęp pobierania,
 gotowość do restartu lub błąd. Kliknięcie otwiera Status w **App updates**, a najechanie
 myszą w szerszym oknie otwiera popover. W nagłówku **Check now** sprawdza te same instalacje co przycisk
 w ustawieniach, także samą aplikację przy niezgodnym gatewayu. Przewijana lista
@@ -189,9 +189,9 @@ można rozwinąć pod listą instalacji. Stopka popovera udostępnia
 **Update all**, **Retry failed** albo **Restart to update** dla pobranej lokalnej
 aplikacji. Akcje korzystają z tych samych warunków i potwierdzeń co ustawienia.
 **What's new** pokazuje nieobejrzane notatki.
-Pozostałe panele stopki (Usage, Workers i Provider limits) współdzielą z popoverem
+Pozostałe panele narzędzi szyny (Usage, Workers i Provider limits) współdzielą z popoverem
 obsługę najechania i zamknięcia. Przy otwartym podglądzie Usage lub App updates
-ikona w stopce ukrywa własny tooltip.
+ikona w szynie ukrywa własny tooltip.
 
 Telefon, web i zdalny tryb Electron pokazują nazwę podłączonego komputera oraz te same
 akcje i stany aplikacji co dla partnerów. `UpdatesSnapshot.app_update_supported`

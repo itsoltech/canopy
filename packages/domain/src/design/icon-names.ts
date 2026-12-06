@@ -57,6 +57,7 @@ export type IconName =
   | "pause"
   | "play"
   | "flag"
+  | "circle-dot"
   | "bell"
   | "clock"
   | "signal"

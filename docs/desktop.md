@@ -1445,11 +1445,16 @@ traci kliknięcia. Zasady:
 
 - **Jeden pasek tytułu na stan okna**, oznaczony `data-window-drag`; przeciąga tylko
   jego własny prostokąt. Drzewo zajmuje osobną warstwę tła od góry sidebara do końca wyszukiwarki.
-  - Sidebar widoczny: nagłówek sidebara (`pl` 88 px pod światła) zawiera ikonę i nazwę Canopy.
-  - Sidebar zwinięty lub okno węższe niż `lg`: górny pasek strony
+  - Szyna nawigacji (48 px, od `lg`) ma u góry pas `data-window-drag` wysokości 48 px
+    pod światłami. Elementy na prawo od szyny odejmują jej szerokość od wcięcia:
+    `max(0, inset − szerokość szyny) + 8 px`.
+  - Sidebar widoczny: nagłówek sidebara zawiera ikonę i nazwę Canopy z wcięciem jak wyżej.
+  - Sidebar zwinięty, widok bez sidebara (Connectors, Issues, Pull requests, Projects)
+    lub okno węższe niż `lg`: górny pasek strony
     (`data-window-titlebar`: `TopBar`, `ConversationHeader`) staje się paskiem tytułu
-    i dostaje 80 px z lewej (ikona wyrównana z logo). Stan niesie `data-sidebar` na
-    shellu; wcięcie animuje się razem z kolumną (`motion.css`).
+    i dostaje to samo wcięcie (poniżej `lg` szyny nie ma, więc całe). Stan niesie
+    `data-sidebar` na shellu; wcięcie animuje się razem z kolumną (`motion.css`).
+    W szufladzie nawigacji szyna stoi obok sidebara i nagłówek odejmuje jej szerokość.
   - Settings: wiersz breadcrumb i przycisku zamknięcia; cały dialog leży poniżej
     świateł, bez dodatkowego pustego paska nad wyszukiwarką. Ekran `/desktop`:
     stały pasek 48 px u góry.
@@ -1638,7 +1643,7 @@ zachowuje zrzuty. Smoke Linux nie potwierdza natywnego menu ani adaptera macOS.
 
 ## Automatyczne aktualizacje desktopu
 
-Najechanie na wskaźnik aktualizacji w stopce paska bocznego otwiera popover. **Check now** sprawdza aktualizacje Canopy, a stopka udostępnia **Update Canopy**, **Retry failed** albo **Restart to update** zależnie od stanu. Podczas pobierania wiersz uruchomionej aplikacji pokazuje wersję i postęp. Kliknięcie wskaźnika lub odnośnika **View details** otwiera **App updates → Status**.
+Najechanie na wskaźnik aktualizacji w szynie nawigacji otwiera popover obok szyny. **Check now** sprawdza aktualizacje Canopy, a stopka udostępnia **Update Canopy**, **Retry failed** albo **Restart to update** zależnie od stanu. Podczas pobierania wiersz uruchomionej aplikacji pokazuje wersję i postęp. Kliknięcie wskaźnika lub odnośnika **View details** otwiera **App updates → Status**.
 
 Sekcja **Agent CLIs** pokazuje nazwę profilu, workera, metodę instalacji i dostępne wersje. **Update all CLIs** dotyczy dostępnych aktualizacji CLI z tej listy. Każde żądanie ACP jest przypisane do źródła zgłoszonego przez konkretny profil na jednym workerze. Szczegóły instalatora i harmonogram są dostępne w **Settings → Workers → Agent CLIs**.
 Animacja sprawdzania uwzględnia systemową preferencję ograniczonego ruchu.
