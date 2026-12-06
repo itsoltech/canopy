@@ -61,7 +61,13 @@
     {/if}
   </div>
   {#if diff && shown}
-    <Diff data-quote-kind="diff" {diff} label="Diff of {path}" lang={languageOfPath(movePath || path)} />
+    <Diff
+      data-quote-kind="diff"
+      {diff}
+      label="Diff of {path}"
+      lang={languageOfPath(movePath || path)}
+      toolbar={false}
+    />
   {:else if diffBlob && shown}
     <FileAvailability entityId={directory.currentId} name="Diff ({formatBytes(diffBlob.sizeBytes)})">
       <p class="text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">

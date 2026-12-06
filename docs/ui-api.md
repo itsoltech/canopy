@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
+wyświetlają diff bez paska narzędzi, zgodnie z układem ustawionym w Settings.
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie ostrzeżenie o utracie połączenia z gatewayem zajmuje osobny wiersz pod nagłówkiem wątku, rozmowy z botem, wymiany botów i grupy botów.
 
 Status (2026-12-06, kod źródłowy). Właściciel może w konfiguracji bota przyznać uprawnienia prywatnego czatu również rozmówcom z komunikatorów i innym botom. [Uprawnienia bota](bots.md#uprawnienia-bota-w-różnych-turach)
@@ -4111,7 +4114,8 @@ monospace jest niezależny; terminal zachowuje wysokość wiersza zgodną z wirt
 Podglądy używają Markdown, Diff i Terminal z wątków. LaTeX renderuje KaTeX z
 `trust: false`, ścisłą walidacją oraz limitami rozwinięć/rozmiaru; nie wykonuje HTML
 wiadomości. Wyłączenie przywraca źródło. Preferencje diffów obejmują rzeczywiste
-FileDiffEntry i bloki diff; układ na toolbarze zapisuje tę samą wartość co Diffs.
+FileDiffEntry i bloki diff. Pasek podglądu w Appearance → Typography zapisuje tę samą
+wartość układu co Diffs → Diff viewer.
 Ukrywanie whitespace pomija wyłącznie całe równoważne ciągi zastąpień; zachowuje
 zmiany mieszające whitespace z treścią. Kopiowanie nadal używa oryginalnego źródła.
 
