@@ -1,3 +1,4 @@
+import { RoomFinishPolicy } from "../bot-rooms/RoomFinishPolicy";
 import { Text, View } from "react-native";
 import { useState } from "react";
 import type { bots } from "@canopy/contracts";
@@ -16,6 +17,20 @@ import { BotAvatar } from "./BotAvatar";
 import { BotSchedules } from "./BotSchedules";
 import { BotWaitingCards } from "./BotWaitingCards";
 
+interface BotDetailProps {
+  bot: bots.Bot | undefined;
+  conversation?: bots.BotConversation;
+  mascotState: MascotState;
+  delegatedThreads: bots.Bot["delegatedThreads"];
+  visible: boolean;
+  onClose: () => void;
+  selectedRule?: string;
+  readOnly?: boolean;
+  onFinding?: (id: string) => void;
+  onReveal?: (approvalId: string) => void;
+  onLearn?: (() => void) | undefined;
+}
+
 export function BotDetailsPanel({
   bot,
   conversation,
@@ -26,19 +41,9 @@ export function BotDetailsPanel({
   selectedRule = "",
   readOnly = true,
   onReveal,
+  onFinding,
   onLearn,
-}: {
-  bot: bots.Bot | undefined;
-  conversation?: bots.BotConversation;
-  mascotState: MascotState;
-  delegatedThreads: bots.Bot["delegatedThreads"];
-  visible: boolean;
-  onClose: () => void;
-  selectedRule?: string;
-  readOnly?: boolean;
-  onReveal?: (approvalId: string) => void;
-  onLearn?: (() => void) | undefined;
-}) {
+}: BotDetailProps) {
   const c = useColors();
   const { threadsEnabled } = useAppearance();
   const settingsBot = conversation?.bot;
@@ -119,6 +124,9 @@ export function BotDetailsPanel({
                   />
                 )}
             </SettingsGroup>
+            {visible && !readOnly && !bot.archived && !bot.nodeId && (
+              <RoomFinishPolicy kind="bot" id={bot.id} onJump={onFinding} />
+            )}
             {threadsEnabled && <DelegatedThreadCounts counts={delegatedThreads} />}
             {conversation && <BotSchedules conversation={conversation} readOnly={readOnly} />}
           </>

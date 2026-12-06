@@ -1,0 +1,80 @@
+import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import { memberLabel } from "./room-members.ts";
+
+export interface RoomRouting {
+  readonly mode: string;
+  readonly lead: string;
+  readonly selected: readonly string[];
+  readonly minutes: number;
+  readonly mentions: readonly Mention[];
+}
+
+export function initialRoomRecipients(room: ui.BotRoom) {
+  return room.members.length <= 4 ? room.members.map((m) => m.botId) : room.leadBotId ? [room.leadBotId] : [];
+}
+
+export function roomNeedsLead(mode: string) {
+  return mode === "synthesis" || mode === "consultation";
+}
+
+export function roomRecipients(room: ui.BotRoom, draft: RoomRouting) {
+  if (draft.mode === "note") return [];
+
+  if (draft.mode === "opinions") {
+    const mentioned = new Set(draft.mentions.filter((m) => m.kind === MentionKind.BOT).map((m) => m.name));
+
+    return room.members.filter((m) => !mentioned.size || mentioned.has(m.botId)).map((m) => m.botId);
+  }
+
+  return draft.selected.filter((id) => draft.mode !== "consultation" || id !== draft.lead);
+}
+
+export function roomRoutingIssue(room: ui.BotRoom, draft: RoomRouting) {
+  if (draft.mode === "note") return "";
+
+  if (!Number.isInteger(draft.minutes) || draft.minutes < 1 || draft.minutes > 1440)
+    return "Choose a collection time between 1 minute and 24 hours.";
+
+  if (roomNeedsLead(draft.mode)) {
+    if (!room.members.some((m) => m.botId === draft.lead)) return "Choose a lead.";
+
+    if (draft.selected.some((id) => !room.members.some((m) => m.botId === id)))
+      return "Review the selected room members.";
+  }
+
+  if (draft.mode === "opinions") {
+    if (!room.members.length) return "Add a room member or post a note.";
+
+    const missing = draft.mentions.find(
+      (m) => m.kind === MentionKind.BOT && !room.members.some((member) => member.botId === m.name),
+    );
+
+    if (missing) return `@${missing.label} is no longer in this room. Remove the mention and choose who should reply.`;
+  }
+
+  if (draft.mode !== "consultation" && !roomRecipients(room, draft).length) return "Choose recipients.";
+
+  if (roomRecipients(room, draft).length > (draft.mode === "opinions" ? 32 : 4)) return "Too many recipients.";
+
+  return "";
+}
+
+export function roomResponseLabel(room: ui.BotRoom, draft: RoomRouting) {
+  if (draft.mode === "note") return "Note · No reply";
+
+  const recipients = roomRecipients(room, draft);
+
+  const names = room.members
+    .filter((m) => recipients.includes(m.botId))
+    .map((m) => memberLabel(m, room.members))
+    .join(", ");
+
+  const lead = room.members.find((m) => m.botId === draft.lead);
+  const leadName = lead ? memberLabel(lead, room.members) : "Choose a lead";
+
+  if (draft.mode === "consultation") return `Lead: ${leadName}${names ? " · May consult " + names : ""}`;
+
+  const to = names ? "To: " + names : "Choose recipients";
+
+  return draft.mode === "synthesis" ? `${to} · Synthesis: ${leadName}` : to;
+}

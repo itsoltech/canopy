@@ -1,0 +1,42 @@
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import type { ui } from "@canopy/contracts";
+import { FinishFinding } from "./FinishFinding";
+import { useFinishAccess, useFinishFindings } from "./finish-read";
+
+const Context = createContext<readonly ui.BotFinishFinding[]>([]);
+
+export function ThreadFinishFindings({
+  thread,
+  children,
+  live,
+}: {
+  thread: ui.Thread | undefined;
+  children: ReactNode;
+  live: boolean;
+}) {
+  const access = useFinishAccess();
+
+  const result = useFinishFindings(
+    "project",
+    thread?.projectId ?? "",
+    access.findings && live && !thread?.nodeId && !thread?.archivedAt,
+  );
+
+  const items = useMemo(() => result.items.filter((f) => f.actorId === thread?.id), [result.items, thread?.id]);
+
+  return <Context.Provider value={items}>{children}</Context.Provider>;
+}
+
+export function TurnFindings({ turnId }: { turnId: string }) {
+  const items = useContext(Context);
+
+  return (
+    <>
+      {items
+        .filter((f) => f.sourceId === turnId)
+        .map((f) => (
+          <FinishFinding key={f.id} finding={f} />
+        ))}
+    </>
+  );
+}

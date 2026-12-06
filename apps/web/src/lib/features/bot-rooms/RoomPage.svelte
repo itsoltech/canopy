@@ -19,7 +19,7 @@
   import RoomEditor from "./RoomEditor.svelte";
   import FinishPolicy from "./FinishPolicy.svelte";
   import { RoomHistory } from "./room-history.svelte.ts";
-  import { memberLabel } from "./members.ts";
+  import { memberLabel } from "@canopy/client-state/room-members";
   import { waitingQuestions } from "./room-view.ts";
   import { controlRoom, retryKey, type Control } from "./api.ts";
 

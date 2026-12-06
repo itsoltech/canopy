@@ -62,7 +62,7 @@ function useModuleSelection(pathname: string) {
   const order = modules.join(",");
   const screen = pathname.split("/")[1] ?? "";
 
-  const route: ModuleId | undefined = ["bot", "bot-exchange"].includes(screen)
+  const route: ModuleId | undefined = ["bot", "bot-room", "bot-exchange"].includes(screen)
     ? "bots"
     : ["thread", "thread-starting", "new-thread", "pull-request"].includes(screen)
       ? "threads"

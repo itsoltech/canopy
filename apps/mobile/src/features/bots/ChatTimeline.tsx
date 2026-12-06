@@ -1,6 +1,9 @@
+import { FinishFinding } from "../bot-rooms/FinishFinding";
+import { Button } from "../../ui/components";
+import { useColors, useTypography } from "../../ui/theme";
 import { useMemo, useState } from "react";
-import { View } from "react-native";
-import type { bots } from "@canopy/contracts";
+import { Text, View } from "react-native";
+import type { bots, ui } from "@canopy/contracts";
 import {
   ChatEventGroups,
   visibleChatRows,
@@ -97,6 +100,8 @@ export function ChatRowView({
   approvals,
   participants,
   firstRow,
+  findings,
+  onJump,
   gutter = false,
   readOnly = false,
   onAnswer,
@@ -107,12 +112,17 @@ export function ChatRowView({
   approvals: readonly bots.BotApproval[];
   participants: ReadonlyMap<string, ParticipantView>;
   firstRow: boolean;
+  findings?: ui.BotFinishFinding[];
+  onJump?: (id: string) => void;
   gutter?: boolean;
   readOnly?: boolean;
   onAnswer?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.AnswerBotApprovalResponse>;
   onReply?: ((message: ChatMessageView) => void) | undefined;
   onSetReaction?: SetMessageReaction | undefined;
 }) {
+  const c = useColors();
+  const t = useTypography();
+
   switch (row.kind) {
     case "date":
       return (
@@ -152,9 +162,24 @@ export function ChatRowView({
       ) : null;
     }
 
-    default:
+    default: {
+      const correction = findings?.find((f) => f.correctionEntryId === row.message.id);
+
       return (
         <View style={{ paddingTop: row.first ? 12 : 2 }}>
+          {correction && (
+            <View style={{ gap: 4 }}>
+              <Text style={[t.small, { color: c.muted }]}>Correction</Text>
+              {correction.originalEntryId && onJump ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="View original reply"
+                  onPress={() => onJump(correction.originalEntryId)}
+                />
+              ) : null}
+            </View>
+          )}
           <ChatBubble
             message={row.message}
             sender={row.sender}
@@ -168,7 +193,13 @@ export function ChatRowView({
             onSetReaction={readOnly ? undefined : onSetReaction}
             onReply={readOnly ? undefined : onReply}
           />
+          {findings
+            ?.filter((f) => f.originalEntryId === row.message.id)
+            .map((f) => (
+              <FinishFinding key={f.id} finding={f} currentEntryId={row.message.id} onJump={onJump} />
+            ))}
         </View>
       );
+    }
   }
 }

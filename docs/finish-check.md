@@ -1,6 +1,6 @@
 # Kontrola zakończenia zlecenia
 
-Status (2026-12-05, kod źródłowy). Web i Desktop udostępniają ustawienia kontroli dla projektu, pokoju oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
+Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli dla projektu, pokoju oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
 
 ## Polityka właściciela
 

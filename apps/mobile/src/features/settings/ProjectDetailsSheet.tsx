@@ -1,3 +1,7 @@
+import { router } from "expo-router";
+import { RoomFinishPolicy } from "../bot-rooms/RoomFinishPolicy";
+import { useAppearance } from "../../state/appearance";
+import { ProjectRooms } from "../bot-rooms/ProjectRooms";
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
@@ -31,6 +35,7 @@ export function ProjectDetailsSheet({
   onClose: () => void;
 }) {
   const details = useProjectDetails();
+  const { botsEnabled, threadsEnabled } = useAppearance();
   const capabilities = useSettingsResource("GetClientCapabilities", (api) => api.getClientCapabilities({}));
   const canEditAppearance = !project.nodeId && project.kind !== "scratch";
 
@@ -55,10 +60,34 @@ export function ProjectDetailsSheet({
             content: <ProjectWorkspaces project={project} places={details.places(project)} />,
           },
           {
+            id: "rooms",
+            label: "Rooms",
+            hidden:
+              !!project.nodeId ||
+              project.kind !== "project" ||
+              !botsEnabled ||
+              !capabilities.data?.methods.includes("ListBotRooms"),
+            content: <ProjectRooms projectId={project.id} onClose={onClose} />,
+          },
+          {
             id: "threads",
             label: "Threads",
             hidden: !!project.nodeId,
-            content: <ProjectDefaults project={defaultsProject} resource={resource} />,
+            content: (
+              <>
+                <ProjectDefaults project={defaultsProject} resource={resource} />
+                {project.kind === "project" && !project.archivedAt && threadsEnabled && (
+                  <RoomFinishPolicy
+                    kind="project"
+                    id={project.id}
+                    onOpenThread={(id) => {
+                      onClose();
+                      router.push({ pathname: "/thread/[id]", params: { id } });
+                    }}
+                  />
+                )}
+              </>
+            ),
           },
           {
             id: "secrets",
@@ -90,31 +119,7 @@ export function ProjectDetailsSheet({
                   {canEditAppearance && <ProjectColorSetting project={project} resource={resource} />}
                 </SettingsGroup>
                 {project.kind === "project" && (
-                  <SettingsGroup>
-                    <SettingsRow
-                      title="Archive project"
-                      description="Remove the project and its threads from Canopy. Files stay on the workers."
-                      control={
-                        <Button
-                          title="Archive project…"
-                          variant="danger"
-                          disabled={resource.busy}
-                          onPress={() =>
-                            confirmAction(
-                              "Archive project",
-                              `This archives “${project.name}” and its threads. Running turns stop and Canopy cancels the project's schedules. Files stay on the workers.`,
-                              () =>
-                                void resource
-                                  .run((api) => api.archiveProject({ projectId: project.id }, { timeoutMs: 60_000 }))
-                                  .then((result) => {
-                                    if (result) onClose();
-                                  }),
-                            )
-                          }
-                        />
-                      }
-                    />
-                  </SettingsGroup>
+                  <ArchiveProject project={project} resource={resource} onClose={onClose} />
                 )}
               </>
             ),
@@ -122,6 +127,44 @@ export function ProjectDetailsSheet({
         ]}
       />
     </ResourceState>
+  );
+}
+
+function ArchiveProject({
+  project,
+  resource,
+  onClose,
+}: {
+  project: ui.Project;
+  resource: ProjectResource;
+  onClose: () => void;
+}) {
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        title="Archive project"
+        description="Remove the project and its threads from Canopy. Files stay on the workers."
+        control={
+          <Button
+            title="Archive project…"
+            variant="danger"
+            disabled={resource.busy}
+            onPress={() =>
+              confirmAction(
+                "Archive project",
+                `This archives “${project.name}” and its threads. Running turns stop and Canopy cancels the project's schedules. Files stay on the workers.`,
+                () =>
+                  void resource
+                    .run((api) => api.archiveProject({ projectId: project.id }, { timeoutMs: 60_000 }))
+                    .then((result) => {
+                      if (result) onClose();
+                    }),
+              )
+            }
+          />
+        }
+      />
+    </SettingsGroup>
   );
 }
 

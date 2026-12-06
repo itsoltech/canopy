@@ -3,6 +3,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useMemo,
   useReducer,
   useState,
@@ -24,6 +26,7 @@ import { prepareImageCache } from "../storage/image-cache-native";
 import type { ImmutableImageCache } from "../storage/image-cache";
 import { BotDirectory } from "./bot-directory";
 import { ModelCatalogCache } from "../features/models/catalog-cache";
+import { pairedQueries } from "../features/bot-rooms/read-room-list";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { startMobileDiagnostics } from "../features/settings/client-diagnostics";
 import { clearDiagnosticLogs } from "../features/settings/diagnostics-log-file";
@@ -85,8 +88,6 @@ function useSessionState() {
 
   const modelCatalog = useMemo(() => new ModelCatalogCache(client?.api), [client]);
   const threadPlacement = useRememberedThreadProject(session, persistence);
-  // Reads shared by every screen of this pairing; a new pairing or unpair fences the old one's requests.
-  const { queries, searches } = useSessionQueries(client);
 
   async function clearHistory(revoked: boolean, pushKeyCleared: boolean) {
     threadCreations?.dispose();
@@ -110,6 +111,7 @@ function useSessionState() {
   }
 
   const removal = useSessionRemoval(client, session?.deviceId, clearHistory);
+  const { queries, searches } = useSessionQueries(client, removal.expired);
 
   return {
     rememberModules: useCallback((id: string, order: string) => persistence.rememberModules(id, order), [persistence]),
@@ -235,6 +237,16 @@ function useSessionRemoval(
   clearHistory: ClearPairing,
 ) {
   const removal = useMemo(() => new SessionRemoval(client), [client]);
+  const current = useRef<SessionRemoval | null>(removal);
+
+  // A read begun before switching gateways may finish after the old screen has unmounted.
+  useLayoutEffect(() => {
+    current.current = removal;
+
+    return () => {
+      current.current = null;
+    };
+  }, [removal]);
 
   return {
     pairingSignal: removal.lifetime.signal,
@@ -246,15 +258,27 @@ function useSessionRemoval(
           }, clearHistory)
         : Promise.resolve(),
     expired(source: ReturnType<typeof routedMobileClient> | null = client) {
-      if (!client || source !== removal.client) return Promise.resolve();
+      if (!client || current.current !== removal || source !== removal.client) return Promise.resolve();
 
       return removal.expired(clearHistory);
     },
   };
 }
 
-function useSessionQueries(client: ReturnType<typeof routedMobileClient> | null) {
-  const queries = useMemo(() => (client ? new QueryCache({ failure: () => SHARED_READ_FAILED }) : unpaired), [client]);
+function useSessionQueries(
+  client: ReturnType<typeof routedMobileClient> | null,
+  expired: ReturnType<typeof useSessionRemoval>["expired"],
+) {
+  const expire = useRef(expired);
+  useLayoutEffect(() => {
+    expire.current = expired;
+  }, [expired]);
+
+  const queries = useMemo(
+    () => (client ? pairedQueries(client, (source) => void expire.current(source), SHARED_READ_FAILED) : unpaired),
+    [client],
+  );
+
   // Recent mention searches never push shared reads out of the LRU.
   const searches = useMemo(() => (client ? new QueryCache({ idle: 64 }) : unpaired), [client]);
   useEffect(() => () => queries.dispose(), [queries]);

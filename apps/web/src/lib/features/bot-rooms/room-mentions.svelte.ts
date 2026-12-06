@@ -7,7 +7,7 @@ import type { ParticipantView } from "@canopy/domain/bot-chat";
 import { botList } from "#lib/features/bots/bot-list.svelte.ts";
 import { botParticipant } from "#lib/features/bots/live.ts";
 import { botMentionHtml } from "#lib/features/bots/mention-chip.ts";
-import { memberLabel, type RoomBot } from "./members.ts";
+import { memberLabel, type RoomBot } from "@canopy/client-state/room-members";
 
 export class RoomMentionSources implements MentionSourceSet {
   readonly presentation = { "@": { label: "Room members", empty: "No matching room members." } };
