@@ -46,4 +46,5 @@ Docs: https://docs.expo.dev/eas/index.md
 - Keep device tokens in SecureStore. Never put the BFF service token in this application.
 - Use StyleSheet, shared color tokens, system light/dark, safe areas and accessible labels.
 - Follow the [repository testing policy](../../AGENTS.md#testing-policy) and choose checks for the affected behavior. Use scoped lint or typechecking when useful, Expo Doctor for dependency or SDK issues, CNG prebuild for changes to native project generation, and a bundle export when the affected bundle needs verification. Check one native platform for shared UI behavior and add the other when the change affects a distinct native path there.
+- Before implementing or reviewing mobile changes, check [mobile review guidelines](../../docs/mobile-review.md) to avoid render cascades, RPC/stream storms, sync JSI disk I/O, Reanimated/iOS scroll regressions, status-bar mismatches and native bridge contention.
 - No UI tests. The pure-TS transport is covered by `tests/integration/mobile-devices.test.ts`, the `mobile-route*` tests and `mobile-pinned-*.test.ts`, which fake only the native `CanopyPinnedFetch` bridge.

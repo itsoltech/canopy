@@ -306,6 +306,10 @@ Dynamiczne importy, gramatyki highlightera i żądania sieciowe nie należą do 
 
 ## Mobile: pomiary bez natywnego runtime
 
+Listę kontrolną przeglądu zmian w kodzie `apps/mobile` (kaskady renderowania, strumienie RPC,
+synchroniczne I/O, animacje Reanimated, scroll/pasek stanu iOS i moduły natywne) opisuje
+[przegląd zmian mobilnych](mobile-review.md).
+
 `bun scripts/bench/client-js.ts` raportuje medianę i p95 po rozgrzewce:
 dekodowanie i reducer 200 delt, przygotowanie web feedu, mobilne `visibleTurns`,
 `turnBody` dla zwykłej tury i 5000 zagnieżdżonych itemów, tokenizację długiego
