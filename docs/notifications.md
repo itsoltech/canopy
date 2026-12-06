@@ -3,7 +3,9 @@
 Aktualizacja (2026-12-06, kod źródłowy). Gdy bot uruchamia turę w wątku, jej wynik,
 błąd, zatrzymanie, pytania i prośby o zgodę są wyciszone w powiadomieniach push
 i w aplikacji. Dotyczy to również alertu o karcie zgody widocznej w czacie bota.
-Kartę można nadal rozstrzygnąć, a bot otrzymuje zamówiony raport z wątku.
+Kartę może rozstrzygnąć właściciel lub bot, który uruchomił obserwowaną turę.
+Bot dostaje do rozpatrzenia prośbę o jednorazowe uprawnienie, a po zakończeniu tury
+otrzymuje zamówiony raport. [Zgody botów](bots.md#stałe-reguły-zgody)
 Tura uruchomiona przez użytkownika w tym samym wątku powiadamia na zwykłych zasadach.
 Wyciszenie alertów z połączonego komputera wymaga obsługi tej reguły przez jego gateway i klienta.
 

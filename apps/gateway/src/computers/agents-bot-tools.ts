@@ -24,6 +24,7 @@ import { requireLinkedModules } from "./agents-module-access.ts";
 import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
+import { answerLinkedInteraction, canDecideLinkedPermission } from "./bot-permission.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -31,10 +32,12 @@ import { SettingsStore } from "../store/settings.ts";
 import { projectInBotScope } from "../bots/project-scope.ts";
 
 export interface AgentsBotToolsMethods {
+  canDecidePermission(turn: BotTurn, call: StoredCall): Promise<boolean>;
   botTool(turn: BotTurn, call: StoredCall, projectScope?: readonly string[]): Promise<ToolResult>;
 }
 
 export const agentsBotToolsMethods: AgentsBotToolsMethods = {
+  canDecidePermission: canDecideLinkedPermission,
   async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall, projectScope?: readonly string[]) {
     // The batch is local. Never redirect its saved targets to another home.
     if (call.tool.name === "archive_threads") return undefined;
@@ -144,31 +147,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
           ),
         );
       case "answer_interaction":
-        return action(async () => {
-          // The bot's own home already applied its approval policy before this dispatch.
-          let answerJson = "";
-
-          if (args["answers"]) answerJson = JSON.stringify({ answers: args["answers"] });
-
-          return toJson(
-            ui.InteractionSchema,
-            (
-              await this.ui(
-                "AnswerInteraction",
-                create(ui.AnswerInteractionRequestSchema, {
-                  requestId: text(args, "request_id"),
-                  botThreadAccess: true,
-                  allow: args["allow"] === true,
-                  allowForSession: args["allow_for_session"] === true,
-                  cancelled: args["cancelled"] === true,
-                  message: text(args, "message", true),
-                  answerJson,
-                }),
-                ui.AnswerInteractionResponseSchema,
-              )
-            ).interaction!,
-          );
-        });
+        return answerLinkedInteraction(this, node, actor, turn, call, projectScope);
       default:
         return fail("This bot tool is unavailable on a linked computer");
     }

@@ -2,7 +2,7 @@ import { runDatabase } from "../database-runner.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { interactionView } from "./tools/threads.ts";
+import { interactionView } from "./tools/answer-interaction.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { botMemoryCall } from "./memory.ts";

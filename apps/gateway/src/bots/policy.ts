@@ -5,6 +5,7 @@ import { botMemoryTools, type BotMemoryAccess } from "./memory.ts";
 import { BOT_READ_ATTACHMENT_TOOL, DEFAULT_BUS_LIMITS, type JsonObject, type JsonValue } from "@canopy/domain";
 import { botThreadConnectionEnabled } from "../store/module-access.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
+import { deliveredQuestionRequest } from "./store-thread-audience.ts";
 import { threadToolNames } from "./thread-tools.ts";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
@@ -103,11 +104,19 @@ export async function currentBotTools(
 
   const catalog = threadConnection ? PLATFORM_TOOLS : BOT_ONLY_TOOLS;
 
+  const externalPermission =
+    threadConnection &&
+    turn.conversation_id &&
+    memory.messagingTurn &&
+    (await runDatabase(options.runtime, deliveredQuestionRequest(options.userId, turn)));
+
   const platform = catalog.filter(
     (tool) =>
       (messagingTools.has(tool.name)
         ? memory.messagingTurn
-        : !turn.conversation_id || EXTERNAL_WORK_TOOLS.has(tool.name)) &&
+        : !turn.conversation_id ||
+          EXTERNAL_WORK_TOOLS.has(tool.name) ||
+          (tool.name === "answer_interaction" && !!externalPermission)) &&
       (tool.name !== SKIP_SLACK_REPLY || !!turn.conversation_id) &&
       (memory.messagingTurn || !conversationReadTools.has(tool.name)) &&
       (config.files !== false || tool.name !== BOT_READ_ATTACHMENT_TOOL) &&

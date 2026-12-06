@@ -274,6 +274,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  answeredByBotId?: string;
   allow?: boolean;
   allowForSession?: boolean;
   message?: string;
@@ -296,6 +297,7 @@ export interface InteractionRow {
   created_at: Date;
   answered_by?: string | null;
   answered_by_thread_id?: string | null;
+  answered_by_bot_id?: string | null;
   question_call_id?: string | null;
   question_wait?: boolean | null;
   answer_delivery?: string | null;

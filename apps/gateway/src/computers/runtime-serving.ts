@@ -52,7 +52,12 @@ export async function* computersServeRemote(
   signal: AbortSignal,
   route?: RelayRoute,
 ): AsyncGenerator<Message> {
-  requireAgentOrigin(connection, method, request);
+  requireAgentOrigin(
+    connection,
+    method,
+    request,
+    Boolean(route?.targetNodeId || route?.originNodeId || route?.relayHops),
+  );
 
   if (keyedCliInstall(method, request)) {
     if (

@@ -15,6 +15,13 @@ import type { ComputerServices } from "./ports.ts";
 export const SEND_ISOLATED_BOT_MESSAGE = "send_isolated_bot_message";
 export const START_INDEPENDENT_THREAD = "start_thread";
 
+export const CHECK_BOT_PERMISSION = "check_bot_permission";
+export const DECIDE_BOT_PERMISSION = "decide_bot_permission";
+
+export function isLinkedPermissionOperation(operation: string) {
+  return operation === CHECK_BOT_PERMISSION || operation === DECIDE_BOT_PERMISSION;
+}
+
 export type Actor = {
   requiresIsolatedBot?: boolean;
   stayOnHome?: boolean;

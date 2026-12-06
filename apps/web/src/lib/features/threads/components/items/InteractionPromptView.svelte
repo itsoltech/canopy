@@ -61,9 +61,11 @@
 </script>
 
 {#snippet attribution(layout: string)}
-  {#if prompt.answeredByThreadId || prompt.answeredByUserId || forParent}
+  {#if prompt.answeredByBot || prompt.answeredByThreadId || prompt.answeredByUserId || forParent}
     <span class={["min-w-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400", layout]}>
-      {#if prompt.answeredByThreadId}
+      {#if prompt.answeredByBot}
+        answered by the bot
+      {:else if prompt.answeredByThreadId}
         <span class="shrink-0">answered by</span>
         <ThreadLink threadId={prompt.answeredByThreadId} fallback="Parent agent" />
       {:else if prompt.answeredByUserId}

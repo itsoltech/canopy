@@ -105,7 +105,15 @@ const checkVisibility = SqlClient.SqlClient.use((sql) =>
       const questions = () =>
         sql<{ id: string }>`SELECT q.id ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}`;
 
+      const permission = crypto.randomUUID();
+      yield* sql`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,request,routed_to) VALUES(${permission},${thread},${turn},'permission','{}','human')`;
+      // Both calls share an audience, but only the initiating call can wake for a permission.
       expect(yield* questions()).toEqual([{ id: question }]);
+      yield* sql`UPDATE bot_thread_watches SET delivered=false WHERE call_id=${first.call}`;
+      expect(yield* sql`SELECT w.call_id ${pendingThreadQuestions(sql)} AND q.id=${permission}`).toEqual([
+        { call_id: first.call },
+      ]);
+      yield* sql`UPDATE bot_thread_watches SET delivered=true WHERE call_id=${first.call}`;
       yield* sql`INSERT INTO bot_turns(id,bot_id,input,client_request_id,hops,conversation_id)
     VALUES(${crypto.randomUUID()},${bot},'Work ended',${"thread:" + first.call},2,${first.conversation})`;
 

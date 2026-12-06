@@ -51,9 +51,21 @@ export async function checkLinkedBotApproval(
     const child = b.worker.created.at(-1)!.threadId;
     expect((await b.api.getThread({ threadId: child })).thread?.permissionMode).toBe(PermissionMode.ASK);
 
-    const turns = await b.core.linkedAgents.query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1::uuid", [
-      child,
-    ]);
+    const turns = await b.core.linkedAgents.query<{ id: string; linked_call_id: string }>(
+      "SELECT id,linked_call_id FROM turns WHERE thread_id=$1::uuid",
+      [child],
+    );
+
+    // Earlier homes forwarded every parent-routed permission in this thread through the spawn call.
+    const legacy = await b.core.linkedAgents.call(
+      a.core.computers!.hello().nodeId,
+      "question",
+      { kind: "bot", id: botId, hops: 2, name: "" },
+      turns[0]!.linked_call_id,
+      { kind: "permission", event: crypto.randomUUID(), text: "Owner follow-up approval" },
+    );
+
+    expect(legacy).toEqual({ delivered: false });
 
     const requestId = crypto.randomUUID();
     b.worker.ask({
@@ -74,6 +86,18 @@ export async function checkLinkedBotApproval(
       id: qualifyId(requestId, bNode),
       threadTurnStartedByBot: true,
     });
+
+    const wakeups = () =>
+      a.core.linkedAgents.query<{ input: string }>(
+        "SELECT input FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE $2",
+        [botId, `question:%:${requestId}`],
+      );
+
+    expect(await eventually(wakeups, (rows) => rows.length === 1)).toEqual([
+      { input: expect.stringContaining(qualifyId(requestId, bNode)) },
+    ]);
+    await b.core.linkedAgents.tick();
+    expect(await wakeups()).toHaveLength(1);
     const request = { threadId: child };
     expect((await b.api.listThreadApprovals(request)).approvals.map((c) => c.id)).toEqual([requestId]);
 

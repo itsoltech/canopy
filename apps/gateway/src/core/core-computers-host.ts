@@ -102,7 +102,8 @@ export function coreLinkedAgentsHost(core: GatewayCore): LinkedAgentsHost {
       core.listThreads(projectId, includeArchived, sidebarOnly, memoryAudiences, delegatedThreads),
     watchThread: (threadId, signal) => core.watchThread(threadId, signal),
     sendMessage: (request, linked) => core.sendMessage(request, linked),
-    answerInteraction: (request) => core.answerInteraction(request),
+    answerInteraction: (request, linkedBotId) =>
+      core.answerInteraction(request, linkedBotId ? { linkedBotId } : undefined),
     interrupt: (threadId) => core.interrupt(threadId),
     setThreadArchived: (threadId, archived) => core.setThreadArchived(threadId, archived),
     botThreadAudience: (turn) => botThreadAudience(core, turn),

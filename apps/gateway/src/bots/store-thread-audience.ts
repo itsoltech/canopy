@@ -79,24 +79,40 @@ export function botMessageTarget(owner: string, turn: BotTurn, callId: string, i
   ).pipe(Effect.map((rows) => rows[0]));
 }
 
-/** The pending question of a watched thread that this private callback turn was started to answer. */
-export function deliveredQuestionRequest(owner: string, turn: BotTurn, threadId: string) {
+/** Scope a callback to its durable receipt, source conversation or routine, lease and pending request. */
+export function deliveredQuestionRequest(owner: string, turn: BotTurn, threadId?: string) {
+  const [prefix, callId, requestId] = turn.client_request_id.split(":");
+
+  if (prefix !== "thread-question" || !callId || !isUuid(callId) || !requestId || !isUuid(requestId))
+    return Effect.succeed(undefined);
+
   return SqlClient.SqlClient.use(
-    (sql) => sql<{ request_id: string }>`
-    SELECT d.request_id FROM bot_thread_question_deliveries d
+    (sql) => sql<{ thread_id: string; request_id: string }>`
+    SELECT q.thread_id, d.request_id FROM bot_thread_question_deliveries d
     JOIN bot_thread_watches w ON w.call_id=d.call_id
     JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns origin ON origin.id=c.turn_id AND origin.bot_id=w.bot_id
     JOIN threads th ON th.id=w.target_thread_id AND th.owner_user_id=${owner}
     JOIN interaction_requests q ON q.id=d.request_id AND q.thread_id=th.id AND q.status='pending'
     JOIN bot_turns t ON t.bot_id=w.bot_id
     LEFT JOIN bot_messages m ON m.turn_id=t.id AND m.bot_id=t.bot_id AND m.message_key='input'
-    WHERE t.id=${turn.id} AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
-      AND th.id=${threadId} AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
-      AND t.conversation_id IS NULL AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
+    WHERE d.call_id=${callId} AND d.request_id=${requestId}
+      AND t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
+      AND ${threadId === undefined ? sql`TRUE` : sql`th.id=${threadId}`}
+      AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
+      AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
       AND t.client_request_id=('thread-question:' || d.call_id || ':' || d.request_id)
-      AND t.hops=w.hops AND origin.conversation_id IS NULL AND t.routine_id IS NOT DISTINCT FROM origin.routine_id
+      AND t.hops=w.hops AND t.routine_id IS NOT DISTINCT FROM origin.routine_id
+      AND t.conversation_id IS NOT DISTINCT FROM origin.conversation_id
+      AND t.slack_context_epoch IS NOT DISTINCT FROM origin.slack_context_epoch
+      AND ${
+        turn.conversation_id
+          ? sql`t.conversation_id=${turn.conversation_id} AND q.kind='permission'
+        AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.id=w.target_turn_id
+          AND u.thread_id=th.id AND u.trigger='bot' AND u.bot_call_id=w.call_id)`
+          : sql`t.conversation_id IS NULL`
+      }
       AND (t.routine_id IS NOT NULL OR (m.sender_id=CAST(th.id AS TEXT) AND m.kind='event'))`,
-  ).pipe(Effect.map((rows) => rows[0]?.request_id));
+  ).pipe(Effect.map((rows) => rows[0]));
 }
 
 export const isTriggerRoutine = (routineId: string) =>

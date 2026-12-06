@@ -1,10 +1,10 @@
-import { turnRows, rowLock, uuidSet, isSqlite } from "./storage.ts";
+import { turnRows, rowLock, uuidSet, isSqlite, databaseNow } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { BotTurn } from "./types.ts";
 import type { BotCore } from "./store-queue.ts";
 import { originOf } from "./routines.ts";
-import { botThreadNoticeTitle } from "./thread-notice.ts";
+import { botThreadNoticeTitle, botThreadPermissionPrompt } from "./thread-notice.ts";
 import { canReportBotTurn } from "./report-origin.ts";
 import { hasThreadNotice } from "./watch-completion.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
@@ -19,7 +19,11 @@ export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
   ${join} threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
   ${join} interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-    AND q.status = 'pending' AND q.kind IN ('question', 'elicitation')
+    AND q.status = 'pending' AND (q.kind IN ('question', 'elicitation') OR (
+      q.kind = 'permission' AND (q.expires_at IS NULL OR q.expires_at>${databaseNow(sql)})
+      AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
+      AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.thread_id=th.id
+        AND u.status IN ('queued','running') AND u.trigger='bot' AND u.bot_call_id=w.call_id)))
     AND ${canReportBotTurn(sql, sql`w.target_thread_id`, sql`w.target_turn_id`, { includeApprovedAnswers: true })}
     AND NOT EXISTS (
       SELECT 1 FROM bot_thread_question_deliveries d WHERE d.call_id = w.call_id AND d.request_id = q.id
@@ -57,9 +61,10 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       target_turn_id: string;
       project_id: string;
       request_id: string;
+      kind: string;
       title: string;
       hops: number;
-    }>`SELECT w.call_id, w.bot_id, w.target_turn_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, th.title, w.hops
+    }>`SELECT w.call_id, w.bot_id, w.target_turn_id, b.owner_user_id, th.id AS thread_id, th.project_id, q.id AS request_id, q.kind, th.title, w.hops
       ${pendingThreadQuestions(sql)} AND b.owner_user_id=${owner}
       ORDER BY q.created_at, q.id, w.call_id DESC LIMIT 32 ${rowLock(sql, sql`FOR UPDATE OF b, w SKIP LOCKED`)}`;
 
@@ -87,13 +92,15 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       yield* core.enqueue(
         q.owner_user_id,
         q.bot_id,
-        `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. When the owner needs to decide, use ask_user to present the thread’s questions and choices together. For a multiple_choice question, preserve its options and set multiple: true on that question. Wait for their answer before proposing it through answer_interaction, which still requires approval. If they dismiss the card, leave the thread request open. Never guess a choice or use a message to bypass approval.`,
+        q.kind === "permission"
+          ? botThreadPermissionPrompt(title, q.thread_id, q.request_id)
+          : `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. When the owner needs to decide, use ask_user to present the thread’s questions and choices together. For a multiple_choice question, preserve its options and set multiple: true on that question. Wait for their answer before proposing it through answer_interaction, which still requires approval. If they dismiss the card, leave the thread request open. Never guess a choice or use a message to bypass approval.`,
         `thread-question:${q.call_id}:${q.request_id}`,
         {
           hops: q.hops,
           sender: q.thread_id,
           event: true,
-          displayText: `“${title}” needs input`,
+          displayText: q.kind === "permission" ? `“${title}” needs approval` : `“${title}” needs input`,
           ...originOf(source),
         },
       );

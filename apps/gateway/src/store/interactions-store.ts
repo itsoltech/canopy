@@ -13,10 +13,7 @@ import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
 
-export interface InteractionBotAnswerer {
-  id: string;
-  callId?: string;
-}
+export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
 
 export type InteractionAnswerer = { userId: string; bot?: InteractionBotAnswerer } | { threadId: string };
 
@@ -273,14 +270,17 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
               message: answer.message,
               answerJson: answer.answerJson,
               cancelled: answer.cancelled,
-              ...(bot?.callId &&
+              ...(bot && "linkedBotId" in bot && { answeredByBotId: bot.linkedBotId }),
+              ...(bot &&
+                "callId" in bot &&
+                bot.callId &&
                 current.question_call_id &&
                 current.question_wait === false && { botCallId: bot.callId }),
             };
 
             const rows = yield* sql<InteractionRow>`
                 UPDATE interaction_requests SET status = ${status}, answered_by = ${userId}, answered_by_thread_id = ${threadId},
-                       answered_by_bot_id = ${bot?.id.toLowerCase() ?? null},
+                       answered_by_bot_id = ${bot && "id" in bot ? bot.id.toLowerCase() : null},
                        answered_at = ${databaseNow(sql)},
                        response = ${JSON.stringify(response)},
                        answer_delivery = CASE WHEN question_call_id IS NOT NULL THEN 'pending' ELSE NULL END

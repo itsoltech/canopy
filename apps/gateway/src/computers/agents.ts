@@ -24,6 +24,7 @@ export class LinkedAgents {
   declare exchangeView: AgentsTransportMethods["exchangeView"];
   declare catalog: AgentsCatalogMethods["catalog"];
   declare overview: AgentsCatalogMethods["overview"];
+  declare canDecidePermission: AgentsBotToolsMethods["canDecidePermission"];
   declare botTool: AgentsBotToolsMethods["botTool"];
   declare extend: AgentsBusToolsMethods["extend"];
   declare tool: AgentsBusToolsMethods["tool"];
