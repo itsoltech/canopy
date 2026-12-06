@@ -3081,6 +3081,10 @@ Agent odczytuje ją jako wskazanie roli przy delegacji przez szynę.
 
 ### Wzmianki
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie kliknięcie wzmianki o wątku
+w wysłanej wiadomości otwiera wskazany wątek w tym samym oknie. Link używa
+identyfikatora zapisanego we wzmiance, więc działa także w starszych wiadomościach.
+
 Status (2026-12-05, kod źródłowy). Lista skilli otwiera się w webie i Desktopie
 także wtedy, gdy Codex nadal czeka na katalog pluginów lub aplikacji.
 [Katalog Codexa](codex-adapter.md#wzmianki)
