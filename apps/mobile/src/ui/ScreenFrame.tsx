@@ -51,6 +51,7 @@ export function ScreenFrame({
   footer,
   backgroundColor,
   headerBackgroundColor,
+  headerBackdrop,
   fullWindow = false,
 }: {
   children: ReactNode;
@@ -58,6 +59,8 @@ export function ScreenFrame({
   footer?: ReactNode;
   backgroundColor?: string;
   headerBackgroundColor?: string;
+  /** Spans the entire measured header, including the status bar and horizontal safe areas. */
+  headerBackdrop?: ReactNode;
   fullWindow?: boolean;
 }) {
   const c = useColors();
@@ -84,6 +87,7 @@ export function ScreenFrame({
             {children}
             {header && (
               <View
+                pointerEvents={headerBackdrop ? "box-none" : "auto"}
                 style={{
                   position: "absolute",
                   top: 0,
@@ -95,7 +99,13 @@ export function ScreenFrame({
                   backgroundColor: headerBackgroundColor ?? background,
                 }}
               >
-                <View onLayout={(event) => setHeaderSize(event.nativeEvent.layout.height)}>{header}</View>
+                {headerBackdrop}
+                <View
+                  pointerEvents={headerBackdrop ? "box-none" : "auto"}
+                  onLayout={(event) => setHeaderSize(event.nativeEvent.layout.height)}
+                >
+                  {header}
+                </View>
               </View>
             )}
             {footer && (

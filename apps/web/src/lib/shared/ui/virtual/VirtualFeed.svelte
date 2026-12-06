@@ -228,7 +228,7 @@
   <div
     bind:this={feed.scroller}
     {id}
-    class="relative h-full scroll-pt-2 scroll-pb-(--feed-footer) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
+    class="relative h-full scroll-pt-(--feed-start-gap) scroll-pb-(--feed-footer) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
     style:--feed-footer="{feed.footerHeight}px"
     style:visibility={loading || opening.positioned ? undefined : "hidden"}
     role="region"
@@ -248,7 +248,7 @@
   >
     <div class="chat-column flex min-h-full flex-col px-4 sm:px-6">
       <!-- A steady containing block: row transitions start and cancel without relayout of the list. -->
-      <div class="flex grow [transform:translateY(0)] flex-col pt-2 pb-(--feed-end-gap)">
+      <div class="flex grow [transform:translateY(0)] flex-col pt-(--feed-start-gap) pb-(--feed-end-gap)">
         {@render top?.()}
         {#if rows.length === 0 && placeholder}<div class="mt-auto">{@render placeholder()}</div>{/if}
         <!-- Keys and focus bubble up from the focusable articles (WAI-ARIA feed). -->
@@ -342,6 +342,7 @@
   /* The fades blend rows into the background the feed sits on: the thread surface unless the host sets
      `--feed-backdrop` (a bot chat sits on the canvas). */
   .feed-shell {
+    --feed-start-gap: calc(var(--feed-header-height, 0px) + 0.5rem);
     --feed-fade: var(--feed-backdrop, var(--color-surface));
   }
 

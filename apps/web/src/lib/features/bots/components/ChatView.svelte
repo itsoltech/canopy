@@ -144,6 +144,9 @@
   });
 
   let timeline = $state<ReturnType<typeof ChatTimeline>>();
+  let headerHeight = $state(0);
+  const direct = $derived(conversation.kind === "direct");
+  const overlayHeight = $derived(direct ? headerHeight : 0);
   let timelineRegion = $state<HTMLElement>();
   let composer = $state<ReturnType<typeof BotComposer>>();
 
@@ -231,26 +234,21 @@
     "relative flex h-full min-h-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]",
     className,
   ]}
+  style:--feed-header-height={`${overlayHeight}px`}
   {@attach intake.zone}
 >
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <ConversationHeader
-      {conversation}
-      {subtitle}
-      {onprofile}
-      state={mascotState}
-      event={messageEvent}
-      class="relative z-10"
-    >
-      {#snippet actions()}
-        <span
-          role="status"
-          class="w-16 shrink-0 text-right text-xs text-zinc-500 dark:text-zinc-400"
-          class:invisible={!syncing}>Syncing…</span
-        >
-        {@render actions?.()}
-      {/snippet}
-    </ConversationHeader>
+    <div class={[direct ? "absolute inset-x-0 top-0" : "relative", "z-20 shrink-0"]} bind:clientHeight={headerHeight}>
+      <ConversationHeader
+        {conversation}
+        {subtitle}
+        {onprofile}
+        {syncing}
+        {actions}
+        state={mascotState}
+        event={messageEvent}
+      />
+    </div>
     <div class="relative min-h-0 flex-1" bind:this={timelineRegion}>
       <ChatTimeline
         bind:this={timeline}
@@ -259,6 +257,7 @@
         {me}
         {directory}
         {firstUnreadId}
+        {overlayHeight}
         {answering}
         {retrying}
         {policy}
