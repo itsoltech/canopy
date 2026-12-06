@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Client } from "@connectrpc/connect";
 import { InteractionKind, PermissionMode, Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
+import { notificationEvent } from "@canopy/domain/thread-notification";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -132,6 +133,7 @@ describe.skipIf(!dockerAvailable)("thread read state (gateway)", () => {
       )
     ).at(-1)!;
 
+    const running = (await api.getThread({ threadId })).thread!;
     const requestId = Bun.randomUUIDv7();
     gw.worker.link.send({
       case: "interactionRequest",
@@ -152,6 +154,7 @@ describe.skipIf(!dockerAvailable)("thread read state (gateway)", () => {
       )
     ).thread!;
 
+    expect(notificationEvent(running, asking)).toBe("answer");
     expect(asking).toMatchObject({ noticePreview: "Deploy to staging first?", noticeInteractionKind: "question" });
 
     await api.answerInteraction({ requestId, answerJson: JSON.stringify({ q: { answers: ["Yes"] } }) });
@@ -171,6 +174,7 @@ describe.skipIf(!dockerAvailable)("thread read state (gateway)", () => {
 
     expect(done.noticePreview).toBe("Done. All green. Token: [redacted] and api_key=[redacted], see the log.");
     expect(done.interruptedByUser).toBe(false);
+    expect(notificationEvent(asking, done)).toBe("completed");
     const seen = await api.markThreadSeen({ threadId, upToSeq: done.lastSeq });
     expect(seen.thread).toMatchObject({ unseenResult: "", noticePreview: "" });
   }, 30_000);

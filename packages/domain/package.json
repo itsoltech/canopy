@@ -70,6 +70,7 @@
     "./sidebar-entries": "./src/sidebar-entries.ts",
     "./sidebar-groups": "./src/sidebar-groups.ts",
     "./same-items": "./src/same-items.ts",
+    "./thread-notification": "./src/thread-notification.ts",
     "./thread-activity": "./src/thread-activity.ts",
     "./subagents": "./src/subagents.ts",
     "./task-list": "./src/task-list.ts",

@@ -12,7 +12,8 @@ import { usageResetReadings } from "./usage-reset-readings.ts";
 import { connectNativeClicks, deliver, deliverUsageReset } from "./deliver.ts";
 import { trackViewing } from "./notice-claims.ts";
 import { connectNotificationSound } from "./notification-sound.ts";
-import { notificationEvent, threadNotice } from "./thread-notices.ts";
+import { notificationEvent } from "@canopy/domain/thread-notification";
+import { threadNotice } from "./thread-notices.ts";
 
 /** Thread events come from the overview stream, bot events from the shared bot list. */
 export function watchNotifications(

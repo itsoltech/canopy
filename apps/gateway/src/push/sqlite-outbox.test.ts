@@ -1,9 +1,14 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { tempDirs } from "@canopy/testing";
+import { createSqliteSchemaV15 } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { readMobilePushBadge } from "./badge.ts";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { claimPushDismissals, settlePushDismissal } from "./dismissal-store.ts";
@@ -91,5 +96,138 @@ test("a bot reply reaches its owner's phone once across SQLite claimers and is d
     await first.dispose();
     await second.dispose();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const directory = tempDirs();
+
+function pushThread(db: Database) {
+  const owner = crypto.randomUUID();
+  const phone = crypto.randomUUID();
+  const bot = crypto.randomUUID();
+  const botTurn = crypto.randomUUID();
+  const botCall = crypto.randomUUID();
+  const project = crypto.randomUUID();
+  const thread = crypto.randomUUID();
+  db.query("INSERT INTO users (id,email,display_name,role) VALUES (?,'push@example.test','Owner','user')").run(owner);
+  db.query(`INSERT INTO mobile_devices(id,owner_user_id,name,platform,token_hash,pairing_version)
+    VALUES (?,?,'Phone','ios',?,2)`).run(phone, owner, phone.replaceAll("-", "").repeat(2));
+  db.query(`INSERT INTO mobile_push_subscriptions(device_id,registration_id,registration_hash,encrypted_token,encrypted_preview_key,expires_at)
+    VALUES (?,?,x'01',x'02',x'03',strftime('%Y-%m-%dT%H:%M:%f000Z','now','+1 day'))`).run(phone, crypto.randomUUID());
+  db.query(`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+    VALUES (?,?,'bot','{}','codex','native')`).run(bot, owner);
+  db.query("INSERT INTO bot_turns(id,bot_id,input,client_request_id) VALUES (?,?,'task','task')").run(botTurn, bot);
+  db.query(`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments,status,result)
+    VALUES (?,?,'start','{"source":"platform","name":"start_thread"}','{}','completed','{}')`).run(botCall, botTurn);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES (?,'Push','push',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider)
+    VALUES (?,?,?,?,'main','gateway','openai')`).run(thread, thread, project, owner);
+  db.query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES (?,?)").run(thread, bot);
+
+  return { owner, thread, bot, botCall };
+}
+
+test("upgrading suppresses queued bot pushes and admits only eligible events in the same thread", async () => {
+  const file = join(directory("canopy-push-upgrade-"), "gateway.sqlite");
+  using db = new Database(file, { create: true });
+  createSqliteSchemaV15(db);
+  const { owner, thread, bot, botCall } = pushThread(db);
+  const localTurn = crypto.randomUUID();
+
+  const insertBotTurn = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,bot_call_id,hops,input)
+    VALUES (?,?,?,'bot',?,1,'{}')`);
+
+  const finish = db.query("UPDATE turns SET status='completed', last_seq=? WHERE id=?");
+
+  const request = db.query(`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,routed_to,request)
+    VALUES (?,?,?,'question','human','{}')`);
+
+  const events = () =>
+    db
+      .query<{ event_id: string }, []>("SELECT event_id FROM mobile_push_outbox")
+      .all()
+      .map((row) => row.event_id)
+      .sort();
+
+  const oldQuestion = crypto.randomUUID();
+
+  insertBotTurn.run(localTurn, thread, 1, botCall);
+  request.run(oldQuestion, thread, localTurn);
+  finish.run(2, localTurn);
+  expect(events()).toEqual([localTurn, oldQuestion].sort());
+
+  upgradeSqliteSchema(db);
+  const runtime = ManagedRuntime.make(sqliteLayer(file, { existing: true }));
+
+  try {
+    expect(await runtime.runPromise(claimPushJobs(owner, undefined))).toEqual([]);
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(0);
+    const newLocal = crypto.randomUUID();
+    insertBotTurn.run(newLocal, thread, 2, botCall);
+    request.run(crypto.randomUUID(), thread, newLocal);
+    finish.run(3, newLocal);
+
+    const linked = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,linked_call_id,hops,input)
+      VALUES (?,?,?,'linked_agent',?,1,?)`);
+
+    const linkedTurn = crypto.randomUUID();
+    linked.run(linkedTurn, thread, 3, crypto.randomUUID(), JSON.stringify({ sender: { botId: bot } }));
+    request.run(crypto.randomUUID(), thread, linkedTurn);
+    finish.run(4, linkedTurn);
+
+    const legacy = crypto.randomUUID();
+    const legacyCall = crypto.randomUUID();
+    linked.run(legacy, thread, 4, legacyCall, "{}");
+    db.query(`INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,target_id,target_kind,target_turn_id,operation,hops)
+      VALUES (?,'peer',?,'incoming',?,'bot',?,'thread',?,'send',1)`).run(owner, legacyCall, bot, thread, legacy);
+    finish.run(5, legacy);
+    expect(events()).toEqual([localTurn, oldQuestion].sort());
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(0);
+
+    const user = crypto.randomUUID();
+    const userQuestion = crypto.randomUUID();
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
+      VALUES (?,?,5,'user',?,'{}')`).run(user, thread, owner);
+    request.run(userQuestion, thread, user);
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(1);
+    db.query(`UPDATE interaction_requests SET status='cancelled',answered_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now')
+      WHERE id=?`).run(userQuestion);
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(0);
+    finish.run(6, user);
+    const linkedThreadTurn = crypto.randomUUID();
+    linked.run(
+      linkedThreadTurn,
+      thread,
+      6,
+      crypto.randomUUID(),
+      JSON.stringify({ sender: { threadId: crypto.randomUUID() } }),
+    );
+    finish.run(7, linkedThreadTurn);
+
+    const jobs = await runtime.runPromise(claimPushJobs(owner, undefined));
+    expect(jobs.map((job) => job.event_id).sort()).toEqual([user, userQuestion, linkedThreadTurn].sort());
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(1);
+
+    const questionCall = crypto.randomUUID();
+    const answerTurn = crypto.randomUUID();
+    db.query(`INSERT INTO agent_bus_calls(id,source_thread_id,source_turn_id,tool,arguments,hops)
+      VALUES (?,?,?,'ask_user','{}',1)`).run(questionCall, thread, user);
+    db.query(`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,tool_name,request,status,routed_to,
+      question_call_id,question_wait,answered_by,answered_by_bot_id,answered_at)
+      VALUES (?,?,?,'question','ask_user','{}','answered','human',?,false,?,?,strftime('%Y-%m-%dT%H:%M:%f000Z','now'))`).run(
+      crypto.randomUUID(),
+      thread,
+      user,
+      questionCall,
+      owner,
+      bot,
+    );
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,agent_call_id,hops,input)
+      VALUES (?,?,7,'agent_bus',?,1,'{}')`).run(answerTurn, thread, questionCall);
+    finish.run(8, answerTurn);
+    expect(events()).not.toContain(answerTurn);
+    expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(0);
+  } finally {
+    await runtime.dispose();
   }
 });

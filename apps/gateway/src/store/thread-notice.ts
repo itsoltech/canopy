@@ -24,16 +24,19 @@ export function interactionNoticeText(interaction: NoticeInteractionColumns): st
  * so the overview stays small. Previews are plain text without markdown or credentials (noticePreview).
  */
 export function threadNotice(row: ThreadRow) {
-  const interaction = Number(row.pending_interactions ?? 0) > 0 ? row.notice_interaction : undefined;
+  const interaction = row.notice_interaction;
   const turn = row.unseen_turn;
-
-  const preview = interaction
-    ? interactionNoticeText(interaction)
-    : turn?.message || (turn?.status === "failed" && turn.error ? safeFailureDetail(turn.error) : "");
+  const noticeResultSeq = BigInt(turn?.notice_seq ?? 0);
+  const resultPreview = turn?.message || (turn?.status === "failed" && turn.error ? safeFailureDetail(turn.error) : "");
 
   return {
     unseenResult: turn?.status ?? "",
-    noticePreview: noticePreview(preview),
+    noticePreview: noticePreview(
+      interaction?.count ? interactionNoticeText(interaction) : noticeResultSeq ? resultPreview : "",
+    ),
+    noticeResultSeq,
+    noticeInteractionCount: interaction?.count ?? (row.notice_waiting_input ? 1 : 0),
+    noticeInteractionId: interaction?.count ? interaction.id : "",
     noticeInteractionKind: interaction?.kind ?? "",
     interruptedByUser: turn?.status === "interrupted" && turn.interrupt_source === "user",
   };

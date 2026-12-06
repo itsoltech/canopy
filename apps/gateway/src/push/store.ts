@@ -1,3 +1,4 @@
+import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { databaseNow, secondsFromNow, rowLock } from "../store/storage-sql.ts";
 import { daysFromNow, mutedThread, pushWallTime } from "./sql.ts";
 import { Effect } from "effect";
@@ -38,7 +39,13 @@ const reachable = (sql: SqlClient.SqlClient) => sql`(
 )`;
 
 const deliverable = (sql: SqlClient.SqlClient) => sql`${reachable(sql)} AND (
-  o.event_kind NOT IN ('turn', 'interaction') OR NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)}
+  o.event_kind NOT IN ('turn', 'interaction') OR (
+    NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)}
+    AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = o.destination_id AND u.id =
+      CASE WHEN o.event_kind = 'turn' THEN o.event_id ELSE
+        (SELECT i.turn_id FROM interaction_requests i WHERE i.id = o.event_id AND i.thread_id = o.destination_id) END
+      AND ${sql.literal(botStartedTurn())})
+  )
 )`;
 
 export const resolveMobilePush = (owner: string, device: string, id: string) =>

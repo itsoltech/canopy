@@ -925,6 +925,11 @@ message Thread {
   string notice_interaction_kind = 1001;
   // unseen_result = interrupted: turę zatrzymał użytkownik (nie system).
   bool interrupted_by_user = 1002;
+  // Sequence of the latest unseen result, zero when it is absent or its turn was started by a bot.
+  optional uint64 notice_result_seq = 1003;
+  // Blocking requests eligible for an alert, or one for an eligible provider wait before its request arrives.
+  optional uint32 notice_interaction_count = 1004;
+  string notice_interaction_id = 1005;
   // Wątek zaimportowany z CLI agenta (docs/import.md); brak = utworzony w Canopy.
   ThreadImport import = 1010;
   // Wybory ostatniej własnej tury użytkownika, niezależnie od strony historii.

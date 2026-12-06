@@ -1,4 +1,5 @@
 import type { SqlClient } from "effect/sql";
+import { botStartedTurn } from "./bot-started-turn.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { DISPATCHED, PENDING_PROVIDER_SWITCH } from "./turn-select.ts";
 import { COMPOSER_CHOICE_SELECT, SQLITE_COMPOSER_CHOICE_SELECT } from "./composer-choice-select.ts";
@@ -76,6 +77,10 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                    EXISTS(SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.status='pending') AS has_pending_requests`
                      : "requests.pending_interactions, requests.has_pending_requests"
                  },
+                 -- A provider may report waiting_input before the request itself reaches the gateway.
+                 CASE WHEN t.status = 'waiting_input' THEN NOT coalesce((SELECT ${botStartedTurn()} FROM turns u
+                   WHERE u.thread_id = t.id AND u.status IN ('running','waiting') ORDER BY u.ordinal DESC LIMIT 1), false)
+                 END AS notice_waiting_input,
                  -- Session readiness precedes dispatch of the message that created the thread.
                  EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued'
                    AND (${DISPATCHED} OR (t.status = 'idle' AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL
@@ -91,16 +96,20 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                  (SELECT count(*) FROM thread_items b WHERE b.thread_id = t.id AND b.type = 'background_task' AND b.status = 'in_progress') AS background_tasks,
                  ${sqlite ? SQLITE_THREAD_TASKS : THREAD_TASKS_SELECT},
                  -- The unseen result with what a notification shows: the turn's last answer or its error.
-                 (SELECT ${object}('status', u.status, 'interrupt_source', u.interrupt_source, 'error', ${prefix("u.error", NOTICE_SOURCE)},
+                 (SELECT ${object}('status', u.status, 'notice_seq', CASE WHEN ${botStartedTurn()} THEN '0' ELSE CAST(u.last_seq AS TEXT) END,
+                         'interrupt_source', u.interrupt_source, 'error', ${prefix("u.error", NOTICE_SOURCE)},
                          'message', (SELECT ${prefix("m.content->'agentMessage'->>'text'", NOTICE_SOURCE)} FROM thread_items m
                                       WHERE m.thread_id = t.id AND m.turn_id = u.id AND m.type = 'agent_message' ORDER BY m.first_seq DESC LIMIT 1))
                     FROM turns u
                    WHERE u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
                      AND u.last_seq > coalesce((SELECT r.seen_seq FROM thread_reads r WHERE r.user_id = t.owner_user_id AND r.thread_id = t.id), 0)
                    ORDER BY u.last_seq DESC LIMIT 1) AS unseen_turn,
-                 (SELECT ${object}('kind', i.kind, 'tool', i.tool_name, 'request', ${sqlite ? "json(i.request)" : "i.request"}) FROM interaction_requests i
-                   WHERE i.thread_id = t.id AND i.status = 'pending' AND (i.question_wait IS DISTINCT FROM false OR t.status NOT IN ('running', 'creating'))
-                   ORDER BY i.created_at DESC LIMIT 1) AS notice_interaction,
+                 (SELECT ${object}('id', q.id, 'count', count(*) FILTER (WHERE NOT q.bot_started) OVER (),
+                                    'kind', q.kind, 'tool', q.tool_name, 'request', ${sqlite ? "json(q.request)" : "q.request"})
+                    FROM (SELECT i.id, i.kind, i.tool_name, i.request, i.created_at, ${botStartedTurn()} AS bot_started
+                            FROM interaction_requests i LEFT JOIN turns u ON u.id = i.turn_id AND u.thread_id = i.thread_id
+                           WHERE i.thread_id = t.id AND i.status = 'pending' AND (${BLOCKING_THREAD_INTERACTION})) q
+                   ORDER BY q.bot_started, q.created_at DESC, q.id DESC LIMIT 1) AS notice_interaction,
                  (SELECT u.status FROM turns u WHERE u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
                    ORDER BY u.ordinal DESC LIMIT 1) AS last_turn_status,
                  coalesce((SELECT r.marked_unread FROM thread_reads r WHERE r.user_id = t.owner_user_id AND r.thread_id = t.id), false) AS marked_unread,

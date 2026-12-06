@@ -1,34 +1,8 @@
 import type { ui } from "@canopy/contracts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
-import { needsYou, unseenResult, type TurnResult } from "#lib/features/threads/activity.ts";
+import type { ThreadEvent } from "@canopy/domain/thread-notification";
 import type { ToastTone } from "#lib/shared/ui/toast.svelte.ts";
 import type { Notice } from "./deliver.ts";
-
-export type ThreadEvent = "completed" | "failed" | "stopped" | "approval" | "answer";
-
-const busy = (thread: ui.Thread) => thread.status === "running" || thread.status === "creating";
-
-const results = { completed: "completed", failed: "failed", interrupted: "stopped" } satisfies Record<
-  TurnResult,
-  ThreadEvent
->;
-
-/**
- * Snapshots/reconnects establish a baseline; only live transitions of already visible threads alert.
- * A result alerts once, when its turn ends: a new turn starting next to an unseen result does not.
- * Agent-created subagents and turns the user stopped do not alert.
- */
-export function notificationEvent(before: ui.Thread | undefined, next: ui.Thread): ThreadEvent | undefined {
-  if (!before || next.spawnedByAgent || next.deletedAt || next.status === "archived") return;
-
-  if (needsYou(next) && (!needsYou(before) || next.pendingInteractions > before.pendingInteractions))
-    return next.noticeInteractionKind === "permission" ? "approval" : "answer";
-
-  if (busy(next) || next.interruptedByUser) return;
-  const result = unseenResult(next);
-
-  return result && (result !== before.unseenResult || busy(before)) ? results[result] : undefined;
-}
 
 const status: Record<ThreadEvent, { body: string; toast: string; tone: ToastTone }> = {
   completed: { body: "Finished", toast: "Thread completed", tone: "success" },
@@ -57,8 +31,10 @@ export function threadNotice(overview: OverviewState, thread: ui.Thread, event: 
   const where = place(overview, thread);
   const headline = where ? `${status[event].body} · ${where}` : status[event].body;
 
+  const revision = event === "approval" || event === "answer" ? thread.noticeInteractionId : thread.noticeResultSeq;
+
   return {
-    key: `thread:${baseId(thread.id)}:${event}:${thread.lastSeq}:${thread.pendingInteractions}`,
+    key: `thread:${baseId(thread.id)}:${event}:${revision || `${thread.lastSeq}:${thread.pendingInteractions}`}`,
     setting: "threadNotifications",
     path: `/threads/${encodeURIComponent(thread.id)}`,
     title,

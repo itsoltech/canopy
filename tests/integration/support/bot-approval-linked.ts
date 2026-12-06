@@ -70,7 +70,10 @@ export async function checkLinkedBotApproval(
       (c) => c.some((r) => r.requestId === qualifyId(requestId, bNode)),
     );
 
-    expect(cards.find((c) => c.requestId === qualifyId(requestId, bNode))?.id).toBe(qualifyId(requestId, bNode));
+    expect(cards.find((c) => c.requestId === qualifyId(requestId, bNode))).toMatchObject({
+      id: qualifyId(requestId, bNode),
+      threadTurnStartedByBot: true,
+    });
     const request = { threadId: child };
     expect((await b.api.listThreadApprovals(request)).approvals.map((c) => c.id)).toEqual([requestId]);
 
