@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import type { Token } from "marked";
 import Animated from "react-native-reanimated";
@@ -113,9 +113,10 @@ export function MarkdownBlock({ token }: { token: Token }) {
  * Block tokens of a message (web: MarkdownBlocks). `quiet`: inside a quote, where the text steps down to the
  * muted colour (web: text-zinc-600 / 400).
  */
-export function Blocks({ tokens, quiet = false }: { tokens: readonly Token[]; quiet?: boolean }) {
+export const Blocks = memo(function Blocks({ tokens, quiet = false }: { tokens: readonly Token[]; quiet?: boolean }) {
   const c = useColors();
   const scope = useMarkdownScope();
+  const quietScope = useMemo(() => (quiet ? { ...scope, ink: c.muted } : scope), [quiet, scope, c.muted]);
 
   const blocks = tokens.map((token, index) => {
     if (!scope.stream || ownEntrance.has(token.type)) return <MarkdownBlock key={index} token={token} />;
@@ -127,5 +128,5 @@ export function Blocks({ tokens, quiet = false }: { tokens: readonly Token[]; qu
     );
   });
 
-  return quiet ? <MarkdownScopeProvider value={{ ...scope, ink: c.muted }}>{blocks}</MarkdownScopeProvider> : blocks;
-}
+  return quiet ? <MarkdownScopeProvider value={quietScope}>{blocks}</MarkdownScopeProvider> : blocks;
+});

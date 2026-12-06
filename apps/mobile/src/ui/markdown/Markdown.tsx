@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import type { GitHubImage } from "@canopy/domain/github-images";
 import type { Token } from "marked";
 import { View } from "react-native";
@@ -9,12 +9,15 @@ import { Blocks } from "./Blocks";
 import { FencedText } from "./FencedText";
 import { MarkdownScopeProvider, useMarkdownScope, type InlineElements } from "./scope";
 
+const identityRestore = (code: string) => code;
+
 function StreamingBlocks({ tokens }: { tokens: Token[] }) {
   const scope = useMarkdownScope();
   const { stream } = useMotion();
+  const streamingScope = useMemo(() => ({ ...scope, stream: { entering: stream } }), [scope, stream]);
 
   return (
-    <MarkdownScopeProvider value={{ ...scope, stream: { entering: stream } }}>
+    <MarkdownScopeProvider value={streamingScope}>
       <Blocks tokens={tokens} />
     </MarkdownScopeProvider>
   );
@@ -30,7 +33,7 @@ function StreamingBlocks({ tokens }: { tokens: Token[] }) {
  * `elements`: the caller's inline elements over ranges of `text` (mention badges).
  * `streaming`: fade newly mounted blocks and rows. The caller passes only the complete lines it can show.
  */
-export function Markdown({
+export const Markdown = memo(function Markdown({
   text,
   color,
   breaks = false,
@@ -53,19 +56,26 @@ export function Markdown({
 }) {
   const c = useColors();
   const ranges = elements?.ranges;
+  const render = elements?.render;
   // By the ranges, not the elements: callers build `elements` on every render.
   const marked = useMemo(() => (ranges && ranges.length > 0 ? withSentinels(text, ranges) : undefined), [text, ranges]);
   const source = marked?.text ?? text;
   const tokens = useMemo(() => lexMarkdown(source, breaks), [source, breaks]);
+  const ink = color ?? c.body;
+  const strong = color ?? c.text;
+  const restore = marked?.restore ?? identityRestore;
 
-  const scope = {
-    image,
-    selectable,
-    ink: color ?? c.body,
-    strong: color ?? c.text,
-    restore: marked?.restore ?? ((code: string) => code),
-    render: elements?.render,
-  };
+  const scope = useMemo(
+    () => ({
+      image,
+      selectable,
+      ink,
+      strong,
+      restore,
+      render,
+    }),
+    [image, selectable, ink, strong, restore, render],
+  );
 
   return (
     <MarkdownScopeProvider value={scope}>
@@ -80,4 +90,4 @@ export function Markdown({
       </View>
     </MarkdownScopeProvider>
   );
-}
+});

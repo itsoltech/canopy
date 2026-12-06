@@ -107,4 +107,39 @@ describe("client-local thread reading positions", () => {
     expect(scrollOrigin(intent, { ...clamped, scrollTop: 564_504, scrollHeight: 565_356 }, 564_000, 0)).toBe("reader");
     expect(scrollOrigin(intent, { ...clamped, scrollTop: 562_000 }, 562_100, 0)).toBe("reader");
   });
+
+  test("silent thread scroll saves skip subscriber broadcasts and duplicate writes without masking legacy defaults", () => {
+    let changes = 0;
+    const writes: string[] = [];
+
+    const device = new DeviceViewPreferences(
+      () => {
+        changes += 1;
+      },
+      (raw) => {
+        writes.push(raw);
+      },
+    );
+
+    device.load(null);
+    expect(changes).toBe(1);
+
+    const anchor = { mode: "anchor", key: "turn-2", offset: 42 } as const;
+    expect(device.saveThreadScroll("t1", anchor, false)).toBe(true);
+    expect(changes).toBe(1);
+    expect(writes).toHaveLength(0);
+    // Identical position on the active thread is a no-op.
+    expect(device.saveThreadScroll("t1", anchor, true)).toBe(false);
+    expect(writes).toHaveLength(0);
+
+    // Non-finite offset is rejected before mutating or persisting.
+    expect(device.saveThreadScroll("t1", { mode: "anchor", key: "turn-2", offset: Number.NaN }, true)).toBe(false);
+
+    // Later legacy initialization still seeds unset non-scroll fields while keeping the saved scroll anchor.
+    device.initialize({ sidebarCollapsed: true });
+    expect(device.values.sidebarCollapsed).toBe(true);
+    expect(device.values.threadScroll).toEqual([{ threadId: "t1", position: anchor }]);
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(device.serialize()).threadScroll).toEqual([{ threadId: "t1", position: anchor }]);
+  });
 });

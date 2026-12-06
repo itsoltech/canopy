@@ -1,4 +1,14 @@
-import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { ThreadHeadSelectionProvider } from "./thread-head-selection";
@@ -92,14 +102,17 @@ function useOverviewBusState() {
 
   const threadHead = useMemo(() => (id: string) => heads.current.find((head) => head.threadId === id), []);
 
-  function receiveHeads(value: ui.ThreadHeads) {
+  const receiveHeads = useCallback((value: ui.ThreadHeads) => {
     heads.current = value.heads;
     const update = create(ui.OverviewUpdateSchema, { change: { case: "threadHeads", value } });
 
     for (const listener of listeners.current) listener(update);
-  }
+  }, []);
 
-  return { stream, subscribe, threadHead, bootstrap, receiveHeads, setOverviewHeadIds };
+  return useMemo(
+    () => ({ stream, subscribe, threadHead, bootstrap, receiveHeads, setOverviewHeadIds }),
+    [stream, subscribe, threadHead, bootstrap, receiveHeads],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useOverviewBusState> | null>(null);

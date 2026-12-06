@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import type { bots, ui } from "@canopy/contracts";
@@ -62,6 +62,8 @@ interface RoomContext {
   onJump: (entryId: string) => void;
 }
 
+const roomRowKey = (row: RoomRow) => row.id;
+
 /**
  * A room's conversation in time order, newest at the bottom: messages as in a direct chat, and after them the
  * work still in progress, one group per request. The shell owns the header, the composer and the keyboard; this
@@ -92,26 +94,73 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
     if (target) reveal(target.id);
   }, [target]);
 
-  if (!room) return null;
-  const workspaces = projects.flatMap((project) => project.workspaces);
+  const workspaces = useMemo(() => projects.flatMap((project) => project.workspaces), [projects]);
+  const openJump = useCallback((id: string) => void jump.open(id), [jump.open]);
+  const writable = modulesReady && botsEnabled;
 
-  const context: RoomContext = {
-    view,
-    room,
-    rows,
-    questions,
-    ...people,
-    caption(discussion) {
-      const workspace = workspaces.find((item) => item.id === discussion.workspaceId);
+  const context = useMemo<RoomContext | undefined>(() => {
+    if (!room) return undefined;
 
-      return requestCaption(discussion, people.author, workspace?.label || workspace?.rootPath);
+    return {
+      view,
+      room,
+      rows,
+      questions,
+      ...people,
+      caption(discussion) {
+        const workspace = workspaces.find((item) => item.id === discussion.workspaceId);
+
+        return requestCaption(discussion, people.author, workspace?.label || workspace?.rootPath);
+      },
+      busy,
+      writable,
+      onReply,
+      onControl,
+      onJump: openJump,
+    };
+  }, [view, room, rows, questions, people, workspaces, busy, writable, onReply, onControl, openJump]);
+
+  const renderItem = useCallback(
+    ({ item }: { item: RoomRow }) => {
+      if (!context) return null;
+
+      return (
+        <ArrivingCell entering={arrivals.fresh(item) ? rise.entering : undefined}>
+          {item.work ? (
+            <RoomActivity
+              work={item.work}
+              questions={questions}
+              linked={rows.live.length > 1 || rows.lastDiscussionId !== item.work.discussion.id}
+              request={rows.entries.get(item.work.discussion.id)}
+              participant={people.participant}
+              author={people.author}
+              busy={busy}
+              writable={context.writable}
+              onControl={onControl}
+              onJump={context.onJump}
+            />
+          ) : (
+            <EntryRow row={item} marked={jump.marked === item.id} context={context} />
+          )}
+        </ArrivingCell>
+      );
     },
-    busy,
-    writable: modulesReady && botsEnabled,
-    onReply,
-    onControl,
-    onJump: (id) => void jump.open(id),
-  };
+    [context, arrivals, rise.entering, questions, rows, people, busy, onControl, jump.marked],
+  );
+
+  const contentContainerStyle = useMemo(() => [styles.page, { gap: 0, flexGrow: 1, paddingBottom: top + 16 }], [top]);
+
+  const listFooter = useMemo(
+    () =>
+      rows.latestFirst.length ? (
+        <HistoryFooter hasMore={view.nextBeforeSequence !== undefined} history={earlier} />
+      ) : (
+        <Text style={[styles.meta, { color: c.muted, textAlign: "center" }]}>No messages yet</Text>
+      ),
+    [rows.latestFirst.length, view.nextBeforeSequence, earlier, c.muted],
+  );
+
+  if (!room || !context) return null;
 
   return (
     <View style={styles.fill}>
@@ -119,39 +168,14 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
         {...following.listProps}
         style={styles.fill}
         data={rows.latestFirst}
-        keyExtractor={(row) => row.id}
-        contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1, paddingBottom: top + 16 }]}
+        keyExtractor={roomRowKey}
+        contentContainerStyle={contentContainerStyle}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
         keyboardShouldPersistTaps="handled"
         onScrollToIndexFailed={jump.failed}
-        renderItem={({ item }) => (
-          <ArrivingCell entering={arrivals.fresh(item) ? rise.entering : undefined}>
-            {item.work ? (
-              <RoomActivity
-                work={item.work}
-                questions={questions}
-                linked={rows.live.length > 1 || rows.lastDiscussionId !== item.work.discussion.id}
-                request={rows.entries.get(item.work.discussion.id)}
-                participant={people.participant}
-                author={people.author}
-                busy={busy}
-                writable={context.writable}
-                onControl={onControl}
-                onJump={context.onJump}
-              />
-            ) : (
-              <EntryRow row={item} marked={jump.marked === item.id} context={context} />
-            )}
-          </ArrivingCell>
-        )}
+        renderItem={renderItem}
         // Inverted: the footer is above the oldest loaded message.
-        ListFooterComponent={
-          rows.latestFirst.length ? (
-            <HistoryFooter hasMore={view.nextBeforeSequence !== undefined} history={earlier} />
-          ) : (
-            <Text style={[styles.meta, { color: c.muted, textAlign: "center" }]}>No messages yet</Text>
-          )
-        }
+        ListFooterComponent={listFooter}
       />
       {jump.missing && (
         <View style={{ position: "absolute", top: top + 8, left: 16, right: 16 }}>
@@ -203,7 +227,15 @@ function useEarlier(onEarlier: () => Promise<void>) {
 }
 
 /** One message with what belongs to it: the membership line before it and what stays open after its request. */
-function EntryRow({ row, marked, context }: { row: RoomEntryRow; marked: boolean; context: RoomContext }) {
+const EntryRow = memo(function EntryRow({
+  row,
+  marked,
+  context,
+}: {
+  row: RoomEntryRow;
+  marked: boolean;
+  context: RoomContext;
+}) {
   const c = useColors();
   const { view, room, rows, author } = context;
   const entry = row.entry;
@@ -257,7 +289,7 @@ function EntryRow({ row, marked, context }: { row: RoomEntryRow; marked: boolean
       )}
     </View>
   );
-}
+});
 
 /** A message a link led to stands out for a moment: a tint that comes on `fast` and leaves on `slow`. */
 function Marked({ on, children }: { on: boolean; children: ReactNode }) {

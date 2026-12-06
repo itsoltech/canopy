@@ -1,0 +1,110 @@
+import { useLayoutEffect, type RefObject } from "react";
+import type { ChatMessageView } from "@canopy/domain/bot-chat";
+import { Notice } from "../../ui/components";
+import { FloatingComposer } from "../composer/FloatingComposer";
+import type { useFloatingComposer } from "../composer/useFloatingComposer";
+import type { BotComposerState } from "./composer-state";
+import { BotComposer } from "./BotComposer";
+import { BotMentionSuggestions } from "./BotMentionSuggestions";
+import { useBotMessage } from "./useBotMessage";
+import type { BotTimelineRow } from "@canopy/domain/bot-chat";
+
+export interface BotComposerBridge {
+  readonly reply: (message: ChatMessageView) => void;
+  readonly appendLearnPrompt: (prompt: string) => void;
+  readonly maxFileBytes: number;
+  readonly addIntake: ReturnType<typeof useBotMessage>["draft"]["files"]["addIntake"];
+}
+
+/**
+ * Owns keystroke-frequency draft/caret/trigger subscriptions for BotChatScreen so typing never re-renders
+ * the chat timeline, bubbles, header or details sheet.
+ */
+export function BotComposerDock({
+  id,
+  composerState,
+  botName,
+  live,
+  online,
+  hasConversation,
+  running,
+  stopping,
+  onStop,
+  onSend,
+  composer,
+  atBottom,
+  findingError,
+  homeAway,
+  homeName,
+  homeStatus,
+  bridge,
+}: {
+  id: string;
+  composerState: BotComposerState;
+  botName: string;
+  live: boolean;
+  online: boolean;
+  hasConversation: boolean;
+  running: boolean;
+  stopping: boolean;
+  onStop: () => Promise<void>;
+  onSend: () => void;
+  composer: ReturnType<typeof useFloatingComposer<BotTimelineRow>>;
+  atBottom: boolean;
+  findingError: string;
+  homeAway: boolean;
+  homeName: string;
+  homeStatus: string;
+  bridge: RefObject<BotComposerBridge | null>;
+}) {
+  const message = useBotMessage(id, live, onSend, botName || "Bot", composerState);
+  const { draft, busy, error, setError } = message;
+
+  useLayoutEffect(() => {
+    bridge.current = {
+      reply: message.reply,
+      appendLearnPrompt(prompt: string) {
+        if (!draft.value.text.endsWith(prompt)) draft.appendText(prompt);
+      },
+      maxFileBytes: draft.files.maxFileBytes,
+      addIntake: draft.files.addIntake,
+    };
+  }, [bridge, message.reply, draft]);
+
+  return (
+    <FloatingComposer
+      overlay={
+        <BotMentionSuggestions
+          id={id}
+          trigger={draft.trigger}
+          disabled={!live || busy}
+          onPick={(option) => draft.pickMention(option.mention)}
+        />
+      }
+      motion={composer.motion}
+      onLayout={composer.measure}
+      onExpand={composer.expand}
+      onLatest={atBottom ? undefined : composer.showLatest}
+    >
+      {!!findingError && <Notice error>{findingError}</Notice>}
+      {error ? <Notice error>{error}</Notice> : null}
+      {homeAway && (
+        <Notice>
+          {homeName} · {homeStatus}. Read only until it reconnects.
+        </Notice>
+      )}
+      <BotComposer
+        name={botName}
+        message={message}
+        compact={composer.compact}
+        onExpand={composer.expand}
+        running={running}
+        stopping={stopping}
+        onStop={() => {
+          if (live) void onStop().catch(() => setError("Could not stop the reply. Check the connection and retry."));
+        }}
+        disabled={!live || !online || !hasConversation}
+      />
+    </FloatingComposer>
+  );
+}

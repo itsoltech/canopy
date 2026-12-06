@@ -1,11 +1,24 @@
+import { equals } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import type { ui } from "@canopy/contracts";
+import { ui } from "@canopy/contracts";
 import { useSharedQuery } from "../../state/queries";
 import { useSession } from "../../state/session";
 import { useVisibility } from "../../ui/viewport";
 
 const emptyFindings: ui.BotFinishFinding[] = [];
+
+function sameFindings(a: readonly ui.BotFinishFinding[], b: readonly ui.BotFinishFinding[]): boolean {
+  if (a === b) return true;
+
+  if (a.length !== b.length) return false;
+
+  for (let i = 0; i < a.length; i++) {
+    if (!equals(ui.BotFinishFindingSchema, a[i], b[i])) return false;
+  }
+
+  return true;
+}
 
 export type FinishScope = "room" | "bot" | "project";
 
@@ -59,10 +72,19 @@ export function useFinishFindings(kind: FinishScope, id: string, enabled: boolea
           { signal },
         );
 
-        if (!signal.aborted) setSnapshot({ scope, items: findings, failed: false });
+        if (!signal.aborted) {
+          setSnapshot((previous) => {
+            if (previous?.scope === scope && !previous.failed && sameFindings(previous.items, findings))
+              return previous;
+
+            return { scope, items: findings.length ? findings : emptyFindings, failed: false };
+          });
+        }
       } catch (cause) {
         if (signal.aborted) return;
-        setSnapshot({ scope, items: [], failed: true });
+        setSnapshot((previous) =>
+          previous?.scope === scope && previous.failed ? previous : { scope, items: emptyFindings, failed: true },
+        );
 
         if (ConnectError.from(cause).code === Code.Unauthenticated) void onExpired(client);
       } finally {

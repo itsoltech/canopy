@@ -9,21 +9,18 @@ import { expandProjectIds, projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
 import { useAppearance } from "./appearance";
 import { useOverviewEvents, useOverviewHeadSelection } from "./overview-bus";
+import { useOverviewThreads } from "./overview-threads";
 import { useLowPowerMode } from "./low-power";
 import { mobileMeasurements } from "../features/settings/client-diagnostics";
 import { whileForeground } from "./foreground-work";
 
 const limits = { recent: 10, count: 16, intervalMs: 5000, retryMs: 30_000 };
 
-/** Pairing lifetime, one job, persistent sequence checkpoints, no inactive/background network work. */
-export function useThreadWarming(threads: ui.Thread[], projects: ui.Project[], live: boolean, query: string) {
-  const { client, threadCache, active, online } = useSession();
-  const { sidebar, threadsEnabled } = useAppearance();
-  const setHeadIds = useOverviewHeadSelection();
-  const lowPower = useLowPowerMode();
-  const pathname = usePathname();
+/** Creates the pairing's ThreadWarmer instance without subscribing OverviewSession to threads or pathname. */
+export function useThreadWarmerInstance() {
+  const { client, threadCache } = useSession();
 
-  const warming = useMemo(
+  return useMemo(
     () =>
       client && threadCache
         ? new ThreadWarmer(
@@ -38,18 +35,37 @@ export function useThreadWarming(threads: ui.Thread[], projects: ui.Project[], l
         : undefined,
     [client, threadCache],
   );
+}
+
+/**
+ * Pairing lifetime, one job, persistent sequence checkpoints, no inactive/background network work.
+ * Mounted as a leaf sibling inside OverviewSession so thread/route updates never re-render OverviewSession.
+ */
+export function ThreadWarmingController({
+  warming,
+  projects,
+  live,
+  query,
+}: {
+  warming: ThreadWarmer | undefined;
+  projects: ui.Project[];
+  live: boolean;
+  query: string;
+}) {
+  const threads = useOverviewThreads();
+  const { threadCache, active, online } = useSession();
+  const { sidebar, threadsEnabled } = useAppearance();
+  const setHeadIds = useOverviewHeadSelection();
+  const lowPower = useLowPowerMode();
+  const pathname = usePathname();
 
   const ids = useMemo(() => {
     if (!threadsEnabled) return [];
     const choices = projectChoices(projects.filter((project) => !project.archivedAt));
     const settings = { ...sidebar, projectIds: expandProjectIds(sidebar.projectIds, choices) };
+    const projectNames = new Map(projects.map((project) => [project.id, project.name]));
 
-    const visible = sidebarThreads(
-      threads,
-      settings,
-      query,
-      (id) => projects.find((project) => project.id === id)?.name ?? "",
-    ).roots;
+    const visible = sidebarThreads(threads, settings, query, (id) => projectNames.get(id) ?? "").roots;
 
     return threadWarmSet(
       threads,
@@ -100,5 +116,5 @@ export function useThreadWarming(threads: ui.Thread[], projects: ui.Project[], l
     if (update.change.case === "threadHeads") warming?.heads(update.change.value.heads);
   });
 
-  return warming;
+  return null;
 }

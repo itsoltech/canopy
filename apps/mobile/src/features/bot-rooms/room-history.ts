@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { applyRoomActivity } from "@canopy/client-state/room-activity";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -41,6 +41,7 @@ function combine(newest: ui.BotRoomView, older: ui.BotRoomView[]) {
 export class RoomHistoryStore {
   #state: RoomHistorySnapshot = { error: "", loading: false };
   #generation = 0;
+  #reading = false;
   #pending: Promise<void> | undefined;
   #lifetime = new AbortController();
   /** Set when an older gateway lacks the activity read; full reads still follow the room. */
@@ -56,10 +57,28 @@ export class RoomHistoryStore {
     return this.#state;
   }
 
+  get reading() {
+    return this.#reading;
+  }
+
   #set(next: Partial<RoomHistorySnapshot>) {
     if (this.#lifetime.signal.aborted) return;
-    this.#state = { ...this.#state, ...next };
+    const merged: RoomHistorySnapshot = { ...this.#state, ...next };
+
+    if (
+      merged.view === this.#state.view &&
+      merged.error === this.#state.error &&
+      merged.loading === this.#state.loading
+    )
+      return;
+    this.#state = merged;
     this.publish(this.#state);
+  }
+
+  #sameView(next: ui.BotRoomView): boolean {
+    const prev = this.#state.view;
+
+    return Boolean(prev && equals(ui.BotRoomViewSchema, prev, next));
   }
 
   #current(generation: number) {
@@ -69,13 +88,14 @@ export class RoomHistoryStore {
   /** Access ended: drop the view now and fence every read that started before, even if later reads fail. */
   #lose(problem: ConnectError) {
     this.#generation++;
+    this.#reading = false;
     this.#set({ view: undefined, loading: false, error: problem.rawMessage || "This group is no longer available." });
     this.lost(problem);
   }
 
   /** Wait for the full read in flight, if any, so a follow-up starts from its result. */
   async #settled() {
-    while (this.#state.loading && !this.#lifetime.signal.aborted) {
+    while (this.#reading && !this.#lifetime.signal.aborted) {
       const pending = this.#pending;
 
       if (!pending) return;
@@ -90,7 +110,7 @@ export class RoomHistoryStore {
   refresh(older = false, target?: string, head?: ui.BotRoomView): Promise<void> {
     if (this.#lifetime.signal.aborted) return Promise.resolve();
 
-    if (this.#state.loading) return this.#pending ?? Promise.resolve();
+    if (this.#reading) return this.#pending ?? Promise.resolve();
     const run = this.#read(older, target, head);
     this.#pending = run;
 
@@ -104,7 +124,11 @@ export class RoomHistoryStore {
   }
 
   async #read(older: boolean, target: string | undefined, head: ui.BotRoomView | undefined) {
-    this.#set({ loading: true });
+    this.#reading = true;
+    // Silent background polls avoid toggling loading on/off when a view is already shown.
+    const showLoading = !this.#state.view || older || Boolean(target);
+
+    if (showLoading) this.#set({ loading: true });
     const generation = ++this.#generation;
     const signal = this.#lifetime.signal;
 
@@ -115,7 +139,7 @@ export class RoomHistoryStore {
       const view = this.#state.view;
 
       if (view && view.room?.epoch !== latest.room?.epoch) {
-        this.#set({ view: latest, error: "" });
+        this.#set({ view: latest, error: "", loading: false });
 
         return;
       }
@@ -140,7 +164,7 @@ export class RoomHistoryStore {
         if (page.room?.epoch !== latest.room?.epoch) {
           const fresh = await this.source.read(undefined, signal);
 
-          if (this.#current(generation)) this.#set({ view: fresh, error: "" });
+          if (this.#current(generation)) this.#set({ view: fresh, error: "", loading: false });
 
           return;
         }
@@ -150,7 +174,11 @@ export class RoomHistoryStore {
         if (page.nextBeforeSequence !== undefined && page.nextBeforeSequence >= cursor) break;
       }
 
-      this.#set({ view: combine(latest, pages), error: "" });
+      const combined = combine(latest, pages);
+      const next: Partial<RoomHistorySnapshot> = { error: "", loading: false };
+
+      if (!this.#sameView(combined)) next.view = combined;
+      this.#set(next);
     } catch (cause) {
       if (!this.#current(generation)) return;
       const problem = ConnectError.from(cause);
@@ -160,10 +188,14 @@ export class RoomHistoryStore {
         this.#set({
           ...(head && { view: head }),
           error: "Could not load this group. Check the connection and try again.",
+          loading: false,
         });
       }
     } finally {
-      if (this.#current(generation)) this.#set({ loading: false });
+      if (this.#current(generation)) {
+        this.#reading = false;
+        this.#set({ loading: false });
+      }
     }
   }
 
@@ -184,6 +216,7 @@ export class RoomHistoryStore {
   apply(view: ui.BotRoomView) {
     if (this.#lifetime.signal.aborted) return;
     this.#generation++;
+    this.#reading = false;
     const previous = this.#state.view;
     const earliest = previous?.entries[0];
     // Drop previously loaded material previews immediately, then restore the older pages from fresh reads.
@@ -204,7 +237,7 @@ export class RoomHistoryStore {
     const view = this.#state.view;
     const generation = this.#generation;
 
-    if (!view || this.#state.loading || this.#state.error || this.activityUnavailable) return;
+    if (!view || this.#reading || this.#state.error || this.activityUnavailable) return;
 
     try {
       const live = await this.source.activity(this.#lifetime.signal);

@@ -25,6 +25,7 @@ export class MobileComposerState {
   #entry: ui.LocalComposerDraft;
   #listeners = new Set<() => void>();
   version = 0;
+  #choicesVersion = 0;
   pendingSend: ui.SendMessageRequest | undefined;
   pendingCreate: ui.CreateThreadRequest | undefined;
   pendingSwitch: ui.SwitchThreadProviderRequest | undefined;
@@ -96,6 +97,13 @@ export class MobileComposerState {
     };
   };
   snapshot = () => this.version;
+  /** Coarse state for screen-level subscribers; excludes keystrokes after the first character. */
+  screenStateKey = () => {
+    const { text, mentions, quotes } = this.value.current;
+    const hasDraft = Boolean(text.length || mentions.length || this.files.current.length || quotes?.length);
+
+    return `${hasDraft ? 1 : 0}:${this.locked ? 1 : 0}:${this.reconciling ? 1 : 0}:${this.#choicesVersion}`;
+  };
   dismissMove() {
     if (!this.moved) return;
     this.moved = "";
@@ -158,7 +166,10 @@ export class MobileComposerState {
   renewMessage(choices?: ComposerChoices) {
     if (this.locked) throw new Error("Retry the pending message before restoring a draft.");
 
-    if (choices) this.choices = { ...choices };
+    if (choices) {
+      this.choices = { ...choices };
+      this.#choicesVersion++;
+    }
 
     if (this.#entry.draft?.content) this.#entry.draft.content.clientRequestId = Crypto.randomUUID();
     this.#mutation = Crypto.randomUUID();
@@ -211,6 +222,7 @@ export class MobileComposerState {
   setChoices(patch: Partial<typeof this.choices>) {
     if (this.locked) return;
     this.choices = { ...this.choices, ...patch };
+    this.#choicesVersion++;
     this.persist();
   }
   async publish(api: Client<typeof ui.GatewayService>): Promise<ui.ComposerDraft> {
@@ -380,6 +392,7 @@ export class MobileComposerState {
       advisor: content?.advisor,
       agentRole: content?.agentRole ?? "",
     };
+    this.#choicesVersion++;
     this.#published = "";
     this.#mutation = Crypto.randomUUID();
     this.persist();
@@ -396,6 +409,7 @@ export class MobileComposerState {
     this.value.current = { text: "", mentions: [], quotes: [] };
     this.files.current = [];
     this.choices = { provider: 0, providerProfileId: "" };
+    this.#choicesVersion++;
     this.local.remove(previous.target);
     this.#entry = this.local.make(previous.target, previous.deviceId, previous.deviceName);
     this.#published = "";

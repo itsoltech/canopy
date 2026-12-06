@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { ui } from "@canopy/contracts";
 import { enabledModules } from "@canopy/domain";
@@ -12,9 +12,8 @@ function newer(current: ui.UserSettings | undefined, next: ui.UserSettings | und
   return current && next && next.version < current.version ? current : next;
 }
 
-function useAppearanceState() {
-  const { client, session, rememberModules, online } = useSession();
-  const system = useColorScheme();
+function useUserSettingsSync() {
+  const { client } = useSession();
   const [user, setUser] = useState<ui.UserSettings>();
   const [projects, setProjects] = useState<ui.ProjectSettings[]>([]);
   const [limits, setLimits] = useState<ui.AttachmentLimits>();
@@ -62,6 +61,7 @@ function useAppearanceState() {
       active = false;
     };
   }, [client, loaded]);
+
   useOverviewEvents((update: ui.OverviewUpdate) => {
     const change = update.change;
 
@@ -80,47 +80,9 @@ function useAppearanceState() {
     if (change.value.settings) loaded(change.value.settings);
     else void reload();
   });
-  const modules = enabledModules(user ? user.modules : { enabled: session?.moduleOrder?.split(",") ?? [] });
-  const moduleOrder = modules.join(",");
-  const deviceId = session?.deviceId;
 
-  useEffect(() => {
-    if (user && deviceId) void rememberModules(deviceId, moduleOrder).catch(() => {});
-  }, [deviceId, moduleOrder, rememberModules, user]);
-
-  const device = useDevicePreferences();
-  const { initialize: initializeAppearance, values: appearance } = device.appearance;
-
-  useEffect(() => {
-    if (user) initializeAppearance(user.appearance);
-  }, [initializeAppearance, user]);
-
-  useEffect(() => {
-    if (!user || !device.viewLoaded) return;
-    device.initializeView(legacyDeviceView(user));
-  }, [user, device]);
-
-  const dark =
-    appearance.colorScheme === ui.ColorScheme.DARK ||
-    (appearance.colorScheme === ui.ColorScheme.SYSTEM && system === "dark");
-
-  return {
-    user,
-    modules,
-    modulesReady: Boolean(user || session?.moduleOrder || error || !online),
-    threadsEnabled: modules.includes("threads"),
-    botsEnabled: modules.includes("bots"),
-    sidebar: deviceSidebarSettings(user?.sidebar, device.view),
-    updateSidebar: (change: Partial<DeviceSidebarValues>) => device.setView(change),
-    limits,
-    /** A project's thread defaults (Settings → Projects), if it has its own. */
-    projectDefaults: (projectId: string) => projects.find((p) => p.projectId === projectId)?.threadDefaults,
-    appearance,
-    dark,
-    error,
-    saving,
-    reload,
-    async update(patch: Partial<ui.UpdateUserSettingsRequest>) {
+  const update = useCallback(
+    async (patch: Partial<ui.UpdateUserSettingsRequest>) => {
       if (!client || !user || saving) return false;
       requests.current++;
       setSaving(true);
@@ -148,7 +110,108 @@ function useAppearanceState() {
         setSaving(false);
       }
     },
-  };
+    [client, user, saving],
+  );
+
+  return { user, projects, limits, error, saving, reload, update };
+}
+
+function useAppearanceState() {
+  const { session, rememberModules, online } = useSession();
+  const system = useColorScheme();
+  const { user, projects, limits, error, saving, reload, update } = useUserSettingsSync();
+
+  const savedModuleOrder = session?.moduleOrder;
+
+  const modules = useMemo(
+    () => enabledModules(user ? user.modules : { enabled: savedModuleOrder?.split(",") ?? [] }),
+    [user, savedModuleOrder],
+  );
+
+  const moduleOrder = modules.join(",");
+  const deviceId = session?.deviceId;
+
+  useEffect(() => {
+    if (user && deviceId) void rememberModules(deviceId, moduleOrder).catch(() => {});
+  }, [deviceId, moduleOrder, rememberModules, user]);
+
+  const { appearance: deviceAppearance, view, viewLoaded, initializeView, setView } = useDevicePreferences();
+
+  const { initialize: initializeAppearance, values: appearance } = deviceAppearance;
+
+  useEffect(() => {
+    if (user) initializeAppearance(user.appearance);
+  }, [initializeAppearance, user]);
+
+  useEffect(() => {
+    if (!user || !viewLoaded) return;
+    initializeView(legacyDeviceView(user));
+  }, [user, viewLoaded, initializeView]);
+
+  const dark =
+    appearance.colorScheme === ui.ColorScheme.DARK ||
+    (appearance.colorScheme === ui.ColorScheme.SYSTEM && system === "dark");
+
+  const { projectIds, groupByProject, projectOrder, workingSection } = view;
+  const userSidebar = user?.sidebar;
+
+  const sidebar = useMemo(
+    () =>
+      deviceSidebarSettings(userSidebar, {
+        ...view,
+        projectIds,
+        groupByProject,
+        projectOrder,
+        workingSection,
+      }),
+    // Only sidebar fields enter deviceSidebarSettings; unrelated view toggles must keep this identity stable.
+    [userSidebar, projectIds, groupByProject, projectOrder, workingSection],
+  );
+
+  const updateSidebar = useCallback((change: Partial<DeviceSidebarValues>) => setView(change), [setView]);
+
+  const projectDefaults = useCallback(
+    (projectId: string) => projects.find((p) => p.projectId === projectId)?.threadDefaults,
+    [projects],
+  );
+
+  const modulesReady = Boolean(user || savedModuleOrder || error || !online);
+
+  return useMemo(
+    () => ({
+      user,
+      modules,
+      modulesReady,
+      threadsEnabled: modules.includes("threads"),
+      botsEnabled: modules.includes("bots"),
+      sidebar,
+      updateSidebar,
+      limits,
+      /** A project's thread defaults (Settings → Projects), if it has its own. */
+      projectDefaults,
+      appearance,
+      dark,
+      error,
+      saving,
+      reload,
+      update,
+    }),
+    [
+      user,
+      modules,
+      modulesReady,
+      sidebar,
+      updateSidebar,
+      limits,
+      projectDefaults,
+      appearance,
+      dark,
+      error,
+      saving,
+      reload,
+      update,
+    ],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useAppearanceState> | null>(null);

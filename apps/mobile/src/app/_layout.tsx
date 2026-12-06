@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Platform, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
+import { CurrentRouteTracker } from "../state/current-route";
 import { SessionProvider, useSession } from "../state/session";
 import { UsagePingProvider } from "../state/usage-ping";
 import { ListSkeleton } from "../ui/Skeleton";
@@ -43,6 +45,14 @@ import {
 
 export const unstable_settings = { anchor: "(main)" };
 
+function ScreenLayout({ children }: { children: ReactNode }) {
+  return (
+    <LayoutAnimationConfig skipEntering skipExiting>
+      <ScreenActivity>{children}</ScreenActivity>
+    </LayoutAnimationConfig>
+  );
+}
+
 /** Settings and reports cover the workspace without resizing the thread underneath. */
 function Navigation() {
   const c = useColors();
@@ -55,12 +65,9 @@ function Navigation() {
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <StatusBar style={c.dark ? "light" : "dark"} />
+      <CurrentRouteTracker />
       <Stack
-        screenLayout={({ children }) => (
-          <LayoutAnimationConfig skipEntering skipExiting>
-            <ScreenActivity>{children}</ScreenActivity>
-          </LayoutAnimationConfig>
-        )}
+        screenLayout={ScreenLayout}
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}
       >
         <Stack.Protected guard={Boolean(session)}>

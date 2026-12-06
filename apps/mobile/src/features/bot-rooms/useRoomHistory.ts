@@ -69,13 +69,13 @@ export function useRoomHistory(roomId: string) {
     let readingActivity = false;
 
     const refresh = () => {
-      if (store.state.loading) return;
+      if (store.reading) return;
       nextFullRead = Date.now() + FULL_READ_MS;
       void store.refresh();
     };
 
     const poll = async () => {
-      if (store.state.loading) return;
+      if (store.reading) return;
 
       if (Date.now() >= nextFullRead) return refresh();
       const { view } = store.state;

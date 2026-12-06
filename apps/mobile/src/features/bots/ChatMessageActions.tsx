@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChatMessageView } from "@canopy/domain/bot-chat";
 import { botReactionOptions } from "@canopy/domain/bot-reactions";
@@ -25,6 +25,9 @@ export function ChatMessageActions({
   onSetReaction?: SetMessageReaction | undefined;
 }) {
   const [saving, setSaving] = useState(false);
+  const opened = useRef(visible);
+
+  if (visible) opened.current = true;
   const reactions = message.reactions;
   const setReaction = !mine && reactions ? onSetReaction : undefined;
 
@@ -64,31 +67,33 @@ export function ChatMessageActions({
           })}
         </View>
       ) : null}
-      <TextActions
-        text={message.text || message.quotes?.map((q) => q.text).join("\n\n") || ""}
-        visible={visible}
-        onClose={onClose}
-        onReply={onReply}
-        header={
-          visible &&
-          setReaction &&
-          reactions && (
-            <View style={[s.row, { paddingHorizontal: 16, paddingVertical: 4 }]}>
-              {botReactionOptions.map(({ emoji, label }) => (
-                <ReactionChip
-                  key={emoji}
-                  emoji={emoji}
-                  label={`${reactions.includes(emoji) ? "Remove" : "Add"} reaction: ${label}`}
-                  active={reactions.includes(emoji)}
-                  picker
-                  disabled={saving}
-                  onPress={() => void toggle(emoji)}
-                />
-              ))}
-            </View>
-          )
-        }
-      />
+      {opened.current && (
+        <TextActions
+          text={message.text || message.quotes?.map((q) => q.text).join("\n\n") || ""}
+          visible={visible}
+          onClose={onClose}
+          onReply={onReply}
+          header={
+            visible &&
+            setReaction &&
+            reactions && (
+              <View style={[s.row, { paddingHorizontal: 16, paddingVertical: 4 }]}>
+                {botReactionOptions.map(({ emoji, label }) => (
+                  <ReactionChip
+                    key={emoji}
+                    emoji={emoji}
+                    label={`${reactions.includes(emoji) ? "Remove" : "Add"} reaction: ${label}`}
+                    active={reactions.includes(emoji)}
+                    picker
+                    disabled={saving}
+                    onPress={() => void toggle(emoji)}
+                  />
+                ))}
+              </View>
+            )
+          }
+        />
+      )}
     </>
   );
 }

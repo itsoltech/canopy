@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { WorkFoldPreferences } from "@canopy/domain/work-fold";
 import {
   deviceDefaults,
@@ -25,25 +25,26 @@ function usePreferencesState() {
     };
   }, []);
 
-  const workFold: WorkFoldPreferences = {
-    expandWhileWorking: values.workWhileWorking === "expanded",
-    keepAfterTurn: values.workAfterTurn === "keep-open",
-  };
+  const workFold = useMemo<WorkFoldPreferences>(
+    () => ({
+      expandWhileWorking: values.workWhileWorking === "expanded",
+      keepAfterTurn: values.workAfterTurn === "keep-open",
+    }),
+    [values.workWhileWorking, values.workAfterTurn],
+  );
 
-  return {
-    values,
-    workFold,
-    set<K extends DeviceKey>(key: K, value: DeviceValues[K]) {
-      setValues((current) => {
-        const next = { ...current, [key]: value };
+  const set = useCallback(<K extends DeviceKey>(key: K, value: DeviceValues[K]) => {
+    setValues((current) => {
+      const next = { ...current, [key]: value };
 
-        // Unwritable storage keeps the choice for this session.
-        void savePreferences(next).catch(() => undefined);
+      // Unwritable storage keeps the choice for this session.
+      void savePreferences(next).catch(() => undefined);
 
-        return next;
-      });
-    },
-  };
+      return next;
+    });
+  }, []);
+
+  return useMemo(() => ({ values, workFold, set }), [values, workFold, set]);
 }
 
 const Context = createContext<ReturnType<typeof usePreferencesState> | null>(null);

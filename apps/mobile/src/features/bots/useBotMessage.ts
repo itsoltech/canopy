@@ -9,9 +9,15 @@ import { useMessageDraft } from "../composer/useMessageDraft";
 import { useQuoteDraft } from "../quotes/useQuoteDraft";
 import { botComposerState } from "./composer-state";
 
-export function useBotMessage(id: string, live: boolean, onSend: () => void, sourceName = "Bot") {
+export function useBotMessage(
+  id: string,
+  live: boolean,
+  onSend: () => void,
+  sourceName = "Bot",
+  existing?: ReturnType<typeof botComposerState>,
+) {
   const { client, online } = useSession();
-  const state = useMemo(() => botComposerState(client, id), [client, id]);
+  const state = useMemo(() => existing ?? botComposerState(client, id), [existing, client, id]);
   useSyncExternalStore(state.subscribe, state.snapshot);
   const draft = useMessageDraft({ value: state.value, files: state.files, botId: id, onChange: state.changed });
   const busy = state.sending;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { ui } from "@canopy/contracts";
 import type { PersistentArchivedCache } from "../storage/archived-cache";
+import type { OverviewThreads } from "./overview-threads";
 
 /** How long a lifecycle response waits for its stream echo before it applies itself. */
 const echoWait = 2000;
@@ -15,19 +16,17 @@ const archivedOf = (thread: ui.Thread) => Boolean(thread.archivedAt) || thread.s
  * whose archive state the list already shows is dropped: the echo, or something newer, got there first.
  */
 export function useSettleThread(
-  threads: readonly ui.Thread[],
+  threadStore: OverviewThreads,
   live: boolean,
   archivedCache: PersistentArchivedCache | null | undefined,
   apply: (thread: ui.Thread) => void,
 ) {
-  const latest = useRef(threads);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const liveNow = useRef(live);
 
   useEffect(() => {
-    latest.current = threads;
     liveNow.current = live;
-  }, [threads, live]);
+  }, [live]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -41,7 +40,7 @@ export function useSettleThread(
   return useCallback(
     (thread: ui.Thread) => {
       const settle = () => {
-        const known = latest.current.find((row) => row.id === thread.id);
+        const known = threadStore.thread(thread.id);
 
         if (known && archivedOf(known) === archivedOf(thread)) return;
         void archivedCache?.reconcile(thread)?.catch(() => {});
@@ -57,6 +56,6 @@ export function useSettleThread(
 
       timers.current.add(timer);
     },
-    [archivedCache, apply],
+    [threadStore, archivedCache, apply],
   );
 }

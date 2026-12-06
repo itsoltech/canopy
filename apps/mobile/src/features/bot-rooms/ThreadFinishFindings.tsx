@@ -3,7 +3,8 @@ import type { ui } from "@canopy/contracts";
 import { FinishFinding } from "./FinishFinding";
 import { useFinishAccess, useFinishFindings } from "./finish-read";
 
-const Context = createContext<readonly ui.BotFinishFinding[]>([]);
+const EMPTY_FINDINGS: readonly ui.BotFinishFinding[] = [];
+const Context = createContext<readonly ui.BotFinishFinding[]>(EMPTY_FINDINGS);
 
 export function ThreadFinishFindings({
   thread,
@@ -22,7 +23,12 @@ export function ThreadFinishFindings({
     access.findings && live && !thread?.nodeId && !thread?.archivedAt,
   );
 
-  const items = useMemo(() => result.items.filter((f) => f.actorId === thread?.id), [result.items, thread?.id]);
+  const items = useMemo(() => {
+    if (!result.items.length || !thread?.id) return EMPTY_FINDINGS;
+    const matched = result.items.filter((f) => f.actorId === thread.id);
+
+    return matched.length ? matched : EMPTY_FINDINGS;
+  }, [result.items, thread?.id]);
 
   return <Context.Provider value={items}>{children}</Context.Provider>;
 }

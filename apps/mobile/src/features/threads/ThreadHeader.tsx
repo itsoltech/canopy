@@ -40,7 +40,7 @@ export function ThreadHeader({
   readOnly?: boolean;
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
-  const [search, setSearch] = useState(false);
+  const [search, setSearch] = useState<boolean>();
   const sidebar = useOverviewThread(thread?.id);
 
   const actionThread =
@@ -97,14 +97,16 @@ export function ThreadHeader({
           )
         }
       />
-      <ThreadSearchSheet
-        visible={search}
-        turns={turns}
-        items={snapshot?.items ?? []}
-        onClose={() => setSearch(false)}
-        history={history}
-        hasMore={Boolean(snapshot?.historyHasMore || snapshot?.historyItemsHasMore)}
-      />
+      {search !== undefined && (
+        <ThreadSearchSheet
+          visible={search}
+          turns={turns}
+          items={snapshot?.items ?? []}
+          onClose={() => setSearch(false)}
+          history={history}
+          hasMore={Boolean(snapshot?.historyHasMore || snapshot?.historyItemsHasMore)}
+        />
+      )}
     </>
   );
 }

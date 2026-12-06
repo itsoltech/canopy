@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { FlatList, Text } from "react-native";
 import { ui } from "@canopy/contracts";
 import { visibleSidebarEntries } from "@canopy/domain/sidebar-groups";
@@ -30,6 +30,74 @@ import { dragItems } from "./sidebar-drag-target";
 import { SidebarDragFeedback, SidebarOrderCell } from "./SidebarDragFeedback";
 
 const ThreadFlatList = Animated.createAnimatedComponent(FlatList<SidebarListEntry>);
+const sidebarEntryKey = (entry: SidebarListEntry) => entry.key;
+const EMPTY_SIDES: readonly ui.Thread[] = [];
+
+function useSidebarListData(
+  navigation: ReturnType<typeof useSidebarThreads>,
+  snoozed: ReturnType<typeof useSnoozedThreads>,
+  archive: ReturnType<typeof useArchivedThreads>,
+  disclosing: boolean,
+) {
+  const { view } = useDevicePreferences();
+  const { workingThreadsExpanded: workingOpen, groupByWorktree } = view;
+  const { filtered, settings, choices } = navigation;
+  const searching = Boolean(navigation.query.trim());
+
+  const entries = useMemo(
+    () => sidebarEntries(filtered, settings, choices, workingOpen, { groupByWorktree }),
+    [filtered, settings, choices, workingOpen, groupByWorktree],
+  );
+
+  const natural = useMemo(
+    () =>
+      filtered.pins.size === 0
+        ? entries
+        : sidebarEntries({ ...filtered, pins: new Set() }, settings, choices, workingOpen, { groupByWorktree }),
+    [entries, filtered, settings, choices, workingOpen, groupByWorktree],
+  );
+
+  const visible = useMemo(
+    () => visibleSidebarEntries(entries, view.collapsedSidebarGroups, searching),
+    [entries, view.collapsedSidebarGroups, searching],
+  );
+
+  const dragList = useMemo(
+    () => dragItems(visible, natural, settings.pinnedThreadIds),
+    [visible, natural, settings.pinnedThreadIds],
+  );
+
+  const archiveRows = useMemo(() => archivedEntries(archive), [archive.expanded, archive.visible, archive.roots]);
+
+  const data = useMemo<SidebarListEntry[]>(() => {
+    const workingIndex = visible.findIndex((entry) => entry.working);
+
+    const active: SidebarListEntry[] = visible.map((entry, index) => ({
+      ...entry,
+      section: workingIndex >= 0 && index > workingIndex ? "working" : "active",
+    }));
+
+    const ordered =
+      view.workingSectionPosition === "top" && workingIndex > 0
+        ? [...active.slice(workingIndex), ...active.slice(0, workingIndex)]
+        : active;
+
+    const rows: SidebarListEntry[] = [
+      ...ordered,
+      ...(!active.length && !snoozed.count ? [{ key: "empty", section: "empty" as const }] : []),
+      ...snoozed.entries,
+      ...archiveRows,
+    ];
+
+    // Insert or remove the section in one layout without gliding other cells over the new rows.
+    return disclosing ? rows.map((row) => ({ ...row, disclosing: true })) : rows;
+  }, [visible, view.workingSectionPosition, snoozed.count, snoozed.entries, archiveRows, disclosing]);
+
+  const rootIds = useMemo(() => new Set(filtered.roots.map((t) => t.id)), [filtered.roots]);
+  const dataKeys = useMemo(() => data.map(sidebarEntryKey), [data]);
+
+  return { entries, natural, dragList, data, rootIds, dataKeys };
+}
 
 export function SettingsThreadList({
   header,
@@ -49,7 +117,7 @@ export function SettingsThreadList({
   const { rise } = useMotion();
   const insets = useContentInsets();
   const { view, setView } = useDevicePreferences();
-  const { workingThreadsExpanded: workingOpen, groupByWorktree } = view;
+  const { workingThreadsExpanded: workingOpen } = view;
   const snoozed = useSnoozedThreads(navigation);
   const archive = useArchivedThreads(navigation);
   const previous = useRef({ workingOpen, snoozedOpen: snoozed.expanded });
@@ -61,58 +129,65 @@ export function SettingsThreadList({
     previous.current = { workingOpen, snoozedOpen: snoozed.expanded };
   }, [workingOpen, snoozed.expanded]);
 
-  const { filtered, settings, choices } = navigation;
-
-  const entries = useMemo(
-    () => sidebarEntries(filtered, settings, choices, workingOpen, { groupByWorktree }),
-    [filtered, settings, choices, workingOpen, groupByWorktree],
+  const { entries, natural, dragList, data, rootIds, dataKeys } = useSidebarListData(
+    navigation,
+    snoozed,
+    archive,
+    disclosing,
   );
 
-  const natural = useMemo(
-    () => sidebarEntries({ ...filtered, pins: new Set() }, settings, choices, workingOpen, { groupByWorktree }),
-    [filtered, settings, choices, workingOpen, groupByWorktree],
-  );
-
-  const visible = visibleSidebarEntries(entries, view.collapsedSidebarGroups, Boolean(navigation.query.trim()));
+  const { settings } = navigation;
   const order = useSidebarOrder(entries, natural, settings);
   const custom = navigation.sortMode === "custom";
+  const drag = useSidebarDrag(dragList, settings.groupByProject, custom, order, header.offset, header.listTop);
+  const arrival = useArrivals(dataKeys, loaded);
+  const toggleWorking = useCallback(() => setView({ workingThreadsExpanded: !workingOpen }), [setView, workingOpen]);
 
-  const drag = useSidebarDrag(
-    dragItems(visible, natural, settings.pinnedThreadIds),
-    settings.groupByProject,
-    custom,
-    order,
-    header.offset,
-    header.listTop,
+  const contentContainerStyle = useMemo(
+    () => ({ ...header.listProps.contentContainerStyle, paddingBottom: 8 }),
+    [header.listProps.contentContainerStyle],
   );
 
-  const workingIndex = visible.findIndex((entry) => entry.working);
+  const listFooter = useMemo(() => <SidebarArchiveFooter archive={archive} header={header} />, [archive, header]);
+  const onContentSizeChange = useCallback((_: number, height: number) => drag.content.set(height), [drag.content]);
 
-  const active: SidebarListEntry[] = visible.map((entry, index) => ({
-    ...entry,
-    section: workingIndex >= 0 && index > workingIndex ? "working" : "active",
-  }));
+  const renderItem = useCallback(
+    ({ item }: { item: SidebarListEntry }) => {
+      const workingRow = item.section === "working";
+      const snoozedRow = item.section === "snoozed";
+      const disclosureRow = workingRow || snoozedRow;
+      const toggled = (workingRow && workingChanged) || (snoozedRow && snoozedChanged);
 
-  const ordered =
-    view.workingSectionPosition === "top" && workingIndex > 0
-      ? [...active.slice(workingIndex), ...active.slice(0, workingIndex)]
-      : active;
-
-  const rows: SidebarListEntry[] = [
-    ...ordered,
-    ...(!active.length && !snoozed.count ? [{ key: "empty", section: "empty" as const }] : []),
-    ...snoozed.entries,
-    ...archivedEntries(archive),
-  ];
-
-  // Insert or remove the section in one layout without gliding other cells over the new rows.
-  const data = disclosing ? rows.map((row) => ({ ...row, disclosing: true })) : rows;
-
-  const rootIds = new Set(filtered.roots.map((t) => t.id));
-
-  const arrival = useArrivals(
-    data.map((e) => e.key),
-    loaded,
+      return (
+        <Animated.View
+          entering={toggled ? undefined : arrival(item.key)}
+          exiting={disclosureRow ? undefined : rise.exiting}
+          style={disclosureRow && { paddingTop: 2 }}
+        >
+          <SidebarNesting depth={item.depth}>
+            <SidebarListEntryView
+              {...{ item, navigation, archive, snoozed, rootIds, projects, workers, empty, workingOpen }}
+              onWorking={toggleWorking}
+            />
+          </SidebarNesting>
+        </Animated.View>
+      );
+    },
+    [
+      workingChanged,
+      snoozedChanged,
+      arrival,
+      rise.exiting,
+      navigation,
+      archive,
+      snoozed,
+      rootIds,
+      projects,
+      workers,
+      empty,
+      workingOpen,
+      toggleWorking,
+    ],
   );
 
   return (
@@ -126,38 +201,18 @@ export function SettingsThreadList({
                 ref={drag.list}
                 data={data}
                 CellRendererComponent={SidebarOrderCell}
-                keyExtractor={(entry) => entry.key}
+                keyExtractor={sidebarEntryKey}
                 {...header.listProps}
-                contentContainerStyle={{ ...header.listProps.contentContainerStyle, paddingBottom: 8 }}
+                contentContainerStyle={contentContainerStyle}
                 initialNumToRender={12}
                 maxToRenderPerBatch={8}
                 windowSize={7}
                 onEndReached={archive.more}
                 onEndReachedThreshold={0.4}
                 ListFooterComponentStyle={!archive.expanded && { flexGrow: 1 }}
-                ListFooterComponent={<SidebarArchiveFooter archive={archive} header={header} />}
-                onContentSizeChange={(_, height) => drag.content.set(height)}
-                renderItem={({ item }) => {
-                  const workingRow = item.section === "working";
-                  const snoozedRow = item.section === "snoozed";
-                  const disclosureRow = workingRow || snoozedRow;
-                  const toggled = (workingRow && workingChanged) || (snoozedRow && snoozedChanged);
-
-                  return (
-                    <Animated.View
-                      entering={toggled ? undefined : arrival(item.key)}
-                      exiting={disclosureRow ? undefined : rise.exiting}
-                      style={disclosureRow && { paddingTop: 2 }}
-                    >
-                      <SidebarNesting depth={item.depth}>
-                        <SidebarListEntryView
-                          {...{ item, navigation, archive, snoozed, rootIds, projects, workers, empty, workingOpen }}
-                          onWorking={() => setView({ workingThreadsExpanded: !workingOpen })}
-                        />
-                      </SidebarNesting>
-                    </Animated.View>
-                  );
-                }}
+                ListFooterComponent={listFooter}
+                onContentSizeChange={onContentSizeChange}
+                renderItem={renderItem}
               />
               <SidebarDragFeedback entries={entries} />
             </Animated.View>
@@ -168,7 +223,7 @@ export function SettingsThreadList({
   );
 }
 
-function SidebarListEntryView({
+const SidebarListEntryView = memo(function SidebarListEntryView({
   item,
   navigation,
   archive,
@@ -193,7 +248,7 @@ function SidebarListEntryView({
 }) {
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
-  const { current, filtered } = navigation;
+  const { current, activeThreadId, filtered } = navigation;
 
   if (item.section === "empty") return empty;
 
@@ -223,10 +278,11 @@ function SidebarListEntryView({
         snoozed={sleeping}
         groupedProject={item.groupedProject}
         groupedWorktree={item.depth === 2}
-        sideThreads={children.get(item.thread.id) ?? []}
+        sideThreads={children.get(item.thread.id) ?? EMPTY_SIDES}
         rootIds={sleeping ? undefined : rootIds}
         showSides={sleeping && snoozed.searching}
         current={current}
+        activeThreadId={activeThreadId}
         projects={projects}
         workers={workers}
         reorder={!sleeping && navigation.sortMode === "custom" && !item.thread.nodeId}
@@ -256,4 +312,4 @@ function SidebarListEntryView({
       {item.heading}
     </Text>
   );
-}
+});

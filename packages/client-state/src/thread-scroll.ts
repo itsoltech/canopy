@@ -19,6 +19,14 @@ export type SavedThreadScroll = typeof savedThreadScroll.Type;
 
 export const THREAD_SCROLL_LIMIT = 100;
 
+export function sameThreadScrollPosition(a: ThreadScrollPosition | undefined, b: ThreadScrollPosition): boolean {
+  if (!a || a.mode !== b.mode) return false;
+
+  if (a.mode === "following") return true;
+
+  return b.mode === "anchor" && a.key === b.key && a.parent === b.parent && Math.abs(a.offset - b.offset) < 0.5;
+}
+
 /** Most recently visited last. Saving also touches following threads, so old history anchors expire. */
 export function rememberThreadScroll(
   saved: readonly SavedThreadScroll[],
