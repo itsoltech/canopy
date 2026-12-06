@@ -1,5 +1,6 @@
-import { useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import type { Workspace, WorkspaceEntry } from "@canopy/domain/workspace";
 import { tabName, tabPath, tabDirty } from "@canopy/domain/workspace-modules";
 import { Icon } from "../../ui/Icon";
@@ -9,16 +10,20 @@ import { font, useColors, useTypography } from "../../ui/theme";
 import { WorkspaceTabActions } from "./WorkspaceTabActions";
 import { WorkspaceTabPicker } from "./WorkspaceTabPicker";
 
+type TabMark = { icon: ReactNode; label?: string };
+
 export function WorkspaceTabs({
   view,
   title,
   loading = false,
   expanded = false,
+  mark,
 }: {
   view: Workspace;
   title: string;
   loading?: boolean;
   expanded?: boolean;
+  mark: TabMark;
 }) {
   useSyncExternalStore(view.store.subscribe, view.store.getVersion);
   const [open, setOpen] = useState(false);
@@ -28,6 +33,7 @@ export function WorkspaceTabs({
   const name = current ? tabName(current) : title;
   const count = view.tabs.length + 1;
   const dirty = Boolean(current && tabDirty(current));
+  const showThreadTab = expanded && Boolean(current);
 
   if (view.error !== observedError) {
     setObservedError(view.error);
@@ -38,14 +44,15 @@ export function WorkspaceTabs({
   return (
     <MinimumTouchTarget.Provider value={48}>
       <View style={s.tabs}>
-        {expanded && current && (
-          <TabButton name={title} label={title} active={false} onPress={() => view.select("thread")} />
+        {showThreadTab && (
+          <TabButton name={title} label={title} active={false} mark={mark} onPress={() => view.select("thread")} />
         )}
         <TabButton
           name={name}
           label={`Switch tab, ${name}${current ? `, ${tabPath(current)}` : ""}, ${count} ${count === 1 ? "tab" : "tabs"}${dirty ? ", Unsaved changes" : ""}${current?.preview ? ", Preview" : ""}`}
           active
           switcher
+          mark={showThreadTab ? undefined : mark}
           expanded={open}
           dirty={dirty}
           preview={current?.preview}
@@ -75,6 +82,7 @@ function TabButton({
   dirty = false,
   preview = false,
   loading = false,
+  mark,
   onPress,
   onLongPress,
 }: {
@@ -86,22 +94,36 @@ function TabButton({
   dirty?: boolean;
   preview?: boolean;
   loading?: boolean;
+  mark?: TabMark;
   onPress: () => void;
   onLongPress?: () => void;
 }) {
   const c = useColors();
   const type = useTypography();
+  const [hovered, setHovered] = useState(false);
 
   return (
     <Pressable
       accessibilityRole={switcher ? "button" : "tab"}
-      accessibilityLabel={label}
+      accessibilityLabel={mark?.label ? `${label}, ${mark.label}` : label}
       accessibilityState={{ expanded: switcher ? expanded : undefined, selected: active, disabled: loading }}
       disabled={loading}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [s.tab, { backgroundColor: pressed ? c.pressed : "transparent" }]}
+      style={({ pressed }) => [
+        s.tab,
+        Boolean(mark) && s.leadingTab,
+        switcher && s.trailingTab,
+        { backgroundColor: !loading && (pressed || hovered) ? c.pressed : "transparent" },
+      ]}
     >
+      {mark && (
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {mark.icon}
+        </View>
+      )}
       {loading ? (
         <View style={s.name}>
           <Skeleton style={{ width: 80, height: 16 }} />
@@ -140,8 +162,9 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 4,
-    borderRadius: 20,
   },
+  leadingTab: { paddingStart: 10 },
+  trailingTab: { paddingEnd: 14 },
   name: { flexShrink: 1, minWidth: 0 },
   dot: { width: 5, height: 5, borderRadius: 3 },
 });
