@@ -1,6 +1,11 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-12-06, kod źródłowy). Na Windows worker uruchamia Agent Desktop
+Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
+desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worker
+uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
+Tempo wyświetlania zależy od zmian na stronie, czasu przetwarzania obrazu i opóźnienia łącza.
+
+Na Windows worker uruchamia Agent Desktop
 bezpośrednio z pliku EXE dla swojej architektury, dołączonego do zarządzanego pakietu npm.
 Sprawdzenie wersji może trwać do 10 sekund. Worker sprawdza dostęp do pulpitu
 w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.

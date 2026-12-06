@@ -77,7 +77,7 @@ export class PreviewWatch {
     this.#send = options.send;
     this.#stop = options.stop;
     this.#capacityChanged = options.capacityChanged;
-    this.#interval = 1000 / Math.max(1, Math.min(12, options.maxFps || 6));
+    this.#interval = 1000 / Math.max(1, options.maxFps || 6);
     this.#leaseMs = options.leaseMs ?? LEASE_MS;
     this.#renew();
   }

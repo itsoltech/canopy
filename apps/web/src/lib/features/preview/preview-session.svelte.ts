@@ -133,7 +133,7 @@ export class PreviewSession {
       threadId,
       scope,
       clientAck: true,
-      maxFps: 15,
+      maxFps: scope.tool === AgentTool.BROWSER ? 20 : 15,
       ...options,
     });
 

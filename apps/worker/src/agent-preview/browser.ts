@@ -5,7 +5,7 @@ import { jpegFrame } from "./frames.ts";
 import { previewLoginText, retireOrphanedPreview } from "./browser-login-input.ts";
 import { browserSessionQueue } from "../agent-tools/browser-session.ts";
 import { serializeAgentTool } from "../agent-tools/queue.ts";
-import type { PreviewBackend, PreviewContext, PreviewUpdate } from "./types.ts";
+import { BROWSER_MAX_FPS, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
 import type { JsonValue } from "./runtime.ts";
 import {
   acquireBrowserStream,
@@ -29,7 +29,7 @@ import {
 } from "./browser-support.ts";
 
 class BrowserPreview implements PreviewBackend {
-  readonly #context: PreviewContext;
+  readonly #context: PacedPreviewContext;
   readonly #owners = new Set<string>();
   readonly #viewport = new BrowserViewport();
   #socket: WebSocket | undefined;
@@ -38,14 +38,13 @@ class BrowserPreview implements PreviewBackend {
   #closing: Promise<void> | undefined;
   #processing = false;
   #tabRevision = 0;
-  #ack: number | undefined;
-  #timer: Timer | undefined;
+  readonly #pacing = new AbortController();
   #width = 0;
   #height = 0;
   #metadata: PreviewUpdate = { mode: "stream" };
   readonly #abort = () => void this.close().catch(() => undefined);
 
-  constructor(context: PreviewContext) {
+  constructor(context: PacedPreviewContext) {
     this.#context = context;
   }
 
@@ -67,7 +66,7 @@ class BrowserPreview implements PreviewBackend {
     }
 
     context.signal.addEventListener("abort", this.#abort, { once: true });
-    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=12`);
+    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=${BROWSER_MAX_FPS}`);
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", (event: MessageEvent<string | ArrayBuffer | Blob>) => {
@@ -83,17 +82,6 @@ class BrowserPreview implements PreviewBackend {
       await this.close();
       throw error;
     }
-
-    this.#timer = setInterval(() => {
-      if (this.#ack !== undefined && context.active()) {
-        try {
-          this.#send({ type: "ack", seq: this.#ack });
-          this.#ack = undefined;
-        } catch (error) {
-          this.#fail(error instanceof Error ? error : new Error("Browser stream acknowledgement failed"));
-        }
-      }
-    }, 25);
   }
 
   #connect(socket: WebSocket): Promise<void> {
@@ -130,9 +118,20 @@ class BrowserPreview implements PreviewBackend {
     const header = messageType.parse(parsed);
 
     switch (header.type) {
-      case "frame":
-        await this.#frame(frameMessage.parse(parsed));
+      case "frame": {
+        if (this.#processing) throw new Error("Browser stream ignored frame pacing");
+        this.#processing = true;
+        const started = performance.now();
+        const frame = frameMessage.parse(parsed);
+        await this.#frame(frame);
+        // Start processing the next image in time for the viewer's next delivery slot.
+        await this.#context.waitForCapacity(this.#pacing.signal, performance.now() - started);
+
+        if (!this.#closed) this.#send({ type: "ack", seq: frame.seq });
+        this.#processing = false;
         break;
+      }
+
       case "status": {
         const status = statusMessage.parse(parsed);
         this.#viewport.invalidate();
@@ -170,9 +169,7 @@ class BrowserPreview implements PreviewBackend {
   }
 
   async #frame(frame: z.infer<typeof frameMessage>): Promise<void> {
-    if (this.#processing || this.#ack !== undefined) throw new Error("Browser stream ignored frame pacing");
     const revision = this.#tabRevision;
-    this.#processing = true;
 
     try {
       if (frame.data.length % 4) throw new Error("Browser stream returned invalid image encoding");
@@ -189,9 +186,6 @@ class BrowserPreview implements PreviewBackend {
       this.#context.emit({ ...this.#metadata, ...image, state: "frame" }, () => revision === this.#tabRevision);
     } catch (error) {
       if (revision === this.#tabRevision) throw error;
-    } finally {
-      this.#ack = frame.seq;
-      this.#processing = false;
     }
   }
 
@@ -411,7 +405,7 @@ class BrowserPreview implements PreviewBackend {
 
   async #close(): Promise<void> {
     this.#closed = true;
-    clearInterval(this.#timer);
+    this.#pacing.abort();
     this.#context.signal.removeEventListener("abort", this.#abort);
 
     try {
@@ -426,4 +420,4 @@ class BrowserPreview implements PreviewBackend {
   }
 }
 
-export const browserPreview = (context: PreviewContext): PreviewBackend => new BrowserPreview(context);
+export const browserPreview = (context: PacedPreviewContext): PreviewBackend => new BrowserPreview(context);

@@ -6,6 +6,7 @@ import {
   type StartAgentPreview,
 } from "@canopy/contracts";
 import type { AgentTools } from "../agent-tools/index.ts";
+import { BROWSER_MAX_FPS } from "./types.ts";
 import { PreviewGroup } from "./group.ts";
 import { PreviewWatch } from "./watch.ts";
 import { previewScope, validatePreviewInputs } from "./validation.ts";
@@ -145,7 +146,7 @@ export class AgentPreviews {
     const watch = new PreviewWatch({
       id: start.previewId,
       threadId: start.threadId,
-      maxFps: start.maxFps,
+      maxFps: Math.min(start.maxFps, scope.tool === AgentTool.BROWSER ? BROWSER_MAX_FPS : 12),
       capacityChanged: () => group.demand.changed(),
       send: (event) => {
         if (deviceFence?.aborted && event.state !== "closed") return;

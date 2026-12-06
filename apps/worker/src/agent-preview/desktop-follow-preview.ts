@@ -7,13 +7,9 @@ import { lookupDesktopTarget } from "./catalog.ts";
 import { jpegFrame } from "./frames.ts";
 import { openMacWindowCapture, type MacWindowCapture } from "./mac-window-capture.ts";
 import type { PreviewRuntime } from "./runtime.ts";
-import { MAX_FRAME_BYTES, type PreviewBackend, type PreviewContext, type PreviewUpdate } from "./types.ts";
+import { MAX_FRAME_BYTES, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
 
 type Observation = NonNullable<ReturnType<PreviewRuntime["desktopObservation"]>>;
-
-interface FollowContext extends PreviewContext {
-  waitForCapacity(signal: AbortSignal, captureMs?: number): Promise<void>;
-}
 
 const waiting: PreviewUpdate = { state: "ready", mode: "screenshots", title: "", targetId: "", targets: [] };
 
@@ -36,7 +32,7 @@ function selection(target: DesktopTarget | undefined, title: string) {
 }
 
 class DesktopFollowPreview implements PreviewBackend {
-  readonly #context: FollowContext;
+  readonly #context: PacedPreviewContext;
   readonly #file: PreviewCaptureFile;
   #target: DesktopTarget | undefined;
   #observation: Observation | undefined;
@@ -49,7 +45,7 @@ class DesktopFollowPreview implements PreviewBackend {
   #displayed: "live" | "observation" | undefined;
   #closed = false;
 
-  constructor(context: FollowContext) {
+  constructor(context: PacedPreviewContext) {
     this.#context = context;
     this.#file = new PreviewCaptureFile(context.runtime);
   }
@@ -275,4 +271,4 @@ class DesktopFollowPreview implements PreviewBackend {
   }
 }
 
-export const followDesktopPreview = (context: FollowContext): PreviewBackend => new DesktopFollowPreview(context);
+export const followDesktopPreview = (context: PacedPreviewContext): PreviewBackend => new DesktopFollowPreview(context);
