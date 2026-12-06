@@ -378,6 +378,7 @@ function movedBotConfiguration(rows: BotRows, from?: string, to?: string) {
     throw new MoveRefused("The bot configuration does not match its provider instance.");
   config.workerId = "";
   config.mcpServerIds = [];
+  config.trustedRunPermissions = false;
 
   if (config.approvalPolicy !== "always") config.approvalPolicy = "safe";
 

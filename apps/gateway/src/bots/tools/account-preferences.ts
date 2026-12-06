@@ -29,7 +29,7 @@ async function ownerTurn(c: ToolContext, needsApproval = false) {
   await host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* requireOwnerBotTurn(sql, host.userId, turn, "Canopy preferences require a private owner message.");
+      yield* requireOwnerBotTurn(sql, host.userId, turn);
 
       if (needsApproval) {
         const approved = yield* sql`SELECT 1 FROM bot_approvals
@@ -98,7 +98,7 @@ function preferencePatch(setting: Setting, value: string): AppearancePreferenceP
 const setPreference: PlatformTool = {
   ...define(
     "set_canopy_preference",
-    "Change a legacy appearance default on explicit owner request. This affects older clients and the initial import on clients without saved appearance. Use the value and version from get_canopy_preference. Always asks for approval.",
+    "Change a legacy appearance default on explicit request. This affects older clients and the initial import on clients without saved appearance. Use the value and version from get_canopy_preference. Always asks for approval.",
     object({ setting_id: str, value: str, expected_version: str }, ["setting_id", "value", "expected_version"]),
     "Updating a Canopy preference",
     (c) =>
@@ -134,7 +134,7 @@ const setPreference: PlatformTool = {
 export const accountPreferenceTools = [
   define(
     "search_canopy_preferences",
-    "Find appearance controls by keyword in a private owner turn. Use get_canopy_preference for navigation and legacy defaults.",
+    "Find appearance controls by keyword. Use get_canopy_preference for navigation and legacy defaults.",
     object({ query: str, limit: { type: "integer", minimum: 1 } }, ["query"]),
     "Searching Canopy preferences",
     async (c) => {

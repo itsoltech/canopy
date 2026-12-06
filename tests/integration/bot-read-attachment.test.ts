@@ -156,10 +156,17 @@ test.each(botTestDatabases)(
 );
 
 test.each(botTestDatabases)(
-  "[%s] an external bot can reopen only files from its own source",
+  "[%s] cross-source attachment reads require owner permissions",
   async (database) => {
     const telegram = telegramMessengerFixture();
     const f = await harnessBotsFor(database, { messengerTransport: telegram.transport });
+
+    async function delivered(index: number, chat: number) {
+      const sent = await eventually(async () => telegram.sent[index], Boolean, 15_000);
+      expect(String(sent?.["chat_id"])).toBe(String(chat));
+
+      return String(sent?.["text"]);
+    }
 
     try {
       const bot = await f.add(Provider.CODEX);
@@ -174,12 +181,7 @@ test.each(botTestDatabases)(
       f.gw.core.messengers.start();
       const content = "A fixture document with a unique observation";
       telegram.emit({ chat: 42, from: 42, text: "Keep this document", document: { name: "notes.txt", content } });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 1,
-        ),
-      ).toBe(1);
+      await delivered(0, 42);
 
       const [file] = await f.query<{ id: string }>("SELECT id FROM attachments WHERE bot_id=$1 AND name=$2", [
         bot.id,
@@ -190,13 +192,8 @@ test.each(botTestDatabases)(
       const message = `TOOL:read_attachment\nARGS:${JSON.stringify({ attachment_id: file!.id })}`;
 
       telegram.emit({ chat: 42, from: 42, text: message });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 2,
-        ),
-      ).toBe(2);
-      const allowed = readResult(String(telegram.sent[1]!["text"]));
+
+      const allowed = readResult(await delivered(1, 42));
       expect(allowed.isError).toBe(false);
       expect(allowed.content.some((part) => part.type === "text" && part.text.includes(content))).toBe(true);
 
@@ -204,22 +201,52 @@ test.each(botTestDatabases)(
       const owner = readResult((await f.settled(bot.id)).messages.at(-1)!.text);
       expect(owner).toEqual(allowed);
 
+      await f.tool(bot.id, "schedule_wakeup", {
+        prompt: message,
+        run_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      await f.settled(bot.id);
+
+      const [reminder] = await f.query<{ id: string }>(
+        "UPDATE bot_wakeups SET run_at=$1 WHERE bot_id=$2 AND NOT delivered RETURNING id",
+        ["1970-01-01T00:00:00.000000Z", bot.id],
+      );
+
+      expect(reminder).toBeDefined();
+      await f.gw.core.bots.tick();
+
+      const [wake] = await eventually(
+        () =>
+          f.query<{ text: string }>(
+            `SELECT m.text FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id AND m.message_key='answer'
+           WHERE t.bot_id=$1 AND t.client_request_id=$2`,
+            [bot.id, `wakeup:${reminder!.id}`],
+          ),
+        (rows) => rows.length === 1,
+        10_000,
+      );
+
+      expect(readResult(wake!.text)).toEqual(allowed);
+
       telegram.emit({ chat: 43, from: 43, text: message });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 3,
-        ),
-      ).toBe(3);
-      const rejected = readResult(String(telegram.sent[2]!["text"]));
+
+      const rejected = readResult(await delivered(2, 43));
       expect(rejected).toEqual({
         isError: true,
         content: [{ type: "text", text: expect.stringContaining("unavailable in the current conversation") }],
       });
+
+      await f.gw.api.updateBot({
+        botId: bot.id,
+        configuration: { ...bot.configuration!, trustedRunPermissions: true },
+      });
+      telegram.emit({ chat: 43, from: 43, text: message });
+
+      expect(readResult(await delivered(3, 43))).toEqual(allowed);
     } finally {
       await f.close();
       await telegram.close();
     }
   },
-  30_000,
+  45_000,
 );

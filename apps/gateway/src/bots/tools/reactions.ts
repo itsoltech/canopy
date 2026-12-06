@@ -28,7 +28,7 @@ export const reactToMessage = define(
           c.call,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            yield* requireOwnerBotTurn(sql, c.host.userId, c.turn, "Reactions require a private owner message.");
+            yield* requireOwnerBotTurn(sql, c.host.userId, c.turn);
             const { changed } = yield* setBotMessageReaction(sql, c.turn.bot_id, messageId, "bot", emoji, active);
 
             return { message_id: messageId, emoji, active, changed };

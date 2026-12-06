@@ -141,7 +141,7 @@ test.each(dockerAvailable ? ["sqlite", "postgres"] : ["sqlite"])(
 
           const key = digest(
             "sha256",
-            `[null, false, true, true, [["${account}", 9007199254740993, "connected", "${tools}", null]]]`,
+            `[null, false, true, null, true, [["${account}", 9007199254740993, "connected", "${tools}", null]]]`,
           );
 
           expect(yield* botConversationAccessKey(sql, owner, bot)).toBe(key);

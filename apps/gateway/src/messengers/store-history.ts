@@ -23,7 +23,7 @@ export function readMessengerHistory(
   return sql.withTransaction(
     Effect.gen(function* () {
       if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-      yield* requireOwnerBotTurn(sql, owner, turn, "Messenger history requires a private message from your owner");
+      yield* requireOwnerBotTurn(sql, owner, turn);
 
       if (selection.turnId && !isUuid(selection.turnId)) return yield* Effect.fail(new Invalid("Invalid turn ID"));
 

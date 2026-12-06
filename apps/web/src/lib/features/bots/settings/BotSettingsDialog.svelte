@@ -69,6 +69,8 @@
   let threadPermission = $state("user_default");
   let webAccess = $state(true);
   let files = $state(true);
+  let initialTrustedRunPermissions = $state<boolean>();
+  let trustedRunPermissions = $state<boolean>();
   let initialProjectScope = $state.raw<bots.BotProjectScope>();
   let projectScope = $state.raw<bots.BotProjectScope>();
   let confirmAccess = $state<() => void>();
@@ -96,6 +98,7 @@
         policy = c.approvalPolicy || "safe";
         webAccess = c.webAccess !== false;
         files = c.files !== false;
+        initialTrustedRunPermissions = trustedRunPermissions = c.trustedRunPermissions;
         initialProjectScope = projectScope = c.projectScope;
         threadPermission =
           c.threadPermission && c.threadPermission !== "same_bot" ? c.threadPermission : "user_default";
@@ -131,6 +134,7 @@
       threadPermission,
       webAccess,
       files,
+      trustedRunPermissions,
       ...(modelChanged &&
         provider &&
         option && {
@@ -145,7 +149,11 @@
     busy = true;
 
     try {
-      await botList.save(bot, configuration, scopePatch);
+      await botList.save(bot, configuration, {
+        projectScope: scopePatch,
+        trustedRunPermissions:
+          trustedRunPermissions !== initialTrustedRunPermissions ? trustedRunPermissions : undefined,
+      });
       open = false;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not save bot settings.";
@@ -220,7 +228,7 @@
           title="Permissions"
           description="Protected actions and changes to the bot’s model or permissions always ask first."
         >
-          <BotCapabilitySettings bind:webAccess bind:files disabled={busy} />
+          <BotCapabilitySettings bind:webAccess bind:files bind:trustedRunPermissions disabled={busy} />
           <BotProjectAccess
             nodeId={bot.nodeId}
             initial={initialProjectScope}

@@ -87,6 +87,7 @@ export function botConfiguration(row: Pick<BotRow, "configuration">) {
 
 function botConfigurationView(value: JsonValue) {
   const configuration = botConfiguration({ configuration: value });
+  configuration.trustedRunPermissions ??= false;
   configuration.projectScope ??= create(bots.BotProjectScopeSchema, { allProjects: true });
 
   return configuration;
@@ -169,7 +170,7 @@ export function pluginProposalFile(sql: SqlClient.SqlClient) {
   const uuidValue = (value: typeof callId) =>
     isSqlite(sql) ? value : sql`CASE WHEN pg_input_is_valid(${value}, 'uuid') THEN (${value})::uuid END`;
 
-  return sql`CASE WHEN t.conversation_id IS NULL AND m.sender_id='activity' AND m.recipient_id='user'
+  return sql`CASE WHEN m.sender_id='activity' AND m.recipient_id='user'
       AND m.kind='event' AND m.exchange_id IS NULL AND m.messenger_label IS NULL
       AND substr(m.message_key,1,${PLUGIN_PROPOSAL_MESSAGE_PREFIX.length})=${PLUGIN_PROPOSAL_MESSAGE_PREFIX}
     THEN (SELECT ${jsonObjectFunction(sql)}('id',a.id,'name',a.name,'mimeType',a.mime_type,

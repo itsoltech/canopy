@@ -176,6 +176,10 @@ export class BotsRuntime {
       }
 
       const { input, guidance, messages } = await botModelContext(this, this.#options, turn, abort);
+
+      if (this.#options.model && input.ownerAccess && (turn.hops || turn.conversation_id))
+        await this.run((s) => s.admitModelContext(turn));
+
       const config = input.configuration;
       const step = { options: this.#options, run: this.run.bind(this) };
 
@@ -222,7 +226,7 @@ export class BotsRuntime {
           messages: [...messages],
           instructions: [
             turn.conversation_id
-              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(conversation)}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
+              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(conversation, input.ownerAccess === true)}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
               : await turnInstructions(step, turn, config, () => this.now(), input.isolatedInput),
             botToolGuidance(input.tools, input.sharedConversation, conversation),
             guidance,

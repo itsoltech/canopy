@@ -1,6 +1,8 @@
+import { currentOwnerAccess, lostContext } from "../messengers/run-context-grant.ts";
+import { bindWatchReturn } from "./watch-return-access.ts";
+import { authorizedStoredCall, authorizeStoredTool } from "./tool-origin.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { callRows, rowLock } from "./storage.ts";
 import { Invalid, RequestExpired } from "../store/errors.ts";
 import type { BotCore } from "./store-queue.ts";
 import type { BotTurn, StoredCall, ToolResult } from "./types.ts";
@@ -40,8 +42,11 @@ function admitPlatformAction(
 ) {
   return Effect.gen(function* () {
     yield* authorizeThreadAction(sql, turn.bot_id, call);
-    yield* core.fenced(turn, owner);
-    yield* checkBotProjectMutation(sql, turn, call, projectScope);
+    const live = yield* core.fenced(turn, owner);
+    const saved = yield* authorizedStoredCall(sql, live, call);
+    yield* checkBotProjectMutation(sql, live, call, projectScope);
+
+    return saved;
   });
 }
 
@@ -54,7 +59,7 @@ function saveRemoteResult(
 ) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* core.fenced(turn);
+      const live = yield* core.lease(turn);
       // A platform action may have committed before its post-commit dispatch failed.
       // Its durable result wins over a later transport error or stale executor result.
       yield* sql`UPDATE bot_tool_calls SET status = 'completed', result = ${JSON.stringify(result)} WHERE id = ${call.id} AND turn_id = ${turn.id} AND status NOT IN ('completed','interrupted')`;
@@ -67,9 +72,16 @@ function saveRemoteResult(
       )
         yield* recordDirectPost(sql, turn.id, call.id);
 
-      return (yield* sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id = ${call.id} AND turn_id = ${turn.id}`.pipe(
-        callRows(sql),
-      ))[0]!.result;
+      // Keep the durable receipt of an admitted effect even if its grant expired while it ran.
+      if (live.ownerContext && !(yield* currentOwnerAccess(sql, live.id))) return { error: lostContext().message };
+
+      return yield* authorizedStoredCall(sql, live, call).pipe(
+        Effect.map((saved) => saved.result),
+        Effect.catchIf(
+          (error) => error instanceof Invalid,
+          (error) => Effect.succeed({ error: error.message }),
+        ),
+      );
     }),
   );
 }
@@ -97,6 +109,8 @@ function startRemoteCall(
       yield* requireExternalSource(sql, turn);
       yield* requireWaitingHarness(sql, turn.id);
 
+      if (linked && call.tool.source === "platform" && ["start_thread", "send_message"].includes(call.tool.name))
+        yield* bindWatchReturn(sql, turn, call);
       yield* markRemoteCall(sql, turn, call, linked);
     }),
   );
@@ -115,12 +129,7 @@ export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {
   // Both phases lock and authorize in the same order. Only a terminal receipt can skip execution.
   const checkAction = <A>(turn: BotTurn, call: StoredCall, owner?: string) =>
     Effect.gen(function* () {
-      yield* admitPlatformAction(sql, core, turn, call, undefined, owner);
-
-      const [saved] = yield* sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id=${call.id}
-        AND turn_id=${turn.id} ${rowLock(sql)}`.pipe(callRows(sql));
-
-      if (!saved) return yield* Effect.fail(new RequestExpired());
+      const saved = yield* admitPlatformAction(sql, core, turn, call, undefined, owner);
 
       if (saved.status === "completed" || saved.status === "interrupted") {
         // SAFETY: this receipt belongs to the same turn and planned call as the typed executor.
@@ -134,6 +143,15 @@ export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {
     });
 
   return {
+    checkCallOrigin: (owner: string, turn: BotTurn, call: StoredCall) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const live = yield* core.fenced(turn, owner);
+          yield* authorizeStoredTool(sql, live, call.id, call.tool);
+
+          return live;
+        }),
+      ),
     admitWorkerAction: <A>(turn: BotTurn, call: StoredCall, owner: string) =>
       Effect.gen(function* () {
         const saved = yield* checkAction<A>(turn, call, owner);

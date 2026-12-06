@@ -1,4 +1,5 @@
 import type { computerLink } from "@canopy/contracts";
+import { watchReturnsAllowed } from "../bots/watch-return-access.ts";
 import { Predicate } from "effect";
 import { nodeRef, qualifyId } from "@canopy/domain/computers";
 import { SqlClient } from "effect/sql";
@@ -73,15 +74,21 @@ export async function deliverLinkedBotReport(
   ref: Reference,
   input: { args: Arguments; text: string; key: string; displayText: string | undefined },
 ) {
-  if (ref.target_kind === "thread" && !(await linkedThreadInBotScope(host, node, ref.actor_id, input.args)))
+  if (
+    ref.target_kind === "thread" &&
+    (!(await linkedThreadInBotScope(host, node, ref.actor_id, input.args)) ||
+      !(await host.scope.run(SqlClient.SqlClient.use((sql) => watchReturnsAllowed(sql, [ref.call_id])))))
+  )
     return { delivered: false };
 
   const origin = await botDeliveryOrigin(host, ref);
 
   if (!origin) return { delivered: false };
-  await host.scope.run(
+  const botReport = ref.target_kind === "bot" && call.operation === "report";
+
+  const turn = await host.scope.run(
     BotStore.use((s) =>
-      s.enqueue(host.owner, ref.actor_id, input.text, input.key, {
+      s.submitInput(host.owner, ref.actor_id, input.text, input.key, {
         hops: call.hops,
         sender: ref.target_id ? qualifyId(ref.target_id, node) : "system",
         ...(ref.target_kind === "bot" && { exchangeId: call.callId }),
@@ -91,6 +98,17 @@ export async function deliverLinkedBotReport(
       }),
     ),
   );
+
+  // Routine callbacks have no input bubble. Bind a newly enqueued report to the authenticated
+  // peer and its outgoing request in this admission transaction, including on an early callback.
+  if (botReport && turn.created && ref.target_id)
+    await host.query(
+      `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,
+         target_id,target_kind,target_turn_id,operation,hops,notify,report_status)
+       VALUES ($1,$2,$3,'incoming',$4,'bot',$5,'bot',$6,'report',$7,false,'delivered')
+       ON CONFLICT(owner_user_id,peer_node_id,call_id,direction) DO NOTHING`,
+      [host.owner, node, call.callId, ref.target_id, ref.actor_id, turn.id, call.hops],
+    );
 
   return { delivered: true };
 }
@@ -110,7 +128,7 @@ export async function enqueueLinkedBotInput(
 
   const turn = await host.scope.run(
     BotStore.use((s) =>
-      s.enqueue(host.owner, target, prompt, `linked:${nodeRef(node)}:${call.callId}`, {
+      s.submitInput(host.owner, target, prompt, `linked:${nodeRef(node)}:${call.callId}`, {
         hops: call.hops,
         sender,
         exchangeId: call.callId,
@@ -119,7 +137,8 @@ export async function enqueueLinkedBotInput(
     ),
   );
 
-  await host.query("UPDATE bot_turns SET remote_recipient_ref=$2 WHERE id=$1", [turn, sender]);
+  if (!turn.created) return fail("This linked call conflicts with an existing bot turn");
+  await host.query("UPDATE bot_turns SET remote_recipient_ref=$2 WHERE id=$1", [turn.id, sender]);
 
-  return turn;
+  return turn.id;
 }

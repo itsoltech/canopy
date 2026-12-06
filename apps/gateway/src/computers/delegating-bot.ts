@@ -1,3 +1,4 @@
+import { watchReturnsAllowed } from "../bots/watch-return-access.ts";
 import type { AgentToolCall, computerLink } from "@canopy/contracts";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { BotStore } from "../bots/store.ts";
@@ -14,7 +15,7 @@ import { linkedThreadInBotScope, threadProjectArgs } from "./bot-delivery-origin
 import { SqlClient } from "effect/sql";
 import { hasSendOnlyBotInput } from "../bots/report-origin.ts";
 
-type Origin = Pick<BotTurn, "bot_id" | "conversation_id" | "routine_id" | "routine_title">;
+type Origin = Pick<BotTurn, "bot_id" | "conversation_id" | "slack_context_epoch" | "routine_id" | "routine_title">;
 
 const missing = "No active delegation from the bot that started this thread.";
 const ambiguous = "This turn has more than one bot conversation. Finish the turn to report back.";
@@ -137,9 +138,12 @@ export async function receiveDelegatingBotMessage(
 
     if (!active.length) return fail("That computer is no longer linked");
 
-    const sources = await host.query<Origin & { watch_hops: number; matching: number }>(
-      (d) => `SELECT t.bot_id,t.conversation_id,t.routine_id,max(t.routine_title) AS routine_title,
-        max(w.hops) AS watch_hops,CAST(count(*) AS integer) AS matching FROM computer_agent_calls w
+    const sources = await host.query<Origin & { watch_hops: number; matching: number; source_turns: number }>(
+      (
+        d,
+      ) => `SELECT t.bot_id,t.conversation_id,CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch,t.routine_id,max(t.routine_title) AS routine_title,
+        max(w.hops) AS watch_hops,CAST(count(*) AS integer) AS matching,
+        CAST(count(DISTINCT t.id) AS integer) AS source_turns FROM computer_agent_calls w
        JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.actor_id
        JOIN bots b ON b.id=t.bot_id AND b.owner_user_id=w.owner_user_id
        WHERE w.owner_user_id=$1 AND w.peer_node_id=$2 AND w.direction='outgoing'
@@ -150,7 +154,7 @@ export async function receiveDelegatingBotMessage(
          AND EXISTS(SELECT 1 FROM computer_agent_calls p WHERE p.owner_user_id=w.owner_user_id
            AND p.peer_node_id=w.peer_node_id AND p.actor_id=w.actor_id AND p.actor_kind='bot' AND p.parent_link
            AND p.direction='outgoing' AND NOT p.detached AND p.target_id=w.target_id)
-       GROUP BY t.bot_id,t.conversation_id,t.routine_id LIMIT 2`,
+       GROUP BY t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id LIMIT 2`,
       [host.owner, node, watches, call.actorId, spawn !== undefined],
     );
 
@@ -161,24 +165,49 @@ export async function receiveDelegatingBotMessage(
     if (!source || source.matching !== watches.length) return fail(missing);
 
     if (!(await linkedThreadInBotScope(host, node, source.bot_id, args))) return fail(BOT_PROJECT_UNAVAILABLE);
+
+    if (!(await host.scope.run(SqlClient.SqlClient.use((sql) => watchReturnsAllowed(sql, watches)))))
+      return fail("This delegation no longer has a return route.");
     const hops = spawn === undefined ? Math.max(call.hops, source.watch_hops + 1) : call.hops;
     requireLinkedChainCapacity(hops, false);
 
     const sender = qualifyId(call.actorId, node);
     const title = botThreadNoticeTitle(text(args, "sender_name", true));
 
+    const requestId = `thread-message:${sender}:${call.callId}`;
+
     const turn = await host.scope.run(
       BotStore.use((s) =>
-        s.enqueue(
+        s.submitInput(
           host.owner,
           source.bot_id,
           `Message from the running thread "${title}" (thread_id: ${sender}):\n${message}`,
-          `thread-message:${sender}:${call.callId}`,
+          requestId,
           { ...originOf(spawn === undefined ? source : undefined), sender, hops, event: true, displayText: message },
         ),
       ),
     );
 
-    return { bot_id: source.bot_id, turn_id: turn, delivery: "queue" };
+    // Keep the exact delegation for authorization at the bot home. A later message on a
+    // thread with no watch for its current turn has only a routing fallback to the creator.
+    if (turn.created && spawn === undefined && source.source_turns === 1)
+      await host.query(
+        `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,
+            target_id,target_kind,target_turn_id,operation,result,hops,notify)
+          VALUES ($1,$2,$3,'incoming',$4,'thread',$5,'bot',$6,'message_delegating_bot',$7,$8,false)
+          ON CONFLICT(owner_user_id,peer_node_id,call_id,direction) DO NOTHING`,
+        [
+          host.owner,
+          node,
+          call.callId,
+          call.actorId,
+          source.bot_id,
+          turn.id,
+          JSON.stringify({ delegation: watches[0] }),
+          hops,
+        ],
+      );
+
+    return { bot_id: source.bot_id, turn_id: turn.id, delivery: "queue" };
   });
 }

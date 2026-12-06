@@ -1,3 +1,5 @@
+import { markOwnerContext } from "../messengers/run-context-grant.ts";
+import { authorizeToolOrigin, authorizeStoredTool, sameTool } from "./tool-origin.ts";
 import {
   botTime,
   isSqlite,
@@ -134,29 +136,36 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
     checkpoint: (turn: BotTurn, messages: ModelMessage[]) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* fenced(turn);
-          yield* sql`UPDATE bot_turns SET checkpoint = ${JSON.stringify(messages)} WHERE id = ${turn.id}`;
+          const live = yield* fenced(turn);
+          const checkpoint = live.ownerContext ? { ownerContext: true, messages } : messages;
+          yield* sql`UPDATE bot_turns SET checkpoint = ${JSON.stringify(checkpoint)} WHERE id = ${turn.id}`;
         }),
       ),
     planCall: (turn: BotTurn, callKey: string, tool: ToolSpec, args: JsonObject) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* fenced(turn);
+          const live = yield* fenced(turn);
+          yield* authorizeToolOrigin(sql, live, tool);
+
+          if (tool.ownerAccessRequired) yield* markOwnerContext(sql, live.id);
           yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments) VALUES (${uuid()}, ${turn.id}, ${callKey}, ${JSON.stringify(tool)}, ${JSON.stringify(args)}) ON CONFLICT(turn_id, call_key) DO NOTHING`;
 
           const [saved] = yield* sql<StoredCall & { has_approval: boolean }>`SELECT c.*,
             EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=c.id) AS has_approval
             FROM bot_tool_calls c WHERE c.turn_id=${turn.id} AND c.call_key=${callKey}`.pipe(callRows(sql));
 
-          if (
-            !saved ||
-            saved.tool.source !== tool.source ||
-            saved.tool.name !== tool.name ||
-            saved.tool.serverId !== tool.serverId ||
-            saved.tool.remoteName !== tool.remoteName ||
-            canonicalJson(saved.arguments) !== canonicalJson(args)
-          )
+          if (!saved || !sameTool(saved.tool, tool) || canonicalJson(saved.arguments) !== canonicalJson(args))
             return yield* Effect.fail(new Invalid("The tool request changed while resuming"));
+
+          if (tool.ownerAccessRequired && !saved.tool.ownerAccessRequired && saved.status === "pending") {
+            const upgraded = { ...saved.tool, ownerAccessRequired: true };
+            yield* sql`UPDATE bot_tool_calls SET tool=${JSON.stringify(upgraded)} WHERE id=${saved.id}`;
+
+            return { ...saved, tool: upgraded };
+          }
+
+          if (saved.tool.ownerAccessRequired && !tool.ownerAccessRequired)
+            yield* authorizeToolOrigin(sql, live, saved.tool);
 
           return saved;
         }),
@@ -244,7 +253,8 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* authorizeThreadAction(sql, turn.bot_id, call);
-          yield* fenced(turn);
+          const live = yield* fenced(turn);
+          yield* authorizeStoredTool(sql, live, call.id, call.tool);
 
           const previous =
             (yield* sql<ApprovalRow>`SELECT * FROM bot_approvals WHERE id = ${call.id} AND turn_id=${turn.id} AND bot_id=${turn.bot_id}`.pipe(
@@ -355,6 +365,8 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           if (!row.parked && ended.length) return yield* Effect.fail(new RequestExpired());
 
           if (request.answer.length > 32_000) return yield* Effect.fail(new Invalid("answer too long"));
+
+          if (request.approve) yield* authorizeStoredTool(sql, turns[0]!, row.id);
 
           if (request.ruleOptionId) {
             if (!request.approve || row.kind !== "approval" || request.answer)

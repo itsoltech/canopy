@@ -30,12 +30,13 @@ export async function botModelContext(
   turn.input = await runParkedApproval(runtime, options, turn, abort);
   const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
 
-  const conversationAccess = access.messagingTurn
-    ? await runDatabase(
-        options.runtime,
-        SqlClient.SqlClient.use((sql) => botConversationAccess(sql, options.userId, turn.bot_id)),
-      )
-    : undefined;
+  const conversationAccess =
+    access.messagingTurn || access.ownerAccess
+      ? await runDatabase(
+          options.runtime,
+          SqlClient.SqlClient.use((sql) => botConversationAccess(sql, options.userId, turn.bot_id)),
+        )
+      : undefined;
 
   const row = await runtime.run((s) => s.owned(options.userId, turn.bot_id));
   const config = botConfiguration(row);
@@ -47,7 +48,9 @@ export async function botModelContext(
 
   const isolatedInput =
     !sharedConversation &&
-    (Boolean(turn.conversation_id) || access.skillAccess === "none" || !!access.trigger) &&
+    (Boolean(turn.conversation_id || turn.exchange_id || turn.reply_to_bot_id || turn.remote_recipient_ref) ||
+      access.skillAccess === "none" ||
+      !!access.trigger) &&
     !turn.reaction_input;
 
   const channel = await runtime.run((s) =>
@@ -78,6 +81,7 @@ export async function botModelContext(
   return {
     input: {
       configuration: config,
+      ownerAccess: access.ownerAccess,
       tools,
       turn,
       isolatedInput,

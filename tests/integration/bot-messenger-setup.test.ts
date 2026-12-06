@@ -497,7 +497,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     try {
       await expect(
         call(owner, "read_messenger_history", { turn_id: external.id }, undefined, Bun.randomUUIDv7()),
-      ).rejects.toThrow("private message");
+      ).rejects.toThrow("owner permissions for this run");
       expect(await call(owner, "read_messenger_history")).toMatchObject({ turns: [{ turn_id: external.id }] });
       await call(owner, "save_messenger_subscription", { ...f.args, channel_ids: ["CPRODUCT"] });
       expect(await call(owner, "read_messenger_history")).toMatchObject({ turns: [] });
@@ -675,7 +675,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
     try {
       await expect(call(f.turn, "save_messenger_subscription", args, undefined, Bun.randomUUIDv7())).rejects.toThrow(
-        "private message",
+        "owner permissions for this run",
       );
 
       for (const change of [
@@ -686,7 +686,9 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         "remote_recipient_ref='remote-bot'",
       ]) {
         await query(`UPDATE bot_turns SET ${change} WHERE id=$1`, [f.turn.id]);
-        await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+        await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow(
+          "owner permissions for this run",
+        );
         await query(
           "UPDATE bot_turns SET hops=0,handoff_configuration=NULL,reply_to_bot_id=NULL,exchange_id=NULL,remote_recipient_ref=NULL WHERE id=$1",
           [f.turn.id],
@@ -695,18 +697,18 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
       await query("UPDATE bot_turns SET hops=1 WHERE id=$1", [f.turn.id]);
       await expect(call(f.turn, "search_canopy_preferences", { query: "color" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await query("UPDATE bot_turns SET hops=0 WHERE id=$1", [f.turn.id]);
 
       await query("UPDATE bot_messages SET sender_id='another-bot' WHERE turn_id=$1 AND message_key='input'", [
         f.turn.id,
       ]);
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await query("UPDATE bot_messages SET sender_id='user',kind='event' WHERE turn_id=$1 AND message_key='input'", [
         f.turn.id,
       ]);
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await query("UPDATE bot_messages SET kind='message' WHERE turn_id=$1 AND message_key='input'", [f.turn.id]);
       await botStore((s) =>
         s.createRoutine(
@@ -724,11 +726,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       );
       const routines = await botStore((s) => s.routines(gw.userId, f.bot.id));
       await query("UPDATE bot_turns SET routine_id=$1 WHERE id=$2", [routines[0]!.id, f.turn.id]);
-      await expect(call(f.turn, "read_messenger_history")).rejects.toThrow("private message");
+      await expect(call(f.turn, "read_messenger_history")).rejects.toThrow("owner permissions for this run");
       await expect(call(f.turn, "read_telegram_channel_history", telegramArgs)).rejects.toThrow("active conversation");
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await expect(call(f.turn, "get_canopy_preference", { setting_id: "appearance.color_scheme" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await query("UPDATE bot_turns SET routine_id=NULL WHERE id=$1", [f.turn.id]);
 
@@ -783,7 +785,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         const reason =
           name === "read_slack_channel_history" || name === "read_telegram_channel_history"
             ? "active conversation"
-            : "private message";
+            : "owner permissions for this run";
 
         await expect(call({ ...f.turn, conversation_id: null }, name, input)).rejects.toThrow(reason);
       }
@@ -792,7 +794,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       const before = (await gw.api.getSettings({})).user!;
 
       await expect(call(forgedPrivateTurn, "search_canopy_preferences", { query: "color" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await expect(
         call(forgedPrivateTurn, "set_canopy_preference", {
@@ -800,7 +802,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           value: "dark",
           expected_version: String(before.version),
         }),
-      ).rejects.toThrow("private owner message");
+      ).rejects.toThrow("owner permissions for this run");
       expect((await gw.api.getSettings({})).user).toEqual(before);
       expect((await messenger((s) => s.routes(gw.userId, f.bot.id)))[0]!.instructions).toBe("Original instructions");
     } finally {

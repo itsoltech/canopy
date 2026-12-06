@@ -4,6 +4,13 @@ import type { SqlClient, Statement } from "effect/sql";
 import { availableConnector } from "../github/installed-repositories.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 
+/** Workers treat this key as opaque. The gateway also uses it to recheck the authority used to build the payload. */
+export const OWNER_CONTEXT_PREFIX = "owner/";
+
+export function ownerContextKey(accessKey: string) {
+  return `${OWNER_CONTEXT_PREFIX}${accessKey}/`;
+}
+
 function grantedConnector(sql: SqlClient.SqlClient, owner: string, bot: string) {
   return sql`a.owner_user_id=${owner} AND a.status IN ('connected','error') AND (a.all_bots
     OR EXISTS (SELECT 1 FROM connector_bot_grants cg WHERE cg.account_id=a.id AND cg.bot_id=${bot}))`;
@@ -27,8 +34,8 @@ function readBotConversationAccess(sql: SqlClient.SqlClient, owner: string, bot:
 
   const scope = sqlite
     ? sql`json(b.configuration->'projectScope'),json(b.configuration->'files'),
-        json(b.configuration->'webAccess'),json(CASE WHEN ${threads} THEN 'true' ELSE 'false' END)`
-    : sql`b.configuration->'projectScope',b.configuration->'files',b.configuration->'webAccess',${threads}`;
+        json(b.configuration->'webAccess'),json(b.configuration->'trustedRunPermissions'),json(CASE WHEN ${threads} THEN 'true' ELSE 'false' END)`
+    : sql`b.configuration->'projectScope',b.configuration->'files',b.configuration->'webAccess',b.configuration->'trustedRunPermissions',${threads}`;
 
   const key = sqlite
     ? sql`config_content_hash(json_array(${scope},json((SELECT CASE WHEN count(*)>0 THEN json_group_array(

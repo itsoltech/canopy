@@ -25,13 +25,13 @@ function groupInput(c: ToolContext) {
 function requireGroupCreation(sql: SqlClient.SqlClient, c: ToolContext) {
   if (!isSqlite(sql)) return Effect.fail(new Invalid("Creating a bot group requires SQLite."));
 
-  return requireOwnerBotTurn(sql, c.host.userId, c.turn, "Creating a bot group requires a private owner message.");
+  return requireOwnerBotTurn(sql, c.host.userId, c.turn);
 }
 
 export const createBotGroup: PlatformTool = {
   ...define(
     "create_bot_group",
-    "Create a group chat when the owner asks for one in this private conversation. Use list_bots to find the requested bots on this computer and pass their IDs. Include yourself only if requested. Return the group path to the owner.",
+    "Create a group chat when requested. Use list_bots to find the requested bots on this computer and pass their IDs. Include yourself only if requested. Return the group path to the owner.",
     object(
       {
         name: { ...str, maxLength: 128 },

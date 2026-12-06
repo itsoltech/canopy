@@ -22,7 +22,12 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
       if (!bot?.configuration) throw new Error("Bot unavailable");
       await client.api.updateBot({
         botId,
-        configuration: { ...bot.configuration, approvalPolicy, projectScope: undefined },
+        configuration: {
+          ...bot.configuration,
+          approvalPolicy,
+          projectScope: undefined,
+          trustedRunPermissions: undefined,
+        },
       });
     } catch {
       setError("Could not change approval policy. Check the connection and retry.");

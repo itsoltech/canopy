@@ -1,56 +1,10 @@
-import { databaseNow, isSqlite, textSet, uuidSet } from "../store/storage-sql.ts";
+import { databaseNow, textSet, uuidSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { botMemoryAccess } from "./memory.ts";
+import { watchReturnsAllowed } from "./watch-return-access.ts";
 import type { BotTurn } from "./types.ts";
-
-/**
- * Only the scheduler assigns the wakeup key with the stored positive hop. That receipt survives a
- * harness retry moving the input message. Every ancestor consumes one hop and belongs to the same bot.
- */
-export function priorWakeupTurns(turn: BotTurn) {
-  return SqlClient.SqlClient.use(
-    (sql) => sql<{ turn_id: string }>`WITH RECURSIVE lineage(turn_id, source_turn_id, hops) AS (
-    SELECT ${isSqlite(sql) ? sql`NULL, ${turn.id}` : sql`CAST(NULL AS uuid), CAST(${turn.id} AS uuid)`}, CAST(${turn.hops} AS INTEGER) + 1
-    UNION ALL
-    SELECT t.id, c.turn_id, t.hops
-    FROM lineage l
-    JOIN bot_turns t ON t.id=l.source_turn_id AND t.bot_id=${turn.bot_id} AND t.hops=l.hops-1
-    JOIN bot_wakeups w ON w.id=${
-      isSqlite(sql)
-        ? sql`substr(t.client_request_id,8)`
-        : sql`CASE
-      WHEN starts_with(t.client_request_id,'wakeup:') AND pg_input_is_valid(substr(t.client_request_id,8),'uuid')
-      THEN CAST(substr(t.client_request_id,8) AS uuid) END`
-    }
-      AND t.client_request_id='wakeup:' || CAST(w.id AS TEXT)
-      AND w.bot_id=t.bot_id AND w.hops=t.hops AND w.hops>0 AND w.delivered
-    JOIN bot_tool_calls c ON c.id=w.id AND c.tool->>'source'='platform' AND c.tool->>'name'='schedule_wakeup'
-    WHERE t.conversation_id IS NULL AND t.routine_id IS NULL AND t.handoff_configuration IS NULL
-      AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
-  ) SELECT turn_id FROM lineage WHERE turn_id<>${turn.id}`,
-  );
-}
-
-/**
- * The private turns a parked continuation continues, newest first: each `parked:` request names a parked card of
- * this bot, whose turn asked it. Only private, verified edges are followed.
- */
-export function parkedOrigins(turn: BotTurn) {
-  return SqlClient.SqlClient.use(
-    (sql) => sql<BotTurn>`WITH RECURSIVE chain(id, depth) AS (
-    SELECT ${isSqlite(sql) ? sql`${turn.id}` : sql`CAST(${turn.id} AS uuid)`}, 0
-    UNION ALL
-    SELECT a.turn_id, c.depth + 1 FROM chain c
-    JOIN bot_turns t ON t.id = c.id
-    JOIN bot_approvals a ON t.client_request_id = 'parked:' || a.id AND a.parked AND a.bot_id = ${turn.bot_id}
-    JOIN bot_turns src ON src.id = a.turn_id AND src.bot_id = a.bot_id AND src.conversation_id IS NULL
-      AND src.routine_id IS NULL AND src.reply_to_bot_id IS NULL
-    WHERE c.depth < 16
-  ) SELECT t.* FROM chain c JOIN bot_turns t ON t.id = c.id WHERE c.depth > 0 ORDER BY c.depth`,
-  );
-}
 
 export const botMemoryAccessOf = (owner: string, turn: BotTurn) =>
   SqlClient.SqlClient.use((sql) => botMemoryAccess(sql, owner, turn));
@@ -69,8 +23,8 @@ export function threadInAudience(owner: string, id: string, audiences: readonly 
 /** A thread an owner-wide bot turn sends to, with the owner's approval of this call for a restricted thread. */
 export function botMessageTarget(owner: string, turn: BotTurn, callId: string, id: string) {
   return SqlClient.SqlClient.use(
-    (sql) => sql<{ id: string; title: string; restricted: boolean; approved: boolean }>`
-      SELECT t.id, t.title, t.memory_audience<>'' AS restricted,
+    (sql) => sql<{ id: string; title: string; restricted: boolean; memory_audience: string; approved: boolean }>`
+      SELECT t.id, t.title, t.memory_audience, t.memory_audience<>'' AS restricted,
         EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${callId} AND a.bot_id=${turn.bot_id}
           AND a.turn_id=${turn.id} AND a.restricted_thread_id=t.id AND a.kind='approval' AND a.status='approved'
           AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL) AS approved
@@ -86,8 +40,8 @@ export function deliveredQuestionRequest(owner: string, turn: BotTurn, threadId?
   if (prefix !== "thread-question" || !callId || !isUuid(callId) || !requestId || !isUuid(requestId))
     return Effect.succeed(undefined);
 
-  return SqlClient.SqlClient.use(
-    (sql) => sql<{ thread_id: string; request_id: string }>`
+  return SqlClient.SqlClient.use((sql) =>
+    sql<{ thread_id: string; request_id: string }>`
     SELECT q.thread_id, d.request_id FROM bot_thread_question_deliveries d
     JOIN bot_thread_watches w ON w.call_id=d.call_id
     JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns origin ON origin.id=c.turn_id AND origin.bot_id=w.bot_id
@@ -111,8 +65,14 @@ export function deliveredQuestionRequest(owner: string, turn: BotTurn, threadId?
           AND u.thread_id=th.id AND u.trigger='bot' AND u.bot_call_id=w.call_id)`
           : sql`t.conversation_id IS NULL`
       }
-      AND (t.routine_id IS NOT NULL OR (m.sender_id=CAST(th.id AS TEXT) AND m.kind='event'))`,
-  ).pipe(Effect.map((rows) => rows[0]));
+      AND (t.routine_id IS NOT NULL OR (m.sender_id=CAST(th.id AS TEXT) AND m.kind='event'))`.pipe(
+      Effect.flatMap(([request]) =>
+        request
+          ? watchReturnsAllowed(sql, [callId]).pipe(Effect.map((allowed) => (allowed ? request : undefined)))
+          : Effect.succeed(undefined),
+      ),
+    ),
+  );
 }
 
 export const isTriggerRoutine = (routineId: string) =>

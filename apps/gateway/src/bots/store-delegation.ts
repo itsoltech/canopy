@@ -57,9 +57,14 @@ export function delegatedThreadCountRows(owner: string) {
 }
 
 /** Match the actual creation call, including delegations made before messenger sources shared a conversation. */
-export function sharedDelegatedThreadIds(owner: string, turn: BotTurn, threadId?: string) {
-  return SqlClient.SqlClient.use(
-    (sql) => sql<{ id: string }>`SELECT th.id FROM bot_started_threads started
+export function sharedDelegatedThreadIds(owner: string, turn: BotTurn, threadId?: string, ordinaryOnly = false) {
+  return SqlClient.SqlClient.use((sql) => {
+    const shared = sharedBotTurn(
+      sql,
+      ordinaryOnly ? sql`coalesce(call.tool->>'returnAuthority','')<>'owner'` : undefined,
+    );
+
+    return sql<{ id: string }>`SELECT th.id FROM bot_started_threads started
       JOIN threads th ON th.id=started.thread_id
       JOIN bot_tool_calls c ON c.id=${
         isSqlite(sql)
@@ -70,10 +75,11 @@ export function sharedDelegatedThreadIds(owner: string, turn: BotTurn, threadId?
       JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=started.bot_id
       WHERE started.bot_id=${turn.bot_id} AND th.owner_user_id=${owner}
         AND th.deleted_at IS NULL AND th.moved_to IS NULL
+        AND (t.conversation_id IS NULL OR th.memory_audience<>'')
         AND ${threadId === undefined ? sql`TRUE` : sql`th.id=${threadId}`}
         AND EXISTS(SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id}
           AND t.status='running' AND t.lease_token=${turn.lease_token} AND t.lease_until>${databaseNow(sql)}
-          AND ${sharedBotTurn(sql)})
-        AND ${resetConversationScope(sql, sql`${turn.conversation_id ?? null}`)} AND ${sharedBotTurn(sql)}`,
-  ).pipe(Effect.map((rows) => rows.map(({ id }) => id)));
+          AND ${shared})
+        AND ${resetConversationScope(sql, sql`${turn.conversation_id ?? null}`)} AND ${shared}`;
+  }).pipe(Effect.map((rows) => rows.map(({ id }) => id)));
 }

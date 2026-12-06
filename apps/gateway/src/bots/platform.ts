@@ -109,6 +109,8 @@ export async function prepareBotTool(
   turn: BotTurn,
   call: StoredCall,
 ): Promise<PreparedBotTool | undefined> {
+  turn = await host.bots.run((s) => s.checkCallOrigin(host.userId, turn, call));
+
   if (
     call.tool.source === "mcp" &&
     call.tool.remoteName === SLACK_POST_ACTION &&
@@ -228,7 +230,6 @@ async function availableBotCall(host: BotPlatformHost, call: StoredCall): Promis
 export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: StoredCall): Promise<ToolResult> {
   const args = localBotMessageArgs(host, call.tool.name, call.arguments);
   call = { ...call, arguments: args };
-  const { string, optional } = context(host, turn, call);
   const user = host.userId;
 
   const action = <A, E>(effect: Effect.Effect<A, E, GatewayStore | BotStore>) =>
@@ -238,6 +239,8 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
     );
 
   try {
+    turn = await host.bots.run((s) => s.checkCallOrigin(user, turn, call));
+    const { string, optional } = context(host, turn, call);
     call = await availableBotCall(host, call);
     validate(call.tool.parameters, args);
 

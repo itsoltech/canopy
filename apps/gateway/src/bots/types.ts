@@ -10,6 +10,8 @@ import type { ImageLease, ImagePublication } from "../store/image-publications.t
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
 
 export interface ToolSpec {
+  /** Persisted by the gateway when a call uses owner permissions beyond a direct owner input. */
+  ownerAccessRequired?: boolean;
   name: string;
   description: string;
   parameters: JsonObject;
@@ -74,6 +76,7 @@ export interface ModelReply {
 }
 
 export interface ModelInput {
+  ownerAccess?: boolean;
   turn?: BotTurn;
   memoryContext?: string;
   handoffContext?: string;
@@ -134,6 +137,7 @@ export interface BotTurn {
   hops: number;
   status: string;
   checkpoint: ModelMessage[];
+  ownerContext?: boolean;
   lease_token: string;
   reply_to_bot_id: string | null;
   exchange_id: string | null;

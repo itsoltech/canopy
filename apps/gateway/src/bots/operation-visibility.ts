@@ -1,6 +1,8 @@
 import type { SqlClient } from "effect/sql";
 import { availableConnector } from "../github/installed-repositories.ts";
 import { linkedMessengerActive } from "../messengers/linked-account.ts";
+import { outsideRunGrant } from "../messengers/watch-return-grant.ts";
+import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
@@ -14,16 +16,14 @@ export type OperationTurn = Pick<BotTurn, "id" | "bot_id">;
 
 /** Each local callback in the chain still needs an accessible delegated project.
  * A remote home cannot attest current thread visibility to this local SQL snapshot. */
-function operationOrigin(sql: SqlClient.SqlClient, owner: string, projects: readonly string[] | undefined) {
+function accessibleDelegation(sql: SqlClient.SqlClient, owner: string, projects: readonly string[] | undefined) {
   const grant = projectGrant(sql, owner, projects);
 
-  const local = sql`EXISTS (SELECT 1 FROM bot_thread_watches watch JOIN threads th ON th.id=watch.target_thread_id
+  return sql`EXISTS (SELECT 1 FROM bot_thread_watches watch JOIN threads th ON th.id=watch.target_thread_id
     WHERE watch.call_id=call.id AND watch.bot_id=parent.bot_id AND ${grant}
-      AND (th.memory_audience='' AND parent.conversation_id IS NULL
+      AND (th.memory_audience='' AND (parent.conversation_id IS NULL OR ${outsideRunGrant(sql, sql`parent.bot_id`)})
         OR th.memory_audience='conversation:' || parent.bot_id || ':' || parent.conversation_id
         OR th.memory_audience='turn:' || parent.bot_id || ':' || parent.id))`;
-
-  return sharedBotTurn(sql, local);
 }
 
 function projectGrant(sql: SqlClient.SqlClient, owner: string, projects: readonly string[] | undefined) {
@@ -35,6 +35,20 @@ function projectGrant(sql: SqlClient.SqlClient, owner: string, projects: readonl
     AND ${projects ? sql`(th.project_id || '') IN (${textSet(sql, projects)})` : sql`true`}`;
 }
 
+/** Resolve the caller once, independently of the joins for each candidate receipt. */
+export function operationReader(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  turn: OperationTurn,
+  projects: readonly string[] | undefined,
+  ownerAccess: boolean,
+) {
+  const local = accessibleDelegation(sql, owner, projects);
+
+  return sql`SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND (t.hops=0 OR
+    CASE WHEN t.conversation_id IS NULL OR ${ownerAccess} THEN ${trustedBotRun(sql, local)} ELSE ${sharedBotTurn(sql, local)} END)`;
+}
+
 /** Receipts from an external destination are visible there and to the owner, while the origin still admits them. */
 export function operationTurns(
   sql: SqlClient.SqlClient,
@@ -42,20 +56,24 @@ export function operationTurns(
   turn: OperationTurn,
   projects: readonly string[] | undefined,
   turnId?: string,
+  ownerAccess = false,
 ) {
-  return sql`SELECT t.id,t.bot_id,t.conversation_id,t.created_at,t.finished_at,head.conversation_id AS destination,
+  const local = accessibleDelegation(sql, owner, projects);
+  const destination = ownerAccess ? sql`NULL` : sql`head.conversation_id`;
+
+  return sql`SELECT t.id,t.bot_id,t.conversation_id,t.created_at,t.finished_at,${destination} AS destination,
       CASE WHEN head.hops>0 THEN head.client_request_id END AS callback_request
     FROM bot_turns head JOIN bots b ON b.id=head.bot_id AND b.owner_user_id=${owner}
     JOIN bot_turns t ON t.bot_id=b.id JOIN bot_messages m ON m.turn_id=t.id AND m.bot_id=t.bot_id AND m.message_key='input'
     WHERE t.id IN (SELECT turn_id FROM candidates)
-      AND head.id=${turn.id} AND head.bot_id=${turn.bot_id} AND (head.conversation_id IS NULL OR t.conversation_id=head.conversation_id)
+      AND head.id=${turn.id} AND head.bot_id=${turn.bot_id} AND (${destination} IS NULL OR t.conversation_id=head.conversation_id)
       AND (t.id=head.id OR ((t.created_at,t.id)<(head.created_at,head.id) AND t.status IN ('completed','interrupted','failed')
-        AND m.seq<(SELECT live.seq FROM bot_messages live WHERE live.bot_id=head.bot_id AND live.turn_id=head.id AND live.message_key='input')))
+        AND NOT EXISTS (SELECT 1 FROM bot_messages live WHERE live.bot_id=head.bot_id AND live.turn_id=head.id
+          AND live.message_key='input' AND live.seq<=m.seq)))
       AND ${turnId ? sql`t.id=${turnId}` : sql`true`}
-      AND ${resetConversationScope(sql, sql`head.conversation_id`)}
+      AND ${resetConversationScope(sql, destination)}
       AND (t.conversation_id IS NOT NULL OR ${resetPrivateMessageFloor(sql, turn.bot_id)})
-      AND ${operationOrigin(sql, owner, projects)}
-      AND (head.hops=0 OR EXISTS (SELECT 1 FROM bot_turns t WHERE t.id=head.id AND ${operationOrigin(sql, owner, projects)}))`;
+      AND ${sharedBotTurn(sql, local)}`;
 }
 
 export function visibleConnector(sql: SqlClient.SqlClient, owner: string) {
@@ -97,13 +115,13 @@ export function visibleDelegation(sql: SqlClient.SqlClient, owner: string, proje
 }
 
 /** Resolve the same published file under its current source grant. Return no file reference or contents. */
-export function operationFiles(sql: SqlClient.SqlClient, owner: string, turn: OperationTurn) {
+export function operationFiles(sql: SqlClient.SqlClient, owner: string, turn: OperationTurn, ownerAccess = false) {
   return sql`SELECT a.id FROM attachments a JOIN bot_turns t ON t.id=a.bot_turn_id AND t.bot_id=a.bot_id
     JOIN bots b ON b.id=t.bot_id JOIN bot_turns current_turn ON current_turn.bot_id=b.id
     WHERE current_turn.id=${turn.id} AND a.bot_id=${turn.bot_id} AND a.owner_user_id=${owner} AND a.thread_id IS NULL
       AND coalesce(CAST(b.configuration->>'files' AS TEXT),'true') NOT IN ('0','false')
-      AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
-      AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch
+      AND (${ownerAccess} OR (t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
+      AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch))
       AND ${sharedBotTurn(sql)} AND ${availableBotFile(sql, true)}`;
 }
 

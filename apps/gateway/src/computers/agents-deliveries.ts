@@ -1,3 +1,5 @@
+import { currentRunContext } from "../messengers/run-context-grant.ts";
+import { SqlClient } from "effect/sql";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
@@ -181,28 +183,33 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
 
           await requireAgentModules(this, r.actor_kind, r.target_kind);
           const { message, failure } = reportMessage(r);
+
+          const sender = r.details
+            ? await localAgentSender(this, {
+                id: r.target_id,
+                kind: r.target_kind,
+                hops: r.hops,
+                name: r.details.title,
+              })
+            : create(ui.AgentSenderSchema);
+
+          const project = r.actor_kind === "bot" ? await threadProjectArgs(this, r.peer_node_id, r.project_id) : {};
+
+          if (
+            r.target_kind === "bot" &&
+            !(await this.scope.run(SqlClient.SqlClient.use((sql) => currentRunContext(sql, r.target_turn_id))))
+          )
+            throw new Error("Private chat permissions for this request changed");
+
           await this.call(
             r.peer_node_id,
             "report",
-            {
-              id: r.actor_id,
-              kind: r.actor_kind,
-              hops: r.hops + 1,
-              name: "",
-              sender: r.details
-                ? await localAgentSender(this, {
-                    id: r.target_id,
-                    kind: r.target_kind,
-                    hops: r.hops,
-                    name: r.details.title,
-                  })
-                : create(ui.AgentSenderSchema),
-            },
+            { id: r.actor_id, kind: r.actor_kind, hops: r.hops + 1, name: "", sender },
             r.call_id,
             {
               text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.gateway.computers.hello().nodeId)} on ${this.gateway.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
-              ...(r.actor_kind === "bot" && (await threadProjectArgs(this, r.peer_node_id, r.project_id))),
+              ...project,
               title: r.details?.title ?? "",
               status: r.status,
               message,

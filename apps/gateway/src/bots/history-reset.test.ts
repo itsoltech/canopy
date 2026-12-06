@@ -129,7 +129,7 @@ test("reset atomically retires execution content, fences late replay and preserv
       );
 
     db.query(
-      "INSERT INTO bot_routines(id,bot_id,title,instructions,cron,schedule_text,hops,next_run_at) VALUES(?,?,'Daily','Inspect queue','0 8 * * *','Daily',1,'2030-01-01T00:00:00.000000Z')",
+      "INSERT INTO bot_routines(id,bot_id,title,instructions,cron,timezone,schedule_text,hops,next_run_at) VALUES(?,?,'Daily','Inspect queue','0 8 * * *','UTC','Daily',1,'2030-01-01T00:00:00.000000Z')",
     ).run(routine, bot);
     db.query(
       "INSERT INTO bot_wakeups(id,bot_id,prompt,run_at,hops) VALUES(?,?,'Check logs','2030-01-01T00:00:00.000000Z',1)",
@@ -216,13 +216,10 @@ test("reset atomically retires execution content, fences late replay and preserv
           const view = yield* s.conversation(owner, bot);
           expect(view.messages.map((m) => m.text)).toEqual(["New summary"]);
           expect(view.reminders.map((r) => r.prompt)).toEqual(["Check logs"]);
-          yield* s.enqueue(owner, bot, "Check routine", "routine:" + routine + ":1", {
-            routineId: routine,
-            routineTitle: "Daily",
-            hops: 1,
-          });
+          yield* s.deliverRoutines(owner, new Date("2030-01-01T00:00:00Z"));
           const run = yield* s.claim(owner);
-          expect((yield* s.memoryAccess(owner, run!)).skillAccess).toBe("read");
+          expect(run?.routine_id).toBe(routine);
+          expect((yield* s.memoryAccess(owner, run!)).skillAccess).toBe("manage");
         }),
       ),
     );

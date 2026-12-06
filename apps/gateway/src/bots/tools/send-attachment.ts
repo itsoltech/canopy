@@ -90,6 +90,10 @@ async function queueReplyFile(ctx: ToolContext, row: AttachmentRow, limits: Atta
 
 /** Existing upload validation plus one fenced transaction for storage, message, audit and tool result. */
 export async function sendBotAttachment(ctx: ToolContext) {
+  if (!ctx.turn.conversation_id && (ctx.turn.reply_to_bot_id || ctx.turn.remote_recipient_ref))
+    throw new Invalid(
+      "Bot-to-bot replies support text only. Send a text reply or choose an explicit file destination.",
+    );
   const id = ctx.optional("attachment_id");
   const path = ctx.optional("path");
 

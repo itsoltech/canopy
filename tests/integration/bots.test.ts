@@ -253,16 +253,21 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
   });
 
   test("bot exchanges enqueue a target reply and a follow-up beyond eight messages", async () => {
-    const a = await add("A");
-    const b = await add("B");
-    suite.model = async (i) =>
-      i.configuration.name === "B"
-        ? reply("B says hello")
-        : lastInput(i).startsWith("Message from")
-          ? reply("Received B's reply")
-          : i.messages.at(-1)?.role === "tool"
-            ? reply("Sent")
-            : tool("send_bot_message", { bot_id: b.id, text: "hello B" });
+    const a = await add("A", { trustedRunPermissions: true });
+    const b = await add("B", { trustedRunPermissions: true });
+    const permissions: boolean[] = [];
+    suite.model = async (i) => {
+      if (i.turn?.exchange_id) permissions.push(i.tools.some((entry) => entry.name === "save_skill"));
+
+      if (i.configuration.name === "B") return reply("B says hello");
+
+      if (lastInput(i).startsWith("Message from")) return reply("Received B's reply");
+
+      return i.messages.at(-1)?.role === "tool"
+        ? reply("Sent")
+        : tool("send_bot_message", { bot_id: b.id, text: "hello B" });
+    };
+
     await send(a.id, "ask B");
 
     const result = await eventually(
@@ -271,6 +276,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       10_000,
     );
 
+    expect(permissions).toEqual([true, true]);
     expect(result.messages.some((m) => m.text.includes("Message from B"))).toBe(true);
     const exchangeId = result.messages.find((m) => m.exchangeId)!.exchangeId;
     expect((await suite.current.bots.exchange(exchangeId)).some((m) => m.text === "B says hello")).toBe(true);

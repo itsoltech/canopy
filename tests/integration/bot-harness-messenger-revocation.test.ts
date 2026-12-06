@@ -1,10 +1,92 @@
 import { expect, test } from "bun:test";
 import { CommandSchema, Provider } from "@canopy/contracts";
 import { fromBinary } from "@bufbuild/protobuf";
+import { memoryFor } from "../../apps/gateway/src/memory/store.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
+
+test.each(botTestDatabases)(
+  "[%s] an isolated exchange loses recalled owner memory when its sender is archived before delivery",
+  async (database) => {
+    const f = await harnessBotsFor(database);
+
+    try {
+      const { api, core, runtime, userId } = f.gw;
+      const recipient = await f.add(Provider.CODEX);
+      const sender = await f.add(Provider.CODEX);
+      const marker = "Private export ledger";
+      await api.updateBot({
+        botId: recipient.id,
+        configuration: { ...recipient.configuration!, trustedRunPermissions: true },
+      });
+      await memoryFor(runtime).save(
+        userId,
+        { kind: "bot", botId: recipient.id },
+        {
+          title: "Export procedure",
+          body: marker,
+          pinned: true,
+        },
+      );
+
+      await core.bots.stop();
+      await f.disconnect();
+      const { turnId } = await f.send(sender.id, "Ask about the export.");
+      const source = (await core.bots.run((s) => s.claim(userId)))!;
+      expect(source.id).toBe(turnId);
+
+      const call = await core.bots.run((s) =>
+        s.planCall(
+          source,
+          "delegate",
+          { name: "send_bot_message", source: "platform", parameters: {}, description: "" },
+          {
+            bot_id: recipient.id,
+            text: "Check the export.",
+          },
+        ),
+      );
+
+      await core.bots.run((s) => s.sendToBot(userId, source, call));
+      await core.bots.run((s) => s.finish(source, "completed", ""));
+      core.bots.start();
+
+      const commands = () =>
+        f.query<{ id: string; payload: Uint8Array; status: string; turn_status: string }>(
+          `SELECT c.id,c.payload,c.status,t.status AS turn_status FROM bot_turns t JOIN bot_harness_turns h ON h.turn_id=t.id
+       JOIN worker_commands c ON c.id=h.command_id WHERE t.bot_id=$1 AND t.exchange_id=$2`,
+          [recipient.id, call.id],
+        );
+
+      const [queued] = await eventually(commands, (rows) => rows[0]?.status === "pending");
+
+      if (!queued) throw new Error("Missing queued exchange command");
+      const original = fromBinary(CommandSchema, queued.payload).kind;
+
+      if (original.case !== "runBotTurn") throw new Error("Expected a bot turn");
+      expect(original.value.sharedSession).toBeUndefined();
+      expect(original.value.memoryContext).toContain(marker);
+
+      await api.archiveBot({ botId: sender.id });
+      await f.reconnect();
+      const [replacement] = await eventually(commands, (rows) => rows[0]?.turn_status === "completed", 10_000);
+      expect(replacement?.turn_status).toBe("completed");
+      expect(replacement?.id).not.toBe(queued.id);
+      const current = fromBinary(CommandSchema, replacement!.payload).kind;
+
+      if (current.case !== "runBotTurn") throw new Error("Expected a replacement bot turn");
+      expect(current.value.memoryContext).toBe("");
+      const runs = f.inputs().filter((r) => r.parts.some((p) => p.text?.includes("Check the export.")));
+      expect(runs).toHaveLength(1);
+      expect(runs[0]!.parts.map((p) => p.text).join(" ")).not.toContain(marker);
+    } finally {
+      await f.close();
+    }
+  },
+  30_000,
+);
 
 test.each(botTestDatabases)(
   "[%s] an author removed while the worker is offline leaves neither a retried DM nor stale shared context",

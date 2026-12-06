@@ -30,6 +30,8 @@ message BotConfiguration {
   optional bool files = 1003;
   string service_tier = 1004;
   BotProjectScope project_scope = 1005; // Current access. Older gateways omit it.
+  // Owner-only. Disabled by default. Omit on update to keep the current value.
+  optional bool trusted_run_permissions = 1006;
 }
 message BotProjectScope {
   optional bool all_projects = 1; // Required on an explicit edit.

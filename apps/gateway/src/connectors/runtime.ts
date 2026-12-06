@@ -16,7 +16,7 @@ import { canonicalJson } from "../store/instance-config.ts";
 import type { GitHubAccounts } from "../github/index.ts";
 import type { ConnectorHost } from "./ports.ts";
 import { mcpTools } from "../bots/mcp.ts";
-import type { BotTurn, McpConnection, ToolSpec } from "../bots/types.ts";
+import type { McpConnection, ToolSpec } from "../bots/types.ts";
 import { connectorCatalog, connectorLabel } from "./catalog.ts";
 import { completeOAuth } from "./oauth-completion.ts";
 import {
@@ -279,10 +279,7 @@ export class ConnectorsRuntime {
     return (await scopedConnectorCatalog(this, this.#host.runtime, user, scope, includeSlackPost, includeSlackFiles))
       .tools;
   }
-  async botTools(botId: string, turn?: BotTurn, filesEnabled = true): Promise<ToolSpec[]> {
-    const allowSlackPost =
-      !!turn && !turn.conversation_id && !turn.exchange_id && !turn.reply_to_bot_id && !turn.remote_recipient_ref;
-
+  async botTools(botId: string, allowSlackPost = false, filesEnabled = true): Promise<ToolSpec[]> {
     const { tools, accountRevisions, repositoryRevisions } = await scopedConnectorCatalog(
       this,
       this.#host.runtime,
@@ -368,8 +365,10 @@ export class ConnectorsRuntime {
     args: JsonObject,
     signal: AbortSignal,
     replayOnly = false,
+    checkBotAccess?: () => Promise<void>,
   ): Promise<JsonValue> {
     // Authorization precedes even replay lookup, so a revoked account cannot disclose old results.
+    await checkBotAccess?.();
     const account = await this.run((s) => s.authorize(source));
     const { botLease: _botLease, ...identity } = source;
     const legacyFingerprint = digest(JSON.stringify([identity, toolName, args]));
@@ -403,6 +402,7 @@ export class ConnectorsRuntime {
         host: this.#host,
         githubScope: scope,
         replayOnly,
+        ...(checkBotAccess && { checkBotAccess }),
         run: (use) => this.run(use),
         stopped: () => this.#stopped,
         catalog: async (user, id) => (await this.test(id, user)).tools,

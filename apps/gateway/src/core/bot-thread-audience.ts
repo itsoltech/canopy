@@ -1,3 +1,5 @@
+import { priorThreadAudiences } from "../bots/prior-thread-audiences.ts";
+import type { BotMemoryAccess } from "../bots/memory.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { JsonValue } from "@canopy/domain";
 import {
@@ -5,8 +7,6 @@ import {
   botMessageTarget,
   deliveredQuestionRequest,
   isTriggerRoutine,
-  parkedOrigins,
-  priorWakeupTurns,
   threadInAudience,
   triggerListableScheduleIds,
   triggerListableThreadIds,
@@ -31,11 +31,16 @@ export async function botThreadAudience(core: GatewayCore, turn: BotTurn): Promi
   const { actions, options } = core[coreState];
   const access = await actions.run(botMemoryAccessOf(options.userId, turn));
 
+  return delegationAudience(turn, access);
+}
+
+function delegationAudience(turn: BotTurn, access: BotMemoryAccess) {
   if (access.conversationId) return `conversation:${turn.bot_id}:${access.conversationId}`;
   const scope = access.scopes[0];
 
-  // Routine and trigger runs read the owner's threads; a trigger also needs them to inspect its events.
-  if (scope?.kind === "bot" && (access.canWrite || access.trigger)) return "";
+  if (turn.reply_to_bot_id || turn.remote_recipient_ref || turn.exchange_id) return `turn:${turn.bot_id}:${turn.id}`;
+
+  if (access.ownerAccess || (scope?.kind === "bot" && access.trigger)) return "";
 
   if (scope?.kind === "bot" && turn.routine_id) return `routine:${scope.botId}:${turn.routine_id}`;
 
@@ -47,25 +52,23 @@ export async function botThreadAudience(core: GatewayCore, turn: BotTurn): Promi
  * parked continuations of a wakeup.
  */
 export async function botThreadAudiences(core: GatewayCore, turn: BotTurn, includePriorWakeups: boolean) {
-  const current = await botThreadAudience(core, turn);
+  const { actions, options } = core[coreState];
+  const access = await actions.run(botMemoryAccessOf(options.userId, turn));
+
+  return audiencesFor(core, turn, access, includePriorWakeups);
+}
+
+async function audiencesFor(core: GatewayCore, turn: BotTurn, access: BotMemoryAccess, includePriorWakeups: boolean) {
+  const { actions } = core[coreState];
+
+  if (access.ownerAccess) return [];
+  const current = delegationAudience(turn, access);
 
   if (!current) return [];
 
   if (!includePriorWakeups || !current.startsWith("turn:")) return [current];
-  const { actions } = core[coreState];
 
-  const origins = turn.client_request_id.startsWith("parked:") ? await actions.run(parkedOrigins(turn)) : [];
-
-  const root = origins.at(-1) ?? turn;
-
-  const ancestors = root.client_request_id.startsWith("wakeup:") ? await actions.run(priorWakeupTurns(root)) : [];
-
-  return [
-    current,
-    ...[...origins.map((t) => t.id), ...ancestors.map(({ turn_id }) => turn_id)].map(
-      (id) => `turn:${turn.bot_id}:${id}`,
-    ),
-  ];
+  return [current, ...(await actions.run(priorThreadAudiences(turn)))];
 }
 
 export async function requireThreadAudience(
@@ -112,6 +115,8 @@ export async function authorizeBotThreadMessage(
 
   if (!target.restricted || (await sharedDelegatedThreads(core, turn, id)).length) return;
 
+  if (target.memory_audience === (await botThreadAudience(core, turn))) return;
+
   if (projectTextOnly && (await canSendToProjectThread(core, turn, id))) return { projectControl: true as const };
 
   if (mode === "execute" && !target.approved) throw new Invalid("Sending to this thread needs your approval.");
@@ -134,13 +139,14 @@ async function deliveredQuestion(core: GatewayCore, turn: BotTurn, call: StoredC
   return undefined;
 }
 
-/** Check before any approval preview or history fetch. Remote history is attested by its own home. */
-/** An event trigger run: it reads the owner's threads, but none delegated from an external conversation. */
+/** Trigger runs without verified owner access retain their local thread restriction. */
 export async function triggerThreadReads(core: GatewayCore, turn: BotTurn) {
   if (!turn.routine_id) return false;
-  const { actions } = core[coreState];
+  const { actions, options } = core[coreState];
 
-  return actions.run(isTriggerRoutine(turn.routine_id));
+  if (!(await actions.run(isTriggerRoutine(turn.routine_id)))) return false;
+
+  return !(await actions.run(botMemoryAccessOf(options.userId, turn))).ownerAccess;
 }
 
 const TRIGGER_THREAD_ERROR =
@@ -215,8 +221,17 @@ export async function authorizeBotThreadCall(
   if (await triggerThreadReads(core, turn)) await requireTriggerThreads(core, call);
   const name = call.tool.name;
 
-  if (name === "answer_interaction" && turn.conversation_id) {
-    const { actions, options } = core[coreState];
+  const { actions, options } = core[coreState];
+  const access = await actions.run(botMemoryAccessOf(options.userId, turn));
+
+  const audiences = await audiencesFor(
+    core,
+    turn,
+    access,
+    ["get_thread", "read_thread", "send_message"].includes(name),
+  );
+
+  if (name === "answer_interaction" && turn.conversation_id && !access.ownerAccess) {
     const request = await actions.run(deliveredQuestionRequest(options.userId, turn));
 
     if (
@@ -227,8 +242,6 @@ export async function authorizeBotThreadCall(
     )
       throw new Invalid(THREAD_AUDIENCE_ERROR);
   }
-
-  const audiences = await botThreadAudiences(core, turn, ["get_thread", "read_thread", "send_message"].includes(name));
 
   const keys = ["request_id", "bot_id"];
 
@@ -286,7 +299,10 @@ export async function authorizeBotThreadCall(
       const access = await authorizeBotThreadMessage(core, turn, call, ref, audiences, mode);
 
       if (access) return access;
-    } else await requireThreadAudience(core, ref, audiences, writing);
+    } else {
+      const writable = writing && access.ownerAccess ? ["", delegationAudience(turn, access)] : audiences;
+      await requireThreadAudience(core, ref, writable, writing);
+    }
   }
 
   return undefined;

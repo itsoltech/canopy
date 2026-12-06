@@ -1,3 +1,4 @@
+import { watchReturnGrant } from "../messengers/watch-return-grant.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { isSqlite } from "./storage.ts";
@@ -33,7 +34,7 @@ export function canReportBotTurn(
     : sql``;
 
   return sql`NOT EXISTS (
-    WITH inputs AS MATERIALIZED (SELECT c.result->>'completion'='unavailable' AS send_only, i.linked_call_id,
+    WITH inputs AS MATERIALIZED (SELECT (c.result->>'completion'='unavailable' OR NOT ${watchReturnGrant(sql, sql`c`, sql`t.bot_id`)}) AS send_only, i.linked_call_id,
       t.bot_id,t.conversation_id,t.slack_context_epoch,t.routine_id,
       coalesce(i.author_user_id=th.owner_user_id,false) AS owner_input,
       CASE WHEN t.id IS NULL THEN false ELSE ${sharedBotTurn(sql)} END AS shared,

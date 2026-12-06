@@ -153,8 +153,8 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
       expect(notificationEvent(thread, done)).toBeUndefined();
       expect(followUpContext?.messages).toContain(ownerTask);
       expect(followUpContext?.tools).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
-      expect(followUpContext?.tools).not.toContain("save_skill");
-      expect(followUpContext?.tools).not.toContain("memory_save");
+      expect(followUpContext?.tools).toContain("save_skill");
+      expect(followUpContext?.tools).toContain("memory_save");
     } finally {
       abort.abort();
       await changes.return?.();

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { sharedHistoryCursor } from "../bots/shared-history-cursor.ts";
+import { ownerContextKey } from "../bots/conversation-access-key.ts";
 import { botApprovalContext } from "../bots/approval-context.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
 import type { ModelInput, BotTurn } from "../bots/types.ts";
@@ -66,6 +67,8 @@ export function botConversationSession(
     name: configuration.name,
     instructions: configuration.instructions,
     approvalPolicy: configuration.approvalPolicy,
+    // A verified and an unverified input can reach the same channel while the grant stays enabled.
+    ...(configuration.trustedRunPermissions && { outsideRequestOwnerAccess: input.ownerAccess === true }),
     approvalInstructions: botApprovalContext(configuration),
     webAccess: configuration.webAccess ?? true,
     files: configuration.files ?? true,
@@ -74,16 +77,20 @@ export function botConversationSession(
   if (turn.handoff_configuration)
     return { configurationKey: `history:${sharedHistoryCursor(input.messages, turn.id).parentCursor}` };
 
-  if (!input.sharedConversation)
-    return {
-      configurationKey: digest(
-        JSON.stringify({
-          ...settings,
-          slackContextKey: input.slackContextKey || undefined,
-          conversationInstructions: conversation && externalInstructions(conversation),
-        }),
-      ),
-    };
+  const access = input.conversationAccess;
+  const ownerKey = input.ownerAccess ? ownerContextKey(access?.key ?? "") : "";
+
+  if (!input.sharedConversation) {
+    const configurationKey = digest(
+      JSON.stringify({
+        ...settings,
+        slackContextKey: input.slackContextKey || undefined,
+        conversationInstructions: conversation && externalInstructions(conversation, input.ownerAccess === true),
+      }),
+    );
+
+    return { configurationKey: ownerKey + configurationKey };
+  }
 
   // Keep the conservative key for workers that require an exact match.
   const grants = input.tools
@@ -96,7 +103,6 @@ export function botConversationSession(
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const access = input.conversationAccess;
   const configurationKey = digest(JSON.stringify({ ...settings, grants, access: access?.key }));
   const connectorToolFingerprints = access && connectorBindings(input.tools, access.connectorFingerprints);
 
@@ -119,7 +125,7 @@ export function botConversationSession(
   return {
     // Older workers don't know about a shared native transcript. Their source-scoped session
     // must rebuild on every turn, including when a source becomes unavailable between turns.
-    configurationKey: `${turn.id}/${access?.key}${operationKey}`,
+    configurationKey: (ownerKey ? ownerKey + turn.id : `${turn.id}/${access?.key}`) + operationKey,
     sharedSession: {
       configurationKey,
       ...sharedHistoryCursor(input.messages, turn.id),

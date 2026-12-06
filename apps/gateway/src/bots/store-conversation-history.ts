@@ -41,7 +41,9 @@ function externalMessageScope(sql: SqlClient.SqlClient) {
 }
 
 /** The current turn is authenticated in this same snapshot. Apply historical source checks before paging. */
-function visibleMessages(sql: SqlClient.SqlClient, turn: BotTurn) {
+function visibleMessages(sql: SqlClient.SqlClient, turn: BotTurn, ownerAccess: boolean) {
+  const destination = ownerAccess ? sql`NULL` : sql`head.conversation_id`;
+
   const summary = isSqlite(sql)
     ? sql`OR (t.conversation_id IS NULL AND m.message_key='summary'
         AND t.id=(SELECT history_generation FROM bots WHERE id=t.bot_id))`
@@ -55,13 +57,13 @@ function visibleMessages(sql: SqlClient.SqlClient, turn: BotTurn) {
         AND live_input.bot_id=head.bot_id AND live_input.message_key='input'
         WHERE input.turn_id=t.id AND input.bot_id=t.bot_id AND input.message_key='input' AND input.seq>=live_input.seq)
       AND m.sender_id<>'self' AND m.message_key<>'reset-origin'
-      AND ((m.sender_id<>'activity' AND (m.kind='message' OR (head.conversation_id IS NULL AND t.conversation_id IS NULL
+      AND ((m.sender_id<>'activity' AND (m.kind='message' OR (${destination} IS NULL AND t.conversation_id IS NULL
         AND t.hops>0 AND m.message_key='input' AND m.kind='event')))
-        OR (head.conversation_id IS NULL AND m.sender_id='activity' AND substr(m.message_key,1,14)='activity:post:'
+        OR (${destination} IS NULL AND m.sender_id='activity' AND substr(m.message_key,1,14)='activity:post:'
           AND m.messenger_label IS NOT NULL))
-      AND ${resetConversationScope(sql, sql`head.conversation_id`)}
+      AND ${resetConversationScope(sql, destination)}
       AND (t.conversation_id IS NOT NULL OR ${resetPrivateMessageFloor(sql, turn.bot_id)})
-      AND (head.conversation_id IS NULL OR (${externalMessageScope(sql)}))
+      AND (${destination} IS NULL OR (${externalMessageScope(sql)}))
       AND (${sharedBotTurn(sql)} ${summary})`;
 }
 
@@ -115,8 +117,8 @@ export function readConversationHistory(owner: string, turn: BotTurn, page: Conv
       sql,
       Effect.gen(function* () {
         if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-        yield* requireMessagingTurn(sql, owner, turn);
-        const visibility = visibleMessages(sql, turn);
+        const ownerAccess = yield* requireMessagingTurn(sql, owner, turn);
+        const visibility = visibleMessages(sql, turn, ownerAccess);
         const position = findText(sql, page.query);
         const files = page.hasAttachments ? sql`AND EXISTS ${historyAttachments(sql, owner, true)}` : sql``;
 

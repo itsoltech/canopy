@@ -1,3 +1,4 @@
+import { currentOwnerAccess } from "../messengers/run-context-grant.ts";
 import { turnRows, botRows, rowLock, databaseNow, jsonRows } from "./storage.ts";
 import { create, toBinary, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type Mention, type ui } from "@canopy/contracts";
@@ -26,8 +27,6 @@ import { enqueueFinishCheck } from "../finish-check/admission.ts";
 import { keepParkedNote } from "./parked.ts";
 
 type BotTurnKey = Pick<BotTurn, "id">;
-
-type SubmittedInput = BotTurnKey & { steer?: BotSteerDelivery };
 
 type EnqueueOptions = RoutineOrigin & {
   hops?: number;
@@ -68,6 +67,11 @@ function ownerSteer(
   return { ...target, botId, inputId, text };
 }
 
+const priorInput = (sql: SqlClient.SqlClient, botId: string, requestId: string) =>
+  sql<BotTurnKey>`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND client_request_id = ${requestId}`.pipe(
+    Effect.map(([turn]) => turn && { id: turn.id, created: false, steer: undefined }),
+  );
+
 /** Queues a bot turn with its message (user, bot, routine or system input). */
 function botEnqueue(
   sql: SqlClient.SqlClient,
@@ -88,8 +92,7 @@ function botEnqueue(
           return yield* Effect.fail(new Invalid("valid text and client_request_id are required"));
 
         // A retry returns the original turn even if a mentioned bot was deleted since acceptance.
-        const previous =
-          (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND client_request_id = ${requestId}`)[0];
+        const previous = yield* priorInput(sql, botId, requestId);
 
         if (previous) return previous;
 
@@ -191,8 +194,7 @@ function botEnqueue(
       VALUES (${turnId}, ${botId}, ${requestId}, ${storedInput}, ${options.hops ?? 0}, ${options.replyTo ?? null}, ${options.exchangeId ?? null}, ${options.routineId ?? null}, ${options.routineTitle ?? ""}, ${options.conversationId ?? null}, ${target?.turnId ?? null}, ${options.resumeApprovalId ?? null})
       ON CONFLICT(bot_id, client_request_id) DO NOTHING RETURNING id`;
 
-        if (!inserted.length)
-          return (yield* sql<SubmittedInput>`SELECT id FROM bot_turns WHERE bot_id = ${botId} AND client_request_id = ${requestId}`)[0]!;
+        if (!inserted.length) return (yield* priorInput(sql, botId, requestId))!;
 
         for (const image of images)
           yield* sql`UPDATE attachments SET bot_id=${botId}, bot_turn_id=${turnId}
@@ -216,7 +218,7 @@ function botEnqueue(
 
         const steer = target && message && ownerSteer(target, botId, turnId, messageId, message.created_at, input);
 
-        return { id: turnId, ...(steer && { steer }) };
+        return { id: turnId, created: true, steer };
       }),
     );
 }
@@ -279,22 +281,25 @@ function routineOutcome(sql: SqlClient.SqlClient, turn: BotTurn, status: "comple
 
 /** The turn queue: enqueue, finish (with replies to other bots) and routines. */
 export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
-  const { changed, fenced, owned } = access;
+  const { changed, lease, owned } = access;
   const submitInput = botEnqueue(sql, access);
 
   const enqueue = (...args: Parameters<typeof submitInput>) =>
     submitInput(...args).pipe(Effect.map((input) => input.id));
 
   const finish = (
-    turn: BotTurn,
-    status: "completed" | "failed" | "interrupted",
-    generatedText: string,
+    request: BotTurn,
+    outcome: "completed" | "failed" | "interrupted",
+    answer: string,
     errorCode = "",
     errorSource = "",
   ) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        yield* fenced(turn);
+        const turn = yield* lease(request);
+        const authorized = !turn.ownerContext || (yield* currentOwnerAccess(sql, turn.id));
+        const status = authorized ? outcome : "interrupted";
+        const generatedText = authorized ? answer : "";
 
         const bot =
           (yield* sql<BotRow>`SELECT *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq FROM bots WHERE id = ${turn.bot_id} ${rowLock(sql)}`.pipe(

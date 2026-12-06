@@ -3,6 +3,8 @@
 Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
 Ustawienia Connectors dotyczą kont usług, do których łączy się Canopy.
 
+Status (2026-12-06, kod źródłowy). Bot może zarządzać swoimi subskrypcjami również podczas prywatnego zadania właściciela w tle. [Zarządzanie nasłuchiwaniem](bots.md#konfiguracja-nasłuchiwania-przez-prywatną-rozmowę)
+
 Status (2026-12-04, kod źródłowy). Gateway obsługuje konektory w usłudze [ConnectorsRuntime](../apps/gateway/src/connectors/runtime.ts). Operacje gatewaya, w tym blokadę uprawnień tury, dostaje przez port `ConnectorHost` ([ports.ts](../apps/gateway/src/connectors/ports.ts)), bez importów z `core/` ([usługi domenowe](architecture.md#zasady-zależności)).
 
 Status (2026-12-04, kod źródłowy). Po przejściowym błędzie Claude ponawia dołączenie
@@ -773,8 +775,9 @@ Odpowiedzi wysyłane do Slacka mają to samo formatowanie co bezpośrednia wysy�
 Rozmowa w Canopy i tury z komunikatorów mają wspólną historię wypowiedzi.
 Bot wybiera działania zgodnie z instrukcjami, korzystając ze swoich zwykłych
 przyznanych narzędzi i obowiązujących zasad zatwierdzania. Kanał nie otrzymuje
-osobnego przypisania narzędzi. Zarządzanie kontami i nasłuchiwaniem wymaga
-prywatnej wiadomości właściciela.
+osobnego przypisania narzędzi. Narzędzia zarządzania nasłuchiwaniem wymagają potwierdzenia,
+że tura ma uprawnienia prywatnego czatu właściciela. W komunikatorze wymaga to włączenia
+przez właściciela `trustedRunPermissions` w konfiguracji danego bota. [Uprawnienia bota w różnych turach](bots.md#uprawnienia-bota-w-różnych-turach)
 
 ### Diagnoza brakującej odpowiedzi na Slacku
 

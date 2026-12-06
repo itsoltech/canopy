@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-06, kod źródłowy). Właściciel może w konfiguracji bota przyznać uprawnienia prywatnego czatu również rozmówcom z komunikatorów i innym botom. [Uprawnienia bota](bots.md#uprawnienia-bota-w-różnych-turach)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie odpowiedź agenta w wątku pojawia się linia po linii bez pulsującego kursora. Zakończenie odpowiedzi odsłania także ostatnią niepełną linię.
 
 Status (2026-12-06, kod źródłowy). Gateway z SQLite zgłasza `ClientCapabilities.independent_bot_groups`. Web, Desktop i mobile mogą wtedy utworzyć grupę bez projektu. `ListBotRooms` bez filtra zwraca grupy właściciela, a dawne zapytanie o pokoje konkretnego projektu zwraca pustą listę. [Grupy botów](pokoje-botow.md)
@@ -2006,6 +2008,8 @@ bieżącą akcję w jednej transakcji. `BotApproval.rule_options`, `allowed_by_r
 i `request_id` (1001–1004) przenoszą opcje, kopię użytej reguły lub widok oryginalnej zgody
 narzędzia w wątku. Odpowiedź na taki widok jest kierowana do tego samego żądania lokalnie
 lub przez istniejącą trasę połączonego komputera; nie tworzy drugiej decyzji.
+`BotConfiguration.trusted_run_permissions` (1006) rozszerza uprawnienia dopuszczonych tur z komunikatorów i wymian między botami. Pole może ustawić właściciel. Przy tworzeniu domyślną wartością jest `false`, a pominięcie pola przy aktualizacji zachowuje poprzednią wartość, także przy zapisie ze starszego klienta.
+
 `BotConfiguration.thread_permission` (1001) wybiera domyślne uprawnienia nowych wątków bota.
 Pole jest opcjonalne: brak przy aktualizacji zachowuje zapisany wybór, przy tworzeniu
 oznacza `user_default` (**Inherit default**), czyli domyślny tryb właściciela z Settings → Threads.
@@ -4560,7 +4564,6 @@ trasami i ich instrukcjami na prośbę właściciela w prywatnej rozmowie.
 
 Rozmowy komunikatora używają zwykłego katalogu narzędzi przyznanych botowi;
 istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał i trasa określają źródło oraz domyślną dostawę odpowiedzi. Wiadomości
-z Canopy i komunikatorów mają wspólną historię dla danego bota. Zmiana ustawień
-i administracja komunikatorami wymagają prywatnej wiadomości właściciela.
+z Canopy i komunikatorów mają wspólną historię dla danego bota. Przy zmianie ustawień i zarządzaniu subskrypcjami gateway sprawdza uprawnienia danego uruchomienia bota.
 Zdalne boty pokazują nazwę domu i kierują do zarządzania na tym komputerze.
 Setup aplikacji jest opisany w [connectors.md](connectors.md#slack-jako-komunikator-bota).

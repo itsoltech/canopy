@@ -198,6 +198,140 @@ test("pinned SQLite homes admit a linked bot turn for its owner and replay the s
   }
 }, 30000);
 
+test("the opt-in covers a linked bot exchange and its authenticated return but excludes a linked thread send", async () => {
+  const a = home()();
+  const b = home()();
+
+  try {
+    await a.computers.start();
+    await b.computers.start();
+    const peer = b.computers.hello().nodeId;
+    const pairing = await a.computers.createPairing(false);
+    await b.computers.pair(a.computers.addresses[0]!, pairing.code, false);
+    expect(
+      await eventually(
+        async () =>
+          a.computers.reachable().includes(peer) && b.computers.reachable().includes(a.computers.hello().nodeId),
+        Boolean,
+      ),
+    ).toBe(true);
+
+    for (const endpoint of [a, b])
+      await endpoint.store.query(
+        "UPDATE bots SET configuration=json_set(configuration,'$.trustedRunPermissions',json('true')) WHERE id=$1",
+        [endpoint.bot],
+      );
+
+    const args = { bot_id: qualifyId(b.bot, peer), text: "Confirm the exchange." };
+
+    const call = await a.core.bots.run((s) =>
+      Effect.gen(function* () {
+        yield* s.enqueue(a.store.owner, a.bot, "Ask the recipient.", crypto.randomUUID());
+        const turn = (yield* s.claim(a.store.owner))!;
+
+        const send = yield* s.planCall(
+          turn,
+          "send",
+          { name: "send_bot_message", source: "platform", parameters: {}, description: "" },
+          args,
+        );
+
+        yield* s.finish(turn, "completed", "");
+
+        return send;
+      }),
+    );
+
+    await a.core.linkedAgents.send(peer, "send", { kind: "bot", id: a.bot, name: "Sender", hops: 1 }, call.id, {
+      target: b.bot,
+      target_kind: "bot",
+      prompt: args.text,
+      notify: true,
+    });
+    const incoming = (await b.core.bots.run((s) => s.claim(b.store.owner)))!;
+    expect((await b.core.bots.run((s) => s.memoryAccess(b.store.owner, incoming))).ownerAccess).toBe(true);
+    await b.core.bots.run((s) => s.finish(incoming, "completed", "Confirmed."));
+    await b.core.linkedAgents.tick();
+
+    const report = (await a.core.bots.run((s) => s.claim(a.store.owner)))!;
+    expect(report.client_request_id).toStartWith("report:");
+    const canManage = async () => (await a.core.bots.run((s) => s.memoryAccess(a.store.owner, report))).ownerAccess;
+    expect(await canManage()).toBe(true);
+
+    const followup = await a.core.bots.run((s) => s.planCall(report, "followup", call.tool, args));
+    await a.core.linkedAgents.send(
+      peer,
+      "send",
+      { kind: "bot", id: a.bot, name: "Sender", hops: report.hops + 1 },
+      followup.id,
+      { target: b.bot, target_kind: "bot", prompt: "Check the standing instructions.", notify: true },
+    );
+    const answer = "Private standing instructions from the recipient.";
+    await b.core.bots.run((s) =>
+      Effect.gen(function* () {
+        const turn = (yield* s.claim(b.store.owner))!;
+        expect(turn.exchange_id).toBe(followup.id);
+        yield* s.planCall(
+          turn,
+          "preference",
+          {
+            name: "get_canopy_preference",
+            source: "platform",
+            parameters: {},
+            description: "",
+            ownerAccessRequired: true,
+          },
+          { path: "appearance.theme" },
+        );
+        yield* s.checkpoint(turn, [{ role: "assistant", text: answer }]);
+        yield* s.finish(turn, "completed", answer);
+      }),
+    );
+    expect(
+      await b.store.query(
+        "SELECT m.text FROM bot_messages m JOIN bot_turns t ON t.id=m.turn_id WHERE t.exchange_id=$1 AND t.checkpoint->>'ownerContext'=1 AND m.message_key='answer'",
+        [followup.id],
+      ),
+    ).toEqual([{ text: answer }]);
+    await b.store.query(
+      "UPDATE bots SET configuration=json_set(configuration,'$.trustedRunPermissions',json('false')) WHERE id=$1",
+      [b.bot],
+    );
+    await b.core.linkedAgents.tick();
+    expect(
+      await b.store.query("SELECT report_status FROM computer_agent_calls WHERE call_id=$1 AND direction='incoming'", [
+        followup.id,
+      ]),
+    ).toEqual([{ report_status: "dropped" }]);
+    expect(
+      await a.store.query(
+        "SELECT id FROM bot_turns WHERE bot_id=$1 AND exchange_id=$2 AND client_request_id LIKE 'report:%'",
+        [a.bot, followup.id],
+      ),
+    ).toEqual([]);
+    await b.store.query(
+      "UPDATE bots SET configuration=json_set(configuration,'$.trustedRunPermissions',json('true')) WHERE id=$1",
+      [b.bot],
+    );
+
+    const unrelated = await offlineThread(a.store);
+    await a.core.linkedAgents.send(
+      peer,
+      "send",
+      { kind: "thread", id: unrelated, name: "Unrelated thread", hops: 1 },
+      crypto.randomUUID(),
+      { target: b.bot, target_kind: "bot", prompt: "Can this thread manage skills?", notify: false },
+    );
+    const fromThread = (await b.core.bots.run((s) => s.claim(b.store.owner)))!;
+    expect((await b.core.bots.run((s) => s.memoryAccess(b.store.owner, fromThread))).ownerAccess).toBe(false);
+
+    await a.store.remove(peer, true);
+    expect(await canManage()).toBe(false);
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+}, 30_000);
+
 test("routed configuration reads see uncommitted project IDs and exact remote worker revisions", async () => {
   const b = home(true)();
   const project = crypto.randomUUID();

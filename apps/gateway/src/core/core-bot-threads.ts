@@ -19,6 +19,7 @@ import { coreBroadcastThread } from "./core-broadcast.ts";
 import { conversationFiles, copyConversationFiles, forwardedNotice } from "./bot-files.ts";
 import { forwardingIds } from "../bots/forwarding.ts";
 import { planBotThreadCreation } from "./create-thread.ts";
+import { threadInAudience } from "../bots/store-thread-audience.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 
 export interface CoreBotThreadsMethods {
@@ -56,10 +57,19 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
     const { actions, options } = this[coreState];
 
     const plan = async () => {
-      const memoryAudience = await botThreadAudience(this, turn);
+      const source = request.forkThreadId || request.parentThreadId;
+      let memoryAudience = await botThreadAudience(this, turn);
 
-      if (request.forkThreadId || request.parentThreadId)
-        await requireThreadAudience(this, request.forkThreadId || request.parentThreadId, [memoryAudience], true);
+      if (source) {
+        if (
+          memoryAudience &&
+          !(await botThreadAudiences(this, turn, false)).length &&
+          (await actions.run(threadInAudience(options.userId, source, [""])))
+        )
+          memoryAudience = "";
+        await requireThreadAudience(this, source, [memoryAudience], true);
+      }
+
       const bot = await actions.run(BotStore.use((store) => store.owned(options.userId, turn.bot_id)));
       const defaults = await actions.run(SettingsStore.use((store) => store.user(options.userId)));
       const permissionMode = botThreadPermission(botConfiguration(bot), defaults.threadDefaults?.permissionMode);

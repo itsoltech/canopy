@@ -432,7 +432,13 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
   }, 30_000);
 
   test("a bot moves with its conversation, routines and reminders: nothing fires twice or is lost; accounts are flagged", async () => {
-    const bot = await botForMove(a, "Helper", { approvalPolicy: "full_auto", threadPermission: "full_access" });
+    const bot = await botForMove(a, "Helper", {
+      approvalPolicy: "full_auto",
+      threadPermission: "full_access",
+      trustedRunPermissions: true,
+    });
+
+    expect((await a.api.getBot({ botId: bot })).bot?.configuration?.trustedRunPermissions).toBe(true);
 
     const { image, pending, draft } = await botComposerForMove(a, bot);
     await eventually(
@@ -522,6 +528,7 @@ describe.skipIf(!dockerAvailable)("moving things between linked computers", () =
     expect((await c.api.getBot({ botId: bot })).bot?.configuration).toMatchObject({
       approvalPolicy: "safe",
       threadPermission: "user_default",
+      trustedRunPermissions: false,
       mcpServerIds: [],
     });
     await a.core.bots.tick();

@@ -1,3 +1,4 @@
+import { currentOwnerAccess, lostContext } from "../messengers/run-context-grant.ts";
 import { jsonObjectFunction, turnRows, botRows, rowLock, databaseNow, uuidSet } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots, TurnEndSource, TurnOutcome } from "@canopy/contracts";
@@ -71,7 +72,7 @@ export function botAccess(sql: SqlClient.SqlClient, key: Buffer) {
       return workers;
     });
 
-  const fenced = (turn: BotTurn, expectedOwner?: string) =>
+  const lease = (turn: BotTurn, expectedOwner?: string) =>
     Effect.gen(function* () {
       const owner = (yield* sql<{
         owner_user_id: string;
@@ -95,6 +96,15 @@ export function botAccess(sql: SqlClient.SqlClient, key: Buffer) {
         );
 
       return rows[0] ?? (yield* Effect.fail(new Invalid("bot lease lost")));
+    });
+
+  const fenced = (turn: BotTurn, expectedOwner?: string) =>
+    Effect.gen(function* () {
+      const live = yield* lease(turn, expectedOwner);
+
+      if (live.ownerContext && !(yield* currentOwnerAccess(sql, turn.id))) return yield* Effect.fail(lostContext());
+
+      return live;
     });
 
   const secret = (user: string, id: string) =>
@@ -142,6 +152,7 @@ export function botAccess(sql: SqlClient.SqlClient, key: Buffer) {
     active,
     stopTurns,
     fenced,
+    lease,
     secret,
     server,
     resolvedServer,

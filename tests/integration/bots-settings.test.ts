@@ -89,31 +89,51 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
     await gw?.close();
   });
 
-  test("web access defaults on and owner updates preserve explicit false across unrelated saves", async () => {
+  test("owner permission edits round-trip and omitted permissions survive unrelated saves", async () => {
     const bot = await add("Web settings");
-    expect(bot.configuration?.webAccess).toBe(true);
+    expect(bot.configuration).toMatchObject({ webAccess: true, trustedRunPermissions: false });
+
+    // Existing rows predate the optional field. The UI needs an explicit false from an upgraded gateway.
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE bots SET configuration = configuration - 'trustedRunPermissions' WHERE id = ${bot.id}::uuid`,
+      ),
+    );
+    expect((await gw.api.getBot({ botId: bot.id })).bot?.configuration?.trustedRunPermissions).toBe(false);
 
     const disabled = (
-      await gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, webAccess: false } })
+      await gw.api.updateBot({
+        botId: bot.id,
+        configuration: { ...bot.configuration!, webAccess: false, trustedRunPermissions: true },
+      })
     ).bot!;
 
-    expect(disabled.configuration?.webAccess).toBe(false);
+    expect(disabled.configuration).toMatchObject({ webAccess: false, trustedRunPermissions: true });
 
     const saved = (
       await gw.api.updateBot({
         botId: bot.id,
-        configuration: { ...disabled.configuration!, webAccess: undefined, name: "Renamed web settings" },
+        configuration: {
+          ...disabled.configuration!,
+          webAccess: undefined,
+          trustedRunPermissions: undefined,
+          name: "Renamed web settings",
+        },
       })
     ).bot!;
 
     expect(saved.configuration?.webAccess).toBe(false);
-    expect((await read(bot.id)).bot?.configuration?.webAccess).toBe(false);
+    expect((await read(bot.id)).bot?.configuration).toMatchObject({ webAccess: false, trustedRunPermissions: true });
 
     const enabled = (
-      await gw.api.updateBot({ botId: bot.id, configuration: { ...saved.configuration!, webAccess: true } })
+      await gw.api.updateBot({
+        botId: bot.id,
+        configuration: { ...saved.configuration!, webAccess: true, trustedRunPermissions: false },
+      })
     ).bot!;
 
-    expect(enabled.configuration?.webAccess).toBe(true);
+    expect(enabled.configuration).toMatchObject({ webAccess: true, trustedRunPermissions: false });
   });
 
   test("UpdateBot saves all editable fields, normalizes names and rejects invalid settings and duplicate names", async () => {
@@ -284,6 +304,11 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
       expect(result.bot?.configuration?.name).toBe("Valid self");
     }
 
+    useEdit({ trusted_run_permissions: true });
+    await send(bot.id, "allow outside requests");
+    const denied = await settled(bot.id);
+    expect(denied.messages.at(-1)?.text).toContain("unknown field trusted_run_permissions");
+    expect(denied.bot?.configuration?.trustedRunPermissions).toBe(false);
     expect((await core.bots.get(other.id)).configuration?.name).toBe("Other self");
   }, 20_000);
 

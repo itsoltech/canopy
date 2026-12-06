@@ -108,7 +108,7 @@ export function handoffStore(sql: SqlClient.SqlClient) {
           input: string;
           checkpoint: ModelMessage[];
           routine_title: string;
-        }>`SELECT input, checkpoint, routine_title FROM bot_turns WHERE bot_id = ${turn.bot_id} AND id <> ${turn.id} AND handoff_configuration IS NULL AND conversation_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 12`.pipe(
+        }>`SELECT input, coalesce(checkpoint->'messages',checkpoint) AS checkpoint, routine_title FROM bot_turns WHERE bot_id = ${turn.bot_id} AND id <> ${turn.id} AND handoff_configuration IS NULL AND conversation_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 12`.pipe(
           jsonRows(sql, "checkpoint"),
         );
 

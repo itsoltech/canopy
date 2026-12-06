@@ -8,7 +8,6 @@ import { botsSuite, lastInput, reply } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
 const decodeResults = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.Json)));
-const denied = { error: "Choose a thread delegated from this conversation, or start a new thread here." };
 
 const call = (name: string, args: JsonObject = {}): ModelToolCall => ({
   id: Bun.randomUUIDv7(),
@@ -22,7 +21,7 @@ const reminder = (prompt: string) =>
 describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => {
   const { suite, add, read, send, restart } = botsSuite();
 
-  test("chained wakeups retain prior delegations after a restart and independent wakeups stay isolated", async () => {
+  test("owner reminders retain project thread access across independent runs and restarts", async () => {
     const bot = await add("Reminder bot", { approvalPolicy: "full_auto" });
     const other = await add("Other bot", { approvalPolicy: "full_auto" });
     const scripts = new Map<string, ModelToolCall[]>();
@@ -90,13 +89,11 @@ describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => 
     const get = (threadId: string) => call("get_thread", { thread_id: threadId });
     const list = () => call("list_threads", { project_id: suite.projectId });
     const sendTo = (threadId: string, text: string) => call("send_message", { thread_id: threadId, text });
-    const unknown = Bun.randomUUIDv7();
-    scripts.set("Independent check", [list(), get(first.id), get(unknown), sendTo(first.id, "Unrelated check")]);
+    scripts.set("Independent check", [list(), get(first.id), sendTo(first.id, "Unrelated check")]);
     expect(await wake(bot.id, "Independent check")).toEqual([
-      [],
-      denied,
-      denied,
-      expect.objectContaining({ thread_id: first.id, delivery: "queue", completion: "unavailable" }),
+      [expect.objectContaining({ id: first.id })],
+      expect.objectContaining({ id: first.id }),
+      expect.objectContaining({ thread_id: first.id, delivery: "queue" }),
     ]);
 
     const finished = await eventually(
@@ -135,19 +132,21 @@ describe.skipIf(!dockerAvailable)("thread delegation across bot wakeups", () => 
     expect(second).toBeDefined();
     scripts.set("Third check", [list(), get(first.id), get(second.id)]);
     const thirdResults = await wake(bot.id, "Third check");
-    expect(thirdResults[0]).toMatchObject([{ id: first.id }, { id: second.id }]);
+    expect(thirdResults[0]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: first.id }), expect.objectContaining({ id: second.id })]),
+    );
     expect(thirdResults[1]).toMatchObject({ id: first.id });
     expect(thirdResults[2]).toMatchObject({ id: second.id });
 
     scripts.set("Sibling check", [list(), get(second.id)]);
     const siblingResults = await wake(bot.id, "Sibling check");
-    expect(siblingResults[0]).toMatchObject([{ id: first.id }]);
-    expect(siblingResults[1]).toEqual(denied);
+    expect(siblingResults[0]).toEqual(expect.arrayContaining([expect.objectContaining({ id: second.id })]));
+    expect(siblingResults[1]).toMatchObject({ id: second.id });
 
     scripts.set("Set other reminder", [reminder("Other check")]);
-    scripts.set("Other check", [list(), get(first.id), get(unknown)]);
+    scripts.set("Other check", [get(first.id)]);
     await send(other.id, "Set other reminder");
     await results(other.id, "Set other reminder");
-    expect(await wake(other.id, "Other check")).toEqual([[], denied, denied]);
+    expect(await wake(other.id, "Other check")).toMatchObject([{ id: first.id }]);
   }, 30_000);
 });
