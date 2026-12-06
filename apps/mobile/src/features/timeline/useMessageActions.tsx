@@ -23,6 +23,7 @@ export function useMessageActions(
   }: { enabled?: boolean; onEdit?: () => void; author?: string; at?: Timestamp } = {},
 ) {
   const [menuText, setMenuText] = useState<string>();
+  const [menuOpened, setMenuOpened] = useState(false);
   const [selecting, setSelecting] = useState<string>();
   const afterDismiss = useRef<() => void>(undefined);
   const passage = menuText ?? text;
@@ -32,6 +33,7 @@ export function useMessageActions(
   const plain = useMemo(() => (available ? markdownText(passage) : ""), [available, passage]);
 
   function openMenu() {
+    setMenuOpened(true);
     setMenuText(text);
   }
 
@@ -58,20 +60,22 @@ export function useMessageActions(
     available,
     menu: (
       <>
-        <TextActions
-          text={menuText ?? ""}
-          visible={menuText !== undefined}
-          onClose={() => setMenuText(undefined)}
-          onReply={reply && (() => defer(reply))}
-          onEdit={onEdit && (() => defer(onEdit))}
-          onQuote={quote.available ? () => defer(quote.open) : undefined}
-          onSelectText={canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
-          onDismiss={() => {
-            const next = afterDismiss.current;
-            afterDismiss.current = undefined;
-            next?.();
-          }}
-        />
+        {menuOpened && (
+          <TextActions
+            text={menuText ?? ""}
+            visible={menuText !== undefined}
+            onClose={() => setMenuText(undefined)}
+            onReply={reply && (() => defer(reply))}
+            onEdit={onEdit && (() => defer(onEdit))}
+            onQuote={quote.available ? () => defer(quote.open) : undefined}
+            onSelectText={canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
+            onDismiss={() => {
+              const next = afterDismiss.current;
+              afterDismiss.current = undefined;
+              next?.();
+            }}
+          />
+        )}
         {selecting !== undefined && (
           <Suspense fallback={null}>
             <PassageSelection text={selecting} onQuote={quote.addSelection} onClose={() => setSelecting(undefined)} />

@@ -3,7 +3,14 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { storedSidebarWidth } from "@canopy/domain";
 import type { ThreadSortMode } from "@canopy/domain/thread-order";
-import { savedThreadScroll, THREAD_SCROLL_LIMIT, type SavedThreadScroll } from "./thread-scroll.ts";
+import {
+  rememberThreadScroll,
+  sameThreadScrollPosition,
+  savedThreadScroll,
+  THREAD_SCROLL_LIMIT,
+  type SavedThreadScroll,
+  type ThreadScrollPosition,
+} from "./thread-scroll.ts";
 
 /** Desktop PR geometry in pixels; a narrow window may clamp below the preferred minimum. */
 export const PULL_REQUEST_WIDTH = { default: 576, min: 320, max: 1200, minThread: 384 } as const;
@@ -171,6 +178,27 @@ export class DeviceViewPreferences {
     const { dismissedGoalIds } = this.values;
 
     if (!dismissedGoalIds.includes(goalId)) this.set({ dismissedGoalIds: [...dismissedGoalIds, goalId] });
+  }
+
+  /** Scroll anchors are read once on thread mount; updating them silently avoids app-wide re-renders while scrolling. */
+  saveThreadScroll(threadId: string, position: ThreadScrollPosition, persistNow = true): boolean {
+    if (position.mode === "anchor" && !Number.isFinite(position.offset)) return false;
+    const current = this.values.threadScroll;
+    const last = current.at(-1);
+
+    if (last?.threadId === threadId && sameThreadScrollPosition(last.position, position)) return false;
+
+    const threadScroll = rememberThreadScroll(current, threadId, position);
+    this.values = { ...this.values, threadScroll };
+    this.#saved = { ...this.#saved, threadScroll };
+
+    if (persistNow) this.persist(JSON.stringify(this.values));
+
+    return true;
+  }
+
+  serialize(): string {
+    return JSON.stringify(this.values);
   }
 
   #publish(values: DeviceViewValues): void {

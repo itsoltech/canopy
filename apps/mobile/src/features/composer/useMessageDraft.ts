@@ -41,12 +41,13 @@ export function useMessageDraft(
 ) {
   const [localValue, setValue] = useState<MessageValue>(emptyValue);
   const [referenceInvocation, setReferenceInvocation] = useState(0);
-  const composerSelection = useComposerSelection();
-  const { caret, setCaret, selection, hasSelection, focusAt } = composerSelection;
   // Read at once by picks that land in one tick (several photos at a time).
   const local = useRef<MessageValue>(emptyValue);
   const current = options.value ?? local;
   const value = options.value ? current.current : localValue;
+  const composerSelection = useComposerSelection(current);
+  const { trigger: detectedTrigger, syncTrigger, selection } = composerSelection;
+
   useUpdateBlocker(() => current.current.text.length > 0);
   const history = useRef(new CitationHistory());
 
@@ -54,7 +55,9 @@ export function useMessageDraft(
     if (options.persistent?.locked) return;
     history.current.remember(next);
     current.current = next;
-    setValue(next);
+    syncTrigger(next);
+
+    if (!options.value) setValue(next);
     options.onChange?.();
   };
 
@@ -80,13 +83,54 @@ export function useMessageDraft(
 
   const badges = draftBadges(value, files.files, composerSelection, current, apply);
 
-  const trigger = mentionTrigger(value, caret);
+  const trigger = detectedTrigger;
+
+  const actions = buildDraftActions({
+    options,
+    current,
+    files,
+    history,
+    composerSelection,
+    trigger,
+    apply,
+    setReferenceInvocation,
+  });
 
   return {
     persistent: options.persistent,
     value,
     files,
     badges: { ...badges, onBlur: () => options.persistent?.flush?.() },
+    /** The mention trigger the caret is in ("/rev", "@src/ap"). */
+    trigger: trigger?.char === "#" ? { ...trigger, invocation: referenceInvocation } : trigger,
+    ...actions,
+  };
+}
+
+export type MessageDraft = ReturnType<typeof useMessageDraft>;
+
+function buildDraftActions({
+  options,
+  current,
+  files,
+  history,
+  composerSelection,
+  trigger,
+  apply,
+  setReferenceInvocation,
+}: {
+  options: { files?: { current: DraftFile[] }; persistent?: MobileComposerState };
+  current: { current: MessageValue };
+  files: ReturnType<typeof useAttachmentDraft>;
+  history: { current: CitationHistory };
+  composerSelection: ReturnType<typeof useComposerSelection>;
+  trigger: ReturnType<typeof mentionTrigger>;
+  apply: (next: MessageValue) => void;
+  setReferenceInvocation: React.Dispatch<React.SetStateAction<number>>;
+}) {
+  const { caret, setCaret, selection, hasSelection, focusAt } = composerSelection;
+
+  return {
     snapshot: () => snapshotDraft(current.current, options.files?.current ?? files.files, options.persistent?.choices),
     restore(next: MessageSnapshot) {
       if (options.persistent?.locked) throw new Error("Retry the pending message before restoring a draft.");
@@ -107,12 +151,10 @@ export function useMessageDraft(
       apply(placed.value);
       focusAt.current?.(placed.caret);
     },
-    /** The mention trigger the caret is in ("/rev", "@src/ap"). */
-    trigger: trigger?.char === "#" ? { ...trigger, invocation: referenceInvocation } : trigger,
     findReference() {
       setReferenceInvocation((id) => id + 1);
 
-      if (trigger?.char === "#" && caret !== undefined) return focusAt.current?.(caret);
+      if (trigger?.char === "#" && caret.current !== undefined) return focusAt.current?.(caret.current);
       const at = hasSelection.current ? selection.current.end : current.current.text.length;
       const placed = insertReferenceTrigger(current.current, at);
       selection.current = { start: placed.caret, end: placed.caret };
@@ -122,8 +164,13 @@ export function useMessageDraft(
     },
     /** Replaces the trigger and its query with the picked mention's badge. */
     pickMention(mention: Parameters<typeof insertMention>[2]) {
-      if (!trigger || caret === undefined) return;
-      const placed = insertMention(current.current, { start: caret - trigger.length, end: caret }, mention);
+      if (!trigger || caret.current === undefined) return;
+
+      const placed = insertMention(
+        current.current,
+        { start: caret.current - trigger.length, end: caret.current },
+        mention,
+      );
 
       selection.current = { start: placed.caret, end: placed.caret };
       setCaret(placed.caret);
@@ -160,8 +207,6 @@ export function useMessageDraft(
     outgoing: () => outgoingMessage(current.current, files.files),
   };
 }
-
-export type MessageDraft = ReturnType<typeof useMessageDraft>;
 
 function replaceCitation(value: MessageValue, index: number, quote: ui.Quote) {
   const old = value.quotes?.[index];
@@ -210,14 +255,33 @@ function draftBadges(
   };
 }
 
-function useComposerSelection() {
-  // The collapsed caret identifies the mention trigger; selections have no trigger.
-  const [caret, setCaret] = useState<number>();
+function sameTrigger(a: ReturnType<typeof mentionTrigger>, b: ReturnType<typeof mentionTrigger>): boolean {
+  if (a === b) return true;
+
+  if (!a || !b) return false;
+
+  return a.char === b.char && a.query === b.query && a.length === b.length;
+}
+
+function useComposerSelection(current: { current: MessageValue }) {
+  // Keep caret in a ref and only update React state when the active mention trigger changes.
+  const caret = useRef<number | undefined>(undefined);
+  const [trigger, setTrigger] = useState<ReturnType<typeof mentionTrigger>>();
   const selection = useRef({ start: 0, end: 0 });
   const hasSelection = useRef(false);
   const focusAt = useRef<((caret: number) => void) | undefined>(undefined);
 
-  return { caret, setCaret, selection, hasSelection, focusAt };
+  const syncTrigger = (value: MessageValue, nextCaret = caret.current) => {
+    const next = mentionTrigger(value, nextCaret);
+    setTrigger((previous) => (sameTrigger(previous, next) ? previous : next));
+  };
+
+  const setCaret = (nextCaret: number | undefined) => {
+    caret.current = nextCaret;
+    syncTrigger(current.current, nextCaret);
+  };
+
+  return { caret, setCaret, trigger, syncTrigger, selection, hasSelection, focusAt };
 }
 
 function attachmentTones(files: readonly DraftFile[]) {

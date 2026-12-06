@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import type { ParticipantView } from "@canopy/domain/bot-chat";
@@ -24,7 +25,7 @@ const labels = new Map([
  * One room message: what it is and what it answers, the bubble as in a direct chat, the materials shared with it,
  * and for a synthesis the replies it was written from.
  */
-export function RoomEntry({
+export const RoomEntry = memo(function RoomEntry({
   entry,
   replyId,
   room,
@@ -76,6 +77,11 @@ export function RoomEntry({
   const inset = mine ? ({ alignItems: "flex-end" } as const) : { paddingLeft: ROOM_GUTTER };
   const reply = () => onReply(entry);
 
+  const bubbleMessage = useMemo(
+    () => ({ id: entry.id, senderId: sender?.id ?? "me", at, text: entry.text }),
+    [entry.id, sender?.id, at, entry.text],
+  );
+
   return (
     <View style={{ gap: 4 }}>
       <EntryHeader
@@ -95,7 +101,7 @@ export function RoomEntry({
       {!!entry.text && (
         <View style={!mine && !bot ? inset : undefined}>
           <ChatBubble
-            message={{ id: entry.id, senderId: sender?.id ?? "me", at, text: entry.text }}
+            message={bubbleMessage}
             sender={sender}
             side={mine ? "end" : "start"}
             mine={mine}
@@ -144,7 +150,7 @@ export function RoomEntry({
       )}
     </View>
   );
-}
+});
 
 /** Above the bubble: what kind of message this is, and the message it answers. */
 function EntryHeader({

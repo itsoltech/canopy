@@ -7,7 +7,7 @@ import { collapsedArchivedThread, isArchivedSidebarThread } from "@canopy/client
 import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
-import { useOverviewThreads } from "../../state/overview-threads";
+import { useVisibleOverviewThreads } from "../../state/overview-threads";
 import { styles, useColors } from "../../ui/theme";
 import { Chevron } from "../../ui/MotionViews";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
@@ -21,9 +21,9 @@ import type { useSidebarThreads } from "./useSidebarThreads";
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
   const { client, archivedCache, online, epoch } = useSession();
   const device = useDevicePreferences();
-  const threads = useOverviewThreads();
+  const threads = useVisibleOverviewThreads();
   const { projects, workers, stream, linkedReads } = useOverview();
-  const { current, settings, projectName, query } = navigation;
+  const { current, activeThreadId, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
   const projectsKey = settings.projectIds.join(",");
 
@@ -125,6 +125,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
     sideThreads,
     sticky,
     current,
+    activeThreadId,
     query,
     projects: rowProjects,
     workers: rowWorkers,
@@ -157,6 +158,7 @@ export function SidebarArchivedRow({ thread, archive }: { thread: ui.Thread; arc
       thread={thread}
       archived
       current={archive.current}
+      activeThreadId={archive.activeThreadId}
       projects={archive.projects}
       workers={archive.workers}
       sideThreads={archive.sideThreads.get(thread.id) ?? []}

@@ -1,7 +1,7 @@
 import { Text, type StyleProp, type TextStyle } from "react-native";
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { styles, useColors } from "./theme";
-import { useLiveTime } from "./time";
+import { useTimeLabel } from "./time";
 
 export const requestCountdownWidth = 112;
 
@@ -36,10 +36,18 @@ export function RequestCountdown({
   const c = useColors();
   const deadline = expiresAt ? timestampMs(expiresAt) : undefined;
   const active = deadline !== undefined && pending;
-  const now = useLiveTime(active);
+
+  // Encode both label and warning threshold in one subscribed string so coarse hour labels never re-render at 1 Hz.
+  const state = useTimeLabel((now) => {
+    if (deadline === undefined) return "";
+    const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+
+    return `${seconds <= 25 ? "!" : ""}${countdownText(seconds)}`;
+  }, active);
 
   if (!expiresAt) return null;
-  const seconds = Math.max(0, Math.ceil((timestampMs(expiresAt) - now) / 1000));
+  const warning = state.startsWith("!");
+  const label = warning ? state.slice(1) : state;
 
   return (
     <Text
@@ -53,12 +61,12 @@ export function RequestCountdown({
           minHeight: 20,
           textAlign: "right",
           fontVariant: ["tabular-nums"],
-          color: seconds <= 25 ? c.warning : c.muted,
+          color: warning ? c.warning : c.muted,
         },
         style,
       ]}
     >
-      {active ? countdownText(seconds) : ""}
+      {active ? label : ""}
     </Text>
   );
 }

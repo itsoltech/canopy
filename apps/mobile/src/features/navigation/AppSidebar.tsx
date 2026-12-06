@@ -1,5 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Text, View, type TextInputInstance } from "react-native";
+import type { bots, ui } from "@canopy/contracts";
+import type { ModuleId } from "@canopy/domain";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { Redirect, router } from "expo-router";
 import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
@@ -12,7 +15,7 @@ import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
-import { useOverviewThreads } from "../../state/overview-threads";
+import { useVisibleOverviewThreads } from "../../state/overview-threads";
 import { SidebarBotChats } from "./SidebarBotChats";
 import { NewChat } from "../bot-rooms/NewChat";
 import { Button, IconButton, Segmented } from "../../ui/components";
@@ -27,19 +30,25 @@ import { AddProjectSheet } from "../settings/AddProject";
 
 function useSidebarState() {
   const { session, ready } = useSession();
-  const threads = useOverviewThreads();
-  const { projects, workers, loaded, stream } = useOverview();
+  const { projects, projectChoices: choices, workers, computers, loaded, stream } = useOverview();
   const { selectedModule: section, selectModule: setSection } = useLayout();
-  const { modules } = useAppearance();
+  const { modules, sidebar, updateSidebar } = useAppearance();
   const [queries, setQueries] = useState({ threads: "", bots: "" });
   const [threadPicker, setThreadPicker] = useState<"sort" | "filter" | null>(null);
-  const navigation = useSidebarThreads(queries.threads);
-  const selectedProjectId = navigation.settings.projectIds[0];
+  const selectedProjectId = sidebar.projectIds[0];
 
-  const projectId =
-    navigation.choices.find((p) => p.projectIds.includes(selectedProjectId ?? ""))?.id ?? selectedProjectId ?? "";
+  const projectId = choices.find((p) => p.projectIds.includes(selectedProjectId ?? ""))?.id ?? selectedProjectId ?? "";
 
-  const { setProjectId } = navigation;
+  const setProjectId = useCallback(
+    (nextId: string) => updateSidebar({ projectIds: nextId ? [nextId] : [] }),
+    [updateSidebar],
+  );
+
+  const projectAway = useCallback(
+    (project: ui.Project) => projectAwayReason(project, workers, computers),
+    [workers, computers],
+  );
+
   // Bots load in both sections: the Bots tab shows their unread count while you read threads.
   const botList = useBotList();
   const botError = botList.error ? "Could not load bots." : "";
@@ -49,6 +58,53 @@ function useSidebarState() {
   const botSummaries = botList.data?.bots;
   const bots = useKnownBots(botSummaries);
 
+  return {
+    session,
+    modules,
+    ready,
+    projects,
+    choices,
+    projectAway,
+    workers,
+    loaded,
+    stream,
+    section,
+    setSection,
+    queries,
+    setQueries,
+    bots,
+    botSummaries,
+    botError,
+    botsLoaded,
+    botActivityLive,
+    threadPicker,
+    setThreadPicker,
+    projectId,
+    setProjectId,
+    query,
+  };
+}
+
+/** Owns thread-activity badge subscriptions so unrelated thread updates never re-render the Bots list. */
+function SidebarModuleTabs({
+  modules,
+  section,
+  bots,
+  botSummaries,
+  live,
+  onSelect,
+}: {
+  modules: readonly ModuleId[];
+  section: ModuleId;
+  bots: readonly bots.Bot[];
+  botSummaries: readonly bots.Bot[] | undefined;
+  live: boolean;
+  onSelect: (next: ModuleId) => void;
+}) {
+  const c = useColors("sidebar-header");
+  const threads = useVisibleOverviewThreads();
+  const unread = useMemo(() => bots.reduce((sum, bot) => sum + (bot.archived ? 0 : bot.unreadCount), 0), [bots]);
+
   const activity = useMemo(() => {
     const byId = new Map(threads.map((thread) => [thread.id, thread]));
     const lookup = (id: string) => byId.get(id);
@@ -57,7 +113,7 @@ function useSidebarState() {
     return {
       working: {
         threads: workingTreeCount(threads, lookup, (thread) => isThreadSnoozed(thread, lookup)),
-        bots: stream.connection === "live" ? liveBots.filter((bot) => bot.executing).length : 0,
+        bots: live ? liveBots.filter((bot) => bot.executing).length : 0,
       },
       attention: {
         threads: threads.some((thread) => needsYou(thread) && !isThreadSnoozed(thread, lookup)),
@@ -71,32 +127,23 @@ function useSidebarState() {
         }),
       },
     };
-  }, [threads, botSummaries, stream.connection]);
+  }, [threads, botSummaries, live]);
 
-  return {
-    session,
-    modules,
-    ready,
-    projects,
-    workers,
-    loaded,
-    stream,
-    section,
-    setSection,
-    queries,
-    setQueries,
-    bots,
-    botError,
-    botsLoaded,
-    botActivityLive,
-    activity,
-    threadPicker,
-    setThreadPicker,
-    projectId,
-    setProjectId,
-    query,
-    navigation,
-  };
+  return (
+    <Segmented
+      options={modules.map((value) => ({
+        value,
+        label: value === "threads" ? "Threads" : "Bots",
+        badge: value === "bots" ? unread : 0,
+        working: activity.working[value],
+        attention: activity.attention[value],
+      }))}
+      value={section}
+      onChange={onSelect}
+      inactiveColor={c.muted}
+      style={{ marginHorizontal: 12, marginBottom: 8 }}
+    />
+  );
 }
 
 function SidebarControls({
@@ -112,9 +159,11 @@ function SidebarControls({
   const { wide } = useLayout();
   const search = useRef<TextInputInstance>(null);
   const [addingProject, setAddingProject] = useState(false);
-  const { section, setSection, queries, setQueries, setThreadPicker, projectId, navigation, bots, activity } = state;
-  const unread = bots.reduce((sum, bot) => sum + (bot.archived ? 0 : bot.unreadCount), 0);
-  const filtered = section === "threads" ? navigation.choices.find((p) => p.id === projectId) : undefined;
+
+  const { section, setSection, queries, setQueries, setThreadPicker, projectId, choices, bots, botSummaries, stream } =
+    state;
+
+  const filtered = section === "threads" ? choices.find((p) => p.id === projectId) : undefined;
 
   const searchLabel = filtered
     ? `Search ${filtered.name} threads`
@@ -131,23 +180,18 @@ function SidebarControls({
   return (
     <>
       {state.modules.length > 1 && (
-        <Segmented
-          options={state.modules.map((value) => ({
-            value,
-            label: value === "threads" ? "Threads" : "Bots",
-            badge: value === "bots" ? unread : 0,
-            working: activity.working[value],
-            attention: activity.attention[value],
-          }))}
-          value={section}
-          onChange={(next) => {
+        <SidebarModuleTabs
+          modules={state.modules}
+          section={section}
+          bots={bots}
+          botSummaries={botSummaries}
+          live={stream.connection === "live"}
+          onSelect={(next) => {
             if (next === section) return;
             // Android keeps input focus after Back dismisses the keyboard.
             beforeSwitch(!!search.current?.isFocused() && (Platform.OS !== "android" || Keyboard.isVisible()));
             setSection(next);
           }}
-          inactiveColor={c.muted}
-          style={{ marginHorizontal: 12, marginBottom: 8 }}
         />
       )}
       {addingProject && <AddProjectSheet visible onClose={() => setAddingProject(false)} />}
@@ -203,24 +247,52 @@ function SidebarControls({
   );
 }
 
-function SidebarLists({ state, header }: { state: ReturnType<typeof useSidebarState>; header: SidebarListHeader }) {
+/** Mounted only while the Threads section is active so thread updates never run while viewing Bots. */
+function SidebarThreadsPane({
+  state,
+  header,
+}: {
+  state: ReturnType<typeof useSidebarState>;
+  header: SidebarListHeader;
+}) {
   const openSettingsSection = useOpenSettingsSection();
   const c = useColors("sidebar-list");
+  const { projects, workers, loaded, query, projectId, setProjectId, stream, queries } = state;
+  const navigation = useSidebarThreads(queries.threads);
 
-  const { section, navigation, projects, workers, loaded, query, projectId, setProjectId, stream } = state;
-
-  // Both lists include the sticky header, so transition only individual rows as they arrive.
-  if (section === "bots")
-    return (
-      <SidebarBotChats
-        header={header}
-        query={query}
-        bots={state.bots}
-        botError={state.botError}
-        botsLoaded={state.botsLoaded}
-        botActivityLive={state.botActivityLive}
-      />
-    );
+  const empty = useMemo(
+    () =>
+      !loaded ? (
+        <ListSkeleton lines={3} />
+      ) : (
+        <View style={{ alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+          <Text style={[styles.meta, { color: c.muted }]}>
+            {projectId
+              ? "No threads in the selected projects."
+              : query
+                ? `No thread matches “${query}”.`
+                : stream.connection === "unavailable"
+                  ? "Threads appear when the gateway connects."
+                  : "No threads yet. Select New thread above to start one."}
+          </Text>
+          {projectId ? (
+            <Button size="sm" variant="ghost" title="Clear filters" onPress={() => setProjectId("")} />
+          ) : null}
+          {!projectId && !query && workers.some((worker) => !worker.nodeId && worker.online && worker.cliImport) && (
+            <Button
+              size="sm"
+              title="Import CLI threads"
+              onPress={() =>
+                openSettingsSection("import", {
+                  worker: workers.find((worker) => !worker.nodeId && worker.online && worker.cliImport)?.id ?? "",
+                })
+              }
+            />
+          )}
+        </View>
+      ),
+    [loaded, c.muted, projectId, query, stream.connection, setProjectId, workers, openSettingsSection],
+  );
 
   return (
     <SettingsThreadList
@@ -229,39 +301,26 @@ function SidebarLists({ state, header }: { state: ReturnType<typeof useSidebarSt
       loaded={loaded}
       projects={projects}
       workers={workers}
-      empty={
-        !loaded ? (
-          <ListSkeleton lines={3} />
-        ) : (
-          <View style={{ alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
-            <Text style={[styles.meta, { color: c.muted }]}>
-              {projectId
-                ? "No threads in the selected projects."
-                : query
-                  ? `No thread matches “${query}”.`
-                  : stream.connection === "unavailable"
-                    ? "Threads appear when the gateway connects."
-                    : "No threads yet. Select New thread above to start one."}
-            </Text>
-            {projectId ? (
-              <Button size="sm" variant="ghost" title="Clear filters" onPress={() => setProjectId("")} />
-            ) : null}
-            {!projectId && !query && workers.some((worker) => !worker.nodeId && worker.online && worker.cliImport) && (
-              <Button
-                size="sm"
-                title="Import CLI threads"
-                onPress={() =>
-                  openSettingsSection("import", {
-                    worker: workers.find((worker) => !worker.nodeId && worker.online && worker.cliImport)?.id ?? "",
-                  })
-                }
-              />
-            )}
-          </View>
-        )
-      }
+      empty={empty}
     />
   );
+}
+
+function SidebarLists({ state, header }: { state: ReturnType<typeof useSidebarState>; header: SidebarListHeader }) {
+  // Both lists include the sticky header, so transition only individual rows as they arrive.
+  if (state.section === "bots")
+    return (
+      <SidebarBotChats
+        header={header}
+        query={state.query}
+        bots={state.bots}
+        botError={state.botError}
+        botsLoaded={state.botsLoaded}
+        botActivityLive={state.botActivityLive}
+      />
+    );
+
+  return <SidebarThreadsPane state={state} header={header} />;
 }
 
 function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }) {
@@ -296,7 +355,25 @@ function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }
 export function AppSidebar() {
   const c = useColors();
   const state = useSidebarState();
-  const { ready, session, workers, stream, threadPicker, setThreadPicker, navigation, projectId } = state;
+
+  const {
+    ready,
+    session,
+    workers,
+    stream,
+    threadPicker,
+    setThreadPicker,
+    choices,
+    projectAway,
+    setProjectId,
+    projectId,
+  } = state;
+
+  const pickersOpened = useRef({ sort: false, filter: false });
+
+  if (threadPicker === "sort") pickersOpened.current.sort = true;
+
+  if (threadPicker === "filter") pickersOpened.current.filter = true;
 
   if (!ready) return <ListSkeleton />;
 
@@ -315,13 +392,19 @@ export function AppSidebar() {
       <SidebarContent state={state} />
       {state.section === "threads" && (
         <>
-          <SidebarSort visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
-          <SidebarProjectFilter
-            navigation={navigation}
-            projectId={projectId}
-            visible={threadPicker === "filter"}
-            onClose={() => setThreadPicker(null)}
-          />
+          {pickersOpened.current.sort && (
+            <SidebarSort visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
+          )}
+          {pickersOpened.current.filter && (
+            <SidebarProjectFilter
+              choices={choices}
+              projectAway={projectAway}
+              setProjectId={setProjectId}
+              projectId={projectId}
+              visible={threadPicker === "filter"}
+              onClose={() => setThreadPicker(null)}
+            />
+          )}
         </>
       )}
     </ScreenFrame>

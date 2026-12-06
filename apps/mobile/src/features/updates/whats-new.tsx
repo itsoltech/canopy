@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppUpdateHistory } from "@canopy/client-state/app-update-history";
 import { aggregateNotes } from "@canopy/domain/release/note-range";
 import { fetchReleaseNotes, recentNotes, type NotesIndex } from "@canopy/domain/release/notes";
@@ -58,28 +58,43 @@ function useWhatsNewState() {
     };
   }, [load]);
 
-  return {
-    previous,
-    notice,
-    dismiss: () => setNotice(false),
-    open,
-    close: () => setOpen(false),
-    recent,
-    setRecent,
-    index,
-    pending,
-    error,
-    load,
-    range: index && previous ? aggregateNotes(index, previous, CANOPY_VERSION) : undefined,
-    releases: index ? recentNotes(index, CANOPY_VERSION) : [],
-    show() {
-      setNotice(false);
-      setRecent(!previous);
-      setOpen(true);
+  const dismiss = useCallback(() => setNotice(false), []);
+  const close = useCallback(() => setOpen(false), []);
 
-      if (!index && !pending) void load();
-    },
-  };
+  const show = useCallback(() => {
+    setNotice(false);
+    setRecent(!previous);
+    setOpen(true);
+
+    if (!index && !pending) void load();
+  }, [previous, index, pending, load]);
+
+  const range = useMemo(
+    () => (index && previous ? aggregateNotes(index, previous, CANOPY_VERSION) : undefined),
+    [index, previous],
+  );
+
+  const releases = useMemo(() => (index ? recentNotes(index, CANOPY_VERSION) : []), [index]);
+
+  return useMemo(
+    () => ({
+      previous,
+      notice,
+      dismiss,
+      open,
+      close,
+      recent,
+      setRecent,
+      index,
+      pending,
+      error,
+      load,
+      range,
+      releases,
+      show,
+    }),
+    [previous, notice, dismiss, open, close, recent, index, pending, error, load, range, releases, show],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useWhatsNewState> | null>(null);

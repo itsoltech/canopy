@@ -7,7 +7,7 @@ import { themeOf } from "../features/settings/appearance";
 import { useDevicePreferences } from "../features/settings/device-preferences";
 import { mobileFontFamily } from "../features/settings/mobile-fonts";
 
-export function colorsFor(dark: boolean, theme: ThemeName = "birch") {
+function buildColorsFor(dark: boolean, theme: ThemeName = "birch") {
   const v = themeVariables(theme, dark ? "dark" : "light");
   const neutral = themes[theme][dark ? "dark" : "light"];
   const hue = themes[theme].accent;
@@ -77,38 +77,59 @@ export function colorsFor(dark: boolean, theme: ThemeName = "birch") {
   };
 }
 
-export type Colors = ReturnType<typeof colorsFor>;
+export type Colors = ReturnType<typeof buildColorsFor>;
 
-export function useColors(surface?: "sidebar-list" | "sidebar-header" | "settings") {
+const baseColorCache = new Map<string, Colors>();
+const surfaceColorCache = new Map<string, Colors>();
+
+export function colorsFor(dark: boolean, theme: ThemeName = "birch"): Colors {
+  const key = `${dark ? "d" : "l"}:${theme}`;
+  let cached = baseColorCache.get(key);
+
+  if (!cached) {
+    cached = buildColorsFor(dark, theme);
+    baseColorCache.set(key, cached);
+  }
+
+  return cached;
+}
+
+export function useColors(surface?: "sidebar-list" | "sidebar-header" | "settings"): Colors {
   const { dark, appearance } = useAppearance();
   const { values } = useDevicePreferences();
   const theme = themeOf(appearance, dark ? "dark" : "light");
+  const key = `${dark ? "d" : "l"}:${theme}:${values.contrast}:${surface ?? ""}`;
+  let cached = surfaceColorCache.get(key);
+
+  if (cached) return cached;
   const colors = colorsFor(dark, theme);
   const neutral = themes[theme][dark ? "dark" : "light"];
 
   if (values.contrast === "standard") {
     // Settings descriptions use zinc-600 / zinc-400 in the web settings density.
-    if (surface === "settings") return { ...colors, muted: neutral[dark ? 5 : 7] };
-
-    // The header controls sit over the drawing. Light list captions use the same stronger ink.
-    const strongerMuted = surface === "sidebar-header" || (surface === "sidebar-list" && !dark);
-
-    return strongerMuted ? { ...colors, muted: dark ? colors.strong : colors.soft } : colors;
+    if (surface === "settings") cached = { ...colors, muted: neutral[dark ? 5 : 7] };
+    else {
+      // The header controls sit over the drawing. Light list captions use the same stronger ink.
+      const strongerMuted = surface === "sidebar-header" || (surface === "sidebar-list" && !dark);
+      cached = strongerMuted ? { ...colors, muted: dark ? colors.strong : colors.soft } : colors;
+    }
+  } else {
+    cached = {
+      ...colors,
+      muted: values.contrast === "maximum" ? colors.text : dark ? neutral[3] : neutral[8],
+      line: dark ? neutral[5] : neutral[7],
+    };
   }
 
-  return {
-    ...colors,
-    muted: values.contrast === "maximum" ? colors.text : dark ? neutral[3] : neutral[8],
-    line: dark ? neutral[5] : neutral[7],
-  };
+  surfaceColorCache.set(key, cached);
+
+  return cached;
 }
 
-export function useTypography() {
-  const { values } = useDevicePreferences();
-  const scale = Number(values.interfaceSize) / 14;
-
-  const family = mobileFontFamily(values.interfaceFont, "interface");
-  const mono = mobileFontFamily(values.monoFont, "mono");
+function buildTypography(interfaceSize: string, interfaceFont: string, monoFont: string, monoSize: string) {
+  const scale = Number(interfaceSize) / 14;
+  const family = mobileFontFamily(interfaceFont, "interface");
+  const mono = mobileFontFamily(monoFont, "mono");
 
   return {
     body: {
@@ -136,8 +157,26 @@ export function useTypography() {
       fontSize: contextType.workSmall.fontSize * scale,
       lineHeight: contextType.workSmall.lineHeight * scale,
     },
-    mono: { fontFamily: mono, fontSize: Number(values.monoSize), lineHeight: Number(values.monoSize) + 7 },
+    mono: { fontFamily: mono, fontSize: Number(monoSize), lineHeight: Number(monoSize) + 7 },
   };
+}
+
+type Typography = ReturnType<typeof buildTypography>;
+
+const typographyCache = new Map<string, Typography>();
+
+export function useTypography(): Typography {
+  const { values } = useDevicePreferences();
+  const key = `${values.interfaceSize}:${values.interfaceFont}:${values.monoFont}:${values.monoSize}`;
+  let cached = typographyCache.get(key);
+
+  if (!cached) {
+    if (typographyCache.size >= 32) typographyCache.clear();
+    cached = buildTypography(values.interfaceSize, values.interfaceFont, values.monoFont, values.monoSize);
+    typographyCache.set(key, cached);
+  }
+
+  return cached;
 }
 
 export const font = {

@@ -18,8 +18,8 @@ export const WIDE_LAYOUT = 600;
 
 function useLayoutState() {
   const { width } = useSafeAreaFrame();
-  const device = useDevicePreferences();
-  const sidebarOpen = !device.view.sidebarCollapsed;
+  const { view, setView } = useDevicePreferences();
+  const sidebarOpen = !view.sidebarCollapsed;
   const { threadCache } = useSession();
   const { warming } = useOverview();
   const pathname = usePathname();
@@ -40,7 +40,7 @@ function useLayoutState() {
       selectModule,
       sidebarOpen: wide && sidebarOpen,
       toggleSidebar() {
-        device.setView({ sidebarCollapsed: sidebarOpen });
+        setView({ sidebarCollapsed: sidebarOpen });
       },
       open,
       openThread(id: string) {
@@ -54,7 +54,7 @@ function useLayoutState() {
         open({ pathname: "/thread/[id]", params: { id } });
       },
     };
-  }, [wide, width, selectedModule, selectModule, sidebarOpen, device, warming, threadCache]);
+  }, [wide, width, selectedModule, selectModule, sidebarOpen, setView, warming, threadCache]);
 }
 
 function useModuleSelection(pathname: string) {
@@ -77,7 +77,7 @@ function useModuleSelection(pathname: string) {
     setSelection({ order, route, value });
   }
 
-  const selectModule = useCallback((value: ModuleId) => setSelection({ order, route, value }), [order, route]);
+  const selectModule = useCallback((value: ModuleId) => setSelection((current) => ({ ...current, value })), []);
 
   return { selectedModule: selection.value, selectModule };
 }

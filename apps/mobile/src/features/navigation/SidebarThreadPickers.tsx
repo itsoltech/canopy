@@ -32,16 +32,18 @@ export function SidebarSort({ visible, onClose }: PickerVisibility) {
 }
 
 export function SidebarProjectFilter({
-  navigation,
+  choices,
+  projectAway,
+  setProjectId,
   projectId,
   visible,
   onClose,
-}: PickerVisibility & {
-  navigation: ReturnType<typeof useSidebarThreads>;
-  projectId: string;
-}) {
+}: PickerVisibility &
+  Pick<ReturnType<typeof useSidebarThreads>, "choices" | "projectAway" | "setProjectId"> & {
+    projectId: string;
+  }) {
   const details = useProjectDetails();
-  const projects = navigation.choices.filter((project) => !project.archivedAt);
+  const projects = choices.filter((project) => !project.archivedAt);
 
   return (
     <PickerSheet
@@ -49,7 +51,7 @@ export function SidebarProjectFilter({
       visible={visible}
       onClose={onClose}
       value={projectId}
-      onSelect={navigation.setProjectId}
+      onSelect={setProjectId}
       search={projects.length > 6 ? "Search projects" : undefined}
       sections={[
         {
@@ -57,7 +59,7 @@ export function SidebarProjectFilter({
         },
         {
           options: projects.map((project) => {
-            const away = navigation.projectAway(project);
+            const away = projectAway(project);
 
             return {
               value: project.id,

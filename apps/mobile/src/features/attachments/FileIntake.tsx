@@ -8,7 +8,7 @@ import { useContentStyleInsets } from "../../ui/ScreenFrame";
 import { styles, useColors } from "../../ui/theme";
 import type { IntakeFile, useAttachmentDraft } from "./useAttachmentDraft";
 
-type Draft = ReturnType<typeof useAttachmentDraft>;
+type Draft = Pick<ReturnType<typeof useAttachmentDraft>, "maxFileBytes" | "addIntake">;
 
 type FilesEvent = NativeSyntheticEvent<{ files: IntakeFile[] }>;
 

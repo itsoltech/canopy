@@ -16,12 +16,11 @@ const empty = new ComposerLocalStore(
   () => Crypto.randomUUID(),
 );
 
-export function usePersistentMessage(target: ui.ComposerDraftTarget, visible = true) {
-  const { drafts, client } = useSession();
-  const focused = useIsFocused();
+export function usePersistentDraft(target: ui.ComposerDraftTarget): MobileComposerState {
+  const { drafts } = useSession();
   const key = composerTargetKey(target);
 
-  const state = useMemo(
+  return useMemo(
     () =>
       drafts?.get(target) ??
       new MobileComposerState(
@@ -31,6 +30,31 @@ export function usePersistentMessage(target: ui.ComposerDraftTarget, visible = t
         empty,
       ),
     [drafts, key],
+  );
+}
+
+export function usePersistentMessage(targetOrState: ui.ComposerDraftTarget | MobileComposerState, visible = true) {
+  const { drafts, client } = useSession();
+  const focused = useIsFocused();
+  const isState = targetOrState instanceof MobileComposerState;
+  const key = isState ? "" : composerTargetKey(targetOrState);
+
+  const state = useMemo(
+    () =>
+      isState
+        ? targetOrState
+        : (drafts?.get(targetOrState) ??
+          new MobileComposerState(
+            create(ui.LocalComposerDraftSchema, {
+              draft: {
+                id: Crypto.randomUUID(),
+                target: targetOrState,
+                content: { clientRequestId: Crypto.randomUUID() },
+              },
+            }),
+            empty,
+          )),
+    [isState, targetOrState, drafts, key],
   );
 
   useSyncExternalStore(state.subscribe, state.snapshot);

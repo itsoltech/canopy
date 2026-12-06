@@ -1,5 +1,5 @@
+import { memo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useGlobalSearchParams, usePathname } from "expo-router";
 import { useAppearance } from "../../state/appearance";
 import { useLayout } from "../../state/layout";
 import type { bots } from "@canopy/contracts";
@@ -12,23 +12,27 @@ import Animated from "react-native-reanimated";
 import { useMotion } from "../../ui/motion";
 import { AnimatedNumber } from "../../ui/AnimatedNumber";
 import { useComputerHome } from "../computers/presence";
-import { useState } from "react";
 import { BotActions } from "./BotActions";
 import { IconButton } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { useSidebarTypography } from "../navigation/sidebar-scale";
 
-export function BotListItem({ bot, activityLive }: { bot: bots.Bot; activityLive: boolean }) {
+export const BotListItem = memo(function BotListItem({
+  bot,
+  activityLive,
+  active = false,
+}: {
+  bot: bots.Bot;
+  activityLive: boolean;
+  active?: boolean;
+}) {
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
   const { threadsEnabled } = useAppearance();
-  const [actions, setActions] = useState(false);
+  const [actions, setActions] = useState<boolean>();
   const home = useComputerHome(bot.nodeId);
   const { pop } = useMotion();
   const layout = useLayout();
-  const pathname = usePathname();
-  const { id } = useGlobalSearchParams<{ id?: string }>();
-  const active = layout.wide && pathname.startsWith("/bot/") && id === bot.id;
   const activityAvailable = activityLive && !home.away;
   const working = activityAvailable && !bot.archived && bot.executing;
   const delegated = activityAvailable ? bot.delegatedThreads : undefined;
@@ -123,10 +127,10 @@ export function BotListItem({ bot, activityLive }: { bot: bots.Bot; activityLive
         </View>
         <IconButton icon="ellipsis-horizontal" label="Bot actions" onPress={() => setActions(true)} />
       </Pressable>
-      <BotActions bot={bot} visible={actions} onClose={() => setActions(false)} />
+      {actions !== undefined && <BotActions bot={bot} visible={actions} onClose={() => setActions(false)} />}
     </>
   );
-}
+});
 
 function delegatedThreadLabel(show: boolean, counts: bots.Bot["delegatedThreads"]): string {
   if (!show) return "";

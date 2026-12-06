@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Sheet } from "../../ui/components";
@@ -25,14 +25,20 @@ export function ThreadSearchSheet({
   const c = useColors();
   const [query, setQuery] = useState("");
 
-  const matches = [
-    ...turns.map((turn) => ({ id: turn.id, text: turn.messageText || turn.inputText })),
-    ...items.flatMap((entry) =>
-      entry.item?.content.case === "agentMessage"
-        ? [{ id: entry.item.itemId, text: entry.item.content.value.text }]
-        : [],
-    ),
-  ].filter((entry) => entry.text.toLowerCase().includes(query.trim().toLowerCase()));
+  const needle = query.trim().toLowerCase();
+
+  const matches = useMemo(() => {
+    if (!visible || !needle) return [];
+
+    return [
+      ...turns.map((turn) => ({ id: turn.id, text: turn.messageText || turn.inputText })),
+      ...items.flatMap((entry) =>
+        entry.item?.content.case === "agentMessage"
+          ? [{ id: entry.item.itemId, text: entry.item.content.value.text }]
+          : [],
+      ),
+    ].filter((entry) => entry.text.toLowerCase().includes(needle));
+  }, [visible, needle, turns, items]);
 
   useEffect(() => {
     if (visible && query.trim() && hasMore && !history.loading && !history.error) void history.load();

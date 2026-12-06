@@ -2,8 +2,9 @@ import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { router } from "expo-router";
 import { ui } from "@canopy/contracts";
+import { getCurrentRoute } from "../../state/current-route";
 import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
@@ -20,8 +21,6 @@ export function useThreadActions(thread: ui.Thread) {
   const appearance = useAppearance();
   const { settleThread } = useOverview();
   const home = useComputerHome(thread.nodeId);
-  const { id } = useGlobalSearchParams<{ id?: string }>();
-  const path = usePathname();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const pinned = appearance.user?.sidebar?.pinnedThreadIds.includes(thread.id) ?? false;
@@ -71,6 +70,8 @@ export function useThreadActions(thread: ui.Thread) {
         const result = await client.api.deleteThread({ threadId: thread.id });
 
         for (const deletedId of result.threadIds) drafts?.removeThread(deletedId);
+
+        const { pathname: path, id } = getCurrentRoute();
 
         if (path.startsWith("/thread/") && id && result.threadIds.includes(id)) router.replace("/");
         toast("Thread deleted");

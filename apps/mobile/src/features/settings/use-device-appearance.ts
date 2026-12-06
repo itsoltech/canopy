@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { deviceAppearanceDefaults, legacyDeviceAppearance, type DeviceAppearance } from "@canopy/domain";
 import { loadDeviceAppearance, saveDeviceAppearance } from "../../storage/device-appearance";
@@ -48,26 +48,40 @@ export function useDeviceAppearance() {
     [save, status],
   );
 
-  return {
-    values,
-    initialize,
-    loading: status === "loading",
-    editable: status === "ready",
-    error:
-      status === "failed"
-        ? "Could not load appearance settings."
-        : saveFailed
-          ? "Could not save appearance settings."
-          : "",
-    update(change: Partial<DeviceAppearance>) {
+  const update = useCallback(
+    (change: Partial<DeviceAppearance>) => {
       if (status === "ready") save({ ...(current.current ?? deviceAppearanceDefaults), ...change });
     },
-    reset() {
-      if (status === "ready") save({ ...deviceAppearanceDefaults });
-    },
-    retry() {
-      if (status === "failed") setAttempt((value) => value + 1);
-      else if (current.current) save(current.current);
-    },
-  };
+    [save, status],
+  );
+
+  const reset = useCallback(() => {
+    if (status === "ready") save({ ...deviceAppearanceDefaults });
+  }, [save, status]);
+
+  const retry = useCallback(() => {
+    if (status === "failed") setAttempt((value) => value + 1);
+    else if (current.current) save(current.current);
+  }, [save, status]);
+
+  const error =
+    status === "failed"
+      ? "Could not load appearance settings."
+      : saveFailed
+        ? "Could not save appearance settings."
+        : "";
+
+  return useMemo(
+    () => ({
+      values,
+      initialize,
+      loading: status === "loading",
+      editable: status === "ready",
+      error,
+      update,
+      reset,
+      retry,
+    }),
+    [values, initialize, status, error, update, reset, retry],
+  );
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { hasMobileUpdateHistory } from "../storage/device-view";
 import { readUsagePingEnabled, saveUsagePingEnabled, sendUsagePingIfDue } from "../storage/usage-ping";
@@ -64,25 +64,30 @@ export function UsagePingProvider({ children }: { children: ReactNode }) {
     };
   }, [paired, loaded, internetReachable]);
 
-  async function change(value: boolean) {
-    if (!loaded || writing.current) return;
-    writing.current = true;
-    setSaving(true);
-    setError("");
+  const change = useCallback(
+    async (value: boolean) => {
+      if (!loaded || writing.current) return;
+      writing.current = true;
+      setSaving(true);
+      setError("");
 
-    try {
-      await saveUsagePingEnabled(value);
-      current.current = value;
-      setEnabled(value);
-    } catch {
-      setError("Could not save the usage ping setting. Try again.");
-    } finally {
-      writing.current = false;
-      setSaving(false);
-    }
-  }
+      try {
+        await saveUsagePingEnabled(value);
+        current.current = value;
+        setEnabled(value);
+      } catch {
+        setError("Could not save the usage ping setting. Try again.");
+      } finally {
+        writing.current = false;
+        setSaving(false);
+      }
+    },
+    [loaded],
+  );
 
-  return <UsagePing.Provider value={{ enabled, saving, error, change }}>{children}</UsagePing.Provider>;
+  const value = useMemo(() => ({ enabled, saving, error, change }), [enabled, saving, error, change]);
+
+  return <UsagePing.Provider value={value}>{children}</UsagePing.Provider>;
 }
 
 export function useUsagePing() {

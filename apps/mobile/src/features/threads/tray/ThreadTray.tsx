@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { showsGoal } from "@canopy/domain/goals";
@@ -33,12 +34,16 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
     ? snapshot.goal
     : undefined;
 
-  const tasks = snapshot
-    ? shownTaskList(
-        snapshot.items.flatMap(({ item, turnId, inherited }) => (item ? [{ item, turnId, inherited }] : [])),
-        snapshot.turns,
-      )
-    : undefined;
+  const tasks = useMemo(
+    () =>
+      snapshot
+        ? shownTaskList(
+            snapshot.items.flatMap(({ item, turnId, inherited }) => (item ? [{ item, turnId, inherited }] : [])),
+            snapshot.turns,
+          )
+        : undefined,
+    [snapshot],
+  );
 
   const disabled = state.home.away || state.stream.connection !== "live";
 

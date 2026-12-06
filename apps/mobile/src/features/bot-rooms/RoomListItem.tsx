@@ -1,5 +1,5 @@
+import { memo } from "react";
 import { Pressable, Text, View } from "react-native";
-import { usePathname } from "expo-router";
 import type { bots, ui } from "@canopy/contracts";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { formatAge } from "@canopy/domain/format";
@@ -11,12 +11,18 @@ import { MarkdownSnippet } from "../../ui/markdown/MarkdownSnippet";
 import { MascotAvatar } from "../bots/BotAvatar";
 import { useSidebarTypography } from "../navigation/sidebar-scale";
 
-export function RoomListItem({ room, botsById }: { room: ui.BotRoom; botsById: ReadonlyMap<string, bots.Bot> }) {
+export const RoomListItem = memo(function RoomListItem({
+  room,
+  botsById,
+  active = false,
+}: {
+  room: ui.BotRoom;
+  botsById: ReadonlyMap<string, bots.Bot>;
+  active?: boolean;
+}) {
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
   const layout = useLayout();
-  const path = usePathname();
-  const active = layout.wide && path === `/bot-room/${room.id}`;
   const last = room.lastMessage;
 
   const author = last?.system
@@ -106,4 +112,4 @@ export function RoomListItem({ room, botsById }: { room: ui.BotRoom; botsById: R
       </View>
     </Pressable>
   );
-}
+});

@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { ui } from "@canopy/contracts";
@@ -25,7 +24,7 @@ import { projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
 import { changesOverview } from "./overview-bootstrap";
 import { useOverviewEvents, useOverviewBootstrap, useOverviewStream } from "./overview-bus";
-import { useThreadWarming } from "./thread-warming";
+import { ThreadWarmingController, useThreadWarmerInstance } from "./thread-warming";
 import { useSettleThread } from "./settle-thread";
 import { useLastUsedAgent } from "./last-used-agent";
 import { OverviewThreads, OverviewThreadsContext } from "./overview-threads";
@@ -233,16 +232,15 @@ function useOverviewData() {
 function useOverviewState() {
   const { client, archivedCache } = useSession();
   const { threadStore, lastUsedAgent, projects, workers, computers, loaded, linkedReads, reload } = useOverviewData();
-  const threads = useSyncExternalStore(threadStore.subscribe, threadStore.snapshot);
   const [warmQuery, setWarmQuery] = useState("");
   const stream = useOverviewStream();
-  const warming = useThreadWarming(threads, projects, stream.connection === "live", warmQuery);
+  const warming = useThreadWarmerInstance();
 
   const updateThread = threadStore.upsert;
 
   const choices = useMemo(() => projectChoices(projects.filter((project) => !project.archivedAt)), [projects]);
   const availableWorkers = useMemo(() => workersWithAvailability(workers, computers), [workers, computers]);
-  const settleThread = useSettleThread(threads, stream.connection === "live", archivedCache, updateThread);
+  const settleThread = useSettleThread(threadStore, stream.connection === "live", archivedCache, updateThread);
 
   const updateThreadSnooze = useCallback(
     (before: ui.Thread, saved: ui.Thread) => applyThreadSnooze(threadStore, before, saved),
@@ -285,7 +283,13 @@ function useOverviewState() {
     ],
   );
 
-  return { overview, threads: client ? threadStore : unpairedThreads };
+  return {
+    overview,
+    threads: client ? threadStore : unpairedThreads,
+    warmQuery,
+    projects,
+    live: stream.connection === "live",
+  };
 }
 
 /** Warm model names and efforts before a composer mounts. */
@@ -308,11 +312,14 @@ export function OverviewProvider({ children }: { children: ReactNode }) {
 }
 
 function OverviewSession({ children }: { children: ReactNode }) {
-  const { overview, threads } = useOverviewState();
+  const { overview, threads, warmQuery, projects, live } = useOverviewState();
 
   return (
     <Context.Provider value={overview}>
-      <OverviewThreadsContext.Provider value={threads}>{children}</OverviewThreadsContext.Provider>
+      <OverviewThreadsContext.Provider value={threads}>
+        <ThreadWarmingController warming={overview.warming} projects={projects} live={live} query={warmQuery} />
+        {children}
+      </OverviewThreadsContext.Provider>
     </Context.Provider>
   );
 }

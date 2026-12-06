@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { applyBotConversation, answerLiveBotApproval } from "@canopy/client-state/bot-snapshot";
@@ -123,21 +123,41 @@ export function useBotSnapshot(id: string) {
     return save;
   }, [active, botCache, key]);
 
+  const streamLiveRef = useRef(false);
+  streamLiveRef.current = stream.connection === "live";
+
+  const answer = useCallback(
+    (request: bots.AnswerBotApprovalRequest) => {
+      if (!client) return Promise.reject(new Error("This conversation is still syncing."));
+
+      return answerLiveBotApproval(current.current, request, live.current && streamLiveRef.current, (r) =>
+        client.api.answerBotApproval(r),
+      );
+    },
+    [client],
+  );
+
   return {
     snapshot,
     history,
     seen,
     stream,
-    answer(request: bots.AnswerBotApprovalRequest) {
-      if (!client) return Promise.reject(new Error("This conversation is still syncing."));
-
-      return answerLiveBotApproval(current.current, request, live.current && stream.connection === "live", (r) =>
-        client.api.answerBotApproval(r),
-      );
-    },
+    answer,
   };
 }
 
-function seenApprovals(ids: ReadonlySet<string>, snapshot: bots.BotConversation | undefined) {
-  return new Set([...ids, ...(snapshot?.approvals.flatMap((a) => (a.status === "pending" ? [a.id] : [])) ?? [])]);
+function seenApprovals(ids: ReadonlySet<string>, snapshot: bots.BotConversation | undefined): ReadonlySet<string> {
+  const approvals = snapshot?.approvals;
+
+  if (!approvals?.length) return ids;
+  let next: Set<string> | undefined;
+
+  for (const approval of approvals) {
+    if (approval.status === "pending" && !ids.has(approval.id)) {
+      if (!next) next = new Set(ids);
+      next.add(approval.id);
+    }
+  }
+
+  return next ?? ids;
 }
