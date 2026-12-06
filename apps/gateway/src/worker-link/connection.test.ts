@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY, EVENT_CREDIT } from "@canopy/domain/release/protocol";
 import {
   DeviceLogin,
   HelloSchema,
@@ -10,10 +10,12 @@ import {
   Provider,
   WorkerConfigSchema,
   WorkerMessageSchema,
+  workerFrameBytes,
   type GatewayMessage,
 } from "@canopy/contracts";
 import { AsyncChannel, WorkerLinkChannel } from "@canopy/transport";
 import { WorkerConnection } from "./connection.ts";
+import { INGRESS_LIMITS } from "./ingress.ts";
 
 test("outbox retries preserve command id across connections; concurrent sends share one acknowledgement", async () => {
   const commandId = Bun.randomUUIDv7();
@@ -293,6 +295,102 @@ test("bulk writes stop at the byte budget and a heartbeat echo passes queued att
     expect(admitted).toBe(false);
     expect((await consumer.next()).value?.payload.case).toBe("blobChunk");
     expect(await pending).toBe(true);
+  } finally {
+    connection.close();
+    await consumer.return();
+  }
+});
+
+test("the worker inbox admits a whole transcript credit and holds the next frame past its byte bound", async () => {
+  const connection = new WorkerConnection("worker", create(HelloSchema), new AsyncChannel<GatewayMessage>());
+
+  const event = (seq: number) =>
+    create(WorkerMessageSchema, {
+      payload: {
+        case: "threadEvent",
+        value: { threadId: "thread", journalSeq: BigInt(seq), rawJson: "x".repeat(1 << 20) },
+      },
+    });
+
+  const fits = Math.floor(INGRESS_LIMITS.maxBytes / workerFrameBytes(event(1)));
+
+  try {
+    expect(fits * (1 << 20)).toBeGreaterThan(EVENT_CREDIT.bytes);
+
+    for (let seq = 1; seq <= fits; seq++) expect(await connection.deliver(event(seq))).toBe(true);
+
+    let admitted = false;
+    const next = Promise.resolve(connection.deliver(event(fits + 1))).then(() => (admitted = true));
+    await Bun.sleep(0);
+    expect(admitted).toBe(false);
+
+    await connection.messages[Symbol.asyncIterator]().next();
+    await next;
+    expect(admitted).toBe(true);
+  } finally {
+    connection.close();
+  }
+});
+
+test("frames waiting behind replenished event ACKs take a turn after 32 of them, in their own order", async () => {
+  const outbound = new WorkerLinkChannel(gatewayFrameBytes);
+  const connection = new WorkerConnection("worker", create(HelloSchema), outbound);
+  const consumer = outbound[Symbol.asyncIterator]();
+  const commandId = Bun.randomUUIDv7();
+  let acked = 0n;
+
+  const ack = () => connection.write({ case: "eventAck", value: { threadId: "thread", ackSeq: ++acked } });
+  const echo = () => connection.send({ case: "heartbeatEcho", value: { sequence: 17n } });
+
+  const backlog = async (count: number) => {
+    for (let i = 0; i < count; i++) expect(await ack()).toBe(true);
+  };
+
+  const next = async () => {
+    const payload = (await consumer.next()).value?.payload;
+
+    // The ingest keeps acknowledging while the link drains: the ACK lane never empties.
+    await ack();
+
+    return payload?.case === "eventAck" ? payload.value.ackSeq : payload?.case;
+  };
+
+  const acks = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => BigInt(from + i));
+
+  try {
+    // Other control frames keep their place in the lane and do not count: one inside the run, one where it ends.
+    await backlog(10);
+    echo();
+    await backlog(22);
+    echo();
+    await backlog(8);
+    connection.sendConfig(create(WorkerConfigSchema, { version: 7n }));
+
+    const interrupt = connection.sendCommand(
+      { case: "interruptTurn", value: { threadId: "thread", turnId: "turn" } },
+      1000,
+      commandId,
+    );
+
+    const sent: (bigint | string | undefined)[] = [];
+
+    for (let i = 0; i < 69; i++) sent.push(await next());
+
+    expect(sent).toEqual([
+      ...acks(1, 10),
+      "heartbeatEcho",
+      ...acks(11, 32),
+      "config",
+      "heartbeatEcho",
+      ...acks(33, 64),
+      "command",
+      65n,
+    ]);
+
+    await connection.deliver(
+      create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
+    );
+    expect((await interrupt).ok).toBe(true);
   } finally {
     connection.close();
     await consumer.return();

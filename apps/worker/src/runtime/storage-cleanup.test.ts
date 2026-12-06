@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import {
   CommandSchema,
+  InterruptTurnSchema,
   Provider,
   ProviderConfigurationMode,
   ProviderProfileKind,
@@ -72,6 +73,33 @@ function request(storage: WorkerStorageCleanup, grant = scope) {
 
   return storage.settled();
 }
+
+test("an empty cleanup tick admits an interrupt while provider startup is pending", async () => {
+  const { storage, runtime, state, ctx } = fixture();
+  const startup = Promise.withResolvers<void>();
+  state.runtimeReconcile = startup.promise;
+  const turnId = crypto.randomUUID();
+  const deadline = AbortSignal.timeout(2_000);
+  const release = () => startup.resolve();
+  deadline.addEventListener("abort", release, { once: true });
+
+  try {
+    storage.tick();
+
+    const interrupted = storage.use(() =>
+      ctx.ops.interruptTurn({ case: "interruptTurn", value: create(InterruptTurnSchema, { threadId, turnId }) }),
+    );
+
+    await expect(interrupted).rejects.toMatchObject({ code: "TURN_NOT_RUNNING" });
+    expect(deadline.aborted).toBe(false);
+    expect(await runtime.runPromise(Journal.use((j) => j.wasInterrupted(threadId, turnId)))).toBe(true);
+  } finally {
+    deadline.removeEventListener("abort", release);
+    startup.resolve();
+    await storage.settled();
+    await runtime.dispose();
+  }
+});
 
 async function completed(f: ReturnType<typeof fixture>) {
   expect(await f.runtime.runPromise(Journal.use((j) => j.pendingStorageCleanup()))).toEqual([]);

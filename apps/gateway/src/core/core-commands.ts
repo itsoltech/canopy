@@ -23,7 +23,7 @@ import {
 import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
 import { Cause, Effect, Exit } from "effect";
-import type { WorkerConnection } from "../worker-link/index.ts";
+import { turnNotRunning, type WorkerConnection } from "../worker-link/index.ts";
 import { coreState, SETTLE_TURN_ENDED } from "./core-context.ts";
 import { coreEndLostTurns, coreSettle } from "./core-work-loop.ts";
 import { commandThreadSpec, threadCommandCheck } from "./thread-sandbox.ts";
@@ -445,7 +445,7 @@ async function commandFailed(
       // The turn is not running there (e.g. it died with the previous worker process): it ends here.
       const { threadId, turnId } = command.kind.value;
 
-      if (result.errorCode !== "TURN_NOT_RUNNING" && !/turn is not running/i.test(result.errorMessage)) {
+      if (!turnNotRunning(result)) {
         coreLog(hostContext, `interrupt of ${threadId} failed on ${workerId}: ${reason}`);
         break;
       }

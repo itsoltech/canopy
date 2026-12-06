@@ -1,4 +1,5 @@
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { setImmediate } from "node:timers/promises";
 import { writeWorkerFrame } from "../gateway-link/link.ts";
 import { closeJournalWindow, journalWindow } from "../gateway-link/delivery.ts";
 import { applyAck } from "../gateway-link/index.ts";
@@ -118,7 +119,12 @@ export async function serveLink(
           host.handleBlobChunk(message.payload.value);
           break;
         case "eventAck":
-          workerDiagnostics.record(106, await runtime.runPromise(applyAck(message.payload.value)));
+          // Give the socket a turn to buffer a burst before paying for the next FULL journal commit.
+          await setImmediate();
+          workerDiagnostics.record(
+            106,
+            await runtime.runPromise(applyAck(message.payload.value, link.takeBufferedAcks?.())),
+          );
           break;
         case "drain":
           if (
@@ -152,6 +158,9 @@ export async function serveLink(
   return drainDelayMs === undefined ? {} : { drainDelayMs };
 }
 
+/** A parked lane can stay unsent for the whole connection; the reply then waits for the outbox retry. */
+const ENDED_PUBLISH_WAIT_MS = 30_000;
+
 function answerCommand(
   command: Command,
   host: WorkerHost,
@@ -175,8 +184,27 @@ function answerCommand(
           result = { commandId: command.commandId, errorCode: "THREAD_CLEANUP_PENDING" };
       }
 
-      // The gateway registers preceding events for ingest before processing the unload result.
-      await writeWorkerFrame(link, { case: "commandResult", value: result }, unloading ? { lane: "data" } : undefined);
+      // The gateway ends a turn that is not running here. Its journaled end must reach the gateway first.
+      const ended =
+        !result.ok && result.errorCode === "TURN_NOT_RUNNING" && command.kind.case === "interruptTurn"
+          ? command.kind.value.threadId
+          : undefined;
+
+      // A reply before the turn's real end could replace it. Without publication in time, send nothing: the gateway
+      // redelivers the same command and the journal answers with the remembered result against a new watermark.
+      if (
+        ended &&
+        !link.heldThreads?.has(ended) &&
+        (await delivery.afterPublished(ended, AbortSignal.timeout(ENDED_PUBLISH_WAIT_MS))) === false
+      )
+        return;
+
+      // The gateway registers preceding events for ingest before processing the unload or not-running result.
+      await writeWorkerFrame(
+        link,
+        { case: "commandResult", value: result },
+        unloading || ended ? { lane: "data" } : undefined,
+      );
     } catch {
       // link closed: the gateway redelivers, the journal answers with the remembered result
     }

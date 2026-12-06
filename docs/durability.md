@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-06, kod źródłowy). Gdy w buforze workera czeka kilka kolejnych potwierdzeń `EventAck`, worker usuwa potwierdzone zdarzenia w jednej transakcji SQLite. Paczka obejmuje najwyżej 32 potwierdzenia i kończy się przed następną ramką innego rodzaju. Dopiero po zatwierdzeniu transakcji worker zwalnia miejsce w oknie wysyłki.
+
 Status (2026-12-04, kod źródłowy). Dziennik workera zachowuje powód zatrzymania zadań w tle przy aktualizacji i odtwarza ich koniec na łączu nowego procesu.
 
 Status (2026-12-04, kod źródłowy). Gateway rozpoznaje zdarzenia tur botów jednym odczytem przydziałów na paczkę. Zdarzenia zwykłych wątków omijają transakcje zapisu botów. [Zapis zdarzeń](#432-skutki-po-zapisie-zdarzeń)
@@ -59,6 +61,9 @@ Gateway wysyła przez addytywną wiadomość `thread_storage_cleanup` wyłączni
 wątku po zakończeniu autorytatywnego, trwałego purge. Zakres zawiera dostawcę, profil
 i dokładne identyfikatory sesji; nie zawiera ścieżek. Worker zapisuje grant w swoim
 journalu SQLite, a po restarcie ponawia go aż do bezpiecznego zakończenia.
+
+Przy okresowej kontroli worker najpierw sprawdza granty w journalu. Gdy ich brak,
+polecenia mogą przejść przez kontrolę magazynu także podczas uruchamiania procesu dostawcy.
 
 Worker zapisuje lokalnie wyliczony dom, a wykonanie grantu czeka na zastosowanie konfiguracji.
 Dla Claude źródłem ścieżki jest trwałe przypisanie wątku lub kopii importu w journalu,

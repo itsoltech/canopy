@@ -58,10 +58,28 @@ export const resendPending = Effect.fn("delivery.resendPending")(function* (
   return yield* Effect.promise(() => window.fill());
 });
 
-export const applyAck = Effect.fn("delivery.applyAck")(function* (ack: EventAck) {
+export const applyAck = Effect.fn("delivery.applyAck")(function* (ack: EventAck, buffered?: readonly EventAck[]) {
   const journal = yield* Journal;
-  const removed = yield* journal.ack(ack.threadId, ack.ackSeq);
-  active.get(journal)?.ack(ack);
+  const window = active.get(journal);
+
+  if (!buffered?.length) {
+    const removed = yield* journal.ack(ack.threadId, ack.ackSeq);
+    window?.ack(ack);
+
+    return removed;
+  }
+
+  const confirmed = new Map([[ack.threadId, ack.ackSeq]]);
+
+  for (const next of buffered) {
+    const previous = confirmed.get(next.threadId);
+
+    if (previous === undefined || next.ackSeq > previous) confirmed.set(next.threadId, next.ackSeq);
+  }
+
+  const removed = yield* journal.ackBatch(confirmed);
+
+  for (const [threadId, ackSeq] of confirmed) window?.ack({ threadId, ackSeq });
 
   return removed;
 });
