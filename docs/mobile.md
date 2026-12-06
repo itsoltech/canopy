@@ -1,5 +1,12 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). Optymalizacja wydajności klienta mobilnego obejmuje pięć obszarów:
+- **Renderowanie:** przewijanie wątku, pisanie w kompozytorze oraz strumieniowanie nie wywołują kaskadowych przerenderowań drzewa aplikacji ani poprzednich tur osi czasu; zamknięte arkusze i kontrolki bez stanu ładowania nie utrzymują zbędnych subskrypcji.
+- **Sieć i RPC:** strumień `WatchComposerDrafts` wysyła stan początkowy i identyfikator urządzenia (eliminując powtarzane 40-sekundowe wznowienia i echa własnych zapisów), zapytania startowe o możliwości serwera i katalog modeli są współdzielone i ograniczane, a przejścia przez stan `inactive` na iOS nie zrywają aktywnych strumieni.
+- **Dysk i parsowanie:** pamięci podręczne obrazów, wątków i botów utrzymują indeks w pamięci bez pełnego skanowania katalogu przy przewijaniu, serializacja szkiców i metadanych jest odroczona i asynchroniczna, zwinięte narzędzia nie budują zawartości do czasu rozwinięcia, a strumieniowany Markdown parsuje przyrostowo tylko ostatnie bloki.
+- **Animacje, gesty i wirtualizacja:** połysk statusu używa 3 współśrodkowych pasm zamiast 24 wycinków, maskotki aktualizują tylko zmienione grupy SVG i ograniczają oddech w spoczynku, panele zakotwiczone mierzą pozycję zdarzeniowo zamiast w każdej klatce, gesty arkuszy i archiwizacji działają na wątku UI (RNGH), rozmycie nagłówka na Androidzie obejmuje wyłącznie przewijaną rozmowę (bez kompozytora), a listy mają ograniczone okna wirtualizacji.
+- **Moduły natywne Androida:** `CanopyPasteView` zwalnia globalny nasłuch układu po podpięciu pola tekstowego, `CanopyPinnedFetchModule` używa blokady odczytu/zapisu (`ReentrantReadWriteLock`) zamiast pojedynczego monitora przy emisji zdarzeń strumienia, a `CanopyMediaStreamModule` zamyka serwery asynchronicznie i czyta nagłówki buforowo.
+
 Status (2026-12-06, kod źródłowy). Dotknięcie wzmianki o wątku w wysłanej
 wiadomości otwiera wskazany wątek. Systemowy powrót prowadzi do poprzedniego widoku.
 

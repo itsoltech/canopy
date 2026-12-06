@@ -9,6 +9,7 @@ import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /** ExoPlayer sees only loopback bytes. All remote reads retain the app's existing pin and device authorization. */
@@ -34,7 +35,14 @@ class CanopyMediaStreamModule : Module() {
         } catch (_: Exception) { promise.reject("media_write", "Video stream closed", null) }
       }
     }
-    Function("close") { id: String -> servers.remove(id)?.close() }
+    Function("close") { id: String ->
+      val server = servers.remove(id) ?: return@Function
+      try {
+        writers.execute { server.close() }
+      } catch (_: RejectedExecutionException) {
+        server.close()
+      }
+    }
     OnDestroy { servers.values.forEach { it.close() }; servers.clear(); writers.shutdownNow() }
   }
 }
@@ -71,17 +79,27 @@ private class MediaListener(private val emit: (Map<String, String>) -> Unit) {
     try {
       socket.soTimeout = 10000
       val input = socket.getInputStream()
-      val bytes = ArrayList<Byte>()
-      while (bytes.size < 8192) {
-        val byte = input.read()
-        if (byte < 0) throw IllegalStateException()
-        bytes.add(byte.toByte())
-        if (bytes.size >= 4 && bytes.takeLast(4) == listOf<Byte>(13, 10, 13, 10)) break
+      val buffer = ByteArray(8192)
+      var total = 0
+      var headerEnd = -1
+      while (total < buffer.size) {
+        val read = input.read(buffer, total, buffer.size - total)
+        if (read < 0) throw IllegalStateException()
+        val scanFrom = maxOf(0, total - 3)
+        total += read
+        for (i in scanFrom..total - 4) {
+          if (buffer[i] == 13.toByte() && buffer[i + 1] == 10.toByte() && buffer[i + 2] == 13.toByte() && buffer[i + 3] == 10.toByte()) {
+            headerEnd = i + 4
+            break
+          }
+        }
+        if (headerEnd > 0) break
       }
-      val lines = bytes.toByteArray().toString(Charsets.UTF_8).split("\r\n")
+      require(headerEnd in 4 until buffer.size)
+      val lines = String(buffer, 0, headerEnd, Charsets.UTF_8).split("\r\n")
       val first = lines.first().split(' ')
       val ranges = lines.drop(1).filter { it.startsWith("range:", true) }
-      require(bytes.size < 8192 && first.size == 3 && first[1] == path && first[0] in listOf("GET", "HEAD") && ranges.size <= 1)
+      require(first.size == 3 && first[1] == path && first[0] in listOf("GET", "HEAD") && ranges.size <= 1)
       lastActivity = System.nanoTime()
       emit(mapOf("serverId" to id, "requestId" to requestId, "method" to first[0], "range" to (ranges.firstOrNull()?.substring(6)?.trim() ?: "")))
     } catch (_: Exception) { sockets.remove(requestId)?.close() }

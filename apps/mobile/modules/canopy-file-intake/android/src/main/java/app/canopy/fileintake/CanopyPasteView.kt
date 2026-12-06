@@ -58,16 +58,52 @@ class CanopyPasteView(context: Context, appContext: AppContext) : ExpoView(conte
   }
 
   private val follow = ViewTreeObserver.OnGlobalLayoutListener { attach() }
+  private var listening = false
+
+  private val fieldDetach = object : View.OnAttachStateChangeListener {
+    override fun onViewAttachedToWindow(v: View) = Unit
+
+    override fun onViewDetachedFromWindow(v: View) {
+      if (field?.get() !== v) return
+      v.removeOnAttachStateChangeListener(this)
+      ViewCompat.setOnReceiveContentListener(v, null, null)
+      field = null
+      if (isAttachedToWindow) startFollowing()
+    }
+  }
+
+  private fun startFollowing() {
+    if (listening) return
+    val observer = viewTreeObserver
+    if (!observer.isAlive) return
+    observer.addOnGlobalLayoutListener(follow)
+    listening = true
+  }
+
+  private fun stopFollowing() {
+    if (!listening) return
+    listening = false
+    val observer = viewTreeObserver
+    if (observer.isAlive) observer.removeOnGlobalLayoutListener(follow)
+  }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    viewTreeObserver.addOnGlobalLayoutListener(follow)
     attach()
+    if (field?.get() == null) startFollowing()
+  }
+
+  override fun onViewAdded(child: View?) {
+    super.onViewAdded(child)
+    if (isAttachedToWindow && field?.get() == null) attach()
   }
 
   override fun onDetachedFromWindow() {
-    viewTreeObserver.removeOnGlobalLayoutListener(follow)
-    field?.get()?.let { ViewCompat.setOnReceiveContentListener(it, null, null) }
+    stopFollowing()
+    field?.get()?.let {
+      it.removeOnAttachStateChangeListener(fieldDetach)
+      ViewCompat.setOnReceiveContentListener(it, null, null)
+    }
     field = null
     super.onDetachedFromWindow()
   }
@@ -75,9 +111,17 @@ class CanopyPasteView(context: Context, appContext: AppContext) : ExpoView(conte
   private fun attach() {
     val found = findEditText(this) ?: return
 
-    if (field?.get() === found) return
-    field?.get()?.let { ViewCompat.setOnReceiveContentListener(it, null, null) }
+    if (field?.get() === found) {
+      stopFollowing()
+      return
+    }
+    field?.get()?.let {
+      it.removeOnAttachStateChangeListener(fieldDetach)
+      ViewCompat.setOnReceiveContentListener(it, null, null)
+    }
     ViewCompat.setOnReceiveContentListener(found, CONTENT_TYPES, receiver)
+    found.addOnAttachStateChangeListener(fieldDetach)
     field = WeakReference(found)
+    stopFollowing()
   }
 }
