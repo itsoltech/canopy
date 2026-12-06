@@ -1,5 +1,6 @@
 import { ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
+import { applyRoomActivity, hasRoomActivity } from "@canopy/client-state/room-activity";
 import { HttpError } from "#lib/shared/http.ts";
 import { getRoom, getRoomActivity } from "./api.ts";
 
@@ -119,29 +120,10 @@ export class RoomHistory {
 
       if (generation !== this.#generation || this.view !== view) return;
 
-      if (
-        live.epoch !== view.room?.epoch ||
-        live.lastSequence !== (view.entries.at(-1)?.sequence ?? 0n) ||
-        view.assignments.some((job) => (job.status === "running") !== Object.hasOwn(live.running, job.id))
-      ) {
-        await this.refresh();
+      const current = applyRoomActivity(view, live);
 
-        return;
-      }
-
-      let changed = false;
-
-      const assignments = view.assignments.map((job) => {
-        if (job.status !== "running") return job;
-        const activity = live.running[job.id] ?? ui.BotRoomActivity.UNSPECIFIED;
-
-        if (activity === job.activity) return job;
-        changed = true;
-
-        return { ...job, activity };
-      });
-
-      if (changed) this.view = { ...view, assignments };
+      if (!current) await this.refresh();
+      else if (current !== view) this.view = current;
     } catch (cause) {
       if (generation !== this.#generation || this.view !== view) return;
 
@@ -169,14 +151,7 @@ export class RoomHistory {
       if (Date.now() >= nextFullRead) return refresh();
       const view = this.view;
 
-      if (
-        readingActivity ||
-        this.error ||
-        !view ||
-        !supportsActivity() ||
-        !view.assignments.some((job) => job.status === "running" || job.status === "queued")
-      )
-        return;
+      if (readingActivity || this.error || !view || !supportsActivity() || !hasRoomActivity(view)) return;
 
       readingActivity = true;
 

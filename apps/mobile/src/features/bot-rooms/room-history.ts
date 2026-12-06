@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { applyRoomActivity } from "@canopy/client-state/room-activity";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 
@@ -210,29 +211,10 @@ export class RoomHistoryStore {
 
       if (!this.#current(generation) || this.#state.view !== view) return;
 
-      if (
-        live.epoch !== view.room?.epoch ||
-        live.lastSequence !== (view.entries.at(-1)?.sequence ?? 0n) ||
-        view.assignments.some((job) => (job.status === "running") !== Object.hasOwn(live.running, job.id))
-      ) {
-        await this.refresh();
+      const current = applyRoomActivity(view, live);
 
-        return;
-      }
-
-      let changed = false;
-
-      const assignments = view.assignments.map((job) => {
-        if (job.status !== "running") return job;
-        const activity = live.running[job.id] ?? ui.BotRoomActivity.UNSPECIFIED;
-
-        if (activity === job.activity) return job;
-        changed = true;
-
-        return { ...job, activity };
-      });
-
-      if (changed) this.#set({ view: { ...view, assignments } });
+      if (!current) await this.refresh();
+      else if (current !== view) this.#set({ view: current });
     } catch (cause) {
       if (!this.#current(generation) || this.#state.view !== view) return;
       const problem = ConnectError.from(cause);

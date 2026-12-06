@@ -2,19 +2,16 @@ import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
   exchangePhrases,
-  type BotStatusView,
   type ChatErrorView,
   type ChatEventView,
   type ExchangeSegment,
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
 import { ProviderProfileKind } from "@canopy/contracts";
-import type { MascotState } from "@canopy/ui/mascot-expression";
 import type { IconName } from "@canopy/ui/icons";
 import { useKnownBot } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";
 import { Icon } from "../../ui/Icon";
-import { LiveText } from "../../ui/LiveText";
 import { font, styles, useColors } from "../../ui/theme";
 import { useClock } from "../settings/display";
 import { FailureNotice } from "../timeline/FailureNotice";
@@ -162,45 +159,6 @@ export function ChatErrorLine({
         authHint="Sign in to the provider on the bot's worker using this instance's CLI home, then retry."
       />
       <BotFailureActions botId={error.botId} retryable={error.retryable} disabled={readOnly} />
-    </View>
-  );
-}
-
-/** What the bot is doing now under its last message: "Typing…", "Checking Notion" (web: BotStatusRow). */
-export function BotStatusRow({
-  bot,
-  text,
-  waiting,
-  state,
-  alive,
-}: BotStatusView & { state: MascotState; alive: boolean }) {
-  const c = useColors();
-
-  return (
-    <View
-      accessibilityRole="text"
-      accessibilityLabel={`${bot.name}: ${text}`}
-      accessibilityLiveRegion="polite"
-      style={styles.row}
-    >
-      <MascotAvatar
-        id={bot.id}
-        name={bot.name}
-        shape={bot.shape}
-        color={bot.color}
-        size={28}
-        state={state}
-        alive={alive}
-      />
-      {waiting ? (
-        <Text numberOfLines={1} style={[styles.body, { flex: 1, color: c.muted }]}>
-          {text}
-        </Text>
-      ) : (
-        <LiveText containerStyle={{ flex: 1 }} style={styles.body}>
-          {text}
-        </LiveText>
-      )}
     </View>
   );
 }

@@ -81,6 +81,8 @@ message BotRoomDiscussion {
   repeated string missing_bot_ids = 10;
   bool newer_material = 11;
   string workspace_id = 12;
+  // Bot whose delegated workspace turn is queued or running, even after the bot replies.
+  string active_workspace_bot_id = 13;
 }
 
 // Current stage of a running assignment, derived from gateway-handled tool calls and the worker's
@@ -247,4 +249,6 @@ message GetBotRoomActivityResponse {
   uint64 last_sequence = 2;
   // Running assignment IDs in the current room epoch.
   map<string, BotRoomActivity> running = 3;
+  // Active workspace turns in the current room epoch, keyed by discussion ID with the delegating bot ID as the value.
+  map<string, string> workspace_thread_bots = 4;
 }

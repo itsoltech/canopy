@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { ItemDeltaField, PermissionMode, ui } from "@canopy/contracts";
 import { pauseStream } from "./fixtures/paused-worker-stream.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { finishGateway, member, roomView, waitForTurn } from "./fixtures/bot-room-finish.ts";
@@ -83,13 +83,68 @@ test("the selected workspace receives the owner's question once and returns only
     const blockedTool = await gw.worker.callTool({ threadId, turnId: target.turnId, tool: "get_goal", args: {} });
     expect(blockedTool.isError).toBe(true);
     expect(blockedTool.content).toContain("unavailable for the current group assignment");
-    await roomView(
+
+    const active = await roomView(
       gw,
       room.id,
       (v) => v.assignments.find((a) => a.id === assignment.turnId)?.activity === ui.BotRoomActivity.WORKSPACE_THREAD,
     );
+
+    const discussionId = active.assignments.find((a) => a.id === assignment.turnId)!.discussionId;
+    expect(active.discussions.find((d) => d.id === discussionId)?.activeWorkspaceBotId).toBe(qa);
+    const readActivity = () => gw.api.getBotRoomActivity({ roomId: room.id });
+    const workspaceThreadBots = { [discussionId]: qa };
+    const activeStatus = await readActivity();
+    expect(activeStatus.running[assignment.turnId]).toBe(ui.BotRoomActivity.WORKSPACE_THREAD);
+    expect(activeStatus.workspaceThreadBots).toEqual(workspaceThreadBots);
+
+    gw.worker.emit(qa, assignment.turnId, {
+      case: "itemDelta",
+      value: { itemId: "workspace-reply", field: ItemDeltaField.TEXT, chunk: "The workspace request" },
+    });
+    const writing = await eventually(readActivity, (a) => a.running[assignment.turnId] === ui.BotRoomActivity.WRITING);
+    expect(writing.running[assignment.turnId]).toBe(ui.BotRoomActivity.WRITING);
+    expect(writing.workspaceThreadBots).toEqual(workspaceThreadBots);
+
     gw.worker.finish(qa, assignment.turnId, "The workspace request was accepted.");
-    await roomView(gw, room.id, (v) => v.entries.some((e) => e.text === "The workspace request was accepted."));
+    await roomView(
+      gw,
+      room.id,
+      (v) =>
+        v.entries.some((e) => e.text === "The workspace request was accepted.") &&
+        v.entries.some((e) => e.text === "I can review the conversation."),
+    );
+    const afterReply = await readActivity();
+    expect(afterReply.running[assignment.turnId]).toBeUndefined();
+    expect(afterReply.workspaceThreadBots).toEqual(workspaceThreadBots);
+
+    const running = await eventually(
+      () => gw.api.getThread({ threadId }),
+      (v) => v.thread?.status === "running",
+    );
+
+    expect(running.thread?.status).toBe("running");
+    await gw.api.controlBotRoom({
+      roomId: room.id,
+      expectedEpoch: room.epoch,
+      discussionId,
+      action: "close_collection",
+      clientRequestId: Bun.randomUUIDv7(),
+    });
+    await gw.api.postBotRoomMessage({
+      roomId: room.id,
+      expectedEpoch: room.epoch,
+      mode: "note",
+      text: "A newer note",
+      clientRequestId: Bun.randomUUIDv7(),
+    });
+    const latest = await gw.api.getBotRoom({ roomId: room.id, limit: 1 });
+    expect(latest.entries.map((entry) => entry.text)).toEqual(["A newer note"]);
+    const closedDiscussion = latest.discussions.find((d) => d.id === discussionId);
+    expect(closedDiscussion?.status).toBe("completed");
+    expect(closedDiscussion?.activeWorkspaceBotId).toBe(qa);
+    expect((await readActivity()).workspaceThreadBots).toEqual(workspaceThreadBots);
+
     const secretOutput = `Private execution details ${Bun.randomUUIDv7()}`;
     gw.worker.finish(threadId, target.turnId, secretOutput);
     const view = await roomView(gw, room.id, (v) => v.entries.some((e) => e.kind === "workspace_report"));
@@ -98,6 +153,8 @@ test("the selected workspace receives the owner's question once and returns only
     expect(reports[0]?.text).toContain(threadId);
     expect(reports[0]?.text).toContain("completed");
     expect(view.entries.map((e) => e.text).join("\n")).not.toContain(secretOutput);
+    expect(view.discussions.find((d) => d.id === discussionId)?.activeWorkspaceBotId).toBe("");
+    expect((await readActivity()).workspaceThreadBots).toEqual({});
   } finally {
     await gw.close();
   }
@@ -139,7 +196,8 @@ test.each(["reset", "revoke project"])(
       ).room!;
 
       const target = { roomId: room.id, expectedEpoch: room.epoch };
-      await gw.api.postBotRoomMessage({
+
+      const posted = await gw.api.postBotRoomMessage({
         ...target,
         mode: "opinions",
         recipientBotIds: [qa],
@@ -147,6 +205,8 @@ test.each(["reset", "revoke project"])(
         workspaceId: workspace.id,
         clientRequestId: Bun.randomUUIDv7(),
       });
+
+      const discussionId = posted.discussions[0]!.id;
       const assignment = await waitForTurn(gw, qa);
 
       const call = gw.worker.callTool({
@@ -159,6 +219,8 @@ test.each(["reset", "revoke project"])(
 
       const delegated = await queued.promise;
       await hold!.started;
+      const readActivity = () => gw.api.getBotRoomActivity({ roomId: room.id });
+      expect((await readActivity()).workspaceThreadBots).toEqual({ [discussionId]: qa });
 
       if (change === "reset") {
         const reset = await gw.api.controlBotRoom({ ...target, action: "reset", clientRequestId: Bun.randomUUIDv7() });
@@ -166,6 +228,10 @@ test.each(["reset", "revoke project"])(
       } else {
         await setProjects(gw, qa, []);
       }
+
+      const invalidated = await readActivity();
+      expect(invalidated.workspaceThreadBots).toEqual({});
+      expect(invalidated.running[assignment.turnId]).not.toBe(ui.BotRoomActivity.WORKSPACE_THREAD);
 
       await hold!.release();
       await call;
@@ -177,6 +243,7 @@ test.each(["reset", "revoke project"])(
       ).toBe(true);
       expect(gw.worker.commands.filter((c) => c.case === "startTurn" && c.value.turnId === delegated)).toHaveLength(0);
       const view = await gw.api.getBotRoom({ roomId: room.id });
+      expect(view.discussions.find((d) => d.id === discussionId)?.activeWorkspaceBotId).toBe("");
       expect(view.entries.filter((e) => e.kind === "workspace_report")).toHaveLength(0);
     } finally {
       barrier.mockRestore();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Code } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
+import { hasRoomActivity } from "@canopy/client-state/room-activity";
 import { useSharedQuery } from "../../state/queries";
 import { useSession } from "../../state/session";
 import { useVisibility } from "../../ui/viewport";
@@ -77,13 +78,9 @@ export function useRoomHistory(roomId: string) {
       if (store.state.loading) return;
 
       if (Date.now() >= nextFullRead) return refresh();
+      const { view } = store.state;
 
-      if (
-        readingActivity ||
-        !activitySupported ||
-        !store.state.view?.assignments.some((job) => job.status === "running" || job.status === "queued")
-      )
-        return;
+      if (readingActivity || !activitySupported || !view || !hasRoomActivity(view)) return;
       readingActivity = true;
 
       try {

@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
+
 Status (2026-12-06, kod źródłowy). Podświetlenie po naciśnięciu okrągłych przycisków
 w nagłówku wątku oraz rozmów z botami i grupami mieści się w okręgu.
 
