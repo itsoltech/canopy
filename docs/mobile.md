@@ -5,7 +5,7 @@ Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad
 Status (2026-12-06, kod źródłowy). Podświetlenie po naciśnięciu okrągłych przycisków
 w nagłówku wątku oraz rozmów z botami i grupami mieści się w okręgu.
 
-Status (2026-12-06, kod źródłowy). W mobilnym czacie z botem blok kodu we własnej wiadomości zachowuje wcięcia i odstępy. Długie wiersze można przewijać w poziomie albo zawijać zgodnie z ustawieniem **Wrap code blocks**.
+Status (2026-12-06, kod źródłowy). W mobilnym czacie z botem nazwy załączników w treści własnej wiadomości używają koloru tekstu dymka w jasnym i ciemnym motywie. Blok kodu we własnej wiadomości zachowuje wcięcia i odstępy. Długie wiersze można przewijać w poziomie albo zawijać zgodnie z ustawieniem **Wrap code blocks**.
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem kolejne linie odpowiedzi pojawiają się w całości, tak jak w wątku. Koniec odpowiedzi odsłania także ostatnią linię bez znaku nowej linii. W wątku i czacie z botem tekst pojawia się bez kursora. Dymek bota pojawia się wraz z pierwszą widoczną treścią.
 
