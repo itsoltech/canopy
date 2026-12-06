@@ -216,7 +216,7 @@ export class AcpClient extends AcpConnection {
       }
     }
 
-    const timeout = this.options.promptTimeoutMs ?? 30 * 60_000;
+    const timeout = this.options.promptTimeoutMs;
     const limit = this.options.maxQueuedEvents ?? 4096;
     const fail = (error: Error) => this.fail(error);
 
@@ -243,7 +243,7 @@ export class AcpClient extends AcpConnection {
           stream.end();
         }
       },
-      timeout,
+      timeout ?? null,
     ).catch((cause: Error) => {
       if (stream instanceof V2Prompt && cause instanceof AcpError && cause.code === -32800) {
         stream.push({ type: "complete", stopReason: "cancelled" });

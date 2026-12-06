@@ -147,6 +147,7 @@ export interface AcpOptions {
   /** Observe a live tool call in wire order, before an independent MCP request can reach the client. */
   onToolCall?(sessionId: string, call: ToolCall): void;
   requestTimeoutMs?: number;
+  /** Optional hard deadline for a single prompt turn. Omit to run until completion or cancellation. */
   promptTimeoutMs?: number;
   cancelTimeoutMs?: number;
   /** Additional values to redact in stderr and remote errors (endpoint and credentials). */

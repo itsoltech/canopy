@@ -133,6 +133,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         break;
       }
 
+      if (promptText === "missing-ack") {
+        state(session, "running");
+        update(session, { sessionUpdate: "agent_message_chunk", messageId: "unacked", content: text("Done") });
+        state(session, "idle", { stopReason: "end_turn" });
+        break;
+      }
+
       if (promptText !== "late-ack" && promptText !== "early-preview") send({ id: m.id, result: { messageId: uid } });
       // An initial or repeated snapshot can race a new foreground turn. It cannot complete this submission.
       state(session, "idle", { stopReason: "cancelled" });

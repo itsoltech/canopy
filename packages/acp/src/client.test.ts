@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { waitForProcessStopped } from "@canopy/testing";
 import { AcpClient, type PromptEvent } from "./index.ts";
 
@@ -108,6 +108,25 @@ test("timeout terminates a stuck process and rejects every outstanding request",
   } finally {
     await client.dispose();
   }
+});
+
+test("omitting promptTimeoutMs does not arm a turn deadline while control requests still time out", async () => {
+  await using client = new AcpClient({ executable: process.execPath, args });
+  await client.initialize();
+
+  const timers = spyOn(globalThis, "setTimeout");
+
+  try {
+    expect(await collect(client.prompt("fake-session", [{ type: "text", text: "hello" }]))).toEqual([
+      { type: "update", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Zażółć" } } },
+      { type: "complete", stopReason: "end_turn" },
+    ]);
+    expect(timers).not.toHaveBeenCalled();
+  } finally {
+    timers.mockRestore();
+  }
+
+  await expect(client.request("_fixture/hang", {}, 30)).rejects.toThrow("ACP _fixture/hang timed out");
 });
 
 test("an agent ignoring cancellation is terminated; waiting permission callbacks are aborted", async () => {

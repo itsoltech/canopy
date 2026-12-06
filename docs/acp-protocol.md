@@ -1,5 +1,7 @@
 # Klient Agent Client Protocol na workerze
 
+Aktualizacja (2026-12-06, kod źródłowy). `session/prompt` nie ma domyślnego limitu czasu tury w ACP v1 ani v2: tura działa do zakończenia, błędu albo anulowania. Jawne `promptTimeoutMs` nadal wymusza twardy limit całej tury (np. dla krótkiej generacji tekstu), a żądania sterujące i anulowanie zachowują własne limity (`requestTimeoutMs`, `cancelTimeoutMs`).
+
 Status (2026-11-28). Pakiet `@canopy/acp` obsługuje ACP v1 i cykl tury w ACP v2 Preview. Podstawą implementacji v2 jest publiczny schemat `schema-v2.0.0-beta.4`. W obu wersjach worker uruchamia proces CLI z argumentami i wymienia z nim komunikaty JSON-RPC 2.0 przez stdin/stdout. Każdy komunikat zajmuje jedną linię UTF-8. Numer protokołu w `initialize` to liczba całkowita. Wersje npm SDK i wersje wydań schematu mają własną numerację. [Protokół v1](https://agentclientprotocol.com/protocol/v1/overview) · [Schemat v2](https://github.com/agentclientprotocol/agent-client-protocol/blob/schema-v2.0.0-beta.4/schema/v2/schema.json) · [Transport](https://agentclientprotocol.com/protocol/v2/transports)
 
 ## Negocjacja
@@ -23,7 +25,7 @@ Domyślnie klient oferuje v1. Korzystają z tego dedykowane adaptery Groka i Ant
 
 Wznowienie zachowuje tożsamość istniejącej sesji. Odtworzenie historii przy `loadSession` następuje na łączu z agentem. Canopy czyta własny utrwalony transkrypt z gatewaya. Strumień promptu obejmuje zdarzenia bieżącej tury, więc odtworzona historia nie dubluje jej wpisów. [Tworzenie i wznawianie sesji](https://agentclientprotocol.com/protocol/v2/session-setup) · [Opcje konfiguracji](https://agentclientprotocol.com/protocol/v2/session-config-options)
 
-Klient czeka zarówno na potwierdzenie przyjęcia promptu, jak i na koniec pracy w danej sesji. Potwierdzenie może przyjść po ostatnim `idle`. Wcześniejsze implementacje Preview używające pustej odpowiedzi także czekają na `idle`. Limit czasu obejmuje całą turę. Błąd w stanie końcowym zachowuje kod i zredagowany komunikat agenta. Brak powodu zakończenia daje `unknown`. [Cykl tury](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle)
+Klient czeka zarówno na potwierdzenie przyjęcia promptu, jak i na koniec pracy w danej sesji. Potwierdzenie może przyjść po ostatnim `idle`. Wcześniejsze implementacje Preview używające pustej odpowiedzi także czekają na `idle`. Domyślnie tura `session/prompt` nie ma limitu czasu i trwa do zakończenia, błędu albo anulowania; jawnie ustawione `promptTimeoutMs` obejmuje całą turę aż do `idle`. Błąd w stanie końcowym zachowuje kod i zredagowany komunikat agenta. Brak powodu zakończenia daje `unknown`. [Cykl tury](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle)
 
 W v2 `messageId` identyfikuje wiadomość użytkownika, agenta lub rozumowanie. Pełna aktualizacja wiadomości zastępuje treść, `null` ją czyści, a pominięte pole zachowuje wcześniejszą treść. Aktualizacje z końcówką `_chunk` dopisują bloki. Pierwsza aktualizacja `tool_call_update` w turze uruchamia synchroniczny callback narzędzia. Dalsze zmiany zachowują jego `toolCallId`. Pakiet przekazuje fragmenty wyniku i strukturalne zmiany plików z opcjonalną łatą. [Aktualizacje wiadomości](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle#message-ids) · [Wywołania narzędzi](https://agentclientprotocol.com/protocol/v2/tool-calls)
 
