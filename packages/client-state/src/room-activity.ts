@@ -12,18 +12,19 @@ const steps: Partial<Record<ui.BotRoomActivity, string>> = {
 
 /** What one unfinished assignment shows beside its bot. `asked`: its question to the owner has no answer yet. */
 export function jobStep(job: ui.BotRoomAssignment, asked: boolean): BotActivityStep {
-  if (job.status === "queued") return { label: "Queued", state: "idle" };
+  if (job.status === "queued") return { label: "Queued", state: "idle", active: false };
 
-  if (job.status === "checking") return { label: "Checking the reply…", state: "working" };
+  if (job.status === "checking") return { label: "Checking the reply…", state: "working", active: true };
 
   if (job.activity === ui.BotRoomActivity.WAITING_FOR_YOU || (job.activity === ui.BotRoomActivity.UNSPECIFIED && asked))
-    return { label: "Waiting for you", state: "waiting" };
+    return { label: "Waiting for you", state: "waiting", active: false };
 
   if (job.activity === ui.BotRoomActivity.WORKSPACE_THREAD) return waitingForThreadResult;
 
   return {
     label: steps[job.activity] ?? "Working…",
     state: job.activity === ui.BotRoomActivity.WRITING ? "typing" : "working",
+    active: job.activity !== ui.BotRoomActivity.WAITING_FOR_WORKER,
   };
 }
 

@@ -9,6 +9,12 @@ uruchomiony z tej samej tury bez dodatkowych wejść.
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie zdarzenia wątków w prywatnym czacie bota pokazują skrócony tytuł w odnośniku z oznaczeniem projektu oraz fragment odpowiedzi z raportowanej tury, gdy jest dostępny. [Połączenie z wątkami](#połączenie-z-wątkami)
 
+Status (2026-12-06, kod źródłowy). Prywatne odpowiedzi botów w webie, Desktopie,
+na iOS i Androidzie odsłaniają pełne linie Markdown jak odpowiedzi w wątkach.
+Przy włączonych animacjach przez etykiety pracy bota i zleconego wątku przesuwa
+się delikatny połysk.
+[Dymki i status](#7-ui-czatu)
+
 Status (2026-12-06, kod źródłowy). Web i Desktop pokazują zapisany status
 prywatnego czatu bota razem z historią przy ponownym otwarciu rozmowy.
 [Historia na urządzeniu](#historia-na-urządzeniu-i-odczyt-przyrostowy)
@@ -2631,6 +2637,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   w kolumnie do 72rem, z dymkami do 92%, aby strony rozmowy nie rozchodziły się na krańce
   ekranu. Na telefonie ogranicza je dostępna szerokość. Krótkie wiadomości obu stron dopasowują
   szerokość do treści, również w seriach jednego nadawcy; karty zachowują wspólną szerokość.
+  Prywatna odpowiedź pojawia się po pierwszej pełnej linii treści. Kolejne linie
+  odsłaniają się z animacją w tym samym rendererze Markdown co wątki. Zapisana
+  wiadomość pokazuje cały tekst, także końcówkę bez znaku nowej linii.
   Podczas strumieniowania dymek może rosnąć, ale zachowuje największą osiągniętą szerokość,
   aby ponowne parsowanie markdown nie powodowało zwężania. Limit nadal reaguje na zmianę
   szerokości okna. Po zakończeniu odpowiedź dopasowuje się do treści; miejsce na akcje jest zarezerwowane.
@@ -2652,9 +2661,11 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   są domyślnie zwinięte pod **Show N events**. Po rozwinięciu szczegóły i linki
   są dostępne w kolejności chronologicznej. Pojedynczy wpis widać od razu.
   Wiadomość, pytanie, zwykła karta zgody, błąd i separator kończą grupę.
-- **Status na żywo** (`BotStatusRow`): pod ostatnią wiadomością awatar bota i linia z efektem
-  shimmer („Typing…”, „Searching Notion”); zmiana frazy to text swap. Gdy czeka na Ciebie,
-  linia jest spokojna. Nagłówek pokazuje tylko awatar, nazwę i model. Żywe maskotki dostają
+- **Status na żywo** (`BotStatusRow`): pod ostatnią wiadomością awatar bota i status.
+  Przy włączonych animacjach przez **Working…**, **Typing…** i **Waiting for a thread result**
+  przesuwa się delikatny połysk. Zmiana frazy ma krótkie przejście. Statusy
+  **Waiting for you** i **Waiting for a worker** mają statyczny tekst.
+  Nagłówek pokazuje tylko awatar, nazwę i model. Żywe maskotki dostają
   stan z rozmowy (`stateForStatus`, błąd, nowa wiadomość jako `event`).
   Lista boczna i przypięte kafle przekazują `working`, gdy bot wykonuje turę.
   Stany przechodzą płynnie, bo każdy kanał mimiki dąży do celu w każdej klatce

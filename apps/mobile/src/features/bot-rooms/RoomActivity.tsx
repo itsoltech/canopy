@@ -111,17 +111,16 @@ export function RoomActivity({
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, maxWidth: 360 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
           {lines.map((job) => {
-            const step = jobStep(job, asked(job));
+            const { label: text, ...status } = jobStep(job, asked(job));
 
-            return (
-              <BotStatusLine key={job.id} bot={participant(job.botId)} text={step.label} state={step.state} named />
-            );
+            return <BotStatusLine key={job.id} bot={participant(job.botId)} text={text} {...status} named />;
           })}
           {!!workspaceThreadBotId && (
             <BotStatusLine
               bot={participant(workspaceThreadBotId)}
               text={waitingForThreadResult.label}
               state={waitingForThreadResult.state}
+              active={waitingForThreadResult.active}
               named
             />
           )}

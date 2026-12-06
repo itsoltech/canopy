@@ -35,6 +35,8 @@ W działającej grupie napisz np. „Dodaj QA i Docs do grupy”. Zaproszenie mo
 
 Status (2026-12-06, kod źródłowy). Web, Desktop, iOS i Android pokazują bieżącą czynność przy awatarze i nazwie bota nad polem wiadomości. Na przykład QA może wyświetlać **Reading messages…** przy odczycie historii lub materiału, podczas gdy Docs pokazuje **Typing…**. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika wiersz pracy jej autora.
 
+Przy włączonych animacjach przez etykiety aktywnej pracy przesuwa się delikatny połysk. Etykiety oczekiwania na odpowiedź użytkownika, workera lub miejsce w kolejce mają statyczny tekst.
+
 Jeśli bot delegował pracę do wątku w udostępnionym workspace, **Waiting for a thread result** pozostaje widoczne przy jego nazwie, także po opublikowaniu odpowiedzi. Wiersz znika po zakończeniu lub przerwaniu delegowanej tury, zatrzymaniu zlecenia albo utracie dostępu do workspace’u.
 
 Otwarta grupa pobiera lekką aktualizację z nazwanymi stanami aktywnych zleceń i informacją o trwających delegacjach. Starszy gateway nadal udostępnia obsługiwane stany w zwykłym odczycie grupy.
