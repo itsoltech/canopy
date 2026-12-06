@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W prywatnym czacie na iOS i Androidzie przesunięcie rozmowy w lewo pokazuje godziny widocznych wiadomości. Przesunięcie dymka w prawo otwiera odpowiedź z cytatem. [Panel rozmowy](#panel-rozmowy)
+
 Status (2026-12-06, kod źródłowy). W prywatnej rozmowie z botem w webie i Desktopie wiadomości przewijają się pod rozmytym nagłówkiem. Kliknięcie wyśrodkowanej maskotki lub nazwy pod nią otwiera profil bota. [Panel rozmowy](#panel-rozmowy)
 
 Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel może wybrać jedną lub kilka opcji zgodnie z typem pytania, dopisać własny tekst i wysłać odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
@@ -2590,8 +2592,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
   a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
   zachowuje bloki starszych klientów bez zakresów nad treścią.
-  Pod każdą zapisaną wiadomością z dostępnym czasem wysłania widać datę i godzinę
-  w lokalnej strefie czasowej. Godzina uwzględnia ustawienie **Time format**.
+  W webie i Desktopie pod zapisaną wiadomością widać datę i godzinę wysłania.
+  W prywatnym czacie mobilnym godzina pojawia się po prawej podczas przesuwania rozmowy w lewo.
+  Czas jest lokalny i uwzględnia ustawienie **Time format**.
 - **Separatory czasu** tylko na początku, po zmianie dnia i po godzinie ciszy
   („Today 11:46 AM”).
 - **Zdarzenia w czacie**: co najmniej dwa kolejne wpisy, w tym przebieg

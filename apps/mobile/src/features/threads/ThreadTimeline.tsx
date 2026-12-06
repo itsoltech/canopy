@@ -1,5 +1,5 @@
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Provider, ProviderProfileKind, ui, type Item } from "@canopy/contracts";
@@ -54,13 +54,20 @@ function useTimelineData(state: ThreadState) {
       ? providerLoginCommand("antigravity", instance?.account, worker?.os ?? "")
       : "";
 
-  const quoteAction = useRef(state.quotes.add);
-  const quote = useCallback((value: ui.Quote) => quoteAction.current(value), []);
+  const canQuote =
+    !state.blocked &&
+    thread?.import?.mode !== "history" &&
+    !state.message.persistent?.locked &&
+    !state.message.persistent?.reconciling;
+
+  const addQuote = canQuote ? state.quotes.add : undefined;
+  const quoteAction = useRef(addQuote);
+  const quote = useCallback((value: ui.Quote) => quoteAction.current?.(value), []);
   const editAction = useRef(state.rewind.open);
-  useEffect(() => {
-    quoteAction.current = state.quotes.add;
+  useLayoutEffect(() => {
+    quoteAction.current = addQuote;
     editAction.current = state.rewind.open;
-  }, [state.quotes.add, state.rewind.open]);
+  }, [addQuote, state.rewind.open]);
   const editFrom = useCallback((turn: ui.Turn) => editAction.current(turn), []);
   const away = state.home.away;
   const { foldChoices, groupChoices } = state.view;
@@ -80,7 +87,7 @@ function useTimelineData(state: ThreadState) {
 
     const directory: TimelineDirectory = {
       currentId: thread?.id ?? "",
-      quote,
+      quote: canQuote ? quote : undefined,
       editFrom:
         !away &&
         thread?.runtime === "worker" &&
@@ -121,7 +128,20 @@ function useTimelineData(state: ThreadState) {
     };
 
     return { directory, context };
-  }, [snapshot, thread, threads, proxy, loginCommand, quote, editFrom, away, foldChoices, groupChoices, state.turns]);
+  }, [
+    snapshot,
+    thread,
+    threads,
+    proxy,
+    loginCommand,
+    canQuote,
+    quote,
+    editFrom,
+    away,
+    foldChoices,
+    groupChoices,
+    state.turns,
+  ]);
 }
 
 /** Native anchoring/follow-state changes may update the list wrapper without rendering unchanged turns. */
@@ -326,6 +346,7 @@ function TimelineTail({
       {steers.map((s) => (
         <Animated.View key={s.id} entering={rise.entering} exiting={rise.exiting}>
           <UserMessageView
+            sentAt={s.createdAt}
             text={s.text}
             mentions={s.mentions}
             attachments={s.attachments}

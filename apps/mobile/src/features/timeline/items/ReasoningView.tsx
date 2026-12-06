@@ -27,7 +27,7 @@ export function ReasoningView({ reasoning, streaming }: { reasoning: Reasoning; 
   const body = streamingText(reasoning.text, streaming);
   const distinctBody = reasoning.text !== reasoning.summary ? body : "";
   const passage = [summary, distinctBody].filter(Boolean).join("\n\n");
-  const actions = useMessageActions(passage, "reasoning", open);
+  const actions = useMessageActions(passage, "reasoning", { enabled: open });
 
   const preview =
     (reasoning.summary ? summary : body)

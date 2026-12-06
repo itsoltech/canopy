@@ -102,6 +102,7 @@ export function ChatRowView({
   firstRow,
   findings,
   onJump,
+  swipeMessages = false,
   gutter = false,
   readOnly = false,
   onAnswer,
@@ -114,6 +115,7 @@ export function ChatRowView({
   firstRow: boolean;
   findings?: ui.BotFinishFinding[];
   onJump?: (id: string) => void;
+  swipeMessages?: boolean;
   gutter?: boolean;
   readOnly?: boolean;
   onAnswer?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.AnswerBotApprovalResponse>;
@@ -182,6 +184,7 @@ export function ChatRowView({
           )}
           <ChatBubble
             message={row.message}
+            swipe={swipeMessages}
             sender={row.sender}
             side={row.side}
             mine={row.mine}

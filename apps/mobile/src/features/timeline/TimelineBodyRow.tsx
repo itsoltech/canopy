@@ -4,6 +4,7 @@ import Animated from "react-native-reanimated";
 import type { ui } from "@canopy/contracts";
 import { ShellMessage } from "../../ui/ShellMessage";
 import { useMotion } from "../../ui/motion";
+import { QuoteItem } from "../quotes/QuoteAction";
 import { ItemView } from "./ItemView";
 import { BackgroundNoteRow, ChecksNoteRow, NoticeRow } from "./NoticeRows";
 import type { BodyRow } from "./turn-plan";
@@ -56,16 +57,18 @@ function BodyRowContent({ row, steers, ended }: { row: BodyRow; steers: readonly
     if (steer?.prChecks.length) return <ChecksNoteRow notes={steer.prChecks} />;
 
     return (
-      <UserMessageView
-        sentAt={steer?.createdAt}
-        text={steer?.text ?? content.value.text}
-        mentions={steer?.mentions ?? content.value.mentions}
-        attachments={steer?.attachments ?? []}
-        note={STEERED}
-        sourceThreadId={steer?.sourceThreadId || content.value.authorAgentId}
-        sender={steer?.sender}
-        quotes={steer?.quotes}
-      />
+      <QuoteItem.Provider value={row.node.item.itemId}>
+        <UserMessageView
+          sentAt={steer?.createdAt}
+          text={steer?.text ?? content.value.text}
+          mentions={steer?.mentions ?? content.value.mentions}
+          attachments={steer?.attachments ?? []}
+          note={STEERED}
+          sourceThreadId={steer?.sourceThreadId || content.value.authorAgentId}
+          sender={steer?.sender}
+          quotes={steer?.quotes}
+        />
+      </QuoteItem.Provider>
     );
   }
 

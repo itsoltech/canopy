@@ -1,7 +1,8 @@
 # Zwijanie pracy na osi wątku
 
-Status (2026-12-05, kod źródłowy). W natywnych aplikacjach i przeglądarce bez
-najeżdżania kursorem zwykły wątek pokazuje datę i godzinę pod wiadomością.
+Status (2026-12-06, kod źródłowy). W aplikacji na iOS i Androida przesunięcie
+wątku w lewo odsłania godziny widocznych wiadomości do chwili puszczenia palca.
+W przeglądarce bez najeżdżania kursorem data i godzina są widoczne pod wiadomością.
 Własne wiadomości używają czasu przyjęcia do kolejki, a dopiski do trwającej
 tury czasu ich zgłoszenia. Przy skończonej wypowiedzi agenta, także w rozwiniętej
 sekcji pracy, widnieje czas ukończenia tej wypowiedzi. Dane pochodzą z zapisu

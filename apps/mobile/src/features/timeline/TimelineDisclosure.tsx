@@ -61,14 +61,17 @@ export function TimelineDisclosure({
     });
   }, [mounted, open, body, expanded, animate]);
 
-  const animated = useAnimatedStyle(() => ({ height: natural.get() ? "auto" : height.get() }));
+  const animated = useAnimatedStyle<ViewStyle>(() => ({
+    height: natural.get() ? "auto" : height.get(),
+    overflow: natural.get() ? "visible" : "hidden",
+  }));
 
   return (
     <Animated.View
       pointerEvents={open ? "auto" : "none"}
       accessibilityElementsHidden={!open}
       importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      style={[{ overflow: "hidden" }, animated]}
+      style={animated}
     >
       {mounted && (
         <Animated.View

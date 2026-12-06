@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). W wątku i w prywatnym czacie z botem przesunięcie rozmowy w lewo odsłania godziny przy widocznych wiadomościach. Dymki przesuwają się przez boczny margines aż do krawędzi rozmowy. Po puszczeniu godziny znikają. Przesunięcie wiadomości tekstowej w prawo dodaje jej cytat do szkicu odpowiedzi i otwiera klawiaturę. [Czas wiadomości w wątku](timeline-folding.md)
+
 Status (2026-12-06, kod źródłowy). W rozmowie z botem i w kompozytorach wątków menu
 załączników rozwija się z przycisku w oknie rozmowy. Otwarcie menu i zamknięcie go
 dotknięciem poza opcjami zachowują klawiaturę i pozycję kursora. Przy ograniczonym
@@ -16,10 +18,6 @@ Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuj
 Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.
 
 Status (2026-12-05, kod źródłowy). Ekran tworzenia bota pokazuje podgląd maskotki, pole nazwy i paletę. Przy skonfigurowanym workerze z dostępnym modelem wystarczy podać nazwę. Dotknięcie nazwy lub awatara w rozmowie otwiera profil. W nim można edytować bota i sprawdzać jego rutyny.
-
-Status (2026-12-05, kod źródłowy). W zwykłym wątku data i godzina są widoczne
-pod zapisaną wiadomością użytkownika oraz pod ukończoną wypowiedzią agenta.
-[Czas wiadomości na osi wątku](timeline-folding.md)
 
 Status (2026-12-05, kod źródłowy). Nightly wyłącznie mobilne trafia do Expo
 bez pakowania Desktopu, po przejściu Push CI i rezerwacji tagu.
