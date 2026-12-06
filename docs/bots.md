@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie zdarzenia wątków w prywatnym czacie bota pokazują skrócony tytuł w odnośniku z oznaczeniem projektu oraz fragment odpowiedzi z raportowanej tury, gdy jest dostępny. [Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-06, kod źródłowy). Web i Desktop pokazują zapisany status
 prywatnego czatu bota razem z historią przy ponownym otwarciu rozmowy.
 [Historia na urządzeniu](#historia-na-urządzeniu-i-odczyt-przyrostowy)
@@ -324,6 +326,8 @@ module Threads interfejs pomija sekcję i sygnał. Przy nieaktualnym odczycie
 listy z domu bota wartości są nieznane.
 
 ## Połączenie z wątkami
+
+W webie i Desktopie tytuł wątku w zdarzeniu jest odnośnikiem przy lewej krawędzi wiadomości bota. W odnośniku widać logo lub inicjały projektu, a wątki **No project** mają przerywaną kwadratową ikonę. Obok tytułu znajduje się fragment odpowiedzi z tury, której dotyczy raport. Gdy raport nie zawiera odpowiedzi, widać treść zdarzenia, np. informację o zakończeniu lub prośbę o zgodę. Długi tytuł i tekst obok są skracane w tym samym wierszu. Dotyczy to też zapisanej historii i wątków na połączonych komputerach. Gdy moduł Threads jest wyłączony, zdarzenie wyświetla się jako tekst.
 
 Bot korzysta z projektów, workspace’ów, wątków, ich ustawień, zgód i harmonogramów,
 gdy właściciel ma włączone oba moduły. Gateway filtruje katalog przekazywany do modelu

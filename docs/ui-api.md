@@ -1943,6 +1943,11 @@ Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
 temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
 Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
 
+Status (2026-12-06, kod źródłowy). `BotMessage.thread_reply_excerpt` (458)
+przenosi krótki fragment odpowiedzi zapisanej w raporcie z tury wątku dla
+prywatnego czatu bota. Fragment dotyczy raportowanej tury także po późniejszej
+pracy w wątku. Pola `text` używa się nadal jako opisu zdarzenia.
+
 Status (2026-12-06, kod źródłowy). `BotRoomDiscussion.active_workspace_bot_id`
 (13) wskazuje bota, który zlecił trwającą turę workspace’u. Lekki
 `GetBotRoomActivity` podaje te same delegacje jako mapę

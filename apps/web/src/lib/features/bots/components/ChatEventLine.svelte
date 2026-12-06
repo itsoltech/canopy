@@ -9,10 +9,13 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import BotSettingChangesDialog from "../settings/BotSettingChangesDialog.svelte";
   import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import ThreadEventLink from "./ThreadEventLink.svelte";
 
   /** Something that happened rather than something said, centered: "Deleted routine · Canopy: scalenie PR #443 po CI". */
   let { event, class: className }: { event: ChatEventView; class?: ClassValue } = $props();
   let viewing = $state(false);
+  const settings = useSettings();
 
   const themeHref = $derived(
     event.themeBuilderPatch && decodeThemeBuilderPatch(event.themeBuilderPatch)
@@ -32,7 +35,8 @@
 
 <div
   class={[
-    "flex flex-wrap items-center justify-center gap-1.5 px-3 text-center text-sm/5 text-zinc-500 dark:text-zinc-400",
+    "flex flex-wrap items-center gap-1.5 text-sm/5 text-zinc-500 dark:text-zinc-400",
+    event.threadId ? "@container justify-start" : "justify-center px-3 text-center",
     className,
   ]}
   title={fullDateLabel(event.at)}
@@ -41,6 +45,8 @@
     <PluginProposalCard attachment={event.pluginProposal.attachment} />
   {:else if themeHref}
     <ButtonLink href={themeHref} size="sm">Review theme</ButtonLink>
+  {:else if event.threadId && event.text.trim() && settings.moduleEnabled("threads")}
+    <ThreadEventLink threadId={event.threadId} notice={event.text} reply={event.threadReplyExcerpt} />
   {:else}
     <span class="min-w-0 text-pretty wrap-anywhere">
       <Icon name={icons[event.kind]} class="inline-block fill-zinc-400 align-text-bottom dark:fill-zinc-500" />

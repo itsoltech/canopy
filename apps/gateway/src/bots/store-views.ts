@@ -16,6 +16,7 @@ import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
 import { storedBotQuestions } from "./ask-user.ts";
 import { isJsonObject } from "./json.ts";
 import { storedBotProjectScope } from "./project-scope.ts";
+import { threadReplyExcerpt } from "./thread-notice.ts";
 
 export interface WakeupRow {
   id: string;
@@ -41,6 +42,7 @@ export interface MessageRow {
   messenger_label?: string | null;
   messenger_body?: string | null;
   plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
+  thread_report?: string | null;
   turn_status?: string;
   error_code?: string;
   error_source?: string;
@@ -217,6 +219,7 @@ export function messageView(row: MessageRow) {
     quotes: row.quotes.map(toUiQuote),
     reactions: row.reactions,
     reactionsAvailable: !!botReactionActor(row),
+    threadReplyExcerpt: row.thread_report ? threadReplyExcerpt(row.thread_report, row.sender_id) : "",
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
     pluginProposal: row.plugin_proposal_file

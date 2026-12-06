@@ -101,6 +101,8 @@ message BotMessage {
   string messenger_label = 456;
   // Private bot chat proposal published by the gateway.
   PluginProposal plugin_proposal = 457;
+  // Bounded plain-text excerpt of the reply delivered with this thread report.
+  string thread_reply_excerpt = 458;
 }
 message BotSettingChange {
   string field = 1;
