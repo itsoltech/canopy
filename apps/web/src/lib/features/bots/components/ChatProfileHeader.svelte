@@ -48,6 +48,8 @@
   {#each [1, 2, 4, 8, 16] as radius, index (radius)}
     <span aria-hidden="true" class="blur-layer" style:--radius={`${radius}px`} style:--start={`${index * 20}%`}></span>
   {/each}
+  <!-- Electron applies inherited drag regions in DOM order. Keep the backdrop before the controls. -->
+  <span aria-hidden="true" class="gradient-layer"></span>
   <div
     class="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top,0px)] flex h-14 items-center justify-between gap-2 px-2 sm:px-4"
     data-window-titlebar={titlebar || undefined}
@@ -78,6 +80,11 @@
 </header>
 
 <style>
+  /* The centered identity can overlap the title strip in narrow panes. Only its controls own a region. */
+  :global(html[data-canopy-platform]) .profile-identity {
+    -webkit-app-region: none;
+  }
+
   /* At a narrow desktop pane, let native window controls and chat actions share a separate row. */
   @container (width < 30rem) {
     :global(html:is([data-canopy-platform="win32"], [data-canopy-platform="linux"]):not([data-window-fullscreen]))
@@ -88,7 +95,7 @@
   }
 
   .blur-layer,
-  .bot-profile-header::after {
+  .gradient-layer {
     position: absolute;
     inset: 0 0 -1.25rem;
     z-index: -1;
@@ -105,8 +112,7 @@
     );
   }
 
-  .bot-profile-header::after {
-    content: "";
+  .gradient-layer {
     background: linear-gradient(to bottom, color-mix(in srgb, var(--color-canvas) 64%, transparent) 72%, transparent);
   }
 </style>
