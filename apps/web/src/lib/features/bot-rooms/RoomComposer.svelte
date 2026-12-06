@@ -3,12 +3,10 @@
   import type { ui } from "@canopy/contracts";
   import { plural } from "@canopy/domain/humanize";
   import BotAvatar from "#lib/features/bots/components/BotAvatar.svelte";
-  import RoundButton from "#lib/features/bots/components/RoundButton.svelte";
+  import BotMessageComposer from "#lib/features/bots/components/BotMessageComposer.svelte";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import MentionEditor from "#lib/features/mentions/MentionEditor.svelte";
-  import { BOT_MENTION_TRIGGERS } from "#lib/features/bots/mention-sources.svelte.ts";
   import { copiedValue } from "#lib/features/mentions/chip-edits.ts";
   import { toHtml, type EditorControls } from "#lib/features/mentions/editor.ts";
   import { RoomMentionSources } from "./room-mentions.svelte.ts";
@@ -49,7 +47,6 @@
   let scope = untrack(() => room);
   let previousQuote: string | undefined;
   let editor = $state<EditorControls>();
-  let anchor = $state<HTMLDivElement>();
   const sources = new RoomMentionSources(() => room.members);
   let picker = $state<ReturnType<typeof RoomMaterials>>();
   let optionsOpen = $state(false);
@@ -334,66 +331,38 @@
       }}>{picker?.incomplete() ? "Finish material selection" : plural(draft.materials.length, "material")}</button
     >
   {/if}
-  <div
-    bind:this={anchor}
+  <BotMessageComposer
+    groupLabel="Group message composer"
+    label={answer ? "Answer question" : "Message"}
+    bind:value={draft.text}
+    bind:mentions={draft.mentions}
+    bind:editor
+    sources={!answer && draft.mode === "opinions" ? sources : undefined}
+    acceptChip={(m) => !answer && draft.mode === "opinions" && sources.accepts(m)}
+    placeholder={answer
+      ? "Answer the question…"
+      : draft.mode === "note"
+        ? "Write a note…"
+        : draft.mode === "opinions"
+          ? "Message all or @bot…"
+          : "Message the group…"}
+    onpaste={paste}
+    onkeydown={keyboard}
     onkeydowncapture={(event) => {
       if (event.target === editor?.root && event.key === "Enter" && event.keyCode === 229) event.stopPropagation();
     }}
-    role="group"
-    aria-label="Group message composer"
-    class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 has-focus-visible:ring-zinc-950/20 dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20"
+    keepEditorFocus={choosing}
+    plus={answer ? undefined : { label: "Message options", onclick: () => showOptions(!optionsOpen) }}
+    send={{
+      label: sendLabel,
+      tooltip: choosing ? "Choose a bot or dismiss the suggestions." : routingIssue || sendLabel,
+      unavailable: !valid || !!failed,
+      busy: !!pending,
+      onclick: send,
+    }}
   >
-    {#if !answer}<div class="col-start-1 row-start-2">
-        <RoundButton
-          icon="plus"
-          label="Message options"
-          variant="secondary"
-          onclick={() => showOptions(!optionsOpen)}
-        />
-      </div>{/if}
-    <MentionEditor
-      id="{id}-message"
-      label={answer ? "Answer question" : "Message"}
-      bind:value={draft.text}
-      bind:mentions={draft.mentions}
-      bind:editor
-      sources={!answer && draft.mode === "opinions" ? sources : undefined}
-      triggers={BOT_MENTION_TRIGGERS}
-      acceptChip={(m) => !answer && draft.mode === "opinions" && sources.accepts(m)}
-      {anchor}
-      placeholder={answer
-        ? "Answer the question…"
-        : draft.mode === "note"
-          ? "Write a note…"
-          : draft.mode === "opinions"
-            ? "Message all or @bot…"
-            : "Message the group…"}
-      onpaste={paste}
-      onkeydown={keyboard}
-      containerClass={[answer ? "col-span-2 col-start-1" : "col-start-2", "row-start-2 self-center"]}
-      suggestionsClass="col-span-3 row-start-1 min-w-0 overflow-hidden rounded-t-2xl"
-      class="max-h-[min(28dvh,12rem)] min-h-9 overflow-y-auto overscroll-contain px-2 py-1.5 text-base/6 sm:min-h-8 sm:py-1 sm:text-sm/6"
-    >
-      {#snippet optionIcon(option)}
-        <BotAvatar participant={sources.participant(option.data.name, option.title)} size="xs" />
-      {/snippet}
-    </MentionEditor>
-    <div
-      class="col-start-3 row-start-2"
-      onpointerdowncapture={(event) => {
-        // Keep the editor focused: a blur would dismiss the picker before the send click.
-        if (choosing) event.preventDefault();
-      }}
-    >
-      <RoundButton
-        icon="arrow-up"
-        label={sendLabel}
-        tooltip={choosing ? "Choose a bot or dismiss the suggestions." : routingIssue || sendLabel}
-        variant="primary"
-        unavailable={!valid || !!failed}
-        busy={!!pending}
-        onclick={send}
-      />
-    </div>
-  </div>
+    {#snippet optionIcon(option)}
+      <BotAvatar participant={sources.participant(option.data.name, option.title)} size="xs" />
+    {/snippet}
+  </BotMessageComposer>
 </div>
