@@ -73,6 +73,17 @@ private final class HeaderBlurBand: UIVisualEffectView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    resetMaterial()
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if let previousTraitCollection, previousTraitCollection.userInterfaceStyle != traitCollection.userInterfaceStyle {
+      resetMaterial()
+    }
+  }
+
+  private func resetMaterial() {
     animator?.stopAnimation(true)
     animator = nil
     effect = nil
