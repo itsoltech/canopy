@@ -36,12 +36,13 @@ export function ChatHeaderFrame({
     >
       <View style={[s.side, glass]}>
         {wide ? (
-          <SidebarToggle />
+          <SidebarToggle round />
         ) : (
           <IconButton
             icon="chevron-left"
             label={backLabel}
             iconSize={20}
+            round
             onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
           />
         )}

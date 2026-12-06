@@ -30,7 +30,9 @@ export function ChatIdentityHeader({
 
   return (
     <ChatHeaderFrame
-      trailing={fallbackAction && <IconButton icon="information-circle" label={fallbackAction} onPress={onPress} />}
+      trailing={
+        fallbackAction && <IconButton icon="information-circle" label={fallbackAction} onPress={onPress} round />
+      }
     >
       {loading ? (
         <Skeleton style={inlineProfile ? layout.inlinePlaceholder : layout.placeholder} />

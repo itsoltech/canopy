@@ -151,7 +151,7 @@ function LatestButton({ onPress }: { onPress: () => void }) {
           boxShadow: "0px 2px 8px #0000001a",
         }}
       >
-        <IconButton icon="arrow-down" label="Show latest messages" onPress={onPress} style={{ borderRadius: 20 }} />
+        <IconButton icon="arrow-down" label="Show latest messages" onPress={onPress} round />
       </View>
     </Animated.View>
   );
