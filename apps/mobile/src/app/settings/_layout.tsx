@@ -38,6 +38,7 @@ export default function SettingsStack() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: c.background },
+        statusBarStyle: c.dark ? "light" : "dark",
         animation: "none",
       }}
     />
