@@ -226,7 +226,7 @@ function TextBubble({
   return (
     <Pressable
       accessibilityLabel={`${mine ? "You" : (sender?.name ?? "Unknown")}: ${accessibleText}`}
-      accessibilityState={{ busy: message.delivery === "sending" }}
+      accessibilityState={{ busy: message.id.startsWith("stream:") || message.delivery === "sending" }}
       accessibilityHint={canReact ? "Long press to react or open message actions" : "Long press for message actions"}
       onLongPress={onActions}
       accessibilityActions={[{ name: "activate", label: "Message actions" }]}

@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem kolejne linie odpowiedzi pojawiają się w całości, tak jak w wątku. Koniec odpowiedzi odsłania także ostatnią linię bez znaku nowej linii. W wątku i czacie z botem tekst pojawia się bez kursora. Dymek bota pojawia się wraz z pierwszą widoczną treścią.
+
 Status (2026-12-06, kod źródłowy). Nagłówek wątku pozostaje nad przewijaną rozmową. Na Androidzie tytuł ze znakiem projektu znajduje się obok przycisku powrotu, a na iOS na środku. Dotknięcie tytułu otwiera listę kart przestrzeni roboczej. Menu pod przyciskiem z trzema kropkami zawiera szczegóły wątku, pliki, podgląd, wyszukiwanie i dostępne działania. Otwarcie menu i zamknięcie go dotknięciem poza panelem zachowuje klawiaturę i pozycję kursora w szkicu. Lista działań przewija się, gdy brakuje miejsca.
 
 Status (2026-12-06, kod źródłowy). W wątku i w prywatnym czacie z botem przesunięcie rozmowy w lewo odsłania godziny przy widocznych wiadomościach. Dymki przesuwają się przez boczny margines aż do krawędzi rozmowy. Po puszczeniu godziny znikają. Przesunięcie wiadomości tekstowej w prawo dodaje jej cytat do szkicu odpowiedzi i otwiera klawiaturę. [Czas wiadomości w wątku](timeline-folding.md)
