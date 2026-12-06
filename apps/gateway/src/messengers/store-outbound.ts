@@ -1,3 +1,4 @@
+import { currentRunContext } from "./run-context-grant.ts";
 import { uuidSet } from "../store/storage-sql.ts";
 import { confirmedPost, arrayValues, rowLock, isSqlite } from "./sql.ts";
 import { lockedOwnerModule } from "../store/module-access.ts";
@@ -154,10 +155,10 @@ export function messengerOutbound(sql: SqlClient.SqlClient, accounts: MessengerA
           const claimed = sql`x.id=${id} AND x.account_id=${lease.accountId}
             AND x.lease_token=${lease.token} AND x.status='sending'`;
 
-          const rows = yield* sql`SELECT x.id FROM messenger_outbound x WHERE ${claimed}
+          const rows = yield* sql<{ turn_id: string }>`SELECT x.turn_id FROM messenger_outbound x WHERE ${claimed}
             AND EXISTS (${replyRoute(sql, owner, true)} ${rowLock(sql, sql`FOR SHARE OF r`)}) ${rowLock(sql, sql`FOR UPDATE OF x`)}`;
 
-          if (!rows.length) {
+          if (!rows[0] || !(yield* currentRunContext(sql, rows[0].turn_id))) {
             yield* sql`UPDATE messenger_outbound AS x SET status='failed' WHERE ${claimed}`;
 
             return undefined;

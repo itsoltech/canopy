@@ -1,6 +1,9 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ConnectorTool } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
+import { SqlClient } from "effect/sql";
+import { runDatabase } from "../database-runner.ts";
+import { requireOwnerBotTurn } from "../messengers/owner-turn.ts";
 import { mcpCall } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
 import { connectorPermission, failed, type PermissionContext } from "./calls.ts";
@@ -29,6 +32,7 @@ import {
 interface ExecutionContext extends PermissionContext {
   githubScope: GitHubToolScope | undefined;
   replayOnly: boolean;
+  checkBotAccess?: () => Promise<void>;
   catalog(user: string, account: string): Promise<ConnectorTool[]>;
   connection(user: string, account: string): Promise<{ row: AccountRow; value: Credentials; server: McpConnection }>;
 }
@@ -92,10 +96,12 @@ export async function executeConnector(
       await slackDownloadScope(host.runtime, source, account, fileId);
     }
 
+    await context.checkBotAccess?.();
+
     return old.result ?? failure("Outcome unknown after disconnect. Do not repeat a write without user confirmation.");
   }
 
-  if (context.replayOnly) throw new ConnectorFailure("The GitHub execution receipt is unavailable");
+  if (context.replayOnly) throw new ConnectorFailure("The connector execution receipt is unavailable");
 
   // Fresh annotations are authoritative for remote tools, never the worker's descriptor.
   const nativePost = account.connector_type === "slack" && toolName === slackPostName(account);
@@ -146,6 +152,7 @@ export async function executeConnector(
     if (prepared.checkAccess) await prepared.checkAccess();
 
     if (source.threadId) await checkConnectorTurn(host, source, tool.readOnly, !!binding);
+    await context.checkBotAccess?.();
     signal.throwIfAborted();
 
     return { completion: prepared.send() };
@@ -205,6 +212,15 @@ async function prepareCall(
       checkAccess: async () => {
         const authorized = await context.run((s) => s.authorize(source));
         const active = await context.run((s) => s.slackMessagingSender(authorized));
+
+        if (source.botId && !context.checkBotAccess) {
+          if (!source.turnId || !source.botLease) throw new ConnectorFailure("Posting requires an active bot turn.");
+          const turn = { id: source.turnId, bot_id: source.botId, lease_token: source.botLease };
+          await runDatabase(
+            context.host.runtime,
+            SqlClient.SqlClient.use((sql) => requireOwnerBotTurn(sql, source.userId, turn)),
+          );
+        }
 
         if (active?.id !== sender.id || BigInt(active.revision) !== BigInt(sender.revision))
           throw new ConnectorFailure("Slack messaging changed. Check the connected account and send again.");

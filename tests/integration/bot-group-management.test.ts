@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { finishGateway, member, roomView, waitForTurn } from "./fixtures/bot-room-finish.ts";
-import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 
 const uuid = () => crypto.randomUUID();
 
@@ -79,7 +79,7 @@ test("a private owner turn creates one group after approval and replays its rece
   }
 }, 30_000);
 
-test("group creation rejects a foreign member and a bot-to-bot message cannot authorize it", async () => {
+test("group creation rejects a foreign member and checks owner permissions on a bot-to-bot request", async () => {
   const gw = await finishGateway();
 
   try {
@@ -114,16 +114,71 @@ test("group creation rejects a foreign member and a bot-to-bot message cannot au
     const peer = await waitForTurn(gw, receiver);
     expect(peer.tools.map((t) => t.name)).not.toContain("create_bot_group");
 
-    const denied = await gw.worker.callTool({
+    const group = {
       threadId: receiver,
       botId: receiver,
       turnId: peer.turnId,
       tool: "create_bot_group",
       args: { name: "Triage", members: [sender, receiver] },
-    });
+    };
 
+    const denied = await gw.worker.callTool(group);
     expect(denied.isError).toBe(true);
     expect((await gw.api.listBotRooms({})).rooms).toHaveLength(0);
+    const bot = (await gw.api.getBot({ botId: receiver })).bot!;
+    await gw.api.updateBot({
+      botId: receiver,
+      configuration: { ...bot.configuration!, files: true, trustedRunPermissions: true },
+    });
+    const allowed = await gw.worker.callTool(group);
+    expect(allowed.isError ? allowed.content : JSON.parse(allowed.resultJson)).toMatchObject({
+      name: "Triage",
+      member_count: 2,
+    });
+
+    const file = await gw.worker.callTool({
+      threadId: receiver,
+      botId: receiver,
+      turnId: peer.turnId,
+      tool: "send_attachment",
+      args: { path: "report.md" },
+    });
+
+    expect(file.content).toContain("Bot-to-bot replies support text only");
+
+    const common = {
+      threadId: receiver,
+      botId: receiver,
+      turnId: peer.turnId,
+      tool: "list_workers",
+      callId: uuid(),
+      args: {},
+    };
+
+    expect((await gw.worker.callTool(common)).isError).toBe(false);
+
+    await gw.api.updateBot({
+      botId: receiver,
+      configuration: { ...bot.configuration!, trustedRunPermissions: true, approvalPolicy: "safe" },
+    });
+    const waiting = gw.worker.callTool({ ...group, args: { ...group.args, name: "Pending group" } });
+
+    const cards = await eventually(
+      () => gw.core.bots.run((s) => s.conversation(gw.userId, receiver)),
+      (view) => view.approvals.some((a) => a.status === "pending"),
+    );
+
+    const card = cards.approvals.find((a) => a.status === "pending")!;
+
+    await gw.api.updateBot({ botId: receiver, configuration: { ...bot.configuration!, trustedRunPermissions: false } });
+    const denial = await failure(gw.api.answerBotApproval({ approvalId: card.id, approve: true }));
+    expect(denial).toContain("owner permissions for this run");
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
+    expect((await waiting).isError).toBe(true);
+    expect((await gw.worker.callTool(common)).isError).toBe(true);
+    const revoked = await gw.worker.callTool({ ...group, args: { ...group.args, name: "Another group" } });
+    expect(revoked.isError).toBe(true);
+    expect((await gw.api.listBotRooms({})).rooms.map((room) => room.name)).toEqual(["Triage"]);
   } finally {
     await gw.close();
   }

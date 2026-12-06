@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonValue } from "@canopy/domain";
-import { create, toJsonString } from "@bufbuild/protobuf";
-import { bots, InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
+import { toJsonString } from "@bufbuild/protobuf";
+import { InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -12,6 +12,7 @@ import type { BotModel, ModelInput } from "../../apps/gateway/src/bots/types.ts"
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { expectLinkedBotFailure, disconnectedBotModel } from "./support/agent-report.ts";
 import { checkLinkedPermissionDecision } from "./support/linked-permission-decision.ts";
+import { createLinkedBot, checkLinkedWatchRevocation } from "./support/linked-bot-watches.ts";
 import { checkLinkedChildQuestion } from "./support/linked-child-question.ts";
 import { checkLinkedDelegatingBot } from "./support/delegating-bot-linked.ts";
 import { answerWithoutWaitingForPeer, checkLinkedBotApproval } from "./support/bot-approval-linked.ts";
@@ -101,19 +102,8 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
       gw.core.bots.start(10);
     }
 
-    const config = (name: string) =>
-      create(bots.BotConfigurationSchema, {
-        name,
-        shape: "round",
-        color: "#22aaff",
-        provider: Provider.CODEX,
-        providerInstance: "bot-fixture",
-        model: "gpt-6.1-sol",
-        approvalPolicy: "safe",
-      });
-
-    botA = (await a.api.createBot({ configuration: config("Bot A"), clientRequestId: id() })).bot!.id;
-    botB = (await b.api.createBot({ configuration: config("Bot B"), clientRequestId: id() })).bot!.id;
+    botA = (await createLinkedBot(a, "Bot A")).id;
+    botB = (await createLinkedBot(b, "Bot B")).id;
     project = (await b.api.createProject({ name: "B project" })).project!.id;
     workspace = (
       await b.api.createWorkspace({ projectId: project, workerId: b.workerId, rootPath: "/repo", label: "B workspace" })
@@ -398,6 +388,12 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     await a.api.updateBot({ botId: botA, configuration: original });
     modelA = async (i) => reply(`A: ${input(i)}`);
   }, 20000);
+
+  test("revoking outside permissions closes a linked thread's return route on the bot home", async () => {
+    await checkLinkedWatchRevocation(a, b, botB, project, workspace, modelA, (model) => {
+      modelA = model;
+    });
+  }, 30_000);
 
   test("a linked bot decides permissions only on its own turn and can propose an answer on the owner's turn", async () => {
     await checkLinkedPermissionDecision(a, b, botA, project, workspace, modelA, (model) => {

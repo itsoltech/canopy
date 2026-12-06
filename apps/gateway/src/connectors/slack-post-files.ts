@@ -1,3 +1,4 @@
+import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
 import { turnRows } from "../bots/storage.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import type { AttachmentLimits } from "@canopy/domain";
@@ -23,8 +24,7 @@ export function slackPostFileRows(
     const [turn] = yield* sql<BotTurn>`SELECT t.* FROM bot_turns t JOIN bots b ON b.id=t.bot_id
       WHERE t.id=${source.turnId ?? null} AND t.bot_id=${source.botId ?? null}
         AND b.owner_user_id=${source.userId} AND COALESCE(CAST(b.configuration->'files' AS TEXT),'') NOT IN ('false','"false"')
-        AND t.conversation_id IS NULL AND t.exchange_id IS NULL AND t.reply_to_bot_id IS NULL
-        AND t.remote_recipient_ref IS NULL AND t.status='running' AND t.lease_token=${source.botLease ?? null}
+        AND ${trustedBotRun(sql)} AND t.status='running' AND t.lease_token=${source.botLease ?? null}
         AND t.lease_until>${databaseNow(sql)}`.pipe(turnRows(sql));
 
     if (!turn)

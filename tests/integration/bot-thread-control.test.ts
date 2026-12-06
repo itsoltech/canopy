@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { Provider, ui } from "@canopy/contracts";
+import { InteractionKind, Provider, ui } from "@canopy/contracts";
 import { botTestDatabases } from "./support/harness-bots.ts";
 import type { JsonObject } from "@canopy/domain";
 import type { Effect } from "effect";
@@ -21,7 +21,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
   const query = <A extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text, values)));
 
-  async function externalTurn(botId: string) {
+  async function externalInput(botId: string, channelContext: boolean) {
     const { runtime, userId } = suite.gw;
     const now = new Date();
     const channelId = "CSERVICE";
@@ -43,6 +43,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
       s.saveRoute(userId, {
         botId,
         accountId: account.id,
+        channelContext,
         channelIds: [channelId],
         userIds: [authorId],
         directMessages: false,
@@ -79,8 +80,11 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
     expect(turn.bot_id).toBe(botId);
     expect(turn.conversation_id).toBeTruthy();
 
-    return turn;
+    return { turn, lease };
   }
+
+  const externalTurn = async (botId: string, channelContext = true) =>
+    (await externalInput(botId, channelContext)).turn;
 
   const plan = (turn: BotTurn, tool: string, args: JsonObject) =>
     suite.current.bots.run((s) =>
@@ -183,8 +187,9 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
     await bots.stop();
     worker.holdTurns = true;
 
+    const sender = await add("Review dispatcher", { approvalPolicy: "full_auto" });
+
     try {
-      const sender = await add("Review dispatcher", { approvalPolicy: "full_auto" });
       const outsideProject = (await api.createProject({ name: "Outside selected projects" })).project!;
 
       const outsideWorkspace = (
@@ -233,22 +238,19 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
           hops: 2,
           input: expect.stringContaining(reportText),
         });
-        expect(await botThreadAudience(core, report)).toBe(`turn:${sender.id}:${report.id}`);
+        expect(await botThreadAudience(core, report)).toBe("");
 
         if (index > 0) await expectDenied(report, outside.id);
 
         const message = `Review patch ${index + 1} after its check.`;
         const call = await plan(report, "send_message", { thread_id: target.id, text: message, delivery });
         const options = core[coreState].options;
-        expect(await prepareBotTool(coreBotPlatformHost(core, options), report, call)).toMatchObject({
-          statusPhrase: "Messaging a thread",
-        });
+        await prepareBotTool(coreBotPlatformHost(core, options), report, call);
         const result = await botPlatform(coreBotPlatformHost(core, options), report, call);
         expect(result).toMatchObject({
           thread_id: target.id,
           turn_id: delivery === "steer" ? initial!.id : expect.any(String),
           delivery,
-          completion: "unavailable",
         });
 
         const readWrite = () =>
@@ -272,7 +274,7 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
           sender.id,
           target.id,
         ]),
-      ).toEqual([]);
+      ).toHaveLength(3);
       worker.holdTurns = false;
       await worker.finish(target.id, initial!.id, "Review complete.");
 
@@ -284,6 +286,184 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
       expect(reviews).toEqual(Array.from({ length: 3 }, () => ({ status: "completed" })));
     } finally {
       worker.holdTurns = false;
+      await bots.remove(sender.id);
+    }
+  }, 20_000);
+
+  test("a messenger can archive an owner delegation only while its bot grant and original author are admitted", async () => {
+    const { api, userId, runtime } = suite.gw;
+    const { bots } = suite.current;
+    const worker = suite.currentWorker;
+    await bots.stop();
+    worker.holdTurns = true;
+    const bot = await add("Service desk archivist", { approvalPolicy: "full_auto" });
+
+    const setGrant = (trustedRunPermissions: boolean) =>
+      api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, trustedRunPermissions } });
+
+    const archive = async (turn: BotTurn, threadId: string) =>
+      (await invoke(turn, "archive_thread", { thread_id: threadId })).result;
+
+    const denied = "This action requires owner permissions for this run.";
+
+    try {
+      await sendOwnerInput(bot.id, "Start the two incident checks.");
+      const owner = (await bots.run((s) => s.claim(userId)))!;
+      const first = await delegate(owner, suite.projectId, suite.workspaceId, "First incident");
+      const second = await delegate(owner, suite.projectId, suite.workspaceId, "Second incident");
+      await bots.run((s) => s.finish(owner, "completed", ""));
+
+      const channel = await externalTurn(bot.id, false);
+      await expect(archive(channel, first.thread_id)).rejects.toThrow(denied);
+      await setGrant(true);
+      expect(await archive(channel, first.thread_id)).toMatchObject({ id: first.thread_id, status: "archived" });
+      await setGrant(false);
+      await expect(archive(channel, second.thread_id)).rejects.toThrow(denied);
+
+      await setGrant(true);
+      const watched = await delegate(channel, suite.projectId, suite.workspaceId, "Service desk follow-up");
+      await bots.run((s) => s.finish(channel, "completed", ""));
+      await expectTurnStatus(watched.turn_id!, "running");
+      await worker.finish(watched.thread_id, watched.turn_id!, "The service is healthy.");
+      await expectTurnStatus(watched.turn_id!, "completed");
+      await bots.run((s) => s.deliver(userId));
+
+      // Archiving the first thread may also have produced its private completion notification.
+      let callback = (await bots.run((s) => s.claim(userId)))!;
+
+      if (callback.client_request_id === `thread:${first.callId}`) {
+        await bots.run((s) => s.finish(callback, "completed", ""));
+        callback = (await bots.run((s) => s.claim(userId)))!;
+      }
+
+      expect(callback.client_request_id).toBe(`thread:${watched.callId}`);
+      const call = await plan(callback, "archive_thread", { thread_id: second.thread_id });
+      const host = coreBotPlatformHost(suite.current, suite.current[coreState].options);
+      expect(await prepareBotTool(host, callback, call)).toMatchObject({ approvalExempt: true });
+
+      const store = await runtime.runPromise(MessengerStore);
+      const [route] = await runtime.runPromise(store.routes(userId, bot.id));
+      await runtime.runPromise(store.saveRoute(userId, { ...route!, userIds: ["UREPLACEMENT"] }));
+      expect(await botPlatform(host, callback, call)).toEqual({ error: denied });
+      expect((await api.getThread({ threadId: second.thread_id })).thread?.status).toBe("running");
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(bot.id);
+    }
+  }, 20_000);
+
+  test("revoking outside permissions closes an owner thread's watch before questions and results leave", async () => {
+    const { api, userId } = suite.gw;
+    const { bots } = suite.current;
+    const worker = suite.currentWorker;
+    await bots.stop();
+    worker.holdTurns = true;
+    const bot = await add("Incident coordinator", { approvalPolicy: "full_auto", trustedRunPermissions: true });
+
+    try {
+      const thread = (
+        await api.createThread({
+          projectId: suite.projectId,
+          workspaceId: suite.workspaceId,
+          provider: Provider.CODEX,
+          title: "Owner incident",
+        })
+      ).thread!;
+
+      const { turn: channel, lease } = await externalInput(bot.id, false);
+
+      const reminder = await invoke(channel, "schedule_wakeup", {
+        prompt: "Follow up on the incident.",
+        run_at: new Date(Date.now() + 60_000).toISOString(),
+      });
+
+      expect(reminder.result).toMatchObject({ schedule_id: reminder.call.id });
+      await bots.run((s) => s.finish(channel, "completed", ""));
+      await query("UPDATE bot_wakeups SET run_at=(SELECT created_at FROM bot_turns WHERE id=$1) WHERE id=$2", [
+        channel.id,
+        reminder.call.id,
+      ]);
+      await bots.run((s) => s.deliver(userId));
+      const wakeup = (await bots.run((s) => s.claim(userId)))!;
+      expect(wakeup.conversation_id).toBe(channel.conversation_id);
+      const watched = await send(wakeup, thread.id, "Review the incident.", "queue");
+      expect(watched.result).toMatchObject({ thread_id: thread.id, delivery: "queue" });
+      expect(watched.result).not.toHaveProperty("completion");
+
+      const [watch] = await query<{ target_turn_id: string }>(
+        "SELECT target_turn_id FROM bot_thread_watches WHERE call_id=$1",
+        [watched.call.id],
+      );
+
+      const turnId = watch!.target_turn_id;
+      await bots.run((s) => s.finish(wakeup, "completed", ""));
+      await expectTurnStatus(turnId, "running");
+
+      const ask = async () => {
+        const requestId = Bun.randomUUIDv7();
+        worker.ask({
+          threadId: thread.id,
+          turnId,
+          requestId,
+          kind: InteractionKind.PERMISSION,
+          toolName: "shell",
+          requestJson: '{"command":"pwd"}',
+        });
+        expect(
+          await eventually(
+            () => query("SELECT id FROM interaction_requests WHERE id=$1 AND status='pending'", [requestId]),
+            (rows) => rows.length > 0,
+          ),
+        ).toEqual([{ id: requestId }]);
+        await bots.run((s) => s.deliver(userId));
+
+        return requestId;
+      };
+
+      const first = await ask();
+      const queued = (await bots.run((s) => s.claim(userId)))!;
+      expect(queued.client_request_id).toBe(`thread-question:${watched.call.id}:${first}`);
+      await bots.run((s) => s.finish(queued, "completed", "First permission request"));
+      const store = await suite.gw.runtime.runPromise(MessengerStore);
+      const [outbound] = await suite.gw.runtime.runPromise(store.outbound(userId, lease, new Date()));
+      expect(outbound?.text).toBe("First permission request");
+
+      const pending = await ask();
+      const callback = (await bots.run((s) => s.claim(userId)))!;
+      expect(callback.client_request_id).toBe(`thread-question:${watched.call.id}:${pending}`);
+      expect(await bots.run((s) => s.originEnabled(callback))).toBe(true);
+      await api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, trustedRunPermissions: false } });
+      expect(
+        await suite.gw.runtime.runPromise(
+          store.sendClaimed(userId, lease, outbound!.id, new Date(), () => {
+            throw new Error("Revoked watch reply reached the messenger transport");
+          }),
+        ),
+      ).toBeUndefined();
+      await bots.run((s) => s.finish(callback, "completed", "Private permission request"));
+      expect(await query("SELECT id FROM messenger_outbound WHERE turn_id=$1", [callback.id])).toEqual([]);
+      const second = await ask();
+      expect(
+        await query("SELECT id FROM bot_turns WHERE bot_id=$1 AND client_request_id=$2", [
+          bot.id,
+          `thread-question:${watched.call.id}:${second}`,
+        ]),
+      ).toEqual([]);
+      await worker.finish(thread.id, turnId, "Owner-only incident result.");
+      await expectTurnStatus(turnId, "completed");
+      await bots.run((s) => s.deliver(userId));
+      expect(
+        await query("SELECT call_id FROM bot_thread_watches WHERE call_id=$1 AND delivered", [watched.call.id]),
+      ).toEqual([{ call_id: watched.call.id }]);
+      expect(
+        await query("SELECT id FROM bot_turns WHERE bot_id=$1 AND client_request_id=$2", [
+          bot.id,
+          `thread:${watched.call.id}`,
+        ]),
+      ).toEqual([]);
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(bot.id);
     }
   }, 20_000);
 

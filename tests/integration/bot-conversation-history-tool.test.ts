@@ -248,7 +248,6 @@ test.each(botTestDatabases)(
       const lastAdmitted = historyResult(await call(secondPage, replayed)).messages[0]!;
       expect(lastAdmitted.text).toContain(removed);
       expect((await call({ message_id: privateId })).isError).toBe(true);
-
       await f.gw.api.saveBotMessengerRoute({ route: { ...route!, userIds: ["43"] } });
       const replay = historyResult(await call(secondPage, replayed));
       expect(replay.messages.map((m) => m.text)).toEqual([expect.stringContaining(oldest)]);
@@ -263,6 +262,27 @@ test.each(botTestDatabases)(
           (rows) => rows[0]?.status === "completed",
         ),
       ).toEqual([{ status: "completed" }]);
+
+      await receive(group, 43, heldInput, root);
+      const next = await pending(f, bot.id);
+      expect(next.turnId).not.toBe(card.turnId);
+      const history = (args: JsonObject, callId?: string) => callHistory(f, bot.id, next.turnId, args, callId);
+      const config = (await f.gw.api.getBot({ botId: bot.id })).bot!.configuration!;
+      const ownerMessage = { message_id: privateId };
+      const privateRead = crypto.randomUUID();
+      const publicRead = crypto.randomUUID();
+      const sourceMessage = { message_id: replay.messages[0]!.id };
+
+      expect(historyResult(await history(sourceMessage, publicRead)).messages[0]?.text).toContain(oldest);
+      expect((await history(ownerMessage)).isError).toBe(true);
+      await f.gw.api.updateBot({ botId: bot.id, configuration: { ...config, trustedRunPermissions: true } });
+      expect(historyResult(await history(ownerMessage, privateRead)).messages[0]?.text).toBe(
+        "bulletin private owner text",
+      );
+
+      await f.gw.api.updateBot({ botId: bot.id, configuration: { ...config, trustedRunPermissions: false } });
+      expect((await history(ownerMessage, privateRead)).isError).toBe(true);
+      expect((await history(sourceMessage, publicRead)).isError).toBe(true);
     } finally {
       await f.close();
       await telegram.close();

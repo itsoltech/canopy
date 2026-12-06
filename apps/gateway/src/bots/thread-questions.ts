@@ -1,3 +1,4 @@
+import { watchReturnsAllowed } from "./watch-return-access.ts";
 import { turnRows, rowLock, uuidSet, isSqlite, databaseNow } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -79,7 +80,13 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       const receipt = yield* sql`INSERT INTO bot_thread_question_deliveries(call_id, request_id)
         VALUES (${q.call_id}, ${q.request_id}) ON CONFLICT DO NOTHING RETURNING request_id`;
 
-      if (!receipt.length || !(source?.origin_enabled ?? true) || !(yield* core.originEnabled(source))) continue;
+      if (
+        !receipt.length ||
+        !(source?.origin_enabled ?? true) ||
+        !(yield* core.originEnabled(source)) ||
+        !(yield* watchReturnsAllowed(sql, [q.call_id]))
+      )
+        continue;
       const scope = yield* readBotProjectIds(sql, owner, q.bot_id);
 
       if (

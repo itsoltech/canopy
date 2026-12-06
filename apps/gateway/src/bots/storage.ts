@@ -59,8 +59,26 @@ function sqliteRows(
 
 export const jsonRows = (sql: Client, ...columns: string[]) => sqliteRows(sql, columns);
 
-export const turnRows = (sql: Client) =>
-  sqliteRows(sql, ["checkpoint", "handoff_configuration"], ["reaction_input"], ["handoff_deadline"]);
+const readOwnerCheckpoint = Schema.decodeUnknownSync(
+  Schema.Struct({ ownerContext: Schema.Literal(true), messages: Schema.Array(Schema.Unknown) }),
+);
+
+function restoreCheckpoint<R extends object>(row: R): R {
+  if (!Predicate.hasProperty(row, "checkpoint") || Array.isArray(row.checkpoint)) return row;
+  const saved = readOwnerCheckpoint(row.checkpoint);
+
+  return { ...row, ownerContext: saved.ownerContext, checkpoint: saved.messages };
+}
+
+export const turnRows =
+  (sql: Client) =>
+  <R extends object>(effect: Effect.Effect<readonly R[], SqlError.SqlError>) =>
+    sqliteRows(
+      sql,
+      ["checkpoint", "handoff_configuration"],
+      ["reaction_input"],
+      ["handoff_deadline"],
+    )(effect).pipe(Effect.map((rows) => rows.map(restoreCheckpoint)));
 
 export const callRows = (sql: Client) => sqliteRows(sql, ["arguments", "tool", "result"], ["has_approval"]);
 
@@ -124,4 +142,13 @@ export function timeAfter(sql: Client, time: Statement.Fragment, seconds: Statem
   return isSqlite(sql)
     ? sql`CASE WHEN ${time} IS NOT NULL AND ${seconds} IS NOT NULL THEN canopy_timestamp_add(${time},${seconds}*1000) END`
     : sql`${time} + make_interval(secs => ${seconds})`;
+}
+
+export const RETAINED_TRIGGER_ORIGIN = "Retained origin";
+
+/** Closed, settled trigger batches due for payload expiration. */
+export function expiredTriggerBatch(sql: SqlClient.SqlClient, now: Date) {
+  return sql`x.status<>'open' AND x.reason<>${RETAINED_TRIGGER_ORIGIN}
+    AND x.closed_at < ${botTime(sql, new Date(now.getTime() - 1_209_600_000))}
+    AND NOT EXISTS (SELECT 1 FROM bot_turns t WHERE t.id=x.turn_id AND t.status IN ('queued','running','waiting'))`;
 }

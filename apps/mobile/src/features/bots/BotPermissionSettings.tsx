@@ -2,9 +2,14 @@ import { useAppearance } from "../../state/appearance";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { PermissionMode, type bots } from "@canopy/contracts";
-import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
+import {
+  BOT_APPROVAL_OPTIONS,
+  BOT_THREAD_PERMISSION_OPTIONS,
+  BOT_TRUSTED_RUN_PERMISSIONS,
+} from "@canopy/domain/bot-chat";
 import { PickerSheet, SelectField } from "../../ui/Picker";
 import { styles, useColors } from "../../ui/theme";
+import { SettingToggle } from "../settings/SettingsGroup";
 import { BotCapabilitySettings } from "./BotCapabilitySettings";
 import { pickPermission } from "../threads/permissions";
 
@@ -32,6 +37,17 @@ export function BotPermissionSettings({
       <Text style={[styles.meta, { color: c.muted }]}>
         Protected actions and changes to the bot’s model or permissions always ask first.
       </Text>
+      {config.trustedRunPermissions !== undefined && (
+        <SettingToggle
+          title={BOT_TRUSTED_RUN_PERMISSIONS.label}
+          description={BOT_TRUSTED_RUN_PERMISSIONS.description}
+          value={config.trustedRunPermissions}
+          onChange={(trustedRunPermissions) => onChange({ ...config, trustedRunPermissions })}
+          disabled={disabled}
+        >
+          <Text style={[styles.meta, { color: c.muted }]}>{BOT_TRUSTED_RUN_PERMISSIONS.replies}</Text>
+        </SettingToggle>
+      )}
       <BotCapabilitySettings config={config} onChange={onChange} disabled={disabled} />
       <Text style={[styles.meta, { color: c.muted }]}>
         Files stay separate from your projects. Downloads require Files. Connections keep their own permissions.

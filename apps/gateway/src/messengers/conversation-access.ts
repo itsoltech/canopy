@@ -1,5 +1,6 @@
 import { arrayValues, rowLock, isSqlite } from "./sql.ts";
 import { Invalid } from "../store/errors.ts";
+import { trustedBotRun } from "./trusted-bot-run.ts";
 import { sharedBotTurn } from "./shared-origin.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
@@ -46,7 +47,7 @@ export function channelTurnAuthors(sql: SqlClient.SqlClient) {
   return sql`CASE WHEN substr(t.client_request_id,1,10)='messenger:' THEN ${appliedChannelAuthors(sql)}
     WHEN t.routine_id IS NULL AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
       AND ${isSqlite(sql) ? sql`substr(t.client_request_id,1,instr(t.client_request_id || ':', ':')-1)` : sql`split_part(t.client_request_id, ':', 1)`} IN ('thread','thread-question','thread-message','report','question')
-      THEN ${sharedBotTurn(sql)}
+      THEN (${sharedBotTurn(sql)} OR ${trustedBotRun(sql)})
     ELSE true END`;
 }
 

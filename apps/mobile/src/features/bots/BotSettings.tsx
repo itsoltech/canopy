@@ -26,7 +26,16 @@ async function saveExistingBot(
   const projectScope = botProjectScopePatch(draft, initial);
   const saved = await client.api.updateBot({ botId, configuration, projectScope }, { timeoutMs: 20_000 });
 
-  return !projectScope || sameBotProjectScope(projectScope, saved.bot?.configuration?.projectScope);
+  if (
+    configuration.trustedRunPermissions !== undefined &&
+    configuration.trustedRunPermissions !== saved.bot?.configuration?.trustedRunPermissions
+  )
+    return "Could not confirm outside request permissions. Reopen bot settings and try again.";
+
+  if (projectScope && !sameBotProjectScope(projectScope, saved.bot?.configuration?.projectScope))
+    return "Could not confirm project access. Reopen bot settings and try again.";
+
+  return "";
 }
 
 function editConfiguration(bot: bots.Bot) {
@@ -56,6 +65,7 @@ export function BotSettings({
   const names = useBotList();
   const known = useKnownBots(names.data?.bots);
   const [config, setConfig] = useState<bots.BotConfiguration>(() => editConfiguration(bot));
+  const [initialTrustedRunPermissions] = useState(() => bot.configuration?.trustedRunPermissions);
   const [initialProjectScope] = useState(() => bot.configuration?.projectScope);
   const [busy, setBusy] = useState(false);
   const [managementAction, setManagementAction] = useState<"archive" | "delete" | undefined>();
@@ -80,12 +90,16 @@ export function BotSettings({
       const configuration = create(bots.BotConfigurationSchema, {
         ...config,
         projectScope: undefined,
+        trustedRunPermissions:
+          config.trustedRunPermissions !== initialTrustedRunPermissions ? config.trustedRunPermissions : undefined,
         color,
         name: config.name.trim(),
       });
 
-      if (await saveExistingBot(client, bot.id, configuration, config.projectScope, initialProjectScope)) onClose();
-      else setError("Could not confirm project access. Reopen bot settings and try again.");
+      const issue = await saveExistingBot(client, bot.id, configuration, config.projectScope, initialProjectScope);
+
+      if (issue) setError(issue);
+      else onClose();
     } catch {
       setError("Could not save bot settings. Check the values and try again.");
     } finally {

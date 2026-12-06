@@ -2,13 +2,62 @@ import { describe, expect, test } from "bun:test";
 import { InteractionKind } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import type { JsonObject } from "@canopy/domain";
+import { Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { botTestDatabases } from "./support/harness-bots.ts";
 
-describe.each(botTestDatabases)("approved bot answers on %s", (database) => {
+describe.each(botTestDatabases)("bot approvals for delegated threads on %s", (database) => {
   const { suite, add, read, send } = botsSuite({ database });
+
+  test("a completion callback archives the thread the bot started for the owner without approval", async () => {
+    const bot = await add("Archive coordinator", { approvalPolicy: "full_auto" });
+    const ownerTask = "Check the export and archive the thread when it finishes.";
+    const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ thread_id: Schema.String })));
+    let threadId = "";
+
+    suite.model = async (input) => {
+      const last = input.messages.at(-1);
+
+      if (input.turn?.client_request_id.startsWith("thread:"))
+        return last?.role === "tool"
+          ? reply(`Archive result: ${last.text}`)
+          : tool("archive_thread", { thread_id: threadId });
+
+      if (last?.role === "tool") {
+        threadId = decodeStart(last.text).thread_id;
+
+        return reply("The export check has started.");
+      }
+
+      if (lastInput(input) === ownerTask)
+        return tool("start_thread", {
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          prompt: "Check the export.",
+        });
+
+      return reply("Acknowledged.");
+    };
+
+    await send(bot.id, ownerTask);
+
+    const chat = await eventually(
+      () => read(bot.id),
+      (c) =>
+        c.approvals.length > 0 || c.messages.some((m) => m.senderId === bot.id && m.text.startsWith("Archive result:")),
+      10_000,
+    );
+
+    expect(chat.approvals).toHaveLength(0);
+    expect(chat.messages).toContainEqual(
+      expect.objectContaining({ senderId: bot.id, text: expect.stringContaining("Archive result:") }),
+    );
+    expect((await suite.gw.api.getThread({ threadId })).thread?.status).toBe("archived");
+  }, 15_000);
 
   test.each(["same bot", "different bot"] as const)(
     "an approved answer to a watched turn from the %s",

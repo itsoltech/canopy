@@ -34,10 +34,9 @@ export function activeMessengerSubscription(
   );
 }
 
-/** Subscription administration is authority from a private owner message, never channel content. */
+/** Subscription administration checks the private run at the point of use. */
 export function botSubscriptions(sql: SqlClient.SqlClient, routes: ReturnType<typeof messengerRoutes>) {
-  const requireOwnerTurn = (owner: string, turn: BotTurn) =>
-    requireOwnerBotTurn(sql, owner, turn, "Messenger subscriptions require a private message from your owner");
+  const requireOwnerTurn = (owner: string, turn: BotTurn) => requireOwnerBotTurn(sql, owner, turn);
 
   return {
     requireOwnerTurn,

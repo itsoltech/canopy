@@ -1,5 +1,7 @@
 # Plugins. Poradnik dla użytkowników i autorów
 
+Status (2026-12-06, kod źródłowy). Bot może przygotować zleconą propozycję pluginu także w prywatnym zadaniu właściciela w tle. [Plugin na prośbę użytkownika](#plugin-na-prośbę-użytkownika)
+
 Status (2026-12-02, kod źródłowy). Plugins API v1 w Canopy Web i Desktop udostępnia zatwierdzonym pluginom migawki pracy agentów i botów oraz opcjonalny tekst ostatnich odpowiedzi. Widget systemowy jest dostępny w Desktopie na macOS i Windows. Na telefonie karta propozycji odsyła do przeglądu w Web lub Desktop. Dostępność w wydaniach opisuje [proces wydań](release.md).
 
 - [Pierwszy plugin](#pierwszy-plugin) prowadzi od dwóch plików do polecenia w Canopy.
@@ -83,7 +85,7 @@ Napisz bezpośrednio do agenta w obsługiwanym prywatnym wątku lub do bota w pr
 
 Gdy narzędzie `propose_plugin` jest dostępne, agent lub bot może opublikować propozycję ZIP w rozmowie. W wątku znajdziesz ją też w **Thread details → Artifacts**. **Review plugin** sprawdza pakiet i otwiera przegląd. **Activate plugin** zatwierdza tę konkretną paczkę w lokalnym profilu klienta. Anulowanie pozostawia pakiet dostępny w **Settings → Plugins**. Jeśli narzędzie jest niedostępne, poproś o manifest, JS i zasoby lub o gotowy ZIP do dodania przez **Add plugin**. [Propozycje w wątkach](agent-bus.md) · [Propozycje botów](bots.md)
 
-Gateway udostępnia narzędzie wątkowi z obsługą tej funkcji na SQLite. Zapis propozycji wymaga wyraźnej prośby w aktywnej turze po bezpośredniej wiadomości właściciela. W czacie Canopy bot musi mieć włączone **Files**. Rozmowa przez zewnętrzny komunikator, harmonogram albo przekazanie między agentami nie udzielają takiej zgody. [Protokół](protocol.md)
+Gateway udostępnia narzędzie wątkowi z obsługą tej funkcji na SQLite. W wątku zapis propozycji wymaga wyraźnej prośby w aktywnej turze po bezpośredniej wiadomości właściciela. Bot z włączonym **Files** może wykonać to polecenie w turze z uprawnieniami prywatnego czatu. [Uprawnienia bota w różnych turach](bots.md#uprawnienia-bota-w-różnych-turach) · [Protokół](protocol.md)
 
 ### Kontrakt narzędzia `propose_plugin`
 

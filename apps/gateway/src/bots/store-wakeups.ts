@@ -1,3 +1,4 @@
+import { bindWatchReturn, watchReturnsAllowed } from "./watch-return-access.ts";
 import { botTime, wakeupRows, isSqlite, rowLock, databaseNow } from "./storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -27,6 +28,7 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
         yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}, hops = ${hop} WHERE id = ${turnId} AND status = 'queued'`;
 
         if (!notify) return;
+        yield* bindWatchReturn(sql, turn, call, threadId);
         yield* sql`INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_turn_id, hops)
         VALUES (${call.id}, ${turn.bot_id}, ${threadId}, ${turnId}, ${replyHop}) ON CONFLICT(call_id) DO NOTHING`;
       }),
@@ -37,6 +39,7 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
         yield* sql`UPDATE turn_steers SET bot_call_id = ${call.id}, author_user_id = NULL, hops = ${hops} WHERE id = ${steerId}`;
 
         if (!notify) return;
+        yield* bindWatchReturn(sql, turn, call, threadId);
         yield* sql`INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_steer_id, hops)
         VALUES (${call.id}, ${turn.bot_id}, ${threadId}, ${steerId}, ${replyHops}) ON CONFLICT(call_id) DO NOTHING`;
       }),
@@ -145,6 +148,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
               text !== undefined &&
               (source?.origin_enabled ?? true) &&
               (yield* core.originEnabled(source)) &&
+              (yield* watchReturnsAllowed(sql, [watch.call_id])) &&
               !(yield* hasThreadNotice(sql, watch.bot_id, watch.target_turn_id, source))
             ) {
               const title = botThreadNoticeTitle(watch.title);

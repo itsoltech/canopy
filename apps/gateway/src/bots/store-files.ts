@@ -27,6 +27,8 @@ export function sharedBotFiles(sql: SqlClient.SqlClient, owner: string, turn: Bo
   return Effect.gen(function* () {
     const access = yield* botMemoryAccess(sql, owner, turn);
 
+    const shared = access.messagingTurn || access.ownerAccess;
+
     const scopedHistory = sql`${Boolean(access.conversationId)}
       AND t.conversation_id=current_turn.conversation_id
       AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch
@@ -38,7 +40,7 @@ export function sharedBotFiles(sql: SqlClient.SqlClient, owner: string, turn: Bo
       JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
       WHERE a.id IN (${uuidSet(sql, ids)}) AND a.owner_user_id=${owner}
         AND a.bot_id=${turn.bot_id} AND a.bot_id=t.bot_id AND a.thread_id IS NULL
-        AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)} AND ${availableBotFile(sql, access.messagingTurn)}
+        AND ${botFileTurns(sql, shared, scopedHistory)} AND ${availableBotFile(sql, shared)}
       ${rowLock(sql, sql`FOR SHARE OF a`)}`;
 
     const files = new Map(rows.map((row) => [row.id, row]));
@@ -104,6 +106,7 @@ function visibleFileRows(
   access: BotMemoryAccess,
   filter: Statement.Fragment,
 ) {
+  const shared = access.messagingTurn || access.ownerAccess;
   const history = Boolean(access.conversationId) || (access.scopes.length > 0 && !access.trigger);
   const scopedHistory = sql`${history} AND t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id`;
 
@@ -112,8 +115,8 @@ function visibleFileRows(
       JOIN bot_turns current_turn ON current_turn.id=${turn.id} AND current_turn.bot_id=t.bot_id
     WHERE a.owner_user_id=${owner} AND b.owner_user_id=${owner}
       AND b.id=${turn.bot_id} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-      AND a.thread_id IS NULL AND ${botFileTurns(sql, access.messagingTurn, scopedHistory)}
-      AND ${availableBotFile(sql, access.messagingTurn)} AND ${filter} ORDER BY a.id`;
+      AND a.thread_id IS NULL AND ${botFileTurns(sql, shared, scopedHistory)}
+      AND ${availableBotFile(sql, shared)} AND ${filter} ORDER BY a.id`;
 }
 
 /** Reopening rechecks the live turn and source before returning either metadata or bytes. */
@@ -124,14 +127,15 @@ export function readableBotAttachment(owner: string, turn: LiveFileTurn, id: str
     const bot = yield* BotStore.use((store) => store.owned(owner, turn.bot_id));
     const unavailable = new Invalid("This attachment is unavailable in the current conversation.");
 
-    if (!access.messagingTurn || botConfiguration(bot).files === false) return yield* Effect.fail(unavailable);
+    if ((!access.messagingTurn && !access.ownerAccess) || botConfiguration(bot).files === false)
+      return yield* Effect.fail(unavailable);
 
     const [file] = yield* visibleFileRows(
       sql,
       owner,
       turn,
       access,
-      sql`a.id=${id} AND (${access.ownerInput} OR (
+      sql`a.id=${id} AND (${access.ownerAccess} OR (
         t.conversation_id IS NOT DISTINCT FROM current_turn.conversation_id
         AND t.slack_context_epoch IS NOT DISTINCT FROM current_turn.slack_context_epoch))`,
     );

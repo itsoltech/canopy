@@ -410,9 +410,9 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     // Event data only: the owner's private conversation stays out of a trigger run.
     expect(seen[0]!.messages.some((m) => m.text.includes("release is on Friday"))).toBe(false);
     const available = seen[0]!.tools.map((t) => t.name);
-    expect(available).not.toContain("create_trigger");
-    expect(available).not.toContain("save_skill");
-    expect(available).not.toContain("delete_skill");
+    expect(available).toContain("create_trigger");
+    expect(available).toContain("save_skill");
+    expect(available).toContain("delete_skill");
     expect(lastTool(seen.at(-1)!)).toContain(procedure);
     expect(after.triggers[0]!.runCount).toBe(3);
     expect(after.triggers[0]!.matchedWeek).toBe(4);
@@ -850,7 +850,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     ).toHaveLength(0);
   });
 
-  test("a trigger run cannot read a thread delegated from an external conversation", async () => {
+  test("an owner trigger can inspect a delegated thread in its project", async () => {
     const id = await add();
     const trigger = await watchFailures(id);
     const watched = await thread(project);
@@ -861,7 +861,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     model = async (i) => {
       const done = lastTool(i);
 
-      if (done === undefined) return tool("read_thread", { thread_id: delegated });
+      if (done === undefined) return tool("get_thread", { thread_id: delegated });
       results.push(done);
 
       return reply("Internal: done");
@@ -870,6 +870,6 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     await finish(watched, "failed");
     await idle(id);
     expect(await runs(trigger.id)).toHaveLength(1);
-    expect(results[0]).toContain("not delegated from a conversation");
+    expect(JSON.parse(results[0]!)).toMatchObject({ id: delegated, title: "Delegated work" });
   });
 });

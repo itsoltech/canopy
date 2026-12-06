@@ -157,7 +157,6 @@ function persistHarnessCommand(
       // Ordinary turns retain their original command ID. Only a provably unsent superseded input gets a new one.
       if (
         command.kind.case === "runBotTurn" &&
-        command.kind.value.sharedSession &&
         (yield* sql`SELECT 1
         FROM worker_commands WHERE id=${command.commandId} AND status='failed' AND delivered_epoch IS NULL
           AND result->>'errorCode'=${BotHistoryChanged.code}`).length

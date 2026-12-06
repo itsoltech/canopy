@@ -285,6 +285,34 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     return { account, bot, route, channel, ingest, read, now };
   }
 
+  test("revoking a messenger's owner permissions prevents a previously claimed privileged answer from being sent", async () => {
+    const { bot, route } = await source(Provider.CODEX, "full_auto");
+
+    const setGrant = (trustedRunPermissions: boolean) =>
+      f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, trustedRunPermissions } });
+
+    await setGrant(true);
+    const turn = await begin(route, "PROBE_CONTEXT Summarize the incident.");
+    expect(await finished(turn)).toEqual([{ text: "FIXTURE_OK" }]);
+    expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names).toContain("save_skill");
+    const [claimed] = await run((s) => s.outbound(f.gw.userId, lease, new Date()));
+    expect(claimed).toMatchObject({ text: "FIXTURE_OK", channelId: route.channelIds[0] });
+
+    await setGrant(false);
+    let sends = 0;
+    await run((s) =>
+      s.sendClaimed(f.gw.userId, lease, claimed!.id, new Date(), async () => {
+        sends++;
+
+        return { sent: true };
+      }),
+    );
+    expect(sends).toBe(0);
+    expect(await f.query("SELECT status FROM messenger_outbound WHERE turn_id=$1", [turn])).toEqual([
+      { status: "failed" },
+    ]);
+  }, 20_000);
+
   test("private chat pages through received Telegram group messages and sees edits without an external turn", async () => {
     const { account, route, now, ingest, read } = await telegramSource();
     // Same-second messages arrive out of order across a change in digit width.

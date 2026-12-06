@@ -8,6 +8,7 @@ import { Invalid } from "../store/errors.ts";
 import { botOperationResultSql, classifyBotOperation } from "./operation-outcome.ts";
 import {
   operationFiles,
+  operationReader,
   forwardingVisible,
   visibleConnector,
   visibleDelegation,
@@ -95,9 +96,17 @@ function receipt(row: ReceiptRow) {
 }
 
 /** Filter at the durable records before applying either page ordering or the recovery budget. */
-export function operationRows(sql: SqlClient.SqlClient, owner: string, turn: OperationTurn, page: OperationPage) {
+export function operationRows(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  turn: OperationTurn,
+  page: OperationPage,
+  ownerAccess = false,
+) {
   return Effect.gen(function* () {
     const projects = yield* readBotProjectIds(sql, owner, turn.bot_id);
+
+    if (!(yield* operationReader(sql, owner, turn, projects, ownerAccess)).length) return [];
     const rebuild = !page.operationId && !page.turnId;
 
     const matchesId = (column: "c.id" | "o.id") =>
@@ -120,8 +129,8 @@ export function operationRows(sql: SqlClient.SqlClient, owner: string, turn: Ope
         UNION SELECT o.turn_id FROM bot_turns t JOIN messenger_outbound o ON o.turn_id=t.id
           WHERE t.bot_id=${turn.bot_id} AND ${page.turnId ? sql`t.id=${page.turnId}` : sql`true`}
           AND ${matchesId("o.id")} AND (${!rebuild} OR EXISTS (SELECT 1 FROM messenger_outbound_files f WHERE f.turn_id=o.turn_id))
-      ), visible AS MATERIALIZED (${operationTurns(sql, owner, turn, projects, page.turnId)}),
-      visible_files AS NOT MATERIALIZED (${operationFiles(sql, owner, turn)}),
+      ), visible AS MATERIALIZED (${operationTurns(sql, owner, turn, projects, page.turnId, ownerAccess)}),
+      visible_files AS NOT MATERIALIZED (${operationFiles(sql, owner, turn, ownerAccess)}),
       records AS (
         SELECT c.id,t.id AS turn_id,t.conversation_id,
           coalesce(callback.finished_at,u.completed_at,e.finished_at,approval.answered_at,t.finished_at,t.created_at) AS observed_at,
@@ -205,8 +214,8 @@ export function readBotOperations(owner: string, turn: BotTurn, page: OperationP
       sql,
       Effect.gen(function* () {
         if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-        yield* requireMessagingTurn(sql, owner, turn);
-        const rows = yield* operationRows(sql, owner, turn, page);
+        const ownerAccess = yield* requireMessagingTurn(sql, owner, turn);
+        const rows = yield* operationRows(sql, owner, turn, page, ownerAccess);
 
         if (page.operationId && !rows.length)
           return yield* Effect.fail(new Invalid("This operation is unavailable in the current conversation."));

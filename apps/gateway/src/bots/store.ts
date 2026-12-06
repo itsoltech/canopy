@@ -1,3 +1,4 @@
+import { currentOwnerAccess, lostContext, markOwnerContext } from "../messengers/run-context-grant.ts";
 import { operationRecoveryText } from "./store-operations.ts";
 import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
@@ -55,6 +56,15 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
   return {
     setUserMessageReaction: (owner: string, request: bots.SetBotMessageReactionRequest) =>
       setUserBotMessageReaction(sql, access, owner, request),
+    admitModelContext: (turn: import("./types.ts").BotTurn) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* access.fenced(turn);
+
+          if (!(yield* currentOwnerAccess(sql, turn.id))) return yield* Effect.fail(lostContext());
+          yield* markOwnerContext(sql, turn.id);
+        }),
+      ),
     memoryAccess: (owner: string, turn: import("./types.ts").BotTurn) => botMemoryAccess(sql, owner, turn),
     slackTurnContext: (owner: string, turn: import("./types.ts").BotTurn, includeBackground = true) =>
       slackTurnContext(sql, owner, turn, includeBackground),

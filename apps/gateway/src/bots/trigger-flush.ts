@@ -1,4 +1,12 @@
-import { botBusy, botTime, jsonRows, rowLock, databaseNow } from "./storage.ts";
+import {
+  RETAINED_TRIGGER_ORIGIN,
+  botBusy,
+  botTime,
+  expiredTriggerBatch,
+  jsonRows,
+  rowLock,
+  databaseNow,
+} from "./storage.ts";
 import { currentTriggerDescription } from "@canopy/domain/bot-triggers";
 import { DEFAULT_BUS_LIMITS, type JsonValue } from "@canopy/domain";
 import { Effect } from "effect";
@@ -133,10 +141,20 @@ export function flushTriggerBatches(
     yield* sql`UPDATE bot_trigger_batches AS x SET status = 'dropped', reason = 'Expired', closed_at = ${botTime(sql, now)}, check_after = NULL
       FROM bot_routines r JOIN bots b ON b.id = r.bot_id WHERE r.id = x.trigger_id AND b.owner_user_id = ${owner}
         AND x.status = 'open' AND x.opened_at < ${botTime(sql, new Date(now.getTime() - 86_400_000))}`;
-    // A delivered batch stays while its run waits: the run reads its events when it starts.
-    yield* sql`DELETE FROM bot_trigger_batches AS x WHERE EXISTS (SELECT 1 FROM bot_routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=x.trigger_id AND b.owner_user_id=${owner}) AND x.status <> 'open'
-      AND x.closed_at < ${botTime(sql, new Date(now.getTime() - 1_209_600_000))}
-      AND NOT EXISTS (SELECT 1 FROM bot_turns t WHERE t.id = x.turn_id AND t.status IN ('queued','running','waiting'))`;
+
+    const expired = sql`${expiredTriggerBatch(sql, now)} AND EXISTS (
+      SELECT 1 FROM bot_routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=x.trigger_id AND b.owner_user_id=${owner})`;
+
+    // Clear the event payload after the retention period. A downstream automation, watch
+    // or parked card may still need the exact delivered batch to prove its origin.
+    const retain = sql`x.status='delivered' AND EXISTS (SELECT 1 FROM bot_tool_calls c WHERE c.turn_id=x.turn_id
+      AND ((c.tool->>'source'='platform' AND c.tool->>'name' IN ('create_routine','create_trigger','schedule_wakeup','start_thread','fork_thread','send_message','send_bot_message'))
+        OR EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=c.id AND a.parked)))`;
+
+    yield* sql`UPDATE bot_trigger_batches AS x SET reason=${RETAINED_TRIGGER_ORIGIN},events='[]',snapshot=NULL
+      WHERE ${expired} AND ${retain}`;
+    // A run can finish between these statements. Recheck dependents at deletion.
+    yield* sql`DELETE FROM bot_trigger_batches AS x WHERE ${expired} AND NOT (${retain})`;
     yield* sql`DELETE FROM bot_trigger_receipts AS x WHERE EXISTS (SELECT 1 FROM bot_routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=x.trigger_id AND b.owner_user_id=${owner}
       AND (x.revision <> r.revision OR x.expires_at < ${botTime(sql, now)}))`;
 

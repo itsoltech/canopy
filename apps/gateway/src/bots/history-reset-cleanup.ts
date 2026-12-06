@@ -64,7 +64,8 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
     // Thread return-route checks depend on this restriction, even after the watched work ends.
     // Routine and wakeup rows own their executable configuration. Keep only the identity of the call that created them.
     yield* sql`UPDATE bot_tool_calls SET status=CASE WHEN status='pending' THEN 'interrupted' ELSE status END,
-      arguments='{}',tool=json_object('source',tool->>'source','name',tool->>'name'),
+      arguments='{}',tool=json_patch(json_object('source',tool->>'source','name',tool->>'name'),
+        json_object('returnAuthority',tool->>'returnAuthority','ownerAccessRequired',tool->'ownerAccessRequired')),
       result=CASE WHEN result->>'completion'='unavailable' THEN '{"completion":"unavailable"}' END
       WHERE turn_id IN (${members})`;
     // A routine, trigger or thread callback can need proof of the owner's input long after the turn finished.
@@ -80,6 +81,7 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
         AND NOT EXISTS(SELECT 1 FROM messenger_outbound_files f WHERE f.attachment_id=a.id)
         AND a.id NOT IN (SELECT j.value->>'id' FROM bot_messages m JOIN json_each(m.attachments) j
           WHERE m.bot_id=${bot} AND j.type='object' AND j.value->>'id' IS NOT NULL)`;
-    yield* sql`UPDATE bot_turns SET checkpoint='[]',input='' WHERE bot_id=${bot} AND id IN (${members})`;
+    yield* sql`UPDATE bot_turns SET checkpoint=CASE WHEN checkpoint->>'ownerContext' IS NOT NULL
+      THEN '{"ownerContext":true,"messages":[]}' ELSE '[]' END,input='' WHERE bot_id=${bot} AND id IN (${members})`;
   });
 }

@@ -233,6 +233,7 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
             threadPermission: config.threadPermission ?? before?.threadPermission ?? "user_default",
             webAccess: config.webAccess ?? before?.webAccess ?? true,
             files: config.files ?? before?.files ?? true,
+            trustedRunPermissions: config.trustedRunPermissions ?? before?.trustedRunPermissions ?? false,
             projectScope,
           }),
           !options.id,

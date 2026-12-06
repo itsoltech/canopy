@@ -156,7 +156,7 @@ test.each(botTestDatabases)(
 );
 
 test.each(botTestDatabases)(
-  "[%s] an external bot can reopen only files from its own source",
+  "[%s] cross-source attachment reads require owner permissions",
   async (database) => {
     const telegram = telegramMessengerFixture();
     const f = await harnessBotsFor(database, { messengerTransport: telegram.transport });
@@ -204,6 +204,32 @@ test.each(botTestDatabases)(
       const owner = readResult((await f.settled(bot.id)).messages.at(-1)!.text);
       expect(owner).toEqual(allowed);
 
+      await f.tool(bot.id, "schedule_wakeup", {
+        prompt: message,
+        run_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      await f.settled(bot.id);
+
+      const [reminder] = await f.query<{ id: string }>(
+        "UPDATE bot_wakeups SET run_at=$1 WHERE bot_id=$2 AND NOT delivered RETURNING id",
+        ["1970-01-01T00:00:00.000000Z", bot.id],
+      );
+
+      expect(reminder).toBeDefined();
+      await f.gw.core.bots.tick();
+
+      const [wake] = await eventually(
+        () =>
+          f.query<{ text: string }>(
+            `SELECT m.text FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id AND m.message_key='answer'
+           WHERE t.bot_id=$1 AND t.client_request_id=$2`,
+            [bot.id, `wakeup:${reminder!.id}`],
+          ),
+        (rows) => rows.length === 1,
+      );
+
+      expect(readResult(wake!.text)).toEqual(allowed);
+
       telegram.emit({ chat: 43, from: 43, text: message });
       expect(
         await eventually(
@@ -216,10 +242,23 @@ test.each(botTestDatabases)(
         isError: true,
         content: [{ type: "text", text: expect.stringContaining("unavailable in the current conversation") }],
       });
+
+      await f.gw.api.updateBot({
+        botId: bot.id,
+        configuration: { ...bot.configuration!, trustedRunPermissions: true },
+      });
+      telegram.emit({ chat: 43, from: 43, text: message });
+      expect(
+        await eventually(
+          async () => telegram.sent.length,
+          (count) => count === 4,
+        ),
+      ).toBe(4);
+      expect(readResult(String(telegram.sent[3]!["text"]))).toEqual(allowed);
     } finally {
       await f.close();
       await telegram.close();
     }
   },
-  30_000,
+  45_000,
 );

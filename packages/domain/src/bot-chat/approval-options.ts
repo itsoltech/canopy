@@ -45,3 +45,11 @@ export const BOT_THREAD_PERMISSION_OPTIONS = [
     description: "Thread tools run without asking or a sandbox, where the computer allows it.",
   },
 ];
+
+/** The audience and consequences of granting a bot's private-chat tools to outside requests. */
+export const BOT_TRUSTED_RUN_PERMISSIONS = {
+  label: "Use private chat permissions for outside requests",
+  description:
+    "Any participant in an allowed messenger conversation or any other bot can request actions on your projects and connected accounts.",
+  replies: "Replies can share private results with the original conversation or the requesting bot.",
+};

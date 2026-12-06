@@ -36,7 +36,7 @@ function captureTurns(sql: SqlClient.SqlClient, bot: string, reset: string) {
   return sql`INSERT INTO bot_history_reset_turns(reset_id,turn_id)
     SELECT ${reset},t.id FROM bot_turns t WHERE t.bot_id=${bot} AND t.conversation_id IS NULL
       AND t.slack_context_epoch IS NULL AND t.status IN ('completed','failed','interrupted')
-      AND (t.input<>'' OR t.checkpoint<>'[]' OR EXISTS (
+      AND (t.input<>'' OR coalesce(t.checkpoint->'messages',t.checkpoint)<>'[]' OR EXISTS (
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND m.message_key<>'reset-origin'))
       AND (t.reaction_input OR t.handoff_configuration IS NOT NULL OR ${sharedBotTurn(sql)}
         OR t.id=(SELECT history_generation FROM bots WHERE id=t.bot_id)

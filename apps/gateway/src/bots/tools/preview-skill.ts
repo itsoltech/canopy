@@ -41,7 +41,7 @@ export async function previewSkill(c: ToolContext) {
         Effect.gen(function* () {
           const store = yield* BotStore;
           yield* store.fenced(c.turn);
-          yield* requireOwnerBotTurn(sql, owner, c.turn, "Skill previews require a private owner message.");
+          yield* requireOwnerBotTurn(sql, owner, c.turn);
           const skill = yield* readBotSkill(sql, owner, c.turn.bot_id, name);
 
           const prompt = [

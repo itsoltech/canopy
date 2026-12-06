@@ -1,3 +1,4 @@
+import { watchReturnsAllowed } from "./watch-return-access.ts";
 import { rowLock } from "./storage.ts";
 import { DEFAULT_BUS_LIMITS, type AgentBusArgs, type AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
@@ -25,7 +26,9 @@ type Origin = Pick<
 
 /** A steer belongs to its running turn only once the worker confirms entry. A fallback owns its queued turn. */
 function latestDelegationOrigin(sql: SqlClient.SqlClient, source: CallSource) {
-  return sql<Origin>`SELECT bt.bot_id, bt.conversation_id, CAST(bt.slack_context_epoch AS TEXT) AS slack_context_epoch, bt.routine_id, bt.routine_title,
+  return sql<
+    Origin & { call_id: string }
+  >`SELECT w.call_id,bt.bot_id, bt.conversation_id, CAST(bt.slack_context_epoch AS TEXT) AS slack_context_epoch, bt.routine_id, bt.routine_title,
       max(w.hops) OVER () AS hops
     FROM bot_thread_watches w JOIN bot_tool_calls c ON c.id=w.call_id
     JOIN bot_turns bt ON bt.id=c.turn_id AND bt.bot_id=w.bot_id
@@ -91,6 +94,9 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
 
       if (!safe.length) return yield* Effect.fail(new Invalid("This turn has multiple message origins."));
     }
+
+    if (origin && !(yield* watchReturnsAllowed(sql, [origin.call_id])))
+      return yield* Effect.fail(new Invalid("This delegation no longer has a return route."));
 
     if (origin && origin.bot_id !== creator.bot_id)
       return yield* Effect.fail(new Invalid("This turn was delegated by a different bot."));
