@@ -1,31 +1,37 @@
-# Pokoje projektowe botów
+# Grupy botów
 
-Status (2026-12-06, kod źródłowy). W webie, Desktopie oraz natywnych aplikacjach iOS i Android lista **Bots** zawiera prywatne czaty oraz pokoje właściciela. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w pokoju. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Awatar autora jest wyśrodkowany względem dymka, a data wysłania znajduje się pod wiadomością. Podczas pracy na osi czatu widać aktywność poszczególnych botów. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
+Status (2026-12-06, kod źródłowy). W webie, Desktopie oraz natywnych aplikacjach iOS i Android lista **Bots** zawiera prywatne czaty i grupy botów właściciela. Grupa należy do właściciela i może łączyć boty o różnych przydziałach projektów, także boty bez dostępu do projektów. Na polecenie właściciela bot może utworzyć grupę z prywatnego czatu lub zaprosić nowych uczestników do trwającej rozmowy grupowej. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w grupie. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Awatar autora jest wyśrodkowany względem dymka, a data wysłania znajduje się pod wiadomością. Podczas pracy na osi czatu widać aktywność poszczególnych botów. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
 
-Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek pokoju pokazuje na środku maskotki uczestniczących botów, nazwę pokoju i listę uczestników. Przewijane wiadomości rozmywają się za nagłówkiem. Kliknięcie maskotek lub nazwy aktywnego pokoju otwiera **Edit room**, a link z nazwą projektu prowadzi do jego zakładki **Rooms**.
+Status (2026-12-06, kod źródłowy). W webie i Desktopie nagłówek grupy pokazuje na środku maskotki uczestniczących botów, nazwę grupy i listę uczestników. Przewijane wiadomości rozmywają się za nagłówkiem. Kliknięcie maskotek lub nazwy aktywnej grupy otwiera **Edit group**.
 
-## Pytanie do pokoju
+## Pytanie do grupy
 
-W panelu **Bots** otwórz **New chat → Create room**. Wybierz projekt, nadaj pokojowi nazwę i zaznacz boty z dostępem do projektu. Pokój mieści do 32 botów. Możesz wskazać domyślnego prowadzącego. Pokój można też założyć w zakładce **Rooms** wybranego projektu.
+W panelu **Bots** otwórz **New chat → Create group**. Nadaj grupie nazwę i wybierz od 1 do 32 botów. Możesz wskazać domyślnego prowadzącego.
 
-Po zapisaniu pokój pojawia się pod własną nazwą na tej samej liście co boty. Widać na niej awatary uczestników oraz podgląd ostatniej wiadomości. Wyszukiwanie obejmuje nazwę pokoju, nazwy botów i podgląd. Kliknięcie wiersza otwiera czat. Twoje wiadomości pojawiają się po prawej, a wypowiedzi botów po lewej z nazwą autora. Kolejność odpowiada kolejności publikacji, również gdy dwie dyskusje trwają równocześnie.
+Po zapisaniu grupa pojawia się pod własną nazwą na tej samej liście co boty. Widać na niej awatary uczestników oraz podgląd ostatniej wiadomości. Wyszukiwanie obejmuje nazwę grupy, nazwy botów i podgląd. Kliknięcie wiersza otwiera czat. Twoje wiadomości pojawiają się po prawej, a wypowiedzi botów po lewej z nazwą autora. Kolejność odpowiada kolejności publikacji, również gdy dwie dyskusje trwają równocześnie.
 
-Na telefonie wpisz wiadomość i dotknij przycisku wysyłania. W webie i Desktopie możesz też nacisnąć Enter. Wszystkie boty w pokoju dostaną to samo pytanie. Aby poprosić o odpowiedź konkretnego bota, wpisz `@` i wybierz uczestnika z listy. Możesz oznaczyć kilka botów w jednym wpisie. Na przykład w pokoju QA, Docs i Release pytanie z oznaczeniami `@QA` i `@Docs` uruchamia dwie odpowiedzi. Release nadal widzi wpis we wspólnej historii. Kolejną wiadomość adresujesz od nowa.
+Na telefonie wpisz wiadomość i dotknij przycisku wysyłania. W webie i Desktopie możesz też nacisnąć Enter. Wszystkie boty w grupie dostaną to samo pytanie. Aby poprosić o odpowiedź konkretnego bota, wpisz `@` i wybierz uczestnika z listy. Możesz oznaczyć kilka botów w jednym wpisie. Na przykład w grupie QA, Docs i Release pytanie z oznaczeniami `@QA` i `@Docs` uruchamia dwie odpowiedzi. Release nadal widzi wpis we wspólnej historii. Kolejną wiadomość adresujesz od nowa.
 
 **Reply** do zwykłego wpisu dodaje cytat. Na telefonie przytrzymaj wiadomość, aby otworzyć to działanie. Odbiorców wybierasz wzmiankami we własnej wiadomości. **Answer question** przy pytaniu konsultanta dostarcza odpowiedź do oczekującego zadania. Pod przyciskiem **Message options** możesz zmienić format, np. opublikować notatkę lub zamówić syntezę.
 
 | Format | Kto odpowiada |
 |---|---|
-| **Note** | Wpis trafia na oś pokoju. Nie wymaga wywołania modelu. |
+| **Note** | Wpis trafia na oś grupy. Nie wymaga wywołania modelu. |
 | **Group message** | Każdy z adresatów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać później. |
 | **Opinions and synthesis** | Po zebraniu opinii od maksymalnie czterech botów prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
 | **Shared task** | Prowadzący odpowiada sam lub zadaje pytania najwyżej dwóm różnym konsultantom z wybranej puli. Gateway zbiera odpowiedzi i przekazuje je prowadzącemu do syntezy. Konsultant może zadać właścicielowi pytanie. Odpowiedź na ten konkretny wpis wraca do oczekującej pracy. |
 
+## Polecenie utworzenia grupy lub zaproszenia bota
+
+W prywatnym czacie Canopy napisz np. „Utwórz grupę Przegląd z botami QA i Docs”. Bot może odszukać wskazanych uczestników i założyć grupę z takim składem. Przy polityce wymagającej zgody zobaczysz nazwę grupy i listę botów przed utworzeniem. Nowa rozmowa pojawia się na liście **Bots**. Prywatne wiadomości zostają w dotychczasowym czacie.
+
+W działającej grupie napisz np. „Dodaj QA i Docs do grupy”. Zaproszenie może wykonać bot odpowiadający na Twoją wiadomość. Podaj dokładne nazwy lub identyfikatory botów. Przy niejednoznacznej nazwie użyj identyfikatora. Jeśli zaproponowany skład wymaga potwierdzenia, wybierz **Answer question** przy propozycji i odpowiedz „tak” lub „yes”. Zmiana składu zatrzymuje bieżące odpowiedzi. W rozmowie pojawi się informacja o dodanych botach. Od tego miejsca grupa może otrzymywać kolejne wiadomości, a wcześniejszą historię nadal widzi właściciel.
+
 ## Kiedy boty pracują
 
-Przy awatarze i nazwie bota widać jego bieżącą czynność. Dwa boty mogą pracować równocześnie. Na przykład przy QA pojawia się **Reading the room…**, gdy odczyta historię lub materiał, a przy Docs **Typing…**, gdy zacznie pisać odpowiedź. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika dymek pracy jej autora. Gdy wszyscy odpowiedzą, na osi zostają pytanie i odpowiedzi.
+Przy awatarze i nazwie bota widać jego bieżącą czynność. Dwa boty mogą pracować równocześnie. Na przykład przy QA pojawia się **Reading messages…** przy odczycie historii lub materiału, a przy Docs **Typing…**, gdy zacznie pisać odpowiedź. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika dymek pracy jej autora. Gdy wszyscy odpowiedzą, na osi zostają pytanie i odpowiedzi.
 
-Otwarty pokój pobiera lekką aktualizację stanu aktywnych zleceń. Gateway przesyła identyfikator zlecenia i nazwany stan. Starszy gateway nadal udostępnia ogólny stan pracy przez zwykły odczyt pokoju.
+Otwarta grupa pobiera lekką aktualizację stanu aktywnych zleceń. Gateway przesyła identyfikator zlecenia i nazwany stan. Starszy gateway nadal udostępnia ogólny stan pracy przez zwykły odczyt grupy.
 
 ## Termin, zatrzymanie i ponowienie
 
@@ -35,8 +41,8 @@ Gateway zapisuje pytanie i dostawy w jednej transakcji. Powtórzenie tego samego
 
 ## Kontekst i udostępnianie
 
-Worker oddziela sesje członka pokoju od jego prywatnego czatu i innych pokoi. Przy wznowieniu sprawdza poprzedni zakres historii, a po utracie sesji odtwarza widoczne wpisy. Zmiana składu lub reset zamyka epokę. Nowy skład zaczyna z pustą historią wykonawczą. Właściciel może odczytać wcześniejsze wpisy. Archiwizacja zamyka pokój dla kolejnych zleceń.
+Worker oddziela sesje członka grupy od jego prywatnego czatu i innych grup. Przy wznowieniu sprawdza poprzedni zakres historii, a po utracie sesji odtwarza widoczne wpisy. Zmiana składu lub reset zamyka epokę. Nowy skład zaczyna z pustą historią wykonawczą. Właściciel może odczytać wcześniejsze wpisy. Archiwizacja zamyka grupę dla kolejnych zleceń.
 
-Aby bot mógł zajrzeć do projektu, właściciel wybiera katalog roboczy przy wysłaniu pytania. Bot może wtedy zlecić jeden wątek tylko do odczytu dla pierwotnego pytania właściciela. Po zakończeniu do pokoju trafiają identyfikatory wątku i tury oraz stan wykonania. **Stan „completed” oznacza zakończenie tury.** Wnioski i wyniki poleceń właściciel może sprawdzić w wątku. Osobny wybór pliku lub pól potwierdzenia określa materiał udostępniony całej grupie. [Materiały pokoju](bots.md#materiały-pokoju)
+Aby bot mógł zajrzeć do projektu, właściciel wybiera katalog roboczy przy wysłaniu pytania. Bot z dostępem do projektu tego katalogu może zlecić wątek tylko do odczytu dla pierwotnego pytania właściciela. Pozostałe boty nadal mogą odpowiadać w grupie. Po zakończeniu do grupy trafiają identyfikatory wątku i tury oraz stan wykonania. **Stan „completed” oznacza zakończenie tury.** Wnioski i wyniki poleceń właściciel może sprawdzić w wątku. Osobny wybór pliku lub pól potwierdzenia określa materiał udostępniony całej grupie. [Materiały grupy](bots.md#materiały-grupy)
 
-Kontrolę kompletności ustawia się dla projektu. Pokój może odziedziczyć politykę albo zawęzić jej zakres. Kontrola jednej opinii lub syntezy korzysta z osobnego limitu reakcji i nie uruchamia panelu ponownie. [Kontrola zakończenia](finish-check.md)
+Właściciel ustawia kontrolę kompletności oddzielnie dla każdej grupy. Nowe grupy zaczynają z wyłączoną kontrolą. Istniejące zachowują tryb obowiązujący przed migracją. Kontrola jednej opinii lub syntezy korzysta z osobnego limitu reakcji i nie uruchamia panelu ponownie. [Kontrola zakończenia](finish-check.md)

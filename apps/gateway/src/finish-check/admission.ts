@@ -24,7 +24,7 @@ export function enqueueFinishCheck(sql: SqlClient.SqlClient, key: FinishKey) {
       const scope = key.kind === "thread" ? "project" : key.kind;
 
       const configured = yield* sql`SELECT 1 FROM finish_policies WHERE owner_user_id=${key.owner}
-      AND (kind=${scope} AND scope_id=${key.scopeId} OR kind='project' AND scope_id=${key.projectId ?? null})
+      AND kind=${scope} AND scope_id=${key.scopeId}
       AND mode NOT IN ('off','inherit') LIMIT 1`;
 
       if (!configured.length) return false;
@@ -45,7 +45,7 @@ export function enqueueFinishCheck(sql: SqlClient.SqlClient, key: FinishKey) {
           AND u.rewind_id IS NULL AND u.author_user_id=${key.owner} AND u.goal_id IS NULL`,
         room: sql`SELECT j.created_at FROM bot_room_jobs j JOIN bot_rooms r ON r.id=j.room_id
         WHERE j.id=${key.sourceId} AND j.bot_id=${key.actorId} AND r.id=${key.scopeId} AND r.owner_user_id=${key.owner}
-          AND j.role<>'consult' AND j.epoch=r.epoch AND r.project_id=${key.projectId ?? null} AND j.status='running'`,
+          AND j.role<>'consult' AND j.epoch=r.epoch AND ${key.projectId ?? null} IS NULL AND j.status='running'`,
         bot: sql`SELECT t.created_at,m.text AS request,(SELECT a.text FROM bot_messages a WHERE a.turn_id=t.id AND a.message_key='answer') AS answer,
         (EXISTS(SELECT 1 FROM bot_tool_calls k WHERE k.turn_id=t.id) OR EXISTS(SELECT 1 FROM bot_messages steer
          WHERE steer.turn_id=t.id AND steer.message_key LIKE 'steer:%')) AS has_activity FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id JOIN bots b ON b.id=t.bot_id
@@ -74,8 +74,6 @@ export function enqueueFinishCheck(sql: SqlClient.SqlClient, key: FinishKey) {
         return false;
       const now = Date.now();
       const day = Math.floor(now / 86_400_000) * 86_400_000;
-      const budgetKind = key.projectId ? "project" : "bot";
-      const budgetId = key.projectId ?? key.scopeId;
       yield* sql`DELETE FROM finish_budget_reservations WHERE owner_user_id=${key.owner} AND day_ms<${day - 86_400_000}`;
 
       const [result] = yield* sql<{
@@ -84,7 +82,7 @@ export function enqueueFinishCheck(sql: SqlClient.SqlClient, key: FinishKey) {
       SELECT ${Bun.randomUUIDv7()},${key.owner},${key.kind},${key.scopeId},${key.actorId},${key.sourceId},
         ${key.projectId ?? null},${policy.effectiveMode},${policy.changedMs},'queued',${now},${now + 30_000}
       FROM (SELECT count(*) AS checks,coalesce(sum(tokens),0) AS spent FROM finish_budget_reservations
-        WHERE owner_user_id=${key.owner} AND scope_kind=${budgetKind} AND scope_id=${budgetId} AND day_ms=${day}) totals WHERE checks<${dailyChecks} AND spent+${finishReservation}<=${dailyTokens}
+        WHERE owner_user_id=${key.owner} AND scope_kind=${scope} AND scope_id=${key.scopeId} AND day_ms=${day}) totals WHERE checks<${dailyChecks} AND spent+${finishReservation}<=${dailyTokens}
       ON CONFLICT(owner_user_id,kind,source_id,actor_id) DO NOTHING RETURNING id`;
 
       if (!result) return false;
@@ -106,7 +104,7 @@ export function enqueueFinishCheck(sql: SqlClient.SqlClient, key: FinishKey) {
       }
 
       yield* sql`INSERT INTO finish_budget_reservations(id,owner_user_id,scope_kind,scope_id,day_ms,tokens)
-      VALUES(${result.id},${key.owner},${budgetKind},${budgetId},${day},${finishReservation})`;
+      VALUES(${result.id},${key.owner},${scope},${key.scopeId},${day},${finishReservation})`;
 
       return policy.effectiveMode !== "shadow";
     }),

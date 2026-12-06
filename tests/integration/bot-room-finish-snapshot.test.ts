@@ -15,14 +15,8 @@ for (const timing of ["before", "after", "stopped"]) {
     try {
       const qa = await member(gw, "QA");
       const lead = await member(gw, "Lead");
-      const projectId = (await gw.api.createProject({ name: "Verification" })).project!.id;
-      await gw.api.updateBotFinishPolicy({
-        scope: { target: { case: "projectId", value: projectId } },
-        mode: "correct",
-      });
 
       const { room } = await gw.api.createBotRoom({
-        projectId,
         name: "Review",
         memberBotIds: [qa, lead],
         leadBotId: lead,
@@ -30,6 +24,10 @@ for (const timing of ["before", "after", "stopped"]) {
       });
 
       const target = { roomId: room!.id, expectedEpoch: room!.epoch };
+      await gw.api.updateBotFinishPolicy({
+        scope: { target: { case: "roomId", value: target.roomId } },
+        mode: "correct",
+      });
       const report = "The login test passed and the schema test failed.";
       const request = "Report both results.\n\n" + report;
       const original = "Login passed.";

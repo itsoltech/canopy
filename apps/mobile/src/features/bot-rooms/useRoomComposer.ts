@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { ui } from "@canopy/contracts";
+import { roomWorkspaceOptions } from "@canopy/client-state/room-composer";
 import { useOverview } from "../../state/overview";
+import type { ui } from "@canopy/contracts";
 import { useAppearance } from "../../state/appearance";
 import { emptyValue } from "../composer/message-value";
 import { useUpdateBlocker } from "../updates/useUpdateBlocker";
@@ -19,21 +20,6 @@ export interface RoomComposerProps {
   onSent: (view: ui.BotRoomView) => void;
 }
 
-function useRoomWritingAccess(projectId: string) {
-  const { botsEnabled, threadsEnabled, modulesReady } = useAppearance();
-  const { projects } = useOverview();
-  const project = projects.find((item) => item.id === projectId);
-
-  const readOnly =
-    !threadsEnabled || !botsEnabled
-      ? "Enable Bots and Threads to post in this room."
-      : project?.archivedAt
-        ? "This project is archived."
-        : "";
-
-  return { readOnly, modulesReady };
-}
-
 export function useRoomComposer({
   room,
   quote,
@@ -44,9 +30,6 @@ export function useRoomComposer({
   onSent,
 }: RoomComposerProps) {
   const editor = useRoomEditor();
-  const { readOnly, modulesReady } = useRoomWritingAccess(room.projectId);
-  const materialsWritable = modulesReady && !readOnly;
-  const delivery = useRoomDelivery(room, materialsWritable, resolveEntry, onSent);
   const [options, setOptions] = useState(() => defaultRoomOptions(room));
   const [opened, setOpened] = useState(false);
   const [incomplete, setIncomplete] = useState(false);
@@ -58,6 +41,8 @@ export function useRoomComposer({
   const { excerpt } = quotation;
   const draft = { value: editor.value, options, quote, excerpt };
   const { answer, request, ready, issue } = prepareRoomMessage(room, draft, answerAvailable);
+  const accessOptions = useRoomAccess(room, request.workspaceId);
+  const delivery = useRoomDelivery(room, accessOptions.writable, resolveEntry, onSent);
   const access = delivery.available;
   const choosing = !answer && options.mode === "opinions" && !!editor.trigger;
 
@@ -66,6 +51,7 @@ export function useRoomComposer({
     epoch === room.epoch &&
     !quotation.issue &&
     !review &&
+    !accessOptions.issue &&
     !choosing &&
     ready &&
     (answer || !incomplete) &&
@@ -148,9 +134,10 @@ export function useRoomComposer({
     refreshExcerpt: quotation.refresh,
     quoteIssue: quotation.issue,
     change: (patch: Partial<RoomMessageOptions>) => setOptions((previous) => ({ ...previous, ...patch })),
-    issue: modulesReady && readOnly ? readOnly : quotation.issue || issue,
+    workspaces: accessOptions.workspaces,
+    issue: accessOptions.issue || quotation.issue || issue,
     access,
-    materialsWritable,
+    materialsWritable: accessOptions.writable,
     choosing,
     valid,
     send,
@@ -163,6 +150,22 @@ export function useRoomComposer({
       !incomplete &&
       (!delivery.failed?.draft.quote || !!onRestoreQuote),
   };
+}
+
+function useRoomAccess(room: ui.BotRoom, workspaceId: string | undefined) {
+  const { botsEnabled, threadsEnabled, modulesReady } = useAppearance();
+  const { projects } = useOverview();
+  const workspaces = threadsEnabled ? roomWorkspaceOptions(room, projects) : [];
+  const writable = modulesReady && botsEnabled;
+
+  const issue =
+    modulesReady && !botsEnabled
+      ? "Enable Bots in Settings to post in this group."
+      : workspaceId && !workspaces.some((w) => w.value === workspaceId)
+        ? "This workspace is unavailable. Change the workspace in message options."
+        : "";
+
+  return { workspaces, writable, issue };
 }
 
 function useQuoteFocus(editor: ReturnType<typeof useRoomEditor>, id: string | undefined) {

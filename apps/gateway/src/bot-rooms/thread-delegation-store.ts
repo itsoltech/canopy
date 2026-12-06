@@ -1,5 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { projectInBotScope, storedBotProjectIds } from "../bots/project-scope.ts";
+import { botThreadConnection } from "../store/module-access.ts";
 import { botConfiguration } from "../bots/store-views.ts";
 import { jsonRows } from "../bots/storage.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
@@ -7,6 +9,24 @@ import { GatewayStore } from "../store/store.ts";
 import type { BotRow } from "../bots/types.ts";
 import { invalid, jobById, jobScope, roomJobAuthority, transaction, type RoomSql } from "./access.ts";
 import { addEntry, closeCollection, maybeClose } from "./discussion.ts";
+
+/** Workspace access belongs to the individual bot performing the owner's assignment. */
+export function roomWorkspaceGrant(sql: RoomSql, owner: string, bot: string, workspace: string | null) {
+  return Effect.gen(function* () {
+    if (!workspace) return;
+
+    const [row] = yield* sql<Pick<BotRow, "configuration"> & { project_id: string }>`
+      SELECT b.configuration,w.project_id FROM project_workspaces w JOIN projects p ON p.id=w.project_id
+      JOIN bots b ON b.id=${bot} AND b.owner_user_id=p.owner_user_id
+      WHERE w.id=${workspace} AND w.archived_at IS NULL AND p.owner_user_id=${owner}
+        AND p.kind='project' AND NOT p.config_deleted AND p.archived_at IS NULL AND ${botThreadConnection(sql, owner)}
+        AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL`.pipe(jsonRows(sql, "configuration"));
+
+    if (!row || !projectInBotScope(storedBotProjectIds(row.configuration), row.project_id)) return;
+
+    return { workspaceId: workspace, projectId: row.project_id, configuration: botConfiguration(row) };
+  });
+}
 
 export function roomWorkspaceTask(owner: string, jobId: string, now: number) {
   return transaction((sql) =>
@@ -16,23 +36,20 @@ export function roomWorkspaceTask(owner: string, jobId: string, now: number) {
       if (d.status !== "collecting" || d.deadline_ms <= now || j.role === "synthesis")
         return yield* invalid("Workspace delegation is closed for this discussion.");
 
-      const [row] = yield* sql<Pick<BotRow, "configuration"> & { text: string; workspace_id: string }>`
-      SELECT b.configuration, e.text, w.id AS workspace_id FROM bot_room_entries e
-      JOIN project_workspaces w ON w.project_id=${r.project_id} AND w.archived_at IS NULL
-      JOIN bots b ON b.id=${j.bot_id} AND b.owner_user_id=${owner}
-      WHERE e.id=${d.id} AND e.room_id=${r.id} AND e.epoch=${r.epoch} AND e.author_bot_id IS NULL
-      AND w.id=${d.workspace_id}`.pipe(jsonRows(sql, "configuration"));
+      const grant = yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id);
 
-      if (!row) return yield* invalid("The owner has not shared a workspace for this assignment.");
+      const [row] = yield* sql<{ text: string }>`SELECT text FROM bot_room_entries
+        WHERE id=${d.id} AND room_id=${r.id} AND epoch=${r.epoch} AND author_bot_id IS NULL`;
+
+      if (!grant || !row) return yield* invalid("The selected workspace is unavailable to this bot.");
 
       return {
+        ...grant,
         question: row.text,
-        workspaceId: row.workspace_id,
-        projectId: r.project_id,
         botId: j.bot_id,
-        audience: `room:${r.id}:${r.epoch}`,
+        // Branches inherit this audience. Each delegation can have a different bot and project.
+        audience: `room:${r.id}:${r.epoch}:${j.id}`,
         discussionId: d.id,
-        configuration: botConfiguration(row),
       };
     }),
   );
@@ -65,7 +82,7 @@ export function attachWorkspaceTask(
     const sql = yield* SqlClient.SqlClient;
 
     const note =
-      "Workspace request shared by the room owner. Only the execution status is reported automatically to the room.";
+      "Workspace request shared by the group owner. Only the execution status is reported automatically to the group.";
 
     const turn = yield* GatewayStore.use((s) =>
       s.enqueueTurn({
@@ -93,13 +110,17 @@ function currentDelegation(sql: RoomSql, owner: string, jobId: string) {
     const j = yield* jobById(sql, owner, jobId);
     const { r, d } = yield* jobScope(sql, owner, j);
 
-    if (["cancelled", "failed", "expired"].includes(j.status)) return yield* invalid("The room assignment ended.");
+    if (["cancelled", "failed", "expired"].includes(j.status)) return yield* invalid("The group assignment ended.");
+
+    const grant = yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id);
+
+    if (!grant) return yield* invalid("The shared workspace is unavailable.");
 
     const [workspace] = yield* sql`SELECT 1 FROM project_workspaces w JOIN threads t
       ON t.workspace_id=w.id AND t.worker_id=w.worker_id AND t.project_id=w.project_id
       JOIN bot_room_thread_delegations k ON k.thread_id=t.id AND k.job_id=${jobId}
-      WHERE w.id=${d.workspace_id} AND t.owner_user_id=${owner} AND w.project_id=${r.project_id}
-      AND t.cwd=w.root_path AND t.deleted_at IS NULL AND t.archived_at IS NULL AND w.archived_at IS NULL`;
+      WHERE w.id=${d.workspace_id} AND t.owner_user_id=${owner} AND w.project_id=${grant.projectId}
+      AND t.cwd=w.root_path AND t.deleted_at IS NULL AND t.archived_at IS NULL AND t.moved_to IS NULL`;
 
     if (!workspace) return yield* invalid("The shared workspace is unavailable.");
 

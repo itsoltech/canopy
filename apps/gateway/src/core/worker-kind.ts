@@ -2,7 +2,8 @@ import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
 import {
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   BOT_OPERATION_RECOVERY_CAPABILITY,
-  BOT_PROJECT_ROOMS_CAPABILITY,
+  BOT_ROOMS_CAPABILITY,
+  BOT_ROOM_MEMBERS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { withoutOperationHistory } from "@canopy/domain/bot-operation-history";
 import type { Command } from "@canopy/contracts";
@@ -57,7 +58,14 @@ function botCommandSupported(command: Command, capabilities: readonly string[]):
   if (command.kind.case !== "runBotTurn") return true;
   const input = command.kind.value;
 
-  if (input.room && !capabilities.includes(BOT_PROJECT_ROOMS_CAPABILITY)) return false;
+  if (input.room && !capabilities.includes(BOT_ROOMS_CAPABILITY)) return false;
+
+  if (
+    input.room &&
+    input.tools.some((tool) => tool.name === "add_group_members") &&
+    !capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY)
+  )
+    return false;
 
   if (!capabilities.includes("bot_harness_v1")) return false;
 

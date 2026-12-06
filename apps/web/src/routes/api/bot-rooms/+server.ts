@@ -7,7 +7,7 @@ export const GET: RequestHandler = rpcRoute({
   noStore: true,
   call: (domains, { url }) =>
     domains.bots.listBotRooms({
-      projectId: url.searchParams.get("projectId") ?? "",
+      projectId: url.searchParams.get("projectId") ?? undefined,
       includeArchived: ["1", "true"].includes(url.searchParams.get("includeArchived") ?? ""),
     }),
 });

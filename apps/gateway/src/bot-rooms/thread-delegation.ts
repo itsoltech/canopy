@@ -13,7 +13,7 @@ export async function delegateRoomThread(
   _callId: string,
   args: JsonObject,
 ): Promise<JsonValue> {
-  if (Object.keys(args).length) throw new InvalidError("Workspace and question are set by the room owner.");
+  if (Object.keys(args).length) throw new InvalidError("Workspace and question are set by the group owner.");
 
   const {
     actions,
@@ -28,7 +28,7 @@ export async function delegateRoomThread(
     throw new InvalidError("The bot's provider cannot run a read-only workspace thread.");
 
   const request = create(ui.CreateThreadRequestSchema, {
-    title: "Room workspace request",
+    title: "Group workspace request",
     projectId: grant.projectId,
     workspaceId: grant.workspaceId,
     provider: config.provider,
@@ -49,12 +49,13 @@ export async function delegateRoomThread(
 
       if (
         current.workspaceId !== grant.workspaceId ||
+        current.projectId !== grant.projectId ||
         current.audience !== grant.audience ||
         current.configuration.provider !== config.provider ||
         current.configuration.providerInstance !== config.providerInstance ||
         current.configuration.model !== config.model
       )
-        throw new InvalidError("The room assignment has changed.");
+        throw new InvalidError("The group assignment has changed.");
 
       return replay();
     },

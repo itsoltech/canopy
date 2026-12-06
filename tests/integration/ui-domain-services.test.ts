@@ -228,8 +228,8 @@ describe("domain UI services on the process and Network access listeners", () =>
             yield* sql`INSERT INTO bots (id,owner_user_id,client_request_id,configuration,provider,provider_instance)
               VALUES (${privateBot},${otherOwner},'private-bot','{"name":"Private"}','codex','codex'),
                 (${member},${gw.userId},'room-member','{"name":"Member"}','codex','codex')`;
-            yield* sql`INSERT INTO bot_rooms (id,owner_user_id,project_id,name) VALUES
-              (${otherRoom},${otherOwner},${otherProject},'Private room')`;
+            yield* sql`INSERT INTO bot_rooms (id,owner_user_id,name) VALUES
+              (${otherRoom},${otherOwner},'Private room')`;
           }),
         ),
       ),
@@ -237,7 +237,6 @@ describe("domain UI services on the process and Network access listeners", () =>
     const api = processDomains(gw.grpcUrl, SERVICE_TOKEN).bots;
 
     const mine = await api.createBotRoom({
-      projectId,
       name: "Mine",
       memberBotIds: [member],
       clientRequestId: randomUUID(),
@@ -248,12 +247,12 @@ describe("domain UI services on the process and Network access listeners", () =>
     const scope = { target: { case: "roomId", value: roomId } } as const;
     const foreignScope = { target: { case: "roomId", value: otherRoom } } as const;
 
-    expect((await api.listBotRooms({ projectId })).rooms.map((room) => room.id)).toEqual([roomId]);
+    expect((await api.listBotRooms({ projectId })).rooms).toEqual([]);
     expect(await api.updateBotFinishPolicy({ scope: project, mode: "findings" })).toMatchObject({
       effectiveMode: "findings",
     });
-    expect(await api.getBotFinishPolicy({ scope })).toMatchObject({ mode: "inherit", effectiveMode: "findings" });
-    expect(await api.updateBotFinishPolicy({ scope, mode: "off" })).toMatchObject({ effectiveMode: "off" });
+    expect(await api.getBotFinishPolicy({ scope })).toMatchObject({ mode: "off", effectiveMode: "off" });
+    expect(await api.updateBotFinishPolicy({ scope, mode: "correct" })).toMatchObject({ effectiveMode: "correct" });
 
     const post = { roomId, expectedEpoch: 1, mode: "note", text: "Owner note", clientRequestId: randomUUID() };
     await api.postBotRoomMessage(post);
@@ -278,7 +277,7 @@ describe("domain UI services on the process and Network access listeners", () =>
       lastMessage: { text: "Owner note", authorBotId: "", createdAt: replay.entries[0]!.createdAt },
     });
     await gw.api.archiveProject({ projectId: secondProject });
-    expect((await api.listBotRooms({})).rooms.map((r) => r.id)).toEqual([roomId]);
+    expect((await api.listBotRooms({})).rooms.map((r) => r.id)).toEqual([second.room!.id, roomId]);
 
     const unauthorizedMembers = { name: "Restricted", memberBotIds: [privateBot] };
 
@@ -289,6 +288,7 @@ describe("domain UI services on the process and Network access listeners", () =>
       Code.InvalidArgument,
     );
     expect((await api.getBotRoom({ roomId })).room).toMatchObject({
+      projectId: "",
       name: "Mine",
       epoch: 1,
       members: [{ botId: member }],
@@ -318,9 +318,9 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(await codeOf(processDomains(gw.grpcUrl).bots.getBotRoom({ roomId }))).toBe(Code.Unauthenticated);
 
     await api.controlBotRoom({ action: "reset", roomId, expectedEpoch: 1, clientRequestId: randomUUID() });
-    expect((await api.listBotRooms({})).rooms[0]!.lastMessage).toBeUndefined();
+    expect((await api.listBotRooms({})).rooms.find((r) => r.id === roomId)!.lastMessage).toBeUndefined();
     await api.controlBotRoom({ action: "archive", roomId, expectedEpoch: 2, clientRequestId: randomUUID() });
-    expect((await api.listBotRooms({})).rooms).toEqual([]);
+    expect((await api.listBotRooms({})).rooms.map((r) => r.id)).toEqual([second.room!.id]);
   });
 
   test("the process listener refuses every domain service without the service token", async () => {

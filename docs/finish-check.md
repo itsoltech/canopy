@@ -1,10 +1,10 @@
 # Kontrola zakończenia zlecenia
 
-Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli dla projektu, pokoju oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
+Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli oddzielnie dla projektu, grupy oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
 
 ## Polityka właściciela
 
-Polityka projektu jest dostępna w jego zakładce **Threads**, a polityka prywatnego bota w szczegółach rozmowy. Kontrola jest domyślnie wyłączona. Okno pierwszego włączenia dla projektu lub bota podpowiada **Correct the reply**. Pokój dziedziczy politykę projektu i może ją ograniczyć. Pierwotna odpowiedź jest widoczna podczas oceny.
+Polityka projektu jest dostępna w jego zakładce **Threads**, a polityka prywatnego bota w szczegółach rozmowy. Kontrola jest domyślnie wyłączona. Okno pierwszego włączenia dla projektu lub bota podpowiada **Correct the reply**. Właściciel ustawia politykę grupy w jej szczegółach. Pierwotna odpowiedź jest widoczna podczas oceny.
 
 | Ustawienie | Co zobaczy właściciel |
 |---|---|
@@ -30,9 +30,9 @@ Gateway wiąże rodzaj sprawdzenia z poleceniem właściciela. Worker sprawdza p
 
 ## Dowody i dostawa
 
-Gateway buduje pakiet z prośby, końcowej odpowiedzi i widocznych dowodów. W pokoju każda opinia dotyczy stanu w chwili pytania. Synteza dotyczy dokładnie wersji utrwalonych przy zamknięciu zbierania. Relację innego bota można przypisać jej autorowi. Wynik polecenia lub dostawy wymaga odpowiedniego zapisu.
+Gateway buduje pakiet z prośby, końcowej odpowiedzi i widocznych dowodów. W grupie każda opinia dotyczy stanu w chwili pytania. Synteza dotyczy dokładnie wersji utrwalonych przy zamknięciu zbierania. Relację innego bota można przypisać jej autorowi. Wynik polecenia lub dostawy wymaga odpowiedniego zapisu.
 
-Worker wykonuje ocenę na instancji uprawnionej do przetworzenia danej rozmowy. Samodzielna ocena odbywa się bez narzędzi i ma termin 30 sekund łącznie z oczekiwaniem. Limit przyjmowania to 100 ocen i budżet 500 000 tokenów na dobę UTC dla projektu lub oddzielnego prywatnego bota. Przy przyjęciu oceny gateway rezerwuje 8 000 tokenów. Po otrzymaniu danych od dostawcy rozlicza faktyczne zużycie. Reset rozmowy zachowuje rezerwację w dziennym budżecie. Gateway sprawdza dowody i aktualność polityki przed dostawą i zastosowaniem wyniku. Niepełny materiał, niewłaściwe ID, błąd lub przekroczony termin mogą zakończyć ocenę bez reakcji. Po włączeniu końcowego Advisora jego konsultacja i osobna ocena kompletności mogą wymagać dwóch wywołań modelu. Automatyczna kontynuacja Advisora i reakcja kontroli wątku dzielą jeden trwały limit.
+Worker wykonuje ocenę na instancji uprawnionej do przetworzenia danej rozmowy. Samodzielna ocena odbywa się bez narzędzi i ma termin 30 sekund łącznie z oczekiwaniem. Limit przyjmowania to 100 ocen i budżet 500 000 tokenów na dobę UTC oddzielnie dla każdego projektu, grupy lub prywatnego bota. Przy przyjęciu oceny gateway rezerwuje 8 000 tokenów. Po otrzymaniu danych od dostawcy rozlicza faktyczne zużycie. Reset rozmowy zachowuje rezerwację w dziennym budżecie. Gateway sprawdza dowody i aktualność polityki przed dostawą i zastosowaniem wyniku. Niepełny materiał, niewłaściwe ID, błąd lub przekroczony termin mogą zakończyć ocenę bez reakcji. Po włączeniu końcowego Advisora jego konsultacja i osobna ocena kompletności mogą wymagać dwóch wywołań modelu. Automatyczna kontynuacja Advisora i reakcja kontroli wątku dzielą jeden trwały limit.
 
 ## Pomiar jakości
 

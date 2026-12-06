@@ -6,7 +6,7 @@ export const roomDelegationTool: ToolSpec = {
   source: "platform",
   name: "delegate_room_thread",
   description:
-    "Start one read-only thread for the owner's original question in the workspace they selected. The room receives its execution status. The owner can inspect and share findings from the thread.",
+    "Start one read-only thread for the owner's original question in the workspace they selected. The group receives its execution status. The owner can inspect and share findings from the thread.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
   readOnly: false,
 };

@@ -10,12 +10,13 @@ const roomTools = new Set([
   "consult_room_bots",
   "read_room_material",
   "ask_room_owner",
+  "add_group_members",
   "delegate_room_thread",
 ]);
 
 /** The gateway closes collection at its stored deadline (up to 24h) and can interrupt sooner on Stop. */
 export function roomQuestionTimeout(input: RunBotTurn) {
-  return input.room && input.tools.some((tool) => tool.name === "ask_room_owner")
+  return input.room && input.tools.some((tool) => tool.name === "ask_room_owner" || tool.name === "add_group_members")
     ? 24 * 60 * 60_000 + 60_000
     : undefined;
 }
@@ -27,7 +28,8 @@ export function validateRoomTurn(input: RunBotTurn) {
   if (!room) return;
 
   if (
-    ![room.roomId, room.projectId, room.membershipId, room.discussionId].every((id) => uuid(id)) ||
+    ![room.roomId, room.membershipId, room.discussionId].every((id) => uuid(id)) ||
+    (room.projectId && !uuid(room.projectId)) ||
     room.workId !== input.turnId ||
     room.epoch < 1 ||
     room.throughSeq < 1n ||
@@ -40,7 +42,7 @@ export function validateRoomTurn(input: RunBotTurn) {
     input.historyAttachments.length ||
     input.tools.some((t) => !roomTools.has(t.name) || t.accountId || t.remoteName)
   )
-    throw new Error("Invalid project room turn");
+    throw new Error("Invalid room turn");
 }
 
 /** The saved prefix stops at the admitted question. The native answer can appear later in the room. */

@@ -6,7 +6,9 @@ import { BOT_READ_ATTACHMENT_TOOL, DEFAULT_BUS_LIMITS, type JsonObject, type Jso
 import { botThreadConnectionEnabled } from "../store/module-access.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import { threadToolNames } from "./thread-tools.ts";
-import { Predicate } from "effect";
+import { Effect, Predicate } from "effect";
+import { SqlClient } from "effect/sql";
+import { isSqlite } from "./storage.ts";
 import type { BotTurn, ToolSpec } from "./types.ts";
 import type { bots } from "@canopy/contracts";
 import { BOT_FILE_TOOLS } from "./file-tools.ts";
@@ -94,7 +96,10 @@ export async function currentBotTools(
 ): Promise<ToolSpec[]> {
   if (turn.handoff_configuration || turn.reaction_input) return [];
 
-  const threadConnection = await runDatabase(options.runtime, botThreadConnectionEnabled(options.userId));
+  const [threadConnection, groupsAvailable] = await runDatabase(
+    options.runtime,
+    Effect.all([botThreadConnectionEnabled(options.userId), SqlClient.SqlClient.pipe(Effect.map(isSqlite))]),
+  );
 
   const catalog = threadConnection ? PLATFORM_TOOLS : BOT_ONLY_TOOLS;
 
@@ -108,6 +113,7 @@ export async function currentBotTools(
       (config.files !== false || tool.name !== BOT_READ_ATTACHMENT_TOOL) &&
       skillToolAvailable(tool.name, memory.skillAccess) &&
       (!ownerInputTools.has(tool.name) || memory.ownerInput) &&
+      (tool.name !== "create_bot_group" || (groupsAvailable && memory.ownerInput)) &&
       (!accountPreferenceNames.has(tool.name) || !turn.routine_id) &&
       (config.files !== false || (tool.name !== PLUGIN_PROPOSAL_TOOL && !BOT_FILE_TOOLS.includes(tool.name))) &&
       (config.webAccess !== false || tool.name !== "get_canopy_release_versions") &&

@@ -1,4 +1,6 @@
 import type { SqlClient, Statement } from "effect/sql";
+import { botThreadConnection } from "../store/module-access.ts";
+import { textSet } from "../bots/storage.ts";
 import { availableConnector } from "../github/installed-repositories.ts";
 import { linkedMessengerActive } from "../messengers/linked-account.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
@@ -7,8 +9,15 @@ export interface RoomAudience {
   owner: string;
   room: string;
   epoch: number;
-  project: string;
+  projects: readonly string[] | undefined;
   files: boolean;
+}
+
+/** Project-bound sources must still be visible to everyone who can receive the material or a derived report. */
+export function roomProjectGrant(sql: SqlClient.SqlClient, target: RoomAudience, project: Statement.Fragment) {
+  return sql`EXISTS (SELECT 1 FROM projects p WHERE p.id=${project} AND p.owner_user_id=${target.owner}
+    AND p.kind='project' AND NOT p.config_deleted AND p.archived_at IS NULL AND ${botThreadConnection(sql, target.owner)}
+    AND ${target.projects ? sql`p.id IN (${textSet(sql, target.projects)})` : sql`true`})`;
 }
 
 /** A grant to one bot never admits a connector artifact for other members. */
@@ -57,8 +66,8 @@ export function roomReceiptAudience(sql: SqlClient.SqlClient, target: RoomAudien
     AND (coalesce(c.tool->>'name','') NOT IN ('post_slack_message','post_telegram_message','post_discord_message')
       OR ${roomChannelGrant(sql, target, sql`c.arguments->>'account_id'`, sql`c.arguments->>'channel'`, false)})
     AND (coalesce(c.tool->>'name','') NOT IN ('send_attachment','read_attachment') OR ${target.files})
-    AND (c.tool->>'name' IS NOT 'start_thread' OR c.arguments->>'project_id'=${target.project}
-      OR EXISTS(SELECT 1 FROM bot_thread_watches w JOIN threads th ON th.id=w.target_thread_id WHERE w.call_id=c.id AND th.project_id=${target.project}))
+    AND (c.tool->>'name' IS NOT 'start_thread' OR ${roomProjectGrant(sql, target, sql`lower(c.arguments->>'project_id')`)}
+      OR EXISTS(SELECT 1 FROM bot_thread_watches w JOIN threads th ON th.id=w.target_thread_id WHERE w.call_id=c.id AND ${roomProjectGrant(sql, target, sql`th.project_id`)}))
     AND NOT EXISTS(SELECT 1 FROM bot_thread_watches w JOIN threads th ON th.id=w.target_thread_id
-      WHERE w.call_id=c.id AND th.project_id IS NOT ${target.project})`;
+      WHERE w.call_id=c.id AND NOT ${roomProjectGrant(sql, target, sql`th.project_id`)})`;
 }

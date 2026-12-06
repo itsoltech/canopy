@@ -1,3 +1,4 @@
+import { createGroupForBot } from "../bot-rooms/bot-management.ts";
 import { tickBotRooms } from "../bot-rooms/runtime.ts";
 import { FinishChecks } from "../finish-check/runtime.ts";
 import { generateFinishCheck } from "./finish-check-generation.ts";
@@ -137,6 +138,7 @@ export function coreBotPlatformHost(
     createSchedule: (request, author) => core.createSchedule(request, author),
     updateSchedule: (request, author) => core.updateSchedule(request, author),
     setScheduleStatus: (request) => core.setScheduleStatus(request),
+    createBotGroup: (input) => core[coreState].actions.run(createGroupForBot(options.userId, input)),
     createProject: (name) => core.createProject(name),
     renameProject: (projectId, name) => core.renameProject(projectId, name),
     archiveProject: (projectId) => core.archiveProject(projectId),

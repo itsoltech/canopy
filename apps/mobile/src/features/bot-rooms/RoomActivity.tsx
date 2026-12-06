@@ -43,7 +43,6 @@ export function RoomActivity({
   participant: (botId: string) => ParticipantView;
   author: (id: string) => string;
   busy: boolean;
-  /** The room's project takes new work. Closing a collection starts some; stopping never needs it. */
   writable: boolean;
   onControl: (input: RoomControl) => void;
   onJump: (entryId: string) => void;

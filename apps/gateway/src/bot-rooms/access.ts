@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { readBotProjectIds, projectInBotScope } from "../bots/project-scope.ts";
+import { uuidSet } from "../store/storage-sql.ts";
 import { Invalid, NotFound, one } from "../store/errors.ts";
-import { botThreadConnection } from "../store/module-access.ts";
+import { ownerModule } from "../store/module-access.ts";
 
 export type RoomSql = SqlClient.SqlClient;
 
@@ -30,7 +30,7 @@ export function transaction<A, E, R>(body: (sql: RoomSql) => Effect.Effect<A, E,
 
 export interface RoomRow {
   id: string;
-  project_id: string;
+  owner_user_id: string;
   epoch: number;
   name: string;
   archived: number;
@@ -75,30 +75,22 @@ export interface JobRow {
 }
 
 export function room(sql: RoomSql, owner: string, id: string) {
-  return sql<
-    RoomRow & { sequence: string }
-  >`SELECT r.*,CAST(r.last_seq AS TEXT) AS sequence FROM bot_rooms r JOIN projects p ON p.id=r.project_id AND p.owner_user_id=r.owner_user_id
- WHERE r.id=${id} AND r.owner_user_id=${owner} AND NOT p.config_deleted`.pipe(
-    Effect.flatMap((rows) => one(rows, "Room")),
-  );
-}
-
-export function activeProject(sql: RoomSql, owner: string, id: string) {
-  return sql`SELECT id FROM projects WHERE id=${id} AND owner_user_id=${owner} AND NOT config_deleted AND archived_at IS NULL
- AND kind='project' AND ${botThreadConnection(sql, owner)}`.pipe(Effect.flatMap((rows) => one(rows, "Project")));
+  return sql<RoomRow & { sequence: string }>`SELECT r.*,CAST(r.last_seq AS TEXT) AS sequence FROM bot_rooms r
+ WHERE r.id=${id} AND r.owner_user_id=${owner}`.pipe(Effect.flatMap((rows) => one(rows, "Group")));
 }
 
 export function members(sql: RoomSql, r: RoomRow) {
   return sql<MemberRow>`SELECT m.id,m.bot_id,coalesce(b.configuration->>'name',m.name) AS name FROM bot_room_members m
- LEFT JOIN bots b ON b.id=m.bot_id WHERE m.room_id=${r.id} AND m.epoch=${r.epoch} ORDER BY m.rowid`;
+ LEFT JOIN bots b ON b.id=m.bot_id AND b.owner_user_id=${r.owner_user_id} WHERE m.room_id=${r.id} AND m.epoch=${r.epoch} ORDER BY m.rowid`;
 }
 
-export function memberGrant(sql: RoomSql, owner: string, project: string, id: string) {
-  return readBotProjectIds(sql, owner, id).pipe(
-    Effect.flatMap((scope) =>
-      projectInBotScope(scope, project) ? Effect.void : invalid("A room member no longer has access to the project."),
-    ),
-  );
+export function requireRoomMembers(sql: RoomSql, owner: string, ids: readonly string[]) {
+  return Effect.gen(function* () {
+    const active = yield* sql`SELECT id FROM bots WHERE id IN (${uuidSet(sql, ids)}) AND owner_user_id=${owner}
+      AND archived_at IS NULL AND deleted_at IS NULL AND moved_to IS NULL AND ${ownerModule(sql, owner, "bots")}`;
+
+    if (!ids.length || active.length !== ids.length) return yield* invalid("A group member is unavailable.");
+  });
 }
 
 export function writableRoom(sql: RoomSql, owner: string, id: string, epoch: number) {
@@ -106,8 +98,7 @@ export function writableRoom(sql: RoomSql, owner: string, id: string, epoch: num
     const r = yield* room(sql, owner, id);
 
     if (r.archived || r.epoch !== epoch)
-      return yield* invalid("The room is archived or its members have changed. Reload the room.");
-    yield* activeProject(sql, owner, r.project_id);
+      return yield* invalid("The group is archived or its members have changed. Reload the group.");
 
     return r;
   });
@@ -117,7 +108,11 @@ export function audience(sql: RoomSql, owner: string, r: RoomRow) {
   return Effect.gen(function* () {
     const group = yield* members(sql, r);
 
-    for (const member of group) yield* memberGrant(sql, owner, r.project_id, member.bot_id);
+    yield* requireRoomMembers(
+      sql,
+      owner,
+      group.map((m) => m.bot_id),
+    );
 
     return group;
   });
@@ -145,7 +140,7 @@ export function jobScope(sql: RoomSql, owner: string, j: JobRow) {
     const group = yield* audience(sql, owner, r);
 
     if (!group.some((m) => m.id === j.membership_id && m.bot_id === j.bot_id))
-      return yield* invalid("Room membership changed.");
+      return yield* invalid("Group membership changed.");
     const d = yield* discussion(sql, r, j.discussion_id);
 
     if (d.status === "stopped") return yield* invalid("The discussion was stopped.");

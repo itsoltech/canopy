@@ -1,4 +1,4 @@
-const modes = [
+export const finishPolicyOptions = [
   { value: "off", label: "Off", description: "Skip finish checks." },
   { value: "shadow", label: "Measure only", description: "Evaluate replies privately to measure accuracy." },
   {
@@ -18,13 +18,4 @@ const modes = [
   },
 ];
 
-export const finishModeLabel = (mode: string) => modes.find((item) => item.value === mode)?.label ?? mode;
-
-export function finishPolicyOptions(kind: "room" | "project" | "bot", ceiling: string) {
-  return kind === "room"
-    ? [
-        { value: "inherit", label: "Use project setting", description: finishModeLabel(ceiling) },
-        ...modes.slice(0, modes.findIndex((m) => m.value === ceiling) + 1),
-      ]
-    : modes;
-}
+export const finishModeLabel = (mode: string) => finishPolicyOptions.find((item) => item.value === mode)?.label ?? mode;

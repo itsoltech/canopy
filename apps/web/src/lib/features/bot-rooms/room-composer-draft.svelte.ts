@@ -30,8 +30,10 @@ export class RoomComposerDraft {
     return roomNeedsLead(this.mode);
   }
 
-  routingIssue(room: ui.BotRoom) {
-    return roomRoutingIssue(room, this);
+  routingIssue(room: ui.BotRoom, missingWorkspace: boolean) {
+    return this.mode !== "note" && missingWorkspace
+      ? "This workspace is unavailable. Change the workspace in message options."
+      : roomRoutingIssue(room, this);
   }
   route(room: ui.BotRoom) {
     return roomResponseLabel(room, this);

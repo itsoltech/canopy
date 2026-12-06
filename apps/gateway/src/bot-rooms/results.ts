@@ -48,7 +48,7 @@ export function settleRoomJob(owner: string, id: string, outcome: Outcome, now =
       const allowed = scope && (yield* roomMaterialReadsCurrent(sql, owner, id));
 
       if (!scope || !allowed) {
-        yield* sql`UPDATE bot_room_jobs SET status='failed',detail='Room access changed.' WHERE id=${id}`;
+        yield* sql`UPDATE bot_room_jobs SET status='failed',detail='Group access changed.' WHERE id=${id}`;
 
         if (scope) yield* finishState(sql, scope.r, scope.d, j, false, now);
 
@@ -67,7 +67,7 @@ export function settleRoomJob(owner: string, id: string, outcome: Outcome, now =
         const status = outcome.status === "cancelled" ? "cancelled" : "failed";
 
         const detail =
-          outcome.status === "completed" ? "No report within the room text limit." : outcome.text.slice(0, 1000);
+          outcome.status === "completed" ? "No report within the group text limit." : outcome.text.slice(0, 1000);
 
         yield* sql`UPDATE bot_room_jobs SET status=${status},detail=${detail} WHERE id=${id}`;
         yield* finishState(sql, r, d, j, false, now);
@@ -102,7 +102,7 @@ export function completeRoomCheck(owner: string, id: string, correction?: string
       const allowed = scope && (yield* roomMaterialReadsCurrent(sql, owner, id));
 
       if (!scope || !allowed) {
-        yield* sql`UPDATE bot_room_jobs SET status='cancelled',detail='Room access changed.' WHERE id=${id}`;
+        yield* sql`UPDATE bot_room_jobs SET status='cancelled',detail='Group access changed.' WHERE id=${id}`;
 
         if (scope) yield* finishState(sql, scope.r, scope.d, j, false, now);
 
@@ -115,7 +115,7 @@ export function completeRoomCheck(owner: string, id: string, correction?: string
       let entry = j.entry_id;
 
       if (correction?.trim() && (j.role === "synthesis" || now < d.deadline_ms)) {
-        if (correction.length > 100_000) return yield* invalid("The correction exceeds the room text limit.");
+        if (correction.length > 100_000) return yield* invalid("The correction exceeds the group text limit.");
         entry = (yield* addEntry(sql, r, {
           discussionId: d.id,
           kind: "correction",
@@ -218,7 +218,6 @@ export function roomFinishSource(owner: string, id: string, historical = false) 
 
       return {
         roomId: r.id,
-        projectId: r.project_id,
         epoch: r.epoch,
         botId: j.bot_id,
         workerId: run.worker_id,

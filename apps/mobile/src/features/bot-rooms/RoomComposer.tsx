@@ -45,6 +45,7 @@ export function RoomComposer(props: RoomComposerProps) {
             options={options}
             disabled={!form.access}
             recipients={form.recipientBotIds}
+            workspaces={form.workspaces}
             change={form.change}
           />
           <RoomMaterialPicker
@@ -93,9 +94,9 @@ export function RoomComposer(props: RoomComposerProps) {
               ? "Message all or @bot…"
               : options.mode === "note"
                 ? "Write a note…"
-                : "Message the room…"
+                : "Message the group…"
         }
-        label={answer ? "Answer question" : "Room message"}
+        label={answer ? "Answer question" : "Group message"}
         files={Number(Boolean(form.excerpt.trim())) + Number(!answer && options.mode === "note" && hasMaterials)}
         attachment={
           !answer && (
@@ -121,10 +122,10 @@ function DeliveryNotice({ form, room }: { form: ComposerForm; room: ui.BotRoom }
     <>
       {form.review && (
         <>
-          <Notice>Room membership or history changed. Review who can read your message.</Notice>
+          <Notice>Group membership or history changed. Review who can read your message.</Notice>
           <Button title="Review members" size="sm" onPress={() => setShowMembers(true)} />
           <Sheet
-            title="Current room members"
+            title="Current group members"
             visible={showMembers}
             onClose={() => setShowMembers(false)}
             footer={
@@ -143,7 +144,7 @@ function DeliveryNotice({ form, room }: { form: ComposerForm; room: ui.BotRoom }
                 {memberLabel(m, room.members)}
               </Text>
             ))}
-            {!room.members.length && <Notice>No room members.</Notice>}
+            {!room.members.length && <Notice>No group members.</Notice>}
           </Sheet>
         </>
       )}
@@ -219,7 +220,7 @@ function QuoteContext({
         ) : (
           <>
             <Text style={[styles.label, { color: c.text }]}>
-              {answer ? `Answer to ${author} · Visible to the room` : `Reply to ${author}`}
+              {answer ? `Answer to ${author} · Visible to the group` : `Reply to ${author}`}
             </Text>
             <Text numberOfLines={2} style={[styles.caption, { color: c.muted }]}>
               {quote.text}

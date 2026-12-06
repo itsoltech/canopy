@@ -11,7 +11,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { ConversationView } from "@canopy/domain/bot-chat";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
-  import { activeRoomRead, followActiveRooms, roomConversation } from "#lib/features/bot-rooms/sidebar.ts";
+  import { sidebarRoomRead, followSidebarRooms, roomConversation } from "#lib/features/bot-rooms/sidebar.ts";
   import { roomHref } from "#lib/features/bot-rooms/api.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { queries } from "#lib/shared/queries.svelte.ts";
@@ -27,11 +27,14 @@
 
   const roomRead = $derived(
     capabilities?.verified && capabilities.methods?.includes("ListBotRooms") && capabilities.supports("/bots/rooms")
-      ? activeRoomRead(capabilities.clientPreferencesScope, overview.ownProjects)
+      ? sidebarRoomRead(
+          capabilities.clientPreferencesScope,
+          capabilities.independentBotGroups ? [] : overview.ownProjects,
+        )
       : undefined,
   );
 
-  $effect(() => roomRead && followActiveRooms(roomRead.key));
+  $effect(() => roomRead && followSidebarRooms(roomRead.key));
 
   const participants = $derived(new Map(botList.list.map((bot) => [bot.id, botParticipant(bot)])));
   const rooms = $derived(roomRead?.snapshot);
@@ -49,12 +52,16 @@
       ),
   );
 
-  const conversations = $derived([
-    ...direct,
-    ...(rooms?.data ?? []).map((room) => roomConversation(room, participants)),
+  const groups = $derived((rooms?.data ?? []).map((room) => roomConversation(room, participants)));
+
+  const conversations = $derived([...direct, ...groups.filter((group) => !group.archived)]);
+
+  const archived = $derived([
+    ...botList.list.filter((b) => b.archived).map((b) => botConversation(b)),
+    ...groups.filter((group) => group.archived),
   ]);
 
-  const archived = $derived(botList.list.filter((b) => b.archived).map((b) => botConversation(b)));
+  const hrefOf = (c: ConversationView) => (c.kind === "group" ? roomHref(c.id) : `/bots/${c.id}`);
 
   async function archive(c: ConversationView) {
     const bot = botList.list.find((b) => b.id === c.id);
@@ -86,7 +93,7 @@
   </p>{/if}
 {#if rooms?.error}
   <p role="alert" class="sidebar-row-padding py-2 text-sm/6 text-muted">
-    Couldn’t load rooms.
+    Couldn’t load groups.
     <button class="rounded-sm underline focus-ring" onclick={() => roomRead && queries.invalidate(roomRead.key)}
       >Retry</button
     >
@@ -97,7 +104,7 @@
     {conversations}
     {query}
     {currentHref}
-    hrefOf={(c) => (c.kind === "group" ? roomHref(c.id) : `/bots/${c.id}`)}
+    {hrefOf}
     groupHandlers={{}}
     onEdit={(c) => openBotSettings(c.id)}
     onArchive={archive}
@@ -121,13 +128,14 @@
   >
     <summary
       class="sidebar-row-padding flex cursor-pointer list-none items-center gap-2 rounded-lg py-2 text-sm text-zinc-500 focus-ring dark:text-zinc-400"
-      ><Icon name="chevron-right" class="group-open:rotate-90" />Archived bots · {archived.length}</summary
+      ><Icon name="chevron-right" class="group-open:rotate-90" />Archived chats · {archived.length}</summary
     >
     <BotsNav
       conversations={archived}
       {query}
       {currentHref}
-      hrefOf={(c) => `/bots/${c.id}`}
+      {hrefOf}
+      groupHandlers={{}}
       onEdit={(c) => openBotSettings(c.id)}
       onArchive={archive}
       onMove={capabilities?.linkedComputers ? move : undefined}

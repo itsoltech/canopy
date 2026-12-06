@@ -17,10 +17,7 @@ test("two running room assignments report separate verified stages without reply
     const qa = await member(gw, "QA"),
       docs = await member(gw, "Docs");
 
-    const projectId = (await gw.api.createProject({ name: "Room activity" })).project!.id;
-
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [qa, docs],
       clientRequestId: crypto.randomUUID(),

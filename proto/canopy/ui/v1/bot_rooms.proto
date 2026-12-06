@@ -11,7 +11,8 @@ message BotRoomMember {
 
 message BotRoom {
   string id = 1;
-  string project_id = 2;
+  // Legacy project room association. Empty for independent bot groups.
+  string project_id = 2 [deprecated = true];
   string name = 3;
   int32 epoch = 4;
   repeated BotRoomMember members = 5;
@@ -126,14 +127,14 @@ message BotRoomView {
 }
 
 message ListBotRoomsRequest {
-  // Omit to list rooms across projects owned by the authenticated user.
-  string project_id = 1;
+  // Older clients may request rooms in a project. Independent groups are outside every project.
+  string project_id = 1 [deprecated = true];
   bool include_archived = 2;
 }
 
 message ListBotRoomsResponse {
   repeated BotRoom rooms = 1;
-  // Set for an unfiltered project scope, including an empty result.
+  // True for a complete owner-wide list, including an empty result.
   bool all_projects = 2;
 }
 
@@ -144,7 +145,8 @@ message GetBotRoomRequest {
 }
 
 message CreateBotRoomRequest {
-  string project_id = 1;
+  // Accepted from older clients. The group belongs to the owner.
+  string project_id = 1 [deprecated = true];
   string name = 2;
   repeated string member_bot_ids = 3;
   optional string lead_bot_id = 4;
@@ -212,7 +214,7 @@ message BotFinishScope {
 message GetBotFinishPolicyRequest { BotFinishScope scope = 1; }
 message UpdateBotFinishPolicyRequest {
   BotFinishScope scope = 1;
-  // off, shadow, findings, correct or continue. Rooms may inherit from the project.
+  // off, shadow, findings, correct or continue. Applies to the selected scope.
   string mode = 2;
 }
 message BotFinishPolicy {

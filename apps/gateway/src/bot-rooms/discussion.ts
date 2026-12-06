@@ -8,6 +8,7 @@ import {
   refsFromJson,
   uuid,
   type DiscussionRow,
+  type JobRow,
   type RoomRole,
   type RoomRow,
   type RoomSql,
@@ -34,7 +35,7 @@ export function addEntry(
       seq: string;
     }>`UPDATE bot_rooms SET last_seq=last_seq+1 WHERE id=${r.id} AND epoch=${r.epoch} AND NOT archived RETURNING cast(last_seq AS TEXT) AS seq`;
 
-    if (!head) return yield* invalid("The room context closed.");
+    if (!head) return yield* invalid("The group context closed.");
 
     const closed = sql`EXISTS(SELECT 1 FROM bot_room_discussions d LEFT JOIN bot_room_jobs j ON j.id=${input.workId ?? null}
       WHERE d.id=${input.discussionId ?? null} AND d.status!='collecting' AND coalesce(j.role,'')!='synthesis'
@@ -46,6 +47,14 @@ export function addEntry(
 
     return { id, seq: head.seq };
   });
+}
+
+export function linkedOwnerAnswer(sql: RoomSql, r: RoomRow, j: JobRow, entryId: string) {
+  return sql<{ text: string }>`SELECT a.text FROM bot_room_entries q
+    JOIN bot_room_entries a ON a.quote_entry_id=q.id AND a.room_id=q.room_id AND a.epoch=q.epoch
+    WHERE q.id=${entryId} AND q.room_id=${r.id} AND q.epoch=${r.epoch}
+      AND q.work_id=${j.id} AND q.kind='question_to_owner' AND q.author_bot_id=${j.bot_id}
+      AND a.author_bot_id IS NULL AND a.kind='note' ORDER BY a.seq LIMIT 1`.pipe(Effect.map(([answer]) => answer));
 }
 
 export function enqueue(
@@ -63,7 +72,7 @@ export function enqueue(
       id: string;
     }>`SELECT id FROM bot_room_members WHERE room_id=${r.id} AND epoch=${r.epoch} AND bot_id=${bot}`;
 
-    if (!member) return yield* invalid("Choose a current room member.");
+    if (!member) return yield* invalid("Choose a current group member.");
     const id = uuid();
     yield* sql`INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,snapshot_revision)
    VALUES(${id},${d.id},${r.id},${r.epoch},${member.id},${bot},${role},${prompt},${seq},${revision})`;
@@ -103,7 +112,7 @@ export function savedSnapshot(sql: RoomSql, id: string, revision: number) {
     sources: string;
     missing: string;
   }>`SELECT sources,missing FROM bot_room_snapshots WHERE discussion_id=${id} AND revision=${revision}`.pipe(
-    Effect.flatMap((rows) => one(rows, "Room snapshot")),
+    Effect.flatMap((rows) => one(rows, "Group snapshot")),
     Effect.map((row) => ({ sources: refsFromJson(row.sources), missing: idsFromJson(row.missing) })),
   );
 }
@@ -185,7 +194,7 @@ export function rerunSynthesis(sql: RoomSql, r: RoomRow, d: DiscussionRow, bot: 
       !lead ||
       !(yield* members(sql, r)).some((m) => m.bot_id === lead)
     )
-      return yield* invalid("Choose a room lead for a closed collection.");
+      return yield* invalid("Choose a group lead for a closed collection.");
     const current = yield* savedSnapshot(sql, d.id, d.snapshot_revision);
     let rev = d.snapshot_revision;
 

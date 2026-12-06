@@ -1298,13 +1298,14 @@ message RunBotTurn {
   // Shared inference across trusted bot conversation sources. conversation_id still scopes files.
   // Older workers rebuild from history_json using the per-turn configuration_key.
   BotConversationSession shared_session = 19;
-  // bot_project_rooms_v1. Room work is isolated from private and messenger sessions.
+  // bot_rooms_v2. Room work is isolated from private and messenger sessions.
   BotRoomSource room = 20;
 }
 
 message BotRoomSource {
   string room_id = 1;
-  string project_id = 2;
+  // Populated only by older gateways sending bot_project_rooms_v1 assignments.
+  string project_id = 2 [deprecated = true];
   int32 epoch = 3;
   string membership_id = 4;
   string work_id = 5;

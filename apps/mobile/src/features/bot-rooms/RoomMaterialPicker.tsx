@@ -180,8 +180,12 @@ function useMaterials({ room, selections, onChange, onIncomplete, disabled }: Pr
     } catch (cause) {
       if (signal.aborted) return;
 
-      if (ConnectError.from(cause).code === Code.Unauthenticated) void expired(client);
-      else setError("Could not preview this material. Check the source and retry.");
+      const error = ConnectError.from(cause);
+
+      if (error.code === Code.Unauthenticated) void expired(client);
+      else if (error.code === Code.InvalidArgument)
+        setError("Could not preview this material for the group. Check the source and each member’s access.");
+      else setError("Could not preview this material. Check the connection and retry.");
     } finally {
       if (pending.current === controller) {
         pending.current = null;

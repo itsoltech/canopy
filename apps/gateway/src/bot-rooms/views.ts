@@ -18,7 +18,6 @@ import { roomJobActivities } from "./activity.ts";
 export function roomSummary(r: RoomRow, group: readonly MemberRow[]) {
   return create(ui.BotRoomSchema, {
     id: r.id,
-    projectId: r.project_id,
     name: r.name,
     epoch: r.epoch,
     archived: Boolean(r.archived),

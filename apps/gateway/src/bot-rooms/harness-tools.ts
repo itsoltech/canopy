@@ -1,14 +1,18 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolResultSchema, type AgentToolCall } from "@canopy/contracts";
-import { BOT_PROJECT_ROOMS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
+import { BOT_ROOMS_CAPABILITY, BOT_ROOM_MEMBERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { consultRoomJob, postRoomQuestion, readRoomAnswer, readRoomHistoryPage, roomJobContext } from "./execution.ts";
+import { maxRoomMembers } from "./membership.ts";
 import { jobById, jobScope, transaction, invalid } from "./access.ts";
 import { roomMaterialReadsCurrent } from "./room-material-access.ts";
 import { noteRoomAction } from "./activity.ts";
+import { addMembersForJob } from "./bot-management.ts";
+import { commandToolColumn } from "../store/command-tools.ts";
 import { roomToolCatalog } from "./harness-command.ts";
 import { delegateRoomThread } from "./thread-delegation.ts";
 import { readRoomMaterial } from "../bots/room-material-tool.ts";
@@ -20,6 +24,10 @@ import type { GatewayCore } from "../core/core.ts";
 const argsFromJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 
 const questionArgs = Schema.decodeUnknownOption(Schema.Struct({ text: Schema.String }), { onExcessProperty: "error" });
+
+const memberArgs = Schema.decodeUnknownOption(Schema.Struct({ members: Schema.Array(Schema.String) }), {
+  onExcessProperty: "error",
+});
 
 const consultArgs = Schema.decodeUnknownOption(
   Schema.Struct({ requests: Schema.Array(Schema.Struct({ botId: Schema.String, question: Schema.String })) }),
@@ -54,8 +62,82 @@ function assignment(owner: string, id: string, threadId: string) {
   );
 }
 
+// A worker sends cancellation in a second frame while the initial call is waiting for the owner.
+const pendingInvites = new WeakMap<
+  WorkerConnection,
+  Map<
+    string,
+    {
+      call: AgentToolCall;
+      result: ReturnType<typeof runRoomTool>;
+    }
+  >
+>();
+
+const cancelledInvites = new WeakSet<AgentToolCall>();
+
 function expired(call: AgentToolCall) {
-  return call.cancelled || (call.expiresAt && timestampDate(call.expiresAt).getTime() <= Date.now());
+  return (
+    call.cancelled ||
+    cancelledInvites.has(call) ||
+    (call.expiresAt && timestampDate(call.expiresAt).getTime() <= Date.now())
+  );
+}
+
+function inviteGroupMembers(owner: string, connection: WorkerConnection, call: AgentToolCall, args: JsonObject) {
+  const members = Option.getOrUndefined(memberArgs(args))?.members;
+  const epoch = connection.registrationEpoch;
+
+  if (
+    !members?.length ||
+    members.length > maxRoomMembers ||
+    epoch === undefined ||
+    !connection.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY)
+  )
+    return invalid("Group invitations are unavailable.");
+
+  return transaction((sql) =>
+    Effect.gen(function* () {
+      // The original catalog fences older assignments even after a worker upgrade. The helper
+      // validates the owner's live grant, or returns its minimal receipt after a successful invite.
+      const [stored] = yield* sql<StoredCommand>`SELECT c.payload,${commandToolColumn(sql)} AS tool_payload
+        FROM bot_room_harness_runs h JOIN worker_commands c ON c.id=h.command_id AND c.worker_id=h.worker_id
+        JOIN worker_connections l ON l.worker_id=h.worker_id JOIN workers w ON w.id=h.worker_id
+        WHERE h.job_id=${call.turnId} AND h.worker_id=${connection.workerId} AND h.journal_id=${connection.hello.journalId}
+          AND l.epoch=${epoch.toString()} AND w.archived_at IS NULL AND w.revoked_at IS NULL
+          AND (w.owner_user_id IS NULL OR w.owner_user_id=${owner}) AND c.delivered_epoch>0`;
+
+      const kind = stored && readCommand(stored).kind;
+
+      if (
+        expired(call) ||
+        !connection.isOpen ||
+        kind?.case !== "runBotTurn" ||
+        kind.value.room?.workId !== call.turnId ||
+        kind.value.botId !== call.botId ||
+        !kind.value.tools.some((tool) => tool.name === call.toolName)
+      )
+        return yield* invalid("Group invitations are unavailable.");
+
+      return yield* addMembersForJob(owner, call.turnId, members, call.callId);
+    }),
+  );
+}
+
+async function waitForRoomAnswer(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall, entry: string) {
+  const {
+    actions,
+    options: { userId: owner },
+  } = core[coreState];
+
+  while (connection.isOpen && !core.bots.stopping && !expired(call)) {
+    const answer = await actions.run(readRoomAnswer(owner, call.turnId, entry));
+
+    if (answer) return answer.text;
+    await Bun.sleep(250);
+  }
+
+  throw new Error("Group question expired");
 }
 
 async function roomToolValue(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall, args: JsonObject) {
@@ -65,6 +147,20 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
   } = core[coreState];
 
   const id = call.turnId;
+
+  if (call.toolName === "add_group_members") {
+    const invite = () => actions.run(inviteGroupMembers(owner, connection, call, args));
+    let result = await invite();
+
+    if ("pending_entry_id" in result) {
+      await waitForRoomAnswer(core, connection, call, result.pending_entry_id);
+      result = await invite();
+
+      if ("pending_entry_id" in result) throw new Error("The invitation is awaiting confirmation.");
+    }
+
+    return result;
+  }
 
   // Accepting consultations releases the lead's assignment. Replay its exact durable receipt
   // after reconnect only while the same room and membership still authorize the result.
@@ -92,7 +188,12 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
 
   const context = await actions.run(roomJobContext(owner, id));
 
-  if (!roomToolCatalog(context).some((t) => t.name === call.toolName)) throw new Error("Unavailable tool");
+  if (
+    !roomToolCatalog(context, connection.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY)).some(
+      (t) => t.name === call.toolName,
+    )
+  )
+    throw new Error("Unavailable tool");
 
   switch (call.toolName) {
     case "read_room_material":
@@ -112,14 +213,7 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
       if (!question) throw new Error("Invalid question");
       const entry = await actions.run(postRoomQuestion(owner, id, call.callId, question.text));
 
-      while (connection.isOpen && !core.bots.stopping && !expired(call)) {
-        const answer = await actions.run(readRoomAnswer(owner, id, entry));
-
-        if (answer) return { entry_id: entry, answer: answer.text };
-        await Bun.sleep(250);
-      }
-
-      throw new Error("Room question expired");
+      return { entry_id: entry, answer: await waitForRoomAnswer(core, connection, call, entry) };
     }
 
     case "delegate_room_thread":
@@ -130,6 +224,46 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
 }
 
 export async function handleRoomTool(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall) {
+  if (call.toolName !== "add_group_members" || !call.botId || call.threadId !== call.botId || call.connectorAccountId)
+    return runRoomTool(core, connection, call);
+
+  const key = JSON.stringify([call.turnId, call.botId, call.callId]);
+  let pending = pendingInvites.get(connection);
+
+  if (!pending) {
+    pending = new Map();
+    pendingInvites.set(connection, pending);
+  }
+
+  const original = pending.get(key);
+
+  if (call.cancelled) {
+    if (original) cancelledInvites.add(original.call);
+
+    return runRoomTool(core, connection, call);
+  }
+
+  if (original) {
+    if (original.call.argumentsJson === call.argumentsJson) return original.result;
+
+    return create(AgentToolResultSchema, {
+      callId: call.callId,
+      isError: true,
+      content: "The invitation changed while waiting for confirmation.",
+    });
+  }
+
+  const result = runRoomTool(core, connection, call);
+  pending.set(key, { call, result });
+
+  try {
+    return await result;
+  } finally {
+    pending.delete(key);
+  }
+}
+
+async function runRoomTool(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall) {
   if (!call.turnId && !call.threadId) return;
 
   const {
@@ -141,11 +275,11 @@ export async function handleRoomTool(core: GatewayCore, connection: WorkerConnec
 
   if (!binding) return;
 
-  const denied = () =>
+  const denied = (content = "This tool is unavailable for the current group assignment.") =>
     create(AgentToolResultSchema, {
       callId: call.callId,
       isError: true,
-      content: "This tool is unavailable for the current room assignment.",
+      content,
     });
 
   if (
@@ -156,7 +290,7 @@ export async function handleRoomTool(core: GatewayCore, connection: WorkerConnec
     binding.worker_id !== connection.workerId ||
     binding.bot_id !== call.botId ||
     call.botId !== call.threadId ||
-    !connection.hello.capabilities.includes(BOT_PROJECT_ROOMS_CAPABILITY) ||
+    !connection.hello.capabilities.includes(BOT_ROOMS_CAPABILITY) ||
     core.link.connections.get(connection.workerId) !== connection
   )
     return denied();
@@ -171,6 +305,8 @@ export async function handleRoomTool(core: GatewayCore, connection: WorkerConnec
 
     return create(AgentToolResultSchema, { callId: call.callId, content, resultJson: content });
   } catch {
-    return denied();
+    return call.toolName === "add_group_members"
+      ? denied("The invitation could not be confirmed. Wait for a new owner request with the exact bot names or IDs.")
+      : denied();
   }
 }

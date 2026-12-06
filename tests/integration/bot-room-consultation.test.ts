@@ -9,10 +9,7 @@ test("a consultant waits for the owner's linked room answer and its report reach
     const lead = await member(gw, "Release"),
       qa = await member(gw, "QA");
 
-    const projectId = (await gw.api.createProject({ name: "Release room" })).project!.id;
-
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [qa, lead],
       clientRequestId: crypto.randomUUID(),

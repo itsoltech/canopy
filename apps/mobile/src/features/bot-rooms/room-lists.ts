@@ -8,7 +8,7 @@ import { readRoomList, roomListKey } from "./read-room-list";
 
 export function useRoomCapabilities() {
   const { client, active, online } = useSession();
-  const { botsEnabled, threadsEnabled } = useAppearance();
+  const { botsEnabled } = useAppearance();
 
   const visible = useVisibility();
   const watch = !!client && botsEnabled && online && active && visible;
@@ -24,33 +24,37 @@ export function useRoomCapabilities() {
   const methods = caps.data?.methods ?? [];
   const read = botsEnabled && methods.includes("ListBotRooms") && methods.includes("GetBotRoom");
 
+  const independent = !!caps.data?.independentBotGroups;
+
   return {
     read,
-    create: read && threadsEnabled && methods.includes("CreateBotRoom"),
+    independent,
+    create: read && independent && methods.includes("CreateBotRoom"),
     error: caps.error,
     reload: caps.reload,
   };
 }
 
-/** A per-project read includes archived rooms. Older gateways need one request per project for the sidebar. */
-export function useRoomList(projectId?: string) {
+export function useRoomList() {
   const { client, queries, expired, online, active } = useSession();
   const { projects } = useOverview();
   const caps = useRoomCapabilities();
   const { read } = caps;
   const visible = useVisibility();
 
-  const localProjects = projects
-    .filter((p) => p.kind === "project" && !p.archivedAt && !p.nodeId)
-    .map((p) => p.id)
-    .sort();
+  const legacyProjects = caps.independent
+    ? undefined
+    : projects
+        .filter((p) => p.kind === "project" && !p.archivedAt && !p.nodeId)
+        .map((p) => p.id)
+        .sort();
 
-  const key = roomListKey(projectId, localProjects);
+  const key = roomListKey(legacyProjects);
   const watch = !!client && read && active && online && visible;
 
   const result = useSharedQuery(
     key,
-    (signal) => readRoomList(client!, queries, (source) => void expired(source), projectId, localProjects, signal),
+    (signal) => readRoomList(client!, queries, (source) => void expired(source), legacyProjects, signal),
     watch,
     0,
   );

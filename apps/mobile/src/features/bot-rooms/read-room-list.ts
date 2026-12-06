@@ -9,8 +9,8 @@ type PairedClient = ReturnType<typeof routedMobileClient>;
 // An expired pairing may still have mounted screens while its local storage is being cleared.
 const revoked = new WeakSet<QueryCache>();
 
-export function roomListKey(projectId: string | undefined, localProjects: string[]) {
-  return projectId ? `ListBotRooms:project:${projectId}` : `ListBotRooms:active:${JSON.stringify(localProjects)}`;
+export function roomListKey(legacyProjects: string[] | undefined) {
+  return legacyProjects ? `ListBotRooms:legacy:${JSON.stringify(legacyProjects)}` : "ListBotRooms:all";
 }
 
 function withdrawPreviews(queries: QueryCache, key: string, cause: unknown, expire: () => void) {
@@ -46,32 +46,31 @@ export async function readRoomList(
   client: PairedClient,
   queries: QueryCache,
   expired: (source: PairedClient) => void,
-  projectId: string | undefined,
-  localProjects: string[],
+  legacyProjects: string[] | undefined,
   signal: AbortSignal,
 ): Promise<ui.BotRoom[]> {
   if (revoked.has(queries)) return [];
 
-  async function list(id?: string, includeArchived = false) {
+  async function list(projectId = "") {
     try {
       return await client.domains.bots.listBotRooms(
-        { projectId: id ?? "", includeArchived },
+        { projectId, includeArchived: true },
         { signal, timeoutMs: 20_000 },
       );
     } catch (error) {
       if (!signal.aborted || ConnectError.from(error).code === Code.Unauthenticated) {
-        withdrawPreviews(queries, roomListKey(projectId, localProjects), error, () => expired(client));
+        withdrawPreviews(queries, roomListKey(legacyProjects), error, () => expired(client));
       }
 
       throw error;
     }
   }
 
-  if (projectId) return (await list(projectId, true)).rooms;
   const all = await list();
 
-  if (all.allProjects) return all.rooms;
-  const lists = await Promise.all(localProjects.map((id) => list(id)));
+  if (!legacyProjects || all.allProjects) return all.rooms;
+  // Older gateways require a project for list reads.
+  const lists = await Promise.all(legacyProjects.map((id) => list(id)));
 
-  return lists.flatMap((result) => result.rooms).filter((room) => !room.archived);
+  return lists.flatMap((result) => result.rooms);
 }

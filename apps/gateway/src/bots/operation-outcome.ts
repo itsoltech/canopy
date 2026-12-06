@@ -41,6 +41,7 @@ const platformReceipts = [
   }),
   receipt(["post_telegram_message", "post_discord_message"], "performed", { channel_id: id, message_id: id }),
   receipt(["create_bot", "create_project", "rename_project"], "performed", { id, name: Schema.NonEmptyString }),
+  receipt(["create_bot_group"], "performed", { group_id: id, name: Schema.NonEmptyString }),
   receipt(["create_routine", "update_routine"], "performed", { id, cron: Schema.NonEmptyString }),
   receipt(["rename_thread"], "performed", { thread_id: id, title: Schema.NonEmptyString }),
   receipt(["set_thread_model"], "performed", { thread_id: id, model: Schema.NonEmptyString }),

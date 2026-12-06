@@ -86,7 +86,7 @@ export class RoomHistory {
 
       if (cause instanceof HttpError && [401, 403, 404].includes(cause.status)) this.view = undefined;
       else if (head) this.view = head;
-      this.error = cause instanceof Error ? cause.message : "Could not load this room. Try again.";
+      this.error = cause instanceof Error ? cause.message : "Could not load this group. Try again.";
     } finally {
       if (generation === this.#generation) this.loading = false;
     }

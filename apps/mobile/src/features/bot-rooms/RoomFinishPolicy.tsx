@@ -15,7 +15,6 @@ import { finishScope, useFinishAccess, useFinishFindings, type FinishScope } fro
 interface Props {
   kind: FinishScope;
   id: string;
-  projectId?: string;
   onJump?: ((id: string) => void) | undefined;
   onOpenThread?: ((id: string) => void) | undefined;
 }
@@ -39,7 +38,6 @@ export function RoomFinishPolicy(props: Props) {
 function Policy({
   kind,
   id,
-  projectId,
   writable,
   history,
   onJump,
@@ -55,19 +53,12 @@ function Policy({
   const pending = useRef<AbortController | null>(null);
 
   const query = useSharedQuery(
-    `GetBotFinishPolicy:${kind}:${id}:${projectId ?? ""}`,
+    `GetBotFinishPolicy:${kind}:${id}`,
     async (scopeSignal) => {
       const signal = AbortSignal.any([scopeSignal, pairingSignal]);
       const api = client!.domains.bots;
 
-      const [policy, parent] = await Promise.all([
-        api.getBotFinishPolicy({ scope: finishScope(kind, id) }, { signal }),
-        kind === "room" && projectId
-          ? api.getBotFinishPolicy({ scope: finishScope("project", projectId) }, { signal })
-          : undefined,
-      ]);
-
-      return { policy, ceiling: parent?.effectiveMode ?? "off" };
+      return api.getBotFinishPolicy({ scope: finishScope(kind, id) }, { signal });
     },
     !!client && online && active,
     0,
@@ -80,10 +71,7 @@ function Policy({
     },
     [client],
   );
-  const current = query.data?.policy;
-  const ceiling = query.data?.ceiling ?? "off";
-
-  const options = finishPolicyOptions(kind, ceiling);
+  const current = query.data;
   const canEdit = writable && online && active && !busy && !query.loading && !query.stale;
 
   async function save() {
@@ -125,17 +113,15 @@ function Policy({
         <Notice>{online ? "Loading policy…" : "Connect to load the policy."}</Notice>
       ) : draft === undefined ? (
         <View style={{ gap: 8 }}>
-          <Text style={[t.body, { color: c.text }]}>
-            {(current.mode === "inherit" ? "Project setting · " : "") + finishModeLabel(current.effectiveMode)}
-          </Text>
+          <Text style={[t.body, { color: c.text }]}>{finishModeLabel(current.effectiveMode)}</Text>
           {writable && (
             <Button
               size="sm"
-              title={current.mode === "off" && kind !== "room" ? "Enable finish checks" : "Change policy"}
+              title={current.mode === "off" ? "Enable finish checks" : "Change policy"}
               disabled={!canEdit}
               onPress={() => {
                 setError("");
-                setDraft(current.mode === "off" && kind !== "room" ? "correct" : current.mode);
+                setDraft(current.mode === "off" ? "correct" : current.mode);
               }}
             />
           )}
@@ -145,7 +131,7 @@ function Policy({
           <SettingChoice
             title="After a reply"
             value={draft}
-            options={options}
+            options={finishPolicyOptions}
             disabled={!canEdit}
             onChange={setDraft}
           />
@@ -153,7 +139,7 @@ function Policy({
           <Button
             size="sm"
             title="Save policy"
-            disabled={!canEdit || !options.some((o) => o.value === draft)}
+            disabled={!canEdit || !finishPolicyOptions.some((o) => o.value === draft)}
             onPress={() => void save()}
           />
           <Button size="sm" variant="ghost" title="Cancel" disabled={busy} onPress={() => setDraft(undefined)} />

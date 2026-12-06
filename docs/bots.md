@@ -8,9 +8,9 @@ Status (2026-12-06, kod źródłowy). W prywatnej rozmowie z botem w webie i Des
 
 Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel może wybrać jedną lub kilka opcji zgodnie z typem pytania, dopisać własny tekst i wysłać odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
 
-Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć grupę botów i otworzyć ją z listy rozmów pod jej nazwą. Założenie grupy możesz też zlecić botowi w prywatnym czacie Canopy, a do istniejącej grupy zaprosić bota poleceniem w rozmowie. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Grupy botów](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
-Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
+Status (2026-12-06, kod źródłowy). Właściciel może udostępnić grupie plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką grupy. [Materiały grupy](#materiały-grupy)
 
 Status (2026-12-05, kod źródłowy). Gdy bot jest wolny, gateway od razu kolejkuje turę dla każdego dopasowania aktywnej reguły, bez limitu godzinowego. Podczas tury bota grupuje kolejne zdarzenia osobno dla każdego wyzwalacza. Reguły wstrzymane przez dawny limit czekają, aż właściciel je wznowi. [Obsługa zdarzeń](#zapis-dopasowanie-i-tura)
 
@@ -254,11 +254,11 @@ Usage w web/desktop pokazuje łączne zużycie botów oraz tokeny i koszty poszc
 botów, łącznie z turami ze Slacka i rutynami. Szczegóły: [usage.md](usage.md).
 Dostępność nightly/beta/stable według [release.md](release.md).
 
-## Materiały pokoju
+## Materiały grupy
 
-Przed wysłaniem wiadomości właściciel wybiera plik albo konkretne pola potwierdzenia. Wszyscy członkowie bieżącej epoki pokoju są odbiorcami, także gdy właściciel adresuje pytanie do jednego bota. Dla pliku podgląd pokazuje nazwę, typ oraz liczbę bajtów. Dla potwierdzenia pokazuje dokładne wartości wybranych pól. Bot otrzymuje identyfikator publikacji przy wpisie. Narzędzie `read_room_material` czyta plik stronami do 24 KiB lub zwraca przyznane pola potwierdzenia.
+Przed wysłaniem wiadomości właściciel wybiera plik albo konkretne pola potwierdzenia. Wszyscy członkowie bieżącej epoki grupy są odbiorcami, także gdy właściciel adresuje pytanie do jednego bota. Dla pliku podgląd pokazuje nazwę, typ oraz liczbę bajtów. Dla potwierdzenia pokazuje dokładne wartości wybranych pól. Bot otrzymuje identyfikator publikacji przy wpisie. Narzędzie `read_room_material` czyta plik stronami do 24 KiB lub zwraca przyznane pola potwierdzenia.
 
-Gateway sprawdza aktualny dostęp członków do projektu i źródła. Pliki wymagają włączonej obsługi plików u wszystkich odbiorców. Potwierdzenie konektora wymaga uprawnień do konta u każdego członka. Materiał pochodzący z kanału komunikatora wymaga wspólnej trasy oraz uprawnień do autorów wiadomości źródłowych. Prywatne wiadomości komunikatora i pośrednie wyniki z łańcucha wywołań botów nie mają wspólnej trasy. Wpisanie identyfikatora źródła w tekście wiadomości nie udostępnia jego treści.
+Gateway sprawdza aktualny dostęp członków do źródła. Gdy plik lub potwierdzenie pochodzi z wątku projektowego, każdy odbiorca musi mieć dostęp do tego projektu. Pliki wymagają włączonej obsługi plików u wszystkich odbiorców. Potwierdzenie konektora wymaga uprawnień do konta u każdego członka. Materiał pochodzący z kanału komunikatora wymaga wspólnej trasy oraz uprawnień do autorów wiadomości źródłowych. Prywatne wiadomości komunikatora i pośrednie wyniki z łańcucha wywołań botów nie mają wspólnej trasy. Wpisanie identyfikatora źródła w tekście wiadomości nie udostępnia jego treści.
 
 Po cofnięciu publikacji, zmianie wersji źródła lub utracie uprawnień gateway blokuje kolejne odczyty i publikację oczekującej odpowiedzi opartej na tym materiale. Sprawdza uprawnienia również przy oddawaniu wyniku narzędzia do strumienia workera. Treść doręczona wcześniej uczestnikom pozostaje ujawniona.
 
@@ -2216,6 +2216,7 @@ z czytelnym komunikatem (etap 5). Opcje dostępne przez narzędzia i API, bez no
 | `get_settings` | Domyślne ustawienia wątków i generacji tekstu, wersje użytkownika i projektów; bez wyglądu | R |
 | `update_settings` | Zastąpienie podanych sekcji, optimistic version; zagnieżdżone pola w protobuf JSON | P dla text generation; A dla thread defaults (mogą zmieniać permissions) |
 | `list_bots` | Boty właściciela | R |
+| `create_bot_group` | Grupa wybranych istniejących botów na tym gatewayu, utworzona na prośbę właściciela w prywatnym czacie Canopy | A |
 | `create_bot` | Nowy bot na istniejącej instancji harnessu, bez sekretów/MCP | A |
 | `send_bot_message` | Wiadomość do innego bota właściciela, odpowiedź jako follow-up | P |
 | `ask_user` | Jedno pytanie lub zestaw do czterech pytań, każde z maksymalnie sześcioma opcjami | Karta pytania |

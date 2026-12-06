@@ -273,9 +273,9 @@ function ownerApprovalView(a: ApprovalRow & { source_context: string | null }) {
 function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
   // Cards deliberately reach the owner; external messages and streaming remain conversation scoped.
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
-              (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'answer_interaction') AS prepared,
-              (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'set_canopy_preference') AS preference_change,
-              (c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'archive_threads') AS archive_batch,
+              CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
+                WHEN 'answer_interaction' THEN 'Proposed answer' WHEN 'set_canopy_preference' THEN 'Effect'
+                WHEN 'archive_threads' THEN 'Threads' WHEN 'create_bot_group' THEN 'Members' END END AS prompt_field,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,
               CASE WHEN x.id IS NOT NULL THEN concat('External task · ', upper(substr(ma.provider,1,1)) || substr(ma.provider,2), ' account ', ma.name,

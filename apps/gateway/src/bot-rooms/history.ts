@@ -103,11 +103,11 @@ export function jobHistory(sql: RoomSql, owner: string, j: JobRow) {
 export function readRoomHistoryPage(owner: string, id: string, offset: number) {
   return transaction((sql) =>
     Effect.gen(function* () {
-      if (!Number.isSafeInteger(offset) || offset < 0) return yield* invalid("Invalid room history offset.");
+      if (!Number.isSafeInteger(offset) || offset < 0) return yield* invalid("Invalid group history offset.");
       const { j } = yield* roomJobAuthority(sql, owner, id);
       const { history, more } = yield* packet(sql, owner, j, offset);
 
-      if (!(yield* roomMaterialReadsCurrent(sql, owner, id))) return yield* invalid("Room material access changed.");
+      if (!(yield* roomMaterialReadsCurrent(sql, owner, id))) return yield* invalid("Group material access changed.");
 
       return { entries: history, next_offset: more ? offset + history.length : null };
     }),

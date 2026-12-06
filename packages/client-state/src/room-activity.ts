@@ -5,7 +5,7 @@ import { pending } from "./room-view.ts";
 const steps: Partial<Record<ui.BotRoomActivity, string>> = {
   [ui.BotRoomActivity.WAITING_FOR_WORKER]: "Waiting for a worker",
   [ui.BotRoomActivity.THINKING]: "Thinking…",
-  [ui.BotRoomActivity.READING_ROOM]: "Reading the room…",
+  [ui.BotRoomActivity.READING_ROOM]: "Reading messages…",
   [ui.BotRoomActivity.WRITING]: "Typing…",
   [ui.BotRoomActivity.WORKSPACE_THREAD]: "Waiting for a thread result",
   [ui.BotRoomActivity.WAITING_FOR_YOU]: "Waiting for you",

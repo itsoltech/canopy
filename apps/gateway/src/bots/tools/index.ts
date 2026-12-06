@@ -5,6 +5,7 @@ import { threadTools } from "./threads.ts";
 import { archiveThreads } from "./archive-threads.ts";
 import { scheduleTools } from "./schedules.ts";
 import { settingsTools } from "./settings.ts";
+import { createBotGroup } from "./create-bot-group.ts";
 import { createBotTool } from "./create-bot.ts";
 import { reactToMessage } from "./reactions.ts";
 import { createSkillTools } from "./skills.ts";
@@ -46,6 +47,7 @@ export const areaTools = [
   ...scheduleTools,
   ...settingsTools,
   createBotTool,
+  createBotGroup,
   reactToMessage,
   ...skills.tools,
   ...routineTools,

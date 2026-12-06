@@ -76,7 +76,7 @@ export const approvalRows = (sql: Client) =>
   sqliteRows(
     sql,
     ["proposed_bot", "arguments", "options", "rule_options", "allowed_by_rule"],
-    ["parked", "prepared", "archive_batch", "preference_change"],
+    ["parked"],
     ["created_at", "expires_at"],
   );
 

@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import {
-  activeProject,
   audience,
   idsFromJson,
   invalid,
@@ -13,7 +12,8 @@ import {
   type RoomRow,
   type RoomSql,
 } from "./access.ts";
-import { addEntry, closeCollection, enqueue, maybeClose } from "./discussion.ts";
+import { addEntry, closeCollection, enqueue, linkedOwnerAnswer, maybeClose } from "./discussion.ts";
+import { roomWorkspaceGrant } from "./thread-delegation-store.ts";
 import { jobHistory } from "./history.ts";
 import { roomMaterialReadsCurrent, inheritRoomMaterialReads } from "./room-material-access.ts";
 import { ownerModule } from "../store/module-access.ts";
@@ -22,12 +22,11 @@ export { readRoomHistoryPage } from "./history.ts";
 
 export { completeRoomCheck, settleRoomJob, roomFinishSource } from "./results.ts";
 
-function jobView(j: JobRow, projectId: string) {
+function jobView(j: JobRow) {
   return {
     id: j.id,
     botId: j.bot_id,
     roomId: j.room_id,
-    projectId,
     epoch: j.epoch,
     membershipId: j.membership_id,
     discussionId: j.discussion_id,
@@ -67,15 +66,14 @@ export function activeRoomJobs(owner: string) {
     Effect.gen(function* () {
       const live = yield* sql<{
         id: string;
-        project_id: string;
-      }>`SELECT j.id,r.project_id FROM bot_room_jobs j JOIN bot_rooms r ON r.id=j.room_id
+      }>`SELECT j.id FROM bot_room_jobs j JOIN bot_rooms r ON r.id=j.room_id
    WHERE j.status='running' AND r.owner_user_id=${owner} ORDER BY j.created_at,j.id`;
 
       const result: RoomJob[] = [];
 
       for (const row of live) {
         const j = yield* jobById(sql, owner, row.id);
-        result.push(jobView(j, row.project_id));
+        result.push(jobView(j));
       }
 
       return result;
@@ -107,7 +105,6 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
 
         const authorized = yield* Effect.gen(function* () {
           if (r.archived || r.epoch !== j.epoch) return false;
-          yield* activeProject(sql, owner, r.project_id);
           const group = yield* audience(sql, owner, r);
 
           return group.some((m) => m.id === j.membership_id && m.bot_id === j.bot_id);
@@ -119,7 +116,7 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
         );
 
         if (!authorized) {
-          yield* sql`UPDATE bot_room_jobs SET status='failed',detail='Room access changed.' WHERE id=${j.id}`;
+          yield* sql`UPDATE bot_room_jobs SET status='failed',detail='Group access changed.' WHERE id=${j.id}`;
 
           if (j.role === "synthesis")
             yield* sql`UPDATE bot_room_discussions SET status='partial' WHERE id=${j.discussion_id} AND status='synthesizing'`;
@@ -128,7 +125,7 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
         }
 
         yield* sql`UPDATE bot_room_jobs SET status='running' WHERE id=${j.id}`;
-        result.push(jobView(j, r.project_id));
+        result.push(jobView(j));
       }
 
       return result;
@@ -139,7 +136,7 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
 export function roomJobContext(owner: string, id: string, now = Date.now()) {
   return transaction((sql) =>
     Effect.gen(function* () {
-      const { r, j, group, d } = yield* roomJobAuthority(sql, owner, id);
+      const { j, group, d } = yield* roomJobAuthority(sql, owner, id);
 
       if (j.role !== "synthesis" && (now >= d.deadline_ms || d.status !== "collecting")) {
         const attempted = yield* sql`SELECT 1 FROM bot_room_harness_runs h JOIN worker_commands c ON c.id=h.command_id
@@ -153,9 +150,9 @@ export function roomJobContext(owner: string, id: string, now = Date.now()) {
       if (!(yield* roomMaterialReadsCurrent(sql, owner, id))) return yield* invalid("Material access changed.");
 
       return {
-        ...jobView(j, r.project_id),
+        ...jobView(j),
         ...packet,
-        workspaceId: d.workspace_id ?? "",
+        workspaceId: (yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id))?.workspaceId ?? "",
         members: group.map((m) => ({ botId: m.bot_id, name: m.name })),
         consultantIds: d.mode === "consultation" && j.role === "lead" ? Array.from(idsFromJson(d.recipient_ids)) : [],
       };
@@ -242,7 +239,7 @@ export function postRoomQuestion(owner: string, id: string, call: string, text: 
         !text.trim() ||
         text.length > 8000
       )
-        return yield* invalid("This assignment cannot ask a room question.");
+        return yield* invalid("This assignment cannot ask a group question.");
 
       if (!(yield* roomMaterialReadsCurrent(sql, owner, id))) return yield* invalid("Material access changed.");
 
@@ -268,19 +265,13 @@ export function postRoomQuestion(owner: string, id: string, call: string, text: 
 export function readRoomAnswer(owner: string, id: string, entryId: string, now = Date.now()) {
   return transaction((sql) =>
     Effect.gen(function* () {
-      const { r, d } = yield* roomJobAuthority(sql, owner, id);
+      const { r, j, d } = yield* roomJobAuthority(sql, owner, id);
 
       if (d.status !== "collecting" || now >= d.deadline_ms) return yield* invalid("Collection closed.");
 
       if (!(yield* roomMaterialReadsCurrent(sql, owner, id))) return yield* invalid("Material access changed.");
 
-      const [answer] = yield* sql<{
-        text: string;
-      }>`SELECT a.text FROM bot_room_entries q JOIN bot_room_entries a ON a.quote_entry_id=q.id
-    WHERE q.id=${entryId} AND q.room_id=${r.id} AND q.epoch=${r.epoch} AND q.work_id=${id} AND q.kind='question_to_owner'
-    AND a.room_id=q.room_id AND a.epoch=q.epoch AND a.kind='note' AND a.author_bot_id IS NULL ORDER BY a.seq LIMIT 1`;
-
-      return answer;
+      return yield* linkedOwnerAnswer(sql, r, j, entryId);
     }),
   );
 }

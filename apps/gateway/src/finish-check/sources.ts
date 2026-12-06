@@ -17,7 +17,7 @@ export function finishSource(sql: SqlClient.SqlClient, job: FinishRow, historica
       room.role === "consult" ||
       room.roomId !== job.scope_id ||
       room.botId !== job.actor_id ||
-      room.projectId !== job.project_id
+      job.project_id !== null
     )
       return;
 

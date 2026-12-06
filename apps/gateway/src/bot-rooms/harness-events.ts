@@ -23,7 +23,7 @@ function finishRoomRun(sql: SqlClient.SqlClient, owner: string, id: string, outc
       Effect.catchIf(isDenied, () => Effect.succeed(undefined)),
     );
 
-    if (!authority) return yield* settleRoomJob(owner, id, { status: "cancelled", text: "Room access changed." });
+    if (!authority) return yield* settleRoomJob(owner, id, { status: "cancelled", text: "Group access changed." });
 
     if (
       outcome !== TurnOutcome.COMPLETED ||
@@ -33,7 +33,7 @@ function finishRoomRun(sql: SqlClient.SqlClient, owner: string, id: string, outc
     ) {
       yield* settleRoomJob(owner, id, {
         status: outcome === TurnOutcome.INTERRUPTED ? "cancelled" : "failed",
-        text: "The room assignment ended without an available report.",
+        text: "The group assignment ended without an available report.",
       });
 
       return;
@@ -54,7 +54,6 @@ function finishRoomRun(sql: SqlClient.SqlClient, owner: string, id: string, outc
         owner,
         sourceId: id,
         scopeId: r.id,
-        projectId: r.project_id,
         actorId: j.bot_id,
       }));
 

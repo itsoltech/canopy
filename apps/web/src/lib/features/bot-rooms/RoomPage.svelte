@@ -3,7 +3,6 @@
   import { tick, untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import { usePageTitle } from "#lib/page-title.svelte.ts";
-  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import RoomHeader from "./RoomHeader.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -23,9 +22,7 @@
 
   let { roomId }: { roomId: string } = $props();
   const history = new RoomHistory(untrack(() => roomId));
-  const overview = useOverview();
   const room = $derived(history.view?.room);
-  const project = $derived(overview.project(room?.projectId ?? ""));
   const questions = $derived(history.view ? waitingQuestions(history.view) : []);
   let composer = $state<RoomComposer>();
   let timeline = $state<RoomTimeline>();
@@ -40,7 +37,7 @@
   let headerHeight = $state(0);
   let editEpoch = $state(0);
 
-  usePageTitle(() => [room?.name, project?.name]);
+  usePageTitle(() => [room?.name]);
 
   $effect(() => botList.use());
 
@@ -77,7 +74,7 @@
       key = retryKey();
       confirm = false;
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Could not update this room. Try again.";
+      error = cause instanceof Error ? cause.message : "Could not update this group. Try again.";
     } finally {
       busy = false;
     }
@@ -86,15 +83,15 @@
   $effect(() => {
     if (room && editEpoch && room.epoch !== editEpoch && confirm) {
       confirm = false;
-      error = "Room membership or history changed. Review the room before continuing.";
+      error = "Group membership or history changed. Review the group before continuing.";
     }
   });
 
   const destructiveLabel = $derived(
     destructive?.action === "archive"
-      ? "Archive room"
+      ? "Archive group"
       : destructive?.action === "reset"
-        ? "Reset room"
+        ? "Reset group"
         : "Revoke access",
   );
 </script>
@@ -104,19 +101,19 @@
   class="relative flex h-full min-h-0 min-w-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]"
 >
   <div class="absolute inset-x-0 top-0 z-20" bind:clientHeight={headerHeight}>
-    <RoomHeader {room} projectName={project?.name} onedit={() => (edit = true)}>
+    <RoomHeader {room} onedit={capabilities?.independentBotGroups ? () => (edit = true) : undefined}>
       {#snippet actions()}
         {#if room && !room.archived}
-          <DropdownMenu label="Room settings" placement="bottom-end">
+          <DropdownMenu label="Group settings" placement="bottom-end">
             {#snippet trigger(props)}<IconButton
                 {...props}
                 icon="ellipsis-horizontal"
-                label="Room settings"
+                label="Group settings"
               />{/snippet}
-            <MenuItem onselect={() => (edit = true)}>Edit room</MenuItem>
-            <MenuItem onselect={() => (policy = true)}>Change finish check</MenuItem>
-            <MenuItem onselect={() => request({ action: "reset" })}>Reset room</MenuItem>
-            <MenuItem onselect={() => request({ action: "archive" })}>Archive room</MenuItem>
+            {#if capabilities?.independentBotGroups}<MenuItem onselect={() => (edit = true)}>Edit group</MenuItem>
+              <MenuItem onselect={() => (policy = true)}>Change finish check</MenuItem>{/if}
+            <MenuItem onselect={() => request({ action: "reset" })}>Reset group</MenuItem>
+            <MenuItem onselect={() => request({ action: "archive" })}>Archive group</MenuItem>
           </DropdownMenu>
         {/if}
       {/snippet}
@@ -136,7 +133,6 @@
         <RoomComposer
           bind:this={composer}
           {room}
-          {project}
           bind:quote
           answerAvailable={!!quote && questions.some((q) => q.id === quote?.id)}
           onsent={sent}
@@ -145,15 +141,13 @@
     {/snippet}
   </RoomTimeline>
   {#if room && !room.archived}
-    <RoomEditor {room} projectId={room.projectId} bind:open={edit} onsaved={(view) => history.apply(view)} />
-    <Dialog bind:open={policy} title="Room finish check"
-      ><FinishPolicy kind="room" id={room.id} projectId={room.projectId} /></Dialog
-    >
+    <RoomEditor {room} bind:open={edit} onsaved={(view) => history.apply(view)} />
+    <Dialog bind:open={policy} title="Group finish check"><FinishPolicy kind="room" id={room.id} /></Dialog>
     <Dialog bind:open={confirm} title={destructiveLabel} dismissible={!busy}>
       <div class="grid gap-4">
         <p class="text-sm">
           {destructive?.action === "archive"
-            ? "Current work stops. You can still read this room after archiving it."
+            ? "Current work stops. You can still read this group after archiving it."
             : destructive?.action === "reset"
               ? "Current work stops and bots start with an empty history. You can still read earlier messages."
               : "Bots will lose access to this material. Anything already shared may remain in their replies."}

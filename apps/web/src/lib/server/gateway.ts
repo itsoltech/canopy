@@ -105,6 +105,7 @@ export async function gatewayCompatibility(): Promise<GatewayCompatibility> {
       linkedComputers: info.linkedComputers,
       offerOnboarding: info.offerOnboarding,
       archiveWorkerFilter: info.archiveWorkerFilter,
+      independentBotGroups: info.independentBotGroups,
       pushRelaySettings: info.pushRelaySettings || info.localPushRelaySettings,
     };
   } catch (cause) {

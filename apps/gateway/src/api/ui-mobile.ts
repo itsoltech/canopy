@@ -9,6 +9,7 @@ import { deviceOf, localService, ownerActor } from "./actor.ts";
 import { EXTERNAL_MCP_ADMIN_METHODS, mayManageExternalMcp } from "./ui-external-mcp.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { DESKTOP_CLIENT_PROTOCOL, MIN_DESKTOP_CLIENT_PROTOCOL } from "@canopy/domain/release/protocol";
+import { independentBotGroupsAvailable } from "../bot-rooms/index.ts";
 import { DOMAIN_UI_SERVICES } from "./ui-services.ts";
 
 function ownerDevice(core: GatewayCore, context: HandlerContext) {
@@ -80,6 +81,7 @@ export function mobileHandlers(
         offerOnboarding: core.offerOnboarding,
         archiveWorkerFilter: true,
         queuedPromptEdit: true,
+        independentBotGroups: await core[coreState].actions.run(independentBotGroupsAvailable),
         mobilePush: core.mobilePush.manualAvailable && !!phoneIdentity(core, context),
         managedMobilePush: core.mobilePush.managedAvailable && !!phoneIdentity(core, context),
         localPushRelaySettings: core.role === "desktop" && core.mobilePush.settingsEditable && localService(context),

@@ -66,7 +66,7 @@ export function waitingQuestions(view: ui.BotRoomView) {
         (job) =>
           job.discussionId === entry.discussionId &&
           job.botId === entry.authorBotId &&
-          job.role === "consult" &&
+          ["consult", "lead", "opinion"].includes(job.role) &&
           job.status === "running",
       ),
   );

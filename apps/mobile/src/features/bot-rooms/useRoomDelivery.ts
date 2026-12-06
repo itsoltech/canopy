@@ -95,7 +95,7 @@ export function useRoomDelivery(
     busy,
     failed,
     error: !sameEpoch
-      ? "Room membership or history changed. Edit your message before sending it again."
+      ? "Group membership or history changed. Edit your message before sending it again."
       : staleQuote
         ? "This quote changed or is unavailable. Edit your message to review it."
         : attempt?.message,

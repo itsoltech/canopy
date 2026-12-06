@@ -1,5 +1,5 @@
 import { reconcileRoomWorkspaceTasks } from "./thread-reports.ts";
-import { BOT_PROJECT_ROOMS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { BOT_ROOMS_CAPABILITY, BOT_ROOM_MEMBERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { roomJobAuthority, isDenied } from "./access.ts";
@@ -60,7 +60,7 @@ function reconcileRun(sql: SqlClient.SqlClient, owner: string, id: string) {
     );
 
     if (!allowed) {
-      yield* settleRoomJob(owner, id, { status: "cancelled", text: "Room access changed." });
+      yield* settleRoomJob(owner, id, { status: "cancelled", text: "Group access changed." });
 
       return true;
     }
@@ -75,7 +75,7 @@ function reconcileRun(sql: SqlClient.SqlClient, owner: string, id: string) {
     if (existing?.failed)
       yield* settleRoomJob(owner, id, {
         status: "failed",
-        text: "The assigned worker could not run this room assignment.",
+        text: "The assigned worker could not run this group assignment.",
       });
 
     return Boolean(existing);
@@ -100,16 +100,28 @@ async function assignRoomJob(core: GatewayCore, job: RoomJob) {
       w.providerInstances.some((i) => i.harness === config.provider && i.id === config.providerInstance && i.enabled),
   );
 
-  const worker = candidates.find(
-    (w) => w.online && core.link.connections.get(w.id)?.hello.capabilities.includes(BOT_PROJECT_ROOMS_CAPABILITY),
+  const online = candidates.filter(
+    (w) => w.online && core.link.connections.get(w.id)?.hello.capabilities.includes(BOT_ROOMS_CAPABILITY),
   );
+
+  const preferred = online.find((w) => {
+    const capabilities = core.link.connections.get(w.id)?.hello.capabilities ?? [];
+
+    return (
+      (role === "opinion" || role === "lead") &&
+      capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) &&
+      supportsServiceTier(capabilities, config.serviceTier)
+    );
+  });
+
+  const worker = preferred ?? online[0];
 
   if (!worker) {
     if (role === "synthesis" || (config.workerId && (!candidates.length || candidates.some((w) => w.online))))
       await actions.run(
         settleRoomJob(owner, id, {
           status: "failed",
-          text: "This assignment needs a worker with project room support and the bot's provider enabled.",
+          text: "This assignment needs a worker with group support and the bot's provider enabled.",
         }),
       );
 
@@ -136,7 +148,11 @@ async function assignRoomJob(core: GatewayCore, job: RoomJob) {
           if (yield* BotStore.use((s) => s.harnessInterruptPending(worker.id, botId))) return;
 
           if ((yield* sql`SELECT 1 WHERE ${roomInterruptUnsent(sql, sql`${botId}`)}`).length) return;
-          const command = yield* roomCommand(owner, id);
+
+          const memberInvites =
+            core.link.connections.get(worker.id)?.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) ?? false;
+
+          const command = yield* roomCommand(owner, id, memberInvites);
           const current = yield* roomConfiguration(owner, botId);
 
           if (
@@ -147,7 +163,7 @@ async function assignRoomJob(core: GatewayCore, job: RoomJob) {
             return;
           yield* commandEnqueue(sql)({ workerId: worker.id, ttlSeconds: role === "synthesis" ? 300 : 86400, command });
 
-          if (command.kind.case !== "runBotTurn") throw new Error("Missing room harness input");
+          if (command.kind.case !== "runBotTurn") throw new Error("Missing group harness input");
           const { provider, profileId, model } = command.kind.value;
           yield* sql`INSERT INTO bot_room_harness_runs(job_id,worker_id,command_id,provider,profile_id,model) VALUES(${id},${worker.id},${command.commandId},${provider},${profileId},${model})`;
 

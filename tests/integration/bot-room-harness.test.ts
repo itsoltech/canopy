@@ -1,17 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { BOT_PROJECT_ROOMS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { BOT_ROOMS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Provider } from "@canopy/contracts";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { eventually } from "./support/gateway.ts";
 import { harnessBotsFor } from "./support/harness-bots.ts";
 
-describe("project room context at the native bot provider boundary", () => {
+describe("group context at the native bot provider boundary", () => {
   let f: Awaited<ReturnType<typeof harnessBotsFor>>;
-  let project: string;
   beforeAll(async () => {
     f = await harnessBotsFor("sqlite");
-    project = (await f.gw.api.createProject({ name: "Room isolation" })).project!.id;
   }, 30_000);
   afterAll(async () => {
     await f?.close();
@@ -20,7 +18,6 @@ describe("project room context at the native bot provider boundary", () => {
   async function room(bot: string, name: string) {
     return (
       await f.gw.api.createBotRoom({
-        projectId: project,
         name,
         memberBotIds: [bot],
         clientRequestId: crypto.randomUUID(),
@@ -143,7 +140,7 @@ describe("project room context at the native bot provider boundary", () => {
     await f.disconnect();
     await f.reconnect(
       f.gw.grpcUrl,
-      caps.filter((c) => c !== BOT_PROJECT_ROOMS_CAPABILITY),
+      caps.filter((c) => c !== BOT_ROOMS_CAPABILITY),
     );
 
     try {
@@ -166,7 +163,7 @@ describe("project room context at the native bot provider boundary", () => {
         8000,
       );
 
-      expect(end.assignments.find((a) => a.id === job.id)?.detail).toContain("project room support");
+      expect(end.assignments.find((a) => a.id === job.id)?.detail).toContain("group support");
       expect(
         f
           .inputs()

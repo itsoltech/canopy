@@ -40,7 +40,6 @@ export function DiscussionControls({
   participant: (botId: string) => ParticipantView;
   author: (id: string) => string;
   busy: boolean;
-  /** The room's project takes new work; a synthesis cannot start without it. */
   writable: boolean;
   onControl: (input: RoomControl) => void;
   onJump: (entryId: string) => void;
