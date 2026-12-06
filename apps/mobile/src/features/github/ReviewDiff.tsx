@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import type { github } from "@canopy/contracts";
 import { diffAnchors, diffRange, type DiffPoint, type DiffRange } from "@canopy/domain/diff-anchors";
@@ -46,6 +46,9 @@ export function ReviewDiff({
     [error, setError] = useState("");
 
   const [page, setPage] = useState(0);
+  const sheetOpened = useRef(false);
+
+  if (open) sheetOpened.current = true;
 
   function select(point: DiffPoint) {
     const range = diffRange(anchors, extending && first ? first : point, point);
@@ -96,27 +99,29 @@ export function ReviewDiff({
         )}
         {!!selection && <Button title="Comment on selection" variant="ghost" onPress={() => setOpen(true)} />}
       </View>
-      <Sheet title="Inline comment" visible={open} onClose={() => setOpen(false)}>
-        {selection && (
-          <ReviewCommentComposer
-            key={`${snapshot.accountId}:${file.path}:${patch.page?.headSha}`}
-            snapshot={snapshot}
-            file={file}
-            sha={patch.page?.headSha ?? ""}
-            range={selection}
-            draft={draft}
-            onRange={() => {
-              setSelecting(true);
-              setExtending(true);
-              setOpen(false);
-            }}
-            onDone={() => {
-              setOpen(false);
-              setSelection(undefined);
-            }}
-          />
-        )}
-      </Sheet>
+      {sheetOpened.current && (
+        <Sheet title="Inline comment" visible={open} onClose={() => setOpen(false)}>
+          {selection && (
+            <ReviewCommentComposer
+              key={`${snapshot.accountId}:${file.path}:${patch.page?.headSha}`}
+              snapshot={snapshot}
+              file={file}
+              sha={patch.page?.headSha ?? ""}
+              range={selection}
+              draft={draft}
+              onRange={() => {
+                setSelecting(true);
+                setExtending(true);
+                setOpen(false);
+              }}
+              onDone={() => {
+                setOpen(false);
+                setSelection(undefined);
+              }}
+            />
+          )}
+        </Sheet>
+      )}
     </View>
   );
 }

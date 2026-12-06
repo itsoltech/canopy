@@ -50,16 +50,21 @@ export function ComposerCoverage({
   const previousFold = useSharedValue(0);
   const previousWriting = useSharedValue(0);
   const natural = useSharedValue(0);
-  const height = useSharedValue((value?.get() ?? 0) + safe);
-  const size = useAnimatedStyle(() => (value ? { height: height.get() } : {}));
+  const height = useSharedValue(safe);
+
+  const size = useAnimatedStyle(() => {
+    if (!value) return {};
+
+    return { height: natural.get() > 0 ? height.get() : value.get() + safe };
+  });
 
   const maxHeight = useDerivedValue(() => Math.max(80, viewport + keyboard.height.get() - insets.top - 96));
   const bounds = useAnimatedStyle(() => (value ? { maxHeight: maxHeight.get() } : {}));
 
   useAnimatedReaction(
-    () => height.get() - safe,
+    () => (natural.get() > 0 ? height.get() - safe : null),
     (next) => {
-      if (!value) return;
+      if (!value || next === null) return;
       // Scroll-driven folding retains its reserve so synthetic scroll events cannot reopen the composer.
       value.set(Math.max(resizeInset ? 0 : value.get(), next));
     },

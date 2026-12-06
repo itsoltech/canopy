@@ -20,11 +20,11 @@ export const IOSChatScrollView = forwardRef<
   const safe = useContentInsets().bottom;
   const keyboard = useKeyboardFrame();
   const scroll = useAnimatedRef<ComponentRef<typeof ScrollView>>();
-  const initial = useRef(props.contentOffset ?? { x: 0, y: -safe - (composerInset?.get() ?? 0) });
+  const initial = useRef(props.contentOffset ?? { x: 0, y: -safe });
   const y = useSharedValue(initial.current.y);
   useScrollOffset(scroll, y);
-  const inset = useSharedValue(safe + (composerInset?.get() ?? 0));
-  const target = useSharedValue(initial.current.y);
+  const inset = useSharedValue<number | null>(null);
+  const target = useSharedValue<number | null>(props.contentOffset ? initial.current.y : null);
   const emitted = useSharedValue<number | null>(null);
   const interactive = useSharedValue(false);
 
@@ -76,13 +76,14 @@ export const IOSChatScrollView = forwardRef<
   );
 
   const animatedProps = useAnimatedProps(() => {
-    const next = target.get();
+    const currentInset = inset.get() ?? safe + (composerInset?.get() ?? 0);
+    const next = target.get() ?? -currentInset;
     const changed = emitted.get() !== next;
     emitted.set(next);
 
     let updates: ScrollViewProps = {
-      contentInset: { top: inset.get(), bottom: 0, left: 0, right: 0 },
-      scrollIndicatorInsets: { top: inset.get(), bottom: 0, left: 0, right: 0 },
+      contentInset: { top: currentInset, bottom: 0, left: 0, right: 0 },
+      scrollIndicatorInsets: { top: currentInset, bottom: 0, left: 0, right: 0 },
     };
 
     // Inset-only commits must not replay an old scroll command after the user has scrolled.

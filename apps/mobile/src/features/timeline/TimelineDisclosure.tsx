@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { View, StyleProp, ViewStyle } from "react-native";
 import Animated, {
   measure,
@@ -7,13 +7,13 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { scheduleOnUI } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 import { VisibilityScope } from "../../ui/viewport";
 
 /**
- * Lazily mount once, then retain the measured body through reversals and closing. Once open it uses natural
- * height, so streaming and nested disclosures do not trigger a JS measurement on every animation frame.
+ * Lazily mount on open, animate smoothly through reversals and closing, then unmount once collapsed so hidden tool
+ * outputs and diffs do not retain native views inside recycled list cells. Once open it uses natural height.
  */
 export function TimelineDisclosure({
   open,
@@ -27,12 +27,20 @@ export function TimelineDisclosure({
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(open);
   const [measured, setMeasured] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const body = useAnimatedRef<View>();
   const height = useSharedValue(0);
   const natural = useSharedValue(open);
   const expanded = useSharedValue(open);
 
   if (open && !mounted) setMounted(true);
+
+  const unmount = useCallback(() => {
+    if (openRef.current) return;
+    setMounted(false);
+    setMeasured(false);
+  }, []);
 
   const animate = useCallback(
     (next: boolean, size: number) => {
@@ -43,11 +51,15 @@ export function TimelineDisclosure({
       natural.set(false);
       height.set(
         withTiming(next ? size : 0, { duration: reduced ? 0 : motion.fast, easing: smoothOut }, (finished) => {
-          if (finished) natural.set(expanded.get());
+          if (!finished) return;
+          const stayedOpen = expanded.get();
+          natural.set(stayedOpen);
+
+          if (!stayedOpen) scheduleOnRN(unmount);
         }),
       );
     },
-    [expanded, height, natural, reduced],
+    [expanded, height, natural, reduced, unmount],
   );
 
   useLayoutEffect(() => {

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import type { bots, ui } from "@canopy/contracts";
 import { botParticipant, type ParticipantView } from "@canopy/domain/bot-chat";
 import { roomAuthor } from "@canopy/client-state/room-members";
@@ -13,7 +14,7 @@ import { Button } from "../../ui/Button";
 import { LatestButton } from "../../ui/components";
 import { useContentInsets } from "../../ui/ScreenFrame";
 import { HistoryFooter } from "../../ui/HistoryFooter";
-import { motion, useMotion, useTween } from "../../ui/motion";
+import { motion, smoothOut, useMotion, useReducedMotion } from "../../ui/motion";
 import { ArrivingCell } from "../../ui/MotionViews";
 import { styles, useColors } from "../../ui/theme";
 import { useFollowingList } from "../../ui/useFollowingList";
@@ -169,6 +170,10 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
         style={styles.fill}
         data={rows.latestFirst}
         keyExtractor={roomRowKey}
+        initialNumToRender={10}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        updateCellsBatchingPeriod={32}
         contentContainerStyle={contentContainerStyle}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
         keyboardShouldPersistTaps="handled"
@@ -291,21 +296,49 @@ const EntryRow = memo(function EntryRow({
   );
 });
 
-/** A message a link led to stands out for a moment: a tint that comes on `fast` and leaves on `slow`. */
+/** A message a link led to stands out for a moment: mount the animated tint only while active or fading out. */
 function Marked({ on, children }: { on: boolean; children: ReactNode }) {
-  const c = useColors();
-  const glow = useTween(on ? 1 : 0, { duration: on ? motion.fast : motion.slow });
-  const tint = useAnimatedStyle(() => ({ opacity: glow.get() }));
+  const [mounted, setMounted] = useState(on);
+
+  if (on && !mounted) setMounted(true);
 
   return (
     <View>
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { marginHorizontal: -8, marginVertical: -4, borderRadius: 12 }, tint]}
-      >
-        <View style={[styles.fill, { borderRadius: 12, backgroundColor: c.softAccent }]} />
-      </Animated.View>
+      {mounted && <MarkedOverlay on={on} onHidden={() => setMounted(false)} />}
       {children}
     </View>
+  );
+}
+
+function MarkedOverlay({ on, onHidden }: { on: boolean; onHidden: () => void }) {
+  const c = useColors();
+  const reduced = useReducedMotion();
+  const glow = useSharedValue(0);
+  const onRef = useRef(on);
+  onRef.current = on;
+
+  const hideIfOff = useCallback(() => {
+    if (!onRef.current) onHidden();
+  }, [onHidden]);
+
+  useEffect(() => {
+    const duration = reduced ? 0 : on ? motion.fast : motion.slow;
+
+    glow.set(
+      withTiming(on ? 1 : 0, { duration, easing: smoothOut }, (finished) => {
+        if (finished && !on) scheduleOnRN(hideIfOff);
+      }),
+    );
+  }, [glow, hideIfOff, on, reduced]);
+
+  const tint = useAnimatedStyle(() => ({ opacity: glow.get() }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { marginHorizontal: -8, marginVertical: -4, borderRadius: 12 }, tint]}
+    >
+      <View style={[styles.fill, { borderRadius: 12, backgroundColor: c.softAccent }]} />
+    </Animated.View>
   );
 }
