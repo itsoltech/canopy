@@ -24,7 +24,7 @@ export function githubClient(context: HandlerContext, forwarded = "") {
 
   // A browser session binding comes only from the local BFF.
   if (!localService(context) || !/^[A-Za-z0-9_-]{43}$/.test(session))
-    throw new ConnectError("Start GitHub sign-in from Settings → GitHub.", Code.Unauthenticated);
+    throw new ConnectError("Open GitHub in Canopy to start sign-in.", Code.Unauthenticated);
 
   return digest(`browser:${session}`);
 }

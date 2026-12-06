@@ -249,7 +249,7 @@
           onconnected={() => retry++}
         />
       {:else if data.state === "installation_required"}<ButtonLink
-          href={data.installUrl || "/settings/github"}
+          href={data.installUrl || "/connectors/github"}
           target={data.installUrl ? "_blank" : undefined}
           rel="noreferrer"
           size="sm">Manage access</ButtonLink

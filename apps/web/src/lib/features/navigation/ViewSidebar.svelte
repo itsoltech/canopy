@@ -3,6 +3,7 @@
   import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
   import BotsSidebar from "#lib/features/bots/components/BotsSidebar.svelte";
   import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
+  import ProjectsSidebar from "#lib/features/projects/ProjectsSidebar.svelte";
   import SidebarCopyJobs from "#lib/features/projects/SidebarCopyJobs.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import SidebarBackdrop from "./SidebarBackdrop.svelte";
@@ -24,7 +25,10 @@
   const channel = releaseChannel(CANOPY_VERSION);
   const settings = useSettings();
 
-  const content = $derived(settings.loaded && (view === "threads" || view === "bots") && settings.moduleEnabled(view));
+  const content = $derived(
+    settings.loaded &&
+      (view === "projects" || ((view === "threads" || view === "bots") && settings.moduleEnabled(view))),
+  );
 </script>
 
 {#snippet header()}
@@ -39,6 +43,8 @@
     <ThreadsSidebar {header} {currentThreadId} {currentProjectId} />
   {:else if content && view === "bots"}
     <BotsSidebar {header} />
+  {:else if content && view === "projects"}
+    <ProjectsSidebar {header} />
   {:else}
     <div class="relative isolate shrink-0">{@render header()}</div>
     <div class="flex-1"></div>

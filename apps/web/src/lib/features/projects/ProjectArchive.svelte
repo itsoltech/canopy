@@ -26,7 +26,7 @@
       await requestJson("POST", `/api/projects/${encodeURIComponent(project.id)}/archive`, {}, 65_000);
       open = false;
       toast("Project archived");
-      await goto("/settings/projects");
+      await goto("/projects");
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : "Could not archive the project. Try again.", { tone: "error" });
     } finally {

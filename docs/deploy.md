@@ -219,7 +219,7 @@ ponowne wpisanie sekretów. Opcjonalne `CANOPY_SECRETS_KEYS` i `CANOPY_SECRETS_A
 włączają rotację klucza sekretów projektu; kopia zapasowa musi objąć także te klucze.
 [Koperta i rotacja klucza](secrets.md#koperta-i-rotacja-klucza)
 
-Logowanie kont GitHub w Settings → GitHub domyślnie używa oficjalnej aplikacji
+Logowanie kont GitHub w Connectors → GitHub (mobile: Settings → GitHub) domyślnie używa oficjalnej aplikacji
 **Canopy by IT SOL**. Opcjonalne, publiczne `CANOPY_GITHUB_APP_CLIENT_ID`
 i `CANOPY_GITHUB_APP_SLUG` w środowisku gatewaya nadpisują te wartości dla forków.
 Compose przekazuje je z `.env`; jawnie puste wartości wyłączają device flow i dają spokojny

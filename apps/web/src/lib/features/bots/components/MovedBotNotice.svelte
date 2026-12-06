@@ -19,7 +19,7 @@
           ", ",
         )}.
       </p>
-      <ButtonLink size="sm" href="/settings/connectors">Open connectors</ButtonLink>
+      <ButtonLink size="sm" href="/connectors">Open connectors</ButtonLink>
     </Alert>
   </div>
 {/if}

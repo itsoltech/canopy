@@ -19,7 +19,7 @@ const style = `
 `;
 
 const styleHash = createHash("sha256").update(style).digest("base64");
-const settings = "<strong>Settings → MCP server</strong>";
+const mcpServer = "<strong>MCP server</strong> in Canopy";
 
 function authorizationPage(title: string, content: string, status = 200, cookie?: string) {
   const headers = new Headers({
@@ -57,7 +57,7 @@ function approvalPage(authorization: ExternalMcpAuthorization, cookie: string) {
   return authorizationPage(
     "Connect a client to Canopy",
     `<p>This client requests access to control Canopy across this gateway.</p>
-<p>Open ${settings} in Canopy. Compare the details below before approving the request there.</p>
+<p>Open ${mcpServer}. Compare the details below before approving the request there.</p>
 <dl>${name}
   <dt>Client ID</dt><dd><code>${Bun.escapeHTML(clientId)}</code></dd>
   <dt>Redirect host</dt><dd><code>${Bun.escapeHTML(new URL(redirectUri).host)}</code></dd>
@@ -192,7 +192,7 @@ export async function continueAuthorization(context: OAuthContext, request: Requ
   if (!result)
     return authorizationPage(
       "Could not continue",
-      `<p>Check that request <code>${Bun.escapeHTML(authorizationId)}</code> is approved in ${settings}.</p>
+      `<p>Check that request <code>${Bun.escapeHTML(authorizationId)}</code> is approved in ${mcpServer}.</p>
 <p>If the request has expired, restart the connection from the client.</p>${continueForm(authorizationId)}`,
       409,
     );

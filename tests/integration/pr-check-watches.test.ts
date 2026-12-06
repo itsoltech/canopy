@@ -769,7 +769,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       const noAccount = await gw.worker.callTool(call);
 
       expect(noAccount.isError).toBe(true);
-      expect(noAccount.content).toContain("Settings → GitHub account");
+      expect(noAccount.content).toContain("Open GitHub in Canopy to check the account and repository access");
       const account = await connectGitHub(gw, fixture);
       await gw.api.setGitHubRepositoryAccount({ repositoryName: "itsoltech/canopy", accountId: account });
 

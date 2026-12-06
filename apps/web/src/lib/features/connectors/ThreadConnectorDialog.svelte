@@ -96,12 +96,12 @@
       </div>
     {:else}<p class="text-sm/5 text-zinc-500 dark:text-zinc-400">No connector accounts</p>{/each}
     {#if !thread.nodeId}
-      <a class="text-sm/5 text-zinc-500 underline dark:text-zinc-400" href="/settings/connectors">
-        {noProject ? "Open connector settings" : "Manage accounts"}
+      <a class="text-sm/5 text-zinc-500 underline dark:text-zinc-400" href="/connectors">
+        {noProject ? "Open connectors" : "Manage accounts"}
       </a>
     {:else if noProject}
       <p class="text-sm/5 wrap-anywhere text-zinc-500 dark:text-zinc-400">
-        Open Settings → Connectors on “{homeName}”.
+        Open Connectors on “{homeName}”.
       </p>
     {:else}
       <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">Manage accounts on {homeName}</p>

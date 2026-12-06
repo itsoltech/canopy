@@ -194,7 +194,7 @@ async function prepareCall(
     const sender = await context.run((s) => s.slackMessagingSender(current));
 
     if (!sender)
-      return { send: async () => failure("Slack messaging is disconnected. Connect it in Settings → Connectors.") };
+      return { send: async () => failure("Slack messaging is disconnected. Open Connectors in Canopy to connect it.") };
 
     const send = await prepareSlackPost(
       context.host.runtime,

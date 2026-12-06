@@ -9,6 +9,7 @@
   import { settingsOverlay as overlay } from "./settings-overlay.svelte.ts";
   import {
     isSettingsRoute,
+    movedSettingsHref,
     overlayKey,
     provideSettingsRoute,
     settingsRedirect,
@@ -31,13 +32,26 @@
    */
   let { route, focused }: { route: Snippet; focused: boolean } = $props();
 
+  // A former Settings page now in its own view (`movedSettingsHref`) never shows the dialog: the shell replaces it.
   const routeMode = $derived(
-    isSettingsRoute(page.route.id) && (!page.error || Boolean(settingsRedirect(page.url, settings.enabledModules))),
+    isSettingsRoute(page.route.id) &&
+      !movedSettingsHref(page.url) &&
+      (!page.error || Boolean(settingsRedirect(page.url, settings.enabledModules))),
   );
 
   const shallowUrl = $derived(
-    !routeMode && page.shallow?.route && isSettingsRoute(page.shallow.route.id) ? page.shallow.url : undefined,
+    !routeMode && page.shallow?.route && isSettingsRoute(page.shallow.route.id) && !movedSettingsHref(page.shallow.url)
+      ? page.shallow.url
+      : undefined,
   );
+
+  // Back or Forward onto an overlay entry of a page that left Settings: its view replaces the entry, and the history
+  // around it stays (`replaceEntry`). Links to the page open its view (`leave`).
+  $effect(() => {
+    const moved = page.shallow?.url && movedSettingsHref(page.shallow.url);
+
+    if (moved) untrack(() => overlay.replaceEntry(moved));
+  });
 
   const shallowKey = $derived(shallowUrl && overlayKey(shallowUrl));
   const overlayUrl = $derived(shallowUrl ?? overlay.bridging?.url);
@@ -175,9 +189,19 @@
     if (updated.current || updateState.available) return;
     const to = navigation.to;
 
-    if (navigation.shallow || routeMode || (navigation.type !== "link" && navigation.type !== "goto")) return;
+    if (navigation.shallow || (navigation.type !== "link" && navigation.type !== "goto")) return;
+    // Only this app's own pages: a link to another host with a similar path leaves as it is.
+    const moved = to?.url.origin === page.url.origin && movedSettingsHref(to.url);
 
-    if (!to?.route.id || !isSettingsRoute(to.route.id)) return;
+    if (moved) {
+      // A link to a former Settings page opens its view, without the dialog in between.
+      navigation.cancel();
+      void overlay.leave(moved);
+
+      return;
+    }
+
+    if (routeMode || !to?.route.id || !isSettingsRoute(to.route.id)) return;
     navigation.cancel();
     const href = settingsRedirect(to.url, settings.enabledModules) ?? to.url.href;
     void overlay.open(href, Boolean(shallowKey));

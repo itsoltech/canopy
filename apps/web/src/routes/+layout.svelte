@@ -30,6 +30,7 @@
   import type { LayoutProps } from "./$types";
   import { providePageTitle } from "#lib/page-title.svelte.ts";
   import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
+  import { movedSettingsHref } from "#lib/features/settings/settings-route.ts";
 
   let { children }: LayoutProps = $props();
   const pageTitle = providePageTitle();
@@ -54,9 +55,11 @@
   let windowControl = $state<(control: DesktopWindowControl) => Promise<void>>();
 
   $effect(() => {
-    const path = (page.shallow?.url ?? page.url).pathname;
+    const url = page.shallow?.url ?? page.url;
+    const path = url.pathname;
 
-    if (path.startsWith("/settings") && isDesktopRoute(path)) lastSettings = path;
+    // A former Settings page now opens its own view: the desktop's Settings command skips it.
+    if (path.startsWith("/settings") && isDesktopRoute(path) && !movedSettingsHref(url)) lastSettings = path;
   });
 
   // A file dropped outside a drop target never replaces the app (browser tab or desktop window).

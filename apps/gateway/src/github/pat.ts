@@ -79,7 +79,7 @@ export class GitHubPat {
 
           if (!token)
             return yield* Effect.fail(
-              new ConnectError("Reconnect this account in Settings → Connectors.", Code.FailedPrecondition),
+              new ConnectError("Open Connectors in Canopy to reconnect this account.", Code.FailedPrecondition),
             );
 
           return { token, revision: BigInt(row.revision) };

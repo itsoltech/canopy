@@ -49,7 +49,9 @@ moments, we allow ourselves a warm, human sentence (§6). Inspiration: ASD-STE10
     labels, menu items and short statuses have none. Use the ellipsis `…` (one
     character) only for an ongoing action (`Starting Canopy…`). Use typographic quotes
     `“…”` around names the user chose. Settings paths look like
-    `Settings → Network access`.
+    `Settings → Network access`. Paths in a view outside Settings start with the
+    view's name: `Connectors → GitHub`, `Projects`. On iOS and Android, Projects,
+    Connectors and GitHub stay in Settings, so mobile text keeps `Settings → …`.
 12. **Give each explanation once.** When a heading says “Up to date”, omit a sentence
     that repeats that status. A second cue can serve a different task. A progress bar
     shows movement, and a count tells the reader how many items remain.
@@ -127,10 +129,10 @@ appear only as the literal name used by an external tool).
 | Slack Bot | a Slack app connection that receives and replies to messages as the app’s bot | Slack messages |
 | Telegram Bot | a Telegram bot connected with its BotFather token that receives and replies to messages | Telegram account |
 | Discord Bot | a Discord bot connected with its bot token that receives and replies to messages | Discord app, Discord account |
-| messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Settings → Connectors → Messaging | connector, MCP account |
+| messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Connectors → Messaging | connector, MCP account |
 | message route | a bot’s allowed senders, channels and response destination for a connected messenger account | subscription, webhook |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
-| connected account | an external app account from Settings → Connectors | integration, service, app login |
+| connected account | an external app account from Connectors | integration, service, app login |
 | public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |
 | MCP endpoint | the complete URL an app uses to connect to the Canopy MCP server | public origin, listen address |
 | reverse proxy | an HTTPS proxy the owner configures to forward traffic to the MCP listener | proxy (on its own) |

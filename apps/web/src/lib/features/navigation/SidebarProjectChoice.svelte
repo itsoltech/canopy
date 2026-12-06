@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -39,7 +40,7 @@
   {#if overview.projectAway(project)}<span class="text-xs/4 text-zinc-500 dark:text-zinc-400">Offline</span>{/if}
   <Icon name="computer-desktop" label={workers || "No workers"} class="fill-zinc-400 dark:fill-zinc-500" />
   <ButtonLink
-    href={project.kind === "scratch" ? "/settings/threads" : `/settings/projects/${project.id}`}
+    href={project.kind === "scratch" ? "/settings/threads" : projectHref(project.id)}
     variant="ghost"
     size="sm"
     icon="cog-6-tooth"

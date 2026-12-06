@@ -1,3 +1,4 @@
+import { projectHref } from "#lib/features/projects/project-list.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
@@ -139,7 +140,7 @@ export class ThreadActions {
           await goto(
             this.overview.project(thread.projectId)?.kind === "scratch"
               ? "/settings/threads"
-              : `/settings/projects/${thread.projectId}`,
+              : projectHref(thread.projectId),
           );
           break;
         case "archive":

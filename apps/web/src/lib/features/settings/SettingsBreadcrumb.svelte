@@ -11,7 +11,7 @@
   import SettingsSectionMenu from "./SettingsSectionMenu.svelte";
 
   /**
-   * Settings › section, or Settings › section › page below it (a project, a worker): the crumbs link back,
+   * Settings › section, or Settings › section › page below it (a worker, a plugin): the crumbs link back,
    * the page's name keeps its room. On narrow screens the section is a menu of every section
    * (`SettingsSectionMenu`) in place of the first two crumbs. `#settings-title` names the dialog.
    */
@@ -32,11 +32,9 @@
   const parent = $derived(pluginPage ? { href: pluginsSettingsPath, label: "Plugins" } : section);
 
   const leaf = $derived.by(() => {
-    const { projectId, workerId } = route.params;
+    const { workerId } = route.params;
 
     if (pluginPage) return section?.href === pluginsSettingsPath ? "Plugin settings" : section?.label;
-
-    if (projectId) return overview.project(projectId)?.name ?? "Project";
 
     if (workerId) return overview.worker(workerId)?.name ?? records.record(workerId)?.name ?? "Worker";
 

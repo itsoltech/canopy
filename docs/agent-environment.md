@@ -15,7 +15,7 @@ Worker sprząta też puste katalogi po własnych plikach przy aktualizacji i wyc
 przypisania. Skill z podkatalogami można potem ponownie zainstalować.
 
 Aktualizacja (2026-11-28): prywatne skille i marketplace można importować przez konto
-z **Settings → GitHub** na webie, desktopie i telefonie.
+z **Connectors → GitHub** na webie i desktopie oraz z **Settings → GitHub** na telefonie.
 
 Status: zaimplementowane (2026-11-21), w tym import skilli z publicznych witryn HTTPS,
 diff zmian skilla przed aktualizacją w web/desktop i na mobile, dobór kont do źródła
@@ -610,7 +610,7 @@ Zapisany rodzaj źródła przechodzi do połączonych komputerów. Zamiast commi
 wersję skilla z witryny identyfikuje suma kontrolna jego plików.
 
 Przy imporcie skilli i marketplace pole **Source access** pozwala wybrać konto
-pasujące do źródła. Dla GitHuba lista pokazuje połączone konta z **Settings → GitHub**,
+pasujące do źródła. Dla GitHuba lista pokazuje połączone konta z **Connectors → GitHub** (mobile: **Settings → GitHub**),
 w tym wybrany tam PAT. Domyślny dostęp publiczny nie używa konta. Zmiana źródła
 usuwa wybór konta, które już do niego nie pasuje.
 
@@ -624,7 +624,7 @@ Gateway wysyła token do API GitHuba bezpośrednio z pamięci procesu.
 Preview i zapisane źródło wskazują parę `github:<GitHub user ID>:<repository ID>`.
 Zapis potwierdza też bieżący dostęp do zawartości przez odczyt metadanych zamrożonego
 commitu pod tym ID. Kolejne sprawdzenia weryfikują tę samą parę. Na połączonym komputerze
-aktualizacja wymaga lokalnego połączenia tego samego konta w **Settings → GitHub**.
+aktualizacja wymaga lokalnego połączenia tego samego konta w **Connectors → GitHub** (mobile: **Settings → GitHub**).
 Zatwierdzone pliki nadal synchronizują się jako część biblioteki.
 
 Na liście pozostają dotychczasowe konta connectorów z OAuth lub nagłówkiem

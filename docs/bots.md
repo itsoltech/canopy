@@ -162,7 +162,7 @@ Status (2026-11-27): w rozmowie Slack, Telegram lub Discord z dostarczaniem odpo
 
 Status (2026-11-27): boty odbierają i wysyłają wiadomości także przez Telegram
 (Bot API, long polling) i Discord (gateway WebSocket z wznawianiem sesji).
-W web/desktop i na telefonie zakładka **Settings → Connectors → Messaging** zarządza
+W web/desktop zakładka **Connectors → Messaging**, a na telefonie **Settings → Connectors → Messaging** zarządza
 kontami Slack Bot, Telegram Bot i Discord Bot. Szczegóły w sekcji
 [Telegram i Discord](#telegram-i-discord). Dostępność w kanałach określa
 [promocja wydań](release.md).
@@ -257,7 +257,7 @@ Panel Bots w web/desktop oznacza pracujące boty na przypiętych kafelkach i zwy
 Aktualizacja rozmowy zachowuje w panelu stan pracy i oczekującej zgody z podsumowania bota.
 Mobilna rozmowa potwierdza odczyt najnowszych wiadomości i odświeża listę botów.
 Wysyłana wiadomość ma przygaszony dymek, który zachowuje wysokość po potwierdzeniu.
-Aktualizacja (2026-11-24): w web/desktop **Settings → Connectors → Messaging** zarządza kontami
+Aktualizacja (2026-11-24): w web/desktop **Connectors → Messaging** (wcześniej w Settings) zarządza kontami
 wiadomości przy włączonym module Bots. Konta Slack User są w zakładce **Tool accounts**.
 Zaimplementowano trwałe rozmowy botów przez Slack Socket Mode,
 buforowanie, załączniki, formatowanie odpowiedzi, oznaczanie źródeł i przyznane narzędzia
@@ -645,7 +645,7 @@ i wysyła jedną odpowiedź bez ponawiania zapisu. Trasy, rozmowy, bufor, outbox
 i zgody są wspólne. Identyfikatory kanałów i użytkowników są natywne dla dostawcy;
 rozmowa zapisuje, czy jest wiadomością prywatną (`direct`).
 
-Konta Slack Bot w Settings → Connectors obsługują wiadomości przez Socket Mode. Jedna
+Konta Slack Bot w Connectors → Messaging obsługują wiadomości przez Socket Mode. Jedna
 instalacja w workspace ma wiele tras do botów. Można użyć niezależnej aplikacji
 z tokenem bota lub aplikacji Slack User z osobną zgodą OAuth bota. Gateway
 odnawia rotowane tokeny współdzielonej aplikacji. App-level token, bot token i refresh token są
@@ -970,7 +970,7 @@ Już opublikowane wiadomości pozostają w Slacku.
 
 ### Konfiguracja nasłuchiwania przez prywatną rozmowę
 
-Właściciel najpierw podłącza konto Slack Bot w Settings → Connectors.
+Właściciel najpierw podłącza konto Slack Bot w Connectors → Messaging (mobile: Settings → Connectors).
 Bot settings → Messengers wybiera to konto i konfiguruje trasy. Instalacja
 wymaga `channels:read` i `groups:read` do wyszukiwania kanałów; po dodaniu tych
 scopes należy ponownie zainstalować aplikację i zaprosić ją do kanałów. Tokenów
@@ -2770,7 +2770,7 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   Instructions, Model (instancja, model harnessu, effort, Runs on), Permissions, Connections i Danger zone.
   Zapis `UpdateBot` optymistycznie aktualizuje wspólną listę, nagłówek i awatar; błąd cofa
   podgląd i zostaje przy formularzu. Niedostępny katalog nie zmienia modelu przy edycji wyglądu.
-  Connections pokazuje konta dostępne dla bota i link do Settings → Connectors.
+  Connections pokazuje konta dostępne dla bota i link do widoku Connectors.
   Granty, OAuth/tokeny, test i reconnect ustawia się przy koncie; zmiana grantu działa od razu.
 - **Archiwum**: główna akcja usuwania z listy, dostępna z obu menu i ustawień, z toastem
   **Undo**. Wiersz web/desktop pokazuje też szybkie **Archive** (w archiwum **Unarchive**)

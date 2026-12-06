@@ -1,5 +1,16 @@
-import { redirect } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
+import { ui } from "@canopy/contracts";
+import { loadJson } from "#lib/shared/load-json.ts";
+import { decode } from "#lib/shared/wire.ts";
 import type { PageLoad } from "./$types";
 
-/** Old project URL: the project now lives in Settings. */
-export const load: PageLoad = ({ params }) => redirect(308, `/settings/projects/${params.projectId}`);
+export const load: PageLoad = async ({ params, fetch }) => {
+  const overview = await loadJson(fetch, "/api/overview");
+
+  if (
+    !decode(ui.GetOverviewResponseSchema, overview).projects.some(
+      (project) => project.id === params.projectId && project.kind !== "scratch",
+    )
+  )
+    error(404, "Project not found");
+};

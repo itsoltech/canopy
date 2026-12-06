@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-06, kod źródłowy). Most nawigacji Desktop przyjmuje dodatkowe
+adresy Projects, Connectors, Pull requests i Issues. [Walidacja tras](#granice-i-zgodność)
+
 Status (2026-12-06, kod źródłowy). Po zmianie palety w **Settings → Appearance**
 obszar wokół obrysu Activity notch pozostaje przezroczysty. [Activity notch](#activity-notch)
 
@@ -17,7 +20,7 @@ ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy pon
 uruchomieniu używa zapisanego monitora, jeśli nadal jest dostępny.
 [Pozycja i rozmiar okna](#pozycja-i-rozmiar-okna)
 
-Status gałęzi rozwojowej (2026-12-03). **Settings → MCP server** pozwala skonfigurować nasłuch
+Status gałęzi rozwojowej (2026-12-03). **Connectors → MCP server** (dawniej Settings → MCP server) pozwala skonfigurować nasłuch
 oraz zatwierdzać i odwoływać dostęp zewnętrznych aplikacji. Gateway obsługuje
 automatyczny dobór portu i Tailscale Serve. W trybie Local ustawienie dotyczy
 gatewaya tej aplikacji, w trybie Remote dotyczy podłączonego gatewaya.
@@ -121,7 +124,7 @@ Status (2026-11-24): **Settings → Accessibility** udostępnia preferencje foku
 i czytelności dla tego profilu Desktop w trybie lokalnym i zdalnym.
 [Ustawienia dostępności](appearance.md#dostępność-w-desktopie)
 
-Status (2026-11-24): **Settings → Projects → Project details** obsługuje zdjęcie
+Status (2026-11-24): **Projects → projekt → Project details** obsługuje zdjęcie
 projektu i kwadratowe kadrowanie we wspólnym interfejsie [web i desktopu](ui-api.md).
 
 Aktualizacja (2026-11-24): skrót zamykania aplikacji znajduje się w zakładce **Device** ustawień General.
@@ -452,12 +455,16 @@ jak pozostały bridge, nie przyjmują URL-a, ścieżki ani danych innego kompute
 Renderer zachowuje `connect-src 'self'`. Przepływ UI opisuje [updates.md](updates.md#whats-new-po-aktualizacji).
 Menu „Settings…” (`CmdOrCtrl+,`) pokazuje główne okno i otwiera ostatnią stronę
 ustawień używaną w tym oknie (domyślnie `/settings`). Main wysyła `canopy:open-route`
-wyłącznie dla ścieżek `/settings` i ich podstron. Preload oraz web ponawiają walidację.
+dla `/settings` i jego podstron, rozmów `/threads/<id>` i `/bots/<id>` oraz widoków
+`/projects`, `/connectors`, `/connectors/github`, `/connectors/mcp-server`,
+`/pull-requests` i `/issues`. Trasy `/projects/<id>` i `/pull-requests/<id>`
+przyjmują UUID albo UUID z sufiksem komputera po `~` (16 znaków szesnastkowych).
+Preload oraz web ponawiają walidację ścieżki.
 Menu przekazuje też sposób otwarcia, aby tryb **Keyboard only** pokazywał obrys po skrócie klawiaturowym.
 Root layout używa `goto`, więc nakładka Settings zachowuje stronę pod spodem bez
 przeładowania dokumentu. Żądanie czeka na `canopy:routes-ready` po zamontowaniu
 aplikacji; ekran startowy bez działającej aplikacji ignoruje skrót.
-`canopy://connectors` i powroty OAuth używają tej samej nawigacji SPA.
+`canopy://connectors` i powroty OAuth otwierają `/connectors` przez tę samą nawigację SPA.
 „Change desktop mode…” w menu i trayu nie ma skrótu; dotychczasowy bridge
 `openSettings()` (`canopy:settings`) nadal otwiera osobny wybór trybu `/desktop?settings=1`.
 Każde wywołanie jest sprawdzane względem nadawcy i originu; obcy web nie może

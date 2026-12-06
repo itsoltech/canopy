@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { NETWORK_ACCESS_PURPOSE, type SettingsGuideArgs } from "@canopy/domain";
+import { rendererDestinations } from "@canopy/domain/design/renderer-destinations";
 import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
 import {
   activityNotchSettingsPath,
@@ -9,7 +10,16 @@ import {
   settingsSearchWords,
   settingsSectionMethods,
   settingsSections,
+  type SettingsSection,
 } from "@canopy/domain/design/settings";
+
+function normalizedQuery(value: string) {
+  return settingsSearchWords(value).join(" ");
+}
+
+function suggestions(entries: readonly Pick<SettingsSection, "label" | "keywords">[], query: string) {
+  return query ? entries.flatMap((entry) => (matchesSettingsSection(entry, query) ? [entry.label] : [])) : [];
+}
 
 export function findCanopySettings(
   { query, client, client_version }: SettingsGuideArgs,
@@ -17,7 +27,7 @@ export function findCanopySettings(
 ): JsonObject {
   const reference = { version, channel: releaseChannel(version) };
   const clientVersion = client_version?.trim();
-  const sectionQuery = settingsSearchWords(query).join(" ");
+  const sectionQuery = normalizedQuery(query);
   const sectionContext = sectionQuery === "network access" ? { section_purpose: NETWORK_ACCESS_PURPOSE } : {};
 
   if (!client || !clientVersion)
@@ -43,12 +53,28 @@ export function findCanopySettings(
       reason: "This catalogue cannot verify a Settings path for a different client build.",
     };
 
-  const sections =
-    client === "web" || client === "desktop"
-      ? rendererSettingsNavigation(client, ["threads", "bots"])
-      : settingsSections;
+  const renderer = client === "web" || client === "desktop";
+  const destinations = renderer ? rendererDestinations : [];
 
-  const exact = sections.find((section) => settingsSearchWords(section.label).join(" ") === sectionQuery);
+  const moved = destinations.find(
+    ({ label, path }) => normalizedQuery(label) === sectionQuery || normalizedQuery(path.join(" ")) === sectionQuery,
+  );
+
+  if (moved)
+    return {
+      status: "moved_destination",
+      reference,
+      client,
+      path: [...moved.path],
+      href: moved.href,
+      navigation_context: "This destination is outside Settings.",
+      conditions: [...moved.conditions],
+      scope: moved.scope,
+    };
+
+  const sections = renderer ? rendererSettingsNavigation(client, ["threads", "bots"]) : settingsSections;
+
+  const exact = sections.find((section) => normalizedQuery(section.label) === sectionQuery);
 
   if (exact) {
     const linked = exact.href === "/settings/computers";
@@ -78,8 +104,7 @@ export function findCanopySettings(
   return {
     status: "unconfirmed",
     reason: "The catalogue does not verify a section or control for this query.",
-    search_suggestions: sectionQuery
-      ? sections.flatMap((section) => (matchesSettingsSection(section, query) ? [section.label] : []))
-      : [],
+    search_suggestions: suggestions(sections, sectionQuery),
+    ...(renderer && { destination_suggestions: suggestions(destinations, sectionQuery) }),
   };
 }

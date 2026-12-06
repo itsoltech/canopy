@@ -1,5 +1,7 @@
 # Plugins v1. Manifest, komponenty, polecenia i widoki
 
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie `projects.listRow` obejmuje listę projektów w sidebarze widoku Projects i na wąskiej stronie `/projects`, a `projects.headerMark` stronę projektu `/projects/<id>`. [Punkty komponentów](#punkty-komponentów)
+
 Status (2026-12-02, kod źródłowy). Referencja API v1 dla Canopy Web i Desktop uwzględnia subskrypcje aktywności z opcjonalnym tekstem odpowiedzi oraz obsługę `scene.frameRate` w oknach aplikacji. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases).
 
 [Przewodnik po pluginach](plugins.md) · [Kompletne przykłady](plugins-examples.md) · [Warstwy, Canvas, widget Desktopu i ustawienia](plugins-surfaces.md)
@@ -84,8 +86,8 @@ Eksport z `render` dostaje `{ model, event: { type: "render" } }`. Tabela podaje
 | `bots.listRow` | `title: string`, `kind: "direct" \| "group" \| "watch"`, `current: boolean`, `working: boolean`, `unread: boolean`. `working` dotyczy wykonywanej pracy dostępnego, niezarchiwizowanego czatu bezpośredniego. `unread` oznacza dodatnią liczbę nieprzeczytanych. | Dodatki za wierszem rozmowy z listy Bots. Wiersz hosta pozostaje zamontowany. Akcja `bot.open`. [ConversationRow](../apps/web/src/lib/features/bots/components/ConversationRow.svelte) |
 | `bots.conversationSubtitle` | `title: string`, `kind: "direct" \| "group" \| "watch"`, `subtitle: string` (pusty ciąg, gdy brak podtytułu). | Wiersz pod tytułem rozmowy i jego opcjonalna wbudowana treść. Tytuł i pozostałe elementy nagłówka są poza punktem. [ConversationHeader](../apps/web/src/lib/features/bots/components/ConversationHeader.svelte) |
 | `bots.composerBody` | `disabled: boolean`, `running: boolean`, `sending: boolean`. | Dodatki nad polem pisania w czacie bota. Natywny edytor jest montowany osobno. [BotComposer](../apps/web/src/lib/features/bots/components/BotComposer.svelte) |
-| `projects.listRow` | `title: string`, `canOpen: boolean`, `offline: boolean`. `canOpen` oznacza obecność lokalnej trasy projektu, `offline` oznacza, że model produktu sygnalizuje niedostępność projektu. | Wiersz w **Settings → Projects**. Wbudowany wiersz jest zachowywany, gdy `canOpen` ma wartość `true`. Przy pozostałych wierszach można go zastąpić. Akcja `project.open`. [Lista Projects](../apps/web/src/routes/settings/projects/+page.svelte) |
-| `projects.headerMark` | `title: string`, nazwa projektu, z domyślną wartością `"Project"`. | Ikona w nagłówku szczegółów projektu w Settings. [Szczegóły projektu](../apps/web/src/routes/settings/projects/%5BprojectId%5D/+page.svelte) |
+| `projects.listRow` | `title: string`, `canOpen: boolean`, `offline: boolean`. `canOpen` oznacza obecność lokalnej trasy projektu, `offline` oznacza, że model produktu sygnalizuje niedostępność projektu. | Wiersz listy projektów w sidebarze widoku **Projects** i na wąskiej stronie `/projects`. Wbudowany wiersz jest zachowywany, gdy `canOpen` ma wartość `true`. Przy pozostałych wierszach można go zastąpić. Akcja `project.open`. [Lista Projects](../apps/web/src/lib/features/projects/ProjectList.svelte) |
+| `projects.headerMark` | `title: string`, nazwa projektu, z domyślną wartością `"Project"`. | Ikona w nagłówku strony projektu w widoku Projects. [Szczegóły projektu](../apps/web/src/lib/features/projects/ProjectDetail.svelte) |
 
 ### Kolejność, potomkowie i powrót do widoku hosta
 

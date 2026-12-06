@@ -219,7 +219,7 @@ describe.skipIf(!dockerAvailable)("bot settings and archive through gateway", ()
     );
     await expect(
       gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, mcpServerIds: [binding] } }),
-    ).rejects.toThrow("Manage repository access in Settings → GitHub");
+    ).rejects.toThrow("Open GitHub in Canopy to manage repository access");
 
     const grants = await gw.runtime.runPromise(
       SqlClient.SqlClient.use(

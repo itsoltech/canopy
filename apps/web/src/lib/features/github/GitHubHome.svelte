@@ -136,8 +136,8 @@
             Connect to GitHub’s MCP server with a personal access token or your own OAuth app.
           </p>
           <div class="flex flex-wrap gap-2">
-            <ButtonLink size="sm" href="/settings/connectors?add=github">Connect GitHub MCP</ButtonLink>
-            <ButtonLink size="sm" href="/settings/connectors?add=custom">Connect custom MCP server</ButtonLink>
+            <ButtonLink size="sm" href="/connectors?add=github">Connect GitHub MCP</ButtonLink>
+            <ButtonLink size="sm" href="/connectors?add=custom">Connect custom MCP server</ButtonLink>
           </div>
         {:else}
           <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">

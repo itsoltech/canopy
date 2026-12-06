@@ -135,7 +135,6 @@ export function bindingEnabled(definition: BindingDefinition, modules: readonly 
   return (
     definition.group !== "Threads" &&
     !["workspace", "file", "thread", "composer"].includes(definition.context) &&
-    definition.id !== "new-project" &&
     definition.id !== "chat-width" &&
     !definition.id.startsWith("chat-width/")
   );
