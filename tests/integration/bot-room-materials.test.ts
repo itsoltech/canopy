@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { fakeConnector } from "./support/connector.ts";
-import type { RunBotTurn } from "@canopy/contracts";
+import { Provider, type RunBotTurn } from "@canopy/contracts";
 import { finishGateway, member, roomView, waitForTurn } from "./fixtures/bot-room-finish.ts";
 import { pauseStream } from "./fixtures/paused-worker-stream.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
@@ -56,10 +56,8 @@ test("only owner-published file pages reach room work and a queued page is fence
   try {
     const reader = await member(gw, "Reader", true);
     const peer = await member(gw, "Peer");
-    const projectId = (await gw.api.createProject({ name: "Documents" })).project!.id;
 
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [reader, peer],
       clientRequestId: uuid(),
@@ -76,7 +74,11 @@ test("only owner-published file pages reach room work and a queued page is fence
     // A non-addressed member is still a recipient of any resulting report.
     await rejected(preview(), "unavailable");
     const { bot } = await gw.api.getBot({ botId: peer });
-    await gw.api.updateBot({ botId: peer, configuration: { ...bot!.configuration!, files: true } });
+    await gw.api.updateBot({
+      botId: peer,
+      configuration: { ...bot!.configuration!, files: true },
+      projectScope: { allProjects: false, projectIds: [] },
+    });
     const file = await preview();
 
     const stale = {
@@ -149,10 +151,8 @@ test("room receipt projects only selected fields and a later source revision fen
   try {
     const origin = await member(gw, "Scheduler");
     const reader = await member(gw, "Reviewer");
-    const projectId = (await gw.api.createProject({ name: "Operations" })).project!.id;
 
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [origin, reader],
       clientRequestId: uuid(),
@@ -236,10 +236,8 @@ test("publishing a connector receipt requires a current grant for every room mem
   try {
     const source = await member(gw, "Writer");
     const peer = await member(gw, "Peer");
-    const projectId = (await gw.api.createProject({ name: "Receipts" })).project!.id;
 
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [source, peer],
       clientRequestId: uuid(),
@@ -330,16 +328,14 @@ test("publishing a connector receipt requires a current grant for every room mem
   }
 }, 30_000);
 
-test("revoking a file fences work that inherited an earlier published report and redacts it from later work", async () => {
+test("losing a member’s source project grant fences inherited file reports throughout the room", async () => {
   const gw = await finishGateway();
 
   try {
     const writer = await member(gw, "Writer", true);
     const reviewer = await member(gw, "Reviewer", true);
-    const projectId = (await gw.api.createProject({ name: "Handover" })).project!.id;
 
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [writer, reviewer],
       clientRequestId: uuid(),
@@ -351,7 +347,33 @@ test("revoking a file fences work that inherited an earlier published report and
     const file = (await gw.api.uploadAttachment({ name: "report.txt", data: new TextEncoder().encode(marker) }))
       .attachment!;
 
+    const projectId = (await gw.api.createProject({ name: "Handover" })).project!.id;
+
+    const workspace = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo" }))
+      .workspace!;
+
+    await gw.api.createThread({
+      projectId,
+      workspaceId: workspace.id,
+      title: "Handover file",
+      provider: Provider.CODEX,
+      initialMessage: "Review this handover.",
+      initialAttachmentIds: [file.id],
+      clientRequestId: uuid(),
+    });
+    const bot = (await gw.api.getBot({ botId: reviewer })).bot!;
+
+    const grant = (projectIds: string[]) =>
+      gw.api.updateBot({
+        botId: reviewer,
+        configuration: bot.configuration,
+        projectScope: { allProjects: false, projectIds },
+      });
+
     const selection = { attachmentId: file.id };
+    await grant([]);
+    await rejected(gw.api.previewBotRoomMaterial({ ...target, selection }), "unavailable");
+    await grant([projectId]);
     const { sourceRevision } = await gw.api.previewBotRoomMaterial({ ...target, selection });
 
     const posted = await gw.api.postBotRoomMessage({
@@ -382,12 +404,7 @@ test("revoking a file fences work that inherited an earlier published report and
     await ask("Summarize the report.");
     const pending = await waitForTurn(gw, reviewer);
     expect(pending.historyJson).toContain(marker);
-    await gw.api.controlBotRoom({
-      ...target,
-      action: "revoke_material",
-      materialId: material.id,
-      clientRequestId: uuid(),
-    });
+    await grant([]);
     gw.worker.finish(reviewer, pending.turnId, "Another copy " + marker);
 
     const stopped = await roomView(gw, target.roomId, (v) =>

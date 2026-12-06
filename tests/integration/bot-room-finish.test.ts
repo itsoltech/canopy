@@ -9,10 +9,7 @@ test("replayed room question freezes its independent opinions before late materi
       release = await member(gw, "Release"),
       lead = await member(gw, "Lead");
 
-    const projectId = (await gw.api.createProject({ name: "Shipping" })).project!.id;
-
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Panel",
       memberBotIds: [qa, release, lead],
       leadBotId: lead,

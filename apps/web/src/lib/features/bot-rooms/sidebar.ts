@@ -1,17 +1,17 @@
 import type { ui } from "@canopy/contracts";
 import type { BotView, ConversationView } from "@canopy/domain/bot-chat";
 import { queries, revalidateEvery, SharedRead } from "#lib/shared/queries.svelte.ts";
-import { listActiveRooms } from "./api.ts";
+import { listSidebarRooms } from "./api.ts";
 import { roomParticipants } from "./room-view.ts";
 
-export function activeRoomRead(scope: string, projects: readonly ui.Project[]) {
-  const ids = projects.flatMap((p) => (p.kind === "project" && !p.archivedAt ? [p.id] : [])).sort();
+export function sidebarRoomRead(scope: string, legacyProjects: readonly ui.Project[]) {
+  const ids = legacyProjects.flatMap((p) => (p.kind === "project" && !p.archivedAt ? [p.id] : [])).sort();
 
-  return new SharedRead(queries, `ListBotRooms:${JSON.stringify([scope, ids])}`, () => listActiveRooms(ids), 0);
+  return new SharedRead(queries, `ListBotRooms:${JSON.stringify([scope, ids])}`, () => listSidebarRooms(ids), 0);
 }
 
 /** Local edits invalidate immediately. A visible tab also picks up changes made on another client. */
-export function followActiveRooms(key: string) {
+export function followSidebarRooms(key: string) {
   const refresh = () => queries.invalidate(key);
 
   const refreshVisible = () => {
@@ -44,6 +44,7 @@ export function roomConversation(room: ui.BotRoom, bots: ReadonlyMap<string, Bot
     bots: roomParticipants(room, bots),
     unread: 0,
     pinned: false,
+    archived: room.archived,
     ...(last &&
       at &&
       Number.isFinite(at.getTime()) && {

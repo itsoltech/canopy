@@ -18,7 +18,7 @@ export function NewChat({ landing = false }: { landing?: boolean }) {
       {landing ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
           <Button title="Create bot" variant="primary" onPress={() => setDialog("bot")} />
-          {create && <Button title="Create room" icon="user-group" onPress={() => setDialog("room")} />}
+          {create && <Button title="Create group" icon="user-group" onPress={() => setDialog("room")} />}
         </View>
       ) : (
         <Button
@@ -39,7 +39,7 @@ export function NewChat({ landing = false }: { landing?: boolean }) {
           {
             options: [
               { value: "bot", label: "Create bot", icon: "chat-bubble-left" },
-              { value: "room", label: "Create room", icon: "user-group" },
+              { value: "room", label: "Create group", icon: "user-group" },
             ],
           },
         ]}

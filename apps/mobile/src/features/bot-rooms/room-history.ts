@@ -68,7 +68,7 @@ export class RoomHistoryStore {
   /** Access ended: drop the view now and fence every read that started before, even if later reads fail. */
   #lose(problem: ConnectError) {
     this.#generation++;
-    this.#set({ view: undefined, loading: false, error: problem.rawMessage || "This room is no longer available." });
+    this.#set({ view: undefined, loading: false, error: problem.rawMessage || "This group is no longer available." });
     this.lost(problem);
   }
 
@@ -158,7 +158,7 @@ export class RoomHistoryStore {
       else {
         this.#set({
           ...(head && { view: head }),
-          error: "Could not load this room. Check the connection and try again.",
+          error: "Could not load this group. Check the connection and try again.",
         });
       }
     } finally {

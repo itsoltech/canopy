@@ -148,6 +148,11 @@ export interface BotPlatformHost {
   createSchedule(request: ui.CreateScheduleRequest, author?: "owner" | "bot"): Promise<ui.Schedule>;
   updateSchedule(request: ui.UpdateScheduleRequest, author?: "owner" | "bot"): Promise<ui.Schedule>;
   setScheduleStatus(request: ui.SetScheduleStatusRequest): Promise<ui.Schedule>;
+  createBotGroup(input: {
+    name: string;
+    members: readonly string[];
+    requestId: string;
+  }): Promise<{ group_id: string; name: string; member_count: number }>;
   createProject(name: string): Promise<ui.Project>;
   renameProject(projectId: string, name: string): Promise<ui.Project>;
   archiveProject(projectId: string): Promise<void>;

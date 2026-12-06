@@ -12,6 +12,9 @@
   import { copiedValue } from "#lib/features/mentions/chip-edits.ts";
   import { toHtml, type EditorControls } from "#lib/features/mentions/editor.ts";
   import { RoomMentionSources } from "./room-mentions.svelte.ts";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { roomWorkspaceOptions } from "@canopy/client-state/room-composer";
   import { memberLabel } from "@canopy/client-state/room-members";
   import { postMessage } from "./api.ts";
   import RoomComposerQuote from "./RoomComposerQuote.svelte";
@@ -21,13 +24,11 @@
 
   let {
     room,
-    project,
     quote = $bindable(),
     answerAvailable = false,
     onsent,
   }: {
     room: ui.BotRoom;
-    project?: ui.Project | undefined;
     quote?: ui.BotRoomEntry | undefined;
     answerAvailable?: boolean;
     onsent: (view: ui.BotRoomView) => void;
@@ -40,6 +41,9 @@
     body: Parameters<typeof postMessage>[1];
   };
 
+  const overview = useOverview();
+  const settings = useSettings();
+  const workspaces = $derived(settings.moduleEnabled("threads") ? roomWorkspaceOptions(room, overview.projects) : []);
   const id = $props.id();
   let draft = $state(untrack(() => new RoomComposerDraft(room)));
   let scope = untrack(() => room);
@@ -73,7 +77,8 @@
   }
 
   const route = $derived(answer ? `Answer to ${name(quote?.authorBotId ?? "")}` : draft.route(room));
-  const routingIssue = $derived(answer ? "" : draft.routingIssue(room));
+  const missingWorkspace = $derived(!!draft.workspace && !workspaces.some((w) => w.value === draft.workspace));
+  const routingIssue = $derived(answer ? "" : draft.routingIssue(room, missingWorkspace));
 
   const choosing = $derived(!answer && draft.mode === "opinions" && sources.choosing);
 
@@ -232,7 +237,7 @@
 <div class="grid min-w-0 gap-1">
   {#if review}
     <Alert tone="warning"
-      >Room membership or history changed. Review who can read your message: {audience || "No members"}.
+      >Group membership or history changed. Review who can read your message: {audience || "No members"}.
       {#snippet actions()}<Button
           size="sm"
           onclick={() => {
@@ -296,7 +301,7 @@
       class="max-h-[min(38dvh,22rem)] overflow-y-auto overscroll-contain rounded-xl border border-divider bg-surface p-3"
     >
       <div class="grid gap-3">
-        <RoomComposerOptions {room} {project} {draft} />
+        <RoomComposerOptions {room} {draft} {workspaces} {missingWorkspace} />
         {#key draft}{@const owner = draft}<RoomMaterials
             {room}
             bind:this={picker}
@@ -309,14 +314,14 @@
     </div>
   {/if}
   {#if answer || draft.mode !== "opinions"}
-    <span class="px-2 text-sm text-muted">{route}{answer ? " · Visible to the room" : ""}</span>
+    <span class="px-2 text-sm text-muted">{route}{answer ? " · Visible to the group" : ""}</span>
   {/if}
   {#if message.length > 32000}
     <p role="status" class="px-2 text-sm text-muted">
       Shorten the message by {plural(message.length - 32000, "character")}.
     </p>
   {/if}
-  {#if !answer && draft.mode === "opinions" && routingIssue}
+  {#if (draft.mode === "opinions" || missingWorkspace) && routingIssue}
     <p role="status" class="px-2 text-sm text-muted">{routingIssue}</p>
   {/if}
   {#if !answer && (draft.materials.length || picker?.incomplete())}
@@ -335,7 +340,7 @@
       if (event.target === editor?.root && event.key === "Enter" && event.keyCode === 229) event.stopPropagation();
     }}
     role="group"
-    aria-label="Room message composer"
+    aria-label="Group message composer"
     class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 has-focus-visible:ring-zinc-950/20 dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20"
   >
     {#if !answer}<div class="col-start-1 row-start-2">
@@ -362,7 +367,7 @@
           ? "Write a note…"
           : draft.mode === "opinions"
             ? "Message all or @bot…"
-            : "Message the room…"}
+            : "Message the group…"}
       onpaste={paste}
       onkeydown={keyboard}
       containerClass={[answer ? "col-span-2 col-start-1" : "col-start-2", "row-start-2 self-center"]}

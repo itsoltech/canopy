@@ -11,12 +11,13 @@ import { pairedQueries, readRoomList, roomListKey } from "../../apps/mobile/src/
 import { RoomHistoryStore } from "../../apps/mobile/src/features/bot-rooms/room-history.ts";
 import { member } from "./fixtures/bot-room-finish.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { setModules } from "./support/module-settings.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
-function phoneLists(client: ReturnType<typeof routedMobileClient>, projectId: string) {
+function phoneLists(client: ReturnType<typeof routedMobileClient>) {
   const expired: (typeof client)[] = [];
   const queries = pairedQueries(client, (source) => expired.push(source), "Offline");
-  const key = (scope?: string) => roomListKey(scope, [projectId]);
+  const key = roomListKey(undefined);
 
   return {
     expired,
@@ -24,13 +25,13 @@ function phoneLists(client: ReturnType<typeof routedMobileClient>, projectId: st
       queries.read("GetClientCapabilities", (signal) => client.api.getClientCapabilities({}, { signal }), -1),
     roomAccess: () =>
       queries.snapshot<ui.ClientCapabilities>("GetClientCapabilities").data?.methods.includes("ListBotRooms"),
-    read: (scope?: string) =>
+    read: () =>
       queries.read(
-        key(scope),
-        (signal) => readRoomList(client, queries, (source) => expired.push(source), scope, [projectId], signal),
+        key,
+        (signal) => readRoomList(client, queries, (source) => expired.push(source), undefined, signal),
         -1,
       ),
-    preview: (scope?: string) => queries.snapshot<ui.BotRoom[]>(key(scope)).data?.[0]?.lastMessage?.text,
+    preview: () => queries.snapshot<ui.BotRoom[]>(key).data?.[0]?.lastMessage?.text,
   };
 }
 
@@ -82,11 +83,11 @@ test("a paired phone can publish a room material and loses its preview after rev
 
     const client = routedMobileClient({ connection, transport, token: device.deviceToken });
     const phone = client.domains.bots;
-    const projectId = (await gw.api.createProject({ name: "Room files" })).project!.id;
+    await setModules(gw, "bots");
+    expect((await client.api.getClientCapabilities({})).independentBotGroups).toBe(true);
     const botId = await member(gw, "Reader", true);
 
     const { room } = await phone.createBotRoom({
-      projectId,
       name: "Review",
       memberBotIds: [botId],
       clientRequestId: crypto.randomUUID(),
@@ -170,11 +171,9 @@ test("a paired phone can publish a room material and loses its preview after rev
     const repeated = await postRoomMessage(phone, edited, refreshed, signal);
     expect(repeated.entries.filter((entry) => entry.text === edited.text)).toHaveLength(1);
 
-    const lists = phoneLists(client, projectId);
+    const lists = phoneLists(client);
     await lists.read();
-    await lists.read(projectId);
     expect(lists.preview()).toBe(edited.text);
-    expect(lists.preview(projectId)).toBe(edited.text);
 
     listsOffline = true;
     await expect(lists.read()).rejects.toMatchObject({ code: Code.Unavailable });
@@ -185,7 +184,6 @@ test("a paired phone can publish a room material and loses its preview after rev
     capsError = new ConnectError("Permission removed", Code.PermissionDenied);
     await expect(lists.capabilities()).rejects.toMatchObject({ code: Code.PermissionDenied });
     expect(lists.preview()).toBeUndefined();
-    expect(lists.preview(projectId)).toBeUndefined();
     expect(lists.roomAccess()).toBe(false);
     capsError = new ConnectError("Offline", Code.Unavailable);
     await expect(lists.capabilities()).rejects.toMatchObject({ code: Code.Unavailable });
@@ -196,14 +194,20 @@ test("a paired phone can publish a room material and loses its preview after rev
     listsOffline = false;
     await lists.capabilities();
     await lists.read();
-    await lists.read(projectId);
     expect(lists.preview()).toBe(edited.text);
 
+    await phone.controlBotRoom({
+      roomId: target.roomId,
+      expectedEpoch: next.room!.epoch,
+      action: "archive",
+      clientRequestId: crypto.randomUUID(),
+    });
+    expect(await lists.read()).toMatchObject([{ id: target.roomId, archived: true }]);
+
     await gw.api.revokeMobileDevice({ id: device.device!.id });
-    await expect(lists.read(projectId)).rejects.toMatchObject({ code: Code.Unauthenticated });
+    await expect(lists.read()).rejects.toMatchObject({ code: Code.Unauthenticated });
     expect(lists.expired).toHaveLength(1);
     expect(lists.expired[0]).toBe(client);
-    expect(lists.preview(projectId)).toBeUndefined();
     expect(lists.preview()).toBeUndefined();
     expect(await lists.read()).toEqual([]);
 

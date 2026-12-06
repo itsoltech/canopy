@@ -26,7 +26,7 @@ export function RoomMentionPicker({
     <View style={{ borderRadius: 10, backgroundColor: c.inset, paddingHorizontal: 8 }}>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.caption, { color: c.muted, flex: 1 }]}>
-          Room members
+          Group members
         </Text>
         <IconButton icon="x-mark" size="sm" label="Close suggestions" onPress={onClose} />
       </View>
@@ -61,7 +61,7 @@ export function RoomMentionPicker({
             </Pressable>
           );
         })}
-        {!matches.length && <Notice>No matching room members.</Notice>}
+        {!matches.length && <Notice>No matching group members.</Notice>}
       </ScrollView>
     </View>
   );

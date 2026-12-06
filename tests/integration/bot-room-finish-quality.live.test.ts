@@ -68,14 +68,13 @@ describe.skipIf(!enabled)("live room and finish quality on an isolated worker", 
   });
 
   test("two independently addressed reports and one lead agree with the recorded release probes", async () => {
-    const { gw, projectId, repo } = stack;
+    const { gw, repo } = stack;
 
     const qa = await actor("Quality"),
       release = await actor("Release"),
       lead = await actor("Lead");
 
     const { room } = await gw.api.createBotRoom({
-      projectId,
       name: "Release panel",
       memberBotIds: [qa, release, lead],
       leadBotId: lead,

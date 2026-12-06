@@ -1,10 +1,9 @@
 import type { ui } from "@canopy/contracts";
-import { splitId } from "@canopy/domain/computers";
 import { plural } from "@canopy/domain/humanize";
 import { roomNeedsLead } from "@canopy/client-state/room-composer";
 import { memberLabel } from "@canopy/client-state/room-members";
 import { Text, View } from "react-native";
-import { useOverview } from "../../state/overview";
+import type { PickerOption } from "../../ui/Picker";
 import { Field, Notice } from "../../ui/components";
 import { Checkbox } from "../../ui/Checkbox";
 import { styles, useColors } from "../../ui/theme";
@@ -15,25 +14,25 @@ const modes: { value: RoomMode; label: string; description: string }[] = [
   { value: "opinions", label: "Group message", description: "Everyone replies unless you mention specific bots." },
   { value: "synthesis", label: "Opinions and synthesis", description: "A lead summarizes the selected bots’ replies." },
   { value: "consultation", label: "Shared task", description: "A lead can consult up to two other bots." },
-  { value: "note", label: "Note", description: "Post to the room without asking for a reply." },
+  { value: "note", label: "Note", description: "Post to the group without asking for a reply." },
 ];
 
 export function RoomComposerOptions({
   room,
   options,
   recipients,
+  workspaces,
   disabled,
   change,
 }: {
   room: ui.BotRoom;
   options: RoomMessageOptions;
   recipients: string[];
+  workspaces: PickerOption<string>[];
   disabled: boolean;
   change: (patch: Partial<RoomMessageOptions>) => void;
 }) {
-  const { projects } = useOverview();
   const c = useColors();
-  const workspaces = projects.find((p) => p.id === room.projectId)?.workspaces.filter((w) => !splitId(w.id).node) ?? [];
   const consultation = options.mode === "consultation";
 
   const turns = consultation
@@ -94,15 +93,18 @@ export function RoomComposerOptions({
             editable={!disabled}
             onChangeText={(minutes) => change({ minutes })}
           />
-          {workspaces.length > 0 && (
+          {(!!options.workspace || workspaces.length > 0) && (
             <SettingChoice
               disabled={disabled}
               title="Allow work in a project thread"
-              description="A bot can start a read-only thread here. Everyone in the room gets its status report."
+              description="Bots with access to this project can start a read-only thread. Everyone in the group can read its status."
               value={options.workspace}
               options={[
                 { value: "", label: "No workspace access" },
-                ...workspaces.map((w) => ({ value: w.id, label: w.label || w.rootPath })),
+                ...workspaces,
+                ...(options.workspace && !workspaces.some((w) => w.value === options.workspace)
+                  ? [{ value: options.workspace, label: "Unavailable workspace", disabled: true }]
+                  : []),
               ]}
               onChange={(workspace) => change({ workspace })}
             />

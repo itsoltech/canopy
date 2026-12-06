@@ -56,7 +56,6 @@ interface RoomContext {
   participant: (botId: string) => ParticipantView;
   caption: (discussion: ui.BotRoomDiscussion) => string;
   busy: boolean;
-  /** The gateway starts new room work only for an active project with Bots and Threads on. */
   writable: boolean;
   onReply: (entry: ui.BotRoomEntry) => void;
   onControl: (input: RoomControl) => void;
@@ -76,7 +75,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
   const following = useFollowingList<RoomRow>();
   const known = useKnownBots();
   const { projects } = useOverview();
-  const { botsEnabled, threadsEnabled, modulesReady } = useAppearance();
+  const { botsEnabled, modulesReady } = useAppearance();
   const rows = useMemo(() => roomRows(view), [view]);
   const questions = useMemo(() => waitingQuestions(view), [view]);
   const people = useMemo(() => roomPeople(room, known), [room, known]);
@@ -94,8 +93,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
   }, [target]);
 
   if (!room) return null;
-  const project = projects.find((item) => item.id === room.projectId);
-  const workspaces = project?.workspaces ?? [];
+  const workspaces = projects.flatMap((project) => project.workspaces);
 
   const context: RoomContext = {
     view,
@@ -109,7 +107,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
       return requestCaption(discussion, people.author, workspace?.label || workspace?.rootPath);
     },
     busy,
-    writable: modulesReady && botsEnabled && threadsEnabled && !project?.archivedAt,
+    writable: modulesReady && botsEnabled,
     onReply,
     onControl,
     onJump: (id) => void jump.open(id),

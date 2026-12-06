@@ -1,5 +1,6 @@
 import {
   roomConnectorGrant,
+  roomProjectGrant,
   roomTurnOrigin,
   roomReceiptAudience,
   type RoomAudience,
@@ -11,10 +12,10 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { JsonObject } from "@canopy/domain";
 import { sourceOperationReceipt } from "../bots/store-operations.ts";
-import { projectInBotScope, storedBotProjectIds } from "../bots/project-scope.ts";
+import { storedBotProjectIds } from "../bots/project-scope.ts";
 import { jsonRows } from "../bots/storage.ts";
 import { operationFiles } from "../bots/operation-visibility.ts";
-import { botThreadConnection } from "../store/module-access.ts";
+import { ownerModule } from "../store/module-access.ts";
 import { Invalid } from "../store/errors.ts";
 import { isUuid } from "../store/uuid.ts";
 
@@ -25,7 +26,7 @@ export interface RoomMaterialSelector {
   sourceRevision?: string | undefined;
 }
 
-export const materialUnavailable = () => new Invalid("This material is unavailable to the room.");
+export const materialUnavailable = () => new Invalid("This material is unavailable to the group.");
 
 const fieldNames = new Set([
   "tool",
@@ -42,33 +43,28 @@ const fieldNames = new Set([
 
 function roomAudience(sql: SqlClient.SqlClient, owner: string, room: string, epoch: number) {
   return Effect.gen(function* () {
-    const [active] = yield* sql<{
-      project_id: string;
-    }>`SELECT r.project_id FROM bot_rooms r JOIN projects p ON p.id=r.project_id
-      WHERE r.id=${room} AND r.owner_user_id=${owner} AND p.owner_user_id=r.owner_user_id AND r.epoch=${epoch}
-        AND NOT r.archived AND p.kind='project' AND NOT p.config_deleted AND p.archived_at IS NULL AND ${botThreadConnection(sql, owner)}`;
+    const members = yield* sql<{ configuration: JsonObject | null }>`SELECT b.configuration FROM bot_rooms r
+      JOIN bot_room_members m ON m.room_id=r.id AND m.epoch=r.epoch
+      LEFT JOIN bots b ON b.id=m.bot_id AND b.owner_user_id=r.owner_user_id AND b.deleted_at IS NULL
+        AND b.archived_at IS NULL AND b.moved_to IS NULL
+      WHERE r.id=${room} AND r.owner_user_id=${owner} AND r.epoch=${epoch} AND NOT r.archived
+        AND ${ownerModule(sql, owner, "bots")}`.pipe(jsonRows(sql, "configuration"));
 
-    if (!active) return undefined;
+    if (!members.length || members.some((member) => !member.configuration)) return undefined;
 
-    const members = yield* sql<{ configuration: JsonObject | null }>`SELECT b.configuration FROM bot_room_members m
-      LEFT JOIN bots b ON b.id=m.bot_id AND b.owner_user_id=${owner} AND b.deleted_at IS NULL
-        AND b.archived_at IS NULL AND b.moved_to IS NULL WHERE m.room_id=${room} AND m.epoch=${epoch}`.pipe(
-      jsonRows(sql, "configuration"),
-    );
+    let projects: readonly string[] | undefined;
 
-    if (
-      !members.length ||
-      !members.every(
-        (m) => m.configuration && projectInBotScope(storedBotProjectIds(m.configuration), active.project_id),
-      )
-    )
-      return undefined;
+    for (const member of members) {
+      const scope = storedBotProjectIds(member.configuration);
+
+      if (scope) projects = projects ? projects.filter((id) => scope.includes(id)) : scope;
+    }
 
     return {
       owner,
       room,
       epoch,
-      project: active.project_id,
+      projects,
       files: members.every(
         (m) => m.configuration && m.configuration["files"] !== false && m.configuration["files"] !== "false",
       ),
@@ -77,7 +73,7 @@ function roomAudience(sql: SqlClient.SqlClient, owner: string, room: string, epo
 }
 
 function attachmentSource(sql: SqlClient.SqlClient, target: RoomAudience, id: string) {
-  const { owner, project } = target;
+  const { owner } = target;
 
   return Effect.gen(function* () {
     const [file] = yield* sql<{
@@ -93,7 +89,7 @@ function attachmentSource(sql: SqlClient.SqlClient, target: RoomAudience, id: st
       FROM attachments a JOIN blobs blob ON blob.sha256=a.sha256 AND blob.data IS NOT NULL AND blob.size_bytes=a.size_bytes
       WHERE a.id=${id} AND a.owner_user_id=${owner} AND (a.thread_id IS NULL OR EXISTS(
         SELECT 1 FROM threads th JOIN turns u ON u.thread_id=th.id WHERE th.id=a.thread_id AND u.id=a.turn_id
-          AND th.owner_user_id=${owner} AND th.project_id=${project} AND th.archived_at IS NULL AND th.deleted_at IS NULL
+          AND th.owner_user_id=${owner} AND ${roomProjectGrant(sql, target, sql`th.project_id`)} AND th.archived_at IS NULL AND th.deleted_at IS NULL
           AND th.moved_to IS NULL AND th.rewind_pending_id IS NULL AND u.rewind_id IS NULL AND th.memory_audience=''))`;
 
     if (!file) return undefined;

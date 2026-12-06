@@ -117,7 +117,7 @@ appear only as the literal name used by an external tool).
 | workspace | a project's directory on one worker | folder, path |
 | directory | a directory on disk. Use `folder` for paths in Claude settings and for a skill folder picked in the file manager. | folder (outside those exceptions) |
 | worktree | a git worktree, managed by Canopy or created outside it | branch copy, checkout |
-| room | a project conversation for its owner and selected bots | group thread, bot channel |
+| group | a shared conversation between the owner and selected bots | project room, group thread, bot channel |
 | finish check | checks a delivered reply against the request and its evidence | completion judge, watchdog |
 | bot | a conversational partner on the gateway that remembers the conversation | assistant, agent |
 | Activity notch | the optional desktop status indicator for threads and bots: a notch at the top, a tab on a screen edge or a floating pill | |

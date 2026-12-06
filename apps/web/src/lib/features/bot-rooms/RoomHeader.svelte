@@ -12,14 +12,12 @@
 
   let {
     room,
-    projectName,
     actions: roomActions,
     onedit,
   }: {
     room: ui.BotRoom | undefined;
-    projectName: string | undefined;
     actions: Snippet;
-    onedit: () => void;
+    onedit: (() => void) | undefined;
   } = $props();
 
   const directory = $derived(new Map(botList.list.map((bot) => [bot.id, botParticipant(bot)])));
@@ -31,7 +29,7 @@
 </script>
 
 <ChatProfileHeader
-  title={room?.name ?? "Room"}
+  title={room?.name ?? "Group"}
   actionLabel={room && `Edit ${room.name}`}
   onopen={room && !room.archived ? onedit : undefined}
 >
@@ -50,12 +48,6 @@
   {/snippet}
   {#if room}
     <div class="mt-1 flex min-w-0 items-center justify-center gap-1.5 text-sm/5 text-muted sm:text-xs/4">
-      <a
-        href={`/settings/projects/${room.projectId}#topic-rooms`}
-        title={projectName}
-        class="min-w-0 truncate rounded focus-ring hover:text-ink hover:underline">{projectName ?? "Project rooms"}</a
-      >
-      <span aria-hidden="true">·</span>
       <span class="min-w-0 truncate" title={members}>{members}</span>
       {#if room.archived}<Badge compact>Archived</Badge>{/if}
     </div>

@@ -56,6 +56,12 @@ export const BOT_CONVERSATION_RECOVERY_CAPABILITY = "bot_conversation_recovery_v
 /** Run project room assignments with an isolated home, history and tool catalog. */
 export const BOT_PROJECT_ROOMS_CAPABILITY = "bot_project_rooms_v1";
 
+/** Run an isolated group assignment without a project binding. */
+export const BOT_ROOMS_CAPABILITY = "bot_rooms_v2";
+
+/** Accept the owner-directed add_group_members tool in an isolated group assignment. */
+export const BOT_ROOM_MEMBERS_CAPABILITY = "bot_room_members_v1";
+
 /** Invalidate native bot sessions after reading scoped operation receipts. */
 export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 

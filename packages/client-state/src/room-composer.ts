@@ -1,4 +1,5 @@
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import { splitId } from "@canopy/domain/computers";
 import { memberLabel } from "./room-members.ts";
 
 export interface RoomRouting {
@@ -7,6 +8,21 @@ export interface RoomRouting {
   readonly selected: readonly string[];
   readonly minutes: number;
   readonly mentions: readonly Mention[];
+}
+
+/** Older gateways still return a project for their rooms and limit delegation to that project's workspaces. */
+export function roomWorkspaceOptions(room: ui.BotRoom, projects: readonly ui.Project[]) {
+  return projects
+    .filter((p) => p.kind === "project" && !p.archivedAt && !p.nodeId && (!room.projectId || p.id === room.projectId))
+    .flatMap((project) =>
+      project.workspaces
+        .filter((workspace) => !splitId(workspace.id).node)
+        .map((workspace) => ({
+          value: workspace.id,
+          label: `${project.name} · ${workspace.label || workspace.rootPath}`,
+          ...(workspace.label && workspace.label !== workspace.rootPath && { description: workspace.rootPath }),
+        })),
+    );
 }
 
 export function initialRoomRecipients(room: ui.BotRoom) {
@@ -39,17 +55,17 @@ export function roomRoutingIssue(room: ui.BotRoom, draft: RoomRouting) {
     if (!room.members.some((m) => m.botId === draft.lead)) return "Choose a lead.";
 
     if (draft.selected.some((id) => !room.members.some((m) => m.botId === id)))
-      return "Review the selected room members.";
+      return "Review the selected group members.";
   }
 
   if (draft.mode === "opinions") {
-    if (!room.members.length) return "Add a room member or post a note.";
+    if (!room.members.length) return "Add a group member or post a note.";
 
     const missing = draft.mentions.find(
       (m) => m.kind === MentionKind.BOT && !room.members.some((member) => member.botId === m.name),
     );
 
-    if (missing) return `@${missing.label} is no longer in this room. Remove the mention and choose who should reply.`;
+    if (missing) return `@${missing.label} is no longer in this group. Remove the mention and choose who should reply.`;
   }
 
   if (draft.mode !== "consultation" && !roomRecipients(room, draft).length) return "Choose recipients.";

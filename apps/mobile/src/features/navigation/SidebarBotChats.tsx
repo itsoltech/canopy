@@ -79,18 +79,18 @@ export function SidebarBotChats({
     () =>
       chatsFor(
         bots.filter((b) => b.archived),
-        [],
+        result.rooms?.filter((room) => room.archived) ?? [],
         query,
         [],
-      ).flatMap((chat) => (chat.bot ? [chat.bot] : [])),
-    [bots, query],
+      ),
+    [bots, result.rooms, query],
   );
 
   const shown = useMemo(
     () =>
       chatsFor(
         bots.filter((b) => !b.archived),
-        result.rooms ?? [],
+        result.rooms?.filter((room) => !room.archived) ?? [],
         query,
         pinned ?? [],
       ),
@@ -102,6 +102,14 @@ export function SidebarBotChats({
     botsLoaded && !result.pending,
   );
 
+  function chatRow(item: Chat & { key: string }) {
+    return item.bot ? (
+      <BotListItem key={item.key} bot={item.bot} activityLive={botActivityLive} />
+    ) : (
+      <RoomListItem key={item.key} room={item.room} botsById={byId} />
+    );
+  }
+
   return (
     <ViewportContext.Provider value={viewport}>
       <Animated.FlatList
@@ -111,15 +119,7 @@ export function SidebarBotChats({
         {...header.listProps}
         onScroll={scroll}
         onContentSizeChange={viewport.refresh}
-        renderItem={({ item }) => (
-          <Animated.View entering={arrive(item.key)}>
-            {item.bot ? (
-              <BotListItem bot={item.bot} activityLive={botActivityLive} />
-            ) : (
-              <RoomListItem room={item.room} botsById={byId} />
-            )}
-          </Animated.View>
-        )}
+        renderItem={({ item }) => <Animated.View entering={arrive(item.key)}>{chatRow(item)}</Animated.View>}
         ListEmptyComponent={
           (!botsLoaded && !botError) || result.pending ? (
             <ListSkeleton avatar />
@@ -138,10 +138,10 @@ export function SidebarBotChats({
             {!!botError && <Notice error>{botError}</Notice>}
             {!!result.error && (
               <>
-                <Notice error>Could not load rooms. Check the connection and retry.</Notice>
+                <Notice error>Could not load groups. Check the connection and retry.</Notice>
                 <Button
                   size="sm"
-                  title="Retry loading rooms"
+                  title="Retry loading groups"
                   onPress={() => void result.reload().catch(() => undefined)}
                 />
               </>
@@ -150,11 +150,10 @@ export function SidebarBotChats({
               <>
                 <Button
                   variant="ghost"
-                  title={`${archivedOpen ? "Hide" : "Show"} archived bots · ${archived.length}`}
+                  title={`${archivedOpen ? "Hide" : "Show"} archived chats · ${archived.length}`}
                   onPress={() => device.setView({ archivedBotsExpanded: !archivedOpen })}
                 />
-                {archivedOpen &&
-                  archived.map((bot) => <BotListItem key={bot.id} bot={bot} activityLive={botActivityLive} />)}
+                {archivedOpen && archived.map(chatRow)}
               </>
             )}
           </View>

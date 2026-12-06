@@ -89,7 +89,7 @@ export function shareRoomMaterials(
 
       if (!current || current.sourceRevision !== selector.sourceRevision)
         return yield* Effect.fail(
-          new Invalid("The room or material changed. Preview the material again before sharing."),
+          new Invalid("The group or material changed. Preview the material again before sharing."),
         );
       const key = current.kind + "/" + current.sourceId;
 

@@ -54,6 +54,8 @@ message ClientCapabilities {
   ServerSqliteMigration server_sqlite_migration = 16;
   // Domain UI services served besides GatewayService (domain_services.proto). Older gateways omit it.
   repeated string domain_ui_services = 17;
+  // Bot groups are owner-wide and may include bots with disjoint project grants.
+  bool independent_bot_groups = 18;
 }
 
 message ServerSqliteMigration {

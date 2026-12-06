@@ -11,33 +11,19 @@
   import Select from "#lib/shared/ui/Select.svelte";
   import { finishPolicy, type ScopeKind } from "./api.ts";
 
-  let {
-    kind,
-    id,
-    projectId,
-    class: className,
-  }: { kind: ScopeKind; id: string; projectId?: string; class?: ClassValue } = $props();
+  let { kind, id, class: className }: { kind: ScopeKind; id: string; class?: ClassValue } = $props();
 
   let policy = $state.raw<ui.BotFinishPolicy>();
-  let ceiling = $state("continue");
   let draft = $state("");
   let open = $state(false);
   let busy = $state(false);
   let error = $state("");
 
-  const options = $derived(finishPolicyOptions(kind, ceiling));
-
   async function load() {
     error = "";
 
     try {
-      const [current, parent] = await Promise.all([
-        finishPolicy(kind, id),
-        projectId ? finishPolicy("project", projectId) : undefined,
-      ]);
-
-      ceiling = parent?.effectiveMode ?? "continue";
-      policy = current;
+      policy = await finishPolicy(kind, id);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not load finish checks. Try again.";
     }
@@ -49,7 +35,7 @@
 
   function edit() {
     if (!policy) return;
-    draft = policy.mode === "off" && kind !== "room" ? "correct" : policy.mode || "inherit";
+    draft = policy.mode === "off" ? "correct" : policy.mode;
     open = true;
   }
 
@@ -72,14 +58,8 @@
 <div class={["grid gap-2", className]}>
   {#if policy}
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-sm"
-        >{policy.mode === "inherit" || (!policy.mode && kind === "room")
-          ? `Project setting · ${finishModeLabel(policy.effectiveMode)}`
-          : finishModeLabel(policy.effectiveMode)}</span
-      >
-      <Button size="sm" onclick={edit}
-        >{policy.mode === "off" && kind !== "room" ? "Enable finish checks" : "Change policy"}</Button
-      >
+      <span class="text-sm">{finishModeLabel(policy.effectiveMode)}</span>
+      <Button size="sm" onclick={edit}>{policy.mode === "off" ? "Enable finish checks" : "Change policy"}</Button>
     </div>
   {:else if !error}<span class="text-sm text-muted" role="status">Loading policy…</span>{/if}
   {#if error && !open}<Alert tone="error"
@@ -92,7 +72,7 @@
       label="After a reply"
       description="Choose how Canopy handles a missing result or a claim that conflicts with the evidence."
     >
-      <Select bind:value={draft} {options} disabled={busy} />
+      <Select bind:value={draft} options={finishPolicyOptions} disabled={busy} />
     </Field>
     {#if error}<Alert tone="error">{error}</Alert>{/if}
     <DialogActions

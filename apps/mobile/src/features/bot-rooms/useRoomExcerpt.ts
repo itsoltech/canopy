@@ -21,7 +21,7 @@ export function useRoomExcerpt(
 
   return {
     excerpt,
-    issue: stale ? "This quote changed or is unavailable. Remove it or select it again in the room." : "",
+    issue: stale ? "This quote changed or is unavailable. Remove it or select it again in the group." : "",
     setExcerpt(text: string) {
       if (current) setEdit({ id: current.id, source: current, text });
     },

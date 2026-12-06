@@ -68,9 +68,7 @@ export interface ApprovalRow {
   routine_title?: string;
   routine_kind?: string | null;
   arguments?: JsonObject;
-  prepared?: boolean;
-  preference_change?: boolean;
-  archive_batch?: boolean;
+  prompt_field?: string | null;
   restricted_thread_id?: string | null;
   parked?: boolean;
   note?: string;
@@ -239,23 +237,19 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
     prompt: row.prompt,
     sourceContext: row.source_context ?? "",
     questions,
-    fields: row.archive_batch
-      ? [{ label: "Threads", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-      : row.preference_change
-        ? [{ label: "Effect", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-        : row.prepared
-          ? [{ label: "Proposed answer", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-          : row.arguments && !questions.length
-            ? [
-                ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
-                ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
-                ...(Array.isArray(row.arguments["attachment_ids"]) &&
-                row.arguments["attachment_ids"].length &&
-                row.prompt.includes("\nFiles:\n")
-                  ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
-                  : []),
-              ]
-            : [],
+    fields: row.prompt_field
+      ? [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
+      : row.arguments && !questions.length
+        ? [
+            ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
+            ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
+            ...(Array.isArray(row.arguments["attachment_ids"]) &&
+            row.arguments["attachment_ids"].length &&
+            row.prompt.includes("\nFiles:\n")
+              ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
+              : []),
+          ]
+        : [],
     status: row.status,
     answer: row.answer,
     expiresAt: row.expires_at ? timestampFromDate(new Date(row.expires_at)) : undefined,

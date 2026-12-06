@@ -22,21 +22,23 @@ export function retryKey() {
   };
 }
 
-export async function listRooms(projectId: string) {
-  const params = new URLSearchParams({ projectId, includeArchived: "1" });
+async function listRooms(projectId?: string) {
+  const params = new URLSearchParams({ includeArchived: "1" });
 
-  return decode(ui.ListBotRoomsResponseSchema, await requestJson("GET", `${base}?${params}`)).rooms;
+  if (projectId) params.set("projectId", projectId);
+
+  return decode(ui.ListBotRoomsResponseSchema, await requestJson("GET", `${base}?${params}`));
 }
 
-export async function listActiveRooms(projectIds: readonly string[]) {
-  const view = decode(ui.ListBotRoomsResponseSchema, await requestJson("GET", base));
+export async function listSidebarRooms(legacyProjects: readonly string[]) {
+  const view = await listRooms();
 
-  if (view.allProjects) return view.rooms;
+  if (view.allProjects || !legacyProjects.length) return view.rooms;
 
   // Gateways with the original room API only list one project at a time.
-  const groups = await Promise.all(projectIds.map(listRooms));
+  const groups = await Promise.all(legacyProjects.map(listRooms));
 
-  return groups.flat().filter((room) => !room.archived);
+  return groups.flatMap((group) => group.rooms);
 }
 
 export async function getRoom(id: string, before?: bigint) {
@@ -51,7 +53,6 @@ export async function getRoomActivity(id: string) {
 }
 
 export async function saveRoom(
-  projectId: string,
   roomId: string | undefined,
   expectedEpoch: number,
   name: string,
@@ -63,7 +64,7 @@ export async function saveRoom(
 
   const response = roomId
     ? await requestJson("PATCH", roomPath(roomId), { ...body, expectedEpoch })
-    : await requestJson("POST", base, { ...body, projectId, clientRequestId: key({ projectId, ...body }) });
+    : await requestJson("POST", base, { ...body, clientRequestId: key(body) });
 
   const view = decode(ui.BotRoomViewSchema, response);
   window.dispatchEvent(new Event("bot-rooms-changed"));

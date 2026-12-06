@@ -140,18 +140,16 @@ test("two room results share the last reservation and resetting the room preserv
   try {
     const qa = await member(gw, "QA");
     const release = await member(gw, "Release");
-    const project = (await gw.api.createProject({ name: "Budget" })).project!.id;
-    const scope = { target: { case: "projectId" as const, value: project } };
-    await gw.api.updateBotFinishPolicy({ scope, mode: "continue" });
 
     const room = (
       await gw.api.createBotRoom({
-        projectId: project,
         name: "Review",
         memberBotIds: [qa, release],
         clientRequestId: crypto.randomUUID(),
       })
     ).room!;
+
+    await gw.api.updateBotFinishPolicy({ scope: { target: { case: "roomId", value: room.id } }, mode: "continue" });
 
     const day = Math.floor(Date.now() / 86400000) * 86400000;
     // 15,999 tokens remain, enough for exactly one 8,000-token reservation.
@@ -159,7 +157,7 @@ test("two room results share the last reservation and resetting the room preserv
       SqlClient.SqlClient.use(
         (sql) => sql`INSERT INTO finish_budget_reservations
       (id,owner_user_id,scope_kind,scope_id,day_ms,tokens,settled) VALUES
-      ('prior',${gw.userId},'project',${project},${day},484001,1)`,
+      ('prior',${gw.userId},'room',${room.id},${day},484001,1)`,
       ),
     );
 
@@ -167,7 +165,7 @@ test("two room results share the last reservation and resetting the room preserv
       gw.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql<{ tokens: number; settled: number }>`
-      SELECT tokens,settled FROM finish_budget_reservations WHERE owner_user_id=${gw.userId} AND scope_id=${project} AND id<>'prior'`,
+      SELECT tokens,settled FROM finish_budget_reservations WHERE owner_user_id=${gw.userId} AND scope_kind='room' AND scope_id=${room.id} AND id<>'prior'`,
         ),
       );
 

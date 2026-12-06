@@ -14,13 +14,13 @@ const confirmations = new Map([
   [
     "reset",
     {
-      label: "Reset room",
+      label: "Reset group",
       description: "Current work stops and bots start with an empty history. You can still read earlier messages.",
     },
   ],
   [
     "archive",
-    { label: "Archive room", description: "Current work stops. You can still read this room after archiving it." },
+    { label: "Archive group", description: "Current work stops. You can still read this group after archiving it." },
   ],
   [
     "revoke_material",
@@ -93,7 +93,7 @@ export function useRoomControl(
         setError(
           problem.code === Code.InvalidArgument
             ? problem.rawMessage
-            : "Could not update this room. Check the connection and try again.",
+            : "Could not update this group. Check the connection and try again.",
         );
         refresh();
       } finally {

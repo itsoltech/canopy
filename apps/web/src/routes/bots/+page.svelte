@@ -15,7 +15,6 @@
   import { botCreationInstances } from "#lib/features/bots/live.ts";
   import { takeLastOpenedBot } from "#lib/features/bots/last-opened.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
-  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import RoomEditor from "#lib/features/bot-rooms/RoomEditor.svelte";
   import { roomHref } from "#lib/features/bot-rooms/api.ts";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
@@ -35,10 +34,11 @@
   const overview = useOverview();
   const catalogs = useModelCatalog();
   const capabilities = useGatewayCapabilities();
-  const settings = useSettings();
 
   const canCreateRoom = $derived(
-    settings.loaded && settings.moduleEnabled("threads") && capabilities?.methods?.includes("CreateBotRoom") === true,
+    capabilities?.verified &&
+      capabilities.independentBotGroups &&
+      capabilities.methods?.includes("CreateBotRoom") === true,
   );
 
   const creatingRoom = $derived(canCreateRoom && page.url.searchParams.get("create") === "room");
@@ -202,12 +202,12 @@
       <h1 class="text-xl font-semibold">Bots</h1>
       <p class="max-w-md text-sm text-zinc-500">
         {canCreateRoom
-          ? "Chat with one bot or bring several bots into a project room."
+          ? "Chat with one bot or start a group conversation."
           : "Chat with a bot that remembers your messages and works with your connected services and agents."}
       </p>
       <div class="flex flex-wrap justify-center gap-2">
         <Button variant="primary" onclick={openWizard}>Create bot</Button>
-        {#if canCreateRoom}<ButtonLink href="/bots?create=room" icon="user-group">Create room</ButtonLink>{/if}
+        {#if canCreateRoom}<ButtonLink href="/bots?create=room" icon="user-group">Create group</ButtonLink>{/if}
       </div>
       <!-- All statuses share one cell and reserve their wrapped height, including when it is empty. -->
       <div class="grid text-sm text-zinc-500">

@@ -138,7 +138,9 @@
       {#if files.notice || file?.error}<Alert tone="error">{files.notice || file?.error}</Alert>{/if}
       {#if files.uploading}<p role="status" class="text-sm text-muted">Uploading…</p>{/if}
     {:else}
-      <Field label={kind === "operation" ? "Operation ID" : "Attachment ID"}
+      <Field
+        label={kind === "operation" ? "Operation ID" : "Attachment ID"}
+        description="For project material, choose a source every member can access."
         ><Input bind:value={source} disabled={busy} /></Field
       >
     {/if}

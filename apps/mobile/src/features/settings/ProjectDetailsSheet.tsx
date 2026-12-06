@@ -1,7 +1,6 @@
 import { router } from "expo-router";
 import { RoomFinishPolicy } from "../bot-rooms/RoomFinishPolicy";
 import { useAppearance } from "../../state/appearance";
-import { ProjectRooms } from "../bot-rooms/ProjectRooms";
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
@@ -35,7 +34,7 @@ export function ProjectDetailsSheet({
   onClose: () => void;
 }) {
   const details = useProjectDetails();
-  const { botsEnabled, threadsEnabled } = useAppearance();
+  const { threadsEnabled } = useAppearance();
   const capabilities = useSettingsResource("GetClientCapabilities", (api) => api.getClientCapabilities({}));
   const canEditAppearance = !project.nodeId && project.kind !== "scratch";
 
@@ -58,16 +57,6 @@ export function ProjectDetailsSheet({
             id: "workspaces",
             label: "Workspaces",
             content: <ProjectWorkspaces project={project} places={details.places(project)} />,
-          },
-          {
-            id: "rooms",
-            label: "Rooms",
-            hidden:
-              !!project.nodeId ||
-              project.kind !== "project" ||
-              !botsEnabled ||
-              !capabilities.data?.methods.includes("ListBotRooms"),
-            content: <ProjectRooms projectId={project.id} onClose={onClose} />,
           },
           {
             id: "threads",

@@ -34,7 +34,7 @@
         bind:checked={() => selected.includes(member.botId), (checked) => toggle(member.botId, checked)}
       />
     {:else}
-      <p class="text-sm text-muted sm:col-span-2">Give a bot access to this project in its settings.</p>
+      <p class="text-sm text-muted sm:col-span-2">No members available.</p>
     {/each}
   </div>
 </fieldset>

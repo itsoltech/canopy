@@ -10,7 +10,7 @@ import { botMentionHtml } from "#lib/features/bots/mention-chip.ts";
 import { memberLabel, type RoomBot } from "@canopy/client-state/room-members";
 
 export class RoomMentionSources implements MentionSourceSet {
-  readonly presentation = { "@": { label: "Room members", empty: "No matching room members." } };
+  readonly presentation = { "@": { label: "Group members", empty: "No matching group members." } };
   #query = $state<string>();
 
   get choosing() {
@@ -29,7 +29,7 @@ export class RoomMentionSources implements MentionSourceSet {
           title: item.name,
           detail: memberLabel(item, members) === item.name ? "" : item.botId,
           indices: match.indices,
-          group: "Room members",
+          group: "Group members",
           data: { kind: MentionKind.BOT, name: item.botId, label: item.name, isDir: false, source: "", path: "" },
         }),
       ),
@@ -38,7 +38,7 @@ export class RoomMentionSources implements MentionSourceSet {
     };
   }
 
-  // Keep pasted bot IDs intact so the composer can flag a recipient who has left the room.
+  // Keep pasted bot IDs intact so the composer can flag a recipient who has left the group.
   accepts = (mention: MentionData) => mention.kind === MentionKind.BOT && Boolean(mention.name);
 
   participant(id: string, fallback: string): ParticipantView {

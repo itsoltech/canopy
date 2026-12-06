@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ProjectRooms from "#lib/features/bot-rooms/ProjectRooms.svelte";
   import FinishPolicy from "#lib/features/bot-rooms/FinishPolicy.svelte";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -90,16 +89,6 @@
     defaultTopic={route.url.hash === "#workspaces" ? "workspaces" : route.url.hash === "#roles" ? "roles" : undefined}
     topics={[
       { id: "workspaces", label: "Workspaces", content: workspaces },
-      {
-        id: "rooms",
-        label: "Rooms",
-        content: rooms,
-        hidden:
-          !!project.nodeId ||
-          project.kind !== "project" ||
-          !settings.moduleEnabled("bots") ||
-          capabilities?.supportsMethod("ListBotRooms") === false,
-      },
       { id: "threads", label: "Threads", content: threadSettings },
       {
         id: "roles",
@@ -123,9 +112,6 @@
     ]}
   />
 
-  {#snippet rooms()}
-    {#key project.id}<ProjectRooms projectId={project.id} />{/key}
-  {/snippet}
   {#snippet workspaces()}
     <div id="workspaces" bind:this={workspaceSection} tabindex="-1" class="scroll-mt-4 outline-none">
       <SettingsGroup

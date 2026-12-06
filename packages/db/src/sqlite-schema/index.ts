@@ -23,6 +23,7 @@ import roomsV13 from "./v13-bot-rooms.sql" with { type: "text" };
 import roomMaterialsV13 from "./v13-room-materials.sql" with { type: "text" };
 import roomThreadsV13 from "./v13-room-threads.sql" with { type: "text" };
 import sqliteV14 from "./v14-finish.sql" with { type: "text" };
+import sqliteV15 from "./v15-owner-rooms.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
@@ -46,13 +47,14 @@ export {
   sqliteV11,
   sqliteV12,
   sqliteV14,
+  sqliteV15,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 14;
+export const SQLITE_SCHEMA_VERSION = 15;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -80,8 +82,9 @@ const v10 = { ...v9, version: 10, derived: v9.derived + "\n" + sqliteV10 };
 const v11 = { ...v10, version: 11, derived: v10.derived + "\n" + sqliteV11 };
 const v12 = { ...v11, version: 12, derived: v11.derived + "\n" + sqliteV12 };
 const v13 = { ...v12, version: 13, derived: v12.derived + "\n" + sqliteV13 };
-const current = { ...v13, version: SQLITE_SCHEMA_VERSION, derived: v13.derived + "\n" + sqliteV14 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, current];
+const v14 = { ...v13, version: 14, derived: v13.derived + "\n" + sqliteV14 };
+const current = { ...v14, version: SQLITE_SCHEMA_VERSION, derived: v14.derived + "\n" + sqliteV15 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, current];
 
 type Schema = typeof current;
 
@@ -281,6 +284,10 @@ export function createSqliteSchemaV11(db: Database) {
 
 export function createSqliteSchemaV13(db: Database) {
   createSchema(db, v13);
+}
+
+export function createSqliteSchemaV14(db: Database) {
+  createSchema(db, v14);
 }
 
 export function createSqliteSchemaV12(db: Database) {

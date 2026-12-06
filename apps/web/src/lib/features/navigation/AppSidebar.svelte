@@ -225,7 +225,7 @@
               <Icon name="pencil-square" />
             </a>
           </div>
-        {:else if settings.moduleEnabled("threads") && capabilities?.methods?.includes("CreateBotRoom")}
+        {:else if capabilities?.verified && capabilities.independentBotGroups && capabilities.methods?.includes("CreateBotRoom")}
           <DropdownMenu label="New chat" placement="bottom-end">
             {#snippet trigger(props)}
               <Button {...props} variant="ghost" icon="plus" class="h-9 shrink-0 sm:h-8 @max-[16rem]:[&_svg]:hidden"
@@ -233,7 +233,7 @@
               >
             {/snippet}
             <MenuItem href="/bots?create=1" icon="chat-bubble-left">Create bot</MenuItem>
-            <MenuItem href="/bots?create=room" icon="user-group">Create room</MenuItem>
+            <MenuItem href="/bots?create=room" icon="user-group">Create group</MenuItem>
           </DropdownMenu>
         {:else}
           <ButtonLink href="/bots?create=1" variant="ghost" icon="plus" class="h-9 sm:h-8 @max-[16rem]:[&_svg]:hidden"

@@ -24,6 +24,7 @@ export interface GatewayCompatibility {
   linkedComputers: boolean;
   offerOnboarding: boolean;
   archiveWorkerFilter?: boolean;
+  independentBotGroups?: boolean;
   pushRelaySettings?: boolean;
   gatewayRole: string;
   serverSqliteMigration?: ServerSqliteMigration;
@@ -88,6 +89,7 @@ export function desktopGateway(routesJson: string, token: string) {
         linkedComputers: info.linkedComputers,
         offerOnboarding: info.offerOnboarding,
         archiveWorkerFilter: info.archiveWorkerFilter,
+        independentBotGroups: info.independentBotGroups,
         pushRelaySettings: state === "ready" && info.pushRelaySettings,
         gatewayRole: info.gatewayRole,
         ...(info.serverSqliteMigration && { serverSqliteMigration: info.serverSqliteMigration }),

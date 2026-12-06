@@ -8,7 +8,7 @@ import { tempDirs } from "@canopy/testing";
 import { ManagedRuntime } from "effect";
 import { createSqliteSchema, createSqliteSchemaV12 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
-import { createBotRoom, getBotRoom, postBotRoomMessage, controlBotRoom } from "./index.ts";
+import { createBotRoom, updateBotRoom, getBotRoom, listBotRooms, postBotRoomMessage, controlBotRoom } from "./index.ts";
 import {
   claimRoomJobs,
   roomJobContext,
@@ -53,7 +53,7 @@ function fixture(memberCount = 3) {
 }
 
 test("upgrading preserves private work, bounds independent opinions and replays a frozen synthesis after restart", async () => {
-  const { owner, project, a, b, c, dm, path } = fixture();
+  const { owner, a, b, c, dm, path } = fixture();
   let runtime = ManagedRuntime.make(sqliteLayer(path));
 
   try {
@@ -61,7 +61,6 @@ test("upgrading preserves private work, bounds independent opinions and replays 
       createBotRoom(
         owner,
         create(ui.CreateBotRoomRequestSchema, {
-          projectId: project,
           memberBotIds: [a, b, c],
           name: "Review",
           clientRequestId: id(),
@@ -92,7 +91,7 @@ test("upgrading preserves private work, bounds independent opinions and replays 
       ),
     ).rejects.toThrow("different content");
     await expect(runtime.runPromise(getBotRoom(id(), create(ui.GetBotRoomRequestSchema, { roomId })))).rejects.toThrow(
-      "Room not found",
+      "Group not found",
     );
     const tasks = await runtime.runPromise(claimRoomJobs(owner, 4));
     expect(tasks).toHaveLength(2);
@@ -135,7 +134,7 @@ test("upgrading preserves private work, bounds independent opinions and replays 
 });
 
 test("consultation releases the lead, binds the owner's answer, and expires the second consultant without another round", async () => {
-  const { owner, project, a, b, c, path } = fixture();
+  const { owner, a, b, c, path } = fixture();
   const runtime = ManagedRuntime.make(sqliteLayer(path));
 
   try {
@@ -143,7 +142,6 @@ test("consultation releases the lead, binds the owner's answer, and expires the 
       createBotRoom(
         owner,
         create(ui.CreateBotRoomRequestSchema, {
-          projectId: project,
           memberBotIds: [a, b, c],
           name: "Release",
           clientRequestId: id(),
@@ -220,16 +218,25 @@ test("consultation releases the lead, binds the owner's answer, and expires the 
   }
 });
 
-test("revoking a spectator's project grant fences in-flight work across grant restoration and preserves exact room cursors", async () => {
+test("group work survives project and grant changes, but retiring a member fences in-flight work", async () => {
   const { owner, project, a, b, path } = fixture();
   const runtime = ManagedRuntime.make(sqliteLayer(path));
 
   try {
+    using db = new Database(path);
+    createSqliteSchema(db);
+    const change = db.query("UPDATE bots SET configuration=? WHERE id=?");
+    change.run(JSON.stringify({ projectScope: { allProjects: false, projectIds: [project] } }), a);
+    change.run(JSON.stringify({ projectScope: { allProjects: false, projectIds: [] } }), b);
+    db.query("INSERT INTO user_settings(user_id,settings,version) VALUES(?,?,1)").run(
+      owner,
+      JSON.stringify({ modules: { enabled: ["bots"] } }),
+    );
+
     const created = await runtime.runPromise(
       createBotRoom(
         owner,
         create(ui.CreateBotRoomRequestSchema, {
-          projectId: project,
           memberBotIds: [a, b],
           name: "Audit",
           clientRequestId: id(),
@@ -238,9 +245,13 @@ test("revoking a spectator's project grant fences in-flight work across grant re
     );
 
     const target = { roomId: created.room!.id, expectedEpoch: created.room!.epoch };
-    using db = new Database(path);
-    // Use the same timestamp and trigger functions as a serving gateway connection.
-    createSqliteSchema(db);
+    db.query("DELETE FROM projects WHERE id=?").run(project);
+
+    const list = (projectId = "") =>
+      runtime.runPromise(listBotRooms(owner, create(ui.ListBotRoomsRequestSchema, { projectId })));
+
+    expect((await list()).rooms.map((r) => [r.id, r.projectId])).toEqual([[target.roomId, ""]]);
+    expect((await list(project)).rooms).toEqual([]);
     db.query("UPDATE bot_rooms SET last_seq=? WHERE id=?").run(9007199254740992n, target.roomId);
 
     const send = () =>
@@ -261,9 +272,11 @@ test("revoking a spectator's project grant fences in-flight work across grant re
     const [job] = await runtime.runPromise(claimRoomJobs(owner, 1));
     expect(first.entries[0]!.sequence).toBe(9007199254740993n);
     expect((await runtime.runPromise(roomJobContext(owner, job!.id))).throughSeq).toBe(first.entries[0]!.sequence);
-    const change = db.query("UPDATE bots SET configuration=? WHERE id=?");
-    change.run(JSON.stringify({ projectScope: { allProjects: false, projectIds: [] } }), b);
+    change.run(JSON.stringify({ projectScope: { allProjects: false, projectIds: [] } }), a);
     change.run("{}", b);
+    expect((await runtime.runPromise(roomJobContext(owner, job!.id))).history.map((e) => e.text)).toEqual(["Review"]);
+    db.query("UPDATE bots SET archived_at=updated_at WHERE id=?").run(b);
+    db.query("UPDATE bots SET archived_at=NULL WHERE id=?").run(b);
     await expect(runtime.runPromise(roomJobContext(owner, job!.id))).rejects.toThrow("no longer running");
     await runtime.runPromise(settleRoomJob(owner, job!.id, { status: "completed", text: "Stale result" }));
     const second = await send();
@@ -287,8 +300,64 @@ test("revoking a spectator's project grant fences in-flight work across grant re
   }
 });
 
+test("adding a member preserves the owner's history and starts the new audience with an empty transcript", async () => {
+  const { owner, a, b, path } = fixture();
+  const runtime = ManagedRuntime.make(sqliteLayer(path));
+
+  try {
+    const { room } = await runtime.runPromise(
+      createBotRoom(
+        owner,
+        create(ui.CreateBotRoomRequestSchema, { name: "Group", memberBotIds: [a], clientRequestId: id() }),
+      ),
+    );
+
+    const roomId = room!.id;
+
+    const post = (expectedEpoch: number, recipient: string, text: string) =>
+      runtime.runPromise(
+        postBotRoomMessage(
+          owner,
+          create(ui.PostBotRoomMessageRequestSchema, {
+            roomId,
+            expectedEpoch,
+            mode: "opinions",
+            recipientBotIds: [recipient],
+            text,
+            clientRequestId: id(),
+          }),
+        ),
+      );
+
+    await post(room!.epoch, a, "For the original members");
+    const [oldJob] = await runtime.runPromise(claimRoomJobs(owner, 1));
+
+    const updated = await runtime.runPromise(
+      updateBotRoom(
+        owner,
+        create(ui.UpdateBotRoomRequestSchema, {
+          roomId,
+          expectedEpoch: room!.epoch,
+          name: "Group",
+          memberBotIds: [a, b],
+        }),
+      ),
+    );
+
+    const ownerView = await post(updated.room!.epoch, b, "For the new members");
+    expect(ownerView.entries.map((e) => e.text)).toEqual(["For the original members", "For the new members"]);
+    await expect(runtime.runPromise(roomJobContext(owner, oldJob!.id))).rejects.toThrow("no longer running");
+    const [currentJob] = await runtime.runPromise(claimRoomJobs(owner, 1));
+    expect((await runtime.runPromise(roomJobContext(owner, currentJob!.id))).history.map((e) => e.text)).toEqual([
+      "For the new members",
+    ]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test("independent opinions enqueue each addressed member once, up to the whole room", async () => {
-  const { owner, project, memberIds, path } = fixture(32);
+  const { owner, memberIds, path } = fixture(32);
   const runtime = ManagedRuntime.make(sqliteLayer(path));
 
   try {
@@ -296,7 +365,6 @@ test("independent opinions enqueue each addressed member once, up to the whole r
       createBotRoom(
         owner,
         create(ui.CreateBotRoomRequestSchema, {
-          projectId: project,
           memberBotIds: memberIds,
           name: "All reviewers",
           clientRequestId: id(),
@@ -344,7 +412,7 @@ test("independent opinions enqueue each addressed member once, up to the whole r
 });
 
 test("a full room cannot let a later assignment overtake the same bot in another room", async () => {
-  const { owner, project, a, b, c, path } = fixture();
+  const { owner, a, b, c, path } = fixture();
   const runtime = ManagedRuntime.make(sqliteLayer(path));
 
   try {
@@ -353,7 +421,6 @@ test("a full room cannot let a later assignment overtake the same bot in another
         createBotRoom(
           owner,
           create(ui.CreateBotRoomRequestSchema, {
-            projectId: project,
             memberBotIds: [a, b, c],
             name,
             clientRequestId: id(),

@@ -172,11 +172,7 @@ function seedRoomWork(source: Awaited<ReturnType<typeof gateway>>, bot: string, 
     material = randomUUID();
 
   const marker = "room-only-" + randomUUID();
-  db.query("INSERT INTO bot_rooms(id,owner_user_id,project_id,name,last_seq) VALUES(?,?,?,'Room',1)").run(
-    room,
-    source.owner,
-    source.project,
-  );
+  db.query("INSERT INTO bot_rooms(id,owner_user_id,name,last_seq) VALUES(?,?,'Room',1)").run(room, source.owner);
   db.query("INSERT INTO bot_room_members(id,room_id,epoch,bot_id,name) VALUES(?,?,1,?,'Reader')").run(
     member,
     room,
@@ -209,7 +205,6 @@ function seedRoomWork(source: Awaited<ReturnType<typeof gateway>>, bot: string, 
           workId: job,
           membershipId: member,
           epoch: 1,
-          projectId: source.project,
           discussionId: discussion,
           throughSeq: 1n,
         },
@@ -240,8 +235,8 @@ function seedRoomCheck(source: Awaited<ReturnType<typeof gateway>>, bot: string,
     "INSERT INTO finish_checks(id,owner_user_id,kind,scope_id,source_id,actor_id,mode,created_ms,deadline_ms,state) VALUES(?,?,'room',?,?,?,'correct',1,10000,'checking')",
   ).run(check, source.owner, room, job, bot);
   db.query(
-    "INSERT INTO finish_budget_reservations(id,owner_user_id,scope_kind,scope_id,day_ms,tokens) VALUES(?,?,'project',?,0,128)",
-  ).run(reservation, source.owner, source.project);
+    "INSERT INTO finish_budget_reservations(id,owner_user_id,scope_kind,scope_id,day_ms,tokens) VALUES(?,?,'room',?,0,128)",
+  ).run(reservation, source.owner, room);
 
   return { check, reservation };
 }

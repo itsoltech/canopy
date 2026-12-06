@@ -61,7 +61,7 @@ export function roomJobActivities(sql: RoomSql, owner: string, roomId: string, j
     coalesce(l.bot_presence_until>${databaseNow(sql)},0) AS present,
     coalesce(h.items->CAST(${replyStreamKey} AS TEXT) IS NOT NULL,0) AS writing,
     h.items->>CAST(${roomActionKey} AS TEXT) AS action,
-    j.role='consult' AND EXISTS (SELECT 1 FROM bot_room_entries q WHERE q.room_id=r.id AND q.epoch=r.epoch
+    EXISTS (SELECT 1 FROM bot_room_entries q WHERE q.room_id=r.id AND q.epoch=r.epoch
       AND q.seq>j.through_seq AND q.work_id=j.id AND q.kind='question_to_owner'
       AND NOT EXISTS (SELECT 1 FROM bot_room_entries a WHERE a.room_id=q.room_id AND a.epoch=q.epoch AND a.seq>q.seq
         AND a.quote_entry_id=q.id AND a.kind='note' AND a.author_bot_id IS NULL)) AS asking,

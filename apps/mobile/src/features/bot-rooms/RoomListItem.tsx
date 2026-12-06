@@ -30,7 +30,7 @@ export function RoomListItem({ room, botsById }: { room: ui.BotRoom; botsById: R
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${room.name}, room, ${plural(room.members.length, "member")}`}
+      accessibilityLabel={`${room.name}, group, ${plural(room.members.length, "member")}`}
       accessibilityValue={last ? { text: `${author}: ${last.text || "Shared material"}` } : undefined}
       accessibilityState={{ selected: active }}
       onPress={() => layout.open({ pathname: "/bot-room/[id]", params: { id: room.id } })}

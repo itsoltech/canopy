@@ -65,12 +65,18 @@
     return entry.authorBotId ? participant(entry.authorBotId) : undefined;
   }
 
-  function caption(discussion: ui.BotRoomDiscussion) {
-    const workspace = overview
-      .project(room?.projectId ?? "")
-      ?.workspaces.find((item) => item.id === discussion.workspaceId);
+  const workspaces = $derived(
+    new Map(
+      overview.ownProjects.flatMap((project) =>
+        project.workspaces.map(
+          (workspace) => [workspace.id, `${project.name} · ${workspace.label || workspace.rootPath}`] as const,
+        ),
+      ),
+    ),
+  );
 
-    return requestCaption(discussion, author, workspace?.label || workspace?.rootPath);
+  function caption(discussion: ui.BotRoomDiscussion) {
+    return requestCaption(discussion, author, workspaces.get(discussion.workspaceId));
   }
 
   // Replies land above the work still in progress and fade in there. Earlier history loaded above does not.
@@ -162,7 +168,7 @@
     key={(item) => item.id}
     group={(item) => item.entry?.kind ?? "work"}
     estimate={() => 112}
-    label="Room conversation"
+    label="Group conversation"
     busy={history.loading}
     loading={!view && !history.error}
     {footer}
@@ -181,7 +187,7 @@
     {/snippet}
     {#snippet placeholder()}
       {#if !history.error}
-        <p role="status" class="py-8 text-center text-sm text-muted">{room ? "No messages yet" : "Loading room…"}</p>
+        <p role="status" class="py-8 text-center text-sm text-muted">{room ? "No messages yet" : "Loading group…"}</p>
       {/if}
     {/snippet}
     {#snippet row(row: Row, index: number)}

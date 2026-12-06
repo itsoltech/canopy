@@ -2,13 +2,10 @@ import type { bots, ui } from "@canopy/contracts";
 
 export type RoomBot = { botId: string; name: string };
 
-export function eligibleBots(bots: readonly bots.Bot[], projectId: string): RoomBot[] {
-  return bots.flatMap((bot) => {
-    const scope = bot.configuration?.projectScope;
-    const allowed = !scope || scope.allProjects || scope.projectIds.includes(projectId);
-
-    return allowed && !bot.archived && !bot.nodeId ? [{ botId: bot.id, name: bot.configuration?.name || bot.id }] : [];
-  });
+export function eligibleBots(bots: readonly bots.Bot[]): RoomBot[] {
+  return bots.flatMap((bot) =>
+    !bot.archived && !bot.nodeId ? [{ botId: bot.id, name: bot.configuration?.name || bot.id }] : [],
+  );
 }
 
 export function memberLabel(member: RoomBot, members: readonly RoomBot[]) {
