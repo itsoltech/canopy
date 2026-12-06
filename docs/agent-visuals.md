@@ -1,5 +1,9 @@
 # Obrazy, filmy i interaktywne visuals w odpowiedziach
 
+Status (2026-12-06, kod źródłowy). Canopy Desktop osadza interaktywny
+`render_html` jako natywny widok Chromium w miejscu karty. Obie formy
+podglądu i zakres blokady DNS opisuje [§9](#desktop-osobna-sesja).
+
 Status (2026-11-28). Opublikowane materiały mają także listę i podgląd w sekcji [Artifacts w podsumowaniu wątku](workspace.md#podsumowanie-wątku) na webie i desktopie. Lista sięga do wcześniejszych tur niezależnie od załadowanego fragmentu osi czasu.
 
 Aktualizacja (2026-11-28): wątek może jawnie udostępnić plik botowi delegującemu
@@ -15,8 +19,6 @@ Status (2026-11-25): `show_video` publikuje trwałe nagrania w odpowiedziach
 na web, desktopie i mobile. Kontrakt opisano w §10.
 Nowe karty `render_visual` i `render_html` pojawiają się po zakończeniu tury,
 razem z galeriami zdjęć i nagraniami.
-Podgląd HTML w rozmowie na desktopie pomija puste klatki inicjalizacji.
-Pierwszą klatkę można potwierdzić jeszcze podczas uruchamiania viewera.
 Odtwarzacz nagrań w web/desktop ma własne kontrolki w czacie, podglądzie i karcie pliku.
 
 Status (2026-11-19): **obrazy, `render_visual` i `render_html` zaimplementowane** w web/desktop/mobile.
@@ -24,7 +26,6 @@ Na Windows w trybie lokalnym `show_images` obsługuje też katalog Temp profilu 
 Gateway na Windows otwiera plik wyjściowy kodera bezpośrednio przez Win32.
 Claude ma 15-minutowy limit wywołania `show_images`. Worker zwraca błąd od razu
 po wykryciu utraty połączenia podczas oczekiwania na wynik.
-Własny HTML na desktopie ma interaktywny podgląd w rozmowie z odizolowanego procesu.
 Interaktywny podgląd lokalnej automatyzacji w wątku web/desktop również jest
 zaimplementowany. Galerie `show_images` pojawiają się po zakończeniu ich tury.
 To stan kodu, nie deklaracja wdrożenia; dostępność kanałów
@@ -448,8 +449,8 @@ resetuje ten stan. Referencje i cytaty zawsze wskazują wersję, nie stan klikni
 ### Electron i mobilny WebView
 
 Electron zachowuje `nodeIntegration: false`, `contextIsolation: true`,
-`sandbox: true`, `webSecurity: true` i `webviewTag: false`. Visual jest iframe
-wewnątrz renderera, nie `<webview>`. Preload ani IPC nie mogą być dostępne
+`sandbox: true` i `webSecurity: true`. Karta komponentowa używa iframe
+wewnątrz renderera. Natywny widok jest przeznaczony dla własnego HTML (§9). Preload ani IPC nie mogą być dostępne
 subframe'om; eksport i pełny ekran obsługuje wyłącznie host po jego kliknięciu.
 Istniejące blokady `window.open`, nawigacji i uprawnień pozostają aktywne.
 
@@ -856,63 +857,34 @@ Permissions Policy pozostają ryzykiem; nie należy wklejać ani wpisywać sekre
 
 ### Desktop: osobna sesja
 
-Iframe nie może dostać osobnej sesji Electron. Dlatego po Run aplikacja
-uruchamia istniejący renderer w osobnym procesie Electron w trybie offscreen,
-z zaufanym shellem i opaque iframe. Karta w rozmowie pokazuje jego klatki PNG
-na canvasie i przekazuje ograniczone wejście myszy, scrolla oraz klawiatury.
-Główne okno nigdy nie wykonuje HTML agenta; jego CSP pozostaje bez zmian,
-bez dopisywania hashy agenta ani rozszerzania `frame-src`.
-Przekazanie źródła przez preload wymaga autoryzowanego głównego frame'u appki,
-limitu wejścia i ponownej kompilacji. Viewer ma własną nietrwałą partycję,
-bez cookies/storage aplikacji, `nodeIntegration=false`, `sandbox=true`,
-`contextIsolation=true`, `webSecurity=true`, bez webview i ogólnego mostu IPC.
+Po wybraniu **Run** karta osadza element `<webview>` w układzie rozmowy.
+Chromium składa jego obraz razem z resztą okna i bezpośrednio obsługuje mysz,
+klawiaturę, zaznaczanie tekstu i przewijanie. Zmiany rozmiaru, przycinanie
+i położenie względem nakładek wynikają z układu karty. IPC obsługuje cykl
+życia podglądu, synchronizację motywu i komunikaty shella.
 
-Sesja ma proxy odmawiające połączeń, bez obejścia loopback, `onBeforeRequest`
-anulujący wszystko poza dokładnym URL-em dokumentu viewer’a oraz `about:`, `data:`, `blob:`, odmowę wszystkich uprawnień
-i urządzeń. WebContents ustawia `disable_non_proxied_udp`, blokuje nowe okna,
-nawigacje, przekierowania i pobrania. Jeden viewer ogranicza liczbę procesów;
-uruchomienie kolejnego podglądu zatrzymuje poprzedni i przywraca jego Run.
-Kontrolki wersji/cytowania/pobierania pozostają w głównej karcie.
+Proces główny przyjmuje żądanie montażu z autoryzowanej ramki głównej okna
+Canopy. Osobny worker Node kompiluje dokument z limitem sterty 128 MiB
+i czasu 10 s. Electron pozwala podłączyć przygotowany widok do okna
+właściciela, z przydzielonym URL-em i prywatną partycją w pamięci. Zaufany
+shell osadza dokument agenta w iframe o opaque origin z `sandbox="allow-scripts"`.
+W widoku działają sandbox, izolacja kontekstu i `webSecurity`.
+Preload shella obsługuje tylko komunikaty podglądu. Ramka agenta nie ma
+dostępu do mostu aplikacji, Node.js ani cookies i storage Canopy.
 
-Podgląd ma najwyżej 1600 × 1000 px, 15 klatek/s i 4 MiB PNG na klatkę.
-Producent czeka na ACK po odczycie klatki; nie kolejkuje obrazów, gdy host jest
-wolniejszy. Host potwierdza także klatkę dostarczoną przed komunikatem
-`opened`, dzięki czemu producent może przesłać następną. Puste klatki
-i puste wyniki kodowania pomija, czekając na ponowne
-malowanie. Jeśli widoczna karta przez 10 s nie otrzyma poprawnej klatki, pokazuje
-błąd z Retry. Niewidoczna karta zatrzymuje malowanie, a odmontowanie, zmiana
-wersji, nawigacja głównego okna lub jego zamknięcie kończą proces podglądu.
-Komendy i zdarzenia są związane z losowym ID montażu i autoryzowanym
-`webContents` właściciela. Zakończenie starego montażu nie zamyka nowego.
-Wejście jest walidowane w main oraz w procesie podglądu; nie ma ogólnego IPC
-ani wykonania skryptu z argumentów wejścia. Escape oddaje klawiaturę rozmowie.
+Sesja podaje dokument przez prywatny protokół `canopy-agent-html`, blokuje
+żądania zewnętrzne, używa proxy odmawiającego połączeń także dla loopback
+i odmawia uprawnień, urządzeń oraz pobrań. **Osadzony widok współdzieli
+proces przeglądarki Electron z aplikacją.** Nagłówek `X-DNS-Prefetch-Control: off`
+ogranicza prefetch, ale sesja nie ma osobnych reguł resolvera. Spekulacyjne
+zapytanie DNS może ujawnić nazwę hosta wybraną przez dokument agenta.
 
-Canvas nie przenosi drzewa dostępności ani natywnego zaznaczania tekstu.
-Akcja Open in window pozostaje dostępną alternatywą do pełnego dokumentu,
-czytnika ekranu i natywnej edycji. Otwiera jedną kopię zamiast podglądu,
-w tym samym modelu odizolowanego procesu; nie uruchamia obu równocześnie.
-Viewer używa prywatnego handlera protokołu `canopy-agent-html` w tej sesji;
-dokument nie jest wielomegabajtowym URL-em `data:`. Handler odpowiada tylko dla
-losowego bieżącego URL-a, bez dostępu do plików/sieci. Tytuł okna pozostaje
-„Custom HTML from the agent — Canopy”, niezależnie od `document.title`.
-Kompilacja odbywa się w osobnym workerze Node z limitem heap 128 MiB i 10 s.
-
-Viewer działa w osobnym procesie przeglądarki Electron. Router startowy wybiera
-go przed inicjalizacją vaulta, usług i sesji appki. Dostaje tylko dokument,
-tytuł i paletę przez prywatny kanał procesu oraz ograniczone zmienne OS/display;
-ma osobny tymczasowy profil, sprzątany po zakończeniu. Proces appki autoryzuje
-IPC i pozwala na jeden viewer; zakończenie appki kończy także viewer.
-
-Proces viewer’a ustawia przed startem Chromium `host-resolver-rules=MAP * ~NOTFOUND`.
-Ochronę tworzą te reguły resolvera, proxy odmawiające połączeń i `webRequest`.
-Nie polegamy na nieudokumentowanym przełączniku `disable-network-prediction`.
-Reguły resolvera obejmują także spekulacyjny DNS w ramkach,
-którego proxy i `webRequest` nie widzą. Nie używamy samego `additionalArguments`
-rendererów: nie zapewniają ustawienia resolvera całego procesu przeglądarki.
-Nagłówek `X-DNS-Prefetch-Control: off` jest tylko dodatkową wskazówką.
-Nie zmieniamy globalnych flag ani sesji głównego procesu aplikacji. Preconnect
-nadal podlega dedykowanej sesji, resolverowi i proxy. JS agenta pozostaje
-w przeglądarkowym iframe; nie dodajemy osobnego interpretera JS.
+**Open in window** otwiera ten sam dokument w osobnym procesie przeglądarki
+Electron. Ten proces dostaje własny tymczasowy profil i przed uruchomieniem
+Chromium ustawia `host-resolver-rules=MAP * ~NOTFOUND`. Reguły obejmują
+również spekulacyjny DNS. Profil jest sprzątany po zakończeniu.
+Nowy podgląd w karcie lub osobnym oknie zastępuje poprzedni.
+Tytuł osobnego okna to „Custom HTML from the agent — Canopy”.
 
 ### Mobile: bez zmiany natywnej
 
@@ -937,7 +909,7 @@ odmowa w natywnym permission handlerze mogą powstać w późniejszym native bui
 ### Zasoby i wygląd
 
 Dotychczasowe sloty (2 web / 1 mobile), cache 16 wpisów / 2 MiB i leniwe
-montowanie nadal obowiązują. Desktop ma jeden proces własnego HTML;
+montowanie nadal obowiązują. Desktop pozwala uruchomić jeden podgląd własnego HTML;
 pozostałe sloty komponentowych visuals działają niezależnie. HTML na web,
 desktop i mobile zaczyna od nieaktywnej karty „Run”. Na mobile jawny wybór Run
 pozostaje w pamięci sesji dla konkretnego visuala i wersji, również po przewinięciu, ponownym montowaniu i otwarciu pełnego
@@ -947,11 +919,9 @@ wadliwego HTML. Na web ponowne montowanie nadal zaczyna od Run.
 Po błędzie/watchdogu nie ma automatycznego retry.
 Bootstrap zgłasza wysokość co sekundę. Po 10 s
 ciszy host usuwa ramkę/WebView i pokazuje „This visual stopped responding.”.
-Proces viewer’a Electron kończy wszystkie renderery z PID-ów jego własnego
-drzewa ramek (także OOPIF). W podglądzie inline main kończy też proces i karta
-pokazuje błąd z Retry; w osobnym oknie niszczy stare okno i pokazuje komunikat
-w nowym, bez kodu agenta. Zakończenie samego głównego renderera nie wystarczało przy
-pętli w OOPIF. Główny proces aplikacji nie należy do tego drzewa. Chromium desktop izoluje
+W karcie Desktop błąd lub brak odpowiedzi gościa zamyka podgląd i umożliwia Retry.
+W osobnym procesie przeglądarki watchdog kończy renderery własnego drzewa
+ramek i wyświetla komunikat w nowym oknie. Chromium desktop izoluje
 opaque sandbox frames procesowo od wersji 127 (Site Isolation), Android WebView
 nie ma OOPIF. Safari, Firefox, Chrome Android i Android WebView mogą wykonywać
 ramkę w tym samym procesie/wątku co host. Pętla lub bomba pamięci może zablokować

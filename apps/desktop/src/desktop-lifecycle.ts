@@ -1,11 +1,13 @@
 import { app } from "electron";
 import { resolve } from "node:path";
 import type { desktopIdentity } from "./identity.ts";
+import { registerHtmlViewerScheme } from "./html-viewer-session.ts";
 import { registerSecondInstance } from "./relaunch.ts";
 import { DesktopUsagePing } from "./usage-ping.ts";
 
 /** Configure the shell before taking the instance lock, which depends on userData. */
 export function configureDesktopApplication(identity: ReturnType<typeof desktopIdentity>) {
+  registerHtmlViewerScheme();
   const userData = process.env["CANOPY_USER_DATA"];
 
   if (userData) app.setPath("userData", resolve(userData));
