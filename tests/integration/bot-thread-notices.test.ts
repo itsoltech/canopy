@@ -533,14 +533,37 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
           expect(report).toHaveLength(80_000);
         } else expect(firstResult[0]?.input).toContain(requestId);
         expect(secondResult).toEqual([{ input: expect.stringContaining("Normal result") }]);
-        const events = (await read(bot.id)).messages.filter((m) => m.kind === "event").map((m) => m.text);
+        const events = (await read(bot.id)).messages.filter((m) => m.kind === "event");
 
         const notice =
           kind === "failure"
             ? `Turn failed: Stream disconnected (“${prefix}…”)`
             : `“${prefix}…” ${kind === "completion" ? "finished" : "needs input"}`;
 
-        expect(events.toSorted()).toEqual([notice, "“Normal thread” finished"].toSorted());
+        expect(events.map((m) => m.text).toSorted()).toEqual([notice, "“Normal thread” finished"].toSorted());
+        expect(events.find((m) => m.text === notice)?.threadReplyExcerpt).toBe(
+          kind === "question"
+            ? ""
+            : `${kind === "completion" ? "Long result" : "Partial result"} ${"y".repeat(
+                kind === "completion" ? 227 : 224,
+              )}…`,
+        );
+        const normalReport = events.find((m) => m.text === "“Normal thread” finished")!;
+        expect(normalReport.threadReplyExcerpt).toBe("Normal result");
+
+        if (kind === "completion") {
+          const later = await suite.gw.api.sendMessage({
+            threadId: normal.id,
+            text: "Independent work",
+            clientRequestId: crypto.randomUUID(),
+          });
+
+          await expectStatus(later.turn!.id, "running");
+          worker.finish(normal.id, later.turn!.id, "Unrelated newer answer");
+          await expectStatus(later.turn!.id, "completed");
+          const messages = (await read(bot.id)).messages;
+          expect(messages.find((m) => m.id === normalReport.id)?.threadReplyExcerpt).toBe("Normal result");
+        }
 
         if (kind === "question") {
           worker.finish(long.id, first.turnId, "Result after asking");

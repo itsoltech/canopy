@@ -364,7 +364,10 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     expect(await eventually(async () => b.worker.created.length > before, Boolean)).toBe(true);
     expect(
       await eventually(
-        async () => (await read(a, botA)).messages.some((m) => m.text === "“Bot child B” on Laptop B finished"),
+        async () =>
+          (await read(a, botA)).messages.some(
+            (m) => m.text === "“Bot child B” on Laptop B finished" && m.threadReplyExcerpt === "Echo: bot remote task",
+          ),
         Boolean,
       ),
     ).toBe(true);

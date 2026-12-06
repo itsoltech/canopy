@@ -105,6 +105,9 @@ export interface ChatEventView {
   detail?: string | undefined;
   /** Who did it (a bot id), for the colour of the line. */
   actorId?: string | undefined;
+  /** Source of a thread event, including its linked-computer suffix when present. */
+  threadId?: string | undefined;
+  threadReplyExcerpt?: string | undefined;
   changes?: readonly { field: string; before: string; after: string }[] | undefined;
   themeBuilderPatch?: string | undefined;
   pluginProposal?: ui.PluginProposal | undefined;

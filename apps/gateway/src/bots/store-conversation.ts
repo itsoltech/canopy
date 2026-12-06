@@ -28,7 +28,7 @@ import {
 } from "./store-views.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
-import { botChatScope, botViewCursor } from "./view-cursor.ts";
+import { botChatProjectionScope, botViewCursor } from "./view-cursor.ts";
 
 /** Conversations: messages, reads, exchanges and bot-to-bot sends. */
 export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
@@ -49,7 +49,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
               ? yield* botViewCursor(
                   sql,
                   bot.owner_user_id,
-                  botChatScope(bot.id, bot.history_generation),
+                  botChatProjectionScope(bot.id, bot.history_generation),
                   cursor,
                   bot.id,
                 )
@@ -61,7 +61,13 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
           const rows =
-            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status, c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)}
+            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status,
+          c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)},
+          CASE WHEN m.message_key='input' AND m.kind='event' AND m.sender_id NOT IN ('user','system','activity')
+            AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL AND m.messenger_label IS NULL
+            AND t.conversation_id IS NULL AND t.routine_id IS NULL
+            AND (t.client_request_id LIKE 'thread:%' OR t.client_request_id LIKE 'report:%')
+          THEN substr(t.input,1,8192) END AS thread_report
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
         WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
           OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))

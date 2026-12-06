@@ -4,23 +4,33 @@ import type { SqlClient } from "effect/sql";
 /** The generation and clock are read in the same transaction as the messages. */
 export const botChatScope = (id: string, generation = "") => (generation ? `chat:${id}:${generation}` : `chat:${id}`);
 
+// Changing the history projection replaces the cached tail once, without changing its reset generation.
+const replyExcerptProjection = ":thread-excerpts";
+
+export const botChatProjectionScope = (id: string, generation = "") =>
+  botChatScope(id, generation) + replyExcerptProjection;
+
 const parseCursor = (cursor: string) => /^([a-f0-9-]{36}):(\d{1,19}):(.+)$/.exec(cursor.replace(/:[a-f0-9]{64}$/, ""));
+
+const historyScope = (scope: string | undefined) =>
+  scope?.endsWith(replyExcerptProjection) ? scope.slice(0, -replyExcerptProjection.length) : scope;
 
 /** An offline mirror may trail the active conversation or come from a restored database. */
 export function botMirrorCanResume(mirrored: string, requested: string, id: string) {
   const prior = parseCursor(requested);
+  const scope = historyScope(prior?.[3]);
 
-  if (!prior || (prior[3] !== botChatScope(id) && !prior[3]?.startsWith(`chat:${id}:`))) return true;
+  if (!prior || (scope !== botChatScope(id) && !scope?.startsWith(`chat:${id}:`))) return true;
   const mirror = parseCursor(mirrored);
 
-  if (!mirror) return prior[3] === botChatScope(id); // Legacy mirrors predate resets.
+  if (!mirror) return scope === botChatScope(id); // Legacy mirrors predate resets.
 
   if (mirror[1] !== prior[1]) return false;
 
-  if (mirror[3] !== prior[3]) {
+  if (historyScope(mirror[3]) !== scope) {
     // After a restore two different reset generations can have the same (or overlapping) revisions.
     // Only the live home can order those branches. A known pre-reset history can advance to its first summary.
-    return prior[3] === botChatScope(id) && BigInt(mirror[2]!) > BigInt(prior[2]!);
+    return scope === botChatScope(id) && BigInt(mirror[2]!) > BigInt(prior[2]!);
   }
 
   return BigInt(mirror[2]!) >= BigInt(prior[2]!);
