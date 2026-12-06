@@ -1,4 +1,5 @@
 import { ui } from "@canopy/contracts";
+import { waitingForThreadResult, type BotActivityStep } from "./bot-chat-activity.ts";
 import { pending } from "./room-view.ts";
 
 // A gateway without live activity leaves the field unset; a newer value this client does not know reads the same way.
@@ -7,23 +8,18 @@ const steps: Partial<Record<ui.BotRoomActivity, string>> = {
   [ui.BotRoomActivity.THINKING]: "Thinking…",
   [ui.BotRoomActivity.READING_ROOM]: "Reading messages…",
   [ui.BotRoomActivity.WRITING]: "Typing…",
-  [ui.BotRoomActivity.WORKSPACE_THREAD]: "Waiting for a thread result",
-  [ui.BotRoomActivity.WAITING_FOR_YOU]: "Waiting for you",
 };
 
-export interface JobStep {
-  label: string;
-  state: "idle" | "working" | "typing" | "waiting";
-}
-
 /** What one unfinished assignment shows beside its bot. `asked`: its question to the owner has no answer yet. */
-export function jobStep(job: ui.BotRoomAssignment, asked: boolean): JobStep {
+export function jobStep(job: ui.BotRoomAssignment, asked: boolean): BotActivityStep {
   if (job.status === "queued") return { label: "Queued", state: "idle" };
 
   if (job.status === "checking") return { label: "Checking the reply…", state: "working" };
 
   if (job.activity === ui.BotRoomActivity.WAITING_FOR_YOU || (job.activity === ui.BotRoomActivity.UNSPECIFIED && asked))
     return { label: "Waiting for you", state: "waiting" };
+
+  if (job.activity === ui.BotRoomActivity.WORKSPACE_THREAD) return waitingForThreadResult;
 
   return {
     label: steps[job.activity] ?? "Working…",
@@ -36,6 +32,15 @@ export interface LiveWork {
   discussion: ui.BotRoomDiscussion;
   active: ui.BotRoomAssignment[];
   queued: ui.BotRoomAssignment[];
+  /** Show a separate waiting line if the bot's own activity doesn't already show it. */
+  workspaceThreadBotId: string;
+}
+
+export function hasRoomActivity(view: ui.BotRoomView) {
+  return (
+    view.assignments.some((job) => job.status === "running" || job.status === "queued") ||
+    view.discussions.some((discussion) => !!discussion.activeWorkspaceBotId)
+  );
 }
 
 export function liveWork(view: ui.BotRoomView): LiveWork[] {
@@ -47,16 +52,68 @@ export function liveWork(view: ui.BotRoomView): LiveWork[] {
     if (discussion.epoch !== room.epoch || discussion.status === "stopped") return [];
     const jobs = view.assignments.filter((job) => job.discussionId === discussion.id && pending(job.status));
 
-    if (!jobs.length && discussion.status !== "collecting" && discussion.status !== "synthesizing") return [];
+    if (
+      !jobs.length &&
+      !discussion.activeWorkspaceBotId &&
+      discussion.status !== "collecting" &&
+      discussion.status !== "synthesizing"
+    )
+      return [];
+
+    const workspaceShownByJob = jobs.some(
+      (job) =>
+        job.botId === discussion.activeWorkspaceBotId &&
+        job.status === "running" &&
+        job.activity === ui.BotRoomActivity.WORKSPACE_THREAD,
+    );
 
     return [
       {
         discussion,
         active: jobs.filter((job) => job.status !== "queued"),
         queued: jobs.filter((job) => job.status === "queued"),
+        workspaceThreadBotId: workspaceShownByJob ? "" : discussion.activeWorkspaceBotId,
       },
     ];
   });
+}
+
+/** Apply a light snapshot, or request a full read when newer conversation data is needed. */
+export function applyRoomActivity(
+  view: ui.BotRoomView,
+  live: ui.GetBotRoomActivityResponse,
+): ui.BotRoomView | undefined {
+  const { running, workspaceThreadBots } = live;
+
+  if (
+    live.epoch !== view.room?.epoch ||
+    live.lastSequence !== (view.entries.at(-1)?.sequence ?? 0n) ||
+    view.assignments.some((job) => (job.status === "running") !== Object.hasOwn(running, job.id)) ||
+    Object.keys(workspaceThreadBots).some((id) => !view.discussions.some((discussion) => discussion.id === id))
+  )
+    return;
+
+  let changed = false;
+
+  const assignments = view.assignments.map((job) => {
+    if (job.status !== "running" || running[job.id] === job.activity) return job;
+
+    changed = true;
+
+    return { ...job, activity: running[job.id] ?? ui.BotRoomActivity.UNSPECIFIED };
+  });
+
+  const discussions = view.discussions.map((discussion) => {
+    const activeWorkspaceBotId = workspaceThreadBots[discussion.id] ?? "";
+
+    if (activeWorkspaceBotId === discussion.activeWorkspaceBotId) return discussion;
+
+    changed = true;
+
+    return { ...discussion, activeWorkspaceBotId };
+  });
+
+  return changed ? { ...view, assignments, discussions } : view;
 }
 
 /** Bots that ended without a reply for the same reason; a failure stands alone. */

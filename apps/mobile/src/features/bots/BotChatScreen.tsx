@@ -5,6 +5,8 @@ import { View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
 import { TimelineList } from "../composer/TimelineList";
+import { bots } from "@canopy/contracts";
+import { botChatStep } from "@canopy/client-state/bot-chat-activity";
 import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
 import { useComputerHome } from "../computers/presence";
@@ -25,7 +27,7 @@ import { BotQuestionDraftProvider } from "./BotQuestionWizard";
 import { OpenMessengerMessages } from "./MessengerMessage";
 import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
 import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
-import { BotStatusRow } from "./ChatRows";
+import { BotStatusLine } from "./BotStatusLine";
 import { BotDetailsPanel } from "./BotDetailsPanel";
 import { BotChatHeader } from "./BotChatHeader";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
@@ -93,17 +95,31 @@ function conversationMascotState(
   id: string,
   sending: boolean,
   waiting: boolean,
-  statusText: string,
+  activityState: MascotState | undefined,
 ): MascotState {
   if (waiting) return "waiting";
 
-  if (statusText) return stateForStatus(statusText);
+  if (activityState) return activityState;
 
   if (last?.kind === "error") return "error";
 
   if (sending) return "working";
 
   return last?.kind === "message" && last.message.senderId === id ? "done" : "idle";
+}
+
+function currentActivity(conversation: bots.BotConversation | undefined, waiting: boolean) {
+  if (!conversation) return;
+
+  const activity = conversation.chatActivity;
+
+  if (activity != null && activity !== bots.BotChatActivity.UNSPECIFIED) return botChatStep(activity);
+
+  // Older gateways only send the working flag and a status line.
+  if (!conversation.working && !conversation.statusLine) return;
+  const label = conversation.statusLine || (waiting ? "Waiting for you" : "Typing…");
+
+  return { label, state: waiting ? ("waiting" as const) : stateForStatus(label) };
 }
 
 function useBotConversation(id: string, rule: string) {
@@ -157,12 +173,8 @@ function useBotConversation(id: string, rule: string) {
   useBotHistoryViewport(rows.latestFirst, visible, conversation, reading, chat.history);
   const waiting = approvals.some((a) => a.status === "pending");
 
-  const statusText =
-    conversation?.working || conversation?.statusLine
-      ? conversation.statusLine || (waiting ? "Waiting for you" : "Typing…")
-      : "";
-
-  const mascotState = conversationMascotState(rows.last, id, message.busy, waiting, statusText);
+  const step = live ? currentActivity(conversation, waiting) : undefined;
+  const mascotState = conversationMascotState(rows.last, id, message.busy, waiting, step?.state);
 
   const arrival = useArrivals(rows.latestFirst.map(chatRowId), Boolean(conversation), { newestFirst: true });
 
@@ -179,8 +191,8 @@ function useBotConversation(id: string, rule: string) {
     findings: findings.items,
     findingNav,
     activity:
-      statusText && conversation?.bot
-        ? { bot: botParticipant(conversation.bot), text: statusText, waiting }
+      step && conversation?.bot
+        ? { bot: botParticipant(conversation.bot), text: step.label, state: step.state }
         : undefined,
     mascotState,
     rows,
@@ -364,7 +376,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
           <>
             {state.activity && (
               <View style={{ paddingTop: 12 }}>
-                <BotStatusRow {...state.activity} state={state.mascotState} alive={live} />
+                <BotStatusLine {...state.activity} />
               </View>
             )}
             <View style={{ height: composer.height }} />

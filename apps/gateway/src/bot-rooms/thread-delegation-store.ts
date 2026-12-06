@@ -4,10 +4,19 @@ import { projectInBotScope, storedBotProjectIds } from "../bots/project-scope.ts
 import { botThreadConnection } from "../store/module-access.ts";
 import { botConfiguration } from "../bots/store-views.ts";
 import { jsonRows } from "../bots/storage.ts";
-import { Invalid, NotFound } from "../store/errors.ts";
 import { GatewayStore } from "../store/store.ts";
 import type { BotRow } from "../bots/types.ts";
-import { invalid, jobById, jobScope, roomJobAuthority, transaction, type RoomSql } from "./access.ts";
+import {
+  invalid,
+  isDenied,
+  jobById,
+  jobScope,
+  roomJobAuthority,
+  transaction,
+  type DiscussionRow,
+  type RoomRow,
+  type RoomSql,
+} from "./access.ts";
 import { addEntry, closeCollection, maybeClose } from "./discussion.ts";
 
 /** Workspace access belongs to the individual bot performing the owner's assignment. */
@@ -128,6 +137,48 @@ function currentDelegation(sql: RoomSql, owner: string, jobId: string) {
   });
 }
 
+function workspaceTurnCanContinue(status: string, discussion: DiscussionRow, now: number) {
+  // A turn that has already started can return a late status. Closing collection cancels unseen work.
+  return (
+    status === "running" || (status === "queued" && discussion.status === "collecting" && discussion.deadline_ms > now)
+  );
+}
+
+export interface ActiveWorkspaceDelegation {
+  jobId: string;
+  botId: string;
+}
+
+export function activeWorkspaceDelegations(sql: RoomSql, r: RoomRow) {
+  return Effect.gen(function* () {
+    const active = new Map<string, ActiveWorkspaceDelegation>();
+
+    if (r.archived) return active;
+
+    const candidates = yield* sql<{ job_id: string; status: string }>`
+      SELECT k.job_id,u.status FROM bot_room_thread_delegations k
+      JOIN bot_room_jobs j ON j.id=k.job_id AND j.discussion_id=k.discussion_id
+      JOIN threads t ON t.id=k.thread_id AND t.owner_user_id=${r.owner_user_id}
+      JOIN turns u ON u.id=k.turn_id AND u.thread_id=t.id
+      WHERE j.room_id=${r.id} AND j.epoch=${r.epoch} AND k.settled=0
+        AND u.status IN ('queued','running') AND u.rewind_id IS NULL`;
+
+    const now = Date.now();
+
+    for (const candidate of candidates) {
+      const scope = yield* currentDelegation(sql, r.owner_user_id, candidate.job_id).pipe(
+        Effect.catchIf(isDenied, () => Effect.succeed(undefined)),
+      );
+
+      if (scope && workspaceTurnCanContinue(candidate.status, scope.d, now)) {
+        active.set(scope.d.id, { jobId: scope.j.id, botId: scope.j.bot_id });
+      }
+    }
+
+    return active;
+  });
+}
+
 export function roomWorkspaceTurnCurrent(owner: string, turnId: string, placement?: { workerId: string; cwd: string }) {
   return transaction((sql) =>
     Effect.gen(function* () {
@@ -142,18 +193,9 @@ export function roomWorkspaceTurnCurrent(owner: string, turnId: string, placemen
       if (!link) return false;
       const { d } = yield* currentDelegation(sql, owner, link.job_id);
 
-      // A turn that has already started can return a late status. Closing collection cancels unseen work.
-      return (
-        link.status === "running" ||
-        (link.status === "queued" && d.status === "collecting" && d.deadline_ms > Date.now())
-      );
+      return workspaceTurnCanContinue(link.status, d, Date.now());
     }),
-  ).pipe(
-    Effect.catchIf(
-      (error) => error instanceof Invalid || error instanceof NotFound,
-      () => Effect.succeed(false),
-    ),
-  );
+  ).pipe(Effect.catchIf(isDenied, () => Effect.succeed(false)));
 }
 
 /** A terminal status proves only that the turn ended. Never copy a private transcript, filename or command output. */
@@ -176,10 +218,7 @@ export function settleWorkspaceReports(owner: string, now: number) {
 
       for (const row of pending) {
         const scope = yield* currentDelegation(sql, owner, row.job_id).pipe(
-          Effect.catchIf(
-            (error) => error instanceof Invalid || error instanceof NotFound,
-            () => Effect.succeed(undefined),
-          ),
+          Effect.catchIf(isDenied, () => Effect.succeed(undefined)),
         );
 
         if (scope?.d.status === "collecting" && now >= scope.d.deadline_ms)

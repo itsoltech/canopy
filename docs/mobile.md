@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
+
 Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem kolejne linie odpowiedzi pojawiają się w całości, tak jak w wątku. Koniec odpowiedzi odsłania także ostatnią linię bez znaku nowej linii. W wątku i czacie z botem tekst pojawia się bez kursora. Dymek bota pojawia się wraz z pierwszą widoczną treścią.
 
 Status (2026-12-06, kod źródłowy). Nagłówek wątku pozostaje nad przewijaną rozmową. Na Androidzie tytuł ze znakiem projektu znajduje się obok przycisku powrotu, a na iOS na środku. Dotknięcie tytułu otwiera listę kart przestrzeni roboczej. Menu pod przyciskiem z trzema kropkami zawiera szczegóły wątku, pliki, podgląd, wyszukiwanie i dostępne działania. Otwarcie menu i zamknięcie go dotknięciem poza panelem zachowuje klawiaturę i pozycję kursora w szkicu. Lista działań przewija się, gdy brakuje miejsca.

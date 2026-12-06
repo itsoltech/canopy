@@ -2,15 +2,14 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import type { ParticipantView } from "@canopy/domain/bot-chat";
-import { jobStep, type JobStep, type LiveWork } from "@canopy/client-state/room-activity";
+import { waitingForThreadResult } from "@canopy/client-state/bot-chat-activity";
+import { jobStep, type LiveWork } from "@canopy/client-state/room-activity";
 import { entryExcerpt } from "@canopy/client-state/room-view";
 import { IconButton } from "../../ui/Button";
-import { LiveText } from "../../ui/LiveText";
-import { Swap } from "../../ui/MotionViews";
 import { PickerSheet, type PickerSection } from "../../ui/Picker";
-import { font, styles, useColors } from "../../ui/theme";
+import { styles, useColors } from "../../ui/theme";
 import { MascotAvatar } from "../bots/BotAvatar";
-import { botInk } from "../bots/bot-ink";
+import { BotStatusLine } from "../bots/BotStatusLine";
 import { useClock } from "../settings/display";
 import { RoomReplyLink } from "./RoomReplyLink";
 import { ROOM_GUTTER, nameList } from "./room-rows";
@@ -18,8 +17,8 @@ import type { RoomControl } from "./useRoomControl";
 
 /**
  * Work in progress on one request, at the end of the conversation where the replies will land: a status line per
- * bot at work and one line for the bots still waiting for a turn. A reply replaces its bot's line; nothing stays
- * here afterwards. One quiet menu beside the lines holds the actions: stopping one reply, closing the collection
+ * bot at work and one line for the bots still waiting for a turn. A delegated thread can outlast the bot's reply.
+ * The menu beside the lines holds the actions: stopping one reply, closing the collection
  * (replies already under way may still arrive) and stopping the whole request.
  */
 export function RoomActivity({
@@ -51,6 +50,7 @@ export function RoomActivity({
   const clock = useClock();
   const [menu, setMenu] = useState(false);
   const discussion = work.discussion;
+  const workspaceThreadBotId = work.workspaceThreadBotId;
   const collecting = discussion.status === "collecting";
   // A lead's request has a collection that closes and a synthesis that follows; a group message only has replies.
   const led = discussion.mode === "synthesis" || discussion.mode === "consultation";
@@ -59,9 +59,10 @@ export function RoomActivity({
   const lines = work.queued.length === 1 ? jobs : work.active;
   const queue = work.queued.length > 1 ? work.queued.map((job) => participant(job.botId)) : [];
   const deadline = new Date(discussion.deadline);
+  const showActions = jobs.length > 0 || collecting || discussion.status === "synthesizing";
 
   const phase =
-    !led && jobs.length
+    !led && (jobs.length || workspaceThreadBotId)
       ? ""
       : collecting
         ? "Collecting replies" + (Number.isNaN(deadline.valueOf()) ? "" : " until " + clock.messageTime(deadline))
@@ -109,57 +110,41 @@ export function RoomActivity({
       {/* A fixed column keeps the menu still while statuses change, and in one place for every request. */}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, maxWidth: 360 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-          {lines.map((job) => (
-            <RoomStatusLine key={job.id} bot={participant(job.botId)} step={jobStep(job, asked(job))} />
-          ))}
+          {lines.map((job) => {
+            const step = jobStep(job, asked(job));
+
+            return (
+              <BotStatusLine key={job.id} bot={participant(job.botId)} text={step.label} state={step.state} named />
+            );
+          })}
+          {!!workspaceThreadBotId && (
+            <BotStatusLine
+              bot={participant(workspaceThreadBotId)}
+              text={waitingForThreadResult.label}
+              state={waitingForThreadResult.state}
+              named
+            />
+          )}
           {queue.length > 0 && <QueueLine bots={queue} />}
           {!!phase && <Text style={[styles.meta, { paddingLeft: ROOM_GUTTER, color: c.muted }]}>{phase}</Text>}
         </View>
-        <IconButton
-          icon="ellipsis-horizontal"
-          size="sm"
-          label="Reply actions"
-          disabled={busy}
-          onPress={() => setMenu(true)}
-        />
+        {showActions && (
+          <IconButton
+            icon="ellipsis-horizontal"
+            size="sm"
+            label="Reply actions"
+            disabled={busy}
+            onPress={() => setMenu(true)}
+          />
+        )}
       </View>
       <PickerSheet
         title="Reply actions"
-        visible={menu}
+        visible={showActions && menu}
         onClose={() => setMenu(false)}
         sections={actions.filter((section) => section.options.length > 0)}
         onSelect={act}
       />
-    </View>
-  );
-}
-
-/** What one bot is doing now, beside its avatar, as under a direct chat; here with its name. */
-function RoomStatusLine({ bot, step }: { bot: ParticipantView; step: JobStep }) {
-  const c = useColors();
-
-  return (
-    <View
-      accessible
-      accessibilityRole="text"
-      accessibilityLabel={`${bot.name}: ${step.label}`}
-      accessibilityLiveRegion="polite"
-      style={styles.row}
-    >
-      <MascotAvatar id={bot.id} name={bot.name} shape={bot.shape} color={bot.color} size={28} state={step.state} />
-      <Text
-        numberOfLines={1}
-        style={[styles.body, { flexShrink: 1, fontFamily: font.medium, color: botInk(bot.color, c.dark, c.soft) }]}
-      >
-        {bot.name}
-      </Text>
-      <Swap value={step.label} style={{ flexShrink: 0 }}>
-        {step.label.endsWith("…") ? (
-          <LiveText style={styles.body}>{step.label}</LiveText>
-        ) : (
-          <Text style={[styles.body, { color: c.muted }]}>{step.label}</Text>
-        )}
-      </Swap>
     </View>
   );
 }

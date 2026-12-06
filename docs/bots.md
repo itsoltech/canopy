@@ -280,8 +280,8 @@ o ile nadal jest aktywne. Anulowane przypomnienia pozostają anulowane.
 
 ## Aktywność w rozmowie z botem
 
-Status (2026-12-02, kod źródłowy). W prywatnym czacie na webie i desktopie nad polem
-wiadomości jest jeden wiersz aktywności. **Working…** oznacza trwającą turę tego
+Status (2026-12-06, kod źródłowy). Prywatny czat na webie, Desktopie, iOS i Androidzie
+pokazuje jeden wiersz aktywności nad polem wiadomości. **Working…** oznacza trwającą turę tego
 czatu. **Typing…** pojawia się po odebraniu fragmentu strumieniowanej odpowiedzi.
 Przy pytaniu lub zgodzie bota wiersz wskazuje, że potrzebna jest odpowiedź
 użytkownika. Przy braku połączenia z wykonawcą pokazuje **Waiting for a worker**.

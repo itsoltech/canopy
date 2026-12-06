@@ -1924,12 +1924,13 @@ odbywa się wyłącznie przez narzędzia bota. `Bot.owner_user_id` (560) pozwala
 lokalną preferencję panelu osobno dla właściciela. `BotApproval.routine_title` (560)
 opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md).
 
-Status (2026-12-02, kod źródłowy). Web i desktop renderują wiersz nad polem
+Status (2026-12-06, kod źródłowy). Web, Desktop i mobile renderują wiersz nad polem
 wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zestaw
 stanów prywatnego czatu i przechodzi przez ten sam strumień co historia, również
-w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE` albo
-`UNSPECIFIED` (np. ze starszego gatewaya). `status_line` pozostaje dostępne
-dla podglądu pracy w tle, a dostępność przycisku Stop nadal zależy od `working`.
+w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE`.
+Przy `UNSPECIFIED` starszego gatewaya telefon korzysta z `status_line` i `working`.
+`status_line` pozostaje dostępne dla podglądu pracy w tle, a dostępność
+przycisku Stop nadal zależy od `working`.
 Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
 zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
 `BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.
@@ -1937,6 +1938,14 @@ Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
 `message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
 temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
 Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
+
+Status (2026-12-06, kod źródłowy). `BotRoomDiscussion.active_workspace_bot_id`
+(13) wskazuje bota, który zlecił trwającą turę workspace’u. Lekki
+`GetBotRoomActivity` podaje te same delegacje jako mapę
+`workspace_thread_bots` (4) według identyfikatorów dyskusji. Oba odczyty
+podają identyfikator delegującego bota także po zakończeniu jego zadania.
+Mapa `running` nadal zawiera wyłącznie stany trwających zadań botów.
+[Aktywność grupy](pokoje-botow.md#kiedy-boty-pracują)
 
 `Bot.unread_count` (561) i `last_read_seq` (562) obejmują widoczne wiadomości bota
 do użytkownika, w tym jawne `message_user`; ukryte wykonania nie zwiększają licznika.

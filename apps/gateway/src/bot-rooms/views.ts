@@ -14,6 +14,7 @@ import { savedSnapshot, sourceSet } from "./discussion.ts";
 import { readRoomEntryMaterials } from "./room-materials.ts";
 import { listRoomFinishFindings } from "./owner-finish.ts";
 import { roomJobActivities } from "./activity.ts";
+import { activeWorkspaceDelegations } from "./thread-delegation-store.ts";
 
 export function roomSummary(r: RoomRow, group: readonly MemberRow[]) {
   return create(ui.BotRoomSchema, {
@@ -72,13 +73,16 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
     }
 
     const discussionIds = new Set(entries.flatMap((e) => (e.discussionId ? [e.discussionId] : [])));
+    const delegations = yield* activeWorkspaceDelegations(sql, r);
 
-    // Live replies belong at the end of the chat even when their request is on an older page.
+    // Live replies and workspace turns belong at the end of the chat even when their request is on an older page.
     if (before === undefined && !r.archived) {
       const active = yield* sql<{ discussion_id: string }>`SELECT DISTINCT discussion_id FROM bot_room_jobs
         WHERE room_id=${id} AND epoch=${r.epoch} AND status IN ('queued','running','checking','waiting')`;
 
       for (const job of active) discussionIds.add(job.discussion_id);
+
+      for (const discussionId of delegations.keys()) discussionIds.add(discussionId);
     }
 
     const roots = JSON.stringify([...discussionIds]);
@@ -101,6 +105,7 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
           recipientBotIds: [...idsFromJson(d.recipient_ids)],
           deadline: new Date(d.deadline_ms).toISOString(),
           workspaceId: d.workspace_id ?? "",
+          activeWorkspaceBotId: delegations.get(d.id)?.botId ?? "",
           snapshotRevision: d.snapshot_revision,
           sources: snapshot ? [...snapshot.sources] : [],
           missingBotIds: snapshot ? [...snapshot.missing] : [],
@@ -125,6 +130,7 @@ export function roomView(sql: RoomSql, owner: string, id: string, before?: bigin
       sql,
       owner,
       id,
+      delegations,
       jobs.flatMap((j) => (j.status === "running" ? [j.id] : [])),
     );
 

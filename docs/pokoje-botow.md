@@ -29,9 +29,11 @@ W działającej grupie napisz np. „Dodaj QA i Docs do grupy”. Zaproszenie mo
 
 ## Kiedy boty pracują
 
-Przy awatarze i nazwie bota widać jego bieżącą czynność. Dwa boty mogą pracować równocześnie. Na przykład przy QA pojawia się **Reading messages…** przy odczycie historii lub materiału, a przy Docs **Typing…**, gdy zacznie pisać odpowiedź. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika dymek pracy jej autora. Gdy wszyscy odpowiedzą, na osi zostają pytanie i odpowiedzi.
+Status (2026-12-06, kod źródłowy). Web, Desktop, iOS i Android pokazują bieżącą czynność przy awatarze i nazwie bota nad polem wiadomości. Na przykład QA może wyświetlać **Reading messages…** przy odczycie historii lub materiału, podczas gdy Docs pokazuje **Typing…**. Kilka botów czekających na swoją kolej zajmuje jeden wiersz. Po publikacji odpowiedzi znika wiersz pracy jej autora.
 
-Otwarta grupa pobiera lekką aktualizację stanu aktywnych zleceń. Gateway przesyła identyfikator zlecenia i nazwany stan. Starszy gateway nadal udostępnia ogólny stan pracy przez zwykły odczyt grupy.
+Jeśli bot delegował pracę do wątku w udostępnionym workspace, **Waiting for a thread result** pozostaje widoczne przy jego nazwie, także po opublikowaniu odpowiedzi. Wiersz znika po zakończeniu lub przerwaniu delegowanej tury, zatrzymaniu zlecenia albo utracie dostępu do workspace’u.
+
+Otwarta grupa pobiera lekką aktualizację z nazwanymi stanami aktywnych zleceń i informacją o trwających delegacjach. Starszy gateway nadal udostępnia obsługiwane stany w zwykłym odczycie grupy.
 
 ## Termin, zatrzymanie i ponowienie
 

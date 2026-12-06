@@ -1,5 +1,6 @@
 <script lang="ts">
   import { bots } from "@canopy/contracts";
+  import { botChatStep } from "@canopy/client-state/bot-chat-activity";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import Button from "#lib/shared/ui/Button.svelte";
   import BotStatusLine from "./BotStatusLine.svelte";
@@ -14,19 +15,11 @@
     onchangeworker?: (() => void) | undefined;
   } = $props();
 
-  const labels: Partial<Record<bots.BotChatActivity, string>> = {
-    [bots.BotChatActivity.WORKING]: "Working…",
-    [bots.BotChatActivity.TYPING]: "Typing…",
-    [bots.BotChatActivity.WAITING_FOR_THREAD_RESULT]: "Waiting for a thread result",
-    [bots.BotChatActivity.WAITING_FOR_YOU]: "Waiting for you",
-    [bots.BotChatActivity.WAITING_FOR_WORKER]: "Waiting for a worker",
-  };
-
-  const text = $derived(activity === undefined ? undefined : labels[activity]);
+  const step = $derived(botChatStep(activity));
 </script>
 
 <div role="status" aria-atomic="true">
-  {#if text}<BotStatusLine {bot} {text} class="pb-2" />{/if}
+  {#if step}<BotStatusLine {bot} text={step.label} class="pb-2" />{/if}
 </div>
 {#if activity === bots.BotChatActivity.WAITING_FOR_WORKER && onchangeworker}
   <div class="pb-2 pl-9">
