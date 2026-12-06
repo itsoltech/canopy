@@ -1,5 +1,8 @@
 # Mapa ustawień Canopy
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
+korzystają z układu wybranego w **Appearance → Typography** lub **Diffs → Diff viewer**.
+
 Status (2026-12-02, kod źródłowy). Na macOS i Windows sekcja **Notch** znajduje się pod **Notifications** w ustawieniach Desktop.
 
 Status (2026-12-02, kod źródłowy). **Preferences → Plugins** w web i Desktop zarządza paczkami frontendu, ich aktywacją oraz trybem awaryjnym. Użytkownik może zaimportować ZIP lub podać publiczne repozytorium GitHub albo GitLab.com i później sprawdzić w nim aktualizację. **Plugin settings** w lewym pasku zawiera osobną sekcję dla każdego aktywnego pluginu z deklaracją ustawień lub widgetu. Wartości należą do profilu klienta, połączenia z gatewayem i konkretnego SHA-256 paczki. [Instalacja z Git](plugins.md#instalacja-i-aktualizacje-z-git) · [Kontrakt ustawień](plugins.md#ustawienia-pluginu)
@@ -197,7 +200,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Appearance / Typography | Wrap code blocks; Wrap diffs | urządzenie | Off; Off | Zawijanie długich linii na odpowiednich powierzchniach |
 | Accessibility (Desktop) | Focus indicators | urządzenie | Keyboard only | Obrys aktywnej kontrolki podczas nawigacji klawiaturą. Always pokazuje go także po kliknięciu. W trybie Off obrys pozostaje widoczny wyłącznie przy systemowych wymuszonych kolorach. |
 | Accessibility (Desktop) | Contrast, Interface size, Reduce motion, Diff colors, Animated mascots | urządzenie | Standard, 14 px, System, Red & green, On | Te same preferencje co w Appearance i Diffs. Diff colors wymaga włączonego modułu Threads, a Animated mascots modułu Bots. |
-| Diffs / Viewer | Layout | urządzenie | Stacked | Stacked albo side by side; zmiana również na pasku diffu |
+| Diffs / Diff viewer | Diff layout | urządzenie | Stacked | Stacked albo Side by side. Tę samą wartość można zmienić w podglądzie w Appearance → Typography. |
 | Diffs / Viewer | Hide whitespace changes | urządzenie | Off | Ukrycie wyłącznie zmian różniących się białymi znakami |
 | Diffs / Viewer | Default file state | urządzenie | Expanded | Początkowy stan pliku; ręczny wybór obowiązuje w zamontowanym widoku |
 | Diffs / Viewer | Diff colors | urządzenie | Red & green | Także Blue & orange; znaki +/− pozostają |
