@@ -1,25 +1,49 @@
-import { session } from "electron";
+import { protocol, session } from "electron";
 
-/** Same deny-all session for visible and offscreen viewers in their separate browser process. */
-export function viewerSession(document: () => { url: string; html: string }) {
-  const isolated = session.fromPartition("canopy-agent-html", { cache: false });
+export const htmlViewerScheme = "canopy-agent-html";
 
-  const configured = isolated.setProxy({
-    proxyRules: "http=127.0.0.1:9;https=127.0.0.1:9",
-    proxyBypassRules: "<-loopback>",
-  });
+export function registerHtmlViewerScheme() {
+  protocol.registerSchemesAsPrivileged([{ scheme: htmlViewerScheme, privileges: { standard: true, secure: true } }]);
+}
 
-  isolated.protocol.handle("canopy-agent-html", (request) => {
+interface ViewerDocument {
+  url: string;
+  html: string;
+  contentsId?: number;
+}
+
+/** The viewer protocol exists only in this in-memory session. */
+export function viewerSession(document: () => ViewerDocument, partition = htmlViewerScheme) {
+  const isolated = session.fromPartition(partition, { cache: false });
+  const configured = isolated.setProxy({ proxyRules: "127.0.0.1:9", proxyBypassRules: "<-loopback>" });
+
+  isolated.protocol.handle(htmlViewerScheme, (request) => {
     const current = document();
+    const allowed = request.method === "GET" && request.url === current.url;
 
-    return new Response(request.url === current.url ? current.html : "", {
-      status: request.url === current.url ? 200 : 404,
-      headers: { "Content-Type": "text/html; charset=utf-8", "X-DNS-Prefetch-Control": "off" },
+    return new Response(allowed ? current.html : "", {
+      status: allowed ? 200 : 404,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-DNS-Prefetch-Control": "off",
+        "Cache-Control": "no-store",
+      },
     });
   });
-  isolated.webRequest.onBeforeRequest((details, done) =>
-    done({ cancel: details.url !== document().url && !/^(about:|data:|blob:)/.test(details.url) }),
-  );
+  isolated.webRequest.onBeforeRequest(({ url, resourceType, method, webContentsId }, done) => {
+    const current = document();
+
+    const shell =
+      resourceType === "mainFrame" &&
+      method === "GET" &&
+      url === current.url &&
+      (current.contentsId === undefined || current.contentsId === webContentsId);
+
+    const frame = resourceType === "subFrame" && (url === "about:srcdoc" || url === "about:blank");
+    const resource = resourceType !== "mainFrame" && resourceType !== "subFrame" && /^(data:|blob:)/.test(url);
+
+    done({ cancel: !shell && !frame && !resource });
+  });
   isolated.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   isolated.setPermissionCheckHandler(() => false);
   isolated.setDevicePermissionHandler(() => false);

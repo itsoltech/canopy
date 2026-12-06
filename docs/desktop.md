@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-06, kod źródłowy). Po wybraniu **Run** własny HTML agenta
+działa bezpośrednio w karcie rozmowy. Chromium obsługuje rysowanie,
+zaznaczanie tekstu i wejście użytkownika. [Izolacja podglądu i DNS](agent-visuals.md#desktop-osobna-sesja)
+
 Status (2026-12-05, kod źródłowy). Na Windows i Linuksie górny pasek otwartego
 panelu Files/Diff/Preview ma wspólne tło z kontrolkami okna. W najwęższym
 ustawieniu panel przenosi przełącznik trybu i przycisk zwijania do wiersza
@@ -161,7 +165,7 @@ i odmowy startu źródłowego PostgreSQL z uprawnieniami administratora, sesji d
 samodzielnego okna Preview automatyzacji ze zmianą rozmiaru po powiększeniu
 podglądu i odzyskiwaniem po błędzie odczytu stanu wątku,
 podglądu bieżącej zajętości plików Canopy w Diagnostics oraz własnego HTML w rozmowie
-z odizolowanego renderera offscreen, bezpiecznego zamykania po zniszczeniu głównego okna
+w osadzonym widoku Chromium, bezpiecznego zamykania po zniszczeniu głównego okna
 oraz stałego zakresu preferencji urządzenia po restarcie lokalnego gatewaya
 i przeciągania okna przy widocznym przycisku „Cite”, podpowiedzi,
 toaście lub komunikacie o zakończonej aktualizacji. Dyskowy cache HTTP Electron
@@ -387,17 +391,14 @@ Podczas konfiguracji i po nieudanym uruchomieniu powłoka może obsłużyć ekra
 ustawień bez dostępu do poprzedniego gatewaya. Zdarzenia zasilania korzystają
 wyłącznie z prywatnego celu utworzonego dla działającej konfiguracji Local.
 
-Visuals (docs/agent-visuals.md) są iframe `srcdoc` w rendererze, nie `<webview>`.
-Dokument `srcdoc` dziedziczy CSP okna, więc `DocumentPolicy` dopuszcza dokładnie
-hash przypiętego skryptu kitu (`KIT_SCRIPT_CSP`); inne skrypty inline pozostają
-zablokowane. `frame-src 'none'` nie blokuje `srcdoc`. Ramka bez `allow-same-origin`
-nie widzi preloadu, IPC ani DOM okna; `setWindowOpenHandler` i blokady nawigacji
-pozostają bez zmian. Własny HTML (`render_html`) ma podgląd w rozmowie przez
-canvas z klatek osobnego procesu Electron, który zachowuje prywatny profil,
-odmowę sieci i DNS oraz niezależny watchdog. Główne okno przyjmuje wyłącznie
-klatki i przekazuje walidowane wejście, bez wykonania HTML agenta ani zmiany CSP.
-Open in window pozostaje alternatywą dla natywnej dostępności i zaznaczania tekstu;
-uruchomienie jednej formy zamyka drugą. Granice i limity: [agent-visuals.md §9](agent-visuals.md#9-własny-html-render_html).
+Karty komponentowe (`render_visual`) używają iframe `srcdoc` w rendererze.
+Dokument dziedziczy CSP okna, więc `DocumentPolicy` dopuszcza dokładnie
+hash przypiętego skryptu kitu (`KIT_SCRIPT_CSP`). Dla własnego HTML
+(`render_html`) Electron osadza w karcie osobny `<webview>` z prywatną sesją.
+Żądania zasobów podlegają blokadom tej sesji. Osadzony widok współdzieli
+proces przeglądarki aplikacji i może powodować spekulacyjne zapytania DNS.
+**Open in window** uruchamia osobny proces przeglądarki z blokadą resolvera.
+Otwarcie kolejnego podglądu zamyka poprzedni. [Granica izolacji](agent-visuals.md#desktop-osobna-sesja)
 
 Tryb lokalny korzysta ze zwykłego `CreateWorkerEnrollment` i `enrollWorker`, zamiast
 tworzyć poświadczenia bezpośrednio w bazie. Oba tryby ładują dołączony frontend

@@ -1,13 +1,11 @@
 /** Optional, capability-limited Electron bridge. No filesystem, secrets or generic IPC. */
 import type { ProviderKey } from "./providers.ts";
 import type { ThemeAccent, ThemeName } from "./themes.ts";
-import type { DesktopHtmlStart, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
+import type { DesktopHtmlMount, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
 
 export type {
   DesktopHtmlTheme,
-  DesktopHtmlStart,
-  DesktopHtmlModifier,
-  DesktopHtmlInput,
+  DesktopHtmlMount,
   DesktopHtmlHostMessage,
   DesktopHtmlCommand,
   DesktopHtmlEvent,
@@ -278,8 +276,8 @@ export interface DesktopBridge {
   onFileDownload?(listener: (event: DesktopFileDownload) => void): () => void;
   /** Opens untrusted HTML in a separate, network-denied session. Never runs in the app renderer. */
   openAgentHtml?(specJson: string, title: string): Promise<void>;
-  /** Inline pixels from the same isolated browser process; replaces any separate viewer. */
-  startAgentHtml?(input: DesktopHtmlStart): Promise<void>;
+  /** Prepares a one-use guest for a webview in the calling application window. */
+  mountAgentHtml?(input: DesktopHtmlMount): Promise<{ url: string; partition: string }>;
   commandAgentHtml?(id: string, command: DesktopHtmlCommand): Promise<void>;
   stopAgentHtml?(id: string): Promise<void>;
   onAgentHtml?(listener: (event: DesktopHtmlEvent) => void): () => void;

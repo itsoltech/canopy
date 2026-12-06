@@ -5,30 +5,36 @@ import type { ShellMountResult } from "@canopy/domain/visual-shell";
 import type { VisualTheme } from "@canopy/domain/visuals";
 
 /** Bounded parsing/hashing runs outside Electron's main event loop. */
-export function compileViewer(specJson: string, title: string, theme: VisualTheme): Promise<ShellMountResult> {
+export function compileViewer(
+  specJson: string,
+  title: string,
+  theme: VisualTheme,
+  signal?: AbortSignal,
+): Promise<ShellMountResult> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+
     const worker = new Worker(join(app.getAppPath(), "dist/html-compile-worker.cjs"), {
       workerData: { specJson, title, theme },
       resourceLimits: { maxOldGenerationSizeMb: 128 },
     });
 
-    const timeout = setTimeout(() => {
+    const cancel = (reason: string) => {
       void worker.terminate();
-      reject(new Error("HTML compilation timed out"));
-    }, 10000);
+      reject(new Error(reason));
+    };
 
-    worker.once("message", (result: ShellMountResult) => {
-      clearTimeout(timeout);
-      resolve(result);
-    });
-    worker.once("error", (error) => {
-      clearTimeout(timeout);
-      reject(error);
-    });
-    worker.once("exit", (code) => {
-      clearTimeout(timeout);
+    const abort = () => cancel("HTML compilation cancelled");
+    const timeout = setTimeout(() => cancel("HTML compilation timed out"), 10000);
 
-      if (code !== 0) reject(new Error("HTML compilation failed"));
+    signal?.addEventListener("abort", abort, { once: true });
+    worker.once("message", (result: ShellMountResult) => resolve(result));
+    worker.once("error", reject);
+    worker.once("exit", () => {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
+      // A worker exiting before posting a document must also settle the mount.
+      reject(new Error("HTML compilation failed"));
     });
   });
 }

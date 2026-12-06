@@ -26,17 +26,11 @@ else {
       if (Result.isFailure(decoded)) return;
       const input = decoded.success;
 
-      if (input.type === "command") {
-        viewer.command(input.command);
-
-        return;
-      }
-
       if (started) return;
       started = true;
 
       void viewer
-        .open(input.specJson, input.title, input.theme, input.type === "start" ? input : undefined)
+        .open(input.specJson, input.title, input.theme)
         .then(() => process.send?.({ type: "opened" }))
         .catch(() => {
           process.send?.({ type: "error", message: "Couldn't open this visual." });

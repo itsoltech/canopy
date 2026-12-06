@@ -1,14 +1,12 @@
-import { type BrowserWindow, ipcMain, protocol } from "electron";
+import { type BrowserWindow, ipcMain } from "electron";
 import { randomBytes } from "node:crypto";
-import { openShellEnvelope, shellEnvelope, VisualFrameInbox, type VisualTheme } from "@canopy/domain/visuals";
-import type { DesktopHtmlCommand, DesktopHtmlHostMessage } from "@canopy/ui/desktop";
+import { openShellEnvelope, VisualFrameInbox, type VisualTheme } from "@canopy/domain/visuals";
 import { Schema, Result } from "effect";
 import { compileViewer } from "./html-viewer-document.ts";
 import { createViewerWindow, stopViewerFrames } from "./html-viewer-window.ts";
-import { viewerSession } from "./html-viewer-session.ts";
-import { streamViewer } from "./html-viewer-stream.ts";
+import { htmlViewerScheme, registerHtmlViewerScheme, viewerSession } from "./html-viewer-session.ts";
 
-protocol.registerSchemesAsPrivileged([{ scheme: "canopy-agent-html", privileges: { standard: true, secure: true } }]);
+registerHtmlViewerScheme();
 
 const EnvelopeInput = Schema.String.check(Schema.isMaxLength(8448));
 
@@ -20,10 +18,6 @@ export class HtmlViewer {
   private inbox = new VisualFrameInbox(new Map(), true);
   private document = { url: "", html: "" };
   private readonly session = viewerSession(() => this.document);
-  private stream: ((command: DesktopHtmlCommand) => void) | undefined;
-  private inline = false;
-  private ready = false;
-  private readonly pending = new Map<DesktopHtmlHostMessage["type"], DesktopHtmlHostMessage>();
 
   constructor() {
     ipcMain.on("canopy:agent-html-message", (event, raw: string) => {
@@ -38,44 +32,28 @@ export class HtmlViewer {
       if (!parsed) return;
       this.lastResponse = Date.now();
 
-      if (parsed.type === "ready") {
-        this.ready = true;
+      if (parsed.type === "escape") this.viewer.close();
 
-        for (const pending of this.pending.values()) this.host(pending);
-        this.pending.clear();
-      }
-
-      if (parsed.type === "escape") {
-        if (this.inline) process.send?.({ type: "escape" });
-        else this.viewer.close();
-      }
-
-      if (this.inline && (parsed.type === "height" || parsed.type === "ready"))
-        process.send?.({ type: "height", height: Math.round(parsed.height) });
-
-      if (this.inline && parsed.type === "render_error") this.fail("This visual couldn't be rendered.");
+      if (parsed.type === "render_error") this.fail();
     });
   }
 
-  async open(specJson: string, title: string, theme: VisualTheme, inline?: { width: number; height: number }) {
+  async open(specJson: string, title: string, theme: VisualTheme) {
     await this.session.configured;
     const mounted = await compileViewer(specJson, title, theme);
 
     if (mounted.kind !== "ready") throw new Error("Couldn't open this visual.");
     this.token = mounted.token;
     this.lastResponse = Date.now();
-    this.inline = Boolean(inline);
-    const target = createViewerWindow(this.session.isolated, inline);
+    const target = createViewerWindow(this.session.isolated);
     this.viewer = target;
 
-    if (inline) this.stream = streamViewer(target, (message) => this.fail(message));
-
     const watchdog = setInterval(() => {
-      if (!target.isDestroyed() && Date.now() - this.lastResponse > 10000) this.fail("This visual stopped responding.");
+      if (!target.isDestroyed() && Date.now() - this.lastResponse > 10000) this.fail();
     }, 1000);
 
     target.webContents.on("render-process-gone", () => {
-      if (this.viewer === target) this.fail("This visual stopped responding.");
+      if (this.viewer === target) this.fail();
     });
     target.once("closed", () => {
       clearInterval(watchdog);
@@ -89,41 +67,19 @@ export class HtmlViewer {
     this.load(target, mounted.html);
   }
 
-  command(command: DesktopHtmlCommand) {
-    if (!this.inline || !this.viewer || this.viewer.isDestroyed()) return;
-    this.stream?.(command);
-
-    if (command.type === "host") {
-      if (this.ready) this.host(command.message);
-      else this.pending.set(command.message.type, command.message);
-    }
-  }
-
-  private host(message: DesktopHtmlHostMessage) {
-    this.viewer?.webContents.send("canopy:agent-html-host", shellEnvelope(this.token, message));
-  }
-
   private load(target: BrowserWindow, html: string) {
-    this.document = { html, url: `canopy-agent-html://viewer/${randomBytes(18).toString("hex")}` };
+    this.document = { html, url: `${htmlViewerScheme}://viewer/${randomBytes(18).toString("hex")}` };
     // A hostile loop can keep load pending forever. The browser-process watchdog owns its lifetime.
     void target.loadURL(this.document.url).catch(() => {});
   }
 
-  private fail(message: string) {
+  private fail() {
     const target = this.viewer;
 
     if (!target || target.isDestroyed()) return;
     this.viewer = undefined;
-    this.stream = undefined;
     this.token = "";
     stopViewerFrames(target);
-
-    if (this.inline) {
-      process.send?.({ type: "error", message });
-      target.destroy();
-
-      return;
-    }
 
     const stopped = createViewerWindow(this.session.isolated);
     this.viewer = stopped;

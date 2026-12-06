@@ -20,6 +20,7 @@ import { browserLink } from "./context-menu-template.ts";
 import { attachWorkspaceClose } from "./workspace-close.ts";
 import { windowContents } from "./window-message.ts";
 import { trackFileDownloads } from "./file-downloads.ts";
+import { installHtmlGuestGate } from "./html-guest-gate.ts";
 import { desktopVersionArgument } from "./startup-version.ts";
 
 interface WindowOptions {
@@ -100,7 +101,7 @@ export function createDesktopWindow(options: WindowOptions) {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      webviewTag: false,
+      webviewTag: true,
     },
   });
 
@@ -156,7 +157,7 @@ export function createDesktopWindow(options: WindowOptions) {
     event.preventDefault();
     external(url, trusted());
   });
-  target.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  installHtmlGuestGate(target.webContents);
 
   const permissionContext = (contents: WebContents | null, mainFrame: boolean) => ({
     setupOrigin: options.setupOrigin(),
