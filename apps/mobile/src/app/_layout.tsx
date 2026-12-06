@@ -59,16 +59,24 @@ function Navigation() {
   const reduced = useReducedMotion();
   const { session, ready } = useSession();
   const { modulesReady } = useAppearance();
+  const statusBarStyle = c.dark ? "light" : "dark";
 
-  if (!ready || (session && !modulesReady)) return <ListSkeleton />;
+  if (!ready || (session && !modulesReady)) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.background }}>
+        <StatusBar style={statusBarStyle} />
+        <ListSkeleton />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
-      <StatusBar style={c.dark ? "light" : "dark"} />
+      <StatusBar style={statusBarStyle} />
       <CurrentRouteTracker />
       <Stack
         screenLayout={ScreenLayout}
-        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background }, statusBarStyle }}
       >
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(main)" options={{ animation: "none" }} />

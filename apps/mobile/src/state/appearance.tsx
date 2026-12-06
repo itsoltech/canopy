@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useColorScheme } from "react-native";
+import { Appearance, Platform, useColorScheme } from "react-native";
 import { ui } from "@canopy/contracts";
 import { enabledModules } from "@canopy/domain";
 import { useSession } from "./session";
@@ -146,7 +146,18 @@ function useAppearanceState() {
 
   const { appearance: deviceAppearance, view, viewLoaded, initializeView, setView } = useDevicePreferences();
 
-  const { initialize: initializeAppearance, values: appearance } = deviceAppearance;
+  const { loading: appearanceLoading, initialize: initializeAppearance, values: appearance } = deviceAppearance;
+
+  useEffect(() => {
+    if (Platform.OS !== "ios" || appearanceLoading) return;
+    Appearance.setColorScheme(
+      appearance.colorScheme === ui.ColorScheme.DARK
+        ? "dark"
+        : appearance.colorScheme === ui.ColorScheme.LIGHT
+          ? "light"
+          : "unspecified",
+    );
+  }, [appearanceLoading, appearance.colorScheme]);
 
   useEffect(() => {
     if (user) initializeAppearance(user.appearance);

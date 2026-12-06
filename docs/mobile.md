@@ -9,6 +9,8 @@ Status (2026-12-06, kod źródłowy). Optymalizacja wydajności klienta mobilneg
 - **Animacje, gesty i wirtualizacja:** połysk statusu używa 3 współśrodkowych pasm zamiast 24 wycinków, maskotki aktualizują tylko zmienione grupy SVG i ograniczają oddech w spoczynku, panele zakotwiczone mierzą pozycję zdarzeniowo zamiast w każdej klatce, gesty arkuszy i archiwizacji działają na wątku UI (RNGH), rozmycie nagłówka na Androidzie obejmuje wyłącznie przewijaną rozmowę (bez kompozytora), a listy mają ograniczone okna wirtualizacji.
 - **Moduły natywne Androida:** `CanopyPasteView` zwalnia globalny nasłuch układu po podpięciu pola tekstowego, `CanopyPinnedFetchModule` używa blokady odczytu/zapisu (`ReentrantReadWriteLock`) zamiast pojedynczego monitora przy emisji zdarzeń strumienia, a `CanopyMediaStreamModule` zamyka serwery asynchronicznie i czyta nagłówki buforowo.
 
+Status (2026-12-06, kod źródłowy). Stosy nawigacji w aplikacji mobilnej przekazują jawny `statusBarStyle` zgodny z motywem aplikacji (w tym podczas ekranu ładowania), a na iOS natywny styl okna (`Appearance.setColorScheme`) podąża za zapisanym wyborem schematu kolorów, więc ikony i godzina w pasku stanu pozostają czytelne w ciemnym i jasnym motywie niezależnie od motywu systemu.
+
 Status (2026-12-06, kod źródłowy). Dotknięcie wzmianki o wątku w wysłanej
 wiadomości otwiera wskazany wątek. Systemowy powrót prowadzi do poprzedniego widoku.
 
@@ -2240,7 +2242,7 @@ Przełącznik Threads/Bots, wyszukiwarka z przyciskami (w tym Create bot w Bots)
 baner połączenia pozostają nad przewijanymi wierszami. Zmiana modułu zachowuje położenie
 przełącznika, a powrót na początek listy odsłania nazwę. Lista Threads kończy się
 nad stopką. W Bots dolny padding pozwala odsłonić ostatni wiersz nad nakładaną stopką.
-Ikony paska stanu zmieniają jasność wraz z motywem.
+Ikony paska stanu zmieniają jasność wraz z motywem: oprócz `<StatusBar>` (aktywnego również w trakcie ekranu ładowania) wszystkie stosy nawigacji przekazują jawny `statusBarStyle`, a na iOS zapisany wybór schematu kolorów (System, Light, Dark) synchronizuje natywny styl okna przez `Appearance.setColorScheme`.
 `ScreenScroll` stosuje padding treści w New thread, Pair, Settings i arkuszach szczegółów.
 Timeline wątku i bota ma odwrócone końce: górny inset jest na najstarszym końcu,
 a dolny rezerwuje rzeczywistą wysokość kompozytora wątku lub bota
