@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel przechodzi przez pytania, a na końcu wysyła odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
+Status (2026-12-06, kod źródłowy). Bot może zadać w prywatnym czacie do czterech pytań w jednej karcie. W webie, Desktopie, na iOS i Androidzie właściciel może wybrać jedną lub kilka opcji zgodnie z typem pytania, dopisać własny tekst i wysłać odpowiedzi razem. [Zgody, pytania i edycja](#zgody-pytania-i-edycja)
 
 Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
@@ -2511,8 +2511,9 @@ wynik `changes_requested` z treścią użytkownika (niezaufaną) i proponuje akc
 zawierającą od jednego do czterech takich pytań. Dla pojedynczego `question` kliknięcie opcji
 od razu wysyła odpowiedź. Dla listy pytań karta pokazuje po jednym pytaniu i wskazuje postęp.
 Właściciel może wybrać opcję, wpisać własny tekst, pominąć pytanie i wrócić do wcześniejszych
-wyborów. Bot dostaje jedną odpowiedź z treścią pytań, odpowiedziami i oznaczeniem pominiętych
-pozycji. Zamknięcie karty lub pominięcie wszystkich pytań odrzuca prośbę. Starszy klient
+wyborów. Pole `multiple: true` przy elemencie listy `questions` pozwala zaznaczyć kilka opcji
+i dopisać własną odpowiedź w tym samym kroku. Cały zestaw trafia do bota w jednej odpowiedzi.
+Przy każdym pytaniu widzi on zaznaczone opcje w kolejności z karty i dopisany tekst albo informację o pominięciu. Zamknięcie karty lub pominięcie wszystkich pytań odrzuca prośbę. Starszy klient
 wyświetla cały zestaw w treści pytania i pozwala odpowiedzieć tekstem.
 
 Zgoda i pytanie mają trwały stan `expired`, jeśli oczekujące wywołanie MCP zostało

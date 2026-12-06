@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, ProfileModelsSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { formatBotQuestionAnswers, formatBotQuestionSelection } from "@canopy/domain/bot-chat";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect, Schema } from "effect";
@@ -401,8 +402,13 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
 
   test("batched questions persist and one answer resumes the turn after a gateway restart", async () => {
     const bot = await add("Questions");
-    const questions = [{ question: "Which project?", options: ["CRM", "Docs"] }, { question: "When?" }];
-    const answer = "1. Which project?\nCRM\n\n2. When?\nAfter the review";
+
+    const questions = [
+      { question: "Which projects?", options: ["CRM", "Web", "Docs"], multiple: true },
+      { question: "When?" },
+    ];
+
+    const answer = "1. Which projects?\n- CRM\n- Docs\n- Mobile\n\n2. When?\nAfter the review";
     suite.model = async (i) =>
       i.messages.at(-1)?.role === "tool" ? reply(i.messages.at(-1)!.text) : tool("ask_user", { questions });
     await send(bot.id, "question");
@@ -416,10 +422,10 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     const card = pending.approvals[0]!;
     expect(card).toMatchObject({
       questions: [
-        { question: "Which project?", options: ["CRM", "Docs"] },
-        { question: "When?", options: [] },
+        { question: "Which projects?", options: ["CRM", "Web", "Docs"], multiple: true },
+        { question: "When?", options: [], multiple: false },
       ],
-      prompt: "1. Which project?\n- CRM\n- Docs\n\n2. When?",
+      prompt: "1. Which projects?\nSelect all that apply.\n- CRM\n- Web\n- Docs\n\n2. When?",
       options: [],
     });
     await restart();
@@ -430,7 +436,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
         create(bots.AnswerBotApprovalRequestSchema, { approvalId: card.id, approve: true, answer: text }),
       );
 
-    expect(await decide(answer)).toMatchObject({ status: "approved", answer, questions: card.questions });
+    const submission = formatBotQuestionAnswers(card.questions, [
+      formatBotQuestionSelection(card.questions[0]!.options, [2, 0], "Mobile"),
+      "After the review",
+    ]);
+
+    expect(await decide(submission)).toMatchObject({ status: "approved", answer, questions: card.questions });
     expect((await settled(bot.id)).messages.at(-1)?.text).toBe(JSON.stringify({ answer }));
     expect(await decide("Late reply")).toMatchObject({ status: "approved", answer, questions: card.questions });
     await send(bot.id, "another question");
@@ -451,6 +462,8 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       { questions: [] },
       { questions: Array.from({ length: 5 }, () => q) },
       { questions: [{ question: " " }] },
+      { questions: [{ ...q, multiple: true, options: [] }] },
+      { questions: [{ ...q, multiple: "true", options: ["Today"] }] },
       { questions: [{ question: "a".repeat(2001) }] },
       { questions: [{ ...q, options: ["a".repeat(201)] }] },
       { questions: [{ ...q, options: ["a", "b", "c", "d", "e", "f", "g"] }] },

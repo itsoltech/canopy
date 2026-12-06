@@ -96,7 +96,13 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
     return (
       <ApprovalFrame>
         {origin}
-        <BotQuestionForm approval={approval} readOnly={readOnly} expired={expired} busy={busy} onRespond={respond} />
+        <BotQuestionForm
+          approval={approval}
+          readOnly={readOnly}
+          expired={expired}
+          busy={busy}
+          onRespond={(approve, text) => void respond(approve, text)}
+        />
         {error ? <Notice error>{error}</Notice> : null}
       </ApprovalFrame>
     );

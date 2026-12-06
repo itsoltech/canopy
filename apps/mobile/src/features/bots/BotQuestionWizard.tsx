@@ -1,14 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import type { bots } from "@canopy/contracts";
-import { formatBotQuestionAnswers } from "@canopy/domain/bot-chat";
+import { formatBotQuestionAnswers, formatBotQuestionSelection } from "@canopy/domain/bot-chat";
 import { Button, Field, IconButton, Notice } from "../../ui/components";
 import { Swap } from "../../ui/MotionViews";
 import { RequestHeader } from "../../ui/RequestHeader";
 import { styles, useColors } from "../../ui/theme";
 import { QuestionOption } from "../threads/questions/QuestionOption";
 
-type Answer = { value: string; option?: number };
+type Answer = { text: string; selected: readonly number[] };
+
+const blank: Answer = { text: "", selected: [] };
 
 type Draft = { step: number; answers: (Answer | undefined)[] };
 
@@ -67,10 +69,20 @@ function BotQuestionWizard({ approval, busy, onRespond }: WizardProps) {
   const { questions } = approval;
   const { step, answers } = draft;
   const question = questions[step];
-  const answer = answers[step];
+  const answer = answers[step] ?? blank;
   const last = step === questions.length - 1;
 
-  const values = answers.map((item) => item?.value);
+  const values = questions.map((item, index) => {
+    const reply = answers[index];
+
+    if (!reply) return "";
+
+    if (item.multiple) return formatBotQuestionSelection(item.options, reply.selected, reply.text);
+
+    const [option] = reply.selected;
+
+    return option === undefined ? reply.text.trim() : item.options[option];
+  });
 
   function summary(replies: (string | undefined)[]) {
     return replies.some((reply) => reply?.trim()) ? formatBotQuestionAnswers(questions, replies) : "";
@@ -86,9 +98,9 @@ function BotQuestionWizard({ approval, busy, onRespond }: WizardProps) {
     setDraft(next);
   }
 
-  function select(value: string, option?: number) {
+  function edit(reply: Answer) {
     const next = [...answers];
-    next[step] = option === undefined ? { value } : { value, option };
+    next[step] = reply;
     update({ step, answers: next });
   }
 
@@ -131,30 +143,8 @@ function BotQuestionWizard({ approval, busy, onRespond }: WizardProps) {
           onPress={() => onRespond(false, "")}
         />
       </View>
-      <Swap value={String(step)} style={{ gap: 8 }}>
-        <View accessibilityRole="radiogroup">
-          {question.options.map((option, index) => (
-            <QuestionOption
-              key={index}
-              option={{ label: option, description: "" }}
-              multiple={false}
-              recommended={false}
-              checked={answer?.option === index}
-              disabled={busy}
-              onSelect={() => select(option, index)}
-            />
-          ))}
-        </View>
-        <Field
-          label="Your answer"
-          hideLabel
-          placeholder={question.options.length ? "Or type your own answer" : "Your answer"}
-          value={answer?.option === undefined ? (answer?.value ?? "") : ""}
-          editable={!busy}
-          multiline
-          maxLength={32000}
-          onChangeText={(value) => select(value)}
-        />
+      <Swap value={String(step)}>
+        <BotQuestionFields question={question} answer={answer} disabled={busy} edit={edit} />
       </Swap>
       {(tooLong || skipTooLong) && <Notice error>Shorten your answers to fit the 32,000-character limit.</Notice>}
       <View style={[styles.row, { flexWrap: "wrap" }]}>
@@ -177,10 +167,68 @@ function BotQuestionWizard({ approval, busy, onRespond }: WizardProps) {
           title={last ? "Send" : "Next"}
           variant="primary"
           busy={busy}
-          disabled={busy || !answer?.value.trim() || tooLong}
+          disabled={busy || !values[step] || tooLong}
           onPress={() => advance(false)}
         />
       </View>
+    </View>
+  );
+}
+
+function BotQuestionFields({
+  question,
+  answer,
+  disabled,
+  edit,
+}: {
+  question: bots.BotQuestion;
+  answer: Answer;
+  disabled: boolean;
+  edit: (reply: Answer) => void;
+}) {
+  const c = useColors();
+  const { multiple, options } = question;
+
+  function choose(index: number) {
+    if (!multiple) {
+      edit({ text: "", selected: [index] });
+
+      return;
+    }
+
+    const selected = answer.selected.includes(index)
+      ? answer.selected.filter((option) => option !== index)
+      : [...answer.selected, index];
+
+    edit({ ...answer, selected });
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      {multiple && options.length > 0 && <Text style={[styles.meta, { color: c.muted }]}>Select all that apply.</Text>}
+      <View accessibilityRole={multiple ? undefined : "radiogroup"}>
+        {options.map((option, index) => (
+          <QuestionOption
+            key={index}
+            option={{ label: option, description: "" }}
+            multiple={multiple}
+            recommended={false}
+            checked={answer.selected.includes(index)}
+            disabled={disabled}
+            onSelect={() => choose(index)}
+          />
+        ))}
+      </View>
+      <Field
+        label="Your answer"
+        hideLabel
+        placeholder={options.length ? (multiple ? "Add your own answer" : "Or type your own answer") : "Your answer"}
+        value={answer.text}
+        editable={!disabled}
+        multiline
+        maxLength={32000}
+        onChangeText={(text) => edit({ text, selected: multiple ? answer.selected : [] })}
+      />
     </View>
   );
 }

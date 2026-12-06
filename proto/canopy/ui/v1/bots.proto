@@ -141,6 +141,8 @@ message BotApproval {
 message BotQuestion {
   string question = 1;
   repeated string options = 2;
+  // The owner can select several options and add their own text.
+  bool multiple = 3;
 }
 message BotApprovalRule {
   string id = 1;

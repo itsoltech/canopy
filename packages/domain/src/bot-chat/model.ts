@@ -119,6 +119,7 @@ export interface QuestionOptionView {
 export interface BotQuestionStep {
   question: string;
   options: readonly string[];
+  multiple?: boolean;
 }
 
 /** A bot can collect several answers in one card. */
