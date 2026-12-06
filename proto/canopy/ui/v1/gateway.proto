@@ -2321,6 +2321,32 @@ message UserSettings {
   SandboxProfiles sandbox_profiles = 905;
   AppUpdateSettings app_updates = 906;
   ThreadAutoArchiveSettings thread_auto_archive = 908;
+  ProviderLimitsSettings provider_limits = 909;
+}
+
+// Per-provider visibility in the Provider limits popover and sidebar indicator.
+enum ProviderLimitIndicatorMode {
+  PROVIDER_LIMIT_INDICATOR_MODE_AUTO = 0;
+  PROVIDER_LIMIT_INDICATOR_MODE_LOWEST = 1;
+  PROVIDER_LIMIT_INDICATOR_MODE_LIMIT = 2;
+  PROVIDER_LIMIT_INDICATOR_MODE_HIDDEN = 3;
+}
+
+message SavedProviderLimitLabel {
+  string key = 1;
+  string label = 2;
+}
+
+message ProviderLimitDisplayRule {
+  canopy.worker.v1.Provider provider = 1;
+  repeated string hidden_limit_keys = 2;
+  ProviderLimitIndicatorMode indicator_mode = 3;
+  string indicator_limit_key = 4;
+  repeated SavedProviderLimitLabel known_labels = 5;
+}
+
+message ProviderLimitsSettings {
+  repeated ProviderLimitDisplayRule providers = 1;
 }
 
 // Kept by this gateway only; linked computers do not sync it.
@@ -2437,6 +2463,7 @@ message UpdateUserSettingsRequest {
   // Changes only this thread default, leaving the rest of the section untouched.
   optional bool agent_roles_enabled = 907;
   ThreadAutoArchiveSettings thread_auto_archive = 908;
+  ProviderLimitsSettings provider_limits = 909;
 }
 
 message UpdateUserSettingsResponse {

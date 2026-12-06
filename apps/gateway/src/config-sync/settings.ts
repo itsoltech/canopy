@@ -36,6 +36,7 @@ const SECTIONS = {
   modules: ui.ModuleSettingsSchema,
   threadRetention: ui.ThreadRetentionSettingsSchema,
   threadAutoArchive: ui.ThreadAutoArchiveSettingsSchema,
+  providerLimits: ui.ProviderLimitsSettingsSchema,
   agentToolDefaults: AgentToolSessionDefaultsSchema,
 } satisfies Record<string, DescMessage>;
 
@@ -176,6 +177,7 @@ export function settingsRequest(stored: SettingsJson, version: bigint) {
     modules: user.modules,
     threadRetention: user.threadRetention,
     threadAutoArchive: user.threadAutoArchive,
+    providerLimits: user.providerLimits,
     agentToolDefaults: user.agentToolDefaults,
     ...(user.timezone && { timezone: user.timezone }),
   });

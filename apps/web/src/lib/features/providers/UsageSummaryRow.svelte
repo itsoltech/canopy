@@ -11,6 +11,7 @@
    */
   let { row }: { row: UsageSummaryRow } = $props();
   const provider = $derived(providerKeyOf(row.provider));
+  const meters = $derived(usageSummaryMeters(row));
 
   const text = (tone: UsageTone) =>
     tone === "extra"
@@ -33,9 +34,9 @@
     </span>
     {#if row.word}<span class={["shrink-0 text-sm sm:text-xs", text(row.tone)]}>{row.word}</span>{/if}
   </div>
-  {#if row.window}
+  {#if meters.length}
     <div class="grid min-w-0 gap-2">
-      {#each usageSummaryMeters(row) as meter (meter.key)}
+      {#each meters as meter (meter.key)}
         <UsageSummaryMeter segments={meter.segments} window={meter.window} />
       {/each}
     </div>

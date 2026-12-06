@@ -6,10 +6,12 @@
   import AddInstanceDialog from "#lib/features/providers/AddInstanceDialog.svelte";
   import InstanceDetail from "#lib/features/providers/InstanceDetail.svelte";
   import InstanceRow from "#lib/features/providers/InstanceRow.svelte";
+  import ProviderLimitsSettings from "#lib/features/providers/ProviderLimitsSettings.svelte";
   import { instanceKeyOf, instanceName, providerCall } from "#lib/features/providers/instances.ts";
   import { ProvidersState } from "#lib/features/providers/providers-state.svelte.ts";
   import ScopeBar from "#lib/features/providers/ScopeBar.svelte";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
+  import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -165,31 +167,51 @@
   }
 </script>
 
-<ScopeBar {workers} bind:scope />
-<SettingsHeading title="Providers">
-  {#snippet actions()}
-    <span class="text-sm/5 text-zinc-500 max-sm:hidden dark:text-zinc-400" role="status">
-      {providers.refreshing
-        ? "Checking…"
-        : providers.checkedAt
-          ? `Checked ${formatLocalDateTime(providers.checkedAt)}`
-          : ""}
-    </span>
-    <Button icon="arrow-path" loading={providers.refreshing} onclick={refresh}>Refresh</Button>
-    <Button
-      icon="plus"
-      aria-label="Add provider"
-      disabled={missingWorker}
-      onclick={() => {
-        setupProxy = false;
-        deviceHarness = undefined;
-        adding = true;
-      }}>Add</Button
-    >
-  {/snippet}
-</SettingsHeading>
-
 <div class="settings-stack">
+  <SettingsHeading title="Providers">
+    {#snippet actions()}
+      <span class="text-sm/5 text-zinc-500 max-sm:hidden dark:text-zinc-400" role="status">
+        {providers.refreshing
+          ? "Checking…"
+          : providers.checkedAt
+            ? `Checked ${formatLocalDateTime(providers.checkedAt)}`
+            : ""}
+      </span>
+      <Button icon="arrow-path" loading={providers.refreshing} onclick={refresh}>Refresh</Button>
+      <Button
+        icon="plus"
+        aria-label="Add provider"
+        disabled={missingWorker}
+        onclick={() => {
+          setupProxy = false;
+          deviceHarness = undefined;
+          adding = true;
+        }}>Add</Button
+      >
+    {/snippet}
+  </SettingsHeading>
+
+  <SettingsTopics
+    label="Provider settings"
+    topics={[
+      {
+        id: "instances",
+        label: "Instances",
+        keywords: "provider accounts models configuration status worker overrides proxy",
+        content: instancesTab,
+      },
+      {
+        id: "limits",
+        label: "Limits",
+        keywords: "provider limits usage popover sidebar bar indicator hide filter antigravity claude codex",
+        content: limitsTab,
+      },
+    ]}
+  />
+</div>
+
+{#snippet instancesTab()}
+  <ScopeBar {workers} bind:scope />
   <ConfigNotices
     title="Deleted on another computer"
     match={(n) => n.kind === "instance" && n.field === "deleted" && !n.localId}
@@ -248,7 +270,11 @@
       </div>
     </div>
   {/if}
-</div>
+{/snippet}
+
+{#snippet limitsTab()}
+  <ProviderLimitsSettings />
+{/snippet}
 
 {#if !missingWorker}
   <AddInstanceDialog

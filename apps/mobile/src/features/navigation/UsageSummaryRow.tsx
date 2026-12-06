@@ -13,6 +13,7 @@ export function UsageSummaryRow({ row, now }: { row: Row; now: number }) {
   const type = useUsageTypography();
   const tone = (value: UsageTone) => (value === "neutral" ? c.soft : usageColor(value, c));
   const count = accountsText(row);
+  const meters = usageSummaryMeters(row);
 
   return (
     <View style={{ gap: 6, minWidth: 0 }}>
@@ -31,9 +32,9 @@ export function UsageSummaryRow({ row, now }: { row: Row; now: number }) {
         </View>
         {row.word ? <Text style={[type.meta, { flexShrink: 0, color: tone(row.tone) }]}>{row.word}</Text> : null}
       </View>
-      {row.window ? (
+      {meters.length ? (
         <View style={{ gap: 8, minWidth: 0 }}>
-          {usageSummaryMeters(row).map((meter) => (
+          {meters.map((meter) => (
             <UsageSummaryMeter key={meter.key} segments={meter.segments} window={meter.window} now={now} />
           ))}
         </View>

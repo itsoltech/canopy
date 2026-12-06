@@ -6,6 +6,7 @@ import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
+import { normalizeProviderLimitsSettings } from "@canopy/domain/provider-limit-display";
 import { storedSidebarWidth } from "@canopy/domain";
 import { SettingsStore } from "../store/index.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -202,6 +203,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         ...(request.modules && { modules: request.modules }),
         ...(request.threadRetention && { threadRetention: request.threadRetention }),
         ...(request.threadAutoArchive && { threadAutoArchive: request.threadAutoArchive }),
+        ...(request.providerLimits && { providerLimits: normalizeProviderLimitsSettings(request.providerLimits) }),
         ...(request.agentToolDefaults && { agentToolDefaults: request.agentToolDefaults }),
         ...(sandboxProfiles && { sandboxProfiles }),
         ...(request.textGeneration && { textGeneration: request.textGeneration }),

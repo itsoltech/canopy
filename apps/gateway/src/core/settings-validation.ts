@@ -4,6 +4,7 @@ import { isEntityId } from "@canopy/domain/computers";
 import { normalizeSandboxProfile } from "@canopy/domain/sandbox-profiles";
 import { isCheckInterval } from "@canopy/domain/update-checks";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
+import { validateProviderLimitsSettings } from "@canopy/domain/provider-limit-display";
 import { checkFavorites, InvalidError } from "./core-context.ts";
 import { validateAgentToolDefaults } from "./agent-tool-defaults-validation.ts";
 import { checkWorkerGatewayUrl } from "./worker-administration.ts";
@@ -46,6 +47,12 @@ export function validateUserSettings(request: ui.UpdateUserSettingsRequest) {
 
   if (inactiveDays !== undefined && (!Number.isInteger(inactiveDays) || inactiveDays < 0 || inactiveDays > 36500))
     throw new InvalidError("Choose 1–36500 days of inactivity, or turn off auto-archive.");
+
+  if (request.providerLimits) {
+    const error = validateProviderLimitsSettings(request.providerLimits);
+
+    if (error) throw new InvalidError(error);
+  }
 
   if (request.workerGatewayUrl !== undefined) checkWorkerGatewayUrl(request.workerGatewayUrl);
 

@@ -12,20 +12,44 @@
     hidden?: boolean | undefined;
   }
 
-  let { topics, label, defaultTopic }: { topics: readonly Topic[]; label: string; defaultTopic?: string | undefined } =
-    $props();
+  let {
+    topics,
+    label,
+    defaultTopic,
+    syncUrl = true,
+  }: {
+    topics: readonly Topic[];
+    label: string;
+    defaultTopic?: string | undefined;
+    syncUrl?: boolean;
+  } = $props();
 
   const prefix = $props.id();
   const route = useSettingsRoute();
   const search = useSettingsSearch();
   const visible = $derived(topics.filter((topic) => !topic.hidden));
-  let picked = $state<{ query: string; hash: string }>();
+  let picked = $state<{ query: string; hash: string; id: string }>();
   const linked = $derived(visible.find((topic) => route.url.hash === `#topic-${topic.id}`));
-  const matched = $derived(visible.find((topic) => search.panel === `${prefix}-${topic.id}`));
-  const manual = $derived(picked?.query === search.query && picked.hash === route.url.hash);
+
+  const matched = $derived.by(() => {
+    if (!search.panel) return undefined;
+    const direct = visible.find((topic) => search.panel === `${prefix}-${topic.id}`);
+
+    if (direct) return direct;
+    const target = typeof document !== "undefined" ? document.getElementById(search.panel) : null;
+    const ancestor = target?.parentElement?.closest<HTMLElement>("[data-settings-topic]")?.dataset["settingsTopic"];
+
+    return ancestor ? visible.find((topic) => ancestor === `${prefix}-${topic.id}`) : undefined;
+  });
+
+  const manual = $derived(
+    picked && picked.query === search.query && (!syncUrl || picked.hash === route.url.hash)
+      ? visible.find((topic) => topic.id === picked?.id)
+      : undefined,
+  );
 
   const active = $derived(
-    (manual ? linked : undefined) ??
+    manual ??
       (search.query && !defaultTopic ? matched : undefined) ??
       linked ??
       visible.find((topic) => topic.id === defaultTopic) ??
@@ -34,8 +58,9 @@
 
   function select(topic: Topic) {
     const hash = `#topic-${topic.id}`;
-    picked = { query: search.query, hash };
-    void route.selectTopic(hash);
+    picked = { query: search.query, hash, id: topic.id };
+
+    if (syncUrl) void route.selectTopic(hash);
   }
 
   export function selectTopic(id: string) {

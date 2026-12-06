@@ -149,6 +149,7 @@
 
   <SettingsTopics
     label="Provider instance settings"
+    syncUrl={false}
     topics={[
       { id: "status", label: "Status and access", content: statusAndAccess },
       { id: "configuration", label: "Configuration", content: configuration },

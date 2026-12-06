@@ -15,6 +15,7 @@ const LABELS = new Map(
     "cliUpdates.intervalMinutes": "CLI update checks",
     "threadRetention.archivedThreadDays": "Delete archived threads after days",
     "threadAutoArchive.inactiveThreadDays": "Archive inactive threads after days",
+    "providerLimits.providers": "Provider limits",
     "threadDefaults.provider": "Default provider",
     "threadDefaults.providerProfileId": "Default instance",
     "threadDefaults.permissionMode": "Default permissions",

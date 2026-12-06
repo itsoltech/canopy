@@ -89,6 +89,7 @@ export function applySettings(sql: SqlClient.SqlClient, owner: string, row: Conf
       ...(request.modules && { modules: request.modules }),
       ...(request.threadRetention && { threadRetention: request.threadRetention }),
       ...(request.threadAutoArchive && { threadAutoArchive: request.threadAutoArchive }),
+      ...(request.providerLimits && { providerLimits: request.providerLimits }),
       ...(request.agentToolDefaults && { agentToolDefaults: request.agentToolDefaults }),
       timezone: request.timezone ?? "",
     });

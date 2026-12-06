@@ -246,6 +246,7 @@ export class SettingsStore extends Context.Service<
       modules?: ui.ModuleSettings;
       threadRetention?: ui.ThreadRetentionSettings;
       threadAutoArchive?: ui.ThreadAutoArchiveSettings;
+      providerLimits?: ui.ProviderLimitsSettings;
       agentToolDefaults?: AgentToolSessionDefaults;
       sandboxProfiles?: ui.SandboxProfiles;
       timezone?: string;
@@ -292,6 +293,7 @@ export class SettingsStore extends Context.Service<
           modules,
           threadRetention,
           threadAutoArchive,
+          providerLimits,
           agentToolDefaults,
           sandboxProfiles,
           timezone,
@@ -334,6 +336,9 @@ export class SettingsStore extends Context.Service<
                 ...(threadRetention && { threadRetention: toJson(ui.ThreadRetentionSettingsSchema, threadRetention) }),
                 ...(threadAutoArchive && {
                   threadAutoArchive: toJson(ui.ThreadAutoArchiveSettingsSchema, threadAutoArchive),
+                }),
+                ...(providerLimits && {
+                  providerLimits: toJson(ui.ProviderLimitsSettingsSchema, providerLimits),
                 }),
                 ...(agentToolDefaults && {
                   agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, agentToolDefaults),
