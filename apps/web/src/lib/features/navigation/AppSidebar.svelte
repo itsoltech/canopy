@@ -266,7 +266,7 @@
   <div
     class="sidebar-inset flex shrink-0 flex-wrap items-center gap-x-1 border-t border-zinc-950/5 py-2 dark:border-white/5"
   >
-    <div class="flex shrink-0 items-center gap-1 @max-[16rem]:gap-0.5">
+    <div class="flex shrink-0 items-center gap-1 @max-[21.25rem]:gap-0.5">
       <a
         href="/settings"
         class={[iconLink, "shrink-0", settingsActive && "text-icon-emphasis"]}
@@ -306,7 +306,7 @@
               <span class="grid size-9 shrink-0 place-items-center sm:size-8">
                 <Icon name="server" class="size-3.5" />
               </span>
-              <span class="max-w-16 truncate pe-1 tabular-nums @max-[16rem]:sr-only">{online}/{workerCount}</span>
+              <span class="max-w-16 truncate pe-1 tabular-nums @max-[21.25rem]:sr-only">{online}/{workerCount}</span>
             {/snippet}
             {#if manageWorkers}
               <a
