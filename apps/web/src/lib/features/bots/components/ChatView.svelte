@@ -61,6 +61,7 @@
     onclose,
     onattach,
     actions,
+    headerNotice,
     notice,
     archived,
     class: className,
@@ -105,6 +106,7 @@
     onclose?: (() => void) | undefined;
     onattach?: (() => void) | undefined;
     actions?: Snippet;
+    headerNotice?: Snippet;
     /** Availability or migration notices scroll below the window's conversation header. */
     notice?: Snippet;
     archived?: Snippet;
@@ -249,6 +251,7 @@
         state={mascotState}
         event={messageEvent}
       />
+      {@render headerNotice?.()}
     </div>
     <div class="relative min-h-0 flex-1" bind:this={timelineRegion}>
       <ChatTimeline

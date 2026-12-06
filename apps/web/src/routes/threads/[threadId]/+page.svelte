@@ -32,6 +32,7 @@
   import type { PageProps } from "./$types";
   import { ThreadPageActions } from "#lib/features/threads/thread-page-actions.svelte.ts";
   import ThreadTopBar from "#lib/features/threads/components/ThreadTopBar.svelte";
+  import GatewayConnectionBanner from "#lib/features/navigation/GatewayConnectionBanner.svelte";
   import ThreadModuleView from "#lib/features/threads/components/ThreadModuleView.svelte";
   import ThreadDialogs from "#lib/features/threads/components/ThreadDialogs.svelte";
   import ThreadTimeline from "#lib/features/threads/components/ThreadTimeline.svelte";
@@ -269,6 +270,7 @@
           ontogglefiles={actions.toggleFiles}
           ontogglepreview={actions.togglePreview}
         />
+        <GatewayConnectionBanner />
         <ThreadSearch
           bind:open={actions.searchOpen}
           {view}

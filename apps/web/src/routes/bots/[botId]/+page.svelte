@@ -37,6 +37,7 @@
   import { rememberOpenedBot } from "#lib/features/bots/last-opened.ts";
   import BotActionsMenu from "#lib/features/bots/components/BotActionsMenu.svelte";
   import { BotChatRequests, expiredAnswer, pendingEntries } from "#lib/features/bots/bot-chat-requests.svelte.ts";
+  import GatewayConnectionBanner from "#lib/features/navigation/GatewayConnectionBanner.svelte";
 
   let { data }: PageProps = $props();
   const settings = useSettings();
@@ -301,6 +302,7 @@
         onchangeworker={canAct ? () => openBotSettings(bot.id) : undefined}
         class="flex-1"
       >
+        {#snippet headerNotice()}<GatewayConnectionBanner />{/snippet}
         {#snippet notice()}
           <MovedBotNotice {bot} class="px-4 py-2 sm:px-6" />
           {#if home.reason}
