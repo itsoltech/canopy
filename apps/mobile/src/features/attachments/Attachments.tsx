@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import { AccessibilityInfo, Keyboard, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
 import { AnchoredMorphSurface } from "../../ui/AnchoredMorphSurface";
 import { Icon } from "../../ui/Icon";
 import { PickerRow, type PickerOption } from "../../ui/Picker";
 import { useColors } from "../../ui/theme";
-import { useAnchoredMorph } from "../../ui/useAnchoredMorph";
+import { useAnchoredMenu } from "../../ui/useAnchoredMenu";
 import type { useAttachmentDraft } from "./useAttachmentDraft";
 
 export { AttachmentChips } from "./AttachmentChips";
@@ -129,57 +129,9 @@ export function AttachButton({
 }
 
 function useAttachmentMenu(disabled: boolean) {
-  const [present, setPresent] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [positioned, setPositioned] = useState(false);
+  const menu = useAnchoredMenu(disabled);
+  const { open } = menu;
   const [image, setImage] = useState<boolean>();
-  const [returnFocus, setReturnFocus] = useState(true);
-  const visible = useRef(false);
-  const trigger = useRef<ComponentRef<typeof View>>(null);
-  const firstRow = useRef<ComponentRef<typeof View>>(null);
-  const didPosition = useCallback(() => setPositioned(true), []);
-
-  const close = useCallback(() => {
-    if (!visible.current) return false;
-    visible.current = false;
-    setOpen(false);
-
-    return true;
-  }, []);
-
-  const finish = useCallback((opened: boolean) => {
-    if (opened !== visible.current) return;
-
-    if (opened) {
-      void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
-        if (enabled && visible.current && firstRow.current)
-          AccessibilityInfo.sendAccessibilityEvent(firstRow.current, "focus");
-      });
-    } else {
-      setPresent(false);
-      setPositioned(false);
-    }
-  }, []);
-
-  const progress = useAnchoredMorph(open, present, positioned, finish);
-
-  useEffect(() => {
-    if (disabled) close();
-
-    if (!open) return;
-    const sub = Keyboard.addListener("keyboardDidHide", close);
-
-    return () => sub.remove();
-  }, [open, disabled, close]);
-
-  function show() {
-    if (visible.current || disabled) return;
-    visible.current = true;
-    setImage(undefined);
-    setReturnFocus(true);
-    setPresent(true);
-    setOpen(true);
-  }
 
   useEffect(() => {
     if (!open) return;
@@ -195,5 +147,11 @@ function useAttachmentMenu(disabled: boolean) {
     };
   }, [open]);
 
-  return { present, open, show, close, image, progress, didPosition, trigger, firstRow, returnFocus, setReturnFocus };
+  return {
+    ...menu,
+    image,
+    show() {
+      if (menu.show()) setImage(undefined);
+    },
+  };
 }
