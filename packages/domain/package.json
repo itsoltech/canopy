@@ -85,6 +85,7 @@
     "./harnesses": "./src/harnesses.ts",
     "./provider-usage": "./src/provider-usage.ts",
     "./provider-usage-resets": "./src/provider-usage-resets.ts",
+    "./provider-limit-display": "./src/provider-limit-display.ts",
     "./proxy-accounts": "./src/proxy-accounts.ts",
     "./proxy-capacity": "./src/proxy-capacity.ts",
     "./provider-instances": "./src/provider-instances.ts",

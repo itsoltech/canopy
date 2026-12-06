@@ -1,6 +1,7 @@
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import type { UsageSummaryNote, UsageSummaryRow as Row } from "@canopy/domain/usage-summary";
 import { Button } from "../../ui/Button";
+import { IconButton } from "../../ui/components";
 import { Overlay } from "../../ui/Overlay";
 import { SheetCloseButton, SheetDragArea } from "../../ui/SheetDragArea";
 import { styles, useColors } from "../../ui/theme";
@@ -15,21 +16,23 @@ export function UsageSummarySheet({
   rows,
   notes,
   now,
+  allHidden = false,
 }: {
   open: boolean;
   onClose: () => void;
   rows: readonly Row[];
   notes: readonly UsageSummaryNote[];
   now: number;
+  allHidden?: boolean;
 }) {
   const c = useColors();
   const type = useUsageTypography();
   const openSettingsSection = useOpenSettingsSection();
   const { height } = useWindowDimensions();
 
-  function settings(section: "providers" | "proxies") {
+  function settings(section: "providers" | "proxies", topic?: string) {
     onClose();
-    openSettingsSection(section, section === "proxies" ? { topic: "accounts" } : {});
+    openSettingsSection(section, topic ? { topic } : section === "proxies" ? { topic: "accounts" } : {});
   }
 
   return (
@@ -39,7 +42,10 @@ export function UsageSummarySheet({
           <Text accessibilityRole="header" style={[type.section, { color: c.muted, flex: 1 }]}>
             Provider limits
           </Text>
-          <SheetCloseButton label="Close provider limits" />
+          <View style={[styles.row, { gap: 4 }]}>
+            <IconButton icon="cog-6-tooth" label="Configure limits" onPress={() => settings("providers", "limits")} />
+            <SheetCloseButton label="Close provider limits" />
+          </View>
         </SheetDragArea>
         <ScrollView
           style={{ maxHeight: Math.min(384, height * 0.5), minHeight: 0, flexGrow: 0, flexShrink: 1 }}
@@ -50,7 +56,12 @@ export function UsageSummarySheet({
           {rows.map((row) => (
             <UsageSummaryRow key={row.provider} row={row} now={now} />
           ))}
-          {!rows.length && !notes.length ? (
+          {!rows.length && allHidden ? (
+            <View style={{ gap: 4 }}>
+              <Text style={[type.meta, { color: c.muted }]}>All reported limits are hidden.</Text>
+              <Button title="Choose limits" variant="text" size="sm" onPress={() => settings("providers", "limits")} />
+            </View>
+          ) : !rows.length && !notes.length ? (
             <Text style={[type.meta, { color: c.muted }]}>No limits reported yet.</Text>
           ) : null}
           {notes.map((note) => (

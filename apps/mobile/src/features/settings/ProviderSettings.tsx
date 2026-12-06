@@ -14,7 +14,9 @@ import { InstanceDetail } from "../providers/InstanceDetail";
 import { InstanceRow } from "../providers/InstanceRow";
 import { ProviderProxyLimits } from "../providers/ProviderProxyLimits";
 import { ConfigNoticesFor } from "./ConfigNoticesFor";
+import { ProviderLimitsSettings } from "./ProviderLimitsSettings";
 import { SettingChoice, SettingsActions, SettingsGroup } from "./SettingsGroup";
+import { SettingsTopics } from "./SettingsTopics";
 import { ResourceState, useSettingsResource } from "./resource";
 
 import { createSettingsViewState } from "./SettingsScroll";
@@ -145,7 +147,7 @@ function useProviderPanel() {
   };
 }
 
-export function ProviderSettings() {
+function ProviderInstancesTab({ now }: { now: number }) {
   const {
     refresh,
     refreshAll,
@@ -166,8 +168,6 @@ export function ProviderSettings() {
 
   const c = useColors();
   const [adding, setAdding] = useState(false);
-  const minute = useTimeLabel((time) => String(Math.floor(time / 60_000)), true);
-  const now = Number(minute) * 60_000;
 
   return (
     <ResourceState resource={resource}>
@@ -260,5 +260,22 @@ export function ProviderSettings() {
         )}
       </Sheet>
     </ResourceState>
+  );
+}
+
+export function ProviderSettings() {
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  const minute = useTimeLabel((time) => String(Math.floor(time / 60_000)), true);
+  const now = Number(minute) * 60_000;
+
+  return (
+    <SettingsTopics
+      defaultTopic={topic}
+      scopeKey="providers"
+      topics={[
+        { id: "instances", label: "Instances", content: <ProviderInstancesTab now={now} /> },
+        { id: "limits", label: "Limits", content: <ProviderLimitsSettings now={now} /> },
+      ]}
+    />
   );
 }

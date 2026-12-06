@@ -31,6 +31,7 @@ export interface Stored extends StoredModuleState {
   appUpdates?: JsonValue;
   threadRetention?: JsonValue;
   threadAutoArchive?: JsonValue;
+  providerLimits?: JsonValue;
   agentToolDefaults?: JsonValue;
   sandboxProfiles?: JsonValue;
 }
@@ -75,6 +76,9 @@ export const toUser = (row: SettingsRow | undefined) => {
       ignoreUnknownFields: true,
     }),
     threadAutoArchive: fromJson(ui.ThreadAutoArchiveSettingsSchema, stored.threadAutoArchive ?? {}, {
+      ignoreUnknownFields: true,
+    }),
+    providerLimits: fromJson(ui.ProviderLimitsSettingsSchema, stored.providerLimits ?? {}, {
       ignoreUnknownFields: true,
     }),
     modelFavorites: modelFavorites(stored),

@@ -1,5 +1,11 @@
 # Status kont dostawców
 
+Aktualizacja (2026-12-06, kod źródłowy). Zakładka **Settings → Providers → Limits**
+w web, desktop i mobile pozwala ukrywać wybrane okna limitów z podglądu **Provider limits**
+oraz wybierać, który limit zasila pasek danego dostawcy w stopce sidebara (domyślny,
+najniższy z widocznych, wskazany limit lub ukryty). Ustawienie zapisuje się w `UserSettings`
+gatewaya (`provider_limits`) i synchronizuje między połączonymi komputerami.
+
 Aktualizacja (2026-12-03, kod źródłowy). W web i desktopie ostrzeżenie o limicie
 jest wierszem wspólnego panelu kolejki i subagentów nad edytorem wątku, również po
 jego zwinięciu. Pozostały limit, nazwa okna i dostępny termin resetu mieszczą się
@@ -426,6 +432,19 @@ etykiety i wygasanie okien. Instancje proxy nie dają mierników planu.
 Odczyt `ListProxies` nie wywołuje proxy; gateway sprawdza używane proxy co minutę
 (pierwszy raz ~15 s po starcie), a zmiana dociera do klientów przez overview. Bez odczytu i z samym proxy przycisk pokazuje ikonę połączenia zamiast pasków.
 Zmiana mobile obejmuje tylko JS, bez zależności i konfiguracji natywnej.
+
+Właściciel może dostosować wyświetlanie w **Settings → Providers → Limits** (także przez skrót
+**Configure limits** w nagłówku podglądu **Provider limits**). Wszystkie raportowane limity są
+domyślnie widoczne (model opt-out); ukrycie limitu usuwa go z podglądu oraz wyklucza z domyślnego
+i najniższego wskaźnika w stopce (w tym z koloru ostrzegawczego i alarmowego). Dla każdego
+dostawcy można osobno wybrać pasek w stopce: domyślny (**Default**, u Antigravity równy
+**Lowest visible**), **Lowest visible**, konkretny limit (wtedy szerokość i kolor wynikają wyłącznie
+z aktualnego odczytu tego limitu) albo **Hidden** (dostawca znika z pasków w stopce, lecz zostaje
+w podglądzie). Gdy wszystkie paski w stopce są ukryte, ale podgląd zawiera widoczne limity, przycisk
+zachowuje neutralną ikonę. Zapamiętane nazwy dynamicznych pul (np. Antigravity) pozwalają zarządzać
+ukrytymi regułami także wtedy, gdy dana pula chwilowo nie jest raportowana. Konfiguracja należy do
+ustawień konta (`UserSettings.provider_limits`) i synchronizuje się między urządzeniami oraz
+połączonymi komputerami.
 
 ### Proxy, klucz API i własny endpoint
 

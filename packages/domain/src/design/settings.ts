@@ -127,7 +127,7 @@ export const settingsSections: readonly SettingsSection[] = [
     icon: "cpu-chip",
     group: "Agents",
     keywords:
-      "provider instance codex claude cliproxyapi endpoint key login models favorites environment status and access configuration worker overrides",
+      "provider instance codex claude antigravity grok cliproxyapi endpoint key login models favorites environment status and access configuration worker overrides limits usage popover sidebar bar indicator hide filter",
   },
   {
     href: "/settings/agent-environment",

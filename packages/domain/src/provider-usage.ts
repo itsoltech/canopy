@@ -63,7 +63,44 @@ export function usageWindowName(key: string, minutes = 0): string {
   return names.get(key) ?? "Usage";
 }
 
-const isAntigravityQuota = (key: string) => /^antigravity_quota_[a-f0-9]{24}$/.test(key);
+export const isAntigravityQuota = (key: string) => /^antigravity_quota_[a-f0-9]{24}$/.test(key);
+
+const limitKeys = new Set([
+  "five_hour",
+  "one_day",
+  "seven_day",
+  "thirty_day",
+  "usage",
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_overage_included",
+]);
+
+export function generalWindowLimitKey(minutes: number): string {
+  return codexPeriods.get(minutes) ?? `duration:${minutes}`;
+}
+
+export function isValidProviderLimitKey(key: string, provider?: Provider): boolean {
+  if (limitKeys.has(key)) return true;
+
+  if (isAntigravityQuota(key)) return provider === undefined || provider === Provider.ANTIGRAVITY;
+  const duration = /^duration:([1-9]\d{0,5})$/.exec(key);
+
+  if (!duration) return false;
+  const minutes = Number(duration[1]);
+
+  return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 525600;
+}
+
+export function usageLimitKeyName(key: string): string {
+  const duration = /^duration:([1-9]\d{0,5})$/.exec(key);
+
+  if (duration) return usageWindowName("duration", Number(duration[1]));
+
+  if (isAntigravityQuota(key)) return "Quota pool";
+
+  return names.get(key) ?? "Usage";
+}
 
 export function usageWindowLabel(window: ProviderUsageWindow): string {
   return window.label || usageWindowName(window.key, window.windowMinutes);

@@ -2,19 +2,20 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import { computerLink } from "@canopy/contracts";
+import { computerLink, Provider, ui } from "@canopy/contracts";
 import { skillDigest } from "@canopy/domain/skill-artifact";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
 import { SqlClient } from "effect/sql";
 import { localBlob } from "../src/config-sync/environment-blobs.ts";
-import { Layer, ManagedRuntime } from "effect";
+import { Layer, ManagedRuntime, Schema } from "effect";
 import { createSqliteSchema } from "../../../packages/db/src/sqlite-schema/index.ts";
 import { ComputerStore } from "../src/computers/store.ts";
 import { ConfigSync } from "../src/config-sync/engine.ts";
 import { wireItem } from "../src/config-sync/merge.ts";
 import { emptyRecord } from "../src/config-sync/persistence.ts";
 import { gatewayServices } from "../src/runtime.ts";
+import { SettingsStore } from "../src/store/settings.ts";
 
 const peer = "b".repeat(64);
 
@@ -235,6 +236,155 @@ test("SQLite installs a linked plugin only after receiving its approved bytes an
     ).toEqual({ checksum });
     const bytes = await sync.store.runtime.runPromise(SqlClient.SqlClient.use((sql) => localBlob(sql, owner, hash)));
     expect(bytes && Buffer.from(bytes).equals(content)).toBe(true);
+  } finally {
+    await sync.store.runtime.dispose();
+  }
+});
+
+test("providerLimits survive unrelated settings updates and round-trip through linked config sync", async () => {
+  const owner = crypto.randomUUID();
+  const { file, open } = computer(owner);
+  const sync = open();
+
+  try {
+    await sync.start();
+
+    const saved = await sync.store.runtime.runPromise(
+      SettingsStore.use((store) =>
+        store.updateUser({
+          userId: owner,
+          expectedVersion: 0n,
+          providerLimits: create(ui.ProviderLimitsSettingsSchema, {
+            providers: [
+              {
+                provider: Provider.CLAUDE,
+                hiddenLimitKeys: ["five_hour"],
+                indicatorMode: ui.ProviderLimitIndicatorMode.LIMIT,
+                indicatorLimitKey: "seven_day",
+                knownLabels: [{ key: "five_hour", label: "5-hour" }],
+              },
+            ],
+          }),
+        }),
+      ),
+    );
+
+    expect(saved.settings.providerLimits?.providers).toHaveLength(1);
+
+    // Updating another section without providerLimits preserves the saved rules.
+    const preserved = await sync.store.runtime.runPromise(
+      SettingsStore.use((store) =>
+        store.updateUser({
+          userId: owner,
+          expectedVersion: saved.settings.version,
+          general: create(ui.GeneralSettingsSchema, { confirmUnpin: true }),
+        }),
+      ),
+    );
+
+    expect(preserved.settings.providerLimits?.providers).toMatchObject([
+      {
+        provider: Provider.CLAUDE,
+        hiddenLimitKeys: ["five_hour"],
+        indicatorMode: ui.ProviderLimitIndicatorMode.LIMIT,
+        indicatorLimitKey: "seven_day",
+      },
+    ]);
+
+    const localHlc = (() => {
+      using db = new Database(file, { readonly: true });
+      const row = db.query<{ fields: string }, []>("SELECT fields FROM config_items WHERE kind='settings'").get()!;
+
+      const fields = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Struct({ hlc: Schema.String })))(
+        JSON.parse(row.fields),
+      );
+
+      return fields["providerLimits.providers"]!.hlc;
+    })();
+
+    // A concurrent peer edit records a choice conflict instead of silently overwriting local edits.
+    await sync.receive(
+      peer,
+      create(computerLink.ConfigUpdateSchema, {
+        checkpoint: "limits-conflict",
+        items: [
+          update(
+            "settings",
+            "account",
+            {
+              "providerLimits.providers": [
+                {
+                  provider: "PROVIDER_CODEX",
+                  hiddenLimitKeys: ["five_hour"],
+                  indicatorMode: "PROVIDER_LIMIT_INDICATOR_MODE_AUTO",
+                  indicatorLimitKey: "",
+                  knownLabels: [],
+                },
+              ],
+            },
+            1,
+          ),
+        ],
+      }),
+      () => true,
+    );
+
+    const afterConflict = await sync.store.runtime.runPromise(SettingsStore.use((store) => store.user(owner)));
+    expect(afterConflict.providerLimits?.providers[0]?.provider).toBe(Provider.CLAUDE);
+
+    // A causal peer edit (building on localHlc) replaces the local rules.
+    const causalUpdate = emptyRecord("settings", "account");
+    const peerHlc1 = `1900000000000.2.${peer}`;
+
+    causalUpdate.fields["providerLimits.providers"] = {
+      value: [
+        {
+          provider: "PROVIDER_ANTIGRAVITY",
+          hiddenLimitKeys: ["antigravity_quota_aaaaaaaaaaaaaaaaaaaaaaaa"],
+          indicatorMode: "PROVIDER_LIMIT_INDICATOR_MODE_AUTO",
+          indicatorLimitKey: "",
+          knownLabels: [{ key: "antigravity_quota_aaaaaaaaaaaaaaaaaaaaaaaa", label: "Other models" }],
+        },
+      ],
+      hlc: peerHlc1,
+      prev: localHlc,
+      seen: [localHlc],
+      edited: true,
+    };
+
+    await sync.receive(
+      peer,
+      create(computerLink.ConfigUpdateSchema, { checkpoint: "limits-1", items: [wireItem(causalUpdate)] }),
+      () => true,
+    );
+
+    const synced = await sync.store.runtime.runPromise(SettingsStore.use((store) => store.user(owner)));
+    expect(synced.providerLimits?.providers).toMatchObject([
+      {
+        provider: Provider.ANTIGRAVITY,
+        hiddenLimitKeys: ["antigravity_quota_aaaaaaaaaaaaaaaaaaaaaaaa"],
+        knownLabels: [{ key: "antigravity_quota_aaaaaaaaaaaaaaaaaaaaaaaa", label: "Other models" }],
+      },
+    ]);
+
+    // Restoring defaults on a peer clears the local providerLimits list.
+    const causalClear = emptyRecord("settings", "account");
+    causalClear.fields["providerLimits.providers"] = {
+      value: [],
+      hlc: `1900000000000.3.${peer}`,
+      prev: peerHlc1,
+      seen: [peerHlc1],
+      edited: true,
+    };
+
+    await sync.receive(
+      peer,
+      create(computerLink.ConfigUpdateSchema, { checkpoint: "limits-2", items: [wireItem(causalClear)] }),
+      () => true,
+    );
+
+    const cleared = await sync.store.runtime.runPromise(SettingsStore.use((store) => store.user(owner)));
+    expect(cleared.providerLimits?.providers).toEqual([]);
   } finally {
     await sync.store.runtime.dispose();
   }

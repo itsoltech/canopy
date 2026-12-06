@@ -2,7 +2,6 @@ import { create, equals, type DescMessage, type MessageShape } from "@bufbuild/p
 import { getContext, setContext } from "svelte";
 import {
   AgentToolSessionDefaultsSchema,
-  DesktopSessionDefaultsSchema,
   SandboxProfileSchema,
   type AgentToolSessionDefaults,
   type SandboxProfile,
@@ -13,7 +12,14 @@ import { deviceSidebarSettings, type DeviceSidebarValues } from "@canopy/client-
 import { devicePreferences } from "./device-preferences.svelte.ts";
 import { appearanceState } from "./appearance-state.svelte.ts";
 import type { WebAppearance } from "./theme-customization.ts";
-import { userSchemas, type UserSection } from "./user-settings-sections.ts";
+import {
+  patchAgentToolDefaults,
+  patchSandboxProfile,
+  removeSandboxProfile,
+  userSchemas,
+  withoutAgentRolesFlag,
+  type UserSection,
+} from "./user-settings-sections.ts";
 import { settingsConflictHandler, type SettingsNotice } from "./settings-conflict.ts";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
@@ -33,14 +39,6 @@ interface ServerSettings {
  * most changes show immediately. A conflict (409: changed elsewhere in between) reloads the settings
  * and retries the patch once.
  */
-/**
- * Thread defaults on the wire leave out the agent roles opt-in: it has its own patch (agent-roles/save-setting.ts),
- * and the gateway keeps the stored value when a write omits it. A queued save of another default then never replays
- * a stale opt-in under a newer version.
- */
-const withoutAgentRolesFlag = (defaults: ui.ThreadDefaults): ui.ThreadDefaults =>
-  create(ui.ThreadDefaultsSchema, { ...defaults, agentRolesEnabled: undefined });
-
 export class SettingsState {
   loaded = $state(false);
   user = $state.raw<ui.UserSettings>(create(ui.UserSettingsSchema));
@@ -75,20 +73,7 @@ export class SettingsState {
   }
 
   async saveSandboxProfile(profile: SandboxProfile, original?: SandboxProfile): Promise<boolean> {
-    await this.#writeUser("sandboxProfiles", (current) => {
-      const existing = current.profiles.find((item) => item.id === profile.id);
-
-      if (original ? !existing || !equals(SandboxProfileSchema, existing, original) : existing) return current;
-
-      if (existing && equals(SandboxProfileSchema, existing, profile)) return current;
-
-      return {
-        ...current,
-        profiles: original
-          ? current.profiles.map((item) => (item.id === profile.id ? profile : item))
-          : [...current.profiles, profile],
-      };
-    });
+    await this.#writeUser("sandboxProfiles", (current) => patchSandboxProfile(current, profile, original));
 
     const saved = this.sandboxProfiles.find((item) => item.id === profile.id);
 
@@ -96,13 +81,7 @@ export class SettingsState {
   }
 
   async deleteSandboxProfile(profile: SandboxProfile): Promise<boolean> {
-    await this.#writeUser("sandboxProfiles", (current) => {
-      const existing = current.profiles.find((item) => item.id === profile.id);
-
-      if (!existing || !equals(SandboxProfileSchema, existing, profile)) return current;
-
-      return { ...current, profiles: current.profiles.filter((item) => item.id !== profile.id) };
-    });
+    await this.#writeUser("sandboxProfiles", (current) => removeSandboxProfile(current, profile));
 
     return !this.sandboxProfiles.some((item) => item.id === profile.id);
   }
@@ -169,26 +148,12 @@ export class SettingsState {
     change: AgentToolSessionDefaults,
     baseline: AgentToolSessionDefaults,
   ): Promise<boolean> {
-    const desktop = change.desktop;
-    const before = baseline.desktop;
+    const enablingInput = change.desktop?.allowPhysicalInput === true && baseline.desktop?.allowPhysicalInput !== true;
 
-    const allowPhysicalInput =
-      desktop?.allowPhysicalInput === before?.allowPhysicalInput ? undefined : desktop?.allowPhysicalInput;
-
-    const patch = (current: AgentToolSessionDefaults) => {
-      if (!desktop || !before) return { ...current, ...change };
-
-      return {
-        ...current,
-        desktop: create(DesktopSessionDefaultsSchema, {
-          app: desktop.app === before.app ? current.desktop?.app : desktop.app,
-          allowPhysicalInput: allowPhysicalInput ?? current.desktop?.allowPhysicalInput,
-        }),
-      };
-    };
+    const patch = (current: AgentToolSessionDefaults) => patchAgentToolDefaults(current, change, baseline);
 
     // A conflict can include a revocation. Enabling physical input requires a fresh Save in that case.
-    await this.#writeUser("agentToolDefaults", patch, allowPhysicalInput === true);
+    await this.#writeUser("agentToolDefaults", patch, enablingInput);
     const saved = this.#server.user.agentToolDefaults ?? create(AgentToolSessionDefaultsSchema);
 
     return equals(AgentToolSessionDefaultsSchema, saved, patch(saved));
@@ -206,6 +171,14 @@ export class SettingsState {
     );
 
     return (this.#server.user.threadAutoArchive?.inactiveThreadDays ?? 0) === inactiveThreadDays;
+  }
+
+  get providerLimits(): ui.ProviderLimitsSettings {
+    return this.user.providerLimits ?? create(ui.ProviderLimitsSettingsSchema);
+  }
+
+  updateProviderLimits(providerLimits: ui.ProviderLimitsSettings): Promise<void> {
+    return this.#writeUser("providerLimits", () => providerLimits);
   }
 
   updateSidebar(change: Partial<DeviceSidebarValues>): void {
