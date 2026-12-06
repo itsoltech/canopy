@@ -293,7 +293,7 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     );
   });
 
-  test("a recurring routine keeps its own context and completes promptly without background work", async () => {
+  test("an owner's routine can read the watched thread and receives its own completion report", async () => {
     const thread = await fixedThread();
     const id = await bot("Scheduled coordinator");
     const { bots } = suite.current;
@@ -354,8 +354,8 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     );
 
     expect(preview).toMatchObject({
-      turns: [],
-      messages: [],
+      turns: expect.arrayContaining([expect.objectContaining({ id: work.turn, status: "running" })]),
+      messages: expect.arrayContaining([{ role: "assistant", text: "Echo: Earlier unrelated work" }]),
       interactions: [expect.objectContaining({ requestId, request: { question: "Which milestone should I use?" } })],
     });
     await bots.run((s) => s.finish(questionTurn, "completed", ""));

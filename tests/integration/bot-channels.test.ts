@@ -12,6 +12,7 @@ import { botRowsJson } from "../../apps/gateway/src/computers/move-payload.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { storeHooksLayer } from "../../apps/gateway/src/store-hooks.ts";
+import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { allowedInboundSlackFile } from "../../apps/gateway/src/messengers/conversation-access.ts";
 import { inboundSlackTurnFiles } from "../../apps/gateway/src/messengers/store-inbound-files.ts";
@@ -654,17 +655,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
       const turn = (await botRun((s) => s.claim(owner)))!;
 
       const call = await botRun((s) =>
-        s.planCall(
-          turn,
-          Bun.randomUUIDv7(),
-          {
-            name: "source_effect",
-            description: "Exercise source admission",
-            parameters: {},
-            source: "platform",
-          },
-          {},
-        ),
+        s.planCall(turn, Bun.randomUUIDv7(), areaTool.get("write_file")!.spec, { path: "note.txt", text: "pending" }),
       );
 
       await f.ingest("attempted-steer", "Do not apply this after revocation", 8000);

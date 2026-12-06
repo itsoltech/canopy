@@ -161,6 +161,13 @@ test.each(botTestDatabases)(
     const telegram = telegramMessengerFixture();
     const f = await harnessBotsFor(database, { messengerTransport: telegram.transport });
 
+    async function delivered(index: number, chat: number) {
+      const sent = await eventually(async () => telegram.sent[index], Boolean, 15_000);
+      expect(String(sent?.["chat_id"])).toBe(String(chat));
+
+      return String(sent?.["text"]);
+    }
+
     try {
       const bot = await f.add(Provider.CODEX);
 
@@ -174,12 +181,7 @@ test.each(botTestDatabases)(
       f.gw.core.messengers.start();
       const content = "A fixture document with a unique observation";
       telegram.emit({ chat: 42, from: 42, text: "Keep this document", document: { name: "notes.txt", content } });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 1,
-        ),
-      ).toBe(1);
+      await delivered(0, 42);
 
       const [file] = await f.query<{ id: string }>("SELECT id FROM attachments WHERE bot_id=$1 AND name=$2", [
         bot.id,
@@ -190,13 +192,8 @@ test.each(botTestDatabases)(
       const message = `TOOL:read_attachment\nARGS:${JSON.stringify({ attachment_id: file!.id })}`;
 
       telegram.emit({ chat: 42, from: 42, text: message });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 2,
-        ),
-      ).toBe(2);
-      const allowed = readResult(String(telegram.sent[1]!["text"]));
+
+      const allowed = readResult(await delivered(1, 42));
       expect(allowed.isError).toBe(false);
       expect(allowed.content.some((part) => part.type === "text" && part.text.includes(content))).toBe(true);
 
@@ -226,18 +223,14 @@ test.each(botTestDatabases)(
             [bot.id, `wakeup:${reminder!.id}`],
           ),
         (rows) => rows.length === 1,
+        10_000,
       );
 
       expect(readResult(wake!.text)).toEqual(allowed);
 
       telegram.emit({ chat: 43, from: 43, text: message });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 3,
-        ),
-      ).toBe(3);
-      const rejected = readResult(String(telegram.sent[2]!["text"]));
+
+      const rejected = readResult(await delivered(2, 43));
       expect(rejected).toEqual({
         isError: true,
         content: [{ type: "text", text: expect.stringContaining("unavailable in the current conversation") }],
@@ -248,13 +241,8 @@ test.each(botTestDatabases)(
         configuration: { ...bot.configuration!, trustedRunPermissions: true },
       });
       telegram.emit({ chat: 43, from: 43, text: message });
-      expect(
-        await eventually(
-          async () => telegram.sent.length,
-          (count) => count === 4,
-        ),
-      ).toBe(4);
-      expect(readResult(String(telegram.sent[3]!["text"]))).toEqual(allowed);
+
+      expect(readResult(await delivered(3, 43))).toEqual(allowed);
     } finally {
       await f.close();
       await telegram.close();
