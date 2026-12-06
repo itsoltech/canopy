@@ -17,7 +17,7 @@
   import { useThreadActions } from "../thread-actions.svelte.ts";
   import ThreadMenuItems from "./ThreadMenuItems.svelte";
   import ThreadSyncProgress from "./ThreadSyncProgress.svelte";
-  import ThreadSyncStatus from "./ThreadSyncStatus.svelte";
+  import SyncStatus from "#lib/shared/ui/SyncStatus.svelte";
 
   /** The thread page's header: project, workspace tabs, thread menu and the side panel toggles. */
   let {
@@ -73,7 +73,8 @@
           ? "/settings/threads"
           : `/settings/projects/${project.id}`
         : undefined}
-      >{#snippet mark()}{#key thread.id}<ThreadSyncStatus
+      >{#snippet mark()}{#key thread.id}<SyncStatus
+            delayMs={500}
             syncing={!away && !view.failure && view.connection !== "live"}
           >
             <ProjectMark
@@ -82,7 +83,7 @@
               color={project?.color}
               imageBase64={project?.imageBase64}
             />
-          </ThreadSyncStatus>{/key}{/snippet}<span class="sr-only">{project?.name ?? "Project"}</span></Crumb
+          </SyncStatus>{/key}{/snippet}<span class="sr-only">{project?.name ?? "Project"}</span></Crumb
     >
   {:else}
     <Crumb><Skeleton class="size-5" /></Crumb>
