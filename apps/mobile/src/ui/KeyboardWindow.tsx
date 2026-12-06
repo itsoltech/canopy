@@ -10,6 +10,7 @@ interface KeyboardFrame {
   readonly progress: SharedValue<number>;
 }
 
+const ios = Platform.OS === "ios";
 const Frame = createContext<KeyboardFrame | null>(null);
 
 /** Native frame values, including interactive gestures; iOS start events contain destinations, not positions. */
@@ -73,5 +74,7 @@ export function useKeyboardFrame() {
 export function keyboardLift(frame: KeyboardFrame, bottom: number) {
   "worklet";
 
-  return Math.max(0, -frame.height.get() - bottom * frame.progress.get());
+  const reserved = ios ? bottom : bottom * frame.progress.get();
+
+  return Math.max(0, -frame.height.get() - reserved);
 }

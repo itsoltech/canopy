@@ -42,11 +42,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
 
   // iOS exposes the chat inset as a negative offset; Android reserves space inside the list and ends at zero.
   const minimum = useDerivedValue(() =>
-    keyboardChat && ios
-      ? Math.min(0, keyboard.height.get() + insets.bottom * keyboard.progress.get()) -
-        insets.bottom -
-        composerInset.get()
-      : 0,
+    keyboardChat && ios ? -Math.max(insets.bottom, -keyboard.height.get()) - composerInset.get() : 0,
   );
 
   const distance = useCallback(
@@ -62,6 +58,12 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
     (offset = scrollY.get()) => distance(offset) <= FOLLOW_THRESHOLD,
     [scrollY, distance],
   );
+
+  const shouldFollow = useCallback(() => {
+    "worklet";
+
+    return bottom.get() && !anchoring.get() && reader.idle();
+  }, [bottom, anchoring, reader]);
 
   /** Records a scroll position (a worklet: scroll handlers call it on the UI thread). `own`: a position this
    * feed just set itself (an anchor correction), which the reader then reads from. */
@@ -79,7 +81,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
 
       // Native anchoring keeps the first visible row in place when rows arrive under it (a sent message, the answer it
       // starts): a reader following the end stays there instead, as on the web.
-      if (!own && away > 0.5 && bottom.get() && !anchoring.get() && reader.idle()) {
+      if (!own && away > 0.5 && shouldFollow()) {
         correcting.set(true);
         corrections.set(corrections.get() + 1);
 
@@ -99,7 +101,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
       bottom.set(at);
       scheduleOnRN(setAtBottom, at);
     },
-    [scrollY, bottom, correcting, corrections, distance, anchoring, reader, list, minimum],
+    [scrollY, bottom, correcting, corrections, distance, anchoring, reader, list, minimum, shouldFollow],
   );
 
   function jump(animated: boolean) {
@@ -146,6 +148,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
     scrollY,
     anchoring,
     isFollowing,
+    shouldFollow,
     atBottom,
     track,
     reader,

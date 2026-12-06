@@ -51,6 +51,7 @@ export function TimelineList<Item>({
   onContentSizeChange,
   composerInset,
   followingEnd,
+  shouldFollow,
   disclosureAddsRows = false,
   ListHeaderComponent,
   ...props
@@ -62,6 +63,8 @@ export function TimelineList<Item>({
   composerInset?: SharedValue<number>;
   /** A following Android thread keeps offset zero as its keyboard reserve grows and shrinks. */
   followingEnd?: boolean;
+  /** Whether layout changes should keep the newest message in view. Read on the UI thread. */
+  shouldFollow: () => boolean;
   /** A bot disclosure inserts list rows; a thread disclosure resizes its existing cell. */
   disclosureAddsRows?: boolean;
   /** Under the latest row (inverted). */
@@ -89,9 +92,9 @@ export function TimelineList<Item>({
       android ? (
         <AndroidBotScroll {...scrollProps} />
       ) : (
-        <IOSChatScrollView {...scrollProps} composerInset={composerInset} />
+        <IOSChatScrollView {...scrollProps} composerInset={composerInset} shouldFollow={shouldFollow} />
       ),
-    [composerInset],
+    [composerInset, shouldFollow],
   );
 
   return (

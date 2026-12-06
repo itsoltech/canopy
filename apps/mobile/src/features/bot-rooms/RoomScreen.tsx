@@ -10,6 +10,7 @@ import { useColors } from "../../ui/theme";
 import { KeyboardViewport } from "../../ui/KeyboardViewport";
 import { Button, Notice } from "../../ui/components";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
+import { ComposerViewport } from "../composer/ComposerViewport";
 import { RoomComposer } from "./RoomComposer";
 import { RoomTimeline } from "./RoomTimeline";
 import { RoomHeader } from "./RoomHeader";
@@ -95,15 +96,17 @@ function Conversation({ roomId }: { roomId: string }) {
               target={target}
             />
             {!room.archived && (
-              <RoomComposer
-                room={room}
-                quote={quote}
-                answerAvailable={questions.some((q) => q.id === quote?.id)}
-                onClearQuote={() => setQuoted(undefined)}
-                resolveEntry={(id) => view.entries.find((entry) => entry.id === id)}
-                onRestoreQuote={reply}
-                onSent={sent}
-              />
+              <ComposerViewport>
+                <RoomComposer
+                  room={room}
+                  quote={quote}
+                  answerAvailable={questions.some((q) => q.id === quote?.id)}
+                  onClearQuote={() => setQuoted(undefined)}
+                  resolveEntry={(id) => view.entries.find((entry) => entry.id === id)}
+                  onRestoreQuote={reply}
+                  onSent={sent}
+                />
+              </ComposerViewport>
             )}
           </>
         )}

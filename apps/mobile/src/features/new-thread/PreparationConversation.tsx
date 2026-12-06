@@ -23,7 +23,7 @@ export function PreparationConversation({ job }: { job: ThreadCreation }) {
   return (
     <ChatKeyboard composerHeight={composer.height}>
       <TimelineList
-        {...following.listProps}
+        {...composer.listProps}
         composerInset={following.composerInset}
         followingEnd={following.atBottom}
         onScroll={anchor.onScroll}

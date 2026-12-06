@@ -1,5 +1,16 @@
 # Canopy na iOS i Android
 
+Status (2026-12-06, kod źródłowy). W otwartym wątku pomiar kompozytora uruchamia się
+przy zmianach rozmiaru treści, animacji pola lub zmianie miejsca nad klawiaturą.
+Nieruchomy kompozytor nie jest mierzony w każdej klatce.
+
+Status (2026-12-06, kod źródłowy). Na iOS w wątku, prywatnym czacie i grupie botów
+można przeciągnąć klawiaturę w dół od strony wiadomości i cofnąć gest. Pole i przycisk
+wysyłania podążają za klawiaturą również przy wielowierszowym szkicu. Skrócenie
+szkicu w trakcie pisania oddaje miejsce wiadomościom. Gdy po otwarciu klawiatury
+zostaje mało miejsca, pole w grupie botów zmniejsza wysokość do jednego wiersza,
+a tekst przewija się wewnątrz.
+
 Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
 
 Status (2026-12-06, kod źródłowy). Podświetlenie po naciśnięciu okrągłych przycisków
@@ -2153,12 +2164,17 @@ klawiatury wiersz rośnie i maleje o to samo przesunięcie co nakładka kompozyt
 Przy śledzeniu końca lista pozwala ostatniej wiadomości przesuwać się razem z tym wierszem.
 Podczas czytania historii natywna kotwica utrzymuje wiadomość na ekranie.
 W czacie bota `KeyboardChatScrollView` podnosi treść także podczas czytania starszych wiadomości.
-Na iOS `IOSChatScrollView` uzgadnia inset i offset w każdej natywnej klatce, zachowując
-odległość od końca listy; interaktywny gest i jego końcowe domknięcie zostawiają offset UIKit.
+Na iOS `IOSChatScrollView` aktualizuje inset i offset w tej samej klatce. Jeśli lista
+śledzi najnowszą wiadomość, utrzymuje ją nad polem również wtedy, gdy pole i klawiatura
+jednocześnie zmieniają wysokość. Przy czytaniu historii zachowuje pozycję przewijania.
+Podczas interaktywnego chowania klawiatury przewijaniem steruje UIKit.
 Inset safe area jest oddzielony od pomiaru kompozytora; pod klawiaturą zastępuje go IME.
 `useFollowingList` normalizuje ujemny offset insetu iOS; kotwica foldu i „Show latest”
-uwzględniają go także przy otwartej klawiaturze. `ChatKeyboard` wiąże region gestu z polem:
-iOS używa `interactive`, Android natywnego `KeyboardGestureArea` oraz insetów edge-to-edge.
+uwzględniają go także przy otwartej klawiaturze. Na iOS listy wiadomości używają
+`keyboardDismissMode="interactive"`. Kompozytor i lista liczą dolny odstęp jako większą
+z dwóch wartości: wysokość widocznej klawiatury lub dolny inset safe area. Wysokość pola
+wchodzi osobno do układu rozmowy. Na Androidzie `ChatKeyboard` przekazuje ją do
+natywnego `KeyboardGestureArea`.
 Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze New thread,
 Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI.
 Pełne arkusze i pickery mają własny provider w natywnym oknie. Settings → Appearance
@@ -2243,13 +2259,15 @@ nad górną krawędzią pola; gradient nie rozciąga się na pełną wysokość 
 zawinięte cytaty, załączniki, podsumowania w kompakcie, zasobnik i statusy. Na iOS
 pomiar powiększa natywny inset listy, a na Androidzie wysokość wiersza pod ostatnią
 wiadomością. Obie platformy uwzględniają dolny bezpieczny margines tylko raz.
-Przy końcu iOS zatwierdza inset i offset razem. Pomiar nie
-przechodzi przez React na każdej klatce i zatrzymuje się po opuszczeniu ekranu.
+Przy końcu iOS zatwierdza inset i offset razem. Zmiana wysokości treści, postępu
+zwijania lub limitu dostępnej wysokości zleca najwyżej jeden pomiar na następną
+klatkę. Pomiar zatrzymuje się w spoczynku i po opuszczeniu ekranu.
 Nagłe zmiany naturalnej wysokości (np. dodanie cytatów) animuje zewnętrzny klip na
 wątku UI; fold zachowuje własną krzywą. Sugestie pozostają poza klipem i pomiarem.
-Oddzielny pomiar pola służy gestom `ChatKeyboard`. Pierwszy szacunek to 186 dp:
+Na Androidzie oddzielny pomiar pola służy gestom `ChatKeyboard`. Pierwszy szacunek rozwiniętego wątku to 186 dp:
 pole 64, toolbar 56, dolny wiersz 36, odstęp 8, padding 20 i obramowanie 2.
-Bot zachowuje rezerwę zmierzonej wysokości swojego pola. Wiersz kontrolek najpierw odzyskuje
+W prywatnym czacie iOS rezerwuje zmierzoną wysokość pola w natywnym insecie listy. Android
+rezerwuje ją w wierszu listy. Wiersz kontrolek najpierw odzyskuje
 pełną wysokość, potem się rozjaśnia; przy zamykaniu znika przed zwężeniem klipu.
 Decyzja o foldzie wymaga gestu czytelnika: próg końca to 8 dp, zwinięcia 192 dp i 96 dp
 przebytej drogi w stronę starszych wiadomości. Każda zmiana foldu zużywa gest. Kolejny wymaga
@@ -2293,9 +2311,11 @@ przyciętą wysokość i przezroczystość, a pole tekstowe i przycisk wysyłani
 i położenie (tokeny `motion.slow` / `motion.medium`, `smoothOut`); ograniczenie ruchu
 przełącza od razu. Wysokość tekstu jest mierzona niezależnie od dodatkowego miejsca
 przekazywanego polu podczas pisania: natywny `TextInput` nie rozciąga się do jego
-wypełnienia, a pusta przestrzeń nadal przyjmuje tapnięcie ustawiające fokus. Ponowny
-fokus liczy wysokość spoczynkową z treści, bez zapisywania pośredniego rozmiaru
-animacji. `keyboardDidHide` kończy pisanie także po pominiętym zdarzeniu strumienia
+wypełnienia, a pusta przestrzeń nadal przyjmuje tapnięcie ustawiające fokus. Rozmiar pola
+w wątku wynika z bieżącej wysokości tekstu oraz miejsca zwolnionego przez zwinięte
+kontrolki. Skrócenie szkicu zmniejsza pole również po ponownym ustawieniu fokusu.
+W prywatnym czacie lista oddaje miejsce po usunięciu wierszy już podczas pisania.
+Na Androidzie `keyboardDidHide` kończy pisanie także po pominiętym zdarzeniu strumienia
 klatek klawiatury. Androidowe pole tekstowe nie przyjmuje animowanych rozmiarów, więc
 animuje się ramka wokół niego.
 
