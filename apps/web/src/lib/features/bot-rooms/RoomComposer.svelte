@@ -12,7 +12,7 @@
   import { copiedValue } from "#lib/features/mentions/chip-edits.ts";
   import { toHtml, type EditorControls } from "#lib/features/mentions/editor.ts";
   import { RoomMentionSources } from "./room-mentions.svelte.ts";
-  import { memberLabel } from "./members.ts";
+  import { memberLabel } from "@canopy/client-state/room-members";
   import { postMessage } from "./api.ts";
   import RoomComposerQuote from "./RoomComposerQuote.svelte";
   import RoomComposerOptions from "./RoomComposerOptions.svelte";

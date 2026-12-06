@@ -6,7 +6,7 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import SnapshotSources from "./SnapshotSources.svelte";
-  import type { MissedReply } from "./room-activity.ts";
+  import type { MissedReply } from "@canopy/client-state/room-activity";
   import type { Control } from "./api.ts";
 
   /**

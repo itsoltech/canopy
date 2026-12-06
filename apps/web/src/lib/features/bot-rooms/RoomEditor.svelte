@@ -10,7 +10,7 @@
   import Select from "#lib/shared/ui/Select.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-  import { eligibleBots, memberLabel } from "./members.ts";
+  import { eligibleBots, memberLabel } from "@canopy/client-state/room-members";
   import MemberPicker from "./MemberPicker.svelte";
   import { retryKey, saveRoom } from "./api.ts";
 

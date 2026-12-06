@@ -13,7 +13,7 @@
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import { previewMaterial, type MaterialSelection } from "./api.ts";
-  import { memberLabel } from "./members.ts";
+  import { memberLabel } from "@canopy/client-state/room-members";
 
   let {
     room,

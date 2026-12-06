@@ -16,7 +16,7 @@ import { DropZone } from "../attachments/FileIntake";
 import { useOverview } from "../../state/overview";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadHeader } from "./ThreadHeader";
-import { ThreadTimeline } from "./ThreadTimeline";
+import { ThreadFinishTimeline } from "../bot-rooms/ThreadFinishTimeline";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
 import { useFollowingList } from "../../ui/useFollowingList";
 import { usePersistentMessage } from "../drafts/usePersistentMessage";
@@ -294,7 +294,7 @@ export function ThreadScreen({ id }: { id: string }) {
           >
             <VisibilityScope visible={!activeTab}>
               <DropZone draft={state.message.files} disabled={blocked || state.home.away}>
-                {viewLoaded && <ThreadTimeline state={state} composer={composer} />}
+                {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
                 <FloatingComposer
                   motion={composer.motion}
                   coverage={following.composerInset}

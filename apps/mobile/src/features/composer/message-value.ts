@@ -24,6 +24,7 @@ export interface Placed {
 
 /** A value after an edit, and the mentions the edit removed. */
 export interface Edited {
+  readonly caret: number;
   readonly value: MessageValue;
   readonly removed: Mention[];
 }
@@ -135,7 +136,11 @@ export function editText(value: MessageValue, next: string): Edited {
         : [],
   );
 
-  return { value: { text: before.slice(0, start) + inserted + before.slice(end), mentions, quotes }, removed };
+  return {
+    value: { text: before.slice(0, start) + inserted + before.slice(end), mentions, quotes },
+    caret: start + inserted.length,
+    removed,
+  };
 }
 
 /** The value without one mention's placeholder (its file was removed from the tray). */

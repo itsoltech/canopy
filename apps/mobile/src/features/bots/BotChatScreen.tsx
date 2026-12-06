@@ -1,3 +1,5 @@
+import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
+import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
@@ -83,7 +85,9 @@ function useBotChat(id: string) {
 }
 
 export function BotChatScreen({ id, rule = "" }: { id: string; rule?: string }) {
-  return <BotConversation key={id} id={id} rule={rule} />;
+  const { session } = useSession();
+
+  return <BotConversation key={JSON.stringify([session?.fingerprint, session?.deviceId, id])} id={id} rule={rule} />;
 }
 
 function conversationMascotState(
@@ -135,6 +139,23 @@ function useBotConversation(id: string, rule: string) {
   );
 
   const rows = useChatRows(conversation, approvals, known);
+  const finishAccess = useFinishAccess();
+
+  const findings = useFinishFindings(
+    "bot",
+    id,
+    finishAccess.findings && reading && live && !!bot && !bot.nodeId && !splitId(id).node,
+  );
+
+  const findingNav = useFindingNavigation(
+    rows.latestFirst,
+    conversation,
+    following,
+    chat.history,
+    home.away || bot?.archived ? "unavailable" : stream.connection,
+    visible,
+  );
+
   useBotHistoryViewport(rows.latestFirst, visible, conversation, reading, chat.history);
   const waiting = approvals.some((a) => a.status === "pending");
 
@@ -157,6 +178,8 @@ function useBotConversation(id: string, rule: string) {
     live,
     message,
     approvals,
+    findings: findings.items,
+    findingNav,
     activity:
       statusText && conversation?.bot
         ? { bot: botParticipant(conversation.bot), text: statusText, waiting }
@@ -214,6 +237,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               onExpand={composer.expand}
               onLatest={following.atBottom ? undefined : composer.showLatest}
             >
+              {!!state.findingNav.error && <Notice error>{state.findingNav.error}</Notice>}
               {error ? <Notice error>{error}</Notice> : null}
               {home.away && (
                 <Notice>
@@ -255,6 +279,10 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               }
             : undefined
         }
+        onFinding={(entryId) => {
+          setDetails(false);
+          state.findingNav.open(entryId);
+        }}
         onReveal={(approvalId) => {
           setDetails(false);
           const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
@@ -283,6 +311,7 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
         CellRendererComponent={FeedAnchorCell}
         {...composer.listProps}
         onViewableItemsChanged={onViewableItemsChanged}
+        onScrollToIndexFailed={state.findingNav.failed}
         style={styles.fill}
         data={rows.latestFirst}
         keyExtractor={chatRowId}
@@ -299,6 +328,8 @@ function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }
             ) : (
               <ChatRowView
                 row={item}
+                findings={state.findings}
+                onJump={state.findingNav.open}
                 participants={rows.participants}
                 firstRow={item.id === rows.latestFirst.at(-1)?.id}
                 approvals={approvals}

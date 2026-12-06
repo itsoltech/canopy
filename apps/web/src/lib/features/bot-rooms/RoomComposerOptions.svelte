@@ -6,7 +6,7 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
-  import { memberLabel } from "./members.ts";
+  import { memberLabel } from "@canopy/client-state/room-members";
   import MemberPicker from "./MemberPicker.svelte";
   import type { RoomComposerDraft } from "./room-composer-draft.svelte.ts";
 

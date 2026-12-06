@@ -9,7 +9,7 @@
   import MenuSeparator from "#lib/shared/ui/MenuSeparator.svelte";
   import { rise } from "#lib/shared/ui/motion.ts";
   import RoomReplyLink from "./RoomReplyLink.svelte";
-  import { jobStep, type LiveWork } from "./room-activity.ts";
+  import { jobStep, type LiveWork } from "@canopy/client-state/room-activity";
   import { entryExcerpt, localTime } from "./room-view.ts";
   import type { Control } from "./api.ts";
 

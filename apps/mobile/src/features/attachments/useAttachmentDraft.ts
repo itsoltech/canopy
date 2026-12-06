@@ -59,7 +59,7 @@ export function useAttachmentDraft(
     locked?: () => boolean;
   } = {},
 ) {
-  const { client } = useSession();
+  const { client, pairingSignal } = useSession();
   const { limits } = useAppearance();
   const [localFiles, setFiles] = useState<DraftFile[]>([]);
   // The same rows, readable at once by picks that land in one tick (several photos at a time).
@@ -141,11 +141,11 @@ export function useAttachmentDraft(
     try {
       const data = picked.data ?? new Uint8Array(await read(picked));
 
-      if (!current.current.some((f) => f.key === key)) return;
+      if (pairingSignal.aborted || !current.current.some((f) => f.key === key)) return;
 
       const { attachment } = await client.api.uploadAttachment(
         { name: picked.name, data, botId: options.botId },
-        { timeoutMs: 120_000 },
+        { signal: pairingSignal, timeoutMs: 120_000 },
       );
 
       patch(key, { attachment, kind: attachment ? storedAttachmentKind(attachment) : file.kind });

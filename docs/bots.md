@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-05, kod źródłowy). W panelu **Bots** w web i Desktop możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
+Status (2026-12-06, kod źródłowy). W panelu **Bots** w webie, Desktopie, na iOS i Androidzie możesz założyć pokój projektu i otworzyć go z listy rozmów pod jego nazwą. We wspólnym czacie widać wiadomości właściciela, odpowiedzi poszczególnych botów i zamówioną syntezę. W rozmowach z botami awatar w treści wiadomości wyróżnia wyłącznie zapisaną wzmiankę o bocie. [Pokoje projektowe](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 
 Status (2026-12-05, kod źródłowy). Właściciel może udostępnić pokojowi projektowemu plik lub wybrane pola potwierdzenia operacji. Podgląd wiąże wersję źródła z epoką pokoju. [Materiały pokoju](#materiały-pokoju)
 

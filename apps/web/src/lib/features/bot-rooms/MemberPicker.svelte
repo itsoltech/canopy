@@ -1,6 +1,6 @@
 <script lang="ts">
   import Checkbox from "#lib/shared/ui/Checkbox.svelte";
-  import { memberLabel, type RoomBot } from "./members.ts";
+  import { memberLabel, type RoomBot } from "@canopy/client-state/room-members";
 
   let {
     label,

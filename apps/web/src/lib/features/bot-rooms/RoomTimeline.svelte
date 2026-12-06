@@ -11,8 +11,8 @@
   import RoomActivity from "./RoomActivity.svelte";
   import RoomEntry from "./RoomEntry.svelte";
   import { type RoomHistory } from "./room-history.svelte.ts";
-  import { roomAuthor } from "./members.ts";
-  import { liveWork, settledWork, type LiveWork } from "./room-activity.ts";
+  import { roomAuthor } from "@canopy/client-state/room-members";
+  import { liveWork, settledWork, type LiveWork } from "@canopy/client-state/room-activity";
   import { replyTarget, requestCaption } from "./room-view.ts";
   import type { Control } from "./api.ts";
 

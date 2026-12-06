@@ -1,5 +1,4 @@
 import { ui } from "@canopy/contracts";
-import type { MascotState } from "#lib/features/bots/behaviour.ts";
 import { pending } from "./room-view.ts";
 
 // A gateway without live activity leaves the field unset; a newer value this client does not know reads the same way.
@@ -14,7 +13,7 @@ const steps: Partial<Record<ui.BotRoomActivity, string>> = {
 
 export interface JobStep {
   label: string;
-  state: MascotState;
+  state: "idle" | "working" | "typing" | "waiting";
 }
 
 /** What one unfinished assignment shows beside its bot. `asked`: its question to the owner has no answer yet. */

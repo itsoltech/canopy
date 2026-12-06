@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { finishModeLabel, finishPolicyOptions } from "@canopy/ui/finish-policy";
   import { onMount } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import type { ui } from "@canopy/contracts";
@@ -17,27 +18,6 @@
     class: className,
   }: { kind: ScopeKind; id: string; projectId?: string; class?: ClassValue } = $props();
 
-  const modes = [
-    { value: "off", label: "Off", description: "Skip finish checks." },
-    { value: "shadow", label: "Measure only", description: "Evaluate replies privately to measure accuracy." },
-    {
-      value: "findings",
-      label: "Show findings",
-      description: "Show evidence of missing work beside the original reply.",
-    },
-    {
-      value: "correct",
-      label: "Correct the reply",
-      description: "Allow one correction based on the available evidence.",
-    },
-    {
-      value: "continue",
-      label: "Finish the task",
-      description: "Allow one authorized step to complete a missing result.",
-    },
-  ];
-
-  const label = (mode: string) => modes.find((option) => option.value === mode)?.label ?? mode;
   let policy = $state.raw<ui.BotFinishPolicy>();
   let ceiling = $state("continue");
   let draft = $state("");
@@ -45,14 +25,7 @@
   let busy = $state(false);
   let error = $state("");
 
-  const options = $derived(
-    kind === "room"
-      ? [
-          { value: "inherit", label: "Use project setting", description: label(ceiling) },
-          ...modes.slice(0, modes.findIndex((option) => option.value === ceiling) + 1),
-        ]
-      : modes,
-  );
+  const options = $derived(finishPolicyOptions(kind, ceiling));
 
   async function load() {
     error = "";
@@ -101,8 +74,8 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="text-sm"
         >{policy.mode === "inherit" || (!policy.mode && kind === "room")
-          ? `Project setting · ${label(policy.effectiveMode)}`
-          : label(policy.effectiveMode)}</span
+          ? `Project setting · ${finishModeLabel(policy.effectiveMode)}`
+          : finishModeLabel(policy.effectiveMode)}</span
       >
       <Button size="sm" onclick={edit}
         >{policy.mode === "off" && kind !== "room" ? "Enable finish checks" : "Change policy"}</Button

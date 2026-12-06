@@ -63,6 +63,7 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={botsEnabled}>
         <Stack.Screen name="bot/[id]" />
+        <Stack.Screen name="bot-room/[id]" />
         <Stack.Screen name="bot-exchange/[id]" />
       </Stack.Protected>
     </Stack>

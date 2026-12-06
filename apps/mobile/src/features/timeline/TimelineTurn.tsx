@@ -1,3 +1,4 @@
+import { TurnFindings } from "../bot-rooms/ThreadFinishFindings";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Item, Provider, ui } from "@canopy/contracts";
@@ -230,6 +231,7 @@ function TurnFooter({
 }) {
   return (
     <View style={{ gap: 4, marginTop: answerText.trim() && turn.status === "completed" ? -12 : 0 }}>
+      <TurnFindings turnId={turn.id} />
       <TurnEnd
         loginCommand={context.loginCommand}
         turn={turn}
