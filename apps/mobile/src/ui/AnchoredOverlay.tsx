@@ -116,6 +116,7 @@ export function AnchoredOverlay({
   label,
   children,
   anchor,
+  anchorHitSlop,
   modal = true,
   maxHeight = 320,
   disclosure = false,
@@ -128,6 +129,7 @@ export function AnchoredOverlay({
   label: string;
   children: ReactNode;
   anchor?: ReactNode;
+  anchorHitSlop?: number;
   modal?: boolean;
   maxHeight?: number;
   /** Composer trays reveal their height upward without changing the feed reserve. */
@@ -184,7 +186,7 @@ export function AnchoredOverlay({
   }, [visible, modal, triggerRef]);
 
   return (
-    <Animated.View ref={ref} collapsable={false}>
+    <Animated.View ref={ref} hitSlop={anchorHitSlop} collapsable={false}>
       {anchor}
     </Animated.View>
   );
