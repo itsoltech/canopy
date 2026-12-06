@@ -160,6 +160,7 @@ export function IconButton({
   busy,
   style,
   color,
+  round = false,
 }: {
   icon: IconName;
   iconSize?: number;
@@ -171,6 +172,7 @@ export function IconButton({
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
   color?: string;
+  round?: boolean;
 }) {
   const c = useColors();
   const loading = useSkeleton();
@@ -181,8 +183,10 @@ export function IconButton({
   const compactKey = settings && size === "sm" && l.ring;
   const target = settings ? (compactKey ? 48 : 44) : s.height;
 
+  const faceSize = compactKey ? s.height : target;
+
   const face = (pressed: boolean) => [
-    { borderRadius: s.radius, backgroundColor: pressed ? l.pressed : l.background },
+    { borderRadius: round ? faceSize / 2 : s.radius, backgroundColor: pressed ? l.pressed : l.background },
     l.ring && raised(c),
   ];
 
@@ -220,7 +224,7 @@ export function IconButton({
         return compactKey ? (
           <View
             style={[
-              { width: s.height, height: s.height, alignItems: "center", justifyContent: "center" },
+              { width: faceSize, height: faceSize, alignItems: "center", justifyContent: "center" },
               face(pressed),
             ]}
           >
