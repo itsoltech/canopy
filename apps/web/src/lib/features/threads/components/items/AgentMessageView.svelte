@@ -15,7 +15,7 @@
 </script>
 
 <div data-quote-kind="agent_message" class="min-w-0" aria-busy={streaming}>
-  <MessageMarkdown {text} {streaming} animateProse caret>
+  <MessageMarkdown {text} {streaming} animateProse>
     {#snippet image(value)}<MessageImage
         {value}
         {message}
