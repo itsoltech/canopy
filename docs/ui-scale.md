@@ -4,10 +4,12 @@ Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią ro
 lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
 krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
 
-Status (2026-12-04, kod źródłowy). W stopce sidebara web, desktop i mobile
+Status (2026-12-06, kod źródłowy). W stopce sidebara web, desktop i mobile
 środki ikon skrótów leżą w równych odstępach. Licznik workerów jest za
-ostatnią ikoną. Osobna grupa limitów i połączenia wyrównuje się do końca
-stopki i zawija się, gdy brakuje miejsca.
+ostatnią ikoną. W webie i Desktopie stopka poniżej 21,25 rem zmniejsza
+odstępy i pokazuje skrót Workers jako samą ikonę. Licznik jest wtedy
+dostępny w nazwie skrótu. Grupa limitów i połączenia wyrównuje się
+do końca stopki i zawija się, gdy brakuje miejsca.
 
 Status gałęzi rozwojowej (2026-12-03). W webie i desktopie można przejechać myszą
 po skosie z wiersza do podmenu lub z kontrolki do karty podglądu, także przez sąsiednie

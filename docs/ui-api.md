@@ -643,8 +643,10 @@ Lokalny desktop nadal pomija kropkę przy zdrowym połączeniu z własnym gatewa
 Skrót do Workers pojawia się po wczytaniu pierwszego snapshotu dla zera lub wielu
 workerów. Przy dokładnie jednym workerze skrót jest ukryty niezależnie od jego stanu.
 Sekcja Workers jest dostępna z nawigacji Settings.
-W sidebarze węższym niż 16 rem stopka zmniejsza odstępy i zostawia samą ikonę
-workerów, gdy skrót jest widoczny. Licznik pozostaje w dostępnej nazwie przycisku.
+W sidebarze węższym niż 21,25 rem stopka zmniejsza odstępy i zostawia samą ikonę
+workerów, gdy skrót jest widoczny. Dzięki temu przy domyślnej szerokości panelu
+skróty, limity dostawców i stan połączenia mieszczą się w jednym wierszu przy
+standardowym rozmiarze interfejsu. Licznik pozostaje w dostępnej nazwie skrótu.
 Panel Workers pokazuje nazwy i stany workerów ze strumienia overview, najpierw online.
 Przy powtarzających się nazwach dopisuje komputer. Wiersz prowadzi do ustawień workera,
 a „Add worker” otwiera kreator dodawania. Kliknięcie skrótu otwiera Settings → Workers.
