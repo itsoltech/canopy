@@ -26,7 +26,8 @@ function Conversation({ roomId }: { roomId: string }) {
   const history = useRoomHistory(roomId);
   const { view } = history;
   const room = view?.room;
-  const actions = useRoomControl(room, history.apply, history.refresh);
+  const refresh = () => void history.refresh();
+  const actions = useRoomControl(room, history.apply, refresh);
   const [target, setTarget] = useState<{ id: string }>();
   const { online, queries } = useSession();
   const [quoted, setQuoted] = useState<{ entry: ui.BotRoomEntry; epoch: number }>();
@@ -59,7 +60,7 @@ function Conversation({ roomId }: { roomId: string }) {
           loading={history.loading}
           busy={actions.busy}
           onControl={actions.request}
-          onSaved={history.refresh}
+          onSaved={refresh}
           onJump={(id) => setTarget({ id })}
         />
       }
@@ -68,7 +69,7 @@ function Conversation({ roomId }: { roomId: string }) {
         {!!history.error && (
           <View>
             <Notice error>{history.error}</Notice>
-            <Button size="sm" title="Retry" onPress={history.refresh} />
+            <Button size="sm" title="Retry" onPress={refresh} />
           </View>
         )}
         {!!actions.error && <Notice error>{actions.error}</Notice>}
