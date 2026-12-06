@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, screen, session, type IpcMainEvent } from "electron";
+import { app, BrowserWindow, ipcMain, screen, session, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { activityNotchLogoSize, type ActivityNotchItem } from "@canopy/ui/desktop";
@@ -13,6 +13,7 @@ import { activityNotchPlacementMemory } from "../src/activity-notch-placement.ts
 import { loadMacActivityNotchDisplay } from "../src/activity-notch-window.ts";
 import { isTrustedDesktopEvent } from "../src/desktop-window.ts";
 import { initialStatus, isString } from "../src/runtime/config.ts";
+import { registerAppearanceIpc } from "../src/window-appearance.ts";
 import type { ActivityNotchProbe } from "./activity-notch-probe.ts";
 
 const route = "/threads/synthetic-activity";
@@ -351,6 +352,12 @@ async function openOverlay(origin: string, source: BrowserWindow, settings: Brow
   await assertActivityLoops(overlay, ["spin linear"]);
 
   await settings.loadURL(`${origin}/settings`);
+  const overlayBackground = overlay.getBackgroundColor();
+  await settings.webContents.executeJavaScript(
+    `window.canopyDesktop.setAppearance({ scheme: "light", light: "fern", dark: "heather" })`,
+  );
+  assert.equal(source.getBackgroundColor().toLowerCase(), "#fbfef9");
+  assert.equal(overlay.getBackgroundColor(), overlayBackground, "The notch keeps its native background");
   await assert.rejects(publish(settings, []), /Untrusted activity notch request/);
   await assert.rejects(
     publish(source, [{ ...working, path: `${route}?private=fixture` }]),
@@ -517,7 +524,13 @@ async function smoke() {
 
     const source = createSource();
     const settings = createSource();
-    ipcMain.on("canopy:appearance-startup", (event) => (event.returnValue = null));
+
+    const authorize = (event: IpcMainEvent | IpcMainInvokeEvent) => {
+      if (!isTrustedDesktopEvent(event, [source, settings], origin, origin))
+        throw new Error("Untrusted desktop request");
+    };
+
+    registerAppearanceIpc(authorize);
     session.fromPartition("canopy-activity-notch").registerPreloadScript({
       type: "frame",
       filePath: join(appPath, "dist/activity-notch-probe.cjs"),
@@ -528,10 +541,7 @@ async function smoke() {
     const activity = new ActivityNotch(opened.resolve, activityNotchPlacementMemory({ mode: "notch" }));
     const status = { ...initialStatus(), phase: "running", mode: "remote", webUrl: origin } as const;
     activity.statusChanged(status);
-    activity.register((event) => {
-      if (!isTrustedDesktopEvent(event, [source, settings], origin, origin))
-        throw new Error("Untrusted desktop request");
-    });
+    activity.register(authorize);
     activity.track(source);
     enter("loading the source window");
     await source.loadURL(`${origin}/`);
