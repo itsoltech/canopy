@@ -2,6 +2,7 @@ import type { ui } from "@canopy/contracts";
 import type { BotView, ConversationView } from "@canopy/domain/bot-chat";
 import { queries, revalidateEvery, SharedRead } from "#lib/shared/queries.svelte.ts";
 import { listActiveRooms } from "./api.ts";
+import { roomParticipants } from "./room-view.ts";
 
 export function activeRoomRead(scope: string, projects: readonly ui.Project[]) {
   const ids = projects.flatMap((p) => (p.kind === "project" && !p.archivedAt ? [p.id] : [])).sort();
@@ -40,7 +41,7 @@ export function roomConversation(room: ui.BotRoom, bots: ReadonlyMap<string, Bot
     id: room.id,
     kind: "group",
     title: room.name,
-    bots: room.members.map(({ botId, name }) => bots.get(botId) ?? { id: botId, name, kind: "bot" }),
+    bots: roomParticipants(room, bots),
     unread: 0,
     pinned: false,
     ...(last &&

@@ -1,10 +1,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { useShell } from "#lib/features/navigation/shell.ts";
-  import SidebarToggle from "#lib/features/navigation/SidebarToggle.svelte";
+  import HeaderNavigation from "#lib/features/navigation/HeaderNavigation.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import ChatProfileHeader from "./ChatProfileHeader.svelte";
   import { conversationTitle, type ConversationView } from "@canopy/domain/bot-chat";
   import AvatarStack from "./AvatarStack.svelte";
   import BotAvatar from "./BotAvatar.svelte";
@@ -36,15 +35,14 @@
     class?: ClassValue;
   } = $props();
 
-  const shell = useShell();
   const descriptionId = $props.id();
   const direct = $derived(conversation.kind === "direct");
   const title = $derived(conversationTitle(conversation));
   const home = useBotHome(() => conversation.nodeId);
   const actionLabel = $derived(onprofile ? `View profile for ${title}` : `Edit ${title}`);
 
-  function openProfile(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
-    if (onprofile) onprofile(event.currentTarget);
+  function openProfile(button: HTMLButtonElement) {
+    if (onprofile) onprofile(button);
     else openBotSettings(conversation.id);
   }
 </script>
@@ -61,71 +59,44 @@
   </PluginPoint>
 {/snippet}
 
-{#snippet navigation()}
-  <IconButton icon="bars-3" label="Open menu" class="lg:hidden" onclick={() => shell.openMenu()} />
-  <SidebarToggle />
-{/snippet}
-
 {#snippet syncStatus()}
   {#if syncing !== undefined}
     <span role="status" class="w-16 shrink-0 text-right text-xs text-muted" class:invisible={!syncing}>Syncing…</span>
   {/if}
 {/snippet}
 
-<header
-  class={[
-    "shrink-0",
-    direct
-      ? "bot-profile-header @container relative isolate pt-[calc(env(safe-area-inset-top,0px)+--spacing(2))] pb-2"
-      : "flex h-12 items-center gap-2 px-2 sm:px-4",
-    titlebar && "[anchor-name:--toast-header]",
-    className,
-  ]}
-  data-window-drag={(direct && titlebar) || undefined}
-  data-window-titlebar={(!direct && titlebar) || undefined}
->
-  {#if direct}
-    <div
-      class="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top,0px)] flex h-14 items-center justify-between gap-2 px-2 sm:px-4"
-      data-window-titlebar={titlebar || undefined}
-    >
-      <div class="pointer-events-auto relative z-10 flex items-center">
-        {@render navigation()}{@render syncStatus()}
-      </div>
-      <div class="pointer-events-auto relative z-10 flex items-center gap-1">{@render actions?.()}</div>
-    </div>
-    <div
-      class="profile-identity pointer-events-none relative mx-auto w-fit max-w-[min(24rem,calc(100%-2rem))] min-w-0 text-center"
-    >
-      <h1
-        class="text-base/5 font-semibold text-ink sm:text-sm/5"
-        aria-describedby={home.reason ? descriptionId : undefined}
-      >
-        <button
-          type="button"
-          class="inline-flex max-w-full flex-col items-center gap-1 rounded-xl focus-ring"
-          aria-label={actionLabel}
-          disabled={!onprofile && Boolean(home.reason)}
-          onclick={openProfile}
-        >
-          {#if conversation.bots[0]}<BotAvatar
-              participant={conversation.bots[0]}
-              {state}
-              {event}
-              class="pointer-events-auto"
-            />{/if}
-          <span
-            class="pointer-events-auto max-w-full truncate rounded-full bg-canvas/85 px-3 py-0.5 ring-1 ring-divider"
-            >{title}</span
-          >
-        </button>
-      </h1>
-      <div class="pointer-events-auto mx-auto w-fit max-w-full">
-        {@render model()}
-      </div>
-    </div>
-  {:else}
-    {@render navigation()}
+{#if direct}
+  <ChatProfileHeader
+    {title}
+    {titlebar}
+    {actions}
+    class={className}
+    status={syncStatus}
+    onopen={openProfile}
+    {actionLabel}
+    disabled={!onprofile && Boolean(home.reason)}
+    describedby={home.reason ? descriptionId : undefined}
+  >
+    {#snippet avatar()}
+      {#if conversation.bots[0]}<BotAvatar
+          participant={conversation.bots[0]}
+          {state}
+          {event}
+          class="pointer-events-auto"
+        />{/if}
+    {/snippet}
+    {@render model()}
+  </ChatProfileHeader>
+{:else}
+  <header
+    class={[
+      "flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4",
+      titlebar && "[anchor-name:--toast-header]",
+      className,
+    ]}
+    data-window-titlebar={titlebar || undefined}
+  >
+    <HeaderNavigation />
     <div class="flex min-w-0 flex-1 items-center gap-2.5 pl-1">
       {#if conversation.kind === "watch" && conversation.bots.length === 2}
         <span
@@ -177,28 +148,6 @@
     <div class="flex shrink-0 items-center gap-1">
       {@render syncStatus()}{@render actions?.()}
     </div>
-  {/if}
-  {#if home.reason}<p id={descriptionId} class="sr-only">Read-only. {home.reason}</p>{/if}
-</header>
-
-<style>
-  /* At a narrow desktop pane, let native window controls and chat actions share a separate row. */
-  @container (width < 30rem) {
-    :global(html:is([data-canopy-platform="win32"], [data-canopy-platform="linux"]):not([data-window-fullscreen]))
-      .profile-identity:not(:global([data-window-side-panel="shown"] *)),
-    :global(html[data-canopy-platform="darwin"] [data-sidebar="hidden"]) .profile-identity {
-      padding-top: max(3rem, var(--window-titlebar-height));
-    }
-  }
-
-  .bot-profile-header::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 -0.75rem;
-    z-index: -1;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--color-canvas) 64%, transparent);
-    backdrop-filter: blur(14px);
-    mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
-  }
-</style>
+  </header>
+{/if}
+{#if home.reason}<p id={descriptionId} class="sr-only">Read-only. {home.reason}</p>{/if}

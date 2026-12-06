@@ -11,6 +11,7 @@ import { useOverview } from "../../state/overview";
 import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
 import { LatestButton } from "../../ui/components";
+import { useContentInsets } from "../../ui/ScreenFrame";
 import { HistoryFooter } from "../../ui/HistoryFooter";
 import { motion, useMotion, useTween } from "../../ui/motion";
 import { ArrivingCell } from "../../ui/MotionViews";
@@ -70,6 +71,7 @@ interface RoomContext {
 export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump, target }: RoomTimelineProps) {
   const c = useColors();
   const { rise } = useMotion();
+  const { top } = useContentInsets();
   const room = view.room;
   const following = useFollowingList<RoomRow>();
   const known = useKnownBots();
@@ -120,7 +122,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
         style={styles.fill}
         data={rows.latestFirst}
         keyExtractor={(row) => row.id}
-        contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1 }]}
+        contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1, paddingBottom: top + 16 }]}
         keyboardShouldPersistTaps="handled"
         onScrollToIndexFailed={jump.failed}
         renderItem={({ item }) => (
@@ -153,7 +155,7 @@ export function RoomTimeline({ view, busy, onReply, onControl, onEarlier, onJump
         }
       />
       {jump.missing && (
-        <View style={{ position: "absolute", top: 8, left: 16, right: 16 }}>
+        <View style={{ position: "absolute", top: top + 8, left: 16, right: 16 }}>
           <Alert actions={<Button size="sm" title="Dismiss" onPress={jump.dismiss} />}>
             The linked message is unavailable.
           </Alert>

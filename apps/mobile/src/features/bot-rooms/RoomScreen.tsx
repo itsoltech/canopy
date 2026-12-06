@@ -6,8 +6,10 @@ import { ui } from "@canopy/contracts";
 import { waitingQuestions } from "@canopy/client-state/room-view";
 import { useSession } from "../../state/session";
 import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
+import { useColors } from "../../ui/theme";
 import { KeyboardViewport } from "../../ui/KeyboardViewport";
 import { Button, Notice } from "../../ui/components";
+import { BotChatBackdrop } from "../bots/BotChatBackdrop";
 import { RoomComposer } from "./RoomComposer";
 import { RoomTimeline } from "./RoomTimeline";
 import { RoomHeader } from "./RoomHeader";
@@ -23,6 +25,7 @@ export function RoomScreen({ roomId }: { roomId: string }) {
 }
 
 function Conversation({ roomId }: { roomId: string }) {
+  const c = useColors();
   const history = useRoomHistory(roomId);
   const { view } = history;
   const room = view?.room;
@@ -53,27 +56,35 @@ function Conversation({ roomId }: { roomId: string }) {
 
   return (
     <ScreenFrame
+      headerBackgroundColor="transparent"
+      headerBackdrop={<BotChatBackdrop />}
       header={
-        <RoomHeader
-          key={room?.epoch}
-          room={room}
-          loading={history.loading}
-          busy={actions.busy}
-          onControl={actions.request}
-          onSaved={refresh}
-          onJump={(id) => setTarget({ id })}
-        />
+        <>
+          <RoomHeader
+            key={room?.epoch}
+            room={room}
+            loading={history.loading}
+            busy={actions.busy}
+            onControl={actions.request}
+            onSaved={refresh}
+            onJump={(id) => setTarget({ id })}
+          />
+          {(history.error || actions.error || !online) && (
+            <View style={{ backgroundColor: c.background, paddingHorizontal: 16, paddingVertical: 8, gap: 6 }}>
+              {!!history.error && (
+                <>
+                  <Notice error>{history.error}</Notice>
+                  <Button size="sm" title="Retry" onPress={refresh} style={{ alignSelf: "flex-start" }} />
+                </>
+              )}
+              {!!actions.error && <Notice error>{actions.error}</Notice>}
+              {!online && <Notice>Offline. Reconnect to send messages.</Notice>}
+            </View>
+          )}
+        </>
       }
     >
       <RoomBody>
-        {!!history.error && (
-          <View>
-            <Notice error>{history.error}</Notice>
-            <Button size="sm" title="Retry" onPress={refresh} />
-          </View>
-        )}
-        {!!actions.error && <Notice error>{actions.error}</Notice>}
-        {!online && <Notice>Offline. Reconnect to send messages.</Notice>}
         {view && room && (
           <>
             <RoomTimeline
@@ -107,8 +118,6 @@ function RoomBody({ children }: { children: React.ReactNode }) {
   const insets = useContentStyleInsets();
 
   return (
-    <KeyboardViewport style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      {children}
-    </KeyboardViewport>
+    <KeyboardViewport style={{ paddingLeft: insets.left, paddingRight: insets.right }}>{children}</KeyboardViewport>
   );
 }
