@@ -2,6 +2,8 @@
 
 Status (2026-12-06, kod źródłowy). W prywatnym czacie na Androidzie przycisk profilu łączy animowaną maskotkę i nazwę bota w jednej kapsułce obok przycisku nawigacji. Tło paska stanu stopniowo przechodzi w przewijane wiadomości. Na iOS maskotka jest wyśrodkowana nad nazwą, a rozmycie wiadomości płynnie zanika poniżej nagłówka. Dotknięcie maskotki lub nazwy otwiera profil na obu platformach. Rozmycie na iOS wymaga nowego buildu natywnego.
 
+Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem można przejść przez zestaw pytań w jednej karcie. W pytaniu wielokrotnego wyboru można zaznaczyć kilka opcji, a ponowne dotknięcie odznacza opcję. Można też wpisać własną odpowiedź, pominąć pytanie lub wrócić do poprzedniego przed wysłaniem zestawu. [Pytania bota](bots.md#zgody-pytania-i-edycja)
+
 Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i pokoje sparowanego gatewaya. W pokoju widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Awatar autora jest wyśrodkowany w pionie względem dymka, a data wysłania znajduje się pod wiadomością. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Pokoje projektowe](pokoje-botow.md)
 
 Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.

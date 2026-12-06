@@ -87,7 +87,7 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
       yield* core.enqueue(
         q.owner_user_id,
         q.bot_id,
-        `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. The user can answer it in Canopy or approve your answer_interaction call.`,
+        `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. When the owner needs to decide, use ask_user to present the thread’s questions and choices together. For a multiple_choice question, preserve its options and set multiple: true on that question. Wait for their answer before proposing it through answer_interaction, which still requires approval. If they dismiss the card, leave the thread request open. Never guess a choice or use a message to bypass approval.`,
         `thread-question:${q.call_id}:${q.request_id}`,
         {
           hops: q.hops,

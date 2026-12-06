@@ -27,6 +27,9 @@ export function botToolGuidance(
       "In rebuilt history, tool entries with kind bot_operations carry Canopy's observations. Use their operation IDs and observation times to check the latest state with read_bot_operation. An unconfirmed write needs a receipt or a read at the destination before any retry.",
     names.has("read_conversation_history") &&
       "When read_conversation_history is available in your current catalog, use it to recover missing conversation details before asking the user to repeat them. To find earlier messages with files, set has_attachments to true.",
+    !conversation &&
+      names.has("ask_user") &&
+      "When you need the owner to choose, use ask_user so they can select an option in the chat. Group related questions in the questions array and write the prompts and choices in the owner's language.",
     names.has("read_attachment") &&
       "If read_attachment is available among your tools, use it to open an eligible file from an earlier message.",
     names.has("read_telegram_channel_history") &&

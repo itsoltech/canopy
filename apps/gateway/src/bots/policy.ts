@@ -20,6 +20,7 @@ import { readTelegramChannelHistory } from "./tools/telegram-history.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
+import { askUserTool } from "./ask-user.ts";
 import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
@@ -406,15 +407,7 @@ const legacyTools: ToolSpec[] = [
     schedulePageFields,
   ),
   tool("cancel_schedule", "Cancel one of your reminders.", { schedule_id: str }, ["schedule_id"], true),
-  tool(
-    "ask_user",
-    "Ask the user a question and wait durably for their answer. Offer up to 6 short options when the answer is a choice; the user can still answer in their own words.",
-    {
-      question: str,
-      options: { type: "array", items: str, maxItems: 6 },
-    },
-    ["question"],
-  ),
+  askUserTool,
 ];
 
 export const PLATFORM_TOOLS: ToolSpec[] = [

@@ -5,7 +5,7 @@ import { DEFAULT_BUS_LIMITS, SETTINGS_REPLY_GUIDANCE } from "@canopy/domain";
 import { SettingsStore } from "../store/settings.ts";
 import { platformError } from "./errors.ts";
 import { approvalPrompt, needsApproval, statusPhrase } from "./policy.ts";
-import { botConfiguration, requiredString, type BotStore } from "./store.ts";
+import { botConfiguration, type BotStore } from "./store.ts";
 import type { ModelMessage, ToolResult, ToolSpec, BotTurn, StoredCall } from "./types.ts";
 import type { bots } from "@canopy/contracts";
 import type { BotRuntimeOptions } from "./runtime.ts";
@@ -90,12 +90,9 @@ export async function runToolCall(
           prepared?.requireApproval ||
           (!prepared?.approvalExempt && needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments)))
       ) {
-        const question = tool.name === "ask_user";
+        const question = tool.source === "platform" && tool.name === "ask_user";
 
-        const prompt = question
-          ? requiredString(call.arguments, "question", 32_000)
-          : (prepared?.prompt ?? approvalPrompt(tool, call.arguments, phrase));
-
+        const prompt = question ? "" : (prepared?.prompt ?? approvalPrompt(tool, call.arguments, phrase));
         const approvalCall = prepared?.approvalArguments ? { ...call, arguments: prepared.approvalArguments } : call;
 
         const approval = await ctx

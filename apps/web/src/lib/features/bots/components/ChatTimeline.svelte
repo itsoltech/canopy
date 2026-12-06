@@ -252,7 +252,7 @@
           sender={row.sender}
           showName={conversation.kind !== "direct"}
           gutter={conversation.kind !== "direct"}
-          state={row.question.answer ? "done" : "waiting"}
+          state={row.question.answer || row.question.expired ? "done" : "waiting"}
         >
           <QuestionCard
             question={row.question}
