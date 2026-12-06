@@ -11,9 +11,9 @@ import type { BotCore } from "./store-queue.ts";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import { deliverThreadQuestions, deliverySources } from "./thread-questions.ts";
 import { turnReport } from "../store/turn-report.ts";
-import { canReportBotTurn } from "./report-origin.ts";
+import { canReportBotTurn, noUnscopedInteractionInput } from "./report-origin.ts";
 import { botThreadNoticeTitle, threadNotice } from "./thread-notice.ts";
-import { hasThreadNotice, noUnscopedInteractionInput, readWatchCompletions } from "./watch-completion.ts";
+import { hasThreadNotice, readWatchCompletions } from "./watch-completion.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
 /** Watches of threads and steers, wakeups and reminders. */
