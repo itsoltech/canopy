@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-06, kod źródłowy). Web i Desktop pokazują zapisany status
+prywatnego czatu bota razem z historią przy ponownym otwarciu rozmowy.
+[Historia na urządzeniu](#historia-na-urządzeniu-i-odczyt-przyrostowy)
+
 Status (2026-12-06, kod źródłowy). Prywatna rutyna, wyzwalacz, pobudka i kontynuacja pracy właściciela mają takie same uprawnienia bota jak jego wiadomość w Canopy. Po otrzymaniu wyniku bot może na przykład zarchiwizować utworzony przez siebie wątek. Właściciel może włączyć taki sam dostęp także w rozmowach tego bota z innymi odbiorcami. [Uprawnienia bota w różnych turach](#uprawnienia-bota-w-różnych-turach)
 
 Status (2026-12-06, kod źródłowy). Gdy obserwowana tura czeka na uprawnienie, bot, który ją uruchomił, dostaje prośbę i może przez `answer_interaction` jednorazowo zezwolić na działanie lub odmówić. Dotyczy to wszystkich trybów zgód bota. W historii wątku widać, że decyzję podjął bot. [Reguły zgody](#stałe-reguły-zgody)
@@ -1166,7 +1170,8 @@ Web przechowuje rozmowy i wymiany w pamięci bieżącej sesji SPA: łącznie 16 
 IndexedDB i innych trwałych kopii w przeglądarce. Zamknięcie powłoki lub `pagehide`
 usuwa cache. Lista botów usuwa wpisy zarchiwizowanych, usuniętych i przeniesionych
 botów. Zimny widok pokazuje szkielet; nagłówek bierze nazwę i awatar z listy.
-Przy ponownym otwarciu snapshot jest widoczny przed odczytem sieciowym. Jeśli
+Przy ponownym otwarciu wiadomości i wiersz aktywności są widoczne od razu
+z tego samego snapshotu. Bieżąca subskrypcja odświeża status. Jeśli
 synchronizacja trwa dłużej niż 250 ms, w stałym miejscu w nagłówku pojawia się
 ikona. Pole wiadomości zachowuje swoją podpowiedź. Composer i karty są nieaktywne
 do potwierdzenia bieżącej subskrypcji.

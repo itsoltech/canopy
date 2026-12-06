@@ -275,7 +275,7 @@
         subtitle={config.model
           ? `${modelDisplayName(config.model)}${config.provider === Provider.CODEX ? " · Codex" : config.provider === Provider.GROK ? " · Grok" : " · Claude"}`
           : undefined}
-        activity={canAct ? snapshot.chatActivity : undefined}
+        activity={home.reason ? undefined : snapshot.chatActivity}
         sending={chat.sending}
         running={snapshot.working}
         stopping={chat.stopping}
