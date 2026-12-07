@@ -69,6 +69,7 @@ export async function pickerPage(
   source: PickerSource,
   lane: number,
   position: string,
+  options?: { signal: AbortSignal; state: "open" | "closed" | "all" },
 ): Promise<PickerPage> {
   if (lane < 2) return priorityPage(prs, source, lane, position);
   const page = Number(position || "1");
@@ -78,7 +79,7 @@ export async function pickerPage(
   const path = `/repos/${source.repository}/pulls`;
 
   const params = new URLSearchParams({
-    state: source.all ? "all" : "open",
+    state: options?.state ?? (source.all ? "all" : "open"),
     sort: "updated",
     direction: "desc",
     per_page: "30",
@@ -89,6 +90,7 @@ export async function pickerPage(
     key: `picker:${source.repositoryId}:${params}`,
     path: `${path}?${params}`,
     ttl: 30_000,
+    ...(options && { signal: options.signal }),
     project: async (value, headers) => {
       const items = Schema.decodeUnknownSync(Schema.Struct({ items: Schema.Array(Pull) }))(value).items.slice(0, 30);
 

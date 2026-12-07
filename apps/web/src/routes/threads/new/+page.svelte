@@ -46,6 +46,8 @@
   import NewThreadContextRow from "#lib/features/threads/components/NewThreadContextRow.svelte";
   import NewThreadForm from "#lib/features/threads/components/NewThreadForm.svelte";
   import { NewThreadBlockers } from "#lib/features/threads/new-thread-blockers.svelte.ts";
+  import { newThreadSeed } from "#lib/features/threads/new-thread-seed.ts";
+  import { keepDraftLink, resumeLink, sendDraftLink } from "#lib/features/github/link-new-thread.svelte.ts";
   import type { PageProps } from "./$types";
 
   /**
@@ -141,7 +143,11 @@
   $effect(() => {
     const draft = saved;
 
-    if (pendingRequestId && webDrafts.ready) untrack(() => threadCreations.resume(pendingRequestId, draft));
+    if (pendingRequestId && webDrafts.ready)
+      untrack(() => {
+        threadCreations.resume(pendingRequestId, draft);
+        resumeLink(pendingRequestId);
+      });
   });
 
   const selected = $derived(modelChoice.selected);
@@ -234,6 +240,27 @@
     if (suggestions.current?.issue === issue) composer?.useIssueSuggestion(issue);
   }
 
+  // A page outside Threads (Review in thread) seeds the first message once the composer and the saved draft are ready.
+  // Its pull request link stays with the draft until it is sent (link-new-thread).
+  $effect(() => {
+    const box = composer;
+
+    if (!box || !webDrafts.ready || saved.locked) return;
+
+    untrack(() => {
+      const seed = newThreadSeed.take();
+
+      if (seed?.issue) box.useIssueSuggestion(seed.issue, seed.lead);
+      else if (seed?.text) box.useSeedText(seed.text, seed.lead);
+
+      if (seed?.link) keepDraftLink(seed.link);
+    });
+  });
+
+  // The link goes with the send only while the draft names the pull request and targets a workspace of its repository.
+  const sending = (requestId: string) =>
+    sendDraftLink(requestId, { text: saved.text, mentions: saved.mentions }, workspace?.id ?? "");
+
   // Why the message cannot go yet: the send button is disabled and these say why.
   const blockers = new NewThreadBlockers({
     project: () => project,
@@ -305,6 +332,7 @@
         blocked={Boolean(blockers.blocker || blockers.reason)}
         bind:busy
         onremember={(id) => placement.remember(id)}
+        onsending={sending}
       >
         <ComposerBox
           bind:this={composer}

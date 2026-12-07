@@ -176,6 +176,25 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(expected.filter((result) => "value" in result)).toHaveLength(ui.DOMAIN_SERVICES.length - 1);
     expect(await reads(domains)).toEqual(expected);
 
+    // The domain service and old gateway path use the same owner generation.
+    const empty = await domains.github.listProjectPullRequests({});
+    expect(empty.items).toEqual([]);
+    expect(empty.snapshot).toBeTruthy();
+    expect(await gw.api.listProjectPullRequests({ cursor: empty.snapshot })).toEqual(empty);
+    const foreign = { projectId: randomUUID() };
+    expect(await codeOf(domains.github.listProjectPullRequests(foreign))).toBe(Code.NotFound);
+    expect(await codeOf(gw.api.listProjectPullRequests(foreign))).toBe(Code.NotFound);
+
+    const missing = {
+      repositoryName: "canopy/project",
+      number: 1,
+      sourceId: randomUUID(),
+      repositoryKey: "canopy/project",
+    };
+
+    expect(await codeOf(domains.github.resolveProjectPullRequest(missing))).toBe(Code.NotFound);
+    expect(await codeOf(gw.api.resolveProjectPullRequest(missing))).toBe(Code.NotFound);
+
     // Routing: an id of an unknown linked computer is refused the same way on both paths.
     const remote = { threadId: `c-${randomUUID()}:${randomUUID()}` };
     const routed = await codeOf(gw.api.getThread(remote));

@@ -1,0 +1,22 @@
+syntax = "proto3";
+package canopy.ui.v1;
+import "google/protobuf/timestamp.proto";
+
+message ModuleWorkspace {
+  string project_id = 1;
+  string workspace_id = 2;
+  string worker_id = 3;
+  string project_label = 4;
+  string workspace_label = 5;
+}
+
+message ModuleSourceState {
+  string source_id = 1;
+  string label = 2;
+  // Source availability. Project PRs use ready, refreshing, partial, account_required,
+  // installation_required, rate_limited, unsupported, or unavailable.
+  string state = 3;
+  string detail = 4;
+  google.protobuf.Timestamp retry_at = 5;
+  google.protobuf.Timestamp verified_at = 6;
+}

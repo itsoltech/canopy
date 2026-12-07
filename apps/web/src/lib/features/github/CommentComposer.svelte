@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import { browser } from "$app/env";
   import type { github } from "@canopy/contracts";
@@ -72,62 +73,66 @@
       ondone?.();
     }
   }
+
+  const writesOff = useWritesOff();
 </script>
 
-<form
-  class={["grid min-w-0 gap-3 rounded-lg border border-zinc-950/10 p-3 dark:border-white/10", className]}
-  onsubmit={(event) => {
-    event.preventDefault();
-    void submit();
-  }}
->
-  <div class="flex min-w-0 items-center justify-between gap-2 text-sm/5 sm:text-xs/5">
-    <p
-      class="min-w-0 truncate text-zinc-500 dark:text-zinc-400"
-      title={`${snapshot.viewerLogin} · ${ref?.repositoryName} #${ref?.number}`}
-    >
-      {snapshot.viewerLogin} · {ref?.repositoryName} #{ref?.number}
-    </p>
-  </div>
-  <MarkdownEditor
-    name="comment"
-    label={commentKind ? "Edit comment" : resourceId ? "Reply" : "Comment"}
-    placeholder="Write a comment in Markdown…"
-    bind:value={body}
-    disabled={busy || uncertain}
-  />
-  {#if uncertain}<p role="status" class="text-sm text-amber-700 dark:text-amber-400">
-      {uncertainMutation}.
-      <a
-        class="underline"
-        target="_blank"
-        rel="noreferrer"
-        href={`https://github.com/${ref?.repositoryName}/pull/${ref?.number}`}>Open on GitHub</a
+{#if !writesOff()}
+  <form
+    class={["grid min-w-0 gap-3 rounded-lg border border-zinc-950/10 p-3 dark:border-white/10", className]}
+    onsubmit={(event) => {
+      event.preventDefault();
+      void submit();
+    }}
+  >
+    <div class="flex min-w-0 items-center justify-between gap-2 text-sm/5 sm:text-xs/5">
+      <p
+        class="min-w-0 truncate text-zinc-500 dark:text-zinc-400"
+        title={`${snapshot.viewerLogin} · ${ref?.repositoryName} #${ref?.number}`}
       >
-    </p>
-  {:else if receipt?.state === "failed"}<p role="alert" class="text-sm text-rose-700 dark:text-rose-400">
-      {receipt.detail}
-    </p>
-  {:else if receipt?.state === "succeeded"}<p role="status" class="text-sm text-zinc-500">Comment saved</p>{/if}
-  {#if !online || snapshot.stale}<p role="status" class="text-sm text-zinc-500">
-      {online ? "Refresh before sending." : "Connect and refresh before sending."} Your draft stays here.
-    </p>{/if}
-  <div class="flex flex-wrap justify-end gap-2">
-    {#if uncertain}<Button
+        {snapshot.viewerLogin} · {ref?.repositoryName} #{ref?.number}
+      </p>
+    </div>
+    <MarkdownEditor
+      name="comment"
+      label={commentKind ? "Edit comment" : resourceId ? "Reply" : "Comment"}
+      placeholder="Write a comment in Markdown…"
+      bind:value={body}
+      disabled={busy || uncertain}
+    />
+    {#if uncertain}<p role="status" class="text-sm text-amber-700 dark:text-amber-400">
+        {uncertainMutation}.
+        <a
+          class="underline"
+          target="_blank"
+          rel="noreferrer"
+          href={`https://github.com/${ref?.repositoryName}/pull/${ref?.number}`}>Open on GitHub</a
+        >
+      </p>
+    {:else if receipt?.state === "failed"}<p role="alert" class="text-sm text-rose-700 dark:text-rose-400">
+        {receipt.detail}
+      </p>
+    {:else if receipt?.state === "succeeded"}<p role="status" class="text-sm text-zinc-500">Comment saved</p>{/if}
+    {#if !online || snapshot.stale}<p role="status" class="text-sm text-zinc-500">
+        {online ? "Refresh before sending." : "Connect and refresh before sending."} Your draft stays here.
+      </p>{/if}
+    <div class="flex flex-wrap justify-end gap-2">
+      {#if uncertain}<Button
+          size="sm"
+          variant="ghost"
+          onclick={() => {
+            receipt = undefined;
+            body = "";
+          }}>{commentKind ? "Edit again" : resourceId ? "Start a new reply" : "Start a new comment"}</Button
+        >{/if}
+      {#if ondone}<Button size="sm" variant="ghost" onclick={ondone}>Cancel</Button>{/if}
+      <Button
+        type="submit"
         size="sm"
-        variant="ghost"
-        onclick={() => {
-          receipt = undefined;
-          body = "";
-        }}>{commentKind ? "Edit again" : resourceId ? "Start a new reply" : "Start a new comment"}</Button
-      >{/if}
-    {#if ondone}<Button size="sm" variant="ghost" onclick={ondone}>Cancel</Button>{/if}
-    <Button
-      type="submit"
-      size="sm"
-      variant={resourceId ? "secondary" : "primary"}
-      loading={busy}
-      disabled={!online || snapshot.stale || uncertain || !body.trim()}>{label}</Button
-    >
-  </div>
-</form>
+        variant={resourceId ? "secondary" : "primary"}
+        loading={busy}
+        disabled={!online || snapshot.stale || uncertain || !body.trim()}>{label}</Button
+      >
+    </div>
+  </form>
+{/if}

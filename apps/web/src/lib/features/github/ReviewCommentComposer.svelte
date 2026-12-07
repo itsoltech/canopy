@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import type { DiffRange } from "@canopy/domain/diff-anchors";
@@ -91,75 +92,79 @@
 
     busy = false;
   }
+
+  const writesOff = useWritesOff();
 </script>
 
-<div class={["grid min-w-0 gap-3 border-y border-sky-500/30 bg-surface p-3 text-sm sm:text-xs", className]}>
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-    <p class="min-w-0 truncate font-mono" title={`${file.path} · ${sha.slice(0, 7)}`}>
-      {file.path} · {anchorLabel(range)}
+{#if !writesOff()}
+  <div class={["grid min-w-0 gap-3 border-y border-sky-500/30 bg-surface p-3 text-sm sm:text-xs", className]}>
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <p class="min-w-0 truncate font-mono" title={`${file.path} · ${sha.slice(0, 7)}`}>
+        {file.path} · {anchorLabel(range)}
+      </p>
+      <Button size="sm" variant="ghost" onclick={onrange}>Extend range</Button>
+    </div>
+    <p class="text-zinc-500 dark:text-zinc-400">
+      {snapshot.viewerLogin} · {snapshot.summary?.ref?.repositoryName} #{snapshot.summary?.ref?.number}
     </p>
-    <Button size="sm" variant="ghost" onclick={onrange}>Extend range</Button>
-  </div>
-  <p class="text-zinc-500 dark:text-zinc-400">
-    {snapshot.viewerLogin} · {snapshot.summary?.ref?.repositoryName} #{snapshot.summary?.ref?.number}
-  </p>
-  {#if preview}<Markdown text={body || "Nothing to preview"} />{:else}<Textarea
-      name="inline-comment"
-      aria-label="Inline comment"
-      placeholder="Write a comment in Markdown…"
-      bind:value={body}
-      rows={3}
-      resize={false}
-      class="field-sizing-content max-h-80 min-h-24"
-      disabled={busy || uncertain}
-    />{/if}
-  {#if receipt?.detail || (uncertain && !busy)}<p role="status" class="text-amber-700 dark:text-amber-400">
-      {receipt?.detail || uncertainMutation}
-      {#if uncertain}<a
-          class="underline"
-          href={`https://github.com/${snapshot.summary?.ref?.repositoryName}/pull/${snapshot.summary?.ref?.number}/files`}
-          target="_blank"
-          rel="noreferrer">Open on GitHub</a
+    {#if preview}<Markdown text={body || "Nothing to preview"} />{:else}<Textarea
+        name="inline-comment"
+        aria-label="Inline comment"
+        placeholder="Write a comment in Markdown…"
+        bind:value={body}
+        rows={3}
+        resize={false}
+        class="field-sizing-content max-h-80 min-h-24"
+        disabled={busy || uncertain}
+      />{/if}
+    {#if receipt?.detail || (uncertain && !busy)}<p role="status" class="text-amber-700 dark:text-amber-400">
+        {receipt?.detail || uncertainMutation}
+        {#if uncertain}<a
+            class="underline"
+            href={`https://github.com/${snapshot.summary?.ref?.repositoryName}/pull/${snapshot.summary?.ref?.number}/files`}
+            target="_blank"
+            rel="noreferrer">Open on GitHub</a
+          >{/if}
+      </p>{/if}
+    {#if receipt?.state === "succeeded"}<p role="status">
+        {receipt.action === "add_review_comment" ? "Comment saved" : "Review saved"}
+      </p>{/if}
+    {#if stale || !online}<p role="status">
+        {online ? "Open the current changes before sending." : "Connect and open the current changes before sending."} Your
+        draft stays here.
+      </p>{/if}
+    {#if draft.error}<p role="alert">{draft.error}</p>
+      <Button size="sm" variant="ghost" onclick={() => void draft.read()}>Refresh review</Button>{/if}
+    <div class="flex flex-wrap justify-end gap-2">
+      <Button size="sm" variant="ghost" onclick={() => (preview = !preview)}>{preview ? "Write" : "Preview"}</Button>
+      <Button size="sm" variant="ghost" onclick={oncancel}>Cancel</Button>
+      {#if uncertain}<Button
+          size="sm"
+          variant="ghost"
+          onclick={() => {
+            receipt = undefined;
+            body = "";
+          }}>Start a new comment</Button
         >{/if}
-    </p>{/if}
-  {#if receipt?.state === "succeeded"}<p role="status">
-      {receipt.action === "add_review_comment" ? "Comment saved" : "Review saved"}
-    </p>{/if}
-  {#if stale || !online}<p role="status">
-      {online ? "Open the current changes before sending." : "Connect and open the current changes before sending."} Your
-      draft stays here.
-    </p>{/if}
-  {#if draft.error}<p role="alert">{draft.error}</p>
-    <Button size="sm" variant="ghost" onclick={() => void draft.read()}>Refresh review</Button>{/if}
-  <div class="flex flex-wrap justify-end gap-2">
-    <Button size="sm" variant="ghost" onclick={() => (preview = !preview)}>{preview ? "Write" : "Preview"}</Button>
-    <Button size="sm" variant="ghost" onclick={oncancel}>Cancel</Button>
-    {#if uncertain}<Button
+      <Button
         size="sm"
-        variant="ghost"
-        onclick={() => {
-          receipt = undefined;
-          body = "";
-        }}>Start a new comment</Button
-      >{/if}
-    <Button
-      size="sm"
-      disabled={busy ||
-        uncertain ||
-        !online ||
-        stale ||
-        !body.trim() ||
-        !!draft.pendingId ||
-        !draft.pages.length ||
-        !!draft.error}
-      onclick={() => void submit(true)}>Add single comment</Button
-    >
-    <Button
-      size="sm"
-      variant="primary"
-      loading={busy}
-      disabled={uncertain || !online || stale || !body.trim() || !draft.pages.length || !!draft.error}
-      onclick={() => void submit(false)}>Add to review</Button
-    >
+        disabled={busy ||
+          uncertain ||
+          !online ||
+          stale ||
+          !body.trim() ||
+          !!draft.pendingId ||
+          !draft.pages.length ||
+          !!draft.error}
+        onclick={() => void submit(true)}>Add single comment</Button
+      >
+      <Button
+        size="sm"
+        variant="primary"
+        loading={busy}
+        disabled={uncertain || !online || stale || !body.trim() || !draft.pages.length || !!draft.error}
+        onclick={() => void submit(false)}>Add to review</Button
+      >
+    </div>
   </div>
-</div>
+{/if}

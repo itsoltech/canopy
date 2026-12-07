@@ -160,11 +160,17 @@ export function mapIds(
 }
 
 /** Ids from the home become unambiguous here; threads, workers and projects say which computer they live on. */
-export function qualify(desc: DescMessage, message: Message, nodeId: string): void {
+export function qualify(
+  desc: DescMessage,
+  message: Message,
+  nodeId: string,
+  sharedProjects: ReadonlySet<string> = new Set(),
+): void {
   mapIds(
     desc,
     message,
-    (id, field) => (field === "proxy_id" ? id : qualifyId(id, nodeId)),
+    (id, field) =>
+      field === "proxy_id" || (field === "project_id" && sharedProjects.has(id)) ? id : qualifyId(id, nodeId),
     (d, message) => {
       if (STAMPED.has(d.typeName)) reflect(d, message).set(d.field["nodeId"]!, nodeId);
 

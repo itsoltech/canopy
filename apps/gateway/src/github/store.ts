@@ -16,6 +16,8 @@ import { githubPollingStore } from "./store-polling.ts";
 import { githubMutationsStore } from "./store-mutations.ts";
 import { githubRepositoryAccess } from "./store-repository-access.ts";
 import { githubCitations } from "./store-citations.ts";
+import { projectRepositories } from "./store-project-repositories.ts";
+import { projectPrThreadLinks } from "./store-pr-thread-links.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
 
 export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
@@ -75,6 +77,7 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
     );
 
   return {
+    projectPrTransaction: sql.withTransaction,
     ...githubAgentAccessStore(sql),
     ...githubMutationsStore(sql),
     ...githubUpdateStore(sql),
@@ -123,6 +126,8 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
     ...queryMethods("github.cache", githubRepositoryAccess(sql)),
     ...queryMethods("github.pull_requests", githubCitations(sql)),
     ...githubDetectionStore(sql),
+    ...queryMethods("github.pull_requests", projectRepositories(sql)),
+    ...queryMethods("github.pull_requests", projectPrThreadLinks(sql)),
   };
 }
 

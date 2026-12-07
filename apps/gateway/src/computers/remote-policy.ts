@@ -16,6 +16,7 @@ import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH, PROJECT_RO
 import {
   GITHUB_ACCOUNTS,
   GITHUB_PR,
+  PROJECT_PR_LIST_CAPABILITY,
   GITHUB_COMMENTS,
   GITHUB_REVIEW,
   GITHUB_LIFECYCLE,
@@ -168,6 +169,9 @@ export function botFeature(method: { name: string }, request: Message): string |
   if (AGENT_ACCESS_METHODS.has(method.name)) return GITHUB_AGENT_ACCESS;
 
   if (GITHUB_METHODS.has(method.name)) return GITHUB_ACCOUNTS;
+
+  if (method.name === "ListProjectPullRequests" || method.name === "ResolveProjectPullRequest")
+    return PROJECT_PR_LIST_CAPABILITY;
 
   if (GITHUB_PR_METHODS.has(method.name)) return GITHUB_PR;
   const send = method.name === "SendBotMessage" ? linkedMessage(bots.SendBotMessageRequestSchema, request) : undefined;

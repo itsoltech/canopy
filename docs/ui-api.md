@@ -1460,6 +1460,45 @@ Receipt accepted potwierdza zlecenie, a watch/polling odczytuje późniejsze que
 Nie ma dispatch/debug/force-cancel ani automatycznego replay po uncertain.
 Szczegóły i kontrakty: [GitHub](github.md).
 
+### Lista pull requestów projektów
+
+Status gałęzi rozwojowej (2026-12-07). Web BFF podaje
+`GET /api/pull-requests` z parametrami `projectId`, `state` (domyślnie
+`open`), `query`, `limit` (domyślnie 30, maksymalnie 100) i `cursor`.
+Wynik zawiera `items`, `sources`, `homes` oraz `nextCursor`. Pozycje i
+źródła używają protobuf JSON z dodatkowym `homeId`. Pusty `homeId`
+identyfikuje lokalny gateway. Każdy dom ma etykietę i bieżący stan
+`ready`, `offline`, `unsupported` lub `unavailable`.
+
+`POST /api/pull-requests/resolve` przyjmuje `homeId`, `repositoryName`,
+`repositoryKey`, `number` i `sourceId` pozycji. Zwraca `pullRequestId`
+otwierany przez `GetPullRequest` lub `externalUrl` dla pozycji z
+konektora. Oba endpointy używają `Cache-Control: private, no-store`.
+
+BFF scala strony według aktualizacji, domu i klucza PR-u. Przechowuje
+wyłącznie kursory domów i pozycje w ich stronach. Żądanie wznowienia
+odczytuje strony z autoryzowanych domów ponownie. Zmiana zakresu dostępu lub
+wygaśnięcie kursora zwraca HTTP 409 i wymaga rozpoczęcia od pierwszej strony.
+Resolve z nieaktualnym `sourceId`, na przykład po rotacji tokenu konta,
+też zwraca HTTP 409.
+
+Klient (`TrackedFeed` w `features/tracked`) po 409 z listy lub kolejnej
+strony czyta pierwszą stronę jeszcze raz. To jedyne ponowienie: kolejny 409
+pokazuje błąd. Zmiana filtrów serwerowych od razu czyści `nextCursor`.
+Udany odczyt kolejnej strony po błędzie przywraca stan gotowości. Ponowne
+użycie listy starszej niż 30 s odczytuje ją od nowa. Po 409 z resolve klient
+pokazuje komunikat **Access to this pull request changed** i odświeża listę.
+Nowy odczyt anuluje poprzedni. Dalsze strony są scalane po kluczu źródła.
+Lista i pasek boczny korzystają z jednego wspólnego odczytu. Zmiana
+`clientPreferencesScope` lub parowanie gatewaya wywołuje
+`resetTrackedFeeds()`: listy, kursory, filtry i zapamiętane wiersze znikają,
+a trwające odczyty są anulowane. `GatewayCapabilities.confirms("/pull-requests")`
+daje `undefined`, dopóki web nie pozna metod gatewaya. Gdy gateway nie podaje
+listy metod albo brakuje `ListProjectPullRequests`
+i `ResolveProjectPullRequest`, daje `false`. `supports()` nadal sprawdza tylko
+`GetPullRequest`
+i `LinkThreadPullRequest`, więc bezpośrednie linki do PR-ów działają.
+
 ## Connectors
 
 Strona odczytuje `/api/connectors` (lokalne rekordy) oraz `/api/bots` (lista z domów).

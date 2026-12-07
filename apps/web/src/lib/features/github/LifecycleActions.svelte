@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack, type Snippet } from "svelte";
   import type { github } from "@canopy/contracts";
   import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
@@ -54,8 +55,15 @@
   const life = $derived(snapshot.lifecycle);
   const actions = $derived(life?.actions ?? []);
 
+  const writesOff = useWritesOff();
+
+  // With the Threads module off the state and blockers stay in view; only the actions are off (the panel says why).
   const blocked = $derived(
-    busy || !online || snapshot.stale || !!(receipt && (mutationUnconfirmed(receipt) || receipt.state === "accepted")),
+    busy ||
+      !online ||
+      snapshot.stale ||
+      !!writesOff() ||
+      !!(receipt && (mutationUnconfirmed(receipt) || receipt.state === "accepted")),
   );
 
   const primary = $derived(
@@ -189,7 +197,9 @@
           ? "Refresh before changing this pull request."
           : "Connect and refresh before changing this pull request."}
       </p>{/if}
-    {#if receipt?.detail}<p role="status" class="text-sm/5 text-amber-700 dark:text-amber-400">{receipt.detail}</p>{/if}
+    {#if receipt?.detail}<p role="status" class="text-sm/5 text-amber-700 dark:text-amber-400">
+        {receipt.detail}
+      </p>{/if}
     {#if receipt && (mutationUnconfirmed(receipt) || receipt.state === "accepted")}<Button
         size="sm"
         variant="ghost"

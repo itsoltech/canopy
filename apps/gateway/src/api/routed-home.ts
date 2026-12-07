@@ -3,9 +3,16 @@ import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
 import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
 import { botMirrorCanResume } from "../bots/index.ts";
 import { creationEvent } from "../core/thread-progress.ts";
-import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { bots, ui } from "@canopy/contracts";
-import { STEER_ATTACHMENTS, nodeRef, REMOTE_BOTS, splitId, THREAD_MIRROR } from "@canopy/domain/computers";
+import { clone, create, isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
+import { bots, github, ui } from "@canopy/contracts";
+import {
+  PROJECT_PR_LIST_CAPABILITY,
+  STEER_ATTACHMENTS,
+  nodeRef,
+  REMOTE_BOTS,
+  splitId,
+  THREAD_MIRROR,
+} from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import {
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -29,6 +36,7 @@ import { boundRoutedThread } from "./routed-thread-batch.ts";
 import { remoteAttachment, carryAttachments } from "./routed-attachments.ts";
 import { forgetGitHub, offlineGitHub, rememberGitHub } from "./routed-github-cache.ts";
 import { AGENT_PREVIEW_CLIENT_ACK } from "../computers/capabilities.ts";
+import { markModuleListFilter, projectModuleListProjects } from "./routed-module-lists.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
 
 export async function peerOf(core: GatewayCore, ref: string, method?: DescMethod, request?: Message) {
@@ -311,6 +319,13 @@ async function* send(
     !computers.capabilities(nodeId).includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
   )
     throw new ConnectError("Update Canopy on the linked computer to switch agents.", Code.Unimplemented);
+
+  if (
+    (isMessage(request, github.ListProjectPullRequestsRequestSchema) ||
+      isMessage(request, github.ResolveProjectPullRequestRequestSchema)) &&
+    !computers.capabilities(nodeId).includes(PROJECT_PR_LIST_CAPABILITY)
+  )
+    throw new ConnectError("Update Canopy on the linked computer to list project pull requests.", Code.Unimplemented);
   requireLinkedSandboxProfiles(computers.capabilities(nodeId), method, request);
   requireLinkedAgentRoles(computers.capabilities(nodeId), method, request);
   const outbound = clone(method.input, request);
@@ -369,7 +384,8 @@ async function* send(
   }
 
   unqualify(method.input, outbound, nodeId, new Set([...(await ids.projects()).known, ...(await ids.proxies()).known]));
-  await ids.map(method.input, outbound, "toGlobal", true);
+
+  if (!markModuleListFilter(request, outbound)) await ids.map(method.input, outbound, "toGlobal", true);
 
   if (
     method.name === "CreateThreadWithProgress" &&
@@ -416,8 +432,11 @@ async function* send(
           "This computer cannot steer messages with files yet. Your message runs as the next turn.";
     }
 
-    await ids.map(method.output, message, "toLocal");
-    qualify(method.output, message, nodeId);
+    const shared = await projectModuleListProjects(message, ids, nodeId);
+
+    if (!isMessage(message, github.ListProjectPullRequestsResponseSchema))
+      await ids.map(method.output, message, "toLocal");
+    qualify(method.output, message, nodeId, shared);
     rememberGitHub(computers, nodeId, method, request, message);
 
     if (method.name === "WatchThread") yield* boundRoutedThread(linkedMessage(ui.ThreadUpdateSchema, message));

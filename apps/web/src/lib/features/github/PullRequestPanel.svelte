@@ -28,16 +28,26 @@
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { panelView } from "./panel-view.svelte.ts";
   import PullRequestScroll from "./PullRequestScroll.svelte";
+  import { provideWritesOff } from "./writes.ts";
 
   let {
     id,
     threadId,
     onclose,
+    snapshot = $bindable(),
+    writesOff,
     class: className,
   }: {
     id: string;
     threadId?: string;
     onclose?: (() => void | Promise<void>) | undefined;
+    /** The pull request as read, for the page around the panel (its title bar). */
+    snapshot?: github.PullRequestSnapshot | undefined;
+    /**
+     * Why the pull request can't be changed here (the Threads module is off): its live updates stop and its comment,
+     * review, merge and CI controls hide. Refresh still reads it.
+     */
+    writesOff?: string | undefined;
     class?: ClassValue;
   } = $props();
 
@@ -52,6 +62,8 @@
   let visible = $state(false);
   const prefix = $props.id();
   const drafts = useQuoteDrafts();
+
+  provideWritesOff(() => writesOff);
 
   async function beforeinsert() {
     const dialog = content?.closest("dialog");
@@ -98,7 +110,8 @@
   });
 
   $effect(() => {
-    if (!visible) return;
+    // The gateway serves live updates with the Threads module only.
+    if (!visible || writesOff) return;
     const requestId = id;
     const target = view;
     let revision = target.revision;
@@ -160,6 +173,11 @@
   );
 
   const data = $derived(denied ? undefined : read.data);
+
+  $effect(() => {
+    snapshot = data;
+  });
+
   const detail = $derived(readStatus(data));
 
   $effect(() => {
@@ -269,6 +287,9 @@
         {data?.stale && data.summary?.verifiedAt ? `As of ${formatDateTime(data.summary.verifiedAt)}.` : ""}
         <Button size="sm" variant="ghost" disabled={busy} onclick={refresh}>Retry pull request</Button>
       </p>{/if}
+    {#if writesOff}<p role="status" class="mb-4 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
+        {writesOff}
+      </p>{/if}
     {#if data}
       {#key `${data.accountId}:${data.accessRevision}:${id}`}
         <div hidden={tab !== "summary"}><PullRequestSummary snapshot={data} /></div>
@@ -277,7 +298,10 @@
           </div>{/if}
         {#if view.visited.includes("code")}<div hidden={tab !== "code"}><PullRequestCode snapshot={data} /></div>{/if}
       {/key}
-      {#if tab !== "code"}{#key `${data.accountId}:${id}`}<CommentComposer snapshot={data} class="mt-5" />{/key}{/if}
+      {#if tab !== "code" && !writesOff}{#key `${data.accountId}:${id}`}<CommentComposer
+            snapshot={data}
+            class="mt-5"
+          />{/key}{/if}
     {:else if !read.snapshot.error}<ReadSkeleton />{/if}
   </div>
 </PullRequestScroll>

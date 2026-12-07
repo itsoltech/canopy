@@ -1,5 +1,14 @@
 # Konto GitHub i pull requesty
 
+Status gałęzi rozwojowej (2026-12-07). Gateway i BFF udostępniają listę pull
+requestów z aktywnych workspace’ów oraz otwieranie PR-u bez wątku.
+[Lista pull requestów projektów](#lista-pull-requestów-projektów)
+
+Status gałęzi rozwojowej (2026-12-07). Web i Desktop mają widok szyny
+**Pull requests** z listą PR-ów projektów w pasku bocznym, filtrami i akcją
+**Review in thread**. Widok działa przy wyłączonym module Threads.
+[Widok Pull requests](#widok-pull-requests)
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konta GitHub są na stronie
 **Connectors → GitHub** (`/connectors/github`), a nie w Settings. Stary adres
 `/settings/github` prowadzi tam z zachowaniem kotwicy. Mobile zachowuje Settings → GitHub.
@@ -510,6 +519,42 @@ zależności, uprawnień ani konfiguracji mobile.
 Panel wątku nie pokazuje podpowiedzi o wyborze konta ani ręcznym dopasowaniu gałęzi:
 pusty stan to **No pull requests yet** i akcje linkowania/tworzenia. Brak konta lub dostępu
 jest wyjaśniany dopiero w pickerze, wraz z właściwą akcją.
+
+### Lista pull requestów projektów
+
+Gateway odczytuje repozytoria GitHub zapisane jako origin aktywnych
+workspace’ów właściciela. Workspace z odłączonym workerem nadal uczestniczy w
+liście. Archiwizacja projektu, workspace’u lub workera oraz cofnięcie workera
+wyłączają ten workspace. Kilka workspace’ów tego samego repozytorium
+współdzieli odczyt. GitHub App korzysta z uprawnień instalacji, a PAT wymaga
+wybranego konta repozytorium. Konektor MCP GitHub może uzupełnić wyniki w
+repozytoriach projektów, dla których ma grant. Wspólny PR używa danych
+natywnych, gdy źródło natywne go zwróciło.
+
+Gateway pobiera stan CI i decyzję review razem z natywną stroną PR-ów. Gdy
+GraphQL nie odpowiada danymi, odczyt REST korzysta z ETag i pokazuje wyniki
+częściowe bez tych szczegółów. Odczyt obejmuje maksymalnie 24 źródła. Dla wybranego stanu gateway czyta do 60 PR-ów
+z GraphQL (dwie strony po 30), do 30 z REST lub do 50 z wyszukiwania MCP.
+GitHub REST łączy scalone i zamknięte PR-y oraz otwarte PR-y i wersje robocze.
+GraphQL łączy otwarte PR-y i wersje robocze. Gateway rozróżnia te stany po
+odczycie strony. Status źródła wskazuje wyniki częściowe lub brak dostępu.
+Przy PR-ze gateway podaje do dziesięciu ostatnio widzianych aktywnych powiązań i łączną liczbę aktywnych powiązań. Rozwiązanie pozycji natywnej
+sprawdza tożsamość zdalnego PR-u i zwraca UUID lokalnego rekordu. Pozycja z
+MCP zwraca zweryfikowany adres GitHuba. Oba odczyty działają po wstrzymaniu
+modułu Threads.
+
+Kursor domu wyznacza niezmienny porządek według ostatniej aktualizacji i
+klucza repozytorium z numerem PR-u. Po zmianie członkostwa workspace’ów,
+powiązania konta, rewizji dostępu lub grantu strona wymaga nowej generacji.
+Wznowienie bieżącej generacji nie odpytuje ponownie GitHuba.
+
+Rotacja tokenu natywnego konta zmienia jego rewizję. Kursor poprzedniej
+generacji i rozwiązanie pozycji z nieaktualnym `sourceId` kończą się wtedy
+HTTP 409 w BFF. Klient czyta wtedy jeden raz pierwszą stronę od nowa, także
+po 409 przy kolejnej stronie. Drugi 409 z rzędu pokazuje błąd listy bez
+trzeciego żądania. Zmiana filtrów od razu unieważnia kursor, również w czasie
+oczekiwania na koniec pisania. Rozwiązanie pozycji po 409 odświeża listę bez
+otwierania PR-u.
 
 ### Limity i ponowienia
 
@@ -1103,6 +1148,66 @@ bez awaryjnego odpytywania GitHub przez przeglądarkę. Przez pośrednika przeka
 przecinające się capability i istniejące zgody udostępniania; nie dodajemy dodatkowego hopa.
 
 ## 7. Interfejs web i desktop
+
+### Widok Pull requests
+
+Widok szyny `/pull-requests` pokazuje w pasku bocznym pole wyszukiwania,
+menu filtrów, przycisk odświeżenia i listę PR-ów pogrupowaną według
+repozytorium. Repozytorium widoczne z kilku komputerów ma w nagłówku grupy
+także nazwę komputera. Menu filtrów wybiera stan (Open, Drafts, Merged,
+Closed, All), opcję **Linked to a thread** i, przy więcej niż jednym
+projekcie, jeden projekt. Wyszukiwanie czeka 250 ms po ostatnim znaku.
+**Linked to a thread** filtruje już wczytane wiersze bez nowego odczytu.
+Lista wczytuje kolejne strony przyciskiem **Load more**. Po powrocie do okna
+odświeża się, gdy ostatni odczyt jest starszy niż 30 s.
+
+Wiersz pokazuje ikonę stanu, tytuł, numer, autora, wiek i liczbę powiązanych
+wątków. Trzecia linia podaje słowami stan inny niż otwarty, stan checków
+(np. **Checks failed**), decyzję review i **GitHub** dla pozycji z konektora
+MCP. Dzięki temu na ekranie dotykowym stan jest czytelny bez najechania.
+Kliknięcie rozwiązuje pozycję. Natywny PR otwiera się na stronie
+`/pull-requests/[id]`, a pozycja z MCP w nowej karcie GitHuba. Kolejne
+kliknięcie anuluje poprzednie rozwiązywanie. Wynik po zmianie strony niczego
+nie otwiera. Web otwiera kartę bez dostępu do Canopy i bez nagłówka Referer.
+Gdy przeglądarka ją zablokuje, komunikat ma przycisk **Open on GitHub**.
+Desktop przekazuje adres do przeglądarki systemowej.
+
+Ostrzeżenia nad listą opisują repozytoria jeszcze odczytywane, źródła
+częściowe, brak konta lub instalacji, limit API z czasem ponowienia oraz
+komputery offline lub wymagające aktualizacji. Najpierw są te, które wymagają
+działania. Dwa pierwsze są zawsze widoczne, a reszta zwija się w jeden wiersz
+pod nimi. Brak dostępu na połączonym komputerze wskazuje ten komputer. Pusta
+lista nie mówi o braku PR-ów, dopóki któreś repozytorium jest jeszcze czytane.
+Zmiana gatewaya lub ponowne parowanie czyści listę, kursor, filtry
+i zapamiętane wiersze oraz anuluje trwające odczyty.
+
+Na szerokim ekranie główny obszar bez wybranego PR-u pokazuje pusty stan:
+prośbę o połączenie GitHuba, brak projektów z repozytorium lub
+**Choose a pull request**. Na wąskim ekranie lista i filtry są treścią strony.
+Strona PR-u ma pasek z okruszkami i akcjami **Open thread** dla powiązanych
+wątków oraz **Review in thread**. Wiersz strony bierze się najpierw z bieżącej
+listy, z tego samego komputera i repozytorium (identyfikator GitHub
+repozytorium). PR spoza listy lub jej filtrów strona odczytuje osobno
+(zapytanie `repo#numer`, do czterech stron), by poznać jego workspace’y
+i powiązane wątki. Zakończony odczyt bez dopasowania jest odpowiedzią: strona
+nie wraca wtedy do starszego wiersza. Wynik bez wszystkich stron lub źródeł
+jest oznaczony jako niepełny, a nie jako brak workspace’ów. **Review in thread** czeka, aż
+znany jest workspace repozytorium na komputerze PR-u. Otwiera wtedy nowy
+wątek w tym workspace’ie z wiadomością `Review `. PR z lokalnego gatewaya
+z wybranym kontem dostaje wzmiankę. PR z połączonego komputera albo bez konta
+dostaje edytowalny adres PR-u. Po utworzeniu wątku web linkuje do niego PR.
+[Nowy wątek z PR-u](threads.md#nowy-wątek-z-pull-requestu)
+
+Przy wyłączonym module Threads lista i strona PR-u działają. Akcje wątków są
+wyłączone z podpowiedzią. Strona nie otwiera strumienia `WatchPullRequest`
+i ukrywa komentarze, review, akcje CI i komentarze do linii diffu. Stan
+merge, kolejka i przyczyny blokady zostają widoczne, a przyciski zmian są
+nieaktywne. Gateway odrzuca je wtedy jako
+pracę modułu Threads. Komunikat nad treścią wyjaśnia powód. Stary adres
+`/pull-requests/[id]?thread=…` otwiera wtedy samodzielny PR zamiast panelu
+wątku. Starszy gateway bez `ListProjectPullRequests`
+i `ResolveProjectPullRequest` pokazuje prośbę o aktualizację zamiast listy.
+Bezpośrednie linki `/pull-requests/[id]` nadal działają.
 
 Lista powiązań w podsumowaniu pokazuje domyślnie 4 PR-y i łączny licznik. Rozwinięcie
 używa animacji `grid-template-rows` na tokenach ruchu, wyłączonej przy reduced motion.

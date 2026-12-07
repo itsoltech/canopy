@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -44,18 +45,22 @@
       toast("Review requested.");
     } else if (editor.state.detail) toast(editor.state.detail, { tone: "error" });
   }
+
+  const writesOff = useWritesOff();
 </script>
 
-<div class={["shrink-0", className]}>
-  <IconButton
-    icon="arrow-path"
-    size="sm"
-    label="Re-request review"
-    disabled={!online ||
-      snapshot.stale ||
-      f.busy ||
-      !!f.conflict ||
-      !!(f.receipt && ["uncertain", "in_flight"].includes(f.receipt.state))}
-    onclick={() => void request()}
-  />
-</div>
+{#if !writesOff()}
+  <div class={["shrink-0", className]}>
+    <IconButton
+      icon="arrow-path"
+      size="sm"
+      label="Re-request review"
+      disabled={!online ||
+        snapshot.stale ||
+        f.busy ||
+        !!f.conflict ||
+        !!(f.receipt && ["uncertain", "in_flight"].includes(f.receipt.state))}
+      onclick={() => void request()}
+    />
+  </div>
+{/if}

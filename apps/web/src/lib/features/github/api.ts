@@ -1,7 +1,9 @@
 import { github } from "@canopy/contracts";
 import { toJson, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { requestJson, type JsonBody } from "#lib/shared/http.ts";
+import { objectOf, objectsOf, str, type JsonObject } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
+import type { HomeState, TrackedHome, TrackedPage } from "#lib/features/tracked/tracked-feed.svelte.ts";
 import type { MutationApi } from "@canopy/domain/github-mutations";
 import { importPullRequestDraft } from "@canopy/domain/github-lifecycle";
 
@@ -170,3 +172,70 @@ export const pullRequest = async (pullRequestId: string, refresh = false) =>
 
 export const avatar = async (pullRequestId: string, url: string, accountId: string) =>
   decode(github.PullRequestAvatarSchema, await post("avatar", { pullRequestId, url, accountId }));
+
+/** A pull request of the project list, with the gateway that listed it (`""`: this one). */
+export type ProjectPullRequest = github.ProjectPullRequestRow & { homeId: string };
+
+export type ProjectPullRequestSource = github.ProjectPullRequestSource & { homeId: string };
+
+export type PullRequestState = "open" | "draft" | "merged" | "closed" | "all";
+
+export interface PullRequestQuery {
+  state: PullRequestState;
+  query: string;
+  projectId: string;
+}
+
+const homeStates: readonly HomeState[] = ["ready", "offline", "unsupported", "unavailable"];
+
+function home(value: JsonObject): TrackedHome[] {
+  const state = homeStates.find((candidate) => candidate === value["state"]);
+  const detail = str(value["detail"]);
+
+  return state ? [{ homeId: str(value["homeId"]), label: str(value["label"]), state, ...(detail && { detail }) }] : [];
+}
+
+/** One page of the pull requests of the owner's projects, merged across linked computers. */
+export async function projectPullRequests(
+  filters: PullRequestQuery,
+  cursor: string,
+  signal: AbortSignal,
+): Promise<TrackedPage<ProjectPullRequest, ProjectPullRequestSource>> {
+  const query = new URLSearchParams({ state: filters.state, limit: "30" });
+  const text = filters.query.trim();
+
+  if (filters.projectId) query.set("projectId", filters.projectId);
+
+  if (text) query.set("query", text);
+
+  if (cursor) query.set("cursor", cursor);
+  const body = objectOf(await requestJson("GET", `/api/pull-requests?${query}`, undefined, 40_000, signal));
+
+  return {
+    items: objectsOf(body["items"]).map((item) => ({
+      ...decode(github.ProjectPullRequestRowSchema, item),
+      homeId: str(item["homeId"]),
+    })),
+    sources: objectsOf(body["sources"]).map((source) => ({
+      ...decode(github.ProjectPullRequestSourceSchema, source),
+      homeId: str(source["homeId"]),
+    })),
+    homes: objectsOf(body["homes"]).flatMap(home),
+    nextCursor: str(body["nextCursor"]),
+  };
+}
+
+/** Where a listed pull request opens: its Canopy record, or its GitHub page for a connector-only row. */
+export async function resolveProjectPullRequest(row: ProjectPullRequest, signal?: AbortSignal) {
+  const { homeId, repositoryName, repositoryKey, number, sourceId } = row;
+
+  const body = await requestJson(
+    "POST",
+    "/api/pull-requests/resolve",
+    { homeId, repositoryName, repositoryKey, number, sourceId },
+    40_000,
+    signal,
+  );
+
+  return decode(github.ResolveProjectPullRequestResponseSchema, body).destination;
+}

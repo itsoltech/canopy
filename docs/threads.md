@@ -2,6 +2,11 @@
 
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
+Status gałęzi rozwojowej (2026-12-07). **Review in thread** na stronie
+pull requestu w webie i Desktopie otwiera nowy wątek z gotową wiadomością
+i po jego utworzeniu linkuje do niego PR.
+[Nowy wątek z pull requestu](#nowy-wątek-z-pull-requestu)
+
 Status gałęzi rozwojowej (2026-12-05). Nagłówek otwartego aktywnego wątku
 w webie i Desktopie ma bezpośrednią akcję **Archive**. W wąskim widoku ma
 postać przycisku ikonowego. Akcja respektuje ustawienie potwierdzenia
@@ -324,6 +329,40 @@ Przy istniejącym szkicu i przy braku wyniku ekran pokazuje zwykły nagłówek. 
 z krótkim rozmyciem i zanikiem w obszarze o stałej wysokości. Przy ograniczonym ruchu
 zmiana następuje od razu.
 [Zakres odczytu](connectors.md#źródła-sugestii-nowego-wątku).
+
+## Nowy wątek z pull requestu
+
+**Review in thread** zapisuje jednorazowy zasiew (`newThreadSeed`) i
+otwiera `/threads/new` z projektem i workspace’em repozytorium na komputerze
+PR-u. Przy kilku workspace’ach akcja jest menu miejsc. Strona nowego wątku
+pobiera zasiew, gdy kompozytor i szkice są gotowe. PR z lokalnego gatewaya
+z wybranym kontem trafia do wiadomości jako `Review ` i wzmianka
+(`useIssueSuggestion(issue, lead)`, domyślnie `Work on `), bo gateway
+sprawdza dostęp do wzmianki tym kontem. PR z połączonego komputera albo bez
+konta dostaje edytowalny tekst `Review <adres PR-u>` (`useSeedText`). Gdy
+kompozytor ma już tekst lub wzmianki, prefiks jest pomijany.
+
+Zamiar linkowania (adres PR-u i workspace’y jego repozytorium) trafia do
+`sessionStorage` w zakresie szkiców i zostaje przy szkicu nowego wątku także
+po opuszczeniu strony. Tuż przed wysłaniem formularza (`onsending`, po
+przygotowaniu załączników, przed `POST /api/thread-creations`) web sprawdza,
+czy szkic nadal zawiera wzmiankę lub adres dokładnie tego PR-u (repozytorium
+i numer, bez dopasowania fragmentu, np. `#12` w `#123`) i czy wybrany workspace należy
+do tego repozytorium na komputerze PR-u. Jeśli nie, zamiar znika. W przeciwnym
+razie zostaje zapisany pod `clientRequestId` zgłoszenia, a szkic zachowuje
+swój zamiar do czasu utworzenia wątku. Odmowa BFF albo nieudane tworzenie
+usuwa tylko zamiar zgłoszenia, więc ponowne wysłanie szkicu nadal linkuje PR.
+Po gotowości szkiców danego zakresu gatewaya web wznawia zapisane zamiary na
+każdej stronie, także po przeładowaniu `/threads/[id]`. Gdy zgłoszenie poda
+identyfikator wątku, web zapisuje go przy zamiarze i wywołuje
+`LinkThreadPullRequest`. Zamiar znika dopiero po zakończeniu linkowania.
+Każdy krok linkowania sprawdza, czy zakres gatewaya jest nadal ten, w którym
+zamiar zapisano. Po zmianie zakresu linkowanie czeka na powrót tamtego
+gatewaya, a zamiar zostaje pod jego kluczem. Link już widoczny w wątku jest
+pomijany. Konflikt rewizji (409) daje jedną ponowną próbę. Błąd linkowania nie
+cofa wątku: komunikat **Couldn't link the pull request** wskazuje panel Pull
+requests wątku. Zapisane zamiary wygasają po dobie. Przy wyłączonym module
+Threads akcja jest nieaktywna.
 
 ## No project — rozmowy na maszynie
 

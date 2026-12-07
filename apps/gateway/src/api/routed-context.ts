@@ -50,6 +50,8 @@ export const READS = new Set([
   "GetGitHubAgentAccess",
   "ListThreadPullRequests",
   "ListRepositoryPullRequests",
+  "ListProjectPullRequests",
+  "ResolveProjectPullRequest",
   "GetPullRequest",
   "GetPullRequestAvatar",
   "GetPullRequestImage",

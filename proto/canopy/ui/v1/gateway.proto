@@ -67,6 +67,8 @@ service GatewayService {
   rpc SetGitHubRepositoryAccount(SetGitHubRepositoryAccountRequest) returns (GitHubRepositoryAccountResponse);
   rpc ListThreadPullRequests(ThreadPullRequestsRequest) returns (ThreadPullRequestsResponse);
   rpc ListRepositoryPullRequests(RepositoryPullRequestsRequest) returns (RepositoryPullRequestsResponse);
+  rpc ListProjectPullRequests(ListProjectPullRequestsRequest) returns (ListProjectPullRequestsResponse);
+  rpc ResolveProjectPullRequest(ResolveProjectPullRequestRequest) returns (ResolveProjectPullRequestResponse);
   rpc LinkThreadPullRequest(LinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
   rpc UnlinkThreadPullRequest(UnlinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
   rpc GetPullRequest(PullRequestRequest) returns (PullRequestSnapshot);
