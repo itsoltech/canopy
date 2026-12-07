@@ -6,6 +6,11 @@ agentów działa w osobnym widoku **Skills** (`/skills`, skrót Mod+7) z zakład
 `/settings/agent-environment` przekierowuje na `/skills` z zachowaniem zapytania
 i kotwicy. Na iOS i Androidzie sekcja pozostaje w **Settings → Agent environment**.
 
+Aktualizacja (2026-12-07, kod źródłowy). Web i Desktop pokazują widok **Skills**
+i jego zakładki od razu po przejściu, a bibliotekę pobierają w tle. Jeśli karta ma
+już dane, pozostają widoczne podczas odświeżania. Po błędzie odczyt można ponowić
+w widoku.
+
 Aktualizacja (2026-12-05, kod źródłowy). Nowy import wspólnych skilli z
 `~/.agents/skills` obejmuje sesje Canopy z Antigravity. Po synchronizacji
 na danym komputerze skill jest dostępny w pickerze `$` tej instancji.

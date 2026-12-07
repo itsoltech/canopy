@@ -3534,8 +3534,9 @@ pełny zestaw projektów, łącznie z dostępnymi katalogami scratch.
 `linked_read_completed` → jego RPC. `worker` unieważnia bibliotekę środowiska tylko, gdy zmienia się
 obecność, wersja lub stosowana konfiguracja; broadcast powtarzający niezmienione workery nic nie czyta.
 Web trzyma jeden `QueryCache` na kartę (`lib/shared/queries.svelte.ts`): rekordy workerów
-i środowisko agentów są współdzielone przez strony i pickery, a load trasy korzysta z bieżącej
-wartości (`loadShared`). `OverviewState.resyncs` rośnie przy pierwszym snapshotcie
+i środowisko agentów są współdzielone przez strony i pickery. **Skills** subskrybuje
+`GetAgentEnvironment` przy renderowaniu, więc odczyt nie blokuje nawigacji do zakładek.
+`OverviewState.resyncs` rośnie przy pierwszym snapshotcie
 i rzeczywistej przerwie połączenia renderera lub BFF; zmiana zestawu headów tego
 nie zwiększa. Zakończony odczyt partnera odświeża overview, ale nie ustawienia ani modele.
 

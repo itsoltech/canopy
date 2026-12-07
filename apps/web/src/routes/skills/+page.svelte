@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import ModulePage from "#lib/features/navigation/ModulePage.svelte";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
   import { provideModuleRoute } from "#lib/features/settings/module-route.svelte.ts";
@@ -16,14 +15,13 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
-  import type { PageProps } from "./$types";
+  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import { workerRecords } from "#lib/features/workers/worker-records.svelte.ts";
   import RemoteEnvironment from "#lib/features/agent-environment/RemoteEnvironment.svelte";
   import { librarySummary } from "@canopy/domain/environment-library";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import type { EnvironmentSkillStatus } from "@canopy/contracts";
 
-  let { data }: PageProps = $props();
   let topics: ReturnType<typeof SettingsTopics> | undefined;
   let localImport: ReturnType<typeof LocalSkillImport> | undefined;
   const overview = useOverview();
@@ -31,14 +29,12 @@
 
   provideModuleRoute({ scope: "/skills" });
 
-  const state = new EnvironmentState(
-    untrack(() => data.environment),
-    undefined,
-    () => records.records,
-  );
+  const state = new EnvironmentState(() => records.records);
+  const library = $derived(state.library.snapshot);
 
   const summary = $derived(librarySummary(state.snapshot, state.workers));
-  const selectedWorker = $derived(records.workers.find((w) => w.id === state.workerId) ?? records.workers[0]);
+  const workerId = $derived(state.workerId || library.data?.workers[0]?.workerId);
+  const selectedWorker = $derived(records.workers.find((w) => w.id === workerId) ?? records.workers[0]);
 
   const worker = $derived(state.snapshot.workers.find((w) => w.workerId === selectedWorker?.id));
 
@@ -60,21 +56,42 @@
       description="Linked computers share this library. Assign items to computers or tags to install them."
     />
     <EnvironmentNotices onchange={() => void state.refresh()} />
-    {#if state.error}<Alert tone="error">{state.error}</Alert>{/if}
+    {#if state.error && state.error !== library.error}<Alert tone="error">{state.error}</Alert>{/if}
     {#if state.notice}<Alert>{state.notice}</Alert>{/if}
+    {#if library.error}
+      <Alert
+        tone={library.loaded ? "warning" : "error"}
+        title={library.loaded ? "Couldn't refresh the library" : "Couldn't load the library"}
+      >
+        {#if library.loaded}<p>Showing the last loaded library.</p>{/if}
+        <Disclosure>
+          {#snippet summary()}Show details{/snippet}
+          <p class="wrap-anywhere">{library.error}</p>
+        </Disclosure>
+        {#snippet actions()}
+          <Button size="sm" icon="arrow-path" loading={library.loading} onclick={() => void state.refresh()}
+            >Retry</Button
+          >
+        {/snippet}
+      </Alert>
+    {/if}
     <SettingsTopics
       bind:this={topics}
       label="Skills sections"
       topics={[
-        { id: "skills", label: "Skills", content: skills },
-        { id: "instructions", label: "Instructions", content: instructions },
-        { id: "plugins", label: "Plugins", content: plugins },
-        { id: "computers", label: "Computers", content: computers },
+        { id: "skills", label: "Skills", content: library.loaded ? skills : pending },
+        { id: "instructions", label: "Instructions", content: library.loaded ? instructions : pending },
+        { id: "plugins", label: "Plugins", content: library.loaded ? plugins : pending },
+        { id: "computers", label: "Computers", content: library.loaded ? computers : pending },
       ]}
     />
   </div>
   <LocalSkillImport bind:this={localImport} environment={state} onsaved={() => topics?.selectTopic("skills")} />
 </ModulePage>
+
+{#snippet pending()}
+  {#if !library.error}<p role="status" class="text-base/6 text-muted sm:text-sm/6">Loading library…</p>{/if}
+{/snippet}
 
 {#snippet status(value: string)}
   <p role="status" class="text-sm/5 text-zinc-500 tabular-nums dark:text-zinc-400">{value}</p>
