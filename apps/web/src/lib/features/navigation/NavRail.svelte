@@ -1,6 +1,8 @@
 <script lang="ts">
   import "./nav-rail.css";
   import { NAV_RAIL_WIDTH } from "@canopy/domain";
+  import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
+  import { sidebarIdentity } from "@canopy/ui/sidebar-art";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -38,6 +40,7 @@
 
   const overview = useOverview();
   const settings = useSettings();
+  const channelGradient = sidebarIdentity[releaseChannel(CANOPY_VERSION)].gradient;
 
   // Unread bot messages and running executions mark the Bots item.
   $effect(() => (settings.loaded && settings.moduleEnabled("bots") ? botList.use() : undefined));
@@ -68,7 +71,9 @@
     !drawer && "border-r border-divider bg-panel",
     labelled && "w-full",
   ]}
+  data-drawer={drawer || undefined}
   style:width={labelled ? undefined : `${NAV_RAIL_WIDTH}px`}
+  style:--rail-channel-gradient={channelGradient ?? "none"}
 >
   <div class="h-12 shrink-0" data-window-drag></div>
   <div

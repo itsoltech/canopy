@@ -1,5 +1,11 @@
 # Canopy Desktop
 
+Status (2026-12-07, kod źródłowy). Na macOS (poza pełnym ekranem) górny pas
+szyny nawigacji pod światłami okna nie rysuje prawego obramowania i dzieli tło
+(oraz gradient kanału wydania) z sąsiednim nagłówkiem; pionowa linia szyny zaczyna
+się dopiero pod `--window-titlebar-height`, dzięki czemu żaden podział nie przecina
+przycisków okna. [Pasek okna](#kolory-okna-i-paski-tytułu)
+
 Status (2026-12-06, kod źródłowy). Most nawigacji Desktop przyjmuje dodatkowe
 adresy Projects, Connectors, Pull requests i Issues. [Walidacja tras](#granice-i-zgodność)
 
@@ -1453,11 +1459,15 @@ traci kliknięcia. Zasady:
 - **Jeden pasek tytułu na stan okna**, oznaczony `data-window-drag`; przeciąga tylko
   jego własny prostokąt. Drzewo zajmuje osobną warstwę tła od góry sidebara do końca wyszukiwarki.
   - Szyna nawigacji (48 px, od `lg`) ma u góry pas `data-window-drag` wysokości 48 px
-    pod światłami. Elementy na prawo od szyny odejmują jej szerokość od wcięcia:
-    `max(0, inset − szerokość szyny) + 8 px`.
+    (`--window-titlebar-height`) pod światłami. Na macOS (poza pełnym ekranem) ten pas
+    nie rysuje prawej krawędzi i przyjmuje tło sąsiedniego nagłówka (przy widocznym
+    sidebarze — `bg-panel` z tym samym gradientem kanału wydania co `SidebarBackdrop`;
+    przy ukrytym sidebarze — `bg-chrome` dla nagłówka z kartami przestrzeni roboczej
+    albo `bg-canvas`, a właściwa szyna zaczyna się poniżej `--window-titlebar-height`),
+    więc pionowy podział nie przecina świateł okna przy żadnym zoomie. Elementy na prawo
+    od szyny odejmują jej szerokość od wcięcia: `max(0, inset − szerokość szyny) + 8 px`.
   - Sidebar widoczny: nagłówek sidebara zawiera ikonę i nazwę Canopy z wcięciem jak wyżej.
-  - Sidebar zwinięty, widok bez sidebara (Connectors, Issues, Pull requests, Projects)
-    lub okno węższe niż `lg`: górny pasek strony
+  - Sidebar zwinięty, widok bez sidebara (Connectors) lub okno węższe niż `lg`: górny pasek strony
     (`data-window-titlebar`: `TopBar`, `ConversationHeader`) staje się paskiem tytułu
     i dostaje to samo wcięcie (poniżej `lg` szyny nie ma, więc całe). Stan niesie
     `data-sidebar` na shellu; wcięcie animuje się razem z kolumną (`motion.css`).

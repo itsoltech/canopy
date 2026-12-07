@@ -51,6 +51,13 @@
     "relative grid size-9 shrink-0 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-8 dark:hover:bg-white/5 desktop:cursor-default";
 </script>
 
+<ConnectionStatus
+  hasSnapshot={overview.resyncs > 0}
+  recovery={overview.recovery}
+  connection={overview.connection}
+  quietWhenLive={capabilities?.ownGateway ?? false}
+  {placement}
+/>
 <div class={slot}><SidebarUsage panel={footer.providerUsage} compact {placement} /></div>
 <div class={slot}>
   {#if overview.resyncs > 0 && workerCount !== 1}
@@ -119,10 +126,3 @@
   {#if habitCount}<span class="pointer-events-none absolute top-1 right-1 flex"><StatusDot tone="amber" /></span>{/if}
   <TouchTarget />
 </a>
-<ConnectionStatus
-  hasSnapshot={overview.resyncs > 0}
-  recovery={overview.recovery}
-  connection={overview.connection}
-  quietWhenLive={capabilities?.ownGateway ?? false}
-  {placement}
-/>
