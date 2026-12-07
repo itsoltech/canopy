@@ -685,6 +685,8 @@ przycisku przejścia. Stuknięcie lub Enter na skrócie otwiera pełny widok.
 Na skrócie **Provider limits** strzałka w dół otwiera podgląd z klawiatury,
 a przytrzymanie otwiera go na ekranie dotykowym. Paski w podglądzie mają statyczne
 etykiety dostępności z numerem konta, okresem i pozostałym limitem.
+W układzie **Provider rings** te same akcje otwierają podgląd jednego dostawcy,
+a kliknięcie lub Enter prowadzi bezpośrednio do Settings → Providers → Limits.
 Host modalu pozostaje w AppShell niezależnie od szerokości sidebara;
 otwarcie na telefonie zamyka nawigację. Starszy gateway bez `GetUsageStats`
 nie pokazuje ikony Usage.

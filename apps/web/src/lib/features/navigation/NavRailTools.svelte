@@ -20,8 +20,7 @@
   import { footerPopovers } from "./footer-popovers.svelte.ts";
 
   /**
-   * The rail's tools, pushed to its bottom. Provider limits and Workers come and go with live state, so their slots
-   * keep their size while empty: no other tool moves when they appear, also when the rail scrolls in a short window.
+   * The rail's tools, pushed to its bottom. Workers and grouped provider limits reserve a slot while empty.
    * Summary panels open at `placement`: to the right of the rail, their bottom edge at the trigger.
    */
   let {
@@ -58,7 +57,7 @@
   quietWhenLive={capabilities?.ownGateway ?? false}
   {placement}
 />
-<div class={slot}><SidebarUsage panel={footer.providerUsage} compact {placement} /></div>
+<SidebarUsage panel={footer.providerUsage} panelForProvider={footer.providerPanel} {placement} />
 <div class={slot}>
   {#if overview.resyncs > 0 && workerCount !== 1}
     <SidebarFooterPopover panel={footer.workers} label="Workers" {placement}>

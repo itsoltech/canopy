@@ -8,8 +8,8 @@ Status (2026-12-06, kod źródłowy). W webie i Desktopie nawigację prowadzi
 szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
 Connectors, Issues, Pull requests, Projects, Mod+1…6), u dołu skróty narzędzi:
 limity dostawców, Workers, Updates, Activity, Usage, Settings i stan połączenia.
-Limity dostawców i Workers zależą od bieżącego stanu, więc ich miejsca mają stałą
-wysokość także wtedy, gdy skrót jest ukryty; pozostałe skróty się nie przesuwają.
+Grupowy skrót limitów i Workers rezerwują miejsce także wtedy, gdy są ukryte.
+W układzie **Provider rings** każdy widoczny pierścień zajmuje osobne miejsce.
 Workers jest samą ikoną z bursztynową kropką, gdy część workerów jest offline;
 liczby są w nazwie skrótu i podpowiedzi. Popovery skrótów otwierają się w prawo,
 dolną krawędzią przy skrócie. W niskim oknie cała szyna przewija się bez

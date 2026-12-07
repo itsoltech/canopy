@@ -144,14 +144,12 @@
       </div>
     </div>
     <div class="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-      <label for={selectId} class="shrink-0 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
-        >Indicator bar</label
-      >
+      <label for={selectId} class="shrink-0 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">Indicator</label>
       <div class="w-52 max-w-full min-w-0">
         <Select
           id={selectId}
           name={`provider-limit-indicator-${group.provider}`}
-          aria-label={`${group.name} indicator bar`}
+          aria-label={`${group.name} indicator`}
           value={indicatorValue}
           options={indicatorOptions}
           {disabled}
@@ -173,7 +171,7 @@
           >
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span class="text-base/6 font-medium text-zinc-950 sm:text-sm/5 dark:text-white">{entry.name}</span>
-              {#if entry.isIndicatorTarget}<Badge compact>Indicator bar</Badge>{/if}
+              {#if entry.isIndicatorTarget}<Badge compact>Drives indicator</Badge>{/if}
             </div>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm/5 tabular-nums sm:text-xs/5">
               {#if entry.reported && entry.percentLeft !== undefined}
