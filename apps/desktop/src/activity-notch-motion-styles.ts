@@ -170,19 +170,38 @@ export const activityNotchMotionStyles = `
     background: color-mix(in srgb, var(--indicator) 16%, transparent);
     content: "";
   }
+  .status-text {
+    position: relative;
+    display: inline-grid;
+    overflow: hidden;
+  }
+  .status-sweep {
+    display: none;
+  }
   @media (prefers-reduced-motion: no-preference) {
     /* Hidden rows still exist between opens. Only animate their labels when the panel is visible. */
-    .panel[data-visible] .status.active[data-state="working"] {
-      background: linear-gradient(90deg,
-        var(--indicator) ${motion.shimmer.start * 100}%,
-        color-mix(in srgb, var(--indicator) 35%, var(--ink)) ${motion.shimmer.peak * 100}%,
-        var(--indicator) ${motion.shimmer.end * 100}%) 0 0 / ${motion.shimmer.backgroundSize * 100}% 100%;
-      background-clip: text;
-      color: transparent;
+    .panel[data-visible] .status.active[data-state="working"] .status-sweep {
+      position: absolute;
+      inset-block: 0;
+      left: -20%;
+      display: block;
+      width: 40%;
+      pointer-events: none;
+      mask-image: linear-gradient(90deg, transparent, #000, transparent);
       animation: shimmer ${motion.shimmer.duration}ms linear infinite;
     }
+    .panel[data-visible] .status.active[data-state="working"] .status-ink {
+      position: relative;
+      left: 50%;
+      display: block;
+      width: 250%;
+      color: color-mix(in srgb, var(--indicator) 35%, var(--ink));
+      white-space: nowrap;
+      animation: shimmer-ink ${motion.shimmer.duration}ms linear infinite;
+    }
   }
-  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  @keyframes shimmer { to { transform: translateX(500%); } }
+  @keyframes shimmer-ink { to { transform: translateX(-200%); } }
   @media (prefers-reduced-motion: reduce) {
     .wing, .notch:not([data-active]) .wing, .panel, .panel[data-visible], .row,
     .panel[data-visible] .row {

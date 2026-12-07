@@ -1,5 +1,7 @@
 # Canopy Desktop
 
+Status (2026-12-07, kod źródłowy). W **Activity notch** obracany łuk pierścienia pracy oraz refleks etykiety „Working” używają osobnych, kompozytowanych warstw HTML, bez przeliczania layoutu i stylów w głównym wątku przy każdej klatce. [Activity notch](#activity-notch)
+
 Status (2026-12-07, kod źródłowy). Na macOS (poza pełnym ekranem) górny pas
 szyny nawigacji pod światłami okna nie rysuje prawego obramowania i dzieli tło
 (oraz gradient kanału wydania) z sąsiednim nagłówkiem; pionowa linia szyny zaczyna
@@ -605,11 +607,12 @@ zajmują jego boczne skrzydła.
 Ikona oznacza stan o najwyższym priorytecie, a liczba obejmuje wszystkie
 widoczne w nakładce pozycje. Prośby o zgodę lub odpowiedź oznacza podniesiona
 dłoń, a trwającą pracę pierścień, który przy zwiniętej i rozwiniętej nakładce
-płynnie wykonuje jeden obrót na sekundę. Ukończoną pracę
+płynnie obraca osobny łuk raz na sekundę na kompozytorze (bez przerysowywania
+SVG na głównym wątku). Ukończoną pracę
 oznacza zielone koło z czarnym znacznikiem. Ikona ma kolor stanu, a liczba kolor
 tekstu. Etykieta stanu w wierszu jest pigułką w kolorze
 tego stanu. W rozwiniętej nakładce przy trwającej pracy przesuwa się po niej
-powolny refleks światła, jak w etykietach na żywo w aplikacji. Najechanie
+powolny, kompozytowany refleks światła, jak w etykietach na żywo w aplikacji. Najechanie
 kursorem lub kliknięcie rozwija obrys bez odbicia poza docelowy rozmiar okna,
 a jego dolne rogi zaokrąglają się mocniej. Wiersze wysuwają się spod nagłówka
 z rozmyciem, jeden po drugim, gdy

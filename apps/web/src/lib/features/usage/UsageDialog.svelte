@@ -172,7 +172,7 @@
       <IconButton
         icon="arrow-path"
         label="Refresh usage"
-        iconClass={loading && report ? "motion-safe:animate-spin" : undefined}
+        spin={loading && Boolean(report)}
         aria-busy={loading}
         disabled={loading}
         onclick={() => refreshUsage?.()}

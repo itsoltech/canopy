@@ -14,6 +14,7 @@
   import Alert from "#lib/shared/ui/Alert.svelte";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import { runningAnimation } from "#lib/shared/activity.ts";
 
   /** Shared branch selection and explicit consent to move local changes to another branch. */
   let {
@@ -183,7 +184,12 @@
           }}
           class="w-full max-w-full"
         >
-          <Icon name={busy ? "arrow-path" : "git-fork"} class={["shrink-0", busy && "motion-safe:animate-spin"]} />
+          <span
+            class={["inline-flex shrink-0", busy && "motion-safe:animate-spin"]}
+            {@attach busy ? runningAnimation : undefined}
+          >
+            <Icon name={busy ? "arrow-path" : "git-fork"} />
+          </span>
           <RefLabel value={label} hint={!hint && !blocked} />
         </PillButton>
       {:else}
@@ -205,10 +211,12 @@
           <span class="flex min-h-9 w-full min-w-0 items-center gap-2 px-2 text-base/5 sm:min-h-8 sm:text-sm/5">
             <Icon name="git-fork" class="shrink-0" />
             <MiddleTruncatedText text={label} hint={false} class="flex-1 font-mono" />
-            <Icon
-              name={busy ? "arrow-path" : "chevron-down"}
-              class={["shrink-0", busy && "motion-safe:animate-spin"]}
-            />
+            <span
+              class={["inline-flex shrink-0", busy && "motion-safe:animate-spin"]}
+              {@attach busy ? runningAnimation : undefined}
+            >
+              <Icon name={busy ? "arrow-path" : "chevron-down"} />
+            </span>
           </span>
         </button>
       {/if}

@@ -137,7 +137,7 @@ async function assertActivityLoops(overlay: BrowserWindow, expected: string[]) {
     running: document.getAnimations()
       .filter((animation) => animation.playState === "running" && animation.effect.getTiming().iterations === Infinity)
       .map(({ animationName, effect }) => animationName === "spin"
-        ? "spin " + getComputedStyle(effect.target).animationTimingFunction
+        ? "spin " + effect.target.tagName.toLowerCase() + " " + getComputedStyle(effect.target).animationTimingFunction
         : animationName)
       .sort(),
   })`);
@@ -236,7 +236,7 @@ async function mascotBodyColor(overlay: BrowserWindow, expectedImage: string): P
 async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, workingRow: ActivityNotchRow) {
   enter("rendering a project logo and preserving other statuses");
   await toggleOverlay(overlay);
-  await assertActivityLoops(overlay, ["shimmer", "spin linear"]);
+  await assertActivityLoops(overlay, ["shimmer", "shimmer-ink", "spin span linear"]);
 
   const invalidColor = {
     path: "/threads/synthetic-malformed-mark",
@@ -349,7 +349,7 @@ async function openOverlay(origin: string, source: BrowserWindow, settings: Brow
   const workingRow = { id: row.id, label: working.title, state: "working" } as const;
   assert.deepEqual(first.rows, [workingRow]);
   assert.deepEqual(await waitForRows(overlay, ["Open Restore focus, Working"]), [noMark]);
-  await assertActivityLoops(overlay, ["spin linear"]);
+  await assertActivityLoops(overlay, ["spin span linear"]);
 
   await settings.loadURL(`${origin}/settings`);
   const overlayBackground = overlay.getBackgroundColor();

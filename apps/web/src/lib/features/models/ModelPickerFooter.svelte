@@ -57,7 +57,7 @@
         size="sm"
         label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
         disabled={refreshing}
-        iconClass={refreshing ? "motion-safe:animate-spin" : undefined}
+        spin={refreshing}
         onclick={onrefresh}
       />
     {/if}

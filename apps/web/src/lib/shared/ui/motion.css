@@ -1023,7 +1023,7 @@ html[data-canopy-platform="win32"] {
 }
 @keyframes t-task-spin {
   to {
-    rotate: 360deg;
+    transform: rotate(360deg);
   }
 }
 .t-task-fill {

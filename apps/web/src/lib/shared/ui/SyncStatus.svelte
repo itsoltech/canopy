@@ -63,6 +63,7 @@
     opacity: 1;
   }
   .sync-rotation {
+    display: inline-flex;
     animation: sync-rotate calc(var(--duration-very-slow) * 4) var(--ease-linear) infinite;
     animation-play-state: paused;
   }
@@ -71,7 +72,7 @@
   }
   @keyframes sync-rotate {
     to {
-      rotate: 360deg;
+      transform: rotate(360deg);
     }
   }
   :global(:where(html:not([data-motion="full"]))) {

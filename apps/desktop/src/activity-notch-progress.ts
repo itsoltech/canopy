@@ -10,7 +10,7 @@ const { center, radius: ring, strokeWidth, trackOpacity, path } = threadSpinner;
  * itself while the disc is still arriving, and the badge hops and pops through a short cross-blur.
  * Going back to work reverses every layer on one shorter clock.
  */
-export const activityNotchProgressGlyph = `<span class="progress-blur"><svg class="progress" viewBox="${threadSpinner.viewBox}" data-phase="spinning" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="progress-ring" cx="${center}" cy="${center}" r="${ring}" stroke="currentColor" stroke-width="${strokeWidth}" opacity="${trackOpacity}"/><path class="progress-arc" d="${path}" stroke="currentColor" stroke-width="${strokeWidth}"/><circle class="progress-fill" cx="${center}" cy="${center}" r="7.5"/><path class="progress-check" d="M5.1 8.3l2 2l3.8-4.2" pathLength="1" stroke-width="1.75"/></svg></span>`;
+export const activityNotchProgressGlyph = `<span class="progress-blur"><span class="progress" data-phase="spinning"><svg class="progress-layer" viewBox="${threadSpinner.viewBox}" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="progress-ring" cx="${center}" cy="${center}" r="${ring}" stroke="currentColor" stroke-width="${strokeWidth}" opacity="${trackOpacity}"/></svg><span class="progress-arc"><svg viewBox="${threadSpinner.viewBox}" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${path}" stroke="currentColor" stroke-width="${strokeWidth}"/></svg></span><svg class="progress-layer" viewBox="${threadSpinner.viewBox}" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="progress-fill" cx="${center}" cy="${center}" r="7.5"/><path class="progress-check" d="M5.1 8.3l2 2l3.8-4.2" pathLength="1" stroke-width="1.75"/></svg></span></span>`;
 
 export const activityNotchProgressStyles = `
   :root {
@@ -43,9 +43,22 @@ export const activityNotchProgressStyles = `
     transition: filter calc(var(--progress-fill-dur) * 0.45) var(--progress-fill-ease);
   }
   .wing .progress {
-    overflow: visible;
+    display: grid;
+    width: 16px;
+    height: 16px;
     scale: 1;
     transition: scale var(--progress-revert-dur) var(--progress-revert-ease);
+  }
+  .progress > * {
+    grid-area: 1 / 1;
+    width: 16px;
+    height: 16px;
+  }
+  .progress svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    overflow: visible;
   }
   .progress[data-phase="done"] {
     scale: var(--progress-pop-scale);
@@ -72,11 +85,10 @@ export const activityNotchProgressStyles = `
     opacity: 0;
     transition: opacity calc(var(--progress-fill-dur) * 0.7) ease;
   }
-  /* Rotate the painted arc on the compositor while the working badge is visible. */
+  /* Rotate an HTML wrapper on the compositor (SVG child transforms fall back to main-thread layout in Chromium). */
   @keyframes spin { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
   .progress-arc {
-    transform-box: view-box;
-    transform-origin: 50% 50%;
+    display: block;
     animation: spin var(--spin-duration) linear infinite paused;
     transition: opacity var(--progress-revert-dur) var(--progress-revert-ease);
   }
