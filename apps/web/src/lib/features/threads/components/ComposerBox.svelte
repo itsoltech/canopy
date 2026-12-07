@@ -44,8 +44,19 @@
     if (atEnd && editor?.root) restoreCaret(editor.root, undefined);
   }
 
-  export function useIssueSuggestion(issue: ui.IssueSearchMatch) {
-    editor?.insertChips([issueMention({ ...issue, description: "" })], undefined, "Work on ");
+  /** Starts the message with `lead` and the issue's mention; text already typed stays and gets the mention alone. */
+  export function useIssueSuggestion(issue: ui.IssueSearchMatch, lead = "Work on ") {
+    const typed = value.trim().length > 0 || mentions.length > 0;
+
+    editor?.insertChips([issueMention({ ...issue, description: "" })], undefined, typed ? "" : lead);
+  }
+
+  /** Editable text a page hands over, such as a pull request URL: after `lead` in an empty box, else at its end. */
+  export function useSeedText(text: string, lead = "") {
+    const typed = value.trim().length > 0 || mentions.length > 0;
+
+    focus(true);
+    document.execCommand("insertText", false, typed ? ` ${text}` : `${lead}${text}`);
   }
 
   /**

@@ -21,6 +21,7 @@ import {
   THREAD_MIRROR,
   THREAD_RANGES,
   GITHUB_PR,
+  PROJECT_PR_LIST_CAPABILITY,
 } from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -56,6 +57,7 @@ const FEATURES = new Set([
   ISSUE_SEARCH,
   AGENT_BUS,
   GITHUB_PR,
+  PROJECT_PR_LIST_CAPABILITY,
 ]);
 
 // Configuration, worker settings and app updates never cross a relay (docs/linked-computers.md, "Udostępnianie per łącze").

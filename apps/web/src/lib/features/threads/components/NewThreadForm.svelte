@@ -31,6 +31,7 @@
     blocked,
     busy = $bindable(),
     onremember,
+    onsending,
     children,
   }: {
     draft: WebComposerDraft;
@@ -50,6 +51,8 @@
     busy: boolean;
     /** The thread was created: its project becomes the one a new thread starts in. */
     onremember: (projectId: string) => void;
+    /** The message is about to go under this creation request; the gateway may still refuse it. */
+    onsending?: ((requestId: string) => void) | undefined;
     children: Snippet;
   } = $props();
 
@@ -70,8 +73,9 @@
     busy = true;
     const remembered = projectId;
     void threadCreations
-      .start(draft, formData, () => {
+      .start(draft, formData, (requestId) => {
         if (remembered) onremember(remembered);
+        onsending?.(requestId);
       })
       .catch(() => {
         busy = false;

@@ -2,6 +2,7 @@ syntax = "proto3";
 package canopy.ui.v1;
 import "google/protobuf/timestamp.proto";
 import "canopy/ui/v1/attachments.proto";
+import "canopy/ui/v1/module_lists.proto";
 
 // All credentials and the OAuth device_code remain encrypted at the home gateway.
 message GitHubAccount {
@@ -667,4 +668,63 @@ message PullRequestImageRequest {
 message PullRequestImage {
   // Bounded raster bytes. Credentials and signed upstream URLs stay in the gateway.
   string data_url = 1;
+}
+
+message ListProjectPullRequestsRequest {
+  string home_id = 1;
+  string project_id = 2;
+  // open (default), draft, closed, merged, or all.
+  string state = 3;
+  string query = 4;
+  uint32 limit = 5;
+  string cursor = 6;
+}
+
+message ProjectPullRequestRow {
+  string repository_name = 1;
+  uint32 number = 2;
+  string url = 3;
+  string title = 4;
+  // open, draft, closed, or merged.
+  string state = 5;
+  string author = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  string checks_state = 8;
+  string review_decision = 9;
+  repeated ModuleWorkspace workspaces = 10;
+  repeated string linked_thread_ids = 11;
+  string source_id = 12;
+  // native or mcp.
+  string access_kind = 13;
+  string repository_key = 14;
+  uint32 linked_thread_count = 15;
+}
+
+message ProjectPullRequestSource {
+  string repository_name = 1;
+  ModuleSourceState status = 2;
+  // native or mcp.
+  string access_kind = 3;
+}
+
+message ListProjectPullRequestsResponse {
+  repeated ProjectPullRequestRow items = 1;
+  repeated ProjectPullRequestSource sources = 2;
+  string next_cursor = 3;
+  string snapshot = 4;
+}
+
+message ResolveProjectPullRequestRequest {
+  string home_id = 1;
+  string repository_name = 2;
+  uint32 number = 3;
+  string source_id = 4;
+  string repository_key = 5;
+}
+
+message ResolveProjectPullRequestResponse {
+  oneof destination {
+    string pull_request_id = 1;
+    string external_url = 2;
+  }
 }

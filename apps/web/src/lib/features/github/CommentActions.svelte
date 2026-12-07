@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import type { github, ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import {
@@ -72,6 +73,8 @@
     if (receipt.state === "succeeded")
       invalidations.publish(kind === "review" ? `${prepared.pullRequestId}:reviews` : prepared.pullRequestId);
   }
+
+  const writesOff = useWritesOff();
 </script>
 
 {#snippet items()}
@@ -84,9 +87,9 @@
   <CitationActions
     {quote}
     url={comment.url}
-    children={own && (comment.viewerCanUpdate || comment.viewerCanDelete) ? items : undefined}
+    children={own && !writesOff() && (comment.viewerCanUpdate || comment.viewerCanDelete) ? items : undefined}
   />
-  {#if editing}<CommentComposer
+  {#if editing && !writesOff()}<CommentComposer
       {snapshot}
       resourceId={comment.id}
       commentKind={kind}

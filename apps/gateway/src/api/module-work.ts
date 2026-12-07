@@ -70,6 +70,7 @@ const threadWork = new Set<string>([
   "deleteThreadFile",
   "openThreadFile",
   "watchPullRequest",
+  // Project PR listing and resolution stay available when this module is suspended.
   "linkThreadPullRequest",
   "preparePullRequestContext",
   "preparePullRequestMutation",

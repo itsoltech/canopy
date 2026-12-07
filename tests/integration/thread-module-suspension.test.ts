@@ -7,6 +7,10 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { AgentBusStore, GatewayStore, GoalStore, SteerStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { Code } from "@connectrpc/connect";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { connectGitHub } from "./support/github-pr.ts";
+import { projectPrFixture, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("Threads module execution", () => {
@@ -316,3 +320,36 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
     }
   });
 });
+
+test("the Threads module can be suspended while the project PR list and standalone resolve stay available", async () => {
+  const fixture = projectPrFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    await connectGitHub(gw, fixture);
+    const placement = await prWorkspace(gw, "/repo/suspended-project");
+    const { user } = await gw.api.getSettings({});
+    await gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled: ["bots"] } });
+    const list = await gw.api.listProjectPullRequests({ projectId: placement.projectId, query: "#3" });
+    expect(list.items.map((row) => row.number)).toEqual([3]);
+    const [row] = list.items;
+
+    const resolved = await gw.api.resolveProjectPullRequest({
+      repositoryName: row!.repositoryName,
+      repositoryKey: row!.repositoryKey,
+      number: row!.number,
+      sourceId: row!.sourceId,
+    });
+
+    expect(resolved.destination.case).toBe("pullRequestId");
+    expect(await prErrorCode(gw.api.linkThreadPullRequest({ threadId: crypto.randomUUID(), url: row!.url }))).toBe(
+      Code.FailedPrecondition,
+    );
+    expect(await prErrorCode(gw.api.createThread({ ...placement, provider: Provider.CODEX }))).toBe(
+      Code.FailedPrecondition,
+    );
+  } finally {
+    await gw.close();
+    await fixture.close();
+  }
+}, 30_000);

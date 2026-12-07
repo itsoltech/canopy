@@ -11,6 +11,7 @@ import { clearHistory } from "./history.ts";
 import { threadCache } from "../threads/thread-cache.ts";
 import { botCache } from "../bots/cache.ts";
 import { queries } from "#lib/shared/queries.svelte.ts";
+import { resetTrackedFeeds } from "../tracked/tracked-feed.svelte.ts";
 
 const sections = {
   "/bots/rooms": ["GetBotRoom", "PostBotRoomMessage"],
@@ -20,6 +21,14 @@ const sections = {
   ...settingsSectionMethods,
   ...Object.fromEntries(rendererDestinations.map(({ href, methods }) => [href, methods])),
 };
+
+/**
+ * Methods a page needs on its own path only, confirmed by a negotiation: the project pull request list. Pages below it
+ * (`/pull-requests/[id]`) keep the requirements of `sections`, so their links work on older gateways.
+ */
+const exactSections = new Map<string, readonly string[]>([
+  ["/pull-requests", ["ListProjectPullRequests", "ResolveProjectPullRequest"]],
+]);
 
 /** Methods a page needs: its own path's, else those of the longest path above it (`/connectors/github` over `/connectors`). */
 function requiredMethods(path: string): readonly string[] {
@@ -46,6 +55,8 @@ export class GatewayCapabilities {
   #pending?: Promise<boolean>;
   message = $state("");
   methods = $state<string[]>();
+  /** A negotiation answered; `methods` stays unset afterwards only for a gateway that lists none. */
+  negotiated = $state(false);
   gatewayRole = $state("");
   linkedComputers = $state(false);
   offerOnboarding = $state<boolean>();
@@ -73,6 +84,19 @@ export class GatewayCapabilities {
     }
 
     return !this.methods || requiredMethods(path).every((method) => this.methods?.includes(method));
+  }
+  /**
+   * Whether the gateway confirmed the methods of a path with its own requirements (`exactSections`): undefined until
+   * the first negotiation, false for a gateway that lists no methods. Other paths answer as `supports`.
+   */
+  confirms(path: string): boolean | undefined {
+    const methods = exactSections.get(path);
+
+    if (!methods) return this.supports(path);
+
+    if (!this.negotiated) return undefined;
+
+    return !!this.methods && methods.every((method) => this.methods?.includes(method));
   }
   /** A single gateway method, for a part of a page; unknown until the first negotiation, then assumed. */
   supportsMethod(method: string) {
@@ -136,6 +160,9 @@ export class GatewayCapabilities {
       this.remoteDesktop = value["remoteDesktop"] === true;
 
       if (isString(value["clientPreferencesScope"])) {
+        // Another gateway or pairing: lists read from the previous one must not show or page on.
+        if (this.clientPreferencesScope && this.clientPreferencesScope !== value["clientPreferencesScope"])
+          resetTrackedFeeds();
         this.clientPreferencesScope = value["clientPreferencesScope"];
 
         if (state === "ready" && this.verified && !this.migration) this.#scopeGeneration = generation;
@@ -148,6 +175,7 @@ export class GatewayCapabilities {
         threadCache.clear();
         botCache.clear();
         clearHistory();
+        resetTrackedFeeds();
       }
 
       this.message = value["message"];
@@ -158,6 +186,7 @@ export class GatewayCapabilities {
 
       if (this.state !== "unavailable") {
         this.methods = value["legacyCapabilities"] === true ? undefined : value["methods"].filter(isString);
+        this.negotiated = true;
         this.gatewayRole = isString(value["gatewayRole"]) ? value["gatewayRole"] : "";
         this.linkedComputers = value["linkedComputers"] === true;
         this.offerOnboarding = value["offerOnboarding"] === true;

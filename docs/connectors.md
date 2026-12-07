@@ -1,5 +1,7 @@
 # Konektory Canopy
 
+Status gałęzi rozwojowej (2026-12-07). Lista pull requestów projektów może odczytywać GitHub MCP z grantem danego projektu i narzędziem oznaczonym jako tylko do odczytu. [Źródła listy pull requestów](github.md#lista-pull-requestów-projektów)
+
 Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
 Widok Connectors dotyczy kont usług, do których łączy się Canopy.
 

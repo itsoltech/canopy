@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -88,6 +89,8 @@
 
     busy = false;
   }
+
+  const writesOff = useWritesOff();
 </script>
 
 <div class={["contents text-xs/4", className]}>
@@ -106,7 +109,7 @@
         name="viewed"
         aria-label={`${label} · ${file.path}`}
         {checked}
-        disabled={busy || !online || stale || snapshot.stale || !file.viewerViewedState || uncertain}
+        disabled={busy || !!writesOff() || !online || stale || snapshot.stale || !file.viewerViewedState || uncertain}
         onchange={(e) => void toggle(e.currentTarget.checked)}
       /></span
     >

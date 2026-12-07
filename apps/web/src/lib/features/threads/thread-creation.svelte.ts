@@ -172,7 +172,7 @@ export class ThreadCreation {
     this.snapshot = undefined;
   }
 
-  async submit(form: FormData, onaccepted?: () => void) {
+  async submit(form: FormData, onsending?: (requestId: string) => void) {
     const draft = this.#matchingDraft();
 
     if (!draft || !this.current) return;
@@ -195,7 +195,7 @@ export class ThreadCreation {
       await prepareDraftForm(draft, form);
 
       if (!this.current || this.#matchingDraft() !== draft) return;
-      onaccepted?.();
+      onsending?.(this.requestId);
 
       const response = await fetch("/api/thread-creations", {
         method: "POST",
@@ -369,7 +369,7 @@ class ThreadCreations {
     return job;
   }
 
-  async start(draft: WebComposerDraft, form: FormData, onaccepted?: () => void) {
+  async start(draft: WebComposerDraft, form: FormData, onsending?: (requestId: string) => void) {
     this.#scoped();
     // Editing a pending draft rotates its key before hidden form fields update.
     let requestId = new URLSearchParams(draft.pendingForm).get("clientRequestId") || draft.requestId;
@@ -390,7 +390,7 @@ class ThreadCreations {
     const opening = goto(startingPath(job.requestId));
 
     if (submit) {
-      await Promise.all([opening, job.submit(form, onaccepted)]);
+      await Promise.all([opening, job.submit(form, onsending)]);
     } else {
       void job.refresh();
       await opening;

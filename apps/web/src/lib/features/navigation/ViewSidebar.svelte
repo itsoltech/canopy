@@ -2,6 +2,7 @@
   import "./sidebar-rows.css";
   import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
   import BotsSidebar from "#lib/features/bots/components/BotsSidebar.svelte";
+  import PullRequestsSidebar from "#lib/features/github/PullRequestsSidebar.svelte";
   import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
   import ProjectsSidebar from "#lib/features/projects/ProjectsSidebar.svelte";
   import SidebarCopyJobs from "#lib/features/projects/SidebarCopyJobs.svelte";
@@ -27,7 +28,9 @@
 
   const content = $derived(
     settings.loaded &&
-      (view === "projects" || ((view === "threads" || view === "bots") && settings.moduleEnabled(view))),
+      (view === "projects" ||
+        view === "pull-requests" ||
+        ((view === "threads" || view === "bots") && settings.moduleEnabled(view))),
   );
 </script>
 
@@ -45,6 +48,8 @@
     <BotsSidebar {header} />
   {:else if content && view === "projects"}
     <ProjectsSidebar {header} />
+  {:else if content && view === "pull-requests"}
+    <PullRequestsSidebar {header} />
   {:else}
     <div class="relative isolate shrink-0">{@render header()}</div>
     <div class="flex-1"></div>

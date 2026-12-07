@@ -5,6 +5,7 @@ import { AsyncChannel } from "@canopy/transport";
 import { BffOverview } from "./bff-overview.ts";
 import { BffReads, type BffReadProjection } from "./bff-reads.ts";
 import { BffWarming } from "./bff-warming.ts";
+import { ModuleListSession } from "./module-list-session.ts";
 import type { Client } from "@connectrpc/connect";
 
 export type BffEvent =
@@ -23,6 +24,7 @@ export class BffSession {
   readonly overview: BffOverview;
   readonly reads: BffReads;
   readonly warming: BffWarming;
+  readonly moduleLists = new ModuleListSession();
   /** Renderer streams by an unguessable id, sent only on that stream: it alone can change its selection. */
   readonly #leases = new Map<string, Lease>();
   readonly #stop: () => void;
@@ -173,6 +175,7 @@ export class BffSession {
     for (const channel of this.#streams) channel.close();
     this.#leases.clear();
     this.#stop();
+    this.moduleLists.close();
     this.reads.close();
     this.warming.close();
     this.overview.close();

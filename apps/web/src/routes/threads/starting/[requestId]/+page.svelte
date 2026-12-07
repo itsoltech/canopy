@@ -6,6 +6,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import { threadCreations, startingPath, type ThreadCreation } from "#lib/features/threads/thread-creation.svelte.ts";
+  import { resumeLink } from "#lib/features/github/link-new-thread.svelte.ts";
   import ThreadStartingScene from "#lib/features/threads/components/ThreadStartingScene.svelte";
 
   const overview = useOverview();
@@ -15,7 +16,10 @@
   $effect(() => {
     void webDrafts.generation;
 
-    if (webDrafts.ready && requestId) observed = untrack(() => threadCreations.resume(requestId));
+    if (!webDrafts.ready || !requestId) return;
+    observed = untrack(() => threadCreations.resume(requestId));
+    // A reload while the thread starts still links the pull request it was started for.
+    untrack(() => resumeLink(requestId));
   });
 
   const job = $derived(observed?.current && observed.requestId === requestId ? observed : undefined);

@@ -6,6 +6,7 @@
   import type { ClassValue } from "svelte/elements";
   import type { ReviewDraft } from "./review-draft.svelte.ts";
   import ReviewCommentComposer from "./ReviewCommentComposer.svelte";
+  import { useWritesOff } from "./writes.ts";
 
   let {
     patch,
@@ -29,6 +30,9 @@
     extending = $state(false);
 
   let error = $state("");
+
+  // Without the Threads module the diff stays readable but offers no line comments.
+  const writesOff = useWritesOff();
   const anchors = $derived(diffAnchors(patch.patch));
 
   const editorAfter = $derived(
@@ -76,7 +80,7 @@
     label={file.path}
     toolbar={false}
     bounded={false}
-    review={historical ? undefined : { selection, onstart: pick, onenter: enter, editorAfter, editor }}
+    review={historical || writesOff() ? undefined : { selection, onstart: pick, onenter: enter, editorAfter, editor }}
   />
   {#snippet editor()}
     {#if selection}{#key `${snapshot.accountId}:${file.path}:${patch.page?.headSha}`}
@@ -95,7 +99,7 @@
         />
       {/key}{/if}
   {/snippet}
-  {#if selection}<div class="flex justify-end py-1">
+  {#if selection && !writesOff()}<div class="flex justify-end py-1">
       <Button
         size="sm"
         variant="ghost"

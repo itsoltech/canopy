@@ -105,7 +105,8 @@ export class ShellView {
   #withSidebar(view: ViewId): boolean {
     const { settings } = this.#source;
 
-    if (view === "projects") return true;
+    // Pull requests list and open without the Threads module; only their thread actions need it.
+    if (view === "projects" || view === "pull-requests") return true;
 
     return (view === "threads" || view === "bots") && (!settings.loaded || settings.moduleEnabled(view));
   }

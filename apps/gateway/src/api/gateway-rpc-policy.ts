@@ -53,6 +53,8 @@ export const GATEWAY_RPC_POLICY = {
   setGitHubRepositoryAccount: forwardHome,
   listThreadPullRequests: forwardHome,
   listRepositoryPullRequests: forwardHome,
+  listProjectPullRequests: forwardHome,
+  resolveProjectPullRequest: forwardHome,
   linkThreadPullRequest: forwardHome,
   unlinkThreadPullRequest: forwardHome,
   getPullRequest: forwardHome,

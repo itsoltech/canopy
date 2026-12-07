@@ -84,6 +84,10 @@ export class ConnectorsRuntime {
       signal,
     );
   }
+  connectProjectPrAccount(user: string, id: string) {
+    return this.#connection(user, id);
+  }
+
   searchIssues(request: ui.SearchIssuesRequest, signal: AbortSignal, github: GitHubAccounts) {
     return searchIssues(this, (id) => this.#connection(this.#host.userId, id), github, request, signal);
   }

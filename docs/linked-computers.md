@@ -1,5 +1,20 @@
 # Połączone komputery
 
+Status gałęzi rozwojowej (2026-12-07). Odczyt listy pull requestów projektów i
+rozwiązywanie pozycji obsługuje `project_pr_list_v1` na bezpośrednim łączu i
+przez jednego pośrednika z aktywną zgodą Share onward. BFF pobiera strony
+z domu lokalnego i maksymalnie czterech partnerów oraz raportuje niedostępne
+domy. [Kontrakt BFF](ui-api.md#lista-pull-requestów-projektów)
+Widok Pull requests w webie i Desktopie podaje nazwę komputera w nagłówku
+grupy, gdy to samo repozytorium wraca z kilku domów. Przy kilku domach
+ostrzeżenia o źródłach mają postać „repo on komputer”. Dom offline lub bez
+capability ma własne ostrzeżenie. Brak konta lub instalacji na połączonym
+komputerze wskazuje ten komputer jako miejsce zarządzania dostępem. Strona PR-u
+dopasowuje wiersz listy po komputerze z kwalifikowanego identyfikatora PR-u.
+**Review in thread** dla PR-u z połączonego komputera wybiera workspace na tym
+komputerze i wstawia adres PR-u zamiast wzmianki.
+[Widok Pull requests](github.md#widok-pull-requests)
+
 Status (2026-12-06, kod źródłowy). Gdy oba bezpośrednio połączone gatewaye obsługują `bot_turn_permission_v1`, bot dostaje prośbę o uprawnienia z obserwowanej tury, którą uruchomił na drugim komputerze. Może jednorazowo zezwolić na działanie albo odmówić. Przy starszej wersji lub połączeniu przez pośrednika propozycję odpowiedzi bota zatwierdza właściciel. [Wywołania szyny](#wywołania-szyny-i-autoryzacja)
 
 Status (2026-12-05, kod źródłowy). Odczyt dokładnego linku do pliku `./`

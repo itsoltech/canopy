@@ -4,6 +4,7 @@ import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
 import { botList } from "#lib/features/bots/bot-list.svelte.ts";
 import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
+import { resumeSavedLinks } from "#lib/features/github/link-new-thread.svelte.ts";
 import type { ModelCatalogState } from "#lib/features/models/model-catalog.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { pluginInstallations } from "#lib/features/plugins/installation/state.svelte.ts";
@@ -67,6 +68,11 @@ export function connectClientPreferences(capabilities: GatewayCapabilities, sett
         connectRecentThreadProject(scope);
         webDrafts.connect(scope);
       });
+  });
+
+  // A pull request link saved for a thread being created resumes on any page, also after a reload once it exists.
+  $effect(() => {
+    if (capabilities.clientPreferencesScope && webDrafts.ready && webDrafts.scope) untrack(() => resumeSavedLinks());
   });
 
   $effect(() => {

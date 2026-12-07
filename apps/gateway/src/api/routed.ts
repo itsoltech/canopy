@@ -48,6 +48,7 @@ import { linkedThreadPanel } from "./routed-thread-panel.ts";
 import { requireLinkedModules, requiresLinkedModules } from "../computers/agents-module-access.ts";
 import { gatewayRpcMethods, type CustomRoutedMethod } from "./gateway-rpc-policy.ts";
 import { ownerUserId } from "./actor.ts";
+import { publishModuleListProjects, receiveModuleListFilter, requireModuleListHome } from "./routed-module-lists.ts";
 import { linkedArchive } from "./routed-archived.ts";
 
 export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
@@ -87,6 +88,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
             bindGitHubRequest(method, input, context);
             const request = redirected(core, method, input);
             const node = target(method, request);
+            requireModuleListHome(request, Boolean(node));
 
             if (!node) {
               await refuseFrozen(core, method, request);
@@ -248,7 +250,12 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
 
     if (botThreadAccess && core && peerNodeId) await requireLinkedModules(core.linkedAgents);
     const ids = core && peerNodeId ? await ConfigIds.for(core, peerNodeId) : undefined;
-    await ids?.map(method.input, request, "toLocal", true);
+
+    if (core?.computers && peerNodeId && ids) {
+      const explicit = await receiveModuleListFilter(request, ids);
+
+      if (!explicit) await ids.map(method.input, request, "toLocal", true);
+    }
 
     if (core && peerNodeId) await receiveHomeAction(core, method, request, peerNodeId);
 
@@ -286,7 +293,12 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
         if (peerNodeId) shareAcpOverview(response, linkedCliAccess(core?.computers, peerNodeId));
 
         if (core && peerNodeId) await auditHomeAction(core, "received", method, response, peerNodeId);
-        await ids?.map(method.output, response, "toGlobal");
+
+        if (core?.computers && ids) {
+          const published = await publishModuleListProjects(response, ids, core.computers.hello().nodeId);
+
+          if (!published) await ids.map(method.output, response, "toGlobal");
+        }
 
         if (setting) await receivedWorkerSetting(core!, method, request, setting);
         yield response;
