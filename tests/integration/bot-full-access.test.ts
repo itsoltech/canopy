@@ -359,12 +359,16 @@ describe("bot full access approval policy through gateway", () => {
         error: expect.stringContaining("approval"),
       });
       expect(await botPlatform(host, claimed, archiveBatchCall)).toMatchObject({
-        error: expect.stringContaining("approval"),
+        error: expect.stringContaining("Approve this list"),
       });
-      expect(await botPlatform(host, claimed, prefCall)).toMatchObject({ error: expect.stringContaining("approval") });
-      expect(await botPlatform(host, claimed, selfCall)).toMatchObject({ error: expect.stringContaining("approval") });
+      expect(await botPlatform(host, claimed, prefCall)).toMatchObject({
+        error: expect.stringContaining("needs your approval"),
+      });
+      expect(await botPlatform(host, claimed, selfCall)).toMatchObject({
+        error: expect.stringContaining("requires user approval"),
+      });
       expect(await botPlatform(host, claimed, createCall)).toMatchObject({
-        error: expect.stringContaining("approval"),
+        error: expect.stringContaining("creating a bot requires user approval"),
       });
       expect(await botPlatform(host, claimed, triggerCall)).toMatchObject({
         error: expect.stringContaining("approval"),

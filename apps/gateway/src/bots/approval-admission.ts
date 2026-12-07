@@ -1,17 +1,18 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
-import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
-import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
-import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { Invalid } from "../store/errors.ts";
-import { alwaysAsk } from "./approval-rules.ts";
+import { alwaysAsk } from "./protected-tools.ts";
 import type { BotTurn, StoredCall } from "./types.ts";
 
-const SUBSCRIPTION_POST_TOOLS = new Set([
-  SLACK_SUBSCRIPTION_POST_TOOL,
-  TELEGRAM_SUBSCRIPTION_POST_TOOL,
-  DISCORD_SUBSCRIPTION_POST_TOOL,
+/** Protected platform tools that enforce their own storage-level approval checks and domain error messages. */
+const SELF_GUARDED_PROTECTED_TOOLS = new Set([
+  "archive_thread",
+  "archive_threads",
+  "answer_interaction",
+  "create_bot",
+  "set_canopy_preference",
+  "update_self",
 ]);
 
 /** Live bot check inside an existing transaction (caller holds the bot row lock). */
@@ -61,13 +62,11 @@ export function requireProtectedApproval(sql: SqlClient.SqlClient, turn: BotTurn
   const isProtectedPlatform =
     saved.tool.source === "platform" &&
     alwaysAsk(saved.tool, saved.arguments) &&
-    saved.tool.name !== "archive_thread" &&
-    saved.tool.name !== "answer_interaction";
+    !SELF_GUARDED_PROTECTED_TOOLS.has(saved.tool.name);
 
   const isDirectSlack = saved.tool.source === "mcp" && saved.tool.remoteName === SLACK_POST_ACTION;
-  const isSubscriptionPost = saved.tool.source === "platform" && SUBSCRIPTION_POST_TOOLS.has(saved.tool.name);
 
-  if (!isProtectedPlatform && !isDirectSlack && !isSubscriptionPost) return Effect.void;
+  if (!isProtectedPlatform && !isDirectSlack) return Effect.void;
 
   if (isProtectedPlatform) return requireDirectApprovalOrFullAccess(sql, turn, saved.id);
 
