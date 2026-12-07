@@ -4,7 +4,9 @@ Status (2026-12-07, kod źródłowy). Na macOS (poza pełnym ekranem) górny pas
 szyny nawigacji pod światłami okna nie rysuje prawego obramowania i dzieli tło
 (oraz gradient kanału wydania) z sąsiednim nagłówkiem; pionowa linia szyny zaczyna
 się dopiero pod `--window-titlebar-height`, dzięki czemu żaden podział nie przecina
-przycisków okna. [Pasek okna](#kolory-okna-i-paski-tytułu)
+przycisków okna. Na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie
+szyna pomija ten górny pas, a ikony widoków zaczynają się z kompaktowym odstępem
+8 px u góry (w osi pionowej 48 px nagłówka). [Pasek okna](#kolory-okna-i-paski-tytułu)
 
 Status (2026-12-06, kod źródłowy). Most nawigacji Desktop przyjmuje dodatkowe
 adresy Projects, Connectors, Pull requests i Issues. [Walidacja tras](#granice-i-zgodność)
@@ -1458,8 +1460,11 @@ traci kliknięcia. Zasady:
 
 - **Jeden pasek tytułu na stan okna**, oznaczony `data-window-drag`; przeciąga tylko
   jego własny prostokąt. Drzewo zajmuje osobną warstwę tła od góry sidebara do końca wyszukiwarki.
-  - Szyna nawigacji (48 px, od `lg`) ma u góry pas `data-window-drag` wysokości 48 px
-    (`--window-titlebar-height`) pod światłami. Na macOS (poza pełnym ekranem) ten pas
+  - Szyna nawigacji (48 px, od `lg`) na macOS (poza pełnym ekranem) ma u góry pas
+    `data-window-drag` wysokości 48 px (`--window-titlebar-height`) pod światłami;
+    na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie ten pas jest ukryty,
+    a pierwsza ikona zaczyna się z odstępem 8 px (środek wypada na 24 px, w linii
+    nagłówka i przycisków okna). Na macOS (poza pełnym ekranem) górny pas
     nie rysuje prawej krawędzi i przyjmuje tło sąsiedniego nagłówka (przy widocznym
     sidebarze — `bg-panel` z tym samym gradientem kanału wydania co `SidebarBackdrop`;
     przy ukrytym sidebarze — `bg-chrome` dla nagłówka z kartami przestrzeni roboczej
