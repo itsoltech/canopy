@@ -10,6 +10,8 @@ const labels = new Map([
   ["google", "Google Workspace"],
 ]);
 
+const connectorsPath = "/connectors";
+
 /** Only fixed copy and allowlisted provider labels enter this credential-free document. */
 export function connectorOAuthResult(
   connectorType: string | undefined,
@@ -25,7 +27,7 @@ export function connectorOAuthResult(
     : "Return to Canopy and reconnect the account to try again.";
 
   const nonce = randomBytes(18).toString("base64");
-  const action = desktop ? "canopy://connectors" : "/settings/connectors";
+  const action = desktop ? "canopy://connectors" : connectorsPath;
 
   return new Response(
     `<!doctype html>
@@ -48,7 +50,7 @@ export function connectorOAuthResult(
 <a href="${action}">${desktop ? "Open Canopy" : "Open connectors"}</a></main>
 <script nonce="${nonce}">
   history.replaceState(null, "", "/api/connectors/oauth/callback");
-  if (window.canopyDesktop) location.replace("/settings/connectors");
+  if (window.canopyDesktop) location.replace("${connectorsPath}");
   else if (${desktop}) location.href = "canopy://connectors";
 </script></body></html>`,
     {

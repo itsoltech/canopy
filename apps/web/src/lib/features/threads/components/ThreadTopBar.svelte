@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { ui } from "@canopy/contracts";
   import { SvelteSet } from "svelte/reactivity";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
@@ -68,11 +69,7 @@
   {#if thread}
     <Crumb
       markOnly
-      href={project
-        ? project.kind === "scratch"
-          ? "/settings/threads"
-          : `/settings/projects/${project.id}`
-        : undefined}
+      href={project ? (project.kind === "scratch" ? "/settings/threads" : projectHref(project.id)) : undefined}
       >{#snippet mark()}{#key thread.id}<SyncStatus
             delayMs={500}
             syncing={!away && !view.failure && view.connection !== "live"}

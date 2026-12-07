@@ -2,7 +2,7 @@
 
 Status: zaimplementowane (2026-11-19), w tym wstrzymanie i wznowienie kopii w tle przy zmianie dostępności modułu Threads.
 
-Settings → Projects → Workspaces → **Add workspace** udostępnia źródło
+Projects → projekt → Workspaces → **Add workspace** (mobile: Settings → Projects) udostępnia źródło
 **Copy from …** obok istniejącego katalogu i klonu. Źródłem jest workspace tego
 projektu na dostępnym workerze, także połączonego komputera. Cel to worker bez
 workspace'u projektu, katalog nadrzędny i nazwa nowego katalogu. Web/desktop

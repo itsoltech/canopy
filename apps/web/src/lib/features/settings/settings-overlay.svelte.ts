@@ -5,12 +5,38 @@ import { moduleRedirect } from "#lib/features/navigation/sections.svelte.ts";
 import { goto, preloadData } from "$app/navigation";
 import { match } from "$app/paths";
 import { page } from "$app/state";
-import { isSettingsRoute, overlayKey, pageModule, type SettingsData, type SettingsForm } from "./settings-route.ts";
+import {
+  isSettingsRoute,
+  movedSettingsHref,
+  overlayKey,
+  pageModule,
+  type SettingsData,
+  type SettingsForm,
+} from "./settings-route.ts";
 
 /** Every settings page, loaded on demand: any route under `/settings` works in the overlay as it is. */
 type SettingsPage = Component<{ data: SettingsData; form: SettingsForm }>;
 
 const modules = import.meta.glob<{ default: SettingsPage }>("/src/routes/settings/**/+page.svelte");
+
+/** How long a Back that closes the overlay may take before the navigation goes on without it. */
+const BACK_TIMEOUT_MS = 1000;
+
+/** Goes back one history entry and waits until the router has taken it in. */
+function back(): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      removeEventListener("popstate", done);
+      clearTimeout(timer);
+      // The router's own popstate handling runs first; a macrotask later the page underneath is the current entry.
+      setTimeout(resolve);
+    };
+
+    const timer = setTimeout(done, BACK_TIMEOUT_MS);
+    addEventListener("popstate", done);
+    history.back();
+  });
+}
 
 export type OverlayPage =
   | { readonly status: "loading" }
@@ -49,6 +75,10 @@ class SettingsOverlay {
   async open(href: string, replace: boolean): Promise<void> {
     const token = ++this.#token;
     let url = new URL(href, page.url.origin);
+    const moved = movedSettingsHref(url);
+
+    // A former Settings page is a view of its own now: navigate there, never into the overlay.
+    if (moved) return this.leave(moved);
 
     for (let hops = 0; ; hops++) {
       const key = overlayKey(url);
@@ -64,6 +94,10 @@ class SettingsOverlay {
       // `/settings` goes on to its first section; a redirect out of Settings is a real navigation.
       const next = new URL(loaded.redirect, url);
 
+      const view = movedSettingsHref(next);
+
+      if (view) return this.leave(view);
+
       if (hops >= 3 || !isSettingsRoute((await match(next.href))?.id)) return goto(loaded.redirect);
       url = next;
     }
@@ -75,6 +109,35 @@ class SettingsOverlay {
       state: { settingsOver: over ?? overlayKey(page.url) },
       persistState: true,
     });
+  }
+
+  /**
+   * Leaves Settings for a page outside it. An overlay entry shares the router's navigation index with the page
+   * underneath, so a navigation that replaced it would leave Back with that page's URL but this page's content.
+   * The overlay entry closes first (Back to the page underneath) and the page opens as a new entry after it.
+   * Without an overlay entry (a settings page loaded on its own) the page replaces the settings one.
+   */
+  async leave(href: string): Promise<void> {
+    if (isSettingsRoute(page.shallow?.route?.id)) {
+      await back();
+
+      return goto(href);
+    }
+
+    return goto(href, { replace: isSettingsRoute(page.route.id) });
+  }
+
+  /**
+   * Replaces the current history entry with `href`, loaded as a new document. For an overlay entry Back or Forward
+   * restores whose settings page left Settings (from an older version): a router navigation that replaced it would
+   * keep the navigation index it shares with the page before it, so Back would keep this page's content, and closing
+   * the overlay first would drop the entries after it. A document load opens the address as it is (query and fragment
+   * included), Back loads the page before it again and Forward stays. Only this app's own addresses.
+   */
+  replaceEntry(href: string): void {
+    const url = new URL(href, location.origin);
+
+    if (url.origin === location.origin) location.replace(url.href);
   }
 
   /** Removes a one-shot query parameter that has no effect on the page's loaded data. */

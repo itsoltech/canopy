@@ -39,7 +39,7 @@ export async function prepareGitHubCall(
     );
 
     if (String(repo.id) !== scope.repositoryId || repo.full_name.toLowerCase() !== name.toLowerCase())
-      throw new GitHubToolFailure("This repository changed. Check its agent access in Settings → GitHub.");
+      throw new GitHubToolFailure("This repository changed. Open GitHub in Canopy to check its agent access.");
 
     return token;
   });
@@ -88,7 +88,7 @@ export async function prepareGitHubCall(
 
       if (cause instanceof GitHubToolFailure) message = cause.message;
       else if (cause instanceof GitHubHttpFailure && cause.status === 401)
-        message = "GitHub rejected this account. Reconnect it in Settings → GitHub.";
+        message = "GitHub rejected this account. Open GitHub in Canopy to reconnect it.";
       else if (cause instanceof GitHubHttpFailure && cause.status === 422)
         message = "GitHub rejected the arguments. Check the issue or branch names and the requested change.";
       else if (cause instanceof GitHubHttpFailure && cause.status < 500) message = githubFailure(cause).rawMessage;

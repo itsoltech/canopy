@@ -108,7 +108,7 @@ export function threadConnectorGrant(sql: SqlClient.SqlClient, base: ConnectorBa
         if (BigInt(account.revision) !== request.expectedRevision)
           return yield* fail("Connector changed; reload and try again");
 
-        if (account.all_projects) return yield* fail("Change access for all projects in Settings → Connectors");
+        if (account.all_projects) return yield* fail("Open Connectors in Canopy to change access for all projects");
         const ids = yield* projectIds(sql, user);
         const project = ids.toGlobal(thread.project_id);
 

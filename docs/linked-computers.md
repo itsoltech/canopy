@@ -425,7 +425,7 @@ potwierdza, że jedyny zarejestrowany worker jest dostępny. Liczba obejmuje wor
 pełnej listy (np. dla połączonych komputerów) lub gdy jedyny worker jest offline, pozostaje dotychczasowy przepływ.
 
 Z komputera A można dodać projekt na workerze komputera B. Dialog „Add project” (polecenie palety
-i przycisk w Settings → Projects) prowadzi przez worker (wszystkie komputery, ten komputer pierwszy,
+i przycisk w widoku Projects) prowadzi przez worker (wszystkie komputery, ten komputer pierwszy,
 offline wyłączone z powodem), źródło i katalog. Źródła: **New project** (nowy katalog z `git init`),
 **Existing directory**, **Git URL** i **GitHub repository** (`owner/repo` →
 `https://github.com/owner/repo.git`). Przeglądarka katalogów ma pole ścieżki (`~/GIT/pin`): część do
@@ -485,7 +485,7 @@ dotychczasowego `AddProject`. Przepływ **Copy workspace** przenosi pliki i nie 
 
 Poświadczenia: URL z danymi logowania (`https://user:token@…`) jest odrzucany, zanim trafi do git,
 `.git/config` albo logów; błędy git zastępują URL-e znacznikiem `[remote URL]`. Klon używa własnego
-logowania git komputera workera (credential helper, klucze SSH). Konto GitHub z Settings → Connectors
+logowania git komputera workera (credential helper, klucze SSH). Konto GitHub z widoku Connectors
 **nie** jest używane do klonowania: poświadczenia zostają w gatewayu i nie trafiają na workery.
 Prywatne repozytorium wymaga więc dostępu git na komputerze workera; UI mówi to przy polu URL.
 
@@ -501,7 +501,7 @@ i anulowanie między dwoma gatewayami. Każdy plik uruchamiamy oddzielnie.
 
 ### Workspace istniejącego projektu na kolejnym workerze
 
-Settings → Projects → projekt → **Workspaces** pokazuje jedną zwartą listę: stan, nazwę workera,
+Projects → projekt → **Workspaces** (mobile: Settings → Projects) pokazuje jedną zwartą listę: stan, nazwę workera,
 komputer i system, ścieżkę z obciętym środkiem oraz menu **Edit path / Remove workspace**.
 Pełną ścieżkę można zaznaczyć lub skopiować; niedostępny worker pozostaje przygaszony z opisem stanu.
 Usunięcie wymaga potwierdzenia i nie usuwa plików ani katalogów istniejących wątków.
@@ -581,7 +581,7 @@ Do zapisu oba komputery wymagają capability `project_connector_access_v1`
 oraz żądania z `project_scope=true`. Dom sprawdza właściciela wątku, projektu
 i konta oraz rewizję konta, blokuje konto i zmienia grant projektu. Zmiana dotyczy
 jego wątków na wszystkich workerach. Zmiany All projects wykonuje się w
-Settings → Connectors. Wykonanie narzędzia sprawdza aktualny grant i politykę zgód
+widoku Connectors. Wykonanie narzędzia sprawdza aktualny grant i politykę zgód
 w gatewayu domu.
 
 Harmonogramy tworzymy, edytujemy i anulujemy istniejącymi RPC trasowanymi do domu.
@@ -1174,8 +1174,8 @@ pozostaje w nagłówku i karcie podglądu wątku. Kompozytor scala projekty wed�
 a komputer wybiera się przez worker. Nowy wątek na workerze B używa rekordu projektu z B;
 B zostaje właścicielem. Ekrany konfiguracji per komputer (workery, dostawcy, connectory,
 domyślne ustawienia wątków, harmonogramy) pokazują wyłącznie własne rzeczy (`ownWorkers`/`ownProjects`),
-bo konfiguracja wspólna to etap 4. Wyjątek: lista Settings → Projects pokazuje sumę projektów wszystkich
-komputerów z komputerami ich workspace'ów, a stronę ustawień ma tylko projekt z rekordem na tym komputerze.
+bo konfiguracja wspólna to etap 4. Wyjątek: lista Projects pokazuje sumę projektów wszystkich
+komputerów z komputerami ich workspace'ów, a stronę projektu ma tylko projekt z rekordem na tym komputerze.
 Obecnie harmonogramy wątków partnera są dostępne przez dom, a panel zachowuje ich ostatni odczyt offline.
 
 ### Dowody
@@ -3093,7 +3093,7 @@ Archiwizacja jest polem wspólnym, a tombstone oznacza usunięcie konfiguracji. 
 i anulują jego lokalne harmonogramy. Lokalny wiersz oraz katalogi zostają do Restore i historii wątków;
 przywrócenie konfiguracji nie uruchamia ponownie anulowanych harmonogramów ani zarchiwizowanych wątków.
 Dodawanie katalogu korzysta również ze znanego origin wspólnego projektu bez lokalnego workspace'u.
-W Settings → Projects nie ma etykiet zakresu. „Workspaces” pokazuje workera i komputer; katalogi innych
+W widoku Projects nie ma etykiet zakresu. „Workspaces” pokazuje workera i komputer; katalogi innych
 komputerów pozostają przy domu; ustawienia workerów edytuje się zdalnie. Polityka konta i projektu jest wspólna bez `location`, a
 zakres z workerem pozostaje lokalny. Protokół i UI 0050 nie działają po migracji 0075; deklaracje proto
 pozostają zarezerwowane dla zgodności kontraktu.
@@ -3162,7 +3162,7 @@ operacji widok odświeża raport. Archiwizacja zachowuje definicję i przypisani
 Zapis z kreatora dodaje przejrzane pliki do wspólnej biblioteki gatewaya klienta.
 Przy niedostępnym domu lista workera pozostaje widoczna, a zmiany są zablokowane z powodem obecności.
 
-**Konto źródła.** Dla konta z Settings → GitHub pole `source.credentialAccountId` zawiera
+**Konto źródła.** Dla konta z Connectors → GitHub (mobile: Settings → GitHub) pole `source.credentialAccountId` zawiera
 `github:<GitHub user ID>:<repository ID>`. Obie liczby przechodzą do innych komputerów
 bez tłumaczenia. Każdy dom pobiera aktualizacje przez własne połączenie tego samego konta
 z dostępem do tego repozytorium. Poświadczenia konta GitHub pozostają w domu.

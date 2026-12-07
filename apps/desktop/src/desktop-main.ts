@@ -236,10 +236,10 @@ function enrollment(link: string) {
   if (parsed.connectors || parsed.oauth) {
     pendingLink = undefined;
 
-    // Settings → Connectors takes the code over the desktop bridge and finishes sign-in in its gateway.
+    // Connectors takes the code over the desktop bridge and finishes sign-in in its gateway.
     if (parsed.oauth) holdConnectorOAuth(parsed.oauth);
 
-    openRoute("/settings/connectors");
+    openRoute("/connectors");
 
     return;
   }

@@ -288,7 +288,7 @@
         <p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
           Add a project directory on a worker to start a thread.
         </p>
-        <ButtonLink href="/settings/projects" variant="primary">Open project settings</ButtonLink>
+        <ButtonLink href="/projects" variant="primary">Open projects</ButtonLink>
       </div>
     {:else}
       <NewThreadForm

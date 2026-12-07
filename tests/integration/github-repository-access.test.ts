@@ -101,7 +101,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
       () => gw.api.disconnectConnector({ accountId: account.id }),
       () => gw.api.deleteConnectorAccount({ accountId: account.id }),
     ])
-      await expect(call()).rejects.toThrow("Settings → GitHub");
+      await expect(call()).rejects.toThrow("Open GitHub in Canopy to manage agent access");
     const computer = await new ComputerStore(gw.runtime, gw.userId, gw.secretsKey).identity();
 
     const shared = (

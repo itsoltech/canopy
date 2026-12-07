@@ -120,7 +120,7 @@ async function link(
 
     if (failure.code === Code.PermissionDenied || failure.code === Code.Unauthenticated)
       throw new Refusal(
-        "Canopy cannot access this pull request. Check the account and repository access in Settings → GitHub account.",
+        "Canopy cannot access this pull request. Open GitHub in Canopy to check the account and repository access.",
       );
 
     throw new Refusal(failure.rawMessage);
@@ -196,7 +196,7 @@ async function watch(
   function readFailed(cause: unknown): never {
     throw new Refusal(
       `Canopy cannot read ${pr.repository}#${pr.number} on GitHub (${githubFailure(cause).rawMessage}). ` +
-        "The user can connect a GitHub account with access to this repository in Settings → GitHub account.",
+        "The user can open GitHub in Canopy to connect an account with access to this repository.",
     );
   }
 

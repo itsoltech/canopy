@@ -1,15 +1,28 @@
 import { expect, test } from "bun:test";
-import { isDesktopRoute } from "@canopy/ui/desktop";
+import { isDesktopActivityRoute, isDesktopRoute } from "@canopy/ui/desktop";
 import { AppRoutes } from "../src/app-routes.ts";
 import { settingsMenu } from "../src/settings-menu.ts";
 
-test("desktop route IPC accepts Settings and conversation paths and rejects unrelated navigation", () => {
+const id = "0196f0c1-0000-7000-8000-000000000000";
+const linkedId = `${id}~0123456789abcdef`;
+
+test("desktop route IPC accepts only the Settings, conversation and module routes", () => {
   for (const path of [
     "/settings",
     "/settings/connectors",
     "/settings/projects/project-id",
     "/threads/thread-id~home-id",
     "/bots/bot-id",
+    "/projects",
+    `/projects/${id}`,
+    `/projects/${linkedId}`,
+    "/connectors",
+    "/connectors/github",
+    "/connectors/mcp-server",
+    "/pull-requests",
+    `/pull-requests/${id}`,
+    `/pull-requests/${linkedId}`,
+    "/issues",
   ])
     expect(isDesktopRoute(path)).toBe(true);
 
@@ -35,8 +48,41 @@ test("desktop route IPC accepts Settings and conversation paths and rejects unre
     "/threads/thread-id\n",
     "/threads/%2e%2e",
     "/bots/bot-id?next=/desktop",
+    "/projects/",
+    "/projects/new",
+    "/projects-old",
+    "/connectors/github/more",
+    "/connectors/unknown",
+    "/connectors%2fmcp-server",
+    "/connectors/github?next=/desktop",
+    "/connectors/mcp-server#access",
+    "/connectors\n",
+    `/projects/${id}%2Fother`,
+    `/projects/${id}~0123456789abcdeg`,
+    `/projects/${linkedId}/details`,
+    `/pull-requests/${id}\n`,
+    `/pull-requests/${id}~0`,
+    `/pull-requests/${id}?next=/desktop`,
+    `/issues/${id}`,
+    "https://example.com/connectors",
+    "canopy://connectors",
+    "//connectors",
   ])
     expect(isDesktopRoute(path)).toBe(false);
+});
+
+test("activity routes remain limited to threads and bots", () => {
+  expect(isDesktopActivityRoute(`/threads/${linkedId}`)).toBe(true);
+  expect(isDesktopActivityRoute(`/bots/${id}`)).toBe(true);
+
+  for (const path of [
+    "/settings/connectors",
+    `/projects/${id}`,
+    `/pull-requests/${linkedId}`,
+    "/connectors/github",
+    "/issues",
+  ])
+    expect(isDesktopActivityRoute(path)).toBe(false);
 });
 
 test("route requests wait for the renderer and survive document loading", () => {
@@ -44,11 +90,11 @@ test("route requests wait for the renderer and survive document loading", () => 
   const delivered: [string, boolean | undefined][] = [];
   const target = { send: (_channel: string, path: string, keyboard?: boolean) => delivered.push([path, keyboard]) };
   routes.open(target, "/settings");
-  routes.open(target, "/settings/connectors");
+  routes.open(target, "/connectors");
   expect(delivered).toEqual([]);
   routes.ready(target);
 
-  expect(delivered).toEqual([["/settings/connectors", undefined]]);
+  expect(delivered).toEqual([["/connectors", undefined]]);
   routes.loading(target);
   routes.open(target, "/settings/general", true);
   routes.open(target, "/desktop");
@@ -56,7 +102,7 @@ test("route requests wait for the renderer and survive document loading", () => 
   routes.ready(target);
 
   expect(delivered).toEqual([
-    ["/settings/connectors", undefined],
+    ["/connectors", undefined],
     ["/settings/general", true],
   ]);
   routes.open(target, "/settings", false);

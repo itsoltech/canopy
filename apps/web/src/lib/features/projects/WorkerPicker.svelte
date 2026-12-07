@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -75,7 +76,7 @@
     value={selected?.worker.id}
     onselect={(choice) => choice.workspace && onselect(choice.workspace)}
     link={{
-      href: project.kind === "scratch" ? "/settings/workers" : `/settings/projects/${project.id}#workspaces`,
+      href: project.kind === "scratch" ? "/settings/workers" : `${projectHref(project.id)}#workspaces`,
       label: "Manage workers",
     }}
   >

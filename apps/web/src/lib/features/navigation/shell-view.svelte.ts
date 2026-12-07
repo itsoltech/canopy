@@ -105,6 +105,8 @@ export class ShellView {
   #withSidebar(view: ViewId): boolean {
     const { settings } = this.#source;
 
+    if (view === "projects") return true;
+
     return (view === "threads" || view === "bots") && (!settings.loaded || settings.moduleEnabled(view));
   }
 

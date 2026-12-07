@@ -45,7 +45,7 @@ export class SourceDatabase {
 
       if (!github || github.owner !== userId)
         throw new ConnectError(
-          "Connect the source account in Settings → GitHub on this computer.",
+          "Open GitHub in Canopy on this computer to connect the source account.",
           Code.PermissionDenied,
         );
 

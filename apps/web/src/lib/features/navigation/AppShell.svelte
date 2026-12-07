@@ -12,7 +12,7 @@
   import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { isSettingsRoute } from "#lib/features/settings/settings-route.ts";
+  import { isSettingsRoute, movedSettingsHref } from "#lib/features/settings/settings-route.ts";
   import SettingsOverlay from "#lib/features/settings/SettingsOverlay.svelte";
   import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
   import { followHabitSuggestions, supportsHabits } from "#lib/features/memory/habit-suggestions.svelte.ts";
@@ -114,7 +114,11 @@
 
   providePluginActivity(overview, settings, capabilities);
 
-  const redirect = $derived(settings.loaded ? moduleRedirect(page.url, settings.enabledModules) : undefined);
+  // A former Settings page goes to its view first, before any module redirect (Projects needs no module).
+  const redirect = $derived(
+    movedSettingsHref(page.url) ?? (settings.loaded ? moduleRedirect(page.url, settings.enabledModules) : undefined),
+  );
+
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
   const firstRun = $derived(firstRunView(page.url, overview, capabilities));
@@ -435,7 +439,7 @@
 <DesktopPluginWidgets enabled={pluginsVisible} />
 <SettingsOverlay route={children} focused={focused && (setupRoute || showIntroduction)} />
 {#if settings.loaded}{#key threadsEnabled}<CommandPalette registry={commands} {palette} />{/key}{/if}
-{#if ready && threadsEnabled && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
+{#if ready && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
 <Toaster>
   <UpdateBanner />
   <WebVersionBanner />

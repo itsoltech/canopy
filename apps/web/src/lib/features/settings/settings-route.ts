@@ -1,6 +1,6 @@
 import type { page, ReadonlyURL } from "$app/state";
 import { getContext, setContext } from "svelte";
-import { settingsSectionEnabled } from "@canopy/ui/settings";
+import { rendererDestinations, settingsSectionEnabled } from "@canopy/ui/settings";
 
 /**
  * The settings page being shown, whichever way it is shown: as its own route (a direct load, before
@@ -51,8 +51,24 @@ const movedTopics = new Map([
   ["/settings/app-updates#topic-computers", "/settings/app-updates#topic-status"],
 ]);
 
+/**
+ * The view that replaced a former Settings page (`/settings/github#topic-connect` → `/connectors/github#topic-connect`),
+ * keeping the rest of the path, the query and the fragment. Checked before `settingsRedirect` and `moduleRedirect`:
+ * these pages left Settings and no longer depend on a module.
+ */
+export function movedSettingsHref(url: Pick<ReadonlyURL, "pathname" | "search" | "hash">): string | undefined {
+  for (const { legacyHref, href } of rendererDestinations) {
+    if (url.pathname !== legacyHref && !url.pathname.startsWith(`${legacyHref}/`)) continue;
+
+    return `${href}${url.pathname.slice(legacyHref.length)}${url.search}${url.hash}`;
+  }
+}
+
 /** Resolve bookmarked topics and disabled modules for both direct loads and links into the overlay. */
 export function settingsRedirect(url: ReadonlyURL, modules: readonly string[]): string | undefined {
+  const view = movedSettingsHref(url);
+
+  if (view) return view;
   const moved = movedTopics.get(url.pathname + url.hash);
 
   if (moved) {

@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konta GitHub są na stronie
+**Connectors → GitHub** (`/connectors/github`), a nie w Settings. Stary adres
+`/settings/github` prowadzi tam z zachowaniem kotwicy. Mobile zachowuje Settings → GitHub.
+
 Status (2026-12-04, kod źródłowy). Gateway składa obsługę kont, pull requestów, wykrywania i obserwacji CI w [GitHubService](../apps/gateway/src/github/service.ts). Szyna agentów przekazuje narzędzia obserwacji do [modułu GitHub](../apps/gateway/src/github/pr-check-watches.ts).
 
 Status (2026-11-28): po jednym logowaniu do GitHub właściciel może przyznać projektom
@@ -109,7 +113,7 @@ Mobile ma odpowiedniki w `apps/mobile/src/ui/{Diff,DiffContent}.tsx`, `ui/markdo
 
 ### Dostęp projektu i bota do repozytorium
 
-W Settings → GitHub właściciel wybiera **Edit agent access** przy repozytorium, a następnie projekty i boty, które
+W Connectors → GitHub (mobile: Settings → GitHub) właściciel wybiera **Edit agent access** przy repozytorium, a następnie projekty i boty, które
 mogą z niego korzystać. Zakres jest przypisany do konta i liczbowego ID repozytorium
 GitHub. Nowy zakres zaczyna się od odczytu. **Allow changes on GitHub** zezwala wszystkim
 wybranym odbiorcom tego repozytorium na zapis zgodnie z trybem uprawnień wątku
@@ -223,7 +227,7 @@ bez próby innym kontem ani ponowienia zapisu.
 
 ### Device flow
 
-1. **Settings → GitHub account → Connect account** wybiera komputer przechowujący konto.
+1. **Connectors → GitHub → Connect account** (mobile: Settings → GitHub account) wybiera komputer przechowujący konto.
    Gateway rozpoczyna `POST https://github.com/login/device/code` z publicznym client ID.
 2. UI pokazuje kod użytkownika, termin ważności i **Cancel**. **Copy code and open GitHub**
    kopiuje kod do schowka i otwiera zweryfikowany adres GitHuba. Użytkownik wkleja kod
@@ -1484,8 +1488,8 @@ Kolejność: istniejący katalog/cache CDN → API releases z tokenem dostępneg
 ścieżka publiczna/cache z backoff, jeśli brak konta lub auth zawiedzie. Nie omijamy poprawnego
 indeksu dodatkowym lookupem API i nie obchodzimy jego wyniku „brak wydania”.
 
-Ustawienie jest **domyślnie włączone**, bez dodatkowego opt-in; **Settings → GitHub account → Use this
-account for update checks** pozwala wyłączyć i wybrać inne własne konto. To ograniczony odczyt
+Ustawienie jest **domyślnie włączone**, bez dodatkowego opt-in; **Connectors → GitHub → Use this
+account for update checks** (mobile: Settings → GitHub account) pozwala wyłączyć i wybrać inne własne konto. To ograniczony odczyt
 publicznych metadanych Canopy, który wykorzystuje już udzieloną autoryzację i zmniejsza koszt
 wspólnego limitu IP przy awarii CDN. Osobny opt-in nie zmienia zakresu już udzielonego dostępu,
 a pozostawiałby połączone konta przy słabszym anonimowym fallbacku.
@@ -1522,7 +1526,7 @@ Próby logowania są związane z uwierzytelnionym klientem, wygasają według TT
 a po niepewnej wymianie wymagają nowego kodu. PAT wskazuje istniejący lokalny
 konektor i jego rewizję, bez kopiowania poświadczeń do nowego magazynu.
 
-Settings → GitHub pokazuje konta w jednej zwartej liście: avatar z inicjałami jako fallback,
+Connectors → GitHub (mobile: Settings → GitHub) pokazuje konta w jednej zwartej liście: avatar z inicjałami jako fallback,
 login, metodę i stan dostępu oraz liczbę instalacji i repozytoriów. Liczniki obejmują cały
 katalog właściciela danego konta, niezależnie od stronicowania. Akcje konta są w menu
 (na mobile w arkuszu akcji); odłączenie wymaga potwierdzenia. Instalacje rozwijają się

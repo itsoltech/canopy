@@ -114,8 +114,7 @@ Status (2026-11-24): `switch_worktree` przenosi kolejne tury Codexa i Claude do 
 Status (2026-11-24): w web/desktop ustawienia archiwizacji są w zakładce **Archiving** sekcji Threads.
 Fork użytkownika zachowuje zapisany tryb uprawnień wątku źródłowego, także Full access.
 
-Status (2026-11-23): w Settings → Projects można zmienić kolor istniejącego projektu
-w web, desktop, iOS i Androidzie. **Use automatic color** przywraca dobór z nazwy.
+Status (2026-11-23): na stronie projektu (web, desktop: Projects; iOS i Android: Settings → Projects) można zmienić kolor istniejącego projektu. **Use automatic color** przywraca dobór z nazwy.
 Zapisany kolor jest wspólny dla widoków projektu i urządzeń właściciela.
 
 Status (2026-11-23): widok Threads w web i desktop filtruje listę także po workerach.
@@ -312,7 +311,7 @@ Status (2026-11-29). Web i desktop pokazują jedną sugestię z GitHuba lub Line
 kompozytorem nowego wątku w lokalnym projekcie. Funkcja jest domyślnie wyłączona.
 Dostępność w kanałach opisuje [release.md](release.md).
 
-W **Settings → Projects → Threads → New thread suggestions** można włączyć GitHub dla
+W **Projects → projekt → Threads → New thread suggestions** (mobile: Settings → Projects) można włączyć GitHub dla
 repozytorium wybranego workspace’u oraz wskazać konto i identyfikator projektu Linear.
 Po błędzie weryfikacji projektu formularz pokazuje komunikat przy polu UUID i zachowuje
 wybrane konto oraz wpisany identyfikator.
@@ -348,7 +347,7 @@ gdy żaden fork ani wątek boczny nie potrzebuje plików.
 
 Sidebar, filtr projektów, hover card i paleta poleceń pokazują „No project” oraz tę samą ikonę.
 W web/desktop Settings → Threads → New threads → „Project and worker” pozwala wybrać worker w grupie „No project”.
-Systemowy projekt nie występuje w Settings → Projects. Harmonogram nowego wątku pozwala
+Systemowy projekt nie występuje na liście Projects. Harmonogram nowego wątku pozwala
 wybrać „No project” i konkretny worker. Boty również mogą wskazać tę pozycję i workspace
 workera przez `list_projects` oraz `start_thread`.
 
@@ -669,7 +668,7 @@ na trwającą próbę.
 ### Automatyczna archiwizacja po merge
 
 W web/desktop Settings → Threads → Archiving → **Auto-archive after merge** ustawia domyślne
-zachowanie konta; początkowo jest wyłączone. Settings → Projects → wybrany projekt
+zachowanie konta; początkowo jest wyłączone. Projects → wybrany projekt
 udostępnia **Use my default (on/off)**, **On** i **Off**. W web/desktop sekcja
 Pull requests w podsumowaniu wątku ma kompaktowy przełącznik i ikonę informacji.
 Podpowiedź wskazuje, czy wartość pochodzi z konta, projektu czy samego wątku.

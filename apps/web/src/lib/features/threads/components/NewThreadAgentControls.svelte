@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { AdvisorConfig, ui } from "@canopy/contracts";
   import type { ProjectChoice } from "@canopy/domain/projects";
   import { advisorCopy } from "@canopy/ui/advisor";
@@ -48,7 +49,7 @@
   current={choice.selected}
   overridden={role.overridden}
   notice={role.problem?.text}
-  manageHref={project.kind === "project" && !project.nodeId ? `/settings/projects/${project.id}#roles` : undefined}
+  manageHref={project.kind === "project" && !project.nodeId ? `${projectHref(project.id)}#roles` : undefined}
   loading={role.catalog.loading}
   error={role.catalog.error}
   onselect={(next) => role.select(next)}

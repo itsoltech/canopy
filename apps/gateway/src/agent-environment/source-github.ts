@@ -144,7 +144,7 @@ export async function openGitHubSource(
 
   if (!account)
     throw new ConnectError(
-      "Connect the source account in Settings → GitHub on this computer.",
+      "Open GitHub in Canopy on this computer to connect the source account.",
       Code.FailedPrecondition,
     );
 
@@ -155,7 +155,7 @@ export async function openGitHubSource(
 
     const denied = () =>
       new ConnectError(
-        "This account cannot read the repository. Check its access in Settings → GitHub.",
+        "This account cannot read the repository. Open GitHub in Canopy to check its access.",
         Code.PermissionDenied,
       );
 

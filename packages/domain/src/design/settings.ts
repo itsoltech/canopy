@@ -1,4 +1,7 @@
 import type { IconName } from "./icon-names.ts";
+import { rendererDestinationByName, rendererDestinations } from "./renderer-destinations.ts";
+
+const { projects, connectors, github, mcpServer } = rendererDestinationByName;
 
 export const settingsGroups = [
   "Preferences",
@@ -37,7 +40,7 @@ export function settingsSearchWords(query: string): string[] {
 }
 
 /** Match every query word in any order, ignoring case, punctuation and extra spaces. */
-export function matchesSettingsSection(section: SettingsSection, query: string): boolean {
+export function matchesSettingsSection(section: Pick<SettingsSection, "label" | "keywords">, query: string): boolean {
   const text = `${section.label} ${section.keywords}`.toLowerCase();
 
   return settingsSearchWords(query).every((word) => text.includes(word));
@@ -84,12 +87,11 @@ export const settingsSections: readonly SettingsSection[] = [
       "new thread defaults project worker agent model profile permissions workspace worktree sidebar thread list grouping group by project order working section position confirmations confirm unpin archive delete archived threads retention auto-delete delete after days cleanup clean up history subagents finished list turn activity while working after turn tool calls reasoning progress expanded collapsed messages steer queue delivery conversation sandbox and subagents archiving notify agent pull requests",
   },
   {
-    href: "/settings/projects",
-    label: "Projects",
+    href: projects.legacyHref,
+    label: projects.label,
     icon: "folder",
     group: "Workspace",
-    keywords:
-      "project workspace directory threads workspaces project details secrets logins credentials test account password one-time code api keys tokens thread defaults notify agent pull requests",
+    keywords: projects.keywords,
   },
   {
     href: "/settings/worktrees",
@@ -159,20 +161,18 @@ export const settingsSections: readonly SettingsSection[] = [
     keywords: "thread title instructions model effort generated text",
   },
   {
-    href: "/settings/connectors",
-    label: "Connectors",
+    href: connectors.legacyHref,
+    label: connectors.label,
     icon: "plug",
     group: "Connections",
-    keywords:
-      "slack outlook microsoft notion linear google atlassian custom mcp server oauth accounts integrations access authentication endpoint url token secret headers client secret scopes tool accounts slack bots",
+    keywords: connectors.keywords,
   },
   {
-    href: "/settings/github",
-    label: "GitHub",
+    href: github.legacyHref,
+    label: github.label,
     icon: "github",
     group: "Connections",
-    keywords:
-      "github account device code app installations repositories personal access token connect connected accounts and access agent projects bots allow changes pull requests issues advanced connections mcp",
+    keywords: github.keywords,
   },
   {
     href: "/settings/proxies",
@@ -240,9 +240,9 @@ export const settingsSections: readonly SettingsSection[] = [
 /** Gateway methods used to show these sections in web and desktop navigation. */
 export const settingsSectionMethods = {
   "/settings/providers": ["ListProviderInstances", "SaveProviderInstance"],
-  "/settings/connectors": ["ListConnectors", "SaveConnectorAccount"],
-  "/settings/mcp-server": ["GetExternalMcp", "UpdateExternalMcp", "ManageExternalMcpAuthorization"],
-  "/settings/github": ["ListGitHubAccounts", "BeginGitHubDeviceAuth"],
+  [connectors.legacyHref]: [...connectors.methods],
+  [mcpServer.legacyHref]: [...mcpServer.methods],
+  [github.legacyHref]: [...github.methods],
   "/settings/workers": ["GetWorkerSetup", "CreateWorkerEnrollment"],
   "/settings/agent-tools": ["SetAgentToolEnabled", "InstallAgentTool", "RefreshAgentTools"],
   "/settings/network": ["GetNetworkAccess", "UpdateNetworkAccess"],
@@ -250,16 +250,8 @@ export const settingsSectionMethods = {
   "/settings/computers": ["GetComputers", "ManageComputer"],
   "/settings/memory": ["ListMemoryNotes", "UpdateMemoryNote", "DeleteMemoryNote"],
   "/settings/schedules": ["ListSchedules", "CreateSchedule"],
-  "/settings/projects": ["GetOverview", "CreateProject"],
+  [projects.legacyHref]: [...projects.methods],
   "/settings/import": ["ScanImport", "ListImportCandidates"],
-};
-
-const mcpServerSection: SettingsSection = {
-  href: "/settings/mcp-server",
-  label: "MCP server",
-  icon: "share",
-  group: "Connections",
-  keywords: "external apps oauth approval authorization requests revoke access listener origin port endpoint",
 };
 
 const desktopSection: SettingsSection = {
@@ -310,7 +302,7 @@ export const motionSettingsKeywords = "animations speed timing transitions fast 
 /** Web and desktop share the Motion topic. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
   return settingsSections.flatMap((section) => {
-    if (section.href === "/settings/connectors") return [section, mcpServerSection];
+    if (rendererDestinations.some(({ legacyHref }) => legacyHref === section.href)) return [];
 
     if (section.href === "/settings/appearance") {
       const appearance = {

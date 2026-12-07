@@ -1,7 +1,16 @@
 # Konektory Canopy
 
 Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
-Ustawienia Connectors dotyczą kont usług, do których łączy się Canopy.
+Widok Connectors dotyczy kont usług, do których łączy się Canopy.
+
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konta konektorów,
+GitHub i MCP server są w osobnym widoku szyny: **Connectors** (`/connectors`),
+**Connectors → GitHub** i **Connectors → MCP server**. Stare adresy
+`/settings/connectors`, `/settings/github` i `/settings/mcp-server` prowadzą
+do nowych stron z zachowaniem zapytania i kotwicy. Powrót OAuth w Desktopie
+otwiera `/connectors` także wtedy, gdy strona jest już otwarta albo aplikacja
+dopiero się uruchamia. Na iOS i Androidzie Connectors i GitHub pozostają w Settings;
+mobile nie ma strony MCP server. [Stały redirect OAuth](#stały-redirect-oauth)
 
 Status (2026-12-06, kod źródłowy). Bot może zarządzać swoimi subskrypcjami również podczas prywatnego zadania właściciela w tle. [Zarządzanie nasłuchiwaniem](bots.md#konfiguracja-nasłuchiwania-przez-prywatną-rozmowę)
 
@@ -28,7 +37,7 @@ Status (2026-11-29). Bezpośredni post bota do wybranej rozmowy Slack może zawi
 
 Aktualizacja (2026-11-29). Lista dostępu do projektów w przeglądarce i aplikacji desktopowej pokazuje ich ikony i kolory.
 
-Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do Settings → GitHub.
+Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do strony GitHub (dziś Connectors → GitHub).
 Tam właściciel łączy konto i przydziela dostęp przy repozytorium. Opcje zaawansowane
 udostępniają również serwer GitHub MCP z PAT lub własną aplikacją OAuth.
 Istniejące konta MCP można nadal edytować w Connectors. [Zakres narzędzi GitHub](github.md#dostęp-projektu-i-bota-do-repozytorium)
@@ -66,7 +75,7 @@ Aktualizacja (2026-11-23): transport OAuth przechodzi na kolejny zweryfikowany
 adres po błędzie zestawiania TCP. Log i eksport diagnostyczny opisują błędy sieci OAuth.
 Aktualizacja (2026-11-23): logowanie MCP obsługuje publiczny dokument metadanych
 klienta OAuth (CIMD), używany m.in. przez ElevenLabs.
-Settings → Connectors rozróżnia **Slack User** (narzędzia MCP działające jako
+Widok Connectors rozróżnia **Slack User** (narzędzia MCP działające jako
 użytkownik) i **Slack Bot** (wiadomości przez Socket Mode). Bot settings → Messengers
 wybiera konto Slack Bot i jego trasy. Dotychczasowe połączenia i trasy zachowują
 identyfikatory, a gateway nadal odnawia rotowane tokeny współdzielonych aplikacji.
@@ -92,9 +101,9 @@ Dostępność kanałów według [release.md](release.md).
 
 ## Zgłoszenia w kompozytorze wątku
 
-Jeśli repozytorium workspace’u jest dostępne przez Settings → GitHub, jego
+Jeśli repozytorium workspace’u jest dostępne przez Connectors → GitHub, jego
 zgłoszenia i pull requesty pojawiają się w kompozytorze bez dodatkowego konektora.
-W Settings → Connectors możesz podłączyć Atlassian lub Linear albo przyznać projektowi
+W widoku Connectors możesz podłączyć Atlassian lub Linear albo przyznać projektowi
 dostęp do istniejącego konta MCP. Dla wątku poza projektem włącz No project. Wpisz `#` w kompozytorze,
 a następnie klucz, numer lub fragment tytułu. Wyniki są pogrupowane jako
 **Issues**, **Pull requests** i **Threads**. Możesz wybrać kilka pozycji
@@ -258,8 +267,8 @@ Sekrety aplikacji wprowadza się raz na typ konektora w ustawieniach właścicie
 Wynik to mała strona z ustalonym komunikatem; parametry dostawcy nie trafiają do
 HTML ani logów, a skrypt usuwa je z bieżącego adresu. W desktopie strona próbuje
 otworzyć `canopy://connectors` i ma przycisk „Open Canopy”, gdy przeglądarka
-wymaga kliknięcia. Link pokazuje ustawienia konektorów; powrót fokusu także
-odświeża stan kont. W Electronie wynik wraca bezpośrednio do ustawień.
+wymaga kliknięcia. Link pokazuje widok Connectors; powrót fokusu także
+odświeża stan kont. W Electronie wynik wraca bezpośrednio do widoku Connectors.
 Zakończony OAuth, zmiana kont i grantów oraz błąd odświeżenia tokenu docierają do każdego
 otwartego klienta jako `OverviewUpdate.connectors_changed` (bez stałego odpytywania strony;
 [ui-api.md](ui-api.md#współdzielone-odczyty)). Granty sprawdza zawsze gateway przy wykonaniu.
@@ -331,8 +340,8 @@ Trzy drogi powrotu:
    `desktopLink()` co `canopy://enroll` i `canopy://connectors`). Proces główny przyjmuje
    tylko `oauth/callback`, wyłącznie klucze `code`, `state`, `error`, `error_description`,
    `iss` (każdy raz) i state desktopu; zachowuje wynik, pokazuje okno i ładuje
-   Settings → Connectors, które odbiera kod mostem desktopu (`takeConnectorOAuth`) i kończy
-   logowanie przez `POST /api/connectors/oauth/code`. Przeglądarka nie łączy się z
+   `/connectors`, które po każdej nawigacji, także na już otwartą stronę, odbiera kod
+   mostem desktopu (`takeConnectorOAuth`) i kończy logowanie przez `POST /api/connectors/oauth/code`. Przeglądarka nie łączy się z
    `http://127.0.0.1`.
 3. **Ręcznie, zawsze dostępne** — przy automatycznym powrocie „Use a sign-in code” rozwija
    instrukcję i kod. Przycisk „Copy code” znajduje się pod przewijanym polem z kodem.
@@ -541,11 +550,11 @@ Jego DTO zawiera wyłącznie nazwy, statusy i metadane grantów; nie zawiera URL
 nazw nagłówków, błędów konta ani poświadczeń. „Manage connector access” zmienia
 przez `SetThreadConnectorGrant` dostęp projektu w domu wątku, z kontrolą właściciela
 i rewizji. Zmiana obejmuje wszystkie wątki projektu. All projects, pełną listę
-grantów i No project edytuje się w Settings → Connectors. Wątek w No project
+grantów i No project edytuje się w widoku Connectors. Wątek w No project
 pokazuje dostęp wynikający z ustawień konta. Cache zdalnego panelu jest tylko do odczytu
 i nigdy nie udziela grantu. Szczegóły: [połączone komputery](linked-computers.md#panel-wątku-i-archiwum).
 
-Settings → Connectors pokazuje katalog, nazwane konta, stan, ostatnie użycie,
+Widok Connectors pokazuje katalog, nazwane konta, stan, ostatnie użycie,
 test z listą narzędzi, rename, reconnect, disconnect oraz dostęp Projects, No project i Bots.
 Konta są zwartymi wierszami jednej listy z separatorami. Menu wiersza zawiera Test,
 Reconnect, Rename…, Edit access, Disconnect i Delete…. Kliknięcie wiersza rozwija
@@ -578,7 +587,7 @@ ze stałym redirect URL (`redirect_url`), dopóki aplikacja nie zostanie zapisan
 typach scopes i zarejestrowana aplikacja oraz własne nagłówki są opcjami Advanced.
 
 **Slack User.** Slack nie ma DCR, więc właściciel zapisuje client ID i secret
-swojej aplikacji w Settings → Connectors i loguje się na konto użytkownika.
+swojej aplikacji w widoku Connectors i loguje się na konto użytkownika.
 Gateway buduje wspólny manifest (`apps/gateway/src/connectors/slack-app.ts`, pola `app_manifest`
 i `app_create_url`): nazwa „Canopy”, stały redirect URL, user scopes narzędzi MCP,
 bot scopes wiadomości, bot user, App Home, subskrypcje zdarzeń,
@@ -705,7 +714,7 @@ w odpowiedziach. Aplikacja utworzona ze starszego manifestu wymaga dodania zakre
 i ponownej instalacji w workspace; do tego czasu odpowiedź z plikami nie jest wysyłana,
 a właściciel dostaje powiadomienie.
 
-W web/desktop w **Settings → Connectors → Messaging** właściciel może utworzyć aplikację z manifestu
+W web/desktop w **Connectors → Messaging** właściciel może utworzyć aplikację z manifestu
 dla bota i zainstalować ją w workspace. Przy wyłączonej rotacji zapisuje app-level
 token `xapp-…` z `connections:write` oraz Bot User OAuth Token `xoxb-…` z tej samej
 aplikacji. Połączenie działa bez konta Slack User.

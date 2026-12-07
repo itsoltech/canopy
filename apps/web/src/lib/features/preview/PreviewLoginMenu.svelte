@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import { create } from "@bufbuild/protobuf";
   import { AgentPreviewInputSchema, type AgentPreviewInput, type ui } from "@canopy/contracts";
   import { loginAllowsOrigin } from "@canopy/domain/project-logins";
@@ -54,9 +55,8 @@
   {:else if !logins}
     <MenuItem disabled>Loading logins…</MenuItem>
   {:else if !matching.length}
-    <MenuItem
-      href={`/settings/projects/${encodeURIComponent(projectId)}#secrets`}
-      description="Add one in project settings.">No logins for this website</MenuItem
+    <MenuItem href={`${projectHref(projectId)}#topic-secrets`} description="Add one in project settings."
+      >No logins for this website</MenuItem
     >
   {:else}
     {#each matching as login (login.name)}

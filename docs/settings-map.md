@@ -1,5 +1,8 @@
 # Mapa ustawień Canopy
 
+Status (2026-12-06, kod źródłowy). Przewodnik ustawień w czacie rozpoznaje osobne
+widoki Projects i Connectors w webie i Desktopie. [Odpowiedzi czatu](#odpowiedzi-czatu-o-ustawieniach)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
 korzystają z układu wybranego w **Appearance → Typography** lub **Diffs → Diff viewer**.
 
@@ -58,16 +61,31 @@ fokusu, kontrastu, rozmiaru interfejsu, kolorów diffów i animacji maskotek.
 
 Grupy porządkują nawigację, a wybór nazwy sekcji otwiera jej ustawienia.
 
+Web i Desktop:
+
 | Grupa | Sekcje w kolejności widocznej w menu |
 | --- | --- |
 | Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings, Plugins |
-| Workspace | Threads, Projects, Worktrees, Diffs, Scheduled tasks, Import |
+| Workspace | Threads, Worktrees, Diffs, Scheduled tasks, Import |
 | Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
-| Connections | Connectors, GitHub, Proxies, Network access, Devices, Linked computers |
+| Connections | Proxies, Network access, Devices, Linked computers |
 | System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
 | Plugin settings | Osobne sekcje aktywnych pluginów, nazwane według paczek |
 
-Accessibility i Desktop są widoczne tylko w powłoce desktopowej. Klient pokazuje
+Projects i Connectors (ze stronami GitHub i MCP server) są w webie i Desktopie
+widokami szyny nawigacji, poza Settings.
+
+iOS i Android:
+
+| Grupa | Sekcje w kolejności widocznej w menu |
+| --- | --- |
+| Preferences | General, Appearance, Notifications, Keybindings |
+| Workspace | Threads, Projects, Worktrees, Diffs, Scheduled tasks, Import |
+| Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
+| Connections | Connectors, GitHub, Proxies, Network access, Devices, Linked computers |
+| System | App updates, Workers, Diagnostics, Open-source licenses |
+
+Accessibility, Notch i Desktop są widoczne tylko w powłoce desktopowej. Klient pokazuje
 sekcje dostępne dla aktywnych modułów i możliwości gatewaya.
 W **Threads → Thread list** można ustawić kolejność i grupowanie listy oraz potwierdzenia
 jej akcji. W aplikacji mobilnej przy włączonym wyłącznie module Bots potwierdzenia
@@ -126,7 +144,14 @@ Przy nieznanej, rozbieżnej albo deweloperskiej wersji takiej jak `0.0.0-dev`
 narzędzie zwraca brak potwierdzenia. Dla sekcji zależnej od modułu lub funkcji
 gatewaya wynik jest warunkowy. Czat przekazuje warunki razem ze ścieżką.
 
+Dla zgodnej, opublikowanej wersji webu lub Desktopu zapytanie o **Projects**,
+**Connectors**, **GitHub** lub **MCP server** zwraca `moved_destination`.
+Wynik podaje ścieżkę i adres poza Settings, zakres widoku i warunki jego
+widoczności. Na iOS i Androidzie Projects, Connectors i GitHub pozostają w Settings.
+
 Dopasowanie słowa kluczowego służy wyłącznie jako sugestia wyszukiwania.
+`search_suggestions` podaje sekcje Settings. `destination_suggestions` w webie
+i Desktopie podaje osobno nazwy widoków poza Settings do sprawdzenia kolejnym zapytaniem.
 Potwierdzenie sekcji dotyczy jej nazwy. Przed podaniem ścieżki czat sprawdza też,
 czy zakres sekcji pasuje do pytania. Brakujące informacje nazywa wprost i wtedy
 pozostawia ścieżkę niepotwierdzoną. Dla zapytania o Network access narzędzie
@@ -213,6 +238,8 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 
 Poniższe zasoby administracyjne nie są preferencjami urządzenia. Reset nie usuwa
 projektów, poświadczeń, zaproszeń ani zasobów. Domyślne „brak” oznacza brak konfiguracji.
+W webie i Desktopie strony Projects, Connectors i GitHub z tej tabeli są
+w widokach **Projects** i **Connectors** poza Settings; na iOS i Androidzie są w Settings.
 
 | Strona / sekcja | Istniejące pola | Zakres i domyślne | Co zmieniają |
 | --- | --- | --- | --- |

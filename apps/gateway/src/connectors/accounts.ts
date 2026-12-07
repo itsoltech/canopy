@@ -30,7 +30,7 @@ export function connectorAccounts(sql: SqlClient.SqlClient, sealing: ReturnType<
     owned(user, id, true).pipe(
       Effect.flatMap((row) =>
         row.connector_type === "github_repository"
-          ? fail("Manage agent access in Settings → GitHub")
+          ? fail("Open GitHub in Canopy to manage agent access")
           : Effect.succeed(row),
       ),
     );

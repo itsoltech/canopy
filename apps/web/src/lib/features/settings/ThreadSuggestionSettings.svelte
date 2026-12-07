@@ -123,7 +123,7 @@
         </p>
       {:else if !accounts.loading && (!available.length || (accountId && !hasAccount))}
         <p class="mt-1 text-sm/5 text-zinc-500 dark:text-zinc-400" role="status">
-          Grant a connected Linear account access to this project in Settings → Connectors.
+          Grant a connected Linear account access to this project in Connectors.
         </p>
       {/if}
     </SettingsRow>

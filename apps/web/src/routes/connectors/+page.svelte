@@ -1,10 +1,11 @@
 <script lang="ts">
-  import ViewPlaceholder from "#lib/features/navigation/ViewPlaceholder.svelte";
+  import { connectors } from "@canopy/contracts";
+  import ConnectorAccounts from "#lib/features/connectors/ConnectorAccounts.svelte";
+  import { decode } from "#lib/shared/wire.ts";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
+  const listing = $derived(decode(connectors.ListConnectorsResponseSchema, data.connections));
 </script>
 
-<ViewPlaceholder
-  view="connectors"
-  title="Connectors are in Settings"
-  description="Connected accounts let agents work with your apps."
-  link={{ label: "Open connectors", href: "/settings/connectors" }}
-/>
+<ConnectorAccounts {listing} />

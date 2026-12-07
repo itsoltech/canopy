@@ -1,5 +1,9 @@
 # Serwer MCP gatewaya
 
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie ustawienia serwera MCP
+są na stronie **Connectors → MCP server** (`/connectors/mcp-server`). Stary adres
+`/settings/mcp-server` prowadzi tam.
+
 Status gałęzi rozwojowej (2026-12-05). Gateway z SQLite udostępnia **Settings → MCP server**
 w webie i Canopy Desktop. Ustawienie należy do wybranego gatewaya i jest domyślnie
 wyłączone. Gateway obsługuje ręcznie skonfigurowane proxy HTTPS lub zarządzany
@@ -9,7 +13,7 @@ a klient może odczytywać pytania i prośby o zgodę na narzędzia. Dostępnoś
 
 ## Podłączenie klienta
 
-1. W **Settings → MCP server** wybierz **Tailscale Serve** lub **Reverse proxy**.
+1. W **Connectors → MCP server** wybierz **Tailscale Serve** lub **Reverse proxy**.
    Włącz nasłuch i zapisz ustawienia. Klient musi mieć dostęp do zwróconego URL-u.
    Tailscale Serve wymaga dostępu do tailnetu. Klient w chmurze poza tailnetem
    potrzebuje publicznego proxy HTTPS.

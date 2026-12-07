@@ -90,7 +90,7 @@ function botValidate(
         const account = yield* server(user, id);
 
         if (account.connector_type === "github_repository")
-          return yield* Effect.fail(new Invalid("Manage repository access in Settings → GitHub."));
+          return yield* Effect.fail(new Invalid("Open GitHub in Canopy to manage repository access."));
         mcpServerIds.add(account.id);
       }
 

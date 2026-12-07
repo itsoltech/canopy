@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import { settingsSectionMethods } from "@canopy/ui/settings";
+import { rendererDestinations, settingsSectionMethods } from "@canopy/ui/settings";
 import { isJsonObject, isString } from "#lib/shared/json.ts";
 import {
   migrationEvent,
@@ -18,7 +18,21 @@ const sections = {
   "/bots": ["ListBots", "GetBot", "SendBotMessage"],
   "/pull-requests": ["GetPullRequest", "LinkThreadPullRequest"],
   ...settingsSectionMethods,
+  ...Object.fromEntries(rendererDestinations.map(({ href, methods }) => [href, methods])),
 };
+
+/** Methods a page needs: its own path's, else those of the longest path above it (`/connectors/github` over `/connectors`). */
+function requiredMethods(path: string): readonly string[] {
+  let found: { prefix: string; methods: readonly string[] } | undefined;
+
+  for (const [prefix, methods] of Object.entries(sections)) {
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) continue;
+
+    if (!found || prefix.length > found.prefix.length) found = { prefix, methods };
+  }
+
+  return found?.methods ?? [];
+}
 
 /** Capabilities read again while visible, besides connection changes (ms). */
 const FALLBACK_MS = 60_000;
@@ -58,10 +72,7 @@ export class GatewayCapabilities {
       if (!this.linkedComputers) return false;
     }
 
-    const required =
-      Object.entries(sections).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] ?? [];
-
-    return !this.methods || required.every((method) => this.methods?.includes(method));
+    return !this.methods || requiredMethods(path).every((method) => this.methods?.includes(method));
   }
   /** A single gateway method, for a part of a page; unknown until the first negotiation, then assumed. */
   supportsMethod(method: string) {

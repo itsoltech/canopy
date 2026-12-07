@@ -9,6 +9,7 @@
     "./design/icon-names": "./src/design/icon-names.ts",
     "./design/keybindings": "./src/design/keybindings.ts",
     "./design/palette": "./src/design/palette.ts",
+    "./design/renderer-destinations": "./src/design/renderer-destinations.ts",
     "./design/settings": "./src/design/settings.ts",
     "./design/theme-builder": "./src/design/theme-builder.ts",
     "./design/theme-color-math": "./src/design/theme-color-math.ts",

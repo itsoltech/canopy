@@ -5,7 +5,7 @@ poza `PATH` na Windows, wymuszania trybu CLI na macOS i twardego limitu czasu wy
 Dostępność w nightly/beta/stable określają
 [zasady wydań](release.md) i GitHub Releases.
 
-Status gałęzi rozwojowej (2026-12-03). **Settings → MCP server** może zarządzać
+Status gałęzi rozwojowej (2026-12-03). **Connectors → MCP server** (dawniej Settings → MCP server) może zarządzać
 osobnym wpisem Tailscale Serve na gatewayu serwerowym i w Desktop Local.
 Gateway dobiera port, sprawdza wpis i przywraca go pod tym samym adresem, gdy
 brakuje wpisu, port jest wolny, a nasłuch pozostaje włączony.

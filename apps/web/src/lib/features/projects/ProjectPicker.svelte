@@ -54,7 +54,7 @@
     {value}
     {onselect}
     disabled={(project) => Boolean(overview.projectAway(project))}
-    link={{ href: "/settings/projects", label: "Manage projects" }}
+    link={{ href: "/projects", label: "Manage projects" }}
   >
     {#snippet trigger(props)}
       <PillButton {...props} class="min-w-0 flex-1 pl-1.5" aria-label="Project: {selected?.name ?? 'none'}">
