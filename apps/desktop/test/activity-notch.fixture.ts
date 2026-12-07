@@ -267,7 +267,12 @@ async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, 
     noMark,
     noMark,
   ]);
-  assert.deepEqual(await mascotBodyColor(overlay, botRow.botMascot), [18, 171, 239, 255]);
+  const initialColor = await mascotBodyColor(overlay, botRow.botMascot);
+  assert.ok(initialColor[3]! >= 220, `expected opaque mascot pixel, got ${initialColor.join(",")}`);
+  assert.ok(
+    initialColor[2]! > initialColor[0]! + 40,
+    `expected blue-dominant frosted mascot pixel, got ${initialColor.join(",")}`,
+  );
 
   enter("updating the project mark and falling back to initials");
   const initialsMark = { initials: "DN", foreground: "#cceeff", background: "#112233" };
@@ -297,7 +302,12 @@ async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, 
   assert.equal(recolored?.id, botRow.id);
   assert.ok(recolored?.botMascot);
   await waitForRows(overlay, ["Open Restore focus, Working", approvalLabel, `Open ${renamedBot}, Completed`]);
-  assert.deepEqual(await mascotBodyColor(overlay, recolored.botMascot), [250, 80, 32, 255]);
+  const recoloredColor = await mascotBodyColor(overlay, recolored.botMascot);
+  assert.ok(recoloredColor[3]! >= 220, `expected opaque recolored mascot pixel, got ${recoloredColor.join(",")}`);
+  assert.ok(
+    recoloredColor[0]! > recoloredColor[2]! + 60,
+    `expected orange-dominant frosted mascot pixel, got ${recoloredColor.join(",")}`,
+  );
   await toggleOverlay(overlay);
   await assertActivityLoops(overlay, []);
 }

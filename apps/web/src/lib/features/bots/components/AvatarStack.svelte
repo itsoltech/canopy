@@ -31,6 +31,12 @@
   } = $props();
 
   const ring = ["rounded-full", avatarRing];
+
+  const stackedClass = (participant: ParticipantView): ClassValue =>
+    participant.imageUrl || participant.kind === "user"
+      ? ring
+      : "drop-shadow-[0_1px_2px_rgba(0,0,0,0.22)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.55)]";
+
   const shown = $derived(participants.slice(0, layout === "square" ? 2 : max));
   const extra = $derived(participants.length - shown.length);
 </script>
@@ -47,14 +53,21 @@
           {state}
           {event}
           size={size === "lg" ? "md" : "sm"}
-          class={ring}
+          class={stackedClass(shown[1])}
         /></span
       >{/if}
   </span>
 {:else}
   <span class={["flex shrink-0 items-center -space-x-1.5", className]} aria-hidden="true">
     {#each shown as participant (participant.id)}
-      <BotAvatar {participant} {alive} {state} {event} size={size === "lg" ? "md" : "sm"} class={ring} />
+      <BotAvatar
+        {participant}
+        {alive}
+        {state}
+        {event}
+        size={size === "lg" ? "md" : "sm"}
+        class={stackedClass(participant)}
+      />
     {/each}
     {#if extra > 0}
       <span

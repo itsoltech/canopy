@@ -6,6 +6,7 @@ import { hexLuminance, normalizeColor } from "./color.ts";
  */
 
 import { hashString } from "./hash.ts";
+import { mascotGlassPalette } from "./mascot-glass.ts";
 import { palette } from "@canopy/domain/design/palette";
 
 export interface MascotShape {
@@ -142,6 +143,8 @@ export const defaultAppearance: BotAppearance = {
 
 export { normalizeColor } from "./color.ts";
 
+export { mascotGlassPalette, type MascotGlassPalette } from "./mascot-glass.ts";
+
 /** WCAG sRGB relative luminance. Choose whichever eye colour has the higher contrast. */
 export function eyeColor(color: string): "#ffffff" | "#18181b" {
   const hex = normalizeColor(color) ?? defaultAppearance.color;
@@ -263,37 +266,80 @@ export function mascotFor(id: string, shape?: string): Mascot {
 }
 
 /** The static drawing used by small bot avatars. Only built-in paths and normalized colors enter the SVG. */
-export function staticBotMascot(bot: { id: string; shape?: string | undefined; color?: string | undefined }) {
+export function staticBotMascot(
+  bot: { id: string; shape?: string | undefined; color?: string | undefined },
+  options?: { idPrefix?: string | undefined },
+) {
   const legacy = mascotFor(bot.id, bot.shape);
   const configured = mascotShapes.find((shape) => shape.id === bot.shape);
   const color = normalizeColor(bot.color ?? "");
   const chosen = configured && color;
   const body = chosen ? configured : legacy.shape;
   const fill = color ?? legacy.tone.bodyColor;
-  const ink = eyeColor(color ?? defaultAppearance.color);
+  const glass = mascotGlassPalette(fill);
+  const rawPrefix = options?.idPrefix?.replace(/[^a-z0-9_-]/gi, "") || "m";
+
+  const defs =
+    `<defs>` +
+    `<linearGradient id="${rawPrefix}-base" x1="12%" y1="8%" x2="88%" y2="92%">` +
+    `<stop offset="0%" stop-color="${glass.highlight}"/>` +
+    `<stop offset="52%" stop-color="${glass.base}"/>` +
+    `<stop offset="100%" stop-color="${glass.shadow}"/>` +
+    `</linearGradient>` +
+    `<radialGradient id="${rawPrefix}-core" cx="50%" cy="58%" r="54%">` +
+    `<stop offset="0%" stop-color="${glass.spec}" stop-opacity="0.38"/>` +
+    `<stop offset="52%" stop-color="${glass.highlight}" stop-opacity="0.16"/>` +
+    `<stop offset="100%" stop-color="${glass.highlight}" stop-opacity="0"/>` +
+    `</radialGradient>` +
+    `<linearGradient id="${rawPrefix}-glaze" x1="50%" y1="0%" x2="50%" y2="100%">` +
+    `<stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>` +
+    `<stop offset="38%" stop-color="#ffffff" stop-opacity="0.08"/>` +
+    `<stop offset="56%" stop-color="#ffffff" stop-opacity="0"/>` +
+    `<stop offset="78%" stop-color="${glass.deepShadow}" stop-opacity="0"/>` +
+    `<stop offset="100%" stop-color="${glass.deepShadow}" stop-opacity="0.28"/>` +
+    `</linearGradient>` +
+    `<linearGradient id="${rawPrefix}-rim" x1="12%" y1="8%" x2="88%" y2="92%">` +
+    `<stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>` +
+    `<stop offset="45%" stop-color="#ffffff" stop-opacity="0.18"/>` +
+    `<stop offset="100%" stop-color="#ffffff" stop-opacity="0.36"/>` +
+    `</linearGradient>` +
+    `<linearGradient id="${rawPrefix}-eye" x1="50%" y1="0%" x2="50%" y2="100%">` +
+    `<stop offset="0%" stop-color="${glass.eyeTop}"/>` +
+    `<stop offset="100%" stop-color="${glass.eyeBottom}"/>` +
+    `</linearGradient>` +
+    `</defs>`;
 
   const eyes = [16, 24]
     .map((x) => {
-      if (chosen) return `<ellipse cx="${x}" cy="${body.eyeY}" rx="2.1" ry="3.2"/>`;
+      if (chosen) {
+        const glint = `<circle cx="${x - 0.55}" cy="${body.eyeY - 0.95}" r="0.58" fill="#ffffff" opacity="${glass.isDark ? "0.95" : "0.9"}"/>`;
+
+        return `<ellipse cx="${x}" cy="${body.eyeY}" rx="1.95" ry="2.95" fill="url(#${rawPrefix}-eye)"/>${glint}`;
+      }
 
       if (legacy.eyes === "round")
         return `<circle cx="${x}" cy="${body.eyeY}" r="3.2" fill="#ffffff"/><circle cx="${x + legacy.gaze * 0.9}" cy="${body.eyeY + 0.4}" r="1.6" fill="${palette.zinc[950]}"/>`;
 
-      if (legacy.eyes === "dots") return `<circle cx="${x}" cy="${body.eyeY}" r="1.9"/>`;
+      if (legacy.eyes === "dots") return `<circle cx="${x}" cy="${body.eyeY}" r="1.9" fill="${glass.eyeStroke}"/>`;
 
-      return `<path d="M${x - 2.4} ${body.eyeY + 0.8}q2.4 -3 4.8 0" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>`;
+      return `<path d="M${x - 2.4} ${body.eyeY + 0.8}q2.4 -3 4.8 0" fill="none" stroke="${glass.eyeStroke}" stroke-width="1.6" stroke-linecap="round"/>`;
     })
     .join("");
 
   const smile =
     !chosen && legacy.smile
-      ? `<path d="M17.5 ${body.eyeY + 4.5}q2.5 2.2 5 0" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>`
+      ? `<path d="M17.5 ${body.eyeY + 4.5}q2.5 2.2 5 0" fill="none" stroke="${glass.eyeStroke}" stroke-width="1.4" stroke-linecap="round"/>`
       : "";
 
+  const bodyLayers =
+    `<path d="${body.body}" fill="url(#${rawPrefix}-base)" fill-opacity="0.93" stroke="${glass.shadow}" stroke-opacity="0.2" stroke-width="0.9" stroke-linejoin="round"/>` +
+    `<path d="${body.body}" fill="url(#${rawPrefix}-core)"/>` +
+    `<path d="${body.body}" fill="url(#${rawPrefix}-glaze)" stroke="url(#${rawPrefix}-rim)" stroke-width="0.9" stroke-linejoin="round"/>`;
+
   return {
-    face: `<path d="${body.body}" fill="${fill}"/><g fill="${ink}">${eyes}${smile}</g>`,
-    backgroundClass: chosen ? "bg-zinc-950/5 dark:bg-white/10" : legacy.tone.background,
-    darkBackground: chosen ? "#ffffff1a" : `${legacy.tone.backgroundColor}26`,
+    face: `${defs}${bodyLayers}<g>${eyes}${smile}</g>`,
+    backgroundClass: "",
+    darkBackground: "transparent",
   };
 }
 

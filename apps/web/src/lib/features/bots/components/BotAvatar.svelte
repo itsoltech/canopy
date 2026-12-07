@@ -89,9 +89,7 @@
   {:else if participant.kind === "bot" && size === "xs" && !appearance}
     {@html botAvatarHtml(participant)}
   {:else if chosenAppearance}
-    <span class="grid size-full place-items-center rounded-full bg-zinc-950/5 dark:bg-white/10"
-      ><MascotFace {...chosenAppearance} alive={alive && size !== "xs"} {state} {event} class="size-full" /></span
-    >
+    <MascotFace {...chosenAppearance} alive={alive && size !== "xs"} {state} {event} class="size-full" />
   {:else}
     <MascotFace
       legacy={mascot}
@@ -99,7 +97,7 @@
       alive={alive && size !== "xs"}
       {state}
       {event}
-      class={["size-full rounded-full", mascot.tone.background]}
+      class="size-full"
     />
   {/if}
 

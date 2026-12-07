@@ -1,13 +1,15 @@
-import { useContext, useSyncExternalStore, type ReactElement } from "react";
+import { useContext, useId, useSyncExternalStore, type ReactElement } from "react";
 import { View } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg from "react-native-svg";
 import {
   defaultAppearance,
   eyeColor,
   mascotFor,
+  mascotGlassPalette,
   mascotShapes,
   normalizeColor,
   type Mascot,
+  type MascotGlassPalette,
   type MascotShape,
 } from "@canopy/ui/mascot";
 import { canAnimate, type MascotState } from "@canopy/ui/mascot-expression";
@@ -20,6 +22,7 @@ import { useViewportVisibility } from "../../ui/viewport";
 import { MorphingMascot } from "./MorphingMascot";
 import { AnimatedMascot } from "./AnimatedMascot";
 import { MascotEyes, MascotSmile, MascotSclera } from "./MascotEyes";
+import { MascotGlassBody, MascotGlassDefs, MascotGlassGlow, mascotGlassIds } from "./MascotGlass";
 
 export interface MascotCues {
   playful?: boolean | undefined;
@@ -40,6 +43,7 @@ export interface MascotDrawing {
   body: MascotShape;
   fill: string;
   eyes: string;
+  glass: MascotGlassPalette;
   legacy: Mascot | undefined;
 }
 
@@ -63,16 +67,20 @@ export function MascotAvatar({
   shape?: string | undefined;
   color?: string | undefined;
 } & AvatarOptions) {
+  const stillIds = mascotGlassIds(useId());
   const legacy = !color ? mascotFor(id, shape) : undefined;
   const body = legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0];
   const fill = normalizeColor(color ?? "") ?? legacy?.tone.bodyColor ?? defaultAppearance.color;
-  const drawing = { body, fill, eyes: eyeColor(fill), legacy };
+  const glass = mascotGlassPalette(fill);
+  const drawing = { body, fill, eyes: eyeColor(fill), glass, legacy };
 
   const still = (
     <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityLabel={name}>
-      <Path d={body.body} fill={fill} />
+      <MascotGlassDefs ids={stillIds} glass={glass} />
+      <MascotGlassGlow ids={stillIds} />
+      <MascotGlassBody d={body.body} ids={stillIds} glass={glass} />
       <MascotSclera {...drawing} />
-      <MascotEyes {...drawing} />
+      <MascotEyes {...drawing} eyeUrl={`url(#${stillIds.eye})`} />
       <MascotSmile {...drawing} />
     </Svg>
   );
