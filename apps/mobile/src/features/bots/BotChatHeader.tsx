@@ -8,14 +8,12 @@ export function BotChatHeader({
   state,
   event,
   alive,
-  syncing,
   onDetails,
 }: {
   bot: bots.Bot | undefined;
   state: MascotState;
   event: string | undefined;
   alive: boolean;
-  syncing: boolean;
   onDetails: () => void;
 }) {
   const name = bot?.configuration?.name || "Bot";
@@ -27,7 +25,6 @@ export function BotChatHeader({
       loading={!bot}
       onPress={onDetails}
       fallbackAction={bot ? undefined : "Bot details"}
-      status={syncing ? "Syncing…" : undefined}
       renderAvatar={bot && ((size) => <BotAvatar bot={bot} state={state} event={event} size={size} alive={alive} />)}
     />
   );

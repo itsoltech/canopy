@@ -1279,6 +1279,12 @@ nie zapewnia relaya ani przejścia przez NAT.
 
 ### Stany połączenia i ponawianie
 
+Status (2026-12-07, kod źródłowy). Pod nagłówkiem widać jeden komunikat o połączeniu
+lub zaplanowanej aktualizacji. Ma nieprzezroczyste tło, także nad przewijaną rozmową.
+W czatach botów synchronizacja i odzyskiwanie aktualizacji korzystają z tego samego
+miejsca. Dotknięcie komunikatu otwiera szczegóły. Błędy, które zatrzymały aktualizacje
+rozmowy, pokazują akcje ponowienia od razu pod opisem.
+
 Jedno źródło reguł dla mobile i web/desktop: `packages/client-state/src/connection-recovery.ts`.
 Stan dostępności jest niezależny od aktywności próby (`retrying`, `retryAt`):
 
@@ -1331,7 +1337,7 @@ Każda trasa zachowuje ostatni wynik i czas sprawdzenia podczas kolejnego probe,
 wskaźnik obok oznacza sprawdzanie. Nagłówek „Routes” pozostaje stały. Ruch wskaźników
 respektuje ograniczenie animacji. Retry nie zamyka arkusza ani go nie montuje ponownie,
 również gdy otwarto go z banera i połączenie właśnie wróciło.
-Baner pojawia się przy tej samej decyzji `unavailable` i znika po sukcesie.
+Dłuższa niedostępność gatewaya pojawia się przy decyzji `unavailable` i znika po sukcesie.
 Na listach Threads i Bots baner połączenia lub aktualizacji wchodzi w mierzoną wysokość
 nagłówka. Pierwszy wiersz listy mieści się pod całym komunikatem, także wielowierszowym. Scrim arkusza
 pozostaje niezależny od kolejnych prób. Web/desktop używa tego samego backoffu i histerezy,

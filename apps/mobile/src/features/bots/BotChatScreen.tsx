@@ -279,10 +279,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
             state={state.mascotState}
             event={state.rows.messageEvent}
             alive={live && Boolean(conversation)}
-            syncing={Boolean(conversation && !live)}
             onDetails={() => setDetails(true)}
           />
-          <ConnectionBanner stream={home.away ? undefined : chat.stream} />
+          <ConnectionBanner stream={home.away ? undefined : chat.stream} showSyncing={Boolean(conversation)} />
         </>
       }
     >
