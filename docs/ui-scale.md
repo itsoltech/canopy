@@ -7,8 +7,11 @@ krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request�
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie nawigację prowadzi
 szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
 Connectors, Issues, Pull requests, Projects, Skills, Mod+1…7), u dołu skróty narzędzi:
-limity dostawców, Workers, Updates, Activity, Usage, Settings i stan połączenia.
-Grupowy skrót limitów i Workers rezerwują miejsce także wtedy, gdy są ukryte.
+stan połączenia, limity dostawców, Workers, Updates, Activity, Usage i Settings.
+Wskaźniki zależne od stanu (stan połączenia przy lokalnym gatewayu, limity dostawców
+bez aktywnych danych oraz Workers przy jednym workerze) nie zajmują miejsca, gdy są
+ukryte — leżą nad stałymi skrótami zakotwiczonymi do dołu szyny, więc pojawiając się
+rosną w górę bez przesuwania pozostałych skrótów.
 W układzie **Provider rings** każdy widoczny pierścień zajmuje osobne miejsce.
 Workers jest samą ikoną z bursztynową kropką, gdy część workerów jest offline;
 liczby są w nazwie skrótu i podpowiedzi. Popovery skrótów otwierają się w prawo,

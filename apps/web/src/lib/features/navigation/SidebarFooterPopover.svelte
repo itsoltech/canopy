@@ -43,7 +43,7 @@
   onDestroy(() => panel.close());
 </script>
 
-<div role="group" aria-label={label} class={className}>
+<div role="group" aria-label={label} class={["shrink-0", className]}>
   <Popover
     bind:open={panel.isOpen, panel.setOpen}
     {label}

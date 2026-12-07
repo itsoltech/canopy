@@ -20,8 +20,9 @@
   import { footerPopovers } from "./footer-popovers.svelte.ts";
 
   /**
-   * The rail's tools, pushed to its bottom. Workers and grouped provider limits reserve a slot while empty.
-   * Summary panels open at `placement`: to the right of the rail, their bottom edge at the trigger.
+   * The rail's tools, anchored to its bottom. Optional indicators (Connection, Provider limits, Workers) sit above
+   * the persistent tools so hiding them leaves no blank holes and showing them grows upward without shifting the
+   * tools below. Summary panels open at `placement`: to the right of the rail, their bottom edge at the trigger.
    */
   let {
     placement = "right-end",
@@ -43,9 +44,6 @@
   const habitCount = $derived(pendingHabitCount(overview, capabilities));
   const settingsLabel = $derived(habitCount ? `Open settings, ${habitSuggestionCount(habitCount)}` : "Open settings");
 
-  /** A tool's place, kept while the tool is absent. */
-  const slot = "grid size-9 shrink-0 place-items-center sm:size-8";
-
   const iconLink =
     "relative grid size-9 shrink-0 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-8 dark:hover:bg-white/5 desktop:cursor-default";
 </script>
@@ -58,41 +56,39 @@
   {placement}
 />
 <SidebarUsage panel={footer.providerUsage} panelForProvider={footer.providerPanel} {placement} />
-<div class={slot}>
-  {#if overview.resyncs > 0 && workerCount !== 1}
-    <SidebarFooterPopover panel={footer.workers} label="Workers" {placement}>
-      {#snippet trigger(props)}
-        {#snippet mark()}
-          <Icon name="server" />
-          {#if online < workerCount}
-            <span class="pointer-events-none absolute top-1 right-1 flex"><StatusDot tone="amber" /></span>
-          {/if}
-        {/snippet}
-        {#if manageWorkers}
-          <a
-            {...props}
-            href="/settings/workers"
-            aria-label={workersLabel}
-            class={iconLink}
-            {@attach tooltip(workersLabel, { ...tip, when: () => !footer.workers.isOpen() })}
-            >{@render mark()}<TouchTarget /></a
-          >
-        {:else}
-          <div
-            {...props}
-            onclick={undefined}
-            role="img"
-            aria-label={`${online} of ${workerCount} workers online`}
-            class={[iconLink, "hover:bg-transparent"]}
-          >
-            {@render mark()}
-          </div>
+{#if overview.resyncs > 0 && workerCount !== 1}
+  <SidebarFooterPopover panel={footer.workers} label="Workers" {placement}>
+    {#snippet trigger(props)}
+      {#snippet mark()}
+        <Icon name="server" />
+        {#if online < workerCount}
+          <span class="pointer-events-none absolute top-1 right-1 flex"><StatusDot tone="amber" /></span>
         {/if}
       {/snippet}
-      <WorkersSummary onclose={footer.workers.close} />
-    </SidebarFooterPopover>
-  {/if}
-</div>
+      {#if manageWorkers}
+        <a
+          {...props}
+          href="/settings/workers"
+          aria-label={workersLabel}
+          class={iconLink}
+          {@attach tooltip(workersLabel, { ...tip, when: () => !footer.workers.isOpen() })}
+          >{@render mark()}<TouchTarget /></a
+        >
+      {:else}
+        <div
+          {...props}
+          onclick={undefined}
+          role="img"
+          aria-label={`${online} of ${workerCount} workers online`}
+          class={[iconLink, "hover:bg-transparent"]}
+        >
+          {@render mark()}
+        </div>
+      {/if}
+    {/snippet}
+    <WorkersSummary onclose={footer.workers.close} />
+  </SidebarFooterPopover>
+{/if}
 <UpdatesIndicator panel={footer.updates} {placement} />
 {#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
   <IconButton icon="calendar-days" label="Open activity" tooltipOptions={tip} onclick={onOpenActivity} />
