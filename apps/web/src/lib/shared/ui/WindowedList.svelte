@@ -1,12 +1,19 @@
 <script lang="ts" generics="T">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { SizeIndex } from "./virtual/size-index.ts";
 
   /**
    * A long list inside a page that scrolls as a whole (a settings pane): only the rows near the scroller's viewport
-   * enter the DOM. Rows are measured as they mount; `estimate` sizes the others by `group`. The focused row stays
-   * mounted, and the next rows are already there when keyboard focus scrolls it into view.
+   * enter the DOM, in normal flow between two paddings that stand for the rows left out. Mounted rows lay the list
+   * out themselves; their measured heights only choose the rows to mount and size the paddings, and `estimate`
+   * sizes the rows not measured yet by `group`. The focused row stays mounted, and the next rows are already there
+   * when keyboard focus scrolls it into view. `ontop` follows the item under the scroller's top edge (a pinned group
+   * heading).
+   *
+   * A resize observer never moves the window or the paddings itself: that waits for the start of the next frame.
+   * Moved inside a callback they resize the list, and with it the scroller's content, an ancestor the browser can
+   * no longer notify in that pass: it reports `ResizeObserver loop completed with undelivered notifications`.
    */
   let {
     items,
@@ -15,6 +22,7 @@
     estimate,
     row,
     overscan = 480,
+    ontop,
     class: className,
   }: {
     items: readonly T[];
@@ -23,12 +31,15 @@
     estimate: (group: string) => number;
     row: Snippet<[T]>;
     overscan?: number;
+    /** Called when another item reaches the scroller's top edge; undefined while the list's start is in view. */
+    ontop?: ((item: T | undefined) => void) | undefined;
     class?: ClassValue;
   } = $props();
 
-  // The index is plain state: `version` tells the layout that measurements changed.
+  // The index is plain state: `version` counts its changes, `applied` is the one the window and the paddings follow.
   const sizes = new SizeIndex((name) => estimate(name));
   let version = $state(0);
+  let applied = $state(0);
   let list = $state<HTMLDivElement>();
   let top = $state(0);
   let height = $state(0);
@@ -36,17 +47,32 @@
   const rows = $derived(items.map((item) => ({ key: key(item), group: group(item) })));
 
   const layout = $derived.by(() => {
-    void version;
+    void applied;
     sizes.setRows(rows);
     let [start, end] = sizes.range(top - overscan, top + Math.max(height, 1) + overscan);
     const pinned = focused === undefined ? -1 : rows.findIndex((r) => r.key === focused);
 
     if (pinned >= 0) [start, end] = [Math.min(start, pinned), Math.max(end, pinned + 1)];
 
-    return { start, end, offset: sizes.offset(start), total: sizes.total };
+    return { start, end, before: sizes.offset(start), after: sizes.total - sizes.offset(end) };
   });
 
   const visible = $derived(items.slice(layout.start, layout.end));
+
+  // Read only with a listener: other lists never follow the scroll position for it.
+  const topItem = $derived.by(() => {
+    if (!ontop || top <= 0) return undefined;
+    void version;
+    sizes.setRows(rows);
+
+    return items[sizes.indexAt(top)];
+  });
+
+  $effect(() => {
+    const item = topItem;
+
+    untrack(() => ontop?.(item));
+  });
 
   function scrollParent(node: HTMLElement): HTMLElement | undefined {
     for (let parent = node.parentElement; parent; parent = parent.parentElement) {
@@ -56,37 +82,71 @@
     return undefined;
   }
 
+  let scroller: HTMLElement | undefined;
+  let frame = 0;
+
+  /** Reads where the scroller's viewport sits over the list. */
+  function place() {
+    if (!list) return;
+    const view = scroller?.getBoundingClientRect() ?? { top: 0, height: innerHeight };
+    top = view.top - list.getBoundingClientRect().top;
+    height = view.height;
+  }
+
+  /** What the observers saw, once a frame: the window follows the index and the list is placed again. */
+  function settle() {
+    frame = 0;
+    applied = version;
+    place();
+  }
+
+  const schedule = () => (frame ||= requestAnimationFrame(settle));
+
   $effect(() => {
     if (!list) return;
-    const node = list;
-    const scroller = scrollParent(node);
-
-    const update = () => {
-      const view = scroller?.getBoundingClientRect() ?? { top: 0, height: innerHeight };
-      top = view.top - node.getBoundingClientRect().top;
-      height = view.height;
-    };
-
-    update();
+    scroller = scrollParent(list);
+    place();
     const target: HTMLElement | Window = scroller ?? window;
-    target.addEventListener("scroll", update, { passive: true });
+    target.addEventListener("scroll", place, { passive: true });
     // Content above the list (an alert, a banner) moves it without a scroll.
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(schedule);
 
     for (const watched of [scroller, scroller?.firstElementChild]) if (watched) observer.observe(watched);
 
     return () => {
-      target.removeEventListener("scroll", update);
+      target.removeEventListener("scroll", place);
       observer.disconnect();
+      cancelAnimationFrame(frame);
+      frame = 0;
     };
+  });
+
+  // The list's own changes need no observer: other rows or another window can move it under the scroller, and a
+  // shorter list clamps the scroll. Read the placement again before the frame paints.
+  $effect(() => {
+    void layout;
+    place();
   });
 
   function measure(item: T) {
     return (node: HTMLElement) => {
+      // A row is sized as it mounts, before the frame paints: the rows around it keep their place.
+      const mounted = node.getBoundingClientRect().height;
+
+      if (mounted && sizes.measure(key(item), group(item), mounted)) {
+        untrack(() => {
+          version++;
+          applied = version;
+        });
+      }
+
+      // Its later changes reach the index at once, so the item at the top stays right; the window waits a frame.
       const observer = new ResizeObserver(([entry]) => {
         const size = entry?.borderBoxSize[0]?.blockSize;
 
-        if (size && sizes.measure(key(item), group(item), size)) version++;
+        if (!size || !sizes.measure(key(item), group(item), size)) return;
+        version++;
+        schedule();
       });
 
       observer.observe(node);
@@ -101,16 +161,14 @@
 
 <div
   bind:this={list}
-  class={["relative", className]}
-  style:height="{layout.total}px"
+  class={["isolate flow-root", className]}
+  style:padding-block="{layout.before}px {layout.after}px"
   onfocusin={(event) => (focused = rowKey(event.target))}
   onfocusout={(event) => {
     if (!(event.relatedTarget instanceof Node && list?.contains(event.relatedTarget))) focused = undefined;
   }}
 >
-  <div class="absolute inset-x-0 top-0" style:translate="0 {layout.offset}px">
-    {#each visible as item (key(item))}
-      <div data-row-key={key(item)} {@attach measure(item)}>{@render row(item)}</div>
-    {/each}
-  </div>
+  {#each visible as item (key(item))}
+    <div data-row-key={key(item)} {@attach measure(item)}>{@render row(item)}</div>
+  {/each}
 </div>

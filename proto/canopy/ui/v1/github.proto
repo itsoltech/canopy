@@ -678,6 +678,13 @@ message ListProjectPullRequestsRequest {
   string query = 4;
   uint32 limit = 5;
   string cursor = 6;
+  string involvement = 7; // all, authored, assigned, review_requested, or any_mine
+  string review_status = 8; // all, approved, changes_requested, review_required, none, or unknown
+  string checks_status = 9; // all, success, failure, error, pending, expected, none, or unknown
+  bool linked_only = 10;
+  string repository = 11; // canonical owner/name
+  bool refresh = 12;
+  repeated string refresh_source_ids = 13;
 }
 
 message ProjectPullRequestRow {
@@ -698,6 +705,16 @@ message ProjectPullRequestRow {
   string access_kind = 13;
   string repository_key = 14;
   uint32 linked_thread_count = 15;
+  repeated string assignees = 16;
+  repeated ProjectRequestedReviewer requested_reviewers = 17;
+  repeated string viewer_relations = 18; // authored, assigned, review_requested
+  repeated string unknown_fields = 19; // viewer_authored, viewer_assigned, viewer_review_requested, assignees, requested_reviewers, review_decision, checks_state
+}
+
+message ProjectRequestedReviewer {
+  string kind = 1; // user, team, or other
+  string key = 2;
+  string label = 3;
 }
 
 message ProjectPullRequestSource {
@@ -705,6 +722,8 @@ message ProjectPullRequestSource {
   ModuleSourceState status = 2;
   // native or mcp.
   string access_kind = 3;
+  string viewer_login = 4;
+  repeated string supported_filters = 5;
 }
 
 message ListProjectPullRequestsResponse {
@@ -712,6 +731,8 @@ message ListProjectPullRequestsResponse {
   repeated ProjectPullRequestSource sources = 2;
   string next_cursor = 3;
   string snapshot = 4;
+  uint32 list_contract_version = 5;
+  repeated string available_repositories = 6; // authorized repository names before applying the repository filter
 }
 
 message ResolveProjectPullRequestRequest {

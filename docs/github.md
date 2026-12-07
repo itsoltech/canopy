@@ -1,13 +1,22 @@
 # Konto GitHub i pull requesty
 
 Status gałęzi rozwojowej (2026-12-07). Gateway i BFF udostępniają listę pull
-requestów z aktywnych workspace’ów oraz otwieranie PR-u bez wątku.
+requestów z aktywnych workspace’ów oraz otwieranie PR-u bez wątku. Kontrakt
+listy w wersji 2 filtruje po stronie gatewaya (zaangażowanie, review, checki,
+powiązanie z wątkiem, repozytorium), zwraca ustrukturyzowane diagnozy źródeł
+oraz serwuje dane z cache w tle odświeżanym bez czekania (stale-while-revalidate).
 [Lista pull requestów projektów](#lista-pull-requestów-projektów)
+
+Status gałęzi rozwojowej (2026-12-07). Wspólny planer dostępu do API GitHub
+nadaje pierwszeństwo interakcjom i pierwszym stronom list, a błąd 403/404
+jednego repozytorium unieważnia wyłącznie jego cache.
+[Limity i ponowienia](#limity-i-ponowienia)
 
 Status gałęzi rozwojowej (2026-12-07). Web i Desktop mają widok szyny
 **Pull requests** z listą PR-ów projektów w pasku bocznym, filtrami i akcją
-**Review in thread**. Widok działa przy wyłączonym module Threads.
-[Widok Pull requests](#widok-pull-requests)
+**Review in thread**. Pasek boczny ma stały układ trzech stref: wyszukiwanie
+z filtrami, przewijaną listę i przypięty pasek stanu. Widok działa przy
+wyłączonym module Threads. [Widok Pull requests](#widok-pull-requests)
 
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konta GitHub są na stronie
 **Connectors → GitHub** (`/connectors/github`), a nie w Settings. Stary adres
@@ -391,15 +400,27 @@ procesami, a krótki follow-up po zakończeniu CI sprawdza przejście auto-merge
 warunkowe żądania metadanych. Wynik dociera do klientów przez `pull_request_revision` wątku. Sama dzierżawa odświeżenia
 bez treści cache nadal oznacza `stale`; świeżość wymaga treści i niewygasłego terminu,
 zapisywanych atomowo. Nieudane odświeżenie
-zapisuje konkretny powód (`detail` linku) z Retry. Utrata dostępu (403/404) unieważnia cache
-konta razem z ostatnimi znanymi podsumowaniami, które odczytało, i pokazuje
-`No access to <repo>. Check the GitHub App installation.`; błąd sieci lub limit zachowują je.
+zapisuje konkretny powód (`detail` linku) z Retry. Utrata dostępu (403/404, wymagane SSO
+albo zmiana tożsamości repozytorium) w odczycie przypisanym do repozytorium unieważnia
+tylko wpisy cache tego konta dla tego repozytorium (`cacheInvalidateRepository`) oraz
+ostatnie znane podsumowania jego PR-ów odczytane tym kontem, i pokazuje
+`No access to <repo>. Check the GitHub App installation.`. Cache innych repozytoriów
+i innych kont zostaje; błąd sieci lub limit zachowują wszystko. Dopasowanie obejmuje
+klucze z identyfikatorem repozytorium, jego nazwą w ścieżce REST oraz klucze szczegółów
+jego PR-ów. Pamięciowy LRU podnosi przy tym epokę odmowy repozytorium: odczyt tego
+repozytorium rozpoczęty przed unieważnieniem nie zapisuje wyniku i kończy się
+`PermissionDenied`, a równoległe odczyty innych repozytoriów działają dalej.
+Zbiorcze zapytanie GraphQL przypisuje odmowę repozytorium tylko po błędzie
+w ścieżce jego aliasu, a odmowę całego żądania HTTP tylko wtedy, gdy obejmowało
+jedno repozytorium.
 Zapis z odświeżenia zbiorczego sprawdza, czy odpowiedź, z której pochodzą dane,
 nadal jest w cache. Zapis ostatniego znanego podsumowania wymaga odpowiadającego
 mu zatwierdzonego wpisu. Odczyt rozpoczęty przed unieważnieniem nie przywraca
 usuniętych danych.
-Rozłączenie konta także je usuwa. Repozytorium usunięte z instalacji unieważnia tylko własne
-wpisy cache i podsumowania, nie całe konto.
+Cały cache konta przestaje obowiązywać tylko przy rozłączeniu konta albo zmianie
+jego rewizji dostępu (rotacja lub utrata poświadczeń, zmiana katalogu instalacji),
+bo klucz cache zawiera tę rewizję. Repozytorium usunięte z instalacji unieważnia
+tylko własne wpisy cache i podsumowania, nie całe konto.
 
 Test live odczytu Summary jest opt-in: z katalogu głównego uruchom
 `CANOPY_LIVE=1 bun test tests/integration/github-pull-requests.live.test.ts`.
@@ -485,6 +506,15 @@ indeksu nie odpytuje GitHub. Zapamiętanie lokalnej preferencji nie wykonuje mut
 PAT pozostaje wyłącznie jawnym wyborem; resolver nie przeszukuje tokenów Connectors.
 Odczyty wydań używają tylko świeżego indeksu i ważnego tokenu, bez czekania na odświeżenie.
 
+Listy modułów (Pull requests, Issues) rozwiązują konto bez blokowania
+(`resolveNonblocking`). Konto z katalogiem zweryfikowanym w ciągu 15 minut albo PAT
+działa od razu. Dla konta z wygasłym katalogiem `refreshIfDue` uruchamia odświeżenie
+w tle, deduplikowane z innymi odczytami i z przerwą po nieudanej próbie. Do czasu
+odświeżenia źródło tego konta ma diagnozę `catalogue_refreshing` (albo
+`catalogue_unverified` z Retry, gdy odświeżenie czeka na koniec przerwy), a repozytoria
+zweryfikowanych kont czytają się bez czekania na pełną synchronizację katalogu.
+Wygasły dowód instalacji nie autoryzuje odczytu z cache.
+
 ### Picker repozytorium przy linkowaniu
 
 `ListRepositoryPullRequests` rozwiązuje repozytorium z `git_origin` workspace’u należącego
@@ -531,17 +561,69 @@ wybranego konta repozytorium. Konektor MCP GitHub może uzupełnić wyniki w
 repozytoriach projektów, dla których ma grant. Wspólny PR używa danych
 natywnych, gdy źródło natywne go zwróciło.
 
-Gateway pobiera stan CI i decyzję review razem z natywną stroną PR-ów. Gdy
-GraphQL nie odpowiada danymi, odczyt REST korzysta z ETag i pokazuje wyniki
-częściowe bez tych szczegółów. Odczyt obejmuje maksymalnie 24 źródła. Dla wybranego stanu gateway czyta do 60 PR-ów
-z GraphQL (dwie strony po 30), do 30 z REST lub do 50 z wyszukiwania MCP.
+Gateway pobiera stan CI, decyzję review, assignees (do 10), żądanych reviewerów
+(do 10 użytkowników lub zespołów) i relacje zalogowanego użytkownika razem
+z natywną stroną PR-ów. Natywne repozytoria tego samego konta i stanu trafiają
+do jednego zapytania GraphQL po cztery aliasy (`module-repository-batch.ts`).
+Każde repozytorium ma własny klucz cache (30 s), własną dzierżawę wypełnienia
+i własny wynik: błąd w ścieżce jednego aliasu nie unieważnia pozostałych, zbyt
+duża odpowiedź dzieli partię na połowy, a limit, błąd sieci lub przekroczony
+termin kończy kolejne partie tym samym powodem. Wszystkie pierwsze strony
+są czytane przed kontynuacjami. Gdy GraphQL zwróci dla jednego repozytorium
+nieczytelną pierwszą stronę, odczyt REST pokazuje wyniki częściowe bez tych
+szczegółów. Odczyt obejmuje maksymalnie 24 źródła. Dla wybranego stanu gateway
+czyta do 60 PR-ów z GraphQL (dwie strony po 30), do 30 z REST lub do 50
+z wyszukiwania MCP. Gdy druga strona nie zdąży albo zawiedzie, źródło zachowuje
+wiersze pierwszej strony ze stanem `partial` i diagnozą przyczyny.
 GitHub REST łączy scalone i zamknięte PR-y oraz otwarte PR-y i wersje robocze.
 GraphQL łączy otwarte PR-y i wersje robocze. Gateway rozróżnia te stany po
-odczycie strony. Status źródła wskazuje wyniki częściowe lub brak dostępu.
+odczycie strony. Migawka zawiera do 1500 wierszy; nadmiar daje diagnozę `row_limit`.
 Przy PR-ze gateway podaje do dziesięciu ostatnio widzianych aktywnych powiązań i łączną liczbę aktywnych powiązań. Rozwiązanie pozycji natywnej
 sprawdza tożsamość zdalnego PR-u i zwraca UUID lokalnego rekordu. Pozycja z
 MCP zwraca zweryfikowany adres GitHuba. Oba odczyty działają po wstrzymaniu
 modułu Threads.
+
+Kontrakt w wersji 2 (`list_contract_version = 2`) filtruje po stronie gatewaya:
+
+- `involvement`: `authored`, `assigned`, `review_requested` albo `any_mine`
+  (dowolna z tych relacji). Relacja pochodzi z loginu zalogowanego użytkownika
+  konta źródła (`viewer_relations` wiersza).
+- `review_status` (`approved`, `changes_requested`, `review_required`, `none`,
+  `unknown`) i `checks_status` (`success`, `failure`, `error`, `pending`,
+  `expected`, `none`, `unknown`).
+- `linked_only`: tylko PR-y z aktywnym powiązaniem z niezarchiwizowanym
+  wątkiem. Gateway bierze numery z bazy powiązań (do 240) i czyta je wprost
+  przez GraphQL (do 10 numerów na alias repozytorium), więc obejmuje także starsze PR-y spoza
+  pierwszych stron. Źródło MCP zgłasza wtedy `filter_unsupported`.
+- `repository`: jedno repozytorium `owner/name` z bieżącego zakresu.
+  `available_repositories` w odpowiedzi podaje autoryzowane repozytoria
+  przed zastosowaniem tego filtra.
+- `refresh` lub `refresh_source_ids`: wymuszone odświeżenie wszystkich albo
+  wskazanych źródeł; oba wykluczają `cursor`.
+
+Każde źródło podaje `supported_filters` i `viewer_login`. Filtr, którego źródło
+nie potrafi zastosować, daje diagnozę `filter_unsupported` (albo `viewer_unknown`
+bez loginu), a pole, którego GitHub nie zwrócił (`unknown_fields` wiersza),
+diagnozę `metadata_unavailable`. Źródło jest wtedy `partial`, a nie pustym wynikiem.
+
+Każde źródło ma w pamięci gatewaya kolekcję stale-while-revalidate, kluczowaną
+właścicielem, kontem, zakresem, źródłem i stanem oraz związaną z rewizją dostępu.
+Wpis jest świeży przez 30 s i nadaje się do pokazania przez 5 min. Nieświeży wpis
+wraca od razu z `stale` i `refreshing`, a jedno odświeżenie na zakres działa
+w tle (do 8 s na partię). Bez cache żądanie czeka najwyżej 1 s; potem zwraca
+pierwszą stronę, jeśli już jest, albo stan `refreshing`. Przejściowy błąd
+(limit, termin, sieć, zajęty planer) zachowuje poprzednie dane z diagnozą i
+blokuje ponowną próbę co najmniej na 5 s lub do `retry_at`. Utrata dostępu
+usuwa wpis tego zakresu.
+
+Status źródła (`ModuleSourceState`) zawiera do ośmiu ustrukturyzowanych
+diagnoz `ModuleSourceDiagnostic` uporządkowanych według pilności, z
+`multiple_failures` przy nadmiarze. Diagnoza ma `reason`, stały `detail`,
+`action` (np. `retry`, `install_app`, `manage_installation`, `authorize_sso`,
+`select_account`, `remove_filter`, `narrow_scope`), `action_url` tylko dla
+kanonicznych adresów `github.com` instalacji lub repozytorium, `subject`,
+`unit`, liczniki `affected_count`/`omitted_count`, `retry_at` i nazwy filtrów.
+Treść błędów i nagłówki dostawcy nigdy do niej nie trafiają.
 
 Kursor domu wyznacza niezmienny porządek według ostatniej aktualizacji i
 klucza repozytorium z numerem PR-u. Po zmianie członkostwa workspace’ów,
@@ -568,10 +650,24 @@ nie znają wzajemnego zużycia, więc nagłówki GitHub są nadrzędne.
 [GraphQL](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api).
 
 Jedna kolejka na użytkownika GitHub, maksymalnie jeden request w toku; globalnie dwa.
+Fizyczne limity wymuszają sloty SQL (`github_api_slots`), także między procesami.
+Planer w procesie (`GitHubAdmission`, `api-admission.ts`) wybiera w kolejce
+użytkownika najpierw `mutation`, potem `interactive`, `listFirstPage`, a na końcu
+`continuation` i `background` w kolejności zgłoszeń. Po ośmiu kolejnych przydziałach
+pierwszoplanowych oczekujące tło dostaje slot, żeby nie głodować. Kolejki
+użytkowników są obsługiwane rotacyjnie. Ponad 64 oczekujących na użytkownika
+albo 256 w procesie daje od razu `GitHubBusy` (diagnoza `capacity_busy`).
+Pobranie i odświeżenie tokenu oraz kontrola dostępu wywołującego odbywają się
+przed zajęciem slotu, a oczekiwanie przed ponowieniem po zwolnieniu slotu,
+więc wolny token ani backoff nie blokują innych użytkowników. Pod dzierżawą
+zostaje tylko kontrola rewizji konta, budżetu i samo żądanie HTTP.
 Interakcje mają pierwszeństwo przed pollingiem. Zapis jest serializowany z odstępem co najmniej 1 s.
-Przy remaining < 20% wstrzymujemy tło, < 5% także zwykłe odświeżanie; UI podaje termin resetu.
+Przy remaining < 20% wstrzymujemy tło i kontynuacje list, < 5% także zwykłe odświeżanie; UI podaje termin resetu.
 429/limitowe 403 respektuje retry-after/reset, a limit wtórny bez nagłówka zaczyna od 60 s,
-z wykładniczym backoffem i jitterem, do 15 min. Dla odczytu po błędzie sieci/5xx najwyżej
+z wykładniczym backoffem i jitterem, do 15 min. Odpowiedź GraphQL HTTP 200 z błędem
+`RATE_LIMITED` jest traktowana jak limit: termin bierze z `rateLimit.resetAt` lub
+nagłówków (co najmniej `retry-after`, domyślnie 60 s). Zbiorczy odczyt wielu repozytoriów
+zachowuje wtedy aliasy, które GitHub zdążył zwrócić. Dla odczytu po błędzie sieci/5xx najwyżej
 dwa ponowienia (2 s, 8 s); potem stary snapshot i Retry. Nie ponawiamy automatycznie mutacji.
 `client_request_id` i zapisany fingerprint/wynik wzorujemy na `connectors/runtime.ts`.
 Każdy zapis, również Viewed, ma trwały receipt: prepared → in_flight → succeeded/failed/uncertain,
@@ -1151,39 +1247,74 @@ przecinające się capability i istniejące zgody udostępniania; nie dodajemy d
 
 ### Widok Pull requests
 
-Widok szyny `/pull-requests` pokazuje w pasku bocznym pole wyszukiwania,
-menu filtrów, przycisk odświeżenia i listę PR-ów pogrupowaną według
-repozytorium. Repozytorium widoczne z kilku komputerów ma w nagłówku grupy
-także nazwę komputera. Menu filtrów wybiera stan (Open, Drafts, Merged,
-Closed, All), opcję **Linked to a thread** i, przy więcej niż jednym
-projekcie, jeden projekt. Wyszukiwanie czeka 250 ms po ostatnim znaku.
-**Linked to a thread** filtruje już wczytane wiersze bez nowego odczytu.
-Lista wczytuje kolejne strony przyciskiem **Load more**. Po powrocie do okna
-odświeża się, gdy ostatni odczyt jest starszy niż 30 s.
+Widok szyny `/pull-requests` ma w pasku bocznym (i na wąskim ekranie jako
+treść strony) trzy stałe strefy (`TrackedPane`); przewija się tylko środkowa:
 
-Wiersz pokazuje ikonę stanu, tytuł, numer, autora, wiek i liczbę powiązanych
-wątków. Trzecia linia podaje słowami stan inny niż otwarty, stan checków
-(np. **Checks failed**), decyzję review i **GitHub** dla pozycji z konektora
-MCP. Dzięki temu na ekranie dotykowym stan jest czytelny bez najechania.
-Kliknięcie rozwiązuje pozycję. Natywny PR otwiera się na stronie
+1. **Pasek narzędzi** (`TrackedToolbar`). Pierwszy wiersz: pole wyszukiwania,
+   przycisk menu filtrów z liczbą włączonych filtrów i **Refresh**, którego
+   wskaźnik pokazuje się tylko przy odświeżeniu rozpoczętym przez właściciela.
+   Drugi wiersz (`FilterStrip`) ma stałą wysokość, nie zawija się i przewija
+   w poziomie z wygaszaną krawędzią. Najpierw są szybkie filtry **Assigned to
+   me**, **To review** i **By me**, potem usuwalne chipy pozostałych włączonych
+   filtrów, a na końcu zarezerwowane miejsce na **Clear filters**, więc pojawienie
+   się chipów niczego nie przesuwa. Szybkie filtry znikają, gdy gateway nie
+   obsługuje filtra Involvement.
+2. **Lista** PR-ów pogrupowana według repozytorium. Nagłówek grupy u góry
+   pozostaje przypięty podczas przewijania, a nagłówek niepełnego źródła ma
+   ikonę otwierającą stan listy. Strzałki, Home i End przenoszą fokus między
+   wierszami.
+3. **Pasek stanu** (`ListStatusBar`) przypięty pod listą, nigdy nad nią. Po lewej
+   świeżość (`Loading pull requests…`, `Syncing…` dla odczytu dłuższego niż
+   400 ms, `Updated 2m ago`), po prawej pigułka z ikoną najpilniejszego rodzaju
+   problemu i liczbą objętych źródeł oraz komputerów, tylko gdy nie zostały
+   odczytane w pełni. Pasek ma tę samą wysokość z pigułką i bez niej.
+   Pigułka otwiera popover (na wąskim ekranie arkusz) z grupami diagnoz według
+   przyczyny i działania, najpierw te wymagające działania właściciela, potem
+   oczekujące na ponowienie, na końcu informacyjne. Każda grupa ma jedną akcję
+   (np. **Retry** z odliczaniem do `retryAt`, zarządzanie instalacją, wybór konta,
+   usunięcie filtra, aktualizacja komputera).
+
+Repozytorium widoczne z kilku komputerów ma w nagłówku grupy także nazwę
+komputera. Menu filtrów wybiera stan (Open, Drafts, Merged, Closed, All),
+**Involvement** (Assigned to me, To review, Created by me, Involving me),
+**Review**, **Checks**, **Linked to a thread**, projekt i repozytorium spośród
+`availableRepositories`. Wszystkie filtry poza wyszukiwaniem są wykonywane
+w gatewayu, także **Linked to a thread**. Filtry poza wyszukiwaniem są
+zapamiętywane w `localStorage` osobno dla zakresu gatewaya. Wyszukiwanie czeka
+250 ms po ostatnim znaku. Lista wczytuje kolejne strony przyciskiem **Load more**.
+Po powrocie do okna odświeża się, gdy ostatni odczyt jest starszy niż 30 s.
+Gdy gateway zwraca `refreshing`, lista czyta ponownie pierwszą stronę po 2, 4
+i 8 s, potem co 15 s, najwyżej przez 2 min. Po `retryAt` źródła z limitem
+czyta ją ponownie po około sekundzie z losowym opóźnieniem, nie częściej niż
+co 5 s. Harmonogram działa tylko przy widocznym dokumencie.
+
+Wiersz pokazuje ikonę stanu, tytuł, wiek, numer, stan inny niż otwarty, autora,
+checki, zatwierdzenie i liczbę powiązanych wątków. Trzecia linia pojawia się
+tylko dla tego, co wymaga właściciela: prośby o jego review, przypisania,
+żądanych zmian i **GitHub** dla pozycji z konektora MCP. Relacji wyrażonej już
+filtrem Involvement wiersz nie powtarza. Wiersz jest linkiem
+`/pull-requests/open?repo=…&number=…` (z opcjonalnymi `home`, `key`, `source`),
+więc otwiera się w nowej karcie i kopiuje jak link. Ta trasa rozwiązuje pozycję
+i zastępuje się stroną PR-u albo, dla pozycji z MCP, proponuje **Open on GitHub**.
+Zwykłe kliknięcie rozwiązuje pozycję na miejscu. Natywny PR otwiera się na stronie
 `/pull-requests/[id]`, a pozycja z MCP w nowej karcie GitHuba. Kolejne
 kliknięcie anuluje poprzednie rozwiązywanie. Wynik po zmianie strony niczego
 nie otwiera. Web otwiera kartę bez dostępu do Canopy i bez nagłówka Referer.
 Gdy przeglądarka ją zablokuje, komunikat ma przycisk **Open on GitHub**.
 Desktop przekazuje adres do przeglądarki systemowej.
 
-Ostrzeżenia nad listą opisują repozytoria jeszcze odczytywane, źródła
-częściowe, brak konta lub instalacji, limit API z czasem ponowienia oraz
-komputery offline lub wymagające aktualizacji. Najpierw są te, które wymagają
-działania. Dwa pierwsze są zawsze widoczne, a reszta zwija się w jeden wiersz
-pod nimi. Brak dostępu na połączonym komputerze wskazuje ten komputer. Pusta
-lista nie mówi o braku PR-ów, dopóki któreś repozytorium jest jeszcze czytane.
-Zmiana gatewaya lub ponowne parowanie czyści listę, kursor, filtry
-i zapamiętane wiersze oraz anuluje trwające odczyty.
+Brak dostępu na połączonym komputerze wskazuje ten komputer. Pusta lista nie
+mówi o braku PR-ów, dopóki któreś repozytorium jest jeszcze czytane albo nie
+zostało odczytane w pełni. Zmiana gatewaya lub ponowne parowanie czyści listę,
+kursor, filtry i zapamiętane wiersze oraz anuluje trwające odczyty.
 
-Na szerokim ekranie główny obszar bez wybranego PR-u pokazuje pusty stan:
-prośbę o połączenie GitHuba, brak projektów z repozytorium lub
-**Choose a pull request**. Na wąskim ekranie lista i filtry są treścią strony.
+Na szerokim ekranie główny obszar bez wybranego PR-u (`PullRequestsHome` na
+wspólnym `ListHome`) mówi jedną rzecz, pierwszą pasującą: **Choose a pull
+request**, gdy lista ma wiersze, błąd, wczytywanie, prośbę o połączenie GitHuba,
+brak projektów z repozytorium, źródła wymagające właściciela (z grupami diagnoz),
+brak wyników dla filtrów z **Clear filters** albo brak PR-ów. Stany wymieniają się w jednej
+komórce siatki bez skoku układu. Pusty wynik jest pokazywany dopiero, gdy gateway
+odpowiedział dla bieżących filtrów.
 Strona PR-u ma pasek z okruszkami i akcjami **Open thread** dla powiązanych
 wątków oraz **Review in thread**. Wiersz strony bierze się najpierw z bieżącej
 listy, z tego samego komputera i repozytorium (identyfikator GitHub

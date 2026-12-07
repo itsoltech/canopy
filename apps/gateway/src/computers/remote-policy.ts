@@ -12,7 +12,13 @@ import {
 } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
-import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH, PROJECT_ROLE_CATALOG } from "./capabilities.ts";
+import {
+  GITHUB_AGENT_ACCESS,
+  PROJECT_CONNECTOR_ACCESS,
+  ISSUE_SEARCH,
+  PROJECT_ROLE_CATALOG,
+  moduleListV2Capability,
+} from "./capabilities.ts";
 import {
   GITHUB_ACCOUNTS,
   GITHUB_PR,
@@ -147,7 +153,7 @@ export function botFeature(method: { name: string }, request: Message): string |
 
   if (method.name === "GetThreadPanel") return REMOTE_THREAD_PANEL;
 
-  if (method.name === "ListIssues") return OWNER_ISSUE_LIST_CAPABILITY;
+  if (method.name === "ListIssues") return moduleListV2Capability(request) ?? OWNER_ISSUE_LIST_CAPABILITY;
 
   if (method.name === "SearchIssues") return ISSUE_SEARCH;
 
@@ -174,7 +180,7 @@ export function botFeature(method: { name: string }, request: Message): string |
   if (GITHUB_METHODS.has(method.name)) return GITHUB_ACCOUNTS;
 
   if (method.name === "ListProjectPullRequests" || method.name === "ResolveProjectPullRequest")
-    return PROJECT_PR_LIST_CAPABILITY;
+    return moduleListV2Capability(request) ?? PROJECT_PR_LIST_CAPABILITY;
 
   if (GITHUB_PR_METHODS.has(method.name)) return GITHUB_PR;
   const send = method.name === "SendBotMessage" ? linkedMessage(bots.SendBotMessageRequestSchema, request) : undefined;

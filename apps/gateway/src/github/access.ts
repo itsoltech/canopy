@@ -129,7 +129,7 @@ export class GitHubAccess {
 
     try {
       const value = await use(access);
-      await this.#valid(access.row);
+      await this.validate(access.row);
 
       return { value, row: access.row };
     } catch (cause) {
@@ -145,7 +145,7 @@ export class GitHubAccess {
 
     try {
       const value = await use(access);
-      await this.#valid(access.row);
+      await this.validate(access.row);
 
       return { value, row: access.row };
     } catch (cause) {
@@ -157,7 +157,7 @@ export class GitHubAccess {
       throw cause;
     }
   }
-  async #valid(row: AccountRow) {
+  async validate(row: AccountRow) {
     const current = await this.run((s) => s.owned(this.owner, row.id));
 
     if (current.status !== "connected" || current.revision !== row.revision) throw reconnect();

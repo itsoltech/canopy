@@ -1,35 +1,53 @@
 <script lang="ts">
   import { beforeNavigate } from "$app/navigation";
-  import { trackedNotices, type NoticeContext } from "#lib/features/tracked/sources.ts";
-  import SourceNotices from "#lib/features/tracked/SourceNotices.svelte";
-  import TrackedList from "#lib/features/tracked/TrackedList.svelte";
+  import ListBlocked from "#lib/features/tracked/ListBlocked.svelte";
+  import type { NoticeGroup, NoticeHandlers } from "#lib/features/tracked/source-groups.ts";
+  import TrackedList, { type GroupStatus } from "#lib/features/tracked/TrackedList.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import type { ProjectPullRequest } from "./api.ts";
   import {
+    clearPullRequestFilters,
     listedPullRequest,
     pullRequestFeed,
+    pullRequestListFacts,
     pullRequestOpener,
     pullRequestRowKey,
-    visiblePullRequests,
   } from "./pull-request-feed.svelte.ts";
   import PullRequestListRow from "./PullRequestListRow.svelte";
 
   /**
-   * The pull request list below its filters, in the sidebar and on the narrow page: notices about what could not be
-   * read, then the rows by repository. A repository listed by several computers names the computer too.
+   * The pull request rows by repository, in the sidebar and on the narrow page. A repository listed by several
+   * computers names the computer too, and a heading whose repository was not read in full opens the list's status.
+   * What could not be read shows in the status bar; only an empty list that sources block shows it here, and only
+   * without filters: with them the list says nothing matches and offers to clear them.
    */
-  let { currentId }: { currentId?: string | undefined } = $props();
+  let {
+    currentId,
+    groups,
+    handlers,
+    loading = false,
+    onstatus,
+  }: {
+    currentId?: string | undefined;
+    /** Why rows may be missing, most urgent first. */
+    groups: readonly NoticeGroup[];
+    handlers: NoticeHandlers;
+    /** The gateway's capabilities are not known yet. */
+    loading?: boolean;
+    /** Opens the list's status panel. */
+    onstatus: () => void;
+  } = $props();
 
   const feed = pullRequestFeed;
 
   // Leaving the page drops a resolve still running: coming back to the same address must not let it act.
   beforeNavigate(() => pullRequestOpener.cancel());
 
-  const rows = $derived(visiblePullRequests());
-  const filtered = $derived(feed.filters.state !== "open" || !!feed.filters.query.trim() || !!feed.filters.projectId);
+  const facts = $derived(pullRequestListFacts());
   const current = $derived(currentId ? listedPullRequest(currentId) : undefined);
   const currentKey = $derived(current && pullRequestRowKey(current));
-
   const homeLabels = $derived(new Map(feed.homes.map((home) => [home.homeId, home.label])));
+  const repositoryOf = (homeId: string, name: string) => `${homeId}\n${name.toLowerCase()}`;
 
   const shared = $derived.by(() => {
     const homes = new Map<string, Set<string>>();
@@ -47,75 +65,90 @@
       ? `${row.repositoryName} · ${homeLabels.get(row.homeId) || "This computer"}`
       : row.repositoryName;
 
-  const context: NoticeContext = {
-    items: "pull requests",
-    service: "GitHub",
-    access: (state, label) =>
-      state === "account_required"
-        ? {
-            title: `Choose a GitHub account for ${label}`,
-            detail: "Connect or choose an account to list its pull requests.",
-          }
-        : { title: `Install the GitHub App on ${label}`, detail: "Grant the app access to list its pull requests." },
-    manage: { href: "/connectors/github" },
-  };
+  /** How each repository answered: the source that read the least wins. */
+  const statuses = $derived.by(() => {
+    const worst = new Map<string, GroupStatus>();
+    const partial = new Set(["ready", "partial", "refreshing", "rate_limited"]);
 
-  const notices = $derived(
-    trackedNotices(
-      feed.homes,
-      feed.sources.map((source) => {
-        const computer = source.homeId ? homeLabels.get(source.homeId) || "the linked computer" : undefined;
+    for (const source of feed.sources) {
+      const status = source.status;
 
-        return {
-          status: source.status,
-          label:
-            homeLabels.size > 1 ? `${source.repositoryName} on ${computer ?? "this computer"}` : source.repositoryName,
-          ...(computer && { computer }),
-        };
-      }),
-      context,
-    ),
-  );
+      if (!status || (status.state === "ready" && !status.diagnostics.length)) continue;
+      const key = repositoryOf(source.homeId, source.repositoryName);
+      const warning = !partial.has(status.state);
 
-  // An empty page is only "none" when every source was read in full.
-  const reading = $derived(feed.sources.some((source) => source.status?.state === "refreshing"));
+      if (worst.get(key)?.tone === "warning" && !warning) continue;
+
+      const label = warning
+        ? `${source.repositoryName}: some pull requests may be missing. Show list status`
+        : `${source.repositoryName}: listed in part. Show list status`;
+
+      worst.set(key, { tone: warning ? "warning" : "info", label });
+    }
+
+    return worst;
+  });
+
+  const blocked = $derived(groups.some((notice) => notice.severity === "action" && !notice.quiet));
 
   const emptyText = $derived.by(() => {
-    if (feed.filters.linked && feed.rows.length) return "No pull requests here are linked to a thread.";
+    if (facts.filtered) return "No pull requests match these filters.";
 
-    if (reading) return "Canopy is still reading some repositories. Refresh in a moment.";
+    if (facts.reading) return "Canopy is still reading some repositories. The list updates when they finish.";
 
-    if (filtered || feed.filters.linked) return "No pull requests match these filters.";
+    if (facts.noSources) return "No project uses a GitHub repository yet.";
 
-    if (!feed.sources.length && !feed.homes.some((home) => home.state !== "ready"))
-      return "No project uses a GitHub repository yet.";
-
-    return notices.length ? "No open pull requests in the repositories Canopy could read." : "No open pull requests.";
+    return groups.length ? "No open pull requests in the repositories Canopy could read." : "No open pull requests.";
   });
 </script>
 
-<SourceNotices {notices} items="pull requests" class="sidebar-row-padding pb-2" />
 <TrackedList
-  {rows}
+  rows={feed.rows}
   key={pullRequestRowKey}
   {group}
+  groupKey={(row) => repositoryOf(row.homeId, row.repositoryName)}
+  headingCut="middle"
+  groupStatus={(row) => statuses.get(repositoryOf(row.homeId, row.repositoryName))}
+  {onstatus}
   status={feed.status}
   error={feed.error}
   errorTitle="Couldn't load pull requests"
   hasMore={!!feed.nextCursor}
   loadingMore={feed.loadingMore}
+  pending={feed.pending}
+  {loading}
+  {currentKey}
   onmore={() => void feed.more()}
   onretry={() => void feed.refresh()}
 >
   {#snippet row(value)}
     <PullRequestListRow
       row={value}
+      involvement={feed.filters.involvement}
       current={pullRequestRowKey(value) === currentKey}
       loading={pullRequestOpener.pending === pullRequestRowKey(value)}
       onactivate={(target) => void pullRequestOpener.open(target)}
     />
   {/snippet}
   {#snippet empty()}
-    <p class="sidebar-row-padding py-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">{emptyText}</p>
+    {#if blocked && !facts.filtered}
+      <ListBlocked
+        items="pull requests"
+        {groups}
+        {handlers}
+        retrying={feed.manual}
+        onshowall={onstatus}
+        class="sidebar-row-padding"
+      />
+    {:else}
+      <div class="sidebar-row-padding grid justify-items-start gap-1 py-2">
+        <p class="text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">{emptyText}</p>
+        {#if facts.filtered}
+          <Button variant="ghost" size="sm" onclick={() => clearPullRequestFilters([], { query: true })}
+            >Clear filters</Button
+          >
+        {/if}
+      </div>
+    {/if}
   {/snippet}
 </TrackedList>

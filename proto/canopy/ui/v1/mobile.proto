@@ -56,6 +56,8 @@ message ClientCapabilities {
   repeated string domain_ui_services = 17;
   // Bot groups are owner-wide and may include bots with disjoint project grants.
   bool independent_bot_groups = 18;
+  // Version of the Issues and Pull Requests module list contracts. Older gateways omit it.
+  uint32 module_list_contract_version = 19;
 }
 
 message ServerSqliteMigration {

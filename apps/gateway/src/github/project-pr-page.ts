@@ -1,270 +1,423 @@
-import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { timestampFromDate, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import type { ProjectPrNativeAccess } from "./store-project-repositories.ts";
-import { graphErrors } from "./read-scope.ts";
-import { githubFailure } from "./http.ts";
-import { pickerPage } from "./picker-page.ts";
-import { projectPrStates, type ProjectPrState } from "./project-pr-state.ts";
-import { pullRequestUrl } from "./repository-accounts.ts";
+import { diagnostic, type SourceDiagnostic } from "../module-lists/diagnostics.ts";
+import { GitHubHttpFailure, githubDiagnosticReason, repositoryDenied } from "./http-failure.ts";
+import type { RepositoryBatch } from "./module-repository-batch.ts";
+import {
+  batchControl,
+  batchScope,
+  repositoryBatchSlice,
+  type NativePrBrowse,
+  type NativePrLinked,
+  type NativePrWave,
+  canonicalPrUrl,
+  invalidPrResponse,
+  nativeWaveGroups,
+  parseLinkedPrs,
+  parsePrBrowse,
+  prBrowseFields,
+  prLinkedFields,
+  prLogin,
+  prPageSize,
+  prUnknownFields,
+  type ProjectPrItem,
+} from "./project-pr-query.ts";
+import { projectPrStates, type ProjectPrBrowseState } from "./project-pr-state.ts";
 
-const Pull = Schema.Struct({
-  id: Schema.String,
-  number: Schema.Int,
-  url: Schema.String,
-  title: Schema.String,
-  state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
-  isDraft: Schema.Boolean,
-  author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-  updatedAt: Schema.String,
-  createdAt: Schema.String,
-  reviewDecision: Schema.NullOr(Schema.String),
-  commits: Schema.Struct({
-    nodes: Schema.Array(
-      Schema.Struct({
-        commit: Schema.Struct({
-          statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
-        }),
-      }),
-    ),
-  }),
-});
+export { verifyNativeProjectPr } from "./project-pr-access.ts";
 
-const Page = Schema.Struct({
-  nodes: Schema.Array(Pull),
-  pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean, endCursor: Schema.NullOr(Schema.String) }),
-});
-
-const Envelope = Schema.Struct({
-  data: Schema.Struct({
-    repository: Schema.NullOr(
-      Schema.Struct({
-        databaseId: Schema.Number,
-        nameWithOwner: Schema.String,
-        pulls: Schema.optional(Page),
-        pullRequest: Schema.optional(Schema.NullOr(Pull)),
-      }),
-    ),
-  }),
-});
-
-const fields = `id number url title state isDraft author { login } updatedAt createdAt reviewDecision
-  commits(last:1) { nodes { commit { statusCheckRollup { state } } } }`;
-
-const singleQuery = `query CanopyResolveProjectPullRequest($owner: String!, $name: String!, $number: Int!) {
-  repository(owner:$owner, name:$name) { databaseId nameWithOwner pullRequest(number:$number) { ${fields} } }
-  rateLimit { cost remaining resetAt }
-}`;
-
-const pageQuery = (
-  state: ProjectPrState,
-) => `query CanopyProjectPullRequests($owner: String!, $name: String!, $after: String) {
-  repository(owner:$owner, name:$name) { databaseId nameWithOwner
-    pulls: pullRequests(first:30, after:$after, states:${projectPrStates[state].graph}, orderBy:{field:UPDATED_AT,direction:DESC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes { ${fields} }
-    }
-  }
-  rateLimit { cost remaining resetAt }
-}`;
-
-export interface ProjectPrItem {
-  number: number;
-  url: string;
-  title: string;
-  state: string;
-  author: string;
-  updatedAt: Date;
-  checksState: string;
-  reviewDecision: string;
-}
+export { canonicalPrUrl, type ProjectPrItem } from "./project-pr-query.ts";
 
 export interface ProjectPrPage {
   items: ProjectPrItem[];
   state: string;
-  verifiedAt?: ReturnType<typeof timestampFromDate>;
-  retryAt?: ReturnType<typeof timestampFromDate>;
+  verifiedAt?: Timestamp;
+  retryAt?: Timestamp;
   detail?: string;
+  diagnostics?: SourceDiagnostic[];
+  viewerLogin?: string;
+  supportedFilters?: string[];
 }
 
-export const canonicalPrUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
-
-function item(pull: typeof Pull.Type, repo: string) {
-  const target = pullRequestUrl(pull.url);
-  const updatedAt = new Date(pull.updatedAt);
-  const createdAt = new Date(pull.createdAt);
-
-  if (
-    target.name.toLowerCase() !== repo ||
-    target.number !== pull.number ||
-    !pull.id ||
-    !Number.isFinite(+updatedAt) ||
-    !Number.isFinite(+createdAt)
-  )
-    throw new ConnectError("GitHub pull request identity changed.", Code.PermissionDenied);
-
-  return {
-    number: pull.number,
-    url: canonicalPrUrl(repo, pull.number),
-    nodeId: pull.id,
-    title: pull.title.slice(0, 512),
-    state: pull.state === "OPEN" && pull.isDraft ? "draft" : pull.state.toLowerCase(),
-    author: (pull.author?.login ?? "").slice(0, 100),
-    updatedAt,
-    createdAt,
-    checksState: pull.commits.nodes[0]?.commit.statusCheckRollup?.state.toLowerCase() ?? "unavailable",
-    reviewDecision: pull.reviewDecision?.toLowerCase() ?? "",
-  };
-}
-
-async function nativeRead(
-  prs: GitHubPullRequests,
-  access: ProjectPrNativeAccess,
-  signal: AbortSignal,
-  selection: { state: ProjectPrState; after: string } | { number: number },
-) {
-  const [owner, name] = access.repository_name.split("/");
-
-  const request =
-    "number" in selection
-      ? { key: `resolve:${selection.number}`, query: singleQuery, variables: { number: selection.number } }
-      : {
-          key: `page:${selection.state}:${selection.after}`,
-          query: pageQuery(selection.state),
-          variables: selection.after ? { after: selection.after } : {},
-        };
-
-  const result = await prs.client.read(access.account_id, {
-    key: `project-pr:${access.repository_id}:${access.mapping_revision}:${request.key}`,
-    path: "/graphql",
-    query: request.query,
-    variables: { owner: owner!, name: name!, ...request.variables },
-    ttl: 30_000,
-    signal,
-    project: async (value) => {
-      if (graphErrors(value)) throw new ConnectError("GitHub pull request data is unavailable.", Code.Unavailable);
-      const repository = Schema.decodeUnknownSync(Envelope)(value).data.repository;
-
-      if (
-        !repository ||
-        String(repository.databaseId) !== access.repository_id ||
-        repository.nameWithOwner.toLowerCase() !== access.repository_name
-      )
-        throw new ConnectError("GitHub repository access changed.", Code.PermissionDenied);
-
-      return value;
-    },
-  });
-
-  const repository = Schema.decodeUnknownSync(Envelope)(result.payload).data.repository;
-
-  if (!repository) throw new ConnectError("GitHub repository access changed.", Code.PermissionDenied);
-
-  return { repository, verifiedAt: timestampFromDate(new Date(result.verified_at ?? prs.accounts.http.now())) };
-}
-
-export async function nativeProjectPrPage(
-  prs: GitHubPullRequests,
-  access: ProjectPrNativeAccess,
-  state: ProjectPrState,
-  signal: AbortSignal,
-): Promise<ProjectPrPage> {
-  const items: ProjectPrItem[] = [];
-  const narrower = state === "open" || state === "draft";
-  let after = "";
-  let verifiedAt: ProjectPrPage["verifiedAt"];
-
-  for (let index = 0; index < 2; index++) {
-    try {
-      const result = await nativeRead(prs, access, signal, { state, after });
-      const page = result.repository.pulls;
-
-      if (!page) throw new ConnectError("GitHub pull request data is unavailable.", Code.Unavailable);
-      const nextItems = page.nodes.slice(0, 30).map((pull) => item(pull, access.repository_name));
-      items.push(...(narrower ? nextItems.filter((row) => row.state === state) : nextItems));
-      verifiedAt = result.verifiedAt;
-
-      if (!page.pageInfo.hasNextPage) return { items, state: "ready", verifiedAt };
-
-      const next = page.pageInfo.endCursor;
-
-      if (!next || next === after || next.length > 1024) break;
-      after = next;
-    } catch (cause) {
-      signal.throwIfAborted();
-
-      if (!verifiedAt) {
-        if (githubFailure(cause).code !== Code.Unavailable) throw cause;
-
-        return nativeRestPage(prs, access, state, signal);
-      }
-
-      return { items, state: "partial", verifiedAt, detail: "Could only read the first page from GitHub." };
-    }
-  }
-
-  return {
-    items,
-    state: "partial",
-    ...(verifiedAt && { verifiedAt }),
-    detail: "Showing the most recently updated pull requests from GitHub.",
-  };
-}
+const RestPage = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({
+      number: Schema.Int,
+      title: Schema.String,
+      state: Schema.Literals(["open", "closed"]),
+      draft: Schema.optional(Schema.Boolean),
+      merged_at: Schema.optional(Schema.NullOr(Schema.String)),
+      base: Schema.Struct({ repo: Schema.Struct({ id: Schema.Number }) }),
+      user: Schema.NullOr(Schema.Struct({ login: Schema.String })),
+      updated_at: Schema.String,
+    }),
+  ),
+});
 
 async function nativeRestPage(
   prs: GitHubPullRequests,
   access: ProjectPrNativeAccess,
-  state: ProjectPrState,
-  signal: AbortSignal,
+  state: ProjectPrBrowseState,
+  control: { signal: AbortSignal; deadline: number; force: boolean; authorize: () => Promise<void> },
 ): Promise<ProjectPrPage> {
-  const result = await pickerPage(
-    prs,
-    {
-      account: access.account_id,
-      repository: access.repository_name,
-      repositoryId: access.repository_id,
-      branch: "",
-      login: "",
-      all: state === "all",
-    },
-    2,
-    "",
-    { signal, state: projectPrStates[state].rest },
-  );
+  const { signal, deadline, force, authorize } = control;
+  const repositoryName = access.repository_name;
 
-  const items = result.items.flatMap((row) => {
-    // REST groups merged PRs under closed and drafts under open.
-    if (!row.updatedAt || row.number < 1 || row.number > 2_147_483_647 || (state !== "all" && row.state !== state))
-      return [];
-
-    return [
-      {
-        number: row.number,
-        url: canonicalPrUrl(access.repository_name, row.number),
-        title: row.title.slice(0, 512),
-        state: row.state,
-        author: row.author.slice(0, 100),
-        updatedAt: timestampDate(row.updatedAt),
-        checksState: "unavailable",
-        reviewDecision: "",
-      },
-    ];
+  const query = new URLSearchParams({
+    state: projectPrStates[state].rest,
+    sort: "updated",
+    direction: "desc",
+    per_page: String(prPageSize),
+    page: "1",
   });
 
-  return { items, state: "partial", detail: "GitHub check and review details are unavailable." };
+  const result = await prs.client.read(
+    access.account_id,
+    {
+      key: `project-pr-rest:${access.mapping_revision}:${query}`,
+      path: `/repos/${repositoryName}/pulls?${query}`,
+      ttl: 30_000,
+      priority: "continuation",
+      repoScope: { repositoryId: access.repository_id, repositoryName },
+      signal,
+      deadline,
+      authorize,
+      project: async (value) => {
+        const { items } = Schema.decodeUnknownSync(RestPage)(value);
+
+        if (items.some((row) => String(row.base.repo.id) !== access.repository_id))
+          throw new GitHubHttpFailure(403, 0, undefined, "repository_identity_changed");
+
+        return value;
+      },
+    },
+    force,
+  );
+
+  const items = Schema.decodeUnknownSync(RestPage)(result.payload)
+    .items.slice(0, prPageSize)
+    .flatMap((row) => {
+      const updatedAt = new Date(row.updated_at);
+
+      if (row.number < 1 || row.number > 2_147_483_647 || !Number.isFinite(+updatedAt)) return [];
+      const prState = row.merged_at ? "merged" : row.state === "open" && row.draft ? "draft" : row.state;
+
+      return [
+        {
+          number: row.number,
+          url: canonicalPrUrl(repositoryName, row.number),
+          title: row.title.slice(0, 512),
+          state: prState,
+          author: row.user?.login.slice(0, 100) ?? "",
+          updatedAt,
+          checksState: "unavailable",
+          reviewDecision: "",
+          unknownFields: prUnknownFields,
+        },
+      ];
+    });
+
+  return {
+    items,
+    state: "partial",
+    diagnostics: [
+      diagnostic("metadata_unavailable", { subject: repositoryName, unit: "fields" }),
+      diagnostic("page_limit", { subject: repositoryName, unit: "pages", affectedCount: 1 }),
+    ],
+    verifiedAt: timestampFromDate(new Date(result.verified_at ?? prs.accounts.http.now())),
+    supportedFilters: ["state", "query", "repository", "linked_only"],
+  };
 }
 
-export async function verifyNativeProjectPr(
-  prs: GitHubPullRequests,
+const failureStates: Partial<Record<SourceDiagnostic["reason"], string>> = {
+  rate_limited: "rate_limited",
+  reconnect_required: "account_required",
+};
+
+export function projectPrFailure(
+  cause: unknown,
+  repository: string,
+  reason = githubDiagnosticReason(cause),
+): ProjectPrPage {
+  const failure = cause instanceof ConnectError ? cause.cause : cause;
+  const retryAt = failure instanceof GitHubHttpFailure ? failure.retryAt || undefined : undefined;
+  const state = failureStates[reason] ?? "unavailable";
+
+  return { items: [], state, diagnostics: [diagnostic(reason, { subject: repository, retryAt })] };
+}
+
+const baseFilters = ["state", "query", "repository"];
+
+export const nativePrFilters = [
+  ...baseFilters,
+  "linked_only",
+  "involvement:authored",
+  "involvement:assigned",
+  "involvement:review_requested",
+  "review_status",
+  "checks_status",
+];
+
+function nativePrPage(
   access: ProjectPrNativeAccess,
-  number: number,
-  signal: AbortSignal,
+  items: ProjectPrItem[],
+  verifiedAt: number,
+  diagnostics: SourceDiagnostic[],
+): ProjectPrPage {
+  const viewerLogin = prLogin(access.viewer_login);
+
+  if (items.some((item) => item.unknownFields?.length))
+    diagnostics.push(diagnostic("metadata_unavailable", { subject: access.repository_name, unit: "fields" }));
+
+  return {
+    items,
+    state: diagnostics.some((entry) => entry.reason !== "metadata_unavailable") ? "partial" : "ready",
+    diagnostics,
+    viewerLogin,
+    supportedFilters: viewerLogin
+      ? nativePrFilters
+      : nativePrFilters.filter(
+          (filter) => filter !== "involvement:assigned" && filter !== "involvement:review_requested",
+        ),
+    verifiedAt: timestampFromDate(new Date(verifiedAt)),
+  };
+}
+
+async function nativeBrowseBatch(
+  prs: GitHubPullRequests,
+  reads: readonly NativePrBrowse[],
+  wave: NativePrWave,
+): Promise<{ page: ProjectPrPage; next?: string; fallback?: boolean }[]> {
+  const first = reads[0];
+
+  if (!first) return [];
+  const { state, after } = first;
+
+  const results = await prs.client.readBatch({
+    ...batchControl(first, wave),
+    scopeKey: batchScope(first, `pr-browse-v2:${state}`),
+    repositories: reads.map((read) => ({
+      ...repositoryBatchSlice(read),
+      variables: { states: projectPrStates[read.state].graph, ...(read.after && { after: read.after }) },
+    })),
+    fields: prBrowseFields,
+    variableTypes: { states: "[PullRequestState!]", after: "String" },
+    operation: "CanopyProjectPullRequests",
+    priority: after ? "continuation" : "listFirstPage",
+  });
+
+  return reads.map(({ access, after }, i) => {
+    const name = access.repository_name;
+
+    try {
+      const result = results[i];
+
+      if (!result) throw invalidPrResponse();
+
+      if (!result.ok) throw result.error;
+      const parsed = parsePrBrowse(result.source.payload, name, access.viewer_login);
+      const next = parsed.next && parsed.next !== after && parsed.next.length <= 1_024 ? parsed.next : "";
+      const diagnostics: SourceDiagnostic[] = [];
+
+      if (parsed.incomplete) diagnostics.push(diagnostic("invalid_response", { subject: name }));
+
+      if (!parsed.validPageInfo || (parsed.hasNext && !next))
+        diagnostics.push(diagnostic("pagination_incomplete", { subject: name, unit: "pages" }));
+      else if (after && parsed.hasNext)
+        diagnostics.push(diagnostic("page_limit", { subject: name, unit: "pages", affectedCount: 2 }));
+
+      return {
+        page: nativePrPage(access, parsed.items, result.verifiedAt, diagnostics),
+        ...(parsed.validPageInfo && parsed.hasNext && next && !after && { next }),
+      };
+    } catch (cause) {
+      const reason = githubDiagnosticReason(cause);
+      const fallback = !after && reason === "invalid_response";
+
+      return { page: projectPrFailure(cause, name, reason), fallback };
+    }
+  });
+}
+
+async function nativeLinkedBatch(
+  prs: GitHubPullRequests,
+  reads: readonly NativePrLinked[],
+  wave: NativePrWave,
+): Promise<ProjectPrPage[]> {
+  const first = reads[0];
+
+  if (!first) return [];
+
+  const variableTypes: NonNullable<RepositoryBatch["variableTypes"]> = Object.fromEntries(
+    first.numbers.map((_, i) => [`number${i}`, "Int!"]),
+  );
+
+  const results = await prs.client.readBatch({
+    ...batchControl(first, wave),
+    scopeKey: batchScope(first, "pr-linked-v2"),
+    repositories: reads.map((read) => ({
+      ...repositoryBatchSlice(read),
+      variables: Object.fromEntries(read.numbers.map((number, i) => [`number${i}`, number])),
+    })),
+    fields: prLinkedFields(first.numbers.length),
+    variableTypes,
+    operation: "CanopyProjectLinkedPullRequests",
+    priority: "listFirstPage",
+  });
+
+  return reads.map(({ access, numbers }, i) => {
+    const name = access.repository_name;
+    const result = results[i];
+
+    if (!result?.ok) return projectPrFailure(result?.error ?? invalidPrResponse(), name);
+    const parsed = parseLinkedPrs(result.source.payload, name, access.viewer_login, numbers);
+    const diagnostics = parsed.incomplete ? [diagnostic("invalid_response", { subject: name })] : [];
+
+    return nativePrPage(access, parsed.items, result.verifiedAt, diagnostics);
+  });
+}
+
+export function projectPrAccessLost(page: ProjectPrPage) {
+  return page.diagnostics?.some(
+    (entry) =>
+      repositoryDenied(entry.reason) ||
+      ["reconnect_required", "account_disconnected", "scope_missing", "tool_unavailable"].includes(entry.reason),
+  );
+}
+
+export function mergePrPages(first: ProjectPrPage, second: ProjectPrPage): ProjectPrPage {
+  if (!second.verifiedAt && projectPrAccessLost(second)) return second;
+
+  const items = new Map(first.items.map((row) => [row.number, row]));
+
+  for (const row of second.items) if (!items.has(row.number)) items.set(row.number, row);
+
+  const verifiedAt =
+    first.verifiedAt && second.verifiedAt
+      ? timestampMs(first.verifiedAt) <= timestampMs(second.verifiedAt)
+        ? first.verifiedAt
+        : second.verifiedAt
+      : (first.verifiedAt ?? second.verifiedAt);
+
+  return {
+    ...first,
+    ...(verifiedAt && { verifiedAt }),
+    items: [...items.values()],
+    state: first.state === "ready" && second.state === "ready" ? "ready" : "partial",
+    diagnostics: [...(first.diagnostics ?? []), ...(second.diagnostics ?? [])],
+  };
+}
+
+interface NativePrJob {
+  signal: AbortSignal;
+  progress: (page: ProjectPrPage) => void;
+  finish: (page: ProjectPrPage) => void;
+  fail: (cause: unknown) => void;
+}
+
+export async function runNativePrBrowse(
+  prs: GitHubPullRequests,
+  jobs: Map<NativePrBrowse, NativePrJob>,
+  control: NativePrWave,
 ) {
-  const { repository } = await nativeRead(prs, access, signal, { number });
+  const pending = new Map<NativePrBrowse, { job: NativePrJob; first: ProjectPrPage }>();
+  const fallback: (() => Promise<void>)[] = [];
+  await Promise.all(
+    nativeWaveGroups([...jobs.keys()]).map(async (group) => {
+      try {
+        const result = await nativeBrowseBatch(prs, group, control);
+        const sharedFailure = result.length > 1 && result.every((outcome) => outcome.fallback);
 
-  if (!repository.pullRequest || repository.pullRequest.number !== number)
-    throw new ConnectError("Pull request not found.", Code.NotFound);
+        for (const [index, read] of group.entries()) {
+          const job = jobs.get(read);
+          const outcome = result[index];
 
-  return { ...item(repository.pullRequest, access.repository_name), repositoryName: repository.nameWithOwner };
+          if (!job || !outcome) continue;
+
+          if (outcome.next) {
+            job.progress(outcome.page);
+            pending.set({ ...read, after: outcome.next }, { job, first: outcome.page });
+          } else if (outcome.fallback && !sharedFailure)
+            fallback.push(async () => {
+              try {
+                job.finish(
+                  await nativeRestPage(prs, read.access, read.state, {
+                    ...control,
+                    signal: AbortSignal.any([control.signal, job.signal]),
+                    force: read.force,
+                    authorize: read.authorize,
+                  }),
+                );
+              } catch (cause) {
+                job.finish(projectPrFailure(cause, read.access.repository_name));
+              }
+            });
+          else job.finish(outcome.page);
+        }
+      } catch (cause) {
+        for (const read of group) jobs.get(read)?.fail(cause);
+      }
+    }),
+  );
+
+  await Promise.all([
+    ...nativeWaveGroups([...pending.keys()]).map(async (group) => {
+      const results = await nativeBrowseBatch(prs, group, control).catch((cause) =>
+        group.map((read) => ({ page: projectPrFailure(cause, read.access.repository_name) })),
+      );
+
+      for (const [i, read] of group.entries()) {
+        const current = pending.get(read);
+        const next = results[i];
+
+        if (current && next) current.job.finish(mergePrPages(current.first, next.page));
+      }
+    }),
+    ...fallback.map((read) => read()),
+  ]);
+}
+
+export async function runNativePrLinked(
+  prs: GitHubPullRequests,
+  reads: NativePrLinked[],
+  jobs: Map<NativePrLinked, NativePrJob>,
+  control: NativePrWave,
+) {
+  const chunks = Map.groupBy(reads, (read) => jobs.get(read));
+  const settled = new Map<NativePrJob, ProjectPrPage[]>();
+
+  await Promise.all(
+    nativeWaveGroups(reads).map(async (group) => {
+      const pages = await nativeLinkedBatch(prs, group, control).catch((cause) =>
+        group.map((read) => projectPrFailure(cause, read.access.repository_name)),
+      );
+
+      for (const [i, read] of group.entries()) {
+        const job = jobs.get(read);
+        const page = pages[i];
+
+        if (!job || !page) continue;
+        const previous = settled.get(job) ?? [];
+        previous.push(page);
+        settled.set(job, previous);
+
+        if (previous.length === chunks.get(job)?.length) job.finish(mergeLinkedPages(previous));
+      }
+    }),
+  );
+}
+
+function mergeLinkedPages(pages: ProjectPrPage[]) {
+  const denied = pages.find(projectPrAccessLost);
+
+  if (denied) return denied;
+  const first = pages.find((page) => page.verifiedAt) ?? pages[0];
+
+  return pages.reduce(
+    (merged, page) => (page === first ? merged : mergePrPages(merged, page)),
+    first ?? { items: [], state: "unavailable" },
+  );
 }

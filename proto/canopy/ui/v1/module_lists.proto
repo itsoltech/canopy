@@ -19,4 +19,21 @@ message ModuleSourceState {
   string detail = 4;
   google.protobuf.Timestamp retry_at = 5;
   google.protobuf.Timestamp verified_at = 6;
+  repeated ModuleSourceDiagnostic diagnostics = 7;
+  bool stale = 8;
+  google.protobuf.Timestamp cached_at = 9;
+  bool refreshing = 10;
+}
+
+message ModuleSourceDiagnostic {
+  string reason = 1;
+  string detail = 2;
+  string action = 3;
+  string action_url = 4;
+  string subject = 5;
+  string unit = 6;
+  optional uint32 affected_count = 7;
+  optional uint32 omitted_count = 8;
+  google.protobuf.Timestamp retry_at = 9;
+  repeated string filters = 10;
 }

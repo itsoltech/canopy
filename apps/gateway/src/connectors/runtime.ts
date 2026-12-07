@@ -85,8 +85,17 @@ export class ConnectorsRuntime {
       signal,
     );
   }
-  connectReadAccount(user: string, id: string) {
-    return this.#connection(user, id);
+  /** A read-only connection with a live account check and the connector audit for each provider call. */
+  async connectReadAccount(user: string, id: string) {
+    const connection = await this.#connection(user, id);
+
+    return {
+      ...connection,
+      current: () => this.run((s) => s.owned(user, id)),
+      audit: async (tool: string, outcome: string) => {
+        await this.run((s) => s.audit({ userId: user, accountId: id }, tool, outcome));
+      },
+    };
   }
 
   searchIssues(request: ui.SearchIssuesRequest, signal: AbortSignal, github: GitHubAccounts) {

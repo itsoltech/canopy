@@ -6,6 +6,13 @@ wyłączonych Threads, i otwiera z nich nowy wątek. BFF ma odczyt
 `GET /api/issues` ze źródłami, filtrami i kursorami per dom.
 [Lista Issues](#lista-issues) · [Widok Issues](#widok-issues)
 
+Status gałęzi rozwojowej (2026-12-07). Listy Pull requests i Issues używają
+kontraktu w wersji 2: filtry po stronie gatewaya, `ModuleSourceDiagnostic`,
+świeżość źródeł (`stale`, `cachedAt`, `refreshing`) i `capabilities` w odpowiedzi
+BFF. Pasek boczny obu widoków ma trzy stałe strefy z paskiem szybkich filtrów
+i przypiętym paskiem stanu. [Lista pull requestów projektów](#lista-pull-requestów-projektów) ·
+[Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues)
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie Projects, Connectors
 (z podstronami GitHub i MCP server) i Skills (dawniej Agent environment) są
 osobnymi widokami szyny pod `/projects`, `/connectors` i `/skills`, a nie sekcjami
@@ -1476,10 +1483,28 @@ Szczegóły i kontrakty: [GitHub](github.md).
 Status gałęzi rozwojowej (2026-12-07). Web BFF podaje
 `GET /api/pull-requests` z parametrami `projectId`, `state` (domyślnie
 `open`), `query`, `limit` (domyślnie 30, maksymalnie 100) i `cursor`.
-Wynik zawiera `items`, `sources`, `homes` oraz `nextCursor`. Pozycje i
-źródła używają protobuf JSON z dodatkowym `homeId`. Pusty `homeId`
-identyfikuje lokalny gateway. Każdy dom ma etykietę i bieżący stan
-`ready`, `offline`, `unsupported` lub `unavailable`.
+Kontrakt w wersji 2 dodaje `involvement` (`authored`, `assigned`,
+`review_requested`, `any_mine`), `reviewStatus`, `checksStatus`,
+`linkedOnly`, `repository` (`owner/name`), `refresh` oraz powtarzalne
+`refreshSourceId`. Każdy parametr występuje najwyżej raz, `all` lub pusty
+oznacza brak filtra, a odświeżenie z `cursor` daje HTTP 400.
+Wynik zawiera `items`, `sources`, `homes`, `nextCursor`,
+`listContractVersion`, `availableRepositories` (autoryzowane repozytoria
+przed filtrem repozytorium) i `capabilities` (`involvement`, `reviewStatus`,
+`checksStatus`, `linkedOnly`, `repository`, `selectiveRefresh`), które są
+prawdziwe tylko przy kontrakcie w wersji 2. Pozycje i
+źródła używają protobuf JSON z dodatkowym `homeId`. Wiersz ma też `assignees`,
+`requestedReviewers`, `viewerRelations` i `unknownFields`; źródło `viewerLogin`
+i `supportedFilters`. Status źródła (`ModuleSourceState`) niesie `stale`,
+`cachedAt`, `refreshing`, `verifiedAt`, `retryAt` i do ośmiu
+`diagnostics` (`ModuleSourceDiagnostic`: `reason`, `detail`, `action`,
+`actionUrl`, `subject`, `unit`, `affectedCount`, `omittedCount`, `retryAt`,
+`filters`); znaczenie pól opisuje
+[Lista pull requestów projektów](github.md#lista-pull-requestów-projektów).
+Pusty `homeId` identyfikuje lokalny gateway. Każdy dom ma etykietę i bieżący stan
+`ready`, `offline`, `unsupported` lub `unavailable`, a dom bez obsługi filtrów
+wersji 2 także diagnozę z akcją `update_computer`
+([Federacja list modułów](linked-computers.md#federacja-list-modułów-w-wersji-2)).
 
 `POST /api/pull-requests/resolve` przyjmuje `homeId`, `repositoryName`,
 `repositoryKey`, `number` i `sourceId` pozycji. Zwraca `pullRequestId`
@@ -4665,18 +4690,28 @@ Opcjonalne parametry to `projectId`, `sourceId`, `state` (`all`, `open`, `closed
 `sourceId`), `query` (do 256 znaków), `limit` (1–100, domyślnie 30) i `cursor`.
 Pusty stan i przypisanie oznaczają `all`. Identyfikatory projektu i źródła są UUID.
 Końcówka `~node16` wskazuje dom zdalny. `sourceId` ogranicza odczyt do jego domu.
+Kontrakt w wersji 2 dodaje `author` (`all`, `me`, `user:<key>` z podanym
+`sourceId`), `provider` (`github`, `linear`, `atlassian`), `repository`
+(`owner/name`, wymusza `provider=github`; inny tracker daje HTTP 400), `refresh`
+i powtarzalne `refreshSourceId`. Odpowiedź ma dodatkowo `listContractVersion`,
+`availableRepositories` i `capabilities` (`author`, `provider`, `repository`,
+`selectiveRefresh`), prawdziwe tylko przy wersji 2.
 
 - `items[]` zawiera `canonicalKey`, `key`, `title`, `url`, `description`, `status`
   (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
-  `assigneeKey`, `assigneeLabel`, `source`, `otherSources[]`, `workspaces[]` i `homeId`.
+  `assigneeKey`, `assigneeLabel`, `authorKey`, `authorLabel`, `repositoryName`,
+  `repositoryKey`, opcjonalne `viewerIsAuthor`, `source`, `otherSources[]`,
+  `workspaces[]` i `homeId`.
 - Źródło składa się z `sourceId`, `accountId`, `provider` (`linear`, `atlassian`,
   `github`), `kind` (`mcp`, `native`), `label`, `tenantKey` i `tenantLabel`.
   Dopasowanie workspace'u ma `sourceId`, `reason` (`repository`, `linear_project`,
   `project_grant`) oraz `workspace` z polami `projectId`, `workspaceId`, `workerId`,
   `projectLabel`, `workspaceLabel`. Do wzmianki służy `accountId` wybranego źródła
   z `source` lub `otherSources`.
-- `sources[]` zawiera `source`, `homeId` i `status` z polami `sourceId`, `label`,
-  `state`, `detail` i opcjonalnymi `verifiedAt` oraz `retryAt`. Dostępne stany to
+- `sources[]` zawiera `source` (także `viewerKey` i `viewerLabel`), `homeId`,
+  `supportedFilters` i `status` z polami `sourceId`, `label`, `state`, `detail`,
+  `stale`, `refreshing`, `diagnostics[]` (`ModuleSourceDiagnostic`) i opcjonalnymi
+  `verifiedAt`, `cachedAt` oraz `retryAt`. Dostępne stany to
   `ready`, `partial`, `rate_limited`, `reconnect_required`, `unsupported`,
   `unsupported_filter` i `unavailable`. Konto Jira może zwrócić kilka statusów
   z tym samym `sourceId` i różnym `tenantKey`.
@@ -4687,8 +4722,59 @@ Końcówka `~node16` wskazuje dom zdalny. `sourceId` ogranicza odczyt do jego do
   `canonicalKey` rosnąco. Po HTTP 409 klient pobiera pierwszą stronę od nowa.
 
 Gateway pobiera ograniczoną liczbę stron źródła i oznacza brak pełnego wyniku
-stanem `partial`. Gdy źródło nie potrafi wykonać dokładnego filtra, zwraca
-`unsupported_filter`.
+stanem `partial` z diagnozą przyczyny. Gdy źródło nie potrafi wykonać dokładnego
+filtra, zwraca `unsupported_filter` z diagnozą `filter_unsupported`.
+[Filtry i odświeżanie](connectors.md#filtry-i-odświeżanie-listy-zgłoszeń)
+
+### Wspólny układ list Pull requests i Issues
+
+Pasek boczny `/pull-requests` i `/issues` (oraz lista na wąskim ekranie) używa
+`TrackedPane` z trzema strefami, z których przewija się tylko środkowa:
+
+1. `TrackedToolbar`: wyszukiwanie, przycisk menu filtrów z liczbą włączonych
+   filtrów (`FilterButton`) i **Refresh** (wskaźnik tylko dla odświeżenia
+   rozpoczętego przez właściciela). Przy `capabilities.selectiveRefresh`
+   Refresh wysyła `refresh`, a Retry grupy diagnoz `refreshSourceId` jej źródeł;
+   starszy gateway dostaje zwykły odczyt. Pod nimi `FilterStrip`:
+   jedna linia stałej wysokości, przewijana w poziomie, z szybkimi filtrami,
+   usuwalnymi chipami (`FilterChip`) pozostałych włączonych filtrów i stałym
+   miejscem na **Clear filters**. Szybkie filtry Pull requests to **Assigned to
+   me**, **To review** i **By me**, a Issues **Assigned to me**, **Unassigned**
+   i **By me**. Filtr, którego gateway nie obsługuje według `capabilities`,
+   nie ma szybkiego chipa. Szybkie filtry tego samego wymiaru wykluczają się.
+2. `TrackedList`: grupy z przypiętym nagłówkiem bieżącej grupy, ikoną stanu przy
+   nagłówku niepełnego źródła, nawigacją strzałkami/Home/End (`rowNav`) i
+   **Load more**.
+3. `ListStatusBar`: przypięty pasek ze świeżością listy i pigułką problemów,
+   otwierającą `ListStatusPanel` w popoverze lub arkuszu. Diagnozy źródeł
+   i domów są grupowane według przyczyny i działania (`source-groups.ts`,
+   teksty w `source-copy.ts`), najpierw wymagające działania, potem oczekujące,
+   potem informacyjne. Grupa ma jedną akcję (`NoticeAction`), np. Retry
+   z odliczaniem (`RetryCountdown`), otwarcie Connectors, instalacji GitHub App,
+   usunięcie filtra lub komunikat o aktualizacji komputera.
+
+Filtry poza wyszukiwaniem są zapisywane w `localStorage` pod
+`canopy:list-filters:v1:<zakres>:<lista>`, osobno dla zakresu gatewaya; wartość,
+która nie przejdzie walidacji, zostaje zastąpiona domyślną. Wiersz Pull requests
+jest linkiem `/pull-requests/open?repo=…&number=…` z opcjonalnymi `home`, `key`
+i `source`; strona rozwiązuje go przez `POST /api/pull-requests/resolve`
+i zastępuje adres stroną PR-u albo pokazuje **Open on GitHub** dla pozycji z MCP.
+
+`FeedSchedule` (`features/tracked/feed-schedule.ts`) ponawia odczyt pierwszej
+strony bez udziału właściciela: gdy któreś źródło ma `refreshing` po 2, 4 i 8 s,
+potem co 15 s, najwyżej przez 2 min; po najwcześniejszym `retryAt` źródła z
+limitem po około 1 s z losowym opóźnieniem do 2 s, raz na `retryAt` i nie
+częściej niż co 5 s. Timer działa tylko przy widocznym dokumencie, a działanie
+właściciela (odświeżenie, filtr) zaczyna oczekiwania od nowa. Pasek stanu
+pokazuje wiek najstarszej części listy obsłużonej z cache gatewaya.
+
+Na szerokim ekranie bez wybranego wiersza główny obszar pokazuje `ListHome`
+(`PullRequestsHome`, `IssuesHome`): jeden stan, pierwszy pasujący z kolejności
+wybór wiersza (gdy lista ma wiersze), błąd, wczytywanie, brak konta, brak źródeł,
+źródła wymagające właściciela (z grupami diagnoz), brak wyników dla filtrów
+z **Clear filters**, brak pozycji. Pusta lista jest pokazywana dopiero po
+odpowiedzi gatewaya dla bieżących filtrów. Stany wymieniają się w jednej
+komórce siatki bez skoku układu.
 
 ### Widok Issues
 
@@ -4701,8 +4787,13 @@ usuwa też zapamiętane konta i otwarte zgłoszenie. `setTrackedScope` śledzi
 zakres: jego utrata czyści listy i wstrzymuje odczyty, a każdy potwierdzony
 zakres po innym albo po braku zakresu czyści je i czyta pierwszą stronę list
 w użyciu. Domyślne filtry to stan `open` i wszyscy przypisani. Menu filtrów
-ma stan (Open, Closed, All), **Assigned to me**, projekt (już przy jednym,
-bo lista obejmuje też zgłoszenia spoza projektów) i konto. Konta zapamiętuje
+ma stan (Open, Closed, All), **Assignee**, **Created by me**, **Tracker**
+(GitHub, Linear, Jira; przy co najmniej dwóch trackerach), konto (przy kilku),
+projekt (już przy jednym, bo lista obejmuje też zgłoszenia spoza projektów)
+i **Repository** spośród `availableRepositories`. Filtr, którego gateway nie
+obsługuje według `capabilities`, jest ukryty, chyba że jest już włączony.
+Szybkie filtry i pasek stanu opisuje
+[Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues). Konta zapamiętuje
 pierwsza strona bez filtra konta, więc wybór konta nie skraca menu; konto
 Jira z kilkoma witrynami ma jedną pozycję. Przy kilku domach etykieta konta
 ma nazwę komputera, a powtarzające się nazwy dostają rozróżnik (komputer,
@@ -4724,14 +4815,15 @@ konta albo pełny identyfikator konta.
 Wiersz to link
 `/issues?home=<homeId>&issue=<canonicalKey>` (bez `home` w domu lokalnym)
 z kluczem, tytułem, statusem workflow, przypisaną osobą i czasem
-aktualizacji. Nad listą `SourceNotices` (`features/tracked/sources.ts`)
-pokazuje domy offline, `partial`, `rate_limited` z czasem ponowienia,
+aktualizacji; nagłówek grupy ma znak trackera konta. Pasek stanu pod listą
+grupuje domy offline, `partial`, `rate_limited` z czasem ponowienia,
 `reconnect_required` (lokalnie link do Connectors lub strony GitHub,
 zdalnie nazwa komputera, na którym trzeba połączyć konto ponownie),
-`unsupported`, `unsupported_filter` i `unavailable`. Pusta lista z takimi
-komunikatami nie jest potwierdzonym brakiem zgłoszeń: szeroka strona bez
-wyboru pokazuje wtedy **Issues may be missing** z komunikatami i akcją
-**Retry** albo **Clear filters**, gdy przeszkodą są tylko filtry.
+`unsupported`, `unsupported_filter` i `unavailable` według diagnoz.
+Pusta lista z takimi problemami nie jest potwierdzonym brakiem zgłoszeń:
+szeroka strona bez wyboru pokazuje wtedy **Issues may be missing** z grupami
+diagnoz i ich akcjami, a przy samych filtrach **No issues match these filters**
+z **Clear filters**.
 
 Wybór otwiera `IssueDetail`: tytuł, status, przypisanie, czas aktualizacji,
 opis jako zwykły tekst, sekcję **Start a thread** z workspace'ami z

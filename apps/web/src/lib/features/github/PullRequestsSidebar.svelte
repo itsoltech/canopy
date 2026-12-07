@@ -2,21 +2,53 @@
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
-  import TrackedFilters from "#lib/features/tracked/TrackedFilters.svelte";
-  import Skeleton from "#lib/shared/ui/Skeleton.svelte";
-  import { pullRequestFeed } from "./pull-request-feed.svelte.ts";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import ListStatusBar from "#lib/features/tracked/ListStatusBar.svelte";
+  import type { NoticeHandlers } from "#lib/features/tracked/source-groups.ts";
+  import TrackedPane from "#lib/features/tracked/TrackedPane.svelte";
+  import TrackedToolbar from "#lib/features/tracked/TrackedToolbar.svelte";
+  import {
+    clearPullRequestFilters,
+    pullRequestCatalogue,
+    pullRequestFeed,
+    pullRequestNoticeGroups,
+  } from "./pull-request-feed.svelte.ts";
+  import { projectOptions, pullRequestFilterModel } from "./pull-request-filters.ts";
   import PullRequestFilterMenu from "./PullRequestFilterMenu.svelte";
   import PullRequestResults from "./PullRequestResults.svelte";
 
   /**
-   * The Pull requests view's sidebar: search and filters, then the pull requests of every project's GitHub
-   * repositories on this computer and linked ones. It works with the Threads module off; only thread actions need it.
+   * The pull request list of the Pull requests view: search and filters, the pull requests of every project's GitHub
+   * repositories on this computer and linked ones, and a status bar for what could not be read. It is the view's
+   * sidebar from `lg` and its page below. It works with the Threads module off; only thread actions need it.
    */
-  let { header }: { header: Snippet } = $props();
+  let { header, variant = "sidebar" }: { header?: Snippet | undefined; variant?: "sidebar" | "page" } = $props();
 
   const capabilities = useGatewayCapabilities();
+  const overview = useOverview();
   const listed = $derived(capabilities ? capabilities.confirms("/pull-requests") : true);
   const feed = pullRequestFeed;
+  let menuOpen = $state(false);
+  let statusOpen = $state(false);
+
+  const projects = $derived(projectOptions(overview.projectChoices));
+
+  const model = $derived(
+    pullRequestFilterModel(pullRequestCatalogue.capabilities, {
+      project: (id) => projects.find((project) => project.id === id)?.name,
+      repository: (name) => pullRequestCatalogue.repositories.find((candidate) => candidate.toLowerCase() === name),
+    }),
+  );
+
+  const groups = $derived(listed ? pullRequestNoticeGroups() : []);
+
+  const handlers: NoticeHandlers = {
+    onretry: (sourceIds) => void feed.retry(sourceIds),
+    onfilter: () => (menuOpen = true),
+    onclear: (keys) => clearPullRequestFilters(keys),
+  };
+
+  const loading = $derived(!feed.rows.length && (listed === undefined || ["idle", "loading"].includes(feed.status)));
 
   $effect(() => {
     if (listed) return feed.use();
@@ -25,36 +57,53 @@
 
 {#snippet menu()}<PullRequestFilterMenu />{/snippet}
 
-<div class="relative isolate shrink-0">
-  {@render header()}
-  {#if listed !== false}
-    <div class="sidebar-foreground sidebar-inset pb-2">
-      <TrackedFilters
-        bind:query={() => feed.filters.query, (query) => feed.setFilters({ query })}
-        label="Search pull requests"
-        filterLabel="Filter pull requests"
-        filtered={feed.filters.state !== "open" || feed.filters.linked || !!feed.filters.projectId}
-        refreshing={feed.refreshing}
-        onrefresh={() => void feed.refresh()}
-        {menu}
-      />
-    </div>
-  {/if}
-</div>
+{#snippet toolbar()}
+  <TrackedToolbar
+    bind:query={() => feed.filters.query, (query) => feed.setFilters({ query })}
+    bind:menuOpen
+    label="Search pull requests"
+    filterLabel="Filter pull requests"
+    {model}
+    filters={feed.filters}
+    onchange={(next) => feed.setFilters(next)}
+    refreshing={feed.manual}
+    onrefresh={() => void feed.refresh()}
+    {menu}
+  />
+{/snippet}
 
-<nav
-  class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3"
-  aria-label="Pull requests"
+{#snippet status()}
+  <ListStatusBar
+    items="pull requests"
+    {loading}
+    syncing={feed.syncing}
+    manual={feed.manual}
+    failed={!!feed.lastError}
+    freshness={feed.freshness}
+    {groups}
+    {handlers}
+    bind:open={statusOpen}
+  />
+{/snippet}
+
+<TrackedPane
+  {variant}
+  label="Pull requests"
+  {header}
+  toolbar={listed === false ? undefined : toolbar}
+  status={listed === false ? undefined : status}
 >
-  {#if listed === undefined}
-    <div class="grid gap-2 p-2" role="status" aria-label="Loading">
-      <Skeleton class="h-10" /><Skeleton class="h-10" />
-    </div>
-  {:else if listed}
-    <PullRequestResults currentId={page.params.id} />
-  {:else}
+  {#if listed === false}
     <p class="sidebar-row-padding py-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
       Update Canopy on your gateway to list pull requests here.
     </p>
+  {:else}
+    <PullRequestResults
+      currentId={page.params.id}
+      {groups}
+      {handlers}
+      loading={listed === undefined}
+      onstatus={() => (statusOpen = true)}
+    />
   {/if}
-</nav>
+</TrackedPane>

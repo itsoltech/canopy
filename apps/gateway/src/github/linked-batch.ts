@@ -1,30 +1,17 @@
 import { backgroundFailure } from "../background-failure.ts";
-import { Schema } from "effect";
 import type { github } from "@canopy/contracts";
 import { SUMMARY_QUERY } from "./pull-request-query.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import { githubFailure } from "./http.ts";
 import { refreshReason } from "./last-known.ts";
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 /** Four full summaries per request bounds GitHub's nested connection cost and response size. */
 const batchSize = 4;
 
-function query(refs: readonly github.PullRequestRef[]) {
-  const repository = SUMMARY_QUERY.slice(SUMMARY_QUERY.indexOf("repository(owner:"), SUMMARY_QUERY.lastIndexOf("}"));
-
-  const fields = refs.map(
-    (_, i) =>
-      `pr${i}:${repository
-        .replaceAll("$owner", `$owner${i}`)
-        .replaceAll("$name", `$name${i}`)
-        .replaceAll("$number", `$number${i}`)}`,
-  );
-
-  const declarations = refs.map((_, i) => `$owner${i}:String!,$name${i}:String!,$number${i}:Int!`);
-
-  return `query CanopyLinkedPullRequests(${declarations.join(",")}){rateLimit{cost remaining resetAt} ${fields.join(" ")}}`;
-}
+const fields = SUMMARY_QUERY.slice(SUMMARY_QUERY.indexOf("viewerPermission"), SUMMARY_QUERY.lastIndexOf("}"))
+  .trim()
+  .slice(0, -1);
 
 export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly github.PullRequestRef[]) {
   const { run, owner } = prs.accounts;
@@ -55,47 +42,59 @@ export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly
   for (const [account, group] of groups) {
     for (let start = 0; start < group.length; start += batchSize) {
       const batch = group.slice(start, start + batchSize);
-      const variables: Record<string, string | number> = {};
-      batch.forEach((ref, i) => {
-        variables[`owner${i}`] = ref.repositoryName.split("/")[0]!;
-        variables[`name${i}`] = ref.repositoryName.split("/")[1]!;
-        variables[`number${i}`] = ref.number;
-      });
 
       try {
-        const selected = await prs.repositories.selected(batch[0]!.repositoryName);
+        const { row } = await prs.repositories.selected(batch[0]!.repositoryName);
 
-        if (selected.row.id !== account) continue;
+        if (row.id !== account) continue;
 
-        // Include each repository so repository-scoped invalidation also removes the batch.
-        const key = `linked-batch:${batch.map((r) => `${r.repositoryId}:${r.id}`).join(":")}`;
+        const results = await prs.client.readBatch({
+          accountId: account,
+          accessRevision: row.revision,
+          scopeKey: "linked-summary",
+          repositories: batch.map((ref) => ({
+            repositoryId: ref.repositoryId,
+            repositoryName: ref.repositoryName,
+            variables: { number: ref.number },
+            authorize: async () => {
+              const selected = await prs.repositories.selected(ref.repositoryName);
 
-        const result = await prs.client.read(account, {
-          key,
-          path: "/graphql",
-          query: query(batch),
-          variables,
-          background: true,
+              if (
+                selected.row.id !== account ||
+                selected.row.revision !== row.revision ||
+                selected.mapping.repository_id !== ref.repositoryId
+              )
+                throw new ConnectError("Repository access changed.", Code.FailedPrecondition);
+            },
+          })),
+          fields,
+          variableTypes: { number: "Int!" },
+          operation: "CanopyLinkedPullRequests",
+          priority: "background",
           ttl: 60_000,
+          signal: AbortSignal.timeout(55_000),
         });
 
-        const parent = result.payload;
-
-        if (!parent) continue;
-        const envelope = Schema.decodeUnknownSync(Schema.Struct({ data: Schema.JsonObject }))(parent);
-        const source = { key, generation: BigInt(result.generation), payload: parent };
+        let sharedFailure = false;
 
         for (const [i, ref] of batch.entries()) {
-          const payload = {
-            data: { repository: envelope.data[`pr${i}`] ?? null },
-            errors: parent["errors"] ?? [],
-          };
+          const result = results[i]!;
 
-          // load validates identity, access revisions and partial/error envelopes before saving each cache entry.
+          if (!result.ok) {
+            const error = githubFailure(result.error);
+            await run((s) =>
+              s.prRefreshFailed(owner, ref.repositoryName, ref.number, refreshReason(ref.repositoryName, error), false),
+            );
+            sharedFailure ||= error.code === Code.ResourceExhausted || error.code === Code.Unavailable;
+            continue;
+          }
+
+          const { source } = result;
+          const { payload } = source;
           await prs
             .load(ref.repositoryName, ref.number, true, true, true, {
               accountId: account,
-              revision: BigInt(selected.row.revision),
+              revision: row.revision,
               payload,
               source,
             })
@@ -106,6 +105,8 @@ export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly
             )
             .catch(backgroundFailure("Could not publish the refreshed pull request"));
         }
+
+        if (sharedFailure) return;
       } catch (cause) {
         const error = githubFailure(cause);
 

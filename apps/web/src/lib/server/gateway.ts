@@ -106,6 +106,7 @@ export async function gatewayCompatibility(): Promise<GatewayCompatibility> {
       offerOnboarding: info.offerOnboarding,
       archiveWorkerFilter: info.archiveWorkerFilter,
       independentBotGroups: info.independentBotGroups,
+      moduleListContractVersion: info.moduleListContractVersion,
       pushRelaySettings: info.pushRelaySettings || info.localPushRelaySettings,
     };
   } catch (cause) {
@@ -122,6 +123,31 @@ export async function gatewayCompatibility(): Promise<GatewayCompatibility> {
       linkedComputers: false,
       offerOnboarding: false,
     };
+  }
+}
+
+export async function moduleListGatewayVersion(method: string, signal: AbortSignal) {
+  const { desktop } = current();
+  signal.throwIfAborted();
+
+  if (desktop) {
+    const info = await desktop.compatibility(true);
+    signal.throwIfAborted();
+
+    if (info.state === "unavailable") throw new ConnectError(info.message, Code.Unavailable);
+
+    if (info.state === "pairing") throw new ConnectError(info.message, Code.Unauthenticated);
+
+    return info.state === "ready" && info.methods.includes(method) ? (info.moduleListContractVersion ?? 1) : 1;
+  }
+
+  try {
+    const info = await gateway().getClientCapabilities({}, { signal });
+
+    return info.methods.includes(method) ? info.moduleListContractVersion : 1;
+  } catch (cause) {
+    if (ConnectError.from(cause).code === Code.Unimplemented) return 1;
+    throw cause;
   }
 }
 

@@ -2,12 +2,15 @@ import { str } from "@canopy/domain/json";
 import { expect, test } from "bun:test";
 import { Code } from "@connectrpc/connect";
 import { Option, Schema } from "effect";
-import { toJsonString } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
+import type { JsonObject } from "@canopy/domain/json";
+import { createOwnerIssueList } from "../../apps/gateway/src/api/ui-connectors.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import { projectPrRepository, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { readFixture } from "./support/github-read.ts";
+import { issueBrowseGraph } from "./support/github-issue-graph.ts";
 import { connectIssueMcp, issueMcp, issueTime, linearMcp, linearRow, linearTool } from "./support/owner-issues.ts";
 
 const githubTool = { name: "search_issues", args: { query: "string", perPage: "number", page: "integer" } };
@@ -25,22 +28,25 @@ function githubRow(number: number, title: string, state = "open", path = "issues
 
 test("the native GitHub result wins, preserves both workspace choices and falls back to MCP", async () => {
   let failing = false;
-  const calls: URLSearchParams[] = [];
 
-  const fixture = readFixture(undefined, (request) => {
-    const url = new URL(request.url);
+  const graph = issueBrowseGraph(
+    () =>
+      new Map([
+        [
+          projectPrRepository,
+          {
+            id: 777,
+            issues: [
+              { number: 1, title: "Native issue" },
+              { number: 2, title: "Native PR", pull: true },
+            ],
+            ...(failing && { denied: "NOT_FOUND" as const }),
+          },
+        ],
+      ]),
+  );
 
-    if (url.pathname !== `/repos/${projectPrRepository}/issues`) return;
-
-    if (failing) return Response.json({ message: "provider error" }, { status: 404 });
-    calls.push(url.searchParams);
-
-    return Response.json(
-      [githubRow(1, "Native issue"), githubRow(2, "Native PR disguised as an issue")].map((row) =>
-        row.number === 2 ? { ...row, pull_request: {} } : row,
-      ),
-    );
-  });
+  const fixture = readFixture(graph.handler);
 
   const fake = issueMcp(
     () => [githubTool],
@@ -76,17 +82,25 @@ test("the native GitHub result wins, preserves both workspace choices and falls 
         [account.id, placement.workspaceId],
       ].sort(),
     );
-    expect(calls.map((params) => params.get("state"))).toEqual(["open"]);
+    expect(graph.requests.flat().map(({ states, filterBy }) => [states, filterBy])).toEqual([[["OPEN"], {}]]);
     expect(fake.calls[0]?.args).toMatchObject({
       query: `is:issue repo:${projectPrRepository} is:open sort:updated-desc`,
     });
 
     failing = true;
-    fixture.advance(31_000);
-    const fallback = await gw.api.listIssues({ state: "open", projectId: placement.projectId });
+    const cached = await gw.api.listIssues({ state: "open", projectId: placement.projectId });
+    expect(cached.items.map(({ title }) => title)).toEqual(["Native issue"]);
+    expect(graph.requests).toHaveLength(1);
+
+    const fallback = await gw.api.listIssues({ state: "open", projectId: placement.projectId, refresh: true });
     expect(fallback.items.map(({ title }) => title)).toEqual(["MCP issue"]);
     expect(fallback.items[0]?.canonicalKey).toBe(page.items[0]?.canonicalKey);
-    expect(fallback.sources.find((source) => source.source?.accountId === native)?.status?.state).toBe("unavailable");
+    const nativeStatus = fallback.sources.find((source) => source.source?.accountId === native)?.status;
+    expect(nativeStatus?.state).toBe("unavailable");
+    expect(nativeStatus?.verifiedAt).toBeUndefined();
+    expect(nativeStatus?.diagnostics.map(({ reason, subject }) => [reason, subject])).toEqual([
+      ["repository_not_found_or_inaccessible", projectPrRepository],
+    ]);
 
     const injection = await gw.api.listIssues({ sourceId: account.id, query: '" OR repo:unrelated/project is:pr' });
     expect(injection.items.every((row) => row.key.startsWith(projectPrRepository))).toBe(true);
@@ -180,7 +194,7 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
       [cloudA, cloudB].map((cloudId) => ({
         cloudId,
         maxResults: 60,
-        fields: ["summary", "description", "updated", "assignee", "status"],
+        fields: ["summary", "description", "updated", "assignee", "creator", "status"],
         jql:
           "assignee = currentUser() AND text ~ " +
           JSON.stringify('"hello\\" OR project = OTHER"') +
@@ -274,44 +288,31 @@ test("filters are dispatched before paging and user identity stays scoped to eac
   }
 }, 30_000);
 
-test("native access filters before REST pagination and preserves its source across token renewal", async () => {
+test("native access filters before GraphQL pagination and preserves its source across token renewal", async () => {
   let identityDenied = false;
-  const calls: [string | null, string | null, string | null][] = [];
 
-  const allIssues = [
-    ...Array.from({ length: 76 }, (_, index) => githubRow(index + 1, "Closed issue", "closed")),
-    { ...githubRow(100, "Old open issue"), updated_at: "2020-01-01T00:00:00Z", assignee: { login: "account-101" } },
+  const issues = [
+    ...Array.from({ length: 76 }, (_, index) => ({ number: index + 1, state: "CLOSED" as const })),
+    { number: 100, title: "Old open issue", updatedAt: "2020-01-01T00:00:00Z", assignees: ["account-101"] },
   ];
 
-  const fixture = readFixture(undefined, (request) => {
-    const { pathname, searchParams } = new URL(request.url);
+  const graph = issueBrowseGraph(() => new Map([[projectPrRepository, { id: 777, issues }]]));
 
-    if (identityDenied && pathname === `/repos/${projectPrRepository}`)
-      return Response.json({ message: "Repository unavailable" }, { status: 404 });
-
-    if (pathname !== `/repos/${projectPrRepository}/issues`) return;
-    const state = searchParams.get("state");
-    const assignee = searchParams.get("assignee");
-    const page = searchParams.get("page");
-    calls.push([state, assignee, page]);
-    const size = Number(searchParams.get("per_page"));
-    const start = (Number(page) - 1) * size;
-
-    return Response.json(
-      allIssues
-        .filter((row) => (state === "all" || row.state === state) && (!assignee || row.assignee.login === assignee))
-        .slice(start, start + size),
-    );
-  });
+  const fixture = readFixture(graph.handler, (request) =>
+    identityDenied && new URL(request.url).pathname === `/repos/${projectPrRepository}`
+      ? Response.json({ message: "Repository unavailable" }, { status: 404 })
+      : undefined,
+  );
 
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+  const calls = () => graph.requests.flat().map(({ states, filterBy, after }) => [states, filterBy, after]);
 
   try {
     const id = await connectGitHub(gw, fixture);
     const first = await gw.api.listIssues({ sourceId: id, limit: 1 });
-    expect(calls).toEqual([
-      ["all", null, "1"],
-      ["all", null, "2"],
+    expect(calls()).toEqual([
+      [["OPEN", "CLOSED"], {}, ""],
+      [["OPEN", "CLOSED"], {}, "50"],
     ]);
     expect(first.nextCursor).toBeTruthy();
     identityDenied = true;
@@ -327,7 +328,7 @@ test("native access filters before REST pagination and preserves its source acro
     expect(after).toBe(before! + 1n);
     expect(next.items.map(({ title, source }) => [title, source?.sourceId])).toEqual([["Old open issue", id]]);
     expect(next.sources[0]?.status?.state).toBe("ready");
-    expect(calls.slice(2)).toEqual([["open", "account-101", "1"]]);
+    expect(calls().slice(2)).toEqual([[["OPEN"], { assignee: "account-101" }, ""]]);
     expect(await prErrorCode(gw.api.listIssues({ sourceId: id, limit: 1, cursor: first.nextCursor }))).toBe(
       Code.FailedPrecondition,
     );
@@ -338,16 +339,12 @@ test("native access filters before REST pagination and preserves its source acro
 }, 30_000);
 
 test("only explicit native PAT repository mappings contribute to the list", async () => {
-  const calls: string[] = [];
+  const graph = issueBrowseGraph(
+    () => new Map([[projectPrRepository, { id: 777, issues: [{ number: 11, title: "PAT issue" }] }]]),
+  );
 
-  const fixture = readFixture(undefined, (request) => {
-    const url = new URL(request.url);
-
-    if (url.pathname !== `/repos/${projectPrRepository}/issues`) return;
-    calls.push(url.pathname);
-
-    return Response.json([githubRow(11, "PAT issue")]);
-  });
+  const fixture = readFixture(graph.handler);
+  const calls = graph.requests;
 
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
 
@@ -475,6 +472,222 @@ test("Jira retries an invalid or absent issue key as text and refuses a write-on
     const calls = fake.calls.length;
     expect((await gw.api.listIssues({ sourceId: account.id })).sources[0]?.status?.state).toBe("unsupported");
     expect(fake.calls.slice(calls).map(({ name }) => name)).toEqual(["getAccessibleAtlassianResources"]);
+  } finally {
+    await gw.close();
+    await fake.close();
+  }
+}, 30_000);
+
+test("author, provider and selective refresh filters apply per source", async () => {
+  const graph = issueBrowseGraph(
+    () =>
+      new Map([
+        [
+          projectPrRepository,
+          {
+            id: 777,
+            issues: [
+              { number: 1, author: "account-101" },
+              { number: 2, author: "someone" },
+            ],
+          },
+        ],
+      ]),
+  );
+
+  const fixture = readFixture(graph.handler);
+
+  const jira = issueMcp(
+    () => jiraTools,
+    (tool) =>
+      tool === "getAccessibleAtlassianResources"
+        ? [{ id: cloudA, url: "https://alpha.atlassian.net" }]
+        : {
+            isLast: true,
+            issues: [
+              {
+                id: "1",
+                key: "ABC-1",
+                fields: {
+                  summary: "Created here",
+                  updated: issueTime,
+                  status: { name: "In progress", statusCategory: { key: "indeterminate" } },
+                  creator: { accountId: "acc-1", displayName: "Creator" },
+                },
+              },
+            ],
+          },
+  );
+
+  const one = linearMcp([linearRow(1, "started", "alice")], "alice");
+  const two = linearMcp([linearRow(2, "started", "bob")], "bob");
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const native = await connectGitHub(gw, fixture);
+    await connectIssueMcp(gw, jira, "atlassian");
+    const first = await connectIssueMcp(gw, one, "linear", "Alice");
+    await connectIssueMcp(gw, two, "linear", "Bob");
+
+    for (const invalid of [
+      { author: "user:someone" },
+      { provider: "gitlab" },
+      { repository: "not a repository" },
+      { repository: projectPrRepository, provider: "linear" },
+      { refresh: true, cursor: "next" },
+      { refreshSourceIds: ["not-an-id"] },
+    ])
+      expect(await prErrorCode(gw.api.listIssues(invalid))).toBe(Code.InvalidArgument);
+
+    const mine = await gw.api.listIssues({ author: "me" });
+    expect(mine.listContractVersion).toBe(2);
+    expect(mine.availableRepositories).toEqual([projectPrRepository]);
+    expect(graph.requests.flat().map(({ filterBy }) => filterBy)).toEqual([{ createdBy: "account-101" }]);
+    expect(mine.items.map((row) => [row.key, row.authorKey, row.viewerIsAuthor]).sort()).toEqual([
+      ["ABC-1", "acc-1", true],
+      [`${projectPrRepository}#1`, "account-101", true],
+    ]);
+    const { jql } = Schema.decodeUnknownSync(Schema.Struct({ jql: Schema.String }))(jira.calls.at(-1)?.args);
+    expect(jql).toContain("creator = currentUser()");
+
+    const linear = mine.sources.filter(({ source }) => source?.provider === "linear");
+    expect(linear.map(({ status }) => [status?.state, status?.diagnostics.map((d) => [d.reason, d.filters])])).toEqual([
+      ["unsupported_filter", [["filter_unsupported", ["author"]]]],
+      ["unsupported_filter", [["filter_unsupported", ["author"]]]],
+    ]);
+
+    const byUser = await gw.api.listIssues({ sourceId: native, author: "user:someone" });
+    expect(byUser.items.map((row) => [row.key, row.viewerIsAuthor])).toEqual([[`${projectPrRepository}#2`, false]]);
+    expect(graph.requests.at(-1)?.[0]?.filterBy).toEqual({ createdBy: "someone" });
+
+    const trackers = await gw.api.listIssues({ provider: "linear" });
+    expect(trackers.sources.map(({ source }) => source?.provider)).toEqual(["linear", "linear"]);
+    expect(trackers.availableRepositories).toEqual([projectPrRepository]);
+    const counts = () => [one.calls.length, two.calls.length];
+    const initial = counts();
+
+    await gw.api.listIssues({ provider: "linear" });
+    expect(counts()).toEqual(initial);
+    await gw.api.listIssues({ provider: "linear", refreshSourceIds: [first.id] });
+    const selective = counts();
+    expect(selective[0]).toBeGreaterThan(initial[0]!);
+    expect(selective[1]).toBe(initial[1]);
+    // Named sources take precedence over a global refresh: a selective retry reads only them.
+    await gw.api.listIssues({ provider: "linear", refresh: true, refreshSourceIds: [first.id] });
+    const named = counts();
+    expect(named[0]).toBeGreaterThan(selective[0]!);
+    expect(named[1]).toBe(selective[1]);
+    await gw.api.listIssues({ provider: "linear", refresh: true });
+    expect(counts()[1]).toBeGreaterThan(named[1]!);
+  } finally {
+    await gw.close();
+    await fixture.close();
+    await Promise.all([jira.close(), one.close(), two.close()]);
+  }
+}, 30_000);
+
+/** Linear pages of 61 rows: a full first page of 60 and a second one. */
+const rows = Array.from({ length: 61 }, (_, index) => linearRow(index + 1));
+
+function linearPage(args: JsonObject) {
+  const offset = Number(args["cursor"] || 0);
+  const issues = rows.slice(offset, offset + Number(args["limit"]));
+  const hasNextPage = offset + issues.length < rows.length;
+
+  return { issues, hasNextPage, ...(hasNextPage && { cursor: String(offset + issues.length) }) };
+}
+
+test("a cold read keeps its first page when a later page passes the deadline", async () => {
+  const hold = Promise.withResolvers<void>();
+  let toolCalls = 0;
+
+  // One stream pages in order, so every second call reads page 2: it waits past the collection deadline.
+  const fake = issueMcp(
+    () => [linearTool],
+    (_tool, args) => linearPage(args),
+    async () => {
+      if (++toolCalls % 2 === 0) await hold.promise;
+
+      return undefined;
+    },
+  );
+
+  const gw = await startScriptedSqliteTestGateway();
+  const list = createOwnerIssueList(gw.core, { foregroundMs: 200, collectionMs: 1_000 });
+
+  try {
+    const account = await connectIssueMcp(gw, fake);
+    const request = create(connectors.ListIssuesRequestSchema, { sourceId: account.id, state: "all", limit: 100 });
+    const read = () => list.list(gw.core.github.accounts.owner, async () => "", request, AbortSignal.timeout(10_000));
+    let page = await read();
+    expect(page.items).toEqual([]);
+
+    for (let attempt = 0; attempt < 40 && !page.items.length; attempt++) {
+      await Bun.sleep(50);
+      page = await read();
+    }
+
+    expect(page.items).toHaveLength(60);
+    expect(page.sources[0]?.status?.diagnostics.map(({ reason }) => reason)).toEqual(["deadline_exceeded"]);
+
+    // The kept first page answers polls until its retry time instead of a new cold read.
+    const calls = toolCalls;
+    expect((await read()).items).toHaveLength(60);
+    expect(toolCalls).toBe(calls);
+  } finally {
+    hold.resolve();
+    await list.dispose();
+    await gw.close();
+    await fake.close();
+  }
+}, 30_000);
+
+test("a structured 401 or 403 from a connector never serves earlier or cached rows", async () => {
+  let status = 0;
+  let allowed = Number.POSITIVE_INFINITY;
+  let toolCalls = 0;
+
+  const fake = issueMcp(
+    () => [linearTool],
+    (_tool, args) => linearPage(args),
+    (id) => {
+      if (++toolCalls <= allowed) return undefined;
+      const content = [{ type: "text", text: "Request failed" }];
+
+      return Response.json({ jsonrpc: "2.0", id, result: { isError: true, content, structuredContent: { status } } });
+    },
+  );
+
+  const gw = await startScriptedSqliteTestGateway();
+
+  // Denies every provider call after the next `after` ones with this structured status.
+  const deny = (code: number, after = 0) => {
+    status = code;
+    allowed = toolCalls + after;
+  };
+
+  try {
+    const account = await connectIssueMcp(gw, fake);
+    const read = (refresh = false) => gw.api.listIssues({ sourceId: account.id, state: "all", limit: 100, refresh });
+
+    const outcome = (page: connectors.ListIssuesResponse) => {
+      const source = page.sources.find((entry) => entry.source?.accountId === account.id)?.status;
+
+      return [page.items.length, source?.state, source?.diagnostics.map(({ reason }) => reason)];
+    };
+
+    expect((await read()).items).toHaveLength(61);
+
+    deny(403);
+    expect(outcome(await read(true))).toEqual([0, "unavailable", ["permission_denied"]]);
+
+    deny(401);
+    expect(outcome(await read(true))).toEqual([0, "reconnect_required", ["reconnect_required"]]);
+
+    // The first page reads; the second is denied, so the first page's rows are dropped too.
+    deny(403, 1);
+    expect(outcome(await read(true))).toEqual([0, "unavailable", ["permission_denied"]]);
+    expect(outcome(await read())).toEqual([0, "unavailable", ["permission_denied"]]);
   } finally {
     await gw.close();
     await fake.close();

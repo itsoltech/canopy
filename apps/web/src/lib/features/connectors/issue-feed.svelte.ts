@@ -1,42 +1,76 @@
-import type { connectors } from "@canopy/contracts";
-import { splitId } from "@canopy/domain/computers";
-import { TrackedFeed, type TrackedPage } from "#lib/features/tracked/tracked-feed.svelte.ts";
+import type { ProjectChoice } from "@canopy/domain/projects";
+import type { NoticeHandlers } from "#lib/features/tracked/source-groups.ts";
+import { TrackedFeed, type LoadRequest } from "#lib/features/tracked/tracked-feed.svelte.ts";
+import {
+  ALL_ISSUES,
+  clearIssueFilters,
+  fitIssueFilters,
+  ISSUE_FILTERS,
+  issueFilterModel,
+  issueFilterStore,
+  issueMatches,
+  issueNarrowed,
+  issueProjects,
+  issueSources,
+  type IssueFilterNames,
+} from "./issue-filters.ts";
+import {
+  issueAccountChoices,
+  issueGroupNames,
+  issueHeadingStatus,
+  issueNoticeGroups,
+  type IssueAccount,
+} from "./issue-groups.ts";
 import * as api from "./issues-api.ts";
-import type { IssueQuery, IssueRow, IssueSourceEntry } from "./issues-api.ts";
+import type { IssueCapabilities, IssuePage, IssueQuery, IssueRow, IssueSourceEntry } from "./issues-api.ts";
 
-/** An account the Account filter offers, with the computer it is connected on. */
-export interface IssueAccount {
-  sourceId: string;
-  label: string;
-  provider: string;
-  kind: string;
-  homeId: string;
-  homeLabel: string;
-}
+export type { IssueAccount } from "./issue-groups.ts";
 
-export const ISSUE_FILTERS: IssueQuery = { state: "open", assignee: "all", projectId: "", sourceId: "", query: "" };
+export { ALL_ISSUES, filtersFit, ISSUE_FILTERS, issueFiltered, issueSources, providerName } from "./issue-filters.ts";
 
 /**
- * What the Issues view keeps beside its list: the accounts the last unfiltered read reported (a filter on one account
- * still offers the others) and the issue last shown, kept while a refresh or a filter drops it from the rows.
+ * What the Issues view keeps beside its list: the accounts and repositories the widest reads reported (a filter on
+ * one still offers the others), the gateway's filters, and the issue last shown, kept while a refresh or a filter
+ * drops it from the rows.
  */
 class IssueMemory {
   accounts = $state.raw<readonly IssueAccount[]>([]);
+  repositories = $state.raw<readonly string[]>([]);
+  capabilities = $state.raw<IssueCapabilities>();
   opened = $state.raw<IssueRow>();
 
   clear() {
     this.accounts = [];
+    this.repositories = [];
+    this.capabilities = undefined;
     this.opened = undefined;
   }
 }
 
 export const issueMemory = new IssueMemory();
 
-/** The accounts of a page, once each: a Jira account reports one status per site. */
-function recordAccounts(page: TrackedPage<IssueRow, IssueSourceEntry>, merge: boolean) {
+const accountKey = (account: Pick<IssueAccount, "homeId" | "sourceId">) => `${account.homeId}\n${account.sourceId}`;
+
+/**
+ * Keeps what the menus offer. Only a first page read without a project, account, tracker or repository lists every
+ * account, and only one without a project, account or tracker every repository; any other read only adds, so a filter
+ * never shortens its own menu.
+ */
+function recordCatalogue(page: IssuePage, filters: IssueQuery, cursor: string) {
+  issueMemory.capabilities = page.capabilities;
+  const wideRepositories = !cursor && !filters.projectId && !filters.sourceId && filters.provider === "all";
+
+  issueMemory.repositories = [
+    ...new Set([...(wideRepositories ? [] : issueMemory.repositories), ...page.availableRepositories]),
+  ].toSorted((a, b) => a.localeCompare(b));
+
+  const merge =
+    !!cursor || !!filters.projectId || !!filters.sourceId || filters.provider !== "all" || !!filters.repository;
+
   const homes = new Map(page.homes.map((home) => [home.homeId, home.label]));
   const accounts = new Map(merge ? issueMemory.accounts.map((account) => [accountKey(account), account]) : []);
 
+  // Once each: a Jira account reports one status per site.
   for (const { source, homeId } of page.sources) {
     if (!source?.sourceId) continue;
 
@@ -55,8 +89,6 @@ function recordAccounts(page: TrackedPage<IssueRow, IssueSourceEntry>, merge: bo
   issueMemory.accounts = [...accounts.values()];
 }
 
-const accountKey = (account: Pick<IssueAccount, "homeId" | "sourceId">) => `${account.homeId}\n${account.sourceId}`;
-
 /** One account's site on one computer; accounts without sites have an empty `tenantKey`. */
 const siteKey = (homeId: string, source: { sourceId: string; tenantKey: string }) =>
   `${homeId}\n${source.sourceId}\n${source.tenantKey}`;
@@ -65,11 +97,11 @@ const entrySiteKey = (entry: IssueSourceEntry) =>
   siteKey(entry.homeId, entry.source ?? { sourceId: entry.status?.sourceId ?? "", tenantKey: "" });
 
 /**
- * Forgets the issue last shown once a first page read without a project filter no longer has its computer, or its
- * computer answered without one of the account sites that listed it (disconnected, say). A read of one account
- * (`sourceId`) covers only that account's sites; an unreachable computer says nothing about its accounts.
+ * Forgets the issue last shown once a first page read of every project, tracker and repository no longer has its
+ * computer, or its computer answered without one of the account sites that listed it (disconnected, say). A read of
+ * one account (`sourceId`) covers only that account's sites; an unreachable computer says nothing about its accounts.
  */
-function forgetGone(page: TrackedPage<IssueRow, IssueSourceEntry>, sourceId: string) {
+function forgetGone(page: IssuePage, sourceId: string) {
   const opened = issueMemory.opened;
 
   if (!opened) return;
@@ -114,27 +146,37 @@ export function issueUnverified(row: IssueRow, sourceId: string): string | undef
   return unreadable.has(state) ? `Canopy can't read ${label} now.` : undefined;
 }
 
+/** A refresh asks the gateway past its cache only once it said it can; an older one reads as before. */
+const supported = (request: LoadRequest): LoadRequest =>
+  issueMemory.capabilities?.selectiveRefresh ? request : { refresh: false, sourceIds: [] };
+
+export const issueRowKey = (row: Pick<IssueRow, "homeId" | "canonicalKey">) => `${row.homeId}\n${row.canonicalKey}`;
+
 /** The Issues view's list, shared by its sidebar and its narrow page. */
 export const issueFeed = new TrackedFeed<IssueRow, IssueSourceEntry, IssueQuery>({
   initial: ISSUE_FILTERS,
-  load: async (filters, cursor, signal) => {
-    const page = await api.listIssues(filters, cursor, signal);
+  load: async (filters, cursor, signal, request) => {
+    const page = await api.listIssues(filters, cursor, signal, supported(request));
 
-    // Only a read of every account lists them all; a project filter may leave some out, so it only adds.
-    if (!filters.sourceId && !signal.aborted) recordAccounts(page, !!cursor || !!filters.projectId);
+    if (signal.aborted) return page;
+    recordCatalogue(page, filters, cursor);
 
-    if (!filters.projectId && !cursor && !signal.aborted) forgetGone(page, filters.sourceId);
+    if (!filters.projectId && filters.provider === "all" && !filters.repository && !cursor)
+      forgetGone(page, filters.sourceId);
 
     return page;
   },
   sourceKey: entrySiteKey,
+  sourceStatus: (entry) => entry.status,
+  matches: issueMatches,
+  rowKey: issueRowKey,
+  store: issueFilterStore,
   typed: ["query"],
   onreset: () => issueMemory.clear(),
 });
 
-/** Whether a server filter other than the default is on (the query aside). */
-export const issueFiltered = (filters: IssueQuery): boolean =>
-  filters.state !== "open" || filters.assignee !== "all" || !!filters.projectId || !!filters.sourceId;
+/** Widens the list to every issue for a link to one it doesn't show; the saved filters stay as they are. */
+export const showAllIssues = (): void => issueFeed.setFilters(ALL_ISSUES, { persist: false });
 
 /** The unfiltered list came back empty because no account on any reachable computer lists issues. */
 export function issueNoAccounts(): boolean {
@@ -144,14 +186,10 @@ export function issueNoAccounts(): boolean {
     status === "ready" &&
     !rows.length &&
     !sources.length &&
-    !issueFiltered(filters) &&
-    !filters.query.trim() &&
+    !issueNarrowed({ ...filters, state: "all" }) &&
     homes.every((home) => home.state === "ready")
   );
 }
-
-/** Every issue: any state, anyone's, every project and account, no search. */
-export const ALL_ISSUES: IssueQuery = { state: "all", assignee: "all", projectId: "", sourceId: "", query: "" };
 
 /**
  * Why a chosen issue is not in the loaded list: filters that may hide it, pages not read yet, or a computer or
@@ -162,17 +200,10 @@ export type MissingIssue = "filtered" | "more" | "incomplete" | "gone";
 export function missingIssue(homeId: string, pagesLeft: boolean): MissingIssue {
   const { filters, nextCursor, homes, sources } = issueFeed;
 
-  const narrowed =
-    filters.state !== "all" ||
-    filters.assignee !== "all" ||
-    !!filters.projectId ||
-    !!filters.sourceId ||
-    !!filters.query.trim();
-
   // The current filters' next pages first; then wider filters, or more pages once the lookup stopped paging.
   if (nextCursor && pagesLeft) return "more";
 
-  if (narrowed) return "filtered";
+  if (issueNarrowed(filters)) return "filtered";
 
   if (nextCursor) return "more";
   const home = homes.find((candidate) => candidate.homeId === homeId);
@@ -180,13 +211,6 @@ export function missingIssue(homeId: string, pagesLeft: boolean): MissingIssue {
 
   return !home || home.state !== "ready" || unread ? "incomplete" : "gone";
 }
-
-/** The empty list may only lack issues because of a filter some accounts can't apply. */
-export const issueFilterGapsOnly = (): boolean =>
-  issueFeed.homes.every((home) => home.state === "ready") &&
-  issueFeed.sources.every((entry) => ["ready", "unsupported_filter"].includes(entry.status?.state ?? ""));
-
-export const issueRowKey = (row: Pick<IssueRow, "homeId" | "canonicalKey">) => `${row.homeId}\n${row.canonicalKey}`;
 
 /** The Issues view with one issue chosen; this gateway's issues leave out `home`. */
 export function issueHref(row: Pick<IssueRow, "homeId" | "canonicalKey">): string {
@@ -209,30 +233,64 @@ export function chosenIssue(homeId: string, canonicalKey: string): { row: IssueR
     : undefined;
 }
 
-/** The account and every other one that lists the issue, primary first. */
-export const issueSources = (row: IssueRow): connectors.IssueListSource[] =>
-  [row.source, ...row.otherSources].filter((source) => !!source);
-
-const providers = new Map([
-  ["linear", "Linear"],
-  ["atlassian", "Jira"],
-  ["github", "GitHub"],
-]);
-
-/** The service an account reads issues from, as people know it. */
-export const providerName = (provider: string): string => providers.get(provider) ?? "Issues";
-
 /**
- * Whether a project and an account filter can apply together: one unset, a linked computer's own project with an
- * account there, or a project of this gateway with an account on a computer that has it too (`projectNodes`, the
- * computers of that record's workspaces: a shared project reads there under the partner's own record).
+ * One place that shows the list (the sidebar, the narrow page, the wide page's empty states): the filter model with
+ * the names its menus know, the notices and heading icons of the last read, and its own filter menu and status panel.
+ * Filter changes go through `setFilters`, so filters that can't apply together clear each other.
  */
-export function filtersFit(projectId: string, sourceId: string, projectNodes: readonly string[]): boolean {
-  if (!projectId || !sourceId) return true;
-  const sourceNode = splitId(sourceId).node ?? "";
-  const projectNode = splitId(projectId).node;
+export class IssuePane {
+  menuOpen = $state(false);
+  statusOpen = $state(false);
+  #choices = (): readonly ProjectChoice[] => [];
+  readonly projects = $derived(issueProjects(this.#choices()));
+  readonly accounts = $derived(issueAccountChoices(issueMemory.accounts));
 
-  if (projectNode) return projectNode === sourceNode;
+  readonly names: IssueFilterNames = $derived({
+    project: (id) => this.projects.find((project) => project.id === id)?.name,
+    account: (id) => this.accounts.find((account) => account.id === id)?.name,
+    capabilities: issueMemory.capabilities,
+  });
 
-  return sourceNode === "" || projectNodes.includes(sourceNode);
+  readonly model = $derived(issueFilterModel(this.names));
+  readonly groupNames = $derived(issueGroupNames(issueFeed.rows, issueFeed.sources, issueFeed.homes));
+
+  readonly groups = $derived(
+    issueNoticeGroups({
+      sources: issueFeed.sources,
+      homes: issueFeed.homes,
+      filters: issueFeed.filters,
+      refreshFailed: !!issueFeed.lastError,
+      names: this.groupNames,
+      projects: this.projects.length,
+      filterNames: this.names,
+    }),
+  );
+
+  readonly headings = $derived(issueHeadingStatus(issueFeed.sources, this.groups, this.groupNames));
+  readonly handlers: NoticeHandlers;
+
+  /** `menu`: the pane has a filter menu that `Filter by project` opens. */
+  constructor(choices: () => readonly ProjectChoice[], { menu = true }: { menu?: boolean } = {}) {
+    this.#choices = choices;
+
+    this.handlers = {
+      onretry: (sourceIds) => void issueFeed.retry(sourceIds),
+      onclear: (keys) => this.setFilters(clearIssueFilters(keys)),
+      ...(menu && {
+        onfilter: () => {
+          this.statusOpen = false;
+          this.menuOpen = true;
+        },
+      }),
+    };
+  }
+
+  setFilters(next: Partial<IssueQuery>): void {
+    issueFeed.setFilters(
+      fitIssueFilters(issueFeed.filters, next, {
+        projectNodes: (id) => this.projects.find((project) => project.id === id)?.nodes ?? [],
+        accountProvider: (id) => issueMemory.accounts.find((account) => account.sourceId === id)?.provider,
+      }),
+    );
+  }
 }

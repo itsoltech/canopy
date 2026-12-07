@@ -98,6 +98,7 @@ appear only as the literal name used by an external tool).
 | context | the model's context window; variant labels use `1M context` | context length |
 | task list | the steps an agent plans for its current work and marks done as it goes, from `update_tasks` or the agent's own plan (`Tasks` in titles); background work is a `background task` | todo list, to do, checklist |
 | issue | a task from Jira, Linear or GitHub Issues, listed in the Issues view or selected in a thread's composer | ticket, work item |
+| tracker | the service an issue comes from: GitHub, Linear or Jira, as in the Issues filter **Tracker** | provider, source (for issues) |
 | pull request | a proposed GitHub change. Use `Pull requests` for the result group and `PR` on compact chips. | merge request |
 | legacy model | an older model version kept in the collapsible `Legacy models` group | deprecated model (unless the provider declares it deprecated) |
 | agent CLI | the provider's tool installed on a worker | provider CLI, binary, tool |

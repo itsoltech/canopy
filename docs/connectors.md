@@ -2,7 +2,10 @@
 
 Status gałęzi rozwojowej (2026-12-07). Gateway udostępnia modułowi Issues odczyt
 kont właściciela z adapterami Linear, Jira i GitHub. Widok Issues w webie i
-Desktopie pokazuje te zgłoszenia i stan każdego konta. [Lista zgłoszeń](#lista-zgłoszeń-właściciela)
+Desktopie pokazuje te zgłoszenia i stan każdego konta. Kontrakt listy w wersji 2
+dodaje filtry autora, trackera i repozytorium, odświeżanie wybranych źródeł,
+cache stale-while-revalidate i ustrukturyzowane diagnozy. Odczyty MCP jednego
+przebiegu listy współdzielą sesję konektora. [Lista zgłoszeń](#lista-zgłoszeń-właściciela)
 
 Status gałęzi rozwojowej (2026-12-07). Lista pull requestów projektów może odczytywać GitHub MCP z grantem danego projektu i narzędziem oznaczonym jako tylko do odczytu. [Źródła listy pull requestów](github.md#lista-pull-requestów-projektów)
 
@@ -843,7 +846,8 @@ Wybór zgłoszenia i workspace'u przekazuje identyfikator konta źródła do wzm
 Przy tworzeniu wątku gateway sprawdza aktualny dostęp przez `checkIssueAccess`.
 [Wzmianki](ui-api.md#wzmianki)
 
-Widok Issues pokazuje stan każdego źródła nad listą. Konto do ponownego
+Widok Issues pokazuje stan źródeł w pasku stanu pod listą, pogrupowany według
+przyczyny i działania. Konto do ponownego
 połączenia prowadzi do Connectors albo, dla natywnego GitHub, do strony
 GitHub. Konto na połączonym komputerze trzeba połączyć ponownie w Canopy
 na tamtym komputerze. [Widok Issues](ui-api.md#widok-issues)
@@ -855,3 +859,70 @@ workspace'ów są sprawdzane przed pozostałymi repozytoriami instalacji. Migawk
 zawiera do 1500 wierszy. Odczyt przerwany przez limit zwraca dostępne dane i
 status `partial`. Natywne wyszukiwanie tekstowe grupuje repozytoria w zapytania
 konta i korzysta z osobnego minutowego budżetu REST search w pamięci gatewaya.
+
+### Filtry i odświeżanie listy zgłoszeń
+
+Kontrakt `ListIssues` w wersji 2 (`list_contract_version = 2`) przyjmuje oprócz
+stanu, przypisania i zapytania:
+
+- `author`: `me` albo `user:<key>` (tylko z `source_id`), czyli twórcę zgłoszenia.
+  Jira filtruje JQL `creator`, a nie `reporter`, bo zgłaszający może być inną osobą.
+  Linear używa argumentu twórcy, gdy narzędzie odczytu go deklaruje; inaczej
+  porównuje ujawnione identyfikatory twórców, a wiersze bez twórcy pomija
+  z diagnozą `metadata_unavailable`. GitHub używa loginu twórcy.
+- `provider`: `github`, `linear` albo `atlassian` (w UI **Tracker**).
+- `repository`: jedno repozytorium GitHub `owner/name` z bieżącego zakresu;
+  ogranicza listę do GitHub. `available_repositories` podaje autoryzowane
+  repozytoria przed tym filtrem.
+- `refresh` albo `refresh_source_ids` (do 64): wymuszone odświeżenie wszystkich
+  albo wskazanych źródeł; oba wykluczają `cursor`.
+
+Źródło podaje `supported_filters` oraz `viewer_key`/`viewer_label`, a wiersz
+`author_key`, `author_label`, `repository_name`, `repository_key` i
+`viewer_is_author`. Filtr, którego źródło nie potrafi zastosować, daje diagnozę
+`filter_unsupported` z nazwą filtra zamiast cichego pustego wyniku.
+
+Natywny GitHub przegląda zgłoszenia jednym zapytaniem GraphQL na cztery
+repozytoria (`module-repository-batch.ts`, strony po 50, wszystkie pierwsze
+strony przed kontynuacjami, do czterech stron). Stan, przypisanie i twórca są
+stosowane po stronie GitHub przed stronicowaniem. Repozytorium z
+`hasIssuesEnabled=false` daje pusty wynik bez stanu `partial` i bez ostrzeżenia.
+Błąd późniejszej strony zachowuje wiersze wcześniejszych, chyba że dostęp do
+repozytorium został utracony. **Unassigned** korzysta z REST `assignee=none`,
+bo GraphQL nie wyraża braku przypisania. Odpowiedź 410 oznacza pusty wynik tylko
+po potwierdzeniu, że to samo repozytorium ma wyłączone Issues; pierwsze trafienie
+weryfikuje tożsamość repozytorium. Wyszukiwanie tekstowe pozostaje przy
+ograniczonym do repozytoriów REST Search; `incomplete_results` daje diagnozę
+`search_incomplete`.
+
+Witryny Jira i strumienie Linear (projekty i stany workflow) są czytane
+równolegle, najwyżej dwa odczyty naraz na źródło, więc błąd jednej witryny nie
+wstrzymuje pozostałych. Każdy strumień ma najwyżej cztery strony po 60 pozycji.
+Każda przyczyna niepełnego wyniku ma własną diagnozę: `page_limit`,
+`site_limit`, `project_limit`, `repository_limit`, `source_limit`, `row_limit`,
+`search_incomplete`, limit z `retry_at`, brak narzędzia, błąd dostępu albo
+weryfikowany jeszcze katalog GitHub (`catalogue_refreshing`/`catalogue_unverified`).
+
+Gateway zbiera najwyżej cztery źródła naraz, każde do 20 s. Wynik źródła trafia
+do pamięciowego cache stale-while-revalidate kluczowanego właścicielem, kontem
+i zakresem filtrów oraz związanego z rewizją konta: świeży przez 30 s, używalny
+przez 5 min. Nieświeży wynik wraca od razu z `stale` i `refreshing`, a jedno
+odświeżenie na zakres działa w tle. Przejściowy błąd zachowuje poprzednie dane
+z diagnozą. Utrata dostępu usuwa wszystkie widoki konta, a inny błąd tylko ten
+zakres. Źródło bez cache, którego odczyt nie zmieści się w budżecie domu,
+wraca jako `partial` z `refreshing`; klient czyta wtedy listę ponownie.
+
+### Sesje odczytu MCP list modułów
+
+Lista zgłoszeń i źródła MCP listy pull requestów używają puli sesji
+(`module-read-session.ts`). Odczyty jednego przebiegu listy dla tego samego
+właściciela, konta, rewizji i zakresu dzielą jedno połączenie oraz jedno
+`tools/list`. Sesja wykonuje najwyżej dwa wywołania narzędzi naraz, żyje do
+30 s, zamyka się po 1 s bezczynności, a pula ma do 64 sesji. Powiadomienie
+`tools/list_changed`, błąd `MethodNotFound`/`InvalidParams` lub nieznanego narzędzia
+unieważnia katalog sesji; zmiana rewizji konta, transportu albo zamknięcie
+połączenia kończy sesję.
+Pula nie omija kontroli: każde wywołanie nadal sprawdza bieżące uprawnienie
+i argumenty według katalogu, zapisuje audyt i redaguje wynik, a odpowiedź
+ponad 1 MB daje diagnozę `response_too_large`. Wyszukiwanie zgłoszeń i
+wzmianki zachowują osobne połączenie na odczyt.

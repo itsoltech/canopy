@@ -22,10 +22,13 @@ import {
   THREAD_RANGES,
   GITHUB_PR,
   OWNER_ISSUE_LIST_CAPABILITY,
+  OWNER_ISSUE_LIST_V2_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
+  PROJECT_PR_LIST_V2_CAPABILITY,
 } from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { isString, listOf, parseJson } from "@canopy/domain/json";
 import { ComputerStore, type PeerRow } from "./store.ts";
 import { linkedMessage, MOVE_METHODS, SERVED, UPDATE_METHODS, WORKER_SETTINGS } from "./remote.ts";
 import { GITHUB_METHODS, THREAD_SECRET_METHODS } from "./remote-policy.ts";
@@ -59,7 +62,9 @@ const FEATURES = new Set([
   AGENT_BUS,
   GITHUB_PR,
   OWNER_ISSUE_LIST_CAPABILITY,
+  OWNER_ISSUE_LIST_V2_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
+  PROJECT_PR_LIST_V2_CAPABILITY,
 ]);
 
 // Configuration, worker settings and app updates never cross a relay (docs/linked-computers.md, "Udostępnianie per łącze").
@@ -337,9 +342,21 @@ export class ComputerRelay {
             Effect.gen(function* () {
               const peer = yield* sql<{
                 relay_revision: string;
-              }>`SELECT CAST(relay_revision AS TEXT) AS relay_revision FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${via} AND via_node_id IS NULL ${rowLock(sql)}`;
+                capabilities: string;
+              }>`SELECT CAST(relay_revision AS TEXT) AS relay_revision, CAST(capabilities AS TEXT) AS capabilities
+                FROM computer_peers WHERE owner_user_id=${store.owner} AND node_id=${via} AND via_node_id IS NULL ${rowLock(sql)}`;
 
-              if (!peer.length || BigInt(peer[0]!.relay_revision) >= catalog.revision) return;
+              const direct = peer[0];
+
+              if (!direct || BigInt(direct.relay_revision) >= catalog.revision) return;
+
+              // The intermediary must understand the same list semantics as the home.
+              const relayCapabilities = new Set(listOf(parseJson(direct.capabilities)).filter(isString));
+
+              const keepsCapability = (capability: string) =>
+                (capability !== OWNER_ISSUE_LIST_V2_CAPABILITY && capability !== PROJECT_PR_LIST_V2_CAPABILITY) ||
+                relayCapabilities.has(capability);
+
               yield* sql`DELETE FROM computer_peers WHERE owner_user_id=${store.owner} AND via_node_id=${via} AND node_id NOT IN (${textSet(sql, [...ids])})`;
 
               for (const p of catalog.computers) {
@@ -358,7 +375,7 @@ export class ComputerRelay {
                 // A direct pin always wins. For multiple relays the lexically first
                 // advertising relay wins; no chain is ever represented as a partner.
                 yield* sql`INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint,app_version,status,status_since,last_seen,capabilities,via_node_id,relay_role)
-              VALUES (${store.owner},${p.nodeId},${p.name},'','',${p.appVersion},${p.status},${new Date(Number(p.statusSinceMs))},${p.lastSeenMs ? new Date(Number(p.lastSeenMs)) : null},${JSON.stringify(p.capabilities)},${via},${p.role})
+              VALUES (${store.owner},${p.nodeId},${p.name},'','',${p.appVersion},${p.status},${new Date(Number(p.statusSinceMs))},${p.lastSeenMs ? new Date(Number(p.lastSeenMs)) : null},${JSON.stringify(p.capabilities.filter(keepsCapability))},${via},${p.role})
               ON CONFLICT(owner_user_id,node_id) DO UPDATE SET name=excluded.name,app_version=excluded.app_version,status=excluded.status,
                 status_since=excluded.status_since,last_seen=excluded.last_seen,capabilities=excluded.capabilities,via_node_id=excluded.via_node_id,relay_role=excluded.relay_role
               WHERE computer_peers.via_node_id IS NOT NULL AND (computer_peers.via_node_id=${via}

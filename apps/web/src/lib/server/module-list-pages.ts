@@ -1,6 +1,6 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ModuleHome } from "./module-list-homes.ts";
+import { markModuleHomeUnsupported, unsupportedModuleList, type ModuleHome } from "./module-list-homes.ts";
 import { restartModuleList, type ModuleHomePosition } from "./module-list-session.ts";
 
 export interface ModulePage<Row, Source> {
@@ -8,6 +8,8 @@ export interface ModulePage<Row, Source> {
   sources: Source[];
   snapshot: string;
   nextCursor: string;
+  listContractVersion: number;
+  availableRepositories: string[];
 }
 
 interface Frontier<Row, Source> {
@@ -58,10 +60,12 @@ async function fetchHome<Row, Source>(
   continuing: boolean,
   options: MergeOptions<Row, Source>,
 ): Promise<Frontier<Row, Source> | { homeId: string; projectAbsent: true } | undefined> {
-  const { projectFiltered, strictHome, invalidateOffline, limit, read, signal } = options;
+  const { projectFiltered, strictHome, invalidateOffline, requiresV2, limit, read, signal } = options;
 
   if (home.state !== "ready") {
     if (position && (home.state !== "offline" || invalidateOffline)) throw restartModuleList();
+
+    if (requiresV2 && strictHome && home.state === "unsupported") throw unsupportedModuleList();
 
     return;
   }
@@ -73,9 +77,17 @@ async function fetchHome<Row, Source>(
     return;
   }
 
+  const readPage = async (cursor: string) => {
+    const page = await read(home, cursor, signal);
+
+    if (requiresV2 && !(page.listContractVersion >= 2)) throw unsupportedModuleList();
+
+    return page;
+  };
+
   try {
     const previous = position && "homePageCursor" in position ? position : undefined;
-    const page = await read(home, previous?.homePageCursor ?? "", signal);
+    const page = await readPage(previous?.homePageCursor ?? "");
     const offset = previous?.consumedOffset ?? 0;
     const cursor = previous?.homePageCursor ?? page.snapshot;
 
@@ -83,8 +95,7 @@ async function fetchHome<Row, Source>(
 
     if (!cursor || offset > page.items.length) throw restartModuleList();
 
-    const next =
-      page.nextCursor && page.items.length - offset < limit ? await read(home, page.nextCursor, signal) : undefined;
+    const next = page.nextCursor && page.items.length - offset < limit ? await readPage(page.nextCursor) : undefined;
 
     return { home, page, ...(next && { next }), offset, cursor };
   } catch (cause) {
@@ -109,6 +120,12 @@ async function fetchHome<Row, Source>(
 
     if (position && invalidateOffline && offline(failure)) throw restartModuleList();
 
+    if (requiresV2 && !strictHome && failure.code === Code.Unimplemented) {
+      markModuleHomeUnsupported(home);
+
+      return;
+    }
+
     if (strictHome || !home.homeId) throw failure;
 
     home.state = offline(failure) ? "offline" : failure.code === Code.Unimplemented ? "unsupported" : "unavailable";
@@ -123,6 +140,7 @@ interface MergeOptions<Row, Source> {
   projectFiltered?: boolean;
   strictHome?: boolean;
   invalidateOffline?: boolean;
+  requiresV2?: boolean;
   read: ReadHome<Row, Source>;
   timestamp: (row: Row) => Timestamp | undefined;
   canonicalKey: (row: Row) => string;
@@ -152,6 +170,18 @@ export async function mergeModuleList<Row, Source>(options: MergeOptions<Row, So
   const frontiers = visible.filter((entry) => "page" in entry);
   const absent = visible.filter((entry) => "projectAbsent" in entry);
   const sources = frontiers.flatMap(({ page, home }) => page.sources.map((value) => ({ value, homeId: home.homeId })));
+  const servedHomes = frontiers.map(({ home }) => home.homeId);
+  const listContractVersion = Math.max(1, ...frontiers.map(({ page }) => page.listContractVersion));
+  const repositories = new Map<string, string>();
+
+  for (const { page } of frontiers)
+    for (const name of page.availableRepositories) {
+      const key = name.toLowerCase();
+
+      if (!repositories.has(key)) repositories.set(key, name);
+    }
+
+  const availableRepositories = [...repositories].sort(([a], [b]) => textOrder(a, b)).map(([, name]) => name);
 
   const items = mergeFrontiers(frontiers, limit, (a, b, first, second) =>
     compare(a, b, first, second, timestamp, canonicalKey),
@@ -168,7 +198,7 @@ export async function mergeModuleList<Row, Source>(options: MergeOptions<Row, So
       ]
     : [];
 
-  return { homes, sources, items, next };
+  return { homes, sources, items, next, servedHomes, listContractVersion, availableRepositories };
 }
 
 function mergeFrontiers<Row, Source>(

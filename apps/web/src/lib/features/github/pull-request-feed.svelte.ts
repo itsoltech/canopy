@@ -3,16 +3,31 @@ import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import { clearFilters, countActive } from "#lib/features/tracked/filter-model.ts";
+import type { Noun } from "#lib/features/tracked/source-copy.ts";
+import {
+  noticeGroups,
+  sourceReading,
+  type GroupContext,
+  type GroupSource,
+  type NoticeGroup,
+  type SourceStatus,
+} from "#lib/features/tracked/source-groups.ts";
 import { TrackedFeed } from "#lib/features/tracked/tracked-feed.svelte.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import * as api from "./api.ts";
 import type { ProjectPullRequest } from "./api.ts";
+import {
+  PR_FILTERS,
+  pullRequestFilterKey,
+  pullRequestFilterLabel,
+  pullRequestFilterStore,
+  pullRequestMatches,
+  type PullRequestFilters,
+} from "./pull-request-filters.ts";
 
-export interface PullRequestFilters extends api.PullRequestQuery {
-  /** Only rows linked to a thread; applied to the loaded rows. */
-  linked: boolean;
-}
+export type { PullRequestFilters } from "./pull-request-filters.ts";
 
 /** A Canopy pull request (`id`, qualified on a linked computer) and the GitHub identity its snapshot reports. */
 export interface PullRequestIdentity {
@@ -102,27 +117,169 @@ class PullRequestOpener {
 
 export const pullRequestOpener = new PullRequestOpener();
 
+interface ProjectCatalogue {
+  capabilities: api.PullRequestCapabilities;
+  repositories: readonly string[];
+}
+
+/**
+ * What the last answer for each project filter said the list can read and filter by: the gateways a project reads
+ * decide which filters apply, and the menus keep their choices while filters narrow the rows.
+ */
+class PullRequestCatalogue {
+  readonly #byProject = new SvelteMap<string, ProjectCatalogue>();
+
+  /** For the shown project filter; unknown until its first answer, so chips and menu rows show until then. */
+  get capabilities(): api.PullRequestCapabilities | undefined {
+    return this.of(pullRequestFeed.filters.projectId)?.capabilities;
+  }
+
+  get repositories(): readonly string[] {
+    return this.of(pullRequestFeed.filters.projectId)?.repositories ?? [];
+  }
+
+  of(projectId: string): ProjectCatalogue | undefined {
+    return this.#byProject.get(projectId);
+  }
+
+  take(page: api.ProjectPullRequestPage, filters: PullRequestFilters): void {
+    const known = this.#byProject.get(filters.projectId)?.repositories ?? [];
+
+    // A repository filter never shrinks the list of repositories; a project filter narrows it to that project's.
+    const repositories =
+      page.availableRepositories.length || !filters.repository
+        ? page.availableRepositories.toSorted((a, b) => a.localeCompare(b))
+        : known;
+
+    this.#byProject.set(filters.projectId, { capabilities: page.capabilities, repositories });
+  }
+
+  clear(): void {
+    this.#byProject.clear();
+  }
+}
+
+export const pullRequestCatalogue = new PullRequestCatalogue();
+
+/** The filters a gateway can apply; one it can't is left out, so an older gateway still lists the rest. */
+function applicable(filters: PullRequestFilters): api.PullRequestQuery {
+  const can = pullRequestCatalogue.of(filters.projectId)?.capabilities;
+
+  return {
+    state: filters.state,
+    query: filters.query,
+    projectId: filters.projectId,
+    ...((!can || can.involvement) && { involvement: filters.involvement }),
+    ...((!can || can.reviewStatus) && { reviewStatus: filters.reviewStatus }),
+    ...((!can || can.checksStatus) && { checksStatus: filters.checksStatus }),
+    ...((!can || can.linkedOnly) && { linkedOnly: filters.linkedOnly }),
+    ...((!can || can.repository) && { repository: filters.repository }),
+  };
+}
+
 /** The Pull requests view's list, shared by its sidebar and its narrow page. */
 export const pullRequestFeed = new TrackedFeed<ProjectPullRequest, api.ProjectPullRequestSource, PullRequestFilters>({
-  initial: { state: "open", query: "", projectId: "", linked: false },
-  load: ({ state, query, projectId }, cursor, signal) =>
-    api.projectPullRequests({ state, query, projectId }, cursor, signal),
+  initial: PR_FILTERS,
+  load: async (filters, cursor, signal, request) => {
+    const selective = pullRequestCatalogue.of(filters.projectId)?.capabilities.selectiveRefresh === true;
+
+    // An older gateway reads everything again on any read: it gets neither a refresh nor sources to refresh.
+    const page = await api.projectPullRequests(applicable(filters), cursor, signal, {
+      refresh: request.refresh && selective,
+      sourceIds: selective ? request.sourceIds : [],
+    });
+
+    if (!signal.aborted) pullRequestCatalogue.take(page, filters);
+
+    return page;
+  },
   sourceKey: (source) => `${source.homeId}\n${source.repositoryName}\n${source.status?.sourceId ?? ""}`,
+  sourceStatus: (source) => source.status,
+  rowKey: (row) => pullRequestRowKey(row),
+  matches: pullRequestMatches,
+  store: pullRequestFilterStore,
   typed: ["query"],
-  local: ["linked"],
   onreset: () => {
     pullRequestOpener.cancel();
+    pullRequestCatalogue.clear();
     opened.clear();
     lookups.clear();
     generation++;
   },
 });
 
-/** The loaded rows that pass the client-side filter. */
-export function visiblePullRequests(): readonly ProjectPullRequest[] {
-  const { rows, filters } = pullRequestFeed;
+const REPOSITORY: Noun = { one: "repository", many: "repositories" };
 
-  return filters.linked ? rows.filter((row) => row.linkedThreadCount > 0) : rows;
+/** Why pull requests may be missing, as notices grouped by cause and fix, most urgent first. */
+export function pullRequestNoticeGroups(): NoticeGroup[] {
+  const { homes, filters, lastError } = pullRequestFeed;
+  const homeLabels = new Map(homes.map((home) => [home.homeId, home.label]));
+
+  const sources = pullRequestFeed.sources.map((source): GroupSource => {
+    const computer = source.homeId ? homeLabels.get(source.homeId) || "the linked computer" : undefined;
+    const label = homeLabels.size > 1 ? `${source.repositoryName} on ${computer ?? "this computer"}` : undefined;
+
+    return {
+      key: `${source.homeId}|${source.repositoryName}|${source.status?.sourceId ?? ""}`,
+      status: source.status,
+      label: label ?? source.repositoryName,
+      ...(computer && { computer }),
+    };
+  });
+
+  const context: GroupContext = {
+    items: "pull requests",
+    source: REPOSITORY,
+    service: "GitHub",
+    manageHref: "/connectors/github",
+    narrow: { label: "Filter by project", dimension: "project" },
+    filterLabel: (key) => pullRequestFilterLabel(key, filters),
+    details: "Checks and reviews",
+  };
+
+  return noticeGroups(homes, sources, context, { refreshFailed: !!lastError });
+}
+
+const ACCOUNT_REASONS = new Set(["account_selection_required", "account_disconnected"]);
+
+const needsAccount = (status: SourceStatus | undefined) =>
+  status?.state === "account_required" || !!status?.diagnostics?.some((cause) => ACCOUNT_REASONS.has(cause.reason));
+
+/** What the list's empty states depend on. */
+export interface PullRequestListFacts {
+  /** Every repository needs a GitHub account first. */
+  needsAccount: boolean;
+  /** No project uses a GitHub repository, and every computer answered. */
+  noSources: boolean;
+  /** A filter or a search is on. */
+  filtered: boolean;
+  /** The gateway is still reading some repositories. */
+  reading: boolean;
+}
+
+export function pullRequestListFacts(): PullRequestListFacts {
+  const { sources, homes, filters } = pullRequestFeed;
+
+  return {
+    needsAccount: sources.length > 0 && sources.every((source) => needsAccount(source.status)),
+    noSources: !sources.length && homes.every((home) => home.state === "ready"),
+    filtered: countActive(filters, { defaults: PR_FILTERS, ignored: ["query"] }) > 0 || !!filters.query.trim(),
+    reading: sources.some((source) => sourceReading(source.status)),
+  };
+}
+
+/**
+ * Puts these filters back to their defaults, by the gateway's names for them; none clears every filter, and the
+ * search too with `query`.
+ */
+export function clearPullRequestFilters(keys: readonly string[] = [], { query = false } = {}): void {
+  const known = keys.flatMap((key) => pullRequestFilterKey(key) ?? []);
+  const model = { defaults: PR_FILTERS, ignored: ["query"] as const };
+
+  pullRequestFeed.setFilters({
+    ...clearFilters(model, keys.length ? known : undefined),
+    ...(query && { query: "" }),
+  });
 }
 
 const nodeOf = (id: string) => splitId(id).node ?? "";

@@ -11,9 +11,9 @@
   import {
     chosenIssue,
     issueFeed,
-    issueFiltered,
     issueMemory,
     issueNoAccounts,
+    IssuePane,
     issueRowKey,
     missingIssue,
   } from "#lib/features/connectors/issue-feed.svelte.ts";
@@ -21,8 +21,11 @@
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import ModulePage from "#lib/features/navigation/ModulePage.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import ConnectPrompt from "#lib/features/tracked/ConnectPrompt.svelte";
-  import TrackedFilters from "#lib/features/tracked/TrackedFilters.svelte";
+  import ListStatusBar from "#lib/features/tracked/ListStatusBar.svelte";
+  import TrackedPane from "#lib/features/tracked/TrackedPane.svelte";
+  import TrackedToolbar from "#lib/features/tracked/TrackedToolbar.svelte";
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
   import IconButtonLink from "#lib/shared/ui/IconButtonLink.svelte";
@@ -38,6 +41,8 @@
   const listed = $derived(capabilities ? capabilities.confirms("/issues") : true);
   const feed = issueFeed;
   const wide = new MediaQuery("(min-width: 64rem)");
+  const overview = useOverview();
+  const pane = new IssuePane(() => overview.projectChoices);
 
   const issueKey = $derived(page.url.searchParams.get("issue") ?? "");
   const homeId = $derived(page.url.searchParams.get("home") ?? "");
@@ -96,7 +101,36 @@
   usePageTitle(() => (chosen ? ["Issues", chosen.row.key] : ["Issues"]));
 </script>
 
-{#snippet menu()}<IssueFilterMenu />{/snippet}
+{#snippet menu()}<IssueFilterMenu {pane} />{/snippet}
+
+{#snippet toolbar()}
+  <TrackedToolbar
+    bind:query={() => feed.filters.query, (query) => feed.setFilters({ query })}
+    bind:menuOpen={pane.menuOpen}
+    label="Search issues"
+    filterLabel="Filter issues"
+    model={pane.model}
+    filters={feed.filters}
+    onchange={(next) => pane.setFilters(next)}
+    refreshing={feed.manual}
+    onrefresh={() => void feed.refresh()}
+    {menu}
+  />
+{/snippet}
+
+{#snippet status()}
+  <ListStatusBar
+    bind:open={pane.statusOpen}
+    items="issues"
+    loading={listed === undefined || (!feed.rows.length && (feed.status === "loading" || feed.status === "idle"))}
+    syncing={feed.syncing}
+    manual={feed.manual}
+    failed={!!feed.lastError}
+    freshness={feed.freshness}
+    groups={pane.groups}
+    handlers={pane.handlers}
+  />
+{/snippet}
 
 {#snippet update()}
   <EmptyState
@@ -128,22 +162,11 @@
       <div class="p-4">{@render update()}</div>
     {:else if shown}
       <div class="p-4"><IssueMissing reason={shown} {homeId} /></div>
-    {:else if pending || listed === undefined}
+    {:else if pending}
       <div class="p-4" role="status" aria-label="Loading"><Skeleton class="h-40 w-full rounded-xl" /></div>
     {:else}
-      <div class="shrink-0 px-2 pb-2">
-        <TrackedFilters
-          bind:query={() => feed.filters.query, (query) => feed.setFilters({ query })}
-          label="Search issues"
-          filterLabel="Filter issues"
-          filtered={issueFiltered(feed.filters)}
-          refreshing={feed.refreshing}
-          onrefresh={() => void feed.refresh()}
-          {menu}
-        />
-      </div>
-      <div class="sidebar-scale min-h-0 flex-1 scroll-stable overflow-y-auto px-2 pb-4">
-        {#if issueNoAccounts()}
+      <TrackedPane variant="page" label="Issues" {toolbar} {status}>
+        {#if listed && issueNoAccounts()}
           <ConnectPrompt
             icon="circle-dot"
             title="Connect an account to see issues"
@@ -152,9 +175,9 @@
             label="Open Connectors"
           />
         {:else}
-          <IssueResults />
+          <IssueResults {pane} loading={listed === undefined} />
         {/if}
-      </div>
+      </TrackedPane>
     {/if}
   </div>
 {/if}

@@ -1,29 +1,63 @@
 import { Match, Predicate } from "effect";
 import { isJsonArray, objectOf, str, type JsonValue } from "@canopy/domain/json";
 import { McpFailure } from "../../bots/mcp-errors.ts";
+import { diagnostic } from "../../module-lists/diagnostics.ts";
 import { IssueFilterUnsupported, type IssueReader } from "../issue-read-transport.ts";
 import { issue, projectKey } from "./common.ts";
 import { jiraBody, jiraSites, unwrapped } from "./jira.ts";
 import {
-  issueAssignee,
+  authorFilter,
   collectIssues,
+  failurePage,
+  issueAssignee,
+  issueAuthor,
+  IssueInvalidResponse,
   issuePayload,
+  mapBounded,
   PAGE_SIZE,
+  READ_CONCURRENCY,
   type IssueFilters,
   type IssuePage,
 } from "./list-common.ts";
 
 const tool = "searchJiraIssuesUsingJql";
 const siteLimit = 12;
-const fields = ["summary", "description", "updated", "assignee", "status"];
+
+/** Sites parsed from the resource list; enough to count omitted sites exactly below this bound. */
+const siteScan = 256;
+const fields = ["summary", "description", "updated", "assignee", "creator", "status"];
+const accountId = /^[a-z\d:_-]{1,128}$/i;
+
+export const jiraSupportedFilters = [
+  "state",
+  "query",
+  "assignee:me",
+  "assignee:user",
+  "assignee:unassigned",
+  "author:me",
+  "author:user",
+];
+
+/** `creator` is the author contract; the reporter can differ from the creator. */
+function creatorClause(filter: string | undefined) {
+  const author = authorFilter(filter);
+
+  if (author.kind === "me") return "creator = currentUser()";
+
+  if (author.kind === "all") return "";
+
+  if (!accountId.test(author.key)) throw new IssueFilterUnsupported(["author"]);
+
+  return `creator = ${JSON.stringify(author.key)}`;
+}
 
 function jql(filters: IssueFilters, exact = false) {
   const { state, assignee, query } = filters;
 
-  if (state === "unknown") throw new IssueFilterUnsupported();
+  if (state === "unknown") throw new IssueFilterUnsupported(["state"]);
   const user = assignee.startsWith("user:") ? assignee.slice(5) : "";
 
-  if (user && !/^[a-z\d:_-]{1,128}$/i.test(user)) throw new IssueFilterUnsupported();
+  if (user && !accountId.test(user)) throw new IssueFilterUnsupported(["assignee"]);
 
   const condition = Match.value(state).pipe(
     Match.when("open", () => 'statusCategory in ("To Do", "In Progress")'),
@@ -45,13 +79,13 @@ function jql(filters: IssueFilters, exact = false) {
       ? `text ~ ${JSON.stringify(`"${phrase}"`)}`
       : "";
 
-  const clauses = [condition, owner, search].filter(Boolean).join(" AND ");
+  const clauses = [condition, owner, creatorClause(filters.author), search].filter(Boolean).join(" AND ");
 
   // Jira's enhanced search endpoint requires a restriction even for the unfiltered issue list.
   return `${clauses || 'updated >= "1970-01-01"'} ORDER BY updated DESC, key ASC`;
 }
 
-function rowOf(value: JsonValue, cloudId: string, origin: URL) {
+function rowOf(value: JsonValue, cloudId: string, origin: URL, viewerIsAuthor: boolean) {
   const row = objectOf(value);
   const id = str(row["id"]);
   const key = str(row["key"]);
@@ -59,6 +93,8 @@ function rowOf(value: JsonValue, cloudId: string, origin: URL) {
   const status = objectOf(data["status"]);
   const category = str(objectOf(status["statusCategory"])["key"]).toLowerCase();
   const assignee = objectOf(data["assignee"]);
+  const creator = objectOf(data["creator"]);
+  const creatorId = str(creator["accountId"]);
 
   if (!id || !projectKey.test(key)) return;
 
@@ -82,6 +118,9 @@ function rowOf(value: JsonValue, cloudId: string, origin: URL) {
             ? ("open" as const)
             : ("unknown" as const),
       ...issueAssignee(str(assignee["accountId"]), str(assignee["displayName"])),
+      ...(accountId.test(creatorId) && issueAuthor(creatorId, str(creator["displayName"]))),
+      // A scoped `creator = currentUser()` query proves authorship even when the creator stays hidden.
+      ...(viewerIsAuthor && { viewerIsAuthor }),
     }
   );
 }
@@ -89,7 +128,7 @@ function rowOf(value: JsonValue, cloudId: string, origin: URL) {
 export async function readJiraIssueSites(reader: IssueReader) {
   const result = await reader.call("getAccessibleAtlassianResources", {});
 
-  return jiraSites(issuePayload(result), undefined, siteLimit + 1);
+  return jiraSites(issuePayload(result), undefined, siteScan);
 }
 
 export const visibleJiraSites = (sites: ReadonlyMap<string, URL>) => [...sites].slice(0, siteLimit);
@@ -108,66 +147,90 @@ function readJiraQuery(reader: IssueReader, cloudId: string, jql: string, cursor
       const page = objectOf(unwrapped(value));
       const items = objectOf(page["issues"])["nodes"] ?? page["issues"];
 
-      if (!isJsonArray(items)) throw new Error("Invalid Jira issue list");
+      if (!isJsonArray(items)) throw new IssueInvalidResponse();
 
       return { page, items };
     });
 }
 
-function readJiraSite(
-  reader: IssueReader,
-  cloudId: string,
-  url: URL,
-  textQuery: string,
-  keyQuery: string,
-  now: () => number,
-) {
-  let query = keyQuery || textQuery;
-
-  return collectIssues(async (cursor) => {
-    const read = () => readJiraQuery(reader, cloudId, query, cursor);
-    let response;
-
-    if (!cursor && keyQuery) {
-      response = await read().catch((cause) => {
-        if (cause instanceof McpFailure && [400, 404].includes(cause.status)) return;
-        throw cause;
-      });
-
-      if (!response?.items.length) {
-        query = textQuery;
-        response = await read();
-      }
-    } else response = await read();
-
-    const { items, page } = response;
-    const next = reader.supports(tool, "nextPageToken", "string") ? str(page["nextPageToken"]) : "";
-    const total = page["total"];
-
-    return {
-      items: items.slice(0, PAGE_SIZE).flatMap((row) => rowOf(row, cloudId, url) ?? []),
-      next,
-      complete:
-        items.length <= PAGE_SIZE &&
-        (page["isLast"] === true || (!cursor && Predicate.isNumber(total) && total <= items.length)),
-    };
-  }, now);
+interface JiraSiteRead {
+  cloudId: string;
+  url: URL;
+  textQuery: string;
+  keyQuery: string;
+  viewerIsAuthor: boolean;
 }
 
+function readJiraSite(reader: IssueReader, site: JiraSiteRead, now: () => number) {
+  const { cloudId, url, textQuery, keyQuery, viewerIsAuthor } = site;
+  let query = keyQuery || textQuery;
+
+  return collectIssues(
+    async (cursor) => {
+      const read = () => readJiraQuery(reader, cloudId, query, cursor);
+      let response;
+
+      if (!cursor && keyQuery) {
+        response = await read().catch((cause) => {
+          if (cause instanceof McpFailure && [400, 404].includes(cause.status)) return;
+          throw cause;
+        });
+
+        if (!response?.items.length) {
+          query = textQuery;
+          response = await read();
+        }
+      } else response = await read();
+
+      const { items, page } = response;
+      const next = reader.supports(tool, "nextPageToken", "string") ? str(page["nextPageToken"]) : "";
+      const total = page["total"];
+
+      return {
+        items: items.slice(0, PAGE_SIZE).flatMap((row) => rowOf(row, cloudId, url, viewerIsAuthor) ?? []),
+        next,
+        complete:
+          items.length <= PAGE_SIZE &&
+          (page["isLast"] === true || (!cursor && Predicate.isNumber(total) && total <= items.length)),
+      };
+    },
+    now,
+    url.hostname,
+  );
+}
+
+/**
+ * Cloud-specific JQL runs per site with at most two reads in flight, so a failed site cannot suppress
+ * the others. Pages keep the site order; sites beyond the cap are reported once with their count.
+ */
 export async function jiraIssuePages(reader: IssueReader, filters: IssueFilters, now: () => number) {
   const textQuery = jql(filters);
   const keyQuery = projectKey.test(filters.query) ? jql(filters, true) : "";
-  // Cloud-specific JQL is issued separately, so a failed site cannot suppress the other sites.
+  const viewerIsAuthor = authorFilter(filters.author).kind === "me";
   const sites = await readJiraIssueSites(reader);
-  const pages: IssuePage[] = [];
+  const visible = visibleJiraSites(sites);
 
-  for (const [cloudId, url] of visibleJiraSites(sites)) {
-    const page = await readJiraSite(reader, cloudId, url, textQuery, keyQuery, now);
+  const pages: IssuePage[] = await mapBounded(visible, READ_CONCURRENCY, async ([cloudId, url]) => {
+    const page = await readJiraSite(reader, { cloudId, url, textQuery, keyQuery, viewerIsAuthor }, now).catch((cause) =>
+      failurePage(cause instanceof Error ? cause : undefined, now(), url.hostname),
+    );
 
-    pages.push({ ...page, tenant: { tenantKey: cloudId, tenantLabel: url.hostname } });
+    return {
+      ...page,
+      tenant: { tenantKey: cloudId, tenantLabel: url.hostname },
+      supportedFilters: jiraSupportedFilters,
+    };
+  });
+
+  if (sites.size > siteLimit) {
+    const omittedCount = sites.size < siteScan ? sites.size - siteLimit : undefined;
+
+    pages.push({
+      items: [],
+      state: "partial",
+      diagnostics: [diagnostic("site_limit", { unit: "sites", affectedCount: siteLimit, omittedCount })],
+    });
   }
-
-  if (sites.size > siteLimit) pages.push({ items: [], state: "partial" });
 
   return pages;
 }

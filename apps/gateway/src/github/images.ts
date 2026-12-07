@@ -42,7 +42,10 @@ export async function pullRequestImage(prs: GitHubPullRequests, request: github.
   if (!source || !request.contentId || request.contentId.length > 256)
     throw new ConnectError("Image unavailable. Open it on GitHub.", Code.InvalidArgument);
 
+  using fence = prs.client.memory.capture(prs.accounts.owner, scope.row.id, scope.repoScope);
+
   const content = await prs.client.read(scope.row.id, {
+    repoScope: scope.repoScope,
     key: `image-content:${scope.binding}:${digest(request.contentId)}`,
     path: "/graphql",
     query,
@@ -63,7 +66,10 @@ export async function pullRequestImage(prs: GitHubPullRequests, request: github.
 
   if (!resolved) throw new ConnectError("Image not found", Code.NotFound);
 
+  fence.check();
+
   const value = await prs.client.read(scope.row.id, {
+    repoScope: scope.repoScope,
     key: `image:${scope.binding}:${digest(`${request.contentId}:${source}`)}`,
     path: resolved,
     attachment: true,
@@ -72,6 +78,8 @@ export async function pullRequestImage(prs: GitHubPullRequests, request: github.
 
   // Recheck mapping/account revisions after I/O, including a cache hit.
   const current = await readScope(prs, scope.request, "image");
+
+  fence.check();
 
   if (current.binding !== scope.binding)
     throw new ConnectError("Repository access changed. Refresh.", Code.FailedPrecondition);

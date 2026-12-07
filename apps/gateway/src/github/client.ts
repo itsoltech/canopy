@@ -1,17 +1,25 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect, Metric, Option, Schema } from "effect";
+import { Effect, Metric, Schema } from "effect";
 import { githubMetrics } from "./metrics.ts";
 import type { GitHubAccess } from "./access.ts";
-import { GitHubHttpFailure } from "./http.ts";
+import { GitHubApiRequest } from "./api-request.ts";
+import { GitHubAdmission, type GitHubPriority, type AdmissionGateway } from "./api-admission.ts";
+import { GitHubHttpFailure, githubDiagnosticReason, repositoryDenied } from "./http-failure.ts";
 import { reconnect, type AccountRow } from "./records.ts";
-import type { BudgetRow, CachePayloadVersion, CacheRow } from "./store-cache.ts";
-import { GitHubMemoryCache } from "./memory-cache.ts";
-import { GitHubSearchBudget } from "./search-budget.ts";
+import type { CachePayloadVersion, CacheRow } from "./store-cache.ts";
+import { GitHubMemoryCache, repositoryCacheKey, type GitHubRepoScope } from "./memory-cache.ts";
+import { readRepositoryBatch, type RepositoryBatch } from "./module-repository-batch.ts";
 import { addAbortListener } from "node:events";
 
 class CacheReadTimeout extends ConnectError {
   constructor() {
-    super("Loading GitHub data timed out. Try again.", Code.Unavailable);
+    super(
+      "Loading GitHub data timed out. Try again.",
+      Code.Unavailable,
+      undefined,
+      undefined,
+      new GitHubHttpFailure(408, 0, undefined, "deadline_exceeded"),
+    );
   }
 }
 
@@ -29,23 +37,29 @@ export async function waitForRead<T>(reading: Promise<T>, signal: AbortSignal): 
   }
 }
 
-type RateResource = "graphql" | "core" | "search";
-
-function rateResource(read: Pick<GitHubRead, "path" | "query">): RateResource {
-  if (read.query) return "graphql";
-
-  return read.path.startsWith("/search/") ? "search" : "core";
-}
+export type GitHubVariableValue =
+  | string
+  | number
+  | boolean
+  | readonly string[]
+  | Readonly<Record<string, string | number | boolean | readonly string[]>>;
 
 export interface GitHubRead {
   key: string;
   path: string;
   image?: boolean;
   attachment?: boolean;
-  variables?: Readonly<Record<string, string | number>>;
+  variables?: Readonly<Record<string, GitHubVariableValue>>;
   query?: string;
   ttl?: number;
   background?: boolean;
+  priority?: GitHubPriority;
+  repoScope?: GitHubRepoScope;
+  /** Absolute HTTP clock deadline, shared across pages and retries. */
+  deadline?: number;
+  checkFence?: () => void;
+  /** A multi-repository reader can salvage authorized aliases from a partial rate-limited envelope. */
+  onGraphRateLimit?: (failure: GitHubHttpFailure) => void;
   /** A bounded batch already fetched this envelope through the same account and budget. */
   prefetched?: { payload: Schema.JsonObject; revision: bigint; source: CachePayloadVersion };
   signal?: AbortSignal;
@@ -59,16 +73,48 @@ export interface GitHubRead {
 }
 
 /** Shared durable read cache and budget. Neither endpoint nor GraphQL text comes from a client. */
+const accessGateways = new WeakMap<GitHubAccess, AdmissionGateway>();
+
 export class GitHubClient {
-  readonly memory = new GitHubMemoryCache();
-  readonly #searchBudget = new GitHubSearchBudget();
+  readonly memory;
+  readonly admission;
+  readonly api;
   #flights = new Map<string, Promise<CacheRow>>();
   #controllers = new Map<string, AbortController>();
   #stopped = false;
+  readonly #shutdown = new AbortController();
   constructor(
     readonly access: GitHubAccess,
     readonly readTimeoutMs = 55_000,
-  ) {}
+    gateway: AdmissionGateway = accessGateways.get(access) ?? access.run,
+    readonly publish?: (threads: readonly string[]) => Promise<void>,
+  ) {
+    accessGateways.set(access, gateway);
+    this.memory = GitHubMemoryCache.for(gateway);
+    this.admission = GitHubAdmission.for(gateway);
+    this.api = new GitHubApiRequest(access, this.admission);
+  }
+
+  readBatch(request: RepositoryBatch) {
+    return readRepositoryBatch(this, request);
+  }
+
+  async invalidateRepository(account: string, scope: GitHubRepoScope) {
+    const finish = this.memory.invalidateRepository(this.access.owner, account, scope);
+    let removed: readonly string[] = [];
+
+    try {
+      const { keys, changed } = await this.access.run((s) =>
+        s.cacheInvalidateRepository(this.access.owner, account, scope.repositoryId, scope.repositoryName),
+      );
+
+      removed = keys;
+
+      if (changed.length) await this.publish?.(changed);
+    } finally {
+      finish(new Set(removed));
+    }
+  }
 
   abort(id: string) {
     this.memory.clear(`${this.access.owner}:${id}:`);
@@ -77,17 +123,19 @@ export class GitHubClient {
   }
   async stop() {
     this.#stopped = true;
-    this.memory.clear();
+    this.#shutdown.abort();
+    this.memory.clear(`${this.access.owner}:`);
 
     for (const controller of this.#controllers.values()) controller.abort();
     await Promise.allSettled(this.#flights.values());
   }
-  async cached(row: AccountRow, key: string) {
+  async cached(row: AccountRow, key: string, repoScope?: GitHubRepoScope) {
+    key = repositoryCacheKey(key, repoScope);
     const scope = `${row.owner_user_id}:${row.id}:${row.revision}:${key}`;
     const saved = (await this.access.run((s) => s.cacheRead(row, key)))[0];
 
     if (!saved) {
-      this.memory.clear(scope);
+      this.memory.evict(scope);
 
       return undefined;
     }
@@ -97,27 +145,100 @@ export class GitHubClient {
   async read(id: string, read: GitHubRead, force = false): Promise<CacheRow> {
     const started = performance.now();
 
+    if (read.key.startsWith("issues:") && !read.repoScope) {
+      // Older callers used opaque keys for both single- and multi-repository reads.
+      const payload = await this.readUncached(id, read, read.signal ?? AbortSignal.timeout(this.readTimeoutMs));
+      const at = new Date(this.access.http.now());
+
+      return { payload, verified_at: at, expires_at: at, generation: 0n, etag: "", lease_until: null };
+    }
+
+    const key = repositoryCacheKey(read.key, read.repoScope);
+
+    if (!read.repoScope) read = { ...read, ...(await this.#legacyScope(id, read)) };
+
+    const fence = this.memory.capture(this.access.owner, id, read.repoScope);
+
+    const checkFence = () => {
+      fence.check();
+      read.checkFence?.();
+    };
+
     try {
-      const value = await this.#read(id, read, force);
-      await Effect.runPromise(Metric.update(githubMetrics.bytes, Buffer.byteLength(JSON.stringify(value.payload))));
+      const value = await this.#read(id, { ...read, key, checkFence }, force);
+      await read.authorize?.();
+      await Effect.runPromise(
+        Effect.all([
+          Metric.update(githubMetrics.bytes, Buffer.byteLength(JSON.stringify(value.payload))),
+          Metric.update(githubMetrics.latency, performance.now() - started),
+        ]),
+      );
+
+      checkFence();
 
       return value;
+    } catch (cause) {
+      fence.check();
+
+      if (read.repoScope && repositoryDenied(githubDiagnosticReason(cause)))
+        await this.invalidateRepository(id, read.repoScope);
+      throw cause;
     } finally {
-      await Effect.runPromise(Metric.update(githubMetrics.latency, performance.now() - started));
+      fence.release();
     }
   }
   /** User-scoped reads that share authentication and rate budgets without storing a response. */
-  async readUncached(id: string, read: Pick<GitHubRead, "path" | "query" | "variables">, signal: AbortSignal) {
+  async readUncached(id: string, read: Omit<GitHubRead, "key">, signal: AbortSignal) {
+    signal = AbortSignal.any([signal, this.#shutdown.signal]);
     signal.throwIfAborted();
 
     if (this.#stopped) throw new ConnectError("GitHub is reconnecting. Retry when connected.", Code.Unavailable);
-    const { row } = await waitForRead(this.access.token(id), signal);
-    const response = await waitForRead(this.#request(row, read, "", signal), signal);
+    const fence = this.memory.capture(this.access.owner, id, read.repoScope);
 
-    if (!response.value || response.row.revision !== row.revision) throw reconnect();
+    try {
+      const { row } = await waitForRead(this.access.token(id), signal);
 
-    return response.value;
+      const checkFence = () => {
+        fence.check();
+        read.checkFence?.();
+      };
+
+      const response = await waitForRead(this.#request(row, { ...read, checkFence }, "", signal), signal);
+      fence.check();
+
+      if (!response.value || response.row.revision !== row.revision) throw reconnect();
+
+      return response.value;
+    } catch (cause) {
+      fence.check();
+
+      if (read.repoScope && repositoryDenied(githubDiagnosticReason(cause)))
+        await this.invalidateRepository(id, read.repoScope);
+      throw cause;
+    } finally {
+      fence.release();
+    }
   }
+  async #legacyScope(account: string, read: GitHubRead) {
+    const path = /^\/repos\/([^/?]+\/[^/?]+)/.exec(read.path)?.[1];
+    const variables = read.variables;
+
+    const repositoryName =
+      path ?? (variables?.["owner"] && variables["name"] ? `${variables["owner"]}/${variables["name"]}` : "");
+
+    const repositoryId = /^[a-z-]+:([1-9]\d*):/.exec(read.key)?.[1];
+
+    if (repositoryId) return { repoScope: { repositoryId, ...(repositoryName && { repositoryName }) } };
+
+    if (!repositoryName) return {};
+    const rows = await this.access.run((s) => s.repositoryAccess(this.access.owner, repositoryName));
+    const selected = rows.find((row) => row.id === account);
+
+    if (selected) return { repoScope: { repositoryId: selected.repository_id, repositoryName } };
+
+    return {};
+  }
+
   async #read(id: string, read: GitHubRead, force: boolean, retry = true): Promise<CacheRow> {
     const { row } = await this.access.token(id);
     // An explicit refresh must not join a normal read that can still return a fresh cached value.
@@ -176,16 +297,26 @@ export class GitHubClient {
   async #load(row: AccountRow, read: GitHubRead, force: boolean, signal: AbortSignal): Promise<CacheRow> {
     const { run, http } = this.access;
     const lease = Bun.randomUUIDv7();
-    const deadline = Date.now() + 55_000;
+    const deadline = Date.now() + this.readTimeoutMs;
+    const fillKey = `${row.owner_user_id}:${row.id}:${row.revision}:${read.key}`;
     let previous = await this.cached(row, read.key);
     signal.throwIfAborted();
     const generation = read.seen ?? BigInt(previous?.generation ?? 0);
 
-    while (!(await run((s) => s.cacheClaim(row, read.key, lease))).length) {
+    while (
+      !(
+        await run((s) => {
+          read.checkFence?.();
+          signal.throwIfAborted();
+
+          return s.cacheClaim(row, read.key, lease);
+        })
+      ).length
+    ) {
       signal.throwIfAborted();
 
       if (Date.now() > deadline) throw new ConnectError("GitHub is busy. Retry in a moment.", Code.Unavailable);
-      await Bun.sleep(50);
+      await this.memory.waitForFill(fillKey, signal);
       const next = await this.cached(row, read.key);
 
       if (next?.payload && BigInt(next.generation) > generation) return next;
@@ -214,8 +345,11 @@ export class GitHubClient {
       if (signal.aborted || response.row.revision !== row.revision) throw reconnect();
       await run((s) => s.cachePrune(row.owner_user_id, Buffer.byteLength(JSON.stringify(payload))));
 
-      const saved = await run((s) =>
-        s.cacheFinish(
+      const saved = await run((s) => {
+        read.checkFence?.();
+        signal.throwIfAborted();
+
+        return s.cacheFinish(
           row,
           read.key,
           lease,
@@ -224,8 +358,8 @@ export class GitHubClient {
           http.now(),
           Math.max(read.ttl ?? 60_000, (Number(response.headers.get("x-poll-interval")) || 0) * 1000),
           read.prefetched?.source,
-        ),
-      );
+        );
+      });
 
       if (!saved.length) throw reconnect();
       const committed = await this.cached(row, read.key);
@@ -234,7 +368,11 @@ export class GitHubClient {
 
       return committed;
     } finally {
-      await run((s) => s.cacheRelease(row, read.key, lease));
+      try {
+        await run((s) => s.cacheRelease(row, read.key, lease));
+      } finally {
+        this.memory.wakeFill(fillKey);
+      }
     }
   }
   async #request(row: AccountRow, read: Omit<GitHubRead, "key">, etag: string, signal: AbortSignal) {
@@ -254,147 +392,6 @@ export class GitHubClient {
       return { ...result.value, row: result.row };
     }
 
-    const { run, http } = this.access;
-    const resource = rateResource(read);
-    const lease = Bun.randomUUIDv7();
-    const deadline = Date.now() + 30_000;
-
-    while (!(await run((s) => s.apiClaim(row.github_user_id, lease)))) {
-      signal.throwIfAborted();
-
-      if (Date.now() > deadline) throw new ConnectError("GitHub is busy. Retry in a moment.", Code.Unavailable);
-      await Bun.sleep(50);
-    }
-
-    try {
-      for (let attempt = 0; ; attempt++) {
-        signal.throwIfAborted();
-
-        const budget =
-          resource === "search"
-            ? this.#searchBudget.read(row.github_user_id, http.now())
-            : await run((s) => s.budget(row.github_user_id, resource, http.now()));
-
-        this.#available(budget, resource, read.background);
-
-        try {
-          const result = await this.access.authorized(row.id, async (access) => {
-            await read.authorize?.();
-            signal.throwIfAborted();
-
-            return http.detailed(
-              read.path,
-              {
-                method: read.query ? "POST" : "GET",
-                signal,
-                headers: {
-                  Authorization: `Bearer ${access.token}`,
-                  ...(read.query ? { "Content-Type": "application/json" } : etag ? { "If-None-Match": etag } : {}),
-                },
-                ...(read.query && { body: JSON.stringify({ query: read.query, variables: read.variables }) }),
-              },
-              [access.token, ...(access.secrets ?? [])],
-            );
-          });
-
-          await this.#account(
-            row,
-            resource,
-            result.value.headers,
-            result.value.value,
-            budget,
-            undefined,
-            result.value.status === 304,
-          );
-
-          return { ...result.value, row: result.row };
-        } catch (cause) {
-          if (cause instanceof GitHubHttpFailure) {
-            await this.#account(row, resource, cause.headers, null, budget, cause);
-
-            if ([403, 404].includes(cause.status) && !cause.retryAt) {
-              this.memory.clear();
-              await run((s) => s.cacheInvalidate(row.owner_user_id, row.id));
-            }
-
-            if (cause.status < 500 || cause.retryAt) throw cause;
-          } else if (cause instanceof ConnectError) throw cause;
-
-          if (attempt >= 2 || signal.aborted)
-            throw new ConnectError("Could not reach GitHub. Check the connection, then retry.", Code.Unavailable);
-          await Bun.sleep(attempt === 0 ? 2000 : 8000);
-        }
-      }
-    } finally {
-      await run((s) => s.apiRelease(lease));
-    }
-  }
-  #available(budget: BudgetRow, resource: RateResource, background = false) {
-    const now = this.access.http.now();
-    const retry = Number(new Date(budget.retry_at));
-
-    const exhausted =
-      resource === "search"
-        ? this.#searchBudget.exhausted(budget, background)
-        : budget.remaining < budget.limit_count * (background ? 0.2 : 0.05) ||
-          budget.used >= (resource === "graphql" ? 1500 : 1000);
-
-    if (retry > now || exhausted)
-      throw new GitHubHttpFailure(429, Math.max(retry, exhausted ? Number(new Date(budget.reset_at)) : 0));
-  }
-  async #account(
-    row: AccountRow,
-    resource: RateResource,
-    headers: Headers,
-    value: Schema.JsonObject | null,
-    budget: BudgetRow,
-    failure?: GitHubHttpFailure,
-    notModified = false,
-  ) {
-    const graph = Schema.decodeUnknownOption(
-      Schema.Struct({
-        data: Schema.Struct({
-          rateLimit: Schema.Struct({ cost: Schema.Number, remaining: Schema.Number, resetAt: Schema.String }),
-        }),
-      }),
-    )(value);
-
-    const rate = Option.getOrUndefined(graph)?.data.rateLimit;
-
-    const number = (name: string) => {
-      const header = headers.get(name);
-      const value = Number(header);
-
-      return header && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-    };
-
-    const now = this.access.http.now();
-
-    const retry = failure?.retryAt
-      ? Math.max(failure.retryAt, now + Math.min(900_000, 60_000 * 2 ** budget.failures) * (0.8 + Math.random() * 0.4))
-      : undefined;
-
-    await Effect.runPromise(
-      Effect.all([
-        Metric.update(githubMetrics.remaining, rate?.remaining ?? number("x-ratelimit-remaining") ?? budget.remaining),
-        Metric.update(githubMetrics.backoff, Math.max(0, (retry ?? now) - now)),
-      ]),
-    );
-
-    const update = {
-      cost: rate?.cost ?? (notModified ? 0 : 1),
-      remaining: rate?.remaining ?? number("x-ratelimit-remaining"),
-      limit: number("x-ratelimit-limit"),
-      reset: rate
-        ? Date.parse(rate.resetAt)
-        : number("x-ratelimit-reset")
-          ? Number(headers.get("x-ratelimit-reset")) * 1000
-          : undefined,
-      retry,
-      failed: !!failure?.retryAt,
-    };
-
-    if (resource === "search") this.#searchBudget.record(row.github_user_id, budget, update, now);
-    else await this.access.run((s) => s.budgetRecord(row.github_user_id, resource, update, now));
+    return this.api.read(row, read, etag, signal);
   }
 }
