@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, type ReactNode } from "react";
-import { G, Path } from "react-native-svg";
+import { G } from "react-native-svg";
 import Animated, {
   makeMutable,
   useAnimatedProps,
@@ -19,6 +19,14 @@ import {
 import { scheduleOnUI } from "react-native-worklets";
 import type { MascotCues, MascotDrawing } from "./BotAvatar";
 import { HappyEyes, MascotEyes, MascotSclera, MascotSmile } from "./MascotEyes";
+import {
+  MascotGlassBody,
+  MascotGlassDefs,
+  MascotGlassDot,
+  MascotGlassGlow,
+  mascotGlassIds,
+  type MascotGlassIds,
+} from "./MascotGlass";
 
 const timings = mascotTimings();
 
@@ -180,11 +188,18 @@ export function AnimatedMascot({
   selectedAt,
   faceOffset,
   bodyPath,
+  glassIds,
   ...drawing
-}: MascotCues & MascotDrawing & { faceOffset?: DerivedValue<number>; bodyPath?: ReactNode }) {
-  const { body, fill, legacy } = drawing;
+}: MascotCues &
+  MascotDrawing & {
+    faceOffset?: DerivedValue<number>;
+    bodyPath?: ReactNode;
+    glassIds?: MascotGlassIds;
+  }) {
+  const { body, glass, legacy } = drawing;
   const pupils = legacy?.eyes === "round";
   const id = useId();
+  const ids = glassIds ?? mascotGlassIds(id);
   const parts = useMascotParts();
   const model = useSharedValue<ReturnType<typeof createMascotMotion> | null>(null);
   const previous = useSharedValue<MascotCues | null>(null);
@@ -252,24 +267,26 @@ export function AnimatedMascot({
     ),
   );
 
-  const path = <Path d={body.body} fill={fill} />;
+  const dot = <MascotGlassDot d={body.body} ids={ids} />;
 
   return (
     <>
+      <MascotGlassDefs ids={ids} glass={glass} />
       <Part part={parts.left} fillOpacity={0}>
-        {path}
+        {dot}
       </Part>
       <Part part={parts.right} fillOpacity={0}>
-        {path}
+        {dot}
       </Part>
       <Part part={parts.morph} fillOpacity={1}>
+        <MascotGlassGlow ids={ids} />
         <Part part={parts.body}>
-          {bodyPath ?? path}
+          {bodyPath ?? <MascotGlassBody d={body.body} ids={ids} glass={glass} />}
           <Part part={parts.face} offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
             <Part part={parts.lids}>
               <MascotSclera {...drawing} />
               <Part part={parts.gaze}>
-                <MascotEyes {...drawing} />
+                <MascotEyes {...drawing} eyeUrl={`url(#${ids.eye})`} />
               </Part>
             </Part>
             <Part part={parts.joy} strokeOpacity={0}>

@@ -98,8 +98,8 @@ function sameProjectMark(left?: ActivityNotchProjectMark, right?: ActivityNotchP
 }
 
 function botMascotUrl(id: string, appearance: ActivityNotchItem["botAppearance"]): string {
-  const { face, darkBackground } = staticBotMascot({ id, ...appearance });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="${darkBackground}"/>${face}</svg>`;
+  const { face } = staticBotMascot({ id, ...appearance });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${face}</svg>`;
 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }

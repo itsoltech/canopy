@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { Path } from "react-native-svg";
 import Animated, {
   useAnimatedProps,
@@ -11,6 +11,7 @@ import { mascotContour, mascotContourPath, mixMascotContours } from "@canopy/ui/
 import { inOut, motion } from "../../ui/motion";
 import type { MascotCues, MascotDrawing } from "./BotAvatar";
 import { AnimatedMascot } from "./AnimatedMascot";
+import { mascotGlassIds } from "./MascotGlass";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const faceOriginY = 20;
@@ -35,6 +36,7 @@ function interpolate(from: Geometry, to: Geometry, progress: number): Geometry {
 
 /** The preview owns one animated outline. Its expressions and eye motion continue while its shape changes. */
 export function MorphingMascot({ body, ...props }: MascotCues & MascotDrawing) {
+  const ids = mascotGlassIds(useId());
   const target = useMemo(() => ({ d: body.body, points: mascotContour(body.body), eyeY: body.eyeY }), [body]);
   const segment = useSharedValue({ from: target, to: target });
   const progress = useSharedValue(1);
@@ -64,7 +66,28 @@ export function MorphingMascot({ body, ...props }: MascotCues & MascotDrawing) {
       {...props}
       body={centeredFace}
       faceOffset={faceOffset}
-      bodyPath={<AnimatedPath fill={props.fill} animatedProps={pathProps} />}
+      glassIds={ids}
+      bodyPath={
+        <>
+          <AnimatedPath
+            fill={`url(#${ids.base})`}
+            fillOpacity={0.93}
+            stroke={props.glass.shadow}
+            strokeOpacity={0.2}
+            strokeWidth={0.9}
+            strokeLinejoin="round"
+            animatedProps={pathProps}
+          />
+          <AnimatedPath fill={`url(#${ids.core})`} animatedProps={pathProps} />
+          <AnimatedPath
+            fill={`url(#${ids.glaze})`}
+            stroke={`url(#${ids.rim})`}
+            strokeWidth={0.9}
+            strokeLinejoin="round"
+            animatedProps={pathProps}
+          />
+        </>
+      }
     />
   );
 }
