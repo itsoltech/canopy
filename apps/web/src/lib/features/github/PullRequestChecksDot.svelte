@@ -2,6 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import type { PullRequestLook, PullRequestTone } from "@canopy/domain/github-pr";
   import { workingColors } from "@canopy/ui/thread-row";
+  import { runningAnimation } from "#lib/shared/activity.ts";
 
   /** Decorative corner dot; the containing PR mark supplies the checks label. Unknown checks leave no dot. */
   let { checks, class: className }: { checks: PullRequestLook; class?: ClassValue } = $props();
@@ -24,6 +25,7 @@
     style:--working-light={workingColors.light.indicator}
     style:--working-dark={workingColors.dark.indicator}
     data-running={checks.spinning}
+    {@attach checks.spinning ? runningAnimation : undefined}
   ></span>
 {/if}
 

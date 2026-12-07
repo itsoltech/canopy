@@ -2,7 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import { rise } from "#lib/shared/ui/motion.ts";
-  import { runningAnimation } from "#lib/shared/activity.ts";
+  import { focusedAnimation } from "#lib/shared/activity.ts";
   import { botTextTone } from "../mascot.ts";
   import type { MascotState } from "../behaviour.ts";
   import BotAvatar from "./BotAvatar.svelte";
@@ -43,7 +43,9 @@
       <span class="relative inline-block max-w-full" in:rise>
         {text}
         {#if active}
-          <span class="status-shimmer" aria-hidden="true" {@attach runningAnimation}>{text}</span>
+          <span class="status-shimmer" aria-hidden="true" {@attach focusedAnimation}>
+            <span class="status-shimmer-sweep"><span class="status-shimmer-ink">{text}</span></span>
+          </span>
         {/if}
       </span>
     {/key}
@@ -57,12 +59,39 @@
 
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     :global(:where(html[data-motion="full"])) .status-shimmer {
-      display: block;
       position: absolute;
       inset: 0;
+      display: block;
+      overflow: hidden;
       pointer-events: none;
+    }
 
-      /* Organic shimmer's diagonal mask sweeps over the ink without moving the label. */
+    :global(:where(html[data-motion="full"])) .status-shimmer:global([data-motion-unfocused="true"]) {
+      display: none;
+    }
+
+    :global(:where(html[data-motion="full"])) .status-shimmer-sweep {
+      position: absolute;
+      inset-block: 0;
+      left: -20%;
+      width: 40%;
+      /* Static diagonal mask moves with transform; counter-motion keeps the gradient text locked in place. */
+      mask-image: linear-gradient(
+        115deg,
+        transparent 15%,
+        rgb(0 0 0 / 35%) 35%,
+        black 50%,
+        rgb(0 0 0 / 35%) 65%,
+        transparent 85%
+      );
+      animation: status-shimmer-sweep var(--duration-shimmer) var(--ease-linear) infinite;
+    }
+
+    :global(:where(html[data-motion="full"])) .status-shimmer-ink {
+      position: relative;
+      left: 50%;
+      display: block;
+      width: 250%;
       background:
         radial-gradient(ellipse at 18% 0%, light-dark(var(--color-sky-800), var(--color-sky-300)), transparent 65%),
         radial-gradient(
@@ -73,24 +102,19 @@
         light-dark(var(--color-zinc-950), var(--color-zinc-100));
       background-clip: text;
       color: transparent;
-      mask-image: linear-gradient(
-        115deg,
-        transparent 38%,
-        rgb(0 0 0 / 35%) 45%,
-        black 50%,
-        rgb(0 0 0 / 35%) 55%,
-        transparent 62%
-      );
-      mask-size: 280% 100%;
-      mask-repeat: no-repeat;
-      mask-position: 100% 0;
-      animation: status-shimmer-sweep var(--duration-shimmer) var(--ease-linear) infinite;
+      animation: status-shimmer-ink var(--duration-shimmer) var(--ease-linear) infinite;
     }
   }
 
   @keyframes status-shimmer-sweep {
     to {
-      mask-position: 0 0;
+      transform: translateX(500%);
+    }
+  }
+
+  @keyframes status-shimmer-ink {
+    to {
+      transform: translateX(-200%);
     }
   }
 </style>

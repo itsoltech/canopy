@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { runningAnimation } from "../activity.ts";
+  import { focusedAnimation } from "../activity.ts";
 
   /** A static text raster under a moving soft mask. Both sweep and counter-motion use only transforms. */
   let { text, active = true, class: className }: { text: string; active?: boolean; class?: ClassValue } = $props();
 </script>
 
-<span class={["live-text", active && "live-text-active", className]} {@attach active ? runningAnimation : undefined}>
+<span class={["live-text", active && "live-text-active", className]} {@attach active ? focusedAnimation : undefined}>
   <span class="truncate">{text}</span>
   {#if active}
     <span class="live-text-sweep" aria-hidden="true"><span class="live-text-ink">{text}</span></span>
@@ -60,6 +60,13 @@
     to {
       transform: translateX(-200%);
     }
+  }
+  .live-text:global([data-motion-unfocused="true"]) .live-text-sweep {
+    display: none;
+    animation: none;
+  }
+  .live-text:global([data-motion-unfocused="true"]) .live-text-ink {
+    animation: none;
   }
   :global(:where(html:not([data-motion="full"]))) {
     .live-text-sweep {

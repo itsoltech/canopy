@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ClassValue, HTMLButtonAttributes } from "svelte/elements";
+  import { runningAnimation } from "../activity.ts";
   import { defaultButtonSize, iconButtonClasses, type ButtonSize, type ButtonVariant } from "./button.ts";
   import { useDensity } from "./density.ts";
   import Icon from "./Icon.svelte";
@@ -18,6 +19,8 @@
     size?: ButtonSize;
     /** Replaces the icon with a spinner and disables the button (an action in progress). */
     loading?: boolean;
+    /** Rotates the icon on a composited wrapper (e.g. a refresh button in progress). */
+    spin?: boolean;
     /** Icon colour (`text-*`), e.g. an amber star. */
     iconClass?: ClassValue;
     /** Tooltip placement, shortcut hint, … */
@@ -35,6 +38,7 @@
     size: explicitSize,
     type = "button",
     loading = false,
+    spin = false,
     disabled,
     iconClass,
     tooltipOptions,
@@ -56,11 +60,13 @@
   {...rest}
   {@attach tooltip(tooltipText ?? label, tooltipOptions)}
 >
-  <Icon
-    name={icon}
-    tone={variant === "primary" || variant === "danger" ? "inherit" : "muted"}
-    class={[iconClass, "duration-(--duration-quick) motion-safe:transition-opacity", loading && "opacity-0"]}
-  />
+  <span class={["inline-flex", spin && "motion-safe:animate-spin"]} {@attach spin ? runningAnimation : undefined}>
+    <Icon
+      name={icon}
+      tone={variant === "primary" || variant === "danger" ? "inherit" : "muted"}
+      class={[iconClass, "duration-(--duration-quick) motion-safe:transition-opacity", loading && "opacity-0"]}
+    />
+  </span>
   {#if loading}
     <span class="pointer-events-none absolute inset-0 grid place-items-center" transition:rise><Spinner /></span>
   {/if}

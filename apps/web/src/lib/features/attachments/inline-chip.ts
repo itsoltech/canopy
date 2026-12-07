@@ -29,7 +29,7 @@ const GLYPH = "size-4 shrink-0 self-center";
 const KIND_ICON = `${GLYPH} group-data-[status=failed]/att:hidden group-data-[status=uploading]/att:hidden`;
 const FAILED_ICON = `${GLYPH} hidden group-data-[status=failed]/att:block`;
 
-const SPINNER = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true" class="${GLYPH} hidden group-data-[status=uploading]/att:block motion-safe:animate-spin"><circle cx="8" cy="8" r="6" class="stroke-current opacity-20" stroke-width="2"/><path d="M14 8a6 6 0 0 0-6-6" class="stroke-current" stroke-width="2" stroke-linecap="round"/></svg>`;
+const SPINNER = `<span aria-hidden="true" class="${GLYPH} hidden group-data-[status=uploading]/att:inline-flex motion-safe:animate-spin"><svg viewBox="0 0 16 16" fill="none" class="size-full"><circle cx="8" cy="8" r="6" class="stroke-current opacity-20" stroke-width="2"/><path d="M14 8a6 6 0 0 0-6-6" class="stroke-current" stroke-width="2" stroke-linecap="round"/></svg></span>`;
 
 const BAR =
   "pointer-events-none absolute inset-x-1 bottom-0 hidden h-px origin-left scale-x-(--progress,0) rounded-full bg-current group-data-[status=uploading]/att:block motion-safe:transition-[scale] motion-safe:duration-(--duration-fast)";

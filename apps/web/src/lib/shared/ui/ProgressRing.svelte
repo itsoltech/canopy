@@ -14,28 +14,29 @@
   const dash = $derived(circumference * ((percent ?? 30) / 100));
 </script>
 
-<svg
-  viewBox="0 0 24 24"
+<span
   role="progressbar"
   aria-label={label}
   aria-valuemin={0}
   aria-valuemax={100}
   aria-valuenow={percent}
-  class={["pointer-events-none -rotate-90", percent === undefined && "progress-ring-turn", className]}
+  class={["pointer-events-none inline-flex", percent === undefined && "progress-ring-turn", className]}
   {@attach percent === undefined ? runningAnimation : undefined}
 >
-  <circle cx="12" cy="12" r={radius} fill="none" stroke-width="1.5" class="stroke-brand-500/15" />
-  <circle
-    cx="12"
-    cy="12"
-    r={radius}
-    fill="none"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-dasharray={`${dash} ${circumference}`}
-    class="stroke-brand-600 transition-[stroke-dasharray] duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none dark:stroke-brand-400"
-  />
-</svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true" class="size-full -rotate-90">
+    <circle cx="12" cy="12" r={radius} fill="none" stroke-width="1.5" class="stroke-brand-500/15" />
+    <circle
+      cx="12"
+      cy="12"
+      r={radius}
+      fill="none"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-dasharray={`${dash} ${circumference}`}
+      class="stroke-brand-600 transition-[stroke-dasharray] duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none dark:stroke-brand-400"
+    />
+  </svg>
+</span>
 
 <style>
   .progress-ring-turn {
@@ -43,7 +44,7 @@
   }
   @keyframes progress-ring-turn {
     to {
-      rotate: 270deg;
+      transform: rotate(360deg);
     }
   }
   :global(:where(html:not([data-motion="full"]))) {
