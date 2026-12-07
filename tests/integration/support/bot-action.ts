@@ -1,5 +1,7 @@
 import { BotStore } from "../../../apps/gateway/src/bots/store.ts";
 import { PLATFORM_TOOLS } from "../../../apps/gateway/src/bots/policy.ts";
+import { alwaysAsk } from "../../../apps/gateway/src/bots/protected-tools.ts";
+import { databaseNow } from "../../../apps/gateway/src/bots/storage.ts";
 import { botPlatform } from "../../../apps/gateway/src/bots/platform.ts";
 import { coreBotPlatformHost } from "../../../apps/gateway/src/core/core-bots-host.ts";
 import { coreState } from "../../../apps/gateway/src/core/core-context.ts";
@@ -25,6 +27,10 @@ export async function claimedBotAction(gw: ScriptedTestGateway, name: string, ar
       if (turn.bot_id !== bot) throw new Error("Another bot claimed the test lease");
       const spec = PLATFORM_TOOLS.find((tool) => tool.name === name)!;
       const call = yield* store.planCall(turn, Bun.randomUUIDv7(), spec, args);
+
+      if (alwaysAsk(spec, args))
+        yield* sql`INSERT INTO bot_approvals(id, bot_id, turn_id, kind, prompt, status, answered_at)
+          VALUES(${call.id}, ${bot}, ${turn.id}, 'approval', 'Approved for action test', 'approved', ${databaseNow(sql)})`;
 
       return { turn, call };
     }),

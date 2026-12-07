@@ -13,6 +13,7 @@ import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { recordDirectPost } from "../messengers/store-activity.ts";
+import { requireProtectedApproval } from "./approval-admission.ts";
 
 function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
   return Effect.gen(function* () {
@@ -105,9 +106,10 @@ function startRemoteCall(
 ) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* admitPlatformAction(sql, core, turn, call, projectScope);
+      const saved = yield* admitPlatformAction(sql, core, turn, call, projectScope);
       yield* requireExternalSource(sql, turn);
       yield* requireWaitingHarness(sql, turn.id);
+      yield* requireProtectedApproval(sql, turn, saved);
 
       if (linked && call.tool.source === "platform" && ["start_thread", "send_message"].includes(call.tool.name))
         yield* bindWatchReturn(sql, turn, call);
@@ -138,6 +140,7 @@ export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {
 
       yield* requireWaitingHarness(sql, turn.id);
       yield* requireExternalSource(sql, turn);
+      yield* requireProtectedApproval(sql, turn, saved);
 
       return undefined;
     });

@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { ARCHIVE_SIDE_THREADS, authorizeArchiveSelection } from "../../store/thread-lifecycle.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { define, label, object, strings, type PlatformTool, type ToolContext } from "./shared.ts";
 
 interface Target {
@@ -57,10 +58,11 @@ function requireBatchApproval(c: ToolContext) {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const approved =
-        yield* sql`SELECT 1 FROM bot_approvals a JOIN bot_tool_calls t ON t.id = a.id AND t.turn_id = a.turn_id
-        WHERE a.id = ${c.call.id} AND a.turn_id = ${c.turn.id} AND a.bot_id = ${c.turn.bot_id}
-          AND a.kind = 'approval' AND a.status = 'approved' AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL
+      const [row] = yield* sql<{ approved: boolean | number | null }>`SELECT CASE WHEN a.id IS NOT NULL THEN
+          a.turn_id = t.turn_id AND a.bot_id = ${c.turn.bot_id} AND a.kind = 'approval'
+          AND a.status = 'approved' AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL END AS approved
+        FROM bot_tool_calls t LEFT JOIN bot_approvals a ON a.id = t.id
+        WHERE t.id = ${c.call.id} AND t.turn_id = ${c.turn.id}
           AND t.tool ->> 'source' = 'platform' AND t.tool ->> 'name' = 'archive_threads'
           AND ${
             isSqlite(sql)
@@ -68,8 +70,14 @@ function requireBatchApproval(c: ToolContext) {
               : sql`t.arguments = ${JSON.stringify(c.args)}`
           }`;
 
-      if (!approved.length)
-        return yield* Effect.fail(new Invalid("Approve this list to archive the selected threads."));
+      const allowed =
+        row === undefined
+          ? false
+          : row.approved !== null
+            ? Boolean(row.approved)
+            : yield* botHasFullAccess(sql, c.host.userId, c.turn.bot_id);
+
+      if (!allowed) return yield* Effect.fail(new Invalid("Approve this list to archive the selected threads."));
     }),
   );
 }

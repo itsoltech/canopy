@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { BOT_APPROVAL_OPTIONS } from "@canopy/domain/bot-chat";
+import { useRef, useState } from "react";
+import { PermissionMode } from "@canopy/contracts";
+import { BOT_APPROVAL_OPTIONS, BOT_FULL_ACCESS_CONFIRMATION } from "@canopy/domain/bot-chat";
 import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
+import { pickPermission } from "../threads/permissions";
 
 /** Update only the policy against the latest bot definition; the gateway decides what still needs approval. */
 export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled: boolean }) {
@@ -10,6 +12,7 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const confirmFullAccess = useRef(false);
 
   async function change(approvalPolicy: string) {
     if (!client || disabled || !online || busy) return;
@@ -36,6 +39,17 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
     }
   }
 
+  function confirmAfterDismiss() {
+    if (!confirmFullAccess.current) return;
+    confirmFullAccess.current = false;
+    pickPermission(
+      PermissionMode.FULL_ACCESS,
+      PermissionMode.UNSPECIFIED,
+      () => void change("full_access"),
+      BOT_FULL_ACCESS_CONFIRMATION,
+    );
+  }
+
   return (
     <>
       <Button
@@ -50,8 +64,19 @@ export function BotApprovalPolicy({ botId, disabled }: { botId: string; disabled
         title="Ask for approval"
         visible={open}
         onClose={() => setOpen(false)}
-        sections={[{ options: BOT_APPROVAL_OPTIONS }]}
-        onSelect={(policy) => void change(policy)}
+        onDismiss={confirmAfterDismiss}
+        sections={[
+          {
+            options: BOT_APPROVAL_OPTIONS.map((option) => ({
+              ...option,
+              ...(option.value === "full_access" && { tone: "danger" as const }),
+            })),
+          },
+        ]}
+        onSelect={(policy) => {
+          if (policy === "full_access") confirmFullAccess.current = true;
+          else void change(policy);
+        }}
       />
     </>
   );

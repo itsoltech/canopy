@@ -15,6 +15,7 @@ import { findCanopySettings } from "../../settings-guide.ts";
 import { Invalid } from "../../store/errors.ts";
 import { SettingsConflict, SettingsStore, type AppearancePreferencePatch } from "../../store/settings.ts";
 import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
+import { requireDirectApprovalOrFullAccess } from "../approval-admission.ts";
 import { define, object, settingsVersion, str, type PlatformTool, type ToolContext } from "./shared.ts";
 
 const catalogue = [colorSchemePreference, threadWidthPreference];
@@ -32,11 +33,7 @@ async function ownerTurn(c: ToolContext, needsApproval = false) {
       yield* requireOwnerBotTurn(sql, host.userId, turn);
 
       if (needsApproval) {
-        const approved = yield* sql`SELECT 1 FROM bot_approvals
-          WHERE id = ${call.id} AND turn_id = ${turn.id} AND bot_id = ${turn.bot_id}
-            AND kind = 'approval' AND status = 'approved' AND allowed_by_rule IS NULL AND answered_at IS NOT NULL`;
-
-        if (!approved.length) return yield* Effect.fail(new Invalid("This preference change needs your approval."));
+        yield* requireDirectApprovalOrFullAccess(sql, turn, call.id, "This preference change needs your approval.");
       }
     }),
   );

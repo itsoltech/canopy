@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { archiveChildren } from "../../store/thread-lifecycle.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { bool, define, json, label, object, str, type PlatformTool, type ToolContext } from "./shared.ts";
 
 /** The target passed the normal access check. A cascade can use its exception only within the same project and audience. */
@@ -68,8 +69,9 @@ async function archive({ host, turn, call, string, flag, action }: ToolContext) 
             FROM bot_approvals WHERE id = ${call.id} AND turn_id = ${turn.id} AND bot_id = ${turn.bot_id}`;
 
         const eligible = card
-          ? card.approved
-          : archived && (yield* botCreatedArchiveTargets(sql, host.userId, turn.bot_id, target, ids));
+          ? Boolean(card.approved)
+          : (yield* botHasFullAccess(sql, host.userId, turn.bot_id)) ||
+            (archived && (yield* botCreatedArchiveTargets(sql, host.userId, turn.bot_id, target, ids)));
 
         if (!eligible)
           return yield* Effect.fail(new Invalid("This change needs approval. Request it again for a new decision."));

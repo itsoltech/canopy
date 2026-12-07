@@ -26,6 +26,7 @@ import {
 import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { retireBotResources } from "./retire-resources.ts";
+import { proposedBot } from "./creation.ts";
 
 function listBots(sql: SqlClient.SqlClient, user: string, includeArchived: boolean) {
   return Effect.gen(function* () {
@@ -150,21 +151,30 @@ export function botMethods(sql: SqlClient.SqlClient, journal: ConfigJournal, cor
     createFromBot: (user: string, turn: BotTurn, call: StoredCall) =>
       Effect.gen(function* () {
         yield* creationHop(turn.hops);
-        const creator = yield* active(user, turn.bot_id);
+        const creator = yield* active(user, turn.bot_id, true);
+        const own = botConfiguration(creator);
 
-        const approved =
-          (yield* sql<ApprovalRow>`SELECT * FROM bot_approvals WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id} AND status = 'approved'`.pipe(
+        const card =
+          (yield* sql<ApprovalRow>`SELECT * FROM bot_approvals WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id}`.pipe(
             approvalRows(sql),
           ))[0];
 
-        const proposal = approved?.proposed_bot
-          ? fromJson(bots.BotConfigurationSchema, approved.proposed_bot)
-          : undefined;
+        let proposal: bots.BotConfiguration | undefined;
+
+        if (card) {
+          if (card.status === "approved" && !card.allowed_by_rule && card.proposed_bot)
+            proposal = fromJson(bots.BotConfigurationSchema, card.proposed_bot);
+        } else if (own.approvalPolicy === "full_access") {
+          proposal = yield* Effect.try({
+            try: () => proposedBot(call.arguments, own),
+            catch: (error) => (error instanceof Invalid ? error : new Invalid("invalid bot configuration")),
+          });
+        }
 
         if (!proposal)
           return yield* Effect.fail(new Invalid("creating a bot requires user approval of its configuration"));
         const saved = yield* save(user, proposal, { requestId: call.id });
-        yield* sql`UPDATE bots SET created_by_bot_id = ${creator.id}, created_by_bot_name = ${botConfiguration(creator).name} WHERE id = ${saved.id}`;
+        yield* sql`UPDATE bots SET created_by_bot_id = ${creator.id}, created_by_bot_name = ${own.name} WHERE id = ${saved.id}`;
 
         return { id: saved.id, name: saved.configuration!.name };
       }),
@@ -223,21 +233,31 @@ export function botSelfUpdate(sql: SqlClient.SqlClient, core: BotCore) {
         if (Object.hasOwn(args, "instructions") && Object.hasOwn(args, "append_instructions"))
           return yield* Effect.fail(new Invalid("use instructions or append_instructions, not both"));
 
+        const requestedPolicy = given.get("approval_policy");
+
+        if (requestedPolicy !== undefined && !["safe", "always", "full_auto"].includes(requestedPolicy))
+          return yield* Effect.fail(new Invalid("approval_policy must be safe, always or full_auto"));
+
+        const row = yield* owned(user, turn.bot_id, true);
+        const before = botConfiguration(row);
+
         if (
           ["model", "effort", "provider", "provider_instance", "approval_policy"].some((k) => Object.hasOwn(args, k))
         ) {
-          const approved =
-            yield* sql`SELECT id FROM bot_approvals WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id} AND status = 'approved'`;
+          const [card] = yield* sql<{
+            approved: boolean | number;
+          }>`SELECT status = 'approved' AND allowed_by_rule IS NULL AS approved FROM bot_approvals
+            WHERE id = ${call.id} AND bot_id = ${turn.bot_id} AND turn_id = ${turn.id}`;
 
-          if (!approved.length)
+          const allowed = card ? Boolean(card.approved) : before.approvalPolicy === "full_access";
+
+          if (!allowed)
             return yield* Effect.fail(new Invalid("changing model, effort or approval policy requires user approval"));
         }
 
         if (given.has("name") || given.has("instructions") || given.has("append_instructions"))
           yield* requireOwnerBotTurn(sql, user, turn);
 
-        const row = yield* owned(user, turn.bot_id, true);
-        const before = botConfiguration(row);
         const next = create(bots.BotConfigurationSchema, { ...before });
 
         for (const [arg, field] of Object.entries(fields)) {

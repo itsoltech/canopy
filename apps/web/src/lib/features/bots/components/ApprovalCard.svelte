@@ -12,7 +12,7 @@
   import RequestText from "#lib/shared/ui/RequestText.svelte";
   import RequestHeader from "#lib/shared/ui/RequestHeader.svelte";
   import { useRemembered } from "#lib/shared/ui/memory.ts";
-  import { BOT_APPROVAL_OPTIONS, type ApprovalView } from "@canopy/domain/bot-chat";
+  import { BOT_APPROVAL_OPTIONS, type ApprovalView, type BotApprovalPolicy } from "@canopy/domain/bot-chat";
   import ChatCard from "./ChatCard.svelte";
   import CreateBotPreview from "./CreateBotPreview.svelte";
 
@@ -27,7 +27,7 @@
     | { approve: true; ruleOptionId?: string }
     | { approve: false; edited?: string | undefined };
 
-  export type ApprovalPolicy = "safe" | "always" | "full_auto";
+  export type ApprovalPolicy = BotApprovalPolicy;
 
   let {
     approval,
@@ -110,7 +110,10 @@
               <MenuCheckItem
                 checked={policy === option.value}
                 description={option.description}
-                onselect={() => onpolicy(option.value)}>{option.label}</MenuCheckItem
+                onselect={() => onpolicy(option.value)}
+                ><span class={option.value === "full_access" ? "text-rose-700 dark:text-rose-400" : undefined}
+                  >{option.label}</span
+                ></MenuCheckItem
               >
             {/each}
           </DropdownMenu>

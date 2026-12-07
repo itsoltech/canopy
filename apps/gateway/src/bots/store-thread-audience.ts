@@ -23,14 +23,28 @@ export function threadInAudience(owner: string, id: string, audiences: readonly 
 /** A thread an owner-wide bot turn sends to, with the owner's approval of this call for a restricted thread. */
 export function botMessageTarget(owner: string, turn: BotTurn, callId: string, id: string) {
   return SqlClient.SqlClient.use(
-    (sql) => sql<{ id: string; title: string; restricted: boolean; memory_audience: string; approved: boolean }>`
+    (sql) => sql<{
+      id: string;
+      title: string;
+      restricted: boolean;
+      memory_audience: string;
+      approved: boolean | number;
+    }>`
       SELECT t.id, t.title, t.memory_audience, t.memory_audience<>'' AS restricted,
-        EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${callId} AND a.bot_id=${turn.bot_id}
-          AND a.turn_id=${turn.id} AND a.restricted_thread_id=t.id AND a.kind='approval' AND a.status='approved'
-          AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL) AS approved
+        CASE WHEN EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${callId}) THEN
+          EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=${callId} AND a.bot_id=${turn.bot_id}
+            AND a.turn_id=${turn.id} AND a.restricted_thread_id=t.id AND a.kind='approval' AND a.status='approved'
+            AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL)
+        ELSE
+          EXISTS (SELECT 1 FROM bots b JOIN bot_tool_calls c ON c.id=${callId} AND c.turn_id=${turn.id}
+            WHERE b.id=${turn.bot_id} AND b.owner_user_id=${owner}
+              AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
+              AND b.configuration ->> 'approvalPolicy' = 'full_access'
+              AND c.tool ->> 'source' = 'platform' AND c.tool ->> 'name' = 'send_message')
+        END AS approved
       FROM threads t WHERE t.id=${id} AND t.owner_user_id=${owner}
         AND t.deleted_at IS NULL AND t.moved_to IS NULL AND (t.memory_audience='' OR t.archived_at IS NULL)`,
-  ).pipe(Effect.map((rows) => rows[0]));
+  ).pipe(Effect.map((rows) => (rows[0] ? { ...rows[0], approved: Boolean(rows[0].approved) } : undefined)));
 }
 
 /** Scope a callback to its durable receipt, source conversation or routine, lease and pending request. */

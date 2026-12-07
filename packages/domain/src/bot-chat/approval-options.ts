@@ -1,5 +1,10 @@
+export type BotApprovalPolicy = "safe" | "always" | "full_auto" | "full_access";
+
+export const isBotApprovalPolicy = (value: string): value is BotApprovalPolicy =>
+  value === "safe" || value === "always" || value === "full_auto" || value === "full_access";
+
 /** Shared wording for the web, desktop and native bot settings. */
-export const BOT_APPROVAL_OPTIONS: { value: "safe" | "always" | "full_auto"; label: string; description: string }[] = [
+export const BOT_APPROVAL_OPTIONS: { value: BotApprovalPolicy; label: string; description: string }[] = [
   {
     value: "safe",
     label: "For actions that need care",
@@ -15,7 +20,18 @@ export const BOT_APPROVAL_OPTIONS: { value: "safe" | "always" | "full_auto"; lab
     label: "Only protected actions (full auto)",
     description: "Other actions run without asking. Protected actions and questions still need you.",
   },
+  {
+    value: "full_access",
+    label: "Never (full access)",
+    description:
+      "Authorized actions run without asking, including posts and destructive changes. Questions still need you.",
+  },
 ];
+
+export const BOT_PERMISSIONS_DESCRIPTION = "Choose what this bot can reach and when it asks before acting.";
+
+export const BOT_FULL_ACCESS_CONFIRMATION =
+  "This bot runs authorized actions without asking, including posts, settings changes and destructive actions. Pending cards and questions still need your answer. Project access and connected account grants still apply.";
 
 export const BOT_THREAD_PERMISSION_OPTIONS = [
   {

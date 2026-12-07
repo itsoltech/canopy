@@ -58,7 +58,7 @@ function botValidate(
         return yield* Effect.fail(new Invalid("invalid bot model configuration"));
 
       if (
-        !["safe", "always", "full_auto", ""].includes(config.approvalPolicy) ||
+        !["safe", "always", "full_auto", "full_access", ""].includes(config.approvalPolicy) ||
         !["", "same_bot", "user_default", "ask", "read_only", "accept_edits", "full_auto", "full_access"].includes(
           config.threadPermission ?? "",
         ) ||

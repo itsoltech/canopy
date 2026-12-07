@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { bots, Provider } from "@canopy/contracts";
+import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { proposedBot } from "./creation.ts";
 import { approvalPrompt, needsApproval, nextHop, nextReplyHop, PLATFORM_TOOLS, statusPhrase } from "./policy.ts";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
 import { remoteUrl } from "./store.ts";
@@ -50,6 +54,57 @@ describe("bot capability policy", () => {
         { approval_policy: "full_auto" },
       ),
     ).toBe(true);
+    // Full access bypasses protected platform actions and direct Slack posts, while keeping ask_user questions.
+    expect(needsApproval({ ...remote, dangerous: true }, "full_access")).toBe(false);
+    expect(needsApproval({ ...remote, remoteName: SLACK_POST_ACTION }, "full_auto")).toBe(true);
+    expect(needsApproval({ ...remote, remoteName: SLACK_POST_ACTION }, "full_access")).toBe(false);
+
+    for (const name of ["archive_thread", "delete_thread", "create_bot", "set_canopy_preference"]) {
+      expect(
+        needsApproval(
+          PLATFORM_TOOLS.find((t) => t.name === name)!,
+          "full_access",
+        ),
+      ).toBe(false);
+    }
+
+    expect(
+      needsApproval(
+        PLATFORM_TOOLS.find((t) => t.name === "update_self")!,
+        "full_access",
+        { model: "gpt-6.1-sol" },
+      ),
+    ).toBe(false);
+    expect(
+      needsApproval(
+        PLATFORM_TOOLS.find((t) => t.name === "update_settings")!,
+        "full_access",
+        { thread_defaults: { permissionMode: "PERMISSION_MODE_ASK" } },
+      ),
+    ).toBe(false);
+    expect(
+      needsApproval(
+        PLATFORM_TOOLS.find((t) => t.name === "ask_user")!,
+        "full_access",
+      ),
+    ).toBe(true);
+  });
+  test("create_bot never selects or inherits full_access", () => {
+    const parent = create(bots.BotConfigurationSchema, {
+      name: "Parent",
+      shape: "round",
+      color: "#22aaff",
+      provider: Provider.CODEX,
+      providerInstance: "native",
+      model: "gpt-6.1-sol",
+      approvalPolicy: "full_access",
+    });
+
+    expect(proposedBot({ name: "Child" }, parent).approvalPolicy).toBe("safe");
+    expect(proposedBot({ name: "Auto child", approval_policy: "full_auto" }, parent).approvalPolicy).toBe("full_auto");
+    expect(() => proposedBot({ name: "Escalated", approval_policy: "full_access" }, parent)).toThrow(
+      "approval_policy must be safe, always or full_auto",
+    );
   });
   test("human-readable status never exposes raw MCP or function names", () => {
     expect(
