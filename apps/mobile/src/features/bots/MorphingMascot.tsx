@@ -1,5 +1,6 @@
 import { useId, useMemo } from "react";
 import { Path } from "react-native-svg";
+import { mascotGlassLayers } from "@canopy/ui/mascot";
 import Animated, {
   useAnimatedProps,
   useAnimatedReaction,
@@ -11,7 +12,7 @@ import { mascotContour, mascotContourPath, mixMascotContours } from "@canopy/ui/
 import { inOut, motion } from "../../ui/motion";
 import type { MascotCues, MascotDrawing } from "./BotAvatar";
 import { AnimatedMascot } from "./AnimatedMascot";
-import { mascotGlassIds } from "./MascotGlass";
+import { mascotGlassIds, mascotGlassLayerProps } from "./MascotGlass";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const faceOriginY = 20;
@@ -69,23 +70,9 @@ export function MorphingMascot({ body, ...props }: MascotCues & MascotDrawing) {
       glassIds={ids}
       bodyPath={
         <>
-          <AnimatedPath
-            fill={`url(#${ids.base})`}
-            fillOpacity={0.93}
-            stroke={props.glass.shadow}
-            strokeOpacity={0.2}
-            strokeWidth={0.9}
-            strokeLinejoin="round"
-            animatedProps={pathProps}
-          />
-          <AnimatedPath fill={`url(#${ids.core})`} animatedProps={pathProps} />
-          <AnimatedPath
-            fill={`url(#${ids.glaze})`}
-            stroke={`url(#${ids.rim})`}
-            strokeWidth={0.9}
-            strokeLinejoin="round"
-            animatedProps={pathProps}
-          />
+          {mascotGlassLayers.map((layer) => (
+            <AnimatedPath key={layer} {...mascotGlassLayerProps(ids, layer)} animatedProps={pathProps} />
+          ))}
         </>
       }
     />

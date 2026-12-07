@@ -281,7 +281,7 @@ export function AnimatedMascot({
       <Part part={parts.morph} fillOpacity={1}>
         <MascotGlassGlow ids={ids} />
         <Part part={parts.body}>
-          {bodyPath ?? <MascotGlassBody d={body.body} ids={ids} glass={glass} />}
+          {bodyPath ?? <MascotGlassBody d={body.body} ids={ids} />}
           <Part part={parts.face} offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
             <Part part={parts.lids}>
               <MascotSclera {...drawing} />

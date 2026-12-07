@@ -78,7 +78,7 @@ export function MascotAvatar({
     <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityLabel={name}>
       <MascotGlassDefs ids={stillIds} glass={glass} />
       <MascotGlassGlow ids={stillIds} />
-      <MascotGlassBody d={body.body} ids={stillIds} glass={glass} />
+      <MascotGlassBody d={body.body} ids={stillIds} />
       <MascotSclera {...drawing} />
       <MascotEyes {...drawing} eyeUrl={`url(#${stillIds.eye})`} />
       <MascotSmile {...drawing} />

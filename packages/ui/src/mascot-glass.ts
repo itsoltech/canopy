@@ -19,6 +19,129 @@ export interface MascotGlassPalette {
 }
 
 const FALLBACK_COLOR = "#f97316";
+const white = "#ffffff";
+
+type GlassStop = readonly [offset: string, color: string, opacity?: number];
+
+interface LinearGlassGradient {
+  name: "base" | "eye";
+  x1: string;
+  y1: string;
+  x2: string;
+  y2: string;
+  stops: readonly GlassStop[];
+}
+
+interface RadialGlassGradient {
+  name: "light" | "shade" | "glow";
+  cx: string;
+  cy: string;
+  r: string;
+  stops: readonly GlassStop[];
+}
+
+interface MascotGlassGradients {
+  linear: LinearGlassGradient[];
+  radial: RadialGlassGradient[];
+}
+
+function mixHex(first: string, second: string, weight: number): string {
+  const [r, g, b] = hexToRgb(second);
+  const targets = [r, g, b];
+
+  const channels = hexToRgb(first).map((value, i) =>
+    Math.round(value * (1 - weight) + targets[i]! * weight)
+      .toString(16)
+      .padStart(2, "0"),
+  );
+
+  return `#${channels.join("")}`;
+}
+
+export function mascotGlassGradients(glass: MascotGlassPalette): MascotGlassGradients {
+  return {
+    linear: [
+      {
+        name: "base",
+        x1: "17%",
+        y1: "10%",
+        x2: "84%",
+        y2: "94%",
+        stops: [
+          ["0%", mixHex(glass.highlight, glass.base, 0.34)],
+          ["48%", glass.base],
+          ["100%", mixHex(glass.base, glass.shadow, 0.78)],
+        ],
+      },
+      {
+        name: "eye",
+        x1: "50%",
+        y1: "0%",
+        x2: "50%",
+        y2: "100%",
+        stops: [
+          ["0%", glass.eyeTop],
+          ["100%", glass.eyeBottom],
+        ],
+      },
+    ],
+    radial: [
+      {
+        name: "light",
+        cx: "32%",
+        cy: "26%",
+        r: "62%",
+        stops: [
+          ["0%", glass.spec, 0.49],
+          ["37%", glass.highlight, 0.25],
+          ["100%", glass.highlight, 0],
+        ],
+      },
+      {
+        name: "shade",
+        cx: "79%",
+        cy: "89%",
+        r: "64%",
+        stops: [
+          ["0%", glass.deepShadow, 0.42],
+          ["55%", glass.shadow, 0.22],
+          ["100%", glass.shadow, 0],
+        ],
+      },
+      {
+        name: "glow",
+        cx: "50%",
+        cy: "50%",
+        r: "50%",
+        stops: [
+          ["0%", glass.glow, 0.24],
+          ["100%", glass.glow, 0],
+        ],
+      },
+    ],
+  };
+}
+
+export const mascotGlassLayers = ["base", "shade", "light"] as const;
+
+export function mascotGlassBevel(glass: MascotGlassPalette) {
+  const highlight = mixHex(glass.spec, white, 0.36);
+
+  return {
+    blur: 0.48,
+    edges: [
+      { name: "shadow", dx: -1.08, dy: -1.24, color: glass.deepShadow, opacity: 0.47 },
+      { name: "highlight", dx: 0.66, dy: 0.9, color: highlight, opacity: 0.48 },
+    ],
+    // A gradient stroke gives native animated SVGs a directional rim without bitmap filters.
+    rim: [
+      ["0%", highlight, 0.45],
+      ["49%", highlight, 0],
+      ["56%", glass.deepShadow, 0],
+      ["100%", glass.deepShadow, 0.52],
+    ] satisfies GlassStop[],
+  };
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
