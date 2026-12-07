@@ -37,21 +37,39 @@ const TYPING_MS = 250;
 /** A window focus reloads a list read at least this long ago (ms). */
 const FOCUS_AFTER_MS = 30_000;
 
-/** One entry per key; the next page's entry replaces an earlier one in place. */
 /** Every feed, so a change of gateway scope clears them all. */
 const feeds = new Set<{ reset(): void }>();
+
+/** The gateway scope the feeds read: unknown until the gateway says, "" while it confirms none (no reads then). */
+let feedScope: string | undefined;
+
+const held = () => feedScope === "";
 
 /** Clears every feed: the gateway or its pairing changed, so its rows, cursors and filters no longer apply. */
 export function resetTrackedFeeds(): void {
   for (const feed of feeds) feed.reset();
 }
 
+/**
+ * Follows the gateway's preferences scope. Losing it clears every feed and holds their reads; any other scope, also
+ * the same one again after none, clears them and reads the first page of each feed in use. The first scope keeps them.
+ */
+export function setTrackedScope(scope: string): void {
+  if (scope === feedScope) return;
+  const first = feedScope === undefined;
+  feedScope = scope;
+
+  if (!first || !scope) resetTrackedFeeds();
+}
+
+/** One entry per key; the next page's entry replaces an earlier one in place. */
+
 const mergeBy = <T>(old: readonly T[], next: readonly T[], key: (value: T) => string) => [
   ...new Map([...old, ...next].map((value) => [key(value), value])).values(),
 ];
 
 /**
- * A list read page by page from the BFF (`/api/pull-requests`, later `/api/issues`). It loads while a component uses it,
+ * A list read page by page from the BFF (`/api/pull-requests`, `/api/issues`). It loads while a component uses it,
  * cancels a read the next one replaces, and starts again from the first page when the BFF reports an expired cursor
  * (HTTP 409). A window focus reloads it while it is used.
  */
@@ -127,7 +145,7 @@ export class TrackedFeed<Row, Source, Filters extends object> {
     } else void this.refresh();
   }
 
-  /** Forgets the rows, the cursor and the filters; a used feed reads its first page again. */
+  /** Forgets the rows, the cursor and the filters; a used feed reads its first page again unless reads are held. */
   reset(): void {
     clearTimeout(this.#timer);
     this.#abort();
@@ -148,6 +166,10 @@ export class TrackedFeed<Row, Source, Filters extends object> {
   /** Reads the first page again. One expired cursor (HTTP 409) is retried once before it shows as an error. */
   async refresh(retry = true): Promise<void> {
     clearTimeout(this.#timer);
+
+    // No gateway scope: the next one reads the list (`setTrackedScope`).
+    if (held()) return this.#abort();
+
     const controller = this.#start();
     this.#stale = false;
     this.refreshing = this.rows.length > 0;
@@ -184,7 +206,7 @@ export class TrackedFeed<Row, Source, Filters extends object> {
 
   /** Reads the next page. An expired cursor starts the list again from the first page. */
   async more(): Promise<void> {
-    if (!this.nextCursor || this.#controller) return;
+    if (!this.nextCursor || this.#controller || held()) return;
     const controller = this.#start();
     const { filters, nextCursor } = this;
     this.loadingMore = true;

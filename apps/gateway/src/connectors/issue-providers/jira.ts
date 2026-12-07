@@ -26,12 +26,12 @@ const row = Schema.decodeUnknownOption(
   }),
 );
 
-function unwrapped(value: JsonValue) {
+export function unwrapped(value: JsonValue) {
   return objectOf(value)["data"] ?? value;
 }
 
 /** Jira v3 descriptions may be Atlassian Document Format. Read visible text and preserve paragraph breaks. */
-function body(value: JsonValue | undefined) {
+export function jiraBody(value: JsonValue | undefined) {
   if (Predicate.isString(value)) return value;
   let text = "";
   let budget = 1000;
@@ -60,7 +60,7 @@ function body(value: JsonValue | undefined) {
   return text;
 }
 
-function sitesOf(value: JsonValue, selectedOrigin: string | undefined) {
+export function jiraSites(value: JsonValue, selectedOrigin?: string, limit = 4) {
   const decoded = unwrapped(value);
   const rows = objectOf(decoded)["resources"] ?? decoded;
 
@@ -81,7 +81,7 @@ function sitesOf(value: JsonValue, selectedOrigin: string | undefined) {
     if (selectedOrigin && url.origin !== selectedOrigin) continue;
     sites.set(id, url);
 
-    if (sites.size === 4) break;
+    if (sites.size === limit) break;
   }
 
   return sites;
@@ -124,7 +124,7 @@ async function searchSite(id: string, url: URL, term: string, limit: number, cal
       match.key,
       match.fields.summary,
       new URL(`/browse/${match.key}`, url),
-      body(match.fields.description),
+      jiraBody(match.fields.description),
       match.fields.status?.name,
     );
   });
@@ -134,7 +134,7 @@ export async function jiraIssues(query: string, url: URL | undefined, limit: num
   const term = url ? /^\/browse\/([^/]+)\/?$/i.exec(url.pathname)?.[1] : query;
 
   if (term === undefined || (url && !projectKey.test(term))) return [];
-  const sites = sitesOf(payload(await call("getAccessibleAtlassianResources", {})), url?.origin);
+  const sites = jiraSites(payload(await call("getAccessibleAtlassianResources", {})), url?.origin);
 
   // Each cloud has its own grants. Keep hits from accessible clouds if another denies the search.
   const settled = await Promise.allSettled(

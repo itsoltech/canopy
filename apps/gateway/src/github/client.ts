@@ -6,6 +6,7 @@ import { GitHubHttpFailure } from "./http.ts";
 import { reconnect, type AccountRow } from "./records.ts";
 import type { BudgetRow, CachePayloadVersion, CacheRow } from "./store-cache.ts";
 import { GitHubMemoryCache } from "./memory-cache.ts";
+import { GitHubSearchBudget } from "./search-budget.ts";
 import { addAbortListener } from "node:events";
 
 class CacheReadTimeout extends ConnectError {
@@ -28,6 +29,14 @@ export async function waitForRead<T>(reading: Promise<T>, signal: AbortSignal): 
   }
 }
 
+type RateResource = "graphql" | "core" | "search";
+
+function rateResource(read: Pick<GitHubRead, "path" | "query">): RateResource {
+  if (read.query) return "graphql";
+
+  return read.path.startsWith("/search/") ? "search" : "core";
+}
+
 export interface GitHubRead {
   key: string;
   path: string;
@@ -40,6 +49,7 @@ export interface GitHubRead {
   /** A bounded batch already fetched this envelope through the same account and budget. */
   prefetched?: { payload: Schema.JsonObject; revision: bigint; source: CachePayloadVersion };
   signal?: AbortSignal;
+  authorize?: () => Promise<void>;
   /**
    * Cache generation the caller already read for this key. A fill committed after it answers the
    * request, so an explicit refresh that arrives after another client's fill ended does not fetch again.
@@ -51,6 +61,7 @@ export interface GitHubRead {
 /** Shared durable read cache and budget. Neither endpoint nor GraphQL text comes from a client. */
 export class GitHubClient {
   readonly memory = new GitHubMemoryCache();
+  readonly #searchBudget = new GitHubSearchBudget();
   #flights = new Map<string, Promise<CacheRow>>();
   #controllers = new Map<string, AbortController>();
   #stopped = false;
@@ -244,7 +255,7 @@ export class GitHubClient {
     }
 
     const { run, http } = this.access;
-    const resource = read.query ? "graphql" : "core";
+    const resource = rateResource(read);
     const lease = Bun.randomUUIDv7();
     const deadline = Date.now() + 30_000;
 
@@ -258,12 +269,20 @@ export class GitHubClient {
     try {
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted();
-        const budget = await run((s) => s.budget(row.github_user_id, resource, http.now()));
+
+        const budget =
+          resource === "search"
+            ? this.#searchBudget.read(row.github_user_id, http.now())
+            : await run((s) => s.budget(row.github_user_id, resource, http.now()));
+
         this.#available(budget, resource, read.background);
 
         try {
-          const result = await this.access.authorized(row.id, (access) =>
-            http.detailed(
+          const result = await this.access.authorized(row.id, async (access) => {
+            await read.authorize?.();
+            signal.throwIfAborted();
+
+            return http.detailed(
               read.path,
               {
                 method: read.query ? "POST" : "GET",
@@ -275,8 +294,8 @@ export class GitHubClient {
                 ...(read.query && { body: JSON.stringify({ query: read.query, variables: read.variables }) }),
               },
               [access.token, ...(access.secrets ?? [])],
-            ),
-          );
+            );
+          });
 
           await this.#account(
             row,
@@ -310,20 +329,22 @@ export class GitHubClient {
       await run((s) => s.apiRelease(lease));
     }
   }
-  #available(budget: BudgetRow, resource: string, background = false) {
+  #available(budget: BudgetRow, resource: RateResource, background = false) {
     const now = this.access.http.now();
     const retry = Number(new Date(budget.retry_at));
 
     const exhausted =
-      budget.remaining < budget.limit_count * (background ? 0.2 : 0.05) ||
-      budget.used >= (resource === "graphql" ? 1500 : 1000);
+      resource === "search"
+        ? this.#searchBudget.exhausted(budget, background)
+        : budget.remaining < budget.limit_count * (background ? 0.2 : 0.05) ||
+          budget.used >= (resource === "graphql" ? 1500 : 1000);
 
     if (retry > now || exhausted)
       throw new GitHubHttpFailure(429, Math.max(retry, exhausted ? Number(new Date(budget.reset_at)) : 0));
   }
   async #account(
     row: AccountRow,
-    resource: string,
+    resource: RateResource,
     headers: Headers,
     value: Schema.JsonObject | null,
     budget: BudgetRow,
@@ -339,7 +360,14 @@ export class GitHubClient {
     )(value);
 
     const rate = Option.getOrUndefined(graph)?.data.rateLimit;
-    const number = (name: string) => (headers.has(name) ? Number(headers.get(name)) : undefined);
+
+    const number = (name: string) => {
+      const header = headers.get(name);
+      const value = Number(header);
+
+      return header && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    };
+
     const now = this.access.http.now();
 
     const retry = failure?.retryAt
@@ -353,24 +381,20 @@ export class GitHubClient {
       ]),
     );
 
-    await this.access.run((s) =>
-      s.budgetRecord(
-        row.github_user_id,
-        resource,
-        {
-          cost: rate?.cost ?? (notModified ? 0 : 1),
-          remaining: rate?.remaining ?? number("x-ratelimit-remaining"),
-          limit: number("x-ratelimit-limit"),
-          reset: rate
-            ? Date.parse(rate.resetAt)
-            : number("x-ratelimit-reset")
-              ? Number(headers.get("x-ratelimit-reset")) * 1000
-              : undefined,
-          retry,
-          failed: !!failure?.retryAt,
-        },
-        now,
-      ),
-    );
+    const update = {
+      cost: rate?.cost ?? (notModified ? 0 : 1),
+      remaining: rate?.remaining ?? number("x-ratelimit-remaining"),
+      limit: number("x-ratelimit-limit"),
+      reset: rate
+        ? Date.parse(rate.resetAt)
+        : number("x-ratelimit-reset")
+          ? Number(headers.get("x-ratelimit-reset")) * 1000
+          : undefined,
+      retry,
+      failed: !!failure?.retryAt,
+    };
+
+    if (resource === "search") this.#searchBudget.record(row.github_user_id, budget, update, now);
+    else await this.access.run((s) => s.budgetRecord(row.github_user_id, resource, update, now));
   }
 }

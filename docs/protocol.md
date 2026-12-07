@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-07). Usługi UI `ConnectorService` i
+`GatewayService` udostępniają równoważne `ListIssues`. Odczyt działa w gatewayu.
+[Kontrakt Issues](#lista-zgłoszeń-w-api-ui)
+
 Status (2026-12-06, kod źródłowy). Gateway przeplata oczekujące polecenia z seriami potwierdzeń `EventAck`. Jego kolejka wejściowa mieści całe okno zdarzeń workera. Gateway może dzięki temu odebrać odpowiedź na polecenie, gdy historia innych wątków wciąż czeka na zapis. [Kontrola przepływu](#kontrola-przepływu)
 
 Status (2026-12-06, kod źródłowy). Gateway wymaga `bot_rooms_v2` do obsługi wspólnych rozmów botów niezależnych od projektu. Dodatkowa flaga `bot_room_members_v1` pozwala gatewayowi udostępnić narzędzie `add_group_members` w zleceniu skierowanym przez właściciela do bota. Worker zgłasza także `bot_project_rooms_v1` dla starszych gatewayów oraz `finish_check_v1` dla oceny i obsługiwanych sprawdzeń checkoutu. Gateway wiąże komendę z odbiorcą podczas dostawy. [Pokoje](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
@@ -1850,3 +1854,16 @@ Wymuszone znaczniki patcha i `diff.suppressBlankEmpty=false` utrzymują prawidł
 numery linii niezależnie od lokalnych ustawień wyświetlania Git. Przekroczenie limitu daje `TOO_LARGE`
 z `complete=false`, bez niejawnie przyciętej listy lub częściowego patcha.
 Pozostałe jawne wyniki to `NOT_REPOSITORY`, `SNAPSHOT_EXPIRED`, `BUSY` i `CHANGED`.
+
+## Lista zgłoszeń w API UI
+
+`ConnectorService.ListIssues` i `GatewayService.ListIssues` mają wspólny
+addytywny kontrakt w [connectors.proto](../proto/canopy/ui/v1/connectors.proto).
+`ConnectorType.capabilities` (9) opisuje obsługiwane funkcje dostawcy.
+`IssueWorkspaceMatch` zawiera `ModuleWorkspace`, a `IssueSourceStatus` zawiera
+`ModuleSourceState` ze [wspólnego kontraktu](../proto/canopy/ui/v1/module_lists.proto).
+Kursor i migawka obowiązują dla jednej kombinacji właściciela, połączenia i
+filtrów przez pięć minut. Wznowienie sprawdza aktualny dostęp do witryn Jira
+oraz tożsamość repozytoriów zwracanych przez natywne źródła GitHub.
+Wygaśnięcie lub zmiana zwraca `FailedPrecondition`.
+[Lista Issues](ui-api.md#lista-issues)

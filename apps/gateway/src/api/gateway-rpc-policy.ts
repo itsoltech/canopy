@@ -1,22 +1,16 @@
 import { ui } from "@canopy/contracts";
 
-type GatewayMethodName = keyof typeof ui.GatewayService.method;
-
-type RpcPolicy = {
-  routing: "localOnly" | "serveHere" | "forwardHome" | "workerSetting" | "customLocal" | "customHome";
-  feedNudge: "none" | "delta" | "full";
-} & ({ auth: "localServiceOnly"; acceptLinked: false } | { auth: "ownerUi"; acceptLinked: boolean });
-
-// localOnly rejects qualified IDs; serveHere passes them to the local handler (drafts, mirror heads, plugin activity).
-const localOnly = { routing: "localOnly", feedNudge: "none", auth: "ownerUi", acceptLinked: false } as const;
-const serveHere = { ...localOnly, routing: "serveHere" } as const;
-const forwardHome = { ...localOnly, routing: "forwardHome", acceptLinked: true } as const;
-const workerSetting = { ...forwardHome, routing: "workerSetting" } as const;
-
-// Custom handlers in routed.ts can call their underlying local or forwarded implementation.
-const customHome = { ...forwardHome, routing: "customHome" } as const;
-const customLocal = { ...localOnly, routing: "customLocal" } as const;
-const localServiceOnly = { ...localOnly, auth: "localServiceOnly" } as const;
+import {
+  localOnly,
+  policyByMethod,
+  serveHere,
+  forwardHome,
+  workerSetting,
+  customHome,
+  customLocal,
+  localServiceOnly,
+  type RpcPolicy,
+} from "./gateway-rpc-policy-values.ts";
 
 /**
  * In gateway.proto order. actor-policy.ts enforces `localServiceOnly`; handlers enforce request-, device- and
@@ -377,6 +371,7 @@ export const GATEWAY_RPC_POLICY = {
   listMentionCatalog: forwardHome,
   searchFiles: forwardHome,
   searchIssues: forwardHome,
+  listIssues: forwardHome,
   getNewThreadSuggestion: localOnly,
   searchThreads: localOnly,
   markThreadSeen: forwardHome,
@@ -401,15 +396,12 @@ export const GATEWAY_RPC_POLICY = {
   undoImportRun: localOnly,
   continueImportedThread: localOnly,
   listImportLibrary: localOnly,
-} satisfies Record<GatewayMethodName, RpcPolicy>;
+} satisfies Record<keyof typeof ui.GatewayService.method, RpcPolicy>;
 
 export type CustomRoutedMethod = {
-  [K in GatewayMethodName]: (typeof GATEWAY_RPC_POLICY)[K]["routing"] extends "customHome" | "customLocal" ? K : never;
-}[GatewayMethodName];
+  [K in keyof typeof GATEWAY_RPC_POLICY]: (typeof GATEWAY_RPC_POLICY)[K]["routing"] extends "customHome" | "customLocal"
+    ? K
+    : never;
+}[keyof typeof GATEWAY_RPC_POLICY];
 
-export const gatewayRpcMethods = new Map(
-  ui.GatewayService.methods.map((method) => {
-    // SAFETY: localName is the generated method key for this descriptor; the table covers every key.
-    return [method, GATEWAY_RPC_POLICY[method.localName as GatewayMethodName]] as const;
-  }),
-);
+export const gatewayRpcMethods = policyByMethod(GATEWAY_RPC_POLICY);

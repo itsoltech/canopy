@@ -13,6 +13,20 @@ export async function refreshRepositoryAccounts(accounts: GitHubAccounts) {
   };
 }
 
+interface RepositoryAccountOrder {
+  id: string;
+  login: string;
+  account_type: string;
+}
+
+export function compareRepositoryAccounts(a: RepositoryAccountOrder, b: RepositoryAccountOrder) {
+  return (
+    Number(b.account_type === "User") - Number(a.account_type === "User") ||
+    a.login.toLowerCase().localeCompare(b.login.toLowerCase()) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 /** The indexed intersection belongs to this owner. Remembered choices win while access remains valid. */
 export async function resolveRepository(
   accounts: GitHubAccounts,
@@ -39,12 +53,7 @@ export async function resolveRepository(
 
   const candidates = (await run((s) => s.repositoryAccess(owner, name)))
     .filter((row) => verified.has(row.id))
-    .sort(
-      (a, b) =>
-        Number(b.account_type === "User") - Number(a.account_type === "User") ||
-        a.login.toLowerCase().localeCompare(b.login.toLowerCase()) ||
-        a.id.localeCompare(b.id),
-    );
+    .sort(compareRepositoryAccounts);
 
   if (!candidates.length && failure?.status === "rejected") throw failure.reason;
 

@@ -15,6 +15,7 @@ export class ModuleListSession {
     string,
     {
       binding: string;
+      key: string;
       expires: number;
       positions: readonly ModuleHomePosition[];
     }
@@ -43,8 +44,21 @@ export class ModuleListSession {
 
   store(binding: string, positions: readonly ModuleHomePosition[]) {
     this.#lifetime.signal.throwIfAborted();
+    const now = this.now();
+    const key = JSON.stringify(positions);
+
+    for (const [cursor, next] of this.#positions) {
+      if (next.expires <= now) this.#positions.delete(cursor);
+      else if (next.binding === binding && next.key === key) {
+        this.#positions.delete(cursor);
+        this.#positions.set(cursor, next);
+
+        return cursor;
+      }
+    }
+
     const cursor = randomBytes(16).toString("base64url");
-    this.#positions.set(cursor, { binding, positions, expires: this.now() + 300_000 });
+    this.#positions.set(cursor, { binding, key, positions, expires: now + 300_000 });
 
     while (this.#positions.size > 64) this.#positions.delete(this.#positions.keys().next().value!);
 

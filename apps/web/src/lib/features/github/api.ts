@@ -1,9 +1,10 @@
 import { github } from "@canopy/contracts";
 import { toJson, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { requestJson, type JsonBody } from "#lib/shared/http.ts";
-import { objectOf, objectsOf, str, type JsonObject } from "#lib/shared/json.ts";
+import { objectOf, objectsOf, str } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
-import type { HomeState, TrackedHome, TrackedPage } from "#lib/features/tracked/tracked-feed.svelte.ts";
+import { trackedHome } from "#lib/features/tracked/homes.ts";
+import type { TrackedPage } from "#lib/features/tracked/tracked-feed.svelte.ts";
 import type { MutationApi } from "@canopy/domain/github-mutations";
 import { importPullRequestDraft } from "@canopy/domain/github-lifecycle";
 
@@ -186,15 +187,6 @@ export interface PullRequestQuery {
   projectId: string;
 }
 
-const homeStates: readonly HomeState[] = ["ready", "offline", "unsupported", "unavailable"];
-
-function home(value: JsonObject): TrackedHome[] {
-  const state = homeStates.find((candidate) => candidate === value["state"]);
-  const detail = str(value["detail"]);
-
-  return state ? [{ homeId: str(value["homeId"]), label: str(value["label"]), state, ...(detail && { detail }) }] : [];
-}
-
 /** One page of the pull requests of the owner's projects, merged across linked computers. */
 export async function projectPullRequests(
   filters: PullRequestQuery,
@@ -220,7 +212,7 @@ export async function projectPullRequests(
       ...decode(github.ProjectPullRequestSourceSchema, source),
       homeId: str(source["homeId"]),
     })),
-    homes: objectsOf(body["homes"]).flatMap(home),
+    homes: objectsOf(body["homes"]).flatMap(trackedHome),
     nextCursor: str(body["nextCursor"]),
   };
 }

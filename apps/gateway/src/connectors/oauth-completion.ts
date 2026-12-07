@@ -1,3 +1,4 @@
+import { connectorType } from "./catalog.ts";
 import type { connectors } from "@canopy/contracts";
 import { isOAuthState, parsePastedCode } from "@canopy/domain/oauth-return";
 import { Effect } from "effect";
@@ -99,7 +100,8 @@ export async function completeOAuth(
             },
           });
           delete session.value.verifier;
-          yield* s.updateCredentials(row, session.value, "connected");
+          const listsIssues = connectorType(row.connector_type)?.capabilities.includes("issues.list");
+          yield* s.updateCredentials(row, session.value, "connected", listsIssues);
         }
 
         yield* s.completeState(user, request.state, request.browserBinding);

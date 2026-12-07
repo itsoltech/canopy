@@ -1,15 +1,30 @@
 import { expect, test } from "bun:test";
 import { Code } from "@connectrpc/connect";
-import { MODULE_LIST_HOME, PROJECT_PR_LIST_CAPABILITY, qualifyId } from "@canopy/domain/computers";
+import {
+  MODULE_LIST_HOME,
+  OWNER_ISSUE_LIST_CAPABILITY,
+  PROJECT_PR_LIST_CAPABILITY,
+  qualifyId,
+} from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startComputerLinks } from "../../apps/gateway/src/core/computer-links.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { listProjectPullRequests } from "../../apps/web/src/lib/server/github-project-prs.ts";
+import { listIssues } from "../../apps/web/src/lib/server/issue-list.ts";
 import { ModuleListSession } from "../../apps/web/src/lib/server/module-list-session.ts";
 import { eventually } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import {
+  connectIssueMcp,
+  issueMcp,
+  issueProject,
+  linearMcp,
+  linearRow,
+  linearTool,
+  type IssueFixture,
+} from "./support/owner-issues.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import {
   connectProjectPrMcp,
@@ -403,3 +418,183 @@ test("shared project filters resolve the canonical ID at its home even when the 
     await Promise.allSettled([a.close(), b.close()]);
   }
 }, 60_000);
+
+async function configureIssueHome(desktop: Desktop, connector: IssueFixture, suffix: string) {
+  const { gateway } = desktop;
+  const placement = await prWorkspace(gateway, `/repo/issues-${suffix}`);
+  const initial = await connectIssueMcp(gateway, connector);
+
+  const account = (
+    await gateway.api.setConnectorAccess({
+      accountId: initial.id,
+      expectedRevision: initial.revision,
+      projectIds: [placement.projectId],
+    })
+  ).account!;
+
+  await gateway.api.updateProjectSettings({
+    projectId: placement.projectId,
+    threadSuggestions: { linearAccountId: initial.id, linearProjectId: issueProject },
+  });
+
+  return { ...placement, account };
+}
+
+test("Issues merge tied rows in both directions and fence remote source and project selectors", async () => {
+  const a = await desktop([]);
+  const b = await desktop([]);
+  const sessionA = new ModuleListSession();
+  const sessionB = new ModuleListSession();
+  const fakeA = linearMcp([linearRow(1), linearRow(3), linearRow(5)]);
+  const fakeB = linearMcp([linearRow(2), linearRow(4), linearRow(6)]);
+  const signal = new AbortController().signal;
+
+  const page = (from: Desktop, session: ModuleListSession, cursor = "", projectId = "", sourceId = "") =>
+    listIssues(
+      session,
+      from.gateway.api,
+      from.gateway.api,
+      { projectId, sourceId, cursor, state: "all", assignee: "all", query: "", limit: 2 },
+      signal,
+    );
+
+  try {
+    const local = await configureIssueHome(a, fakeA, "a");
+    const remote = await configureIssueHome(b, fakeB, "b");
+    await pair(a, b, true);
+    expect(await eventually(async () => b.links.reachable().includes(a.nodeId), Boolean, 15_000)).toBe(true);
+    expect(a.links.capabilities(b.nodeId)).toContain(OWNER_ISSUE_LIST_CAPABILITY);
+    const canonical = [local.projectId, remote.projectId].sort()[0]!;
+    expect(
+      await eventually(
+        async () => {
+          const maps = await Promise.all(
+            [a, b].map(({ links, gateway }) =>
+              links.store.query(
+                "SELECT local_id FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2 AND unsupported=''",
+                [gateway.userId, canonical],
+              ),
+            ),
+          );
+
+          return maps.every((rows) => rows.length === 1);
+        },
+        Boolean,
+        15_000,
+      ),
+    ).toBe(true);
+
+    for (const [from, to, session, project, localRows, remoteRows] of [
+      [a, b, sessionA, local.projectId, [1, 3, 5], [2, 4, 6]],
+      [b, a, sessionB, remote.projectId, [2, 4, 6], [1, 3, 5]],
+    ] as const) {
+      const first = await page(from, session, "", project);
+      const second = await page(from, session, first.nextCursor, project);
+      const repeated = await page(from, session, first.nextCursor, project);
+      expect(repeated).toEqual(second);
+      const third = await page(from, session, second.nextCursor, project);
+      expect(third.nextCursor).toBe("");
+      expect([first, second, third].flatMap((response) => response.items.map((row) => [row.key, row.homeId]))).toEqual([
+        ...localRows.map((key) => [`LIN-${key}`, ""]),
+        ...remoteRows.map((key) => [`LIN-${key}`, to.homeId]),
+      ]);
+      expect(third.items.flatMap((row) => row.workspaces.map((match) => match.workspace?.projectId))).toEqual([
+        project,
+        project,
+      ]);
+    }
+
+    const projectId = qualifyId(remote.projectId, b.nodeId);
+    const sourceId = qualifyId(remote.account.id, b.nodeId);
+    const before = fakeA.calls.length;
+    expect((await page(a, sessionA, "", projectId, sourceId)).items.map((row) => row.key)).toEqual(["LIN-2", "LIN-4"]);
+    const remoteCalls = fakeB.calls.length;
+    expect((await page(a, sessionA, "", "", qualifyId(crypto.randomUUID(), b.nodeId))).sources).toEqual([]);
+    expect(fakeA.calls).toHaveLength(before);
+    expect(fakeB.calls).toHaveLength(remoteCalls);
+    expect(await prErrorCode(page(a, sessionA, "", qualifyId(crypto.randomUUID(), b.nodeId)))).toBe(Code.NotFound);
+    expect(
+      await prErrorCode(a.gateway.api.listIssues({ homeId: qualifyId(crypto.randomUUID(), b.nodeId), sourceId })),
+    ).toBe(Code.InvalidArgument);
+    expect(await prErrorCode(a.gateway.api.listIssues({ homeId: b.homeId, sourceId: remote.account.id }))).toBe(
+      Code.InvalidArgument,
+    );
+
+    const revoked = await page(a, sessionA, "", local.projectId);
+    const remoteAccount = (await b.gateway.api.listConnectors({})).accounts.find((row) => row.id === remote.account.id);
+    await b.gateway.api.setConnectorAccess({
+      accountId: remote.account.id,
+      expectedRevision: remoteAccount!.revision,
+      allProjects: false,
+    });
+    expect(await prErrorCode(page(a, sessionA, revoked.nextCursor, local.projectId))).toBe(Code.FailedPrecondition);
+
+    const beforeOffline = await page(a, sessionA);
+    await b.gateway.api.updateNetworkAccess({ action: "set_enabled", enabled: false });
+    await b.links.close();
+    expect(
+      await eventually(
+        async () =>
+          (await a.gateway.api.getComputers({})).peers.find((peer) => peer.nodeId === b.nodeId)?.status !== "connected",
+        Boolean,
+        15_000,
+      ),
+    ).toBe(true);
+    expect(await prErrorCode(page(a, sessionA, beforeOffline.nextCursor))).toBe(Code.FailedPrecondition);
+  } finally {
+    sessionA.close();
+    sessionB.close();
+    await Promise.allSettled([a.close(), b.close(), fakeA.close(), fakeB.close()]);
+  }
+}, 60_000);
+
+test("a slow Issues source leaves the linked home ready with a partial result", async () => {
+  const client = await desktop([]);
+  const home = await desktop([]);
+  const session = new ModuleListSession();
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+
+  const provider = issueMcp(
+    () => [linearTool],
+    () => ({ issues: [], hasNextPage: false }),
+    async () => {
+      entered.resolve();
+      await release.promise;
+
+      return undefined;
+    },
+  );
+
+  try {
+    await connectIssueMcp(home.gateway, provider);
+    await pair(client, home);
+    const api = client.gateway.api;
+
+    const pending = listIssues(
+      session,
+      api,
+      api,
+      {
+        projectId: "",
+        sourceId: "",
+        state: "all",
+        assignee: "all",
+        query: "",
+        limit: 30,
+        cursor: "",
+      },
+      new AbortController().signal,
+    );
+
+    await Promise.race([entered.promise, pending]);
+    const page = await pending;
+
+    expect(page.homes.find(({ homeId }) => homeId === home.homeId)?.state).toBe("ready");
+    expect(page.sources.find(({ homeId }) => homeId === home.homeId)?.status?.state).toBe("partial");
+  } finally {
+    release.resolve();
+    session.close();
+    await Promise.allSettled([client.close(), home.close(), provider.close()]);
+  }
+}, 25_000);

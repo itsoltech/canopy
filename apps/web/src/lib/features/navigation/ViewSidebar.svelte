@@ -2,6 +2,7 @@
   import "./sidebar-rows.css";
   import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
   import BotsSidebar from "#lib/features/bots/components/BotsSidebar.svelte";
+  import IssuesSidebar from "#lib/features/connectors/IssuesSidebar.svelte";
   import PullRequestsSidebar from "#lib/features/github/PullRequestsSidebar.svelte";
   import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
   import ProjectsSidebar from "#lib/features/projects/ProjectsSidebar.svelte";
@@ -29,6 +30,7 @@
   const content = $derived(
     settings.loaded &&
       (view === "projects" ||
+        view === "issues" ||
         view === "pull-requests" ||
         ((view === "threads" || view === "bots") && settings.moduleEnabled(view))),
   );
@@ -48,6 +50,8 @@
     <BotsSidebar {header} />
   {:else if content && view === "projects"}
     <ProjectsSidebar {header} />
+  {:else if content && view === "issues"}
+    <IssuesSidebar {header} />
   {:else if content && view === "pull-requests"}
     <PullRequestsSidebar {header} />
   {:else}

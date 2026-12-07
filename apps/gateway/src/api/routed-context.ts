@@ -93,6 +93,7 @@ export const READS = new Set([
   "ListMentionCatalog",
   "SearchFiles",
   "SearchIssues",
+  "ListIssues",
   "ListGitRefs",
   "ListThreadBranches",
   "GetThreadGitStatus",

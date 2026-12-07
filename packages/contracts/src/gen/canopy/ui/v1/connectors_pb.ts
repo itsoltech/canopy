@@ -6,6 +6,8 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { ModuleSourceState, ModuleWorkspace } from "./module_lists_pb.ts";
+import { file_canopy_ui_v1_module_lists } from "./module_lists_pb.ts";
 import type { ConnectorTool } from "../../worker/v1/worker_link_pb.ts";
 import { file_canopy_worker_v1_worker_link } from "../../worker/v1/worker_link_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/connectors.proto.
  */
 export const file_canopy_ui_v1_connectors: GenFile = /*@__PURE__*/
-  fileDesc("Ch1jYW5vcHkvdWkvdjEvY29ubmVjdG9ycy5wcm90bxIMY2Fub3B5LnVpLnYxIssBCg1Db25uZWN0b3JUeXBlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDdXJsGAMgASgJEhIKCmF1dGhfa2luZHMYBCADKAkSFAoMcmVxdWlyZW1lbnRzGAUgASgJEhUKDW9hdXRoX2FwcF9zZXQYBiABKAgSGQoRZG9jdW1lbnRhdGlvbl91cmwYByABKAkSNwoMYXV0aF9tZXRob2RzGAggAygLMiEuY2Fub3B5LnVpLnYxLkNvbm5lY3RvckF1dGhNZXRob2Qi+AIKE0Nvbm5lY3RvckF1dGhNZXRob2QSEQoJYXV0aF9raW5kGAEgASgJEg0KBWxhYmVsGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEg0KBXN0ZXBzGAQgAygJEhEKCXNldHVwX3VybBgFIAEoCRITCgtzZXR1cF9sYWJlbBgGIAEoCRITCgt0b2tlbl9sYWJlbBgHIAEoCRIZChF0b2tlbl9kZXNjcmlwdGlvbhgIIAEoCRIWCg50b2tlbl9yZXF1aXJlZBgJIAEoCBIaChJvYXV0aF9hcHBfcmVxdWlyZWQYCiABKAgSGQoRc2NvcGVfZGVzY3JpcHRpb24YCyABKAkSGQoRc2NvcGVfcGxhY2Vob2xkZXIYDCABKAkSFQoNZGVmYXVsdF9zY29wZRgNIAEoCRIUCgxhcHBfbWFuaWZlc3QYDiABKAkSFgoOYXBwX2NyZWF0ZV91cmwYDyABKAkSFAoMcmVkaXJlY3RfdXJsGBAgASgJIt4DChBDb25uZWN0b3JBY2NvdW50EgoKAmlkGAEgASgJEhYKDmNvbm5lY3Rvcl90eXBlGAIgASgJEgwKBG5hbWUYAyABKAkSEQoJbmFtZXNwYWNlGAQgASgJEgsKA3VybBgFIAEoCRIRCgl0cmFuc3BvcnQYBiABKAkSEQoJYXV0aF9raW5kGAcgASgJEg4KBnN0YXR1cxgIIAEoCRIXCgthbGxfd29ya2VycxgJIAEoCEICGAESFgoKd29ya2VyX2lkcxgKIAMoCUICGAESEAoIYWxsX2JvdHMYCyABKAgSDwoHYm90X2lkcxgMIAMoCRIQCghyZXZpc2lvbhgNIAEoBBIwCgxsYXN0X3VzZWRfYXQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDGhlYWRlcl9uYW1lcxgPIAMoCRIrCgVlcnJvchgQIAEoCzIcLmNhbm9weS51aS52MS5Db25uZWN0b3JFcnJvchIZCgxhbGxfcHJvamVjdHMYESABKAhIAIgBARITCgtwcm9qZWN0X2lkcxgSIAMoCRIXCgpub19wcm9qZWN0GBMgASgISAGIAQFCDwoNX2FsbF9wcm9qZWN0c0INCgtfbm9fcHJvamVjdCI/Cg5Db25uZWN0b3JFcnJvchIMCgRraW5kGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSDgoGZGV0YWlsGAMgASgJIjoKFUxpc3RDb25uZWN0b3JzUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSDgoGYm90X2lkGAIgASgJInYKFkxpc3RDb25uZWN0b3JzUmVzcG9uc2USKgoFdHlwZXMYASADKAsyGy5jYW5vcHkudWkudjEuQ29ubmVjdG9yVHlwZRIwCghhY2NvdW50cxgCIAMoCzIeLmNhbm9weS51aS52MS5Db25uZWN0b3JBY2NvdW50IsICChtTYXZlQ29ubmVjdG9yQWNjb3VudFJlcXVlc3QSCgoCaWQYASABKAkSFgoOY29ubmVjdG9yX3R5cGUYAiABKAkSDAoEbmFtZRgDIAEoCRILCgN1cmwYBCABKAkSEQoJdHJhbnNwb3J0GAUgASgJEhEKCWF1dGhfa2luZBgGIAEoCRINCgV0b2tlbhgHIAEoCRJHCgdoZWFkZXJzGAggAygLMjYuY2Fub3B5LnVpLnYxLlNhdmVDb25uZWN0b3JBY2NvdW50UmVxdWVzdC5IZWFkZXJzRW50cnkSGwoTcmVwbGFjZV9jcmVkZW50aWFscxgJIAEoCBIZChFleHBlY3RlZF9yZXZpc2lvbhgKIAEoBBouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJLChhDb25uZWN0b3JBY2NvdW50UmVzcG9uc2USLwoHYWNjb3VudBgBIAEoCzIeLmNhbm9weS51aS52MS5Db25uZWN0b3JBY2NvdW50IocCChlTZXRDb25uZWN0b3JBY2Nlc3NSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkSFwoLYWxsX3dvcmtlcnMYAiABKAhCAhgBEhYKCndvcmtlcl9pZHMYAyADKAlCAhgBEhAKCGFsbF9ib3RzGAQgASgIEg8KB2JvdF9pZHMYBSADKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YBiABKAQSGQoMYWxsX3Byb2plY3RzGAcgASgISACIAQESEwoLcHJvamVjdF9pZHMYCCADKAkSFwoKbm9fcHJvamVjdBgJIAEoCEgBiAEBQg8KDV9hbGxfcHJvamVjdHNCDQoLX25vX3Byb2plY3QiLQoXQ29ubmVjdG9yQWNjb3VudFJlcXVlc3QSEgoKYWNjb3VudF9pZBgBIAEoCSIgCh5EZWxldGVDb25uZWN0b3JBY2NvdW50UmVzcG9uc2UieAoVVGVzdENvbm5lY3RvclJlc3BvbnNlEi4KBXRvb2xzGAEgAygLMh8uY2Fub3B5Lndvcmtlci52MS5Db25uZWN0b3JUb29sEi8KB2FjY291bnQYAiABKAsyHi5jYW5vcHkudWkudjEuQ29ubmVjdG9yQWNjb3VudCJwChxTYXZlQ29ubmVjdG9yT0F1dGhBcHBSZXF1ZXN0EhYKDmNvbm5lY3Rvcl90eXBlGAEgASgJEhEKCWNsaWVudF9pZBgCIAEoCRIVCg1jbGllbnRfc2VjcmV0GAMgASgJEg4KBmlzc3VlchgEIAEoCSIfCh1TYXZlQ29ubmVjdG9yT0F1dGhBcHBSZXNwb25zZSKYAQoaQmVnaW5Db25uZWN0b3JPQXV0aFJlcXVlc3QSEgoKYWNjb3VudF9pZBgBIAEoCRIUCgxyZWRpcmVjdF91cmkYAiABKAkSFwoPYnJvd3Nlcl9iaW5kaW5nGAMgASgJEg0KBXNjb3BlGAQgASgJEg8KB2Rlc2t0b3AYBSABKAgSFwoPc2xhY2tfbWVzc2FnaW5nGAYgASgIIjgKG0JlZ2luQ29ubmVjdG9yT0F1dGhSZXNwb25zZRIZChFhdXRob3JpemF0aW9uX3VybBgBIAEoCSKJAQodQ29tcGxldGVDb25uZWN0b3JPQXV0aFJlcXVlc3QSDQoFc3RhdGUYASABKAkSDAoEY29kZRgCIAEoCRIXCg9icm93c2VyX2JpbmRpbmcYAyABKAkSDQoFZXJyb3IYBCABKAkSDgoGaXNzdWVyGAUgASgJEhMKC3Bhc3RlZF9jb2RlGAYgASgJIsMBCh5Db21wbGV0ZUNvbm5lY3Rvck9BdXRoUmVzcG9uc2USLwoHYWNjb3VudBgBIAEoCzIeLmNhbm9weS51aS52MS5Db25uZWN0b3JBY2NvdW50Eg0KBWVycm9yGAIgASgJEi0KB2ZhaWx1cmUYAyABKAsyHC5jYW5vcHkudWkudjEuQ29ubmVjdG9yRXJyb3ISGQoRYWxyZWFkeV9jb25uZWN0ZWQYBCABKAgSFwoPc2xhY2tfbWVzc2FnaW5nGAUgASgIYgZwcm90bzM", [file_google_protobuf_timestamp, file_canopy_worker_v1_worker_link]);
+  fileDesc("Ch1jYW5vcHkvdWkvdjEvY29ubmVjdG9ycy5wcm90bxIMY2Fub3B5LnVpLnYxIuEBCg1Db25uZWN0b3JUeXBlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDdXJsGAMgASgJEhIKCmF1dGhfa2luZHMYBCADKAkSFAoMcmVxdWlyZW1lbnRzGAUgASgJEhUKDW9hdXRoX2FwcF9zZXQYBiABKAgSGQoRZG9jdW1lbnRhdGlvbl91cmwYByABKAkSNwoMYXV0aF9tZXRob2RzGAggAygLMiEuY2Fub3B5LnVpLnYxLkNvbm5lY3RvckF1dGhNZXRob2QSFAoMY2FwYWJpbGl0aWVzGAkgAygJIvgCChNDb25uZWN0b3JBdXRoTWV0aG9kEhEKCWF1dGhfa2luZBgBIAEoCRINCgVsYWJlbBgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRINCgVzdGVwcxgEIAMoCRIRCglzZXR1cF91cmwYBSABKAkSEwoLc2V0dXBfbGFiZWwYBiABKAkSEwoLdG9rZW5fbGFiZWwYByABKAkSGQoRdG9rZW5fZGVzY3JpcHRpb24YCCABKAkSFgoOdG9rZW5fcmVxdWlyZWQYCSABKAgSGgoSb2F1dGhfYXBwX3JlcXVpcmVkGAogASgIEhkKEXNjb3BlX2Rlc2NyaXB0aW9uGAsgASgJEhkKEXNjb3BlX3BsYWNlaG9sZGVyGAwgASgJEhUKDWRlZmF1bHRfc2NvcGUYDSABKAkSFAoMYXBwX21hbmlmZXN0GA4gASgJEhYKDmFwcF9jcmVhdGVfdXJsGA8gASgJEhQKDHJlZGlyZWN0X3VybBgQIAEoCSLeAwoQQ29ubmVjdG9yQWNjb3VudBIKCgJpZBgBIAEoCRIWCg5jb25uZWN0b3JfdHlwZRgCIAEoCRIMCgRuYW1lGAMgASgJEhEKCW5hbWVzcGFjZRgEIAEoCRILCgN1cmwYBSABKAkSEQoJdHJhbnNwb3J0GAYgASgJEhEKCWF1dGhfa2luZBgHIAEoCRIOCgZzdGF0dXMYCCABKAkSFwoLYWxsX3dvcmtlcnMYCSABKAhCAhgBEhYKCndvcmtlcl9pZHMYCiADKAlCAhgBEhAKCGFsbF9ib3RzGAsgASgIEg8KB2JvdF9pZHMYDCADKAkSEAoIcmV2aXNpb24YDSABKAQSMAoMbGFzdF91c2VkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxoZWFkZXJfbmFtZXMYDyADKAkSKwoFZXJyb3IYECABKAsyHC5jYW5vcHkudWkudjEuQ29ubmVjdG9yRXJyb3ISGQoMYWxsX3Byb2plY3RzGBEgASgISACIAQESEwoLcHJvamVjdF9pZHMYEiADKAkSFwoKbm9fcHJvamVjdBgTIAEoCEgBiAEBQg8KDV9hbGxfcHJvamVjdHNCDQoLX25vX3Byb2plY3QiPwoOQ29ubmVjdG9yRXJyb3ISDAoEa2luZBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEg4KBmRldGFpbBgDIAEoCSI6ChVMaXN0Q29ubmVjdG9yc1JlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg4KBmJvdF9pZBgCIAEoCSJ2ChZMaXN0Q29ubmVjdG9yc1Jlc3BvbnNlEioKBXR5cGVzGAEgAygLMhsuY2Fub3B5LnVpLnYxLkNvbm5lY3RvclR5cGUSMAoIYWNjb3VudHMYAiADKAsyHi5jYW5vcHkudWkudjEuQ29ubmVjdG9yQWNjb3VudCLCAgobU2F2ZUNvbm5lY3RvckFjY291bnRSZXF1ZXN0EgoKAmlkGAEgASgJEhYKDmNvbm5lY3Rvcl90eXBlGAIgASgJEgwKBG5hbWUYAyABKAkSCwoDdXJsGAQgASgJEhEKCXRyYW5zcG9ydBgFIAEoCRIRCglhdXRoX2tpbmQYBiABKAkSDQoFdG9rZW4YByABKAkSRwoHaGVhZGVycxgIIAMoCzI2LmNhbm9weS51aS52MS5TYXZlQ29ubmVjdG9yQWNjb3VudFJlcXVlc3QuSGVhZGVyc0VudHJ5EhsKE3JlcGxhY2VfY3JlZGVudGlhbHMYCSABKAgSGQoRZXhwZWN0ZWRfcmV2aXNpb24YCiABKAQaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiSwoYQ29ubmVjdG9yQWNjb3VudFJlc3BvbnNlEi8KB2FjY291bnQYASABKAsyHi5jYW5vcHkudWkudjEuQ29ubmVjdG9yQWNjb3VudCKHAgoZU2V0Q29ubmVjdG9yQWNjZXNzUmVxdWVzdBISCgphY2NvdW50X2lkGAEgASgJEhcKC2FsbF93b3JrZXJzGAIgASgIQgIYARIWCgp3b3JrZXJfaWRzGAMgAygJQgIYARIQCghhbGxfYm90cxgEIAEoCBIPCgdib3RfaWRzGAUgAygJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAYgASgEEhkKDGFsbF9wcm9qZWN0cxgHIAEoCEgAiAEBEhMKC3Byb2plY3RfaWRzGAggAygJEhcKCm5vX3Byb2plY3QYCSABKAhIAYgBAUIPCg1fYWxsX3Byb2plY3RzQg0KC19ub19wcm9qZWN0Ii0KF0Nvbm5lY3RvckFjY291bnRSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkiIAoeRGVsZXRlQ29ubmVjdG9yQWNjb3VudFJlc3BvbnNlIngKFVRlc3RDb25uZWN0b3JSZXNwb25zZRIuCgV0b29scxgBIAMoCzIfLmNhbm9weS53b3JrZXIudjEuQ29ubmVjdG9yVG9vbBIvCgdhY2NvdW50GAIgASgLMh4uY2Fub3B5LnVpLnYxLkNvbm5lY3RvckFjY291bnQicAocU2F2ZUNvbm5lY3Rvck9BdXRoQXBwUmVxdWVzdBIWCg5jb25uZWN0b3JfdHlwZRgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkSFQoNY2xpZW50X3NlY3JldBgDIAEoCRIOCgZpc3N1ZXIYBCABKAkiHwodU2F2ZUNvbm5lY3Rvck9BdXRoQXBwUmVzcG9uc2UimAEKGkJlZ2luQ29ubmVjdG9yT0F1dGhSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkSFAoMcmVkaXJlY3RfdXJpGAIgASgJEhcKD2Jyb3dzZXJfYmluZGluZxgDIAEoCRINCgVzY29wZRgEIAEoCRIPCgdkZXNrdG9wGAUgASgIEhcKD3NsYWNrX21lc3NhZ2luZxgGIAEoCCI4ChtCZWdpbkNvbm5lY3Rvck9BdXRoUmVzcG9uc2USGQoRYXV0aG9yaXphdGlvbl91cmwYASABKAkiiQEKHUNvbXBsZXRlQ29ubmVjdG9yT0F1dGhSZXF1ZXN0Eg0KBXN0YXRlGAEgASgJEgwKBGNvZGUYAiABKAkSFwoPYnJvd3Nlcl9iaW5kaW5nGAMgASgJEg0KBWVycm9yGAQgASgJEg4KBmlzc3VlchgFIAEoCRITCgtwYXN0ZWRfY29kZRgGIAEoCSLDAQoeQ29tcGxldGVDb25uZWN0b3JPQXV0aFJlc3BvbnNlEi8KB2FjY291bnQYASABKAsyHi5jYW5vcHkudWkudjEuQ29ubmVjdG9yQWNjb3VudBINCgVlcnJvchgCIAEoCRItCgdmYWlsdXJlGAMgASgLMhwuY2Fub3B5LnVpLnYxLkNvbm5lY3RvckVycm9yEhkKEWFscmVhZHlfY29ubmVjdGVkGAQgASgIEhcKD3NsYWNrX21lc3NhZ2luZxgFIAEoCCKaAQoRTGlzdElzc3Vlc1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIRCglzb3VyY2VfaWQYAiABKAkSDQoFc3RhdGUYAyABKAkSEAoIYXNzaWduZWUYBCABKAkSDQoFcXVlcnkYBSABKAkSDQoFbGltaXQYBiABKA0SDgoGY3Vyc29yGAcgASgJEg8KB2hvbWVfaWQYCCABKAkikQEKD0lzc3VlTGlzdFNvdXJjZRIRCglzb3VyY2VfaWQYASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIMCgRraW5kGAQgASgJEg0KBWxhYmVsGAUgASgJEhIKCnRlbmFudF9rZXkYBiABKAkSFAoMdGVuYW50X2xhYmVsGAcgASgJImoKE0lzc3VlV29ya3NwYWNlTWF0Y2gSMAoJd29ya3NwYWNlGAEgASgLMh0uY2Fub3B5LnVpLnYxLk1vZHVsZVdvcmtzcGFjZRIRCglzb3VyY2VfaWQYAiABKAkSDgoGcmVhc29uGAMgASgJIv0CCg1Jc3N1ZUxpc3RJdGVtEhUKDWNhbm9uaWNhbF9rZXkYASABKAkSCwoDa2V5GAIgASgJEg0KBXRpdGxlGAMgASgJEgsKA3VybBgEIAEoCRITCgtkZXNjcmlwdGlvbhgFIAEoCRIOCgZzdGF0dXMYBiABKAkSDQoFc3RhdGUYByABKAkSLgoKdXBkYXRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMYXNzaWduZWVfa2V5GAkgASgJEhYKDmFzc2lnbmVlX2xhYmVsGAogASgJEi0KBnNvdXJjZRgLIAEoCzIdLmNhbm9weS51aS52MS5Jc3N1ZUxpc3RTb3VyY2USNAoNb3RoZXJfc291cmNlcxgMIAMoCzIdLmNhbm9weS51aS52MS5Jc3N1ZUxpc3RTb3VyY2USNQoKd29ya3NwYWNlcxgNIAMoCzIhLmNhbm9weS51aS52MS5Jc3N1ZVdvcmtzcGFjZU1hdGNoInMKEUlzc3VlU291cmNlU3RhdHVzEi0KBnNvdXJjZRgBIAEoCzIdLmNhbm9weS51aS52MS5Jc3N1ZUxpc3RTb3VyY2USLwoGc3RhdHVzGAIgASgLMh8uY2Fub3B5LnVpLnYxLk1vZHVsZVNvdXJjZVN0YXRlIpkBChJMaXN0SXNzdWVzUmVzcG9uc2USKgoFaXRlbXMYASADKAsyGy5jYW5vcHkudWkudjEuSXNzdWVMaXN0SXRlbRIwCgdzb3VyY2VzGAIgAygLMh8uY2Fub3B5LnVpLnYxLklzc3VlU291cmNlU3RhdHVzEhMKC25leHRfY3Vyc29yGAMgASgJEhAKCHNuYXBzaG90GAQgASgJYgZwcm90bzM", [file_google_protobuf_timestamp, file_canopy_ui_v1_module_lists, file_canopy_worker_v1_worker_link]);
 
 /**
  * Publiczne DTO nigdy nie zwracają poświadczeń ani secretRef.
@@ -63,6 +65,13 @@ export type ConnectorType = Message<"canopy.ui.v1.ConnectorType"> & {
    * @generated from field: repeated canopy.ui.v1.ConnectorAuthMethod auth_methods = 8;
    */
   authMethods: ConnectorAuthMethod[];
+
+  /**
+   * issues.list
+   *
+   * @generated from field: repeated string capabilities = 9;
+   */
+  capabilities: string[];
 };
 
 /**
@@ -746,4 +755,289 @@ export type CompleteConnectorOAuthResponse = Message<"canopy.ui.v1.CompleteConne
  */
 export const CompleteConnectorOAuthResponseSchema: GenMessage<CompleteConnectorOAuthResponse> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_connectors, 17);
+
+/**
+ * Owner read; home_id is empty locally or the qualified module-list home.
+ *
+ * @generated from message canopy.ui.v1.ListIssuesRequest
+ */
+export type ListIssuesRequest = Message<"canopy.ui.v1.ListIssuesRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: string source_id = 2;
+   */
+  sourceId: string;
+
+  /**
+   * empty, all, open, closed, unknown
+   *
+   * @generated from field: string state = 3;
+   */
+  state: string;
+
+  /**
+   * empty, all, me, unassigned, user:<key> (requires source_id)
+   *
+   * @generated from field: string assignee = 4;
+   */
+  assignee: string;
+
+  /**
+   * at most 256 characters
+   *
+   * @generated from field: string query = 5;
+   */
+  query: string;
+
+  /**
+   * defaults to 30, at most 100
+   *
+   * @generated from field: uint32 limit = 6;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string cursor = 7;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: string home_id = 8;
+   */
+  homeId: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ListIssuesRequest.
+ * Use `create(ListIssuesRequestSchema)` to create a new message.
+ */
+export const ListIssuesRequestSchema: GenMessage<ListIssuesRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 18);
+
+/**
+ * @generated from message canopy.ui.v1.IssueListSource
+ */
+export type IssueListSource = Message<"canopy.ui.v1.IssueListSource"> & {
+  /**
+   * stable Canopy source selector
+   *
+   * @generated from field: string source_id = 1;
+   */
+  sourceId: string;
+
+  /**
+   * account for an Issue mention
+   *
+   * @generated from field: string account_id = 2;
+   */
+  accountId: string;
+
+  /**
+   * linear, atlassian, github
+   *
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * mcp, native
+   *
+   * @generated from field: string kind = 4;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string label = 5;
+   */
+  label: string;
+
+  /**
+   * provider site identity, when applicable
+   *
+   * @generated from field: string tenant_key = 6;
+   */
+  tenantKey: string;
+
+  /**
+   * @generated from field: string tenant_label = 7;
+   */
+  tenantLabel: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.IssueListSource.
+ * Use `create(IssueListSourceSchema)` to create a new message.
+ */
+export const IssueListSourceSchema: GenMessage<IssueListSource> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 19);
+
+/**
+ * @generated from message canopy.ui.v1.IssueWorkspaceMatch
+ */
+export type IssueWorkspaceMatch = Message<"canopy.ui.v1.IssueWorkspaceMatch"> & {
+  /**
+   * @generated from field: canopy.ui.v1.ModuleWorkspace workspace = 1;
+   */
+  workspace?: ModuleWorkspace | undefined;
+
+  /**
+   * @generated from field: string source_id = 2;
+   */
+  sourceId: string;
+
+  /**
+   * repository, linear_project, project_grant
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.IssueWorkspaceMatch.
+ * Use `create(IssueWorkspaceMatchSchema)` to create a new message.
+ */
+export const IssueWorkspaceMatchSchema: GenMessage<IssueWorkspaceMatch> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 20);
+
+/**
+ * @generated from message canopy.ui.v1.IssueListItem
+ */
+export type IssueListItem = Message<"canopy.ui.v1.IssueListItem"> & {
+  /**
+   * @generated from field: string canonical_key = 1;
+   */
+  canonicalKey: string;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string url = 4;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string description = 5;
+   */
+  description: string;
+
+  /**
+   * provider workflow label
+   *
+   * @generated from field: string status = 6;
+   */
+  status: string;
+
+  /**
+   * open, closed, unknown
+   *
+   * @generated from field: string state = 7;
+   */
+  state: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 8;
+   */
+  updatedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string assignee_key = 9;
+   */
+  assigneeKey: string;
+
+  /**
+   * @generated from field: string assignee_label = 10;
+   */
+  assigneeLabel: string;
+
+  /**
+   * @generated from field: canopy.ui.v1.IssueListSource source = 11;
+   */
+  source?: IssueListSource | undefined;
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.IssueListSource other_sources = 12;
+   */
+  otherSources: IssueListSource[];
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.IssueWorkspaceMatch workspaces = 13;
+   */
+  workspaces: IssueWorkspaceMatch[];
+};
+
+/**
+ * Describes the message canopy.ui.v1.IssueListItem.
+ * Use `create(IssueListItemSchema)` to create a new message.
+ */
+export const IssueListItemSchema: GenMessage<IssueListItem> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 21);
+
+/**
+ * @generated from message canopy.ui.v1.IssueSourceStatus
+ */
+export type IssueSourceStatus = Message<"canopy.ui.v1.IssueSourceStatus"> & {
+  /**
+   * @generated from field: canopy.ui.v1.IssueListSource source = 1;
+   */
+  source?: IssueListSource | undefined;
+
+  /**
+   * ready, partial, rate_limited, reconnect_required, unsupported, unsupported_filter, unavailable
+   *
+   * @generated from field: canopy.ui.v1.ModuleSourceState status = 2;
+   */
+  status?: ModuleSourceState | undefined;
+};
+
+/**
+ * Describes the message canopy.ui.v1.IssueSourceStatus.
+ * Use `create(IssueSourceStatusSchema)` to create a new message.
+ */
+export const IssueSourceStatusSchema: GenMessage<IssueSourceStatus> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 22);
+
+/**
+ * @generated from message canopy.ui.v1.ListIssuesResponse
+ */
+export type ListIssuesResponse = Message<"canopy.ui.v1.ListIssuesResponse"> & {
+  /**
+   * @generated from field: repeated canopy.ui.v1.IssueListItem items = 1;
+   */
+  items: IssueListItem[];
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.IssueSourceStatus sources = 2;
+   */
+  sources: IssueSourceStatus[];
+
+  /**
+   * @generated from field: string next_cursor = 3;
+   */
+  nextCursor: string;
+
+  /**
+   * @generated from field: string snapshot = 4;
+   */
+  snapshot: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ListIssuesResponse.
+ * Use `create(ListIssuesResponseSchema)` to create a new message.
+ */
+export const ListIssuesResponseSchema: GenMessage<ListIssuesResponse> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_connectors, 23);
 

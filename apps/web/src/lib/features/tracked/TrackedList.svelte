@@ -17,6 +17,7 @@
     rows,
     key,
     group,
+    groupKey,
     status,
     error = "",
     errorTitle,
@@ -32,6 +33,8 @@
     key: (row: Row) => string;
     /** The heading a row sits under; rows keep their order within it and groups follow their first row. */
     group?: ((row: Row) => string) | undefined;
+    /** What keeps two groups apart when their headings read alike; the heading by default. */
+    groupKey?: ((row: Row) => string) | undefined;
     status: TrackedStatus;
     error?: string;
     errorTitle: string;
@@ -49,18 +52,18 @@
 
   const entries = $derived.by(() => {
     if (!group) return rows.map((value): Entry => ({ kind: "row", key: `row:${key(value)}`, row: value }));
-    const groups = new Map<string, Row[]>();
+    const groups = new Map<string, { label: string; members: Row[] }>();
 
     for (const value of rows) {
-      const label = group(value);
-      const members = groups.get(label);
+      const id = groupKey?.(value) ?? group(value);
+      const known = groups.get(id);
 
-      if (members) members.push(value);
-      else groups.set(label, [value]);
+      if (known) known.members.push(value);
+      else groups.set(id, { label: group(value), members: [value] });
     }
 
-    return [...groups].flatMap(([label, members]): Entry[] => [
-      { kind: "heading", key: `group:${label}`, label },
+    return [...groups].flatMap(([id, { label, members }]): Entry[] => [
+      { kind: "heading", key: `group:${id}`, label },
       ...members.map((value): Entry => ({ kind: "row", key: `row:${key(value)}`, row: value })),
     ]);
   });

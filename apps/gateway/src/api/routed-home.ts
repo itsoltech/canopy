@@ -4,8 +4,9 @@ import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
 import { botMirrorCanResume } from "../bots/index.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { bots, github, ui } from "@canopy/contracts";
+import { bots, connectors, github, ui } from "@canopy/contracts";
 import {
+  OWNER_ISSUE_LIST_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
   STEER_ATTACHMENTS,
   nodeRef,
@@ -36,7 +37,12 @@ import { boundRoutedThread } from "./routed-thread-batch.ts";
 import { remoteAttachment, carryAttachments } from "./routed-attachments.ts";
 import { forgetGitHub, offlineGitHub, rememberGitHub } from "./routed-github-cache.ts";
 import { AGENT_PREVIEW_CLIENT_ACK } from "../computers/capabilities.ts";
-import { markModuleListFilter, projectModuleListProjects } from "./routed-module-lists.ts";
+import {
+  isModuleListResponse,
+  markModuleListFilter,
+  projectModuleListProjects,
+  requireSharedIssueProject,
+} from "./routed-module-lists.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
 
 export async function peerOf(core: GatewayCore, ref: string, method?: DescMethod, request?: Message) {
@@ -326,6 +332,12 @@ async function* send(
     !computers.capabilities(nodeId).includes(PROJECT_PR_LIST_CAPABILITY)
   )
     throw new ConnectError("Update Canopy on the linked computer to list project pull requests.", Code.Unimplemented);
+
+  if (
+    isMessage(request, connectors.ListIssuesRequestSchema) &&
+    !computers.capabilities(nodeId).includes(OWNER_ISSUE_LIST_CAPABILITY)
+  )
+    throw new ConnectError("Update Canopy on the linked computer to list issues.", Code.Unimplemented);
   requireLinkedSandboxProfiles(computers.capabilities(nodeId), method, request);
   requireLinkedAgentRoles(computers.capabilities(nodeId), method, request);
   const outbound = clone(method.input, request);
@@ -383,7 +395,11 @@ async function* send(
       );
   }
 
-  unqualify(method.input, outbound, nodeId, new Set([...(await ids.projects()).known, ...(await ids.proxies()).known]));
+  const projects = await ids.projects();
+
+  requireSharedIssueProject(request, projects.known);
+
+  unqualify(method.input, outbound, nodeId, new Set([...projects.known, ...(await ids.proxies()).known]));
 
   if (!markModuleListFilter(request, outbound)) await ids.map(method.input, outbound, "toGlobal", true);
 
@@ -434,8 +450,7 @@ async function* send(
 
     const shared = await projectModuleListProjects(message, ids, nodeId);
 
-    if (!isMessage(message, github.ListProjectPullRequestsResponseSchema))
-      await ids.map(method.output, message, "toLocal");
+    if (!isModuleListResponse(message)) await ids.map(method.output, message, "toLocal");
     qualify(method.output, message, nodeId, shared);
     rememberGitHub(computers, nodeId, method, request, message);
 

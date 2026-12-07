@@ -181,7 +181,13 @@ describe("domain UI services on the process and Network access listeners", () =>
     expect(empty.items).toEqual([]);
     expect(empty.snapshot).toBeTruthy();
     expect(await gw.api.listProjectPullRequests({ cursor: empty.snapshot })).toEqual(empty);
+    const issuePage = await domains.connectors.listIssues({});
+    expect(issuePage.items).toEqual([]);
+    expect(issuePage.snapshot).toBeTruthy();
+    expect(await gw.api.listIssues({ cursor: issuePage.snapshot })).toEqual(issuePage);
     const foreign = { projectId: randomUUID() };
+    expect(await codeOf(domains.connectors.listIssues(foreign))).toBe(Code.NotFound);
+    expect(await codeOf(gw.api.listIssues(foreign))).toBe(Code.NotFound);
     expect(await codeOf(domains.github.listProjectPullRequests(foreign))).toBe(Code.NotFound);
     expect(await codeOf(gw.api.listProjectPullRequests(foreign))).toBe(Code.NotFound);
 

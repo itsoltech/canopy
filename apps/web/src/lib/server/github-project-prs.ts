@@ -1,8 +1,7 @@
-import { toJson, type Message } from "@bufbuild/protobuf";
-import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
 import type { github, ui } from "@canopy/contracts";
 import { PROJECT_PR_LIST_CAPABILITY } from "@canopy/domain/computers";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { messageFields, timestampJson } from "./module-list-json.ts";
 import { moduleListHomes } from "./module-list-homes.ts";
 import { mergeModuleList } from "./module-list-pages.ts";
 import type { ModuleListSession } from "./module-list-session.ts";
@@ -70,12 +69,6 @@ export async function listProjectPullRequests(
   };
 }
 
-function messageFields<T extends Message>(message: T) {
-  const { $typeName: _type, $unknown: _unknown, ...fields } = message;
-
-  return fields;
-}
-
 function rowJson(message: github.ProjectPullRequestRow) {
   const { workspaces, updatedAt, ...row } = messageFields(message);
 
@@ -101,5 +94,3 @@ function sourceJson(message: github.ProjectPullRequestSource) {
     },
   };
 }
-
-const timestampJson = (timestamp: Timestamp) => toJson(TimestampSchema, timestamp);

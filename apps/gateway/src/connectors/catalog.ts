@@ -8,6 +8,7 @@ import { slackAppManifest } from "./slack-app.ts";
 export const CONNECTOR_TYPES = [
   {
     id: "github",
+    capabilities: ["issues.list"],
     name: "GitHub",
     url: "https://api.githubcopilot.com/mcp/",
     authKinds: ["headers", "oauth"],
@@ -35,6 +36,7 @@ export const CONNECTOR_TYPES = [
   },
   {
     id: "linear",
+    capabilities: ["issues.list"],
     name: "Linear",
     url: "https://mcp.linear.app/mcp",
     authKinds: ["oauth", "headers"],
@@ -44,6 +46,7 @@ export const CONNECTOR_TYPES = [
   },
   {
     id: "atlassian",
+    capabilities: ["issues.list"],
     name: "Atlassian",
     url: "https://mcp.atlassian.com/v2/mcp",
     authKinds: ["oauth"],

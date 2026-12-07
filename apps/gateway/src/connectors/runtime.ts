@@ -17,7 +17,7 @@ import type { GitHubAccounts } from "../github/index.ts";
 import type { ConnectorHost } from "./ports.ts";
 import { mcpTools } from "../bots/mcp.ts";
 import type { McpConnection, ToolSpec } from "../bots/types.ts";
-import { connectorCatalog, connectorLabel } from "./catalog.ts";
+import { connectorCatalog, connectorLabel, connectorType } from "./catalog.ts";
 import { completeOAuth } from "./oauth-completion.ts";
 import {
   ConnectorFailure,
@@ -27,6 +27,7 @@ import {
   type Credentials,
   type ExecutionSource,
 } from "./store.ts";
+import { oauthIssueAccessChanged } from "./oauth-identity.ts";
 import { OAuthNetworkFailure } from "./oauth-network.ts";
 import { authorizeOAuth, redactConnector, revokeOAuth, sessionOAuthEgress } from "./oauth.ts";
 import { beginConnectorOAuth } from "./oauth-begin.ts";
@@ -84,7 +85,7 @@ export class ConnectorsRuntime {
       signal,
     );
   }
-  connectProjectPrAccount(user: string, id: string) {
+  connectReadAccount(user: string, id: string) {
     return this.#connection(user, id);
   }
 
@@ -174,6 +175,7 @@ export class ConnectorsRuntime {
                   (!value.tokens || (value.expiresAt !== undefined && value.expiresAt <= Date.now() + 30_000))
                 ) {
                   const app = yield* s.app(user, row.connector_type);
+                  const previous = { ...value };
 
                   const refreshed = yield* Effect.tryPromise({
                     try: async () => {
@@ -192,7 +194,11 @@ export class ConnectorsRuntime {
                     return refreshed || undefined;
                   }
 
-                  yield* s.updateCredentials(row, value);
+                  const issueAccessChanged =
+                    connectorType(row.connector_type)?.capabilities.includes("issues.list") &&
+                    oauthIssueAccessChanged(previous, value);
+
+                  yield* s.updateCredentials(row, value, row.status, issueAccessChanged);
                 }
 
                 return { row, value };

@@ -11,7 +11,8 @@ import { clearHistory } from "./history.ts";
 import { threadCache } from "../threads/thread-cache.ts";
 import { botCache } from "../bots/cache.ts";
 import { queries } from "#lib/shared/queries.svelte.ts";
-import { resetTrackedFeeds } from "../tracked/tracked-feed.svelte.ts";
+import { resetTrackedFeeds, setTrackedScope } from "../tracked/tracked-feed.svelte.ts";
+import { newThreadSeed } from "../threads/new-thread-seed.ts";
 
 const sections = {
   "/bots/rooms": ["GetBotRoom", "PostBotRoomMessage"],
@@ -23,11 +24,13 @@ const sections = {
 };
 
 /**
- * Methods a page needs on its own path only, confirmed by a negotiation: the project pull request list. Pages below it
- * (`/pull-requests/[id]`) keep the requirements of `sections`, so their links work on older gateways.
+ * Methods a page needs on its own path only, confirmed by a negotiation: the project pull request list and the issue
+ * list. Pages below it (`/pull-requests/[id]`) keep the requirements of `sections`, so their links work on older
+ * gateways.
  */
 const exactSections = new Map<string, readonly string[]>([
   ["/pull-requests", ["ListProjectPullRequests", "ResolveProjectPullRequest"]],
+  ["/issues", ["ListIssues"]],
 ]);
 
 /** Methods a page needs: its own path's, else those of the longest path above it (`/connectors/github` over `/connectors`). */
@@ -160,9 +163,9 @@ export class GatewayCapabilities {
       this.remoteDesktop = value["remoteDesktop"] === true;
 
       if (isString(value["clientPreferencesScope"])) {
-        // Another gateway or pairing: lists read from the previous one must not show or page on.
-        if (this.clientPreferencesScope && this.clientPreferencesScope !== value["clientPreferencesScope"])
-          resetTrackedFeeds();
+        // Another gateway, or none: lists and a new-thread seed from the previous one must not show, page on or land.
+        if (this.clientPreferencesScope !== value["clientPreferencesScope"]) newThreadSeed.drop();
+        setTrackedScope(value["clientPreferencesScope"]);
         this.clientPreferencesScope = value["clientPreferencesScope"];
 
         if (state === "ready" && this.verified && !this.migration) this.#scopeGeneration = generation;
@@ -176,6 +179,7 @@ export class GatewayCapabilities {
         botCache.clear();
         clearHistory();
         resetTrackedFeeds();
+        newThreadSeed.drop();
       }
 
       this.message = value["message"];

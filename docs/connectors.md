@@ -1,5 +1,9 @@
 # Konektory Canopy
 
+Status gałęzi rozwojowej (2026-12-07). Gateway udostępnia modułowi Issues odczyt
+kont właściciela z adapterami Linear, Jira i GitHub. Widok Issues w webie i
+Desktopie pokazuje te zgłoszenia i stan każdego konta. [Lista zgłoszeń](#lista-zgłoszeń-właściciela)
+
 Status gałęzi rozwojowej (2026-12-07). Lista pull requestów projektów może odczytywać GitHub MCP z grantem danego projektu i narzędziem oznaczonym jako tylko do odczytu. [Źródła listy pull requestów](github.md#lista-pull-requestów-projektów)
 
 Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
@@ -817,3 +821,37 @@ Brak odebranej ramki nie wskazuje sam w sobie, dlaczego Slack jej nie dostarczy�
 
 Opis dotyczy implementacji; dostępność wydań wskazuje [release.md](release.md).
 Testy z atrapą transportu nie potwierdzają poprawnej instalacji na żywym Slacku.
+
+## Lista zgłoszeń właściciela
+
+`ListIssues` czyta konta właściciela także poza projektami i przy wyłączonych
+Threads. Katalog deklaruje `issues.list` dla Linear, Atlassian i GitHub. GitHub App
+czyta zweryfikowane repozytoria z aktywnych instalacji. Natywny GitHub PAT czyta
+jawnie przypisane repozytoria przez powiązane konto. Konektor będący zapleczem PAT
+jest widoczny jako jedno natywne źródło.
+
+Konektory używają tylko oznaczonych narzędzi odczytu, walidują argumenty według
+katalogu i ograniczają wielkość odpowiedzi. Audyt odczytu właściciela przypisuje
+konto i operację. Dla Jira każde zweryfikowane `cloudId` ma osobny wynik i status.
+GitHub MCP stosuje jawny zakres repozytoriów albo właściciela, którego tożsamość
+potwierdza konto. GitHub odrzuca pull requesty. W ramach jednego domu udany odczyt
+natywny ma pierwszeństwo, a lista zachowuje pozostałe źródła i ich dopasowania.
+
+Dopasowanie GitHub wykorzystuje repozytorium workspace'u, Linear korzysta z
+wyboru konta i projektu w `threadSuggestions`, a Jira z grantu konta dla projektu.
+Wybór zgłoszenia i workspace'u przekazuje identyfikator konta źródła do wzmianki.
+Przy tworzeniu wątku gateway sprawdza aktualny dostęp przez `checkIssueAccess`.
+[Wzmianki](ui-api.md#wzmianki)
+
+Widok Issues pokazuje stan każdego źródła nad listą. Konto do ponownego
+połączenia prowadzi do Connectors albo, dla natywnego GitHub, do strony
+GitHub. Konto na połączonym komputerze trzeba połączyć ponownie w Canopy
+na tamtym komputerze. [Widok Issues](ui-api.md#widok-issues)
+
+Jeden dom ma osiem sekund na odczyt. Obsługuje maksymalnie 24 źródła, do 32
+repozytoriów GitHub na źródło, 12 witryn Jira na konto i do ośmiu powiązanych
+projektów Linear na konto przy filtrowaniu po projekcie. Repozytoria aktywnych
+workspace'ów są sprawdzane przed pozostałymi repozytoriami instalacji. Migawka
+zawiera do 1500 wierszy. Odczyt przerwany przez limit zwraca dostępne dane i
+status `partial`. Natywne wyszukiwanie tekstowe grupuje repozytoria w zapytania
+konta i korzysta z osobnego minutowego budżetu REST search w pamięci gatewaya.

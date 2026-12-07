@@ -27,12 +27,19 @@ export function tokenPair(value: typeof TokenResponse.Type, clientId: string, no
 /** One local flight; SQL fencing serializes the rotating pair across gateway processes. */
 export class GitHubAccess {
   #refreshes = new Map<string, Promise<AccessToken>>();
+  #rotations = new Map<string, { before: bigint; after: bigint }>();
   constructor(
     readonly run: RunGitHub,
     readonly http: GitHubHttp,
     readonly owner: string,
     readonly pat: (row: AccountRow) => Promise<string>,
   ) {}
+
+  rotated(id: string, before: string, after: string) {
+    const revision = this.#rotations.get(id);
+
+    return revision?.before === BigInt(before) && revision.after === BigInt(after);
+  }
 
   async token(id: string, forceRevision?: bigint): Promise<AccessToken> {
     const row = await this.run((s) => s.owned(this.owner, id));
@@ -100,6 +107,9 @@ export class GitHubAccess {
         const saved = (await this.run((s) => s.refreshFinish(row, lease, pair, this.http.now())))[0];
 
         if (!saved) throw reconnect();
+        this.#rotations.set(id, { before: row.revision, after: saved.revision });
+
+        if (this.#rotations.size > 64) this.#rotations.delete(this.#rotations.keys().next().value!);
 
         return { row: saved, token: pair.accessToken, secrets: [pair.refreshToken] };
       } catch {

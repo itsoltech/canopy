@@ -2,10 +2,11 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-06. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2026-12-07. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
+- **Nawigacja web/desktop (2026-12-07, gałąź rozwojowa).** Szyna nawigacji ma sześć widoków: Threads, Bots, Connectors, Issues, Pull requests i Projects. Projects i Connectors (z GitHub i MCP server) wyszły z Settings; iOS i Android zachowują Projects, Connectors i GitHub w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
 - **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
 - **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
 - **Grupy botów i kontrola zakończenia (2026-12-06).** Właściciel dobiera do wspólnej rozmowy boty z niezależnymi uprawnieniami do projektów. Gateway zbiera odpowiedzi uczestników, utrwala zestaw do syntezy i sprawdza zakres danych. Worker prowadzi osobne sesje pokojowe i wykonuje oceny kompletności. [Grupy botów](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
@@ -166,6 +167,41 @@ Gateway wyprowadza zakres plików z właściciela i wątku. Drzewo jest leniwe,
 stronicowane; stream zmian niesie invalidacje wybranego zakresu, bez pełnego
 snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 [ui-api.md](ui-api.md#moduły-workspaceu-wątku) i [mobile.md](mobile.md).
+
+### Nawigacja web/desktop
+
+Status gałęzi rozwojowej (2026-12-07): zaimplementowane w webie i Desktopie;
+dostępność w kanałach według [release.md](release.md).
+
+Web i Desktop mają szynę nawigacji o szerokości 48 px z sześcioma widokami:
+**Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests** i
+**Projects** (Mod+1…6). Każdy widok poza Connectors ma własny sidebar; od `lg`
+Mod+B i `SidebarToggle` zwijają go (w Connectors przełącznika nie ma, a Mod+B
+od `lg` nic nie robi), natomiast poniżej `lg` Mod+B otwiera szufladę nawigacji
+także w Connectors. Dolna część
+szyny ma skróty Provider usage, Workers, Updates, Activity, Usage i Settings
+oraz kropkę stanu połączenia. Najechanie na Provider usage, Workers, Updates
+lub Usage pokazuje podsumowanie w popoverze, a Settings otwiera się
+w nakładce nad bieżącym widokiem. Poniżej `lg` szyna i sidebar widoku są
+w szufladzie. Mobile zachowuje zakładki modułów i stopkę sidebara.
+
+Projects (`/projects`) i Connectors (`/connectors` z podstronami GitHub i
+MCP server) są osobnymi widokami szyny, a Settings ich nie zawiera. Stare
+adresy `/settings/projects…`, `/settings/connectors`, `/settings/github` i
+`/settings/mcp-server` prowadzą do nowych stron z zachowaniem zapytania
+i kotwicy. Na iOS i Androidzie Projects, Connectors i GitHub zostają
+w katalogu Settings.
+
+Widok **Pull requests** łączy pull requesty projektów z GitHuba
+(konto natywne lub GitHub MCP z grantem projektu), pogrupowane po
+repozytoriach, ze stanem CI i review. Widok **Issues** łączy zgłoszenia kont
+Linear, Jira (także kilku witryn) i GitHub, pokazuje stan każdego źródła
+(np. konto do ponownego połączenia albo limit zapytań) i otwiera z
+wybranego zgłoszenia nowy wątek. BFF scala strony z lokalnego gatewaya
+i maksymalnie czterech połączonych komputerów oraz podaje stan każdego domu.
+Szczegóły: [ui-api.md](ui-api.md#lista-pull-requestów-projektów),
+[ui-api.md](ui-api.md#lista-issues), [github.md](github.md#widok-pull-requests)
+i [linked-computers.md](linked-computers.md#federacja-issues).
 
 ## 3. Diagram komponentów i połączeń
 

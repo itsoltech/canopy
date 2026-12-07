@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Code } from "@connectrpc/connect";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { connectIssueMcp, linearMcp, linearRow } from "./support/owner-issues.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import { projectPrFixture, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -321,15 +322,18 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
   });
 });
 
-test("the Threads module can be suspended while the project PR list and standalone resolve stay available", async () => {
+test("the Threads module can be suspended while Issues and pull request reads stay available", async () => {
   const fixture = projectPrFixture();
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+  const issues = linearMcp([linearRow(1)]);
 
   try {
     await connectGitHub(gw, fixture);
+    const account = await connectIssueMcp(gw, issues);
     const placement = await prWorkspace(gw, "/repo/suspended-project");
     const { user } = await gw.api.getSettings({});
     await gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled: ["bots"] } });
+    expect((await gw.api.listIssues({ sourceId: account.id })).items.map((row) => row.key)).toEqual(["LIN-1"]);
     const list = await gw.api.listProjectPullRequests({ projectId: placement.projectId, query: "#3" });
     expect(list.items.map((row) => row.number)).toEqual([3]);
     const [row] = list.items;
@@ -351,5 +355,6 @@ test("the Threads module can be suspended while the project PR list and standalo
   } finally {
     await gw.close();
     await fixture.close();
+    await issues.close();
   }
 }, 30_000);

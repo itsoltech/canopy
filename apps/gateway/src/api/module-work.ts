@@ -10,7 +10,8 @@ import { PLAIN, stream, unary, type Handler } from "./routed-context.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
 /** RPCs that start work, including operations exposed by stale clients. Settings,
- * history, cancellation, cleanup, and worker administration remain reachable. */
+ * history, cancellation, cleanup, and worker administration remain reachable.
+ * ListIssues is an independent owner read. */
 const threadWork = new Set<string>([
   "createThread",
   "createThreadWithProgress",
