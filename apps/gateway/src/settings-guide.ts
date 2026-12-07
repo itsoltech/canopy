@@ -57,7 +57,10 @@ export function findCanopySettings(
   const destinations = renderer ? rendererDestinations : [];
 
   const moved = destinations.find(
-    ({ label, path }) => normalizedQuery(label) === sectionQuery || normalizedQuery(path.join(" ")) === sectionQuery,
+    ({ label, legacyLabel, path }) =>
+      normalizedQuery(label) === sectionQuery ||
+      (legacyLabel !== undefined && normalizedQuery(legacyLabel) === sectionQuery) ||
+      normalizedQuery(path.join(" ")) === sectionQuery,
   );
 
   if (moved)

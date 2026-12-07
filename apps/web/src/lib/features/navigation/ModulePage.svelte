@@ -7,7 +7,7 @@
   import TopBar from "./TopBar.svelte";
 
   /**
-   * A view's page built from settings content (Projects, Connectors): the title bar with its breadcrumb and actions, an
+   * A view's page built from settings content (Projects, Connectors, Skills): the title bar with its breadcrumb and actions, an
    * optional row of the view's pages (`subnav`), then the content in the settings rhythm and width, scrolling on its
    * own. `title` names the view; `crumbs` replace its single crumb on pages below it.
    */

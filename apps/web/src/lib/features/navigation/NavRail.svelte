@@ -14,7 +14,7 @@
   import { viewIds, views, type ViewId } from "./views.ts";
 
   /**
-   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the six
+   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the seven
    * views start directly with compact top padding, followed by the tools at the bottom. Below any top strip the views
    * and tools scroll together, so in a short window the tools never cover a view.
    * `routeView`: the view of the current route; `view`: the one highlighted (the remembered view on routes without

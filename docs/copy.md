@@ -50,8 +50,9 @@ moments, we allow ourselves a warm, human sentence (§6). Inspiration: ASD-STE10
     character) only for an ongoing action (`Starting Canopy…`). Use typographic quotes
     `“…”` around names the user chose. Settings paths look like
     `Settings → Network access`. Paths in a view outside Settings start with the
-    view's name: `Connectors → GitHub`, `Projects`. On iOS and Android, Projects,
-    Connectors and GitHub stay in Settings, so mobile text keeps `Settings → …`.
+    view's name: `Connectors → GitHub`, `Projects`, `Skills`. On iOS and Android,
+    Projects, Connectors, GitHub and Agent environment stay in Settings, so mobile
+    text keeps `Settings → …`.
 12. **Give each explanation once.** When a heading says “Up to date”, omit a sentence
     that repeats that status. A second cue can serve a different task. A progress bar
     shows movement, and a count tells the reader how many items remain.

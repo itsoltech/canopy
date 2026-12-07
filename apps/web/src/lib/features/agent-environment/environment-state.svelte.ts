@@ -6,7 +6,7 @@ import { revealEnvironmentItem } from "./environment-feedback.ts";
 import { sharedRead, type SharedRead } from "#lib/shared/queries.svelte.ts";
 import { libraryWorkers } from "@canopy/domain/environment-library";
 
-/** The library and every worker's view of it, shared by the tab (Agent environment and Workers pages). */
+/** The library and every worker's view of it, shared by the tab (Skills and Workers pages). */
 export const sharedEnvironment = () =>
   sharedRead("GetAgentEnvironment", ui.AgentEnvironmentSnapshotSchema, "/api/agent-environment");
 

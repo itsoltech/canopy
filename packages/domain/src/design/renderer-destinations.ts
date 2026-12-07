@@ -1,5 +1,6 @@
 export interface RendererDestination {
   readonly legacyHref: `/settings/${string}`;
+  readonly legacyLabel?: string;
   readonly href: `/${string}`;
   readonly label: string;
   readonly path: readonly string[];
@@ -54,6 +55,18 @@ export const rendererDestinationByName = {
     conditions: ["The connected gateway must support MCP server."],
     scope: "Configure the selected gateway's MCP listener and manage external apps' authorizations.",
   },
+  skills: {
+    legacyHref: "/settings/agent-environment",
+    legacyLabel: "Agent environment",
+    href: "/skills",
+    label: "Skills",
+    path: ["Skills"],
+    keywords:
+      "agent environment instructions claude.md agents.md fragments skills plugins marketplaces tags machines sync drift computers",
+    methods: ["GetAgentEnvironment"],
+    conditions: ["The connected gateway must support Skills."],
+    scope: "Manage shared skills, agent instructions, plugins and per-computer synchronization.",
+  },
 } as const satisfies Record<string, RendererDestination>;
 
-export const rendererDestinations = Object.values(rendererDestinationByName);
+export const rendererDestinations: readonly RendererDestination[] = Object.values(rendererDestinationByName);

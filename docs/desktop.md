@@ -465,7 +465,7 @@ Menu „Settings…” (`CmdOrCtrl+,`) pokazuje główne okno i otwiera ostatni�
 ustawień używaną w tym oknie (domyślnie `/settings`). Main wysyła `canopy:open-route`
 dla `/settings` i jego podstron, rozmów `/threads/<id>` i `/bots/<id>` oraz widoków
 `/projects`, `/connectors`, `/connectors/github`, `/connectors/mcp-server`,
-`/pull-requests` i `/issues`. Trasy `/projects/<id>` i `/pull-requests/<id>`
+`/pull-requests`, `/issues` i `/skills`. Trasy `/projects/<id>` i `/pull-requests/<id>`
 przyjmują UUID albo UUID z sufiksem komputera po `~` (16 znaków szesnastkowych).
 Preload oraz web ponawiają walidację ścieżki.
 Menu przekazuje też sposób otwarcia, aby tryb **Keyboard only** pokazywał obrys po skrócie klawiaturowym.

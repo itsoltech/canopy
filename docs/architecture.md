@@ -173,24 +173,25 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 Status gałęzi rozwojowej (2026-12-07): zaimplementowane w webie i Desktopie;
 dostępność w kanałach według [release.md](release.md).
 
-Web i Desktop mają szynę nawigacji o szerokości 48 px z sześcioma widokami:
-**Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests** i
-**Projects** (Mod+1…6). Każdy widok poza Connectors ma własny sidebar; od `lg`
-Mod+B i `SidebarToggle` zwijają go (w Connectors przełącznika nie ma, a Mod+B
-od `lg` nic nie robi), natomiast poniżej `lg` Mod+B otwiera szufladę nawigacji
-także w Connectors. Dolna część
+Web i Desktop mają szynę nawigacji o szerokości 48 px z siedmioma widokami:
+**Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
+**Projects** i **Skills** (Mod+1…7). Każdy widok poza Connectors i Skills ma
+własny sidebar; od `lg` Mod+B i `SidebarToggle` zwijają go (w Connectors
+i Skills przełącznika nie ma, a Mod+B od `lg` nic nie robi), natomiast poniżej
+`lg` Mod+B otwiera szufladę nawigacji także w tych widokach. Dolna część
 szyny ma skróty Provider usage, Workers, Updates, Activity, Usage i Settings
 oraz kropkę stanu połączenia. Najechanie na Provider usage, Workers, Updates
 lub Usage pokazuje podsumowanie w popoverze, a Settings otwiera się
 w nakładce nad bieżącym widokiem. Poniżej `lg` szyna i sidebar widoku są
 w szufladzie. Mobile zachowuje zakładki modułów i stopkę sidebara.
 
-Projects (`/projects`) i Connectors (`/connectors` z podstronami GitHub i
-MCP server) są osobnymi widokami szyny, a Settings ich nie zawiera. Stare
-adresy `/settings/projects…`, `/settings/connectors`, `/settings/github` i
-`/settings/mcp-server` prowadzą do nowych stron z zachowaniem zapytania
-i kotwicy. Na iOS i Androidzie Projects, Connectors i GitHub zostają
-w katalogu Settings.
+Projects (`/projects`), Connectors (`/connectors` z podstronami GitHub i
+MCP server) oraz Skills (`/skills`, dawniej Agent environment) są osobnymi
+widokami szyny, a Settings ich nie zawiera. Stare adresy `/settings/projects…`,
+`/settings/connectors`, `/settings/github`, `/settings/mcp-server` i
+`/settings/agent-environment` prowadzą do nowych stron z zachowaniem zapytania
+i kotwicy. Na iOS i Androidzie Projects, Connectors, GitHub i Agent environment
+zostają w katalogu Settings.
 
 Widok **Pull requests** łączy pull requesty projektów z GitHuba
 (konto natywne lub GitHub MCP z grantem projektu), pogrupowane po

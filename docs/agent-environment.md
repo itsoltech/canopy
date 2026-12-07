@@ -1,5 +1,11 @@
 # Środowisko agentów
 
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konfiguracja środowiska
+agentów działa w osobnym widoku **Skills** (`/skills`, skrót Mod+7) z zakładkami
+**Skills**, **Instructions**, **Plugins** i **Computers**; dawny adres
+`/settings/agent-environment` przekierowuje na `/skills` z zachowaniem zapytania
+i kotwicy. Na iOS i Androidzie sekcja pozostaje w **Settings → Agent environment**.
+
 Aktualizacja (2026-12-05, kod źródłowy). Nowy import wspólnych skilli z
 `~/.agents/skills` obejmuje sesje Canopy z Antigravity. Po synchronizacji
 na danym komputerze skill jest dostępny w pickerze `$` tej instancji.
@@ -45,7 +51,7 @@ Aktualizacja (2026-11-26): web/desktop pokazuje przy skillu przyczynę konfliktu
 i pozwala wybrać kopię z poziomu biblioteki.
 Aktualizacja (2026-11-27): podgląd skilla nie odrzuca kopii, gdy bieżące połączenie ponownie zgłasza ten sam raport.
 Dostępność w kanałach nightly/beta/stable wynika z wydań ([release.md](release.md)).
-Settings → **Agent environment** zarządza oczekiwanym stanem
+Widok **Skills** w webie i Desktopie (oraz **Settings → Agent environment** na iOS i Androidzie) zarządza oczekiwanym stanem
 instrukcji, umiejętności i pluginów na komputerach właściciela. Ustawienia należą
 do bazy gatewaya; użytkownik nie konfiguruje zmiennych środowiskowych ani plików
 usług. Etapy 1–4 obejmują instrukcje Claude/Codex, tagi, upload i synchronizację
