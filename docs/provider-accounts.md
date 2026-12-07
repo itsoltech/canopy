@@ -1,5 +1,10 @@
 # Status kont dostawców
 
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie **Settings → Providers → Limits**
+pozwala wybrać **Grouped bars** (domyślnie) lub **Provider rings**. W drugim układzie każdy
+dostawca z odczytem dla wskaźnika ma osobny skrót z własną ikoną i pierścieniem.
+Najechanie pokazuje widoczne limity tego dostawcy. Wybór układu jest preferencją klienta.
+
 Aktualizacja (2026-12-07, kod źródłowy). W web i desktopie kompaktowy wskaźnik
 **Provider limits** jest na dole szyny nawigacji (`1,5 rem` / `24 px` w kwadratowym
 przycisku z popoverem otwieranym w prawo), a na mobile pozostaje w stopce sidebara.
@@ -406,6 +411,13 @@ własny pasek. Dla tej samej puli na kilku workerach podgląd pokazuje najniższ
 odczyt z terminem resetu. `agy usage --json` nie podaje tożsamości konta,
 więc podgląd nie liczy kont Antigravity. Szczegóły dla wybranego workera są w
 statusie instancji.
+
+W układzie **Provider rings** długość łuku odpowiada procentowi pozostałego limitu
+według tych samych reguł co paski. Dodatkowe użycie ma fioletowy łuk z przerwą.
+Skrót pokazuje podgląd jednego dostawcy na najechanie, strzałkę w dół lub przytrzymanie.
+Kliknięcie i Enter otwierają zakładkę **Limits**. Neutralny wspólny skrót udostępnia
+widoczne limity dostawców bez pierścienia i komunikaty o proxy wymagających uwagi.
+**Restore defaults** przywraca układ grupowy i domyślne reguły limitów.
 
 W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
