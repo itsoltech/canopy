@@ -31,7 +31,6 @@ import { storedShellResult } from "../store/shell-input.ts";
 import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
 import { admitMessage, prepareMessage } from "./core-send-message.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
-import { coreWorkers } from "./core-providers.ts";
 
 /** Whether the thread's provider and worker can take a message into its running turn. */
 export async function coreThreadSupportsSteer(hostContext: GatewayCore, thread: ThreadRow): Promise<boolean> {
@@ -44,7 +43,9 @@ export async function coreThreadSupportsSteer(hostContext: GatewayCore, thread: 
 
   const workerSupportsAcpSteer = connection?.isOpen
     ? connection.hello.capabilities.includes(ACP_STEER_CAPABILITY)
-    : (await coreWorkers(hostContext)).find((w) => w.id === thread.worker_id)?.acpSteer === true;
+    : (
+        await coreRun(hostContext, (s) => s.listWorkers(hostContext.online, hostContext[coreState].options.userId))
+      ).find((w) => w.id === thread.worker_id)?.acpSteer === true;
 
   if (!workerSupportsAcpSteer) return false;
   const { models } = await coreProfileModels(hostContext, { thread });
