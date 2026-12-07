@@ -1,5 +1,7 @@
 # Klient Agent Client Protocol na workerze
 
+Aktualizacja (2026-12-07, kod źródłowy). `@canopy/acp` obsługuje kierowanie wiadomości w trakcie trwającej tury (`steer`): w ACP v2 przez równoległy `session/prompt`, w ACP v1 z ogłoszonym `_meta.steering.supported` przez `_session/steering`, a dla adapterów włączających jawne `concurrentPromptSteer` (Antigravity) przez przekazanie aktywnego strumienia do kolejnego `session/prompt` z sumowaniem częściowego zużycia tokenów.
+
 Aktualizacja (2026-12-06, kod źródłowy). `session/prompt` nie ma domyślnego limitu czasu tury w ACP v1 ani v2: tura działa do zakończenia, błędu albo anulowania. Jawne `promptTimeoutMs` nadal wymusza twardy limit całej tury (np. dla krótkiej generacji tekstu), a żądania sterujące i anulowanie zachowują własne limity (`requestTimeoutMs`, `cancelTimeoutMs`).
 
 Status (2026-11-28). Pakiet `@canopy/acp` obsługuje ACP v1 i cykl tury w ACP v2 Preview. Podstawą implementacji v2 jest publiczny schemat `schema-v2.0.0-beta.4`. W obu wersjach worker uruchamia proces CLI z argumentami i wymienia z nim komunikaty JSON-RPC 2.0 przez stdin/stdout. Każdy komunikat zajmuje jedną linię UTF-8. Numer protokołu w `initialize` to liczba całkowita. Wersje npm SDK i wersje wydań schematu mają własną numerację. [Protokół v1](https://agentclientprotocol.com/protocol/v1/overview) · [Schemat v2](https://github.com/agentclientprotocol/agent-client-protocol/blob/schema-v2.0.0-beta.4/schema/v2/schema.json) · [Transport](https://agentclientprotocol.com/protocol/v2/transports)
@@ -22,6 +24,7 @@ Domyślnie klient oferuje v1. Korzystają z tego dedykowane adaptery Groka i Ant
 | `restoreSession` | `session/load` albo reklamowane `session/resume` | `session/resume` bez kursora. Proces ponownie otrzymuje katalog roboczy, zapisany identyfikator i serwery MCP. |
 | Model i tryb | Starsze metody `session/set_model`, `session/set_mode` lub ogłoszone opcje konfiguracji | `session/set_config_option` z rzeczywistym `configId` i typem wartości. Klient odczytuje `configId` opcji i `groupId` grupy w odpowiedzi sesji oraz w `config_option_update`. |
 | Koniec tury | Odpowiedź na `session/prompt` zawiera `stopReason`. | Odpowiedź z `messageId` potwierdza wstawienie wiadomości. Koniec pracy sygnalizuje `session/update` z `state_update` i stanem `idle`. |
+| Steer w trakcie tury | Opcjonalne `_session/steering` (gdy `initialize` ogłosi `_meta.steering.supported: true`) albo opt-in przekazanie kolejnego `session/prompt` (`concurrentPromptSteer`). | Równoległy `session/prompt` na aktywnej sesji; klient utrzymuje strumień otwarty aż do rozliczenia wszystkich przyjętych wiadomości i końcowego `idle`. |
 
 Wznowienie zachowuje tożsamość istniejącej sesji. Odtworzenie historii przy `loadSession` następuje na łączu z agentem. Canopy czyta własny utrwalony transkrypt z gatewaya. Strumień promptu obejmuje zdarzenia bieżącej tury, więc odtworzona historia nie dubluje jej wpisów. [Tworzenie i wznawianie sesji](https://agentclientprotocol.com/protocol/v2/session-setup) · [Opcje konfiguracji](https://agentclientprotocol.com/protocol/v2/session-config-options)
 

@@ -1,5 +1,12 @@
 # Antigravity CLI przez ACP
 
+Aktualizacja (2026-12-07, kod źródłowy). Antigravity obsługuje steer w trakcie
+trwającej tury (capability `acp_steer_v1`): worker przekazuje kolejny `session/prompt`
+do aktywnej sesji ACP, zapisuje wiadomość użytkownika na osi czasu tury i sumuje
+rozdzielone zużycie tokenów z przekazanej i końcowej odpowiedzi CLI. Podczas
+oczekującej karty zgody CLI odrzuca steer, więc kompozytor i kolejka kierują
+wiadomość na następną turę.
+
 Aktualizacja (2026-12-05, kod źródłowy). Picker `$` w kompozytorze Antigravity
 pokazuje skille z prywatnego katalogu instancji i bieżącego projektu.
 [Konfiguracja i skille](#konfiguracja-i-skille)
@@ -137,7 +144,9 @@ Worker dopuszcza to narzędzie wyłącznie w trybie Full access.
 
 Tryb Sandbox (`FULL_AUTO`) i własne profile sandboxa wymagają gwarancji
 izolacji terminala, których ten adapter nie zgłasza. Nowe wejście podczas
-aktywnej tury trafia do kolejki Canopy. Dostępne są zwykłe wątki boczne
+aktywnej tury może wejść bezpośrednio do trwającej tury przez równoległy
+`session/prompt` (na workerze z `acp_steer_v1`; podczas otwartej prośby o zgodę
+lub na starszym workerze trafia do kolejki Canopy). Dostępne są zwykłe wątki boczne
 z delegowaniem przez platformę. Fork historii, Edit from here, cele i zmiana
 worktree aktywnego wątku są niedostępne. Worker odrzuca prośby o zapisane
 sekrety projektu, ponieważ adapter nie potwierdza filtrowania wyników natywnych

@@ -12,11 +12,13 @@ export function useThreadTray({
   snapshot,
   setSnapshot,
   thread,
+  canSteer = true,
 }: {
   id: string;
   snapshot: ui.ThreadSnapshot | undefined;
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
   thread: ui.Thread | undefined;
+  canSteer?: boolean;
 }) {
   /** The queued message open in the editor. */
   const [editing, setEditing] = useState<ui.Turn>();
@@ -29,7 +31,7 @@ export function useThreadTray({
     threadId: id,
     turns: snapshot?.turns ?? [],
     steers: snapshot?.steers ?? [],
-    canSteer: thread?.status === "running" && !thread.sandboxProfile,
+    canSteer: thread?.status === "running" && !thread.sandboxProfile && !thread.pendingProviderSelection && canSteer,
     apply: (update, before) =>
       setSnapshot((current) => {
         if (before && current?.turns.find((turn) => !turn.inherited && turn.id === before.id) !== before)

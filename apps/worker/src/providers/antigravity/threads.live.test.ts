@@ -16,6 +16,7 @@ import { tempDir } from "@canopy/testing";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
+import { SteerError } from "../turn-input.ts";
 import { AntigravityThreads } from "./threads.ts";
 
 const executable = process.env["CANOPY_ANTIGRAVITY_EXECUTABLE"] || Bun.which("agy");
@@ -225,6 +226,183 @@ test.skipIf(!Live)(
 
     expect(completed).toHaveLength(1);
     expect(completed[0]?.itemId).toContain(":");
+  },
+  60_000,
+);
+
+test.skipIf(!Live)(
+  "Antigravity steers a running turn mid-tool, sums split usage, and rejects steers during pending permission",
+  async () => {
+    const root = tempDir("canopy-antigravity-steer-");
+    const cwd = join(root, "workspace");
+    mkdirSync(cwd);
+    const seenPrompts: string[] = [];
+    let nextCall: { name: string; args: JsonObject } | undefined;
+
+    const upstream = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const body = (await request.json()) as {
+          tools?: unknown[];
+          contents?: { role?: string; parts?: { text?: string }[] }[];
+        };
+
+        const isMain = Array.isArray(body.tools) && body.tools.length > 0;
+
+        if (!isMain) {
+          return new Response(
+            `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "Title" }] }, finishReason: "STOP" }] })}\n\n`,
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        }
+
+        const texts = (body.contents ?? []).flatMap((c) => (c.parts ?? []).flatMap((p) => (p.text ? [p.text] : [])));
+        seenPrompts.push(texts.join("\n"));
+        const operation = nextCall;
+        nextCall = undefined;
+
+        const message = {
+          candidates: [
+            {
+              content: { role: "model", parts: [operation ? { functionCall: operation } : { text: "Steered done" }] },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 20,
+            cachedContentTokenCount: 5,
+            candidatesTokenCount: 2,
+            thoughtsTokenCount: 3,
+            totalTokenCount: 25,
+          },
+        };
+
+        return new Response(`data: ${JSON.stringify(message)}\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+
+    const events: ThreadEvent[] = [];
+    let onToolStarted: (() => void) | undefined;
+    let onPermission: (() => void) | undefined;
+    let releasePermission: (() => void) | undefined;
+
+    const threads = new AntigravityThreads({
+      dataDir: join(root, "worker"),
+      executable: executable!,
+      linkDeviceLogin: false,
+      deviceHome: join(root, "device"),
+      profile: () => ({
+        id: "native",
+        kind: "native",
+        providers: ["antigravity"],
+        runtime: {},
+        env: { GEMINI_API_KEY: "synthetic-test-key", GOOGLE_GEMINI_BASE_URL: upstream.url.origin },
+      }),
+      record: async (threadId, { $typeName: _typeName, ...init }) => {
+        const event = create(ThreadEventSchema, { ...init, threadId });
+        events.push(event);
+
+        if (init.body?.case === "itemStarted" && init.body.value.item?.content?.case === "commandExecution")
+          onToolStarted?.();
+
+        return event;
+      },
+      callTool: async () => create(AgentToolResultSchema, { content: "[]" }),
+      interact: async () => {
+        onPermission?.();
+        await new Promise<void>((resolve) => (releasePermission = resolve));
+
+        return create(InteractionResponseSchema, { allow: false });
+      },
+    });
+
+    const spec = create(ThreadSpecSchema, {
+      threadId: "steer-live",
+      cwd,
+      permissionMode: PermissionMode.FULL_ACCESS,
+    });
+
+    try {
+      expect((await threads.listModels("native")).supportsSteer).toBe(true);
+      spec.providerThreadId = await threads.create(spec);
+
+      // 1. Mid-tool steer delivers into the active turn and sums usage across handover + completion.
+      const toolStarted = new Promise<void>((resolve) => (onToolStarted = resolve));
+
+      nextCall = {
+        name: "run_command",
+        args: { CommandLine: "sleep 1 && echo steer-ok", WaitMsBeforeAsync: 5000, toolSummary: "wait" },
+      };
+
+      const turnId = crypto.randomUUID();
+      const steerId = crypto.randomUUID();
+
+      const turn = threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Initial task" }), {
+        model: "",
+        effort: "",
+        permissionMode: PermissionMode.FULL_ACCESS,
+      });
+
+      await toolStarted;
+      await threads.steer(spec.threadId, turnId, steerId, create(UserInputSchema, { text: "Mid-turn adjustment" }));
+      await turn;
+
+      expect(seenPrompts.at(-1)).toContain("Mid-turn adjustment");
+      expect(
+        events.some(
+          (e) =>
+            e.turnId === turnId &&
+            e.body.case === "itemCompleted" &&
+            e.body.value.item?.content.case === "userMessage" &&
+            e.body.value.item.content.value.clientId === steerId,
+        ),
+      ).toBe(true);
+
+      const finished = events.findLast((e) => e.turnId === turnId && e.body.case === "turnFinished");
+      expect(finished?.body.case).toBe("turnFinished");
+
+      if (finished?.body.case === "turnFinished") {
+        expect(finished.body.value.outcome).toBe(TurnOutcome.COMPLETED);
+        // Two Gemini model calls (20 prompt tokens each, 5 cached each), split cleanly across handover + completion.
+        expect(finished.body.value.usage?.cachedInputTokens).toBe(10n);
+        expect(finished.body.value.usage?.inputTokens).toBe(40n);
+      }
+
+      // 2. Steer during a pending permission card rejects cleanly and leaves the original turn alive.
+      const permReady = new Promise<void>((resolve) => (onPermission = resolve));
+      nextCall = { name: "write_file", args: { Path: join(cwd, "blocked"), Content: "no", Overwrite: true } };
+      const permTurnId = crypto.randomUUID();
+      const blockedSteerId = crypto.randomUUID();
+
+      const permTurn = threads.startTurn(spec, permTurnId, create(UserInputSchema, { text: "Edit file" }), {
+        model: "",
+        effort: "",
+        permissionMode: PermissionMode.ASK,
+      });
+
+      await permReady;
+      await expect(
+        threads.steer(spec.threadId, permTurnId, blockedSteerId, create(UserInputSchema, { text: "Blocked steer" })),
+      ).rejects.toBeInstanceOf(SteerError);
+      releasePermission?.();
+      await permTurn;
+
+      expect(
+        events.some(
+          (e) =>
+            e.turnId === permTurnId &&
+            e.body.case === "itemCompleted" &&
+            e.body.value.item?.content.case === "userMessage" &&
+            e.body.value.item.content.value.clientId === blockedSteerId,
+        ),
+      ).toBe(false);
+    } finally {
+      await threads.close();
+      await upstream.stop(true);
+    }
   },
   60_000,
 );

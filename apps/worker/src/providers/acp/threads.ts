@@ -3,7 +3,8 @@ import { Effect } from "effect";
 import { workerDiagnostics } from "../../diagnostics/worker.ts";
 import { threadLifecycle } from "../thread-lifecycle.ts";
 import type { ModelInit } from "../models.ts";
-import { TurnAdmissionCancelled, type TurnSettings } from "../turn-input.ts";
+import { SteerError, TurnAdmissionCancelled, type TurnSettings } from "../turn-input.ts";
+import { acpSteerPrompt } from "./input.ts";
 import { sessionSettings, openAcpSession } from "./session.ts";
 import type { AcpProvider, AcpThreadOptions, AcpThreadSession } from "./thread-types.ts";
 import { runAcpTurn } from "./turn.ts";
@@ -20,10 +21,15 @@ export abstract class AcpThreads<Options extends AcpThreadOptions = AcpThreadOpt
     readonly options: Options,
     readonly provider: AcpProvider,
   ) {}
-  abstract listModels(profileId: string): Promise<{ models: ModelInit[] }>;
+  abstract listModels(profileId: string): Promise<{ models: ModelInit[]; detail?: string; supportsSteer?: boolean }>;
 
   running(threadId: string): boolean {
     return !!this.#entries.get(threadId)?.turnId;
+  }
+  canSteer(threadId: string): boolean {
+    const entry = this.#entries.get(threadId);
+
+    return Boolean(entry?.turnId && entry.client.canSteer);
   }
   async create(spec: ThreadSpec, fork?: ForkSpec): Promise<string> {
     if (fork) throw new Error(`${this.provider.name} ACP does not expose session fork`);
@@ -137,6 +143,7 @@ export abstract class AcpThreads<Options extends AcpThreadOptions = AcpThreadOpt
       entry.turnId = turnId;
       entry.turn = new AbortController();
       entry.toolUses.clear();
+      entry.steers.clear();
       await runAcpTurn(this.provider, this.options, entry, spec, turnId, input, entry.turn.signal, settings);
     } catch (error) {
       workerDiagnostics.turns.finish(spec.threadId, turnId, true);
@@ -150,6 +157,76 @@ export abstract class AcpThreads<Options extends AcpThreadOptions = AcpThreadOpt
         entry.turnId = "";
         this.#idle(spec.threadId, entry);
       }
+    }
+  }
+  async steer(
+    threadId: string,
+    turnId: string,
+    inputId: string,
+    input: UserInput,
+    settings?: Pick<TurnSettings, "serviceTier">,
+  ): Promise<void> {
+    const entry = this.#entries.get(threadId);
+    const existing = entry?.turnId === turnId ? entry.steers.get(inputId) : undefined;
+
+    if (existing) {
+      await existing.settled;
+
+      return;
+    }
+
+    if (!entry?.turn || entry.turnId !== turnId || entry.turn.signal.aborted)
+      throw new SteerError({ code: "STEER_NOT_RUNNING", message: "the turn is not running on this worker" });
+
+    if (settings?.serviceTier && settings.serviceTier !== "default")
+      throw new SteerError({
+        code: "STEER_REJECTED",
+        message: "A speed change starts a new turn; queue this message.",
+      });
+
+    if (!entry.client.canSteer)
+      throw new SteerError({
+        code: "STEER_REJECTED",
+        message: `${this.provider.name} accepts new input on the next turn`,
+      });
+
+    const prompt = await acpSteerPrompt(
+      input,
+      entry.client.capabilities?.agentCapabilities?.promptCapabilities?.image === true,
+    );
+
+    if (entry.turnId !== turnId || entry.turn.signal.aborted)
+      throw new SteerError({ code: "STEER_NOT_RUNNING", message: "the turn ended before the message could join it" });
+
+    let markDelivered!: () => void;
+
+    const settled = new Promise<void>((resolve) => {
+      markDelivered = resolve;
+    });
+
+    entry.steers.set(inputId, { input, delivered: false, settled, markDelivered });
+
+    try {
+      const result = await entry.client.steer(entry.session.sessionId, prompt, inputId);
+
+      if (result.outcome !== "accepted") {
+        entry.steers.delete(inputId);
+        markDelivered();
+        throw new SteerError({
+          code: result.outcome === "not_running" ? "STEER_NOT_RUNNING" : "STEER_REJECTED",
+          message: result.reason,
+        });
+      }
+
+      await settled;
+    } catch (error) {
+      if (error instanceof SteerError) throw error;
+      entry.steers.delete(inputId);
+      markDelivered();
+      throw new SteerError({
+        code: "STEER_REJECTED",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   async interrupt(threadId: string, turnId: string): Promise<void> {

@@ -91,7 +91,7 @@ export class HostCatalog {
         try {
           const acp = acpHarness(p);
 
-          const listed: { models: ProfileModelsInit["models"]; detail?: string } = acp
+          const listed: { models: ProfileModelsInit["models"]; detail?: string; supportsSteer?: boolean } = acp
             ? await this.ctx.ops.runAcp(`${acp}/${profile}`, (threads) => threads.listModels(profile))
             : p === Provider.CLAUDE
               ? await this.ctx.ops.runClaude((threads) => threads.listModels(profile), profile)
@@ -106,6 +106,7 @@ export class HostCatalog {
             profileId: profile,
             models: listed.models ?? [],
             ...(listed.detail && { detail: listed.detail }),
+            supportsSteer: acp ? Boolean(listed.supportsSteer) : true,
             listedAt: timestampNow(),
           };
         } catch (error) {

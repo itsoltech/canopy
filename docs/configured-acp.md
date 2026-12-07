@@ -1,5 +1,11 @@
 # Profile agentów ACP
 
+Aktualizacja (2026-12-07, kod źródłowy). Sonda katalogu przekazuje znacznik
+`supports_steer` na podstawie wynegocjowanych możliwości (`ACP v2` lub `_meta.steering.supported`
+w ACP v1). Kompozytor i kolejka oferują steer wyłącznie dla instancji, które
+potwierdziły obsługę na workerze z `acp_steer_v1`; pozostałe profile działają
+od razu w trybie kolejki.
+
 Status (2026-11-29). Worker uruchamia zwykłe wątki z natywną instancją ACP.
 Canopy oferuje również gotowe profile Pi, Oh My Pi i Vercel fx z instalacją
 i sprawdzaniem aktualizacji na workerze. Agent oficjalnego SDK

@@ -1,9 +1,16 @@
 import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
-import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
+import {
+  harnessName,
+  permissionGuidance,
+  providerOf,
+  supportsThreadPermission,
+  supportsThreadSteer,
+} from "@canopy/domain/harnesses";
+import { ACP_STEER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import { ui, type CommandResult } from "@canopy/contracts";
+import { Provider, ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
 import { mentionsFromJson } from "../store/mentions.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
@@ -19,11 +26,32 @@ import { coreCheckModel, coreProfileModels } from "./core-models.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreBus } from "./core-schedules.ts";
-import type { TurnRow } from "../store/rows.ts";
+import type { ThreadRow, TurnRow } from "../store/rows.ts";
 import { storedShellResult } from "../store/shell-input.ts";
 import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
 import { admitMessage, prepareMessage } from "./core-send-message.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
+import { coreWorkers } from "./core-providers.ts";
+
+/** Whether the thread's provider and worker can take a message into its running turn. */
+export async function coreThreadSupportsSteer(hostContext: GatewayCore, thread: ThreadRow): Promise<boolean> {
+  const provider = providerOf(thread.provider);
+
+  if (provider === Provider.CLAUDE || provider === Provider.CODEX) return true;
+
+  if (!thread.worker_id) return false;
+  const connection = hostContext.link.connections.get(thread.worker_id);
+
+  const workerSupportsAcpSteer = connection?.isOpen
+    ? connection.hello.capabilities.includes(ACP_STEER_CAPABILITY)
+    : (await coreWorkers(hostContext)).find((w) => w.id === thread.worker_id)?.acpSteer === true;
+
+  if (!workerSupportsAcpSteer) return false;
+  const { models } = await coreProfileModels(hostContext, { thread });
+  const profileSupportsSteer = models && !models.detail ? models.supportsSteer : undefined;
+
+  return supportsThreadSteer({ provider, workerSupportsAcpSteer, profileSupportsSteer });
+}
 
 /** Internal linked input, prepared by the peer gateway rather than a public UI request. */
 export interface LinkedMessageInput {
@@ -43,6 +71,13 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
   if (threadSandbox(thread)) return coreQueueSteer(hostContext, steerId, SANDBOX_STEER_UNAVAILABLE);
 
   if (!thread.worker_id) return void (await coreQueueSteer(hostContext, steerId, "the thread has no worker"));
+
+  if (!(await coreThreadSupportsSteer(hostContext, thread)))
+    return void (await coreQueueSteer(
+      hostContext,
+      steerId,
+      `${harnessName(providerOf(thread.provider))} accepts new input on the next turn`,
+    ));
   await coreDispatch(
     hostContext,
     thread.worker_id,

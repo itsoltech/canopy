@@ -3,6 +3,7 @@ import type { WireObject } from "../types.ts";
 
 const send = (value: WireObject) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n");
 let promptId: number | undefined;
+let awaitingPermission = false;
 let ignoreCancel = false;
 let triedV2 = false;
 const peer = process.argv[2];
@@ -39,7 +40,8 @@ for await (const line of createInterface({ input: process.stdin })) {
         continue;
       }
 
-      if (peer !== "v1-echo" && peer !== "v1-downgrade") throw new Error("Unexpected v2 offer on v1-only adapter");
+      if (peer !== "v1-echo" && peer !== "v1-downgrade" && peer !== "steering-ext")
+        throw new Error("Unexpected v2 offer on v1-only adapter");
     } else if (peer?.startsWith("v1-") && (!triedV2 || m.params.info || m.params.capabilities))
       throw new Error("Expected a v2 offer before the v1 retry");
 
@@ -58,6 +60,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             : process.argv.includes("resume-only")
               ? { sessionCapabilities: { resume: {} } }
               : { loadSession: true },
+          ...(peer === "steering-ext" && { _meta: { steering: { supported: true } } }),
         },
       }) + "\n",
     );
@@ -71,8 +74,28 @@ for await (const line of createInterface({ input: process.stdin })) {
     else
       send({ id: m.id, result: { sessionId: process.argv.includes("wrong-id") ? "different" : m.params.sessionId } });
   } else if (m.method === "session/prompt") {
-    promptId = m.id;
     const text = m.params.prompt[0].text;
+
+    if (promptId !== undefined) {
+      if (awaitingPermission) {
+        send({ id: m.id, error: { code: -32603, message: "waiting for a permission or question answer" } });
+        continue;
+      }
+
+      const previous = promptId;
+      promptId = m.id;
+      send({ id: previous, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 2 } } });
+
+      if (text === "steer-finish") {
+        updates("fake-session", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "steered" } });
+        send({ id: m.id, result: { stopReason: "end_turn", usage: { inputTokens: 20, outputTokens: 5 } } });
+        promptId = undefined;
+      }
+
+      continue;
+    }
+
+    promptId = m.id;
 
     if (text === "ignore-cancel") {
       ignoreCancel = true;
@@ -87,6 +110,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (text === "hang") continue;
 
     if (text === "permission") {
+      awaitingPermission = true;
       send({
         id: "permission",
         method: "session/request_permission",
@@ -104,15 +128,38 @@ for await (const line of createInterface({ input: process.stdin })) {
 
     updates("fake-session", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Zażółć" } });
     send({ id: m.id, result: { stopReason: "end_turn" } });
+    promptId = undefined;
+  } else if (m.method === "_session/steering") {
+    const text = m.params.prompt[0].text;
+
+    if (text === "ext-idle") send({ id: m.id, result: { status: "promptRequired" } });
+    else if (text === "ext-fail") send({ id: m.id, result: { status: "failed", reason: "busy" } });
+    else if (text === "ext-complete-first") {
+      // Turn completion reaches the client before the steering acceptance reply.
+      updates("fake-session", { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+      send({ id: promptId, result: { stopReason: "end_turn" } });
+      promptId = undefined;
+      send({ id: m.id, result: { status: "injected" } });
+    } else {
+      send({ id: m.id, result: { status: "injected" } });
+      updates("fake-session", { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+      send({ id: promptId, result: { stopReason: "end_turn" } });
+      promptId = undefined;
+    }
   } else if (m.id === "permission") {
+    awaitingPermission = false;
+
     if (m.result.outcome.outcome === "cancelled") continue; // session/cancel, not a late callback, owns the prompt response
     updates("fake-session", {
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: m.result.outcome.optionId },
     });
     send({ id: promptId, result: { stopReason: "end_turn" } });
-  } else if (m.method === "session/cancel" && !ignoreCancel)
+    promptId = undefined;
+  } else if (m.method === "session/cancel" && !ignoreCancel) {
+    awaitingPermission = false;
     send({ id: promptId, result: { stopReason: "cancelled" } });
-  else if (m.method === "_fixture/hang") continue;
+    promptId = undefined;
+  } else if (m.method === "_fixture/hang") continue;
   else if (m.id) send({ id: m.id, result: {} });
 }

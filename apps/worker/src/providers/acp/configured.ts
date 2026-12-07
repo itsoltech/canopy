@@ -82,7 +82,7 @@ export class ConfiguredAcpThreads extends AcpThreads<AcpThreadOptions> {
       await client.initialize();
       const session = await client.newSession(cwd);
 
-      return await configuredModels(client, session);
+      return { ...(await configuredModels(client, session)), supportsSteer: client.canSteer };
     } finally {
       await closeAcpResources([() => client?.dispose(), () => rmSync(cwd, { recursive: true, force: true })]);
     }

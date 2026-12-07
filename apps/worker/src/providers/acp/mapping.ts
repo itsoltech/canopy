@@ -34,8 +34,16 @@ export class AcpEventMapper {
     return this.#messages.lastAgentMessage;
   }
 
+  async handoff(event: Extract<PromptEvent, { type: "handoff" }>): Promise<ThreadEventInit[]> {
+    return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
+  }
+
   async complete(event: Extract<PromptEvent, { type: "complete" }>): Promise<ThreadEventInit[]> {
     return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
+  }
+
+  flush(status = ItemStatus.COMPLETED): ThreadEventInit[] {
+    return this.#messages.flush(status);
   }
 
   protected platformTool(_tool: ToolCall): boolean {

@@ -69,7 +69,7 @@ export class GrokThreads extends AcpThreads<Options> {
       },
     });
   }
-  async listModels(profileId: string): Promise<{ models: ModelInit[] }> {
+  async listModels(profileId: string): Promise<{ models: ModelInit[]; supportsSteer: boolean }> {
     const profile = this.options.profile(profileId);
 
     if (!profile) throw new Error("Grok instance unavailable");
@@ -87,7 +87,7 @@ export class GrokThreads extends AcpThreads<Options> {
       const info = await client.initialize();
       const known = discoveredModels(info, profile.runtime.grokSettings?.models?.default_reasoning_effort);
 
-      if (profile.kind !== "cliproxyapi") return { models: known };
+      if (profile.kind !== "cliproxyapi") return { models: known, supportsSteer: client.canSteer };
       const models = (await proxyModels(profile)).filter((m) => proxyModelFits("grok", m));
 
       return {
@@ -100,6 +100,7 @@ export class GrokThreads extends AcpThreads<Options> {
           }),
           ...(m.contextWindowTokens && { contextWindowTokens: m.contextWindowTokens }),
         })),
+        supportsSteer: client.canSteer,
       };
     } finally {
       await closeAcpResources([() => client.dispose(), launch.cleanup]);

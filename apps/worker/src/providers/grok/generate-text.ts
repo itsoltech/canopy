@@ -88,6 +88,8 @@ export async function generateGrokText(
         return output;
       }
 
+      if (event.type !== "update") continue;
+
       deadline.throwIfAborted();
       const update = event.update;
 

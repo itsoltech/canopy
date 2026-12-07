@@ -5,6 +5,16 @@ import { isWireObject, list, object, string } from "./wire.ts";
 
 const clientInfo = { name: "canopy", version: "1" };
 
+function supportsSteeringMeta(container: WireValue | undefined): boolean {
+  if (!isWireObject(container)) return false;
+  const meta = container["_meta"];
+
+  if (!isWireObject(meta)) return false;
+  const steering = meta["steering"];
+
+  return isWireObject(steering) && steering["supported"] === true;
+}
+
 function normalizeV2(result: WireObject): InitializeResult {
   const info = object(result["info"], "initialize.info");
   const capabilities = result["capabilities"];
@@ -29,6 +39,7 @@ function normalizeV2(result: WireObject): InitializeResult {
         stdio: isWireObject(mcp) && isWireObject(mcp["stdio"]),
         http: isWireObject(mcp) && isWireObject(mcp["http"]),
       },
+      steering: true,
     },
     ...(methods != null && {
       authMethods: list(methods, "authMethods").map((row) => {
@@ -91,6 +102,13 @@ function normalize(reply: WireValue | undefined, offeredV2: boolean): Initialize
 
   if (version !== 1 && !(version === 2 && legacyShape)) throw new AcpError("Unsupported ACP version");
 
+  const capabilities = isWireObject(result["agentCapabilities"]) ? result["agentCapabilities"] : undefined;
+  const steering = supportsSteeringMeta(result) || supportsSteeringMeta(capabilities);
+
   // SAFETY: Version 1 selects the v1 result; keep optional provider-specific fields, including _meta, intact.
-  return { ...result, protocolVersion: 1 } as InitializeResult;
+  return {
+    ...result,
+    protocolVersion: 1,
+    ...(steering && { agentCapabilities: { ...capabilities, steering: true } }),
+  } as InitializeResult;
 }

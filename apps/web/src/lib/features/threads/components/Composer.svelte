@@ -1,5 +1,6 @@
 <script lang="ts">
   import { InteractionKind, Provider, ui } from "@canopy/contracts";
+  import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
@@ -9,6 +10,7 @@
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
   import ComposerUsageWarning from "./ComposerUsageWarning.svelte";
+  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { composerModelThread } from "#lib/features/models/thread-model-choice.ts";
   import QuestionForm from "./interactions/QuestionForm.svelte";
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
@@ -77,6 +79,7 @@
   } = $props();
 
   const settings = useSettings();
+  const catalogs = useModelCatalog();
 
   // Keep the outgoing composer's draft alive while its keyed feed transitions out.
   let saved = $state.raw(
@@ -135,6 +138,22 @@
   const approval = $derived(questions.find((q) => q.kind === InteractionKind.PERMISSION && q.status === "pending"));
   let approvalEditorRequest = $state<string>();
   const approvalEditorOpen = $derived(Boolean(approval && approvalEditorRequest === approval.requestId));
+
+  // Antigravity refuses mid-turn steers while a permission prompt is open; other non-steering harnesses queue too.
+  const canSteerDuringApproval = $derived(
+    !thread.sandboxProfile &&
+      !thread.pendingProviderSelection &&
+      thread.provider !== Provider.ANTIGRAVITY &&
+      supportsThreadSteer({
+        provider: thread.provider,
+        workerSupportsAcpSteer: worker?.acpSteer,
+        profileSupportsSteer: profileSteerSupport(
+          catalogs.of(thread.workerId),
+          thread.provider,
+          thread.providerProfileId,
+        ),
+      }),
+  );
 
   // Blocking questions stay expanded; asynchronous answers follow composer compaction.
   const folded = $derived(compact && !editing && active?.asynchronous !== false);
@@ -238,7 +257,7 @@
         variant="ghost"
         aria-expanded={approvalEditorOpen}
         onclick={() => (approvalEditorRequest = approvalEditorOpen ? undefined : approval.requestId)}
-        >{thread.sandboxProfile
+        >{!canSteerDuringApproval
           ? approvalEditorOpen
             ? "Hide editor"
             : "Queue a message"

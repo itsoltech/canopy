@@ -102,6 +102,7 @@ export function antigravityLaunch(options: LaunchOptions) {
 
     const launch: AcpOptions = {
       agentName: "Antigravity",
+      concurrentPromptSteer: true,
       executable: profile.runtime.executablePath || options.executable || "agy",
       args: [
         "acp",

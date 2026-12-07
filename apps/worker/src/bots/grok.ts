@@ -162,7 +162,7 @@ export async function runGrokBot(ctx: BotHarnessContext): Promise<void> {
         signal.throwIfAborted();
 
         for (const init of mapper.update(withoutToolImages(event.update))) await ctx.record(init);
-      } else {
+      } else if (event.type === "complete") {
         for (const init of await mapper.complete(event)) await ctx.record(init);
         signal.throwIfAborted();
 

@@ -56,9 +56,11 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
     queue,
     disabled,
     delivery,
-    onDelivery: thread?.sandboxProfile
-      ? undefined
-      : (runningDelivery) => void settings.update({ composer: create(ui.ComposerSettingsSchema, { runningDelivery }) }),
+    onDelivery:
+      thread?.sandboxProfile || !state.settings.canSteer || thread?.pendingProviderSelection
+        ? undefined
+        : (runningDelivery) =>
+            void settings.update({ composer: create(ui.ComposerSettingsSchema, { runningDelivery }) }),
     onEdit: state.setEditing,
   });
 
