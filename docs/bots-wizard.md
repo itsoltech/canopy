@@ -1,6 +1,6 @@
 # Tworzenie bota i edycja wyglądu
 
-Status (2026-12-07, kod źródłowy). W webie i na desktopie właściciel od razu widzi nazwę, maskotkę w wykończeniu mlecznego szkła, kształty i kolory. Przy tworzeniu i edycji wyglądu kontur maskotki płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
+Status (2026-12-07, kod źródłowy). Maskotki mają kierunkowe światło z góry po lewej i głębszy cień po przeciwnej stronie. W kreatorze i edycji kontur nadal płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
 
 Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
 
@@ -78,7 +78,7 @@ Picker modelu ma zakładki instancji dostawców, ulubione i wyszukiwanie. Klikni
 
 Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edycja wyglądu ma mniejszy podgląd przy nazwie. W obu widokach kształty i kolory są widoczne od razu. Opcja własnego koloru otwiera picker HSV/HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Na telefonie formularz otwiera się w dolnym panelu ze stopką z akcjami.
 
-`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. `MascotFace` renderuje te same ścieżki SVG w wykończeniu mlecznego szkła (półprzezroczysty gradient, rozświetlony środek, szklista krawędź i oczy z błyskiem) w podglądzie i `BotAvatar` bez szarego krążka w tle. Wspólna paleta (`mascotGlassPalette` w `packages/ui/src/mascot-glass.ts`) zasila web, mobile, wzmianki i desktopowy Activity Notch.
+`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. Wspólne gradienty z `packages/ui/src/mascot-glass.ts` rozświetlają górną lewą część maskotki i cieniują dolną prawą. Web, Desktop, wzmianki i Activity Notch rysują refleks i cień wewnątrz konturu SVG. W aplikacjach mobilnych krawędź wykorzystuje gradient kierunkowy, dzięki czemu animowane awatary mogą ją rysować bez filtra bitmapowego.
 
 Po wybraniu innego kształtu kontur maskotki i położenie oczu zmieniają się płynnie. Przy domyślnej prędkości trwa to 400 ms. Kolejny wybór w trakcie animacji rozpoczyna przejście od widocznej sylwetki. W spoczynku maskotka delikatnie się kołysze, oddycha i mruga. Animuje się też miniatura wybranego kształtu. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd. Oczy są białe lub ciemne zależnie od kontrastu z kolorem maskotki.
 

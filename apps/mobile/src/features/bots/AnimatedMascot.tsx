@@ -119,7 +119,7 @@ function groupsForFrame({ pose, gaze, blink }: ReturnType<typeof advanceMascotMo
   return {
     left: { matrix: m.left, fillOpacity: pose.sides[0].opacity },
     right: { matrix: m.right, fillOpacity: pose.sides[1].opacity },
-    morph: { matrix: m.morph, fillOpacity: pose.opacity },
+    morph: { matrix: m.morph, fillOpacity: pose.opacity, strokeOpacity: pose.opacity },
     body: { matrix: m.body },
     face: { fillOpacity: face, strokeOpacity: face },
     lids: { matrix: m.lids },
@@ -155,7 +155,7 @@ function Part({
 function useMascotParts() {
   const left = useSharedValue<PartProps>({ fillOpacity: 0 });
   const right = useSharedValue<PartProps>({ fillOpacity: 0 });
-  const morph = useSharedValue<PartProps>({ fillOpacity: 1 });
+  const morph = useSharedValue<PartProps>({ fillOpacity: 1, strokeOpacity: 1 });
   const body = useSharedValue<PartProps>({});
   const face = useSharedValue<PartProps>({ fillOpacity: 1, strokeOpacity: 1 });
   const lids = useSharedValue<PartProps>({});
@@ -278,10 +278,10 @@ export function AnimatedMascot({
       <Part part={parts.right} fillOpacity={0}>
         {dot}
       </Part>
-      <Part part={parts.morph} fillOpacity={1}>
+      <Part part={parts.morph} fillOpacity={1} strokeOpacity={1}>
         <MascotGlassGlow ids={ids} />
         <Part part={parts.body}>
-          {bodyPath ?? <MascotGlassBody d={body.body} ids={ids} glass={glass} />}
+          {bodyPath ?? <MascotGlassBody d={body.body} ids={ids} />}
           <Part part={parts.face} offsetY={faceOffset} fillOpacity={1} strokeOpacity={1}>
             <Part part={parts.lids}>
               <MascotSclera {...drawing} />

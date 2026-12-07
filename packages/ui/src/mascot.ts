@@ -6,7 +6,7 @@ import { hexLuminance, normalizeColor } from "./color.ts";
  */
 
 import { hashString } from "./hash.ts";
-import { mascotGlassPalette } from "./mascot-glass.ts";
+import { mascotGlassBevel, mascotGlassGradients, mascotGlassLayers, mascotGlassPalette } from "./mascot-glass.ts";
 import { palette } from "@canopy/domain/design/palette";
 
 export interface MascotShape {
@@ -143,7 +143,13 @@ export const defaultAppearance: BotAppearance = {
 
 export { normalizeColor } from "./color.ts";
 
-export { mascotGlassPalette, type MascotGlassPalette } from "./mascot-glass.ts";
+export {
+  mascotGlassBevel,
+  mascotGlassGradients,
+  mascotGlassLayers,
+  mascotGlassPalette,
+  type MascotGlassPalette,
+} from "./mascot-glass.ts";
 
 /** WCAG sRGB relative luminance. Choose whichever eye colour has the higher contrast. */
 export function eyeColor(color: string): "#ffffff" | "#18181b" {
@@ -279,35 +285,46 @@ export function staticBotMascot(
   const glass = mascotGlassPalette(fill);
   const rawPrefix = options?.idPrefix?.replace(/[^a-z0-9_-]/gi, "") || "m";
 
+  const { linear, radial } = mascotGlassGradients(glass);
+
+  const stopsSvg = (stops: readonly (readonly [string, string, number?])[]) =>
+    stops
+      .map(
+        ([offset, color, opacity = 1]) => `<stop offset="${offset}" stop-color="${color}" stop-opacity="${opacity}"/>`,
+      )
+      .join("");
+
+  const linearSvg = linear
+    .map(
+      ({ name, x1, y1, x2, y2, stops }) =>
+        `<linearGradient id="${rawPrefix}-${name}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stopsSvg(stops)}</linearGradient>`,
+    )
+    .join("");
+
+  const radialSvg = radial
+    .filter(({ name }) => name !== "glow")
+    .map(
+      ({ name, cx, cy, r, stops }) =>
+        `<radialGradient id="${rawPrefix}-${name}" cx="${cx}" cy="${cy}" r="${r}">${stopsSvg(stops)}</radialGradient>`,
+    )
+    .join("");
+
+  const { blur, edges } = mascotGlassBevel(glass);
+
+  const bevelSvg = edges
+    .map(
+      ({ name, dx, dy, color, opacity }) =>
+        `<feOffset in="softEdge" dx="${dx}" dy="${dy}" result="${name}Offset"/>` +
+        `<feComposite in="SourceAlpha" in2="${name}Offset" operator="out" result="${name}Edge"/>` +
+        `<feFlood flood-color="${color}" flood-opacity="${opacity}" result="${name}Color"/>` +
+        `<feComposite in="${name}Color" in2="${name}Edge" operator="in" result="${name}"/>`,
+    )
+    .join("");
+
   const defs =
-    `<defs>` +
-    `<linearGradient id="${rawPrefix}-base" x1="12%" y1="8%" x2="88%" y2="92%">` +
-    `<stop offset="0%" stop-color="${glass.highlight}"/>` +
-    `<stop offset="52%" stop-color="${glass.base}"/>` +
-    `<stop offset="100%" stop-color="${glass.shadow}"/>` +
-    `</linearGradient>` +
-    `<radialGradient id="${rawPrefix}-core" cx="50%" cy="58%" r="54%">` +
-    `<stop offset="0%" stop-color="${glass.spec}" stop-opacity="0.38"/>` +
-    `<stop offset="52%" stop-color="${glass.highlight}" stop-opacity="0.16"/>` +
-    `<stop offset="100%" stop-color="${glass.highlight}" stop-opacity="0"/>` +
-    `</radialGradient>` +
-    `<linearGradient id="${rawPrefix}-glaze" x1="50%" y1="0%" x2="50%" y2="100%">` +
-    `<stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>` +
-    `<stop offset="38%" stop-color="#ffffff" stop-opacity="0.08"/>` +
-    `<stop offset="56%" stop-color="#ffffff" stop-opacity="0"/>` +
-    `<stop offset="78%" stop-color="${glass.deepShadow}" stop-opacity="0"/>` +
-    `<stop offset="100%" stop-color="${glass.deepShadow}" stop-opacity="0.28"/>` +
-    `</linearGradient>` +
-    `<linearGradient id="${rawPrefix}-rim" x1="12%" y1="8%" x2="88%" y2="92%">` +
-    `<stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>` +
-    `<stop offset="45%" stop-color="#ffffff" stop-opacity="0.18"/>` +
-    `<stop offset="100%" stop-color="#ffffff" stop-opacity="0.36"/>` +
-    `</linearGradient>` +
-    `<linearGradient id="${rawPrefix}-eye" x1="50%" y1="0%" x2="50%" y2="100%">` +
-    `<stop offset="0%" stop-color="${glass.eyeTop}"/>` +
-    `<stop offset="100%" stop-color="${glass.eyeBottom}"/>` +
-    `</linearGradient>` +
-    `</defs>`;
+    `<defs>${linearSvg}${radialSvg}<filter id="${rawPrefix}-bevel" color-interpolation-filters="sRGB">` +
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="softEdge"/>${bevelSvg}` +
+    `<feMerge>${edges.map(({ name }) => `<feMergeNode in="${name}"/>`).join("")}</feMerge></filter></defs>`;
 
   const eyes = [16, 24]
     .map((x) => {
@@ -332,9 +349,8 @@ export function staticBotMascot(
       : "";
 
   const bodyLayers =
-    `<path d="${body.body}" fill="url(#${rawPrefix}-base)" fill-opacity="0.93" stroke="${glass.shadow}" stroke-opacity="0.2" stroke-width="0.9" stroke-linejoin="round"/>` +
-    `<path d="${body.body}" fill="url(#${rawPrefix}-core)"/>` +
-    `<path d="${body.body}" fill="url(#${rawPrefix}-glaze)" stroke="url(#${rawPrefix}-rim)" stroke-width="0.9" stroke-linejoin="round"/>`;
+    mascotGlassLayers.map((layer) => `<path d="${body.body}" fill="url(#${rawPrefix}-${layer})"/>`).join("") +
+    `<path d="${body.body}" fill="#ffffff" filter="url(#${rawPrefix}-bevel)"/>`;
 
   return {
     face: `${defs}${bodyLayers}<g>${eyes}${smile}</g>`,

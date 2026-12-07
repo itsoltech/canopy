@@ -3,6 +3,7 @@
   import type { ClassValue } from "svelte/elements";
   import {
     defaultAppearance,
+    mascotGlassLayers,
     mascotGlassPalette,
     mascotShapes,
     normalizeColor,
@@ -10,6 +11,7 @@
     type MascotShapeId,
   } from "../mascot.ts";
   import { mascotBehaviour, type MascotState } from "../behaviour.ts";
+  import MascotGlassDefs from "./MascotGlassDefs.svelte";
 
   /** A shared 40×40 frosted-glass drawing, from tiny avatars to the wizard's large preview. */
   let {
@@ -69,74 +71,23 @@
   aria-label={label}
   aria-hidden={label ? undefined : "true"}
 >
-  <defs>
-    <linearGradient id="{uid}-base" x1="12%" y1="8%" x2="88%" y2="92%">
-      <stop offset="0%" stop-color={glass.highlight} class="mascot-stop" />
-      <stop offset="52%" stop-color={glass.base} class="mascot-stop" />
-      <stop offset="100%" stop-color={glass.shadow} class="mascot-stop" />
-    </linearGradient>
-    <radialGradient id="{uid}-core" cx="50%" cy="58%" r="54%">
-      <stop offset="0%" stop-color={glass.spec} stop-opacity="0.38" class="mascot-stop" />
-      <stop offset="52%" stop-color={glass.highlight} stop-opacity="0.16" class="mascot-stop" />
-      <stop offset="100%" stop-color={glass.highlight} stop-opacity="0" class="mascot-stop" />
-    </radialGradient>
-    <linearGradient id="{uid}-glaze" x1="50%" y1="0%" x2="50%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48" />
-      <stop offset="38%" stop-color="#ffffff" stop-opacity="0.08" />
-      <stop offset="56%" stop-color="#ffffff" stop-opacity="0" />
-      <stop offset="78%" stop-color={glass.deepShadow} stop-opacity="0" class="mascot-stop" />
-      <stop offset="100%" stop-color={glass.deepShadow} stop-opacity="0.28" class="mascot-stop" />
-    </linearGradient>
-    <linearGradient id="{uid}-rim" x1="12%" y1="8%" x2="88%" y2="92%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
-      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.36" />
-    </linearGradient>
-    <linearGradient id="{uid}-eye" x1="50%" y1="0%" x2="50%" y2="100%">
-      <stop offset="0%" stop-color={glass.eyeTop} class="mascot-stop" />
-      <stop offset="100%" stop-color={glass.eyeBottom} class="mascot-stop" />
-    </linearGradient>
-    <radialGradient id="{uid}-glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color={glass.glow} stop-opacity="0.24" class="mascot-stop" />
-      <stop offset="100%" stop-color={glass.glow} stop-opacity="0" class="mascot-stop" />
-    </radialGradient>
-  </defs>
+  <MascotGlassDefs {uid} {glass} />
 
   <!-- The working loader's side dots: copies of the body that the coordinator fans out. Hidden at rest. -->
   <g data-mascot-dots opacity="0">
     {#each [0, 1] as side (side)}
       <g data-mascot-dot>
-        <path
-          d={body.body}
-          fill="url(#{uid}-base)"
-          fill-opacity="0.93"
-          stroke="url(#{uid}-rim)"
-          stroke-width="1.2"
-          stroke-linejoin="round"
-        />
+        <path d={body.body} fill="url(#{uid}-base)" />
       </g>
     {/each}
   </g>
   <g data-mascot-morph>
     <ellipse cx="20" cy="36.2" rx="11" ry="2.4" fill="url(#{uid}-glow)" />
     <g data-mascot-character>
-      <path
-        d={body.body}
-        fill="url(#{uid}-base)"
-        fill-opacity="0.93"
-        stroke={glass.shadow}
-        stroke-opacity="0.2"
-        stroke-width="0.9"
-        stroke-linejoin="round"
-      />
-      <path d={body.body} fill="url(#{uid}-core)" />
-      <path
-        d={body.body}
-        fill="url(#{uid}-glaze)"
-        stroke="url(#{uid}-rim)"
-        stroke-width="0.9"
-        stroke-linejoin="round"
-      />
+      {#each mascotGlassLayers as layer (layer)}
+        <path d={body.body} fill="url(#{uid}-{layer})" />
+      {/each}
+      <path d={body.body} fill="#ffffff" filter="url(#{uid}-bevel)" />
       <g data-mascot-face>
         <g data-mascot-lids class:blinking={blink}>
           {#if legacy?.eyes === "round"}
@@ -205,14 +156,3 @@
     </g>
   </g>
 </svg>
-
-<style>
-  .mascot-stop {
-    transition: stop-color var(--duration-fast) var(--ease-in-out);
-  }
-  :global(:where(html:not([data-motion="full"]))) {
-    .mascot-stop {
-      transition: none;
-    }
-  }
-</style>
