@@ -2,13 +2,13 @@ import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { departureLabel, useGatewayDeparture } from "../../state/gateway-departure";
 import { useOverview } from "../../state/overview";
-import { Alert } from "../../ui/Alert";
 import { Button } from "../../ui/Button";
 import { Overlay } from "../../ui/Overlay";
 import { SheetDragArea } from "../../ui/SheetDragArea";
 import { styles, useColors } from "../../ui/theme";
 import { useOpenSettingsSection } from "../settings/navigation";
 import { UpdateDetails } from "../updates/UpdateDetails";
+import { ConnectionNotice } from "./ConnectionNotice";
 
 export function GatewayUpdateNotice() {
   const { value, visible } = useGatewayDeparture();
@@ -25,13 +25,12 @@ export function GatewayUpdateNotice() {
   return (
     <>
       {visible && stream.connection !== "offline" && (
-        <Alert
-          banner
-          tone={failed ? "warning" : "info"}
-          actions={<Button title="Details" size="sm" variant="ghost" onPress={() => setOpenId(value.id)} />}
-        >
-          {title}
-        </Alert>
+        <ConnectionNotice
+          title={title}
+          icon={failed ? "exclamation-triangle" : "information-circle"}
+          tone={failed ? "warning" : "neutral"}
+          onPress={() => setOpenId(value.id)}
+        />
       )}
       <Overlay
         visible={openId === value.id && value.state !== "dismissed"}

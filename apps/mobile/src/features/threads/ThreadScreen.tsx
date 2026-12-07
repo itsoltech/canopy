@@ -16,7 +16,6 @@ import { useOverview } from "../../state/overview";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadHeader } from "./ThreadHeader";
 import { ThreadFinishTimeline } from "../bot-rooms/ThreadFinishTimeline";
-import { ConnectionBanner } from "../navigation/ConnectionStatus";
 import { useFollowingList } from "../../ui/useFollowingList";
 import { usePersistentDraft } from "../drafts/usePersistentMessage";
 import { isFinishedGoal, takesGoals } from "./GoalSheet";
@@ -305,40 +304,35 @@ export function ThreadScreen({ id }: { id: string }) {
       <ChatScreenFrame
         blurContent={false}
         header={
-          <>
-            <ThreadHeader
-              syncStatus={state.syncStatus}
-              history={state.history}
-              snapshot={snapshot}
-              syncing={Boolean(
-                snapshot && !state.home.away && !state.stream.issue && state.stream.connection !== "live",
-              )}
-              thread={thread}
-              project={projects.find((p) => p.id === thread?.projectId)}
-              turns={activeTurns}
-              onDetails={() => {
-                setSheet(null);
-                setDetails(true);
-              }}
-              onFiles={() => {
-                setDetails(false);
-                setSheet("files");
-              }}
-              onSideThread={() => setSheet("side")}
-              onPreview={() => {
-                setDetails(false);
-                setSheet("preview");
-              }}
-              onGoal={
-                thread && takesGoals(thread) && (!snapshot?.goal || isFinishedGoal(snapshot.goal.status))
-                  ? () => setSheet("goal")
-                  : undefined
-              }
-              goalOpen={Boolean(snapshot?.goal && !isFinishedGoal(snapshot.goal.status))}
-              readOnly={state.home.away}
-            />
-            <ConnectionBanner stream={state.stream} />
-          </>
+          <ThreadHeader
+            stream={state.stream}
+            syncStatus={state.syncStatus}
+            history={state.history}
+            snapshot={snapshot}
+            thread={thread}
+            project={projects.find((p) => p.id === thread?.projectId)}
+            turns={activeTurns}
+            onDetails={() => {
+              setSheet(null);
+              setDetails(true);
+            }}
+            onFiles={() => {
+              setDetails(false);
+              setSheet("files");
+            }}
+            onSideThread={() => setSheet("side")}
+            onPreview={() => {
+              setDetails(false);
+              setSheet("preview");
+            }}
+            onGoal={
+              thread && takesGoals(thread) && (!snapshot?.goal || isFinishedGoal(snapshot.goal.status))
+                ? () => setSheet("goal")
+                : undefined
+            }
+            goalOpen={Boolean(snapshot?.goal && !isFinishedGoal(snapshot.goal.status))}
+            readOnly={state.home.away}
+          />
         }
       >
         <ChatKeyboard composerHeight={composer.height}>

@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Tone } from "@canopy/domain/status-look";
 import type { Connection } from "../../state/stream";
 import { useOverview } from "../../state/overview";
-import { Alert } from "../../ui/Alert";
 import { StatusDot } from "../../ui/Badge";
 import { Swap } from "../../ui/MotionViews";
 import { Button } from "../../ui/Button";
@@ -18,6 +17,7 @@ import { OpenTailscale } from "./OpenTailscale";
 import { departureLabel, useGatewayDeparture } from "../../state/gateway-departure";
 import { GatewayUpdateNotice } from "./GatewayUpdateNotice";
 import { ConnectionActivity } from "./ConnectionActivity";
+import { ConnectionNotice } from "./ConnectionNotice";
 
 export interface StreamState {
   readonly connection: Connection;
@@ -172,69 +172,90 @@ export function ConnectionDetails({
 /**
  * The strip under a screen header while live updates are not flowing (web: AppShell and the thread page). An
  * unresponsive gateway or a phone without network wins over a screen's own reconnect; a dropped screen stream shows
- * only when the gateway itself still answers. `Details` opens the status sheet with the native code.
+ * only when the gateway itself still answers. The notice opens the status sheet with the native code.
  */
-export function ConnectionBanner({ stream }: { stream?: StreamState }) {
+export function ConnectionBanner({
+  stream,
+  showSyncing = false,
+  children,
+}: {
+  stream?: StreamState;
+  showSyncing?: boolean;
+  children?: (noticeVisible: boolean) => ReactNode;
+}) {
   const overview = useOverview().stream;
   const tailscale = hasTailscaleFailure(useRouteStatus());
   const departure = useGatewayDeparture();
   const [open, setOpen] = useState(false);
-  const shown = banner(overview, stream, tailscale);
+  const shown = banner(overview, stream, tailscale, showSyncing);
+  const updateVisible = departure.visible && overview.connection !== "offline";
 
   return (
     <>
+      {children?.(updateVisible || Boolean(shown))}
       <GatewayUpdateNotice />
-      {shown && (!departure.visible || overview.connection === "offline") && (
-        <Alert
-          banner
-          tone={shown.tone}
-          actions={
-            <>
-              <Button
-                title={shown.action === "retry" ? "Retry" : "Details"}
-                size="sm"
-                variant="ghost"
-                onPress={() => (shown.action === "retry" ? shown.stream.retry() : setOpen(true))}
-              />
-              {shown.action === "retry" && shown.stream.loadFromScratch && (
-                <Button title="Load from scratch" size="sm" variant="ghost" onPress={shown.stream.loadFromScratch} />
-              )}
-            </>
-          }
-        >
-          {shown.text}
-        </Alert>
-      )}
+      {shown &&
+        !updateVisible &&
+        (shown.action === "retry" ? (
+          <ConnectionNotice
+            title="Live updates stopped"
+            description={shown.description}
+            icon="exclamation-circle"
+            tone="error"
+            actions={
+              <>
+                <Button title="Retry" size="sm" variant="ghost" onPress={shown.stream.retry} />
+                {shown.stream.loadFromScratch && (
+                  <Button title="Load from scratch" size="sm" variant="ghost" onPress={shown.stream.loadFromScratch} />
+                )}
+              </>
+            }
+          />
+        ) : (
+          <ConnectionNotice {...shown.notice} onPress={() => setOpen(true)} />
+        ))}
       <ConnectionDetails stream={shown?.stream ?? stream ?? overview} visible={open} onClose={() => setOpen(false)} />
     </>
   );
 }
 
-function banner(overview: StreamState, stream: StreamState | undefined, tailscale: boolean) {
+function banner(overview: StreamState, stream: StreamState | undefined, tailscale: boolean, showSyncing: boolean) {
   if (overview.connection === "offline")
     return {
-      tone: "warning",
-      text: "You’re offline. Canopy reconnects when the network returns.",
+      notice: {
+        title: "You’re offline",
+        description: "Updates resume when you’re back online.",
+        icon: "signal-slash",
+        tone: "warning",
+      },
       stream: overview,
       action: "details",
     } as const;
 
-  if (tailscale && overview.connection === "unavailable")
-    return { tone: "warning", text: tailscaleLook.description, stream: overview, action: "details" } as const;
-
   if (overview.connection === "unavailable")
     return {
-      tone: "warning",
-      text: "The gateway is not responding. Showing the last known state; retrying automatically.",
+      notice: {
+        title: "Gateway unavailable",
+        description: tailscale ? "Check Tailscale on this phone." : "Showing the last updates. Retrying automatically.",
+        icon: "signal-slash",
+        tone: "warning",
+      },
       stream: overview,
       action: "details",
     } as const;
 
   if (stream?.connection === "error" && stream.issue)
-    return { tone: "error", text: stream.issue, stream, action: "retry" } as const;
+    return { description: stream.issue, stream, action: "retry" } as const;
 
   if (stream && (stream.connection === "reconnecting" || stream.connection === "unavailable"))
-    return { tone: "info", text: "Reconnecting to live updates…", stream, action: "details" } as const;
+    return { notice: { title: "Reconnecting…", icon: "arrow-path" }, stream, action: "details" } as const;
+
+  if (showSyncing && stream && (stream.connection === "connecting" || stream.connection === "syncing"))
+    return {
+      notice: { title: looks[stream.connection].label, icon: "arrow-path" },
+      stream,
+      action: "details",
+    } as const;
 
   return undefined;
 }

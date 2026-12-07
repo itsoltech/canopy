@@ -13,7 +13,6 @@ export function ChatIdentityHeader({
   loading = false,
   fallbackAction,
   subtitle,
-  status,
 }: {
   name: string;
   label: string;
@@ -22,7 +21,6 @@ export function ChatIdentityHeader({
   loading?: boolean;
   fallbackAction?: string | undefined;
   subtitle?: string | undefined;
-  status?: string | undefined;
 }) {
   const c = useColors();
   const type = useTypography();
@@ -62,7 +60,6 @@ export function ChatIdentityHeader({
           </View>
         </Pressable>
       )}
-      {!!status && <Text style={[type.meta, { color: c.muted }]}>{status}</Text>}
     </ChatHeaderFrame>
   );
 }

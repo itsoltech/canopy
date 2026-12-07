@@ -6,6 +6,7 @@ import { ThreadActionControls, type ThreadMenuAction } from "./ThreadActionContr
 import { ThreadHeaderMenu } from "./ThreadHeaderMenu";
 import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
+import { ConnectionBanner, type StreamState } from "../navigation/ConnectionStatus";
 
 type NavigationAction = "details" | "search" | "files" | "preview";
 
@@ -14,7 +15,7 @@ export function ThreadHeader({
   project,
   turns,
   snapshot,
-  syncing,
+  stream,
   syncStatus,
   onDetails,
   onFiles,
@@ -29,7 +30,7 @@ export function ThreadHeader({
   project?: ui.Project;
   turns: ui.Turn[];
   snapshot?: ui.ThreadSnapshot;
-  syncing: boolean;
+  stream: StreamState;
   syncStatus?: ui.ThreadSyncStatus;
   onDetails: () => void;
   onFiles: () => void;
@@ -47,6 +48,9 @@ export function ThreadHeader({
     thread && sidebar ? { ...thread, snoozed: sidebar.snoozed, snoozedUntil: sidebar.snoozedUntil } : thread;
 
   const removed = Boolean(thread?.worktree?.removedAt);
+
+  const syncing =
+    !!snapshot && !readOnly && !stream.issue && (stream.connection === "connecting" || stream.connection === "syncing");
 
   const navigation: PickerSection<NavigationAction> = {
     options: [
@@ -76,27 +80,31 @@ export function ThreadHeader({
 
   return (
     <>
-      <ThreadHeaderBar
-        thread={thread}
-        project={project}
-        syncing={syncing}
-        syncStatus={syncStatus}
-        menu={
-          actionThread ? (
-            <ThreadActionControls
-              thread={actionThread}
-              readOnly={readOnly}
-              onSideThread={onSideThread}
-              onGoal={onGoal}
-              goalOpen={goalOpen}
-            >
-              {menu}
-            </ThreadActionControls>
-          ) : (
-            menu()
-          )
-        }
-      />
+      <ConnectionBanner stream={stream}>
+        {(noticeVisible) => (
+          <ThreadHeaderBar
+            thread={thread}
+            project={project}
+            syncing={!noticeVisible && syncing}
+            syncStatus={noticeVisible ? undefined : syncStatus}
+            menu={
+              actionThread ? (
+                <ThreadActionControls
+                  thread={actionThread}
+                  readOnly={readOnly}
+                  onSideThread={onSideThread}
+                  onGoal={onGoal}
+                  goalOpen={goalOpen}
+                >
+                  {menu}
+                </ThreadActionControls>
+              ) : (
+                menu()
+              )
+            }
+          />
+        )}
+      </ConnectionBanner>
       {search !== undefined && (
         <ThreadSearchSheet
           visible={search}

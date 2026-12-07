@@ -84,7 +84,7 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
       <ScreenHeader
         title={bot?.configuration?.name ?? ""}
         loading={!bot}
-        subtitle={stream.connection === "live" ? "Bot conversation" : "Syncing…"}
+        subtitle="Bot conversation"
         right={
           bot ? (
             <BotAvatar
@@ -99,7 +99,7 @@ export function BotExchangeScreen({ id, botId }: { id: string; botId?: string })
           )
         }
       />
-      <ConnectionBanner stream={stream} />
+      <ConnectionBanner stream={stream} showSyncing />
       <Animated.FlatList
         {...following.listProps}
         onEndReached={() => {
