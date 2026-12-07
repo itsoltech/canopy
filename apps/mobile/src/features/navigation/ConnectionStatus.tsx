@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Tone } from "@canopy/domain/status-look";
 import type { Connection } from "../../state/stream";
@@ -174,18 +174,28 @@ export function ConnectionDetails({
  * unresponsive gateway or a phone without network wins over a screen's own reconnect; a dropped screen stream shows
  * only when the gateway itself still answers. The notice opens the status sheet with the native code.
  */
-export function ConnectionBanner({ stream, showSyncing = false }: { stream?: StreamState; showSyncing?: boolean }) {
+export function ConnectionBanner({
+  stream,
+  showSyncing = false,
+  children,
+}: {
+  stream?: StreamState;
+  showSyncing?: boolean;
+  children?: (noticeVisible: boolean) => ReactNode;
+}) {
   const overview = useOverview().stream;
   const tailscale = hasTailscaleFailure(useRouteStatus());
   const departure = useGatewayDeparture();
   const [open, setOpen] = useState(false);
   const shown = banner(overview, stream, tailscale, showSyncing);
+  const updateVisible = departure.visible && overview.connection !== "offline";
 
   return (
     <>
+      {children?.(updateVisible || Boolean(shown))}
       <GatewayUpdateNotice />
       {shown &&
-        (!departure.visible || overview.connection === "offline") &&
+        !updateVisible &&
         (shown.action === "retry" ? (
           <ConnectionNotice
             title="Live updates stopped"

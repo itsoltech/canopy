@@ -1282,8 +1282,10 @@ nie zapewnia relaya ani przejścia przez NAT.
 Status (2026-12-07, kod źródłowy). Pod nagłówkiem widać jeden komunikat o połączeniu
 lub zaplanowanej aktualizacji. Ma nieprzezroczyste tło, także nad przewijaną rozmową.
 W czatach botów synchronizacja i odzyskiwanie aktualizacji korzystają z tego samego
-miejsca. Dotknięcie komunikatu otwiera szczegóły. Błędy, które zatrzymały aktualizacje
-rozmowy, pokazują akcje ponowienia od razu pod opisem.
+miejsca. W wątku wskaźnik postępu synchronizacji w nagłówku ustępuje miejsca
+komunikatowi o utracie połączenia, błędzie lub aktualizacji. Dotknięcie komunikatu
+otwiera szczegóły. Błędy, które zatrzymały aktualizacje rozmowy, pokazują akcje
+ponowienia od razu pod opisem.
 
 Jedno źródło reguł dla mobile i web/desktop: `packages/client-state/src/connection-recovery.ts`.
 Stan dostępności jest niezależny od aktywności próby (`retrying`, `retryAt`):
