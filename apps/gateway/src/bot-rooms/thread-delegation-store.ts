@@ -42,7 +42,7 @@ export function roomWorkspaceTask(owner: string, jobId: string, now: number) {
     Effect.gen(function* () {
       const { r, d, j } = yield* roomJobAuthority(sql, owner, jobId);
 
-      if (d.status !== "collecting" || d.deadline_ms <= now || j.role === "synthesis")
+      if (d.status !== "collecting" || d.deadline_ms <= now || j.role === "synthesis" || j.role === "reply")
         return yield* invalid("Workspace delegation is closed for this discussion.");
 
       const grant = yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id);

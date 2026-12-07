@@ -16,6 +16,7 @@ import {
 } from "./access.ts";
 import { addEntry, closeCollection, maybeClose, savedSnapshot } from "./discussion.ts";
 import { roomMaterialReadsCurrent } from "./room-material-access.ts";
+import { dispatchPendingReplies, latestReplyTriggerEntryId } from "./replies.ts";
 import { roomJobVisibleEntries } from "./history.ts";
 
 function finishState(sql: RoomSql, r: RoomRow, d: DiscussionRow, j: JobRow, ok: boolean, now: number) {
@@ -75,19 +76,24 @@ export function settleRoomJob(owner: string, id: string, outcome: Outcome, now =
         return;
       }
 
+      const quoteId = j.role === "reply" ? ((yield* latestReplyTriggerEntryId(sql, id)) ?? d.id) : d.id;
+
       const entry = yield* addEntry(sql, r, {
         discussionId: d.id,
         kind: "result",
         text: outcome.text,
         authorId: j.bot_id,
         workId: id,
-        quoteId: d.id,
+        quoteId,
       });
 
       const hold = outcome.hold === true && (j.role === "synthesis" || now < d.deadline_ms);
       yield* sql`UPDATE bot_room_jobs SET status=${hold ? "checking" : "completed"},entry_id=${entry.id} WHERE id=${id}`;
 
-      if (!hold) yield* finishState(sql, r, d, j, true, now);
+      if (!hold) {
+        yield* dispatchPendingReplies(sql, owner, r, d, j, entry, now);
+        yield* finishState(sql, r, d, j, true, now);
+      }
     }),
   );
 }
@@ -113,10 +119,12 @@ export function completeRoomCheck(owner: string, id: string, correction?: string
 
       if (d.status === "collecting" && now >= d.deadline_ms) yield* closeCollection(sql, r, d);
       let entry = j.entry_id;
+      let entrySeq = "";
 
       if (correction?.trim() && (j.role === "synthesis" || now < d.deadline_ms)) {
         if (correction.length > 100_000) return yield* invalid("The correction exceeds the group text limit.");
-        entry = (yield* addEntry(sql, r, {
+
+        const added = yield* addEntry(sql, r, {
           discussionId: d.id,
           kind: "correction",
           text: correction,
@@ -124,10 +132,21 @@ export function completeRoomCheck(owner: string, id: string, correction?: string
           workId: id,
           quoteId: entry,
           revision: 2,
-        })).id;
+        });
+
+        entry = added.id;
+        entrySeq = added.seq;
+      } else {
+        const [existing] = yield* sql<{
+          seq: string;
+        }>`SELECT cast(seq AS TEXT) AS seq FROM bot_room_entries WHERE id=${entry}`;
+
+        entrySeq = existing?.seq ?? "";
       }
 
       yield* sql`UPDATE bot_room_jobs SET status='completed',entry_id=${entry} WHERE id=${id}`;
+
+      if (entrySeq) yield* dispatchPendingReplies(sql, owner, r, d, j, { id: entry, seq: entrySeq }, now);
       yield* finishState(sql, r, d, j, true, now);
     }),
   );

@@ -17,7 +17,11 @@ export function replyTarget(entry: ui.BotRoomEntry, previous?: ui.BotRoomEntry) 
   const quoted = entry.quoteEntryId;
   const request = entry.discussionId;
 
-  if (quoted && (quoted !== request || (!entry.authorBotId && entry.kind !== "workspace_report"))) return quoted;
+  if (quoted && (quoted !== request || (!entry.authorBotId && entry.kind !== "workspace_report"))) {
+    if (entry.authorBotId && entry.kind === "result" && previous?.id === quoted) return "";
+
+    return quoted;
+  }
 
   if (entry.id === request || previous?.discussionId === request) return "";
 

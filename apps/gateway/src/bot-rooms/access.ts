@@ -43,6 +43,10 @@ export interface MemberRow {
   name: string;
 }
 
+export const DEFAULT_ROOM_FOLLOWUPS = 8;
+export const MAX_ROOM_FOLLOWUPS = 24;
+export const MAX_REPLY_TARGETS = 4;
+
 export interface DiscussionRow {
   id: string;
   room_id: string;
@@ -53,10 +57,11 @@ export interface DiscussionRow {
   workspace_id: string | null;
   deadline_ms: number;
   snapshot_revision: number;
+  max_follow_up_turns: number;
   recipient_ids: string;
 }
 
-export type RoomRole = "opinion" | "lead" | "consult" | "synthesis";
+export type RoomRole = "opinion" | "lead" | "consult" | "synthesis" | "reply";
 
 export interface JobRow {
   id: string;
@@ -69,6 +74,7 @@ export interface JobRow {
   prompt: string;
   through_seq: string;
   snapshot_revision: number;
+  reply_budget: number;
   entry_id: string | null;
   status: string;
   detail: string;

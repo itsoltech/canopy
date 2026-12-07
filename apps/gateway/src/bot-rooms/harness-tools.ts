@@ -2,11 +2,22 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolResultSchema, type AgentToolCall } from "@canopy/contracts";
 import { readCommand, type StoredCommand } from "@canopy/db/stored-command";
-import { BOT_ROOMS_CAPABILITY, BOT_ROOM_MEMBERS_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  BOT_ROOMS_CAPABILITY,
+  BOT_ROOM_MEMBERS_CAPABILITY,
+  BOT_ROOM_REPLIES_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { consultRoomJob, postRoomQuestion, readRoomAnswer, readRoomHistoryPage, roomJobContext } from "./execution.ts";
+import {
+  consultRoomJob,
+  postRoomQuestion,
+  readRoomAnswer,
+  readRoomHistoryPage,
+  requestRoomReply,
+  roomJobContext,
+} from "./execution.ts";
 import { maxRoomMembers } from "./membership.ts";
 import { jobById, jobScope, transaction, invalid } from "./access.ts";
 import { roomMaterialReadsCurrent } from "./room-material-access.ts";
@@ -26,6 +37,10 @@ const argsFromJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
 const questionArgs = Schema.decodeUnknownOption(Schema.Struct({ text: Schema.String }), { onExcessProperty: "error" });
 
 const memberArgs = Schema.decodeUnknownOption(Schema.Struct({ members: Schema.Array(Schema.String) }), {
+  onExcessProperty: "error",
+});
+
+const replyArgs = Schema.decodeUnknownOption(Schema.Struct({ bot_ids: Schema.Array(Schema.String) }), {
   onExcessProperty: "error",
 });
 
@@ -188,11 +203,12 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
 
   const context = await actions.run(roomJobContext(owner, id));
 
-  if (
-    !roomToolCatalog(context, connection.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY)).some(
-      (t) => t.name === call.toolName,
-    )
-  )
+  const capabilities = {
+    memberInvites: connection.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY),
+    roomReplies: connection.hello.capabilities.includes(BOT_ROOM_REPLIES_CAPABILITY),
+  };
+
+  if (!roomToolCatalog(context, capabilities).some((t) => t.name === call.toolName))
     throw new Error("Unavailable tool");
 
   switch (call.toolName) {
@@ -205,6 +221,14 @@ async function roomToolValue(core: GatewayCore, connection: WorkerConnection, ca
       const page = await actions.run(readRoomHistoryPage(owner, id, parsed.offset ?? 0));
 
       return { ...page, entries: page.entries.map((e) => ({ ...e, seq: e.seq.toString() })) };
+    }
+
+    case "request_room_reply": {
+      const parsed = Option.getOrUndefined(replyArgs(args));
+
+      if (!parsed) throw new Error("Invalid reply request");
+
+      return actions.run(requestRoomReply(owner, id, call.callId, parsed.bot_ids));
     }
 
     case "ask_room_owner": {
@@ -305,8 +329,16 @@ async function runRoomTool(core: GatewayCore, connection: WorkerConnection, call
 
     return create(AgentToolResultSchema, { callId: call.callId, content, resultJson: content });
   } catch {
-    return call.toolName === "add_group_members"
-      ? denied("The invitation could not be confirmed. Wait for a new owner request with the exact bot names or IDs.")
-      : denied();
+    if (call.toolName === "add_group_members")
+      return denied(
+        "The invitation could not be confirmed. Wait for a new owner request with the exact bot names or IDs.",
+      );
+
+    if (call.toolName === "request_room_reply")
+      return denied(
+        "Could not schedule follow-up replies. Pass 1 to 4 other current group members using their exact botId from members.",
+      );
+
+    return denied();
   }
 }

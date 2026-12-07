@@ -73,6 +73,9 @@ export const BOT_ROOMS_CAPABILITY = "bot_rooms_v2";
 /** Accept the owner-directed add_group_members tool in an isolated group assignment. */
 export const BOT_ROOM_MEMBERS_CAPABILITY = "bot_room_members_v1";
 
+/** Accept the request_room_reply tool for bounded bot-to-bot replies in a group discussion. */
+export const BOT_ROOM_REPLIES_CAPABILITY = "bot_room_replies_v1";
+
 /** Invalidate native bot sessions after reading scoped operation receipts. */
 export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 

@@ -12,6 +12,7 @@ const roomTools = new Set([
   "ask_room_owner",
   "add_group_members",
   "delegate_room_thread",
+  "request_room_reply",
 ]);
 
 /** The gateway closes collection at its stored deadline (up to 24h) and can interrupt sooner on Stop. */

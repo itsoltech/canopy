@@ -16,6 +16,7 @@ import {
   consultRoomJob,
   readRoomAnswer,
   postRoomQuestion,
+  requestRoomReply,
   sweepRoomJobs,
 } from "./execution.ts";
 
@@ -455,6 +456,207 @@ test("a full room cannot let a later assignment overtake the same bot in another
     await runtime.runPromise(settleRoomJob(owner, running[0]!.id, { status: "completed", text: "A finished" }));
     const next = await runtime.runPromise(claimRoomJobs(owner, 4));
     expect(next.map((j) => [j.roomId, j.botId])).toEqual([[first.id, c]]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("bot-to-bot replies wait for initial opinions, coalesce triggers, advance through_seq on claim, and respect budget", async () => {
+  const { owner, a, b, c, path } = fixture();
+  const runtime = ManagedRuntime.make(sqliteLayer(path));
+
+  try {
+    const { room } = await runtime.runPromise(
+      createBotRoom(
+        owner,
+        create(ui.CreateBotRoomRequestSchema, {
+          memberBotIds: [a, b, c],
+          name: "Back and forth",
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const target = { roomId: room!.id, expectedEpoch: room!.epoch };
+
+    await expect(
+      runtime.runPromise(
+        postBotRoomMessage(
+          owner,
+          create(ui.PostBotRoomMessageRequestSchema, {
+            ...target,
+            mode: "opinions",
+            recipientBotIds: [a, b],
+            text: "Too many",
+            maxFollowUpTurns: 25,
+            clientRequestId: id(),
+          }),
+        ),
+      ),
+    ).rejects.toThrow("follow-up turns");
+
+    await expect(
+      runtime.runPromise(
+        postBotRoomMessage(
+          owner,
+          create(ui.PostBotRoomMessageRequestSchema, {
+            ...target,
+            mode: "synthesis",
+            leadBotId: c,
+            recipientBotIds: [a, b],
+            text: "No follow-ups in synthesis",
+            maxFollowUpTurns: 2,
+            clientRequestId: id(),
+          }),
+        ),
+      ),
+    ).rejects.toThrow("follow-up turns");
+
+    const posted = await runtime.runPromise(
+      postBotRoomMessage(
+        owner,
+        create(ui.PostBotRoomMessageRequestSchema, {
+          ...target,
+          mode: "opinions",
+          recipientBotIds: [a, b, c],
+          text: "Ask each other questions and answer them",
+          maxFollowUpTurns: 2,
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const discussionId = posted.discussions[0]!.id;
+    const round0FirstTwo = await runtime.runPromise(claimRoomJobs(owner, 4));
+    expect(round0FirstTwo.map((j) => [j.botId, j.role])).toEqual([
+      [a, "opinion"],
+      [b, "opinion"],
+    ]);
+    const [jobA, jobB] = round0FirstTwo;
+
+    await expect(runtime.runPromise(requestRoomReply(owner, jobA!.id, id(), [a]))).rejects.toThrow("other current");
+    const callA = id();
+    expect(await runtime.runPromise(requestRoomReply(owner, jobA!.id, callA, [b]))).toEqual({
+      status: "requested",
+      bot_ids: [b],
+    });
+    expect(await runtime.runPromise(requestRoomReply(owner, jobA!.id, callA, [b]))).toEqual({
+      status: "requested",
+      bot_ids: [b],
+    });
+    await runtime.runPromise(settleRoomJob(owner, jobA!.id, { status: "completed", text: "A asks B" }));
+
+    // C's initial opinion must be claimed before B's reply can start (phase barrier).
+    const claimC = await runtime.runPromise(claimRoomJobs(owner, 4));
+    expect(claimC.map((j) => [j.botId, j.role])).toEqual([[c, "opinion"]]);
+    const [jobC] = claimC;
+
+    // Both B and C request A (coalesced into one queued reply for A) and C also requests B (already queued).
+    await runtime.runPromise(requestRoomReply(owner, jobB!.id, id(), [a]));
+    await runtime.runPromise(settleRoomJob(owner, jobB!.id, { status: "completed", text: "B asks A" }));
+    await runtime.runPromise(requestRoomReply(owner, jobC!.id, id(), [a, b]));
+    await runtime.runPromise(settleRoomJob(owner, jobC!.id, { status: "completed", text: "C asks A and B" }));
+
+    // Replies run sequentially: only one reply is claimed even when requesting limit 4.
+    const firstReply = await runtime.runPromise(claimRoomJobs(owner, 4));
+    expect(firstReply).toHaveLength(1);
+    expect(firstReply[0]).toMatchObject({ botId: b, role: "reply" });
+    const ctxB = await runtime.runPromise(roomJobContext(owner, firstReply[0]!.id));
+    expect(ctxB.history.map((e) => e.text)).toEqual([
+      "Ask each other questions and answer them",
+      "A asks B",
+      "B asks A",
+      "C asks A and B",
+    ]);
+    expect(ctxB.replyToEntryIds).toHaveLength(2);
+    // Budget is 2 and both B and A replies are already allocated, so remainingFollowUps is 0.
+    expect(ctxB.remainingFollowUps).toBe(0);
+    await expect(runtime.runPromise(requestRoomReply(owner, firstReply[0]!.id, id(), [a]))).rejects.toThrow("closed");
+    await runtime.runPromise(
+      settleRoomJob(owner, firstReply[0]!.id, { status: "completed", text: "B answers A and C" }),
+    );
+
+    const secondReply = await runtime.runPromise(claimRoomJobs(owner, 4));
+    expect(secondReply).toHaveLength(1);
+    expect(secondReply[0]).toMatchObject({ botId: a, role: "reply" });
+    const ctxA = await runtime.runPromise(roomJobContext(owner, secondReply[0]!.id));
+    // Claim-time through_seq includes B's reply!
+    expect(ctxA.history.map((e) => e.text)).toEqual([
+      "Ask each other questions and answer them",
+      "A asks B",
+      "B asks A",
+      "C asks A and B",
+      "B answers A and C",
+    ]);
+    expect(ctxA.replyToEntryIds).toHaveLength(2);
+    expect(ctxA.remainingFollowUps).toBe(0);
+    await runtime.runPromise(
+      settleRoomJob(owner, secondReply[0]!.id, { status: "completed", text: "A answers B and C" }),
+    );
+
+    const done = await runtime.runPromise(
+      getBotRoom(owner, create(ui.GetBotRoomRequestSchema, { roomId: target.roomId })),
+    );
+
+    expect(done.discussions.find((d) => d.id === discussionId)?.status).toBe("completed");
+    expect(done.assignments.filter((j) => j.discussionId === discussionId && j.role === "reply")).toHaveLength(2);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("a failed or zero-budget opinion never dispatches follow-up replies", async () => {
+  const { owner, a, b, path } = fixture();
+  const runtime = ManagedRuntime.make(sqliteLayer(path));
+
+  try {
+    const { room } = await runtime.runPromise(
+      createBotRoom(
+        owner,
+        create(ui.CreateBotRoomRequestSchema, {
+          memberBotIds: [a, b],
+          name: "Guardrails",
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const target = { roomId: room!.id, expectedEpoch: room!.epoch };
+    await runtime.runPromise(
+      postBotRoomMessage(
+        owner,
+        create(ui.PostBotRoomMessageRequestSchema, {
+          ...target,
+          mode: "opinions",
+          recipientBotIds: [a],
+          text: "Will fail",
+          maxFollowUpTurns: 4,
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const [job] = await runtime.runPromise(claimRoomJobs(owner, 2));
+    await runtime.runPromise(requestRoomReply(owner, job!.id, id(), [b]));
+    await runtime.runPromise(settleRoomJob(owner, job!.id, { status: "failed", text: "Boom" }));
+    expect(await runtime.runPromise(claimRoomJobs(owner, 4))).toEqual([]);
+
+    await runtime.runPromise(
+      postBotRoomMessage(
+        owner,
+        create(ui.PostBotRoomMessageRequestSchema, {
+          ...target,
+          mode: "opinions",
+          recipientBotIds: [a],
+          text: "No follow-ups",
+          maxFollowUpTurns: 0,
+          clientRequestId: id(),
+        }),
+      ),
+    );
+
+    const [zeroJob] = await runtime.runPromise(claimRoomJobs(owner, 2));
+    await expect(runtime.runPromise(requestRoomReply(owner, zeroJob!.id, id(), [b]))).rejects.toThrow("closed");
   } finally {
     await runtime.dispose();
   }

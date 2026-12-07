@@ -9,6 +9,7 @@ import {
   createSqliteSchemaV6,
   createSqliteSchemaV7,
   createSqliteSchemaV8,
+  createSqliteSchemaV16,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -317,4 +318,88 @@ test("v1 catalog and 0244–0246 data upgrade roll back together and retry once"
   upgradeSqliteSchema(db);
   expect(clock()).toEqual(after);
   expect(db.query("SELECT received_at FROM bot_channel_messages WHERE message_id='12:0'").values()).toEqual([[time]]);
+});
+
+test("v17 preserves existing room job relations and enables bounded peer replies", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV16(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const worker = randomUUID();
+  const command = randomUUID();
+  const thread = randomUUID();
+  const turn = randomUUID();
+  const bot = randomUUID();
+  const room = randomUUID();
+  const member = randomUUID();
+  const discussion = randomUUID();
+  const job = randomUUID();
+  const material = randomUUID();
+  const finish = randomUUID();
+
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES(?,?,'Worker','hash')").run(worker, owner);
+  db.query(
+    "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',X'00','delivered',?)",
+  ).run(command, worker, "2030-01-01T00:00:00.000000Z");
+  db.query(
+    "INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status) VALUES(?,?,?,?,'main','gateway','openai','idle')",
+  ).run(thread, project, thread, owner);
+  db.query(
+    "INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id) VALUES(?,?,1,'user','running','{}',?)",
+  ).run(turn, thread, owner);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,?,'{}','codex','native')",
+  ).run(bot, owner, bot);
+  db.query("INSERT INTO bot_rooms(id,owner_user_id,name,last_seq,epoch) VALUES(?,?,'Room',1,1)").run(room, owner);
+  db.query("INSERT INTO bot_room_members(id,room_id,epoch,bot_id,name) VALUES(?,?,1,?,'Bot')").run(member, room, bot);
+  db.query(
+    "INSERT INTO bot_room_discussions(id,room_id,epoch,mode,status,recipient_ids,deadline_ms) VALUES(?,?,1,'opinions','collecting',?,9999999999999)",
+  ).run(discussion, room, JSON.stringify([bot]));
+  db.query(
+    "INSERT INTO bot_room_entries(id,seq,room_id,epoch,discussion_id,kind,text) VALUES(?,1,?,1,?,'question','Hello')",
+  ).run(discussion, room, discussion);
+  db.query(
+    "INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,status) VALUES(?,?,?,1,?,?,'opinion','Hello',1,'running')",
+  ).run(job, discussion, room, member, bot);
+  db.query("INSERT INTO bot_room_harness_runs(job_id,worker_id,command_id) VALUES(?,?,?)").run(job, worker, command);
+  db.query(
+    "INSERT INTO room_materials(id,room_id,epoch,entry_id,kind,source_id,source_revision,fields) VALUES(?,?,1,?,'attachment',?,'rev1','[]')",
+  ).run(material, room, discussion, randomUUID());
+  db.query("INSERT INTO room_material_reads(job_id,material_id) VALUES(?,?)").run(job, material);
+  db.query("INSERT INTO bot_room_thread_delegations(job_id,discussion_id,thread_id,turn_id) VALUES(?,?,?,?)").run(
+    job,
+    discussion,
+    thread,
+    turn,
+  );
+  db.query(
+    "INSERT INTO finish_checks(id,owner_user_id,kind,scope_id,source_id,actor_id,mode,created_ms,deadline_ms,state) VALUES(?,?,'room',?,?,?,'findings',1,2,'queued')",
+  ).run(finish, owner, room, job, bot);
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  expect(db.query("SELECT max_follow_up_turns FROM bot_room_discussions WHERE id=?").get(discussion)).toEqual({
+    max_follow_up_turns: 0,
+  });
+  expect(db.query("SELECT job_id FROM bot_room_harness_runs").values()).toEqual([[job]]);
+  expect(db.query("SELECT job_id,material_id FROM room_material_reads").values()).toEqual([[job, material]]);
+  expect(db.query("SELECT job_id FROM bot_room_thread_delegations").values()).toEqual([[job]]);
+  expect(db.query("SELECT id FROM finish_checks").values()).toEqual([[finish]]);
+
+  const replyOne = randomUUID();
+  const replyTwo = randomUUID();
+
+  const insertReply = db.query(
+    "INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,status) VALUES(?,?,?,1,?,?,'reply','Hello',1,?)",
+  );
+
+  insertReply.run(replyOne, discussion, room, member, bot, "completed");
+  insertReply.run(replyTwo, discussion, room, member, bot, "queued");
+  expect(() => insertReply.run(randomUUID(), discussion, room, member, bot, "queued")).toThrow("UNIQUE");
+
+  db.query("DELETE FROM bot_room_jobs WHERE id=?").run(job);
+  expect(db.query("SELECT id FROM finish_checks WHERE id=?").all(finish)).toEqual([]);
 });

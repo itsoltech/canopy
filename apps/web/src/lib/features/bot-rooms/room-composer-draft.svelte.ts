@@ -1,5 +1,6 @@
 import type { Mention, ui } from "@canopy/contracts";
 import {
+  DEFAULT_ROOM_FOLLOWUPS,
   initialRoomRecipients,
   roomNeedsLead,
   roomRecipients,
@@ -14,6 +15,7 @@ export class RoomComposerDraft {
   selected = $state<string[]>([]);
   lead = $state("");
   minutes = $state(15);
+  followUpTurns = $state(DEFAULT_ROOM_FOLLOWUPS);
   workspace = $state("");
   materials = $state<MaterialSelection[]>([]);
   previews = $state.raw<ui.BotRoomMaterialPreview[]>([]);

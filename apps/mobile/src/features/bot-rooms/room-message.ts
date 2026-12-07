@@ -1,6 +1,7 @@
 import { create, equals } from "@bufbuild/protobuf";
 import { type Mention, ui } from "@canopy/contracts";
 import {
+  DEFAULT_ROOM_FOLLOWUPS,
   initialRoomRecipients,
   roomNeedsLead,
   roomRecipients,
@@ -15,6 +16,7 @@ export interface RoomMessageOptions {
   lead: string;
   selected: string[];
   minutes: string;
+  followUpTurns: string;
   workspace: string;
   materials: ui.BotRoomMaterialSelection[];
 }
@@ -25,6 +27,7 @@ export function defaultRoomOptions(room: ui.BotRoom): RoomMessageOptions {
     lead: room.leadBotId,
     selected: initialRoomRecipients(room),
     minutes: "15",
+    followUpTurns: String(DEFAULT_ROOM_FOLLOWUPS),
     workspace: "",
     materials: [],
   };
@@ -48,7 +51,12 @@ export function reviewRoomOptions(
 }
 
 export function routing(options: RoomMessageOptions, mentions: readonly Mention[]) {
-  return { ...options, minutes: /^\d+$/.test(options.minutes) ? Number(options.minutes) : NaN, mentions };
+  return {
+    ...options,
+    minutes: /^\d+$/.test(options.minutes) ? Number(options.minutes) : NaN,
+    followUpTurns: /^\d+$/.test(options.followUpTurns) ? Number(options.followUpTurns) : NaN,
+    mentions,
+  };
 }
 
 export interface RoomMessageDraft {
@@ -84,6 +92,7 @@ export function prepareRoomMessage(room: ui.BotRoom, draft: RoomMessageDraft, an
       leadBotId: roomNeedsLead(mode) ? options.lead : undefined,
       quoteEntryId: !previous ? quote?.id : undefined,
       collectionMinutes: mode !== "note" ? targets.minutes : undefined,
+      maxFollowUpTurns: mode === "opinions" && room.members.length > 1 ? targets.followUpTurns : undefined,
       workspaceId: mode !== "note" ? options.workspace || undefined : undefined,
       materials,
     }),

@@ -16,9 +16,12 @@ import { addEntry, closeCollection, enqueue, linkedOwnerAnswer, maybeClose } fro
 import { roomWorkspaceGrant } from "./thread-delegation-store.ts";
 import { jobHistory } from "./history.ts";
 import { roomMaterialReadsCurrent, inheritRoomMaterialReads } from "./room-material-access.ts";
+import { replyTriggerEntryIds } from "./replies.ts";
 import { ownerModule } from "../store/module-access.ts";
 
 export { readRoomHistoryPage } from "./history.ts";
+
+export { requestRoomReply } from "./replies.ts";
 
 export { completeRoomCheck, settleRoomJob, roomFinishSource } from "./results.ts";
 
@@ -93,6 +96,8 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
        AND NOT EXISTS(SELECT 1 FROM bot_room_jobs other WHERE other.bot_id=j.bot_id AND (other.status='running' OR
          (other.status='queued' AND (other.created_at,other.id)<(j.created_at,j.id))))
        AND (SELECT count(*) FROM bot_room_jobs other WHERE other.room_id=r.id AND other.status='running')<2
+       AND (j.role!='reply' OR NOT EXISTS(SELECT 1 FROM bot_room_jobs peer WHERE peer.discussion_id=j.discussion_id
+         AND peer.id!=j.id AND (peer.status IN ('running','checking') OR (peer.role='opinion' AND peer.status='queued'))))
        AND NOT EXISTS(SELECT 1 FROM bot_turns t WHERE t.bot_id=j.bot_id AND (t.status IN ('running','waiting')
         OR (t.status='queued' AND (t.created_at,t.id)<=(j.created_at,j.id))))
        ORDER BY j.created_at,j.id LIMIT 1`;
@@ -107,7 +112,9 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
           if (r.archived || r.epoch !== j.epoch) return false;
           const group = yield* audience(sql, owner, r);
 
-          return group.some((m) => m.id === j.membership_id && m.bot_id === j.bot_id);
+          if (!group.some((m) => m.id === j.membership_id && m.bot_id === j.bot_id)) return false;
+
+          return yield* roomMaterialReadsCurrent(sql, owner, j.id);
         }).pipe(
           Effect.catchIf(
             (error) => error.name === "Invalid" || error.name === "NotFound",
@@ -124,8 +131,22 @@ export function claimRoomJobs(owner: string, limit: number, now = Date.now()) {
           continue;
         }
 
-        yield* sql`UPDATE bot_room_jobs SET status='running' WHERE id=${j.id}`;
-        result.push(jobView(j));
+        if (j.role === "reply") {
+          const [counts] = yield* sql<{
+            total: number;
+            max_follow_up_turns: number;
+          }>`SELECT (SELECT count(*) FROM bot_room_jobs WHERE discussion_id=${j.discussion_id} AND role='reply') AS total,
+            d.max_follow_up_turns FROM bot_room_discussions d WHERE d.id=${j.discussion_id}`;
+
+          const remaining = Math.max(0, (counts?.max_follow_up_turns ?? 0) - (counts?.total ?? 0));
+
+          yield* sql`UPDATE bot_room_jobs SET status='running',through_seq=(SELECT last_seq FROM bot_rooms WHERE id=${r.id}),
+            reply_budget=${remaining} WHERE id=${j.id}`;
+          result.push(jobView(yield* jobById(sql, owner, j.id)));
+        } else {
+          yield* sql`UPDATE bot_room_jobs SET status='running' WHERE id=${j.id}`;
+          result.push(jobView(j));
+        }
       }
 
       return result;
@@ -152,7 +173,13 @@ export function roomJobContext(owner: string, id: string, now = Date.now()) {
       return {
         ...jobView(j),
         ...packet,
-        workspaceId: (yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id))?.workspaceId ?? "",
+        mode: d.mode,
+        remainingFollowUps: j.reply_budget,
+        replyToEntryIds: j.role === "reply" ? yield* replyTriggerEntryIds(sql, j.id) : [],
+        workspaceId:
+          j.role === "reply"
+            ? ""
+            : ((yield* roomWorkspaceGrant(sql, owner, j.bot_id, d.workspace_id))?.workspaceId ?? ""),
         members: group.map((m) => ({ botId: m.bot_id, name: m.name })),
         consultantIds: d.mode === "consultation" && j.role === "lead" ? Array.from(idsFromJson(d.recipient_ids)) : [],
       };
