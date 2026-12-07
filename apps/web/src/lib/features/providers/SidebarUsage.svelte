@@ -93,6 +93,4 @@
       {/if}
     {/snippet}
   </ProviderLimitsPopover>
-{:else if !showRings}
-  <div class={slot}></div>
 {/if}

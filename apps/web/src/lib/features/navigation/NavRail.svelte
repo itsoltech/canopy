@@ -105,7 +105,7 @@
     </nav>
     <div
       class={[
-        "mt-auto flex shrink-0 gap-1 self-stretch border-t border-divider py-2 pointer-coarse:gap-3",
+        "relative mt-auto flex shrink-0 gap-1 self-stretch border-t border-divider py-2 pointer-coarse:gap-3",
         labelled ? "flex-wrap" : "mx-2 flex-col items-center",
       ]}
     >

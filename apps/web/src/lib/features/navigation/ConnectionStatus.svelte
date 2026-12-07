@@ -41,6 +41,7 @@
   });
 
   const seconds = $derived(Math.max(0, Math.ceil(((recovery?.retryAt ?? now) - now) / 1000)));
+  const visible = $derived(!(quietWhenLive && connection === "live") || open);
 
   const look = $derived(
     (
@@ -55,58 +56,58 @@
 
 <!-- The live region stays mounted while quiet, so a later reconnect is still announced. -->
 <span class="sr-only" role="status">{look.label}</span>
-<Popover bind:open label="Connection" {placement} sheet class="w-80 max-w-[calc(100vw-1rem)]">
-  {#snippet trigger(props)}
-    <button
-      type="button"
-      {...props}
-      aria-label={`${look.label}. Show connection details`}
-      title={look.label}
-      class={[
-        "grid size-9 shrink-0 place-items-center rounded-lg focus-ring hover:bg-zinc-950/5 sm:size-8 dark:hover:bg-white/5",
-        className,
-      ]}
-    >
-      {#if !(quietWhenLive && connection === "live")}
+{#if visible}
+  <Popover bind:open label="Connection" {placement} sheet class="w-80 max-w-[calc(100vw-1rem)]">
+    {#snippet trigger(props)}
+      <button
+        type="button"
+        {...props}
+        aria-label={`${look.label}. Show connection details`}
+        title={look.label}
+        class={[
+          "grid size-9 shrink-0 place-items-center rounded-lg focus-ring hover:bg-zinc-950/5 sm:size-8 dark:hover:bg-white/5",
+          className,
+        ]}
+      >
         <StatusDot tone={look.tone} active={connection === "reconnecting"} />
-      {/if}
-    </button>
-  {/snippet}
-  <div class="grid gap-3 p-3 text-base/6 sm:text-sm/5">
-    <div class="flex items-center gap-2" role="status">
-      <StatusDot tone={look.tone} />
-      <h2 class="font-medium">{look.label}</h2>
-    </div>
-    <p class="h-12 text-muted sm:h-10">
-      {connection === "live"
-        ? "Live updates are on."
-        : hasSnapshot
-          ? "Showing the last known state."
-          : "Waiting for the first update."}
-    </p>
-    <div class="flex h-5 items-center gap-2 text-muted">
-      <span class="size-4"
-        >{#if connection !== "live" && recovery?.retrying}<Spinner />{/if}</span
-      >
-      <span class="tabular-nums"
-        >{connection === "live"
-          ? ""
-          : seconds && !recovery?.retrying
-            ? `Retrying in ${seconds.toLocaleString()} s`
-            : "Retrying…"}</span
-      >
-    </div>
-    <div class="flex h-8 justify-end gap-2">
-      {#if connection !== "live" && window.canopyDesktop}
-        <Button size="sm" variant="ghost" class="mr-auto" onclick={() => window.canopyDesktop?.openSettings()}
-          >Open desktop settings</Button
+      </button>
+    {/snippet}
+    <div class="grid gap-3 p-3 text-base/6 sm:text-sm/5">
+      <div class="flex items-center gap-2" role="status">
+        <StatusDot tone={look.tone} />
+        <h2 class="font-medium">{look.label}</h2>
+      </div>
+      <p class="h-12 text-muted sm:h-10">
+        {connection === "live"
+          ? "Live updates are on."
+          : hasSnapshot
+            ? "Showing the last known state."
+            : "Waiting for the first update."}
+      </p>
+      <div class="flex h-5 items-center gap-2 text-muted">
+        <span class="size-4"
+          >{#if connection !== "live" && recovery?.retrying}<Spinner />{/if}</span
         >
-      {/if}
-      <Button
-        size="sm"
-        disabled={connection === "live"}
-        onclick={() => window.dispatchEvent(new Event("canopy:reconnect"))}>Reconnect now</Button
-      >
+        <span class="tabular-nums"
+          >{connection === "live"
+            ? ""
+            : seconds && !recovery?.retrying
+              ? `Retrying in ${seconds.toLocaleString()} s`
+              : "Retrying…"}</span
+        >
+      </div>
+      <div class="flex h-8 justify-end gap-2">
+        {#if connection !== "live" && window.canopyDesktop}
+          <Button size="sm" variant="ghost" class="mr-auto" onclick={() => window.canopyDesktop?.openSettings()}
+            >Open desktop settings</Button
+          >
+        {/if}
+        <Button
+          size="sm"
+          disabled={connection === "live"}
+          onclick={() => window.dispatchEvent(new Event("canopy:reconnect"))}>Reconnect now</Button
+        >
+      </div>
     </div>
-  </div>
-</Popover>
+  </Popover>
+{/if}
