@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import type { SidebarLayout } from "./sidebar-layout.svelte.ts";
+import type { ViewId } from "./views.ts";
 
 /** Lets pages open the mobile navigation and toggle the desktop sidebar from their own top bar. */
 export interface Shell {
@@ -7,6 +8,10 @@ export interface Shell {
   readonly sidebar?: SidebarLayout | undefined;
   /** Width available to the workspace once the sidebar reaches its target. */
   readonly workspaceWidth?: number;
+  /** The view of the current route, or the last one on routes without a view (Settings, plugins). */
+  readonly view?: ViewId | undefined;
+  /** The current view has a sidebar; without one, the sidebar toggle hides and Mod+B does nothing from `lg`. */
+  readonly hasSidebar?: boolean;
 }
 
 const KEY = Symbol("shell");

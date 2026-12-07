@@ -13,15 +13,18 @@
   import { onDestroy, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Popover, { anchorOnly } from "#lib/shared/ui/Popover.svelte";
+  import type { Placement } from "#lib/shared/ui/floating.ts";
 
   /**
    * A footer shortcut with a summary panel. The panel opens on mouse hover in a wider window; activating the
-   * trigger goes to the full page, so touch and keyboard reach the same information there.
+   * trigger goes to the full page, so touch and keyboard reach the same information there. The navigation rail
+   * opens it to its right (`right-end`).
    */
   let {
     panel,
     label,
     class: className,
+    placement = "top-start",
     panelClass = "w-[min(18rem,calc(100vw-1rem))]",
     scrollable = true,
     trigger: triggerButton,
@@ -30,6 +33,7 @@
     panel: FooterPopover;
     label: string;
     class?: ClassValue;
+    placement?: Placement;
     panelClass?: string;
     scrollable?: boolean;
     trigger: Snippet<[FooterTriggerProps]>;
@@ -43,7 +47,7 @@
   <Popover
     bind:open={panel.isOpen, panel.setOpen}
     {label}
-    placement="top-start"
+    {placement}
     focusOnOpen={false}
     morph={false}
     onHoverExit={panel.close}

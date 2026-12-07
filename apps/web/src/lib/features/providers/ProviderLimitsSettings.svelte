@@ -74,8 +74,8 @@
 
 {#if catalog.length}
   <SettingsGroup
-    title="Sidebar indicator"
-    description="Choose which limits appear in the Provider limits popover and drive each sidebar bar."
+    title="Navigation rail indicator"
+    description="Choose which limits appear in the Provider limits popover and drive each indicator bar."
   >
     {#snippet actions()}
       <Button size="sm" icon="arrow-path" disabled={!customized} onclick={() => void restoreDefaults()}
@@ -84,15 +84,15 @@
     {/snippet}
     <div class="flex flex-wrap items-center gap-4 px-4 py-3.5">
       <div
-        class="grid h-9 w-14 shrink-0 place-items-center rounded-lg bg-zinc-950/4 ring-1 ring-zinc-950/8 dark:bg-white/5 dark:ring-white/10"
+        class="grid size-9 shrink-0 place-items-center rounded-lg bg-zinc-950/4 ring-1 ring-zinc-950/8 dark:bg-white/5 dark:ring-white/10"
         aria-hidden="true"
       >
         {#if filtered.glance.length}
-          <UsageGlance glance={filtered.glance} />
+          <UsageGlance glance={filtered.glance} compact />
         {:else if filtered.rows.length}
           <Icon name="bars-3" class="size-4 fill-zinc-500 dark:fill-zinc-400" />
         {:else}
-          <span class="grid w-10 gap-1 opacity-40">
+          <span class="grid w-6 gap-1 opacity-40">
             <span class="h-1 rounded-full bg-zinc-400 dark:bg-zinc-600"></span>
             <span class="h-1 rounded-full bg-zinc-400 dark:bg-zinc-600"></span>
           </span>
@@ -127,8 +127,8 @@
         {:else if rawRows.length}
           <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">
             {filtered.rows.length
-              ? "No sidebar bars shown. The popover stays reachable from the sidebar footer."
-              : "All reported limits are hidden from the sidebar bar and popover."}
+              ? "No indicator bars shown. The popover stays reachable from the navigation rail."
+              : "All reported limits are hidden from the indicator and popover."}
           </p>
         {:else}
           <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">

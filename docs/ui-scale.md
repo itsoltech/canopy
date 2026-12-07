@@ -4,12 +4,19 @@ Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią ro
 lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
 krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
 
-Status (2026-12-06, kod źródłowy). W stopce sidebara web, desktop i mobile
-środki ikon skrótów leżą w równych odstępach. Licznik workerów jest za
-ostatnią ikoną. W webie i Desktopie stopka poniżej 21,25 rem zmniejsza
-odstępy i pokazuje skrót Workers jako samą ikonę. Licznik jest wtedy
-dostępny w nazwie skrótu. Grupa limitów i połączenia wyrównuje się
-do końca stopki i zawija się, gdy brakuje miejsca.
+Status (2026-12-06, kod źródłowy). W webie i Desktopie nawigację prowadzi
+szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
+Connectors, Issues, Pull requests, Projects, Mod+1…6), u dołu skróty narzędzi:
+limity dostawców, Workers, Updates, Activity, Usage, Settings i stan połączenia.
+Limity dostawców i Workers zależą od bieżącego stanu, więc ich miejsca mają stałą
+wysokość także wtedy, gdy skrót jest ukryty; pozostałe skróty się nie przesuwają.
+Workers jest samą ikoną z bursztynową kropką, gdy część workerów jest offline;
+liczby są w nazwie skrótu i podpowiedzi. Popovery skrótów otwierają się w prawo,
+dolną krawędzią przy skrócie. W niskim oknie cała szyna przewija się bez
+widocznego paska, a narzędzia nie zasłaniają widoków. W szufladzie poniżej `lg`
+szyna stoi obok sidebara widoku; dla widoku bez sidebara wypełnia szufladę sama,
+z nazwami widoków w wierszach 40 / 36 px (48 px przy dotyku). Stopka z równymi odstępami
+ikon pozostaje w aplikacji mobilnej.
 
 Status gałęzi rozwojowej (2026-12-03). W webie i desktopie można przejechać myszą
 po skosie z wiersza do podmenu lub z kontrolki do karty podglądu, także przez sąsiednie
@@ -190,7 +197,7 @@ Wejście treści i tła kończy się w pierwotnie zaplanowanym momencie.
 Zamknięcie prowadzi powierzchnię z powrotem do wyzwalacza w `--duration-quick` na
 `--ease-smooth-out`, rozmywając ją; treść gaśnie i rozmywa się pierwsza. Cały stan morpha trzymają
 animacje Web Animations, więc ich koniec albo anulowanie przywraca panel. Panel otwarty
-najechaniem (popovery stopki sidebara, submenu), hover cardy (`morph={false}`), dolne arkusze
+najechaniem (popovery narzędzi szyny nawigacji, submenu), hover cardy (`morph={false}`), dolne arkusze
 i tryb ograniczonego ruchu zostają przy zanikaniu i skali z `t-dropdown` (`motion.css`), także
 przy zamknięciu.
 Ten sam morph prowadzi kartę Thread details z pigułki i z powrotem (`ThreadSummary.svelte`),

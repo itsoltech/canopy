@@ -14,6 +14,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { botCreationInstances } from "#lib/features/bots/live.ts";
   import { takeLastOpenedBot } from "#lib/features/bots/last-opened.ts";
+  import { restoreViewPage } from "#lib/features/navigation/drawer-hold.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import RoomEditor from "#lib/features/bot-rooms/RoomEditor.svelte";
   import { roomHref } from "#lib/features/bot-rooms/api.ts";
@@ -99,7 +100,7 @@
     if ([...existing.unavailableComputers, ...existing.refreshingComputers].some((home) => home.nodeId === bot.nodeId))
       return;
 
-    untrack(() => void goto(`/bots/${bot.id}`, { replace: true }));
+    untrack(() => void restoreViewPage(`/bots/${bot.id}`));
   });
 
   async function refresh() {

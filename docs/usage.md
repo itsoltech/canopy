@@ -26,16 +26,16 @@ Status (2026-11-28): zaimplementowane agregaty zużycia w gatewayu, raporty
 harnessów, niezależne szacunki według stawek API modeli, wybór kosztu per licznik,
 API `GetUsageStats`, synchronizacja źródeł połączonych komputerów oraz modal
 Usage z jedną kwotą kosztu i podziałem według workera, aktywności oraz poszczególnych botów,
-a także podsumowanie w stopce sidebara z miejscem na liczniki i informację o pokryciu rezerwowanym przy otwarciu.
+a także podsumowanie w dolnej części szyny nawigacji (na mobile w stopce sidebara) z miejscem na liczniki i informację o pokryciu rezerwowanym przy otwarciu.
 Po zmianie dostawcy gateway przypisuje raport do dostawcy zapisanego przy przyjęciu tury,
 również gdy korekta licznika dotrze po rozpoczęciu pracy w następnej sesji.
 W web i desktopie modal zachowuje widoczny raport podczas zmiany zakresu lub filtra.
-Stopka sidebara w web i desktopie pokazuje sumę tokenów wejściowych i wyjściowych
+Popover Usage na dole szyny nawigacji w web i desktopie pokazuje sumę tokenów wejściowych i wyjściowych
 oraz koszt w USD za ostatnie 30 dni kalendarzowych UTC. Z podsumowania można otworzyć pełny raport.
 Web, desktop i [aplikacja mobilna](mobile.md#raport-usage) pokazują w raporcie Usage skrócone liczby tokenów i dzienny wykres według dostawcy.
 Podsumowanie informuje o raportach bez kosztu, a sekcja **Recording gateways** pokazuje pokrycie źródeł.
 W web/desktop data wybrana na wykresie ma oznaczenie UTC. Dla jednego dnia oś nie powtarza daty na obu końcach. Przy nawigacji klawiaturą po kilku dniach pojawia się wskazówka o strzałkach.
-Otwarty modal i podgląd w stopce sidebara w web i desktopie samodzielnie
+Otwarty modal i podgląd w szynie nawigacji w web i desktopie samodzielnie
 odświeżają dane. Cyfry kosztu i sumy tokenów w podglądzie oraz cyfry w podsumowaniu
 modalu animują się przy otwarciu i przy zmianie wyświetlonej wartości.
 Na iOS i Androidzie cyfry w podsumowaniu raportu i w podziale według aktywności

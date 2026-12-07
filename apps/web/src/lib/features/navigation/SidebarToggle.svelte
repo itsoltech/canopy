@@ -5,12 +5,16 @@
   import { SIDEBAR_ID } from "./sidebar-layout.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
 
-  /** Hides and shows the desktop sidebar (Mod+B anywhere); on narrow screens the menu button opens the drawer instead. */
+  /**
+   * Hides and shows the desktop sidebar (Mod+B anywhere); on narrow screens the menu button opens the drawer instead.
+   * Views without a sidebar have nothing to toggle.
+   */
   let { class: className }: { class?: ClassValue } = $props();
-  const sidebar = useShell().sidebar;
+  const shell = useShell();
+  const sidebar = shell.sidebar;
 </script>
 
-{#if sidebar}
+{#if sidebar && shell.hasSidebar}
   <IconButton
     icon="sidebar"
     label={sidebar.collapsed ? "Show sidebar" : "Hide sidebar"}

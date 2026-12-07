@@ -17,8 +17,16 @@
   import UsageGlance from "./UsageGlance.svelte";
   import UsageSummaryRow from "./UsageSummaryRow.svelte";
   import type { FooterPopover } from "#lib/features/navigation/footer-popovers.svelte.ts";
+  import type { Placement } from "#lib/shared/ui/floating.ts";
 
-  let { panel, class: className }: { panel: FooterPopover; class?: ClassValue } = $props();
+  /** `compact`: a square trigger for the navigation rail, with narrower limit bars. */
+  let {
+    panel,
+    compact = false,
+    placement,
+    class: className,
+  }: { panel: FooterPopover; compact?: boolean; placement?: Placement; class?: ClassValue } = $props();
+
   let content = $state<HTMLDivElement>();
   const overview = useOverview();
   const settings = useSettings();
@@ -57,7 +65,13 @@
 </script>
 
 {#if glance.length || rows.length || usageProxies.length}
-  <SidebarFooterPopover {panel} label="Provider limits" class={className} panelClass="w-[min(21rem,calc(100vw-1rem))]">
+  <SidebarFooterPopover
+    {panel}
+    label="Provider limits"
+    class={className}
+    {placement}
+    panelClass="w-[min(21rem,calc(100vw-1rem))]"
+  >
     {#snippet trigger(props)}
       <a
         {...props}
@@ -68,9 +82,12 @@
         aria-keyshortcuts="ArrowDown"
         onkeydown={openPreview}
         {@attach longPress(() => panel.setOpen(true))}
-        class="grid h-9 w-14 place-items-center rounded-lg focus-ring hover:bg-zinc-950/5 sm:h-8 sm:w-13 dark:hover:bg-white/5 desktop:cursor-default"
+        class={[
+          "grid place-items-center rounded-lg focus-ring hover:bg-zinc-950/5 dark:hover:bg-white/5 desktop:cursor-default",
+          compact ? "size-9 sm:size-8" : "h-9 w-14 sm:h-8 sm:w-13",
+        ]}
       >
-        {#if glance.length}<UsageGlance {glance} />{:else}<Icon
+        {#if glance.length}<UsageGlance {glance} {compact} />{:else}<Icon
             name={rows.length ? "bars-3" : "link"}
             class="size-4 fill-zinc-500 dark:fill-zinc-400"
           />{/if}

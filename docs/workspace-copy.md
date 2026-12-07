@@ -169,7 +169,7 @@ Wyłączenie **Threads** na komputerze prowadzącym kopię wstrzymuje przesyłan
 Postęp idzie `OverviewUpdate.workspace_copy_job` najwyżej cztery razy na
 sekundę, do bazy co 2 s; `workspace_copy_job_removed` po **Dismiss**. Klienci
 czytają `ListWorkspaceCopyJobs` raz po synchronizacji strumienia. Sidebar web
-i mobile pokazuje nad stopką wiersz na kopię („Copying web-app → nix-pc · 42%”)
+(u dołu) i mobile (nad stopką) pokazuje wiersz na kopię („Copying web-app → nix-pc · 42%”)
 z cienkim paskiem; wiersz otwiera szczegóły z postępem, bieżącym plikiem,
 **Cancel copy** albo **Retry** i **Dismiss** po błędzie. Ukończenie kopii,
 którą klient widział w trakcie, daje cichy toast; workspace jest już dodany

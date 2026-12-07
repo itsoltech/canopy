@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
-  import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
   import WorkspaceExit from "#lib/features/workspace/WorkspaceExit.svelte";
   import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
@@ -8,22 +6,24 @@
   import { threadCache } from "#lib/features/threads/thread-cache.ts";
   import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { botCache } from "#lib/features/bots/cache.ts";
-  import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-  import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
   import { MediaQuery } from "svelte/reactivity";
-  import AppSidebar from "#lib/features/navigation/AppSidebar.svelte";
+  import ShellNavigation from "#lib/features/navigation/ShellNavigation.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
   import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
-  import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { isSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import SettingsOverlay from "#lib/features/settings/SettingsOverlay.svelte";
   import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
   import { followHabitSuggestions, supportsHabits } from "#lib/features/memory/habit-suggestions.svelte.ts";
-  import { moduleRedirect, sectionMemory } from "#lib/features/navigation/sections.svelte.ts";
+  import { moduleRedirect } from "#lib/features/navigation/sections.svelte.ts";
+  import { ShellView } from "#lib/features/navigation/shell-view.svelte.ts";
+  import {
+    connectClientPreferences,
+    connectPluginInstallations,
+    followOverview,
+  } from "#lib/features/navigation/shell-connections.svelte.ts";
   import { provideShell } from "#lib/features/navigation/shell.ts";
-  import SidebarColumn from "#lib/features/navigation/SidebarColumn.svelte";
   import { SidebarLayout } from "#lib/features/navigation/sidebar-layout.svelte.ts";
   import { appCommands } from "#lib/features/commands/app-commands.ts";
   import { PaletteState, providePalette } from "#lib/features/commands/commands.svelte.ts";
@@ -33,13 +33,9 @@
   import { CommandRegistry, provideCommands } from "#lib/features/commands/registry.ts";
   import { OverviewState, provideOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { ModelCatalogState, provideModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
-  import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
-  import { queries } from "#lib/shared/queries.svelte.ts";
-  import { bffReadKey } from "#lib/shared/bff-reads.ts";
   import { objectOf, str } from "#lib/shared/json.ts";
   import GatewayConnectionBanner from "./GatewayConnectionBanner.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Drawer from "#lib/shared/ui/Drawer.svelte";
   import Toaster from "#lib/shared/ui/Toaster.svelte";
   import FileDownloads from "#lib/features/files/FileDownloads.svelte";
   import BotSettingsHost from "#lib/features/bots/settings/BotSettingsHost.svelte";
@@ -57,7 +53,6 @@
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import { legacyDeviceView } from "@canopy/client-state/device-view";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
   import { watchActivityNotch } from "#lib/features/desktop/activity-notch.svelte.ts";
   import WhatsNewHost from "#lib/features/updates/WhatsNewHost.svelte";
@@ -67,9 +62,6 @@
   import { receiveThreadHeads } from "#lib/features/threads/warming.ts";
   import FirstRunIntro from "#lib/features/onboarding/FirstRunIntro.svelte";
   import { firstRunView } from "#lib/features/onboarding/first-run.ts";
-  import { connectRecentThreadProject } from "#lib/features/projects/recent-thread-project.ts";
-  import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
-  import { pluginInstallations } from "#lib/features/plugins/installation/state.svelte.ts";
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
   import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
   import PluginInputHost from "#lib/features/plugins/host/PluginInputHost.svelte";
@@ -143,27 +135,7 @@
     !focused && !page.error && !capabilities.incompatible && overview.connection === "live",
   );
 
-  $effect(() => {
-    void overview.resyncs;
-    const connected = overview.connection === "live" && capabilities.state === "ready";
-    const previousScope = capabilities.clientPreferencesScope;
-
-    if (!connected || !previousScope) return;
-    let cancelled = false;
-    let disconnect: (() => void) | undefined;
-
-    // Desktop can replace the BFF target on the same origin. Use a scope read after the stream reconnects.
-    untrack(() => {
-      void capabilities.freshClientPreferencesScope().then((scope) => {
-        if (!cancelled && overview.connection === "live" && scope) disconnect = pluginInstallations.init(scope);
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      disconnect?.();
-    };
-  });
+  connectPluginInstallations(overview, capabilities);
 
   $effect(() => {
     // A settings overlay may have just disabled its background page. Keep it open until the user leaves it.
@@ -232,41 +204,7 @@
       ),
   );
 
-  $effect(() => {
-    const scope = capabilities.clientPreferencesScope;
-
-    if (scope)
-      return untrack(() => {
-        const offView = devicePreferences.connectView(scope);
-        const offWorkspace = connectWorkspace(scope);
-
-        return () => {
-          offView();
-          offWorkspace();
-        };
-      });
-  });
-
-  $effect(() => {
-    const scope = capabilities.clientPreferencesScope;
-
-    if (scope)
-      untrack(() => {
-        connectRecentThreadProject(scope);
-        webDrafts.connect(scope);
-      });
-  });
-
-  $effect(() => {
-    void capabilities.clientPreferencesScope;
-
-    if (settings.loaded && devicePreferences.viewLoaded)
-      untrack(() => devicePreferences.initializeView(legacyDeviceView(settings.user)));
-  });
-
-  $effect(() => {
-    if (settings.loaded && appearanceState.connected) appearanceState.initialize(settings.user.appearance);
-  });
+  connectClientPreferences(capabilities, settings);
 
   onMount(() => keybindings.connect());
 
@@ -278,44 +216,12 @@
 
   provideThreadActions(threadActions);
 
-  $effect(() => overview.subscribe((update) => settings.apply(update)));
-
   // Model catalogs: new ones arrive through the stream; after a gap they reload.
   const models = new ModelCatalogState(undefined);
 
   provideModelCatalog(models);
 
-  $effect(() => overview.subscribe((update) => models.apply(update)));
-
-  // The shared bot list and update center follow pushed changes instead of polling.
-  $effect(() => (botsEnabled ? botList.follow(overview) : undefined));
-
-  $effect(() => updateCenter.follow(overview, capabilities));
-
-  // connect() negotiates initially; genuine stream gaps renegotiate after recovery.
-  $effect(() => {
-    const resyncs = overview.resyncs;
-
-    if (resyncs > 1 || overview.connection === "unavailable" || (resyncs > 0 && overview.connection !== "live"))
-      untrack(() => void capabilities.reload());
-  });
-
-  // Shared reads (worker records, agent environment, …) follow the stream's events and its gaps.
-  const invalidation = new OverviewInvalidation(queries, bffReadKey);
-
-  $effect(() =>
-    overview.subscribe((update) => {
-      invalidation.apply(update);
-
-      if (update.change.case === "workerRecordsChanged") forgetWorkspaceRefs();
-    }),
-  );
-
-  $effect(() => {
-    const resyncs = overview.resyncs;
-
-    if (resyncs > 0) untrack(() => invalidation.synced(overview.workers, overview.threads.values(), resyncs > 1));
-  });
+  followOverview({ overview, settings, models, capabilities, botsEnabled: () => botsEnabled });
 
   followHabitSuggestions(
     overview,
@@ -342,9 +248,18 @@
 
   let menuOpen = $state(false);
 
-  // One sidebar at a time: the column from `lg` (it is max-lg:hidden), the drawer below. Mounting both made every
-  // list in it (threads, archived pages, …) load twice.
+  // The rail and sidebar are columns from `lg`; below it they share the drawer.
   const wide = new MediaQuery("(min-width: 64rem)");
+
+  const shellView = new ShellView({
+    url: () => page.url,
+    error: () => Boolean(page.error),
+    redirecting: () => Boolean(redirect),
+    focused: () => focused,
+    wide: () => wide.current,
+    settings,
+    sidebar,
+  });
 
   $effect(() => {
     if (wide.current || focused) menuOpen = false;
@@ -354,12 +269,21 @@
     openMenu: () => (menuOpen = true),
     sidebar,
     get workspaceWidth() {
-      return (sidebar.viewport ?? 0) - (!focused && wide.current ? sidebar.target : 0);
+      return shellView.workspaceWidth;
+    },
+    get view() {
+      return shellView.view;
+    },
+    get hasSidebar() {
+      return shellView.hasSidebar;
     },
   });
 
   // Close the menu as a navigation starts: Settings then opens over the page (focus returns to the menu button).
-  beforeNavigate(() => (menuOpen = false));
+  // A drawer rail item that opens a view with a sidebar keeps it open to show that sidebar.
+  beforeNavigate((navigation) => {
+    if (!shellView.keepsDrawer(navigation)) menuOpen = false;
+  });
 
   onNavigate((navigation) => {
     const activation =
@@ -368,7 +292,7 @@
     newThreadComposerFocus.navigate(activation, navigation.complete);
 
     // A link clicked during an in-flight navigation can skip beforeNavigate.
-    if (newThreadComposerFocus.fromSidebar) menuOpen = false;
+    if (!shellView.keepsDrawer(navigation) || newThreadComposerFocus.fromSidebar) menuOpen = false;
   });
 
   // Command palette (Mod+K): the app's commands here, pages add their own (contributeCommands).
@@ -404,6 +328,7 @@
       overview,
       settings,
       sidebar,
+      shellView,
       threadActions,
       capabilities,
       addProject,
@@ -417,10 +342,6 @@
   );
 
   commands.add(() => (pluginsVisible ? pluginCommands(overview, () => capabilities.clientPreferencesScope) : []));
-
-  $effect(() => {
-    if (settings.loaded && !redirect) sectionMemory.visit(page.url);
-  });
 </script>
 
 <svelte:window bind:innerWidth={sidebar.viewport} />
@@ -429,33 +350,30 @@
 <!-- `data-sidebar`: whether the sidebar clears the page header from the native window controls. While the column
      eases (`data-sidebar-settling`), the header's clearance eases with it (layout.css), so the toggle never jumps.
      The collapse drives the column's live width, `--sidebar-extent` (layout.css, motion.css `t-sidebar`), which the
-     column and the thread's chat column ease in the same frame.
+     column and the thread's chat column ease in the same frame. A view without a sidebar counts as collapsed.
+     `--rail-width`: the navigation rail's column from `lg`, 0 below it and on focused pages; the chat column and the
+     macOS title bar clearance subtract it (layout.css).
      The shell fills the window and clips: only its own panes scroll, so nothing inside (a live region, an easing
      panel) can give the window a page scrollbar. -->
 <div
   class="t-sidebar-shell relative isolate flex h-[calc(100dvh-var(--settings-theme-preview-height,0px))] overflow-clip bg-canvas text-ink"
-  data-sidebar={!focused && wide.current && !sidebar.collapsed ? "shown" : "hidden"}
-  data-sidebar-collapsed={focused || sidebar.collapsed || undefined}
+  data-sidebar={shellView.sidebarShown ? "shown" : "hidden"}
+  data-sidebar-collapsed={shellView.sidebarCollapsed || undefined}
   data-sidebar-settling={sidebar.settling || undefined}
+  style:--rail-width={`${shellView.railWidth}px`}
 >
   {#if pluginsVisible}<PluginLayers target="app.window" position="belowContent" />{/if}
   {#if !focused}
-    <SidebarColumn {sidebar}>
-      {#if wide.current}<AppSidebar
-          currentThreadId={page.params.threadId}
-          {currentProjectId}
-          onOpenUsage={openUsage}
-          onOpenActivity={openActivity}
-        />{/if}
-    </SidebarColumn>
-    <Drawer bind:open={menuOpen} label="Navigation">
-      {#if !wide.current}<AppSidebar
-          currentThreadId={page.params.threadId}
-          {currentProjectId}
-          onOpenUsage={openUsage}
-          onOpenActivity={openActivity}
-        />{/if}
-    </Drawer>
+    <ShellNavigation
+      shell={shellView}
+      {sidebar}
+      wide={wide.current}
+      bind:menuOpen
+      currentThreadId={page.params.threadId}
+      {currentProjectId}
+      onOpenUsage={openUsage}
+      onOpenActivity={openActivity}
+    />
   {/if}
 
   <div

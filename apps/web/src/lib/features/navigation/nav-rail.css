@@ -1,0 +1,8 @@
+/* The rail's views and tools scroll together in a short window; the bar stays hidden, as the column is too narrow
+   for one. Keyboard focus and the wheel still move it. */
+.nav-rail-scroll {
+  scrollbar-width: none;
+}
+.nav-rail-scroll::-webkit-scrollbar {
+  display: none;
+}

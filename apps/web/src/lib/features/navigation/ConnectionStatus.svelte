@@ -7,6 +7,7 @@
   import Popover from "#lib/shared/ui/Popover.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
+  import type { Placement } from "#lib/shared/ui/floating.ts";
 
   /**
    * Gateway connection of this tab, announced politely when it changes. `quietWhenLive`: the gateway is part of this
@@ -17,12 +18,14 @@
     hasSnapshot,
     quietWhenLive = false,
     recovery,
+    placement = "top-end",
     class: className,
   }: {
     connection: OverviewConnection;
     hasSnapshot: boolean;
     quietWhenLive?: boolean;
     recovery?: RecoverySnapshot;
+    placement?: Placement;
     class?: ClassValue;
   } = $props();
 
@@ -52,7 +55,7 @@
 
 <!-- The live region stays mounted while quiet, so a later reconnect is still announced. -->
 <span class="sr-only" role="status">{look.label}</span>
-<Popover bind:open label="Connection" placement="top-end" sheet class="w-80 max-w-[calc(100vw-1rem)]">
+<Popover bind:open label="Connection" {placement} sheet class="w-80 max-w-[calc(100vw-1rem)]">
   {#snippet trigger(props)}
     <button
       type="button"

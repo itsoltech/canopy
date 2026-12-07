@@ -1,4 +1,4 @@
-import { maxSidebarWidth, SIDEBAR_WIDTH, sidebarWidthFor } from "@canopy/domain";
+import { maxSidebarWidth, NAV_RAIL_WIDTH, SIDEBAR_WIDTH, sidebarWidthFor } from "@canopy/domain";
 import type { ResizeChange } from "#lib/shared/ui/resize-handle.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -19,8 +19,8 @@ interface LayoutChange {
 /**
  * Width and collapse of the desktop sidebar. Both live in device preferences; while the user
  * changes them the change shows at once as a draft and is saved once things are still. `viewport` (the
- * window's width, browser only) keeps the width under 45% of it; the server renders the same cap in CSS
- * (`cssWidth`), so the first paint already has the right width.
+ * window's width, browser only) keeps the width under 45% of what the navigation rail leaves; the server renders
+ * the same cap in CSS (`cssWidth`), so the first paint already has the right width.
  */
 export class SidebarLayout {
   /** The window's width (bound from the root layout). */
@@ -46,8 +46,14 @@ export class SidebarLayout {
   /** The width the sidebar has when open, px. */
   get width(): number {
     const saved = this.#saved;
+    const room = this.#room;
 
-    return this.viewport === undefined ? saved || SIDEBAR_WIDTH.default : sidebarWidthFor(saved, this.viewport);
+    return room === undefined ? saved || SIDEBAR_WIDTH.default : sidebarWidthFor(saved, room);
+  }
+
+  /** The window's width beside the navigation rail. */
+  get #room(): number | undefined {
+    return this.viewport === undefined ? undefined : this.viewport - NAV_RAIL_WIDTH;
   }
 
   /** The width the column is easing to, px: 0 when collapsed. */
@@ -56,14 +62,18 @@ export class SidebarLayout {
   }
 
   get maxWidth(): number {
-    return this.viewport === undefined ? SIDEBAR_WIDTH.max : maxSidebarWidth(this.viewport);
+    const room = this.#room;
+
+    return room === undefined ? SIDEBAR_WIDTH.max : maxSidebarWidth(room);
   }
 
   /** `--sidebar-width`: the width capped by the window in CSS too (right on the server's first paint). */
   get cssWidth(): string {
     const width = this.#saved || SIDEBAR_WIDTH.default;
 
-    return `clamp(${SIDEBAR_WIDTH.min}px, ${width}px, max(${SIDEBAR_WIDTH.min}px, ${SIDEBAR_WIDTH.viewportShare * 100}vw))`;
+    const share = `(100vw - ${NAV_RAIL_WIDTH}px) * ${SIDEBAR_WIDTH.viewportShare}`;
+
+    return `clamp(${SIDEBAR_WIDTH.min}px, ${width}px, max(${SIDEBAR_WIDTH.min}px, ${share}))`;
   }
 
   /** Live, while dragging: the column follows (a snap to collapsed and back eases). */

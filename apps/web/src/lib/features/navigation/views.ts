@@ -1,0 +1,56 @@
+import type { ModuleId } from "@canopy/domain";
+import type { IconName } from "#lib/shared/ui/icons.ts";
+
+/** The six places of the navigation rail, in their fixed order. */
+export const viewIds = ["threads", "bots", "connectors", "issues", "pull-requests", "projects"] as const;
+
+export type ViewId = (typeof viewIds)[number];
+
+export interface ViewDefinition {
+  readonly id: ViewId;
+  readonly label: string;
+  readonly icon: IconName;
+  /** Where the view opens when it has no remembered page, or when its active rail item is chosen again. */
+  readonly home: string;
+  /** The account module that turns this view on and off; views without one are always on. */
+  readonly module?: ModuleId;
+  /** Keybinding id of its `Mod+N` shortcut. */
+  readonly binding: string;
+}
+
+const define = (id: ViewId, label: string, icon: IconName, home: string, module?: ModuleId): ViewDefinition => ({
+  id,
+  label,
+  icon,
+  home,
+  binding: `view:${id}`,
+  ...(module && { module }),
+});
+
+export const views: Readonly<Record<ViewId, ViewDefinition>> = {
+  threads: define("threads", "Threads", "chat-bubble-left-right", "/threads/new", "threads"),
+  bots: define("bots", "Bots", "face-smile", "/bots", "bots"),
+  connectors: define("connectors", "Connectors", "plug", "/connectors"),
+  issues: define("issues", "Issues", "circle-dot", "/issues"),
+  "pull-requests": define("pull-requests", "Pull requests", "git-pull-request", "/pull-requests"),
+  projects: define("projects", "Projects", "folder", "/projects"),
+};
+
+/** Development pages that preview a view's content. */
+const devPages = new Map<string, ViewId>([
+  ["/dev/tool-calls", "threads"],
+  ["/dev/long-thread", "threads"],
+  ["/dev/bots", "bots"],
+]);
+
+const isViewId = (value: string): value is ViewId => viewIds.some((id) => id === value);
+
+/** The view a route belongs to, matched on whole path segments; Settings, plugins and setup have none. */
+export function viewOf(pathname: string): ViewId | undefined {
+  const dev = devPages.get(pathname);
+
+  if (dev) return dev;
+  const [, root = ""] = pathname.split("/");
+
+  return isViewId(root) ? root : undefined;
+}

@@ -203,7 +203,8 @@
       {
         id: "limits",
         label: "Limits",
-        keywords: "provider limits usage popover sidebar bar indicator hide filter antigravity claude codex",
+        keywords:
+          "provider limits usage popover navigation rail sidebar bar indicator hide filter antigravity claude codex",
         content: limitsTab,
       },
     ]}
