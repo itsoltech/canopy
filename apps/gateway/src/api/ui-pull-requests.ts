@@ -44,10 +44,20 @@ export function pullRequestHandlers(
   };
 
   return {
-    listProjectPullRequests: (r, context) =>
-      guard(() =>
-        projectPRs.list(owner(context), () => moduleListAudience(core.computers?.store, context), r, context.signal),
-      ),
+    listProjectPullRequests: (request, context) =>
+      guard(async () => {
+        try {
+          return await projectPRs.list(
+            owner(context),
+            () => moduleListAudience(core.computers?.store, context),
+            request,
+            context.signal,
+          );
+        } catch (cause) {
+          if (context.signal.aborted) throw ConnectError.from(context.signal.reason, Code.Canceled);
+          throw cause;
+        }
+      }),
     resolveProjectPullRequest: (r, context) =>
       guard(() => resolveProjectPr(prs, connect, owner(context), r, context.signal)),
     listRepositoryPullRequests: (r) => guard(() => repositoryPullRequests(prs, r)),

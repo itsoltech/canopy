@@ -129,6 +129,11 @@ message ListIssuesRequest {
   uint32 limit = 6; // defaults to 30, at most 100
   string cursor = 7;
   string home_id = 8;
+  string author = 9; // all, me, or user:<key>
+  string provider = 10; // all, github, linear, or atlassian
+  string repository = 11; // canonical GitHub owner/name
+  bool refresh = 12;
+  repeated string refresh_source_ids = 13;
 }
 
 message IssueListSource {
@@ -139,6 +144,8 @@ message IssueListSource {
   string label = 5;
   string tenant_key = 6; // provider site identity, when applicable
   string tenant_label = 7;
+  string viewer_key = 8;
+  string viewer_label = 9;
 }
 
 message IssueWorkspaceMatch {
@@ -161,12 +168,18 @@ message IssueListItem {
   IssueListSource source = 11;
   repeated IssueListSource other_sources = 12;
   repeated IssueWorkspaceMatch workspaces = 13;
+  string author_key = 14;
+  string author_label = 15;
+  string repository_name = 16;
+  string repository_key = 17;
+  optional bool viewer_is_author = 18;
 }
 
 message IssueSourceStatus {
   IssueListSource source = 1;
   // ready, partial, rate_limited, reconnect_required, unsupported, unsupported_filter, unavailable
   ModuleSourceState status = 2;
+  repeated string supported_filters = 3;
 }
 
 message ListIssuesResponse {
@@ -174,4 +187,6 @@ message ListIssuesResponse {
   repeated IssueSourceStatus sources = 2;
   string next_cursor = 3;
   string snapshot = 4;
+  uint32 list_contract_version = 5;
+  repeated string available_repositories = 6;
 }

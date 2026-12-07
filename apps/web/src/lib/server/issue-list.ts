@@ -1,16 +1,20 @@
 import type { connectors, ui } from "@canopy/contracts";
-import { OWNER_ISSUE_LIST_CAPABILITY, splitId } from "@canopy/domain/computers";
+import { OWNER_ISSUE_LIST_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY, splitId } from "@canopy/domain/computers";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
-import { messageFields, timestampJson } from "./module-list-json.ts";
-import { moduleListHomes } from "./module-list-homes.ts";
+import { messageFields, sourceStateJson, timestampJson } from "./module-list-json.ts";
+import { moduleHomeJson, moduleHomeRefresh, moduleListHomes } from "./module-list-homes.ts";
 import { mergeModuleList } from "./module-list-pages.ts";
-import { restartModuleList, type ModuleListSession } from "./module-list-session.ts";
+import { moduleListBinding, restartModuleList, type ModuleListSession } from "./module-list-session.ts";
 
 type Lists = Pick<Client<typeof ui.ConnectorService>, "listIssues">;
 
 type Computers = Pick<Client<typeof ui.ComputerService>, "getComputers">;
 
-export type IssueListFilters = Omit<connectors.ListIssuesRequest, "$typeName" | "$unknown" | "homeId">;
+export type IssueListFilters = Pick<
+  connectors.ListIssuesRequest,
+  "projectId" | "sourceId" | "state" | "assignee" | "query" | "limit" | "cursor"
+> &
+  Partial<Pick<connectors.ListIssuesRequest, "author" | "provider" | "repository" | "refresh" | "refreshSourceIds">>;
 
 export async function listIssues(
   session: ModuleListSession,
@@ -18,25 +22,43 @@ export async function listIssues(
   computers: Computers,
   filters: IssueListFilters,
   request: AbortSignal,
+  gatewayVersion?: (signal: AbortSignal) => Promise<number>,
 ) {
-  const { projectId, sourceId, state, assignee, query, limit, cursor } = filters;
+  const {
+    projectId,
+    sourceId,
+    state,
+    assignee,
+    query,
+    limit,
+    cursor,
+    refresh = false,
+    refreshSourceIds = [],
+    ...v2Filters
+  } = filters;
+
+  const { author = "", provider = "", repository = "" } = v2Filters;
   const projectNode = splitId(projectId).node;
   const sourceNode = splitId(sourceId).node;
 
   if (sourceId && projectNode && sourceNode !== projectNode)
     throw new ConnectError("Choose a project and source on the same computer.", Code.InvalidArgument);
 
-  const binding = JSON.stringify(["issues", projectId, sourceId, state, assignee, query, limit]);
+  const requestFilters = { projectId, sourceId, state, assignee, query, limit, author, provider, repository };
+  const binding = moduleListBinding("issues", requestFilters);
   const positions = cursor ? session.resume(binding, cursor) : undefined;
   const signal = session.signal(request);
+  const requiresV2 = Boolean(author || provider || repository || refresh || refreshSourceIds.length);
+
+  const v2 = requiresV2
+    ? { capability: OWNER_ISSUE_LIST_V2_CAPABILITY, gatewayVersion: gatewayVersion?.(signal) ?? Promise.resolve(1) }
+    : undefined;
 
   const readHomes = () =>
     moduleListHomes(
       (signal) => computers.getComputers({}, { signal }),
-      OWNER_ISSUE_LIST_CAPABILITY,
-      projectId,
+      { capability: OWNER_ISSUE_LIST_CAPABILITY, projectId, sourceId, ...(v2 && { v2 }) },
       signal,
-      sourceId,
     );
 
   const homes = await readHomes();
@@ -47,44 +69,56 @@ export async function listIssues(
     homes,
     projectFiltered: !!projectId,
     strictHome: !!projectNode || !!sourceId,
+    requiresV2,
     invalidateOffline: true,
     ...(positions && { positions }),
     timestamp: (row: connectors.IssueListItem) => row.updatedAt,
     canonicalKey: (row) => row.canonicalKey,
     read: (home, cursor, signal) =>
-      api.listIssues({ projectId, sourceId, state, assignee, query, limit, homeId: home.homeId, cursor }, { signal }),
+      api.listIssues(
+        {
+          ...requestFilters,
+          ...moduleHomeRefresh(home, cursor, refresh, refreshSourceIds),
+          homeId: home.homeId,
+          cursor,
+        },
+        { signal },
+      ),
     limit,
     signal,
   });
 
-  const served = new Set(result.homes.flatMap((home) => (home.homeId && home.state === "ready" ? [home.homeId] : [])));
+  const served = new Set(result.servedHomes.filter(Boolean));
 
   if (served.size) {
-    for (const home of await readHomes()) if (home.state === "ready") served.delete(home.homeId);
+    const original = new Map(result.homes.map((home) => [home.homeId, home.viaNodeId]));
+
+    for (const home of await readHomes())
+      if (home.state === "ready" && home.viaNodeId === original.get(home.homeId)) served.delete(home.homeId);
 
     if (served.size) throw restartModuleList();
   }
 
   signal.throwIfAborted();
+  const upgraded = result.listContractVersion >= 2;
 
   return {
     items: result.items.map(({ value, homeId }) => ({ ...issueJson(value), homeId })),
     sources: result.sources.map(({ value, homeId }) => ({ ...statusJson(value), homeId })),
-    homes: result.homes.map(({ homeId, label, state, detail }) => ({
-      homeId,
-      label,
-      state,
-      ...(detail && { detail }),
-    })),
+    homes: result.homes.map(moduleHomeJson),
     nextCursor: result.next.length ? session.store(binding, result.next) : "",
+    listContractVersion: result.listContractVersion,
+    availableRepositories: result.availableRepositories,
+    capabilities: { author: upgraded, provider: upgraded, repository: upgraded, selectiveRefresh: upgraded },
   };
 }
 
 function issueJson(message: connectors.IssueListItem) {
-  const { source, otherSources, workspaces, updatedAt, ...row } = messageFields(message);
+  const { source, otherSources, workspaces, updatedAt, viewerIsAuthor, ...row } = messageFields(message);
 
   return {
     ...row,
+    viewerIsAuthor: viewerIsAuthor ?? null,
     ...(source && { source: messageFields(source) }),
     otherSources: otherSources.map(messageFields),
     workspaces: workspaces.map((match) => {
@@ -97,18 +131,11 @@ function issueJson(message: connectors.IssueListItem) {
 }
 
 function statusJson(message: connectors.IssueSourceStatus) {
-  const { source, status } = message;
-  const timestamps = status && messageFields(status);
-  const { retryAt, verifiedAt, ...fields } = timestamps ?? {};
+  const { source, status, supportedFilters } = message;
 
   return {
     ...(source && { source: messageFields(source) }),
-    ...(status && {
-      status: {
-        ...fields,
-        ...(retryAt && { retryAt: timestampJson(retryAt) }),
-        ...(verifiedAt && { verifiedAt: timestampJson(verifiedAt) }),
-      },
-    }),
+    ...(status && { status: sourceStateJson(status) }),
+    supportedFilters,
   };
 }

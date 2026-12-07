@@ -9,7 +9,7 @@ import { GitHubClient, type GitHubRead } from "./client.ts";
 import { GitHubRepositoryAccounts, pullRequestUrl } from "./repository-accounts.ts";
 import { SUMMARY_QUERY, summarySnapshot, pullRequestCreatedAt, partialSnapshot } from "./pull-request-query.ts";
 import { githubFailure } from "./http.ts";
-import { uuid } from "./records.ts";
+import { uuid, type AccountRow } from "./records.ts";
 import { refreshLinked, refreshReason, rememberSummary } from "./last-known.ts";
 import { refreshLinkedBatch } from "./linked-batch.ts";
 
@@ -34,10 +34,8 @@ export class GitHubPullRequests {
     readonly accounts: GitHubAccounts,
     readonly publish: (ids: readonly string[]) => Promise<void>,
   ) {
-    this.client = new GitHubClient(accounts.access);
+    this.client = new GitHubClient(accounts.access, undefined, accounts.runtime, publish);
     this.repositories = new GitHubRepositoryAccounts(accounts, this.client, (repo) => {
-      this.client.memory.clear();
-
       return this.changed(repo);
     });
   }
@@ -179,15 +177,16 @@ export class GitHubPullRequests {
   async get(id: string, force = false, background = false) {
     if (!uuid(id)) throw new ConnectError("Pull request not found", Code.NotFound);
     const pr = await this.accounts.run((s) => s.prOwned(this.accounts.owner, id));
-    const snapshot = await this.#read("get", pr.repository_name, pr.number, force, background);
-    await this.pullRequestChanged(pr.id);
 
-    return snapshot;
+    return this.#read(pr.id, pr.repository_name, pr.number, force, background);
   }
   /** Watch authorization must not turn an expired cached header into an unconditional GraphQL poll. */
   async cached(name: string, number: number) {
     const { mapping, row } = await this.repositories.selected(name);
+    using fence = this.client.memory.capture(this.accounts.owner, row.id, { repositoryId: mapping.repository_id });
     const saved = await this.client.cached(row, `summary:${mapping.repository_id}:${number}`);
+
+    fence.check();
 
     return saved?.payload ? fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(saved.payload)) : undefined;
   }
@@ -199,10 +198,10 @@ export class GitHubPullRequests {
     wait = false,
     prefetched?: PrefetchedSummary,
   ): Promise<github.PullRequestSnapshot> {
-    return this.#read("load", name, number, force, background, wait, prefetched);
+    return this.#read(undefined, name, number, force, background, wait, prefetched);
   }
   async #read(
-    source: "get" | "load",
+    linkedPr: string | undefined,
     name: string,
     number: number,
     force = false,
@@ -218,7 +217,17 @@ export class GitHubPullRequests {
       if (prefetched && (prefetched.accountId !== row.id || prefetched.revision !== BigInt(row.revision)))
         throw new ConnectError("Repository access changed. Refresh, then retry.", Code.FailedPrecondition);
       const key = `summary:${mapping.repository_id}:${number}`;
+      const repoScope = { repositoryId: mapping.repository_id, repositoryName: name };
+      using fence = this.client.memory.capture(owner, row.id, repoScope);
       const cached = await this.client.cached(row, key);
+      fence.check();
+
+      const finish = async (snapshot: github.PullRequestSnapshot) => {
+        if (linkedPr) await this.pullRequestChanged(linkedPr);
+        fence.check();
+
+        return snapshot;
+      };
 
       const previous = cached?.payload
         ? fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(cached.payload))
@@ -226,6 +235,7 @@ export class GitHubPullRequests {
 
       const read = {
         background,
+        repoScope,
         ...(prefetched && { prefetched }),
         ttl: ["merged", "closed"].includes(previous?.summary?.state ?? "") ? 300_000 : 60_000,
         key,
@@ -255,18 +265,7 @@ export class GitHubPullRequests {
           snapshot.viewerLogin = row.login;
           snapshot.accessRevision = BigInt(row.revision);
 
-          const permission = viewerPermission(value).data?.repository?.viewerPermission;
-
-          const installations =
-            row.auth_kind === "device"
-              ? await run((s) => s.mutationPermission(owner, row.id, mapping.repository_id))
-              : [];
-
-          snapshot.ciBlockingReason = !["ADMIN", "MAINTAIN", "WRITE"].includes(permission ?? "")
-            ? "This account cannot control CI. Check repository access."
-            : row.auth_kind === "device" && !installations.some((i) => i.permissions["actions"] === "write")
-              ? "Actions write permission is missing. Manage repository access."
-              : "";
+          snapshot.ciBlockingReason = await ciBlockingReason(this.accounts, row, mapping.repository_id, value);
 
           return Schema.decodeUnknownSync(Schema.JsonObject)(toJson(github.PullRequestSnapshotSchema, snapshot));
         },
@@ -283,6 +282,7 @@ export class GitHubPullRequests {
 
       if (!force && cached?.payload && (!wait || Number(new Date(cached.expires_at)) > this.accounts.http.now())) {
         await this.validate(name, row.id, BigInt(row.revision), BigInt(mapping.revision));
+        fence.check();
         const snapshot = fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(cached.payload));
 
         if (Number(new Date(cached.expires_at)) <= this.accounts.http.now()) {
@@ -290,33 +290,36 @@ export class GitHubPullRequests {
           void detachDatabaseScope(() =>
             readSummary()
               .then(async (fresh) => {
-                if (source === "get" && fresh.summary?.ref?.id) await this.pullRequestChanged(fresh.summary.ref.id);
+                if (linkedPr && fresh.summary?.ref?.id) await this.pullRequestChanged(fresh.summary.ref.id);
               })
               .catch(backgroundFailure("Could not revalidate the cached pull request")),
           );
         }
 
-        return snapshot;
+        return await finish(snapshot);
       }
 
       try {
-        return await readSummary();
+        return await finish(await readSummary());
       } catch (cause) {
         const error = githubFailure(cause);
 
-        if (error.code === Code.PermissionDenied) {
-          this.client.memory.clear();
-          await run((s) => s.cacheInvalidate(owner, row.id));
-        }
-
-        if (cached?.payload && [Code.Unavailable, Code.ResourceExhausted].includes(error.code)) {
+        if (cached?.payload && [Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted].includes(error.code)) {
           await this.validate(name, row.id, BigInt(row.revision), BigInt(mapping.revision));
 
-          return create(github.PullRequestSnapshotSchema, {
-            ...fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(cached.payload)),
-            stale: true,
-            detail: error.rawMessage,
-          });
+          const current = await this.client.cached(row, key);
+
+          fence.check();
+
+          if (!current?.payload) throw cause;
+
+          return await finish(
+            create(github.PullRequestSnapshotSchema, {
+              ...fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(current.payload)),
+              stale: true,
+              detail: error.rawMessage,
+            }),
+          );
         }
 
         throw cause;
@@ -336,7 +339,6 @@ export class GitHubPullRequests {
       });
 
       if ([Code.PermissionDenied, Code.FailedPrecondition].includes(error.code)) {
-        this.client.memory.clear();
         await this.changed();
       }
 
@@ -356,4 +358,24 @@ export class GitHubPullRequests {
     )
       throw new ConnectError("Repository access changed. Refresh, then reconnect if needed.", Code.FailedPrecondition);
   }
+}
+
+async function ciBlockingReason(
+  accounts: GitHubAccounts,
+  row: AccountRow,
+  repositoryId: string,
+  value: Schema.JsonObject,
+) {
+  const permission = viewerPermission(value).data?.repository?.viewerPermission;
+
+  const installations =
+    row.auth_kind === "device"
+      ? await accounts.run((s) => s.mutationPermission(accounts.owner, row.id, repositoryId))
+      : [];
+
+  return !["ADMIN", "MAINTAIN", "WRITE"].includes(permission ?? "")
+    ? "This account cannot control CI. Check repository access."
+    : row.auth_kind === "device" && !installations.some((i) => i.permissions["actions"] === "write")
+      ? "Actions write permission is missing. Manage repository access."
+      : "";
 }

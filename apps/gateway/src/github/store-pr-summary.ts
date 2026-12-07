@@ -3,7 +3,6 @@ import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { lockGitHubCache } from "./store-cache.ts";
 
 /** The last known summary per owner and pull request, bound to the account that read it. */
 export function githubPrSummaries(sql: SqlClient.SqlClient) {
@@ -39,15 +38,5 @@ export function githubPrSummaries(sql: SqlClient.SqlClient) {
     prRefreshClaim: (owner: string, id: string) =>
       sql<{ id: string }>`UPDATE github_pull_requests SET refreshed_at=${databaseNow(sql)} WHERE owner_user_id=${owner}
         AND id=${id} AND (refreshed_at IS NULL OR refreshed_at<${secondsFromNow(sql, -300)}) RETURNING id`,
-    cacheInvalidateRepository: (owner: string, account: string, repo: string) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* lockGitHubCache(sql, owner);
-          yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${owner} AND account_id=${account}
-            AND cache_key LIKE ${`%:${repo}:%`}`;
-          yield* sql`UPDATE github_pull_requests SET summary=NULL,summary_account_id=NULL
-            WHERE owner_user_id=${owner} AND repository_id=${repo} AND summary_account_id=${account}`;
-        }),
-      ),
   };
 }

@@ -1,3 +1,5 @@
+import { projectionStore } from "./store-pr-projection.ts";
+import { matchesRepositoryKey } from "./memory-cache.ts";
 import { githubRows, sameJson } from "./storage.ts";
 import { databaseNow, isSqlite, rowLock, secondsFromNow } from "../store/storage-sql.ts";
 import { Effect, Schema } from "effect";
@@ -111,6 +113,8 @@ export function githubCache(sql: SqlClient.SqlClient) {
             WHERE owner_user_id=${owner} AND summary_account_id=${account}`;
         }),
       ),
+    cacheInvalidateRepository: (owner: string, account: string, repositoryId: string, repositoryName?: string) =>
+      invalidateRepository(sql, owner, account, repositoryId, repositoryName),
     budget: (user: string, resource: string, now: number) =>
       Effect.gen(function* () {
         yield* sql`INSERT INTO github_api_budgets(github_user_id,resource,window_at,reset_at,retry_at)
@@ -184,4 +188,64 @@ function checkCacheSize(sql: SqlClient.SqlClient, row: AccountRow, key: string, 
         new ConnectError("GitHub cache is full. Retry after older summaries expire.", Code.ResourceExhausted),
       );
   });
+}
+
+function invalidateRepository(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  account: string,
+  repositoryId: string,
+  repositoryName?: string,
+) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      yield* lockGitHubCache(sql, owner);
+
+      const prs = yield* sql<{
+        id: string;
+        repository_name: string;
+      }>`SELECT id,repository_name FROM github_pull_requests
+          WHERE owner_user_id=${owner} AND repository_id=${repositoryId}`;
+
+      const names = new Set(prs.map((pr) => pr.repository_name));
+
+      if (repositoryName) names.add(repositoryName);
+
+      if (!names.size) names.add("");
+      const ids = new Set(prs.map((pr) => pr.id));
+
+      const rows = yield* sql<{ cache_key: string }>`SELECT DISTINCT cache_key FROM github_pr_cache
+          WHERE owner_user_id=${owner} AND account_id=${account}`;
+
+      const keys = rows
+        .map((row) => row.cache_key)
+        .filter(
+          (key) =>
+            // Older image keys hash the PR binding and cannot be attributed to a single repository.
+            /^(?:image|image-content):[a-f0-9]{64}:/.test(key) ||
+            [...names].some((name) => matchesRepositoryKey(key, { repositoryId, repositoryName: name }, ids)),
+        );
+
+      for (let i = 0; i < keys.length; i += 256) {
+        yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${owner} AND account_id=${account}
+            AND cache_key IN ${sql.in(keys.slice(i, i + 256))}`;
+      }
+
+      yield* sql`UPDATE github_pull_requests SET summary=NULL,summary_account_id=NULL
+          WHERE owner_user_id=${owner} AND summary_account_id=${account} AND repository_id=${repositoryId}`;
+
+      const threads = yield* sql<{ id: string }>`SELECT DISTINCT l.thread_id AS id FROM thread_pull_requests l
+        JOIN github_pull_requests p ON p.owner_user_id=l.owner_user_id AND p.id=l.pull_request_id
+        WHERE l.owner_user_id=${owner} AND p.repository_id=${repositoryId} AND l.unlinked_at IS NULL ORDER BY id`;
+
+      const { lockedProject } = projectionStore(sql);
+      const changed: string[] = [];
+
+      for (const { id } of threads) {
+        if ((yield* lockedProject(owner, id)).length) changed.push(id);
+      }
+
+      return { keys, changed };
+    }),
+  );
 }

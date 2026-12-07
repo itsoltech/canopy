@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "#lib/shared/ui/Button.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
-  import { ALL_ISSUES, issueFeed, type MissingIssue } from "./issue-feed.svelte.ts";
+  import { issueFeed, showAllIssues, type MissingIssue } from "./issue-feed.svelte.ts";
 
   /**
    * An issue chosen by its address that the loaded list doesn't have, and the one step that may find it: other
@@ -27,7 +27,7 @@
 <EmptyState icon="circle-dot" title="Issue not in the list" {description}>
   {#snippet action()}
     {#if reason === "filtered"}
-      <Button onclick={() => feed.setFilters(ALL_ISSUES)}>Show all issues</Button>
+      <Button onclick={showAllIssues}>Show all issues</Button>
     {:else if reason === "more"}
       <Button loading={feed.loadingMore} onclick={() => void feed.more()}>Load more</Button>
     {:else}

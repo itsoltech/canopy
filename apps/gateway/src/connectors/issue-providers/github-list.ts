@@ -1,16 +1,24 @@
 import { Predicate } from "effect";
 import { githubMentionTarget, parseIssueUrl } from "@canopy/domain";
 import { isJsonArray, listOf, objectOf, str, type JsonValue } from "@canopy/domain/json";
+import { diagnostic } from "../../module-lists/diagnostics.ts";
 import { IssueFilterUnsupported, type IssueReader } from "../issue-read-transport.ts";
 import { githubMention } from "./github.ts";
 import {
+  authorFilter,
   collectIssues,
+  combineIssuePages,
   issueAssignee,
+  issueAuthor,
+  IssueInvalidResponse,
   issuePage,
   issuePayload,
+  mapBounded,
   PAGE_SIZE,
+  READ_CONCURRENCY,
   stringOrNumber,
   type IssueFilters,
+  type IssuePage,
   type ListedIssue,
 } from "./list-common.ts";
 
@@ -25,21 +33,34 @@ export function githubAssignee(filter: string, login: string) {
 
   const user = filter === "me" ? login : filter.slice(5);
 
-  if (!githubLogin.test(user) || user.toLowerCase() === "none") throw new IssueFilterUnsupported();
+  if (!githubLogin.test(user) || user.toLowerCase() === "none") throw new IssueFilterUnsupported(["assignee"]);
 
   return user;
 }
 
-export function githubIssueQuery(scope: string, filters: IssueFilters, assignee: string) {
+/** Resolves the author filter to a validated login. `me` needs the verified viewer login of this source. */
+export function githubAuthor(filter: string | undefined, login: string) {
+  const author = authorFilter(filter);
+
+  if (author.kind === "all") return "";
+  const user = author.kind === "me" ? login : author.key;
+
+  if (!githubLogin.test(user)) throw new IssueFilterUnsupported(["author"]);
+
+  return user.toLowerCase();
+}
+
+export function githubIssueQuery(scope: string, filters: IssueFilters, assignee: string, author = "") {
   const tokens = filters.query.match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [];
 
-  if (filters.query && !tokens.length) throw new IssueFilterUnsupported();
+  if (filters.query && !tokens.length) throw new IssueFilterUnsupported(["query"]);
 
   return [
     "is:issue",
     scope,
     filters.state === "all" ? "" : `is:${filters.state}`,
     assignee === "none" ? "no:assignee" : assignee ? `assignee:${assignee}` : "",
+    author ? `author:${author}` : "",
     tokens.length ? `"${tokens.join(" ")}" in:title,body` : "",
     "sort:updated-desc",
   ]
@@ -107,7 +128,7 @@ export function githubIssueRow(
   if (!match) return;
 
   if (requireAssignees && assigneeFilter && row["assignee"] === undefined && row["assignees"] === undefined)
-    throw new IssueFilterUnsupported();
+    throw new IssueFilterUnsupported(["assignee"]);
 
   const assignees = listOf(row["assignees"]);
   const primary = row["assignee"] ?? assignees[0];
@@ -131,12 +152,16 @@ export function githubIssueRow(
   if (repositoryId && reportedId && repositoryId !== reportedId) return;
 
   const id = repositoryId || reportedId;
+  const author = str(objectOf(row["user"])["login"]);
 
   return {
     ...match,
     url: `https://github.com/${repo}/issues/${number}`,
     repository: repo,
+    repositoryName: repo,
     ...(id && { repositoryId: id }),
+    ...(repositoryId && { repositoryKey: repositoryId }),
+    ...(githubLogin.test(author) && issueAuthor(author.toLowerCase(), author)),
     canonicalKey: `github:github.com:${id || repo}:${number}`,
     state: status === "open" || status === "closed" ? status : "unknown",
     updated: str(row["updated_at"]),
@@ -144,49 +169,55 @@ export function githubIssueRow(
   };
 }
 
-export async function githubMcpIssuePage(
-  reader: IssueReader,
-  filters: IssueFilters,
-  repositories: readonly string[],
-  allowIdentityScope: boolean,
-  now: () => number,
-) {
-  if (filters.state === "unknown") return issuePage([]);
+const githubFilters = ["state", "query", "repository", "assignee:unassigned", "assignee:user", "author:user"];
 
-  const scoped = repositories.filter(
-    (repo) => githubRepository.test(repo) && !repo.endsWith("/.") && !repo.endsWith("/.."),
-  );
+interface GitHubSearch {
+  query: string;
+  assignee: string;
+  /** Lowercase login from the author filter. */
+  author: string;
+  /** Lowercase verified viewer login, or empty. */
+  viewer: string;
+  inScope: (repository: string) => boolean;
+}
 
-  const catalogNeedsLogin = allowIdentityScope && !scoped.length;
-  let login = "";
+async function githubViewer(reader: IssueReader) {
+  if (!reader.has("get_me")) return "";
 
-  if (catalogNeedsLogin || filters.assignee === "me") {
-    const data = await reader
-      .call("get_me", {})
-      .then(issuePayload)
-      .catch(() => undefined);
+  const data = await reader
+    .call("get_me", {})
+    .then(issuePayload)
+    .catch(() => undefined);
 
-    login = str(objectOf(data)["login"]);
+  const login = str(objectOf(data)["login"]);
 
-    if (!githubLogin.test(login)) {
-      if (filters.assignee === "me") throw new IssueFilterUnsupported();
+  return githubLogin.test(login) ? login : "";
+}
 
-      return { items: [], state: "unsupported" };
-    }
-  }
+function mcpRow(raw: JsonValue, search: GitHubSearch) {
+  const repo = githubIssueRepository(raw);
+  const row = repo && search.inScope(repo) ? githubIssueRow(raw, repo, search.assignee, undefined, true) : undefined;
 
-  if (!scoped.length && !catalogNeedsLogin) return issuePage([]);
-  const scope = scoped.length ? scoped.map((repo) => `repo:${repo}`).join(" ") : `user:${login}`;
-  const assignee = githubAssignee(filters.assignee, login);
-  const query = githubIssueQuery(scope, filters, assignee);
+  // The author qualifier applies upstream; a disclosed author that differs is still excluded.
+  if (!row || (search.author && row.authorKey && row.authorKey !== search.author)) return [];
+  const { viewer, author } = search;
+
+  const viewerIsAuthor =
+    viewer && row.authorKey ? row.authorKey === viewer : viewer && author === viewer ? true : undefined;
+
+  return [{ ...row, ...(viewerIsAuthor !== undefined && { viewerIsAuthor }) }];
+}
+
+function readSearch(reader: IssueReader, search: GitHubSearch, now: () => number) {
+  const perPage = reader.supports(tool, "perPage", "number");
   const hasPage = reader.supports(tool, "page", "number");
 
   return collectIssues(async (cursor, index) => {
     const data = objectOf(
       issuePayload(
         await reader.call(tool, {
-          query,
-          ...(reader.supports(tool, "perPage", "number") && { perPage: PAGE_SIZE }),
+          query: search.query,
+          ...(perPage && { perPage: PAGE_SIZE }),
           ...(cursor && { page: index }),
         }),
       ),
@@ -195,21 +226,91 @@ export async function githubMcpIssuePage(
     const items = data["items"];
     const total = data["total_count"];
 
-    if (!isJsonArray(items)) throw new Error("Invalid GitHub issue search");
+    if (!isJsonArray(items)) throw new IssueInvalidResponse();
+    const incomplete = data["incomplete_results"] === true;
 
     return {
-      items: items.slice(0, PAGE_SIZE).flatMap((raw) => {
-        const repo = githubIssueRepository(raw);
-        const inScope = repo && (scoped.length ? scoped.includes(repo) : repo.split("/")[0] === login.toLowerCase());
-
-        return repo && inScope ? (githubIssueRow(raw, repo, assignee, undefined, true) ?? []) : [];
-      }),
+      items: items.slice(0, PAGE_SIZE).flatMap((raw) => mcpRow(raw, search)),
       next: hasPage && items.length ? String(index + 1) : "",
       complete:
         items.length <= PAGE_SIZE &&
-        data["incomplete_results"] !== true &&
+        !incomplete &&
         Predicate.isNumber(total) &&
-        total <= (index - 1) * (reader.supports(tool, "perPage", "number") ? PAGE_SIZE : 30) + items.length,
+        total <= (index - 1) * (perPage ? PAGE_SIZE : 30) + items.length,
+      ...(incomplete && { diagnostics: [diagnostic("search_incomplete", { unit: "pages", affectedCount: 1 })] }),
     };
   }, now);
+}
+
+function withViewer(page: IssuePage, login: string, supportsViewer: boolean): IssuePage {
+  return {
+    ...page,
+    supportedFilters: [...githubFilters, ...(supportsViewer ? ["assignee:me", "author:me"] : [])],
+    ...(login && { viewerKey: login.toLowerCase(), viewerLabel: login }),
+  };
+}
+
+/**
+ * Searches the verified repositories in bounded `repo:` batches, or the viewer's own scope for an
+ * unscoped catalogue. A batch never widens its scope; rows outside it are discarded.
+ */
+export async function githubMcpIssuePage(
+  reader: IssueReader,
+  filters: IssueFilters,
+  repositories: readonly string[],
+  allowIdentityScope: boolean,
+  now: () => number,
+): Promise<IssuePage> {
+  const supportsViewer = reader.has("get_me");
+
+  if (filters.state === "unknown") return withViewer(issuePage([]), "", supportsViewer);
+
+  const scoped = repositories.filter(
+    (repo) => githubRepository.test(repo) && !repo.endsWith("/.") && !repo.endsWith("/.."),
+  );
+
+  const catalogNeedsLogin = allowIdentityScope && !scoped.length;
+  const authorMe = authorFilter(filters.author).kind === "me";
+  const login = catalogNeedsLogin || filters.assignee === "me" || authorMe ? await githubViewer(reader) : "";
+
+  if (!login) {
+    if (filters.assignee === "me") throw new IssueFilterUnsupported(["assignee"]);
+
+    if (authorMe) throw new IssueFilterUnsupported(["author"]);
+
+    if (catalogNeedsLogin)
+      return withViewer({ items: [], state: "unsupported", diagnostics: [diagnostic("viewer_unknown")] }, "", false);
+  }
+
+  if (!scoped.length && !catalogNeedsLogin) return withViewer(issuePage([]), login, supportsViewer);
+  const assignee = githubAssignee(filters.assignee, login);
+  const author = githubAuthor(filters.author, login);
+  const viewer = login.toLowerCase();
+
+  const searches: GitHubSearch[] = scoped.length
+    ? githubRepoBatches(scoped.map((name) => ({ name }))).map((batch) => {
+        const names = new Set(batch.map(({ name }) => name));
+        const scope = batch.map(({ name }) => `repo:${name}`).join(" ");
+
+        return {
+          query: githubIssueQuery(scope, filters, assignee, author),
+          assignee,
+          author,
+          viewer,
+          inScope: (repo) => names.has(repo),
+        };
+      })
+    : [
+        {
+          query: githubIssueQuery(`user:${login}`, filters, assignee, author),
+          assignee,
+          author,
+          viewer,
+          inScope: (repo) => repo.split("/")[0] === viewer,
+        },
+      ];
+
+  const pages = await mapBounded(searches, READ_CONCURRENCY, (search) => readSearch(reader, search, now));
+
+  return withViewer(combineIssuePages(pages), login, supportsViewer);
 }

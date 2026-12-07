@@ -25,6 +25,7 @@ export interface GatewayCompatibility {
   offerOnboarding: boolean;
   archiveWorkerFilter?: boolean;
   independentBotGroups?: boolean;
+  moduleListContractVersion?: number;
   pushRelaySettings?: boolean;
   gatewayRole: string;
   serverSqliteMigration?: ServerSqliteMigration;
@@ -90,6 +91,7 @@ export function desktopGateway(routesJson: string, token: string) {
         offerOnboarding: info.offerOnboarding,
         archiveWorkerFilter: info.archiveWorkerFilter,
         independentBotGroups: info.independentBotGroups,
+        moduleListContractVersion: info.moduleListContractVersion,
         pushRelaySettings: state === "ready" && info.pushRelaySettings,
         gatewayRole: info.gatewayRole,
         ...(info.serverSqliteMigration && { serverSqliteMigration: info.serverSqliteMigration }),

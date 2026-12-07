@@ -4,12 +4,38 @@ import { type GatewayCore } from "../core/core.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { actorUserId, deviceOf } from "./actor.ts";
 import { connectorGuard } from "./ui-errors.ts";
-import { OwnerIssueList } from "../connectors/issue-list.ts";
+import { OwnerIssueList, type OwnerIssueListOptions } from "../connectors/issue-list.ts";
 import { ownerIssueScope } from "../connectors/owner-issue-sources.ts";
 import { coreState } from "../core/core-context.ts";
 import { moduleListAudience } from "../module-lists/audience.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.ts";
+
+/** One coordinator per gateway, so the domain service and GatewayService share cache and refreshes. */
+const issueLists = new WeakMap<GatewayCore, OwnerIssueList>();
+
+/** A separate coordinator with its own cache and timing. The handlers use the shared one below. */
+export function createOwnerIssueList(core: GatewayCore, options?: OwnerIssueListOptions) {
+  return new OwnerIssueList(
+    {
+      scope: (owner, project, source) => core[coreState].actions.run(ownerIssueScope(owner, project, source)),
+      connect: (owner, id) => core.connectors.connectReadAccount(owner, id),
+      audit: async (userId, accountId, tool, outcome) => {
+        await core.connectors.run((store) => store.audit({ userId, accountId }, tool, outcome));
+      },
+    },
+    core.github.accounts,
+    options,
+  );
+}
+
+function ownerIssueList(core: GatewayCore) {
+  const issues = issueLists.get(core) ?? createOwnerIssueList(core);
+
+  issueLists.set(core, issues);
+
+  return issues;
+}
 
 export function connectorsHandlers(
   core: GatewayCore,
@@ -27,17 +53,7 @@ export function connectorsHandlers(
   | "completeConnectorOAuth"
 > {
   const github = core.github.accounts;
-
-  const issues = new OwnerIssueList(
-    {
-      scope: (owner, project, source) => core[coreState].actions.run(ownerIssueScope(owner, project, source)),
-      connect: (owner, id) => core.connectors.connectReadAccount(owner, id),
-      audit: async (userId, accountId, tool, outcome) => {
-        await core.connectors.run((store) => store.audit({ userId, accountId }, tool, outcome));
-      },
-    },
-    github,
-  );
+  const issues = ownerIssueList(core);
 
   return {
     listIssues: (request, context) => {

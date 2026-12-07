@@ -1,9 +1,13 @@
+import { create } from "@bufbuild/protobuf";
+import { moduleLists } from "@canopy/contracts";
 import { expect, test } from "bun:test";
 import { Code } from "@connectrpc/connect";
 import {
   MODULE_LIST_HOME,
   OWNER_ISSUE_LIST_CAPABILITY,
+  OWNER_ISSUE_LIST_V2_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
+  PROJECT_PR_LIST_V2_CAPABILITY,
   qualifyId,
 } from "@canopy/domain/computers";
 import { Effect } from "effect";
@@ -11,8 +15,9 @@ import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startComputerLinks } from "../../apps/gateway/src/core/computer-links.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
-import { listProjectPullRequests } from "../../apps/web/src/lib/server/github-project-prs.ts";
-import { listIssues } from "../../apps/web/src/lib/server/issue-list.ts";
+import { gatewayFailure } from "../../apps/web/src/lib/server/gateway-errors.ts";
+import { listProjectPullRequests, type PullRequestFilters } from "../../apps/web/src/lib/server/github-project-prs.ts";
+import { listIssues, type IssueListFilters } from "../../apps/web/src/lib/server/issue-list.ts";
 import { ModuleListSession } from "../../apps/web/src/lib/server/module-list-session.ts";
 import { eventually } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -35,8 +40,7 @@ import {
   prWorkspace,
 } from "./support/github-project-prs.ts";
 
-async function desktop(numbers: number[], legacy = false) {
-  const fixture = projectPrFixture(numbers);
+async function desktop(fixture = projectPrFixture([]), omitCapabilities: readonly string[] = []) {
   const gateway = await startScriptedSqliteTestGateway({ role: "desktop", github: fixture.options });
   const store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
   const network = new NetworkAccess({ role: "desktop", store, host: "127.0.0.1" });
@@ -52,11 +56,11 @@ async function desktop(numbers: number[], legacy = false) {
     await startComputerLinks(gateway.core, store, network, undefined);
     const links = gateway.core.computers!;
 
-    if (legacy) {
+    if (omitCapabilities.length) {
       const current = links.hello.bind(links);
       links.hello = () => {
         const hello = current();
-        hello.capabilities = hello.capabilities.filter((value) => value !== PROJECT_PR_LIST_CAPABILITY);
+        hello.capabilities = hello.capabilities.filter((value) => !omitCapabilities.includes(value));
 
         return hello;
       };
@@ -89,9 +93,9 @@ async function pair(client: Desktop, home: Desktop, shareConfig = false) {
 
 test("the BFF merges real home pages, qualifies local ID collisions and drops inaccessible pages", async () => {
   const localNumbers = [1, 3, 5];
-  const a = await desktop(localNumbers);
-  const b = await desktop([2, 3, 4, 6]);
-  const legacy = await desktop([], true);
+  const a = await desktop(projectPrFixture(localNumbers));
+  const b = await desktop(projectPrFixture([2, 3, 4, 6]));
+  const legacy = await desktop(projectPrFixture([]), [PROJECT_PR_LIST_CAPABILITY, PROJECT_PR_LIST_V2_CAPABILITY]);
   const session = new ModuleListSession();
   const api = a.gateway.api;
   const mcp = projectPrMcp();
@@ -140,7 +144,13 @@ test("the BFF merges real home pages, qualifies local ID collisions and drops in
     expect(first.homes).toContainEqual({ homeId: legacy.homeId, label: expect.any(String), state: "unsupported" });
     localNumbers.push(7);
     a.fixture.advance(31_000);
-    expect((await page()).items[0]?.number).toBe(7);
+    const stale = await page();
+    expect(stale.items.map(({ number, homeId }) => [number, homeId])).toEqual([
+      [6, b.homeId],
+      [5, ""],
+    ]);
+    expect(stale.sources.find(({ homeId }) => !homeId)?.status).toMatchObject({ stale: true, refreshing: true });
+    expect((await eventually(page, ({ items }) => items[0]?.number === 7)).items[0]?.number).toBe(7);
 
     const numbers: [number, string][] = [];
     let cursor = first.nextCursor;
@@ -161,6 +171,7 @@ test("the BFF merges real home pages, qualifies local ID collisions and drops in
     ]);
     localNumbers.pop();
     a.fixture.advance(31_000);
+    expect((await eventually(page, ({ items }) => items[0]?.number === 6)).items[0]?.number).toBe(6);
 
     const remoteProject = qualifyId(remote.projectId, b.nodeId);
     const selected = await api.listProjectPullRequests({ homeId: b.homeId, projectId: remoteProject, query: "#3" });
@@ -242,9 +253,9 @@ test("the BFF merges real home pages, qualifies local ID collisions and drops in
 }, 60_000);
 
 test("one Share onward hop serves read-only PR RPCs and revokes an outstanding BFF cursor", async () => {
-  const origin = await desktop([]);
-  const relay = await desktop([]);
-  const home = await desktop([1, 2]);
+  const origin = await desktop();
+  const relay = await desktop();
+  const home = await desktop(projectPrFixture([1, 2]));
   const session = new ModuleListSession();
   const api = origin.gateway.api;
   const signal = new AbortController().signal;
@@ -311,8 +322,8 @@ test("one Share onward hop serves read-only PR RPCs and revokes an outstanding B
 }, 60_000);
 
 test("shared project filters resolve the canonical ID at its home even when the caller has no local mapping", async () => {
-  const a = await desktop([1, 2]);
-  const b = await desktop([1, 2]);
+  const a = await desktop(projectPrFixture([1, 2]));
+  const b = await desktop(projectPrFixture([1, 2]));
   const session = new ModuleListSession();
 
   try {
@@ -440,9 +451,124 @@ async function configureIssueHome(desktop: Desktop, connector: IssueFixture, suf
   return { ...placement, account };
 }
 
+test("v2 module filters exclude linked v1 homes and reject explicitly selecting them", async () => {
+  const origin = await desktop();
+
+  const native = projectPrFixture([2, 3], undefined, {
+    metadata: (number) => ({ reviewDecision: number === 2 ? "APPROVED" : "CHANGES_REQUESTED" }),
+  });
+
+  const v2 = await desktop(native);
+  const v1 = await desktop(projectPrFixture([9]), [PROJECT_PR_LIST_V2_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY]);
+  const v2Linear = linearMcp([linearRow(2)]);
+  const v1Linear = linearMcp([linearRow(9)]);
+  const session = new ModuleListSession();
+  const api = origin.gateway.api;
+  const signal = new AbortController().signal;
+
+  const version = async (signal: AbortSignal) =>
+    (await api.getClientCapabilities({}, { signal })).moduleListContractVersion;
+
+  const base = { projectId: "", state: "all", query: "", cursor: "", limit: 30 };
+
+  const prs = (options: Partial<PullRequestFilters> = {}) =>
+    listProjectPullRequests(session, api, api, { ...base, ...options }, signal, version);
+
+  const issues = (options: Partial<IssueListFilters> = {}) =>
+    listIssues(session, api, api, { ...base, sourceId: "", assignee: "all", ...options }, signal, version);
+
+  try {
+    await Promise.all([connectGitHub(v2.gateway, native), connectGitHub(v1.gateway, v1.fixture)]);
+    await configureIssueHome(v2, v2Linear, "v2");
+    const old = await configureIssueHome(v1, v1Linear, "v1");
+    await pair(origin, v2);
+    await pair(origin, v1);
+
+    expect((await prs()).items.map(({ number, homeId }) => [number, homeId])).toEqual([
+      [9, v1.homeId],
+      [3, v2.homeId],
+      [2, v2.homeId],
+    ]);
+    expect((await issues()).items.map(({ key, homeId }) => [key, homeId])).toEqual(
+      expect.arrayContaining([
+        ["LIN-2", v2.homeId],
+        ["LIN-9", v1.homeId],
+      ]),
+    );
+
+    const filteredPrs = await prs({ reviewStatus: "approved" });
+    const filteredIssues = await issues({ provider: "linear" });
+    expect(filteredPrs.items.map(({ number, homeId }) => [number, homeId])).toEqual([[2, v2.homeId]]);
+    expect(filteredIssues.items.map(({ key, homeId }) => [key, homeId])).toEqual([["LIN-2", v2.homeId]]);
+    expect(filteredIssues.sources.map(({ homeId, source }) => [homeId, source?.provider])).toEqual([
+      [v2.homeId, "linear"],
+    ]);
+
+    for (const page of [filteredPrs, filteredIssues]) {
+      expect(page.homes.find(({ homeId }) => homeId === v2.homeId)?.state).toBe("ready");
+      expect(page.homes.find(({ homeId }) => homeId === v1.homeId)).toMatchObject({
+        state: "unsupported",
+        diagnostics: [{ reason: "filter_unsupported", action: "update_computer" }],
+      });
+      expect(page.listContractVersion).toBe(2);
+      expect(page.availableRepositories).toEqual([projectPrRepository]);
+    }
+
+    expect(filteredPrs.capabilities).toEqual({
+      involvement: true,
+      reviewStatus: true,
+      checksStatus: true,
+      linkedOnly: true,
+      repository: true,
+      selectiveRefresh: true,
+    });
+    expect(filteredIssues.capabilities).toEqual({
+      author: true,
+      provider: true,
+      repository: true,
+      selectiveRefresh: true,
+    });
+
+    const projectId = qualifyId(old.projectId, v1.nodeId);
+    const sourceId = qualifyId(old.account.id, v1.nodeId);
+
+    const httpStatus = (request: Promise<object>) =>
+      request.then(
+        () => 200,
+        (cause) => gatewayFailure(cause).status,
+      );
+
+    expect(await httpStatus(prs({ projectId, reviewStatus: "approved" }))).toBe(426);
+    expect(await httpStatus(issues({ sourceId, provider: "linear" }))).toBe(426);
+    expect(
+      await prErrorCode(api.listProjectPullRequests({ homeId: v1.homeId, projectId, reviewStatus: "approved" })),
+    ).toBe(Code.Unimplemented);
+    expect(await prErrorCode(api.listIssues({ homeId: v1.homeId, sourceId, provider: "linear" }))).toBe(
+      Code.Unimplemented,
+    );
+
+    const cachedAt = new Date(native.options.now!()).toISOString();
+    native.advance(31_000);
+    native.browseWith(() => Response.json({}, { status: 429, headers: { "retry-after": "20" } }));
+    const retryAt = new Date(native.options.now!() + 20_000).toISOString();
+    const limited = await prs({ reviewStatus: "approved", refresh: true });
+    expect(limited.items.map(({ number, homeId }) => [number, homeId])).toEqual([[2, v2.homeId]]);
+    expect(limited.sources.find(({ homeId }) => homeId === v2.homeId)?.status).toMatchObject({
+      stale: true,
+      refreshing: false,
+      cachedAt,
+      retryAt,
+      diagnostics: [{ reason: "rate_limited", action: "retry", retryAt }],
+    });
+  } finally {
+    session.close();
+    await Promise.allSettled([origin.close(), v2.close(), v1.close(), v2Linear.close(), v1Linear.close()]);
+  }
+}, 60_000);
+
 test("Issues merge tied rows in both directions and fence remote source and project selectors", async () => {
-  const a = await desktop([]);
-  const b = await desktop([]);
+  const a = await desktop();
+  const b = await desktop();
   const sessionA = new ModuleListSession();
   const sessionB = new ModuleListSession();
   const fakeA = linearMcp([linearRow(1), linearRow(3), linearRow(5)]);
@@ -549,8 +675,8 @@ test("Issues merge tied rows in both directions and fence remote source and proj
 }, 60_000);
 
 test("a slow Issues source leaves the linked home ready with a partial result", async () => {
-  const client = await desktop([]);
-  const home = await desktop([]);
+  const client = await desktop();
+  const home = await desktop();
   const session = new ModuleListSession();
   const release = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
@@ -598,3 +724,61 @@ test("a slow Issues source leaves the linked home ready with a partial result", 
     await Promise.allSettled([client.close(), home.close(), provider.close()]);
   }
 }, 25_000);
+
+test("the BFF keeps a linked computer's action address only as the canonical GitHub page for its action", async () => {
+  const client = await desktop();
+  const home = await desktop();
+  const session = new ModuleListSession();
+  const provider = linearMcp([linearRow(1)]);
+  const install = "https://github.com/apps/canopy/installations/new";
+
+  const addresses = [
+    ["install_app", install],
+    ["install_app", "https://evil.example/apps/canopy/installations/new"],
+    ["open_repository", install],
+    ["manage_installation", "https://github.com/settings/installations/12?next=https://evil.example"],
+    ["reconnect_connector", "https://github.com/owner/repo"],
+  ] as const;
+
+  try {
+    await connectIssueMcp(home.gateway, provider);
+    await pair(client, home);
+    const api = client.gateway.api;
+
+    // A linked computer's answer is not trusted: it can carry any address.
+    const peer: Pick<typeof api, "listIssues"> = {
+      listIssues: async (request, options) => {
+        const response = await api.listIssues(request, options);
+
+        if (request.homeId)
+          for (const { status } of response.sources)
+            status?.diagnostics.push(
+              ...addresses.map(([action, actionUrl]) =>
+                create(moduleLists.ModuleSourceDiagnosticSchema, {
+                  reason: "repository_not_installed",
+                  action,
+                  actionUrl,
+                }),
+              ),
+            );
+
+        return response;
+      },
+    };
+
+    const filters = { projectId: "", sourceId: "", state: "all", assignee: "all", query: "", limit: 30, cursor: "" };
+    const page = await listIssues(session, peer, api, filters, new AbortController().signal);
+    const remote = page.sources.find(({ homeId }) => homeId === home.homeId)?.status?.diagnostics ?? [];
+
+    expect(remote.slice(-addresses.length).map(({ action, actionUrl }) => [action, actionUrl])).toEqual([
+      ["install_app", install],
+      ["install_app", ""],
+      ["open_repository", ""],
+      ["manage_installation", ""],
+      ["reconnect_connector", ""],
+    ]);
+  } finally {
+    session.close();
+    await Promise.allSettled([client.close(), home.close(), provider.close()]);
+  }
+}, 30_000);

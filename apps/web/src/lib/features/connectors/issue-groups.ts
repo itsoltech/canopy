@@ -1,8 +1,14 @@
 import { splitId } from "@canopy/domain/computers";
-import { trackedNotices, type NoticeContext, type SourceNotice } from "#lib/features/tracked/sources.ts";
+import type { GroupStatus } from "#lib/features/tracked/TrackedList.svelte";
+import {
+  noticeGroups,
+  type GroupContext,
+  type GroupSource,
+  type NoticeGroup,
+} from "#lib/features/tracked/source-groups.ts";
 import type { TrackedHome } from "#lib/features/tracked/tracked-feed.svelte.ts";
-import { providerName } from "./issue-feed.svelte.ts";
-import type { IssueRow, IssueSourceEntry } from "./issues-api.ts";
+import { issueFilterLabel, providerName, type IssueFilterNames } from "./issue-filters.ts";
+import type { IssueQuery, IssueRow, IssueSourceEntry } from "./issues-api.ts";
 
 type Source = NonNullable<IssueRow["source"]>;
 
@@ -145,36 +151,124 @@ export function issueGroupNames(
   return distinctNames(named);
 }
 
-const context: NoticeContext = {
-  items: "issues",
-  service: "The service",
-  access: (_state, label) => ({ title: `Connect ${label} again`, detail: "Reconnect it to list its issues." }),
-  manage: { href: "/connectors" },
-};
+/** An account the Account filter offers, with the computer it is connected on. */
+export interface IssueAccount {
+  sourceId: string;
+  label: string;
+  provider: string;
+  kind: string;
+  homeId: string;
+  homeLabel: string;
+}
 
-/** What kept the list from reading every computer and account in full, each once by computer, account and site. */
-export function issueNotices(
-  sources: readonly IssueSourceEntry[],
-  homes: readonly TrackedHome[],
-  names: ReadonlyMap<string, string>,
-): SourceNotice[] {
-  const homeLabels = new Map(homes.map((home) => [home.homeId, home.label]));
+/** One entry per account and computer, also for a Jira account with several sites; alike names get told apart. */
+export function issueAccountChoices(accounts: readonly IssueAccount[]): { id: string; name: string }[] {
+  const homes = new Set(accounts.map((account) => account.homeId));
 
-  return trackedNotices(
-    homes,
-    sources.map(({ source, status, homeId }) => {
-      const native = source?.provider === "github" && source.kind === "native";
-      const key = issueGroupKey(homeId, source) || `${homeId}\n${status?.sourceId ?? ""}`;
+  const names = distinctNames(
+    accounts.map((account) => {
+      const name = account.label || providerName(account.provider);
+      const computer = account.homeLabel || (account.homeId ? "Linked computer" : "This computer");
 
       return {
-        key,
-        status,
-        label: names.get(key) || source?.label || status?.label || "An account",
-        computer: homeId ? homeLabels.get(homeId) || "the linked computer" : undefined,
-        href: native ? "/connectors/github" : "/connectors",
-        service: source ? providerName(source.provider) : undefined,
+        key: account.sourceId,
+        name: homes.size > 1 ? `${name} · ${computer}` : name,
+        hints: [computer, computerHint(account.sourceId), kindName(account), accountHint(account.sourceId)],
       };
     }),
-    context,
   );
+
+  return [...names].map(([id, name]) => ({ id, name })).toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What the list's notices need to know about it. */
+export interface IssueNoticeFacts {
+  sources: readonly IssueSourceEntry[];
+  homes: readonly TrackedHome[];
+  filters: IssueQuery;
+  /** The last read failed while rows stay shown. */
+  refreshFailed: boolean;
+  /** The heading of each account group (`issueGroupNames`). */
+  names: ReadonlyMap<string, string>;
+  /** How many projects the Project filter offers: with one, `Filter by account` narrows instead. */
+  projects: number;
+  filterNames: IssueFilterNames;
+}
+
+/** Each account's site on each computer as a source of the list's notices. */
+function issueGroupSources(facts: IssueNoticeFacts): GroupSource[] {
+  const homeLabels = new Map(facts.homes.map((home) => [home.homeId, home.label]));
+
+  return facts.sources.map(({ source, status, homeId }) => {
+    const native = source?.provider === "github" && source.kind === "native";
+    const key = issueGroupKey(homeId, source) || `${homeId}\n${status?.sourceId ?? ""}`;
+
+    return {
+      key,
+      status,
+      label: facts.names.get(key) || source?.label || status?.label || "An account",
+      computer: homeId ? homeLabels.get(homeId) || "the linked computer" : undefined,
+      href: native ? "/connectors/github" : "/connectors",
+      service: source ? providerName(source.provider) : undefined,
+    };
+  });
+}
+
+/**
+ * Why the list may lack issues, as groups: accounts and computers that need the same fix share one notice. A list
+ * with several projects narrows by project; with one, by account.
+ */
+export function issueNoticeGroups(facts: IssueNoticeFacts): NoticeGroup[] {
+  const context: GroupContext = {
+    items: "issues",
+    source: { one: "account", many: "accounts" },
+    service: "The tracker",
+    manageHref: "/connectors",
+    narrow:
+      facts.projects > 1
+        ? { label: "Filter by project", dimension: "project" }
+        : { label: "Filter by account", dimension: "account" },
+    filterLabel: issueFilterLabel(facts.filters, facts.filterNames),
+    unsupportedHint: "Mention an issue in a thread's message instead.",
+  };
+
+  return noticeGroups(facts.homes, issueGroupSources(facts), context, { refreshFailed: facts.refreshFailed });
+}
+
+/** What a heading's icon says about its account, by the kind of its group. */
+const headingWords: Partial<Record<NoticeGroup["kind"], string>> = {
+  partial: "listed in part",
+  reading: "still being read",
+  rate_limit: "waiting to retry",
+  filter: "can't apply these filters",
+  unsupported: "can't be listed",
+};
+
+/**
+ * The icon on the heading of each account group whose source was not read in full, by `issueGroupKey`: the most
+ * urgent group that names it, in words for its button.
+ */
+export function issueHeadingStatus(
+  sources: readonly IssueSourceEntry[],
+  groups: readonly NoticeGroup[],
+  names: ReadonlyMap<string, string>,
+): Map<string, GroupStatus> {
+  const statuses = new Map<string, GroupStatus>();
+
+  for (const { source, homeId } of sources) {
+    const key = issueGroupKey(homeId, source);
+
+    const group = key && groups.find((candidate) => candidate.members.some((member) => member.key === key));
+
+    if (!group || statuses.has(key)) continue;
+    const words = group.severity === "action" ? "needs attention" : (headingWords[group.kind] ?? "listed in part");
+    const name = names.get(key) || source?.label || "This account";
+
+    statuses.set(key, {
+      tone: group.severity === "action" ? "warning" : "info",
+      label: `${name}: ${words}. Show list status`,
+    });
+  }
+
+  return statuses;
 }

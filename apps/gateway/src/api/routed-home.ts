@@ -3,17 +3,9 @@ import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
 import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
 import { botMirrorCanResume } from "../bots/index.ts";
 import { creationEvent } from "../core/thread-progress.ts";
-import { clone, create, isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { bots, connectors, github, ui } from "@canopy/contracts";
-import {
-  OWNER_ISSUE_LIST_CAPABILITY,
-  PROJECT_PR_LIST_CAPABILITY,
-  STEER_ATTACHMENTS,
-  nodeRef,
-  REMOTE_BOTS,
-  splitId,
-  THREAD_MIRROR,
-} from "@canopy/domain/computers";
+import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
+import { bots, ui } from "@canopy/contracts";
+import { STEER_ATTACHMENTS, nodeRef, REMOTE_BOTS, splitId, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import {
   THREAD_PROVIDER_SWITCH_CAPABILITY,
@@ -41,7 +33,9 @@ import {
   isModuleListResponse,
   markModuleListFilter,
   projectModuleListProjects,
+  requireModuleListPeer,
   requireSharedIssueProject,
+  verifyModuleListResponse,
 } from "./routed-module-lists.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
 
@@ -326,18 +320,6 @@ async function* send(
   )
     throw new ConnectError("Update Canopy on the linked computer to switch agents.", Code.Unimplemented);
 
-  if (
-    (isMessage(request, github.ListProjectPullRequestsRequestSchema) ||
-      isMessage(request, github.ResolveProjectPullRequestRequestSchema)) &&
-    !computers.capabilities(nodeId).includes(PROJECT_PR_LIST_CAPABILITY)
-  )
-    throw new ConnectError("Update Canopy on the linked computer to list project pull requests.", Code.Unimplemented);
-
-  if (
-    isMessage(request, connectors.ListIssuesRequestSchema) &&
-    !computers.capabilities(nodeId).includes(OWNER_ISSUE_LIST_CAPABILITY)
-  )
-    throw new ConnectError("Update Canopy on the linked computer to list issues.", Code.Unimplemented);
   requireLinkedSandboxProfiles(computers.capabilities(nodeId), method, request);
   requireLinkedAgentRoles(computers.capabilities(nodeId), method, request);
   const outbound = clone(method.input, request);
@@ -425,6 +407,8 @@ async function* send(
     return;
   }
 
+  const requiresListV2 = requireModuleListPeer(computers, nodeId, request);
+
   const responses = Match.value(method.name).pipe(
     Match.when("WatchThread", () =>
       watchRemoteThread(computers, nodeId, linkedMessage(ui.WatchThreadRequestSchema, outbound), signal),
@@ -435,7 +419,7 @@ async function* send(
     Match.orElse(() => computers.remote(nodeId, method, outbound, signal)),
   );
 
-  for await (const message of responses) {
+  for await (const message of requiresListV2 ? verifyModuleListResponse(responses) : responses) {
     if (method.name === "SummarizeBotConversation" || method.name === "WatchBotConversation")
       await confirmRemoteBotHistory(computers, nodeId, method, outbound, message);
 

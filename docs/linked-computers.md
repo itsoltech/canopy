@@ -20,6 +20,13 @@ dopasowuje wiersz listy po komputerze z kwalifikowanego identyfikatora PR-u.
 komputerze i wstawia adres PR-u zamiast wzmianki.
 [Widok Pull requests](github.md#widok-pull-requests)
 
+Status gałęzi rozwojowej (2026-12-07). Filtry list w wersji 2 wymagają
+`project_pr_list_v2` albo `owner_issue_list_v2` na każdym domu i pośredniku
+oraz `ClientCapabilities.module_list_contract_version = 2` lokalnego gatewaya.
+Starszy dom w liście z kilku domów dostaje stan `unsupported` z akcją
+`update_computer`. Wskazany wprost starszy dom odrzuca takie filtry.
+[Federacja list modułów](#federacja-list-modułów-w-wersji-2)
+
 Status (2026-12-06, kod źródłowy). Gdy oba bezpośrednio połączone gatewaye obsługują `bot_turn_permission_v1`, bot dostaje prośbę o uprawnienia z obserwowanej tury, którą uruchomił na drugim komputerze. Może jednorazowo zezwolić na działanie albo odmówić. Przy starszej wersji lub połączeniu przez pośrednika propozycję odpowiedzi bota zatwierdza właściciel. [Wywołania szyny](#wywołania-szyny-i-autoryzacja)
 
 Status (2026-12-05, kod źródłowy). Odczyt dokładnego linku do pliku `./`
@@ -3553,3 +3560,27 @@ występuje w kilku domach. Dom offline albo bez obsługi listy ma komunikat nad
 listą. Zgłoszenie z partnera otwiera nowy wątek z edytowalnym tekstem zamiast
 wzmianki, bo wzmianka sprawdza dostęp kontem lokalnego gatewaya.
 [Nowy wątek z issue](threads.md#nowy-wątek-z-issue)
+
+### Federacja list modułów w wersji 2
+
+Gateway z kontraktem list w wersji 2 ogłasza w `ClientCapabilities` pole
+`module_list_contract_version = 2`, a partnerom capability
+`project_pr_list_v2` i `owner_issue_list_v2` obok `project_pr_list_v1`
+i `owner_issue_list_v1`. Żądanie `ListProjectPullRequests` lub
+`ResolveProjectPullRequest` z filtrem `involvement`, `review_status`,
+`checks_status`, `linked_only`, `repository` albo z `refresh`/`refresh_source_ids`
+wymaga na łączu `project_pr_list_v2`. Żądanie `ListIssues` z `author`,
+`provider`, `repository` albo odświeżeniem wymaga `owner_issue_list_v2`.
+Bez takich pól obowiązują capability v1, więc starsze domy uczestniczą w
+liście jak dotąd. Pośrednik przekazuje capability v2 domu dalej tylko wtedy,
+gdy sam je obsługuje, bo musi rozumieć tę samą semantykę listy.
+
+BFF sprawdza wersję kontraktu przed odczytem. Gdy filtry wersji 2 są włączone,
+lista z kilku domów oznacza dom bez capability v2 (albo wymagający aktualizacji)
+stanem `unsupported` z diagnozą `filter_unsupported` i akcją `update_computer`
+(**Update Canopy on this computer to use these list filters.**). Gdy starszy jest
+lokalny gateway, tak samo oznacza wszystkie domy. Projekt lub źródło
+wskazujące jeden starszy dom kończy się `Unimplemented`, które BFF zwraca jako
+HTTP 426. Odpowiedź BFF ustawia `capabilities` na `false`, gdy lista działa
+w wersji 1, a klient ukrywa wtedy nieobsługiwane filtry i szybkie chipy.
+[Kontrakt BFF](ui-api.md#lista-pull-requestów-projektów)

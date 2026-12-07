@@ -1,345 +1,422 @@
+import { createHash } from "node:crypto";
+import { serialize } from "node:v8";
 import { clone, create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { github, moduleLists } from "@canopy/contracts";
+import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Result, Schema } from "effect";
-import { connectorProjectPrPage, type ProjectPrConnect } from "../connectors/project-pr-provider.ts";
+import type { ProjectPrConnect } from "../connectors/project-pr-provider.ts";
+import { diagnostic } from "../module-lists/diagnostics.ts";
 import { changedModuleList, ModuleSnapshots } from "../module-lists/snapshot.ts";
-import { compareModuleRows, readSourcePages } from "../module-lists/source-pages.ts";
-import { waitForRead } from "./client.ts";
-import { GitHubHttpFailure, githubFailure } from "./http.ts";
 import {
   connectorProjectPrSourceId,
   nativeProjectPrSourceId,
+  prepareProjectPrScope,
+  ProjectPrFences,
+  projectPrReadScope,
   projectPrRevision,
-  projectPrScope,
   projectPrSourceId,
   type RepositoryScope,
 } from "./project-pr-access.ts";
-import { nativeProjectPrPage, type ProjectPrPage } from "./project-pr-page.ts";
-import { ProjectPrState } from "./project-pr-state.ts";
+import { projectPrFilters, mergeRows, sourceStatus } from "./project-pr-filters.ts";
+import { projectPrFailure } from "./project-pr-page.ts";
+import { ProjectPrSources, projectPrSourceLimit, type ProjectPrSource } from "./project-pr-sources.ts";
+import { prBrowseState } from "./project-pr-state.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
-import { projectPrLinkKey } from "./store-pr-thread-links.ts";
+import { projectPrLinkKey, projectPrLinkedRepoKey, type ThreadLink } from "./store-pr-thread-links.ts";
 
-const SOURCE_BUDGET = 24;
-const ROW_LIMIT = 1_500;
+const contractVersion = 2;
+const maxRememberedViews = 64;
 
-interface Source {
-  repository: string;
-  sourceId: string;
-  repositoryKey: string;
-  label: string;
-  kind: "native" | "mcp";
-  workspaces: RepositoryScope["workspaces"];
-  read: (signal: AbortSignal) => Promise<ProjectPrPage>;
+type SourcePage = Awaited<ReturnType<ProjectPrSources["read"]>>[number];
+
+type Scope = () => Promise<Map<string, RepositoryScope>>;
+
+type Audience = () => Promise<string>;
+
+type Filters = ReturnType<typeof projectPrFilters>;
+
+type Linked = Awaited<ReturnType<ProjectPullRequestList["activeLinks"]>>;
+
+type Snapshot = Omit<
+  github.ListProjectPullRequestsResponse,
+  "$typeName" | "listContractVersion" | "availableRepositories"
+>;
+
+interface ListScope {
+  owner: string;
+  scope: Scope;
+  audience: Audience;
+  authority: string;
+  request: github.ListProjectPullRequestsRequest;
+  filters: Filters;
+  key: string;
+  binding: string;
 }
 
-function failurePage(cause: unknown): ProjectPrPage {
-  const error = githubFailure(cause);
+const pick = (repos: Map<string, RepositoryScope>, name: string) =>
+  name ? [...repos].filter(([repository]) => repository === name) : [...repos];
 
-  const retryAt =
-    cause instanceof GitHubHttpFailure && cause.retryAt ? timestampFromDate(new Date(cause.retryAt)) : undefined;
-
-  const states: Partial<Record<Code, string>> = {
-    [Code.ResourceExhausted]: "rate_limited",
-    [Code.Unimplemented]: "unsupported",
-    [Code.PermissionDenied]: "installation_required",
-    [Code.Unauthenticated]: "account_required",
-    [Code.FailedPrecondition]: "account_required",
-  };
-
-  const state = states[error.code] ?? "unavailable";
-
-  return { items: [], state, ...(retryAt && { retryAt }) };
-}
-
-function rowsIn(page: ProjectPrPage, source: Source) {
-  const workspaces = source.workspaces.map((row) =>
-    create(moduleLists.ModuleWorkspaceSchema, {
-      projectId: row.project_id,
-      workspaceId: row.workspace_id,
-      workerId: row.worker_id,
-      projectLabel: row.project_label,
-      workspaceLabel: row.workspace_label,
-    }),
-  );
-
-  return page.items.map((row) =>
-    create(github.ProjectPullRequestRowSchema, {
-      ...row,
-      updatedAt: timestampFromDate(row.updatedAt),
-      repositoryName: source.repository,
-      repositoryKey: source.repositoryKey,
-      sourceId: source.sourceId,
-      accessKind: source.kind,
-      workspaces,
-    }),
+function authorized(repos: Map<string, RepositoryScope>) {
+  return [...repos].flatMap(([name, repo]) =>
+    repo.native || repo.catalogueAuthorized || repo.connectors.length > 0 ? [name] : [],
   );
 }
 
-class ProjectPrList {
+function activeRowLinks(row: github.ProjectPullRequestRow, links: ReadonlyMap<string, ThreadLink[]>) {
+  // The MCP search currently supplies no immutable repository ID to prove that these local links refer to its row.
+  if (row.accessKind !== "native") return [];
+  const matches = links.get(projectPrLinkKey(row.repositoryName, row.number));
+
+  return matches?.filter((link) => link.repository_id === row.repositoryKey) ?? [];
+}
+
+export class ProjectPullRequestList {
   readonly #snapshots;
+  readonly #fences;
+  readonly #sources;
+  readonly #views = new Map<string, { fingerprint: string; cursor: string }>();
 
   constructor(
     readonly prs: GitHubPullRequests,
-    readonly connect: ProjectPrConnect,
+    connect: ProjectPrConnect,
   ) {
     this.#snapshots = new ModuleSnapshots<github.ProjectPullRequestRow, github.ProjectPullRequestSource>(() =>
       prs.accounts.http.now(),
     );
+    this.#fences = new ProjectPrFences(prs);
+    this.#sources = new ProjectPrSources(prs, connect);
   }
 
-  async list(
-    owner: string,
-    audience: () => Promise<string>,
-    request: github.ListProjectPullRequestsRequest,
-    caller: AbortSignal,
-  ) {
-    const { run } = this.prs.accounts;
-    const filter = Schema.decodeUnknownResult(ProjectPrState)(request.state || "open");
-    const query = request.query.trim().toLowerCase();
+  async stop() {
+    await this.#sources.stop();
+    this.#fences.dispose();
+  }
+
+  async list(owner: string, audience: Audience, request: github.ListProjectPullRequestsRequest, caller: AbortSignal) {
+    const filters = projectPrFilters(request);
     const limit = Math.min(request.limit || 30, 100);
-
-    if (Result.isFailure(filter) || query.length > 256)
-      throw new ConnectError("Choose a pull request state and a query of up to 256 characters.", Code.InvalidArgument);
-
-    const state = filter.success;
     const authority = await audience();
-    const binding = JSON.stringify([authority, request.projectId, state, query, limit]);
-    const scope = () => run((store) => store.projectPrTransaction(projectPrScope(store, owner, request.projectId)));
+    const key = JSON.stringify([authority, request.projectId]);
+    const binding = JSON.stringify([key, filters, limit]);
 
-    let repos = await scope().catch((cause) => {
-      if (request.cursor && cause instanceof ConnectError && cause.code === Code.NotFound) throw changedModuleList();
-      throw cause;
-    });
+    const scope = () =>
+      projectPrReadScope(this.prs, owner, request.projectId).catch((cause) => {
+        if (request.cursor && cause instanceof ConnectError && cause.code === Code.NotFound) throw changedModuleList();
+        throw cause;
+      });
 
-    if (request.cursor) {
-      const revision = projectPrRevision(repos);
-      const page = this.#snapshots.resume(owner, binding, revision, request.cursor, limit);
-      const response = await this.#withLinks(owner, page, caller);
-
-      if (revision !== projectPrRevision(await scope()) || authority !== (await audience())) throw changedModuleList();
-      caller.throwIfAborted();
-
-      return response;
-    }
-
-    const signal = AbortSignal.any([caller, AbortSignal.timeout(8_000)]);
-    const accounts = repos.size ? await run((s) => s.connectedGitHubAccounts(owner)) : [];
-    // The existing catalogue binds App installations and accounts. PAT mappings must already be selected.
-    const app = accounts.some((row) => row.auth_kind === "device");
-    const refreshing = app && (await waitForCatalogue(this.prs, repos, signal));
-
-    if (app) repos = await scope();
-
-    const options = { owner, state, hasAccount: accounts.length > 0, refreshing };
-    let revision = projectPrRevision(repos);
-    let pages = await this.#readPages(repos, options, signal);
-    const current = await scope();
-    const currentRevision = projectPrRevision(current);
-
-    if (authority !== (await audience())) throw changedModuleList();
-
-    if (revision !== currentRevision) {
-      // The first upstream read can rotate a native token. Only retry if all source and workspace bindings survived.
-      if (projectPrRevision(repos, false) !== projectPrRevision(current, false)) throw changedModuleList();
-      caller.throwIfAborted();
-      revision = currentRevision;
-      pages = await this.#readPages(current, options, signal);
-    }
-
-    const statuses = pages.map(({ source, page }) =>
-      create(github.ProjectPullRequestSourceSchema, {
-        repositoryName: source.repository,
-        accessKind: source.kind,
-        status: create(moduleLists.ModuleSourceStateSchema, {
-          sourceId: source.sourceId,
-          label: source.label,
-          ...page,
-        }),
-      }),
-    );
-
-    const items = mergeRows(pages, query);
-    const page = this.#snapshots.start(owner, binding, revision, items, statuses, limit);
-
-    const response = await this.#withLinks(owner, page, caller);
-
-    if (revision !== projectPrRevision(await scope()) || authority !== (await audience())) throw changedModuleList();
+    const input = { owner, scope, audience, authority, request, filters, key, binding };
     caller.throwIfAborted();
 
-    return response;
+    if (request.cursor) {
+      const repos = await scope();
+      const linked = await this.activeLinks(input, repos);
+      const revision = this.#revision(input, repos, linked);
+      const page = this.#snapshots.resume(owner, binding, revision, request.cursor, limit);
+
+      return this.#publish(input, page, repos, revision, caller);
+    }
+
+    return this.#first(input, limit, caller, true);
   }
 
-  #readPages(
-    repos: ReadonlyMap<string, RepositoryScope>,
-    options: { owner: string; state: ProjectPrState; hasAccount: boolean; refreshing: boolean },
-    signal: AbortSignal,
-  ) {
-    const sources = [...repos].flatMap(([name, repo]) => this.#sources(name, repo, options));
+  async #first(
+    input: ListScope,
+    limit: number,
+    caller: AbortSignal,
+    retry: boolean,
+  ): Promise<github.ListProjectPullRequestsResponse> {
+    const { owner, scope, filters, request, binding } = input;
 
-    return readSourcePages(
-      sources.map((source, index) => ({ source, index })),
-      async ({ source, index }) => {
-        const page =
-          index >= SOURCE_BUDGET
-            ? {
-                items: [],
-                state: "partial",
-                detail: "The source limit was reached. Select a project to see more sources.",
-              }
-            : await source.read(signal).catch(failurePage);
-
-        return { source, page };
-      },
+    const { repos, diagnostics } = await prepareProjectPrScope(
+      this.prs,
+      scope,
+      filters.repository,
+      projectPrSourceLimit,
     );
+
+    const linked = await this.activeLinks(input, repos);
+    const sources = this.#inventory(input, repos, diagnostics);
+
+    const results = await this.#sources.read(
+      sources,
+      {
+        owner,
+        scope: input.key,
+        state: filters.state,
+        refresh: request.refresh,
+        refreshSourceIds: request.refreshSourceIds,
+        ...(linked && { links: linked.numbers }),
+      },
+      caller,
+    );
+
+    const current = await scope();
+
+    if (input.authority !== (await input.audience())) throw changedModuleList();
+
+    if (projectPrRevision(repos) !== projectPrRevision(current)) {
+      if (retry && projectPrRevision(repos, false) === projectPrRevision(current, false))
+        return this.#first(input, limit, caller, false);
+      throw changedModuleList();
+    }
+
+    const pages = results.map((entry) => this.#authorizedPage(entry));
+    const { items, clipped } = mergeRows(pages, filters);
+    const cappedSource = linked?.capped && pages.find(({ source }) => source.access.kind === "native")?.source.sourceId;
+
+    const statuses = pages.map((entry) =>
+      sourceStatus(entry, filters, clipped, cappedSource === entry.source.sourceId),
+    );
+
+    const revision = this.#revision(input, current, linked);
+    const page = this.#snapshot(owner, binding, revision, items, statuses, limit);
+
+    return this.#publish(input, page, current, revision, caller);
   }
 
-  #sources(
-    name: string,
-    repo: RepositoryScope,
-    {
-      owner,
-      state,
-      hasAccount,
-      refreshing,
-    }: { owner: string; state: ProjectPrState; hasAccount: boolean; refreshing: boolean },
-  ): Source[] {
-    const { native } = repo;
-
-    const missingAccess = hasAccount ? "installation_required" : "account_required";
-
-    const first: Source = {
-      repository: name,
-      sourceId: native ? nativeProjectPrSourceId(owner, native) : projectPrSourceId(owner, name, "native", []),
-      repositoryKey: native?.repository_id ?? name,
-      label: name,
-      kind: "native",
-      workspaces: repo.workspaces,
-      read: (signal) =>
-        native
-          ? nativeProjectPrPage(this.prs, native, state, signal)
-          : Promise.resolve({
-              items: [],
-              state: refreshing ? "refreshing" : missingAccess,
-            }),
-    };
-
-    return [
-      first,
-      ...[...Map.groupBy(repo.connectors, (row) => row.id)].map(([id, grants]): Source => {
-        const account = grants[0]!;
-        const projects = new Set(grants.map((grant) => grant.project_id));
-
-        return {
-          repository: name,
-          repositoryKey: name,
-          sourceId: connectorProjectPrSourceId(owner, name, account),
-          label: account.label,
-          kind: "mcp",
-          workspaces: repo.workspaces.filter((row) => projects.has(row.project_id)),
-          read: (signal) =>
-            connectorProjectPrPage(
-              this.connect,
-              { owner, id, revision: account.revision, repository: name },
-              state,
-              () => this.prs.accounts.http.now(),
-              signal,
-            ),
-        };
-      }),
-    ];
-  }
-
-  async #withLinks(
+  #snapshot(
     owner: string,
-    page: Omit<github.ListProjectPullRequestsResponse, "$typeName">,
-    signal: AbortSignal,
+    binding: string,
+    revision: string,
+    items: github.ProjectPullRequestRow[],
+    statuses: github.ProjectPullRequestSource[],
+    limit: number,
   ) {
-    const keys = page.items.map((row) => projectPrLinkKey(row.repositoryName, row.number));
+    const key = JSON.stringify([owner, binding]);
+
+    const fingerprint = createHash("sha256")
+      .update(serialize([revision, items, statuses]))
+      .digest("base64url");
+
+    const previous = this.#views.get(key);
+    this.#views.delete(key);
+
+    if (previous?.fingerprint === fingerprint) {
+      try {
+        const page = this.#snapshots.resume(owner, binding, revision, previous.cursor, limit);
+        this.#views.set(key, previous);
+
+        return page;
+      } catch (cause) {
+        if (!(cause instanceof ConnectError && cause.code === Code.FailedPrecondition)) throw cause;
+      }
+    }
+
+    const page = this.#snapshots.start(owner, binding, revision, items, statuses, limit);
+    this.#views.set(key, { fingerprint, cursor: page.snapshot });
+
+    if (this.#views.size > maxRememberedViews) {
+      const oldest = this.#views.keys().next().value;
+
+      if (oldest !== undefined) this.#views.delete(oldest);
+    }
+
+    return page;
+  }
+
+  // This inventory snapshot follows immutable GitHub repository IDs and active owner-owned thread links.
+  async activeLinks(input: ListScope, repos: Map<string, RepositoryScope>) {
+    if (!input.filters.linkedOnly) return;
+
+    const keys = pick(repos, input.filters.repository)
+      .flatMap(([name, repo]) => (repo.native ? [projectPrLinkedRepoKey(name, repo.native.repository_id)] : []))
+      .slice(0, projectPrSourceLimit);
+
+    return this.prs.accounts.run((store) => store.projectPrActiveLinks(input.owner, keys));
+  }
+
+  #revision(input: ListScope, repos: Map<string, RepositoryScope>, linked: Linked) {
+    const fences = pick(repos, input.filters.repository).map(([name, repo]) => [
+      repo.native && this.#fences.capture(input.owner, repo.native).id,
+      ...repo.connectors.map((grant) =>
+        this.#sources.connectorEpochs.current(connectorProjectPrSourceId(input.owner, name, grant)),
+      ),
+    ]);
+
+    return JSON.stringify([projectPrRevision(repos), linked?.fingerprint, fences]);
+  }
+
+  #authorizedPage(entry: SourcePage): SourcePage {
+    const { source, page } = entry;
+
+    const access = source.access;
+
+    if (
+      access.kind === "unavailable" ||
+      (access.kind === "native"
+        ? access.fence.scope.current()
+        : access.epoch === this.#sources.connectorEpochs.current(source.sourceId))
+    )
+      return entry;
+
+    if (!page.items.length && !page.verifiedAt && page.diagnostics?.length) return entry;
+
+    return { source, page: projectPrFailure(undefined, source.repository, "permission_denied") };
+  }
+
+  #inventory(
+    input: ListScope,
+    repos: Map<string, RepositoryScope>,
+    diagnostics: Awaited<ReturnType<typeof prepareProjectPrScope>>["diagnostics"],
+  ): ProjectPrSource[] {
+    const { owner, filters, key } = input;
+    const live = liveScope(input);
+
+    return pick(repos, filters.repository).flatMap(([name, repo]) => {
+      const native = repo.native;
+      const issue = diagnostics.get(name) ?? diagnostic("catalogue_unverified", { subject: name });
+      const first: ProjectPrSource[] = [];
+      const base = { repository: name, workspaces: repo.workspaces };
+
+      const assertSame = async () => {
+        const current = (await live()).get(name);
+
+        if (!current || projectPrRevision(new Map([[name, repo]])) !== projectPrRevision(new Map([[name, current]])))
+          throw changedModuleList();
+      };
+
+      if (native) {
+        const fence = this.#fences.capture(owner, native);
+
+        const authorize = async () => {
+          await assertSame();
+          fence.scope.check();
+        };
+
+        first.push({
+          ...base,
+          sourceId: nativeProjectPrSourceId(owner, native),
+          label: name,
+          repositoryKey: native.repository_id,
+          generation: JSON.stringify([native.account_revision, fence.id, repo.workspaces]),
+          authorize,
+          access: {
+            kind: "native",
+            fence,
+            read: {
+              owner,
+              scope: key,
+              access: native,
+              state: prBrowseState(filters.state),
+              force: false,
+              authorize,
+            },
+          },
+        });
+      } else {
+        first.push({
+          ...base,
+          sourceId: projectPrSourceId(owner, name, "native", []),
+          label: name,
+          repositoryKey: name,
+          generation: "",
+          authorize: assertSame,
+          access: { kind: "unavailable", diagnostic: issue },
+        });
+      }
+
+      for (const [id, grants] of Map.groupBy(repo.connectors, (row) => row.id)) {
+        const account = grants[0];
+
+        if (!account) continue;
+        const projects = new Set(grants.map((grant) => grant.project_id));
+        const workspaces = repo.workspaces.filter((row) => projects.has(row.project_id));
+
+        const sourceId = connectorProjectPrSourceId(owner, name, account);
+        const epoch = this.#sources.connectorEpochs.current(sourceId);
+
+        first.push({
+          ...base,
+          workspaces,
+          sourceId,
+          label: account.label,
+          repositoryKey: name,
+          generation: JSON.stringify([account.revision, workspaces, epoch]),
+          authorize: assertSame,
+          access: { kind: "mcp", id, revision: account.revision, epoch },
+        });
+      }
+
+      return first;
+    });
+  }
+
+  async #publish(
+    input: ListScope,
+    page: Snapshot,
+    repos: Map<string, RepositoryScope>,
+    revision: string,
+    caller: AbortSignal,
+  ) {
+    const keys = page.items
+      .filter((row) => row.accessKind === "native")
+      .map((row) => projectPrLinkKey(row.repositoryName, row.number));
 
     const links = keys.length
-      ? await this.prs.accounts.run((s) => s.projectPrThreadLinks(owner, keys))
-      : new Map<string, never[]>();
+      ? await this.prs.accounts.run((s) => s.projectPrThreadLinks(input.owner, keys))
+      : new Map<string, ThreadLink[]>();
 
-    signal.throwIfAborted();
+    const current = await input.scope();
+    const linked = await this.activeLinks(input, current);
+
+    if (input.authority !== (await input.audience()) || revision !== this.#revision(input, current, linked))
+      throw changedModuleList();
+    caller.throwIfAborted();
 
     return clone(
       github.ListProjectPullRequestsResponseSchema,
       create(github.ListProjectPullRequestsResponseSchema, {
         ...page,
-        items: page.items.map((row) => {
-          const matches = links.get(projectPrLinkKey(row.repositoryName, row.number)) ?? [];
+        listContractVersion: contractVersion,
+        availableRepositories: authorized(repos),
+        items: page.items.flatMap((row) => {
+          const active = activeRowLinks(row, links);
 
-          const linked =
-            row.accessKind === "native" ? matches.filter((link) => link.repository_id === row.repositoryKey) : matches;
-
-          const identity = linked[0]?.repository_id;
-          const active = linked.filter((link) => link.repository_id === identity);
-
-          return {
-            ...row,
-            linkedThreadIds: active.map((link) => link.thread_id),
-            linkedThreadCount: active[0]?.total ?? 0,
-          };
+          return input.filters.linkedOnly && !active.length
+            ? []
+            : [
+                {
+                  ...row,
+                  linkedThreadIds: active.map((link) => link.thread_id),
+                  linkedThreadCount: active[0]?.total ?? 0,
+                },
+              ];
         }),
       }),
     );
   }
 }
 
-async function waitForCatalogue(
-  prs: GitHubPullRequests,
-  repos: ReadonlyMap<string, RepositoryScope>,
-  signal: AbortSignal,
-) {
-  try {
-    await waitForRead(prs.repositories.refresh(), signal);
-    const missing = [...repos].filter(([, repo]) => !repo.native).slice(0, SOURCE_BUDGET);
-    await readSourcePages(missing, ([name]) =>
-      signal.aborted ? Promise.resolve(undefined) : prs.repositories.cached(name).catch(() => undefined),
-    );
-  } catch {
-    // A timed-out caller leaves the shared catalogue refresh running.
-    return signal.aborted;
-  }
+function liveScope(input: ListScope) {
+  let inFlight: ReturnType<Scope> | undefined;
 
-  return false;
+  return () => {
+    inFlight ??= Promise.all([input.scope(), input.audience()])
+      .then(([repos, authority]) => {
+        if (authority !== input.authority) throw changedModuleList();
+
+        return repos;
+      })
+      .finally(() => {
+        inFlight = undefined;
+      });
+
+    return inFlight;
+  };
 }
 
-function mergeRows(pages: { source: Source; page: ProjectPrPage }[], query: string) {
-  const rows = new Map<string, github.ProjectPullRequestRow>();
-
-  for (const { source, page } of pages)
-    for (const row of rowsIn(page, source)) {
-      const key = projectPrLinkKey(row.repositoryName, row.number);
-
-      if (!rows.has(key)) rows.set(key, row);
-    }
-
-  return [...rows.values()]
-    .filter(
-      (row) => !query || `${row.repositoryName}#${row.number} ${row.title} ${row.author}`.toLowerCase().includes(query),
-    )
-    .sort((a, b) =>
-      compareModuleRows(
-        a.updatedAt,
-        b.updatedAt,
-        projectPrLinkKey(a.repositoryName, a.number),
-        projectPrLinkKey(b.repositoryName, b.number),
-      ),
-    )
-    .slice(0, ROW_LIMIT);
-}
-
-const lists = new WeakMap<GitHubPullRequests, ProjectPrList>();
+const lists = new WeakMap<GitHubPullRequests, ProjectPullRequestList>();
 
 export function projectPrList(prs: GitHubPullRequests, connect: ProjectPrConnect) {
   const existing = lists.get(prs);
 
   if (existing) return existing;
-  const list = new ProjectPrList(prs, connect);
+  const list = new ProjectPullRequestList(prs, connect);
   lists.set(prs, list);
 
   return list;
+}
+
+export async function stopProjectPrList(prs: GitHubPullRequests) {
+  await lists.get(prs)?.stop();
 }

@@ -1,34 +1,82 @@
 import { create } from "@bufbuild/protobuf";
-import { connectors, moduleLists } from "@canopy/contracts";
+import { connectors } from "@canopy/contracts";
+import { diagnostic, toProtoSourceState } from "../module-lists/diagnostics.ts";
 import { compareModuleRows } from "../module-lists/source-pages.ts";
 import { issueDate, type IssuePage, type ListedIssue } from "./issue-providers/list-common.ts";
 import { matchIssueWorkspaces, type IssueWorkspace } from "./issue-workspaces.ts";
 import type { IssueSource } from "./owner-issue-sources.ts";
 
+/** Freshness of the data a source contributed. Pending and failed reads have no verified time. */
+export interface IssueSourceMeta {
+  verifiedAt?: number | undefined;
+  cachedAt?: number | undefined;
+  stale: boolean;
+  refreshing: boolean;
+}
+
 export interface ReadIssuePage {
   source: IssueSource;
   page: IssuePage;
+  meta: IssueSourceMeta;
 }
 
-function sourceFor({ source, page }: ReadIssuePage) {
-  return create(connectors.IssueListSourceSchema, { ...source.source, ...page.tenant });
+export const noSourceMeta: IssueSourceMeta = { stale: false, refreshing: false };
+
+function sourceFor({ source, page }: Pick<ReadIssuePage, "source" | "page">) {
+  return create(connectors.IssueListSourceSchema, {
+    ...source.source,
+    ...page.tenant,
+    viewerKey: page.viewerKey ?? "",
+    viewerLabel: page.viewerLabel ?? "",
+  });
 }
 
-export function issueStatuses(pages: readonly ReadIssuePage[], now: number) {
+function statusKey(source: Pick<connectors.IssueListSource, "sourceId" | "tenantKey"> | undefined) {
+  return JSON.stringify([source?.sourceId ?? "", source?.tenantKey ?? ""]);
+}
+
+/** Rows beyond the merged cap, counted against the source that represents each row. */
+export function rowLimitOmissions(omitted: readonly connectors.IssueListItem[]) {
+  const counts = new Map<string, number>();
+
+  for (const row of omitted) counts.set(statusKey(row.source), (counts.get(statusKey(row.source)) ?? 0) + 1);
+
+  return counts;
+}
+
+export function issueStatuses(pages: readonly ReadIssuePage[], omissions: ReadonlyMap<string, number> = new Map()) {
+  const noted = new Set<string>();
+
   return pages.map((entry) => {
     const source = sourceFor(entry);
-    const { state, detail, retryAt } = entry.page;
-    const verifiedAt = state === "ready" || state === "partial" ? issueDate(new Date(now).toISOString()) : undefined;
+    const { page, meta } = entry;
+    const key = statusKey(source);
+    const omittedCount = noted.has(key) ? undefined : omissions.get(key);
+    const diagnostics = [...(page.diagnostics ?? [])];
+    let state = page.state;
+
+    if (omittedCount) {
+      noted.add(key);
+      diagnostics.push(diagnostic("row_limit", { unit: "rows", omittedCount }));
+
+      if (state === "ready") state = "partial";
+    }
+
+    const hasData = state === "ready" || state === "partial";
 
     return create(connectors.IssueSourceStatusSchema, {
       source,
-      status: create(moduleLists.ModuleSourceStateSchema, {
+      supportedFilters: page.supportedFilters ?? [],
+      status: toProtoSourceState({
         sourceId: source.sourceId,
         label: source.tenantLabel || source.label,
         state,
-        detail: detail ?? "",
-        retryAt,
-        verifiedAt,
+        diagnostics,
+        stale: meta.stale,
+        refreshing: meta.refreshing,
+        ...(page.retryAt && { retryAt: page.retryAt }),
+        ...(hasData && meta.verifiedAt !== undefined && { verifiedAt: meta.verifiedAt }),
+        ...(meta.cachedAt !== undefined && { cachedAt: meta.cachedAt }),
       }),
     });
   });
@@ -104,6 +152,11 @@ function projection(
     updatedAt: issueDate(item.updated),
     assigneeKey: item.assigneeKey,
     assigneeLabel: item.assigneeLabel,
+    authorKey: item.authorKey ?? "",
+    authorLabel: item.authorLabel ?? "",
+    repositoryName: item.repositoryName ?? "",
+    repositoryKey: item.repositoryKey ?? "",
+    ...(item.viewerIsAuthor !== undefined && { viewerIsAuthor: item.viewerIsAuthor }),
     source,
     workspaces,
   });

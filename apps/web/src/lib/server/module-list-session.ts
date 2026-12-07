@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { isEntityId } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { error } from "@sveltejs/kit";
 
 export type ModuleHomePosition = { homeId: string } & (
   | { homePageCursor: string; consumedOffset: number }
@@ -8,6 +10,62 @@ export type ModuleHomePosition = { homeId: string } & (
 
 export const restartModuleList = () =>
   new ConnectError("The list changed. Refresh to continue.", Code.FailedPrecondition);
+
+export const moduleListBinding = (module: string, filters: Readonly<Record<string, string | number | boolean>>) =>
+  JSON.stringify([module, filters]);
+
+export function listParameter(params: URLSearchParams, name: string) {
+  const [value, duplicate] = params.getAll(name);
+
+  if (duplicate !== undefined) error(400, `Use one ${name} value.`);
+
+  return value;
+}
+
+export function listBoolean(params: URLSearchParams, name: string) {
+  const value = listParameter(params, name);
+
+  if (value === undefined || value === "0" || value === "false") return false;
+
+  if (value === "1" || value === "true") return true;
+  error(400, `Invalid ${name} value.`);
+}
+
+export function listEnum(params: URLSearchParams, name: string, values: readonly string[]) {
+  const value = listParameter(params, name) ?? "";
+
+  if (value === "" || value === "all") return "";
+
+  if (values.includes(value)) return value;
+  error(400, `Invalid ${name} filter.`);
+}
+
+export function listQueryOptions(params: URLSearchParams) {
+  const cursor = params.get("cursor") ?? "";
+  const size = params.get("limit") ?? "";
+  const limit = size === "" ? 30 : Number(size);
+  const refresh = listBoolean(params, "refresh");
+  const refreshSourceIds = [...new Set(params.getAll("refreshSourceId").map((id) => id.toLowerCase()))];
+  const repository = listParameter(params, "repository") ?? "";
+
+  if ((size && !/^\d+$/.test(size)) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+    error(400, "Invalid list page size.");
+
+  if (cursor && !/^[A-Za-z0-9_-]{22}$/.test(cursor)) error(400, "Invalid list cursor.");
+
+  if (cursor && (refresh || refreshSourceIds.length)) error(400, "Refresh must start a new list.");
+
+  if (refreshSourceIds.some((id) => !isEntityId(id))) error(400, "Invalid refresh source.");
+
+  if (
+    repository &&
+    (!/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(repository) ||
+      repository.split("/").some((part) => part === "." || part === ".."))
+  )
+    error(400, "Enter a GitHub repository as owner/name.");
+
+  return { cursor, limit, repository: repository.toLowerCase(), refresh, refreshSourceIds };
+}
 
 /** Only positions live across HTTP requests. All row and source data comes from an authorized home read. */
 export class ModuleListSession {

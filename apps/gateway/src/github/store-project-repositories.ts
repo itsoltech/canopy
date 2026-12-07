@@ -21,6 +21,7 @@ export interface ProjectPrNativeAccess {
   repository_id: string;
   repository_name: string;
   connector_id: string | null;
+  viewer_login: string;
 }
 
 export interface ProjectPrConnectorAccess {
@@ -28,6 +29,16 @@ export interface ProjectPrConnectorAccess {
   label: string;
   revision: string;
   project_id: string;
+}
+
+export interface ProjectPrInstallation {
+  account_id: string;
+  installation_id: string;
+  login: string;
+  account_type: string;
+  repository_selection: string;
+  suspended: number;
+  repository_name: string | null;
 }
 
 export function projectRepositories(sql: SqlClient.SqlClient) {
@@ -54,15 +65,15 @@ export function projectRepositories(sql: SqlClient.SqlClient) {
             ${project ? sql`AND p.id=${project}` : sql``}
           ORDER BY p.id,ws.id`;
       }),
-    projectPrNativeAccess: (owner: string, repositories: readonly string[]) =>
+    projectPrNativeAccess: (owner: string, repositories: readonly string[], catalogueAfter?: Date) =>
       sql<ProjectPrNativeAccess>`
         SELECT a.id AS account_id, CAST(a.revision AS TEXT) AS account_revision,
           CAST(m.revision AS TEXT) AS mapping_revision, m.repository_id, lower(m.repository_name) AS repository_name,
-          a.connector_account_id AS connector_id
+          a.connector_account_id AS connector_id,a.login AS viewer_login
         FROM github_repository_accounts m JOIN github_accounts a ON a.owner_user_id=m.owner_user_id AND a.id=m.account_id
         WHERE m.owner_user_id=${owner} AND a.status='connected'
           AND lower(m.repository_name) IN (${textSet(sql, repositories)}) AND (
-          (a.auth_kind='device' AND EXISTS (
+          (a.auth_kind='device' ${catalogueAfter ? sql`AND a.catalog_verified_at>${catalogueAfter}` : sql``} AND EXISTS (
             SELECT 1 FROM github_installation_repositories r
             JOIN github_installations i USING(owner_user_id,account_id,installation_id)
             WHERE r.owner_user_id=m.owner_user_id AND r.account_id=a.id AND r.repository_id=m.repository_id
@@ -73,6 +84,26 @@ export function projectRepositories(sql: SqlClient.SqlClient) {
               AND c.auth_kind='headers' AND c.url='https://api.githubcopilot.com/mcp/'
           )))
         ORDER BY lower(m.repository_name),a.id`,
+    projectPrCatalogueRepositories: (owner: string, names: readonly string[], catalogueAfter: Date) =>
+      sql<{ repository_name: string }>`
+        SELECT DISTINCT lower(r.full_name) AS repository_name
+        FROM github_installation_repositories r
+        JOIN github_installations i USING(owner_user_id,account_id,installation_id)
+        JOIN github_accounts a ON a.owner_user_id=r.owner_user_id AND a.id=r.account_id
+        WHERE r.owner_user_id=${owner} AND a.status='connected' AND a.auth_kind='device'
+          AND a.catalog_verified_at>${catalogueAfter} AND NOT i.suspended
+          AND lower(r.full_name) IN (${textSet(sql, names)})`,
+    projectPrInstallations: (owner: string, names: readonly string[], namespaces: readonly string[]) =>
+      sql<ProjectPrInstallation>`
+        SELECT i.account_id,i.installation_id,i.login,i.account_type,i.repository_selection,i.suspended,
+          lower(r.full_name) AS repository_name
+        FROM github_installations i
+        JOIN github_installation_repositories r USING(owner_user_id,account_id,installation_id)
+        WHERE i.owner_user_id=${owner} AND lower(r.full_name) IN (${textSet(sql, names)})
+        UNION ALL
+        SELECT i.account_id,i.installation_id,i.login,i.account_type,i.repository_selection,i.suspended,NULL
+        FROM github_installations i WHERE i.owner_user_id=${owner} AND lower(i.login) IN (${textSet(sql, namespaces)})
+        ORDER BY account_id,installation_id,repository_name`,
     projectPrConnectorAccess: (owner: string, projects: readonly string[]) =>
       sql<ProjectPrConnectorAccess>`
         SELECT a.id,a.name AS label,CAST(a.revision AS TEXT) AS revision,p.id AS project_id

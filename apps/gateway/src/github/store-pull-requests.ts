@@ -1,11 +1,12 @@
+import { projectionStore } from "./store-pr-projection.ts";
 import { githubRows, sameJson } from "./storage.ts";
-import { isSqlite, rowLock, databaseNow } from "../store/storage-sql.ts";
+import { rowLock, databaseNow } from "../store/storage-sql.ts";
 import { unlinkAutomaticPrWatch, watchNewPullRequestLink } from "../store/automatic-pr-watches.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import type { SqlClient, Statement } from "effect/sql";
+import type { SqlClient } from "effect/sql";
 import type { AccountRow } from "./records.ts";
 import { lockGitHubCache } from "./store-cache.ts";
 import { githubPrList } from "./store-pr-list.ts";
@@ -46,73 +47,8 @@ export type PullRequestLinkEvidence = DetectionEvidence | AgentLinkEvidence;
 const conflict = () => new ConnectError("Pull requests changed. Refresh, then retry.", Code.Aborted);
 const missing = () => new ConnectError("Pull request or thread not found", Code.NotFound);
 
-function projectionStore(sql: SqlClient.SqlClient) {
-  const thread = (owner: string, id: string, lock = false) =>
-    Effect.gen(function* () {
-      const rows = yield* sql<{
-        id: string;
-        pull_request_revision: bigint;
-      }>`SELECT id,pull_request_revision FROM threads WHERE owner_user_id=${owner} AND id=${id} AND deleted_at IS NULL ${lock ? rowLock(sql) : sql``}`.pipe(
-        githubRows(sql),
-      );
-
-      if (!rows[0]) return yield* Effect.fail(missing());
-
-      return rows[0];
-    });
-
-  const projection = (owner: string, id: string | Statement.Fragment) => sql`
-    SELECT (SELECT count(*) FROM thread_pull_requests l WHERE l.owner_user_id=${owner} AND l.thread_id=${id} AND l.unlinked_at IS NULL) AS count,
-    (SELECT s.summary FROM thread_pull_requests l JOIN github_pr_projection_summaries s ON s.owner_user_id=l.owner_user_id AND s.id=l.pull_request_id
-      WHERE l.owner_user_id=${owner} AND l.thread_id=${id} AND l.unlinked_at IS NULL
-      ORDER BY s.created_at DESC,s.id LIMIT 1) AS summary`;
-
-  const differs = sql`(t.pull_request_count IS DISTINCT FROM p.count OR NOT ${sameJson(sql, sql`t.newest_pull_request`, sql`p.summary`)})`;
-
-  const project = (owner: string, id: string, pr?: string) => {
-    // A link's fingerprint and the thread revision commit together under the thread row lock.
-    const filter = pr ? sql`AND l.pull_request_id=${pr}` : sql``;
-
-    const mark = sql<{
-      pull_request_id: string;
-    }>`UPDATE thread_pull_requests AS l SET projected_summary_hash=s.summary_hash FROM github_pr_projection_summaries s
-      WHERE l.owner_user_id=${owner} AND l.thread_id=${id} ${filter}
-        AND l.unlinked_at IS NULL AND s.owner_user_id=l.owner_user_id AND s.id=l.pull_request_id
-        AND l.projected_summary_hash IS DISTINCT FROM s.summary_hash RETURNING pull_request_id`;
-
-    const update = (older: Statement.Fragment) => sql<{ id: string }>`UPDATE threads AS t
-      SET pull_request_count=p.count,newest_pull_request=p.summary,pull_request_revision=pull_request_revision+1
-      FROM projection p WHERE t.owner_user_id=${owner} AND t.id=${id} AND (${differs} OR ${older}) RETURNING id`;
-
-    if (!isSqlite(sql))
-      return sql<{ id: string }>`WITH projection AS (${projection(owner, id)}), marked AS (${mark})
-      ${update(sql`EXISTS (SELECT 1 FROM marked WHERE p.summary->'ref'->>'id' IS DISTINCT FROM CAST(pull_request_id AS TEXT))`)}`;
-
-    return Effect.gen(function* () {
-      const marked = yield* mark;
-
-      // Under BEGIN IMMEDIATE both reads see the same summaries. Only one link can be newest.
-      const older =
-        marked.length === 1
-          ? sql`p.summary->'ref'->>'id' IS DISTINCT FROM ${marked[0]!.pull_request_id}`
-          : sql`${marked.length > 1}`;
-
-      return yield* sql<{ id: string }>`WITH projection AS (${projection(owner, id)}) ${update(older)}`;
-    });
-  };
-
-  const linked = (owner: string, pr: string) =>
-    sql<{ id: string }>`
-    SELECT t.id FROM thread_pull_requests l JOIN threads t ON t.owner_user_id=l.owner_user_id AND t.id=l.thread_id
-      JOIN github_pr_projection_summaries s ON s.owner_user_id=l.owner_user_id AND s.id=l.pull_request_id
-    WHERE l.owner_user_id=${owner} AND l.pull_request_id=${pr} AND l.unlinked_at IS NULL
-      AND (l.projected_summary_hash IS DISTINCT FROM s.summary_hash OR EXISTS (SELECT 1 FROM (${projection(owner, sql`t.id`)}) p WHERE ${differs}))`;
-
-  return { thread, project, linked };
-}
-
 export function githubPullRequests(sql: SqlClient.SqlClient) {
-  const { thread, project, linked } = projectionStore(sql);
+  const { thread, project, linked, lockedProject } = projectionStore(sql);
 
   return {
     prThread: thread,
@@ -123,14 +59,7 @@ export function githubPullRequests(sql: SqlClient.SqlClient) {
         ON s.owner_user_id=t.owner_user_id AND CAST(s.id AS TEXT)=(t.newest_pull_request->'ref'->>'id')
       WHERE t.owner_user_id=${owner} AND t.id=${id} AND t.deleted_at IS NULL
         AND NOT ${sameJson(sql, sql`t.newest_pull_request`, sql`s.summary`)}`,
-    prProject: (owner: string, id: string, pr?: string) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`SELECT id FROM threads WHERE owner_user_id=${owner} AND id=${id} ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
-
-          return yield* project(owner, id, pr);
-        }),
-      ),
+    prProject: lockedProject,
     repositoryAccount: (owner: string, name: string) =>
       sql<RepositoryAccountRow>`SELECT * FROM github_repository_accounts
       WHERE owner_user_id=${owner} AND lower(repository_name)=lower(${name})`.pipe(githubRows(sql)),

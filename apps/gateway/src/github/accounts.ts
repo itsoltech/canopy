@@ -13,6 +13,7 @@ import { GitHubCatalogue } from "./catalogue.ts";
 import { accountView, reconnect } from "./records.ts";
 import { User } from "./schemas.ts";
 import { GitHubPat } from "./pat.ts";
+import { stopProjectPrList } from "./project-pr-list.ts";
 import { GitHubPullRequests } from "./pull-requests.ts";
 import { GitHubBackground } from "./background.ts";
 import { GitHubMutations } from "./mutations.ts";
@@ -87,7 +88,7 @@ export class GitHubAccounts {
   }
   async stop() {
     await this.background.stop();
-    await this.prs.client.stop();
+    await Promise.all([stopProjectPrList(this.prs), this.prs.client.stop()]);
     await this.device.stop();
     await this.catalogue.stop();
   }

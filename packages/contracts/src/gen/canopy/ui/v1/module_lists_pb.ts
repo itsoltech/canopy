@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/module_lists.proto.
  */
 export const file_canopy_ui_v1_module_lists: GenFile = /*@__PURE__*/
-  fileDesc("Ch9jYW5vcHkvdWkvdjEvbW9kdWxlX2xpc3RzLnByb3RvEgxjYW5vcHkudWkudjEifgoPTW9kdWxlV29ya3NwYWNlEhIKCnByb2plY3RfaWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJEhEKCXdvcmtlcl9pZBgDIAEoCRIVCg1wcm9qZWN0X2xhYmVsGAQgASgJEhcKD3dvcmtzcGFjZV9sYWJlbBgFIAEoCSKzAQoRTW9kdWxlU291cmNlU3RhdGUSEQoJc291cmNlX2lkGAEgASgJEg0KBWxhYmVsGAIgASgJEg0KBXN0YXRlGAMgASgJEg4KBmRldGFpbBgEIAEoCRIsCghyZXRyeV9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLdmVyaWZpZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch9jYW5vcHkvdWkvdjEvbW9kdWxlX2xpc3RzLnByb3RvEgxjYW5vcHkudWkudjEifgoPTW9kdWxlV29ya3NwYWNlEhIKCnByb2plY3RfaWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJEhEKCXdvcmtlcl9pZBgDIAEoCRIVCg1wcm9qZWN0X2xhYmVsGAQgASgJEhcKD3dvcmtzcGFjZV9sYWJlbBgFIAEoCSLAAgoRTW9kdWxlU291cmNlU3RhdGUSEQoJc291cmNlX2lkGAEgASgJEg0KBWxhYmVsGAIgASgJEg0KBXN0YXRlGAMgASgJEg4KBmRldGFpbBgEIAEoCRIsCghyZXRyeV9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLdmVyaWZpZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjkKC2RpYWdub3N0aWNzGAcgAygLMiQuY2Fub3B5LnVpLnYxLk1vZHVsZVNvdXJjZURpYWdub3N0aWMSDQoFc3RhbGUYCCABKAgSLQoJY2FjaGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZWZyZXNoaW5nGAogASgIIpgCChZNb2R1bGVTb3VyY2VEaWFnbm9zdGljEg4KBnJlYXNvbhgBIAEoCRIOCgZkZXRhaWwYAiABKAkSDgoGYWN0aW9uGAMgASgJEhIKCmFjdGlvbl91cmwYBCABKAkSDwoHc3ViamVjdBgFIAEoCRIMCgR1bml0GAYgASgJEhsKDmFmZmVjdGVkX2NvdW50GAcgASgNSACIAQESGgoNb21pdHRlZF9jb3VudBgIIAEoDUgBiAEBEiwKCHJldHJ5X2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdmaWx0ZXJzGAogAygJQhEKD19hZmZlY3RlZF9jb3VudEIQCg5fb21pdHRlZF9jb3VudGIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message canopy.ui.v1.ModuleWorkspace
@@ -87,6 +87,26 @@ export type ModuleSourceState = Message<"canopy.ui.v1.ModuleSourceState"> & {
    * @generated from field: google.protobuf.Timestamp verified_at = 6;
    */
   verifiedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.ModuleSourceDiagnostic diagnostics = 7;
+   */
+  diagnostics: ModuleSourceDiagnostic[];
+
+  /**
+   * @generated from field: bool stale = 8;
+   */
+  stale: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp cached_at = 9;
+   */
+  cachedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: bool refreshing = 10;
+   */
+  refreshing: boolean;
 };
 
 /**
@@ -95,4 +115,66 @@ export type ModuleSourceState = Message<"canopy.ui.v1.ModuleSourceState"> & {
  */
 export const ModuleSourceStateSchema: GenMessage<ModuleSourceState> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_module_lists, 1);
+
+/**
+ * @generated from message canopy.ui.v1.ModuleSourceDiagnostic
+ */
+export type ModuleSourceDiagnostic = Message<"canopy.ui.v1.ModuleSourceDiagnostic"> & {
+  /**
+   * @generated from field: string reason = 1;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+
+  /**
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string action_url = 4;
+   */
+  actionUrl: string;
+
+  /**
+   * @generated from field: string subject = 5;
+   */
+  subject: string;
+
+  /**
+   * @generated from field: string unit = 6;
+   */
+  unit: string;
+
+  /**
+   * @generated from field: optional uint32 affected_count = 7;
+   */
+  affectedCount?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 omitted_count = 8;
+   */
+  omittedCount?: number | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp retry_at = 9;
+   */
+  retryAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: repeated string filters = 10;
+   */
+  filters: string[];
+};
+
+/**
+ * Describes the message canopy.ui.v1.ModuleSourceDiagnostic.
+ * Use `create(ModuleSourceDiagnosticSchema)` to create a new message.
+ */
+export const ModuleSourceDiagnosticSchema: GenMessage<ModuleSourceDiagnostic> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_module_lists, 2);
 

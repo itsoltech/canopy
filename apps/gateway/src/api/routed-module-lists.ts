@@ -1,7 +1,18 @@
 import { isMessage, type Message } from "@bufbuild/protobuf";
 import { connectors, github, type moduleLists } from "@canopy/contracts";
-import { MODULE_LIST_HOME, isEntityId, qualifyId, splitId } from "@canopy/domain/computers";
+import {
+  MODULE_LIST_HOME,
+  OWNER_ISSUE_LIST_CAPABILITY,
+  PROJECT_PR_LIST_CAPABILITY,
+  isEntityId,
+  qualifyId,
+  splitId,
+} from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { moduleListV2Capability } from "../computers/capabilities.ts";
+import { computersState } from "../computers/runtime-context.ts";
+import { computersChannel, computersRelayChannel } from "../computers/runtime-remote.ts";
+import type { LinkedComputers } from "../computers/runtime.ts";
 import { changedModuleList } from "../module-lists/snapshot.ts";
 import type { ConfigIds } from "./routed-config.ts";
 
@@ -16,8 +27,71 @@ function isModuleList(request: Message) {
   );
 }
 
+const updateModuleList = () =>
+  new ConnectError("Update Canopy on the linked computers to use these list filters.", Code.Unimplemented);
+
+export function requireModuleListPeer(computers: LinkedComputers, nodeId: string, request: Message) {
+  if (!isModuleList(request) && !isMessage(request, github.ResolveProjectPullRequestRequestSchema)) return false;
+  const issues = isMessage(request, connectors.ListIssuesRequestSchema);
+  const v1 = issues ? OWNER_ISSUE_LIST_CAPABILITY : PROJECT_PR_LIST_CAPABILITY;
+  const capabilities = computers.capabilities(nodeId);
+
+  if (!capabilities.includes(v1))
+    throw new ConnectError(
+      `Update Canopy on the linked computer to list ${issues ? "issues" : "project pull requests"}.`,
+      Code.Unimplemented,
+    );
+
+  const v2 = moduleListV2Capability(request);
+
+  if (!v2) return false;
+
+  if (!capabilities.includes(v2) || !computers.hello().capabilities.includes(v2)) throw updateModuleList();
+  const via = computers.relay.entries.get(nodeId)?.via_node_id;
+  const hop = via ? computersRelayChannel(computers, via) : computersChannel(computers, nodeId);
+
+  const connection =
+    hop && [...(computers[computersState].active.get(via || nodeId) ?? [])].find((c) => c.remote === hop);
+
+  if (connection && !connection.capabilities?.has(v2)) throw updateModuleList();
+
+  return true;
+}
+
+export async function* verifyModuleListResponse(responses: AsyncIterable<Message>) {
+  try {
+    for await (const response of responses) {
+      if (!isModuleListResponse(response) || !(response.listContractVersion >= 2)) throw updateModuleList();
+      yield response;
+    }
+  } catch (cause) {
+    if (
+      cause instanceof ConnectError &&
+      cause.code === Code.FailedPrecondition &&
+      [
+        "All computers need an update for this linked action",
+        "The linked computer needs an update for this action",
+      ].includes(cause.rawMessage)
+    )
+      throw updateModuleList();
+
+    throw cause;
+  }
+}
+
+function requireModuleListRefresh(request: Message, routed: boolean) {
+  if (!isModuleList(request)) return;
+
+  if (request.cursor && (request.refresh || request.refreshSourceIds.length))
+    throw new ConnectError("Refresh must start a new list.", Code.InvalidArgument);
+
+  if (request.refreshSourceIds.some((id) => !isEntityId(id) || Boolean(splitId(id).node) !== routed))
+    throw chooseSource();
+}
+
 export function requireModuleListHome(request: Message, routed: boolean) {
   if (!isModuleList(request) && !isMessage(request, github.ResolveProjectPullRequestRequestSchema)) return;
+  requireModuleListRefresh(request, routed);
 
   if (isModuleList(request) && request.projectId && !isEntityId(request.projectId)) throw chooseProject();
 
@@ -64,6 +138,7 @@ export function markModuleListFilter(request: Message, outbound: Message) {
 
 export async function receiveModuleListFilter(request: Message, ids: ConfigIds) {
   if (!isModuleList(request)) return false;
+  requireModuleListRefresh(request, false);
   const id = request.projectId;
 
   if (isMessage(request, connectors.ListIssuesRequestSchema)) {

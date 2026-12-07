@@ -1,3 +1,5 @@
+import { objectsOf } from "@canopy/domain/json";
+import { repositoryGraphError } from "./http-failure.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { create, fromJsonString, toJson, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -58,6 +60,8 @@ export async function readScope(
   const binding = bind(kind);
   const { cursor, position, generation } = pageCursor(request.cursor, binding, access.token);
 
+  const repoScope = { repositoryId: pr.repository_id, repositoryName: pr.repository_name };
+
   const page = (next = "", partial = false, detail = "") =>
     create(github.PullRequestPageInfoSchema, {
       nextCursor: cursor(next),
@@ -83,48 +87,47 @@ export async function readScope(
 
   async function read<D extends DescMessage>(schema: D, options: Omit<GitHubRead, "key">): Promise<MessageShape<D>> {
     const key = `${kind}:${pr.repository_id}:${pr.number}:${binding}:${digest(position)}`;
+    using fence = client.memory.capture(accounts.owner, row.id, repoScope);
     const cached = await client.cached(row, key);
+    fence.check();
 
     if (!request.refresh && !wait && cached?.payload && Number(new Date(cached.expires_at)) <= accounts.http.now()) {
       // The viewer already has verified data. Revalidate through the same durable single flight.
       void client
-        .read(row.id, { ...options, key })
-        .catch(async (cause) => {
-          if (githubFailure(cause).code === Code.PermissionDenied) {
-            client.memory.clear();
-            await accounts.run((s) => s.cacheInvalidate(accounts.owner, row.id));
-          }
-        })
-        .catch(backgroundFailure("Could not invalidate the GitHub read cache after access changed"));
+        .read(row.id, { ...options, key, repoScope })
+        .catch(backgroundFailure("Could not revalidate the cached GitHub page"));
 
       return fromJsonString(schema, JSON.stringify(cached.payload));
     }
 
     try {
       const seen = BigInt(cached?.generation ?? 0);
-      const value = await client.read(row.id, { ...options, key, seen }, request.refresh);
+      const value = await client.read(row.id, { ...options, key, seen, repoScope }, request.refresh);
       await validateAccess();
+      fence.check();
 
       return fromJsonString(schema, JSON.stringify(value.payload));
     } catch (cause) {
       const error = githubFailure(cause);
 
-      if (cached?.payload && [Code.Unavailable, Code.ResourceExhausted].includes(error.code)) {
+      if (cached?.payload && [Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted].includes(error.code)) {
+        await validateAccess();
+        const current = await client.cached(row, key);
+
+        fence.check();
+
+        if (!current?.payload) throw error;
+
         const value = {
-          ...cached.payload,
+          ...current.payload,
           page: {
-            ...Schema.decodeUnknownSync(Schema.JsonObject)(cached.payload["page"]),
+            ...Schema.decodeUnknownSync(Schema.JsonObject)(current.payload["page"]),
             stale: true,
             detail: error.rawMessage,
           },
         };
 
         return fromJsonString(schema, JSON.stringify(value));
-      }
-
-      if (error.code === Code.PermissionDenied) {
-        client.memory.clear();
-        await accounts.run((s) => s.cacheInvalidate(accounts.owner, row.id));
       }
 
       throw error;
@@ -135,6 +138,7 @@ export async function readScope(
     prs,
     request,
     pr,
+    repoScope,
     snapshot,
     row,
     binding,
@@ -207,12 +211,10 @@ export const jsonMessage = <D extends DescMessage>(schema: D, value: MessageShap
   Schema.decodeUnknownSync(Schema.JsonObject)(toJson(schema, value));
 
 export function graphErrors(value: Schema.JsonObject) {
-  const parsed = Schema.decodeUnknownSync(
-    Schema.Struct({ errors: Schema.optional(Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String) }))) }),
-  )(value);
+  const errors = objectsOf(value["errors"]);
+  const denied = repositoryGraphError(errors, "repository");
 
-  if (parsed.errors?.some((e) => ["FORBIDDEN", "NOT_FOUND"].includes(e.type ?? "")))
-    throw new ConnectError("GitHub access is unavailable. Check repository permissions.", Code.PermissionDenied);
+  if (denied) throw githubFailure(denied);
 
-  return !!parsed.errors?.length;
+  return errors.length > 0;
 }

@@ -231,3 +231,14 @@ export function issueScopeRevision(scope: IssueScope, includeRevisions = true) {
     .update(JSON.stringify([scope.workspaces, scope.repositoryIds, sources]))
     .digest("base64url");
 }
+
+const MAX_AVAILABLE_REPOSITORIES = 1_000;
+
+/** Every GitHub repository the selected sources may read, before provider or repository selection. */
+export function availableIssueRepositories(scope: IssueScope) {
+  const repositories = scope.sources.flatMap(({ source, repositories }) =>
+    source.provider === "github" ? repositories.map(({ name }) => name) : [],
+  );
+
+  return names(repositories).slice(0, MAX_AVAILABLE_REPOSITORIES);
+}

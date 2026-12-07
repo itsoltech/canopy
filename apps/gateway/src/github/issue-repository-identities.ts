@@ -1,9 +1,9 @@
-import { str, objectOf, type JsonObject } from "@canopy/domain/json";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { str, objectOf, objectsOf } from "@canopy/domain/json";
+import { GitHubHttpFailure, repositoryDenied, repositoryGraphError } from "./http-failure.ts";
+import { diagnostic, type SourceDiagnostic } from "../module-lists/diagnostics.ts";
 import { githubRepository } from "../connectors/issue-providers/github-list.ts";
 import { stringOrNumber } from "../connectors/issue-providers/list-common.ts";
 import type { GitHubAccounts } from "./accounts.ts";
-import { digest } from "./read-scope.ts";
 
 export interface IssueRepository {
   name: string;
@@ -13,13 +13,41 @@ export interface IssueRepository {
 export const validIssueRepository = (name: string) =>
   githubRepository.test(name) && !name.endsWith("/.") && !name.endsWith("/..");
 
-function isRepository(repository: IssueRepository, id: string, name: string) {
-  return id === repository.id && name.toLowerCase() === repository.name;
+function identityFailure(repository: IssueRepository, id: string, name: string) {
+  if (!/^[1-9]\d*$/.test(id) || !validIssueRepository(name))
+    return new GitHubHttpFailure(200, 0, undefined, "invalid_response");
+
+  if (id !== repository.id || name.toLowerCase() !== repository.name)
+    return new GitHubHttpFailure(403, 0, undefined, "repository_identity_changed");
+
+  return undefined;
 }
 
-function verifyRepository(repository: IssueRepository, payload: JsonObject) {
-  if (!isRepository(repository, stringOrNumber(payload["id"]), str(payload["full_name"])))
-    throw new ConnectError("Repository access changed", Code.PermissionDenied);
+const repoScope = ({ id, name }: IssueRepository) => ({ repositoryId: id, repositoryName: name });
+
+/** Live identity proof. Nothing is cached, so a stored or replayed page cannot prove itself. */
+async function readIdentity(
+  github: GitHubAccounts,
+  account: string,
+  repository: IssueRepository,
+  signal: AbortSignal,
+  authorize?: () => Promise<void>,
+) {
+  const current = await github.prs.client.readUncached(
+    account,
+    { path: `/repos/${repository.name}`, repoScope: repoScope(repository), ...(authorize && { authorize }) },
+    signal,
+  );
+
+  const payload = objectOf(current);
+  const failure = identityFailure(repository, stringOrNumber(payload["id"]), str(payload["full_name"]));
+
+  if (failure) {
+    if (repositoryDenied(failure.reason)) await github.prs.client.invalidateRepository(account, repoScope(repository));
+    throw failure;
+  }
+
+  return payload;
 }
 
 export async function revalidateIssueRepository(
@@ -28,8 +56,7 @@ export async function revalidateIssueRepository(
   repository: IssueRepository,
   signal: AbortSignal,
 ) {
-  const current = await github.prs.client.readUncached(account, { path: `/repos/${repository.name}` }, signal);
-  verifyRepository(repository, current);
+  await readIdentity(github, account, repository, signal);
 }
 
 export async function verifyIssueRepository(
@@ -39,18 +66,23 @@ export async function verifyIssueRepository(
   check: () => Promise<void>,
   signal: AbortSignal,
 ) {
-  const current = await github.prs.client.read(account, {
-    key: `repository:${repository.name}:identity`,
-    path: `/repos/${repository.name}`,
-    signal,
-    authorize: check,
-    ttl: 30_000,
-  });
-
-  verifyRepository(repository, current.payload ?? {});
+  await readIdentity(github, account, repository, signal, check);
 }
 
-/** One GraphQL lookup handles the catalogue's independent repository identities on a cold list. */
+/** Disabled Issues evidence for a 410 on the issues-list route: same repository and `has_issues` false. */
+export async function issuesDisabled(
+  github: GitHubAccounts,
+  account: string,
+  repository: IssueRepository,
+  check: () => Promise<void>,
+  signal: AbortSignal,
+) {
+  const current = await readIdentity(github, account, repository, signal, check);
+
+  return current["has_issues"] === false;
+}
+
+/** One uncached GraphQL lookup proves several repository identities that produced search hits. */
 export async function issueRepositoryIdentities(
   github: GitHubAccounts,
   account: string,
@@ -68,33 +100,58 @@ export async function issueRepositoryIdentities(
     return `r${index}: repository(owner: $owner${index}, name: $name${index}) { databaseId nameWithOwner }`;
   });
 
+  const failures = new Map<string, SourceDiagnostic>();
+
+  if (!fields.length) return failures;
+
   const declaration = Object.keys(variables)
     .map((variable) => `$${variable}: String!`)
     .join(", ");
 
   const query = `query CanopyIssueRepositoryIdentities(${declaration}) { ${fields.join(" ")} }`;
 
-  const result = await github.prs.client.read(account, {
-    key: `issues:identities:${digest(JSON.stringify(repositories))}`,
-    path: "/graphql",
-    query,
-    variables,
+  let limited: GitHubHttpFailure | undefined;
+
+  const result = await github.prs.client.readUncached(
+    account,
+    {
+      path: "/graphql",
+      query,
+      variables,
+      authorize: check,
+      priority: "listFirstPage",
+      onGraphRateLimit: (failure) => {
+        limited = failure;
+      },
+    },
     signal,
-    authorize: check,
-    ttl: 30_000,
-  });
-
-  const data = objectOf(result.payload?.["data"]);
-
-  if (!fields.length || !Object.hasOwn(data, "r0")) return;
-
-  return new Set(
-    repositories.flatMap((repository, index) => {
-      const row = objectOf(data[`r${index}`]);
-
-      return isRepository(repository, stringOrNumber(row["databaseId"]), str(row["nameWithOwner"]))
-        ? [repository.name]
-        : [];
-    }),
   );
+
+  const envelope = objectOf(result);
+  const data = objectOf(envelope["data"]);
+  const errors = objectsOf(envelope["errors"]);
+  const clean = envelope["errors"] === undefined || (Array.isArray(envelope["errors"]) && !envelope["errors"].length);
+
+  for (const [index, repository] of repositories.entries()) {
+    const alias = `r${index}`;
+    const value = data[alias];
+    const row = objectOf(value);
+
+    const failure =
+      repositoryGraphError(errors, alias) ??
+      (value === null && clean
+        ? new GitHubHttpFailure(404, 0)
+        : identityFailure(repository, stringOrNumber(row["databaseId"]), str(row["nameWithOwner"])));
+
+    if (!failure) continue;
+
+    if (repositoryDenied(failure.reason)) await github.prs.client.invalidateRepository(account, repoScope(repository));
+    const cause = failure.reason === "invalid_response" && limited ? limited : failure;
+    failures.set(
+      repository.name,
+      diagnostic(cause.reason, { subject: repository.name, retryAt: cause.retryAt || undefined }),
+    );
+  }
+
+  return failures;
 }
