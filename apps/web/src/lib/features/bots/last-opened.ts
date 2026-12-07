@@ -1,10 +1,10 @@
-const visitedScopes = new Set<string>();
+const openedBots = new Map<string, string>();
 const storageKey = (scope: string) => `canopy:last-opened-bot:${scope}`;
 
-/** The landing page may attempt restoration once per gateway in this app session. */
-export function takeLastOpenedBot(scope: string): string | undefined {
-  if (visitedScopes.has(scope)) return;
-  visitedScopes.add(scope);
+export function lastOpenedBot(scope: string): string | undefined {
+  const opened = openedBots.get(scope);
+
+  if (opened) return opened;
 
   try {
     return localStorage.getItem(storageKey(scope)) ?? undefined;
@@ -14,7 +14,7 @@ export function takeLastOpenedBot(scope: string): string | undefined {
 }
 
 export function rememberOpenedBot(scope: string, botId: string): void {
-  visitedScopes.add(scope);
+  openedBots.set(scope, botId);
 
   try {
     localStorage.setItem(storageKey(scope), botId);

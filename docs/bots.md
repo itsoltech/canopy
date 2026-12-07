@@ -203,12 +203,16 @@ Status (2026-11-24): w prywatnym czacie właściciel może zapytać bota o treś
 i wynik obsługi wiadomości z jego aktywnych subskrypcji Slack. Dostępność
 w kanałach określa [promocja wydań](release.md).
 
-Status (2026-11-24): przy pierwszym zwykłym wejściu do Bots po ponownym
-uruchomieniu web/desktop otwiera ostatnio wyświetloną rozmowę z botem, jeśli
-aktualna lista potwierdza jego dostępność. Profil klienta zapamiętuje
-identyfikator rozmowy osobno dla każdego gatewaya. Przy braku dostępnego bota
-pozostaje ekran Bots z opcją tworzenia, a linki do konkretnych rozmów i akcja
-Create bot zachowują swój cel. Przywrócenie rozmowy nie uruchamia tury.
+Status (2026-12-08, gałąź rozwojowa): przy zwykłym wejściu na stronę startową
+Bots web/desktop może ponownie otworzyć ostatnią rozmowę z botem, także po
+przejściu z Threads. Profil klienta zapamiętuje rozmowę osobno dla każdego
+gatewaya. Jeśli jest zapamiętana rozmowa, klient pokazuje stan ładowania do
+czasu sprawdzenia listy botów i otwarcia czatu. Na odświeżenie listy przez
+połączony komputer czeka do 10 sekund. Przy braku dostępnej rozmowy lub
+potwierdzenia po tym czasie pojawia się ekran Bots z opcjami tworzenia.
+Linki do konkretnych rozmów
+oraz akcje Create bot i Create group zachowują swój cel.
+Przywrócenie rozmowy nie uruchamia tury.
 Dostępność w kanałach określa [promocja wydań](release.md).
 
 Status (2026-11-24): kilka subskrypcji wyniku tej samej lokalnej tury kolejkuje
