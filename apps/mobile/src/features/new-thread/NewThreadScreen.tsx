@@ -1,329 +1,302 @@
-import { Provider } from "@canopy/contracts";
-import { useState } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
+import { useSharedValue, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { Redirect } from "expo-router";
-import { ScreenFrame } from "../../ui/ScreenFrame";
-import { ScreenScroll } from "../../ui/ScreenScroll";
-import { KeyboardViewport } from "../../ui/KeyboardViewport";
+import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
-import { Notice, ScreenHeader } from "../../ui/components";
-import { PickerSheet } from "../../ui/Picker";
+import { Notice } from "../../ui/components";
+import { Icon } from "../../ui/Icon";
+import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 import { ProjectMark } from "../../ui/ProjectMark";
-import { ComposerModelBar } from "../threads/ComposerModelBar";
-import { styles, useColors } from "../../ui/theme";
-import { ComposerBox, ComposerPill } from "../threads/ComposerBox";
-import { AttachButton, AttachmentChips } from "../attachments/Attachments";
-import { DropZone, PasteTarget } from "../attachments/FileIntake";
-import { ModelPickerSheet } from "../models/ModelPicker";
-import { SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
-import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
-import { advisorChoice, advisorName, advisorOn } from "../advisor/advisor";
-import { advisorCopy } from "@canopy/ui/advisor";
-import { permissionLabel, permissionLook, PermissionPickerSheet } from "../threads/permissions";
-import { useNewThread } from "./useNewThread";
-import { WorkerPickerSheet } from "./WorkerPickerSheet";
-import { WorkspacePills } from "./WorkspacePickers";
-import { FailureDetails } from "./FailureDetails";
+import { useContentStyleInsets } from "../../ui/ScreenFrame";
+import { Skeleton, SkeletonScope } from "../../ui/Skeleton";
+import { useColors, useTypography } from "../../ui/theme";
+import { DropZone } from "../attachments/FileIntake";
+import { ChatKeyboard } from "../composer/ChatKeyboard";
+import type { ComposerMotion } from "../composer/ComposerFold";
+import { FloatingComposer } from "../composer/FloatingComposer";
+import { useComposerWriting } from "../composer/useComposerWriting";
+import { composerShortcutHeight, threadComposerHeight } from "../composer/geometry";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
-import { ComposerViewport } from "../composer/ComposerViewport";
-import { SkeletonScope } from "../../ui/Skeleton";
-import { useProjectDetails } from "../computers/project-details";
-import { DraftActions } from "../drafts/DraftActions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
-import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
-import { useAgentRolePill } from "../agent-roles/AgentRolePill";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
+import { ChatHeaderFrame, useChatHeaderGlass } from "../navigation/ChatHeaderFrame";
+import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
+import { startsWithShellCommand } from "../threads/sandbox";
+import { FailureDetails } from "./FailureDetails";
+import { NewThreadDock, type NewThreadSheetKind } from "./NewThreadDock";
+import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
+import { NewThreadHero } from "./NewThreadHero";
+import { NewThreadSheets } from "./NewThreadSheets";
+import { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
 
-type Picker = "project" | "worker" | "role" | "model" | "effort" | "speed" | "advisor" | "permission";
+const idle = () => {};
 
-/** One screen: the message box with model, effort and files; under it project, worker and permissions. */
+function dismissKeyboard() {
+  Keyboard.dismiss();
+  void KeyboardController.dismiss();
+}
+
+function useNewThreadMotion(leaving: boolean) {
+  const reduced = useReducedMotion();
+  const [focused, setFocused] = useState(false);
+  const initialHeight = threadComposerHeight + composerShortcutHeight + 4;
+  const [height, setHeight] = useState(initialHeight);
+  const [accessoryHeight, setAccessoryHeight] = useState(0);
+  const measured = useRef(initialHeight);
+  const progress = useSharedValue(1);
+  const writing = useSharedValue(0);
+  const room = useSharedValue(0);
+  const shifting = useSharedValue(false);
+
+  const settle = useCallback(() => {
+    if (!shifting.get()) setHeight((prev) => (Math.abs(measured.current - prev) >= 1 ? measured.current : prev));
+  }, [shifting]);
+
+  useComposerWriting(focused || leaving, writing, shifting, settle);
+  useEffect(() => {
+    if (!leaving) progress.set(1);
+  }, [leaving, progress]);
+
+  const composerMotion: ComposerMotion = useMemo(
+    () => ({ progress, writing, room, focused, onFocus: setFocused, holding: leaving }),
+    [progress, writing, room, focused, leaving],
+  );
+
+  async function fold() {
+    const animation = new Promise<void>((resolve) => {
+      progress.set(
+        withTiming(0, { duration: reduced ? 0 : motion.medium, easing: smoothOut }, () => {
+          scheduleOnRN(resolve);
+        }),
+      );
+    });
+
+    await Promise.all([animation, KeyboardController.dismiss().catch(() => {})]);
+  }
+
+  const measure = useCallback(
+    (event: LayoutChangeEvent) => {
+      measured.current = event.nativeEvent.layout.height;
+      settle();
+    },
+    [settle],
+  );
+
+  return {
+    focused,
+    fold,
+    height,
+    reserve: height + accessoryHeight,
+    motion: composerMotion,
+    measure,
+    measureAccessory: setAccessoryHeight,
+  };
+}
+
+/** Empty thread frame: project capsule in the header, quick triggers above a thumb-zone composer dock. */
 export function NewThreadScreen() {
-  const c = useColors();
   const { session } = useSession();
   const state = useNewThread();
-  const [picker, setPicker] = useState<Picker | null>(null);
-  const { project, worker, permissionMode, message, blocker, error } = state;
-  const look = permissionLook(permissionMode);
+  const insets = useContentStyleInsets();
+  const composer = useNewThreadMotion(state.busy);
+  const [picker, setPicker] = useState<NewThreadSheetKind | null>(null);
+  const { project, message } = state;
+
+  const locked = state.initialLoading || state.busy || Boolean(message.persistent?.pendingCreate);
   const advisorDisabled = state.busy || !message.persistent || Boolean(message.persistent.pendingCreate);
+  const isShell = startsWithShellCommand(message.value.text);
 
   if (!session) return <Redirect href="/pair" />;
 
   return (
-    <ScreenFrame header={<ScreenHeader title="New thread" subtitle={project?.name} />}>
-      <KeyboardViewport>
+    <ChatScreenFrame
+      blurContent={false}
+      header={
+        <NewThreadHeader
+          project={project}
+          loading={state.initialLoading}
+          disabled={state.initialLoading || state.workspaceDraft.branchSwitch.busy}
+          onPickProject={() => setPicker("project")}
+        />
+      }
+    >
+      <ChatKeyboard composerHeight={composer.height}>
         <DropZone draft={message.files} disabled={state.busy}>
-          <ScreenScroll
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
-          >
-            <Text style={[styles.title, { color: c.text, textAlign: "center", marginBottom: 16 }]}>
-              What should we work on?
-            </Text>
-            <SkeletonScope loading={state.initialLoading}>
-              <PasteTarget draft={message.files}>
-                <ComposerViewport>
-                  <View>
-                    <MentionSuggestions
-                      scope={state.mentionScope}
-                      trigger={message.trigger}
-                      roles={state.role.scope}
-                      onPick={(option) => message.pickMention(option.mention)}
-                    />
-                    <ComposerBox
-                      drafts={message.persistent && <DraftActions draft={message.persistent} disabled={state.busy} />}
-                      text={message.value.text}
-                      onChange={message.setText}
-                      badges={message.badges}
-                      triggers
-                      roleHints={Boolean(state.role.scope)}
-                      onSend={() => void state.create()}
-                      disabled={state.sendBlocked}
-                      busy={state.busy}
-                      readonly={Boolean(message.persistent?.pendingCreate)}
-                      files={message.files.ids.length}
-                      label="Task for the agent"
-                      top={<AttachmentChips files={message.files.files} onRemove={message.remove} />}
-                      attachment={
-                        <AttachButton
-                          draft={message.files}
-                          onFindReference={message.findReference}
-                          disabled={state.busy || Boolean(message.persistent?.pendingCreate)}
-                        />
-                      }
-                      controls={
-                        <NewThreadControls
-                          state={state}
-                          picker={picker}
-                          setPicker={setPicker}
-                          advisorDisabled={advisorDisabled}
-                        />
-                      }
-                    />
-                  </View>
-                </ComposerViewport>
-              </PasteTarget>
-              <View style={[styles.row, { paddingHorizontal: 6, flexWrap: "wrap", gap: 0 }]}>
-                <ComposerPill
-                  icon="folder-open"
-                  leading={project ? <ProjectMark project={project} /> : undefined}
-                  title={project?.name ?? "Choose a project"}
-                  disabled={state.workspaceDraft.branchSwitch.busy}
-                  onPress={() => setPicker("project")}
+          <ChatBlurTarget>
+            <ScrollView
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+              keyboardShouldPersistTaps="handled"
+              contentInsetAdjustmentBehavior="never"
+              automaticallyAdjustContentInsets={false}
+              scrollIndicatorInsets={insets}
+              contentContainerStyle={{
+                flexGrow: 1,
+                justifyContent: "flex-end",
+                paddingTop: insets.top + 16,
+                paddingBottom: insets.bottom + composer.reserve + 8,
+                paddingLeft: insets.left + 16,
+                paddingRight: insets.right + 16,
+              }}
+            >
+              <Pressable
+                accessible={false}
+                focusable={false}
+                style={{ flex: 1, minHeight: 24 }}
+                onPress={dismissKeyboard}
+              />
+              {!state.initialLoading && (
+                <NewThreadHero
+                  state={state}
+                  writing={composer.motion.writing}
+                  hidden={composer.focused || locked}
+                  onOpenAgentOptions={() => setPicker("agent")}
+                  agentOptionsDisabled={state.workspaceDraft.branchSwitch.busy}
                 />
-                <ComposerPill
-                  icon="computer-desktop"
-                  title={worker?.name ?? "Choose a worker"}
-                  warning={!state.workerPresence.online}
-                  disabled={state.workspaceDraft.branchSwitch.busy}
-                  onPress={() => setPicker("worker")}
-                />
-                <View style={{ marginLeft: "auto", maxWidth: "100%" }}>
-                  <ComposerPill
-                    icon={look.icon}
-                    title={permissionLabel(permissionMode)}
-                    warning={look.tone === "warning"}
-                    danger={look.tone === "danger"}
-                    onPress={() => setPicker("permission")}
-                  />
-                </View>
-              </View>
-              <WorkspacePills draft={state.workspaceDraft} />
-              {message.persistent && (
-                <>
-                  <PendingDraft draft={message.persistent} />
-                  <DraftMoveNotice draft={message.persistent} />
-                </>
               )}
+            </ScrollView>
+          </ChatBlurTarget>
+
+          <FloatingComposer
+            motion={composer.motion}
+            onLayout={composer.measure}
+            onAccessoryLayout={composer.measureAccessory}
+            onExpand={idle}
+            shortcuts={
+              <ComposerKeyboardTriggers
+                message={message}
+                roles={Boolean(state.role.scope)}
+                shell
+                idle
+                disabled={locked}
+              />
+            }
+            overlay={
+              <MentionSuggestions
+                scope={state.mentionScope}
+                trigger={composer.focused && !isShell && !locked ? message.trigger : undefined}
+                roles={state.role.scope}
+                onPick={(option) => message.pickMention(option.mention)}
+              />
+            }
+            accessory={<NewThreadNotices state={state} />}
+          >
+            <SkeletonScope loading={state.initialLoading}>
+              <NewThreadDock
+                state={state}
+                picker={picker}
+                onPick={setPicker}
+                onCreate={() => void state.create(composer.fold)}
+              />
             </SkeletonScope>
-            <WorkspaceBranchFeedback feedback={state.workspaceDraft.branchSwitch.feedback} />
-            {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
-            {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
-            {error ? <Notice error>{error}</Notice> : null}
-          </ScreenScroll>
+          </FloatingComposer>
         </DropZone>
-      </KeyboardViewport>
-      <NewThreadPickers
+      </ChatKeyboard>
+
+      <NewThreadSheets
         state={state}
         picker={picker}
         open={setPicker}
         close={() => setPicker(null)}
         advisorDisabled={advisorDisabled}
       />
-    </ScreenFrame>
+    </ChatScreenFrame>
   );
 }
 
-function WorkspaceBranchFeedback({ feedback }: { feedback: State["workspaceDraft"]["branchSwitch"]["feedback"] }) {
-  if (!feedback) return null;
+function NewThreadHeader({
+  project,
+  loading,
+  disabled,
+  onPickProject,
+}: {
+  project: ui.Project | undefined;
+  loading: boolean;
+  disabled: boolean;
+  onPickProject: () => void;
+}) {
+  const c = useColors();
+  const type = useTypography();
+  const glass = useChatHeaderGlass();
 
   return (
-    <View>
-      <Notice error={feedback.error}>{feedback.message}</Notice>
-      {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
-    </View>
+    <ChatHeaderFrame backLabel="Back to threads">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          loading ? "Loading projects…" : project ? `Choose project, ${project.name}` : "Choose a project"
+        }
+        accessibilityState={{ disabled, busy: loading }}
+        disabled={disabled}
+        hitSlop={4}
+        onPress={onPickProject}
+        style={({ pressed }) => [headerStyles.capsule, glass, pressed && { backgroundColor: c.inset }]}
+      >
+        {loading ? (
+          <Skeleton style={{ width: 92, height: 16 }} />
+        ) : (
+          <>
+            {project ? <ProjectMark project={project} /> : <Icon name="folder-open" size={16} color={c.muted} />}
+            <Text numberOfLines={1} style={[type.chrome, { color: c.text, flexShrink: 1 }]}>
+              {project?.name ?? "Choose a project"}
+            </Text>
+            <Icon name="chevron-down" size={14} color={c.faint} />
+          </>
+        )}
+      </Pressable>
+    </ChatHeaderFrame>
   );
 }
 
-function NewThreadPickers({
-  state,
-  picker,
-  open,
-  close,
-  advisorDisabled,
-}: {
-  state: State;
-  picker: Picker | null;
-  open: (picker: Picker) => void;
-  close: () => void;
-  advisorDisabled: boolean;
-}) {
-  const { projects, workers, project, workspace, sections, selected, serviceTier, permissionMode } = state;
-  const details = useProjectDetails();
+function NewThreadNotices({ state }: { state: State }) {
+  const { blocker, error, message } = state;
+  const feedback = state.workspaceDraft.branchSwitch.feedback;
 
   return (
     <>
-      <PickerSheet
-        title="Project"
-        visible={picker === "project"}
-        onClose={close}
-        search={projects.length > 6 ? "Search projects" : undefined}
-        value={project?.id}
-        onSelect={state.pickProject}
-        sections={[
-          {
-            options: projects.map((p) => ({
-              value: p.id,
-              label: p.name,
-              leading: <ProjectMark project={p} />,
-              badge: state.projectAway(p) ? "Offline" : p.workspaces.length ? undefined : "Not on a worker",
-              description: [state.projectAway(p), details.detail(p)].filter(Boolean).join(" · "),
-              keywords: p.aliases.join(" "),
-              disabled: Boolean(state.projectAway(p)),
-            })),
-          },
-        ]}
-      />
-      <WorkerPickerSheet
-        visible={picker === "worker"}
-        onClose={close}
-        project={project}
-        workers={workers}
-        value={workspace?.id}
-        onSelect={state.pickWorkspace}
-      />
-      <AgentRolePickerSheet
-        visible={picker === "role"}
-        onClose={close}
-        role={state.role}
-        sections={sections}
-        current={selected}
-        onChooseModel={() => open("model")}
-        onChooseEffort={() => open("effort")}
-      />
-      <ModelPickerSheet
-        preferFavorites
-        visible={picker === "model"}
-        onClose={close}
-        sections={sections}
-        value={selected?.key}
-        onSelect={(choice) => state.pickModel(choice.key)}
-      />
-      <SpeedPickerSheet
-        visible={picker === "speed"}
-        onClose={close}
-        choice={selected}
-        value={serviceTier}
-        configured={state.hasConfiguredSpeed}
-        onSelect={state.setServiceTier}
-      />
-      <AdvisorPickerSheet
-        visible={picker === "advisor"}
-        onClose={close}
-        sections={state.advisorSections}
-        value={state.advisor}
-        inherited={state.inheritedAdvisor}
-        disabled={advisorDisabled}
-        onChange={state.setAdvisor}
-      />
-      <PermissionPickerSheet
-        provider={state.selected?.provider}
-        visible={picker === "permission"}
-        onClose={close}
-        value={permissionMode}
-        onSelect={state.setPermission}
-      />
+      {feedback && (
+        <View>
+          <Notice error={feedback.error}>{feedback.message}</Notice>
+          {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
+        </View>
+      )}
+      {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
+      {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
+      {error ? <Notice error>{error}</Notice> : null}
+      {message.persistent ? (
+        <>
+          <PendingDraft draft={message.persistent} />
+          <DraftMoveNotice draft={message.persistent} />
+        </>
+      ) : null}
     </>
   );
 }
 
-function NewThreadControls({
-  state,
-  picker,
-  setPicker,
-  advisorDisabled,
-}: {
-  state: State;
-  picker: Picker | null;
-  setPicker: (picker: Picker | null) => void;
-  advisorDisabled: boolean;
-}) {
-  const { selected, effort, serviceTier } = state;
-  const acp = selected?.provider === Provider.ACP;
-
-  const instance =
-    selected &&
-    state.sections.find(
-      (section) => section.provider === selected.provider && section.profileId === selected.profileId,
-    );
-
-  const advisor = state.advisor ?? state.inheritedAdvisor;
-  const advisorLabel = advisorName(advisor, advisorChoice(advisor, state.advisorSections));
-  const rolePill = useAgentRolePill(state.role, () => setPicker("role"));
-
-  return (
-    <ComposerModelBar
-      model={
-        selected && {
-          name: selected.name,
-          profile: acp ? instance?.profileName : undefined,
-          provider: selected.provider,
-          agentId: instance?.agentId,
-        }
-      }
-      effort={
-        selected?.efforts.length
-          ? {
-              choice: selected,
-              value: effort,
-              hasOverride: Boolean(state.message.persistent?.choices.effort),
-              open: picker === "effort",
-              onOpenChange: (open) => setPicker(open ? "effort" : null),
-              onSelect: state.setEffort,
-            }
-          : undefined
-      }
-      speed={
-        selected?.serviceTiers.length || (!acp && state.hasConfiguredSpeed)
-          ? {
-              value: effectiveSpeed(selected, serviceTier),
-              label: speedLabel(selected, serviceTier),
-            }
-          : undefined
-      }
-      advisor={
-        selected && (state.advisorSections.length > 0 || advisorOn(advisor))
-          ? {
-              title: advisorOn(advisor) ? advisorLabel : advisorCopy.label,
-              accessibilityLabel: `${advisorCopy.label}: ${advisorLabel || advisorCopy.off}`,
-              disabled: advisorDisabled,
-              onPress: () => setPicker("advisor"),
-            }
-          : undefined
-      }
-      role={rolePill}
-      onPick={setPicker}
-    />
-  );
-}
+const headerStyles = StyleSheet.create({
+  capsule: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    maxWidth: "100%",
+    paddingLeft: 10,
+    paddingRight: 12,
+    gap: 6,
+    borderRadius: 24,
+    overflow: "hidden",
+  },
+});

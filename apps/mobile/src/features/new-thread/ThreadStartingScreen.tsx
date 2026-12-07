@@ -30,6 +30,7 @@ export function ThreadStartingScreen({ id }: { id: string }) {
 
   return (
     <ChatScreenFrame
+      blurContent={false}
       header={
         <ThreadHeaderBar
           project={projects.find((project) => project.id === job?.request.projectId)}

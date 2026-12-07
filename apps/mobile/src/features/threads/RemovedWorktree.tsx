@@ -32,11 +32,13 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
   const type = useTypography();
   const disabled = Boolean(state.reason) || state.loading || state.busy;
 
+  const pickingBase = picker && !disabled && !state.attempted;
+
   return (
     <>
       <Sheet
         title="Continue in a new worktree"
-        visible={state.visible}
+        visible={state.visible && !pickingBase}
         onClose={() => {
           if (!state.busy) state.setVisible(false);
         }}
@@ -45,12 +47,12 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
         <Notice>A new thread receives an excerpt of this thread’s history. The source thread stays unchanged.</Notice>
         <Notice>Canopy does not restore local uncommitted files.</Notice>
         <SelectField
-          label="Base ref"
-          value={state.baseRef || "Choose a base ref"}
+          label="Base branch"
+          value={state.baseRef || "Choose a base branch"}
           disabled={disabled || state.attempted || !state.refs}
           onPress={() => setPicker(true)}
         />
-        {state.loading && <Notice>Loading base refs…</Notice>}
+        {state.loading && <Notice>Loading base branches…</Notice>}
         {state.reason && <Notice>{state.reason}</Notice>}
         {state.failure && <Notice error>{state.failure}</Notice>}
         {!!state.details && (
@@ -66,7 +68,7 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
           </Text>
         )}
         {!!state.failure && !state.attempted && (
-          <Button title="Reload refs" variant="ghost" disabled={disabled} onPress={state.reload} />
+          <Button title="Reload branches" variant="ghost" disabled={disabled} onPress={state.reload} />
         )}
         <Button
           title={state.attempted ? "Retry continuation" : "Create worktree"}
@@ -77,7 +79,7 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
         />
       </Sheet>
       <RefPickerSheet
-        visible={state.visible && picker && !disabled && !state.attempted}
+        visible={state.visible && pickingBase}
         onClose={() => setPicker(false)}
         refs={state.refs}
         value={state.baseRef}

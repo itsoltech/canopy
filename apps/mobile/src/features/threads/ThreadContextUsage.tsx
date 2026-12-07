@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { AnimatedNumber } from "../../ui/AnimatedNumber";
 import { Sheet } from "../../ui/components";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import type { ContextUsage } from "@canopy/contracts";
 import { useDevicePreferences } from "../settings/device-preferences";
@@ -17,14 +17,17 @@ export function ThreadContextUsage({ usage }: { usage?: ContextUsage }) {
   const { values } = useDevicePreferences();
   const c = useColors();
   const type = useTypography();
+  const { fontScale } = useWindowDimensions();
   const mode = values.contextDisplay;
   const used = usage?.usedTokens;
   const limit = usage?.limitTokens;
   const width = mode === "circle" ? 32 : mode === "percentage" ? 48 : 64;
+  const lines = mode === "text" ? 2 : 1;
+  const height = Math.max(36, Math.ceil(type.meta.lineHeight * fontScale * lines));
 
   if (mode === "off") return null;
 
-  if (used === undefined || limit === undefined || limit <= 0n) return <View style={{ width }} />;
+  if (used === undefined || limit === undefined || limit <= 0n) return <View style={{ width, height }} />;
 
   const percent = Number((used * 100n) / limit);
   const fill = Math.min(100, percent);
@@ -47,7 +50,7 @@ export function ThreadContextUsage({ usage }: { usage?: ContextUsage }) {
         hitSlop={{ top: 6, bottom: 6 }}
         style={({ pressed }) => ({
           width,
-          minHeight: 32,
+          height,
           borderRadius: 6,
           alignItems: "center",
           justifyContent: "center",

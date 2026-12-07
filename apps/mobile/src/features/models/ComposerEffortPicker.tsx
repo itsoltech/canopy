@@ -21,6 +21,7 @@ interface PickerProps {
   onSelect: (effort: string) => void;
   defaultEffort?: string;
   hasOverride?: boolean;
+  disabled?: boolean;
 }
 
 export function ComposerEffortPicker({
@@ -32,6 +33,7 @@ export function ComposerEffortPicker({
   onSelect,
   defaultEffort: fallback = choice.defaultEffort,
   hasOverride,
+  disabled,
 }: PickerProps) {
   const label = useEffortLabel();
   const title = compactEffortName(label(value));
@@ -98,6 +100,7 @@ export function ComposerEffortPicker({
           title={frozenTitle ?? title}
           triggerRef={trigger}
           expanded={open}
+          disabled={disabled ?? false}
           accessibilityLabel={`Reasoning effort: ${effortLabel(value)}${defaultEffort && value === defaultEffort ? " (default)" : ""}`}
           onPress={() => onOpenChange(!open)}
         />

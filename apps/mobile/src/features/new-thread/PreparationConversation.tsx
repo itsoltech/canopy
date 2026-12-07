@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { useFollowingList } from "../../ui/useFollowingList";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
+import { ComposerDockSurface } from "../composer/ComposerDockSurface";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { TimelineList } from "../composer/TimelineList";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -9,6 +10,7 @@ import { ComposerBox } from "../threads/ComposerBox";
 import type { ThreadCreation } from "./thread-creations";
 import { ThreadPreparationProgress, ThreadPreparationRow } from "./ThreadPreparationRow";
 import { usePreparationAnchor } from "./usePreparationAnchor";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { useThreadTimelineStyle } from "../threads/timeline-layout";
 
 const idle = () => {};
@@ -22,21 +24,23 @@ export function PreparationConversation({ job }: { job: ThreadCreation }) {
 
   return (
     <ChatKeyboard composerHeight={composer.height}>
-      <TimelineList
-        {...composer.listProps}
-        composerInset={following.composerInset}
-        followingEnd={following.atBottom}
-        onScroll={anchor.onScroll}
-        onLayout={anchor.onLayout}
-        onContentSizeChange={anchor.onContentSizeChange}
-        style={{ flex: 1 }}
-        contentContainerStyle={content}
-        data={[]}
-        maintainVisibleContentPosition={anchor.maintainVisibleContentPosition}
-        ListHeaderComponent={<ThreadPreparationProgress job={job} />}
-        ListEmptyComponent={<ThreadPreparationRow job={job} />}
-        ListFooterComponent={<View style={{ paddingBottom: 16 }} />}
-      />
+      <ChatBlurTarget>
+        <TimelineList
+          {...composer.listProps}
+          composerInset={following.composerInset}
+          followingEnd={following.atBottom}
+          onScroll={anchor.onScroll}
+          onLayout={anchor.onLayout}
+          onContentSizeChange={anchor.onContentSizeChange}
+          style={{ flex: 1 }}
+          contentContainerStyle={content}
+          data={[]}
+          maintainVisibleContentPosition={anchor.maintainVisibleContentPosition}
+          ListHeaderComponent={<ThreadPreparationProgress job={job} />}
+          ListEmptyComponent={<ThreadPreparationRow job={job} />}
+          ListFooterComponent={<View style={{ paddingBottom: 16 }} />}
+        />
+      </ChatBlurTarget>
       <FloatingComposer
         motion={composer.motion}
         coverage={following.composerInset}
@@ -53,7 +57,9 @@ export function PreparationConversation({ job }: { job: ThreadCreation }) {
         }
       >
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <ComposerBox text="" onChange={idle} onSend={idle} compact readonly disabled triggers />
+          <ComposerDockSurface>
+            <ComposerBox text="" onChange={idle} onSend={idle} compact readonly disabled placeholder="Message" />
+          </ComposerDockSurface>
         </View>
       </FloatingComposer>
     </ChatKeyboard>

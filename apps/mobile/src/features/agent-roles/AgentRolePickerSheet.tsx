@@ -35,7 +35,7 @@ export function AgentRolePickerSheet({
 
   const options: PickerOption<string>[] = [
     { value: NO_ROLE, label: "No role", description: "Keeps the model chosen here" },
-    ...role.roles.map((r) => {
+    ...(visible ? role.roles : []).map((r) => {
       const agent = roleAgent(r, sections, current);
 
       const summary = current
@@ -154,7 +154,7 @@ function RoleFooter({
       <Button
         size="sm"
         variant="ghost"
-        title="Use the role's model"
+        title="Use the role’s model"
         onPress={() => {
           role.reset();
           close();

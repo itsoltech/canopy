@@ -4,7 +4,9 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { SkeletonScope } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
-import { useThreadRoleScope } from "../agent-roles/roles";
+import { hasRoleMentions, useThreadRoleScope, type RoleScope } from "../agent-roles/roles";
+import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
+import { useComposerMotion } from "../composer/ComposerFold";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
 import type { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -16,6 +18,7 @@ import { useQuoteDraft } from "../quotes/useQuoteDraft";
 import { ArchivedThreadState } from "./ArchivedThreadState";
 import { MessageComposer } from "./MessageComposer";
 import { RemovedWorktree } from "./RemovedWorktree";
+import { startsWithShellCommand } from "./sandbox";
 import type { ThreadState } from "./ThreadScreen";
 
 export interface ThreadComposerBridge {
@@ -51,6 +54,7 @@ export function ThreadComposerDock({
   tray: ReactNode;
 }) {
   const message = usePersistentMessage(draft, visible);
+  const roles = useThreadRoleScope(state.thread);
   const quotes = useQuoteDraft(undefined, {}, message);
   useContextDraft(id, message, state.setError);
 
@@ -66,11 +70,29 @@ export function ThreadComposerDock({
       onLayout={composer.measure}
       onExpand={composer.expand}
       onLatest={state.following.atBottom ? undefined : composer.showLatest}
-      overlay={<ThreadComposerOverlay state={state} message={message} />}
+      overlay={<ThreadComposerOverlay state={state} message={message} roles={roles} />}
+      shortcuts={
+        !state.archived &&
+        !state.worktreeRemoved &&
+        state.thread?.import?.mode !== "history" && (
+          <ComposerKeyboardTriggers
+            message={message}
+            roles={Boolean(roles)}
+            shell={!state.thread?.sandboxProfile}
+            disabled={
+              composer.compact ||
+              state.blocked ||
+              state.draftLocked ||
+              Boolean(message.files.blocker) ||
+              (!roles && hasRoleMentions(message.value.mentions))
+            }
+          />
+        )
+      }
       accessory={accessory}
       tray={tray}
     >
-      <ThreadComposer state={state} composer={composer} message={message} quotes={quotes} />
+      <ThreadComposer state={state} composer={composer} message={message} roles={roles} quotes={quotes} />
     </FloatingComposer>
   );
 }
@@ -79,11 +101,13 @@ function ThreadComposer({
   state,
   composer,
   message,
+  roles,
   quotes,
 }: {
   state: ThreadState;
   composer: ComposerControl;
   message: ReturnType<typeof usePersistentMessage>;
+  roles: RoleScope | undefined;
   quotes: ReturnType<typeof useQuoteDraft>;
 }) {
   if (state.worktreeRemoved && state.thread) return <RemovedWorktree key={state.thread.id} thread={state.thread} />;
@@ -100,6 +124,7 @@ function ThreadComposer({
           state={state.settings}
           worker={state.worker}
           message={message}
+          roles={roles}
           quotes={quotes}
           send={(delivery, choices) => void state.send(delivery, choices)}
           stop={() => void state.stop()}
@@ -116,15 +141,17 @@ function ThreadComposer({
 function ThreadComposerOverlay({
   state,
   message,
+  roles,
 }: {
   state: ThreadState;
   message: ReturnType<typeof usePersistentMessage>;
+  roles: RoleScope | undefined;
 }) {
   const { thread } = state;
   const c = useColors();
-  const roles = useThreadRoleScope(thread);
+  const { focused } = useComposerMotion();
 
-  if (state.archived || state.worktreeRemoved) return null;
+  if (state.archived || state.worktreeRemoved || thread?.import?.mode === "history") return null;
 
   if (state.busy && state.waiting)
     return (
@@ -149,7 +176,8 @@ function ThreadComposerOverlay({
       </View>
     );
 
-  if (!message.trigger) return null;
+  if (!focused || state.blocked || state.draftLocked || !message.trigger || startsWithShellCommand(message.value.text))
+    return null;
 
   return (
     <MentionSuggestions

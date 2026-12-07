@@ -13,17 +13,7 @@ import { useCitationInput } from "./useCitationInput";
 
 type Props = Pick<
   ComposerBoxProps,
-  | "text"
-  | "onChange"
-  | "busy"
-  | "inline"
-  | "compact"
-  | "pending"
-  | "onExpand"
-  | "placeholder"
-  | "label"
-  | "badges"
-  | "triggers"
+  "text" | "onChange" | "busy" | "inline" | "compact" | "pending" | "onExpand" | "placeholder" | "label" | "badges"
 > & { sendInset?: number };
 
 const expandedPadding = { top: 14, bottom: 12 };
@@ -39,13 +29,13 @@ export function ComposerInput({
   placeholder,
   label,
   badges,
-  triggers,
   sendInset = 60,
 }: Props) {
   const c = useColors();
   const { progress, writing, room, onFocus } = useComposerMotion();
   const { input, edit, editor } = useCitationInput(badges);
   const nativeID = useChatInputID();
+  const customPlaceholder = Boolean(badges || inline);
   useKeyboardBlur(input);
 
   const lines = useSharedValue(0);
@@ -93,6 +83,7 @@ export function ComposerInput({
           ref={input}
           onContentSizeChange={inline ? undefined : (event) => lines.set(event.nativeEvent.contentSize.height)}
           accessibilityLabel={label}
+          accessibilityHint={customPlaceholder && placeholder !== label ? placeholder : undefined}
           accessibilityElementsHidden={compact}
           importantForAccessibility={compact ? "no-hide-descendants" : "auto"}
           value={badges ? undefined : text}
@@ -112,8 +103,7 @@ export function ComposerInput({
           editable={!busy}
           multiline
           maxLength={32000}
-          placeholder={triggers || inline ? undefined : placeholder}
-          accessibilityHint={triggers || inline ? placeholder : undefined}
+          placeholder={customPlaceholder ? undefined : placeholder}
           placeholderTextColor={c.faint}
           style={[
             styles.body,
@@ -138,7 +128,7 @@ export function ComposerInput({
         </TextInput>
         {compact ? (
           <CompactPreview inline={inline} text={text} label={label} placeholder={placeholder} onExpand={expand} />
-        ) : (triggers || inline) && !text ? (
+        ) : customPlaceholder && !text ? (
           <ComposerPlaceholder inline={inline} placeholder={placeholder} />
         ) : null}
       </View>

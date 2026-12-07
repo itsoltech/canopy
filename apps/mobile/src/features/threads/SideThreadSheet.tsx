@@ -126,7 +126,8 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
       </SheetDragArea>
       <ComposerBox
         drafts={message.persistent && <DraftActions draft={message.persistent} disabled={busy || closed} />}
-        label="Task for the side thread"
+        label="Describe a task"
+        placeholder="Describe a task"
         text={message.value.text}
         onChange={message.setText}
         badges={message.badges}

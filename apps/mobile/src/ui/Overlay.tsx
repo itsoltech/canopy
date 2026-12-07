@@ -29,6 +29,8 @@ import {
 /** Window width from which overlays open as centered cards. */
 export const WIDE_OVERLAY = 600;
 
+const ignoreOverlays = () => () => {};
+
 /** Keeps the overlay's place among its siblings current; see `mayPresent`. */
 function useOverlayEntry(id: string, phase: "waiting" | "shown" | "closing" | undefined, host: boolean) {
   const parent = useContext(OverlayParent);
@@ -69,6 +71,7 @@ export function Overlay({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [closing, setClosing] = useState(false);
+  const [attached, setAttached] = useState(false);
   const close = useCallback(() => setClosing(true), []);
   const dismissPanel = useRef<(() => boolean) | null>(null);
 
@@ -90,18 +93,20 @@ export function Overlay({
   }, [close]);
 
   const presented = useKeyboardPresentation(visible);
-  const allowed = useSyncExternalStore(subscribeOverlays, () => mayPresent(id));
-  const nested = useSyncExternalStore(subscribeOverlays, () => overlayNested(id));
+  const allowed = useSyncExternalStore(visible && !closing ? subscribeOverlays : ignoreOverlays, () => mayPresent(id));
+  const nested = useSyncExternalStore(attached ? subscribeOverlays : ignoreOverlays, () => overlayNested(id));
   const Layer = useContext(OverlayLayer);
   const supportedOrientations = useContext(OverlayOrientations);
 
-  const { progress, velocity, mounted, native, attached, didDismiss, didLayout } = useOverlayTransition(
+  const { progress, velocity, mounted, native, didDismiss, didLayout } = useOverlayTransition(
     presented && !closing && allowed,
     () => {
       if (closing) onClose();
       onDismiss?.();
     },
     nested,
+    attached,
+    setAttached,
   );
 
   const [content, setContent] = useState({ children });
@@ -110,7 +115,9 @@ export function Overlay({
 
   if (!visible && closing) setClosing(false);
 
-  if (visible && content.children !== children) setContent({ children });
+  if (visible && !closing && content.children !== children) setContent({ children });
+
+  if (!native && !attached) return null;
 
   return (
     <Modal

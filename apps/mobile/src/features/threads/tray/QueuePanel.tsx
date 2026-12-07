@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { PermissionMode, ui } from "@canopy/contracts";
@@ -30,7 +30,7 @@ export function overrides(turn: ui.Turn): string[] {
  * with Steer (into the running turn now), Delete and "…" (edit, move, the composer's default while a turn runs).
  * Rows rise in, leave and glide to a new place (`layout`).
  */
-export function QueuePanel({
+export function useQueuePanel({
   queue,
   disabled,
   delivery,
@@ -51,20 +51,28 @@ export function QueuePanel({
   const label = `${rows.length} queued`;
   const selected = rows.find((t) => t.id === menu);
 
-  if (!rows.length) return null;
+  const hasRows = rows.length > 0;
 
-  return (
-    <TrayPanel>
-      <TrayHeader label={label} opens="sheet" onPress={() => setOpen(true)}>
-        <TrayIcon name="queue-list" />
-        <Text
-          numberOfLines={1}
-          style={[styles.meta, { flex: 1, minWidth: 0, color: c.soft, fontVariant: ["tabular-nums"] }]}
-        >
-          {label}
-        </Text>
-      </TrayHeader>
-      <TraySheet visible={open} onClose={() => setOpen(false)} title="Queued messages">
+  useEffect(() => {
+    if (!hasRows) setOpen(false);
+  }, [hasRows]);
+
+  return {
+    panel: hasRows && (
+      <TrayPanel>
+        <TrayHeader label={label} opens="sheet" onPress={() => setOpen(true)}>
+          <TrayIcon name="queue-list" />
+          <Text
+            numberOfLines={1}
+            style={[styles.meta, { flex: 1, minWidth: 0, color: c.soft, fontVariant: ["tabular-nums"] }]}
+          >
+            {label}
+          </Text>
+        </TrayHeader>
+      </TrayPanel>
+    ),
+    sheet: (
+      <TraySheet visible={open && hasRows} onClose={() => setOpen(false)} title="Queued messages">
         <View style={{ paddingBottom: 4 }}>
           {rows.map((turn) => (
             <Animated.View key={turn.id} entering={rise.entering} exiting={rise.exiting} layout={layout}>
@@ -95,8 +103,8 @@ export function QueuePanel({
           onDelivery={onDelivery}
         />
       </TraySheet>
-    </TrayPanel>
-  );
+    ),
+  };
 }
 
 function QueueRow({

@@ -1,5 +1,15 @@
 # Canopy na iOS i Android
 
+Status (2026-12-07, kod źródłowy). **New thread**, przygotowanie i otwarty wątek
+korzystają ze wspólnej obudowy kompozytora. **New thread** i otwarty wątek używają
+tych samych kapsuł modelu i uprawnień oraz skrótów wstawiania podczas pisania.
+Zasobnik otwartego wątku jest domkniętą kartą o szerokości obudowy kompozytora.
+Przy zmianie między **Stop**, **Steer** i **Queue** pasek narzędzi zachowuje
+miejsce na akcję, a sugestie otwierają się przy górnej krawędzi doku.
+Podczas pisania zasobnik i chip zadań w tle zwijają się, zostawiając miejsce na rozmowę.
+Projekt nowego wątku wybiera się w nagłówku, a **Workspace and branch** łączy
+wybór workera, worktree i gałęzi. Dostępność wydań opisuje sekcja o kanałach.
+
 Status gałęzi rozwojowej (2026-12-07). Web i Desktop przeniosły Projects, Connectors,
 GitHub i MCP server z Settings do osobnych widoków szyny. Mobile zachowuje
 Settings → Projects, Settings → Connectors i Settings → GitHub; opisy w tym dokumencie
@@ -480,7 +490,7 @@ Zarchiwizowany wątek pokazuje informację o archiwizacji i akcję odarchiwizowa
 Worktrees opisuje odrzucanie lokalnych plików przez reguły Archived/Deleted threads.
 „What's new” sortuje notatki
 metodami dostępnymi w Hermesie bez `Array.prototype.toSorted`.
-Zasobnik nad kompozytorem przylega do jego ramki bez pustego pasa pod ostatnim nagłówkiem.
+Zasobnik ma tę samą szerokość co kompozytor i własną dolną krawędź.
 Sidebar ma zwijane grupy projektów i worktree, zwarte wiersze oraz jeden wybór „Group by”.
 Wyszukiwanie ustawień współdzieli z web/desktop dopasowanie słów niezależne od
 kolejności i interpunkcji oraz słowa kluczowe sprzątania w Threads i Worktrees.
@@ -615,8 +625,9 @@ z każdego buildu dla danej platformy i konfiguracji.
 
 ## Przygotowanie nowego wątku
 
-Wysłanie promptu otwiera natychmiast `/thread-starting/<clientRequestId>`: widok
-z oryginalną wiadomością, wzmiankami, załącznikami, cytatami i checklistą. Dopiero
+Po wysłaniu aplikacja zwija kompozytor i zamyka klawiaturę, a potem otwiera
+`/thread-starting/<clientRequestId>` z oryginalną wiadomością, wzmiankami,
+załącznikami, cytatami i checklistą. Dopiero
 po przygotowaniu aplikacja przechodzi do właściwego wątku. Kroki i ich statusy
 pochodzą bezpośrednio z `CreateThreadWithProgress` przez natywny Connect i przypięty TLS,
 bez BFF. Starszy gateway może przejść na unary `CreateThread` wyłącznie po
@@ -672,32 +683,76 @@ potwierdzi start bez identyfikatora, klient udostępnia `Open threads`.
 
 ## Szkice i kompozytor
 
-Ekran nowego wątku od otwarcia rezerwuje pod kompozytorem jeden wiersz na worktree
-i gałąź. Kompozytor zachowuje położenie podczas odczytu Git i po nim, także gdy
-opcje są niedostępne. Długie nazwy skracają się w obrębie wiersza.
-Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
-workera i katalogu. Otwarcie kompozytora lub pickera sprawdza bieżący stan w tle.
-Przed pierwszym odczytem aplikacja może pokazać HEAD znany z wątku w tym checkoutcie.
-Gdy worker jest offline, zapisane opcje checkoutu i gałęzi są widoczne tylko do odczytu.
-Zapis ustawień worktree na telefonie usuwa ich poprzedni odczyt z pamięci.
-Przy pierwszym odczycie w znanym repo Git w miejscu pickera widać szkielet
-kontrolki, a wysłanie czeka na opcje checkoutu. Jeśli wybrane worktree zniknie
-z listy, wybierz inny workspace przed wysłaniem.
+Nowy wątek, ekran przygotowania i otwarty wątek mają wspólną obudowę
+kompozytora. Przygotowanie pokazuje tę samą zwartą wersję co otwarty wątek
+z pustym polem **Message**. Rozwinięty kompozytor otwartego wątku pokazuje w
+dolnym wierszu workera, ewentualną gałąź worktree oraz uprawnienia. Dotknięcie
+nazwy workera otwiera szczegóły wątku. Gdy obowiązuje profil Sandbox, jego
+nazwa ma osobną kapsułę tylko do odczytu. Nazwy wyświetlają się w jednym
+wierszu, a czytnik ekranu odczytuje pełne wartości.
 
-Dotknij nazwy gałęzi obok wybranego workspace'u, aby wyszukać gałąź lokalną lub
-zdalną. Dla checkoutu projektu i istniejącego worktree wybór przełącza gałąź
-w wybranym katalogu. Przy lokalnych zmianach aplikacja prosi o zgodę na ich
-odłożenie i przywrócenie na docelowej gałęzi. Wysyłanie czeka na zakończenie
-przełączania. Dla nowego worktree picker wybiera gałąź bazową.
+W otwartym wątku pasek skrótów pojawia się po ustawieniu fokusu w polu, gdy
+kompozytor jest rozwinięty i można pisać. Sugestie kotwiczą się przy doku i
+przykrywają miejsce paska podczas wyszukiwania. Jego wysokość pozostaje stała
+tylko wtedy, gdy jest przykryty. Otwarcie **How to send**, wysłanie wiadomości
+i rozpoczęcie polecenia powłoki zwijają pasek. Pasek zwija się również po utracie
+fokusu i przy niskiej przestrzeni
+nad klawiaturą. Polecenie powłoki ma skrót wyłącznie w pustym szkicu bez profilu
+Sandbox. Bot zachowuje własne pole, a formularz wątku bocznego udostępnia
+wyszukiwanie odnośników przez menu załączników.
+
+Kompozytor **New thread** jest zakotwiczony u dołu okna. Pole **Describe a task**
+ma pod sobą jednorzędowy pasek załączników, modelu, dostępnego wysiłku,
+**Agent options** i wysyłki. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
+pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi oraz przycisk
+uprawnień. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
+pojawia się ikona worktree. Długie nazwy gałęzi skracają się od środka, a etykieta
+dostępności zachowuje pełną wartość. W spoczynku nad polem widać aktywną rolę i doradcę.
+Pasek skrótów zajmuje to samo miejsce nad dokiem przed pisaniem i podczas pisania.
+Wiersz środowiska zwija się przy pisaniu. Sugestie przykrywają skróty na czas wyboru. Skrót polecenia powłoki
+jest dostępny przy pustym szkicu bez załączników, wzmianek i cytatów.
+
+Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
+workera i katalogu. Otwarcie kompozytora lub arkusza **Workspace and branch**
+sprawdza go w tle. Przy pierwszym odczycie w znanym repozytorium pole gałęzi
+pokazuje szkielet, a wysyłka czeka na wynik. Wcześniej aplikacja może znać HEAD
+z istniejącego wątku w tym katalogu. Zapis ustawień worktree na telefonie usuwa
+poprzedni odczyt z pamięci. Przy niedostępnym workerze odczytane wcześniej opcje
+Git pozostają widoczne bez możliwości zmiany. Projekt i worker nadal mają własne
+selektory. Jeśli wybrane worktree zniknie z listy, przed wysłaniem wybierz inny
+workspace.
+
+**Workspace and branch** pozwala przejść do wyboru projektu i workera. W
+obsługiwanym repozytorium pokazuje **Current checkout**, **New worktree** i, gdy są
+dostępne zapisane pozycje, **Worktrees**. Zakładka **Worktrees** pokazuje listę,
+a wybór katalogu wymaga dotknięcia wiersza. Dla nowego worktree wybór lokalnej
+lub zdalnej gałęzi bazowej zamyka arkusz. Dla bieżącego checkoutu i istniejącego
+worktree **Switch branch** otwiera osobny selektor. Powrót z listy prowadzi do
+**Workspace and branch**. Wybór gałęzi zamyka listę przed zmianą checkoutu.
+Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywrócenie
+na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
 [Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
+
+**Agent options** pokazuje wybrany model i dostępne opcje roli, szybkości i
+doradcy. Osobne selektory wracają do arkusza po zamknięciu. Przy aktywnym doradcy
+arkusz pozwala zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
+innego modelu lub wysiłku, selektor roli kieruje do odpowiedniego wyboru.
+Przy braku opcji dodatkowych przycisk **Agent options** znika.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
 tur zachowuje ich uprawnienia.
 
-Kompozytory wątku, nowego wątku i wątku bocznego pokazują zwarty wybór `Speed`
-obok modelu i wysiłku tylko wtedy, gdy katalog bieżącego modelu i instancji
-udostępnia przyspieszone tryby. Arkusz używa nazw z katalogu workera, bez opisów opcji;
+Kompozytory wątku i wątku bocznego pokazują zwarty wybór **Speed** przy modelu
+i wysiłku, gdy katalog modelu i instancji udostępnia przyspieszone tryby. W otwartym
+wątku **Speed** jest przyciskiem z ikoną i nazwą aktualnej szybkości dla czytnika
+ekranu. Pasek narzędzi rezerwuje szerokość dla największego wariantu przycisku
+wysyłki. Na wąskim ekranie kontrolki mogą zajmować więcej niż jeden wiersz, lecz
+liczba wierszy nie zmienia się przy wpisaniu lub wysłaniu wiadomości. Wiersz środowiska
+pozostaje zwinięty w trakcie potwierdzania wysyłki i podczas przejścia z arkusza
+**How to send** do wysyłki. W nowym wątku wybór szybkości znajduje się w
+**Agent options**, a ikona na pigułce modelu wskazuje
+bieżący tryb przyspieszony. Arkusz używa nazw z katalogu workera, bez opisów opcji;
 nie dopisuje trybów dla innych kont ani modeli. `Default` dziedziczy ustawienie
 wątku lub dostawcy, a `Standard` jawnie wybiera zwykłą szybkość (`default`).
 Zmiana modelu usuwa nieobsługiwany przyspieszony wybór; zmiana instancji nowego
@@ -2202,8 +2257,7 @@ uwzględniają go także przy otwartej klawiaturze. Na iOS listy wiadomości uż
 z dwóch wartości: wysokość widocznej klawiatury lub dolny inset safe area. Wysokość pola
 wchodzi osobno do układu rozmowy. Na Androidzie `ChatKeyboard` przekazuje ją do
 natywnego `KeyboardGestureArea`.
-Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze New thread,
-Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI.
+Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI, natomiast New thread dzieli z rozmowami `FloatingComposer` i `ChatKeyboard`.
 Pełne arkusze i pickery mają własny provider w natywnym oknie. Settings → Appearance
 przechowuje schemat kolorów (System, Light, Dark), osobne palety Light i Dark oraz
 szerokość wątku w pliku `device-appearance.json` w katalogu dokumentów aplikacji.
@@ -2250,7 +2304,7 @@ baner połączenia pozostają nad przewijanymi wierszami. Zmiana modułu zachowu
 przełącznika, a powrót na początek listy odsłania nazwę. Lista Threads kończy się
 nad stopką. W Bots dolny padding pozwala odsłonić ostatni wiersz nad nakładaną stopką.
 Ikony paska stanu zmieniają jasność wraz z motywem: oprócz `<StatusBar>` (aktywnego również w trakcie ekranu ładowania) wszystkie stosy nawigacji przekazują jawny `statusBarStyle`, a na iOS zapisany wybór schematu kolorów (System, Light, Dark) synchronizuje natywny styl okna przez `Appearance.setColorScheme`.
-`ScreenScroll` stosuje padding treści w New thread, Pair, Settings i arkuszach szczegółów.
+`ScreenScroll` stosuje padding treści w Pair, Settings i arkuszach szczegółów.
 Timeline wątku i bota ma odwrócone końce: górny inset jest na najstarszym końcu,
 a dolny rezerwuje rzeczywistą wysokość kompozytora wątku lub bota
 i oddzielny inset safe area. Tło kompozytora sięga pod
@@ -2367,8 +2421,7 @@ Scrim pokrywa pełne okno niezależnie od insetów klawiatury; dolny sheet nie s
 od krawędzi ekranu, więc nie odsłania bocznych ani dolnych szwów. Menu załączników
 nadal sprawdza typ schowka bez odczytu obrazu;
 „Paste image” czyta obraz dopiero po wybraniu tej akcji. Szkic i wybory pozostają zachowane.
-Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread i formularz
-tworzenia wątku bocznego pozostają rozwinięte: przewijają formularz, nie historię rozmowy.
+Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread używa dolnego `FloatingComposer`, który zawsze trzyma rozwinięte pole z jednorzędowym paskiem narzędzi i zwija dolny wiersz środowiska na czas pisania; formularz tworzenia wątku bocznego przewija arkusz.
 
 `Overlay` i pełny `SheetSurface` korzystają z tego samego przezroczystego okna Modal oraz
 `useOverlayTransition`: powierzchnia wjeżdża spod dolnej krawędzi i wyjeżdża samą translacją,
@@ -2572,15 +2625,16 @@ dostarczenia. Po wejściu do tury dymek stoi poza zwijaną aktywnością. Przy
 wznowieniu strumienia sekwencyjnego gateway uzupełnia nadawcę także we wcześniej
 zapisanym oknie historii telefonu.
 
-**Zasobnik nad kompozytorem** (`features/threads/tray`, web: `ComposerTop`) to jeden stos paneli
-na powierzchni kompozytora: zaokrąglone tylko górne rogi, wcięcie 16 dp (promień rogu pola),
-więc boki dochodzą do prostej górnej krawędzi pola, a jego obramowanie zamyka stos. Kolejność jak
-w web: cel, lista zadań, subagenci, kolejka, a najbliżej pola to, co czeka na odpowiedź. Ujemny dolny margines
-zasobnika kompensuje 8 dp górnego paddingu kompozytora; nie dodajemy dolnego paddingu,
-więc ostatni nagłówek dochodzi bezpośrednio do ramki pola. Każdy panel ma
-nagłówek `TrayHeader` (40 dp, cel dotyku 48 dp, tekst 14, ikona 16, chevron 12, padding poziomy 10 dp) i linię nad sobą;
-obramowanie stosu przykrywa pierwszą. Bez paneli zasobnika nie ma; nie ma go też przy historii
-importu (bez pola). W układzie zostają tylko nagłówki; dotknięcie listy zadań
+**Zasobnik nad kompozytorem** (`features/threads/tray`, web: `ComposerTop`) jest
+kartą o szerokości obudowy kompozytora. Ma promień 16 dp, obramowanie 1 dp z każdej
+strony i pojedyncze separatory między widocznymi wierszami. Od następnego elementu
+dzieli go 8 dp na wspólnym tle. Pod zasobnikiem pojawia się pasek skrótów podczas
+pisania, zakładka **Drafts** gdy są dostępne szkice albo obudowa kompozytora.
+Kolejność paneli odpowiada web: cel, lista zadań, subagenci, kolejka, ostrzeżenia
+o użyciu i prośby o odpowiedź. Nagłówki mają co najmniej 48 dp wysokości, ikonę
+16 dp, chevron 12 dp i podstawowy poziomy odstęp 12 dp. Zasobnik pojawia się, gdy
+ma co najmniej jeden panel. Historia importu, wątki zarchiwizowane i wątki
+z usuniętym worktree pomijają zasobnik. W karcie widać nagłówki. Dotknięcie listy zadań
 ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks)), subagentów lub kolejki otwiera
 osobny arkusz `TraySheet` oparty o wspólne `Overlay`: pełna szerokość telefonu, karta od 600 dp,
 stały nagłówek z zamknięciem i przewijana lista. Wspólny korpus `OverlaySurface` może się
@@ -2595,11 +2649,19 @@ komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” kor
 z nagłówka pracy tury, który po starcie pokazuje czas pracy agenta.
 Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki, komputer offline)
 i chip zadań w tle.
-Wiersze statusu i zasobnik leżą na tle kompozytora z własnym wygaszeniem 16–32 dp, poza pomiarem
-pola dla gestów klawiatury. Pomiar całego stosu obejmuje je w każdym stanie: ostatnią
-wiadomość można przewinąć ponad nakładkę. Przy końcu przesuwa się razem z nimi,
-a podczas czytania historii nic się nie przesuwa.
-Zasobnik wchodzi i wychodzi przez `rise`, wiersze kolejki dodatkowo przez `layout`.
+Podczas pisania, ruchu klawiatury i wysyłania zasobnik oraz chip zadań w tle
+zwijają się, oddając miejsce rozmowie. Po zamknięciu klawiatury i zakończeniu
+wysyłki wracają nad dok. W arkuszu **How to send** pozostają ukryte. Komunikaty
+o błędach, prośby o sekrety i informacja o niedostępnym komputerze pozostają
+widoczne.
+Wiersze statusu, zasobnik i kompozytor leżą na wspólnym tle z jednym wygaszeniem
+16–32 dp u góry. Status i zasobnik pozostają poza pomiarem pola dla gestów klawiatury.
+Pomiar całego stosu obejmuje je w każdym stanie. Ostatnią wiadomość można przewinąć
+ponad nakładkę, a przycisk **Show latest messages** znajduje się nad całym stosem.
+Podczas śledzenia końca rozmowa dostosowuje pozycję do wysokości stosu. Podczas
+czytania historii zachowuje pozycję.
+Wysokość zasobnika i rezerwa osi czasu podążają za tą samą animacją. Wiersze
+zasobnika i kolejki używają `rise` i `layout` przy zmianach listy.
 
 Panel subagentów (`SubagentsPanel`, web: `SubagentsPanel`) pokazuje tylko pracujących
 i czekających na odpowiedź (`subagentsOf` z `@canopy/domain/subagents`). Nagłówek liczy tylko
@@ -2690,8 +2752,7 @@ domyślnie wyłączone. W ustawieniach projektu, na karcie **Threads** w sekcji
 **Thread defaults**, można odziedziczyć tę wartość lub wybrać **On** albo **Off**. Po wyłączeniu ról aplikacja nie pobiera
 ich katalogu. Jeśli w szkicu została rola wątku lub wzmianka o roli, kompozytor
 zachowuje treść i wskazuje, co usunąć przed wysłaniem. Przełącznik nie wpływa
-na zwykłe delegowanie zadań przez agenta. Na wąskim ekranie podpowiedź skrótów
-w kompozytorze zajmuje do dwóch wierszy. Gdy model nie obsługuje poziomu
+na zwykłe delegowanie zadań przez agenta. Pasek skrótów mobilnego kompozytora przewija się poziomo na wąskim ekranie. Gdy model nie obsługuje poziomu
 reasoningu z definicji roli, selektor kieruje do wyboru obsługiwanego poziomu
 lub innego modelu.
 
@@ -2749,8 +2810,8 @@ a następnie zatwierdza **Continue**.
 Telefon przekazuje identyfikator nieudanej tury, a wpisana w kompozytorze wiadomość
 pozostaje w szkicu. [Zmiana dostawcy w wątku](thread-provider-switching.md)
 
-New thread to jeden ekran jak w web: kompozytor z modelem, effort i plikami, pod nim projekt,
-worker (offline z notą, która blokuje wysyłkę) i uprawnienia. Wartości startowe biorą domyślne
+**New thread** dzieli geometrię z otwartym wątkiem. [Układ kompozytora i wybór
+środowiska](#szkice-i-kompozytor). Ustawienia startowe dziedziczą wartości
 projektu nad Settings → Threads (`domain/new-thread-choices`). Przy otwieraniu bez wskazania
 projektu domyślny workspace z ustawień ma pierwszeństwo przed projektem wybranym ostatnio
 w pickerze lub przy wysłaniu nowego wątku na tym urządzeniu. Po ustaleniu położenia

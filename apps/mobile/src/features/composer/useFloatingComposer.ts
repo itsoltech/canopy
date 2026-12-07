@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { useComposerWriting } from "./useComposerWriting";
 import { useComposerScroll } from "./useComposerScroll";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 import type { useFollowingList } from "../../ui/useFollowingList";
@@ -51,12 +52,16 @@ export function useFloatingComposer<Item>(
   initialHeight = 0,
   /** When supplied, focus and draft contents replace scroll gestures as the source of the fold. */
   openForDraft?: boolean,
+  sending = false,
 ) {
   const reduced = useReducedMotion();
   const [scrollCompact, setScrollCompact] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [sendMenu, setSendMenu] = useState(false);
+  const holding = sending || sendMenu;
   const focusDriven = openForDraft !== undefined;
-  const compact = focusDriven ? !focused && !openForDraft : scrollCompact;
+  const compact = focusDriven ? !focused && !openForDraft && !sendMenu : scrollCompact;
+  const writingIntent = focused || holding || (focusDriven && compact);
   const [height, setHeight] = useState(initialHeight);
   // 1 open … 0 compact; every part of the composer follows it (ComposerMotionContext).
   const progress = useSharedValue(compact ? 0 : 1);
@@ -65,11 +70,11 @@ export function useFloatingComposer<Item>(
   const folded = useSharedValue(compact);
   const opening = useSharedValue(false);
   const guarded = useSharedValue(protectedDraft);
-  const writing = useSharedValue(0);
+  const writing = useSharedValue(writingIntent ? 1 : 0);
   const room = useSharedValue(0);
   // The controls folding away for writing, or coming back.
   const shifting = useSharedValue(false);
-  const measured = useRef(0);
+  const measured = useRef(initialHeight);
   const accessoryMeasured = useRef(0);
   const [accessory, setAccessory] = useState(0);
   const motionState = useMemo(() => ({ progress, moving, instant }), [progress, moving, instant]);
@@ -120,26 +125,21 @@ export function useFloatingComposer<Item>(
     if (focusDriven) fold(compact);
   }, [instant, reduced, focusDriven, compact, fold]);
 
-  // Writing: the controls fold away and the field grows into their room (`fast`, the same both ways).
   const onFocus = useCallback(
     (next: boolean) => {
       reset();
       setFocused(next);
-      shifting.set(true);
-      writing.set(
-        withTiming(next ? 1 : 0, { duration: reduced ? 0 : motion.fast, easing: smoothOut }, (finished) => {
-          if (!finished) return;
-          shifting.set(false);
-          scheduleOnRN(settle);
-        }),
-      );
     },
-    [writing, shifting, reduced, settle, reset],
+    [reset],
   );
 
+  // Keep the environment folded while the send or its menu dismisses the keyboard. An empty
+  // compact dock retains that state until it opens again, so the environment cannot briefly reappear.
+  useComposerWriting(writingIntent, writing, shifting, settle);
+
   const composerMotion = useMemo(
-    () => ({ progress, writing, room, focused, onFocus }),
-    [progress, writing, room, focused, onFocus],
+    () => ({ progress, writing, room, focused, onFocus, holding, compact, onSendMenu: setSendMenu }),
+    [progress, writing, room, focused, onFocus, holding, compact],
   );
 
   useEffect(() => {

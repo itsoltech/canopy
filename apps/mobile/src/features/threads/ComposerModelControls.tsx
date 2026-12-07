@@ -8,9 +8,11 @@ import type { useComposerSettings } from "./useComposerSettings";
 export function ComposerControls({
   state,
   thread,
+  compactSpeed = false,
 }: {
   state: ReturnType<typeof useComposerSettings>;
   thread: ui.Thread | undefined;
+  compactSpeed?: boolean;
 }) {
   const { picker, setPicker, current, effort, serviceTier } = state;
   const section = state.section;
@@ -20,14 +22,22 @@ export function ComposerControls({
     state.queueOnly ||
     state.sections.some((other) => other.provider === section?.provider && other.key !== section.key);
 
+  const speed =
+    current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed)
+      ? {
+          value: effectiveSpeed(current, serviceTier, state.inheritedServiceTier),
+          label: speedLabel(current, serviceTier, state.inheritedServiceTier),
+        }
+      : undefined;
+
   return (
     <ComposerModelBar
       model={{
-        name: current?.name || "Choose model",
+        name: current?.name,
         profile: showProfile && current ? section?.profileName : undefined,
         provider: thread && (section?.provider ?? thread.provider),
         agentId: section?.agentId,
-        accessibilityLabel: current && section ? `${current.name}, ${section.title}` : undefined,
+        accessibilityName: current && section ? `${current.name}, ${section.title}` : undefined,
         loading: !thread || (!state.unavailable && !current && !state.sections.some((s) => s.choices.length)),
       }}
       effort={
@@ -44,14 +54,8 @@ export function ComposerControls({
           : undefined
       }
       loadingEffort={!current && !state.unavailable}
-      speed={
-        current?.serviceTiers.length || (section?.provider !== Provider.ACP && state.hasConfiguredSpeed)
-          ? {
-              value: effectiveSpeed(current, serviceTier, state.inheritedServiceTier),
-              label: speedLabel(current, serviceTier, state.inheritedServiceTier),
-            }
-          : undefined
-      }
+      speed={speed}
+      compactSpeed={compactSpeed}
       onPick={setPicker}
     />
   );

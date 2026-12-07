@@ -26,9 +26,9 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 
 export const effortDisplayName = (id: string): string => (id === "xhigh" ? "Extra high" : capitalize(id));
 
-/** Compact picker names omit the GPT or Claude prefix, e.g. "GPT-6.2-Astra" → "6.2 Astra". */
+/** Compact picker names omit provider prefixes such as "GPT-" and "Claude ". */
 export function compactModelName(name: string): string {
-  const gpt = /^gpt-(\d.*)$/i.exec(name);
+  const gpt = /^gpt[- ](\d.*)$/i.exec(name);
 
   if (gpt) return gpt[1]!.replaceAll("-", " ");
   const claude = /^claude (\S.*)$/i.exec(name);
