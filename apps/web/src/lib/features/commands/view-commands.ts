@@ -6,7 +6,7 @@ import { viewIds, views } from "#lib/features/navigation/views.ts";
 import type { Command } from "./registry.ts";
 
 /**
- * Mod+1…6 go to the rail's views, to the page the user left there. A turned-off module leads to the setting that
+ * Mod+1…7 go to the rail's views, to the page the user left there. A turned-off module leads to the setting that
  * turns it on, like its muted rail item.
  */
 export function viewCommands(settings: SettingsState): Command[] {

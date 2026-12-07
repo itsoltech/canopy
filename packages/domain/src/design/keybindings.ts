@@ -37,6 +37,7 @@ export const bindingCatalogue: readonly BindingDefinition[] = [
       ["issues", "Issues"],
       ["pull-requests", "Pull requests"],
       ["projects", "Projects"],
+      ["skills", "Skills"],
     ] as const
   ).map(([id, label], i) =>
     define(`view:${id}`, `Go to ${label}`, "Navigation", "views", "Outside modal dialogs and open menus", [

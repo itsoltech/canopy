@@ -1,7 +1,8 @@
 # Mapa ustawień Canopy
 
-Status (2026-12-06, kod źródłowy). Przewodnik ustawień w czacie rozpoznaje osobne
-widoki Projects i Connectors w webie i Desktopie. [Odpowiedzi czatu](#odpowiedzi-czatu-o-ustawieniach)
+Status gałęzi rozwojowej (2026-12-07). Przewodnik ustawień w czacie rozpoznaje osobne
+widoki Projects, Connectors i Skills (dawniej Agent environment) w webie i Desktopie.
+[Odpowiedzi czatu](#odpowiedzi-czatu-o-ustawieniach)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
 korzystają z układu wybranego w **Appearance → Typography** lub **Diffs → Diff viewer**.
@@ -67,13 +68,13 @@ Web i Desktop:
 | --- | --- |
 | Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings, Plugins |
 | Workspace | Threads, Worktrees, Diffs, Scheduled tasks, Import |
-| Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
+| Agents | Providers, Agent tools, Memory, Text generation |
 | Connections | Proxies, Network access, Devices, Linked computers |
 | System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
 | Plugin settings | Osobne sekcje aktywnych pluginów, nazwane według paczek |
 
-Projects i Connectors (ze stronami GitHub i MCP server) są w webie i Desktopie
-widokami szyny nawigacji, poza Settings.
+Projects, Connectors (ze stronami GitHub i MCP server) i Skills (dawniej Agent
+environment) są w webie i Desktopie widokami szyny nawigacji, poza Settings.
 
 iOS i Android:
 
@@ -145,9 +146,10 @@ narzędzie zwraca brak potwierdzenia. Dla sekcji zależnej od modułu lub funkcj
 gatewaya wynik jest warunkowy. Czat przekazuje warunki razem ze ścieżką.
 
 Dla zgodnej, opublikowanej wersji webu lub Desktopu zapytanie o **Projects**,
-**Connectors**, **GitHub** lub **MCP server** zwraca `moved_destination`.
-Wynik podaje ścieżkę i adres poza Settings, zakres widoku i warunki jego
-widoczności. Na iOS i Androidzie Projects, Connectors i GitHub pozostają w Settings.
+**Connectors**, **GitHub**, **MCP server**, **Skills** lub **Agent environment**
+zwraca `moved_destination`. Wynik podaje ścieżkę i adres poza Settings, zakres
+widoku i warunki jego widoczności. Na iOS i Androidzie Projects, Connectors,
+GitHub i Agent environment pozostają w Settings.
 
 Dopasowanie słowa kluczowego służy wyłącznie jako sugestia wyszukiwania.
 `search_suggestions` podaje sekcje Settings. `destination_suggestions` w webie
@@ -238,8 +240,9 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 
 Poniższe zasoby administracyjne nie są preferencjami urządzenia. Reset nie usuwa
 projektów, poświadczeń, zaproszeń ani zasobów. Domyślne „brak” oznacza brak konfiguracji.
-W webie i Desktopie strony Projects, Connectors i GitHub z tej tabeli są
-w widokach **Projects** i **Connectors** poza Settings; na iOS i Androidzie są w Settings.
+W webie i Desktopie strony Projects, Connectors, GitHub i Agent environment z tej
+tabeli są w widokach **Projects**, **Connectors** i **Skills** poza Settings; na
+iOS i Androidzie są w Settings.
 
 | Strona / sekcja | Istniejące pola | Zakres i domyślne | Co zmieniają |
 | --- | --- | --- | --- |

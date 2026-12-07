@@ -1,7 +1,7 @@
 import type { IconName } from "./icon-names.ts";
 import { rendererDestinationByName, rendererDestinations } from "./renderer-destinations.ts";
 
-const { projects, connectors, github, mcpServer } = rendererDestinationByName;
+const { projects, connectors, github, mcpServer, skills } = rendererDestinationByName;
 
 export const settingsGroups = [
   "Preferences",
@@ -132,11 +132,11 @@ export const settingsSections: readonly SettingsSection[] = [
       "provider instance codex claude antigravity grok cliproxyapi endpoint key login models favorites environment status and access configuration worker overrides limits usage popover sidebar bar indicator hide filter",
   },
   {
-    href: "/settings/agent-environment",
-    label: "Agent environment",
+    href: skills.legacyHref,
+    label: skills.legacyLabel,
     icon: "folder-open",
     group: "Agents",
-    keywords: "instructions claude.md agents.md fragments skills plugins tags machines sync drift computers",
+    keywords: skills.keywords,
   },
   {
     href: "/settings/agent-tools",
@@ -240,6 +240,7 @@ export const settingsSections: readonly SettingsSection[] = [
 /** Gateway methods used to show these sections in web and desktop navigation. */
 export const settingsSectionMethods = {
   "/settings/providers": ["ListProviderInstances", "SaveProviderInstance"],
+  [skills.legacyHref]: [...skills.methods],
   [connectors.legacyHref]: [...connectors.methods],
   [mcpServer.legacyHref]: [...mcpServer.methods],
   [github.legacyHref]: [...github.methods],

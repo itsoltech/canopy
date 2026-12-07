@@ -2,7 +2,7 @@ import type { ReadonlyURL } from "$app/state";
 import { viewOf, views, type ViewId } from "./views.ts";
 
 /** Query parameters that act once (open a dialog, a wizard or a bot's allowed actions, finish a connection) and must not reopen on a later visit. */
-const oneTimeParams = ["add", "connection", "create", "rule"];
+const oneTimeParams = ["add", "connection", "create", "reviewSkill", "rule"];
 
 /**
  * The last page of each view in this tab, so a rail item returns where the user left that view. Routes without a

@@ -1,9 +1,10 @@
 # Canopy na iOS i Android
 
 Status gałęzi rozwojowej (2026-12-07). Web i Desktop przeniosły Projects, Connectors,
-GitHub i MCP server z Settings do osobnych widoków szyny. Mobile zachowuje
-Settings → Projects, Settings → Connectors i Settings → GitHub; opisy w tym dokumencie
-dotyczą tych sekcji. [Trasy webu](ui-api.md)
+GitHub, MCP server i Agent environment (jako Skills) z Settings do osobnych widoków
+szyny. Mobile zachowuje Settings → Projects, Settings → Connectors, Settings → GitHub
+i Settings → Agent environment; opisy w tym dokumencie dotyczą tych sekcji.
+[Trasy webu](ui-api.md)
 
 Status (2026-12-06, kod źródłowy). Na iOS powrót na koniec wątku i prywatnego czatu z botem nie cofa pozycji przewijania ani nie ucina sprężystego odbicia przy stałym insecie kompozytora; `IOSChatScrollView` wysyła `contentOffset` wyłącznie przy pierwszym montażu, zmianie insetu podczas śledzenia końca albo zwężeniu insetu poza bieżącą pozycję.
 

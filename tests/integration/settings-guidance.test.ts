@@ -56,6 +56,7 @@ test("current web and desktop builds report moved destinations and their visibil
     ["Connectors", ["Connectors"], "/connectors", "Manage connector accounts"],
     ["GitHub", ["Connectors", "GitHub"], "/connectors/github", "Manage GitHub accounts"],
     ["MCP server", ["Connectors", "MCP server"], "/connectors/mcp-server", "Configure the selected gateway"],
+    ["Skills", ["Skills"], "/skills", "Manage shared skills"],
   ] as const;
 
   for (const client of ["web", "desktop"] as const) {
@@ -71,6 +72,17 @@ test("current web and desktop builds report moved destinations and their visibil
         scope: expect.stringContaining(scope),
       });
     }
+
+    expect(lookup(client, "Agent environment")).toMatchObject({
+      status: "moved_destination",
+      client,
+      path: ["Skills"],
+      href: "/skills",
+      navigation_context: "This destination is outside Settings.",
+      reference: { version, channel: "nightly" },
+      conditions: ["The connected gateway must support Skills."],
+      scope: expect.stringContaining("Manage shared skills"),
+    });
   }
 
   expect(lookup("desktop", "connectors → mcp SERVER")).toMatchObject({
@@ -79,18 +91,24 @@ test("current web and desktop builds report moved destinations and their visibil
   });
 });
 
-test("renderer Settings navigation omits the four moved sections", () => {
+test("renderer Settings navigation omits the five moved sections", () => {
   for (const client of ["web", "desktop"] as const) {
     const paths = rendererSettingsNavigation(client, ["threads", "bots"]).map(({ href }) => href);
 
-    for (const href of ["/settings/projects", "/settings/connectors", "/settings/github", "/settings/mcp-server"])
+    for (const href of [
+      "/settings/projects",
+      "/settings/connectors",
+      "/settings/github",
+      "/settings/mcp-server",
+      "/settings/agent-environment",
+    ])
       expect(paths).not.toContain(href);
   }
 });
 
-test("current mobile builds locate Projects, Connectors and GitHub in Settings", () => {
+test("current mobile builds locate Projects, Connectors, GitHub and Agent environment in Settings", () => {
   for (const client of ["ios", "android"] as const) {
-    for (const label of ["Projects", "Connectors", "GitHub"]) {
+    for (const label of ["Projects", "Connectors", "GitHub", "Agent environment"]) {
       const result = lookup(client, label);
       expect(result).toMatchObject({
         status: "conditional_section",
@@ -107,6 +125,10 @@ test("current mobile builds locate Projects, Connectors and GitHub in Settings",
     const keyword = lookup(client, "MCP server");
     expect(keyword).toMatchObject({ status: "unconfirmed", search_suggestions: ["Connectors"] });
     expect(keyword).not.toHaveProperty("destination_suggestions");
+
+    const skillsKeyword = lookup(client, "Skills");
+    expect(skillsKeyword).toMatchObject({ status: "unconfirmed", search_suggestions: ["Agent environment"] });
+    expect(skillsKeyword).not.toHaveProperty("destination_suggestions");
   }
 });
 
@@ -130,6 +152,16 @@ test("moved destinations require a known build and an exact destination name", (
   });
   expect(keyword).not.toHaveProperty("path");
   expect(keyword).not.toHaveProperty("href");
+
+  expect(lookup("web", "claude.md")).toMatchObject({
+    status: "unconfirmed",
+    search_suggestions: [],
+    destination_suggestions: ["Skills"],
+  });
+  expect(lookup("web", "Plugins")).toMatchObject({
+    status: "confirmed_section",
+    path: ["Settings", "Plugins"],
+  });
 });
 
 test("Network access purpose is available independently of verified navigation", () => {
