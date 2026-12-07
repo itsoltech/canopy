@@ -66,6 +66,7 @@ export function enqueue(
   prompt: string,
   seq: string,
   revision = 0,
+  replyBudget = 0,
 ) {
   return Effect.gen(function* () {
     const [member] = yield* sql<{
@@ -74,8 +75,8 @@ export function enqueue(
 
     if (!member) return yield* invalid("Choose a current group member.");
     const id = uuid();
-    yield* sql`INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,snapshot_revision)
-   VALUES(${id},${d.id},${r.id},${r.epoch},${member.id},${bot},${role},${prompt},${seq},${revision})`;
+    yield* sql`INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,snapshot_revision,reply_budget)
+   VALUES(${id},${d.id},${r.id},${r.epoch},${member.id},${bot},${role},${prompt},${seq},${revision},${replyBudget})`;
 
     return id;
   });
@@ -89,7 +90,7 @@ export function sourceSet(sql: RoomSql, d: DiscussionRow) {
       revision: number;
     }>`SELECT j.bot_id,j.entry_id,e.revision
    FROM bot_room_jobs j LEFT JOIN bot_room_entries e ON e.id=j.entry_id WHERE j.discussion_id=${d.id}
-     AND (j.role IN ('opinion','consult') OR (j.role='lead' AND NOT EXISTS
+     AND (j.role IN ('opinion','consult','reply') OR (j.role='lead' AND NOT EXISTS
       (SELECT 1 FROM bot_room_jobs c WHERE c.discussion_id=j.discussion_id AND c.role='consult'))) ORDER BY j.rowid`;
 
     const reports = yield* sql<{

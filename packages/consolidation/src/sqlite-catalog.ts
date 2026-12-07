@@ -22,6 +22,8 @@ const sqliteCoveredTables = new Set([
   "bot_room_requests",
   "bot_room_harness_runs",
   "bot_room_thread_delegations",
+  "bot_room_reply_intents",
+  "bot_room_reply_triggers",
   "room_materials",
   "room_material_reads",
   // Finish decisions, outstanding reactions and their daily allowance belong to the issuing gateway.

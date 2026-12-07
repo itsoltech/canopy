@@ -5,9 +5,11 @@ import { SqlClient } from "effect/sql";
 import { isSqlite } from "../store/storage-sql.ts";
 import {
   audience,
+  DEFAULT_ROOM_FOLLOWUPS,
   discussion,
   invalid,
   jobById,
+  MAX_ROOM_FOLLOWUPS,
   members,
   normalizedIds,
   requestReceipt,
@@ -97,6 +99,7 @@ export function postBotRoomMessage(owner: string, req: ui.PostBotRoomMessageRequ
       const mode = req.mode;
       const text = req.text;
       const minutes = req.collectionMinutes ?? 15;
+      const requestedFollowUps = req.maxFollowUpTurns;
 
       if (
         (!text.trim() && !(mode === "note" && req.materials.length)) ||
@@ -105,6 +108,16 @@ export function postBotRoomMessage(owner: string, req: ui.PostBotRoomMessageRequ
         minutes > 1440
       )
         return yield* invalid("Enter a group message and choose a collection time between 1 minute and 24 hours.");
+
+      if (
+        requestedFollowUps !== undefined &&
+        (mode !== "opinions"
+          ? requestedFollowUps > 0
+          : !Number.isInteger(requestedFollowUps) || requestedFollowUps < 0 || requestedFollowUps > MAX_ROOM_FOLLOWUPS)
+      )
+        return yield* invalid(`Choose between 0 and ${MAX_ROOM_FOLLOWUPS} bot follow-up turns for a group message.`);
+
+      const maxFollowUps = mode === "opinions" && group.length > 1 ? (requestedFollowUps ?? DEFAULT_ROOM_FOLLOWUPS) : 0;
 
       if (
         !["note", "opinions", "synthesis", "consultation"].includes(mode) ||
@@ -147,8 +160,8 @@ export function postBotRoomMessage(owner: string, req: ui.PostBotRoomMessageRequ
       const id = uuid();
 
       if (mode !== "note")
-        yield* sql`INSERT INTO bot_room_discussions(id,room_id,epoch,mode,status,lead_bot_id,recipient_ids,workspace_id,deadline_ms)
-   VALUES(${id},${r.id},${r.epoch},${mode},'collecting',${lead},${JSON.stringify(ids)},${req.workspaceId || null},${Date.now() + minutes * 60000})`;
+        yield* sql`INSERT INTO bot_room_discussions(id,room_id,epoch,mode,status,lead_bot_id,recipient_ids,workspace_id,deadline_ms,max_follow_up_turns)
+   VALUES(${id},${r.id},${r.epoch},${mode},'collecting',${lead},${JSON.stringify(ids)},${req.workspaceId || null},${Date.now() + minutes * 60000},${maxFollowUps})`;
 
       const entry = yield* addEntry(sql, r, {
         id,
@@ -164,7 +177,7 @@ export function postBotRoomMessage(owner: string, req: ui.PostBotRoomMessageRequ
         const d = yield* discussion(sql, r, id);
 
         if (mode === "consultation" && lead) yield* enqueue(sql, r, d, lead, "lead", text, entry.seq);
-        else for (const bot of ids) yield* enqueue(sql, r, d, bot, "opinion", text, entry.seq);
+        else for (const bot of ids) yield* enqueue(sql, r, d, bot, "opinion", text, entry.seq, 0, maxFollowUps);
       }
 
       yield* receipt.save(r.id, id);

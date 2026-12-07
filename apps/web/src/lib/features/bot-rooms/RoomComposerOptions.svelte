@@ -6,6 +6,7 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import { MAX_ROOM_FOLLOWUPS } from "@canopy/client-state/room-composer";
   import { memberLabel } from "@canopy/client-state/room-members";
   import MemberPicker from "./MemberPicker.svelte";
   import type { RoomComposerDraft } from "./room-composer-draft.svelte.ts";
@@ -23,7 +24,11 @@
   } = $props();
 
   const modes = [
-    { value: "opinions", label: "Group message", description: "Everyone replies unless you mention specific bots." },
+    {
+      value: "opinions",
+      label: "Group message",
+      description: "Bots reply and can follow up with each other. Mention specific bots to start with them.",
+    },
     {
       value: "synthesis",
       label: "Opinions and synthesis",
@@ -35,13 +40,20 @@
 
   const pool = $derived(room.members.filter((m) => draft.mode !== "consultation" || m.botId !== draft.lead));
   const allowWorkspace = $derived(missingWorkspace || workspaces.length > 0);
+  const showFollowUps = $derived(draft.mode === "opinions" && room.members.length > 1);
+
+  const extraFollowUps = $derived(
+    showFollowUps && Number.isInteger(draft.followUpTurns)
+      ? Math.max(0, Math.min(MAX_ROOM_FOLLOWUPS, draft.followUpTurns))
+      : 0,
+  );
 
   const turns = $derived(
     draft.mode === "consultation"
       ? draft.recipients(room).length
         ? 2 + Math.min(2, draft.recipients(room).length)
         : 1
-      : draft.recipients(room).length + Number(draft.mode === "synthesis"),
+      : draft.recipients(room).length + Number(draft.mode === "synthesis") + extraFollowUps,
   );
 </script>
 
@@ -65,8 +77,21 @@
     />
   {/if}
   <Disclosure summaryClass="py-1 text-sm font-medium">
-    {#snippet summary()}{allowWorkspace ? "Deadline and workspace" : "Deadline"}{/snippet}
+    {#snippet summary()}{showFollowUps
+        ? allowWorkspace
+          ? "Follow-ups, deadline and workspace"
+          : "Follow-ups and deadline"
+        : allowWorkspace
+          ? "Deadline and workspace"
+          : "Deadline"}{/snippet}
     <div class="grid gap-3 pt-2">
+      {#if showFollowUps}
+        <Field
+          label="Bot follow-up turns"
+          description="Extra turns bots can use to reply to each other. Set to 0 for one reply per bot."
+          ><Input type="number" bind:value={draft.followUpTurns} min={0} max={MAX_ROOM_FOLLOWUPS} required /></Field
+        >
+      {/if}
       <Field label="Collection time (minutes)"
         ><Input type="number" bind:value={draft.minutes} min={1} max={1440} required /></Field
       >

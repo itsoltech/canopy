@@ -176,6 +176,7 @@ message PostBotRoomMessageRequest {
   optional uint32 collection_minutes = 9;
   repeated BotRoomMaterialSelection materials = 10;
   optional string workspace_id = 11;
+  optional uint32 max_follow_up_turns = 12;
 }
 
 message ControlBotRoomRequest {

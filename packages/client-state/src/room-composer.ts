@@ -2,11 +2,15 @@ import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
 import { memberLabel } from "./room-members.ts";
 
+export const DEFAULT_ROOM_FOLLOWUPS = 8;
+export const MAX_ROOM_FOLLOWUPS = 24;
+
 export interface RoomRouting {
   readonly mode: string;
   readonly lead: string;
   readonly selected: readonly string[];
   readonly minutes: number;
+  readonly followUpTurns?: number;
   readonly mentions: readonly Mention[];
 }
 
@@ -60,6 +64,13 @@ export function roomRoutingIssue(room: ui.BotRoom, draft: RoomRouting) {
 
   if (draft.mode === "opinions") {
     if (!room.members.length) return "Add a group member or post a note.";
+
+    if (
+      room.members.length > 1 &&
+      draft.followUpTurns !== undefined &&
+      (!Number.isInteger(draft.followUpTurns) || draft.followUpTurns < 0 || draft.followUpTurns > MAX_ROOM_FOLLOWUPS)
+    )
+      return `Choose between 0 and ${MAX_ROOM_FOLLOWUPS} follow-up turns.`;
 
     const missing = draft.mentions.find(
       (m) => m.kind === MentionKind.BOT && !room.members.some((member) => member.botId === m.name),

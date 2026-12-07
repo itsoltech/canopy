@@ -163,6 +163,8 @@
         leadBotId: !answer && draft.leadNeeded ? draft.lead : undefined,
         quoteEntryId: quote && !excerpt ? quote.id : undefined,
         collectionMinutes: !answer && draft.mode !== "note" ? draft.minutes : undefined,
+        maxFollowUpTurns:
+          !answer && draft.mode === "opinions" && room.members.length > 1 ? draft.followUpTurns : undefined,
         workspaceId: !answer && draft.mode !== "note" ? draft.workspace || undefined : undefined,
         materials: answer ? [] : $state.snapshot(draft.materials),
       },

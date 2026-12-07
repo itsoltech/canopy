@@ -49,6 +49,7 @@ function finishRoomRun(sql: SqlClient.SqlClient, owner: string, id: string, outc
     const hold =
       !consults &&
       j.role !== "consult" &&
+      j.role !== "reply" &&
       (yield* enqueueFinishCheck(sql, {
         kind: "room",
         owner,

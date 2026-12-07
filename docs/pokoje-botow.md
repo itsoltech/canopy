@@ -1,5 +1,7 @@
 # Grupy botów
 
+Status (2026-12-07, kod źródłowy). W zwykłej wiadomości grupowej (**Group message**) w grupie z co najmniej dwoma botami uczestnicy mogą prosić inne boty w tej grupie o odpowiedź po opublikowaniu własnej wiadomości (`request_room_reply`). Kolejne odpowiedzi botów działają po zakończeniu rundy początkowej, po jednej naraz w ramach danej dyskusji, widzą najnowsze wpisy do chwili podjęcia zadania i mieszczą się w limicie dodatkowych tur ustawianym w **Message options** (domyślnie 8, zakres 0–24). Wymaga to workera z obsługą `bot_room_replies_v1`; starsze workery realizują zwykłe niezależne odpowiedzi.
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pole wiadomości w grupie ma tę samą wysokość i rozwija się tak samo jak w prywatnym czacie z botem. Przycisk **Message options** otwiera ustawienia wiadomości do grupy.
 
 Status (2026-12-06, kod źródłowy). W webie, Desktopie oraz natywnych aplikacjach iOS i Android lista **Bots** zawiera prywatne czaty i grupy botów właściciela. Grupa należy do właściciela i może łączyć boty o różnych przydziałach projektów, także boty bez dostępu do projektów. Na polecenie właściciela bot może utworzyć grupę z prywatnego czatu lub zaprosić nowych uczestników do trwającej rozmowy grupowej. W zwykłym czacie wiadomość bez oznaczeń kieruje pytanie do wszystkich botów w grupie. Wzmianki wybrane przez właściciela wskazują konkretne boty, które mają odpowiedzieć. Awatar autora jest wyśrodkowany względem dymka, a data wysłania znajduje się pod wiadomością. Podczas pracy na osi czatu widać aktywność poszczególnych botów. Gateway z SQLite przechowuje skład, wpisy, stan zleceń i wersje źródeł syntezy. Dostępność w poszczególnych kanałach podają [wydania Canopy](release.md).
@@ -23,7 +25,7 @@ Na telefonie wpisz wiadomość i dotknij przycisku wysyłania. W webie i Desktop
 | Format | Kto odpowiada |
 |---|---|
 | **Note** | Wpis trafia na oś grupy. Nie wymaga wywołania modelu. |
-| **Group message** | Każdy z adresatów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać później. |
+| **Group message** | Każdy z adresatów dostaje pytanie i historię do tego samego miejsca. Pierwsza opinia QA nie zmienia wejścia bota, który zacznie odpowiadać w tej samej rundzie. Po opublikowaniu odpowiedzi bot może poprosić inne boty z grupy o odpowiedź w kolejnych turach (domyślnie do 8 dodatkowych tur, można zmienić na 0–24 w **Message options**). Kolejne tury botów uruchamiają się po kolei, widzą bieżącą historię rozmowy i nie mają uprawnień do zapraszania członków ani delegowania wątków. |
 | **Opinions and synthesis** | Po zebraniu opinii od maksymalnie czterech botów prowadzący otrzymuje osobne zlecenie podsumowania. Możesz wybrać tego samego bota do obu ról. Panel o trzech opiniujących z syntezą wymaga maksymalnie czterech tur roboczych. |
 | **Shared task** | Prowadzący odpowiada sam lub zadaje pytania najwyżej dwóm różnym konsultantom z wybranej puli. Gateway zbiera odpowiedzi i przekazuje je prowadzącemu do syntezy. Konsultant może zadać właścicielowi pytanie. Odpowiedź na ten konkretny wpis wraca do oczekującej pracy. |
 

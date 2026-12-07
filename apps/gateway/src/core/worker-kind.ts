@@ -4,6 +4,7 @@ import {
   BOT_OPERATION_RECOVERY_CAPABILITY,
   BOT_ROOMS_CAPABILITY,
   BOT_ROOM_MEMBERS_CAPABILITY,
+  BOT_ROOM_REPLIES_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { withoutOperationHistory } from "@canopy/domain/bot-operation-history";
 import type { Command } from "@canopy/contracts";
@@ -64,6 +65,13 @@ function botCommandSupported(command: Command, capabilities: readonly string[]):
     input.room &&
     input.tools.some((tool) => tool.name === "add_group_members") &&
     !capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY)
+  )
+    return false;
+
+  if (
+    input.room &&
+    input.tools.some((tool) => tool.name === "request_room_reply") &&
+    !capabilities.includes(BOT_ROOM_REPLIES_CAPABILITY)
   )
     return false;
 

@@ -25,6 +25,7 @@ import roomThreadsV13 from "./v13-room-threads.sql" with { type: "text" };
 import sqliteV14 from "./v14-finish.sql" with { type: "text" };
 import sqliteV15 from "./v15-owner-rooms.sql" with { type: "text" };
 import sqliteV16 from "./v16-mobile-push.sql" with { type: "text" };
+import sqliteV17 from "./v17-room-replies.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
@@ -50,13 +51,14 @@ export {
   sqliteV14,
   sqliteV15,
   sqliteV16,
+  sqliteV17,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 16;
+export const SQLITE_SCHEMA_VERSION = 17;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -86,8 +88,9 @@ const v12 = { ...v11, version: 12, derived: v11.derived + "\n" + sqliteV12 };
 const v13 = { ...v12, version: 13, derived: v12.derived + "\n" + sqliteV13 };
 const v14 = { ...v13, version: 14, derived: v13.derived + "\n" + sqliteV14 };
 const v15 = { ...v14, version: 15, derived: v14.derived + "\n" + sqliteV15 };
-const current = { ...v15, version: SQLITE_SCHEMA_VERSION, derived: v15.derived + "\n" + sqliteV16 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, current];
+const v16 = { ...v15, version: 16, derived: v15.derived + "\n" + sqliteV16 };
+const current = { ...v16, version: SQLITE_SCHEMA_VERSION, derived: v16.derived + "\n" + sqliteV17 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, current];
 
 type Schema = typeof current;
 
@@ -295,6 +298,10 @@ export function createSqliteSchemaV14(db: Database) {
 
 export function createSqliteSchemaV15(db: Database) {
   createSchema(db, v15);
+}
+
+export function createSqliteSchemaV16(db: Database) {
+  createSchema(db, v16);
 }
 
 export function createSqliteSchemaV12(db: Database) {

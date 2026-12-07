@@ -1,5 +1,9 @@
 import { reconcileRoomWorkspaceTasks } from "./thread-reports.ts";
-import { BOT_ROOMS_CAPABILITY, BOT_ROOM_MEMBERS_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  BOT_ROOMS_CAPABILITY,
+  BOT_ROOM_MEMBERS_CAPABILITY,
+  BOT_ROOM_REPLIES_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { roomJobAuthority, isDenied } from "./access.ts";
@@ -107,14 +111,29 @@ async function assignRoomJob(core: GatewayCore, job: RoomJob) {
   const preferred = online.find((w) => {
     const capabilities = core.link.connections.get(w.id)?.hello.capabilities ?? [];
 
-    return (
-      (role === "opinion" || role === "lead") &&
-      capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) &&
-      supportsServiceTier(capabilities, config.serviceTier)
-    );
+    if (!supportsServiceTier(capabilities, config.serviceTier)) return false;
+
+    if (role === "opinion")
+      return capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) && capabilities.includes(BOT_ROOM_REPLIES_CAPABILITY);
+
+    if (role === "lead") return capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY);
+
+    return role === "reply" && capabilities.includes(BOT_ROOM_REPLIES_CAPABILITY);
   });
 
-  const worker = preferred ?? online[0];
+  const fallback =
+    preferred ??
+    online.find((w) => {
+      const capabilities = core.link.connections.get(w.id)?.hello.capabilities ?? [];
+
+      return (
+        (role === "opinion" || role === "lead") &&
+        capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) &&
+        supportsServiceTier(capabilities, config.serviceTier)
+      );
+    });
+
+  const worker = fallback ?? online[0];
 
   if (!worker) {
     if (role === "synthesis" || (config.workerId && (!candidates.length || candidates.some((w) => w.online))))
@@ -149,10 +168,13 @@ async function assignRoomJob(core: GatewayCore, job: RoomJob) {
 
           if ((yield* sql`SELECT 1 WHERE ${roomInterruptUnsent(sql, sql`${botId}`)}`).length) return;
 
-          const memberInvites =
-            core.link.connections.get(worker.id)?.hello.capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY) ?? false;
+          const capabilities = core.link.connections.get(worker.id)?.hello.capabilities ?? [];
 
-          const command = yield* roomCommand(owner, id, memberInvites);
+          const command = yield* roomCommand(owner, id, {
+            memberInvites: capabilities.includes(BOT_ROOM_MEMBERS_CAPABILITY),
+            roomReplies: capabilities.includes(BOT_ROOM_REPLIES_CAPABILITY),
+          });
+
           const current = yield* roomConfiguration(owner, botId);
 
           if (
