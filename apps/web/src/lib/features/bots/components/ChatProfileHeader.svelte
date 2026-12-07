@@ -51,7 +51,7 @@
   <!-- Electron applies inherited drag regions in DOM order. Keep the backdrop before the controls. -->
   <span aria-hidden="true" class="gradient-layer"></span>
   <div
-    class="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top,0px)] flex h-14 items-center justify-between gap-2 px-2 sm:px-4"
+    class="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top,0px)] flex h-12 items-center justify-between gap-2 px-2 sm:px-4"
     data-window-titlebar={titlebar || undefined}
   >
     <div class="pointer-events-auto relative z-10 flex items-center"><HeaderNavigation />{@render status?.()}</div>
