@@ -1,4 +1,11 @@
-import { ItemStatus, TurnEndSource, TurnOutcome, type ThreadSpec, type UserInput } from "@canopy/contracts";
+import {
+  ItemStatus,
+  TurnEndSource,
+  TurnOutcome,
+  type ThreadEvent,
+  type ThreadSpec,
+  type UserInput,
+} from "@canopy/contracts";
 import { classifyFailure, safeFailureDetail } from "@canopy/domain";
 import { sessionSelect, type PromptEvent } from "@canopy/acp";
 import type { ThreadEventInit } from "../../journal/index.ts";
@@ -25,6 +32,38 @@ function beginTurn(turnId: string, model: string, input: UserInput): ThreadEvent
       },
     },
   ];
+}
+
+async function recordSteer(
+  entry: AcpThreadSession,
+  mapper: ReturnType<AcpThreadSession["mapper"]>,
+  turnId: string,
+  steerId: string,
+  record: (init: ThreadEventInit) => Promise<ThreadEvent>,
+): Promise<void> {
+  const pending = entry.steers.get(steerId);
+
+  if (!pending || pending.delivered) return;
+
+  for (const init of mapper.flush()) await record(init);
+  await record({
+    turnId,
+    body: {
+      case: "itemCompleted",
+      value: {
+        item: {
+          itemId: `${turnId}:steer:${steerId}`,
+          status: ItemStatus.COMPLETED,
+          content: {
+            case: "userMessage",
+            value: { text: pending.input.text, clientId: steerId, mentions: pending.input.mentions },
+          },
+        },
+      },
+    },
+  });
+  pending.delivered = true;
+  pending.markDelivered();
 }
 
 export async function runAcpTurn(
@@ -74,6 +113,10 @@ export async function runAcpTurn(
         completion = event;
 
         for (const init of await mapper.complete(event)) await record(init);
+      } else if (event.type === "handoff") {
+        for (const init of await mapper.handoff(event)) await record(init);
+      } else if (event.type === "steered") {
+        await recordSteer(entry, mapper, turnId, event.steerId, record);
       } else {
         const update = event.update;
 
@@ -117,6 +160,9 @@ export async function runAcpTurn(
 
     for (const init of mapper.finish(outcome === TurnOutcome.COMPLETED ? ItemStatus.COMPLETED : ItemStatus.INTERRUPTED))
       await record(init);
+
+    for (const pending of entry.steers.values()) pending.markDelivered();
+    entry.steers.clear();
     await options.sessionSettled?.(spec, entry.session.sessionId);
     await record({
       turnId,

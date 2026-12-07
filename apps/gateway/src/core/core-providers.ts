@@ -1,5 +1,9 @@
 import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
-import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  ACP_STEER_CAPABILITY,
+  ACP_THREADS_CAPABILITY,
+  ANTIGRAVITY_ACP_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
@@ -75,7 +79,10 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
     worker.customImportDirectories =
       worker.owned && !!connection?.isOpen && connection.hello.capabilities.includes(IMPORT_DIRECTORIES_CAPABILITY);
 
-    if (connection?.isOpen) worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
+    if (connection?.isOpen) {
+      worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
+      worker.acpSteer = connection.hello.capabilities.includes(ACP_STEER_CAPABILITY);
+    }
 
     if (!worker.owned || !worker.acpAgents) {
       worker.providerInstances = worker.providerInstances.filter((i) => i.harness !== Provider.ACP);

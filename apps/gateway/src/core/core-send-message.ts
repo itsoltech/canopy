@@ -25,7 +25,7 @@ import {
 } from "./thread-sandbox.ts";
 import { coreShellInput } from "./core-shell.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
-import { coreSendSteer, coreSteers, type LinkedMessageInput } from "./core-messages.ts";
+import { coreSendSteer, coreSteers, coreThreadSupportsSteer, type LinkedMessageInput } from "./core-messages.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
@@ -227,6 +227,7 @@ export async function admitMessage(
     running &&
     thread.worker_id &&
     !threadSandbox(thread) &&
+    (await coreThreadSupportsSteer(core, thread)) &&
     !(await core[coreState].actions.run(
       readProfileQuotaReset(thread, core.usage.now(), running.model || thread.settings.model || ""),
     ))

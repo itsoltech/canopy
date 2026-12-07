@@ -2059,6 +2059,8 @@ message ProfileModels {
   // Lista niepełna albo pusta przez błąd (np. pośrednik nie odpowiedział). Pusty = lista kompletna.
   string detail = 4;
   google.protobuf.Timestamp listed_at = 5;
+  // True when the probed provider instance negotiated or supports mid-turn steering.
+  bool supports_steer = 6;
 }
 
 // Katalog modeli workera: wszystkie pary dostawca + profil z bieżącej konfiguracji.

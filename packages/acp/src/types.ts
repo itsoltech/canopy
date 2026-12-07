@@ -24,6 +24,7 @@ export interface InitializeResult {
     sessionCapabilities?: { resume?: WireObject };
     promptCapabilities?: { image?: boolean; audio?: boolean; embeddedContext?: boolean };
     mcpCapabilities?: { stdio?: boolean; http?: boolean; sse?: boolean };
+    steering?: boolean;
   };
   authMethods?: { id: string; name: string; type?: string }[];
 }
@@ -130,8 +131,17 @@ export interface ClientCallbacks {
   terminal?(method: string, params: WireValue | undefined, signal: AbortSignal): Promise<WireValue>;
 }
 
+export type SteerMode = "v2" | "extension" | "concurrent_prompt";
+
+export type SteerResult =
+  | { outcome: "accepted"; messageId?: string }
+  | { outcome: "not_running"; reason: string }
+  | { outcome: "rejected"; reason: string };
+
 export type PromptEvent =
   | { type: "update"; update: SessionUpdate }
+  | { type: "handoff"; stopReason: string; usage?: unknown }
+  | { type: "steered"; steerId: string; messageId?: string }
   | { type: "complete"; stopReason: string; usage?: unknown };
 
 export interface AcpOptions {
@@ -141,6 +151,8 @@ export interface AcpOptions {
   agentName?: string;
   /** Offer ACP v2 Preview; legacy CLI adapters default to v1. */
   preferV2?: boolean;
+  /** Provider accepts a concurrent v1 session/prompt to steer an active turn (e.g. Antigravity). */
+  concurrentPromptSteer?: boolean;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   callbacks?: ClientCallbacks;

@@ -10,12 +10,11 @@ import { threadInstructions } from "../thread-instructions.ts";
  * placed image right after its marker; a placed file stays its marker (the note names its path). Files the user did
  * not place follow the text as before: images as blocks, others as "Attachment: <path>".
  */
-export async function acpPrompt(
-  instructions: string,
+async function buildPrompt(
+  prefix: string,
   input: Pick<UserInput, "text" | "mentions" | "attachments">,
   images: boolean,
 ): Promise<Content[]> {
-  const prefix = `Canopy thread instructions:\n${threadInstructions(instructions)}`;
   const prompt: Content[] = [];
 
   for (const part of interleave(input, (a) => images && isInlineImage(a))) {
@@ -35,6 +34,22 @@ export async function acpPrompt(
   }
 
   return prompt;
+}
+
+export function acpPrompt(
+  instructions: string,
+  input: Pick<UserInput, "text" | "mentions" | "attachments">,
+  images: boolean,
+): Promise<Content[]> {
+  return buildPrompt(`Canopy thread instructions:\n${threadInstructions(instructions)}`, input, images);
+}
+
+/** Mid-turn steer prompt: omits thread instructions already sent with the running turn. */
+export function acpSteerPrompt(
+  input: Pick<UserInput, "text" | "mentions" | "attachments">,
+  images: boolean,
+): Promise<Content[]> {
+  return buildPrompt("", input, images);
 }
 
 async function imageBlock(path: string, mimeType: string): Promise<Content> {

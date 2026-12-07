@@ -47,6 +47,7 @@ interface ThreadSendOptions {
   bridge: RefObject<ThreadComposerBridge | null>;
   connection: ComposerConnection;
   thread: ui.Thread | undefined;
+  canSteer?: boolean;
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
   onSend: () => void;
   replySourceId?: string;
@@ -54,7 +55,7 @@ interface ThreadSendOptions {
 
 export function useThreadSend(options: ThreadSendOptions) {
   const { client, session, expired } = useSession();
-  const { id, draft, bridge, connection, thread, setSnapshot } = options;
+  const { id, draft, bridge, connection, thread, canSteer = true, setSnapshot } = options;
   const sandboxBound = Boolean(thread?.sandboxProfile);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -109,7 +110,7 @@ export function useThreadSend(options: ThreadSendOptions) {
     }
 
     const requestDelivery =
-      sandboxBound || target || thread?.pendingProviderSelection ? ui.MessageDelivery.QUEUE : delivery;
+      sandboxBound || !canSteer || target || thread?.pendingProviderSelection ? ui.MessageDelivery.QUEUE : delivery;
 
     const overrides = sandboxBound ? { ...choices, permissionMode: undefined } : choices;
     sending.current = true;

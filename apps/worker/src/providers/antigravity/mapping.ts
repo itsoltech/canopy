@@ -34,7 +34,17 @@ export function antigravityPlatformUse(tool: ToolCall) {
   return { name: name.slice(prefix.length), args };
 }
 
+interface AccumulatedTotals {
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+  thoughtTokens: number;
+}
+
 export class AntigravityEventMapper extends AcpEventMapper {
+  #totals: AccumulatedTotals | undefined;
+
   constructor(
     turnId: string,
     cwd: string,
@@ -46,23 +56,48 @@ export class AntigravityEventMapper extends AcpEventMapper {
   protected override platformTool(tool: ToolCall): boolean {
     return Boolean(antigravityPlatformUse(tool));
   }
+  #addTotals(totals: {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cachedReadTokens?: number | undefined;
+    readonly cachedWriteTokens?: number | undefined;
+    readonly thoughtTokens?: number | undefined;
+  }): void {
+    this.#totals = {
+      inputTokens: (this.#totals?.inputTokens ?? 0) + totals.inputTokens,
+      outputTokens: (this.#totals?.outputTokens ?? 0) + totals.outputTokens,
+      cachedReadTokens: (this.#totals?.cachedReadTokens ?? 0) + (totals.cachedReadTokens ?? 0),
+      cachedWriteTokens: (this.#totals?.cachedWriteTokens ?? 0) + (totals.cachedWriteTokens ?? 0),
+      thoughtTokens: (this.#totals?.thoughtTokens ?? 0) + (totals.thoughtTokens ?? 0),
+    };
+  }
+  override async handoff(event: Extract<PromptEvent, { type: "handoff" }>): Promise<ThreadEventInit[]> {
+    const totals = Option.getOrUndefined(Totals(event.usage));
+
+    if (totals) this.#addTotals(totals);
+
+    return super.handoff(event);
+  }
   override async complete(event: Extract<PromptEvent, { type: "complete" }>): Promise<ThreadEventInit[]> {
     const events = await super.complete(event);
-    const totals = Option.getOrUndefined(Totals(event.usage));
+    const current = Option.getOrUndefined(Totals(event.usage));
+
+    if (current) this.#addTotals(current);
+    const totals = this.#totals;
 
     if (!totals) return events;
 
     // agy's prompt totals report cache reads/writes separately from input. Output already includes thought tokens.
-    const cached = BigInt(totals.cachedReadTokens ?? 0);
-    const written = BigInt(totals.cachedWriteTokens ?? 0);
+    const cached = BigInt(totals.cachedReadTokens);
+    const written = BigInt(totals.cachedWriteTokens);
     const input = BigInt(totals.inputTokens) + cached + written;
 
     const quote = await this.pricing?.quote(this.model, {
       inputTokens: Number(input),
       outputTokens: totals.outputTokens,
-      cachedInputTokens: totals.cachedReadTokens ?? 0,
-      cacheWriteInputTokens: totals.cachedWriteTokens ?? 0,
-      reasoningOutputTokens: totals.thoughtTokens ?? 0,
+      cachedInputTokens: totals.cachedReadTokens,
+      cacheWriteInputTokens: totals.cachedWriteTokens,
+      reasoningOutputTokens: totals.thoughtTokens,
     });
 
     const usage = {
@@ -73,7 +108,7 @@ export class AntigravityEventMapper extends AcpEventMapper {
       outputTokens: BigInt(totals.outputTokens),
       cachedInputTokens: cached,
       cacheWriteInputTokens: written,
-      reasoningOutputTokens: BigInt(totals.thoughtTokens ?? 0),
+      reasoningOutputTokens: BigInt(totals.thoughtTokens),
       ...(quote && { estimatedCostUsd: quote.usd, pricingVersion: quote.version }),
     };
 

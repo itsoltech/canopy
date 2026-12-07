@@ -6,6 +6,7 @@ import { ConfigAppliedSchema, Provider, ui, type Hello } from "@canopy/contracts
 import { Effect } from "effect";
 import {
   ACP_CLI_UPDATES_CAPABILITY,
+  ACP_STEER_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
@@ -59,6 +60,7 @@ interface WorkerListRow {
     fileReveal?: boolean;
     fullAccess?: boolean;
     acpAgents?: boolean;
+    acpSteer?: boolean;
     claudeLivePermissions?: boolean;
   };
   last_seen_at: Date | null;
@@ -104,6 +106,7 @@ function listedWorker(r: WorkerListRow, online: ReadonlySet<string>) {
     fileReveal: r.capabilities?.fileReveal === true,
     fullAccess: r.capabilities?.fullAccess === true,
     acpAgents: r.capabilities?.acpAgents === true,
+    acpSteer: r.capabilities?.acpSteer === true,
     claudeLivePermissions: r.capabilities?.claudeLivePermissions === true,
     importClaudeConfigDirs: r.owned ? (r.import_claude_config_dirs ?? []) : [],
     configVersion: r.config_version ? BigInt(r.config_version) : 0n,
@@ -171,6 +174,7 @@ const workerConnected = (sql: SqlClient.SqlClient, workerId: string, instanceId:
         fileReveal: hello.capabilities.includes(THREAD_FILE_REVEAL_CAPABILITY),
         fullAccess: hello.capabilities.includes("full_access"),
         acpAgents: hello.capabilities.includes(ACP_THREADS_CAPABILITY),
+        acpSteer: hello.capabilities.includes(ACP_STEER_CAPABILITY),
         acpCliUpdates: hello.capabilities.includes(ACP_CLI_UPDATES_CAPABILITY),
         claudeLivePermissions: hello.capabilities.includes(CLAUDE_LIVE_PERMISSIONS_CAPABILITY),
       });
@@ -265,6 +269,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
                          'fileReveal',w.capabilities->'fileReveal',
                          'fullAccess',w.capabilities->'fullAccess',
                          'acpAgents',w.capabilities->'acpAgents',
+                         'acpSteer',w.capabilities->'acpSteer',
                          'claudeLivePermissions',w.capabilities->'claudeLivePermissions') AS capabilities, w.last_seen_at, w.revoked_at,
                        coalesce(c.profile_names,'{}') AS profile_names,
                        c.config->'importClaudeConfigDirs' AS import_claude_config_dirs,

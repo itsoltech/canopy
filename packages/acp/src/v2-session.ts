@@ -1,6 +1,14 @@
 import { isAbsolute } from "node:path";
 import { AcpError } from "./event-stream.ts";
-import type { ConfigOption, InitializeResult, McpServer, SelectValue, WireObject, WireValue } from "./types.ts";
+import type {
+  ConfigOption,
+  Content,
+  InitializeResult,
+  McpServer,
+  SelectValue,
+  WireObject,
+  WireValue,
+} from "./types.ts";
 import { isText, list, object, string } from "./wire.ts";
 
 export function sessionParams(cwd: string, servers: McpServer[], info: InitializeResult): WireObject {
@@ -71,6 +79,20 @@ function configOption(value: WireValue): ConfigOption[] {
   });
 
   return [{ ...base, type, options, currentValue: string(selected, "currentValue") }];
+}
+
+export function checkV2Prompt(prompt: Content[], info: InitializeResult | undefined, canRestore: boolean): void {
+  if (info?.protocolVersion !== 2) return;
+
+  if (!canRestore) throw new AcpError("The ACP agent does not support sessions");
+  const capabilities = info.agentCapabilities?.promptCapabilities;
+
+  for (const { type } of prompt) {
+    const capability = type === "resource" ? "embeddedContext" : type;
+
+    if (capability !== "text" && capability !== "resource_link" && !capabilities?.[capability])
+      throw new AcpError(`The ACP agent does not support ${type} prompt content`);
+  }
 }
 
 export function configOptions(options: WireValue | undefined): ConfigOption[] {

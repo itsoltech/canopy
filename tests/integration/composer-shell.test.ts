@@ -142,22 +142,21 @@ describe.skipIf(!dockerAvailable)("composer shell input over gRPC and scripted h
       (r) => r.some((r) => r.event === "turn" && r.session === thread.providerThreadId),
     );
     const marker = join(fixture.dir, "grok-shell");
-    await fixture.gw.api.sendMessage({
+
+    const sent = await fixture.gw.api.sendMessage({
       threadId: thread.id,
       text: `!printf grok > '${marker}'; cat '${marker}'`,
       clientRequestId: crypto.randomUUID(),
       delivery: ui.MessageDelivery.STEER,
     });
 
-    const view = await eventually(
-      () => snapshot(thread.id),
-      (s) => s.steers.some((s) => s.status === "queued"),
-    );
+    expect(sent.steer).toBeUndefined();
+    expect(sent.turn?.status).toBe("queued");
 
     expect(existsSync(marker)).toBe(false);
     await fixture.release("shell-grok");
     await fixture.finished(thread.id, first.id);
-    expect((await fixture.finished(thread.id, view.steers[0]!.queuedTurnId)).shellResult?.output).toBe("grok");
+    expect((await fixture.finished(thread.id, sent.turn!.id)).shellResult?.output).toBe("grok");
   }, 15_000);
 
   test("Claude steer receives the prepared result through its existing input stream", async () => {

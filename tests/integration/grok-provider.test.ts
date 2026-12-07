@@ -283,13 +283,18 @@ test.skipIf(!dockerAvailable)(
         delivery: ui.MessageDelivery.STEER,
       });
 
+      expect(steered.steer).toBeUndefined();
+      expect(steered.turn?.status).toBe("queued");
+
+      const fromQueue = await gw.api.steerQueuedTurn({ turnId: steered.turn!.id });
+
       const queued = await eventually(
         () => snapshot(thread.id),
-        (r) => r.steers.some((s) => s.id === steered.steer?.id && s.status === "queued"),
+        (r) => r.steers.some((s) => s.id === fromQueue.steer?.id && s.status === "queued"),
         5000,
       );
 
-      expect(queued.steers.find((s) => s.id === steered.steer?.id)?.status).toBe("queued");
+      expect(queued.steers.find((s) => s.id === fromQueue.steer?.id)?.status).toBe("queued");
       await gw.api.interruptThread({ threadId: thread.id });
 
       const interrupted = await eventually(

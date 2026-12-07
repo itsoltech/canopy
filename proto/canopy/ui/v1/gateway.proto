@@ -773,6 +773,8 @@ message Worker {
   // The owner can configure additional Claude import directories on this worker.
   bool custom_import_directories = 877;
   repeated string import_claude_config_dirs = 878;
+  // The worker supports mid-turn steering for Antigravity and steering-capable ACP agents (acp_steer_v1).
+  bool acp_steer = 879;
   optional uint32 cli_update_check_minutes = 900; // nadpisanie; brak = konto
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;

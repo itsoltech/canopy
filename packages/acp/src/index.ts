@@ -1,9 +1,11 @@
 import { AcpConnection } from "./connection.ts";
-import { EventStream, AcpError } from "./event-stream.ts";
+import { AcpError } from "./event-stream.ts";
 import { negotiate } from "./initialize.ts";
 import { sessionSelect } from "./session-config.ts";
+import { steerActiveStream } from "./steer.ts";
+import { V1Prompt } from "./v1-prompt.ts";
 import { V2Prompt } from "./v2-prompt.ts";
-import { configOptions, sessionParams } from "./v2-session.ts";
+import { checkV2Prompt, configOptions, sessionParams } from "./v2-session.ts";
 import { normalizeUpdate, permissionRequest } from "./v2-updates.ts";
 import { isCount, isText, isWireObject, object, string } from "./wire.ts";
 import type {
@@ -17,6 +19,8 @@ import type {
   PromptEvent,
   SessionResult,
   SessionUpdate,
+  SteerMode,
+  SteerResult,
   WireObject,
   WireValue,
 } from "./types.ts";
@@ -35,7 +39,7 @@ const cancelled = { outcome: { outcome: "cancelled" } } as const;
 
 export class AcpClient extends AcpConnection {
   readonly #callbacks = new AbortController();
-  readonly #streams = new Map<string, EventStream>();
+  readonly #streams = new Map<string, V1Prompt | V2Prompt>();
   readonly #permissions = new Map<string | number, { sessionId: string; controller: AbortController }>();
   readonly #cancellations = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #config = new Map<string, ConfigOption[]>();
@@ -49,6 +53,20 @@ export class AcpClient extends AcpConnection {
     const capabilities = this.#initialized?.agentCapabilities;
 
     return capabilities?.loadSession === true || isWireObject(capabilities?.sessionCapabilities?.resume);
+  }
+  get steerMode(): SteerMode | undefined {
+    if (!this.#initialized) return undefined;
+
+    if (this.#v2) return "v2";
+
+    if (this.#initialized.agentCapabilities?.steering === true) return "extension";
+
+    if (this.options.concurrentPromptSteer) return "concurrent_prompt";
+
+    return undefined;
+  }
+  get canSteer(): boolean {
+    return this.steerMode !== undefined;
   }
   get #v2(): boolean {
     return this.#initialized?.protocolVersion === 2;
@@ -187,6 +205,7 @@ export class AcpClient extends AcpConnection {
   cancel(sessionId: string): Promise<void> {
     if (!this.#v2) this.#abortPermissions(sessionId);
     const stream = this.#streams.get(sessionId);
+    stream?.markCancelling();
 
     if (stream && !stream.done && !this.#cancellations.has(sessionId))
       this.#cancellations.set(
@@ -199,22 +218,25 @@ export class AcpClient extends AcpConnection {
     return this.notify("session/cancel", { sessionId });
   }
 
+  steer(sessionId: string, prompt: Content[], steerId: string): Promise<SteerResult> {
+    return steerActiveStream({
+      mode: this.steerMode,
+      stream: this.#streams.get(sessionId),
+      sessionId,
+      prompt,
+      steerId,
+      requestTimeoutMs: this.options.requestTimeoutMs ?? 30_000,
+      promptTimeoutMs: this.options.promptTimeoutMs ?? null,
+      exchange: (method, params, read, timeoutMs) => this.exchange(method, params, read, timeoutMs),
+      checkV2: () => checkV2Prompt(prompt, this.#initialized, this.canRestore),
+    });
+  }
+
   async *prompt(sessionId: string, prompt: Content[], signal?: AbortSignal): AsyncGenerator<PromptEvent> {
     if (this.#streams.has(sessionId)) throw new AcpError("A prompt is already running in this session");
 
     if (signal?.aborted) throw new AcpError("Prompt cancelled");
-
-    if (this.#v2) {
-      if (!this.canRestore) throw new AcpError("The ACP agent does not support sessions");
-      const capabilities = this.#initialized?.agentCapabilities?.promptCapabilities;
-
-      for (const { type } of prompt) {
-        const capability = type === "resource" ? "embeddedContext" : type;
-
-        if (capability !== "text" && capability !== "resource_link" && !capabilities?.[capability])
-          throw new AcpError(`The ACP agent does not support ${type} prompt content`);
-      }
-    }
+    checkV2Prompt(prompt, this.#initialized, this.canRestore);
 
     const timeout = this.options.promptTimeoutMs;
     const limit = this.options.maxQueuedEvents ?? 4096;
@@ -222,7 +244,7 @@ export class AcpClient extends AcpConnection {
 
     const stream = this.#v2
       ? new V2Prompt(limit, fail, timeout, (error) => this.remoteError(error))
-      : new EventStream(limit, fail);
+      : new V1Prompt(limit, fail);
 
     this.#streams.set(sessionId, stream);
 
@@ -232,24 +254,25 @@ export class AcpClient extends AcpConnection {
 
     signal?.addEventListener("abort", abort, { once: true });
 
-    void this.exchange(
-      "session/prompt",
-      { sessionId, prompt },
-      (result) => {
-        if (stream instanceof V2Prompt) stream.accept(result);
-        else {
-          const response = object(result, "session/prompt result");
-          stream.push({ ...response, type: "complete", stopReason: string(response["stopReason"], "stopReason") });
+    if (stream instanceof V2Prompt) {
+      void this.exchange(
+        "session/prompt",
+        { sessionId, prompt },
+        (result) => stream.accept(result),
+        timeout ?? null,
+      ).catch((cause: Error) => {
+        if (cause instanceof AcpError && cause.code === -32800) {
+          stream.push({ type: "complete", stopReason: "cancelled" });
           stream.end();
-        }
-      },
-      timeout ?? null,
-    ).catch((cause: Error) => {
-      if (stream instanceof V2Prompt && cause instanceof AcpError && cause.code === -32800) {
-        stream.push({ type: "complete", stopReason: "cancelled" });
-        stream.end();
-      } else stream.end(cause);
-    });
+        } else stream.end(cause);
+      });
+    } else {
+      stream.start(
+        (method, params, read, timeoutMs) => this.exchange(method, params, read, timeoutMs),
+        { sessionId, prompt },
+        timeout ?? null,
+      );
+    }
 
     let completed = false;
 
@@ -280,7 +303,7 @@ export class AcpClient extends AcpConnection {
     this.#cancellations.clear();
   }
 
-  #foreground(sessionId: string): EventStream | undefined {
+  #foreground(sessionId: string): V1Prompt | V2Prompt | undefined {
     const stream = this.#streams.get(sessionId);
 
     if (stream?.done || (stream instanceof V2Prompt && stream.foregroundEnded)) return undefined;

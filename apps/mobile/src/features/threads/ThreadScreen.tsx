@@ -127,12 +127,18 @@ function useThreadState(id: string) {
     online && stream.connection === "live",
   );
 
+  const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
+  const home = useComputerHome(thread?.nodeId || splitId(id).node);
+  const worker = workers.find((w) => w.id === thread?.workerId);
+  const settings = useComposerSettings(thread, worker, draft, true);
+
   const { send, busy, waiting, error, setError, replies } = useThreadSend({
     id,
     draft,
     bridge: composerBridge,
     connection,
     thread,
+    canSteer: settings.canSteer,
     setSnapshot,
     onSend: following.resumeFollowing,
     replySourceId: activeReplySource(snapshot),
@@ -140,11 +146,7 @@ function useThreadState(id: string) {
 
   const { stop, stopping } = useThreadStop(id, snapshot, connection, setError);
 
-  const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
-  const home = useComputerHome(thread?.nodeId || splitId(id).node);
-  const worker = workers.find((w) => w.id === thread?.workerId);
-  const settings = useComposerSettings(thread, worker, draft, true);
-  const tray = useThreadTray({ id, snapshot, setSnapshot, thread });
+  const tray = useThreadTray({ id, snapshot, setSnapshot, thread, canSteer: settings.canSteer });
 
   const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
 

@@ -21,7 +21,7 @@
     open = $bindable(),
     delivery,
     ondelivery,
-    sandboxBound = false,
+    canSteer = true,
     embedded = false,
     compact = false,
     class: className,
@@ -30,7 +30,7 @@
     open: boolean;
     delivery: "steer" | "queue";
     ondelivery: (delivery: "steer" | "queue") => void;
-    sandboxBound?: boolean;
+    canSteer?: boolean;
     embedded?: boolean;
     compact?: boolean;
     class?: ClassValue;
@@ -107,10 +107,10 @@
               editing={queue.editing?.id === turn.id}
               drag={drag.phase(turn.id)}
               offset={drag.offset(turn.id)}
-              delivery={sandboxBound ? undefined : delivery}
+              delivery={canSteer ? delivery : undefined}
               onmove={(to) => void queue.move(turn.id, to)}
               ondragstart={(event) => drag.start(event, turn.id)}
-              onsteer={sandboxBound ? undefined : () => void queue.steer(turn)}
+              onsteer={canSteer ? () => void queue.steer(turn) : undefined}
               ondelete={() => void queue.remove(turn)}
               onedit={queue.editing ? undefined : () => (queue.editing = turn)}
               {ondelivery}

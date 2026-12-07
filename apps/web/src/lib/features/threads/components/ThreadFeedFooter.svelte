@@ -1,9 +1,11 @@
 <script lang="ts">
   import { InteractionKind, type Item, type ui } from "@canopy/contracts";
+  import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { shownTaskList } from "@canopy/domain/task-list";
   import ComputerAwayBar from "#lib/features/computers/ComputerAwayBar.svelte";
   import GoalBar from "#lib/features/goals/GoalBar.svelte";
   import { showsGoal } from "#lib/features/goals/goals.ts";
+  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { devicePreferences as device } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -73,6 +75,24 @@
 
   const overview = useOverview();
   const settings = useSettings();
+  const catalogs = useModelCatalog();
+
+  const canSteer = $derived(
+    Boolean(
+      thread &&
+      !thread.sandboxProfile &&
+      !thread.pendingProviderSelection &&
+      supportsThreadSteer({
+        provider: thread.provider,
+        workerSupportsAcpSteer: worker?.acpSteer,
+        profileSupportsSteer: profileSteerSupport(
+          catalogs.of(thread.workerId),
+          thread.provider,
+          thread.providerProfileId,
+        ),
+      }),
+    ),
+  );
 
   const advisorConsultation = $derived(
     view.ownEntries.findLast(({ item }) => item.content.case === "advisorConsultation"),
@@ -173,7 +193,7 @@
       compact={composer.compact}
       embedded
       delivery={settings.runningDelivery}
-      sandboxBound={Boolean(thread?.sandboxProfile)}
+      {canSteer}
       ondelivery={(delivery) => void settings.updateRunningDelivery(delivery)}
     />
   </div>

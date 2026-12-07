@@ -15,6 +15,7 @@
   import { type ModelOption } from "#lib/features/models/catalog.ts";
   import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
   import { type PermissionMode, Provider } from "@canopy/contracts";
+  import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { useModelCatalog, useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import WorkerHoverCard from "#lib/features/overview/WorkerHoverCard.svelte";
@@ -209,7 +210,22 @@
         : undefined,
   );
 
-  const queueOnly = $derived(sandboxBound || selected.switching || Boolean(thread.pendingProviderSelection));
+  const threadCanSteer = $derived(
+    supportsThreadSteer({
+      provider: thread.provider,
+      workerSupportsAcpSteer: worker?.acpSteer,
+      profileSupportsSteer: profileSteerSupport(
+        catalogs.of(thread.workerId),
+        thread.provider,
+        thread.providerProfileId,
+      ),
+    }),
+  );
+
+  const queueOnly = $derived(
+    sandboxBound || !threadCanSteer || selected.switching || Boolean(thread.pendingProviderSelection),
+  );
+
   const shellUnavailable = $derived(sandboxBound ? sandboxShellUnavailable : undefined);
 
   const quoteDrafts = useQuoteDrafts();
