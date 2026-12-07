@@ -1,8 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
-import { deviceOf } from "./actor.ts";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { actorUserId, deviceOf } from "./actor.ts";
 import { connectorGuard } from "./ui-errors.ts";
+import { OwnerIssueList } from "../connectors/issue-list.ts";
+import { ownerIssueScope } from "../connectors/owner-issue-sources.ts";
+import { coreState } from "../core/core-context.ts";
+import { moduleListAudience } from "../module-lists/audience.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.ts";
 
@@ -10,6 +15,7 @@ export function connectorsHandlers(
   core: GatewayCore,
 ): Pick<
   UiHandlers,
+  | "listIssues"
   | "listConnectors"
   | "saveConnectorAccount"
   | "setConnectorAccess"
@@ -20,7 +26,28 @@ export function connectorsHandlers(
   | "beginConnectorOAuth"
   | "completeConnectorOAuth"
 > {
+  const github = core.github.accounts;
+
+  const issues = new OwnerIssueList(
+    {
+      scope: (owner, project, source) => core[coreState].actions.run(ownerIssueScope(owner, project, source)),
+      connect: (owner, id) => core.connectors.connectReadAccount(owner, id),
+      audit: async (userId, accountId, tool, outcome) => {
+        await core.connectors.run((store) => store.audit({ userId, accountId }, tool, outcome));
+      },
+    },
+    github,
+  );
+
   return {
+    listIssues: (request, context) => {
+      const owner = actorUserId(core, context);
+
+      if (owner !== github.owner) throw new ConnectError("Issue list not found.", Code.NotFound);
+
+      return issues.list(owner, () => moduleListAudience(core.computers?.store, context), request, context.signal);
+    },
+
     listConnectors: (r) => connectorGuard(() => core.connectors.list(r)),
 
     saveConnectorAccount: (r) =>

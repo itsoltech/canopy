@@ -32,7 +32,7 @@ export function pullRequestHandlers(
 > {
   const prs = core.github.accounts.prs;
 
-  const connect = core.connectors.connectProjectPrAccount.bind(core.connectors);
+  const connect = core.connectors.connectReadAccount.bind(core.connectors);
   const projectPRs = projectPrList(prs, connect);
 
   const owner = (context: HandlerContext) => {

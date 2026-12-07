@@ -16,6 +16,7 @@ import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH, PROJECT_RO
 import {
   GITHUB_ACCOUNTS,
   GITHUB_PR,
+  OWNER_ISSUE_LIST_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
   GITHUB_COMMENTS,
   GITHUB_REVIEW,
@@ -145,6 +146,8 @@ export function botFeature(method: { name: string }, request: Message): string |
   }
 
   if (method.name === "GetThreadPanel") return REMOTE_THREAD_PANEL;
+
+  if (method.name === "ListIssues") return OWNER_ISSUE_LIST_CAPABILITY;
 
   if (method.name === "SearchIssues") return ISSUE_SEARCH;
 

@@ -21,6 +21,7 @@ import {
   THREAD_MIRROR,
   THREAD_RANGES,
   GITHUB_PR,
+  OWNER_ISSUE_LIST_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
 } from "@canopy/domain/computers";
 import { Effect } from "effect";
@@ -57,6 +58,7 @@ const FEATURES = new Set([
   ISSUE_SEARCH,
   AGENT_BUS,
   GITHUB_PR,
+  OWNER_ISSUE_LIST_CAPABILITY,
   PROJECT_PR_LIST_CAPABILITY,
 ]);
 

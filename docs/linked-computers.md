@@ -1,5 +1,10 @@
 # Połączone komputery
 
+Status gałęzi rozwojowej (2026-12-07). Capability `owner_issue_list_v1` udostępnia
+`ListIssues` przez połączenie komputerów. BFF scala strony domu lokalnego i do
+czterech partnerów, a widok Issues w webie i Desktopie pokazuje je razem.
+[Lista Issues](ui-api.md#lista-issues)
+
 Status gałęzi rozwojowej (2026-12-07). Odczyt listy pull requestów projektów i
 rozwiązywanie pozycji obsługuje `project_pr_list_v1` na bezpośrednim łączu i
 przez jednego pośrednika z aktywną zgodą Share onward. BFF pobiera strony
@@ -3532,3 +3537,19 @@ Każdy etap dodaje testy integracyjne `tests/integration/config-sync-*.test.ts` 
 oraz oczekiwane migracje w `packages/db/test/schema.test.ts` (kaskady do `computer_peers`, unikalność
 aliasów, brak `computer_shared_*` po etapie 3). Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
 sekretów poza łączem i odrzucanie zapisów rekordów workera spoza domu.
+
+### Federacja Issues
+
+`ListIssues` wymaga `owner_issue_list_v1` na łączu. Każdy dom sięga do własnych kont
+i wiąże generację stron z właścicielem oraz bieżącym uprawnieniem połączenia.
+Identyfikator źródła kwalifikowany identyfikuje dokładnie jeden dom. Filtr
+wspólnego projektu jest tłumaczony na lokalną tożsamość na bezpośrednim
+połączeniu z aktywnym Share configuration po obu stronach. Projekt kwalifikowany
+wybiera konkretny dom. Zmiana dostępu lub utrata domu, który uczestniczył w
+migawce, wymaga odświeżenia listy. [Kontrakt BFF](ui-api.md#lista-issues)
+
+Widok Issues dopisuje nazwę komputera do grupy i konta, gdy ta sama etykieta
+występuje w kilku domach. Dom offline albo bez obsługi listy ma komunikat nad
+listą. Zgłoszenie z partnera otwiera nowy wątek z edytowalnym tekstem zamiast
+wzmianki, bo wzmianka sprawdza dostęp kontem lokalnego gatewaya.
+[Nowy wątek z issue](threads.md#nowy-wątek-z-issue)

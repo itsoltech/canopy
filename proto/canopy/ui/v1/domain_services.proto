@@ -200,6 +200,7 @@ service ConnectorService {
   rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse);
   rpc SetThreadConnectorGrant(SetThreadConnectorGrantRequest) returns (ThreadPanel);
   rpc SearchIssues(SearchIssuesRequest) returns (SearchIssuesResponse);
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
   rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc GetExternalMcp(GetExternalMcpRequest) returns (ExternalMcpStatus);
   rpc UpdateExternalMcp(UpdateExternalMcpRequest) returns (ExternalMcpStatus);

@@ -22,6 +22,7 @@ export async function moduleListHomes(
   capability: string,
   projectId: string,
   signal: AbortSignal,
+  sourceId = "",
 ) {
   const snapshot = await read(signal).catch((cause) => {
     if (
@@ -33,7 +34,7 @@ export async function moduleListHomes(
     throw cause;
   });
 
-  const selected = splitId(projectId);
+  const selected = splitId(sourceId || projectId);
 
   const local: ModuleHome = {
     homeId: "",
@@ -47,6 +48,8 @@ export async function moduleListHomes(
       if (peer.relayOrigin) return false;
 
       if (selected.node) return nodeRef(peer.nodeId) === selected.node;
+
+      if (sourceId) return false;
 
       return (
         !projectId ||

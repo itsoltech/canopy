@@ -466,6 +466,7 @@ service GatewayService {
   rpc ListMentionCatalog(ListMentionCatalogRequest) returns (ListMentionCatalogResponse);
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
   rpc SearchIssues(SearchIssuesRequest) returns (SearchIssuesResponse);
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
   rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
   // Stan przeczytania (sekcja na końcu pliku): użytkownik widział wątek do zdarzenia up_to_seq (ostatnia wiadomość

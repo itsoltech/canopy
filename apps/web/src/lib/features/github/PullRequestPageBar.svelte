@@ -2,12 +2,12 @@
   import { create } from "@bufbuild/protobuf";
   import { ui, type github } from "@canopy/contracts";
   import { splitId } from "@canopy/domain/computers";
-  import { goto } from "$app/navigation";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { newThreadHref, threadPlaces, type ThreadPlace } from "#lib/features/tracked/start-thread.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { threadPlaces, type ThreadPlace } from "#lib/features/tracked/start-thread.ts";
   import { newThreadSeed } from "#lib/features/threads/new-thread-seed.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
@@ -26,6 +26,7 @@
 
   const overview = useOverview();
   const settings = useSettings();
+  const capabilities = useGatewayCapabilities();
   const ref = $derived(snapshot?.summary?.ref);
 
   // Plain values: a snapshot update with the same pull request reads nothing again.
@@ -93,12 +94,13 @@
     if (reviewBlocked || !place || !url) return;
     const issue = mention();
 
-    newThreadSeed.set({
+    const seed = {
       lead: "Review ",
       ...(issue ? { issue } : { text: url }),
       link: { url, workspaceIds: places.map((entry) => entry.workspaceId) },
-    });
-    void goto(newThreadHref(place));
+    };
+
+    void newThreadSeed.open(seed, capabilities?.clientPreferencesScope ?? "", place);
   }
 </script>
 

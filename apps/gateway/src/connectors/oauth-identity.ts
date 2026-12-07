@@ -1,6 +1,6 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "@canopy/domain";
 import { Predicate } from "effect";
-import { digest, type Credentials } from "./records.ts";
+import { digest, oauthIdentityChanged, type Credentials } from "./records.ts";
 
 const id = (value: JsonValue | undefined) => (Predicate.isString(value) && value.trim() ? value : undefined);
 const nestedId = (value: JsonValue | undefined) => (isJsonObject(value) ? id(value["id"]) : undefined);
@@ -47,4 +47,14 @@ export function recordOAuthIdentity(type: string, value: Credentials, metadata: 
   }
 
   if (type !== "slack" || team) value.oauthSubject = identity;
+}
+
+/** An omitted scope in an OAuth renewal preserves the previous scope. */
+export function oauthIssueAccessChanged(before: Credentials, after: Credentials) {
+  const scopes = (value: string | undefined) => [...new Set(value?.split(/\s+/).filter(Boolean))].sort().join(" ");
+  const current = after.tokens?.scope;
+
+  return (
+    oauthIdentityChanged(before, after) || (current !== undefined && scopes(current) !== scopes(before.tokens?.scope))
+  );
 }

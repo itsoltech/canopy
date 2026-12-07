@@ -69,14 +69,15 @@ function manageAction(manage: NoticeContext["manage"], detail: string) {
     : { detail: `${detail} Manage access in Canopy on ${manage.computer}.`, extra: {} };
 }
 
-/** A source (one repository's access) that returned no rows or only some; none when it is ready. */
+/** A source (one repository's access, one account) that returned no rows or only some; none when it is ready. */
 export function sourceNotice(
   status: moduleLists.ModuleSourceState,
   label: string,
   context: NoticeContext,
+  identity = `${label}:${status.sourceId}`,
 ): SourceNotice | undefined {
   const { items, service } = context;
-  const key = `source:${label}:${status.sourceId}`;
+  const key = `source:${identity}`;
   const detail = status.detail || undefined;
 
   switch (status.state) {
@@ -102,8 +103,26 @@ export function sourceNotice(
         status.retryAt ? undefined : "Refresh later to try again.",
         status.retryAt ? { retryAt: status.retryAt } : {},
       );
+    case "reconnect_required": {
+      const reason = detail ?? "Its sign-in expired or lost access.";
+      const { manage } = context;
+
+      return "href" in manage
+        ? notice(key, "warning", `Reconnect ${label}`, reason, {
+            action: { label: "Open Connectors", href: manage.href },
+          })
+        : notice(key, "warning", `Reconnect ${label}`, `${reason} Reconnect it in Canopy on ${manage.computer}.`);
+    }
+
     case "unsupported":
       return notice(key, "info", `Canopy can't list ${items} from ${label}`, detail);
+    case "unsupported_filter":
+      return notice(
+        key,
+        "info",
+        `${label} doesn't support this filter`,
+        detail ?? `Its ${items} don't show while the filter is on.`,
+      );
     default:
       return notice(key, "warning", `Couldn't read ${label}`, detail ?? "Refresh to try again.");
   }
@@ -111,21 +130,37 @@ export function sourceNotice(
 
 const toneOrder: readonly NoticeTone[] = ["error", "warning", "info"];
 
+/** A source of a page: its status and name, and what differs from the module's context for it. */
+export interface NoticeSource {
+  /** What tells this source from another of the same name (computer, account, site); its name and id by default. */
+  key?: string | undefined;
+  status?: moduleLists.ModuleSourceState | undefined;
+  label: string;
+  /** A linked computer's name: access is managed in Canopy there. */
+  computer?: string | undefined;
+  /** Where this source's access is managed on this gateway, when not at the module's page. */
+  href?: string | undefined;
+  /** The service this source reads, when the module reads several. */
+  service?: string | undefined;
+}
+
 /**
  * Notices of a page, each once: what needs the owner first (errors, warnings), then what may only be incomplete.
  * A source on a linked computer (`computer`) names that computer where access is managed.
  */
 export function trackedNotices(
   homes: readonly TrackedHome[],
-  sources: readonly { status?: moduleLists.ModuleSourceState | undefined; label: string; computer?: string }[],
+  sources: readonly NoticeSource[],
   context: NoticeContext,
 ): SourceNotice[] {
   const entries = [
     ...homes.map((home) => homeNotice(home, context)),
-    ...sources.map(
-      ({ status, label, computer }) =>
-        status && sourceNotice(status, label, computer ? { ...context, manage: { computer } } : context),
-    ),
+    ...sources.map(({ key, status, label, computer, href, service }) => {
+      if (!status) return undefined;
+      const manage = computer ? { computer } : href ? { href } : context.manage;
+
+      return sourceNotice(status, label, { ...context, manage, ...(service && { service }) }, key);
+    }),
   ];
 
   const unique = [...new Map(entries.flatMap((entry) => (entry ? [[entry.key, entry] as const] : []))).values()];

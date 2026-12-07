@@ -56,13 +56,12 @@ async function fetchHome<Row, Source>(
   home: ModuleHome,
   position: ModuleHomePosition | undefined,
   continuing: boolean,
-  projectFiltered: boolean,
-  limit: number,
-  read: ReadHome<Row, Source>,
-  signal: AbortSignal,
+  options: MergeOptions<Row, Source>,
 ): Promise<Frontier<Row, Source> | { homeId: string; projectAbsent: true } | undefined> {
+  const { projectFiltered, strictHome, invalidateOffline, limit, read, signal } = options;
+
   if (home.state !== "ready") {
-    if (position && home.state !== "offline") throw restartModuleList();
+    if (position && (home.state !== "offline" || invalidateOffline)) throw restartModuleList();
 
     return;
   }
@@ -92,7 +91,13 @@ async function fetchHome<Row, Source>(
     signal.throwIfAborted();
     const failure = ConnectError.from(cause);
 
-    if (home.homeId && projectFiltered && (!position || "projectAbsent" in position) && failure.code === Code.NotFound)
+    if (
+      !strictHome &&
+      home.homeId &&
+      projectFiltered &&
+      (!position || "projectAbsent" in position) &&
+      failure.code === Code.NotFound
+    )
       return { homeId: home.homeId, projectAbsent: true };
 
     if (
@@ -102,7 +107,9 @@ async function fetchHome<Row, Source>(
     )
       throw restartModuleList();
 
-    if (!home.homeId) throw failure;
+    if (position && invalidateOffline && offline(failure)) throw restartModuleList();
+
+    if (strictHome || !home.homeId) throw failure;
 
     home.state = offline(failure) ? "offline" : failure.code === Code.Unimplemented ? "unsupported" : "unavailable";
 
@@ -114,6 +121,8 @@ interface MergeOptions<Row, Source> {
   homes: ModuleHome[];
   positions?: readonly ModuleHomePosition[];
   projectFiltered?: boolean;
+  strictHome?: boolean;
+  invalidateOffline?: boolean;
   read: ReadHome<Row, Source>;
   timestamp: (row: Row) => Timestamp | undefined;
   canonicalKey: (row: Row) => string;
@@ -122,14 +131,14 @@ interface MergeOptions<Row, Source> {
 }
 
 export async function mergeModuleList<Row, Source>(options: MergeOptions<Row, Source>) {
-  const { homes, positions, projectFiltered = false, read, timestamp, canonicalKey, limit, signal } = options;
+  const { homes, positions, timestamp, canonicalKey, limit, signal } = options;
   const byHome = new Map(positions?.map((position) => [position.homeId, position]));
   const known = new Set(homes.map((home) => home.homeId));
 
   if (positions?.some((position) => !known.has(position.homeId))) throw restartModuleList();
 
   const results = await Promise.allSettled(
-    homes.map((home) => fetchHome(home, byHome.get(home.homeId), !!positions, projectFiltered, limit, read, signal)),
+    homes.map((home) => fetchHome(home, byHome.get(home.homeId), !!positions, options)),
   );
 
   signal.throwIfAborted();

@@ -7,6 +7,11 @@ pull requestu w webie i Desktopie otwiera nowy wątek z gotową wiadomością
 i po jego utworzeniu linkuje do niego PR.
 [Nowy wątek z pull requestu](#nowy-wątek-z-pull-requestu)
 
+Status gałęzi rozwojowej (2026-12-07). **Start thread** na stronie
+zgłoszenia w widoku Issues w webie i Desktopie otwiera nowy wątek z
+`Work on` i zgłoszeniem w pasującym workspace'ie albo z wyborem projektu.
+[Nowy wątek z issue](#nowy-wątek-z-issue)
+
 Status gałęzi rozwojowej (2026-12-05). Nagłówek otwartego aktywnego wątku
 w webie i Desktopie ma bezpośrednią akcję **Archive**. W wąskim widoku ma
 postać przycisku ikonowego. Akcja respektuje ustawienie potwierdzenia
@@ -363,6 +368,31 @@ pomijany. Konflikt rewizji (409) daje jedną ponowną próbę. Błąd linkowania
 cofa wątku: komunikat **Couldn't link the pull request** wskazuje panel Pull
 requests wątku. Zapisane zamiary wygasają po dobie. Przy wyłączonym module
 Threads akcja jest nieaktywna.
+
+## Nowy wątek z issue
+
+**Start thread** w `IssueDetail` korzysta z tego samego zasiewu
+(`newThreadSeed`) co pull request i otwiera
+`/threads/new?project=&workspace=` workspace'u dopasowanego do zgłoszenia.
+Przy kilku dostępnych workspace'ach akcja jest menu **Start thread in**,
+a sekcja **Start a thread** ma przycisk w każdym wierszu. Zgłoszenie bez
+dopasowania ma **Choose project**, które otwiera `/threads/new` bez projektu.
+
+Zgłoszenie z lokalnego gatewaya trafia do wiadomości jako `Work on ` i
+wzmianka z `accountId` źródła, które dopasowało workspace (`source` albo
+`otherSources`), bo gateway sprawdza przy tworzeniu wątku dostęp tym kontem.
+Zgłoszenie z połączonego komputera, źródło bez konta oraz **Choose project**
+dają edytowalny tekst `Work on <klucz>: <tytuł> (<adres>)` (`useSeedText`).
+Worker offline, projekt nieznany temu gatewayowi, wyłączony moduł Threads
+albo konto lub komputer zgłoszenia, których ostatni odczyt listy nie objął,
+blokują start i podają powód.
+
+Zasiew zna zakres gatewaya (`clientPreferencesScope`) i docelowe `project`
+oraz `workspace` (dotyczy też **Review in thread**). Strona nowego wątku
+bierze go tylko przy tym samym zakresie i tych samych parametrach adresu.
+Zasiew znika przy zmianie lub utracie zakresu, parowaniu, nawigacji
+zakończonej poza `/threads/new` oraz po opuszczeniu tej strony przed jego
+użyciem.
 
 ## No project — rozmowy na maszynie
 

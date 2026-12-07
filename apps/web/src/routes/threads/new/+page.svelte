@@ -240,15 +240,18 @@
     if (suggestions.current?.issue === issue) composer?.useIssueSuggestion(issue);
   }
 
-  // A page outside Threads (Review in thread) seeds the first message once the composer and the saved draft are ready.
-  // Its pull request link stays with the draft until it is sent (link-new-thread).
+  // A page outside Threads (Review in thread, Start thread) seeds the first message once the composer and the saved draft
+  // are ready, for this gateway scope and the workspace it asked for. A pull request link stays with the draft until it
+  // is sent (link-new-thread). Leaving before that drops the seed.
+  $effect(() => () => newThreadSeed.drop());
+
   $effect(() => {
     const box = composer;
 
-    if (!box || !webDrafts.ready || saved.locked) return;
+    if (!box || !webDrafts.ready || saved.locked || placement.waitingForScope) return;
 
     untrack(() => {
-      const seed = newThreadSeed.take();
+      const seed = newThreadSeed.take(capabilities?.clientPreferencesScope ?? "", page.url);
 
       if (seed?.issue) box.useIssueSuggestion(seed.issue, seed.lead);
       else if (seed?.text) box.useSeedText(seed.text, seed.lead);

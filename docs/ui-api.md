@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-07). Widok Issues w webie i Desktopie
+pokazuje zgłoszenia kont właściciela ze wszystkich komputerów, także przy
+wyłączonych Threads, i otwiera z nich nowy wątek. BFF ma odczyt
+`GET /api/issues` ze źródłami, filtrami i kursorami per dom.
+[Lista Issues](#lista-issues) · [Widok Issues](#widok-issues)
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie Projects i Connectors
 (z podstronami GitHub i MCP server) są osobnymi widokami szyny pod `/projects`
 i `/connectors`, a nie sekcjami Settings. Stare adresy `/settings/projects…`,
@@ -3609,7 +3615,7 @@ Kod wg funkcji (`#lib/features/*`), kod tylko serwerowy w katalogach `server/` (
 | `lib/shared/wire.ts`, `http.ts` | JSON protobuf (`toJson` / `fromJson`) między serwerem a przeglądarką: te same schematy po obu stronach; `requestJson` (wywołania BFF z przeglądarki, `HttpError` ze statusem, np. 409) |
 | `lib/shared/ui` | prymitywy UI: `Button`, `ButtonLink`, `IconButton`, `Field` + `Input` / `Select` / `Textarea` / `Checkbox` (opcjonalny `aside` obok etykiety, np. znaczniki) / `Radio`, `Fieldset` (grupa kontrolek pod jedną etykietą, z opisem i błędem), `FieldError`, `SearchField` (pole wyszukiwania z lupą), `Badge`, `StatusBadge`, `StatusDot`, `ProjectAvatar`, `Alert`, `EmptyState`, `Dialog` (`size="lg"`: szerszy od `sm`), `Drawer`, `Disclosure` (`remember`: stan w pamięci UI wiersza), `CodeBlock`, `Skeleton`, `SettingsGroup` + `SettingsRow`; wygląd przełącznika segmentowego (`segmented.ts`); `virtual/VirtualFeed` (przewijany czat, opis niżej; `reveal(key)` przewija do wiersza i daje mu fokus) z `SizeIndex` (wysokości wierszy: zmierzone po kluczu, reszta ze średniej grupy, sumy prefiksowe) i `memory.ts` (stan UI wierszy, które lista odmontowała, np. rozwinięte szczegóły); ikony Tabler outline (`@canopy/ui/icons`, wspólna mapa nazw i geometria 24×24 dla web i mobile; stroke 2.25 daje 1.5 px przy rozmiarze 16 px; nazwy `IconName` pozostają stabilne, logotypy dostawców i konektorów są osobne; licencja i źródło: `packages/ui/THIRD_PARTY_NOTICES.md`); warstwa pływająca bez zależności (Popover API, `popover="manual"`, pozycjonowanie z flip/shift w `floating.ts`): `Popover` (zakotwiczony, Escape / klik poza / wyjście fokusu zamyka, fokus wraca do wyzwalacza, na telefonie opcjonalnie arkusz), `DropdownMenu` + `MenuItem` / `MenuCheckItem` / `MenuGroup` / `MenuSeparator` / `MenuSub` (wzorzec menu button: strzałki, Home/End, typeahead, submenu), `Combobox` (WAI-ARIA combobox: autouzupełnianie albo lista inline w pickerach, gotowy na wyszukiwanie po stronie serwera), `SearchPicker` (pigułka otwierająca listę z wyszukiwarką: `Popover` z `Combobox` inline, na telefonie arkusz, opcjonalny link w stopce) + `PickerRow` (opcja listy: znak, nazwa, linia pod nią, status, ptaszek), `TextLink` (link w tekście), `DialogActions` (przyciski dialogu), `ActionForm` (formularz akcji strony z `enhance`: `busy`, `submitted` — błąd strony należy do formularza, który wysłał — i `onsuccess`), `tooltip` (attachment: opóźnienie, od razu przy fokusie z klawiatury, długie przytrzymanie na ekranach dotykowych), `HoverCard` (hover / fokus, stuknięcie na dotyku), `Slider` (dyskretne, podpisane stopnie), `Kbd` + `hotkeys.ts` (`Mod` = ⌘ albo Ctrl), `PillButton` / `PillText` (pigułki kompozytora), `Toaster` + `toast()` (krótkie potwierdzenia, np. „Copied”, z rysowanym ptaszkiem), `GrowIn` (treść, która wrasta i znika wysokością), `ResizeSlot` (miejsce w rzędzie kontrolek płynnie zmieniające szerokość), `ResizeHandle` (uchwyt zmiany szerokości panelu, WAI-ARIA window splitter: przeciąganie myszą / piórem / palcem z pointer capture, jedna aktualizacja na klatkę; strzałki co 16 px, z Shift co 64 px, Home / End, Enter i dwuklik = szerokość domyślna, Escape anuluje; opcjonalnie zwinięcie przy przeciągnięciu poniżej połowy minimum; logika w `resize-handle.ts`), `SheetHandle` (uchwyt arkusza na telefonie: przeciągnięcie w dół zamyka), `Rule` (linia wypełniająca resztę rzędu za etykietą granicy); ruch: tokeny w `routes/layout.css` (wspólna skala: `--duration-*`, `--ease-*`, `--distance-*`, `--scale-*`, `--blur-*`; przy `prefers-reduced-motion` odległości, skale i rozmycie są zerowane, zostaje przezroczystość), przepisy w `motion.css` (klasy `t-*`: menu i popovery rosną od wyzwalacza, dialogi skalują się, arkusze i szuflada wjeżdżają, podpowiedzi, przesuwana pigułka przełącznika segmentowego, akordeon, toast, potrząśnięcie błędu, wejścia `t-swap` / `t-rise` / `t-reveal` / `t-stream`, puls szkieletów; wejście i wyjście warstwy górnej czystym CSS przez `@starting-style`), ich odpowiedniki dla Svelte w `motion.ts` (`expand`, `rise`, `swap`, `iconSwap`, `reorder`, `stagger`, `shake`, `resizeToContent`); otwieranie wolniejsze niż zamykanie, zawartość zamykanego `Popover` / `Dialog` zostaje (inert) do końca wyjścia; `markdown/` renderuje markdown agentów z tokenów `marked` komponentami Svelte (bez `{@html}`, linki tylko http(s)/mailto, obrazy jako linki); `CopyButton` (kopiuje tekst, ikona na chwilę zmienia się w ptaszek); `code/`: podświetlanie składni (`CodeFence` — blok kodu markdown z językiem i kopiowaniem, `CodeFrame` — wspólna rama bloku kodu z nagłówkiem, `LanguagePicker` — pigułka wyboru języka, `CodeLines`, `DiffLines`, `CodeTokens`; opis niżej) |
 | `lib/shared/format.ts`, `clock.svelte.ts` | liczby, czasy, JSON; zegar etykiet względnych (tyka co 30 s) |
-| `features/navigation` | powłoka aplikacji: szyna nawigacji `NavRail` (48 px) z widokami z `views.ts` (Threads, Bots, Connectors, Issues, Pull requests, Projects; Mod+1…6) i skrótami narzędzi `NavRailTools`; kropki stanu widoków z `view-status.ts` (oczekujące, nieprzeczytane, praca; `workingTreeCount` z `@canopy/domain/thread-activity`); wyłączony moduł zostaje w szynie przygaszony i prowadzi do Settings → General; `view-memory.svelte.ts`: aktywny widok z trasy, Settings zachowuje ostatni, powrót do ostatniej strony widoku w pamięci karty; `ShellView`: geometria (`--rail-width`, sidebar tylko dla Threads, Bots i Projects, bez niego `SidebarToggle` znika, a Mod+B nic nie robi); `ViewSidebar` z `ThreadsSidebar` / `BotsSidebar` / `ProjectsSidebar`; skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka w sidebarze widoku, `TopBar`, szuflada poniżej `lg` z szyną i sidebarem widoku albo, dla widoku bez sidebara, z samą listą widoków z nazwami, bez rozszerzeń `navigation.sidebar`; wybór widoku z sidebarem zostawia ją otwartą na tę jedną nawigację i najwyżej jedno przywrócenie strony widoku zaraz po niej (`restoreViewPage`: `/bots` → ostatni bot); każda inna nawigacja, anulowanie, akcja w sidebarze lub zamknięcie szuflady kończą to zachowanie, a kliknięcie z modyfikatorem go nie zaczyna; zapytania wyszukiwarek Threads, Bots i Projects (`sidebar-search.svelte.ts`) przetrwają przełączanie widoków; `ModulePage`: strona widoku z treścią ustawień (pasek z breadcrumbem, opcjonalny rząd stron, przewijana treść w szerokości i gęstości Settings), `module-route.svelte.ts` (w `features/settings`) daje jej stronom `SettingsRoute` poza nakładką; Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna bez szyny, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
+| `features/navigation` | powłoka aplikacji: szyna nawigacji `NavRail` (48 px) z widokami z `views.ts` (Threads, Bots, Connectors, Issues, Pull requests, Projects; Mod+1…6) i skrótami narzędzi `NavRailTools`; kropki stanu widoków z `view-status.ts` (oczekujące, nieprzeczytane, praca; `workingTreeCount` z `@canopy/domain/thread-activity`); wyłączony moduł zostaje w szynie przygaszony i prowadzi do Settings → General; `view-memory.svelte.ts`: aktywny widok z trasy, Settings zachowuje ostatni, powrót do ostatniej strony widoku w pamięci karty; `ShellView`: geometria (`--rail-width`, sidebar dla Threads, Bots, Projects, Issues i Pull requests, bez niego `SidebarToggle` znika, a Mod+B nic nie robi); `ViewSidebar` z `ThreadsSidebar` / `BotsSidebar` / `ProjectsSidebar` / `IssuesSidebar` / `PullRequestsSidebar`; skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka w sidebarze widoku, `TopBar`, szuflada poniżej `lg` z szyną i sidebarem widoku albo, dla widoku bez sidebara, z samą listą widoków z nazwami, bez rozszerzeń `navigation.sidebar`; wybór widoku z sidebarem zostawia ją otwartą na tę jedną nawigację i najwyżej jedno przywrócenie strony widoku zaraz po niej (`restoreViewPage`: `/bots` → ostatni bot); każda inna nawigacja, anulowanie, akcja w sidebarze lub zamknięcie szuflady kończą to zachowanie, a kliknięcie z modyfikatorem go nie zaczyna; zapytania wyszukiwarek Threads, Bots i Projects (`sidebar-search.svelte.ts`) przetrwają przełączanie widoków; `ModulePage`: strona widoku z treścią ustawień (pasek z breadcrumbem, opcjonalny rząd stron, przewijana treść w szerokości i gęstości Settings), `module-route.svelte.ts` (w `features/settings`) daje jej stronom `SettingsRoute` poza nakładką; Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna bez szyny, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
 | `features/commands` | paleta poleceń (Mod+K): `registry.ts` (`Command`, `CommandRegistry`: źródła poleceń dodawane przez funkcje i strony, warunki `when`, podmenu `children`), `contributeCommands` (`commands.svelte.ts`: polecenia strony na czas jej życia), `app-commands.ts` (polecenia całej aplikacji), `palette.ts` (co lista pokazuje dla zapytania, podmenu, ruch klawiszami), `fuzzy.ts` (dopasowanie rozmyte z podświetleniem), `CommandPalette` / `CommandRow`; wspólny wygląd dialogów w stylu palety: `palette-style.ts`, `PaletteOption` (opcja, która nie jest poleceniem), `PaletteFooter` (legenda klawiszy) |
 | `features/overview` | stan workerów, projektów i wszystkich wątków (kontekst, SSE `api/overview/events`; start i każde ponowne połączenie: `GetOverview` + jedno `ListThreads` z pustym projektem, bo strumień niesie tylko zmiany; `subscribe` przekazuje pozostałe zmiany strumienia — ustawienia, harmonogramy — a `resyncs` mówi, że po przerwie trzeba je pobrać od nowa), karta workera w ustawieniach |
 | `features/projects` | Add project (`add/`: dialog w stylu palety otwierany poleceniem „Add project” (z jego skrótem) i przyciskiem w widoku Projects, także przy wyłączonym Threads; wtedy Git URL, GitHub repository i Copy from… są wyłączone z wyjaśnieniem, bo gateway odrzuca klonowanie i kopiowanie plików bez Threads; kroki worker → źródło → URL → przeglądarka katalogów; `browse-path.ts`: wpisana ścieżka `~/GIT/pin` = katalog i filtr, `..` zwija się od razu; `directory-listing.svelte.ts`: katalogi workera przez trasowane `ListDirectory`, ostatnie żądanie wygrywa); gdzie biegnie nowy wątek: `placement.ts` (`defaultProject`: `?project=`, projekt twojego domyślnego workspace'u, projekt, w którym ostatnio zacząłeś wątek, pierwszy projekt na jakimś workerze, pierwszy projekt; `defaultWorkspace`: domyślny workspace — projektu nad twoim — jeśli należy do projektu, ostatnio użyty w projekcie, pierwszy na workerze online, pierwszy; „ostatnio użyty” wynika z twoich wątków głównych, nic nie jest zapisywane w przeglądarce), `ProjectPicker` (jeden wybór na wspólny origin między komputerami, jedno No project, alternatywne nazwy w szczegółach i wyszukiwaniu, link „Manage projects”), `WorkerPicker` (workery projektu ze wszystkich komputerów, dla No project wszystkie workery; grupy komputerów i rzeczywisty stan obecności; brak scratch workspace'u wyłącza wybór z wyjaśnieniem; link „Manage workers”). Widok Projects: `ProjectsSidebar`, `ProjectList` (wiersze sidebara albo strony, punkt `projects.listRow`), `ProjectDetail`, `project-list.ts` (`projectHref`, filtr wyszukiwania), akcje workspace'ów `server/workspace-actions.ts`. Workspace zachowuje oryginalny projekt domu; reguły tożsamości: [linked-computers.md](linked-computers.md#tożsamość-projektu-według-git-origin). |
@@ -3639,7 +3645,8 @@ Trasy:
 - `/projects` i `/projects/[id]`: widok Projects szyny, dostępny niezależnie od modułu Threads. Od `lg` sidebar widoku (`ProjectsSidebar`) ma wyszukiwarkę, „Add project” i listę projektów wszystkich komputerów, a `/projects` prosi o wybór projektu; poniżej `lg` `/projects` sam pokazuje listę z tą samą wyszukiwarką (`sidebarQueries.projects`). `/projects/[id]` (`ProjectDetail` w `ModulePage`, breadcrumb Projects → projekt) zawiera powiązania z workerami i katalogami (`?/createWorkspace`, `?/updateWorkspace`, `?/removeWorkspace`), domyślne wątków projektu, role agentów, loginy i sekrety projektu (zakładka Logins and secrets) oraz szczegóły z archiwizacją, której potwierdzenie podaje liczbę głównych wątków projektu; „New thread” pojawia się tylko przy włączonym Threads. Kotwice `#workspaces`, `#roles` i `#secrets` ze starszych linków otwierają odpowiednie zakładki. `/settings/workers` i `/settings/workers/[id]` pokazują maszyny i linki do ich dostawców.
 - `/connectors`, `/connectors/github`, `/connectors/mcp-server`: widok Connectors szyny. Wspólny layout (`ModulePage`) ma rząd stron `SegmentedLinks` (Accounts, GitHub, MCP server, ten ostatni tylko gdy gateway obsługuje jego metody) i jedną `SettingsRoute` stron widoku (`provideModuleRoute` z zakresem `/connectors`: `selectTopic` i `consumeQuery` zmieniają adres tylko wtedy, gdy otwarta jest strona tego widoku bez nakładki Settings nad nią). `/connectors` ładuje konta (`depends("app:connectors")`), przyjmuje `?add=github|custom` i `?connection=` (także zmieniony na już otwartej stronie; `slack-bot-authorized` przełącza na Messaging), a powrót OAuth z Desktopu odbiera przy montowaniu i po każdej nawigacji, także na już otwartą stronę.
 - Przeniesione adresy Settings: `movedSettingsHref` (`settings-route.ts`) zamienia `/settings/projects…`, `/settings/connectors`, `/settings/github` i `/settings/mcp-server` na nowe adresy z tą samą podścieżką, zapytaniem i kotwicą, na podstawie `rendererDestinations` z `@canopy/ui/settings`. Korzystają z niego `settingsRedirect`, nakładka Settings (link tego samego originu, `goto` i płytki URL: `settingsOverlay.leave` najpierw zamyka wpis nakładki przez Wstecz, a potem otwiera widok jako nowy wpis, bo płytki wpis dzieli indeks nawigacji ze stroną pod spodem; dawny wpis nakładki z takim adresem, odtworzony przez Wstecz lub Dalej, `settingsOverlay.replaceEntry` zastępuje przez `location.replace` nowym adresem z tym samym zapytaniem i kotwicą: ładuje on aplikację od nowa (z ochroną `beforeunload` niezapisanych plików), zachowuje historię Dalej, a Wstecz ładuje prawdziwą treść poprzedniej strony), `AppShell` (wejście wprost, przed `moduleRedirect`) i zapamiętanie ostatniej strony Settings, które takich adresów nie zapisuje. Stare pliki tras zostają jako puste zaślepki. `GatewayCapabilities.supports` dopasowuje ścieżkę dokładnie albo najdłuższym prefiksem.
-- `/issues`, `/pull-requests`: tymczasowe strony widoków szyny; mówią, że widok jest w budowie. `/pull-requests/[id]` ma własny `TopBar` (przycisk menu poniżej `lg`, pasek tytułu macOS); `?thread=` nadal przekierowuje do panelu w wątku.
+- `/issues`: widok Issues szyny, dostępny niezależnie od modułu Threads; `?home=&issue=` wybiera zgłoszenie. [Widok Issues](#widok-issues)
+- `/pull-requests`: widok Pull requests szyny z listą w sidebarze. [Lista pull requestów projektów](#lista-pull-requestów-projektów). `/pull-requests/[id]` ma własny `TopBar` (przycisk menu poniżej `lg`, pasek tytułu macOS); `?thread=` nadal przekierowuje do panelu w wątku.
 - `/settings/providers`: klientowy `+page.ts` pobiera instancje i pełne katalogi modeli; strona działa też w nakładce. Zakres All workers / worker, status i wersja CLI instancji, definicja (id, kolor, połączenie, runtime i zmienne), nadpisania workera, modele (filtry, ukrywanie, ulubione, własne id i tagi), logowanie, usuwanie. „Add” prowadzi przez Provider → Identity → Config (`pageSlide`). Na telefonie lista i szczegóły są osobnymi panelami.
 
   Claude ma wspólne `UserConfigurationFields` w tworzeniu, definicji i nadpisaniach workera.
@@ -4644,3 +4651,102 @@ istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał i trasa okr
 z Canopy i komunikatorów mają wspólną historię dla danego bota. Przy zmianie ustawień i zarządzaniu subskrypcjami gateway sprawdza uprawnienia danego uruchomienia bota.
 Zdalne boty pokazują nazwę domu i kierują do zarządzania na tym komputerze.
 Setup aplikacji jest opisany w [connectors.md](connectors.md#slack-jako-komunikator-bota).
+
+## Lista Issues
+
+`GET /api/issues` zwraca JSON z nagłówkiem `Cache-Control: private, no-store`.
+Opcjonalne parametry to `projectId`, `sourceId`, `state` (`all`, `open`, `closed`,
+`unknown`), `assignee` (`all`, `me`, `unassigned`, `user:<key>` z podanym
+`sourceId`), `query` (do 256 znaków), `limit` (1–100, domyślnie 30) i `cursor`.
+Pusty stan i przypisanie oznaczają `all`. Identyfikatory projektu i źródła są UUID.
+Końcówka `~node16` wskazuje dom zdalny. `sourceId` ogranicza odczyt do jego domu.
+
+- `items[]` zawiera `canonicalKey`, `key`, `title`, `url`, `description`, `status`
+  (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
+  `assigneeKey`, `assigneeLabel`, `source`, `otherSources[]`, `workspaces[]` i `homeId`.
+- Źródło składa się z `sourceId`, `accountId`, `provider` (`linear`, `atlassian`,
+  `github`), `kind` (`mcp`, `native`), `label`, `tenantKey` i `tenantLabel`.
+  Dopasowanie workspace'u ma `sourceId`, `reason` (`repository`, `linear_project`,
+  `project_grant`) oraz `workspace` z polami `projectId`, `workspaceId`, `workerId`,
+  `projectLabel`, `workspaceLabel`. Do wzmianki służy `accountId` wybranego źródła
+  z `source` lub `otherSources`.
+- `sources[]` zawiera `source`, `homeId` i `status` z polami `sourceId`, `label`,
+  `state`, `detail` i opcjonalnymi `verifiedAt` oraz `retryAt`. Dostępne stany to
+  `ready`, `partial`, `rate_limited`, `reconnect_required`, `unsupported`,
+  `unsupported_filter` i `unavailable`. Konto Jira może zwrócić kilka statusów
+  z tym samym `sourceId` i różnym `tenantKey`.
+- `homes[]` zawiera `homeId` (pusty w domu lokalnym), `label`, `state` (`ready`,
+  `offline`, `unsupported`, `unavailable`) i opcjonalne `detail`.
+- `nextCursor` jest pusty na końcu. Daty mają format RFC 3339. BFF porządkuje
+  wiersze po `updatedAt` malejąco, następnie po identyfikatorze domu i
+  `canonicalKey` rosnąco. Po HTTP 409 klient pobiera pierwszą stronę od nowa.
+
+Gateway pobiera ograniczoną liczbę stron źródła i oznacza brak pełnego wyniku
+stanem `partial`. Gdy źródło nie potrafi wykonać dokładnego filtra, zwraca
+`unsupported_filter`.
+
+### Widok Issues
+
+`/issues` i sidebar widoku (`IssuesSidebar`) korzystają z jednego odczytu
+`issueFeed` (`TrackedFeed` w `features/connectors/issue-feed.svelte.ts`).
+Obowiązują te same zasady co w liście pull requestów: jedno ponowienie
+pierwszej strony po 409, czyszczenie `nextCursor` przy zmianie filtrów i
+czyszczenie list przy zmianie `clientPreferencesScope` lub parowaniu, które
+usuwa też zapamiętane konta i otwarte zgłoszenie. `setTrackedScope` śledzi
+zakres: jego utrata czyści listy i wstrzymuje odczyty, a każdy potwierdzony
+zakres po innym albo po braku zakresu czyści je i czyta pierwszą stronę list
+w użyciu. Domyślne filtry to stan `open` i wszyscy przypisani. Menu filtrów
+ma stan (Open, Closed, All), **Assigned to me**, projekt (już przy jednym,
+bo lista obejmuje też zgłoszenia spoza projektów) i konto. Konta zapamiętuje
+pierwsza strona bez filtra konta, więc wybór konta nie skraca menu; konto
+Jira z kilkoma witrynami ma jedną pozycję. Przy kilku domach etykieta konta
+ma nazwę komputera, a powtarzające się nazwy dostają rozróżnik (komputer,
+początek identyfikatora węzła, rodzaj konta albo pełny identyfikator konta,
+w razie dalszej kolizji z dowolną inną nazwą także numer).
+Projekt i konto wykluczają się tylko wtedy, gdy rekord projektu nie ma
+workspace'u na komputerze konta: projekt współdzielony (ten sam identyfikator
+z workspace'ami partnera) pasuje do konta partnera, a osobny projekt partnera
+scalony po Git origin nie.
+`GatewayCapabilities.confirms("/issues")` wymaga `ListIssues`; starszy
+gateway dostaje komunikat o aktualizacji bez wywołania API.
+
+Grupa listy to jedna witryna jednego konta w jednym domu (`homeId`,
+`sourceId`, `tenantKey`); tak samo klucz komunikatu źródła. Gdy ta sama
+etykieta występuje w kilku domach, nagłówek dostaje nazwę komputera, a konto
+Jira z kilkoma witrynami `tenantLabel`. Nagłówki, które nadal brzmią tak
+samo, dostają `tenantKey`, komputer, początek identyfikatora węzła, rodzaj
+konta albo pełny identyfikator konta.
+Wiersz to link
+`/issues?home=<homeId>&issue=<canonicalKey>` (bez `home` w domu lokalnym)
+z kluczem, tytułem, statusem workflow, przypisaną osobą i czasem
+aktualizacji. Nad listą `SourceNotices` (`features/tracked/sources.ts`)
+pokazuje domy offline, `partial`, `rate_limited` z czasem ponowienia,
+`reconnect_required` (lokalnie link do Connectors lub strony GitHub,
+zdalnie nazwa komputera, na którym trzeba połączyć konto ponownie),
+`unsupported`, `unsupported_filter` i `unavailable`. Pusta lista z takimi
+komunikatami nie jest potwierdzonym brakiem zgłoszeń: szeroka strona bez
+wyboru pokazuje wtedy **Issues may be missing** z komunikatami i akcją
+**Retry** albo **Clear filters**, gdy przeszkodą są tylko filtry.
+
+Wybór otwiera `IssueDetail`: tytuł, status, przypisanie, czas aktualizacji,
+opis jako zwykły tekst, sekcję **Start a thread** z workspace'ami z
+`workspaces[]` (jeden wiersz na workspace z powodami dopasowania; worker
+offline, nieznany projekt, wyłączone Threads albo konto lub komputer
+zgłoszenia, których ostatni odczyt nie objął, blokują wiersz z podanym
+powodem) i sekcję **Accounts**. **Open in browser** przyjmuje tylko adresy
+`http` i `https`. Zgłoszenie otwarte z listy zostaje widoczne także po
+zmianie filtrów, dopóki pierwsza strona bez filtra projektu nie pokaże, że
+jego komputer zniknął albo odpowiedział bez którejś z witryn kont, które je
+listowały (dom, konto i `tenantKey`). Odczyt z filtrem konta sprawdza tylko
+witryny tego konta.
+
+Wybrane z adresu zgłoszenie, którego nie ma na liście, uruchamia dociąganie
+najwyżej trzech kolejnych stron bieżących filtrów. Potem strona pokazuje **Issue not in the list**
+z jedną akcją: **Show all issues** (stan `all` bez innych filtrów), gdy
+filtry mogą je ukrywać; **Load more**, gdy są dalsze strony; **Retry**, gdy
+dom zgłoszenia albo jego konto nie zostały odczytane w pełni. Parametry
+adresu znikają dopiero wtedy, gdy pełny odczyt (`all`, bez filtrów, bez
+kursora, dom gotowy, wszystkie jego źródła `ready`) nie ma zgłoszenia. Od `lg` lista
+jest w sidebarze, a pusta strona opisuje stan listy; poniżej `lg` `/issues`
+pokazuje listę z filtrami, a szczegóły mają w pasku tytułu powrót do listy.
+Start wątku opisuje [Nowy wątek z issue](threads.md#nowy-wątek-z-issue).

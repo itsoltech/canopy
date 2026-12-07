@@ -31,7 +31,7 @@ export function connectorSealing(sql: SqlClient.SqlClient, key: Buffer) {
       return { ...value, headers };
     });
 
-  const updateCredentials = (row: AccountRow, value: Credentials, status = row.status) =>
+  const updateCredentials = (row: AccountRow, value: Credentials, status = row.status, advanceRevision = false) =>
     Effect.gen(function* () {
       if (row.connector_type === "github_repository")
         return yield* fail("Open GitHub in Canopy to manage agent access");
@@ -49,7 +49,7 @@ export function connectorSealing(sql: SqlClient.SqlClient, key: Buffer) {
 
       yield* sql`UPDATE connector_accounts SET credentials=${seal(value)},legacy_headers='{}',status=${status},error=NULL,
       slack_team_id=COALESCE(${value.slackTeamId ?? null},slack_team_id),slack_refresh_attempt=NULL,slack_refresh_started_at=NULL,
-      updated_at=${databaseNow(sql)} WHERE id=${row.id}`;
+      revision=revision+${advanceRevision ? 1 : 0},updated_at=${databaseNow(sql)} WHERE id=${row.id}`;
     });
 
   return { opened, unseal, seal, credentials, updateCredentials };
