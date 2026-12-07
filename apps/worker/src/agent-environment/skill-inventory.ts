@@ -1,11 +1,14 @@
 import { basename, dirname, join } from "node:path";
 import type { AgentEnvironmentDesired, EnvironmentResolution, EnvironmentSkillStatus } from "@canopy/contracts";
 import { environmentDigest } from "@canopy/domain/agent-environment";
+import { antigravityDeviceSkillRoot, recoverAntigravitySkills } from "./antigravity-skill-root.ts";
 import { copyStatus, localCopy } from "./local-skill.ts";
 import type { InventoryBudget } from "./skill-archive.ts";
 import { withSkillDirectory, type SkillDirectory } from "./skill-directory.ts";
 import {
+  antigravityDeviceHome,
   deviceSkillInventoryRoots,
+  deviceSkillRoots,
   platformSkillArchiveHomes,
   skillTargets,
   type SkillTarget,
@@ -86,8 +89,12 @@ export function inventorySkills(
   ledger: SkillLedger,
   previousLocal: readonly EnvironmentSkillStatus[] = [],
 ) {
-  const targets = skillTargets(desired, homes, ledger);
-  const roots = deviceSkillInventoryRoots(homes);
+  const antigravity = antigravityDeviceSkillRoot(antigravityDeviceHome(homes));
+
+  if (antigravity.migratedFrom) recoverAntigravitySkills(ledger, antigravity.migratedFrom, antigravity.root);
+  const resolvedRoots = deviceSkillRoots(homes, antigravity.root);
+  const targets = skillTargets(desired, homes, ledger, resolvedRoots);
+  const roots = deviceSkillInventoryRoots(homes, resolvedRoots);
   const platform = desired.platformSkillArchives ? platformSkillArchiveHomes(homes, targets, ledger) : undefined;
   const budget = { remaining: 8192 };
   const actions = new Map(desired.skillResolutions.map((action) => [action.targetId, action]));

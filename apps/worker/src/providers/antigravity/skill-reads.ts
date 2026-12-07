@@ -19,7 +19,7 @@ const read = Schema.decodeUnknownOption(
 
 /** agy asks to read a managed skill because its real path is outside the workspace. Only accept regular
  * files in this launch's skill bundles, with matching native arguments and permission locations. */
-export function antigravitySkillRead(root: string | undefined, mount: string, tool: ToolCall): boolean {
+export function antigravitySkillRead(root: string | undefined, mounts: readonly string[], tool: ToolCall): boolean {
   if (!root) return false;
   const operation = Option.getOrUndefined(read(tool));
 
@@ -29,7 +29,7 @@ export function antigravitySkillRead(root: string | undefined, mount: string, to
   if (operation.args && operation.args.Path !== input) return false;
 
   if (!isAbsolute(input) || input.split(/[\\/]/).includes("..")) return false;
-  const source = [mount, root].find((dir) => isWithin(dir, input));
+  const source = [...mounts, root].find((dir) => isWithin(dir, input));
 
   if (!source) return false;
   const [name, ...rest] = relative(source, input).split(sep);

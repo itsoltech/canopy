@@ -88,7 +88,12 @@ export const codexHomeOverlapProblem = (privateHome: string, protectedHomes: rea
   homeOverlapProblem(privateHome, protectedHomes, "Codex");
 
 export function antigravityHomeProblem(privateHome: string, deviceCliHome: string): string | undefined {
-  const overlap = homeOverlapProblem(privateHome, [deviceCliHome], "Antigravity");
+  const protectedHomes =
+    basename(deviceCliHome) === "antigravity-cli"
+      ? [deviceCliHome, join(dirname(deviceCliHome), "config")]
+      : [deviceCliHome];
+
+  const overlap = homeOverlapProblem(privateHome, protectedHomes, "Antigravity");
 
   if (overlap) return overlap;
 

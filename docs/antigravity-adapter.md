@@ -1,5 +1,14 @@
 # Antigravity CLI przez ACP
 
+Aktualizacja (2026-12-07, kod źródłowy). Synchronizacja skilli CLI urządzenia
+rozpoznaje migrację Antigravity CLI 1.5+ do `~/.gemini/config/skills` (zarówno po
+symlinku `~/.gemini/antigravity-cli/skills -> ~/.gemini/config/skills`, jak i po
+znaczniku `~/.gemini/config/.migrated` przy braku starej ścieżki) i przenosi
+niezmienione wpisy własności w dzienniku `skills.json` bez fałszywego konfliktu.
+Obce symlinki oraz edytowane lokalnie kopie nadal są odrzucane lub zgłaszane jako
+konflikt. Ochrona nakładania katalogów obejmuje również `~/.gemini/config`, a zgoda
+na odczyt skilla w trybie Read only akceptuje ścieżkę przez `config/skills` procesu.
+
 Aktualizacja (2026-12-07, kod źródłowy). Antigravity obsługuje steer w trakcie
 trwającej tury (capability `acp_steer_v1`): worker przekazuje kolejny `session/prompt`
 do aktywnej sesji ACP, zapisuje wiadomość użytkownika na osi czasu tury i sumuje
@@ -105,14 +114,16 @@ z API Gemini można wskazać przez `GOOGLE_GEMINI_BASE_URL` razem z jego
 obejmują też ścieżkę do binarki i osobny katalog skilli platformy. Połączenia
 CLIProxyAPI, osobne logowanie instancji i własne argumenty startowe są niedostępne.
 
-W Settings → Agent environment przypisanie skilla do sesji Canopy z Antigravity
-instaluje go pod `<data_dir>/antigravity-home/skills` oraz w `skills/` każdej
-instancji z własnym shadow home. Worker dołącza katalog skilli wybranej
-instancji do prywatnej konfiguracji procesu. Osobny wybór
-instalacji dla CLI urządzenia zapisuje skille w `~/.gemini/antigravity-cli/skills`.
-Po wznowieniu sesji agent może odczytać zaktualizowaną treść przypisanego skilla
-także w trybie Read only. Worker sprawdza rzeczywistą ścieżkę pliku w katalogu
-skilli instancji przed udzieleniem zgody na jego odczyt.
+W widoku **Skills** (oraz **Settings → Agent environment** na mobile) przypisanie
+skilla do sesji Canopy z Antigravity instaluje go pod `<data_dir>/antigravity-home/skills`
+oraz w `skills/` każdej instancji z własnym shadow home. Worker dołącza katalog
+skilli wybranej instancji do prywatnej konfiguracji procesu. Osobny wybór
+instalacji dla CLI urządzenia zapisuje skille w `~/.gemini/antigravity-cli/skills`,
+a po migracji CLI 1.5+ bezpośrednio w `~/.gemini/config/skills` (przenosząc wpisy
+własności niezmienionych skilli z dawnej ścieżki). Po wznowieniu sesji agent może
+odczytać zaktualizowaną treść przypisanego skilla także w trybie Read only. Worker
+sprawdza rzeczywistą ścieżkę pliku w katalogu skilli instancji przed udzieleniem
+zgody na jego odczyt.
 Przypisania dla kilku harnessów zachowują swoje pozostałe cele na starszych
 workerach. [Synchronizacja skilli](agent-environment.md)
 

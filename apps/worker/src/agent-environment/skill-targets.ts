@@ -6,6 +6,7 @@ import { instanceShadowHome } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
 import { antigravityHomeProblem, canonicalHome, pathsOverlap } from "../providers/home-paths.ts";
 import { providersOf } from "../providers/profiles.ts";
+import { antigravityConfigHome, antigravityDeviceSkillRoot } from "./antigravity-skill-root.ts";
 import type { EnvironmentHomes } from "./targets.ts";
 import type { SkillLedger } from "./skill-ledger.ts";
 
@@ -23,20 +24,30 @@ export interface SkillTarget {
 export const platformSkillRoot = (home: string, harness: string): string =>
   harness === "claude" ? join(home, "canopy-environment", "skills") : join(home, "skills");
 
-export function deviceSkillRoots(homes: Pick<EnvironmentHomes, "deviceHomes">) {
-  const { claude, codex, grok, antigravity, agents } = homes.deviceHomes;
+export function antigravityDeviceHome(homes: Pick<EnvironmentHomes, "deviceHomes">): string {
+  return homes.deviceHomes.antigravity ?? join(dirname(homes.deviceHomes.codex), ".gemini", "antigravity-cli");
+}
+
+export function deviceSkillRoots(
+  homes: Pick<EnvironmentHomes, "deviceHomes">,
+  antigravityRoot = antigravityDeviceSkillRoot(antigravityDeviceHome(homes)).root,
+) {
+  const { claude, codex, grok, agents } = homes.deviceHomes;
   const parent = dirname(codex);
 
   return {
     claude: join(claude, "skills"),
     codex: agents ?? join(parent, ".agents", "skills"),
     grok: join(grok ?? join(parent, ".grok"), "skills"),
-    antigravity: join(antigravity ?? join(parent, ".gemini", "antigravity-cli"), "skills"),
+    antigravity: antigravityRoot,
   };
 }
 
-export function deviceSkillInventoryRoots(homes: Pick<EnvironmentHomes, "deviceHomes">): ReadonlyMap<string, string> {
-  const roots = new Map(Object.entries(deviceSkillRoots(homes)).map(([harness, root]) => [root, harness]));
+export function deviceSkillInventoryRoots(
+  homes: Pick<EnvironmentHomes, "deviceHomes">,
+  deviceRoots = deviceSkillRoots(homes),
+): ReadonlyMap<string, string> {
+  const roots = new Map(Object.entries(deviceRoots).map(([harness, root]) => [root, harness]));
   roots.set(join(homes.deviceHomes.codex, "skills"), "codex");
 
   return roots;
@@ -57,7 +68,16 @@ export function platformSkillArchiveHomes(
 
   if (!candidates.size) return candidates;
   const deviceRoots = [...deviceSkillInventoryRoots(homes).keys()];
-  const protectedPaths = new Set([...deviceRoots, ...deviceRoots.map(dirname)]);
+  const antigravityHome = antigravityDeviceHome(homes);
+  const antigravityConfig = antigravityConfigHome(antigravityHome);
+
+  const protectedPaths = new Set([
+    ...deviceRoots,
+    ...deviceRoots.map(dirname),
+    antigravityHome,
+    join(antigravityHome, "skills"),
+    ...(antigravityConfig ? [antigravityConfig, join(antigravityConfig, "skills")] : []),
+  ]);
 
   try {
     for (const { config } of homes.config?.profiles ?? []) {
@@ -96,9 +116,9 @@ export function skillTargets(
   desired: AgentEnvironmentDesired,
   homes: EnvironmentHomes,
   ledger: SkillLedger,
+  deviceRoots = deviceSkillRoots(homes),
 ): SkillTarget[] {
   const targets = new Map<string, SkillTarget>();
-  const deviceRoots = deviceSkillRoots(homes);
 
   for (const skill of desired.skills) {
     if (!skill.artifact) throw new Error("Missing skill artifact.");
@@ -156,7 +176,7 @@ export function skillTargets(
   // A previously valid destination can now overlap the device home, even during removal.
   return [...targets.values()].map((target) => {
     if (target.harness !== "antigravity" || target.scope !== "platform") return target;
-    const problem = antigravityHomeProblem(dirname(dirname(target.path)), dirname(deviceRoots.antigravity));
+    const problem = antigravityHomeProblem(dirname(dirname(target.path)), antigravityDeviceHome(homes));
 
     return problem ? { ...target, problem } : target;
   });
