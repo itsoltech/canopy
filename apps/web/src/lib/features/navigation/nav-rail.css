@@ -17,6 +17,10 @@ html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not(
   border-right-width: 0;
 }
 
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not([data-drawer]) .nav-rail-head {
+  display: block;
+}
+
 /* Keep constant inner geometry on the scroll region across sidebar states so rail icons never shift by 1 px. */
 html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not([data-drawer]) .nav-rail-scroll {
   border-top: 1px solid transparent;

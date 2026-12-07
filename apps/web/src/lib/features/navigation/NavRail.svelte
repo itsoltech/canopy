@@ -14,8 +14,9 @@
   import { viewIds, views, type ViewId } from "./views.ts";
 
   /**
-   * The navigation rail: a window title strip on top, the six views in a fixed order, then the tools at the bottom.
-   * Below the strip the views and tools scroll together, so in a short window the tools never cover a view.
+   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the six
+   * views start directly with compact top padding, followed by the tools at the bottom. Below any top strip the views
+   * and tools scroll together, so in a short window the tools never cover a view.
    * `routeView`: the view of the current route; `view`: the one highlighted (the remembered view on routes without
    * one). In the drawer it stands beside the sidebar and `onchoose` lets the shell keep the drawer open; for a view
    * without a sidebar it fills the drawer alone, `labelled`, its views as rows with their names.
@@ -75,10 +76,10 @@
   style:width={labelled ? undefined : `${NAV_RAIL_WIDTH}px`}
   style:--rail-channel-gradient={channelGradient ?? "none"}
 >
-  <div class="h-12 shrink-0" data-window-drag></div>
+  {#if !drawer}<div class="nav-rail-head hidden h-12 shrink-0" data-window-drag></div>{/if}
   <div
     class={[
-      "nav-rail-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+      "nav-rail-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-2",
       labelled ? "px-2" : "items-center",
     ]}
   >
