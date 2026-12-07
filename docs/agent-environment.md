@@ -1,5 +1,10 @@
 # Środowisko agentów
 
+Status gałęzi rozwojowej (2026-12-07). Worker rozpoznaje migrację skilli
+Antigravity CLI 1.5+ z `~/.gemini/antigravity-cli/skills` do `~/.gemini/config/skills`
+i przenosi niezmienione wpisy własności z `skills.json` na nowy katalog przy
+zachowaniu pełnej blokady obcych symlinków. [Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
+
 Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konfiguracja środowiska
 agentów działa w osobnym widoku **Skills** (`/skills`, skrót Mod+7) z zakładkami
 **Skills**, **Instructions**, **Plugins** i **Computers**; dawny adres

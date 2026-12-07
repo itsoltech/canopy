@@ -125,7 +125,8 @@ export function antigravityLaunch(options: LaunchOptions) {
 
     return {
       options: launch,
-      allowSkillRead: (tool: ToolCall) => antigravitySkillRead(home.skills, join(home.app, "skills"), tool),
+      allowSkillRead: (tool: ToolCall) =>
+        antigravitySkillRead(home.skills, [join(home.app, "skills"), join(home.gemini, "config", "skills")], tool),
       cleanup,
     };
   } catch (error) {
