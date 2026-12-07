@@ -29,7 +29,7 @@ function useAnchorBounds(
 ) {
   const keyboard = useKeyboardFrame();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { anchor: anchorRef, anchorLayout, maxHeight, attached } = content;
+  const { anchor: anchorRef, anchorLayout, anchorMotion, maxHeight, attached } = content;
   const bounds = useSharedValue({ left: 0, bottom: 0, width: 0, maxHeight: 0 });
   const [positioned, setPositioned] = useState(false);
   const active = useAppActive();
@@ -92,10 +92,13 @@ function useAnchorBounds(
   );
 
   useAnimatedReaction(
-    () => (active ? [keyboard.height.get(), anchorLayout.get(), hostLayout?.get() ?? 0] : null),
+    () =>
+      active ? [keyboard.height.get(), anchorLayout.get(), hostLayout?.get() ?? 0, anchorMotion?.get() ?? 0] : null,
     (inputs) => {
       if (!inputs) return;
-      measureOnce();
+
+      if (anchorMotion) requestAnimationFrame(measureOnce);
+      else measureOnce();
     },
   );
 

@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "expo-router";
 import { useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import Animated, {
@@ -14,8 +14,23 @@ import Animated, {
 import { useContentInsets } from "../../ui/ScreenFrame";
 import { useKeyboardFrame } from "../../ui/KeyboardWindow";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
+import { useComposerPanels } from "./useComposerPanels";
 import { useComposerMotion } from "./ComposerFold";
 import { useAppActive } from "../../ui/active";
+import { useColors } from "../../ui/theme";
+
+/** Publish animated height changes so the feed follows the same frame as the dock. */
+export const ComposerLayoutMotion = createContext<
+  | {
+      motion: SharedValue<number>;
+      accessoryHeight: SharedValue<number>;
+      panelPresence: SharedValue<number>;
+      panelsHidden: boolean;
+      suggestionsOpen: boolean;
+      setSuggestionsOpen: (open: boolean) => void;
+    }
+  | undefined
+>(undefined);
 
 /** Measure the entire visible stack, including trays and the footer, on the UI thread.
  * Native insets extend the scroll range without relaying animation frames through React or laying out rows.
@@ -26,6 +41,7 @@ export function ComposerCoverage({
   resizeInset,
   fade,
   latest,
+  accessoryHeight,
 }: {
   children: ReactNode;
   value?: SharedValue<number>;
@@ -34,7 +50,42 @@ export function ComposerCoverage({
   fade?: ReactNode;
   /** Floats above the visible stack, outside its clipping and measurement. */
   latest?: ReactNode;
+  accessoryHeight: SharedValue<number>;
 }) {
+  const c = useColors();
+  const { stack, size, bounds, onLayout, layoutMotion } = useComposerStackMeasure(value, resizeInset);
+  const { presence: panelPresence, hidden: panelsHidden } = useComposerPanels();
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+
+  const layout = useMemo(
+    () => ({ motion: layoutMotion, accessoryHeight, panelPresence, panelsHidden, suggestionsOpen, setSuggestionsOpen }),
+    [layoutMotion, accessoryHeight, panelPresence, panelsHidden, suggestionsOpen],
+  );
+
+  return (
+    <Animated.View
+      collapsable={false}
+      pointerEvents="box-none"
+      style={[{ flexShrink: 1, minHeight: 0, backgroundColor: c.background }, size]}
+    >
+      {fade}
+      {latest}
+      <Animated.View style={value ? { flex: 1, overflow: "hidden" } : undefined}>
+        <Animated.View
+          ref={stack}
+          collapsable={false}
+          pointerEvents="box-none"
+          onLayout={value ? onLayout : undefined}
+          style={[value ? { position: "absolute", bottom: 0, left: 0, right: 0 } : undefined, bounds]}
+        >
+          <ComposerLayoutMotion.Provider value={layout}>{children}</ComposerLayoutMotion.Provider>
+        </Animated.View>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+function useComposerStackMeasure(value: SharedValue<number> | undefined, resizeInset: boolean | undefined) {
   const stack = useAnimatedRef<Animated.View>();
   const insets = useContentInsets();
   const safe = insets.bottom;
@@ -47,6 +98,8 @@ export function ComposerCoverage({
   const pending = useSharedValue(false);
   const lastLayoutHeight = useRef(0);
   const layoutHeight = useSharedValue(0);
+  const layoutMotion = useSharedValue(0);
+  const previousLayoutMotion = useSharedValue(0);
   const previousFold = useSharedValue(0);
   const previousWriting = useSharedValue(0);
   const natural = useSharedValue(0);
@@ -77,22 +130,45 @@ export function ComposerCoverage({
 
     if (!enabled.get()) return;
     const box = measure(stack);
-    const folding = previousFold.get() !== progress.get() || previousWriting.get() !== writing.get();
+
+    const folding =
+      previousFold.get() !== progress.get() ||
+      previousWriting.get() !== writing.get() ||
+      previousLayoutMotion.get() !== layoutMotion.get();
+
+    previousLayoutMotion.set(layoutMotion.get());
     previousFold.set(progress.get());
     previousWriting.set(writing.get());
 
-    if (!box || Math.abs(box.height - natural.get()) < 0.25) return;
+    if (!box) return;
+    const delta = Math.abs(box.height - natural.get());
+
+    if (delta === 0 || (!folding && delta < 0.25)) return;
     const first = natural.get() === 0;
     natural.set(box.height);
     height.set(
       first || folding || reduced ? box.height : withTiming(box.height, { duration: motion.fast, easing: smoothOut }),
     );
-  }, [enabled, height, natural, pending, previousFold, previousWriting, progress, reduced, stack, writing]);
+  }, [
+    enabled,
+    height,
+    natural,
+    pending,
+    previousFold,
+    previousLayoutMotion,
+    previousWriting,
+    progress,
+    reduced,
+    stack,
+    layoutMotion,
+    writing,
+  ]);
 
   // Follow animated constraints on the UI thread, and wake for content changes via onLayout.
   // Each invalidation requests at most one measurement after the layout has had a frame to update.
   useAnimatedReaction(
-    () => (enabled.get() ? [layoutHeight.get(), progress.get(), writing.get(), maxHeight.get()] : null),
+    () =>
+      enabled.get() ? [layoutHeight.get(), progress.get(), writing.get(), maxHeight.get(), layoutMotion.get()] : null,
     (inputs) => {
       if (!inputs || pending.get()) return;
       pending.set(true);
@@ -119,21 +195,5 @@ export function ComposerCoverage({
     }, [enabled, value, active]),
   );
 
-  return (
-    <Animated.View collapsable={false} pointerEvents="box-none" style={[{ flexShrink: 1, minHeight: 0 }, size]}>
-      {value && fade}
-      {latest}
-      <Animated.View style={value ? { flex: 1, overflow: "hidden" } : undefined}>
-        <Animated.View
-          ref={stack}
-          collapsable={false}
-          pointerEvents="box-none"
-          onLayout={value ? onLayout : undefined}
-          style={[value ? { position: "absolute", bottom: 0, left: 0, right: 0 } : undefined, bounds]}
-        >
-          {children}
-        </Animated.View>
-      </Animated.View>
-    </Animated.View>
-  );
+  return { stack, size, bounds, onLayout, layoutMotion };
 }

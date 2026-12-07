@@ -23,6 +23,7 @@ export interface AnchoredContent {
   id: string;
   anchor: AnimatedRef<ComponentRef<typeof View>>;
   anchorLayout: SharedValue<number>;
+  anchorMotion?: SharedValue<number> | undefined;
   label: string;
   /** A surface retained for its exit may decline a second Back press. */
   onClose: () => void | boolean;
@@ -124,6 +125,7 @@ export function AnchoredOverlay({
   children,
   anchor,
   anchorHitSlop,
+  anchorMotion,
   modal = true,
   maxHeight = 320,
   disclosure = false,
@@ -137,6 +139,8 @@ export function AnchoredOverlay({
   children: ReactNode;
   anchor?: ReactNode;
   anchorHitSlop?: number;
+  /** Optional UI-thread signal when the anchor moves without a local layout event. */
+  anchorMotion?: SharedValue<number>;
   modal?: boolean;
   maxHeight?: number;
   /** Composer trays reveal their height upward without changing the feed reserve. */
@@ -162,6 +166,7 @@ export function AnchoredOverlay({
           id,
           anchor: ref,
           anchorLayout,
+          anchorMotion,
           label,
           onClose,
           children,
@@ -181,6 +186,7 @@ export function AnchoredOverlay({
     id,
     ref,
     anchorLayout,
+    anchorMotion,
     label,
     onClose,
     children,

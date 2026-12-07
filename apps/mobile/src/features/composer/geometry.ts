@@ -1,15 +1,24 @@
-/** Expanded empty thread composer, excluding safe area, keyboard, fade and floating status rows. */
 export const composerGeometry = {
   input: 64,
-  // The 36 dp attach button plus 10 dp padding on each side exceeds the toolbar's former 52 dp minimum.
+  // The 36 dp attach button plus 10 dp padding on each side.
   toolbar: 56,
   secondary: 36,
+  environment: 48,
   padding: 20,
-  gap: 8,
   border: 2,
+  dockBorder: 1,
+  dockPadding: 3,
 };
 
-export const threadComposerHeight = Object.values(composerGeometry).reduce((sum, size) => sum + size, 0);
-
+const dockInsets = composerGeometry.border + 2 * (composerGeometry.dockBorder + composerGeometry.dockPadding);
+export const composerShortcutHeight = 44;
 export const compactInputHeight = 44;
-export const compactThreadComposerHeight = compactInputHeight + composerGeometry.padding + composerGeometry.border;
+export const compactThreadComposerHeight = compactInputHeight + composerGeometry.padding + dockInsets;
+
+/** Empty expanded composer, excluding safe area, shortcuts, fade and floating status rows. */
+export const threadComposerHeight =
+  composerGeometry.input +
+  composerGeometry.toolbar +
+  composerGeometry.environment +
+  composerGeometry.padding +
+  dockInsets;

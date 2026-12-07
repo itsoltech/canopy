@@ -104,7 +104,7 @@ export function useWorkspaceBranch(workspaceId: string, worktreeId: string, quer
       }
     } catch (cause) {
       if (!lifetime.aborted) {
-        reportFailure(cause, "Could not switch branches. Reopen the branch list and try again.");
+        reportFailure(cause, "Could not switch branches. Open Workspace and branch to try again.");
       }
     } finally {
       switching.current = false;
@@ -146,7 +146,7 @@ function confirmStash(branch: string) {
   return new Promise<boolean>((resolve) => {
     Alert.alert(
       "Switch branch?",
-      `Canopy stashes uncommitted changes, including new files. It restores them on “${branch}” after switching. If changes conflict, Canopy keeps the stash. Resolve conflicts in your terminal.`,
+      `Canopy sets aside uncommitted changes, including new files, before switching to “${branch}”. It restores them after switching. If changes conflict, Canopy keeps the stash. Resolve conflicts in your terminal.`,
       [
         { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
         { text: "Switch branch", onPress: () => resolve(true) },

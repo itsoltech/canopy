@@ -12,12 +12,17 @@ const DISMISS_FALLBACK = 1000;
  * stays true until the native modal is gone. `hold` keeps the native modal while overlays presented from it remain:
  * UIKit would dismiss only the topmost one and leave this one on screen, invisible but catching every touch.
  */
-export function useOverlayTransition(visible: boolean, onDismiss?: () => void, hold = false) {
+export function useOverlayTransition(
+  visible: boolean,
+  onDismiss: () => void,
+  hold: boolean,
+  attached: boolean,
+  setAttached: (next: boolean) => void,
+) {
   const progress = useSharedValue(0);
   const velocity = useSharedValue(0);
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
-  const [attached, setAttached] = useState(visible);
   const [measured, setMeasured] = useState(false);
   const didLayout = useCallback(() => setMeasured(true), []);
   const current = useRef({ visible, onDismiss });
@@ -47,8 +52,8 @@ export function useOverlayTransition(visible: boolean, onDismiss?: () => void, h
 
     if (!dismissing.current) return;
     dismissing.current = false;
-    current.current.onDismiss?.();
-  }, []);
+    current.current.onDismiss();
+  }, [setAttached]);
 
   useEffect(() => {
     if (!mounted || (visible && !measured)) return;
@@ -78,10 +83,10 @@ export function useOverlayTransition(visible: boolean, onDismiss?: () => void, h
 
   useEffect(() => {
     if (native || !attached) return;
-    const timer = setTimeout(() => setAttached(false), DISMISS_FALLBACK);
+    const timer = setTimeout(didDismiss, DISMISS_FALLBACK);
 
     return () => clearTimeout(timer);
-  }, [native, attached]);
+  }, [native, attached, didDismiss]);
 
-  return { progress, velocity, mounted, native, attached, didDismiss, didLayout };
+  return { progress, velocity, mounted, native, didDismiss, didLayout };
 }

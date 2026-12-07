@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 import { create } from "@bufbuild/protobuf";
 import { ConversationSkeleton } from "../../ui/Skeleton";
 import { Redirect } from "expo-router";
@@ -27,7 +28,7 @@ import { useComputerHome } from "../computers/presence";
 import { splitId } from "@canopy/domain/computers";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
 import { visibleTurns } from "./thread-turns";
-import { compactThreadComposerHeight } from "../composer/geometry";
+import { compactThreadComposerHeight, threadComposerHeight } from "../composer/geometry";
 import { ThreadRequests } from "./ThreadRequests";
 import { useComposerConnection } from "./useComposerConnection";
 import { useComposerSettings } from "./useComposerSettings";
@@ -104,7 +105,6 @@ function useThreadState(id: string) {
     Boolean(threadCache?.peek(id)?.thread),
     Boolean(warming?.enabled && threadCacheCurrent(threadCache?.peek(id), warming.head(id))),
   );
-  const following = useFollowingList<ui.Turn>(true, compactThreadComposerHeight, creation?.preparationAnchor?.distance);
   const [details, setDetails] = useState(false);
   const sidebarThread = useOverviewThread(snapshot?.thread ? undefined : id);
   const thread = snapshot?.thread ?? sidebarThread;
@@ -112,6 +112,13 @@ function useThreadState(id: string) {
   // Subscribe only to coarse flags (empty/non-empty, lock, choices) so typing never re-renders the thread screen.
   const screenDraftKey = useSyncExternalStore(draft.subscribe, draft.screenStateKey);
   const hasDraft = screenDraftKey.startsWith("1:");
+
+  const following = useFollowingList<ui.Turn>(
+    true,
+    hasDraft ? threadComposerHeight : compactThreadComposerHeight,
+    creation?.preparationAnchor?.distance,
+  );
+
   const draftLocked = Boolean(draft.locked || draft.reconciling);
   const composerBridge = useRef<ThreadComposerBridge | null>(null);
 
@@ -222,7 +229,14 @@ function useThreadState(id: string) {
 
 function useThreadComposer(state: ThreadState) {
   const { following, hasDraft, creation } = state;
-  const composer = useFloatingComposer(following, false, compactThreadComposerHeight, hasDraft);
+
+  const composer = useFloatingComposer(
+    following,
+    false,
+    hasDraft ? threadComposerHeight : compactThreadComposerHeight,
+    hasDraft,
+    state.busy || Boolean(state.draft.pendingSend),
+  );
 
   return {
     ...composer,
@@ -379,40 +393,48 @@ export function ThreadScreen({ id }: { id: string }) {
 /** What floats above the tray: secrets, delivery issues and running background tasks. */
 function ThreadStatus({ state }: { state: ThreadState }) {
   const { home, error } = state;
+  const noticeHeight = useSharedValue(0);
 
   if (state.worktreeRemoved) return null;
 
   return (
-    <>
-      {!state.archived && <ThreadRequests state={state} />}
-      {error ? <Notice error>{error}</Notice> : null}
-      {state.thread?.preparationRequestId &&
-        (state.thread.status === "creating" ? (
-          <Notice>Preparing worktree…</Notice>
-        ) : state.thread.status === "failed" ? (
-          <Notice error>Worktree setup failed. Return to your draft to try again.</Notice>
-        ) : null)}
-      {state.replies.unconfirmed && (
-        <Button title="Retry" variant="ghost" disabled={state.replies.retryDisabled} onPress={state.replies.retry} />
-      )}
-      {state.rewind.busy ? <Notice>Editing this thread…</Notice> : null}
-      {state.rewind.error && !state.rewind.selected ? <Notice error>{state.rewind.error}</Notice> : null}
-      {state.rewind.error && state.rewind.canRetry && !state.rewind.selected ? (
-        <Button title="Retry" variant="ghost" onPress={state.rewind.retry} />
-      ) : null}
-      {state.rewind.saved ? (
-        <Button title="Swap saved drafts" variant="ghost" disabled={state.blocked} onPress={state.rewind.swap} />
-      ) : null}
-      {home.away && (
-        <Notice>
-          {home.name} · {home.status}. Read only until it reconnects.
-        </Notice>
-      )}
+    <View pointerEvents="box-none">
+      <View
+        pointerEvents="box-none"
+        style={{ gap: 8 }}
+        onLayout={(event) => noticeHeight.set(event.nativeEvent.layout.height)}
+      >
+        {!state.archived && <ThreadRequests state={state} />}
+        {error ? <Notice error>{error}</Notice> : null}
+        {state.thread?.preparationRequestId &&
+          (state.thread.status === "creating" ? (
+            <Notice>Preparing worktree…</Notice>
+          ) : state.thread.status === "failed" ? (
+            <Notice error>Worktree setup failed. Return to your draft to try again.</Notice>
+          ) : null)}
+        {state.replies.unconfirmed && (
+          <Button title="Retry" variant="ghost" disabled={state.replies.retryDisabled} onPress={state.replies.retry} />
+        )}
+        {state.rewind.busy ? <Notice>Editing this thread…</Notice> : null}
+        {state.rewind.error && !state.rewind.selected ? <Notice error>{state.rewind.error}</Notice> : null}
+        {state.rewind.error && state.rewind.canRetry && !state.rewind.selected ? (
+          <Button title="Retry" variant="ghost" onPress={state.rewind.retry} />
+        ) : null}
+        {state.rewind.saved ? (
+          <Button title="Swap saved drafts" variant="ghost" disabled={state.blocked} onPress={state.rewind.swap} />
+        ) : null}
+        {home.away && (
+          <Notice>
+            {home.name} · {home.status}. Read only until it reconnects.
+          </Notice>
+        )}
+      </View>
       <BackgroundTasksChip
+        noticeHeight={noticeHeight}
         tasks={runningTasks(state.snapshot)}
         threadId={state.thread?.id ?? ""}
         disabled={home.away || state.stream.connection !== "live"}
       />
-    </>
+    </View>
   );
 }

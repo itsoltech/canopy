@@ -11,7 +11,7 @@ import { styles, useColors } from "../../../ui/theme";
 import { toast } from "../../../ui/Toast";
 import { useTone } from "../../../ui/tone";
 import { TrayPanel } from "./ComposerTray";
-import { TrayHeader, TrayIcon } from "./TrayHeader";
+import { TRAY_ROW, TrayHeader, TrayIcon } from "./TrayHeader";
 
 /**
  * The thread's goal in the tray (web: GoalBar, embedded): objective and status in one line, opening the goal sheet
@@ -39,6 +39,7 @@ export function GoalPanel({
   const pending = goalPending(goal);
   const actions = goalActions(goal.status);
   const status = pending ?? look.label;
+  const actionSize = { width: TRAY_ROW, height: TRAY_ROW };
 
   async function act(action: "pause" | "resume") {
     if (!client || busy) return;
@@ -65,13 +66,16 @@ export function GoalPanel({
               icon={actions.pause ? "pause" : "play"}
               label={actions.pause ? "Pause the goal" : "Resume the goal"}
               size="sm"
+              style={actionSize}
               busy={busy}
               disabled={disabled}
               onPress={() => void act(actions.pause ? "pause" : "resume")}
             />
           ) : isFinishedGoal(goal.status) ? (
-            <IconButton icon="x-mark" label="Dismiss" size="sm" onPress={onDismiss} />
-          ) : null
+            <IconButton icon="x-mark" label="Dismiss" size="sm" style={actionSize} onPress={onDismiss} />
+          ) : (
+            <View style={actionSize} />
+          )
         }
       >
         <TrayIcon name={look.icon} color={tone.text} />

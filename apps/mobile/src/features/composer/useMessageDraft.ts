@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, type ui } from "@canopy/contracts";
+import type { ComposerTriggerChar } from "@canopy/domain/mentions";
 import { useAttachmentDraft } from "../attachments/useAttachmentDraft";
 import type { ComposerBadges } from "../threads/ComposerBox";
 import type { BadgeTone } from "./MessageText";
@@ -10,7 +11,7 @@ import {
   editText,
   emptyValue,
   insertMention,
-  insertReferenceTrigger,
+  insertTrigger,
   rangesOf,
   isAttachment,
   trimValue,
@@ -130,6 +131,29 @@ function buildDraftActions({
 }) {
   const { caret, setCaret, selection, hasSelection, focusAt } = composerSelection;
 
+  function moveCaret(at: number) {
+    selection.current = { start: at, end: at };
+    setCaret(at);
+    focusAt.current?.(at);
+  }
+
+  function startTrigger(char: ComposerTriggerChar) {
+    if (options.persistent?.locked) return;
+
+    if (char === "#") setReferenceInvocation((id) => id + 1);
+
+    if (trigger?.char === char && caret.current !== undefined) {
+      focusAt.current?.(caret.current);
+
+      return;
+    }
+
+    const at = hasSelection.current ? selection.current.end : current.current.text.length;
+    const placed = insertTrigger(current.current, at, char);
+    apply(placed.value);
+    moveCaret(placed.caret);
+  }
+
   return {
     snapshot: () => snapshotDraft(current.current, options.files?.current ?? files.files, options.persistent?.choices),
     restore(next: MessageSnapshot) {
@@ -151,16 +175,22 @@ function buildDraftActions({
       apply(placed.value);
       focusAt.current?.(placed.caret);
     },
-    findReference() {
-      setReferenceInvocation((id) => id + 1);
+    findReference: () => startTrigger("#"),
+    startTrigger,
+    startShell() {
+      const value = current.current;
 
-      if (trigger?.char === "#" && caret.current !== undefined) return focusAt.current?.(caret.current);
-      const at = hasSelection.current ? selection.current.end : current.current.text.length;
-      const placed = insertReferenceTrigger(current.current, at);
-      selection.current = { start: placed.caret, end: placed.caret };
-      apply(placed.value);
-      setCaret(placed.caret);
-      focusAt.current?.(placed.caret);
+      if (
+        options.persistent?.locked ||
+        value.text.trim() ||
+        value.mentions.length ||
+        value.quotes?.length ||
+        files.files.length
+      )
+        return;
+
+      apply({ ...value, text: "!" });
+      moveCaret(1);
     },
     /** Replaces the trigger and its query with the picked mention's badge. */
     pickMention(mention: Parameters<typeof insertMention>[2]) {

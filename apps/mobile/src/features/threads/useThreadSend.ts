@@ -114,10 +114,9 @@ export function useThreadSend(options: ThreadSendOptions) {
     const overrides = sandboxBound ? { ...choices, permissionMode: undefined } : choices;
     sending.current = true;
     replies.invalidate();
-    // Blur the input while it is still editable so an empty draft can fold after delivery.
+    setBusy(true);
     Keyboard.dismiss();
     options.onSend();
-    setBusy(true);
     setWaiting(!connection.live);
     setError("");
 

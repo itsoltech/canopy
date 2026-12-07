@@ -50,9 +50,11 @@ export function WorkerPickerSheet({
       note={
         rows.length
           ? undefined
-          : project?.kind === "scratch"
-            ? "Connect a worker first."
-            : "This project is not on any worker yet."
+          : !project
+            ? "Choose a project first."
+            : project.kind === "scratch"
+              ? "Connect a worker first."
+              : "Add this project to a worker in Settings → Projects."
       }
       sections={[{ options: rows }]}
     />

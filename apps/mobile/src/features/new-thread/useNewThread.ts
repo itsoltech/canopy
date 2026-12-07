@@ -1,7 +1,7 @@
 import { availablePermission } from "../threads/permissions";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { create as createMessage } from "@bufbuild/protobuf";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
 import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
@@ -255,9 +255,22 @@ function useNewThreadSubmit(
 ) {
   const { threadCreations, rememberThreadProject } = useSession();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const leaving = useRef(false);
+  const focused = useRef(false);
 
-  function create() {
-    if (!threadCreations || !request || blocked || message.persistent?.preparing) return;
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
+
+  async function create(fold: () => Promise<void>) {
+    if (leaving.current || !threadCreations || !request || blocked || message.persistent?.preparing) return;
 
     if (workspaceDraft.branchSwitch.isSwitching()) return;
     setError("");
@@ -282,12 +295,24 @@ function useNewThreadSubmit(
       return;
     }
 
+    leaving.current = true;
+    setBusy(true);
     rememberThreadProject(request.projectId);
-    router.replace({ pathname: "/thread-starting/[id]", params: { id: job.id } });
-    threadCreations.start(job.id);
+
+    try {
+      await fold();
+    } finally {
+      if (focused.current) router.replace({ pathname: "/thread-starting/[id]", params: { id: job.id } });
+      else {
+        leaving.current = false;
+        setBusy(false);
+      }
+
+      threadCreations.start(job.id);
+    }
   }
 
-  return { busy: false, error, create };
+  return { busy, error, create };
 }
 
 function modelActions(

@@ -18,7 +18,6 @@ export function QueueSummary({ preview }: { preview: ReturnType<typeof queuePrev
         accessibilityRole="button"
         accessibilityLabel={`Show message content: ${preview.summary}`}
         onPress={() => setOpen(true)}
-        hitSlop={{ top: 4, bottom: 4 }}
         style={({ pressed }) => ({
           minHeight: TRAY_ROW,
           minWidth: 0,

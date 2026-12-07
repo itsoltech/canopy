@@ -80,6 +80,9 @@ appear only as the literal name used by an external tool).
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
 | desktop widget | a plugin's floating display over other apps, placed by the owner from the plugin's settings | desktop app, visual |
+| reference | a link to an issue, pull request or thread inserted from the composer | citation (a quotation) |
+| base branch | the local or remote branch used to start a new worktree | base ref (except when accepting a commit or another Git ref) |
+| Agent options | the mobile New thread sheet for model, agent role, speed and advisor | advanced settings |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
 | agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |
@@ -245,11 +248,18 @@ An example of the format, not an instruction: `https://gateway.example.com`,
 `my-project`. Instructions go in the label or the field description, because a
 placeholder disappears as soon as the user types.
 
-The one exception is the empty thread composer. On web, its second line lists the
-trigger characters (`/ commands · $ skills · @ files · # threads · ! shell`), because
-they are the input format and each app uses them differently. On mobile, that hint
-is the entire placeholder: one line with tail truncation, unchanged when the composer
-compacts or expands. Mobile composers without triggers keep their own placeholder.
+The empty web thread composer lists the trigger characters on its second line
+(`/ commands · $ skills · @ files · # threads · ! shell`). On mobile, use
+`Describe a task` in New thread and New side thread, and `Message` in an open
+thread and in thread preparation. Use the same text as the accessible input name
+where the field is editable.
+
+Mobile New thread shows the shortcut chips before and during editing. An open
+thread shows them while the input has focus and there is room above the keyboard.
+The chips name the action alongside the trigger character: `Mention files` or
+`Mention roles or files`, `Find references`, `Insert command`, `Insert skill` and
+`Start shell command`. The shell action requires an empty draft and an available
+shell. Bot composers keep their conversation-specific placeholders.
 
 ### 4.10 First run (onboarding)
 

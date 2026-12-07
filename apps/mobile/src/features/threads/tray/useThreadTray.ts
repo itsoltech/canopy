@@ -30,7 +30,13 @@ export function useThreadTray({
     turns: snapshot?.turns ?? [],
     steers: snapshot?.steers ?? [],
     canSteer: thread?.status === "running" && !thread.sandboxProfile,
-    apply: (update) => setSnapshot((current) => applyThread(current, update)),
+    apply: (update, before) =>
+      setSnapshot((current) => {
+        if (before && current?.turns.find((turn) => !turn.inherited && turn.id === before.id) !== before)
+          return current;
+
+        return applyThread(current, update);
+      }),
   });
 
   return {

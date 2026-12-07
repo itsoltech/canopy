@@ -12,7 +12,7 @@ import { QuestionPanel } from "../questions/QuestionPanel";
 import type { ThreadState } from "../ThreadScreen";
 import { ComposerTray } from "./ComposerTray";
 import { GoalPanel } from "./GoalPanel";
-import { QueuePanel } from "./QueuePanel";
+import { useQueuePanel } from "./QueuePanel";
 import { useSubagentsPanel } from "./SubagentsPanel";
 import { TasksPanel } from "./TasksPanel";
 import { UsageWarning } from "./UsageWarning";
@@ -52,6 +52,16 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
       ? ui.MessageDelivery.QUEUE
       : ui.MessageDelivery.STEER;
 
+  const queued = useQueuePanel({
+    queue,
+    disabled,
+    delivery,
+    onDelivery: thread?.sandboxProfile
+      ? undefined
+      : (runningDelivery) => void settings.update({ composer: create(ui.ComposerSettingsSchema, { runningDelivery }) }),
+    onEdit: state.setEditing,
+  });
+
   if (!thread || thread.worktree?.removedAt || thread.import?.mode === "history") return null;
 
   const windows = usageWarningWindows(usage, now);
@@ -71,48 +81,36 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
 
   return (
     <>
-      {hasPanels && (
-        <ComposerTray>
-          {goal ? (
-            <GoalPanel
-              goal={goal}
-              threadId={thread.id}
-              disabled={disabled}
-              onOpen={onGoal}
-              onDismiss={() => device.dismissGoal(goal.id)}
-            />
-          ) : null}
-          {tasks ? <TasksPanel tasks={tasks} /> : null}
-          {subagents.panel}
-          <QueuePanel
-            queue={queue}
+      <ComposerTray visible={hasPanels}>
+        {goal ? (
+          <GoalPanel
+            goal={goal}
+            threadId={thread.id}
             disabled={disabled}
-            delivery={delivery}
-            onDelivery={
-              thread.sandboxProfile
-                ? undefined
-                : (runningDelivery) =>
-                    void settings.update({ composer: create(ui.ComposerSettingsSchema, { runningDelivery }) })
-            }
-            onEdit={state.setEditing}
+            onOpen={onGoal}
+            onDismiss={() => device.dismissGoal(goal.id)}
           />
-          {showUsage && (
-            <UsageWarning
-              windows={windows}
-              billing={billing}
-              recoveryQueued={recoveryQueued}
-              now={now}
-              onViewUsage={() =>
-                openSettings("providers", {
-                  worker: thread.workerId,
-                  ...(instance && { instance: `${instance.provider}:${instance.profileId || "native"}` }),
-                })
-              }
-            />
-          )}
-          <QuestionPanel requests={requests} items={snapshot?.items} disabled={disabled} />
-        </ComposerTray>
-      )}
+        ) : null}
+        {tasks ? <TasksPanel tasks={tasks} /> : null}
+        {subagents.panel}
+        {queued.panel}
+        {showUsage && (
+          <UsageWarning
+            windows={windows}
+            billing={billing}
+            recoveryQueued={recoveryQueued}
+            now={now}
+            onViewUsage={() =>
+              openSettings("providers", {
+                worker: thread.workerId,
+                ...(instance && { instance: `${instance.provider}:${instance.profileId || "native"}` }),
+              })
+            }
+          />
+        )}
+        <QuestionPanel requests={requests} items={snapshot?.items} disabled={disabled} />
+      </ComposerTray>
+      {queued.sheet}
       {subagents.sheet}
     </>
   );
