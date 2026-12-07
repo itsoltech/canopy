@@ -1,5 +1,11 @@
 # Boty
 
+Status (2026-12-07, kod źródłowy). Bot otrzymuje pytania i wynik obserwowanej tury
+także wtedy, gdy ta tura doprecyzowała bezpośredniego subagenta wiadomością
+`steer` albo kolejną turą `send_message`, a subagent nie przyjął innych wejść
+ani odpowiedzi z interakcji.
+[Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
@@ -7,11 +13,6 @@ na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
 [Szeroki podgląd wiadomości](#7-ui-czatu)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie prywatny czat z botem i czat grupowy używają wspólnego pola wiadomości. W obu czatach ma tę samą wysokość przy jednej linii i tak samo rośnie przy dłuższej wiadomości. [Grupy botów](pokoje-botow.md#pytanie-do-grupy)
-
-Status (2026-12-06, kod źródłowy). Bot otrzymuje wynik obserwowanej tury,
-gdy w jej trakcie wiadomość lub raport końcowy zwróci bezpośredni subagent
-uruchomiony z tej samej tury bez dodatkowych wejść.
-[Połączenie z wątkami](#połączenie-z-wątkami)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie zdarzenia wątków w prywatnym czacie bota pokazują skrócony tytuł w odnośniku z oznaczeniem projektu oraz fragment odpowiedzi z raportowanej tury, gdy jest dostępny. [Połączenie z wątkami](#połączenie-z-wątkami)
 
@@ -468,10 +469,11 @@ Bot może odszukać i kontynuować swój wątek, o ile wciąż ma dostęp do jeg
 projektu. Gdy właściciel w prywatnym czacie poleci botowi uzupełnić przez
 `steer` własną trwającą turę w lokalnym wątku, bot dostaje jeden raport
 z jej zakończenia. Gateway sprawdza właściciela wejść tej tury oraz źródło
-wiadomości bota. Wiadomość i raport z pierwszej tury bezpośredniego subagenta
-dziedziczą pochodzenie obserwowanej tury, jeżeli ta uruchomiła subagenta
-w tym samym zakresie odbiorców, a subagent nie otrzymał dodatkowego sterowania
-ani treści z interakcji. Rutyna, wymiana między botami i delegacja z połączonego
+wiadomości bota. Wiadomość i raport od bezpośredniego subagenta dziedziczą pochodzenie
+obserwowanej tury, jeżeli ta uruchomiła subagenta w tym samym zakresie
+odbiorców, a wszystkie jego tury i wiadomości sterujące do chwili odpowiedzi
+pochodziły wyłącznie z tej obserwowanej tury, bez innych wejść ani treści
+z interakcji. Rutyna, wymiana między botami i delegacja z połączonego
 komputera mają własne reguły
 dostarczania. Przy niepotwierdzonym pochodzeniu wynik pozostaje w historii wątku.
 

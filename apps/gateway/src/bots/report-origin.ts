@@ -5,35 +5,105 @@ import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** An interaction can add text to the model without producing a steer or a client message ID. */
+function hasUnscopedInteractionInput(sql: SqlClient.SqlClient, thread: Statement.Fragment, turn: Statement.Fragment) {
+  return sql`EXISTS(SELECT 1 FROM interaction_requests q
+    WHERE q.thread_id=${thread} AND q.turn_id=${turn}
+      AND (q.status='answered' OR coalesce(q.response->>'message','')<>''))`;
+}
+
 export function noUnscopedInteractionInput(
   sql: SqlClient.SqlClient,
   thread: Statement.Fragment,
   turn: Statement.Fragment,
 ) {
-  return sql`NOT EXISTS(SELECT 1 FROM interaction_requests q
-    WHERE q.thread_id=${thread} AND q.turn_id=${turn}
-      AND (q.status='answered' OR coalesce(q.response->>'message','')<>''))`;
+  return sql`NOT ${hasUnscopedInteractionInput(sql, thread, turn)}`;
 }
 
-/** A direct child's first turn inherits the spawning turn's inputs until it receives independent input. */
+/** A completed send_message from the watched parent turn to its direct child. */
+function parentChildMessage(
+  sql: SqlClient.SqlClient,
+  callId: Statement.Fragment,
+  targetTurn: Statement.Fragment,
+  allowPendingSteer = false,
+) {
+  return sql`EXISTS (
+    SELECT 1 FROM agent_bus_calls c
+    WHERE c.id=${callId} AND c.tool='send_message' AND c.status='completed'
+      AND c.source_thread_id=parent.id AND c.source_turn_id=steer.turn_id
+      AND c.target_thread_id=side.id
+      AND ${allowPendingSteer ? sql`(c.target_turn_id IS NULL OR c.target_turn_id=${targetTurn})` : sql`c.target_turn_id=${targetTurn}`}
+  )`;
+}
+
+/** Every turn of the child through the replying turn, and every steer on it, came only from the watched parent turn. */
+function cleanChildPrefix(sql: SqlClient.SqlClient) {
+  return sql`EXISTS (
+      SELECT 1 FROM turns first
+      WHERE first.thread_id=side.id AND first.id=spawn.target_turn_id
+        AND first.ordinal=1 AND first.ordinal<=child.ordinal
+        AND first.trigger='agent_bus' AND first.agent_call_id=spawn.id
+        AND first.rewind_id IS NULL
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM turns u
+      WHERE u.thread_id=side.id
+        AND (u.ordinal<=child.ordinal
+          OR (u.first_seq IS NOT NULL AND (child.first_seq IS NULL OR u.first_seq<=child.first_seq)))
+        AND (
+          u.rewind_id IS NOT NULL
+          OR u.trigger<>'agent_bus'
+          OR u.author_user_id IS NOT NULL
+          OR u.bot_call_id IS NOT NULL
+          OR u.linked_call_id IS NOT NULL
+          OR u.schedule_id IS NOT NULL
+          OR u.interaction_request_id IS NOT NULL
+          OR u.background_task_item_id IS NOT NULL
+          OR CASE WHEN u.id=spawn.target_turn_id
+            THEN u.ordinal<>1 OR u.agent_call_id IS DISTINCT FROM spawn.id
+            ELSE u.ordinal<=1 OR NOT ${parentChildMessage(sql, sql`u.agent_call_id`, sql`u.id`)}
+          END
+          OR EXISTS (
+            SELECT 1 FROM turn_steers extra
+            WHERE extra.thread_id=side.id AND extra.turn_id=u.id
+              AND extra.status IN ('pending','accepted','delivered')
+              AND NOT (
+                extra.author_user_id IS NULL
+                AND extra.bot_call_id IS NULL
+                AND extra.linked_call_id IS NULL
+                AND extra.notification_call_id IS NULL
+                AND NOT extra.background_note
+                AND ${parentChildMessage(sql, sql`extra.agent_call_id`, sql`u.id`, true)}
+              )
+          )
+          OR ${hasUnscopedInteractionInput(sql, sql`side.id`, sql`u.id`)}
+        )
+    )`;
+}
+
+/** A direct child spawned by the watched turn inherits its inputs while every turn and steer comes only from that turn. */
 function inheritedChildSteer(sql: SqlClient.SqlClient) {
   return sql`EXISTS (
     SELECT 1 FROM agent_bus_calls reply
     JOIN turns child ON child.id=CASE WHEN steer.notification_call_id IS NOT NULL
       THEN reply.target_turn_id ELSE reply.source_turn_id END
-    JOIN agent_bus_calls spawn ON spawn.id=child.agent_call_id AND spawn.tool='spawn_thread' AND spawn.status='completed'
-    JOIN threads side ON side.id=child.thread_id AND side.id=spawn.target_thread_id AND side.spawned_by_call_id=spawn.id
+    JOIN threads side ON side.id=child.thread_id
+    JOIN agent_bus_calls spawn ON spawn.id=side.spawned_by_call_id
+      AND spawn.tool='spawn_thread' AND spawn.status='completed'
     JOIN threads parent ON parent.id=steer.thread_id AND parent.id=side.parent_thread_id
       AND parent.owner_user_id=side.owner_user_id AND parent.memory_audience=side.memory_audience
     WHERE reply.id=coalesce(steer.notification_call_id,steer.agent_call_id) AND reply.status='completed'
-      AND spawn.source_thread_id=parent.id AND spawn.source_turn_id=steer.turn_id AND spawn.target_turn_id=child.id
+      AND spawn.source_thread_id=parent.id AND spawn.source_turn_id=steer.turn_id
+      AND spawn.target_thread_id=side.id
       AND child.rewind_id IS NULL
-      AND ((steer.notification_call_id=spawn.id AND spawn.notified_steer_id=steer.id)
+      AND ((steer.notification_call_id=reply.id AND reply.notified_steer_id=steer.id
+          AND ((reply.tool='spawn_thread' AND reply.id=spawn.id) OR reply.tool='send_message')
+          AND reply.source_thread_id=parent.id AND reply.source_turn_id=steer.turn_id
+          AND reply.target_thread_id=side.id AND reply.target_turn_id=child.id)
         OR (steer.agent_call_id=reply.id AND reply.tool='send_message'
-          AND reply.source_thread_id=side.id AND reply.target_thread_id=parent.id))
-      AND NOT EXISTS (SELECT 1 FROM turn_steers extra WHERE extra.thread_id=side.id AND extra.turn_id=child.id
-        AND extra.status IN ('pending','accepted','delivered'))
-      AND ${noUnscopedInteractionInput(sql, sql`side.id`, sql`child.id`)}
+          AND reply.source_thread_id=side.id AND reply.source_turn_id=child.id
+          AND reply.target_thread_id=parent.id
+          AND (reply.target_turn_id IS NULL OR reply.target_turn_id=steer.turn_id)))
+      AND ${cleanChildPrefix(sql)}
   )`;
 }
 
