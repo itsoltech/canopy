@@ -99,6 +99,15 @@ export function graphRateFailure(value: JsonObject, headers: Headers, now: numbe
   );
 }
 
+const githubFailureDetails: Partial<Record<DiagnosticReason, string>> = {
+  upstream_unavailable: "Could not reach GitHub. Check the connection, then retry.",
+  deadline_exceeded: "GitHub did not respond in time. Try again.",
+  rate_limited: "GitHub is limiting requests. Try again after the limit resets.",
+  sso_required: "Your organization requires single sign-on. Authorize your account for the organization on GitHub.",
+  permission_denied: "GitHub denied access. Check the installation and repository permissions.",
+  repository_not_found_or_inaccessible: "GitHub could not find or open this repository. Check repository permissions.",
+};
+
 export function githubFailure(cause: unknown) {
   if (cause instanceof ConnectError) return cause;
   const reason = githubDiagnosticReason(cause);
@@ -114,7 +123,7 @@ export function githubFailure(cause: unknown) {
   const detail =
     cause instanceof GitHubHttpFailure && cause.retryAt
       ? `GitHub's request limit is reached. Retry after ${new Date(cause.retryAt).toLocaleTimeString("en-US")}.`
-      : diagnostic(reason).detail;
+      : (githubFailureDetails[reason] ?? diagnostic(reason).detail);
 
   return new ConnectError(detail, code, undefined, undefined, cause);
 }
