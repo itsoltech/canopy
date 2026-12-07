@@ -52,7 +52,7 @@
 <style>
   .sidebar-watermark {
     color: light-dark(var(--ink-light), var(--ink-dark));
-    background-size: 100% min(5.5rem, 100%);
+    background-size: 100% 5.5rem;
     background-repeat: no-repeat;
   }
 </style>

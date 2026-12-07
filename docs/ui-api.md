@@ -652,7 +652,8 @@ nie oznacza zerowego użycia. Zasady źródeł i kredytów: [provider-accounts.m
 
 ## Statystyki zużycia w web/desktop
 
-Status połączenia na dole szyny nawigacji w web i desktopie pokazuje samą kropkę,
+Status połączenia w sekcji narzędzi szyny nawigacji (na samej górze tej sekcji,
+nad limitami dostawców) w web i desktopie pokazuje samą kropkę,
 bez etykiety tekstowej. W aplikacji mobilnej stopka sidebara pokazuje kropkę z etykietą
 („Connected”, „Reconnecting…”); samą kropkę zostawia tylko wariant kompaktowy.
 Pełny stan pozostaje w dostępnej nazwie przycisku i podpowiedzi, a jego zmiany
