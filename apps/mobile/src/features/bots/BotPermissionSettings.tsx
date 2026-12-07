@@ -1,9 +1,11 @@
 import { useAppearance } from "../../state/appearance";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { PermissionMode, type bots } from "@canopy/contracts";
 import {
   BOT_APPROVAL_OPTIONS,
+  BOT_FULL_ACCESS_CONFIRMATION,
+  BOT_PERMISSIONS_DESCRIPTION,
   BOT_THREAD_PERMISSION_OPTIONS,
   BOT_TRUSTED_RUN_PERMISSIONS,
 } from "@canopy/domain/bot-chat";
@@ -27,16 +29,35 @@ export function BotPermissionSettings({
   const c = useColors();
   const { threadsEnabled } = useAppearance();
   const [picker, setPicker] = useState("");
-  const options = picker === "policy" ? BOT_APPROVAL_OPTIONS : BOT_THREAD_PERMISSION_OPTIONS;
+  const pendingConfirm = useRef<(() => void) | null>(null);
+
+  const options =
+    picker === "policy"
+      ? BOT_APPROVAL_OPTIONS.map((option) => ({
+          ...option,
+          ...(option.value === "full_access" && { tone: "danger" as const }),
+        }))
+      : BOT_THREAD_PERMISSION_OPTIONS.map((option) => ({
+          ...option,
+          ...(option.value === "full_access" && { tone: "danger" as const }),
+        }));
+
+  const currentPolicy = config.approvalPolicy || "safe";
 
   const threadPermission =
     config.threadPermission && config.threadPermission !== "same_bot" ? config.threadPermission : "user_default";
 
+  function confirmAfterDismiss() {
+    const run = pendingConfirm.current;
+
+    if (!run) return;
+    pendingConfirm.current = null;
+    run();
+  }
+
   return (
     <View style={{ gap: 12 }}>
-      <Text style={[styles.meta, { color: c.muted }]}>
-        Protected actions and changes to the bot’s model or permissions always ask first.
-      </Text>
+      <Text style={[styles.meta, { color: c.muted }]}>{BOT_PERMISSIONS_DESCRIPTION}</Text>
       {config.trustedRunPermissions !== undefined && (
         <SettingToggle
           title={BOT_TRUSTED_RUN_PERMISSIONS.label}
@@ -55,9 +76,8 @@ export function BotPermissionSettings({
       {projectAccess}
       <SelectField
         label="Ask for approval"
-        value={
-          BOT_APPROVAL_OPTIONS.find((o) => o.value === (config.approvalPolicy || "safe"))?.label ?? "Ask before changes"
-        }
+        value={BOT_APPROVAL_OPTIONS.find((o) => o.value === currentPolicy)?.label ?? "For actions that need care"}
+        tone={currentPolicy === "full_access" ? "danger" : undefined}
         disabled={disabled}
         onPress={() => setPicker("policy")}
       />
@@ -66,6 +86,7 @@ export function BotPermissionSettings({
           <SelectField
             label="Threads started by this bot"
             value={BOT_THREAD_PERMISSION_OPTIONS.find((o) => o.value === threadPermission)?.label ?? "Inherit default"}
+            tone={threadPermission === "full_access" ? "danger" : undefined}
             disabled={disabled}
             onPress={() => setPicker("thread")}
           />
@@ -76,15 +97,24 @@ export function BotPermissionSettings({
         title={picker === "policy" ? "Ask for approval" : "Threads started by this bot"}
         visible={picker === "policy" || (picker === "thread" && threadsEnabled)}
         onClose={() => setPicker("")}
-        value={picker === "policy" ? config.approvalPolicy || "safe" : threadPermission}
+        onDismiss={confirmAfterDismiss}
+        value={picker === "policy" ? currentPolicy : threadPermission}
         sections={[{ options }]}
         onSelect={(value) => {
-          const save = () =>
-            onChange({ ...config, [picker === "policy" ? "approvalPolicy" : "threadPermission"]: value });
+          const isPolicy = picker === "policy";
+          const current = isPolicy ? currentPolicy : threadPermission;
 
-          if (picker !== "policy" && value === "full_access")
-            pickPermission(PermissionMode.FULL_ACCESS, PermissionMode.UNSPECIFIED, save);
-          else save();
+          const save = () => onChange({ ...config, [isPolicy ? "approvalPolicy" : "threadPermission"]: value });
+
+          if (value === "full_access" && current !== "full_access") {
+            pendingConfirm.current = () =>
+              pickPermission(
+                PermissionMode.FULL_ACCESS,
+                PermissionMode.UNSPECIFIED,
+                save,
+                isPolicy ? BOT_FULL_ACCESS_CONFIRMATION : undefined,
+              );
+          } else save();
         }}
       />
     </View>

@@ -5,6 +5,7 @@ import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid } from "../../store/errors.ts";
 import { isUuid } from "../../store/uuid.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { databaseNow, isSqlite, rowLock } from "../storage.ts";
 import type { BotTurn, StoredCall } from "../types.ts";
 import type { ToolContext } from "./shared.ts";
@@ -69,6 +70,10 @@ export function savedInteractionApproval(turn: BotTurn, call: StoredCall) {
 export async function requirePermissionAuthority(c: ToolContext, interaction: ui.Interaction): Promise<void> {
   const approved = await c.host.actions.run(savedInteractionApproval(c.turn, c.call));
 
-  if (!(approved ?? (await canDecidePermission(c, interaction, "local-action"))))
+  const fullAccess =
+    approved === null &&
+    (await c.host.actions.run(SqlClient.SqlClient.use((sql) => botHasFullAccess(sql, c.host.userId, c.turn.bot_id))));
+
+  if (!(approved ?? (fullAccess || (await canDecidePermission(c, interaction, "local-action")))))
     throw new Invalid("This answer needs approval. Request it again for a new decision.");
 }

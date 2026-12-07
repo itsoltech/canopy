@@ -18,8 +18,14 @@
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
   import BotDetailsPanel from "#lib/features/bots/details/BotDetailsPanel.svelte";
   import { botConversation, botEntries, botParticipant, botWizardInstances } from "#lib/features/bots/live.ts";
-  import { learnFromConversation, type ChatEntry } from "@canopy/domain/bot-chat";
+  import {
+    BOT_FULL_ACCESS_CONFIRMATION,
+    isBotApprovalPolicy,
+    learnFromConversation,
+    type ChatEntry,
+  } from "@canopy/domain/bot-chat";
   import ChangeModelDialog, { type BotModelChoice } from "#lib/features/bots/wizard/ChangeModelDialog.svelte";
+  import FullAccessConfirm from "#lib/features/threads/components/FullAccessConfirm.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { botComposerDraft } from "#lib/features/bots/composer-draft.svelte.ts";
   import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
@@ -73,6 +79,7 @@
 
   let instances = $state.raw<ui.ProviderInstance[]>([]);
   let changingModel = $state(false);
+  let confirmFullAccess = $state<() => void>();
   let detailsOpen = $state(true);
   let detailsLayout = $state<ReturnType<typeof BotDetailsLayout>>();
   let chatView = $state<ReturnType<typeof ChatView>>();
@@ -132,9 +139,7 @@
     return [...botEntries(visible), ...pendingEntries(chat.pending, yours)];
   });
 
-  const policy = $derived<ApprovalPolicy>(
-    config.approvalPolicy === "always" || config.approvalPolicy === "full_auto" ? config.approvalPolicy : "safe",
-  );
+  const policy = $derived<ApprovalPolicy>(isBotApprovalPolicy(config.approvalPolicy) ? config.approvalPolicy : "safe");
 
   const modelInstances = $derived(
     botWizardInstances(
@@ -202,6 +207,18 @@
 
       return;
     }
+  }
+
+  function pickPolicy(next: ApprovalPolicy) {
+    if (next === policy) return;
+
+    if (next === "full_access") {
+      confirmFullAccess = () => void setPolicy(next);
+
+      return;
+    }
+
+    void setPolicy(next);
   }
 
   async function changeModel(choice: BotModelChoice) {
@@ -297,7 +314,7 @@
         onreact={canAct ? chat.setReaction : undefined}
         onanswer={canAct ? chat.answer : undefined}
         onapprove={canAct ? chat.approve : undefined}
-        onpolicy={canAct ? setPolicy : undefined}
+        onpolicy={canAct ? pickPolicy : undefined}
         exchangeHref={(segment) => `/bots/${data.bot.id}/exchanges/${segment.exchangeId}`}
         onsend={chat.send}
         onretry={canAct ? chat.retry : undefined}
@@ -380,3 +397,4 @@
   }}
   onsave={changeModel}
 />
+<FullAccessConfirm bind:pending={confirmFullAccess} description={BOT_FULL_ACCESS_CONFIRMATION} />

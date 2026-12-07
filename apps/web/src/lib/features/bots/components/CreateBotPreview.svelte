@@ -21,7 +21,9 @@
           ? "Ask before every action"
           : proposal.approvalPolicy === "full_auto"
             ? "Full auto: protected actions ask"
-            : "Ask before sensitive actions",
+            : proposal.approvalPolicy === "full_access"
+              ? "Full access: runs without asking"
+              : "Ask before sensitive actions",
     },
   ]);
 </script>

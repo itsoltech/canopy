@@ -6,6 +6,7 @@ import { messengerLabel, type MessengerProvider } from "../../messengers/provide
 import { MessengerStore } from "../../messengers/store.ts";
 import { lockModuleAdmission } from "../../store/module-access.ts";
 import { Invalid } from "../../store/errors.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { BotStore } from "../store.ts";
 import { postFileRows } from "./subscription-post-files.ts";
 import type { ToolContext } from "./shared.ts";
@@ -56,18 +57,26 @@ function authorizePost(
     const args = JSON.stringify(c.args);
     const matchesArgs = isSqlite(sql) ? sql`canopy_json_equal(t.arguments, ${args})` : sql`t.arguments=${args}::jsonb`;
 
-    const approved =
-      yield* sql`SELECT a.id FROM bot_approvals a JOIN bot_tool_calls t ON t.id=a.id AND t.turn_id=a.turn_id
-      WHERE a.id=${c.call.id} AND a.turn_id=${turn.id} AND a.bot_id=${turn.bot_id}
-        AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND ${matchesArgs}
-        AND NOT EXISTS (SELECT 1 FROM bot_harness_turns h WHERE h.turn_id=t.turn_id AND h.outcome IS NOT NULL)
-        AND a.kind='approval' AND a.status='approved' AND t.status='running'
+    const [row] = yield* sql<{ approved: boolean | number | null }>`SELECT CASE WHEN a.id IS NOT NULL THEN
+        a.turn_id=${turn.id} AND a.bot_id=${turn.bot_id} AND a.kind='approval' AND a.status='approved'
         AND (a.allowed_by_rule IS NULL OR EXISTS (SELECT 1 FROM bot_approval_rules r
           WHERE (r.id || '')=a.allowed_by_rule->>'id' AND r.revoked_at IS NULL
             AND r.owner_user_id=${userId} AND r.bot_id=a.bot_id AND r.kind=${`${provider}_post`}
-            AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId}))`;
+            AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId})) END AS approved
+      FROM bot_tool_calls t LEFT JOIN bot_approvals a ON a.id=t.id
+      WHERE t.id=${c.call.id} AND t.turn_id=${turn.id}
+        AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND ${matchesArgs}
+        AND NOT EXISTS (SELECT 1 FROM bot_harness_turns h WHERE h.turn_id=t.turn_id AND h.outcome IS NOT NULL)
+        AND t.status='running'`;
 
-    if (!approved.length) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));
+    const allowed =
+      row === undefined
+        ? false
+        : row.approved !== null
+          ? Boolean(row.approved)
+          : yield* botHasFullAccess(sql, userId, turn.bot_id);
+
+    if (!allowed) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));
 
     yield* postFileRows(sql, c, provider, attachmentIds);
   });

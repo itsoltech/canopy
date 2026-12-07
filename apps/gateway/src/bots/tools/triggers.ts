@@ -12,6 +12,7 @@ import type { JsonObject, JsonValue } from "@canopy/domain";
 import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/errors.ts";
 import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
+import { requireDirectApprovalOrFullAccess } from "../approval-admission.ts";
 import { BotStore } from "../store.ts";
 import { checkTriggerScope } from "../trigger-scopes.ts";
 import { readBotProjectIds } from "../project-scope.ts";
@@ -140,6 +141,43 @@ async function card(c: ToolContext, heading: string): Promise<Card> {
   };
 }
 
+function authorizeTriggerCard(
+  sql: SqlClient.SqlClient,
+  c: ToolContext,
+  store: BotStore["Service"],
+  checkUpdate: boolean,
+) {
+  return Effect.gen(function* () {
+    const current =
+      checkUpdate && c.args["trigger_id"]
+        ? yield* store.trigger(c.host.userId, c.turn.bot_id, c.string("trigger_id"))
+        : undefined;
+
+    const enabled = c.flag("enabled") ?? (current ? current.enabled && !current.autoPaused : true);
+
+    if (!enabled) return;
+
+    const event = c.args["event"] !== undefined ? c.string("event", 80) : (current?.event ?? "");
+    const raw = c.args["filter"] ?? (current ? jsonObject(current.filterJson) : undefined);
+
+    const filter = yield* Effect.try({
+      try: () => parseTriggerFilter(event, raw),
+      catch: (error) => new Invalid(error instanceof FilterProblem ? error.message : "invalid trigger filter"),
+    });
+
+    const scope = yield* readBotProjectIds(sql, c.host.userId, c.turn.bot_id);
+    const estimate = yield* estimateTrigger(sql, c.host.userId, c.turn.bot_id, event, filter, scope);
+
+    if (needsTriggerCard(estimate))
+      yield* requireDirectApprovalOrFullAccess(
+        sql,
+        c.turn,
+        c.call.id,
+        "This event trigger needs approval. Request it again for a new decision.",
+      );
+  });
+}
+
 function action<A>(
   c: ToolContext,
   run: (store: BotStore["Service"]) => Effect.Effect<A, unknown, SqlClient.SqlClient>,
@@ -153,16 +191,19 @@ function action<A>(
 const createTrigger: PlatformTool = {
   ...define(
     "create_trigger",
-    `Event triggers: run yourself in the background when a matching Canopy event happens. ${authority} Read list_trigger_event_types first. The filter needs one event type and a scope of concrete resource ids (from list_projects, list_workers, list_threads, list_schedules); never subscribe to everything. Use preview_trigger to show the owner how often it would run. A frequent or unestimated trigger needs the owner's approval card.`,
+    `Event triggers: run yourself in the background when a matching Canopy event happens. ${authority} Read list_trigger_event_types first. The filter needs one event type and a scope of concrete resource ids (from list_projects, list_workers, list_threads, list_schedules); never subscribe to everything. Use preview_trigger to show the owner how often it would run. Outside full access, a frequent or unestimated trigger needs the owner's approval card.`,
     object(fields, ["title", "instructions", "event", "filter"]),
     "Setting up an event trigger",
     async (c) => {
       await ownerOnly(c);
 
       return action(c, (s) =>
-        s
-          .createTrigger(c.host.userId, c.turn, c.call.id, input(c))
-          .pipe(Effect.map((t) => json(bots.BotTriggerSchema, t))),
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* authorizeTriggerCard(sql, c, s, false);
+
+          return json(bots.BotTriggerSchema, yield* s.createTrigger(c.host.userId, c.turn, c.call.id, input(c)));
+        }),
       );
     },
   ),
@@ -185,10 +226,26 @@ const updateTrigger: PlatformTool = {
     async (c) => {
       await ownerOnly(c);
 
+      const needsCheck =
+        ["event", "filter", "instructions"].some((key) => c.args[key] !== undefined) || Boolean(c.flag("enabled"));
+
       return action(c, (s) =>
-        s
-          .updateTrigger(c.host.userId, c.turn.bot_id, c.string("trigger_id"), input(c), c.integer("revision"))
-          .pipe(Effect.map((t) => json(bots.BotTriggerSchema, t))),
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          if (needsCheck) yield* authorizeTriggerCard(sql, c, s, true);
+
+          return json(
+            bots.BotTriggerSchema,
+            yield* s.updateTrigger(
+              c.host.userId,
+              c.turn.bot_id,
+              c.string("trigger_id"),
+              input(c),
+              c.integer("revision"),
+            ),
+          );
+        }),
       );
     },
   ),

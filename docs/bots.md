@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
+
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
 na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
 [Szeroki podgląd wiadomości](#7-ui-czatu)
@@ -2065,15 +2067,18 @@ ich wyłączenie usuwa je z katalogu i blokuje wykonanie po wcześniejszej zgodz
 
 Legenda zgód: **R** — odczyt platformy, nigdy nie wymaga karty, także przy `always`;
 **P** — dotychczasowa polityka platformy (`safe`: odwracalna akcja bez karty,
-`always`: karta przed wykonaniem); **A** — karta zawsze, niezależnie od polityki;
+`always`: karta przed wykonaniem); **A** — akcja chroniona (karta w `safe`, `always` i `full_auto`, bez stałej reguły);
 **C** — karta w safe/always, z możliwością stałej reguły.
 Zdalne MCP zachowuje dotychczasowe reguły: `safe` przepuszcza wyłącznie deklarowane
 odczyty bez flagi destrukcyjnej, pozostałe operacje wymagają zgody; `always` pyta także
 o odczyty MCP. `ask_user` zawsze tworzy kartę pytania.
 
 **Full auto** (`full_auto`, „Only protected actions (full auto)”): zwykłe akcje i wywołania
-MCP działają bez karty. Chronione akcje **A**, zmiany modelu i uprawnień nadal pytają.
-Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty.
+MCP działają bez karty. Chronione akcje **A**, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
+
+**Full access** (`full_access`, „Never (full access)”): wszystkie akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód — w tym akcje chronione **A**, bezpośrednia wysyłka w subskrybowanych komunikatorach i Slacku, częste wyzwalacze, archiwizacje, samodzielne zmiany ustawień i tworzenie botów. Nadal pytają wyłącznie karty pytań `ask_user` oraz wcześniej utworzone oczekujące karty. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
+
+Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty. Istniejąca karta (w tym zaparkowana z przebiegu w tle) zawsze rozstrzyga swoje wywołanie zgodnie z zapisaną decyzją.
 
 ### Stałe reguły zgody
 
@@ -2564,7 +2569,7 @@ Nie ma mapowania nazw na modele API ani ograniczenia botów Groka do instancji p
 
 ### Zgody, pytania i edycja
 
-Karta zgody: „Needs approval ⌄” (menu polityki bota `safe`/`always`, zapis przez `UpdateBot`),
+Karta zgody: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
 cel akcji i pola z etykietami. Krótkie wartości są obok etykiety; wielowierszowe lub
 dłuższe niż 50 znaków zajmują pełną szerokość. Prompt korzysta z renderera markdown
 czatu, pokazuje pierwsze cztery linie i pozwala rozwinąć oraz skopiować całość.

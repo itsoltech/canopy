@@ -30,7 +30,14 @@
   import SettingsSection from "./SettingsSection.svelte";
   import BotHome from "../components/BotHome.svelte";
   import { useBotHome } from "../home.svelte.ts";
-  import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
+  import {
+    BOT_APPROVAL_OPTIONS,
+    BOT_FULL_ACCESS_CONFIRMATION,
+    BOT_PERMISSIONS_DESCRIPTION,
+    BOT_THREAD_PERMISSION_OPTIONS,
+    isBotApprovalPolicy,
+    type BotApprovalPolicy,
+  } from "@canopy/domain/bot-chat";
   import BotApprovalRules from "./BotApprovalRules.svelte";
   import BotCapabilitySettings from "./BotCapabilitySettings.svelte";
   import BotProjectAccess from "./BotProjectAccess.svelte";
@@ -65,7 +72,7 @@
   let effort = $state<string>();
   let serviceTier = $state<string>();
   let modelChanged = $state(false);
-  let policy = $state("safe");
+  let policy = $state<BotApprovalPolicy>("safe");
   let threadPermission = $state("user_default");
   let webAccess = $state(true);
   let files = $state(true);
@@ -73,7 +80,7 @@
   let trustedRunPermissions = $state<boolean>();
   let initialProjectScope = $state.raw<bots.BotProjectScope>();
   let projectScope = $state.raw<bots.BotProjectScope>();
-  let confirmAccess = $state<() => void>();
+  let confirmAccess = $state<{ run: () => void; description?: string }>();
   let busy = $state(false);
   let error = $state("");
   let wasOpen = false;
@@ -95,7 +102,7 @@
         option = instances.find((i) => i.id === instanceId)?.models.find((m) => m.model === c.model);
         effort = c.effort || undefined;
         serviceTier = c.serviceTier || undefined;
-        policy = c.approvalPolicy || "safe";
+        policy = isBotApprovalPolicy(c.approvalPolicy) ? c.approvalPolicy : "safe";
         webAccess = c.webAccess !== false;
         files = c.files !== false;
         initialTrustedRunPermissions = trustedRunPermissions = c.trustedRunPermissions;
@@ -224,10 +231,7 @@
           />
           <BotWorkerField bind:value={workerId} {instanceId} homeNodeId={bot.nodeId} disabled={busy || !!home.reason} />
         </SettingsSection>
-        <SettingsSection
-          title="Permissions"
-          description="Protected actions and changes to the bot’s model or permissions always ask first."
-        >
+        <SettingsSection title="Permissions" description={BOT_PERMISSIONS_DESCRIPTION}>
           <BotCapabilitySettings bind:webAccess bind:files bind:trustedRunPermissions disabled={busy} />
           <BotProjectAccess
             nodeId={bot.nodeId}
@@ -236,19 +240,44 @@
             disabled={busy || !!home.reason}
           />
           <Field label="Ask for approval"
-            ><Select bind:value={policy} disabled={busy} options={BOT_APPROVAL_OPTIONS} /></Field
+            ><Select
+              bind:value={
+                () => policy,
+                (value) => {
+                  const next = BOT_APPROVAL_OPTIONS.find((option) => option.value === value)?.value;
+
+                  if (!next) return;
+
+                  if (next === "full_access" && policy !== "full_access")
+                    confirmAccess = {
+                      run: () => (policy = next),
+                      description: BOT_FULL_ACCESS_CONFIRMATION,
+                    };
+                  else policy = next;
+                }
+              }
+              disabled={busy}
+              options={BOT_APPROVAL_OPTIONS}
+            /></Field
           >
           <BotApprovalRules botId={bot.id} disabled={busy || !!home.reason} />
           {#if settings.moduleEnabled("threads")}
             <Field label="Threads started by this bot">
               <Select
-                value={threadPermission}
+                bind:value={
+                  () => threadPermission,
+                  (value) => {
+                    const next = BOT_THREAD_PERMISSION_OPTIONS.find((option) => option.value === value)?.value;
+
+                    if (!next) return;
+
+                    if (next === "full_access" && threadPermission !== "full_access")
+                      confirmAccess = { run: () => (threadPermission = next) };
+                    else threadPermission = next;
+                  }
+                }
                 disabled={busy}
                 options={BOT_THREAD_PERMISSION_OPTIONS}
-                onchange={(value) => {
-                  if (value === "full_access") confirmAccess = () => (threadPermission = value);
-                  else threadPermission = value;
-                }}
               />
             </Field>
             <p class="text-sm text-zinc-500 dark:text-zinc-400">Thread tool requests also appear in this bot’s chat.</p>
@@ -287,4 +316,12 @@
     </div>
   </form>
 </Dialog>
-<FullAccessConfirm bind:pending={confirmAccess} />
+<FullAccessConfirm
+  bind:pending={
+    () => confirmAccess?.run,
+    (next) => {
+      if (!next) confirmAccess = undefined;
+    }
+  }
+  description={confirmAccess?.description}
+/>

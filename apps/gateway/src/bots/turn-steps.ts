@@ -88,11 +88,12 @@ export async function runToolCall(
             statusPhrase(tool, call.arguments))
           : statusPhrase(tool);
 
+      const fullAccess = currentConfig.approvalPolicy === "full_access";
+
       if (
         result === undefined &&
         (call.has_approval ||
-          prepared?.restrictedThreadId ||
-          prepared?.requireApproval ||
+          (!fullAccess && (prepared?.restrictedThreadId || prepared?.requireApproval)) ||
           (!prepared?.approvalExempt && needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments)))
       ) {
         const question = tool.source === "platform" && tool.name === "ask_user";
@@ -190,7 +191,7 @@ async function callConnector(
           turnId: turn.id,
           botLease: turn.lease_token,
         }),
-        readOnlyOnly: tool.readOnly === true && !["always", "full_auto"].includes(policy),
+        readOnlyOnly: tool.readOnly === true && !["always", "full_auto", "full_access"].includes(policy),
       },
       call.id,
       call.tool.name,
