@@ -160,6 +160,14 @@ function browserBridge(gw: ScriptedTestGateway, manager: AgentTools, spec: Threa
   );
 }
 
+async function browserPhase<A>(phase: string, operation: Promise<A>): Promise<A> {
+  try {
+    return await operation;
+  } catch {
+    throw new Error(`The Browser MCP fixture failed during ${phase}`);
+  }
+}
+
 async function useLogin(
   gw: ScriptedTestGateway,
   manager: AgentTools,
@@ -177,8 +185,11 @@ async function useLogin(
   const client = new Client({ name: "Codex Browser login fixture", version: "1" });
 
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }),
+    await browserPhase(
+      "connection setup",
+      client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }),
+      ),
     );
 
     const open = (url: URL) =>
@@ -189,20 +200,24 @@ async function useLogin(
     const before = fixture.authorizedVisits();
     const disallowed = new URL(fixture.url);
     disallowed.hostname = "localhost";
-    const denied = await open(disallowed);
+    const denied = await browserPhase("the disallowed-origin request", open(disallowed));
 
     expect(denied.isError).toBe(true);
     expect(JSON.stringify(denied.content).includes(`Login ${login} is not for ${disallowed.origin}`)).toBe(true);
     expect(fixture.authorizedVisits()).toBe(before);
 
     const approval = async () => {
-      const pending = await eventually(async () => {
-        const secrets = await gw.runtime.runPromise(
-          GatewayStore.use((store) => store.threadSecrets(gw.userId, threadId)),
-        );
+      const pending = await eventually(
+        async () => {
+          const secrets = await gw.runtime.runPromise(
+            GatewayStore.use((store) => store.threadSecrets(gw.userId, threadId)),
+          );
 
-        return secrets.find((secret) => secret.status === "pending" && secret.access === "browser");
-      }, Boolean);
+          return secrets.find((secret) => secret.status === "pending" && secret.access === "browser");
+        },
+        Boolean,
+        10_000,
+      );
 
       if (!pending) throw new Error("The browser login did not ask for owner consent");
       expect(fixture.authorizedVisits()).toBe(before);
@@ -210,11 +225,14 @@ async function useLogin(
       await gw.api.answerThreadSecret({ requestId: pending.requestId });
     };
 
-    const [opened, consent] = await Promise.allSettled([open(fixture.url), approval()]);
-
-    if (consent.status === "rejected") throw consent.reason;
+    const [opened, consent] = await Promise.allSettled([
+      browserPhase("the authorized-origin request", open(fixture.url)),
+      approval(),
+    ]);
 
     if (opened.status === "rejected") throw opened.reason;
+
+    if (consent.status === "rejected") throw consent.reason;
     expect(opened.value.isError).toBeFalsy();
     expect(opened.value.content).toEqual([{ type: "text", text: "Opened the page." }]);
     expect(opened.value.structuredContent).toBeUndefined();
