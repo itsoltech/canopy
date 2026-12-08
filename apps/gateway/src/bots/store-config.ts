@@ -14,6 +14,8 @@ import { MAX_BOTS_PER_USER, botConfiguration, botView, uuid } from "./store-view
 import type { BotAccess } from "./store-access.ts";
 import { validBotProjectScope } from "./project-scope.ts";
 import { splitId } from "@canopy/domain/computers";
+import { removeRevokedThreadSubscriptions } from "./trigger-removal.ts";
+import type { botQueue } from "./store-queue.ts";
 
 /** Checks a bot configuration against its instance, catalog, connectors and mentions. */
 function botValidate(
@@ -170,7 +172,11 @@ function checkedProjectScope(
 }
 
 /** Bot configurations: validation, harness catalog and saving. */
-export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
+export function botConfig(
+  sql: SqlClient.SqlClient,
+  access: BotAccess,
+  enqueue: ReturnType<typeof botQueue>["enqueue"],
+) {
   const { handoffs, owned, server } = access;
 
   /** What the workers last reported for the bot's instance (aliases and their concrete models). */
@@ -251,7 +257,10 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
         const id = options.id ?? uuid();
         let row: BotRow;
 
-        if (options.id) {
+        if (prior) {
+          if (options.projectScope)
+            yield* removeRevokedThreadSubscriptions(sql, enqueue, prior, options.projectScope, enabled);
+
           const rows =
             yield* sql<BotRow>`UPDATE bots SET configuration = ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))},
         provider = ${harnessOf(checked.provider)}, provider_instance = ${checked.providerInstance}, updated_at = ${databaseNow(sql)}, revision = revision + 1 WHERE id = ${id} RETURNING *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq`.pipe(

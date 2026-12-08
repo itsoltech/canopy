@@ -16,6 +16,7 @@ import type { SqlClient } from "effect/sql";
 import { uuid } from "./store-views.ts";
 import { storedBotProjectIds } from "./project-scope.ts";
 import { triggerProjectVisible } from "./trigger-scopes.ts";
+import { privateWatchSource } from "./private-thread-report.ts";
 
 export const BATCH_KEEP = 50;
 
@@ -39,7 +40,12 @@ interface CandidateRow {
   since: number;
 }
 
-type LiveTrigger = CandidateRow & { event: string; frozen: boolean; configuration: JsonValue };
+type LiveTrigger = CandidateRow & {
+  event: string;
+  frozen: boolean;
+  configuration: JsonValue;
+  subscription_thread: string | null;
+};
 
 /** What a batch keeps of a matched event: catalogue fields, resources with names, and source ids. */
 export interface EventProjection {
@@ -88,17 +94,18 @@ function resources(sql: SqlClient.SqlClient, owner: string, facts: EventFacts) {
  * The trigger's own work and turns it already hears about never wake it: a turn it watches (its report covers it,
  * delivered or not), and unless the filter opts in, an input or steer from this bot or a thread it started.
  */
-function ownWork(sql: SqlClient.SqlClient, botId: string, context: EventRow["context"], excludeOwn: boolean) {
+function ownWork(sql: SqlClient.SqlClient, trigger: LiveTrigger, context: EventRow["context"]) {
   const thread = context["thread_id"] ?? null;
   const turn = context["turn_id"] ?? null;
   const call = context["bot_call_id"] ?? null;
+  const botId = trigger.bot_id;
 
   if (!thread) return Effect.succeed(false);
 
   return sql<{ own: boolean }>`SELECT
     EXISTS (SELECT 1 FROM bot_thread_watches w WHERE w.bot_id = ${botId} AND w.target_thread_id = ${thread}
       AND w.target_turn_id = ${turn})
-    OR (${excludeOwn} AND (
+    OR (${trigger.filter.exclude_own} AND (
       EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = ${thread} AND s.bot_id = ${botId})
       OR EXISTS (SELECT 1 FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id
         WHERE c.id = ${call} AND t.bot_id = ${botId})
@@ -106,6 +113,26 @@ function ownWork(sql: SqlClient.SqlClient, botId: string, context: EventRow["con
         WHERE s.thread_id = ${thread} AND s.turn_id = ${turn} AND t.bot_id = ${botId}
           AND s.status IN ('pending','accepted','delivered')))) AS own`.pipe(
     Effect.map((rows) => Boolean(rows[0]?.own)),
+  );
+}
+
+/** A pending watch delays a subscription, but only a queued report can replace it. */
+function subscriptionWatchState(sql: SqlClient.SqlClient, trigger: LiveTrigger, context: EventRow["context"]) {
+  return sql<{ delivered: boolean; reported: boolean }>`SELECT w.delivered, EXISTS(SELECT 1 FROM bot_turns report
+      WHERE report.bot_id=w.bot_id AND report.client_request_id='thread:' || w.call_id AND report.conversation_id IS NULL) AS reported
+    FROM bot_thread_watches w JOIN bot_tool_calls c ON c.id=w.call_id
+    JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.bot_id
+    LEFT JOIN turn_steers s ON s.id=w.target_steer_id AND s.thread_id=w.target_thread_id
+    WHERE w.bot_id=${trigger.bot_id} AND w.target_thread_id=${trigger.subscription_thread} AND ${privateWatchSource(sql)}
+      AND coalesce(w.target_turn_id,CASE WHEN s.status='delivered' THEN s.turn_id
+        WHEN s.status='queued' THEN s.queued_turn_id END)=${context["turn_id"] ?? null}`.pipe(
+    Effect.map((rows) => {
+      if (rows.some((row) => row.reported)) return "reported" as const;
+
+      if (rows.some((row) => !row.delivered)) return "pending" as const;
+
+      return "unwatched" as const;
+    }),
   );
 }
 
@@ -189,8 +216,12 @@ function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly 
   const ids = [...new Set(events.flatMap((event) => event.candidates.map((c) => c.id)))];
 
   return sql<LiveTrigger>`SELECT r.id, r.bot_id, r.revision, r.filter, r.event, b.configuration,
+      lower(creator.arguments->>'thread_id') AS subscription_thread,
       ${isSqlite(sql) ? sql`unixepoch(substr(r.revised_at,1,19)||'Z')+CAST(substr(r.revised_at,21,6) AS INTEGER)/1000000.0` : sql`extract(epoch FROM r.revised_at)::float8`} AS since, b.moved_to IS NOT NULL AS frozen FROM bot_routines r
-    JOIN bots b ON b.id = r.bot_id WHERE r.id IN (${uuidSet(sql, ids)}) AND r.kind = 'trigger'
+    JOIN bots b ON b.id = r.bot_id
+    LEFT JOIN bot_tool_calls creator ON creator.id=r.id AND creator.tool->>'source'='platform'
+      AND creator.tool->>'name'='subscribe_thread'
+    WHERE r.id IN (${uuidSet(sql, ids)}) AND r.kind = 'trigger'
       AND r.enabled AND NOT r.auto_paused AND r.deleted_at IS NULL AND b.owner_user_id = ${owner}
       AND b.deleted_at IS NULL AND b.archived_at IS NULL
       -- A bot frozen by an undecided move keeps its events: a rollback matches them, a commit discards them.
@@ -217,11 +248,22 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
       const scope = storedBotProjectIds(trigger.configuration);
 
       if (
+        (trigger.subscription_thread !== null && event.context["thread_id"] !== trigger.subscription_thread) ||
         !triggerProjectVisible(scope, event.event, event.facts.scope.project ?? null) ||
-        !matchesTrigger(trigger.filter, event.facts, event.event, trigger.since) ||
-        (yield* ownWork(sql, trigger.bot_id, event.context, trigger.filter.exclude_own))
+        !matchesTrigger(trigger.filter, event.facts, event.event, trigger.since)
       )
         continue;
+
+      if (trigger.subscription_thread) {
+        const watch = yield* subscriptionWatchState(sql, trigger, event.context);
+
+        if (watch === "reported") continue;
+
+        if (watch === "pending") {
+          waiting.push({ id: recorded.id, revision: recorded.revision });
+          continue;
+        }
+      } else if (yield* ownWork(sql, trigger, event.context)) continue;
 
       const afterBatch = yield* addToBatch(sql, trigger, owner, event, now);
 

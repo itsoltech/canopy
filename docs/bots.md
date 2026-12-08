@@ -1,5 +1,17 @@
 # Boty
 
+Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
+pozostaje nad odpowiedzią już podczas strumieniowania, tak jak w zapisanej
+historii. [UI czatu](#7-ui-czatu)
+
+Status (2026-12-08, kod źródłowy). Prywatny raport z tury lokalnego wątku
+obejmuje wiadomości właściciela i wynik, również gdy w turze pojawiła się
+wiadomość lub raport subagenta. Właściciel może też polecić botowi obserwowanie
+kolejnych wyników wątku przez `subscribe_thread` i zakończyć obserwację przez
+`unsubscribe_thread`. Cofnięcie botowi dostępu do projektu usuwa jego
+subskrypcje w tym projekcie i powiadamia aktywnego bota w prywatnym czacie.
+[Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-07, kod źródłowy). Bot otrzymuje pytania i wynik obserwowanej tury
 także wtedy, gdy ta tura doprecyzowała bezpośredniego subagenta wiadomością
 `steer` albo kolejną turą `send_message`, a subagent nie przyjął innych wejść
@@ -466,20 +478,38 @@ używa narzędzia także wtedy, gdy bot ma dostać wynik. Jeśli agent wysłał 
 narzędziem, w odpowiedzi końcowej podaje tylko nowe ustalenia. Jawna wiadomość
 nie zmienia istniejącej obserwacji końca tury.
 
-Przy powiadomieniach o pytaniu i wyniku gateway sprawdza pochodzenie wejść
-i obserwatorów tury. We wspólnej rozmowie można z Canopy zlecić pracę w wątku,
+Przy powiadomieniach o pytaniu i wyniku gateway sprawdza dostęp obserwatora
+do tury. We wspólnej rozmowie można z Canopy zlecić pracę w wątku,
 a następnie zapytać o nią w Telegramie albo poprosić o przekazanie wyniku na Slacku.
 Bot może odszukać i kontynuować swój wątek, o ile wciąż ma dostęp do jego
 projektu. Gdy właściciel w prywatnym czacie poleci botowi uzupełnić przez
 `steer` własną trwającą turę w lokalnym wątku, bot dostaje jeden raport
-z jej zakończenia. Gateway sprawdza właściciela wejść tej tury oraz źródło
-wiadomości bota. Wiadomość i raport od bezpośredniego subagenta dziedziczą pochodzenie
-obserwowanej tury, jeżeli ta uruchomiła subagenta w tym samym zakresie
-odbiorców, a wszystkie jego tury i wiadomości sterujące do chwili odpowiedzi
-pochodziły wyłącznie z tej obserwowanej tury, bez innych wejść ani treści
-z interakcji. Rutyna, wymiana między botami i delegacja z połączonego
-komputera mają własne reguły
-dostarczania. Przy niepotwierdzonym pochodzeniu wynik pozostaje w historii wątku.
+z jej zakończenia. Prywatny raport zawiera tekst wiadomości właściciela z tej
+tury, w tym dostarczone sterowanie, i odpowiedź agenta. Raport nie zależy od
+tego, czy do tej samej tury dołączyli subagenci właściciela. Gateway sprawdza,
+czy zlecenie powstało w prywatnym czacie i należy do tego samego właściciela,
+oraz zachowuje reguły powrotu dla osobno trasowanych wejść botów i komputerów.
+Pytania oraz pozostałe trasy nadal sprawdzają pochodzenie wejść. Wiadomość
+i raport od bezpośredniego subagenta dziedziczą pochodzenie obserwowanej tury,
+jeżeli ta uruchomiła subagenta w tym samym zakresie odbiorców, a wszystkie jego
+tury i wiadomości sterujące do chwili odpowiedzi pochodziły wyłącznie z tej
+obserwowanej tury, bez innych wejść ani treści z interakcji.
+
+Właściciel może w prywatnym czacie polecić botowi obserwowanie wskazanego
+lokalnego wątku przez `subscribe_thread`. Subskrypcja jest wyzwalaczem
+`thread.turn_finished` i obejmuje wyniki zapisane od chwili jej włączenia.
+Bot dostaje identyfikator tury, fragment wiadomości właściciela i odpowiedzi
+agenta w danych wyzwalacza. Może przekazać wynik w Canopy przez `message_user`.
+Jeżeli ma już prywatny raport z tej samej tury dzięki `start_thread` lub
+`send_message`, dostaje jedno powiadomienie. Subskrypcja wymaga dostępu do
+projektu i zwykłego lokalnego wątku właściciela. Gateway sprawdza ten dostęp
+ponownie przy uruchomieniu bota. `unsubscribe_thread` zatrzymuje obserwowanie
+bez archiwizowania wątku ani przerywania jego pracy. Subskrypcje są też widoczne
+w `list_triggers` i w ustawieniach wyzwalaczy bota.
+Jeśli właściciel cofnie dostęp bota do projektu, gateway usuwa objęte zmianą
+subskrypcje i zatrzymuje ich oczekujące oraz trwające przebiegi. Aktywny bot
+dostaje w prywatnym czacie informację, których wątków przestał słuchać.
+Ponowne nadanie dostępu pozwala założyć nową subskrypcję.
 
 Przy dostarczaniu wiadomości, pytania lub wyniku gateway sprawdza dostęp bota
 do projektu źródłowego. W połączeniu między komputerami projekt wskazuje gateway
@@ -2211,6 +2241,8 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `read_thread` | Ostatnie 100 wiadomości, widoczne turn ids (również odziedziczone) i oczekujące interakcje | R |
 | `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C; A dla jawnego `accept_edits`/`full_auto` |
 | `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia dla wysyłek w zakresie delegacji | P, z zachowaniem zgód na przekazywanie plików i wysyłkę do wątków **No project** |
+| `subscribe_thread` | Kolejne wyniki wskazanego lokalnego wątku wraz z wiadomościami właściciela | P, wyłącznie z prywatnego czatu właściciela |
+| `unsubscribe_thread` | Koniec obserwowania wskazanego wątku | P, wyłącznie z prywatnego czatu właściciela |
 | `rename_thread` | Jawny tytuł | P |
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
@@ -2655,6 +2687,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   Prywatna odpowiedź pojawia się po pierwszej pełnej linii treści. Kolejne linie
   odsłaniają się z animacją w tym samym rendererze Markdown co wątki. Zapisana
   wiadomość pokazuje cały tekst, także końcówkę bez znaku nowej linii.
+  Strumieniowana odpowiedź trafia po ostatnim wpisie rozmowy, w tym po karcie
+  pytania lub zgody. Karta i odpowiedź zachowują tę kolejność po zapisie na
+  webie, Desktopie, iOS i Androidzie.
   Podczas strumieniowania dymek może rosnąć, ale zachowuje największą osiągniętą szerokość,
   aby ponowne parsowanie markdown nie powodowało zwężania. Limit nadal reaguje na zmianę
   szerokości okna. Po zakończeniu odpowiedź dopasowuje się do treści; miejsce na akcje jest zarezerwowane.

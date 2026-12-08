@@ -101,7 +101,7 @@ function automationParent(sql: SqlClient.SqlClient) {
     WHERE child.conversation_id IS NULL AND r.id=child.routine_id AND r.bot_id=child.bot_id AND m.turn_id IS NULL AND call.tool->>'source'='platform'
       AND ((r.kind='routine' AND call.tool->>'name'='create_routine' AND child.hops=r.hops
         AND child.client_request_id='routine:'||r.id||':'||${instant})
-      OR (r.kind='trigger' AND call.tool->>'name'='create_trigger' AND EXISTS (
+      OR (r.kind='trigger' AND call.tool->>'name' IN ('create_trigger','subscribe_thread') AND EXISTS (
         SELECT 1 FROM bot_trigger_batches x WHERE x.id=${uuidPart(sql, sql`child.client_request_id`, 3)}
           AND x.trigger_id=r.id AND x.turn_id=child.id AND x.status='delivered'
           AND child.hops=(CASE WHEN r.hops>x.hops+1 THEN r.hops ELSE x.hops+1 END)

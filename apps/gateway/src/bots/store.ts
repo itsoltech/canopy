@@ -48,8 +48,8 @@ export {
 
 function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal) {
   const access = botAccess(sql, key);
-  const config = botConfig(sql, access);
   const { routines, ...methods } = botQueue(sql, access);
+  const config = botConfig(sql, access, methods.enqueue);
   const queue = { ...queryMethods("bots.queue", methods), routines: queryMethods("bots.queue", routines) };
   const core = { ...access, ...config, ...queue };
 

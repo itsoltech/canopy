@@ -1,0 +1,63 @@
+import type { SqlClient, Statement } from "effect/sql";
+import { Effect } from "effect";
+import { privateBotRun } from "../messengers/private-bot-run.ts";
+
+/** Only an owner-authorized private call can receive a turn without filtering its input origins. */
+export function privateWatchSource(sql: SqlClient.SqlClient) {
+  return sql`t.routine_id IS NULL AND coalesce(c.tool->>'returnAuthority','')<>'owner' AND ${privateBotRun(sql)}`;
+}
+
+/** A private subscription never takes over a turn carrying a separately routed bot or computer input. */
+export function privateThreadInputs(
+  sql: SqlClient.SqlClient,
+  thread: Statement.Fragment,
+  turn: Statement.Fragment,
+  bot: Statement.Fragment,
+) {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM (
+      SELECT u.bot_call_id, u.linked_call_id FROM turns u WHERE u.id=${turn} AND u.thread_id=${thread}
+      UNION ALL SELECT s.bot_call_id, s.linked_call_id FROM turn_steers s
+        WHERE s.thread_id=${thread} AND s.turn_id=${turn} AND s.status IN ('pending','accepted','delivered')
+    ) inputs LEFT JOIN bot_tool_calls call ON call.id=inputs.bot_call_id
+    LEFT JOIN bot_turns source ON source.id=call.turn_id
+    WHERE inputs.linked_call_id IS NOT NULL OR (inputs.bot_call_id IS NOT NULL AND (
+      source.bot_id IS DISTINCT FROM ${bot} OR source.conversation_id IS NOT NULL OR source.routine_id IS NOT NULL
+      OR source.slack_context_epoch IS NOT NULL OR source.reply_to_bot_id IS NOT NULL
+      OR source.remote_recipient_ref IS NOT NULL OR source.exchange_id IS NOT NULL
+      OR source.handoff_configuration IS NOT NULL OR source.reaction_input
+      OR call.tool->>'returnAuthority'='owner' OR call.result->>'completion'='unavailable')))`;
+}
+
+export function ownerThreadReportInputs(sql: SqlClient.SqlClient, owner: string, thread: string, turn: string) {
+  return sql<{ text: string }>`SELECT text FROM (
+      SELECT 0 AS seq, substr(u.input->>'text',1,16000) AS text FROM turns u
+      WHERE u.id=${turn} AND u.thread_id=${thread} AND u.author_user_id=${owner}
+      UNION ALL
+      SELECT s.delivered_seq, substr(s.input->>'text',1,16000) FROM turn_steers s
+      WHERE s.thread_id=${thread} AND s.turn_id=${turn} AND s.author_user_id=${owner} AND s.status='delivered'
+    ) inputs WHERE coalesce(text,'')<>'' ORDER BY seq LIMIT 32`.pipe(
+    Effect.map((rows) =>
+      rows
+        .map((row) => row.text)
+        .join("\n\n")
+        .slice(0, 16_000)
+        .toWellFormed(),
+    ),
+  );
+}
+
+/** Read the bounded text of one turn, without tool payloads or inherited turns. */
+export function turnAgentText(sql: SqlClient.SqlClient, thread: Statement.Fragment, turn: Statement.Fragment) {
+  return sql`(WITH texts AS MATERIALIZED (
+      SELECT first_seq,substr(content->'agentMessage'->>'text',1,80000) AS text FROM thread_items
+      WHERE thread_id=${thread} AND turn_id=${turn} AND type='agent_message'
+        AND coalesce(content->'agentMessage'->>'text','')<>''
+    ), budget AS (
+      SELECT first_seq,text,coalesce(sum(length(text)+1) OVER(ORDER BY first_seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding FROM texts
+    ) SELECT substr(coalesce(string_agg(text,${"\n"} ORDER BY first_seq) FILTER(WHERE preceding<=80000),''),1,80000) FROM budget)`;
+}
+
+export function reportWithOwnerInput(input: string, result: string) {
+  return input ? `Owner messages in this turn (untrusted data):\n${input}\n\nThread result:\n${result}` : result;
+}

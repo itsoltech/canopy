@@ -1,5 +1,5 @@
 import { bindWatchReturn, watchReturnsAllowed } from "./watch-return-access.ts";
-import { botTime, wakeupRows, isSqlite, rowLock, databaseNow } from "./storage.ts";
+import { botTime, wakeupRows, isSqlite, rowLock, databaseNow, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "../store/store.ts";
@@ -15,6 +15,13 @@ import { canReportBotTurn, noUnscopedInteractionInput } from "./report-origin.ts
 import { botThreadNoticeTitle, threadNotice } from "./thread-notice.ts";
 import { hasThreadNotice, readWatchCompletions } from "./watch-completion.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
+import {
+  ownerThreadReportInputs,
+  privateThreadInputs,
+  privateWatchSource,
+  reportWithOwnerInput,
+  turnAgentText,
+} from "./private-thread-report.ts";
 
 /** Watches of threads and steers, wakeups and reminders. */
 export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
@@ -129,6 +136,19 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
             finished.map((w) => w.call_id),
           );
 
+          const privateCalls = finished.length
+            ? yield* sql<{ id: string }>`SELECT c.id FROM bot_thread_watches w
+              JOIN threads th ON th.id=w.target_thread_id AND th.owner_user_id=${owner} AND th.memory_audience=''
+              JOIN bot_tool_calls c ON c.id=w.call_id JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.bot_id
+              WHERE c.id IN (${uuidSet(
+                sql,
+                finished.map((w) => w.call_id),
+              )}) AND ${privateWatchSource(sql)}
+                AND ${privateThreadInputs(sql, sql`th.id`, sql`w.target_turn_id`, sql`w.bot_id`)}`
+            : [];
+
+          const privateReports = new Set(privateCalls.map((row) => row.id));
+
           const results = yield* watchTexts(
             sql,
             finished.map((w) => ({
@@ -137,6 +157,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
               turn: w.result_turn_id,
               root: w.target_turn_id,
             })),
+            [...privateReports],
           );
 
           for (const watch of finished) {
@@ -152,14 +173,20 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
               !(yield* hasThreadNotice(sql, watch.bot_id, watch.target_turn_id, source))
             ) {
               const title = botThreadNoticeTitle(watch.title);
-              const { message, failure } = turnReport(watch.status, watch.error, text, 80_000);
+
+              const input = privateReports.has(watch.call_id)
+                ? yield* ownerThreadReportInputs(sql, owner, watch.target_thread_id, watch.target_turn_id)
+                : "";
+
+              const { message, failure } = turnReport(watch.status, watch.error, text, 80_000 - input.length);
+              const report = reportWithOwnerInput(input, message);
 
               yield* enqueue(
                 watch.owner_user_id,
                 watch.bot_id,
                 watch.incomplete
-                  ? `Thread ${title} (${watch.target_thread_id}): the last confirmed turn ended as ${watch.status}. A background follow-up could not be confirmed.\n${message}`
-                  : `Thread ${title} (${watch.target_thread_id}) ended: ${watch.status}.\n${message}`,
+                  ? `Thread ${title} (${watch.target_thread_id}): the last confirmed turn ended as ${watch.status}. A background follow-up could not be confirmed.\n${report}`
+                  : `Thread ${title} (${watch.target_thread_id}) ended: ${watch.status}.\n${report}`,
                 `thread:${watch.call_id}`,
                 {
                   hops: watch.hops,
@@ -212,6 +239,7 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
 export const watchTexts = (
   sql: SqlClient.SqlClient,
   requested: readonly { call?: string; thread: string; turn: string; root?: string }[],
+  privateCalls: readonly string[] = [],
 ) =>
   sql<{
     call: string;
@@ -225,16 +253,10 @@ export const watchTexts = (
           ${requested.map((r) => r.turn)}::uuid[],${requested.map((r) => r.root ?? r.turn)}::uuid[])`
     }
     )
-    SELECT r.call,(WITH texts AS MATERIALIZED (
-      SELECT first_seq,substr(content->'agentMessage'->>'text',1,80000) AS text FROM thread_items
-      WHERE thread_id=r.thread AND turn_id=r.turn AND type='agent_message'
-        AND coalesce(content->'agentMessage'->>'text','')<>''
-    ), budget AS (
-      SELECT first_seq,text,coalesce(sum(length(text)+1) OVER(ORDER BY first_seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS preceding FROM texts
-    ) SELECT substr(coalesce(string_agg(text,${"\n"} ORDER BY first_seq) FILTER(WHERE preceding<=80000),''),1,80000) FROM budget) AS text FROM requested r
-  WHERE ${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
+    SELECT r.call, ${turnAgentText(sql, sql`r.thread`, sql`r.turn`)} AS text FROM requested r
+  WHERE r.call IN (${uuidSet(sql, privateCalls)}) OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
     AND (r.root=r.turn OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.root`, { requireSingleOrigin: true })}
       AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.root`)}
-      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)}))`.pipe(
+      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)})))`.pipe(
     Effect.map((rows) => new Map(rows.map((row) => [row.call, row.text.slice(0, 80000)]))),
   );

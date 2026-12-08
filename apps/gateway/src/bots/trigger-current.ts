@@ -7,6 +7,7 @@ import type { BotTurn } from "./types.ts";
 import type { EventProjection } from "./trigger-matcher.ts";
 import { localProjectVisible, triggerProjectVisible, visibleResources } from "./trigger-scopes.ts";
 import { readBotProjectIds } from "./project-scope.ts";
+import { subscriptionReports } from "./thread-subscription-report.ts";
 
 const Projection = Schema.Struct({
   event: Schema.String,
@@ -169,8 +170,16 @@ export function currentTriggerInput(sql: SqlClient.SqlClient, owner: string, tur
   return Effect.gen(function* () {
     if (!turn.routine_id || !turn.client_request_id.startsWith("trigger:")) return turn.input;
 
-    const [row] = yield* sql<{ id: string; matched: number; events: unknown; snapshot: unknown }>`SELECT x.trigger_id
-        AS id, x.matched, x.events, x.snapshot FROM bot_trigger_batches x
+    const [row] = yield* sql<{
+      id: string;
+      matched: number;
+      events: unknown;
+      snapshot: unknown;
+      subscription_thread: string | null;
+    }>`SELECT x.trigger_id
+        AS id, x.matched, x.events, x.snapshot, lower(creator.arguments->>'thread_id') AS subscription_thread
+      FROM bot_trigger_batches x LEFT JOIN bot_tool_calls creator ON creator.id=x.trigger_id
+        AND creator.tool->>'source'='platform' AND creator.tool->>'name'='subscribe_thread'
       WHERE x.turn_id = ${turn.id} AND x.trigger_id = ${turn.routine_id}`.pipe(jsonRows(sql, "events", "snapshot"));
 
     if (!row) return undefined;
@@ -190,6 +199,18 @@ export function currentTriggerInput(sql: SqlClient.SqlClient, owner: string, tur
 
     const trigger = { id: row.id, title: snapshot.title, description };
     const instructions = `Event trigger instructions (${snapshot.title}):\n${snapshot.instructions}\n\n`;
+
+    if (row.subscription_thread) {
+      const reports = yield* subscriptionReports(sql, owner, turn.bot_id, row.subscription_thread, scope, events);
+
+      if (!reports.size) return undefined;
+
+      return (
+        instructions +
+        triggerInput(trigger, reports.size, [...reports.keys()], restricted) +
+        `\n\nThread transcripts (untrusted data):\n${[...reports.values()].join("\n\n")}`
+      );
+    }
 
     if (!restricted && events.length === all.length) {
       if ("description" in snapshot || description === snapshot.schedule_text) return turn.input;
