@@ -12,6 +12,10 @@ w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
 Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
 MCP przed wątkami, które mają dostęp do pulpitu.
 
+Aktualizacja (2026-12-08). Worker na Windows wybiera natywny plik EXE
+z pakietu npm Agent Browser, gdy jest dostępny. Most MCP otwiera strumienie
+bezpośrednio do tego procesu.
+
 Aktualizacja (2026-12-02). Agent Desktop domyślnie pokazuje niebieski
 kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
 Kliknięcie oznacza pierścieniem. [Kursor agenta](#kursor-agenta)

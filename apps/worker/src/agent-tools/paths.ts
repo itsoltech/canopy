@@ -59,10 +59,25 @@ export function resolveLauncher(path: string, name: string): string {
     const entry = bin[name];
     const target = entry ? resolve(root, entry) : "";
 
-    return target.startsWith(`${resolve(root)}${sep}`) && existsSync(target) ? target : "";
+    if (!target.startsWith(`${resolve(root)}${sep}`) || !existsSync(target)) return "";
+
+    return (name === "agent-browser" && windowsBrowserExecutable(root)) || target;
   } catch {
     return "";
   }
+}
+
+function windowsBrowserExecutable(root: string): string | undefined {
+  const bin = join(root, "bin");
+
+  const candidates = [
+    ...(process.arch === "arm64" ? [join(bin, "agent-browser-win32-arm64.exe")] : []),
+    join(bin, "agent-browser-win32-x64.exe"),
+    join(dirname(root), "@agent-browser", "cli-win32-x64-msvc", "agent-browser.exe"),
+  ];
+
+  // Keep the MCP stdio pipes on the native child. The npm launcher otherwise spawns a second process.
+  return candidates.find((candidate) => executableFile(candidate, "win32"));
 }
 
 export function toolCandidates(

@@ -190,9 +190,9 @@ jobs:
           CANOPY_LIVE_CODEX_BROWSER_LOGIN: "1"
         run: |
           $directory = Join-Path $env:RUNNER_TEMP 'canopy-browser-login'
-          npm install --prefix $directory --ignore-scripts --include=optional --no-audit --no-fund agent-browser@0.43.0
+          npm install --global --prefix $directory --ignore-scripts --include=optional --no-audit --no-fund agent-browser@0.43.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:CANOPY_LIVE_BROWSER = Join-Path $directory 'node_modules/agent-browser/bin/agent-browser.js'
+          $env:CANOPY_LIVE_BROWSER = Join-Path $directory 'agent-browser.cmd'
           bun test ./tests/integration/codex-browser-login.live.test.ts
       - name: Codex text generation failure diagnostics on Windows
         if: matrix.target == 'windows-x64'

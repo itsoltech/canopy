@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentTool, PermissionMode, Provider, ProviderProfileKind, type ThreadSpec } from "@canopy/contracts";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
@@ -11,6 +11,7 @@ import { tempDirs } from "@canopy/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { AgentTools } from "../../apps/worker/src/agent-tools/index.ts";
+import { resolveLauncher } from "../../apps/worker/src/agent-tools/paths.ts";
 import { automationMcp } from "../../apps/worker/src/providers/local-automation.ts";
 import { decodeJson } from "../../apps/worker/src/providers/json.ts";
 import { projectSecretGuard } from "../../apps/worker/src/runtime/project-secret-guard.ts";
@@ -258,6 +259,7 @@ test.skipIf(!live)(
     const cli = process.env["CANOPY_LIVE_BROWSER"];
 
     if (!cli) throw new Error("Set CANOPY_LIVE_BROWSER to the pinned Agent Browser launcher");
+    expect(extname(resolveLauncher(cli, "agent-browser"))).toBe(".exe");
     const root = temp("canopy-codex-browser-login-");
     const workspace = join(root, "workspace");
     const password = `fixture-${crypto.randomUUID()}`;
