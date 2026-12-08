@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentTool, PermissionMode, Provider, ProviderProfileKind, type ThreadSpec } from "@canopy/contracts";
@@ -51,7 +51,13 @@ function fixtureSite(password: string) {
   };
 }
 
-async function setupProject(gw: ScriptedTestGateway, manager: AgentTools, origin: string, password: string) {
+async function setupProject(
+  gw: ScriptedTestGateway,
+  manager: AgentTools,
+  origin: string,
+  password: string,
+  rootPath: string,
+) {
   const report = await manager.probe();
   expect(report.tools?.find((tool) => tool.tool === AgentTool.BROWSER)?.ready).toBe(true);
   gw.worker.link.send({ case: "agentToolsReport", value: report });
@@ -73,7 +79,7 @@ async function setupProject(gw: ScriptedTestGateway, manager: AgentTools, origin
       const worker = workers.find((item) => item.id === gw.workerId);
 
       return Boolean(
-        worker?.agentTools.some((tool) => tool.tool === AgentTool.BROWSER && tool.ready) &&
+        worker?.agentTools.some(({ tool }) => tool?.tool === AgentTool.BROWSER && tool.ready) &&
         worker.providerInstances.some((instance) => instance.id === proxy && instance.available),
       );
     }, Boolean),
@@ -82,8 +88,7 @@ async function setupProject(gw: ScriptedTestGateway, manager: AgentTools, origin
 
   const projectId = (await gw.api.createProject({ name: "Browser login fixture" })).project!.id;
 
-  const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo" })).workspace!
-    .id;
+  const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath })).workspace!.id;
 
   await gw.api.putProjectLogin({
     projectId,
@@ -141,7 +146,7 @@ function browserBridge(gw: ScriptedTestGateway, manager: AgentTools, spec: Threa
           turnId: call.turnId,
           tool: call.toolName,
           args: decodeJson(JSON.parse(call.argumentsJson)),
-          expiresAt: call.expiresAt && timestampDate(call.expiresAt),
+          ...(call.expiresAt && { expiresAt: timestampDate(call.expiresAt) }),
         });
 
         if (!result.isError && call.toolName === "authorize_local_automation")
@@ -236,6 +241,7 @@ test.skipIf(!live)(
 
     if (!cli) throw new Error("Set CANOPY_LIVE_BROWSER to the pinned Agent Browser launcher");
     const root = temp("canopy-codex-browser-login-");
+    const workspace = join(root, "workspace");
     const password = `fixture-${crypto.randomUUID()}`;
     const fixture = fixtureSite(password);
     const files = new ThreadSecretFiles(join(root, "worker"));
@@ -253,6 +259,7 @@ test.skipIf(!live)(
     const memoryLeases = new Set<string>();
 
     try {
+      mkdirSync(workspace);
       gw = await startScriptedSqliteTestGateway({
         worker: {
           hello: {
@@ -274,7 +281,7 @@ test.skipIf(!live)(
           },
         },
       });
-      const placement = await setupProject(gw, manager, fixture.url.origin, password);
+      const placement = await setupProject(gw, manager, fixture.url.origin, password, workspace);
 
       for (const profile of ["native", proxy]) {
         await useLogin(gw, manager, await beginTurn(gw, placement, profile), fixture, files);
