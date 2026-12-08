@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Aktualizacja (2026-12-08, kod źródłowy). Testy adaptera sprawdzają osobno
+odmowę ochrony sekretów projektu dla CLIProxyAPI na Windows i dla natywnego
+logowania na Linuksie. [Sekrety projektu](#sekrety-projektu)
+
 Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
 nie wstrzymuje listy skilli w kompozytorze. [Wzmianki](#wzmianki)
 
@@ -320,10 +324,13 @@ przy kolejnej turze i stosuje nową konfigurację po zmianie.
 Zweryfikowano CLI 0.164.0 i 0.172.0 na Linuksie z lokalną atrapą
 modelu. Mechanizm wymaga lokalnego `curl`, synchronicznych hooków i bezpośredniego
 połączenia z loopbackiem. Chroniona sesja profilu WebSocket przechodzi na
-HTTP/SSE po odpowiedzi 426 z listenera. Natywne logowanie, Windows,
-niestandardowe profile sandboxa i sesje z natywnymi subagentami zachowują
-dotychczasowe działanie wątku oraz jednorazowych sekretów wątku. Granty
-sekretów projektu są w nich niedostępne.
+HTTP/SSE po odpowiedzi 426 z listenera. Na Windows obsługa hooków ochronnych
+nie ma potwierdzonego działania. Profil natywnego logowania nie udostępnia
+workerowi transportu z potwierdzonym filtrowaniem przed inferencją. Każdy z
+tych warunków wystarcza do odmowy przydziału sekretu projektu. Przydziały są
+też niedostępne przy niestandardowym profilu sandboxa lub z natywnymi
+subagentami. W tych konfiguracjach działają zwykłe tury oraz jednorazowe
+sekrety wątku zgodnie z ich odrębnym kontraktem.
 
 Worker dodaje wyłącznie w ustawieniach danej sesji dwa hooki z jawnie
 przypiętymi odciskami. Potwierdza wykonanie `SessionStart` i przejście
