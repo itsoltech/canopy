@@ -155,19 +155,13 @@ test("linked mascot previews honor the bot and selected worker home and reject u
     expect(draft.shape).toBe(shape);
     expect(here.worker.commands.filter((cmd) => cmd.case === "generateText")).toHaveLength(0);
 
-    const unplaced = async () => {
-      const request = create(bots.GenerateBotMascotRequestSchema, { ...selection, prompt: description });
+    const request = create(bots.GenerateBotMascotRequestSchema, { ...selection, prompt: description });
 
-      for await (const response of localLink.remote(
-        home,
-        ui.GatewayService.method.generateBotMascot,
-        request,
-        AbortSignal.timeout(3_000),
-      ))
-        return response;
-    };
+    const unplaced = Array.fromAsync(
+      localLink.remote(home, ui.GatewayService.method.generateBotMascot, request, AbortSignal.timeout(3_000)),
+    );
 
-    expect(await failure(unplaced())).toContain("[permission_denied] Choose a worker on this computer.");
+    expect(await failure(unplaced)).toContain("[permission_denied] Choose a worker on this computer.");
     expect(there.worker.commands.filter((cmd) => cmd.case === "generateText")).toHaveLength(2);
   } finally {
     await homeLink.close();
