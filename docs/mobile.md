@@ -10,6 +10,9 @@ tych samych kapsuł modelu i uprawnień oraz skrótów wstawiania podczas pisani
 Zasobnik otwartego wątku jest domkniętą kartą o szerokości obudowy kompozytora.
 Przy zmianie między **Stop**, **Steer** i **Queue** pasek narzędzi zachowuje
 miejsce na akcję, a sugestie otwierają się przy górnej krawędzi doku.
+Pasek otwartego wątku ma zawsze jeden wiersz. Przy włączonym wskaźniku kontekstu
+kapsuła modelu i wybór wysiłku pokazują same ikony, a pełne nazwy zostają
+w etykietach dostępności (2026-12-08).
 Podczas pisania zasobnik i chip zadań w tle zwijają się, zostawiając miejsce na rozmowę.
 Projekt nowego wątku wybiera się w nagłówku, a **Workspace and branch** łączy
 wybór workera, worktree i gałęzi. Dostępność wydań opisuje sekcja o kanałach.

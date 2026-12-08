@@ -22,6 +22,8 @@ interface PickerProps {
   defaultEffort?: string;
   hasOverride?: boolean;
   disabled?: boolean;
+  /** Only the bulb, for a single-line toolbar that also shows context use. */
+  iconOnly?: boolean;
 }
 
 export function ComposerEffortPicker({
@@ -34,6 +36,7 @@ export function ComposerEffortPicker({
   defaultEffort: fallback = choice.defaultEffort,
   hasOverride,
   disabled,
+  iconOnly = false,
 }: PickerProps) {
   const label = useEffortLabel();
   const title = compactEffortName(label(value));
@@ -98,6 +101,7 @@ export function ComposerEffortPicker({
           toolbar
           icon="light-bulb"
           title={frozenTitle ?? title}
+          iconOnly={iconOnly}
           triggerRef={trigger}
           expanded={open}
           disabled={disabled ?? false}
