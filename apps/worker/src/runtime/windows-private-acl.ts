@@ -90,6 +90,8 @@ export function restrictWindowsDirectoryAcl(dir: string): void {
       system32Binary("icacls.exe"),
       dir,
       "/inheritance:r",
+      "/remove:g",
+      "*S-1-5-32-544",
       "/grant:r",
       `*${sid}:(OI)(CI)F`,
       "/grant:r",
