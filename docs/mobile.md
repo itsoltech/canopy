@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-08, kod źródłowy). **Generate mascot** w formularzu bota pokazuje podgląd kształtu opisanego jednym promptem. **Use mascot** przenosi go do szkicu wyglądu. [Kreator i edycja wyglądu](bots-wizard.md)
+
 Status (2026-12-07, kod źródłowy). **New thread**, przygotowanie i otwarty wątek
 korzystają ze wspólnej obudowy kompozytora. **New thread** i otwarty wątek używają
 tych samych kapsuł modelu i uprawnień oraz skrótów wstawiania podczas pisania.

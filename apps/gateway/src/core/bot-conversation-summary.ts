@@ -118,7 +118,7 @@ async function generate(core: GatewayCore, job: SummaryJob, prompt: string) {
 
 /** All destructive work is in the final store transaction. Worker requests are transient and cannot replay. */
 export function summarizeBotConversation(core: GatewayCore, request: SummaryRequest, caller: AbortSignal) {
-  return core.bots.runSummary(async (shutdown) => {
+  return core.bots.runGeneration(async (shutdown) => {
     const signal = AbortSignal.any([caller, shutdown, core[coreState].moduleStreams.bots.signal]);
 
     try {

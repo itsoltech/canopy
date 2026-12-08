@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-08, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
+
 Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
 pozostaje nad odpowiedzią już podczas strumieniowania, tak jak w zapisanej
 historii. [UI czatu](#7-ui-czatu)
@@ -2633,6 +2635,12 @@ zastępuje przyciski neutralnym statusem z zachowaniem wysokości stopki.
 Spóźnione Approve, Discard i Edit zwracają `FailedPrecondition: This request expired.`
 Blokady bot → tura → zgoda serializują decyzję, wygaszenie i efekt platformowy.
 Sama utrata łącza lub wiek prośby nie wygaszają zgody.
+
+### Generowanie kształtu maskotki
+
+`GenerateBotMascot` przyjmuje opis do 400 znaków. Dla nowego bota klient przesyła wybór modelu ze szkicu, a dla istniejącego tylko identyfikator bota i opis. Gateway sprawdza właściciela i wybiera połączonego workera z włączoną instancją. Worker uruchamia jednorazowe `GenerateText` z wybraną instancją, modelem i poziomem rozumowania. Dostawca nie dostaje rozmowy ani instrukcji bota, a wywołanie nie ma narzędzi. Zużycie wchodzi do statystyk dostawcy.
+
+Gateway zwraca wersjonowany kontur i wysokość oczu jako wartość dla `BotConfiguration.shape`. Wspólna walidacja ogranicza liczbę poleceń, zakres współrzędnych i położenie twarzy. Przy zapisie gateway ponownie sprawdza kształt. Klienci rysują kontur z własnymi gradientami, kolorem i animacjami. Istniejące identyfikatory kształtów i starsze awatary z hasha zachowują dotychczasową interpretację.
 
 ## 7. UI czatu
 

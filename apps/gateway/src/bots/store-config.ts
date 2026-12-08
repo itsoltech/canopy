@@ -1,4 +1,5 @@
 import { jsonRows, botRows, isSqlite, databaseNow, uuidSet } from "./storage.ts";
+import { parseCustomMascotShape } from "@canopy/domain/bot-mascot";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { bots, ProfileModelsSchema, Provider, type ProfileModels } from "@canopy/contracts";
@@ -30,7 +31,7 @@ function botValidate(
         config.name.length > 80 ||
         // oxlint-disable-next-line no-control-regex -- a bot name is one line of visible text
         /[\x00-\x1f\x7f]/.test(config.name) ||
-        ![
+        (![
           "round",
           "cloud",
           "diamond",
@@ -45,7 +46,8 @@ function botValidate(
           "star",
           "hexagon",
           "pumpkin",
-        ].includes(config.shape) ||
+        ].includes(config.shape) &&
+          !parseCustomMascotShape(config.shape)) ||
         !/^#[0-9a-f]{6}$/i.test(config.color)
       )
         return yield* Effect.fail(new Invalid("a name, known mascot shape and #rrggbb color are required"));

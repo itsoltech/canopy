@@ -15,6 +15,7 @@ export function useComputerHome(nodeId: string | undefined) {
   return {
     away: Boolean(reason),
     reason,
+    capabilities: computer?.capabilities,
     name: computerName(computer),
     status: presenceLabel(computer?.status ?? "unreachable", computer?.statusSinceMs ?? 0n, presenceTime),
   };

@@ -73,6 +73,7 @@ export const RELAY_METHODS = new Set(
     (name) =>
       name !== "WatchConfig" &&
       name !== "GetConfigBlob" &&
+      name !== "GenerateBotMascot" &&
       !THREAD_SECRET_METHODS.has(name) &&
       !MOVE_METHODS.has(name) &&
       !WORKER_SETTINGS.has(name) &&

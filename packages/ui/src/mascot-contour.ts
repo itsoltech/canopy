@@ -67,7 +67,7 @@ function preserveCorners(points: Point[], distances: number[], perimeter: number
   }
 }
 
-/** Match vertices by distance around the perimeter, preparing each built-in shape once on the JS thread. */
+/** Match vertices by distance around the perimeter, keeping a bounded cache of recent shapes. */
 export function mascotContour(body: string): number[] {
   const cached = contours.get(body);
 
@@ -104,6 +104,13 @@ export function mascotContour(body: string): number[] {
   }
 
   preserveCorners(points, distances, perimeter, coords);
+
+  if (contours.size >= 128) {
+    const oldest = contours.keys().next();
+
+    if (!oldest.done) contours.delete(oldest.value);
+  }
+
   contours.set(body, coords);
 
   return coords;

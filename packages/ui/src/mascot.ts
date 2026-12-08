@@ -8,6 +8,7 @@ import { hexLuminance, normalizeColor } from "./color.ts";
 import { hashString } from "./hash.ts";
 import { mascotGlassBevel, mascotGlassGradients, mascotGlassLayers, mascotGlassPalette } from "./mascot-glass.ts";
 import { palette } from "@canopy/domain/design/palette";
+import { parseCustomMascotShape } from "@canopy/domain/bot-mascot";
 
 export interface MascotShape {
   body: string;
@@ -117,9 +118,15 @@ export const mascotShapes = [
 export type MascotShapeId = (typeof mascotShapes)[number]["id"];
 
 export interface BotAppearance {
-  shape: MascotShapeId;
+  shape: string;
   /** An opaque sRGB colour, normalized to #rrggbb. */
   color: string;
+}
+
+export function resolveMascotShape(value?: string): MascotShape | undefined {
+  if (!value) return undefined;
+
+  return mascotShapes.find((shape) => shape.id === value) ?? parseCustomMascotShape(value);
 }
 
 export const mascotColors = [
@@ -262,6 +269,7 @@ export function mascotFor(id: string, shape?: string): Mascot {
 
   return {
     shape:
+      parseCustomMascotShape(shape ?? "") ??
       shapes[["round", "squircle", "ghost", "cloud", "drop", "capsule", "triangle"].indexOf(shape ?? "")] ??
       shapes[h % shapes.length]!,
     tone: tones[(h >>> 4) % tones.length]!,
@@ -271,13 +279,13 @@ export function mascotFor(id: string, shape?: string): Mascot {
   };
 }
 
-/** The static drawing used by small bot avatars. Only built-in paths and normalized colors enter the SVG. */
+/** The static drawing used by small bot avatars. The shape resolver validates custom path data. */
 export function staticBotMascot(
   bot: { id: string; shape?: string | undefined; color?: string | undefined },
   options?: { idPrefix?: string | undefined },
 ) {
   const legacy = mascotFor(bot.id, bot.shape);
-  const configured = mascotShapes.find((shape) => shape.id === bot.shape);
+  const configured = resolveMascotShape(bot.shape);
   const color = normalizeColor(bot.color ?? "");
   const chosen = configured && color;
   const body = chosen ? configured : legacy.shape;

@@ -20,13 +20,22 @@ export interface BotAppearanceDraft extends BotAppearance {
   name: string;
 }
 
-export interface CreateBotDraft extends BotAppearanceDraft {
+export interface BotModelDraft {
   providerInstanceId: string;
   workerId: string;
   model: string;
   /** undefined means the selected model's default. */
   effort: string | undefined;
   serviceTier?: string | undefined;
+}
+
+export interface CreateBotDraft extends BotAppearanceDraft, BotModelDraft {}
+
+export type GenerateMascot = (prompt: string, signal: AbortSignal) => Promise<string>;
+
+export interface MascotGeneration {
+  run?: GenerateMascot;
+  unavailable?: string;
 }
 
 /** Revalidate against live props immediately before invoking the caller. */

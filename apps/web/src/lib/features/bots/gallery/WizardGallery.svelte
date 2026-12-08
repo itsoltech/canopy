@@ -1,5 +1,6 @@
 <script lang="ts">
   import { plural } from "@canopy/domain/humanize";
+  import { parseGeneratedMascotShape } from "@canopy/domain/bot-mascot";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import { modelOption } from "#lib/features/models/catalog.ts";
@@ -65,6 +66,19 @@
   let saved = $state("No bot created yet.");
   const existingNames = $derived(["Canopy Bot", "Sync Bot", appearance.name, ...created.map((b) => b.name)]);
 
+  const generatedShape = parseGeneratedMascotShape(
+    JSON.stringify({
+      body: "M 6 22 C 6 17 7 11 8 6 Q 8 5 10 6 L 15 11 Q 20 9 25 11 L 30 6 Q 32 5 32 7 C 34 15 35 21 33 26 C 30 37 10 37 7 27 Q 6 24 6 22 Z",
+      eyeY: 22,
+    }),
+  );
+
+  async function generate() {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+
+    return generatedShape ?? "";
+  }
+
   async function create(draft: CreateBotDraft) {
     await new Promise((resolve) => setTimeout(resolve, 900));
 
@@ -121,11 +135,18 @@
         />{/each}
     </div>
   </div>
-  <CreateBotWizard bind:open instances={scenario === "empty" ? [] : instances} {existingNames} oncreate={create} />
+  <CreateBotWizard
+    bind:open
+    instances={scenario === "empty" ? [] : instances}
+    {existingNames}
+    oncreate={create}
+    ongeneratemascot={generate}
+  />
   <EditBotAppearance
     bind:open={editOpen}
     value={appearance}
     {existingNames}
+    generation={{ run: generate }}
     onsave={async (draft) => {
       await new Promise((resolve) => setTimeout(resolve, 600));
       appearance = draft;

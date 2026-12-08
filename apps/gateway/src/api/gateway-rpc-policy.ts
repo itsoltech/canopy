@@ -206,6 +206,7 @@ export const GATEWAY_RPC_POLICY = {
   completeConnectorOAuth: { ...localOnly, feedNudge: "delta" },
   createBot: { ...forwardHome, feedNudge: "delta" },
   updateBot: { ...forwardHome, feedNudge: "delta" },
+  generateBotMascot: forwardHome,
   deleteBot: { ...forwardHome, feedNudge: "delta" },
   archiveBot: { ...forwardHome, feedNudge: "delta" },
   unarchiveBot: { ...forwardHome, feedNudge: "delta" },

@@ -5,7 +5,7 @@ import { bots } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { Button, Notice, Sheet } from "../../ui/components";
-import { defaultAppearance, mascotFor, mascotShapes } from "@canopy/ui/mascot";
+import { defaultAppearance, mascotFor, mascotShapes, resolveMascotShape } from "@canopy/ui/mascot";
 import { BotAppearanceSettings } from "./BotAppearanceSettings";
 import { BotApprovalRules } from "./BotApprovalRules";
 import { BotFormSection } from "./BotFormSection";
@@ -40,15 +40,19 @@ async function saveExistingBot(
 
 function editConfiguration(bot: bots.Bot) {
   const config = create(bots.BotConfigurationSchema, bot.configuration);
-  const knownShape = mascotShapes.find((shape) => shape.id === config.shape);
+  const knownShape = resolveMascotShape(config.shape) ? config.shape : undefined;
 
-  if (config.color) return { ...config, shape: knownShape?.id ?? defaultAppearance.shape };
+  if (config.color) return { ...config, shape: knownShape ?? defaultAppearance.shape };
 
   // Older bots used a generated appearance. UpdateBot requires an explicit shape and color.
   const legacy = mascotFor(bot.id, config.shape);
-  const shape = knownShape ?? mascotShapes.find((candidate) => candidate.body === legacy.shape.body);
+  const legacyPreset = mascotShapes.find((candidate) => candidate.body === legacy.shape.body);
 
-  return { ...config, shape: shape?.id ?? defaultAppearance.shape, color: legacy.tone.bodyColor };
+  return {
+    ...config,
+    shape: knownShape ?? legacyPreset?.id ?? defaultAppearance.shape,
+    color: legacy.tone.bodyColor,
+  };
 }
 
 export function BotSettings({
@@ -79,6 +83,7 @@ export function BotSettings({
   const color = normalizeColor(config.color);
   const valid = !home.away && !nameIssue && !!color && !!config.model && !!config.provider;
   const availability = online ? home.reason : "You’re offline. Reconnect to save changes.";
+  const canGenerateMascot = !bot.nodeId || home.capabilities?.includes("bot_mascot_generation_v1");
 
   async function save() {
     if (!client || !online || !valid || saving.current || managementAction) return;
@@ -143,6 +148,7 @@ export function BotSettings({
         onChange={setConfig}
         disabled={blocked}
         nameIssue={nameIssue}
+        generation={canGenerateMascot ? { bot, issue: home.reason } : undefined}
       />
       <View>
         <BotSettingsFields

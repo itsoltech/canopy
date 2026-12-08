@@ -105,6 +105,7 @@ export function CreateBot({ onClose }: { onClose: () => void }) {
         onChange={change}
         disabled={busy}
         nameIssue={name ? nameIssue : undefined}
+        generation={{ draft: model.config, issue: model.issue }}
       />
       <CreationOptions model={model} draft={draft} busy={busy} change={change} />
     </Sheet>

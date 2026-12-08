@@ -6,6 +6,7 @@ import { connectorGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { actorUserId } from "./actor.ts";
 import { summarizeBotConversation } from "../core/bot-conversation-summary.ts";
+import { generateBotMascot } from "../core/bot-mascot-generation.ts";
 import { listBotSummaries } from "../core/bot-execution.ts";
 
 export function botsHandlers(
@@ -14,6 +15,7 @@ export function botsHandlers(
   UiHandlers,
   | "createBot"
   | "updateBot"
+  | "generateBotMascot"
   | "deleteBot"
   | "listBots"
   | "archiveBot"
@@ -160,9 +162,21 @@ function botInputHandlers(
   core: GatewayCore,
 ): Pick<
   UiHandlers,
-  "summarizeBotConversation" | "sendBotMessage" | "setBotMessageReaction" | "getBotDraft" | "saveBotDraft"
+  | "generateBotMascot"
+  | "summarizeBotConversation"
+  | "sendBotMessage"
+  | "setBotMessageReaction"
+  | "getBotDraft"
+  | "saveBotDraft"
 > {
   return {
+    generateBotMascot: (r, context) =>
+      guard(async () =>
+        create(bots.GenerateBotMascotResponseSchema, {
+          shape: await generateBotMascot(core, actorUserId(core, context), r, context.signal),
+        }),
+      ),
+
     sendBotMessage: (r) =>
       guard(async () =>
         create(bots.SendBotMessageResponseSchema, { turnId: await core.bots.send(r, await core.attachmentLimits) }),

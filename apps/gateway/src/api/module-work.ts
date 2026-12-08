@@ -100,6 +100,7 @@ const threadWork = new Set<string>([
 
 const botWork = new Set<string>([
   "createBot",
+  "generateBotMascot",
   "createBotRoom",
   "postBotRoomMessage",
   "controlBotRoom",
