@@ -9,7 +9,7 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { botParticipant } from "../live.ts";
-  import { mascotFor, mascotShapes } from "../mascot.ts";
+  import { mascotFor, resolveMascotShape } from "../mascot.ts";
   import { stateForStatus } from "@canopy/ui/mascot-expression";
   import { openBotSettings } from "../settings/open.ts";
   import MascotFace from "../components/MascotFace.svelte";
@@ -57,7 +57,7 @@
   const capabilities = useGatewayCapabilities();
   const home = useBotHome(() => bot.nodeId);
   const config = $derived(bot.configuration!);
-  const shape = $derived(mascotShapes.find((s) => s.id === config.shape)?.id);
+  const shape = $derived(resolveMascotShape(config.shape) ? config.shape : undefined);
   let busy = $state<Record<string, boolean>>({});
   let error = $state("");
   let removing = $state<{ kind: "routine" | "trigger"; id: string; title: string }>();

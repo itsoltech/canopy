@@ -42,12 +42,14 @@ export function BotAppearancePalette({
   onPickShape,
   selectedAt,
   disabled,
+  shapeAction,
 }: {
   config: bots.BotConfiguration;
   onChange: (next: bots.BotConfiguration) => void;
   onPickShape: (shape: string) => void;
   selectedAt: number | undefined;
   disabled: boolean;
+  shapeAction?: ReactNode;
 }) {
   const c = useColors();
   const selectedColor = normalizeColor(config.color);
@@ -76,6 +78,7 @@ export function BotAppearancePalette({
           </PaletteOption>
         ))}
       </View>
+      {shapeAction}
       <View accessibilityRole="radiogroup" accessibilityLabel="Color" style={[styles.grid, { maxWidth: 288 }]}>
         {mascotColors.map(({ value, label }) => (
           <PaletteOption

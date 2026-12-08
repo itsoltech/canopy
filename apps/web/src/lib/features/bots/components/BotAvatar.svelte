@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { mascotFor, mascotShapes, type BotAppearance } from "../mascot.ts";
+  import { mascotFor, resolveMascotShape, type BotAppearance } from "../mascot.ts";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import AvatarBadge from "./AvatarBadge.svelte";
   import MascotFace from "./MascotFace.svelte";
@@ -50,7 +50,7 @@
   };
 
   const mascot = $derived(mascotFor(participant.id, participant.shape));
-  const configuredShape = $derived(mascotShapes.find((s) => s.id === participant.shape)?.id);
+  const configuredShape = $derived(resolveMascotShape(participant.shape) ? participant.shape : undefined);
 
   const chosenAppearance = $derived(
     appearance ??

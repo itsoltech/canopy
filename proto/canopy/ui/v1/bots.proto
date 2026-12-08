@@ -265,6 +265,19 @@ message UpdateBotRequest {
   BotConfiguration configuration = 2;
   BotProjectScope project_scope = 3; // Owner edit. Omitted preserves stored access.
 }
+message GenerateBotMascotRequest {
+  string prompt = 1;
+  // When set, use the saved bot configuration. Draft selection fields must be empty.
+  string bot_id = 2;
+  canopy.worker.v1.Provider provider = 3;
+  string provider_instance = 4;
+  string worker_id = 5; // Empty selects an available worker.
+  string model = 6;
+  string effort = 7;
+}
+message GenerateBotMascotResponse {
+  string shape = 1;
+}
 message GetBotRequest { string bot_id = 1; }
 message GetBotResponse { Bot bot = 1; }
 message ListBotsRequest {

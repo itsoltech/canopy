@@ -8,7 +8,7 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import { defaultAppearance, normalizeColor, type MascotShapeId } from "../mascot.ts";
+  import { defaultAppearance, normalizeColor } from "../mascot.ts";
   import AppearanceFields from "./AppearanceFields.svelte";
   import ProviderModelFields from "./ProviderModelFields.svelte";
   import BotWorkerField from "./BotWorkerField.svelte";
@@ -17,8 +17,10 @@
     appearanceError,
     selectionError,
     type BotAppearanceDraft,
+    type BotModelDraft,
     type BotProviderInstance,
     type CreateBotDraft,
+    type MascotGeneration,
   } from "./draft.ts";
 
   /** Internal shared dialog: public create/edit components keep their callback contracts separate. */
@@ -29,6 +31,8 @@
     initial,
     oncreate,
     onsave,
+    ongeneratemascot,
+    generation,
     loading = false,
     loadError = "",
     onreload,
@@ -40,6 +44,8 @@
     initial?: BotAppearanceDraft;
     oncreate?: (draft: CreateBotDraft) => Promise<void>;
     onsave?: (draft: BotAppearanceDraft) => Promise<void>;
+    ongeneratemascot?: ((draft: BotModelDraft, prompt: string, signal: AbortSignal) => Promise<string>) | undefined;
+    generation?: MascotGeneration | undefined;
     loading?: boolean;
     loadError?: string;
     onreload?: () => void;
@@ -48,7 +54,7 @@
 
   const editing = $derived(initial !== undefined);
   let name = $state("");
-  let shape = $state<MascotShapeId>("round");
+  let shape = $state("round");
   let color = $state(defaultAppearance.color);
   let instanceId = $state("");
   let chosenWorkerId = $state<string>();
@@ -58,6 +64,7 @@
   let effort = $state<string>();
   let serviceTier = $state<string>();
   let busy = $state(false);
+  let generating = $state(false);
   let submitted = $state(false);
   let customized = $state(false);
 
@@ -90,6 +97,33 @@
         [...(i.readyModelsByWorker?.values() ?? [])].some((choices) => choices.some((m) => m.key === option?.key)),
       ),
   );
+
+  const model = $derived(option?.model);
+
+  const shapeGeneration = $derived.by((): MascotGeneration | undefined => {
+    if (!open || editing) return open ? generation : undefined;
+    const generate = ongeneratemascot;
+
+    if (!generate) return undefined;
+
+    if (loading) return { unavailable: "Loading models…" };
+
+    if (loadError) return { unavailable: "Reload providers and models to generate a shape." };
+
+    if (model === undefined || !instanceId)
+      return {
+        unavailable: canChooseWorker
+          ? "Choose a worker with a model under Advanced options."
+          : "Configure a provider to generate a shape.",
+      };
+
+    if (needsPinnedWorker) return { unavailable: "Choose a worker under Advanced options." };
+
+    if (waitingForWorker) return { unavailable: "Start a worker with this bot’s model." };
+    const draft: BotModelDraft = { providerInstanceId: instanceId, workerId, model, effort };
+
+    return { run: (prompt, signal) => generate(draft, prompt, signal) };
+  });
 
   let advanced = $state(false);
   let error = $state<string>();
@@ -124,7 +158,7 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
 
-    if (busy || (!editing && (loading || loadError || needsPinnedWorker))) return;
+    if (busy || generating || (!editing && (loading || loadError || needsPinnedWorker))) return;
     submitted = true;
     error = undefined;
 
@@ -202,6 +236,8 @@
           {submitted}
           creating={!editing}
           disabled={busy}
+          generation={shapeGeneration}
+          bind:generating
         />
         {#if !editing}
           {#if loading}
@@ -278,7 +314,7 @@
         variant="primary"
         class={editing ? undefined : "w-full"}
         loading={busy}
-        disabled={!editing && (loading || !!loadError || !option || !name.trim() || needsPinnedWorker)}
+        disabled={generating || (!editing && (loading || !!loadError || !option || !name.trim() || needsPinnedWorker))}
         >{editing ? "Save changes" : "Create bot"}</Button
       >
     </div>

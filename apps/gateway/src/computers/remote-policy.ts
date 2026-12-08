@@ -14,6 +14,7 @@ import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/
 import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
 import {
   GITHUB_AGENT_ACCESS,
+  BOT_MASCOT_GENERATION,
   PROJECT_CONNECTOR_ACCESS,
   ISSUE_SEARCH,
   PROJECT_ROLE_CATALOG,
@@ -194,6 +195,8 @@ export function botFeature(method: { name: string }, request: Message): string |
     return REMOTE_BOT_COMPOSER;
 
   if (method.name === "SummarizeBotConversation") return BOT_HISTORY_RESET;
+
+  if (method.name === "GenerateBotMascot") return BOT_MASCOT_GENERATION;
 
   return BOT_METHODS.has(method.name) ? REMOTE_BOTS : undefined;
 }

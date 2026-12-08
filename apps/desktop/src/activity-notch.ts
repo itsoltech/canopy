@@ -10,6 +10,7 @@ import {
   type DesktopStatus,
 } from "@canopy/ui/desktop";
 import { staticBotMascot } from "@canopy/ui/mascot";
+import { maxCustomMascotShapeLength } from "@canopy/domain/bot-mascot";
 import { providerKeys } from "@canopy/ui/providers";
 import { rowMeta, sameMeta, type ActivityNotchMeta } from "./activity-notch-meta.ts";
 import { activityNotchVisibleRows, type ActivityNotchLayout } from "./activity-notch-geometry.ts";
@@ -55,7 +56,7 @@ const metaFields = {
 };
 
 const botAppearance = Schema.Struct({
-  shape: Schema.optionalKey(appearanceValue),
+  shape: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxCustomMascotShapeLength))),
   color: Schema.optionalKey(appearanceValue),
 });
 

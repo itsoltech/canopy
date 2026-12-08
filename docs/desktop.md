@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-08, kod źródłowy). **Activity notch** rysuje własne kształty
+maskotek tak samo jak małe awatary botów w rozmowach. [Activity notch](#activity-notch)
+
 Status (2026-12-07, kod źródłowy). W **Activity notch** obracany łuk pierścienia pracy oraz refleks etykiety „Working” używają osobnych, kompozytowanych warstw HTML, bez przeliczania layoutu i stylów w głównym wątku przy każdej klatce. [Activity notch](#activity-notch)
 
 Status (2026-12-07, kod źródłowy). Na macOS (poza pełnym ekranem) górny pas

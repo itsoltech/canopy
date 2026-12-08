@@ -34,7 +34,7 @@ export class BotsRuntime {
   #ticking = false;
   #tickDone: Promise<void> = Promise.resolve();
   #shutdown = new AbortController();
-  readonly #summaries = new Set<Promise<string>>();
+  readonly #generations = new Set<Promise<string>>();
   #pollAt = 0;
   #wakeAgain = false;
   constructor(options: BotRuntimeOptions) {
@@ -59,16 +59,16 @@ export class BotsRuntime {
     return runDatabase(this.#options.runtime, BotStore.use(use));
   }
   get idle(): boolean {
-    return !this.#ticking && !this.#active.size && !this.#summaries.size;
+    return !this.#ticking && !this.#active.size && !this.#generations.size;
   }
   get stopping(): boolean {
     return this.#shutdown.signal.aborted;
   }
-  runSummary(run: (shutdown: AbortSignal) => Promise<string>) {
+  runGeneration(run: (shutdown: AbortSignal) => Promise<string>) {
     const job = run(this.#shutdown.signal);
-    this.#summaries.add(job);
+    this.#generations.add(job);
 
-    return job.finally(() => this.#summaries.delete(job));
+    return job.finally(() => this.#generations.delete(job));
   }
   /** Durable waiting turns retain their lease without consuming an inference slot. */
   waiting(turnId: string, waiting: boolean): void {
@@ -94,7 +94,7 @@ export class BotsRuntime {
     const active = [...this.#active.values()];
 
     for (const task of active) task.abort.abort();
-    await Promise.all([...active.map((a) => a.done), Promise.allSettled(this.#summaries)]);
+    await Promise.all([...active.map((a) => a.done), Promise.allSettled(this.#generations)]);
   }
   async tick(wake = true): Promise<void> {
     if (this.stopping) return;

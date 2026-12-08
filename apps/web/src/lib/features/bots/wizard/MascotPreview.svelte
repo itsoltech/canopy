@@ -2,7 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import { createMascotMorph } from "../mascot-morph.svelte.ts";
   import MascotFace from "../components/MascotFace.svelte";
-  import { defaultAppearance, normalizeColor, type MascotShapeId } from "../mascot.ts";
+  import { defaultAppearance, normalizeColor } from "../mascot.ts";
 
   let {
     shape,
@@ -12,7 +12,7 @@
     compact = false,
     class: className,
   }: {
-    shape: MascotShapeId;
+    shape: string;
     color: string;
     name: string;
     selection: number;

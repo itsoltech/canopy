@@ -237,6 +237,7 @@ service GatewayService {
   // Boty działające wyłącznie w gateway (docs/bots.md).
   rpc CreateBot(CreateBotRequest) returns (GetBotResponse);
   rpc UpdateBot(UpdateBotRequest) returns (GetBotResponse);
+  rpc GenerateBotMascot(GenerateBotMascotRequest) returns (GenerateBotMascotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
   rpc ArchiveBot(ArchiveBotRequest) returns (GetBotResponse);
   rpc UnarchiveBot(UnarchiveBotRequest) returns (GetBotResponse);

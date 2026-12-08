@@ -21,6 +21,8 @@
   import { roomHref } from "#lib/features/bot-rooms/api.ts";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CreateBotWizard, { type CreateBotDraft } from "#lib/features/bots/wizard/CreateBotWizard.svelte";
+  import type { BotModelDraft } from "#lib/features/bots/wizard/draft.ts";
+  import { generateBotMascot } from "#lib/features/bots/wizard/generate-mascot.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
@@ -212,6 +214,24 @@
     untrack(() => void refresh());
   });
 
+  function generateMascot(result: BotModelDraft, prompt: string, signal: AbortSignal) {
+    const instance = availableInstances.find((i) => instanceKeyOf(i) === result.providerInstanceId);
+
+    if (!instance) throw new Error("Provider instance is no longer available");
+
+    return generateBotMascot(
+      {
+        prompt,
+        provider: instance.harness,
+        providerInstance: instance.id,
+        workerId: result.workerId,
+        model: result.model,
+        effort: result.effort ?? "",
+      },
+      signal,
+    );
+  }
+
   async function oncreate(result: CreateBotDraft) {
     const instance = availableInstances.find((i) => instanceKeyOf(i) === result.providerInstanceId);
 
@@ -301,6 +321,7 @@
   onreload={() => void refresh()}
   existingNames={existing?.bots.map((b) => b.configuration?.name ?? "") ?? []}
   {oncreate}
+  ongeneratemascot={capabilities?.supportsMethod("GenerateBotMascot") === false ? undefined : generateMascot}
 />
 
 <RoomEditor

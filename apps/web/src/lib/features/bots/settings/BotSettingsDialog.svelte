@@ -3,6 +3,7 @@
   import { bots, ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import type { ModelOption } from "#lib/features/models/catalog.ts";
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
@@ -19,8 +20,10 @@
     selectionError,
     type BotAppearanceDraft,
     type BotProviderInstance,
+    type MascotGeneration,
   } from "../wizard/draft.ts";
-  import { mascotShapes, normalizeColor } from "../mascot.ts";
+  import { normalizeColor, resolveMascotShape } from "../mascot.ts";
+  import { generateBotMascot } from "../wizard/generate-mascot.ts";
   import EditBotAppearance from "../wizard/EditBotAppearance.svelte";
   import ProviderModelFields from "../wizard/ProviderModelFields.svelte";
   import BotWorkerField from "../wizard/BotWorkerField.svelte";
@@ -82,18 +85,33 @@
   let projectScope = $state.raw<bots.BotProjectScope>();
   let confirmAccess = $state<{ run: () => void; description?: string }>();
   let busy = $state(false);
+  let generating = $state(false);
   let error = $state("");
   let wasOpen = false;
   let session = $state(0);
   const existingNames = $derived(botList.list.map((b) => b.configuration?.name ?? ""));
   const settings = useSettings();
   const home = useBotHome(() => bot.nodeId);
+  const capabilities = useGatewayCapabilities();
+  const botId = $derived(bot.id);
+  const savedWorker = $derived(bot.configuration?.workerId);
+
+  const generation = $derived.by((): MascotGeneration | undefined => {
+    if (!open || capabilities?.supportsMethod("GenerateBotMascot") === false) return undefined;
+
+    if (home.reason) return { unavailable: home.reason };
+
+    if (modelChanged || workerId !== savedWorker) return { unavailable: "Save model or worker changes first." };
+    const id = botId;
+
+    return { run: (prompt, signal) => generateBotMascot({ botId: id, prompt }, signal) };
+  });
 
   $effect(() => {
     if (open && !wasOpen)
       untrack(() => {
         const c = bot.configuration!;
-        appearance = { name: c.name, shape: mascotShapes.find((s) => s.id === c.shape)?.id ?? "round", color: c.color };
+        appearance = { name: c.name, shape: resolveMascotShape(c.shape) ? c.shape : "round", color: c.color };
         originalName = c.name;
         instructions = c.instructions;
         instanceId = instanceKeyOf({ harness: c.provider, id: c.providerInstance });
@@ -118,7 +136,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
 
-    if (busy || home.reason) return;
+    if (busy || generating || home.reason) return;
     error = appearanceError(appearance, existingNames, originalName) ?? "";
 
     if (error) return;
@@ -205,6 +223,8 @@
             {existingNames}
             {originalName}
             disabled={busy}
+            {generation}
+            bind:generating
           /></SettingsSection
         >
         <SettingsSection title="Instructions" description="Changes apply from the bot’s next turn.">
@@ -312,7 +332,9 @@
     >
       <div class="mr-auto text-sm text-zinc-500 dark:text-zinc-400" role="status">{busy ? "Saving…" : ""}</div>
       <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-      <Button type="submit" variant="primary" disabled={Boolean(home.reason)} loading={busy}>Save changes</Button>
+      <Button type="submit" variant="primary" disabled={Boolean(home.reason) || generating} loading={busy}
+        >Save changes</Button
+      >
     </div>
   </form>
 </Dialog>

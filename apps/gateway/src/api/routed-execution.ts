@@ -4,13 +4,30 @@ import { REMOTE_THREADS } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage } from "../computers/remote.ts";
+import { coreRun } from "../core/core-broadcast.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { harnessOf } from "../store/instance-config.ts";
+import { ownerUserId } from "./actor.ts";
 import { refuseMissingInstance } from "./routed-config.ts";
 import { PLAIN } from "./routed-context.ts";
 
 /** Execution stays at one home, independently of configuration sharing. No deferred remote work. */
 export async function receiveHomeAction(core: GatewayCore, method: DescMethod, request: Message, peer: string) {
+  if (method.name === "GenerateBotMascot") {
+    if (!(await core.computers?.store.peer(peer)))
+      throw new ConnectError("Mascot generation requires a direct computer link.", Code.PermissionDenied);
+
+    const { botId, workerId } = linkedMessage(bots.GenerateBotMascotRequestSchema, request);
+
+    if (
+      !botId &&
+      (!PLAIN.test(workerId) || !(await coreRun(core, (s) => s.ownsWorker(workerId.toLowerCase(), ownerUserId(core)))))
+    )
+      throw new ConnectError("Choose a worker on this computer.", Code.PermissionDenied);
+
+    return;
+  }
+
   if (method.name !== "CreateBot" && method.name !== "CreateSchedule") return;
   const computers = core.computers;
   const link = await computers?.store.computer(peer);

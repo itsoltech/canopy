@@ -4,33 +4,37 @@
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import MascotFace from "../components/MascotFace.svelte";
-  import { mascotShapes, mascotColors, type MascotShapeId } from "../mascot.ts";
-  import { nameError } from "./draft.ts";
+  import { mascotColors } from "../mascot.ts";
+  import { nameError, type MascotGeneration } from "./draft.ts";
   import ChoiceGrid from "./ChoiceGrid.svelte";
   import CustomColorPicker from "#lib/shared/ui/CustomColorPicker.svelte";
   import MascotPreview from "./MascotPreview.svelte";
+  import MascotShapeFields from "./MascotShapeFields.svelte";
 
   /** Shared by create and edit; no provider/backend dependency. */
   let {
     name = $bindable(""),
-    shape = $bindable<MascotShapeId>("round"),
+    shape = $bindable("round"),
     color = $bindable("#f97316"),
     existingNames,
     originalName,
     submitted = false,
     creating = false,
     disabled = false,
+    generation,
+    generating = $bindable(false),
     class: className,
   }: {
     name?: string;
-    shape?: MascotShapeId;
+    shape?: string;
     color?: string;
     existingNames: readonly string[];
     originalName?: string | undefined;
     submitted?: boolean;
     creating?: boolean;
     disabled?: boolean;
+    generation?: MascotGeneration | undefined;
+    generating?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -38,7 +42,6 @@
   let touched = $state(false);
   let customOpen = $state(false);
   let selection = $state(0);
-  const shapes = mascotShapes.map((s) => ({ ...s, value: s.id }));
   const colors = [...mascotColors, { label: "Custom color", value: "custom" }];
   const selectedColor = $derived(customOpen || !mascotColors.some((c) => c.value === color) ? "custom" : color);
 </script>
@@ -62,33 +65,18 @@
       />
     </Field>
   </div>
-  <div class="grid gap-2">
-    <p class="text-base/6 font-medium sm:text-sm/6">Shape</p>
-    <ChoiceGrid
-      label="Bot shape"
-      options={shapes}
-      value={shape}
-      onchange={(value) => {
-        shape = value as MascotShapeId;
-        selection++;
-      }}
-      {disabled}
-      class="grid-cols-5 sm:grid-cols-7"
-    >
-      {#snippet children(option, selected)}
-        <div class={["grid size-10 place-items-center rounded-lg", selected && "ring-2 ring-zinc-950 dark:ring-white"]}>
-          <MascotFace
-            shape={option.id}
-            {color}
-            alive={selected}
-            playful
-            event={selected ? selection : undefined}
-            class="size-10"
-          />
-        </div>
-      {/snippet}
-    </ChoiceGrid>
-  </div>
+  <MascotShapeFields
+    {shape}
+    {color}
+    {selection}
+    {generation}
+    {disabled}
+    bind:generating
+    onchange={(value) => {
+      shape = value;
+      selection++;
+    }}
+  />
   <div class="grid gap-2">
     <p class="text-base/6 font-medium sm:text-sm/6">Color</p>
     <ChoiceGrid

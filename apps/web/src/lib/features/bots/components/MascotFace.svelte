@@ -7,8 +7,8 @@
     mascotGlassPalette,
     mascotShapes,
     normalizeColor,
+    resolveMascotShape,
     type Mascot,
-    type MascotShapeId,
   } from "../mascot.ts";
   import { mascotBehaviour, type MascotState } from "../behaviour.ts";
   import MascotGlassDefs from "./MascotGlassDefs.svelte";
@@ -28,7 +28,7 @@
     legacy,
     class: className,
   }: {
-    shape?: MascotShapeId;
+    shape?: string;
     color?: string;
     blink?: boolean;
     alive?: boolean;
@@ -44,7 +44,7 @@
   } = $props();
 
   const uid = $props.id();
-  const shapeDefinition = $derived(legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0]);
+  const shapeDefinition = $derived(legacy?.shape ?? resolveMascotShape(shape) ?? mascotShapes[0]);
   const body = $derived(morph?.drawing ?? shapeDefinition);
   const customColor = $derived(normalizeColor(color ?? ""));
   const fill = $derived(customColor ?? (legacy ? legacy.tone.bodyColor : defaultAppearance.color));

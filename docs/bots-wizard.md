@@ -1,5 +1,7 @@
 # Tworzenie bota i edycja wyglądu
 
+Status (2026-12-08, kod źródłowy). Kreator i edycja wyglądu pozwalają wybrać kształt z palety albo opisać własny. Podgląd używa tych samych kolorów, oczu i animacji co gotowy awatar.
+
 Status (2026-12-07, kod źródłowy). Maskotki mają kierunkowe światło z góry po lewej i głębszy cień po przeciwnej stronie. W kreatorze i edycji kontur nadal płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
 
 Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
@@ -49,7 +51,7 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
 ```ts
 {
   name: string;                  // trim + Unicode NFC
-  shape: MascotShapeId;           // stabilny id z mascotShapes
+  shape: string;                  // id z mascotShapes albo zweryfikowany kontur z GenerateBotMascot
   color: string;                 // nieprzezroczysty #rrggbb
   providerInstanceId: string;
   workerId: string;              // "" = automatyczny wybór przy pierwszej turze
@@ -78,6 +80,10 @@ Picker modelu ma zakładki instancji dostawców, ulubione i wyszukiwanie. Klikni
 
 Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edycja wyglądu ma mniejszy podgląd przy nazwie. W obu widokach kształty i kolory są widoczne od razu. Opcja własnego koloru otwiera picker HSV/HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Na telefonie formularz otwiera się w dolnym panelu ze stopką z akcjami.
 
+W webie i Desktopie **Shape** przełącza między **Presets** i **Generate**. Po wpisaniu opisu i użyciu **Generate shape** wynik pojawia się w podglądzie. Można go wygenerować ponownie, wybrać kształt z palety lub zmienić kolor. **Cancel** zatrzymuje oczekiwanie, a zapis używa aktualnego podglądu. W aplikacji mobilnej **Generate mascot** otwiera osobny podgląd, z którego **Use mascot** przenosi kształt do formularza. Zmiana trafia do konfiguracji dopiero przy utworzeniu bota lub zapisie ustawień.
+
+Tworzenie używa dostawcy, instancji, modelu i workera z bieżącego szkicu. Edycja używa zapisanej konfiguracji bota. W webie i Desktopie przed generowaniem trzeba zapisać zmiany modelu lub workera. Niedostępny worker nie blokuje wyboru kształtu z palety. [Wykonanie generowania](bots.md#generowanie-kształtu-maskotki)
+
 `AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. Wspólne gradienty z `packages/ui/src/mascot-glass.ts` rozświetlają górną lewą część maskotki i cieniują dolną prawą. Web, Desktop, wzmianki i Activity Notch rysują refleks i cień wewnątrz konturu SVG. W aplikacjach mobilnych krawędź wykorzystuje gradient kierunkowy, dzięki czemu animowane awatary mogą ją rysować bez filtra bitmapowego.
 
 Po wybraniu innego kształtu kontur maskotki i położenie oczu zmieniają się płynnie. Przy domyślnej prędkości trwa to 400 ms. Kolejny wybór w trakcie animacji rozpoczyna przejście od widocznej sylwetki. W spoczynku maskotka delikatnie się kołysze, oddycha i mruga. Animuje się też miniatura wybranego kształtu. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd. Oczy są białe lub ciemne zależnie od kontrastu z kolorem maskotki.
@@ -86,6 +92,6 @@ Każda siatka radiowa ma jeden tab stop. Lewo/prawo przechodzi po opcjach, góra
 
 ## Weryfikacja i galeria
 
-`/dev/bots` zawiera tworzenie, edycję, scenariusz błędu zapisu, instancję bez modeli i pustą listę providerów. Mocki zapisują dane tylko w pamięci galerii. Trasa jest nadal dostępna wyłącznie w development.
+`/dev/bots` zawiera tworzenie, edycję, przykładowy wynik generowania, scenariusz błędu zapisu, instancję bez modeli i pustą listę providerów. Dane pozostają w pamięci galerii. Trasa jest dostępna wyłącznie w development.
 
 Testy UI nie są utrzymywane w repozytorium (zasada: testy tylko dla integracji gateway↔worker i krytycznej logiki); widok sprawdza się w przeglądarce podczas pracy nad nim.

@@ -1,4 +1,4 @@
-import { useContext, useId, useSyncExternalStore, type ReactElement } from "react";
+import { useContext, useId, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import { View } from "react-native";
 import Svg from "react-native-svg";
 import {
@@ -8,6 +8,7 @@ import {
   mascotGlassPalette,
   mascotShapes,
   normalizeColor,
+  resolveMascotShape,
   type Mascot,
   type MascotGlassPalette,
   type MascotShape,
@@ -68,8 +69,9 @@ export function MascotAvatar({
   color?: string | undefined;
 } & AvatarOptions) {
   const stillIds = mascotGlassIds(useId());
-  const legacy = !color ? mascotFor(id, shape) : undefined;
-  const body = legacy?.shape ?? mascotShapes.find((s) => s.id === shape) ?? mascotShapes[0];
+  const hasColor = Boolean(color);
+  const legacy = useMemo(() => (hasColor ? undefined : mascotFor(id, shape)), [hasColor, id, shape]);
+  const body = useMemo(() => legacy?.shape ?? resolveMascotShape(shape) ?? mascotShapes[0], [legacy, shape]);
   const fill = normalizeColor(color ?? "") ?? legacy?.tone.bodyColor ?? defaultAppearance.color;
   const glass = mascotGlassPalette(fill);
   const drawing = { body, fill, eyes: eyeColor(fill), glass, legacy };

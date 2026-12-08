@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-08, kod źródłowy). `GenerateBotMascot` i `POST /api/bots/generate-mascot` zwracają kształt do podglądu w kreatorze i ustawieniach bota. [Bots](#bots)
+
 Status gałęzi rozwojowej (2026-12-07). Widok Issues w webie i Desktopie
 pokazuje zgłoszenia kont właściciela ze wszystkich komputerów, także przy
 wyłączonych Threads, i otwiera z nich nowy wątek. BFF ma odczyt
@@ -1997,6 +1999,12 @@ do końca tury. Nagłówek grupy brzmi „Logins” albo „Logins and secrets�
 
 ## Bots
 
+Generowanie maskotki przez BFF używa `POST /api/bots/generate-mascot` z wiadomością
+`GenerateBotMascotRequest` w JSON protobuf. Klient podaje `prompt` i `botId` dla
+zapisanego bota albo `prompt` i wybór instancji, modelu oraz workera ze szkicu.
+`GenerateBotMascotResponse.shape` można przesłać w `CreateBot` lub `UpdateBot`.
+Samo wywołanie generowania nie zmienia konfiguracji ani rozmowy. [Wygląd bota](bots-wizard.md)
+
 Boty bezpośrednich partnerów mają kwalifikowane id i `Bot.node_id` (800). `ListBots` sumuje
 domy, pozostałe dozwolone akcje trasują do domu; `WatchBotConversation` zachowuje strumień
 kart i odpowiedzi. `GetBotProviderInstances(GetBotRequest)` / `GET /api/bots/:botId/providers`
@@ -3713,7 +3721,7 @@ Trasy:
 
 `ModelPicker` pokazuje konkretną nazwę modelu bez opisu i etykiety połączenia; dopisuje nazwę instancji dla ACP i dla dostawcy z kilkoma instancjami (`ModelOption.sharedProvider`). Pole `legacy` katalogu przenosi starsze modele do zwijanej grupy „Legacy models” z licznikiem per instancja; wyszukiwanie i ulubione pokazują je bez zwijania. `Combobox` obsługuje takie grupy przez `groupExpanded` (brak wartości = zwykły nagłówek) i `ontogglegroup`; zwinięte opcje nie uczestniczą w nawigacji strzałkami. `ComboboxGroup` używa wspólnego `expand` i respektuje ograniczenie ruchu. Lista modeli w Settings → Providers pokazuje nazwę i id.
 
-`features/bots/wizard` dostarcza prezentacyjne `CreateBotWizard` i `EditBotAppearance`: współdzielony podgląd maskotki, 14 kształtów, kolory i własny picker HSV/HEX, walidację nazwy oraz istniejące pickery modelu/effortu. Instancje i modele przychodzą przez props, zapis przez asynchroniczny callback. API, adapter i weryfikacja: [bots-wizard.md](bots-wizard.md).
+`features/bots/wizard` dostarcza prezentacyjne `CreateBotWizard` i `EditBotAppearance`: współdzielony podgląd maskotki, 14 gotowych kształtów, generowanie własnego konturu, kolory i własny picker HSV/HEX, walidację nazwy oraz istniejące pickery modelu/effortu. Instancje i modele przychodzą przez props, a zapis i generowanie przez asynchroniczne callbacki. [Kreator](bots-wizard.md)
 - API (JSON): `GET api/overview`, `GET api/threads` (wszystkie wątki użytkownika), `POST api/threads/[id]/messages` (`{text, clientRequestId, model?, effort?, serviceTier?, permissionMode?, delivery?, providerSwitch?}`; `permissionMode` = klucz enuma, tylko ta tura: model i wysiłek tylko tej tury; `delivery` = `queue` (domyślnie) albo `steer`), `POST api/threads/[id]/goal` (`{action: set | pause | resume | clear, objective?, tokenBudget?}` → `SetGoal`), `POST api/threads/[id]/background-tasks/stop` (`{itemId}` → `StopBackgroundTask`), `POST api/threads/[id]/seen` (`{upToSeq}` dziesiętnie → `MarkThreadSeen`), `POST api/threads/[id]/settings` (`{model?, effort?, permissionMode?}` → `UpdateThread`: brak = bez zmian, pusty = domyślny profilu), `GET api/models?workerId=` (ostatnie katalogi), `POST api/models` (`{workerId}`: lista od nowa z workera, 503 gdy offline), `POST .../interrupt`, `POST api/interactions/[id]` (`{allow}` albo odpowiedzi), `GET api/workers/[id]/directory?path=`, `GET api/settings`, `PUT api/settings/user` (`UpdateUserSettingsRequest`), `PUT api/settings/projects/[id]` (`UpdateProjectSettingsRequest`; konflikt wersji → 409), `GET api/projects/[id]/secrets`, `PUT|DELETE api/projects/[id]/secrets/[name]` (sekrety projektu, [opis](#sekrety-projektu)), `GET api/schedules?threadId=&projectId=&includeFinished=true`, `POST api/schedules` (`CreateScheduleRequest`), `POST api/schedules/[id]/status` (`{status: active | paused | cancelled}`), `GET api/providers` (`ListProviderInstances`), `POST api/providers/{save,delete,workers,worker,models,refresh,login}` (odpowiednio `SaveProviderInstanceRequest`, `DeleteProviderInstanceRequest`, `SetInstanceWorkersRequest`, `SetInstanceWorkerRequest`, `SetInstanceModelsRequest`, `RefreshProvidersRequest`, `StartProviderLoginRequest`; nieaktualna wersja albo instancja w użyciu: 409), `GET api/models?unfiltered=1` (katalogi bez wyborów instancji),
 - Wzmianki: `POST api/mentions/catalog`, `api/mentions/files`, `api/mentions/threads` (ciało: `ListMentionCatalogRequest`, `SearchFilesRequest`, `SearchThreadsRequest` w JSON protobuf; odczyty, POST tylko dlatego, że ciałem jest wiadomość kontraktu); `POST api/threads/[id]/messages` przyjmuje `mentions` (JSON protobuf `Mention`, najwyżej 50), formularz nowego wątku ukryte pole `mentions` (to samo jako JSON) obok `message`.
 - Kolejka: `POST api/threads/[id]/queue` (`{turnIds}`, nowa kolejność), `POST api/threads/[id]/queue/[turnId]` (`{action: "edit", text, expectedRevision, mentions?}` | `{action: "delete" | "restore" | "steer"}`); wiadomość, która już ruszyła = 409 z powodem.

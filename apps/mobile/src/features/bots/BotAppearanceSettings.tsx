@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { bots } from "@canopy/contracts";
 import { normalizeColor } from "@canopy/ui/mascot";
 import { BotAppearancePalette } from "./BotAppearancePalette";
+import { BotMascotGenerator, type MascotGeneration } from "./BotMascotGenerator";
 import { Pressable, View } from "react-native";
 import { MascotAvatar } from "./BotAvatar";
 import { Field, Notice } from "../../ui/components";
@@ -12,15 +13,22 @@ export function BotAppearanceSettings({
   onChange,
   disabled,
   nameIssue,
+  generation,
 }: {
   config: bots.BotConfiguration;
   id: string;
   onChange: (config: bots.BotConfiguration) => void;
   disabled: boolean;
   nameIssue?: string | undefined;
+  generation?: MascotGeneration | undefined;
 }) {
   const [play, setPlay] = useState(0);
   const [selectedAt, setSelectedAt] = useState<number>();
+
+  function pickShape(shape: string) {
+    onChange({ ...config, shape });
+    setSelectedAt(Date.now());
+  }
 
   return (
     <>
@@ -60,11 +68,13 @@ export function BotAppearanceSettings({
         config={config}
         onChange={onChange}
         selectedAt={selectedAt}
-        onPickShape={(shape) => {
-          onChange({ ...config, shape });
-          setSelectedAt(Date.now());
-        }}
+        onPickShape={pickShape}
         disabled={disabled}
+        shapeAction={
+          generation && (
+            <BotMascotGenerator current={config} generation={generation} disabled={disabled} onPick={pickShape} />
+          )
+        }
       />
       {!normalizeColor(config.color) && <Notice error>Enter a color as #RGB or #RRGGBB.</Notice>}
     </>
