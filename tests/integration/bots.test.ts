@@ -381,7 +381,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
   test("ListBots carries the newest waiting card for notifications, only to its owner", async () => {
     const bot = await add("Notices");
     suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool"
+      i.turn?.input.startsWith("Continuation of a parked question") || i.messages.at(-1)?.role === "tool"
         ? reply("Thanks")
         : tool("ask_user", { question: "Ship the **release** now?", options: ["Yes", "No"] });
     await send(bot.id, "ask me");
@@ -400,7 +400,11 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     expect(await suite.gw.runtime.runPromise(BotStore.use((s) => s.list(otherUser)))).toEqual([]);
 
     await suite.current.bots.answer(
-      create(bots.AnswerBotApprovalRequestSchema, { approvalId: listed!.pendingApproval!.id, answer: "Yes" }),
+      create(bots.AnswerBotApprovalRequestSchema, {
+        approvalId: listed!.pendingApproval!.id,
+        approve: true,
+        answer: "Yes",
+      }),
     );
     await settled(bot.id);
     expect((await suite.gw.api.listBots({})).bots.find((b) => b.id === bot.id)?.pendingApproval).toBeUndefined();
