@@ -358,7 +358,7 @@ test("CLIProxyAPI requirements check fails closed on RPC error, malformed payloa
 
   expect(
     await resolveProxyProtectedRoute(
-      fakeCodex(() => Effect.succeed({ requirements: null })),
+      fakeCodex(() => Effect.succeed({ requirements: null, supportsIndependentSpeedModes: true })),
       inference,
     ),
   ).toEqual({ mode: "cliproxyapi", upstream: inference.baseUrl });
@@ -389,6 +389,7 @@ test("CLIProxyAPI requirements check fails closed on RPC error, malformed payloa
     await resolveProxyProtectedRoute(
       fakeCodex(() =>
         Effect.succeed({
+          supportsIndependentSpeedModes: true,
           requirements: { allowManagedHooksOnly: true } as NonNullable<
             CodexMethods["configRequirements/read"]["result"]["requirements"]
           >,
@@ -402,6 +403,7 @@ test("CLIProxyAPI requirements check fails closed on RPC error, malformed payloa
     await resolveProxyProtectedRoute(
       fakeCodex(() =>
         Effect.succeed({
+          supportsIndependentSpeedModes: true,
           requirements: { modelProvider: "openai" } as NonNullable<
             CodexMethods["configRequirements/read"]["result"]["requirements"]
           >,
@@ -464,7 +466,7 @@ test("accountChanged invalidates an active native relay path and allocates a fre
 
   try {
     const first = await protection.config(ctx, spec);
-    const firstUrl = first?.["openai_base_url"];
+    const firstUrl = first && "openai_base_url" in first ? first.openai_base_url : undefined;
     expect(isString(firstUrl)).toBe(true);
 
     if (!isString(firstUrl)) throw new Error("expected openai_base_url");
@@ -498,7 +500,7 @@ test("accountChanged invalidates an active native relay path and allocates a fre
 
     // Reconfiguring allocates a new loopback path and retires the old path.
     const second = await protection.config(ctx, spec);
-    const secondUrl = second?.["openai_base_url"];
+    const secondUrl = second && "openai_base_url" in second ? second.openai_base_url : undefined;
     expect(isString(secondUrl)).toBe(true);
     expect(secondUrl).not.toBe(firstUrl);
 

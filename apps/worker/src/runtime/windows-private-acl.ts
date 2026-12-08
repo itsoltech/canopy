@@ -27,19 +27,29 @@ function currentWindowsUserSid(): string {
   return cachedUserSid;
 }
 
-function verifyExactPrivateAcl(dir: string): void {
+function verifyExactPrivateAcl(dir: string, userSid: string): void {
   const inspect = Bun.spawnSync([system32Binary("icacls.exe"), dir], { stdout: "pipe", stderr: "ignore" });
 
   if (inspect.exitCode !== 0) throw new Error("could not inspect thread secrets directory ACL");
 
+  const prefix = dir.toLowerCase();
+
   const aceLines = inspect.stdout
     .toString("utf8")
     .split(/\r?\n/)
-    .map((line, index) => (index === 0 ? line.slice(dir.length).trim() : line.trim()))
+    .map((line, index) => {
+      const trimmed = line.replace(/^\uFEFF/, "");
+
+      return index === 0 && trimmed.toLowerCase().startsWith(prefix)
+        ? trimmed.slice(dir.length).trim()
+        : trimmed.trim();
+    })
     .filter((line) => /\([^)]+\)/.test(line));
 
+  const expectedCount = userSid === "S-1-5-18" ? 1 : 2;
+
   const valid =
-    aceLines.length === 2 &&
+    aceLines.length === expectedCount &&
     aceLines.every((line) => !line.includes("(I)") && /:\(OI\)\(CI\)\(F\)$/i.test(line)) &&
     aceLines.some((line) => /\\SYSTEM:\(OI\)\(CI\)\(F\)$/i.test(line));
 
@@ -58,10 +68,18 @@ export function restrictWindowsDirectoryAcl(dir: string): void {
   const sid = currentWindowsUserSid();
 
   const result = Bun.spawnSync(
-    [system32Binary("icacls.exe"), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"],
+    [
+      system32Binary("icacls.exe"),
+      dir,
+      "/inheritance:r",
+      "/grant:r",
+      `*${sid}:(OI)(CI)F`,
+      "/grant:r",
+      "*S-1-5-18:(OI)(CI)F",
+    ],
     { stdout: "ignore", stderr: "ignore" },
   );
 
   if (result.exitCode !== 0) throw new Error("could not restrict thread secrets directory ACL");
-  verifyExactPrivateAcl(dir);
+  verifyExactPrivateAcl(dir, sid);
 }
