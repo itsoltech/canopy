@@ -29,6 +29,10 @@ import { ProjectSecretTurns } from "./project-secret-turns.ts";
 import { loginRedactionValues } from "./project-login-values.ts";
 import { isWithin } from "../git/worktrees.ts";
 import { canonicalPath } from "../git/checkout-paths.ts";
+import { restrictWindowsDirectoryAcl } from "./windows-private-acl.ts";
+
+const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+const NON_BLOCK = constants.O_NONBLOCK ?? 0;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const activeStores = new Set<ThreadSecretFiles>();
@@ -101,16 +105,21 @@ export class ThreadSecretFiles {
 
     mkdirSync(this.root, { mode: 0o700 });
     chmodSync(this.root, 0o700);
+    restrictWindowsDirectoryAcl(this.root);
     activeStores.add(this);
   }
   threadDir(threadId: string): string {
     if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
+
+    if (lstatSync(this.root).isSymbolicLink() || !lstatSync(this.root).isDirectory())
+      throw new Error("unsafe thread secrets directory");
     const dir = join(this.root, threadId);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
 
     if (lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory())
       throw new Error("unsafe thread secrets directory");
     chmodSync(dir, 0o700);
+    restrictWindowsDirectoryAcl(dir);
 
     return dir;
   }
@@ -216,13 +225,11 @@ export class ThreadSecretFiles {
 
       if (project && beforeProjectWrite && !beforeProjectWrite()) return receipt;
       const dir = this.threadDir(delivery.threadId);
+
+      if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return receipt;
       const partial = join(dir, `${delivery.requestId}.${crypto.randomUUID()}.partial`);
 
-      const fd = openSync(
-        partial,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
+      const fd = openSync(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
 
       try {
         try {
@@ -380,7 +387,7 @@ export class ThreadSecretFiles {
     if (!entry || entry.turnId || entry.revoked || entry.expires <= Date.now()) return;
 
     try {
-      const fd = openSync(entry.file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const fd = openSync(entry.file, constants.O_RDONLY | NO_FOLLOW | NON_BLOCK);
 
       try {
         const stat = fstatSync(fd);

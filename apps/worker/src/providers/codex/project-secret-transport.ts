@@ -1,9 +1,14 @@
+import { zstdDecompressSync } from "node:zlib";
 import type { JsonValue } from "@canopy/domain";
 import { decodeJson, isJsonObject, isString } from "../json.ts";
 
 // The base URL belongs to a single configured inference provider. Never relay an
 // arbitrary path, follow an upstream redirect, or send an unparsed model body.
 const inferencePaths = new Set(["responses", "responses/compact", "memories/trace_summarize"]);
+
+const MAX_COMPRESSED_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 64 * 1024 * 1024;
+const CLIENT_VERSION_VALUE = /^[0-9A-Za-z._-]{1,64}$/u;
 
 const hopHeaders = [
   "connection",
@@ -17,6 +22,18 @@ const hopHeaders = [
   "trailer",
   "transfer-encoding",
   "upgrade",
+];
+
+const modelsRequestHeaders = [
+  "accept",
+  "authorization",
+  "chatgpt-account-id",
+  "openai-organization",
+  "openai-project",
+  "originator",
+  "user-agent",
+  "version",
+  "x-client-request-id",
 ];
 
 export function codexModelPath(path: string): boolean {
@@ -52,6 +69,69 @@ function relayHeaders(source: Headers) {
   return headers;
 }
 
+async function readBoundedBytes(request: Request, maxBytes: number): Promise<Uint8Array | "too_large"> {
+  const declared = request.headers.get("content-length");
+
+  if (declared !== null) {
+    const length = Number(declared);
+
+    if (Number.isFinite(length) && length > maxBytes) return "too_large";
+  }
+
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      if (!value) continue;
+      total += value.byteLength;
+
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+
+        return "too_large";
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return combined;
+}
+
+function decodeRequestText(
+  bytes: Uint8Array,
+  encoding: string,
+): { readonly ok: true; readonly text: string } | { readonly ok: false; readonly status: 400 | 413 } {
+  try {
+    const raw = encoding === "zstd" ? zstdDecompressSync(bytes, { maxOutputLength: MAX_JSON_BODY_BYTES }) : bytes;
+
+    if (raw.byteLength > MAX_JSON_BODY_BYTES) return { ok: false, status: 413 };
+
+    return { ok: true, text: new TextDecoder("utf-8", { fatal: true }).decode(raw) };
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+
+    return { ok: false, status: code === "ERR_BUFFER_TOO_LARGE" ? 413 : 400 };
+  }
+}
+
 export async function redactModelRequest(
   request: Request,
   upstream: URL,
@@ -61,11 +141,30 @@ export async function redactModelRequest(
 ): Promise<Response> {
   if (request.method !== "POST" || !codexModelPath(path)) return new Response(null, { status: 404 });
 
-  if (request.headers.get("content-encoding") || request.headers.get("upgrade"))
+  const encoding = request.headers.get("content-encoding")?.trim().toLowerCase() ?? "";
+
+  if (request.headers.get("upgrade") || (encoding !== "" && encoding !== "identity" && encoding !== "zstd"))
     return new Response(null, { status: 415 });
 
   try {
-    const incoming = decodeJson(await request.json());
+    const bytes = await readBoundedBytes(
+      request,
+      encoding === "zstd" ? MAX_COMPRESSED_BODY_BYTES : MAX_JSON_BODY_BYTES,
+    );
+
+    if (bytes === "too_large") return new Response(null, { status: 413 });
+    const decoded = decodeRequestText(bytes, encoding);
+
+    if (!decoded.ok) return new Response(null, { status: decoded.status });
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(decoded.text);
+    } catch {
+      return new Response(null, { status: 400 });
+    }
+
+    const incoming = decodeJson(parsed);
 
     if (!isJsonObject(incoming)) return new Response(null, { status: 400 });
 
@@ -80,6 +179,72 @@ export async function redactModelRequest(
       method: "POST",
       headers,
       body,
+      redirect: "manual",
+      signal: request.signal,
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+
+      return new Response(null, { status: 502 });
+    }
+
+    return new Response(response.body, {
+      status: response.status,
+      headers: relayHeaders(response.headers),
+    });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
+}
+
+/**
+ * Native Codex cannot override `model_providers.openai.model_catalog_url` in thread config, so a protected
+ * native thread requests `GET <relay>/models?client_version=...`. Only that read-only lookup is forwarded.
+ */
+export async function proxyNativeModelsRequest(
+  request: Request,
+  upstream: URL,
+  admits: () => boolean,
+): Promise<Response> {
+  if (request.method !== "GET" || request.headers.get("upgrade") || request.headers.get("transfer-encoding"))
+    return new Response(null, { status: 404 });
+  const contentLength = request.headers.get("content-length");
+
+  if (contentLength !== null && contentLength.trim() !== "0") return new Response(null, { status: 404 });
+
+  const incomingUrl = new URL(request.url);
+  const params = [...incomingUrl.searchParams.entries()];
+  let clientVersion: string | undefined;
+
+  if (params.length > 1) return new Response(null, { status: 404 });
+
+  if (params.length === 1) {
+    const [key, value] = params[0]!;
+
+    if (key !== "client_version" || !CLIENT_VERSION_VALUE.test(value)) return new Response(null, { status: 404 });
+    clientVersion = value;
+  }
+
+  if (!admits()) return new Response(null, { status: 409 });
+
+  const headers = new Headers();
+
+  for (const name of modelsRequestHeaders) {
+    const value = request.headers.get(name);
+
+    if (value !== null) headers.set(name, value);
+  }
+
+  headers.set("accept-encoding", "identity");
+  const url = new URL("models", upstream);
+
+  if (clientVersion) url.searchParams.set("client_version", clientVersion);
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers,
       redirect: "manual",
       signal: request.signal,
     });

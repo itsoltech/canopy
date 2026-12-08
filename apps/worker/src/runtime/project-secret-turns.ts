@@ -74,7 +74,11 @@ export class ProjectSecretTurns {
     if (active?.id !== turnId) return;
     active.values.add(value);
 
-    if (file) active.privateLocations.add(file);
+    if (file) {
+      active.privateLocations.add(file);
+
+      if (process.platform === "win32" && file.includes("\\")) active.privateLocations.add(file.replaceAll("\\", "/"));
+    }
 
     if (requestId) active.privateLocations.add(requestId);
   }

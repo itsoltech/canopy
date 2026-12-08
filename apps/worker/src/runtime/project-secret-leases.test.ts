@@ -688,3 +688,57 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
     await second.dispose();
   }
 });
+
+test.skipIf(process.platform !== "win32")(
+  "Windows secret directories enforce restrictive NTFS ACLs and reject junctions",
+  () => {
+    const { dataDir, delivery, threadId, turnId } = setup();
+    const files = new ThreadSecretFiles(dataDir);
+    const guard = projectSecretGuard(threadId);
+
+    try {
+      files.beginProjectTurn(threadId, turnId);
+      guard.ready();
+      const receipt = files.apply(delivery);
+      expect(receipt.applied).toBe(true);
+
+      const icacls = Bun.spawnSync(["icacls.exe", files.root], { stdout: "pipe", stderr: "ignore" });
+      expect(icacls.exitCode).toBe(0);
+      const aclText = icacls.stdout.toString("utf8");
+
+      const aceLines = aclText
+        .split(/\r?\n/)
+        .map((line, index) => (index === 0 ? line.slice(files.root.length).trim() : line.trim()))
+        .filter((line) => /\([^)]+\)/.test(line));
+
+      // Inheritance must be stripped and only LocalSystem plus the current user may appear.
+      expect(aceLines).toHaveLength(2);
+      expect(aceLines.every((line) => !line.includes("(I)"))).toBe(true);
+      expect(aceLines.some((line) => /\\SYSTEM:\(OI\)\(CI\)\(F\)$/i.test(line))).toBe(true);
+      expect(aceLines.every((line) => /:\(OI\)\(CI\)\(F\)$/i.test(line))).toBe(true);
+
+      // An explicit broad grant added to a thread directory must cause subsequent secret writes to fail closed.
+      const threadPath = join(files.root, threadId);
+
+      const broaden = Bun.spawnSync(["icacls.exe", threadPath, "/grant", "*S-1-1-0:(OI)(CI)R"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+
+      expect(broaden.exitCode).toBe(0);
+      const nextDelivery = { ...delivery, requestId: crypto.randomUUID(), revision: 2 };
+      expect(files.apply(nextDelivery).rejected).toBe(true);
+      expect(existsSync(join(threadPath, nextDelivery.requestId))).toBe(false);
+
+      // A junction placed at the thread-secrets root must be refused.
+      const junctionData = temp("canopy-project-secret-junction-");
+      const target = join(junctionData, "outside");
+      mkdirSync(target);
+      const mklink = Bun.spawnSync(["cmd.exe", "/c", "mklink", "/J", join(junctionData, "thread-secrets"), target]);
+      expect(mklink.exitCode).toBe(0);
+      expect(() => new ThreadSecretFiles(junctionData)).toThrow("unsafe thread secrets directory");
+    } finally {
+      files.close();
+    }
+  },
+);

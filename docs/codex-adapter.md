@@ -1,8 +1,9 @@
 # Adapter Codex (app-server)
 
-Aktualizacja (2026-12-08, kod źródłowy). Testy adaptera sprawdzają osobno
-odmowę ochrony sekretów projektu dla CLIProxyAPI na Windows i dla natywnego
-logowania na Linuksie. [Sekrety projektu](#sekrety-projektu)
+Aktualizacja (2026-12-08, kod źródłowy). Ochrona plików sekretów projektu w
+Codexie obejmuje także Windows oraz profil natywnego logowania (ChatGPT OAuth i
+klucz API) obok CLIProxyAPI, z zachowaniem bezpiecznej odmowy przy niepotwierdzonej
+konfiguracji lub trasowaniu. [Sekrety projektu](#sekrety-projektu)
 
 Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
 nie wstrzymuje listy skilli w kompozytorze. [Wzmianki](#wzmianki)
@@ -322,30 +323,44 @@ sekretu. Przy logowaniu w Agent Browser worker używa przydziału w pamięci
 po sprawdzeniu zgody i originu. Oba profile Codexa używają tych samych reguł
 dla tej operacji. [Loginy projektu](secrets.md#loginy-projektu)
 
-Codex może udostępnić sekret projektu w sesji CLIProxyAPI z włączoną szyną
+Codex może udostępnić sekret projektu jako plik w sesjach CLIProxyAPI oraz
+natywnego logowania (`openai`: ChatGPT OAuth i klucz API) z włączoną szyną
 agentów, gdy projekt ma zapisane sekrety. Wątki spoza takich projektów
 zachowują oryginalną konfigurację transportu. Worker sprawdza stan projektu
 przy kolejnej turze i stosuje nową konfigurację po zmianie.
-Zweryfikowano CLI 0.164.0 i 0.172.0 na Linuksie z lokalną atrapą
-modelu. Mechanizm wymaga lokalnego `curl`, synchronicznych hooków i bezpośredniego
-połączenia z loopbackiem. Chroniona sesja profilu WebSocket przechodzi na
-HTTP/SSE po odpowiedzi 426 z listenera. Na Windows obsługa hooków ochronnych
-nie ma potwierdzonego działania. Profil natywnego logowania nie udostępnia
-workerowi transportu z potwierdzonym filtrowaniem przed inferencją. Każdy z
-tych warunków wystarcza do odmowy przydziału sekretu projektu. Przydziały są
-też niedostępne przy niestandardowym profilu sandboxa lub z natywnymi
-subagentami. W tych konfiguracjach działają zwykłe tury oraz jednorazowe
-sekrety wątku zgodnie z ich odrębnym kontraktem.
+Obsługa obejmuje Linux/macOS oraz Windows (z lokalnym `curl` / `curl.exe`,
+synchronicznymi hookami PowerShell na Windows, restrykcyjnymi ACL NTFS na
+katalogu `thread-secrets` oraz bezpośrednim połączeniem z loopbackiem) dla
+zweryfikowanych wersji CLI (`0.164.0`, `0.172.0`, `0.174.0`). Chroniona sesja
+przechodzi z WebSocket na HTTP/SSE po odpowiedzi `426` z listenera, a listener
+obsługuje ograniczone rozmiarem żądania `zstd` (wysyłane przez ChatGPT OAuth)
+i przekazuje dalej czysty JSON po redakcji.
+
+Dla profilu natywnego worker kieruje ruch inferencji sesji przez `openai_base_url`
+do lokalnego listenera (pozostawiając `chatgpt_base_url` i ruch konta bez zmian),
+a cel upstream ustala wyłącznie na podstawie zweryfikowanych odczytów
+`config/read`, `configRequirements/read`, `getAuthStatus` oraz — dla ChatGPT
+OAuth bez jawnego `openai_base_url` — `account/read` (w tym `workspaceRouting`).
+Zmiana konta (`account/updated`) unieważnia dotychczasowe powiązanie sesji
+natywnej. Konfiguracje z niezweryfikowaną wersją CLI, aktywnym proxy wyjściowym,
+zarządzanymi ograniczeniami (`enforceResidency`, `chatgptBaseUrl`, `network`,
+`allowManagedHooksOnly`, ograniczenia providera), brakiem potwierdzonego
+trasowania konta, niestandardowym profilem sandboxa albo natywnymi subagentami
+kończą się bezpieczną odmową przydziału pliku sekretu projektu. W tych
+konfiguracjach działają zwykłe tury oraz jednorazowe sekrety wątku zgodnie z ich
+odrębnym kontraktem.
 
 Worker dodaje wyłącznie w ustawieniach danej sesji dwa hooki z jawnie
-przypiętymi odciskami. Potwierdza wykonanie `SessionStart` i przejście
-pierwszego żądania inferencji przez prywatny listener na loopbackie przed
-udostępnieniem pliku. `PostToolUse` zastępuje ukończony wynik przez
-`decision: block` z zamaskowaną treścią. Codex pomija ten hook dla części
-wyników podczas działania `exec_command` i `write_stdin` oraz dla pewnych
-błędów. Listener dlatego sprawdza także żądania do modelu, w tym wyniki
-trybu kodu, i przepuszcza wyłącznie rozpoznane żądania JSON inferencji.
-Odczyt katalogu modeli i ruch konta biegną poza listenerem.
+przypiętymi odciskami (na Windows z kluczem zaufania ścieżki napędu). Potwierdza
+wykonanie `SessionStart` i przejście pierwszego żądania inferencji przez
+prywatny listener na loopbackie przed udostępnieniem pliku. `PostToolUse`
+zastępuje ukończony wynik przez `decision: block` z zamaskowaną treścią. Codex
+pomija ten hook dla części wyników podczas działania `exec_command` i
+`write_stdin` oraz dla pewnych błędów. Listener dlatego sprawdza także żądania
+do modelu, w tym wyniki trybu kodu, i przepuszcza wyłącznie rozpoznane żądania
+JSON inferencji (oraz dla profilu natywnego wyłącznie odczytowy
+`GET /models?client_version=...` z ograniczoną listą nagłówków). Ruch konta
+biegnie poza listenerem.
 
 Codex zapisuje część natywnych wyników w lokalnym rolloucie przed redakcją
 żądań do modelu. Worker zapisuje trwały marker przed utworzeniem pliku z

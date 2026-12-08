@@ -40,7 +40,9 @@ export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operati
       catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
     });
 
-    const protectedConfig = ctx.projectSecrets?.config(ctx, spec);
+    const protectedConfig = ctx.projectSecrets
+      ? yield* Effect.promise(() => ctx.projectSecrets!.config(ctx, spec))
+      : undefined;
 
     if (protectedConfig) params.config = { ...params.config, ...protectedConfig };
 

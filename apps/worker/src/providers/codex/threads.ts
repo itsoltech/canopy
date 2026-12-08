@@ -180,7 +180,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       codex.notifications.pipe(
         Stream.runForEach((notification) => {
           if (notification.method === "account/updated")
-            return Effect.sync(usage.accountChanged).pipe(
+            return Effect.sync(() => (ctx.projectSecrets?.accountChanged(), usage.accountChanged())).pipe(
               Effect.andThen(options.readQuota ? Effect.forkIn(usage.read, scope) : Effect.void),
             );
 

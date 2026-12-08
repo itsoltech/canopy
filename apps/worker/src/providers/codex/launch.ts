@@ -18,6 +18,7 @@ export interface CodexAppServerLaunch {
   readonly env: Record<string, string | undefined>;
   readonly cliHomes?: CodexCliHomes;
   readonly httpInference?: { readonly provider: string; readonly baseUrl: URL };
+  readonly nativeInference?: true;
 }
 
 interface CodexCliHomes {
@@ -131,7 +132,15 @@ export function codexAppServerLaunch(
         }
       : undefined;
 
-  return { command, env, ...(cliHomes && { cliHomes }), ...(httpInference && { httpInference }) };
+  const nativeInference = instance?.kind === "native" && others.length === 0 ? true : undefined;
+
+  return {
+    command,
+    env,
+    ...(cliHomes && { cliHomes }),
+    ...(httpInference && { httpInference }),
+    ...(nativeInference && { nativeInference }),
+  };
 }
 
 /** Also sent on resume: omitting the native provider would retain the rollout's previous proxy. */
