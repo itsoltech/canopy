@@ -176,6 +176,9 @@ jobs:
       - name: Codex profile login and isolated bot turns on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./tests/integration/codex-bot-profile-login.test.ts ./apps/worker/src/bots/codex-sqlite-home.test.ts
+      - name: Codex project secret protection admission on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts -t 'Codex on Windows'
       - name: Project secret refusal without output protection on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/worker/src/runtime/project-secret-leases.test.ts -t "project secret refusal without output protection"
