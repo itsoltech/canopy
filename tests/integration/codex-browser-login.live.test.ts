@@ -161,6 +161,19 @@ function browserBridge(gw: ScriptedTestGateway, manager: AgentTools, spec: Threa
   );
 }
 
+function deniedLoginReason(content: string): string {
+  if (content.includes("requires the local Chrome session")) return "local Chrome connection unavailable";
+
+  if (content.includes("Could not initialize Basic Auth")) return "Basic Auth initialization failed";
+
+  if (content.includes("only from an allowed Agent Browser login action"))
+    return "gateway did not admit the login action";
+
+  if (content.includes("Waiting for the owner")) return "gateway unexpectedly asked for consent";
+
+  return "unexpected rejection";
+}
+
 async function browserPhase<A>(phase: string, operation: Promise<A>): Promise<A> {
   try {
     return await operation;
@@ -193,18 +206,25 @@ async function useLogin(
       ),
     );
 
-    const open = (url: URL) =>
-      client.callTool({ name: "agent_browser_open_with_basic_auth", arguments: { url: url.href, login } }, undefined, {
+    const callBrowser = (name: string, args: Record<string, string> = {}) =>
+      client.callTool({ name, arguments: args }, undefined, {
         timeout: 55_000,
       });
 
+    const launched = await browserPhase("starting a local browser", callBrowser("agent_browser_open"));
+
+    if (launched.isError) throw new Error("The Browser MCP fixture could not open a local browser");
+    const open = (url: URL) => callBrowser("agent_browser_open_with_basic_auth", { url: url.href, login });
     const before = fixture.authorizedVisits();
     const disallowed = new URL(fixture.url);
     disallowed.hostname = "localhost";
     const denied = await browserPhase("the disallowed-origin request", open(disallowed));
 
     expect(denied.isError).toBe(true);
-    expect(JSON.stringify(denied.content).includes(`Login ${login} is not for ${disallowed.origin}`)).toBe(true);
+    const explanation = JSON.stringify(denied.content);
+
+    if (!explanation.includes(`Login ${login} is not for ${disallowed.origin}`))
+      throw new Error(`The fixture expected the origin check to refuse the login: ${deniedLoginReason(explanation)}`);
     expect(fixture.authorizedVisits()).toBe(before);
 
     const approval = async () => {
