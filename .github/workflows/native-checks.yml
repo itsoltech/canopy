@@ -182,6 +182,18 @@ jobs:
       - name: Project secret refusal without output protection on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/worker/src/runtime/project-secret-leases.test.ts -t "project secret refusal without output protection"
+      - name: Project logins in Agent Browser for both Codex profiles on Windows
+        if: inputs.check-binaries && matrix.target == 'windows-x64'
+        shell: pwsh
+        env:
+          CANOPY_LIVE: "1"
+          CANOPY_LIVE_CODEX_BROWSER_LOGIN: "1"
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'canopy-browser-login'
+          npm install --global --prefix $directory --ignore-scripts --include=optional --no-audit --no-fund agent-browser@0.43.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CANOPY_LIVE_BROWSER = Join-Path $directory 'agent-browser.cmd'
+          bun test ./tests/integration/codex-browser-login.live.test.ts
       - name: Codex text generation failure diagnostics on Windows
         if: matrix.target == 'windows-x64'
         run: >-

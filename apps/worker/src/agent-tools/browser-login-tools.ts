@@ -43,7 +43,7 @@ export const fillOneTimeCodeTool: Tool = {
 export const basicAuthTool: Tool = {
   name: browserBasicAuth,
   description:
-    'Open an HTTP or HTTPS URL that requires Basic Auth. Pass a project login name as login, or use request_secret to ask for a private thread secret: name the destination and ask the user for JSON in the form {"username":"…","password":"…"}, then pass its request_id as requestId. The browser supplies credentials only to a Basic Auth challenge from the URL’s origin.',
+    'Open an HTTP or HTTPS URL that requires Basic Auth. Pass a project login name as login to receive the navigation status. To inspect the page, use the other Agent Browser tools. You can also use request_secret to ask for a private thread secret: name the destination and ask the user for JSON in the form {"username":"…","password":"…"}, then pass its request_id as requestId. The browser supplies credentials only to a Basic Auth challenge from the URL’s origin.',
   inputSchema: {
     type: "object",
     properties: {

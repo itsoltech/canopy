@@ -67,7 +67,11 @@ export class AutomationStdio {
     this.scope = server.scope;
     // The SDK merges its default environment even with an explicit env. Mask omitted values.
     const isolatedEnv = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, ""]));
-    Object.assign(isolatedEnv, env);
+
+    // On Windows a blank SDK default can shadow a supplied key written with different casing.
+    for (const [key, value] of Object.entries(env))
+      isolatedEnv[process.platform === "win32" ? key.toUpperCase() : key] = value;
+
     // MCP session defaults belong to this descriptor, never to the worker's ambient environment.
     delete isolatedEnv["AGENT_BROWSER_SESSION"];
     delete isolatedEnv["AGENT_DEVICE_SESSION"];

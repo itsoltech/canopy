@@ -317,6 +317,11 @@ uzupełnić tylko trwały zapis pierwotnej tury.
 
 ## Sekrety projektu
 
+Status (2026-12-08, kod źródłowy). Komunikat odmowy dotyczy dostępu do pliku
+sekretu. Przy logowaniu w Agent Browser worker używa przydziału w pamięci
+po sprawdzeniu zgody i originu. Oba profile Codexa używają tych samych reguł
+dla tej operacji. [Loginy projektu](secrets.md#loginy-projektu)
+
 Codex może udostępnić sekret projektu w sesji CLIProxyAPI z włączoną szyną
 agentów, gdy projekt ma zapisane sekrety. Wątki spoza takich projektów
 zachowują oryginalną konfigurację transportu. Worker sprawdza stan projektu

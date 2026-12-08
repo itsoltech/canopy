@@ -12,6 +12,11 @@ w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
 Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
 MCP przed wątkami, które mają dostęp do pulpitu.
 
+Aktualizacja (2026-12-08). Worker na Windows wybiera natywny plik EXE
+z pakietu npm Agent Browser, gdy jest dostępny. Most MCP otwiera strumienie
+bezpośrednio do tego procesu. Przy składaniu środowiska procesu most
+uwzględnia niewrażliwość nazw zmiennych na wielkość liter w Windows.
+
 Aktualizacja (2026-12-02). Agent Desktop domyślnie pokazuje niebieski
 kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
 Kliknięcie oznacza pierścieniem. [Kursor agenta](#kursor-agenta)
@@ -650,6 +655,10 @@ Mobile nie ma automatycznego mini Preview ani zmiany
 wymiarów viewportu; szczegóły: [mobile.md](mobile.md#podgląd-automatyzacji-i-limity-kont).
 
 ## Dialogi i Basic Auth
+
+Status (2026-12-08, kod źródłowy). Basic Auth z loginem projektu zwraca status
+otwarcia strony. Podgląd i narzędzia Agent Browser nadal pozwalają odczytać stronę
+zgodnie z regułami maskowania opisanymi w [loginach projektu](secrets.md#loginy-projektu).
 
 Gdy strona otworzy dialog JavaScript, agent może użyć
 `agent_browser_dialog_status` do odczytania rodzaju, treści i domyślnej

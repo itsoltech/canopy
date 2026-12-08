@@ -1,10 +1,12 @@
 # Sekrety projektów i wątków
 
-Aktualizacja (2026-12-03, kod źródłowy). Gdy połączony worker podczas aktywnej
+Aktualizacja (2026-12-08, kod źródłowy). Gdy połączony worker podczas aktywnej
 tury odmawia dostępu do pliku sekretu projektu z powodu niegotowego filtra
 wyników, karta narzędzia w web, desktopie i mobile wyjaśnia przyczynę.
 Zapis odmowy zawiera wyłącznie stały komunikat, bez argumentów i prywatnego
-wyniku. [Ograniczenia Codexa](codex-adapter.md#sekrety-projektu)
+wyniku. Komunikat dotyczy dostępu do plików i wskazuje logowanie przez Agent Browser
+na stronach skonfigurowanych w loginie projektu.
+[Ograniczenia Codexa](codex-adapter.md#sekrety-projektu)
 
 Aktualizacja (2026-11-28): projekt może przechowywać **loginy** (konta testowe), którymi
 agent loguje się w Agent Browser bez poznania hasła. Login ma listę stron, nazwę
@@ -91,7 +93,8 @@ narzędziami Agent Browser:
 - `agent_browser_fill_one_time_code({login, field, submit?})`: wpisuje bieżący kod,
   a gdy do końca okresu zostały mniej niż 3 sekundy, najpierw czeka na następny;
 - `agent_browser_open_with_basic_auth({url, login})`: Basic Auth z loginu zamiast
-  ręcznego sekretu.
+  ręcznego sekretu. To wywołanie zwraca status otwarcia strony. Dane strony
+  są dostępne przez zwykłe narzędzia Agent Browser.
 
 Narzędzia nie przyjmują ani nie zwracają wartości. Bridge na workerze sam prosi gateway
 o przydział wewnętrznym wywołaniem `lease_project_login` (poza katalogiem narzędzi
@@ -242,6 +245,12 @@ Tryb zgody nie dotyczy tej akcji, bo wykonuje ją właściciel. Projekt połącz
 nie ma tego menu.
 
 ### Weryfikacja loginów
+
+- `tests/integration/codex-browser-login.live.test.ts`: Windows CI sprawdza
+  Basic Auth w lokalnym Agent Browser na danych testowych dla wątków Codex/native
+  i CLIProxyAPI. Obejmuje origin, zgodę właściciela, przydział w pamięci, brak
+  pliku i sprawdzenie wyniku MCP. Gateway i przeglądarka działają w teście lokalnie,
+  a klient MCP zastępuje model.
 
 - `tests/integration/project-logins.test.ts`: zapis tylko do odczytu i zachowanie hasła
   przy edycji, szyfrogram w `project_logins`, konflikt nazw (także zapis z pominięciem

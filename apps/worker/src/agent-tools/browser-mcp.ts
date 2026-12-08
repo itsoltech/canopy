@@ -41,6 +41,19 @@ type CallNext = Parameters<Managed["call"]>[2];
 
 type Result = CallToolResult | undefined;
 
+// The project login action reports navigation status. Page content comes from separate browser tools.
+function projectLoginNavigation(next: CallNext): CallNext {
+  return async (call, signal) => {
+    const result = await next(call, signal).catch(() => undefined);
+
+    signal.throwIfAborted();
+
+    return result && !result.isError
+      ? browserText("Opened the page.")
+      : browserText("Couldn’t open the page. Check the URL and try again.", true);
+  };
+}
+
 const openTool = "agent_browser_open";
 const closeTool = "agent_browser_close";
 const captureTools = new Set(["agent_browser_screenshot", "agent_browser_pdf"]);
@@ -277,14 +290,17 @@ export class BrowserMcp implements Managed {
         cdp,
         navigation,
         signal,
-        next,
+        request.login ? projectLoginNavigation(next) : next,
         new BrowserAuth(cdp, request.url.origin, resolved.secret),
       );
     } catch (error) {
       cdp.close();
       signal.throwIfAborted();
 
-      return browserText(error instanceof Error ? error.message : "Could not initialize Basic Auth.", true);
+      return browserText(
+        !request.login && error instanceof Error ? error.message : "Could not initialize Basic Auth.",
+        true,
+      );
     }
   }
 
