@@ -189,7 +189,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 
 | Strona / sekcja | Ustawienie | Zakres | Domyślnie | Skutek |
 | --- | --- | --- | --- | --- |
-| General / Modules | First tab; Threads; Bots | konto | Threads, następnie Bots | Pierwszy moduł otwiera się przy starcie. Wyłączenie modułu zatrzymuje jego pracę, ukrywa widoki i rozłącza boty z wątkami. Ponowne włączenie przywraca historię i obsługę wcześniej aktywnych automatyzacji. |
+| General / Modules | Threads; Bots | konto | oba włączone | Moduły zawsze występują w kolejności Threads, Bots; przy starcie otwiera się pierwszy włączony. Wyłączenie modułu zatrzymuje jego pracę, ukrywa widoki i rozłącza boty z wątkami. Ponowne włączenie przywraca historię i obsługę wcześniej aktywnych automatyzacji. |
 | Keybindings | Skróty komend, kompozytora, cytowania i modeli | urządzenie | przypisania rejestru | Wyszukiwanie, edycja, nagrywanie i dodatkowe przypisania z kontrolą konfliktów kontekstu |
 | Notifications | Thread notifications | urządzenie | Off | Alert systemowy, gdy wątek kończy turę, ma błąd, zatrzymuje go system albo czeka na zgodę/odpowiedź; tytuł wątku, projekt/komputer i krótki podgląd; tylko gdy otwarte jest okno Canopy (na macOS zamknięte okno nie wysyła alertów); z dźwiękiem oglądany wątek gra tylko dźwięk; web wymaga zgody Notification API i pokazuje odmowę lub zamknięty monit, desktop używa natywnego `Notification` przez IPC ([notifications.md](notifications.md)) |
 | Notifications | Bot notifications | urządzenie | Off | Alert systemowy o wiadomości bota do użytkownika, karcie zgody lub pytaniu; nazwa bota i krótki podgląd; te same zasady zgody, fokusu, dźwięku i duplikatów co dla wątków |

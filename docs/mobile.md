@@ -527,12 +527,12 @@ boty, pliki i załączniki, zgody oraz ustawienia. Z gatewayem paruje się przez
 Network access: klient przypina certyfikat TLS i dostaje odwoływalny token urządzenia.
 To osobny klient natywny, a nie mobilny widok web.
 
-W **Settings → General → Modules** wybór **First tab** określa kolejność zakładek
-i listę widoczną po uruchomieniu aplikacji. Włączenie drugiego modułu dodaje go
-za pierwszym. Przy jednym module aplikacja ukrywa przełącznik list i blokuje
+W **Settings → General → Modules** właściciel włącza lub wyłącza Threads i Bots.
+Zakładki zawsze mają kolejność Threads, Bots, a po uruchomieniu aplikacja pokazuje
+pierwszy włączony moduł. Przy jednym module aplikacja ukrywa przełącznik list i blokuje
 wyłączenie ostatniego modułu. Zmiany na innych urządzeniach docierają przez
-strumień ustawień właściciela. Telefon zachowuje ostatnią kolejność dla danego
-parowania, by użyć jej również offline. Wyłączenie modułu usuwa jego ekrany
+strumień ustawień właściciela. Telefon zachowuje ostatni zestaw modułów dla danego
+parowania, by użyć go również offline. Wyłączenie modułu usuwa jego ekrany
 ze stosu nawigacji i ukrywa jego ustawienia, alerty i odnośniki w drugim module.
 Bezpośredni link do wyłączonej rozmowy otwiera dostępny moduł. Gateway wstrzymuje
 automatyzacje wyłączonego modułu również wtedy, gdy aplikacja mobilna jest zamknięta.
