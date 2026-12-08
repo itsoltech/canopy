@@ -15,7 +15,7 @@ import {
 import { tempDirs } from "@canopy/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Layer, Schema } from "effect";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Journal } from "../../journal/index.ts";
 import { bindProjectSecretFilter, projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -378,7 +378,8 @@ for (const mode of ["classic", "code"] as const)
         expect(outputs(model.requests.at(-2)).includes("[REDACTED]")).toBe(true);
         expect(outputs(model.requests.at(-1))).toBe("[]");
         expect(model.requests.at(-1)).toContain("Continue from the safe session.");
-        expect(model.requests.at(-1)).toContain(JSON.stringify(nextCwd).slice(1, -1));
+        const expectedNextCwd = isWindows ? realpathSync.native(nextCwd) : nextCwd;
+        expect(model.requests.at(-1)).toContain(JSON.stringify(expectedNextCwd).slice(1, -1));
         expect(model.requests[1]).toContain("Before the first project secret grant.");
 
         if (mode === "classic") {

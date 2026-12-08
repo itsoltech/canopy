@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { bindProjectSecretFilter, projectSecretGuard } from "./project-secret-guard.ts";
 
 // Output already queued by the harness can arrive after turn_finished.
@@ -77,7 +78,18 @@ export class ProjectSecretTurns {
     if (file) {
       active.privateLocations.add(file);
 
-      if (process.platform === "win32" && file.includes("\\")) active.privateLocations.add(file.replaceAll("\\", "/"));
+      if (process.platform === "win32") {
+        if (file.includes("\\")) active.privateLocations.add(file.replaceAll("\\", "/"));
+
+        try {
+          const canonical = realpathSync.native(file);
+          active.privateLocations.add(canonical);
+
+          if (canonical.includes("\\")) active.privateLocations.add(canonical.replaceAll("\\", "/"));
+        } catch {
+          // Synthetic test paths may not exist on disk.
+        }
+      }
     }
 
     if (requestId) active.privateLocations.add(requestId);
