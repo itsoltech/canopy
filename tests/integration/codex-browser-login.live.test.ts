@@ -33,7 +33,12 @@ function fixtureSite(password: string) {
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      if (new URL(request.url).pathname !== "/private") return new Response(null, { status: 404 });
+      const path = new URL(request.url).pathname;
+
+      if (path === "/public")
+        return new Response("<title>Public fixture</title>", { headers: { "Content-Type": "text/html" } });
+
+      if (path !== "/private") return new Response(null, { status: 404 });
 
       if (request.headers.get("authorization") !== expectedHeader)
         return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Fixture"' } });
@@ -174,6 +179,23 @@ function deniedLoginReason(content: string): string {
   return "unexpected rejection";
 }
 
+function browserLaunchReason(result: object): string {
+  const text = JSON.stringify(result);
+
+  if (/Chrome not found/i.test(text)) return "Chrome unavailable";
+
+  if (/private desktop|CreateDesktop/i.test(text)) return "private desktop unavailable";
+
+  if (/daemon.{0,50}(not start|failed|not ready)|Failed to start.{0,30}daemon/i.test(text))
+    return "daemon failed to start";
+
+  if (/Failed to launch Chrome|Chrome.{0,30}exited/i.test(text)) return "Chrome launch failed";
+
+  if (/timed out|timeout/i.test(text)) return "launch timed out";
+
+  return "unclassified launch error";
+}
+
 async function browserPhase<A>(phase: string, operation: Promise<A>): Promise<A> {
   try {
     return await operation;
@@ -211,9 +233,14 @@ async function useLogin(
         timeout: 55_000,
       });
 
-    const launched = await browserPhase("starting a local browser", callBrowser("agent_browser_open"));
+    const publicPage = new URL("/public", fixture.url);
+    const launched = await browserPhase(
+      "starting a local browser",
+      callBrowser("agent_browser_open", { url: publicPage.href }),
+    );
 
-    if (launched.isError) throw new Error("The Browser MCP fixture could not open a local browser");
+    if (launched.isError)
+      throw new Error(`The Browser MCP fixture could not open a local browser: ${browserLaunchReason(launched)}`);
     const open = (url: URL) => callBrowser("agent_browser_open_with_basic_auth", { url: url.href, login });
     const before = fixture.authorizedVisits();
     const disallowed = new URL(fixture.url);

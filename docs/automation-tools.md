@@ -14,7 +14,8 @@ MCP przed wątkami, które mają dostęp do pulpitu.
 
 Aktualizacja (2026-12-08). Worker na Windows wybiera natywny plik EXE
 z pakietu npm Agent Browser, gdy jest dostępny. Most MCP otwiera strumienie
-bezpośrednio do tego procesu.
+bezpośrednio do tego procesu. Przy składaniu środowiska procesu most
+uwzględnia niewrażliwość nazw zmiennych na wielkość liter w Windows.
 
 Aktualizacja (2026-12-02). Agent Desktop domyślnie pokazuje niebieski
 kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
