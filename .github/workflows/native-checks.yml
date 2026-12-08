@@ -114,6 +114,11 @@ jobs:
         run: bun test ./apps/worker/src/agent-tools/desktop-pointer-macos.test.ts
       - name: Tailscale CLI detection on the native filesystem
         run: bun test ./tests/integration/tailscale-desktop-detection.test.ts
+      - name: Project secret leases, refusal, and Windows ACLs
+        if: matrix.target == 'windows-x64'
+        run: >-
+          bun test ./apps/worker/src/runtime/project-secret-leases.test.ts
+          -t "project secret refusal without output protection|Windows secret directories enforce restrictive NTFS ACLs"
       - name: Remote Desktop worker recovers from losing its saved route on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/desktop/test/remote-worker-route.integration.test.ts
@@ -179,11 +184,6 @@ jobs:
       - name: Codex project secret protection admission on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts
-      - name: Project secret leases, refusal, and Windows ACLs
-        if: matrix.target == 'windows-x64'
-        run: >-
-          bun test ./apps/worker/src/runtime/project-secret-leases.test.ts
-          -t "project secret refusal without output protection|Windows secret directories enforce restrictive NTFS ACLs"
       - name: Project logins in Agent Browser for both Codex profiles on Windows
         if: inputs.check-binaries && matrix.target == 'windows-x64'
         shell: pwsh

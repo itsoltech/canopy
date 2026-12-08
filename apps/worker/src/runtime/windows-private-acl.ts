@@ -40,7 +40,8 @@ function verifyExactPrivateSddl(dir: string, userSid: string): void {
     const raw = readFileSync(aclFile, "utf16le").replace(/^\uFEFF/, "");
     const lines = raw.split(/\r?\n/).filter((line) => line.length > 0);
     const sddl = lines[1] ?? "";
-    const daclMatch = /^D:([A-Z]*)(\(.*\))$/.exec(sddl);
+    const daclPart = sddl.split("S:")[0] ?? "";
+    const daclMatch = /^D:([A-Z]*)(\(.*\))$/.exec(daclPart);
 
     if (!daclMatch?.[1]?.includes("P")) throw new Error("unsafe thread secrets directory ACL (unprotected DACL)");
     const aces = [...daclMatch[2]!.matchAll(/\(([^()]+)\)/g)].map((match) => match[1]!);
@@ -54,14 +55,20 @@ function verifyExactPrivateSddl(dir: string, userSid: string): void {
       if (parts.length !== 6) throw new Error("unsafe thread secrets directory ACL (malformed ACE)");
       const [type, flags, rights, , , trustee] = parts;
 
-      if (type !== "A" || !flags || flags.includes("ID") || !rights || !trustee || !allowedTrustees.has(trustee))
-        throw new Error("unsafe thread secrets directory ACL");
+      if (type !== "A" || !flags || flags.includes("ID") || !rights || !trustee)
+        throw new Error(`unsafe thread secrets directory ACL (ace ${type ?? "?"}:${flags ?? "?"})`);
+
+      if (!allowedTrustees.has(trustee)) {
+        const kind = trustee.startsWith("S-1-") ? "foreign-sid" : trustee;
+
+        throw new Error(`unsafe thread secrets directory ACL (trustee ${kind})`);
+      }
 
       if (trustee === userSid || (userSid.endsWith("-500") && trustee === "LA") || userSid === "S-1-5-18")
         hasUserGrant = true;
     }
 
-    if (aces.length === 0 || !hasUserGrant) throw new Error("unsafe thread secrets directory ACL");
+    if (aces.length === 0 || !hasUserGrant) throw new Error("unsafe thread secrets directory ACL (missing owner ACE)");
   } finally {
     rmSync(aclFile, { force: true });
   }
