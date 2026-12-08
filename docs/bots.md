@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-08, kod źródłowy). Gdy prywatny raport od agenta proponuje aktualizację zgłoszenia rozpoczętego na Slacku, bot może przygotować odpowiedź w oryginalnym wątku. Właściciel zatwierdza tekst i miejsce wysyłki na karcie w Canopy. [Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym czacie bota oraz parkowane pytania przebiegów w tle czekają na odpowiedź bez limitu czasu. Odpowiedź uruchamia kontynuację, także po restarcie gatewaya. [Parkowane pytania i zgody](#parkowane-pytania-i-zgody)
 
 Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
@@ -460,6 +462,14 @@ rozmowy lub rutyny. Przy zgłoszeniu z komunikatora bot otrzymuje także adres �
 Może odpowiedzieć zgodnie z ustawieniem trasy lub jawnie wysłać wynik do innego
 dostępnego celu. Wiadomość z późniejszej tury bez własnego źródła
 delegowania trafia do prywatnego czatu bota.
+
+Jeśli Canopy potwierdzi, że bot założył ten wątek z aktywnej rozmowy na Slacku,
+bot może z takiego raportu przygotować tekstową odpowiedź przez
+`post_slack_message` w dokładnie tym samym wątku Slacka. Dotyczy to między
+innymi raportu po wznowieniu pracy albo po powiadomieniu z CI. Karta pokazuje
+konto, kanał, wątek i pełną treść. Właściciel zatwierdza konkretną odpowiedź
+także w trybie Full access, bo raport mógł zawierać dane z prywatnej tury.
+Gateway ponownie sprawdza trasę przed wysyłką. [Bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku)
 
 Opcjonalne `attachment_paths` wskazuje konkretne zwykłe pliki w przypiętym
 workspace’ie wątku. Gateway sprawdza aktualną turę, właściciela, bota, moduły,
@@ -2124,7 +2134,7 @@ o odczyty MCP. `ask_user` zawsze tworzy kartę pytania.
 **Full auto** (`full_auto`, „Only protected actions (full auto)”): zwykłe akcje i wywołania
 MCP działają bez karty. Chronione akcje **A**, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
 
-**Full access** (`full_access`, „Never (full access)”): wszystkie akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód — w tym akcje chronione **A**, bezpośrednia wysyłka w subskrybowanych komunikatorach i Slacku, częste wyzwalacze, archiwizacje, samodzielne zmiany ustawień i tworzenie botów. Nadal pytają wyłącznie karty pytań `ask_user` oraz wcześniej utworzone oczekujące karty. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
+**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają pytania `ask_user`, wcześniej utworzone oczekujące karty i odpowiedzi na Slacku przygotowane z prywatnego raportu. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
 
 Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty. Istniejąca karta (w tym zaparkowana z przebiegu w tle) zawsze rozstrzyga swoje wywołanie zgodnie z zapisaną decyzją.
 

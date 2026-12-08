@@ -16,13 +16,14 @@ import type { bots } from "@canopy/contracts";
 import { BOT_FILE_TOOLS } from "./file-tools.ts";
 import { areaTool, areaTools, skillToolAvailable } from "./tools/index.ts";
 import { textOnlyOwnerMessage } from "./tools/routines.ts";
-import { textOnlySubscriptionPost } from "./tools/subscription-post.ts";
+import { sourceSlackReplyTool, textOnlySubscriptionPost } from "./tools/subscription-post.ts";
 import { askUserTool } from "./ask-user.ts";
 import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
 import { schedulePageDescription, schedulePageFields } from "./tools/schedules.ts";
 import { SKIP_SLACK_REPLY } from "../messengers/provider.ts";
+import { slackCallbackTarget } from "./slack-callback-target.ts";
 
 export async function currentBotTools(
   options: BotRuntimeOptions,
@@ -48,6 +49,14 @@ export async function currentBotTools(
 
   const messagingAccess = memory.messagingTurn || memory.ownerAccess;
 
+  const callbackTarget =
+    threadConnection && !messagingAccess
+      ? await runDatabase(
+          options.runtime,
+          SqlClient.SqlClient.use((sql) => slackCallbackTarget(sql, options.userId, turn)),
+        )
+      : undefined;
+
   const platform = catalog.filter(
     (tool) =>
       (memory.ownerAccess || !ownerToolRequired(turn, tool)) &&
@@ -69,6 +78,7 @@ export async function currentBotTools(
 
       return config.files === false ? textOnlySubscriptionPost(tool) : tool;
     }),
+    ...(callbackTarget ? [sourceSlackReplyTool(callbackTarget)] : []),
     ...botMemoryTools(memory),
     ...(await options.connectors.botTools(turn.bot_id, memory.ownerAccess, config.files !== false)),
   ];
@@ -81,7 +91,7 @@ export async function currentBotTools(
 
 /** An allowlist of descriptors, never a model-supplied tool name, grants capability. */
 export function needsApproval(tool: ToolSpec, policy: string, args: JsonObject = {}): boolean {
-  if (tool.source === "platform" && tool.name === "ask_user") return true;
+  if (tool.source === "platform" && (tool.name === "ask_user" || tool.sourceSlackReply)) return true;
 
   if (policy === "full_access") return false;
 

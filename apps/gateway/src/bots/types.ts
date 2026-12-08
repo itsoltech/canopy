@@ -25,6 +25,8 @@ export interface ToolSpec {
   remoteName?: string;
   readOnly?: boolean;
   dangerous?: boolean;
+  /** One approved text reply to a private callback's original Slack thread. */
+  sourceSlackReply?: boolean;
 }
 
 export interface ToolCall {

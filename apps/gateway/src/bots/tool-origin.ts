@@ -106,6 +106,7 @@ export function authorizeToolOrigin(sql: SqlClient.SqlClient, turn: BotTurn, too
 export const sameTool = (saved: ToolSpec, current: ToolSpec) =>
   saved.source === current.source &&
   saved.name === current.name &&
+  Boolean(saved.sourceSlackReply) === Boolean(current.sourceSlackReply) &&
   saved.serverId === current.serverId &&
   saved.remoteName === current.remoteName;
 

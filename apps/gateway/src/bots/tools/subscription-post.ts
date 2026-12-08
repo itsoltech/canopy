@@ -33,6 +33,8 @@ import {
 } from "../../messengers/telegram-text.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
+import { messengerActivityContext } from "../../messengers/activity-label.ts";
+import { requireSlackCallbackTarget, type SlackCallbackTarget } from "../slack-callback-target.ts";
 import type { ToolResult, ToolSpec } from "../types.ts";
 import { define, object, str, type ToolContext } from "./shared.ts";
 
@@ -76,6 +78,9 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
   const spec = posts[provider];
   const label = messengerLabel(provider);
 
+  if (c.call.tool.sourceSlackReply && (attachmentIds.length || !threadId))
+    throw new Invalid("Send a text reply to the original Slack thread.");
+
   if (!isUuid(accountId) || !spec.channel(channelId))
     throw new Invalid(`Choose an account and channel from your ${label} subscriptions.`);
 
@@ -93,12 +98,23 @@ function postMessage(c: ToolContext, provider: MessengerProvider) {
   return { id: c.call.id, accountId, channelId, threadId, text, attachmentIds };
 }
 
+function scopedSlackTarget(c: ToolContext, message: ReturnType<typeof postMessage>) {
+  return runDatabase(
+    c.host.runtime,
+    SqlClient.SqlClient.use((sql) => requireSlackCallbackTarget(sql, c.host.userId, c.turn, message)),
+  );
+}
+
 async function sendPost(c: ToolContext, provider: MessengerProvider) {
   const message = postMessage(c, provider);
   const label = messengerLabel(provider);
   const { userId, runtime, messengerTransport } = c.host;
   const { accountId, channelId, attachmentIds } = message;
-  const revision = await c.host.messengers.run((s) => s.postRevision(userId, c.turn, accountId, channelId, provider));
+
+  const revision = c.call.tool.sourceSlackReply
+    ? (await scopedSlackTarget(c, message)).revision
+    : await c.host.messengers.run((s) => s.postRevision(userId, c.turn, accountId, channelId, provider));
+
   const credentials = await c.host.messengers.run((s) => s.credentials(userId, accountId, messengerTransport));
 
   const files = attachmentIds.length
@@ -171,7 +187,16 @@ function subscriptionPost(provider: MessengerProvider) {
   return {
     ...define(name, description, parameters, phrase, (c) => sendPost(c, provider), "approval"),
     async prepare(c: ToolContext) {
-      const { accountId, channelId, attachmentIds } = postMessage(c, provider);
+      const message = postMessage(c, provider);
+      const { accountId, channelId, attachmentIds } = message;
+
+      if (c.call.tool.sourceSlackReply) {
+        const target = await scopedSlackTarget(c, message);
+        const to = messengerActivityContext(target.account, target.channelId, target.threadId, target.direct);
+
+        return { prompt: `Needs approval · Replying in Slack\n${to}\n\n${message.text}` };
+      }
+
       await c.host.messengers.run((s) => s.postRevision(c.host.userId, c.turn, accountId, channelId, provider));
 
       if (!attachmentIds.length) return { requireApproval: true };
@@ -193,3 +218,24 @@ export function textOnlySubscriptionPost(tool: ToolSpec): ToolSpec {
 }
 
 export const subscriptionPosts = [subscriptionPost("slack"), subscriptionPost("telegram"), subscriptionPost("discord")];
+
+export function sourceSlackReplyTool(target: SlackCallbackTarget): ToolSpec {
+  const fixed = (value: string) => ({ ...str, enum: [value] });
+
+  return {
+    name: SLACK_SUBSCRIPTION_POST_TOOL,
+    source: "platform",
+    sourceSlackReply: true,
+    dangerous: true,
+    description: `When the delegated report calls for a Slack update, use this tool to propose a concise public reply in its original Slack thread (account_id "${target.accountId}", channel "${target.channelId}", reply_to "${target.threadId}"). Include only what the Slack conversation needs. Canopy will ask the owner to approve the exact text. Report delivery only after confirmation.`,
+    parameters: object(
+      {
+        account_id: fixed(target.accountId),
+        channel: fixed(target.channelId),
+        reply_to: fixed(target.threadId),
+        message: str,
+      },
+      ["account_id", "channel", "reply_to", "message"],
+    ),
+  };
+}
