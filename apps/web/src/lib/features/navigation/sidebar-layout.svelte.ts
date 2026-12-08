@@ -78,14 +78,14 @@ export class SidebarLayout {
 
   /** Live, while dragging: the column follows (a snap to collapsed and back eases). */
   resize(size: number, collapsed: boolean): void {
-    if (collapsed !== this.collapsed) this.#settle();
+    if (collapsed !== this.collapsed) this.settle();
     this.#width = size;
     this.#collapsed = collapsed;
   }
 
   /** A finished drag, key or reset of the handle. */
   change({ size, collapsed, reason }: ResizeChange): void {
-    if (reason === "reset" || collapsed !== this.collapsed) this.#settle();
+    if (reason === "reset" || collapsed !== this.collapsed) this.settle();
     this.#width = size;
     this.#collapsed = collapsed;
     this.#save(
@@ -107,7 +107,7 @@ export class SidebarLayout {
         ?.focus();
     }
 
-    this.#settle();
+    this.settle();
     this.#collapsed = collapsed;
     this.#save({ sidebarCollapsed: collapsed });
   }
@@ -125,15 +125,16 @@ export class SidebarLayout {
     this.#collapsed = undefined;
   }
 
+  /** The column eases to its new width: a toggle, reset or snap, or a view that gains or loses the sidebar. */
+  settle(): void {
+    this.settling = true;
+    clearTimeout(this.#settleTimer);
+    this.#settleTimer = setTimeout(() => (this.settling = false), duration("slow") + 50);
+  }
+
   #save(change: LayoutChange): void {
     this.#pending = { ...this.#pending, ...change };
     clearTimeout(this.#saveTimer);
     this.#saveTimer = setTimeout(() => this.flush(), SAVE_DELAY_MS);
-  }
-
-  #settle(): void {
-    this.settling = true;
-    clearTimeout(this.#settleTimer);
-    this.#settleTimer = setTimeout(() => (this.settling = false), duration("slow") + 50);
   }
 }

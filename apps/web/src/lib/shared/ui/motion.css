@@ -344,16 +344,18 @@
 }
 
 /* --- Panel reveal (07) for the app sidebar: the column (`t-sidebar`) eases its width, `--sidebar-extent`
- * (layout.css), to the panel's or to 0, opening on --duration-slow and closing faster on --duration-medium. The
+ * (layout.css), to the panel's or to 0, opening on --duration-slow and closing faster on --duration-medium, on
+ * --ease-layout: the column moves the whole page, so its travel spans the duration instead of landing at once. The
  * thread's chat columns ease their own copy of it on the same timing (both start in the same style change), so they
  * move in the same frame as the column: their place is CSS, not a measurement a frame behind. The panel inside
- * (`t-sidebar-panel`) keeps its own width, rides on the column's edge and fades, so its text never re-wraps. Only a
- * toggle, a reset or a snap animates (`data-sidebar-settling`); a drag and a window resize move it directly. The
- * chat column's docked-card space eases on its own timing (`data-chat-settling`, below). */
+ * (`t-sidebar-panel`) keeps its own width, rides on the column's edge and fades, so its text never re-wraps; the
+ * column clips it, so it slides under the rail. A toggle, a reset, a snap and a switch to or from a view without a
+ * sidebar animate (`data-sidebar-settling`); a drag and a window resize move it directly. The chat column's
+ * docked-card space eases on its own timing (`data-chat-settling`, below). */
 .t-sidebar,
 .chat-column {
   transition:
-    --sidebar-extent var(--sidebar-settle, 0s) var(--ease-smooth-out),
+    --sidebar-extent var(--sidebar-settle, 0s) var(--ease-layout),
     --chat-card-space var(--chat-settle, 0s) var(--ease-smooth-out);
 }
 .t-sidebar-shell[data-sidebar-settling] {
@@ -363,11 +365,25 @@
   --sidebar-settle: var(--duration-medium);
 }
 .t-sidebar-panel {
-  transition: opacity var(--duration-slow) var(--ease-smooth-out);
+  transition: opacity var(--duration-slow) var(--ease-layout);
 }
-.t-sidebar[data-collapsed] .t-sidebar-panel {
+/* Collapsed, or closing after a switch to a view without a sidebar (SidebarColumn's exit keeps it meanwhile, with
+ * its resize handle; a drag that snaps the column shut keeps the handle). */
+.t-sidebar-shell[data-sidebar-collapsed] .t-sidebar {
+  pointer-events: none;
+}
+:root:not([data-resizing]) .t-sidebar-shell[data-sidebar-collapsed] .t-sidebar-handle {
+  visibility: hidden;
+}
+.t-sidebar-shell[data-sidebar-collapsed] .t-sidebar-panel {
   opacity: 0;
   transition-duration: var(--duration-medium);
+}
+/* A view that brings the sidebar back mounts its column: it opens from 0 like a toggle (its width: layout.css). */
+@starting-style {
+  .t-sidebar-shell[data-sidebar-settling] .t-sidebar-panel {
+    opacity: 0;
+  }
 }
 /* Reduced motion: the column and the window-control clearance change at once (layout.css). */
 :where(html:not([data-motion="full"])) {

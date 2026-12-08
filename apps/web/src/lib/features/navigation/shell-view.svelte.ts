@@ -35,6 +35,18 @@ export class ShellView {
   constructor(source: ShellViewSource) {
     this.#source = source;
     $effect(() => this.#track());
+
+    // A view that gains or loses the sidebar eases the column like a toggle: it opens from 0 (motion.css
+    // `@starting-style`) or stays while it closes (SidebarColumn's exit). Before the DOM update, so the column's
+    // width changes with `data-sidebar-settling` already set: a style read in between would start it at 0s.
+    let hadSidebar: boolean | undefined;
+
+    $effect.pre(() => {
+      const hasSidebar = this.hasSidebar;
+
+      if (hadSidebar !== undefined && hasSidebar !== hadSidebar) untrack(() => source.sidebar.settle());
+      hadSidebar = hasSidebar;
+    });
   }
 
   /** The view of the current route, if it has one. */
