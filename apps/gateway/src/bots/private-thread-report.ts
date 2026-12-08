@@ -1,6 +1,7 @@
 import type { SqlClient, Statement } from "effect/sql";
 import { Effect } from "effect";
 import { privateBotRun } from "../messengers/private-bot-run.ts";
+import { approvedAnswerSteer, botCallForSteer } from "../store/approved-answer-steer.ts";
 
 /** Only an owner-authorized private call can receive a turn without filtering its input origins. */
 export function privateWatchSource(sql: SqlClient.SqlClient) {
@@ -17,8 +18,8 @@ export function privateThreadInputs(
   return sql`NOT EXISTS (
     SELECT 1 FROM (
       SELECT u.bot_call_id, u.linked_call_id FROM turns u WHERE u.id=${turn} AND u.thread_id=${thread}
-      UNION ALL SELECT s.bot_call_id, s.linked_call_id FROM turn_steers s
-        WHERE s.thread_id=${thread} AND s.turn_id=${turn} AND s.status IN ('pending','accepted','delivered')
+      UNION ALL SELECT ${botCallForSteer(sql)}, steer.linked_call_id FROM turn_steers steer ${approvedAnswerSteer(sql)}
+        WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
     ) inputs LEFT JOIN bot_tool_calls call ON call.id=inputs.bot_call_id
     LEFT JOIN bot_turns source ON source.id=call.turn_id
     WHERE inputs.linked_call_id IS NOT NULL OR (inputs.bot_call_id IS NOT NULL AND (
@@ -26,7 +27,13 @@ export function privateThreadInputs(
       OR source.slack_context_epoch IS NOT NULL OR source.reply_to_bot_id IS NOT NULL
       OR source.remote_recipient_ref IS NOT NULL OR source.exchange_id IS NOT NULL
       OR source.handoff_configuration IS NOT NULL OR source.reaction_input
-      OR call.tool->>'returnAuthority'='owner' OR call.result->>'completion'='unavailable')))`;
+      OR call.tool->>'returnAuthority'='owner' OR call.result->>'completion'='unavailable')))
+    AND NOT EXISTS (
+      SELECT 1 FROM interaction_requests answer
+      WHERE answer.thread_id=${thread} AND answer.turn_id=${turn}
+        AND (answer.status='answered' OR coalesce(answer.response->>'message','')<>'')
+        AND ((answer.answered_by_bot_id IS NOT NULL AND answer.answered_by_bot_id<>${bot})
+          OR coalesce(answer.response->>'answeredByBotId','')<>''))`;
 }
 
 export function ownerThreadReportInputs(sql: SqlClient.SqlClient, owner: string, thread: string, turn: string) {

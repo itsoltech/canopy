@@ -487,8 +487,9 @@ projektu. Gdy właściciel w prywatnym czacie poleci botowi uzupełnić przez
 z jej zakończenia. Prywatny raport zawiera tekst wiadomości właściciela z tej
 tury, w tym dostarczone sterowanie, i odpowiedź agenta. Raport nie zależy od
 tego, czy do tej samej tury dołączyli subagenci właściciela. Gateway sprawdza,
-czy zlecenie powstało w prywatnym czacie i należy do tego samego właściciela,
-oraz zachowuje reguły powrotu dla osobno trasowanych wejść botów i komputerów.
+czy zlecenie powstało w prywatnym czacie i należy do tego samego właściciela.
+Reguły powrotu obejmują także odpowiedzi innego bota przekazane przez kartę
+interakcji oraz wejścia z połączonych komputerów.
 Pytania oraz pozostałe trasy nadal sprawdzają pochodzenie wejść. Wiadomość
 i raport od bezpośredniego subagenta dziedziczą pochodzenie obserwowanej tury,
 jeżeli ta uruchomiła subagenta w tym samym zakresie odbiorców, a wszystkie jego

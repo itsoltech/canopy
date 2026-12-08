@@ -290,8 +290,14 @@ describe.skipIf(!dockerAvailable)("no-project threads", () => {
     const next = await createThread("After root change", { workspaceId: placement.id });
     expect(next.cwd).toBe(`/worker-data/scratch/${gw.userId}/${next.id}`);
     expect((await gw.api.getThread({ threadId: parent.id })).thread?.cwd).toBe(parent.cwd);
-    const turns = await gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(parent.id)));
-    const fork = (await gw.api.createThread({ forkThreadId: parent.id, forkAtTurnId: turns[0]!.id })).thread!;
+
+    const [finished] = await eventually(
+      () => gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(parent.id))),
+      (turns) => turns[0]?.status === "completed",
+    );
+
+    if (finished?.status !== "completed") throw new Error("The parent turn did not finish");
+    const fork = (await gw.api.createThread({ forkThreadId: parent.id, forkAtTurnId: finished.id })).thread!;
     expect(fork.cwd).toBe(parent.cwd);
     await gw.runtime.runPromise(
       GatewayStore.use((s) =>

@@ -8,7 +8,7 @@ import type { SqlClient, SqlError } from "effect/sql";
 import { cronProblem, nextCronRun, nextStoredCronRun } from "../store/cron.ts";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
-import { stoppedRoutineActivity } from "./routine-activity.ts";
+import { stopRoutine } from "./routine-activity.ts";
 import { nextHop } from "./policy.ts";
 import type { BotRow, BotTurn } from "./types.ts";
 
@@ -191,27 +191,6 @@ function deliverRoutines(sql: SqlClient.SqlClient, hooks: Hooks, user: string, n
     }
   });
 }
-
-/** Interrupts a routine's or trigger's queued and running turns and discards their open cards. */
-export const stopRoutine = (sql: SqlClient.SqlClient, id: string) =>
-  Effect.gen(function* () {
-    const stopped = yield* sql<{
-      id: string;
-    }>`UPDATE bot_turns SET status = 'interrupted', lease_token = NULL, lease_until = NULL, finished_at = ${databaseNow(sql)}
-    WHERE routine_id = ${id} AND status IN ('queued','running','waiting') RETURNING id`;
-
-    yield* stoppedRoutineActivity(
-      sql,
-      stopped.map((turn) => turn.id),
-    );
-
-    if (stopped.length) yield* sql`UPDATE bot_routines SET last_outcome = 'Stopped' WHERE id = ${id}`;
-    yield* sql`UPDATE bot_approvals SET status = 'discarded', answered_at = ${databaseNow(sql)} WHERE status = 'pending'
-    AND turn_id IN (SELECT id FROM bot_turns WHERE routine_id = ${id} AND status = 'interrupted')`;
-    // Parked cards of earlier runs would start continuations of a routine that no longer runs.
-    yield* sql`UPDATE bot_approvals SET status = 'discarded', answered_at = ${databaseNow(sql)} WHERE parked AND status = 'pending'
-    AND turn_id IN (SELECT id FROM bot_turns WHERE routine_id = ${id})`;
-  });
 
 /** Mutation callers preserve bot -> routine -> turn lock order. */
 export function routineStore(sql: SqlClient.SqlClient, hooks: Hooks) {

@@ -1,7 +1,7 @@
 import { watchReturnGrant } from "../messengers/watch-return-grant.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
-import { isSqlite } from "./storage.ts";
+import { approvedAnswerSteer, botCallForSteer } from "../store/approved-answer-steer.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** An interaction can add text to the model without producing a steer or a client message ID. */
@@ -127,14 +127,8 @@ export function canReportBotTurn(
 ) {
   // An approved bot answer can enter the asking turn through ask_user's agent-bus steer.
   // Only that exact delivery can use the answering call's origin.
-  const answerCall = sql`q.response->>'botCallId'`;
-  const answerCallId = isSqlite(sql) ? answerCall : sql`(${answerCall})::uuid`;
-  const steerCall = includeApprovedAnswers ? sql`coalesce(steer.bot_call_id,${answerCallId})` : sql`steer.bot_call_id`;
-
-  const answer = includeApprovedAnswers
-    ? sql`LEFT JOIN interaction_requests q
-          ON q.question_call_id=steer.agent_call_id AND q.answer_steer_id=steer.id AND q.turn_id=steer.turn_id`
-    : sql``;
+  const steerCall = includeApprovedAnswers ? botCallForSteer(sql) : sql`steer.bot_call_id`;
+  const answer = includeApprovedAnswers ? approvedAnswerSteer(sql) : sql``;
 
   return sql`NOT EXISTS (
     WITH inputs AS MATERIALIZED (SELECT (c.result->>'completion'='unavailable' OR NOT ${watchReturnGrant(sql, sql`c`, sql`t.bot_id`)}) AS send_only, i.linked_call_id,

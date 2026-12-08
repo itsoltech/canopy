@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { bots } from "@canopy/contracts";
-import { stopRoutine } from "./routines.ts";
+import { stopRoutine } from "./routine-activity.ts";
 import { databaseNow } from "./storage.ts";
 import { localProjectVisible } from "./trigger-scopes.ts";
 import type { botQueue } from "./store-queue.ts";

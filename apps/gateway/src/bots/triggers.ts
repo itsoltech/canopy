@@ -16,7 +16,7 @@ import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { nextHop } from "./policy.ts";
-import { stopRoutine } from "./routines.ts";
+import { stopRoutine } from "./routine-activity.ts";
 import { checkTriggerScope, writeTriggerScopes } from "./trigger-scopes.ts";
 import type { BotRow, BotTurn } from "./types.ts";
 import { readBotProjectIds } from "./project-scope.ts";
