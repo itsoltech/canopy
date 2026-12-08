@@ -1,4 +1,4 @@
-import { uuidSet } from "./storage.ts";
+import { databaseNow, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { botActivityEvent } from "../messengers/bot-activity.ts";
@@ -39,3 +39,24 @@ export function stoppedRoutineActivity(sql: SqlClient.SqlClient, turnIds: string
     for (const turn of turns) yield* routineActivity(sql, turn, "interrupted");
   });
 }
+
+/** Interrupts a routine's or trigger's queued and running turns and discards their open cards. */
+export const stopRoutine = (sql: SqlClient.SqlClient, id: string) =>
+  Effect.gen(function* () {
+    const stopped = yield* sql<{
+      id: string;
+    }>`UPDATE bot_turns SET status = 'interrupted', lease_token = NULL, lease_until = NULL, finished_at = ${databaseNow(sql)}
+    WHERE routine_id = ${id} AND status IN ('queued','running','waiting') RETURNING id`;
+
+    yield* stoppedRoutineActivity(
+      sql,
+      stopped.map((turn) => turn.id),
+    );
+
+    if (stopped.length) yield* sql`UPDATE bot_routines SET last_outcome = 'Stopped' WHERE id = ${id}`;
+    yield* sql`UPDATE bot_approvals SET status = 'discarded', answered_at = ${databaseNow(sql)} WHERE status = 'pending'
+    AND turn_id IN (SELECT id FROM bot_turns WHERE routine_id = ${id} AND status = 'interrupted')`;
+    // Parked cards of earlier runs would start continuations of a routine that no longer runs.
+    yield* sql`UPDATE bot_approvals SET status = 'discarded', answered_at = ${databaseNow(sql)} WHERE parked AND status = 'pending'
+    AND turn_id IN (SELECT id FROM bot_turns WHERE routine_id = ${id})`;
+  });

@@ -16,10 +16,11 @@ import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { nextHop } from "./policy.ts";
-import { stopRoutine } from "./routines.ts";
+import { stopRoutine } from "./routine-activity.ts";
 import { checkTriggerScope, writeTriggerScopes } from "./trigger-scopes.ts";
 import type { BotRow, BotTurn } from "./types.ts";
 import { readBotProjectIds } from "./project-scope.ts";
+import { removeTrigger } from "./trigger-removal.ts";
 
 export const TRIGGER_LIMIT = 20;
 
@@ -127,6 +128,30 @@ const triggerFields = (
     WHERE x.trigger_id = r.id AND (x.status = 'open' OR x.closed_at > ${secondsFromNow(sql, -7 * 86400)})) AS matched_week,
   (SELECT CAST(count(*) AS INTEGER) FROM bot_turns t WHERE t.routine_id = r.id AND t.created_at > ${secondsFromNow(sql, -7 * 86400)}) AS runs_week`;
 
+function authorizeTriggerFilterChange(
+  sql: SqlClient.SqlClient,
+  id: string,
+  old: TriggerRow,
+  next: { event: string; filter: TriggerFilter },
+) {
+  if (
+    next.event === old.event &&
+    JSON.stringify(currentFilter(next.filter)) === JSON.stringify(currentFilter(old.filter))
+  )
+    return Effect.void;
+
+  return sql`SELECT 1 FROM bot_tool_calls WHERE id=${id} AND tool->>'source'='platform'
+    AND tool->>'name'='subscribe_thread'`.pipe(
+    Effect.flatMap((rows) =>
+      rows.length
+        ? Effect.fail(
+            new Invalid("A thread subscription follows one thread. Start a new subscription to follow another thread."),
+          )
+        : Effect.void,
+    ),
+  );
+}
+
 /** Bot-owned event triggers: `bot_routines` rows of kind 'trigger'. Lock order: bot -> trigger -> turn. */
 export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
   const rows = (botId: string) =>
@@ -180,6 +205,8 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
                 }),
                 catch: (e) => (e instanceof Invalid ? e : new Invalid("invalid trigger")),
               });
+
+        yield* authorizeTriggerFilterChange(sql, id, old, c);
 
         // Only an explicit request resumes a trigger, also after an automatic pause; other edits keep it paused.
         const resumed = patch.enabled === true && (!old.enabled || old.auto_paused);
@@ -254,11 +281,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
         Effect.gen(function* () {
           yield* hooks.owned(user, botId, true);
           yield* get(botId, id);
-          yield* sql`UPDATE bot_routines SET deleted_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}, enabled = false,
-            revision = revision + 1 WHERE id = ${id}`;
-          yield* sql`DELETE FROM bot_trigger_scopes WHERE trigger_id = ${id}`;
-          yield* dropBatches(id, "Trigger deleted");
-          yield* stopRoutine(sql, id);
+          yield* removeTrigger(sql, id, "Trigger deleted");
           yield* hooks.changed(botId);
 
           return { deleted: true };

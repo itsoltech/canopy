@@ -144,15 +144,21 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         : { kind: "approval", approval: approvalView(a) },
     );
 
-  if (snapshot.streamingText)
+  // Clients select the latest window before layoutChat runs. Cards arrive separately from messages.
+  entries.sort(compareEntryTime);
+
+  if (snapshot.streamingText) {
+    const last = entries.at(-1);
+
+    // Keep the live reply after the latest saved entry, including approvals and questions.
     entries.push({
       kind: "message",
       message: { id: `stream:${botId}`, at: undefined, senderId: botId, text: snapshot.streamingText },
-      positionAt: position,
+      positionAt: last && entryAt(last),
     });
+  }
 
-  // Clients select the latest window before layoutChat runs. Cards arrive separately from messages.
-  return entries.sort(compareEntryTime);
+  return entries;
 }
 
 function questionView(a: bots.BotApproval): QuestionView {

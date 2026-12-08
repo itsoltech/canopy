@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Provider } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
@@ -88,13 +88,19 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
     expect(watches).toEqual([{ delivered: 1 }]);
   }
 
-  async function expectNoCallbacks(botId: string) {
+  async function expectNoQuestions(botId: string) {
     expect(
-      await query(
-        "SELECT id FROM bot_turns WHERE bot_id=$1 AND (client_request_id LIKE 'thread:%' OR client_request_id LIKE 'thread-question:%')",
-        [botId],
-      ),
+      await query("SELECT id FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE 'thread-question:%'", [botId]),
     ).toEqual([]);
+  }
+
+  async function expectBotCallback(botId: string, callback: string) {
+    const chat = await eventually(
+      () => read(botId),
+      (chat) => chat.messages.some((message) => message.senderId === botId && message.text === callback),
+    );
+
+    expect(chat.messages.filter((message) => message.senderId === botId && message.text === callback)).toHaveLength(1);
   }
 
   test.each([
@@ -112,7 +118,7 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
       notify: true,
     },
   ])(
-    "checks completion provenance after input from $source",
+    "delivers one private completion after input from $source",
     async ({ source, outsideInput, sendsMessage, notify }) => {
       const bot = await add("Report coordinator", { approvalPolicy: "full_auto" });
       const worker = suite.currentWorker;
@@ -196,18 +202,7 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
         worker.finish(threadId, turnId, result);
         await expectWatchDelivered(turnId);
 
-        if (outsideInput) {
-          await expectNoCallbacks(bot.id);
-        } else {
-          const chat = await eventually(
-            () => read(bot.id),
-            (chat) => chat.messages.some((message) => message.senderId === bot.id && message.text === callback),
-          );
-
-          expect(
-            chat.messages.filter((message) => message.senderId === bot.id && message.text === callback),
-          ).toHaveLength(1);
-        }
+        await expectBotCallback(bot.id, callback);
       } finally {
         worker.holdTurns = false;
         await bots.remove(bot.id);
@@ -215,6 +210,96 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
     },
     20_000,
   );
+
+  test("delivers a single private report after sibling steers and an owner steer", async () => {
+    const bot = await add("Invoice coordinator", { approvalPolicy: "full_auto" });
+    const worker = suite.currentWorker;
+    const { bots } = suite.current;
+    const request = "Compare the two invoice checks and report back.";
+    const title = "Invoice comparison";
+    const result = "The two invoice checks agree.";
+    const callback = "The invoice comparison is complete.";
+
+    suite.model = async (input) => {
+      const prompt = lastInput(input);
+
+      if (prompt.includes(result)) return reply(callback);
+
+      if (input.messages.some((message) => message.role === "tool")) return reply("I started the check.");
+
+      if (prompt !== request) return reply("Acknowledged.");
+
+      return tool("start_thread", {
+        title,
+        project_id: suite.projectId,
+        workspace_id: suite.workspaceId,
+        provider: "codex",
+        provider_instance: "bots-test",
+        prompt: request,
+      });
+    };
+
+    worker.holdTurns = true;
+
+    try {
+      const parent = await startWatchedThread(bot.id, title, request);
+
+      async function spawn(title: string, notify: boolean) {
+        const started = await worker.callTool({
+          ...parent,
+          tool: "spawn_thread",
+          args: { title, prompt: `Check ${title}.`, notify },
+        });
+
+        expect(started.isError, started.content).toBe(false);
+        const child: { thread_id: string; turn_id: string } = JSON.parse(started.resultJson);
+        expect(await running(child.thread_id)).toBe(child.turn_id);
+
+        return { threadId: child.thread_id, turnId: child.turn_id };
+      }
+
+      async function steer(source: typeof parent, target: typeof parent, text: string) {
+        const sent = await worker.callTool({
+          ...source,
+          tool: "send_message",
+          args: { thread_id: target.threadId, delivery: "steer", notify: false, prompt: text },
+        });
+
+        expect(sent.isError, sent.content).toBe(false);
+        await waitForSteers(target.turnId, 1);
+      }
+
+      const reporter = await spawn("Line totals", true);
+      const sibling = await spawn("Tax totals", false);
+
+      await steer(sibling, reporter, "The tax matches.");
+      await steer(reporter, sibling, "The line totals match.");
+      worker.finish(sibling.threadId, sibling.turnId);
+      worker.finish(reporter.threadId, reporter.turnId, "The sibling checks are consistent.");
+      await waitForSteers(parent.turnId, 1);
+      const ownerSteer = "Include the owner's invoice adjustment.";
+      await suite.gw.api.sendMessage({
+        threadId: parent.threadId,
+        text: ownerSteer,
+        delivery: ui.MessageDelivery.STEER,
+      });
+      await waitForSteers(parent.turnId, 2);
+      worker.finish(parent.threadId, parent.turnId, result);
+      await expectWatchDelivered(parent.turnId);
+
+      const reports = await query<{ input: string }>(
+        "SELECT input FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE 'thread:%'",
+        [bot.id],
+      );
+
+      expect(reports).toEqual([{ input: expect.stringContaining(result) }]);
+      expect(reports[0]?.input).toContain(ownerSteer);
+      await expectBotCallback(bot.id, callback);
+    } finally {
+      worker.holdTurns = false;
+      await bots.remove(bot.id);
+    }
+  }, 20_000);
 
   test.each(["steer", "queue"] as const)(
     "delivers questions and completion after the watched turn sends a %s follow-up to its child",
@@ -383,7 +468,7 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
   );
 
   test.each(["prior_interaction", "foreign_turn", "earlier_parent_turn"] as const)(
-    "blocks questions and completion when child prefix includes %s",
+    "keeps questions private and reports completion when child history includes %s",
     async (contamination) => {
       const bot = await add("Isolation coordinator", { approvalPolicy: "full_auto" });
       const worker = suite.currentWorker;
@@ -548,11 +633,14 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
         expect(asked.isError).toBe(false);
         // Run an explicit delivery pass while the question is pending and before the turn ends.
         await bots.run((s) => s.deliver(suite.gw.userId));
-        await expectNoCallbacks(bot.id);
+        await expectNoQuestions(bot.id);
 
         worker.finish(threadId, turnId, "Completed with contaminated subagent.");
         await expectWatchDelivered(turnId);
-        await expectNoCallbacks(bot.id);
+        await expectNoQuestions(bot.id);
+        expect(
+          await query("SELECT input FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE 'thread:%'", [bot.id]),
+        ).toEqual([{ input: expect.stringContaining("Completed with contaminated subagent.") }]);
       } finally {
         worker.holdTurns = false;
         await bots.remove(bot.id);

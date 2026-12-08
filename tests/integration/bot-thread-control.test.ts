@@ -372,6 +372,9 @@ describe.each(botTestDatabases)("bot project thread control across audiences on 
 
       const { turn: channel, lease } = await externalInput(bot.id, false);
 
+      const subscription = await invoke(channel, "subscribe_thread", { thread_id: thread.id });
+      expect(subscription.result).toHaveProperty("error", "Use the private chat to change a thread subscription.");
+
       const reminder = await invoke(channel, "schedule_wakeup", {
         prompt: "Follow up on the incident.",
         run_at: new Date(Date.now() + 60_000).toISOString(),

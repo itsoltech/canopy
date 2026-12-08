@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 import { StoreHooks, type ConfigJournal } from "../store/hooks.ts";
 import type { bots } from "@canopy/contracts";
 import type { AgentBusArgs, AttachmentLimits } from "@canopy/domain";
-import type { ThreadFileTransfer } from "./types.ts";
+import type { BotTurn, StoredCall, ThreadFileTransfer } from "./types.ts";
 import { setUserBotMessageReaction } from "./store-reactions.ts";
 import { botMemoryAccess } from "./memory.ts";
 import { botAccess } from "./store-access.ts";
@@ -36,6 +36,7 @@ import { recheckTrigger, triggerDispatchable, workerBotLink } from "./trigger-cu
 import { triggerStore } from "./triggers.ts";
 import { matchTriggerEvents } from "./trigger-matcher.ts";
 import { flushTriggerBatches } from "./trigger-flush.ts";
+import { changeThreadSubscription } from "./thread-subscriptions.ts";
 
 export {
   botConfiguration,
@@ -48,10 +49,12 @@ export {
 
 function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal) {
   const access = botAccess(sql, key);
-  const config = botConfig(sql, access);
   const { routines, ...methods } = botQueue(sql, access);
+  const config = botConfig(sql, access, methods.enqueue);
   const queue = { ...queryMethods("bots.queue", methods), routines: queryMethods("bots.queue", routines) };
   const core = { ...access, ...config, ...queue };
+  const triggers = queryMethods("bots.queue", triggerStore(sql, core));
+  const turns = botTurns(sql, core);
 
   return {
     setUserMessageReaction: (owner: string, request: bots.SetBotMessageReactionRequest) =>
@@ -109,7 +112,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     ...botExchange(sql, core),
     ...botDrafts(sql, core),
     ...botMcp(sql, core),
-    ...botTurns(sql, core),
+    ...turns,
     ...botApprovals(sql, core),
     ...botParked(sql, core),
     refreshBotHistory: (turn: import("./types.ts").BotTurn) => refreshBotHistory(sql, access, turn),
@@ -119,7 +122,9 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     workerBotLink: (workerId: string) => workerBotLink(sql, workerId),
     refuseBotCommand: (id: string, workerId: string, epoch: bigint) => refuseBotCommand(sql, id, workerId, epoch),
     settleRemovedWorker: (turnId: string, workerId: string) => settleRemovedWorker(sql, turnId, workerId),
-    ...queryMethods("bots.queue", triggerStore(sql, core)),
+    ...triggers,
+    changeThreadSubscription: (owner: string, turn: BotTurn, call: StoredCall, threadId: string, subscribe: boolean) =>
+      turns.action(turn, call, changeThreadSubscription(sql, triggers, owner, turn, call, threadId, subscribe), owner),
     // Scheduled background work: due routines, then parked cards whose decision window closed.
     deliverRoutines: (user: string, now: Date) =>
       queue.routines

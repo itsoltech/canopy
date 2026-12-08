@@ -4,6 +4,7 @@ import type { JsonObject } from "@canopy/domain";
 import { answerInteraction, interactionView } from "./answer-interaction.ts";
 import { readThreadPage, threadPageFields, wantsThreadPage } from "./read-thread-page.ts";
 import { archiveThreadTool } from "./thread-archive.ts";
+import { threadSubscriptionTools } from "./subscribe-thread.ts";
 import {
   define,
   bool,
@@ -25,6 +26,7 @@ async function snapshot(c: ToolContext) {
 const threadPhrase = (verb: string) => (a: JsonObject) => `${verb} ${label(a["thread_name"], "a thread")}`;
 
 export const threadTools = [
+  ...threadSubscriptionTools,
   define(
     "list_threads",
     "Threads: list or search threads visible to this turn across accessible projects, or in one project. A thread outside this turn's audience can be absent even if the project allows sending it text. Optional statuses filter (idle, running, waiting, creating, failed, archived). include_archived includes archived threads; query is a case-insensitive title fragment.",
