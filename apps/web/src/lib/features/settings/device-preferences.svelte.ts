@@ -70,7 +70,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   contrast: "standard",
   effortDisplay: "name",
   contextDisplay: "off",
-  providerLimitsLayout: "grouped",
+  providerLimitsLayout: "separate",
   renderMath: "on",
   seasonalAccents: "on",
   interfaceFont: "canopy",

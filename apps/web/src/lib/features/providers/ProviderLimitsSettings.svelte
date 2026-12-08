@@ -15,7 +15,7 @@
   import AccountConfigNotices from "#lib/features/computers/AccountConfigNotices.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { sharedProxies } from "#lib/features/proxies/proxies.ts";
-  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import { deviceDefaults, devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { clock } from "#lib/shared/clock.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -34,8 +34,8 @@
   const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
   const layouts = [
-    { value: "grouped", label: "Grouped bars" },
     { value: "separate", label: "Provider rings" },
+    { value: "grouped", label: "Grouped bars" },
   ];
 
   const accounts = $derived(sidebarUsageAccounts(overview.workers, clock.now));
@@ -43,6 +43,7 @@
   const filtered = $derived(applyProviderLimits(rawRows, settings.providerLimits, clock.now));
   const catalog = $derived(providerLimitCatalog(rawRows, settings.providerLimits, clock.now));
   const customized = $derived(hasCustomProviderLimits(settings.providerLimits));
+  const customLayout = $derived(devicePreferences.values.providerLimitsLayout !== deviceDefaults.providerLimitsLayout);
   const separate = $derived(devicePreferences.values.providerLimitsLayout === "separate");
 
   function indicatorSummary(group: ProviderLimitGroup): string {
@@ -86,7 +87,7 @@
 
 <SettingsGroup title="Navigation rail indicator">
   {#snippet actions()}
-    <Button size="sm" icon="arrow-path" disabled={!customized && !separate} onclick={() => void restoreDefaults()}
+    <Button size="sm" icon="arrow-path" disabled={!customized && !customLayout} onclick={() => void restoreDefaults()}
       >Restore defaults</Button
     >
   {/snippet}
