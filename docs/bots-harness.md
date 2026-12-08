@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-08, kod źródłowy). Prywatne pytanie bota może czekać na odpowiedź po zakończeniu wywołania narzędzia. Gateway zapisuje kartę i uruchamia kolejną turę po decyzji właściciela. [Parkowane pytania i zgody](bots.md#parkowane-pytania-i-zgody)
+
 Status (2026-12-05, kod źródłowy). Wykonanie pokoju ma osobną sesję dla jego epoki, członkostwa bota i instancji dostawcy. Granica historii opinii pochodzi z chwili wysłania pytania. [Kontekst pokoju](pokoje-botow.md#kontekst-i-udostępnianie)
 
 Status (2026-12-05, kod źródłowy). Worker zapisuje przyczynę wznowienia lub odbudowy sesji Claude, Codexa i Groka. Gateway oddziela tekst roboczy od odpowiedzi końcowej. [Wznowienie sesji](#wznowienie-sesji)
@@ -641,6 +643,10 @@ wiersza błędu wątków. `TurnFinished.error_class` zachowuje klasę przed usun
 prozy providera. Kody końca Claude i `codexErrorCode` pozostają w journalu
 i gatewayu; UI dostaje klasę i bezpieczny komunikat, bez endpointów i stderr.
 Oczekiwanie na zgodę lub offline nie ma limitu czasu generacji.
+Pytanie zaparkowane w prywatnym czacie lub przebiegu w tle jest zapisane w gatewayu.
+Wywołanie narzędzia zwraca od razu `status: parked`, a odpowiedź właściciela
+uruchamia osobną turę. [Parkowane pytania i zgody](bots.md#parkowane-pytania-i-zgody)
+
 To nie wyłącza limitów klienta MCP dostawcy. Bot Claude używa HTTP MCP bez jawnego
 `timeout`; przypięty SDK opisuje domyślny limit jako praktycznie nieograniczony,
 z możliwością nadpisania przez `MCP_TOOL_TIMEOUT`. To osobna konfiguracja od
@@ -648,9 +654,10 @@ z możliwością nadpisania przez `MCP_TOOL_TIMEOUT`. To osobna konfiguracja od
 Canopy nie zmienia tych wartości dla botów.
 HTTP MCP obsługuje `notifications/cancelled` i przerwanie żądania. Worker przekazuje
 `AgentToolCall.cancelled` i zachowuje je do potwierdzenia, także przez reconnect.
-Gateway zapisuje tombstone wywołania i wygasza jego oczekującą kartę; późniejszy
-efekt nie rusza. Koniec tury w journalu wygasza pozostałe karty przed dalszym
-wykonaniem, również gdy nie dotarła osobna informacja o anulowaniu narzędzia.
+Gateway zapisuje tombstone wywołania i wygasza jego oczekującą kartę, jeśli decyzja
+miała wrócić do tego wywołania. Koniec tury w journalu wygasza pozostałe karty
+oczekujące w tej turze, również gdy nie dotarła osobna informacja o anulowaniu
+narzędzia.
 Takie tury utrzymują lease, ale nie zajmują limitu czterech aktywnych inferencji
 gatewaya; pozostałe boty mogą odpowiadać podczas oczekiwania.
 

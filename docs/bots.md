@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym czacie bota oraz parkowane pytania przebiegów w tle czekają na odpowiedź bez limitu czasu. Odpowiedź uruchamia kontynuację, także po restarcie gatewaya. [Parkowane pytania i zgody](#parkowane-pytania-i-zgody)
+
 Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
 
 Status (2026-12-08, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
@@ -167,7 +169,7 @@ określa [promocja wydań](release.md).
 Status (2026-11-28): pytania i zgody w przebiegach w tle (rutyny, wyzwalacze,
 pobudki) są parkowane. Przebieg nie blokuje kolejki bota, a decyzja właściciela
 uruchamia kontynuację. Szczegóły w sekcji
-[Parkowane pytania i zgody rutyn](#parkowane-pytania-i-zgody-rutyn). Dostępność
+[Parkowane pytania i zgody](#parkowane-pytania-i-zgody). Dostępność
 w kanałach określa [promocja wydań](release.md).
 
 Status (2026-11-27): boty odbierają pliki z wiadomości Telegrama i Discorda tak jak ze
@@ -1567,26 +1569,27 @@ już wyszedł przed wyłączeniem, nie można cofnąć.
 Rutyna jest zwykłą pozycją w trwałej kolejce `bot_turns`: jedna tura na bota,
 FIFO względem wiadomości użytkownika, bez przeplatania narzędzi z drugą turą.
 Zgoda lub pytanie w rutynie nie zatrzymuje kolejki: są
-[parkowane](#parkowane-pytania-i-zgody-rutyn) i widoczne z oznaczeniem
+[parkowane](#parkowane-pytania-i-zgody) i widoczne z oznaczeniem
 **From routine ‹title›**. Zaplanowane wystąpienie rutyny korzysta z ustawionych
 grantów i bieżącej polityki zgód bota, w tym z jednorazowej zgody na wysyłkę do
 lokalnego wątku o odrębnym zakresie.
 
-### Parkowane pytania i zgody rutyn
+### Parkowane pytania i zgody
 
-Pytanie `ask_user` albo narzędzie wymagające karty w przebiegu w tle tworzy kartę
-oznaczoną jako zaparkowana (`bot_approvals.parked`, `BotApproval.parked`). Przebieg
+Bezpośrednie pytanie `ask_user` w prywatnym czacie właściciela oraz pytanie lub
+narzędzie wymagające zgody w przebiegu w tle tworzy kartę oznaczoną jako
+zaparkowana (`bot_approvals.parked`, `BotApproval.parked`). Przebieg
 w tle to tura rutyny lub wyzwalacza (także ich kontynuacje i odpowiedzi wracające do
 nich), pobudka z prywatnej rozmowy (`wakeup:<id>`, sprawdzana w `bot_wakeups`) oraz
 kontynuacja zaparkowanej karty (`parked:<id>`, sprawdzana w `bot_approvals`). Tury
-rozmów zewnętrznych i odpowiedzi botów niczego nie parkują (`bots/parked.ts`). Model
-od razu dostaje wynik `status: parked`, kończy przebieg i w odpowiedzi końcowej zapisuje,
-co robił. Gateway dołącza tę odpowiedź do kart przebiegu jako notatkę (do 4000 znaków),
-także gdy właściciel zdecydował, zanim przebieg się skończył. Kolejka bota jest wolna,
-więc prywatna wiadomość właściciela nie czeka na decyzję. Prywatna rozmowa właściciela
-nadal czeka na swoje karty jak dotąd.
+rozmów zewnętrznych i odpowiedzi botów zachowują decyzje w turze źródłowej
+(`bots/parked.ts`). Model od razu dostaje wynik `status: parked` i kończy turę.
+Gateway dołącza jej odpowiedź do kart jako notatkę (do 4000 znaków), także gdy
+właściciel zdecydował przed zakończeniem tury. Kolejna prywatna wiadomość
+właściciela może zostać obsłużona, gdy karta nadal czeka na decyzję. Zgody na akcje
+w prywatnej rozmowie czekają w turze, która o nie poprosiła.
 
-Karta pokazuje **From routine ‹title›** albo **From event trigger ‹title›**
+Karta z przebiegu w tle pokazuje **From routine ‹title›** albo **From event trigger ‹title›**
 (`BotApproval.routine_kind`) i dopisek **· Your answer starts a new run** albo
 **· Your decision starts a new run**. Panel szczegółów bota w web/desktop i na telefonie
 ma sekcję **Waiting for you** z zaparkowanymi kartami i przyciskiem **Show in chat**,
@@ -1594,7 +1597,8 @@ który przewija rozmowę do karty. Decyzja właściciela zapisuje się w tej sam
 transakcji co tura-kontynuacja z pochodzeniem przebiegu i kluczem `parked:<id karty>`.
 Ponowienie decyzji zwraca zapisany wynik i nie tworzy drugiej kontynuacji.
 Kontynuacja dostaje pytanie lub proponowane działanie i decyzję. Notatkę przebiegu
-dostaje przy starcie, gdy przebieg na pewno się już skończył.
+dostaje przy starcie, gdy tura pytająca się skończyła. W prywatnym czacie
+kontynuacja dostaje również początek pierwotnego polecenia (do 8000 znaków).
 
 Zatwierdzone działanie wykonuje się wyłącznie w kontynuacji, przed modelem, zwykłą
 ścieżką narzędzi z lease tej tury, bieżącymi grantami i polityką
@@ -1612,8 +1616,11 @@ zaparkowanego przebiegu po restarcie zwraca wynik `parked` i nie wykonuje dział
 nawet gdy decyzja już zapadła. Odrzucenie albo edycja na karcie niczego nie wykonuje,
 a kontynuacja dostaje decyzję lub poprawioną wersję jako niezaufany tekst.
 
-Zaparkowana karta wygasa po 24 godzinach według czasu bazy. Pętla kolejki oznacza ją
-jako wygasłą i tworzy jedną kontynuację z tą informacją. Blokady bierze w tej samej
+Zaparkowane pytania pozostają dostępne do odpowiedzi lub odrzucenia także po
+restarcie gatewaya. Dotyczy to również kart, które poprzednia wersja zapisała
+z terminem i które nadal mają stan oczekujący. Zaparkowana zgoda wygasa po
+24 godzinach według czasu bazy. Pętla kolejki oznacza ją jako wygasłą i tworzy
+jedną kontynuację z tą informacją. Blokady bierze w tej samej
 kolejności co odpowiedź właściciela (moduł, bot, tura, karta), więc obie się nie
 zakleszczą. Wyłączenie lub usunięcie rutyny odrzuca jej zaparkowane karty bez
 kontynuacji, a wyłączenie modułu Bots je wygasza i przerywa oczekujące kontynuacje.
@@ -1697,7 +1704,7 @@ bez crona, z typem zdarzenia (`event`), filtrem (`filter`), rewizją z czasem je
 ostatniej zmiany (`revised_at`). Pole `auto_paused` zachowuje stan reguł wstrzymanych
 przez dawny limit godzinowy. Tury wyzwalacza mają `routine_id`
 tego wiersza. Dzięki temu pochodzenie, ukryty transkrypt, delegowanie, raporty
-obserwowanych wątków, [parkowanie](#parkowane-pytania-i-zgody-rutyn), zatrzymanie
+obserwowanych wątków, [parkowanie](#parkowane-pytania-i-zgody), zatrzymanie
 i przeniesienie działają jak w rutynach. Listy i narzędzia rutyn pomijają wiersze
 wyzwalaczy. Bot ma najwyżej 20 nieusuniętych wyzwalaczy, osobno od 20 rutyn.
 

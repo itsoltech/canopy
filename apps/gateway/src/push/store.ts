@@ -77,7 +77,8 @@ export const dismissibleEvent = (sql: SqlClient.SqlClient) => sql`(
   ))
   OR (o.event_kind = 'approval' AND EXISTS (
     SELECT 1 FROM bot_approvals a JOIN bots b ON b.id = a.bot_id AND b.owner_user_id = o.owner_user_id
-    WHERE a.id = o.event_id AND a.bot_id = o.destination_id AND (a.status <> 'pending' OR a.expires_at <= ${databaseNow(sql)})
+    WHERE a.id = o.event_id AND a.bot_id = o.destination_id AND (a.status <> 'pending' OR
+      (NOT (a.parked AND a.kind='question') AND a.expires_at <= ${databaseNow(sql)}))
   ))
 )`;
 

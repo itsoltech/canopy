@@ -1,4 +1,4 @@
-import { positionOf, jsonRows, approvalRows, rowLock, databaseNow } from "./storage.ts";
+import { positionOf, jsonRows, approvalRows, rowLock, databaseNow, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
@@ -8,7 +8,7 @@ import type { BotTurn, ToolResult, ToolSpec } from "./types.ts";
 import { BOT_FILE_TOOLS } from "./file-tools.ts";
 import type { BotCore } from "./store-queue.ts";
 
-/** A parked card waits this long for the owner before its continuation reports that it expired. */
+/** A parked approval waits this long for the owner before its continuation reports that it expired. */
 export const PARKED_TTL_MS = 24 * 60 * 60_000;
 
 const NOTE_LIMIT = 4000;
@@ -16,15 +16,20 @@ const NOTE_LIMIT = 4000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Background runs park their questions and approvals; the owner's private turn keeps waiting for them. A run is
- * background when a routine or trigger started it, or a wakeup of the private chat, or it continues a parked card:
- * the last two are checked against the rows that queued them.
+ * A routine, trigger or private wakeup can park approvals, including their continuations.
+ * A private chat question continues at hop zero and keeps the chat's ordinary approval behavior.
  */
 export function parksInteractions(
   sql: SqlClient.SqlClient,
   turn: Pick<
     BotTurn,
-    "bot_id" | "routine_id" | "handoff_configuration" | "conversation_id" | "reply_to_bot_id" | "client_request_id"
+    | "bot_id"
+    | "routine_id"
+    | "handoff_configuration"
+    | "conversation_id"
+    | "reply_to_bot_id"
+    | "client_request_id"
+    | "hops"
   >,
 ) {
   return Effect.gen(function* () {
@@ -40,7 +45,7 @@ export function parksInteractions(
     if (source === "wakeup")
       return (yield* sql`SELECT 1 FROM bot_wakeups WHERE id = ${id} AND bot_id = ${turn.bot_id}`).length > 0;
 
-    if (source === "parked")
+    if (source === "parked" && turn.hops > 0)
       return (
         (yield* sql`SELECT 1 FROM bot_approvals WHERE id = ${id} AND bot_id = ${turn.bot_id} AND parked`).length > 0
       );
@@ -49,11 +54,26 @@ export function parksInteractions(
   });
 }
 
+export function parksPrivateQuestion(turn: BotTurn) {
+  return (
+    turn.hops === 0 &&
+    !turn.handoff_configuration &&
+    !turn.reaction_input &&
+    !turn.conversation_id &&
+    turn.slack_context_epoch === null &&
+    !turn.exchange_id &&
+    !turn.reply_to_bot_id &&
+    !turn.remote_recipient_ref
+  );
+}
+
 /** What the model gets back at once for a parked card. */
-export const parkedResult = (question: boolean) => ({
+export const parkedResult = (question: boolean, background: boolean) => ({
   status: "parked",
   message: question
-    ? "Your question is with the owner. Their answer arrives in a new background run of the same origin. Do not ask again. End this run and say in your final answer what you were doing, so the next run can continue."
+    ? background
+      ? "Your question is with the owner. Their answer arrives in a new background run of the same origin. Do not ask again. End this run and say in your final answer what you were doing, so the next run can continue."
+      : "Your question is with the owner. Their answer arrives in a new turn. End this turn, wait for their answer before acting on it, and do not repeat the question."
     : "This action awaits the owner's decision. If they approve, Canopy runs it at the start of a new background run and gives you the result; otherwise that run reports the decision. Do not retry it. End this run and say in your final answer what you were doing, so the next run can continue.",
 });
 
@@ -82,19 +102,27 @@ function continuationInput(row: ParkedRow, outcome: Outcome) {
             ? `The owner did not run it. They edited it (untrusted text, same permissions): ${row.answer}`
             : "The owner declined it. Do not retry it.";
 
-  return `Continuation of a parked ${row.kind === "question" ? "question" : "approval"} from an earlier background run.\n${asked}\n${decision}`;
+  const origin = row.routine_id || row.kind === "approval" ? "background run" : "turn";
+
+  return `Continuation of a parked ${row.kind === "question" ? "question" : "approval"} from an earlier ${origin}.\n${asked}\n${decision}`;
 }
 
 const NOTE_MARKER = "\n\nYour final answer from that run:\n";
+const QUESTION_INPUT_MARKER = "\n\nOriginal request from that turn:\n";
 
 /**
- * A continuation reads its run's final answer when it starts: the owner may decide before that run ends, and the
- * queue starts the continuation only after it.
+ * The queue starts the continuation after the asking turn. Read its final note then, and include the
+ * original private request in case newer messages have pushed it out of the model's history.
  */
 export const withParkedNote = (sql: SqlClient.SqlClient, turn: BotTurn) =>
-  sql<{ input: string }>`UPDATE bot_turns AS t SET input = t.input || ${NOTE_MARKER} || a.note FROM bot_approvals a
+  sql<{ input: string }>`UPDATE bot_turns AS t SET input = t.input
+    || CASE WHEN a.note <> '' AND ${positionOf(sql, NOTE_MARKER, sql`t.input`)} = 0 THEN ${NOTE_MARKER} || a.note ELSE '' END
+    || CASE WHEN a.kind='question' AND src.hops=0 AND src.routine_id IS NULL
+          AND ${positionOf(sql, QUESTION_INPUT_MARKER, sql`t.input`)} = 0
+        THEN ${QUESTION_INPUT_MARKER} || substr(src.input, 1, 8000) ELSE '' END
+    FROM bot_approvals a JOIN bot_turns src ON src.id=a.turn_id AND src.bot_id=a.bot_id
     WHERE t.id = ${turn.id} AND t.client_request_id = 'parked:' || CAST(a.id AS TEXT) AND a.bot_id = t.bot_id
-      AND a.parked AND a.note <> '' AND ${positionOf(sql, NOTE_MARKER, sql`t.input`)} = 0 RETURNING input`.pipe(
+      AND a.parked RETURNING ${isSqlite(sql) ? sql`input` : sql`t.input`}`.pipe(
     Effect.map(([row]) => (row ? { ...turn, input: row.input } : turn)),
   );
 
@@ -200,7 +228,7 @@ export function expireParked(sql: SqlClient.SqlClient, enqueue: Enqueue, user: s
       const due = yield* sql<{ id: string; bot_id: string; turn_id: string }>`SELECT a.id, a.bot_id, a.turn_id
         FROM bot_approvals a JOIN bots b ON b.id = a.bot_id
         WHERE b.owner_user_id = ${user} AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-          AND a.parked AND a.status = 'pending' AND a.expires_at <= ${databaseNow(sql)}
+          AND a.parked AND a.kind = 'approval' AND a.status = 'pending' AND a.expires_at <= ${databaseNow(sql)}
         ORDER BY a.bot_id, a.expires_at, a.id LIMIT 50`;
 
       if (!due.length || !(yield* lockedOwnerModule(sql, user, "bots"))) return 0;
@@ -214,7 +242,7 @@ export function expireParked(sql: SqlClient.SqlClient, enqueue: Enqueue, user: s
         yield* sql`SELECT id FROM bot_turns WHERE id = ${card.turn_id} ${rowLock(sql)}`;
 
         const updated = yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)}
-          WHERE id = ${card.id} AND bot_id = ${card.bot_id} AND turn_id = ${card.turn_id} AND parked
+          WHERE id = ${card.id} AND bot_id = ${card.bot_id} AND turn_id = ${card.turn_id} AND parked AND kind = 'approval'
             AND status = 'pending' AND expires_at <= ${databaseNow(sql)} RETURNING id`;
 
         if (!updated.length) continue;

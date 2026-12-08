@@ -381,7 +381,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
   test("ListBots carries the newest waiting card for notifications, only to its owner", async () => {
     const bot = await add("Notices");
     suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool"
+      i.turn?.input.startsWith("Continuation of a parked question") || i.messages.at(-1)?.role === "tool"
         ? reply("Thanks")
         : tool("ask_user", { question: "Ship the **release** now?", options: ["Yes", "No"] });
     await send(bot.id, "ask me");
@@ -400,13 +400,17 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     expect(await suite.gw.runtime.runPromise(BotStore.use((s) => s.list(otherUser)))).toEqual([]);
 
     await suite.current.bots.answer(
-      create(bots.AnswerBotApprovalRequestSchema, { approvalId: listed!.pendingApproval!.id, answer: "Yes" }),
+      create(bots.AnswerBotApprovalRequestSchema, {
+        approvalId: listed!.pendingApproval!.id,
+        approve: true,
+        answer: "Yes",
+      }),
     );
     await settled(bot.id);
     expect((await suite.gw.api.listBots({})).bots.find((b) => b.id === bot.id)?.pendingApproval).toBeUndefined();
   });
 
-  test("batched questions persist and one answer resumes the turn after a gateway restart", async () => {
+  test("batched questions persist and one answer continues the task after a gateway restart", async () => {
     const bot = await add("Questions");
 
     const questions = [
@@ -415,8 +419,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     ];
 
     const answer = "1. Which projects?\n- CRM\n- Docs\n- Mobile\n\n2. When?\nAfter the review";
-    suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool" ? reply(i.messages.at(-1)!.text) : tool("ask_user", { questions });
+    suite.model = async (i) => {
+      if (i.turn?.input.startsWith("Continuation of a parked question")) return reply(i.turn.input);
+
+      return i.messages.at(-1)?.role === "tool" ? reply("Waiting for your answer") : tool("ask_user", { questions });
+    };
+
     await send(bot.id, "question");
 
     const pending = await eventually(
@@ -434,6 +442,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       prompt: "1. Which projects?\nSelect all that apply.\n- CRM\n- Web\n- Docs\n\n2. When?",
       options: [],
     });
+    await settled(bot.id);
     await restart();
     expect((await read(bot.id)).approvals).toEqual([card]);
 
@@ -448,7 +457,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     ]);
 
     expect(await decide(submission)).toMatchObject({ status: "approved", answer, questions: card.questions });
-    expect((await settled(bot.id)).messages.at(-1)?.text).toBe(JSON.stringify({ answer }));
+    expect((await settled(bot.id)).messages.at(-1)?.text).toContain(`The owner answered: ${answer}`);
     expect(await decide("Late reply")).toMatchObject({ status: "approved", answer, questions: card.questions });
     await send(bot.id, "another question");
     await eventually(

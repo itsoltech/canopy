@@ -24,7 +24,7 @@ import { routineActivity } from "./routine-activity.ts";
 import { botQuestionPrompt } from "./ask-user.ts";
 import { proposedBot } from "./creation.ts";
 import type { BotRow, BotTurn, ModelMessage, StoredCall, ToolSpec } from "./types.ts";
-import { approvalView, botConfiguration, uuid, type ApprovalRow } from "./store-views.ts";
+import { approvalDeadline, approvalView, botConfiguration, uuid, type ApprovalRow } from "./store-views.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botRules } from "./store-rules.ts";
 import { BOT_APPROVAL_OPTIONS } from "@canopy/domain/bot-chat";
@@ -35,7 +35,15 @@ import { activeChannelTurn } from "../messengers/conversation-access.ts";
 import { interruptRemoteCalls, platformActions } from "./store-actions.ts";
 import { canonicalJson } from "../store/instance-config.ts";
 import { currentTriggerTurn } from "./trigger-current.ts";
-import { continueParked, PARKED_TTL_MS, parkedRow, parksInteractions, parksTool, withParkedNote } from "./parked.ts";
+import {
+  continueParked,
+  PARKED_TTL_MS,
+  parkedRow,
+  parksInteractions,
+  parksPrivateQuestion,
+  parksTool,
+  withParkedNote,
+} from "./parked.ts";
 
 type WorkerStatus = "Waiting for a worker" | "Typing…";
 
@@ -235,6 +243,21 @@ function ownedApproval(sql: SqlClient.SqlClient, user: string, id: string) {
   );
 }
 
+function waitForBotApproval(sql: SqlClient.SqlClient, core: BotCore, turn: BotTurn) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      yield* core.fenced(turn);
+
+      // Serialize with answer(): an answer cannot arrive between this check and the wait state.
+      const pending =
+        yield* sql`SELECT id FROM bot_approvals WHERE turn_id = ${turn.id} AND status = 'pending' AND NOT parked ${rowLock(sql)}`;
+
+      yield* sql`UPDATE bot_turns SET status = ${pending.length ? "waiting" : "queued"}, lease_token = NULL, lease_until = NULL WHERE id = ${turn.id}`;
+      yield* sql`UPDATE bots SET status_line = ${pending.length ? "Waiting for you" : turn.routine_id ? "" : "Typing…"}, revision = revision + 1 WHERE id = ${turn.bot_id}`;
+    }),
+  );
+}
+
 /** Approvals and questions a turn waits on. */
 export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
   const { owned, changed, fenced, validate, creationHop } = core;
@@ -295,12 +318,20 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
             ? { options: [], matched: undefined }
             : yield* rules.matchingRule(bot.owner_user_id, turn.bot_id, call, phrase);
 
-          // A background run leaves its card with the owner and ends; the decision starts its continuation.
-          const parked = !matched && parksTool(call.tool.name) && (yield* parksInteractions(sql, turn));
+          // A parked card can receive an answer after the model invocation or the worker has ended.
+          const parked =
+            !matched &&
+            parksTool(call.tool.name) &&
+            ((question && parksPrivateQuestion(live)) || (yield* parksInteractions(sql, live)));
+
+          const deadline =
+            parked && !question
+              ? secondsFromNow(sql, PARKED_TTL_MS / 1000)
+              : botTime(sql, parked ? null : (expiresAt ?? null));
 
           yield* sql`INSERT INTO bot_approvals(id, bot_id, turn_id, kind, prompt, proposed_bot, expires_at, rule_options, allowed_by_rule, status, restricted_thread_id, parked)
             VALUES (${call.id}, ${turn.bot_id}, ${turn.id}, ${question ? "question" : "approval"}, ${prompt}, ${JSON.stringify(proposal)},
-              CASE WHEN ${parked} THEN ${secondsFromNow(sql, PARKED_TTL_MS / 1000)} ELSE ${botTime(sql, expiresAt ?? null)} END,
+              ${deadline},
               ${JSON.stringify(options.map((o) => toJson(bots.BotApprovalRuleSchema, o)))},
               ${matched ? JSON.stringify(toJson(bots.BotApprovalRuleSchema, matched)) : null}, ${matched ? "approved" : "pending"}, ${restrictedThreadId ?? null}, ${parked}) ON CONFLICT(id) DO NOTHING`;
 
@@ -313,19 +344,7 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           );
         }),
       ),
-    wait: (turn: BotTurn) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* fenced(turn);
-
-          // Serialize with answer(): an answer cannot arrive between this check and the wait state.
-          const pending =
-            yield* sql`SELECT id FROM bot_approvals WHERE turn_id = ${turn.id} AND status = 'pending' ${rowLock(sql)}`;
-
-          yield* sql`UPDATE bot_turns SET status = ${pending.length ? "waiting" : "queued"}, lease_token = NULL, lease_until = NULL WHERE id = ${turn.id}`;
-          yield* sql`UPDATE bots SET status_line = ${pending.length ? "Waiting for you" : turn.routine_id ? "" : "Typing…"}, revision = revision + 1 WHERE id = ${turn.bot_id}`;
-        }),
-      ),
+    wait: (turn: BotTurn) => waitForBotApproval(sql, core, turn),
     answer: (user: string, request: bots.AnswerBotApprovalRequest) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -352,8 +371,9 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           // A retried decision returns its durable result even after the turn finishes.
           if (row.status !== "pending") return approvalView(row, candidate.arguments);
 
-          if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())
-            return yield* Effect.fail(new RequestExpired());
+          const deadline = approvalDeadline(row);
+
+          if (deadline && deadline.getTime() <= Date.now()) return yield* Effect.fail(new RequestExpired());
 
           // A parked run already ended: its decision starts a continuation instead of resuming it.
           if (!row.parked && !["running", "waiting", "queued"].includes(turns[0]!.status))

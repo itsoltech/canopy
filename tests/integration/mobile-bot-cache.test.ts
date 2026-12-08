@@ -185,7 +185,7 @@ describe.skipIf(!dockerAvailable)("paired device bot history and approval safety
     });
     const bot = await add("Approval cache");
     suite.model = async (input) =>
-      input.messages.at(-1)?.role === "tool"
+      input.turn?.input.startsWith("Continuation of a parked question") || input.messages.at(-1)?.role === "tool"
         ? reply("Done")
         : tool("ask_user", { question: "Continue?", options: ["Yes", "No"] });
     await send(bot.id, "Ask before continuing");

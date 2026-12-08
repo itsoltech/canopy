@@ -11,6 +11,7 @@ type Fixture = Awaited<ReturnType<typeof harnessBotsFor>>;
 
 const name = "read_conversation_history";
 const heldInput = 'TOOL:ask_user\nARGS:{"question":"Continue testing?"}';
+const heldApproval = 'TOOL:create_bot\nARGS:{"name":"Unapproved helper"}';
 
 const parse = Schema.decodeSync(
   Schema.fromJsonString(
@@ -99,7 +100,7 @@ test.each(botTestDatabases)(
       const latest = `${phrase} in the latest completed turn`;
       await f.send(bot.id, latest);
       expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
-      await f.send(bot.id, `${phrase} in the current turn\n${heldInput}`);
+      await f.send(bot.id, `${phrase} in the current turn\n${heldApproval}`);
       const card = await pending(f, bot.id);
       const queued = await f.send(bot.id, `${phrase} in the next turn`);
       expect(await f.query("SELECT status FROM bot_turns WHERE id=$1", [queued.turnId])).toEqual([
@@ -144,7 +145,7 @@ test.each(botTestDatabases)(
       expect(historyResult(await call({ has_attachments: true })).messages.map((m) => m.id)).toEqual([oldMessage!.id]);
       expect((await call({ query, has_attachments: true, before })).isError).toBe(true);
 
-      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Continue" });
+      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: false });
       expect(
         await eventually(
           () => f.query<{ status: string }>("SELECT status FROM bot_turns WHERE id=$1", [queued.turnId]),
@@ -298,7 +299,7 @@ test.each(botTestDatabases)(
 
     try {
       const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
-      await f.send(bot.id, heldInput);
+      await f.send(bot.id, heldApproval);
       const card = await pending(f, bot.id);
 
       const call = (toolName: string, args: JsonObject) =>
@@ -359,7 +360,7 @@ test.each(botTestDatabases)(
           .map((operation_id) => ({ operation_id, outcome: "performed", cancelled: false })),
       );
       expect((await call("read_bot_operation", { turn_id: card.turnId, limit: 21 })).isError).toBe(true);
-      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Continue" });
+      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: false });
       await f.settled(bot.id);
       const oldest = ids.at(-1)!;
 

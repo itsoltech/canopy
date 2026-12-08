@@ -32,7 +32,7 @@ export function botPoll(sql: SqlClient.SqlClient, owner: string, now: Date) {
         AND t.status IN ('completed','failed','interrupted','cancelled') AND ${watchNeedsCheck(sql)})
     OR EXISTS(SELECT 1 ${pendingThreadQuestions(sql)} AND b.id IN (SELECT id FROM owned))
     OR EXISTS(SELECT 1 FROM bot_approvals a JOIN owned b ON b.id=a.bot_id
-      WHERE a.parked AND a.status='pending' AND a.expires_at<=${databaseNow(sql)})
+      WHERE a.parked AND a.kind='approval' AND a.status='pending' AND a.expires_at<=${databaseNow(sql)})
     OR EXISTS(SELECT 1 FROM bot_trigger_events e WHERE e.owner_user_id=${owner}
       AND ${triggerEventReady(sql)})
     OR EXISTS(SELECT 1 FROM bot_trigger_batches x JOIN bot_routines r ON r.id=x.trigger_id JOIN owned b ON b.id=r.bot_id

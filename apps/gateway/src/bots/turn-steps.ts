@@ -112,7 +112,7 @@ export async function runToolCall(
           });
 
         // Whatever was decided since, a parked call runs only in its continuation, never in this run's replay.
-        if (approval?.parked) result = parkedResult(question);
+        if (approval?.parked) result = parkedResult(question, !!turn.routine_id);
         else if (approval?.status === "pending") {
           if (ctx.keepLease) await ctx.run((s) => s.status(turn, "Waiting for you"));
           else await ctx.run((s) => s.wait(turn));
