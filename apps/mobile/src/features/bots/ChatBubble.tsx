@@ -78,6 +78,7 @@ export const ChatBubble = memo(function ChatBubble({
   const alignItems = end ? "flex-end" : "flex-start";
   const avatarSize = 28;
   const avatarSpace = !mine && gutter ? avatarSize + 8 : 0;
+  const avatarTop = sender?.kind === "bot" ? undefined : 0;
 
   const bubble = (
     <View style={[{ gap: 4, alignItems }, end ? { paddingEnd: avatarSpace } : { paddingStart: avatarSpace }]}>
@@ -109,7 +110,7 @@ export const ChatBubble = memo(function ChatBubble({
         {!mine && gutter && last && sender && (
           <View
             style={[
-              { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
+              { position: "absolute", top: avatarTop, bottom: 0, justifyContent: "center" },
               end ? { end: -avatarSpace } : { start: -avatarSpace },
             ]}
           >

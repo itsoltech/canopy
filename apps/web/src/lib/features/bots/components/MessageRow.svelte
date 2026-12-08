@@ -17,6 +17,7 @@
     side = "start",
     mine = false,
     showAvatar = true,
+    avatarAlign = "center",
     showName = false,
     gutter = true,
     state = "idle",
@@ -30,6 +31,7 @@
     side?: "start" | "end";
     mine?: boolean;
     showAvatar?: boolean;
+    avatarAlign?: "center" | "bottom";
     showName?: boolean;
     gutter?: boolean;
     state?: MascotState;
@@ -59,7 +61,13 @@
   {@render before?.()}
   <div class={["relative flex min-w-0 flex-col self-stretch", align]}>
     {#if !mine && gutter && showAvatar && sender}
-      <span class={["absolute inset-y-0 flex w-7 items-center", end ? "-end-9" : "-start-9"]}>
+      <span
+        class={[
+          "absolute flex w-7",
+          avatarAlign === "bottom" ? "bottom-0" : "inset-y-0 items-center",
+          end ? "-end-9" : "-start-9",
+        ]}
+      >
         <BotAvatar participant={sender} size="sm" {state} {event} />
       </span>
     {/if}

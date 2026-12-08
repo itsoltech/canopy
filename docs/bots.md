@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
+
 Status (2026-12-08, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
 
 Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
@@ -2687,7 +2689,8 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
 - **Dymki** (`ChatBubble`, `MessageRow`): Twoje wiadomości w ciemnym neutralnym kolorze
   (zinc‑900; w trybie ciemnym jasne zinc‑100), bota na miękkiej szarości (zinc‑100 / zinc‑800).
   Kolejne wiadomości jednego nadawcy w odstępie < 5 min tworzą serię: mniejsze odstępy,
-  ciaśniejsze narożniki od strony sąsiadów, awatar tylko przy ostatniej. Maksymalna szerokość dymków
+  ciaśniejsze narożniki od strony sąsiadów, awatar tylko przy ostatniej. Awatar bota
+  jest wyrównany do dolnej krawędzi dymka. Maksymalna szerokość dymków
   bota i kart pytań/zgód podąża za Appearance → Chat width: 90% kolumny domyślnej
   (48rem), 92% szerszej (60rem). W trybie Full rozmowa i kompozytor są wyśrodkowane
   w kolumnie do 72rem, z dymkami do 92%, aby strony rozmowy nie rozchodziły się na krańce
