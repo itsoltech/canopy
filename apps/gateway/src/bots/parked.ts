@@ -1,4 +1,4 @@
-import { positionOf, jsonRows, approvalRows, rowLock, databaseNow } from "./storage.ts";
+import { positionOf, jsonRows, approvalRows, rowLock, databaseNow, isSqlite } from "./storage.ts";
 import { Effect } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
@@ -122,7 +122,9 @@ export const withParkedNote = (sql: SqlClient.SqlClient, turn: BotTurn) =>
         THEN ${QUESTION_INPUT_MARKER} || substr(src.input, 1, 8000) ELSE '' END
     FROM bot_approvals a JOIN bot_turns src ON src.id=a.turn_id AND src.bot_id=a.bot_id
     WHERE t.id = ${turn.id} AND t.client_request_id = 'parked:' || CAST(a.id AS TEXT) AND a.bot_id = t.bot_id
-      AND a.parked RETURNING input`.pipe(Effect.map(([row]) => (row ? { ...turn, input: row.input } : turn)));
+      AND a.parked RETURNING ${isSqlite(sql) ? sql`input` : sql`t.input`}`.pipe(
+    Effect.map(([row]) => (row ? { ...turn, input: row.input } : turn)),
+  );
 
 type Enqueue = BotCore["enqueue"];
 
