@@ -197,6 +197,7 @@
   {side}
   {mine}
   showAvatar={last}
+  avatarAlign={sender?.kind === "bot" ? "bottom" : "center"}
   showName={showName && !messenger}
   {gutter}
   class={["group/message", className]}
