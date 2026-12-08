@@ -651,6 +651,10 @@ wymiarów viewportu; szczegóły: [mobile.md](mobile.md#podgląd-automatyzacji-i
 
 ## Dialogi i Basic Auth
 
+Status (2026-12-08, kod źródłowy). Basic Auth z loginem projektu zwraca status
+otwarcia strony. Podgląd i narzędzia Agent Browser nadal pozwalają odczytać stronę
+zgodnie z regułami maskowania opisanymi w [loginach projektu](secrets.md#loginy-projektu).
+
 Gdy strona otworzy dialog JavaScript, agent może użyć
 `agent_browser_dialog_status` do odczytania rodzaju, treści i domyślnej
 wartości, `agent_browser_dialog_accept` do potwierdzenia (z opcjonalnym

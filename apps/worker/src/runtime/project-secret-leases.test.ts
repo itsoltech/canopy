@@ -262,8 +262,8 @@ test("project secret refusal without output protection reaches the transcript wi
                 argumentsJson: "{}",
                 isError: true,
                 resultJson:
-                  "This thread can’t protect project secrets. Codex on Windows and Codex with native sign-in don’t support them. " +
-                  "Switch to a worker and agent profile that support project secrets.",
+                  "This thread can’t safely give commands a project secret file. Use a worker and agent profile that support project secret files. " +
+                  "If Agent Browser is available, use it to sign in with a project login.",
               },
             },
           },
