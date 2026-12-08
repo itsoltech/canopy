@@ -1,16 +1,15 @@
 # Status kont dostawców
 
-Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie **Settings → Providers → Limits**
-pozwala wybrać **Grouped bars** (domyślnie) lub **Provider rings**. W drugim układzie każdy
-dostawca z odczytem dla wskaźnika ma osobny skrót z własną ikoną i pierścieniem.
-Najechanie pokazuje widoczne limity tego dostawcy. Wybór układu jest preferencją klienta.
+Status gałęzi rozwojowej (2026-12-08). W webie i Desktopie **Settings → Providers → Limits**
+pokazuje domyślny układ **Provider rings** jako pierwszą opcję, a **Grouped bars** jako drugą.
+W układzie pierścieni każdy dostawca z odczytem dla wskaźnika ma osobny skrót z własną ikoną
+i pierścieniem. Najechanie pokazuje widoczne limity tego dostawcy. Wybór układu zapisuje się na urządzeniu.
 
 Aktualizacja (2026-12-07, kod źródłowy). W web i desktopie kompaktowy wskaźnik
-**Provider limits** jest na dole szyny nawigacji (`1,5 rem` / `24 px` w kwadratowym
-przycisku z popoverem otwieranym w prawo), a na mobile pozostaje w stopce sidebara.
+**Provider limits** jest na dole szyny nawigacji, a na mobile pozostaje w stopce sidebara.
 Zakładka **Settings → Providers → Limits** w web, desktop i mobile pozwala ukrywać
 wybrane okna limitów z podglądu **Provider limits** oraz wybierać, który limit zasila
-pasek danego dostawcy w tym wskaźniku (domyślny, najniższy z widocznych, wskazany limit
+wskaźnik danego dostawcy (domyślny, najniższy z widocznych, wskazany limit
 lub ukryty). Ustawienie zapisuje się w `UserSettings` gatewaya (`provider_limits`)
 i synchronizuje między połączonymi komputerami.
 
@@ -396,11 +395,11 @@ potwierdzenie dostępnego limitu w tym samym oknie. Termin nowego okna może
 pozostać taki sam. Raporty trafiają do Canopy podczas zwykłych odczytów lub
 po użyciu **Refresh** w ustawieniach dostawcy. [Wznowienie kolejki](threads.md#wznowienie-po-resecie-limitu)
 
-Dolna sekcja szyny nawigacji w web/desktop oraz stopka sidebara w mobile rezerwują
-stały slot na kompaktowy wskaźnik użycia. W web/desktop wskaźnik zajmuje kwadratowy
-slot narzędzia w szynie nawigacji (`size-9 sm:size-8`) i wyświetla paski o szerokości
-1,5 rem (24 px przy domyślnej skali) bez zmiany wysokości ani położenia sąsiednich
-ikon, a podgląd **Provider limits** otwiera się jako popover w prawo od szyny.
+Kompaktowy wskaźnik użycia znajduje się na dole szyny nawigacji w web/desktop
+oraz w stopce sidebara w mobile. W web/desktop każdy pierścień zajmuje kwadratowy
+slot narzędzia w szynie nawigacji (`size-9 sm:size-8`). Układ **Grouped bars** mieści
+paski o szerokości 1,5 rem (24 px przy domyślnej skali) w jednym slocie.
+Podgląd **Provider limits** otwiera się w prawo od szyny.
 Kompaktowy wskaźnik pokazuje dla każdego dostawcy pozostałą część najdłuższego
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
@@ -417,7 +416,7 @@ według tych samych reguł co paski. Dodatkowe użycie ma fioletowy łuk z przer
 Skrót pokazuje podgląd jednego dostawcy na najechanie, strzałkę w dół lub przytrzymanie.
 Kliknięcie i Enter otwierają zakładkę **Limits**. Neutralny wspólny skrót udostępnia
 widoczne limity dostawców bez pierścienia i komunikaty o proxy wymagających uwagi.
-**Restore defaults** przywraca układ grupowy i domyślne reguły limitów.
+**Restore defaults** przywraca układ **Provider rings** i domyślne reguły limitów.
 
 W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
