@@ -102,17 +102,6 @@ export class SettingsState {
     return this.enabledModules.includes(module);
   }
 
-  setFirstModule(module: ModuleId): Promise<void> {
-    return this.#writeUser("modules", (current) => {
-      const enabled = enabledModules(current);
-
-      return {
-        ...current,
-        enabled: enabled.includes(module) ? [module, ...enabled.filter((id) => id !== module)] : enabled,
-      };
-    });
-  }
-
   setModuleEnabled(module: ModuleId, on: boolean): Promise<void> {
     return this.#writeUser("modules", (current) => {
       const enabled = enabledModules(current);

@@ -71,7 +71,7 @@ function useModuleSelection(pathname: string) {
   const initial = route && modules.includes(route) ? route : modules[0];
   const [selection, setSelection] = useState({ order, route, value: initial });
 
-  // Follow an opened conversation. Returning to the list keeps its tab until the configured order changes.
+  // Follow an opened conversation. Returning to the list keeps its tab until a module is turned on or off.
   if (selection.order !== order || selection.route !== route) {
     const value = route || selection.order !== order ? initial : selection.value;
     setSelection({ order, route, value });

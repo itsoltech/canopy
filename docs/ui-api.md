@@ -2162,10 +2162,11 @@ Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](w
 
 ## Pasek boczny i cykl życia wątku
 
-W Settings → General → Modules właściciel wybiera pierwszą zakładkę i włącza lub
-wyłącza Threads albo Bots. `UserSettings.modules.enabled` przechowuje w kolejności
-jeden lub dwa różne identyfikatory (`threads`, `bots`). Dla wcześniejszych kont
-domyślna kolejność to Threads, Bots. Wejście na `/` otwiera pierwszy moduł.
+W Settings → General → Modules właściciel włącza lub wyłącza Threads albo Bots.
+`UserSettings.modules.enabled` przechowuje jeden lub dwa różne identyfikatory
+(`threads`, `bots`); wcześniejsze konta mają oba. Klienci zawsze układają moduły
+w kolejności Threads, Bots, a kolejność zapisana przez starsze wersje nie ma znaczenia.
+Wejście na `/` otwiera pierwszy włączony moduł.
 Bezpośredni link do włączonego modułu otwiera wskazany widok, a do wyłączonego
 prowadzi do pierwszego dostępnego modułu. Po wyłączeniu modułu znikają jego
 polecenia, ustawienia i lista. W aplikacji mobilnej znika też jego zakładka. W web
