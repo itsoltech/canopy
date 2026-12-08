@@ -179,9 +179,7 @@ function deniedLoginReason(content: string): string {
   return "unexpected rejection";
 }
 
-function browserLaunchReason(result: object): string {
-  const text = JSON.stringify(result);
-
+function browserLaunchReason(text: string): string {
   if (/Chrome not found/i.test(text)) return "Chrome unavailable";
 
   if (/private desktop|CreateDesktop/i.test(text)) return "private desktop unavailable";
@@ -234,13 +232,17 @@ async function useLogin(
       });
 
     const publicPage = new URL("/public", fixture.url);
+
     const launched = await browserPhase(
       "starting a local browser",
       callBrowser("agent_browser_open", { url: publicPage.href }),
     );
 
     if (launched.isError)
-      throw new Error(`The Browser MCP fixture could not open a local browser: ${browserLaunchReason(launched)}`);
+      throw new Error(
+        `The Browser MCP fixture could not open a local browser: ${browserLaunchReason(JSON.stringify(launched))}`,
+      );
+
     const open = (url: URL) => callBrowser("agent_browser_open_with_basic_auth", { url: url.href, login });
     const before = fixture.authorizedVisits();
     const disallowed = new URL(fixture.url);
