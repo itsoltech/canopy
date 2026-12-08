@@ -80,8 +80,17 @@ html[data-canopy-platform="darwin"]:not([data-window-fullscreen]):has([data-work
   background-color: var(--color-chrome);
 }
 
+/* The rail's top strip, divider and rounded corner change with the sidebar's column, on its timing. */
 html[data-canopy-platform="darwin"]:not([data-window-fullscreen])[data-motion="full"]
   [data-sidebar-settling]
   .nav-rail:not([data-drawer]) {
-  transition: background-color var(--duration-medium) var(--ease-smooth-out);
+  transition: background-color var(--duration-medium) var(--ease-layout);
+}
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen])[data-motion="full"]
+  [data-sidebar-settling]
+  .nav-rail:not([data-drawer])
+  .nav-rail-scroll {
+  transition-property: background-color, border-color, border-top-right-radius;
+  transition-duration: var(--duration-medium);
+  transition-timing-function: var(--ease-layout);
 }

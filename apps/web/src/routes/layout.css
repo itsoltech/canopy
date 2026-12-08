@@ -83,7 +83,7 @@ html[data-canopy-platform="darwin"] [data-sidebar="hidden"] [data-window-titleba
  * duration and curve, so the header's left edge moves smoothly between the column edge and the clearance and
  * never comes closer to the window controls than the clearance. */
 html[data-canopy-platform="darwin"] [data-sidebar-settling] [data-window-titlebar]:not([data-window-offset] *) {
-  transition: padding-left var(--duration-medium) var(--ease-smooth-out);
+  transition: padding-left var(--duration-medium) var(--ease-layout);
 }
 html[data-canopy-platform="darwin"]
   [data-sidebar="shown"][data-sidebar-settling]
@@ -264,6 +264,7 @@ html[data-canopy-platform]:not(:has(:popover-open:not([data-window-keep-drag]), 
   --animate-spin: spin calc(var(--duration-very-slow) * 2) linear infinite;
   --animate-ping: ping calc(var(--duration-very-slow) * 2) cubic-bezier(0, 0, 0.2, 1) infinite;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); /* open + close of surfaces, position and size changes */
+  --ease-layout: cubic-bezier(0.2, 0, 0, 1); /* columns that move the page: the app sidebar */
   --ease-spring: cubic-bezier(0.34, 1.25, 0.64, 1); /* open of a trigger morphing into its panel, a slight overshoot */
   --ease-in-out: ease-in-out; /* text and icon swaps, skeleton reveal */
   --ease-out: ease-out; /* tooltips */
@@ -353,6 +354,12 @@ html[data-motion="off"] ::backdrop {
 @media (min-width: 64rem) {
   .t-sidebar-shell:not([data-sidebar-collapsed]) :is(.t-sidebar, .chat-column) {
     --sidebar-extent: var(--sidebar-width);
+  }
+  /* A view that brings the sidebar back mounts its column: it eases open from 0 like a toggle. */
+  @starting-style {
+    .t-sidebar-shell[data-sidebar-settling]:not([data-sidebar-collapsed]) .t-sidebar {
+      --sidebar-extent: 0px;
+    }
   }
 }
 /* Space beside the chat column for the docked summary: the card or mini preview is 20rem wide, and the pill uses its

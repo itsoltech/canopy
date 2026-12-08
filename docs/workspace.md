@@ -688,11 +688,17 @@ zapisywane w stanie workspace'u ani transkrypcie. Szczegóły backendów i grant
 
 - Lewy sidebar: kolumna (`t-sidebar`) zmienia szerokość `--sidebar-extent`
   (zarejestrowana, niedziedziczona właściwość): otwarcie `--duration-slow`, zamknięcie
-  `--duration-medium`, `--ease-smooth-out`. Kolumny rozmowy animują własną kopię tej
+  `--duration-medium`, `--ease-layout`. Ta krzywa rozkłada ruch na cały czas trwania,
+  bo kolumna przesuwa całą stronę. Kolumny rozmowy animują własną kopię tej
   wartości z tym samym czasem i krzywą; obie animacje startują w tej samej zmianie
   stylu, więc w każdej klatce mają tę samą wartość. Reszta strony nie przelicza
   stylów co klatkę. `--sidebar-width` jest ustawiane tylko na kolumnie sidebara
   i obszarze wątku, więc przeciąganie uchwytu też nie przelicza całej strony.
+  Kolumna przycina panel, więc ten wsuwa się spod railu i nie zachodzi na niego.
+  Przejście między widokiem z sidebarem a widokiem bez niego (np. Threads → Connectors)
+  animuje się jak przełącznik: kolumna zostaje z treścią poprzedniego widoku, dopóki
+  się nie zwinie, a przy powrocie otwiera się od zera. Rail na macOS płynnie zmienia
+  przy tym tło, obramowanie i zaokrąglenie.
 - Panel Files/Preview: siatka obszaru zmienia kolumnę panelu (`t-panel-column`):
   otwarcie `--duration-slow`, zamknięcie `--duration-medium`, `--ease-smooth-out`.
   Kolumna wątku płynnie zmienia szerokość, a uchwyt podąża za krawędzią siatki.
