@@ -9,10 +9,12 @@ export function ComposerControls({
   state,
   thread,
   compactSpeed = false,
+  iconOnly = false,
 }: {
   state: ReturnType<typeof useComposerSettings>;
   thread: ui.Thread | undefined;
   compactSpeed?: boolean;
+  iconOnly?: boolean;
 }) {
   const { picker, setPicker, current, effort, serviceTier } = state;
   const section = state.section;
@@ -56,6 +58,7 @@ export function ComposerControls({
       loadingEffort={!current && !state.unavailable}
       speed={speed}
       compactSpeed={compactSpeed}
+      iconOnly={iconOnly}
       onPick={setPicker}
     />
   );

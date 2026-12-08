@@ -19,10 +19,13 @@ export interface ComposerModel {
 export function ComposerModelCapsule({
   model,
   disabled = false,
+  iconOnly = false,
   onPress,
 }: {
   model: ComposerModel;
   disabled?: boolean;
+  /** Only the provider mark, for a single-line toolbar that also shows context use. */
+  iconOnly?: boolean;
   onPress: () => void;
 }) {
   const c = useColors();
@@ -48,8 +51,9 @@ export function ComposerModelCapsule({
           styles.row,
           {
             minHeight: 36,
-            width: loading ? 128 : undefined,
-            paddingHorizontal: 8,
+            width: iconOnly ? 36 : loading ? 128 : undefined,
+            justifyContent: iconOnly ? "center" : undefined,
+            paddingHorizontal: iconOnly ? 0 : 8,
             gap: 5,
             borderRadius: 999,
             borderWidth: 1,
@@ -63,9 +67,11 @@ export function ComposerModelCapsule({
         ) : (
           <Icon name="cpu-chip" size={14} color={c.muted} />
         )}
-        <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
-          {title}
-        </Text>
+        {!iconOnly && (
+          <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
+            {title}
+          </Text>
+        )}
         {speed && (
           <View
             pointerEvents="none"

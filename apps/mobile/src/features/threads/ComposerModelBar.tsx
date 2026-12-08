@@ -16,6 +16,7 @@ export function ComposerModelBar({
   loadingEffort,
   speed,
   compactSpeed,
+  iconOnly = false,
   onPick,
 }: {
   model?: ComposerModel;
@@ -23,17 +24,19 @@ export function ComposerModelBar({
   loadingEffort?: boolean;
   speed?: { value: string; label: string };
   compactSpeed: boolean;
+  /** Model and effort show only their icons, leaving the row to context use and Send. */
+  iconOnly?: boolean;
   onPick: (kind: Pick) => void;
 }) {
   return (
     <>
-      {model && <ComposerModelCapsule model={model} onPress={() => onPick("model")} />}
+      {model && <ComposerModelCapsule model={model} iconOnly={iconOnly} onPress={() => onPick("model")} />}
       {effort && (
         <View style={{ maxWidth: compactSpeed ? "52%" : "100%", flexShrink: 1 }}>
-          <ComposerEffortPicker {...effort} onModel={() => onPick("model")} />
+          <ComposerEffortPicker {...effort} iconOnly={iconOnly} onModel={() => onPick("model")} />
         </View>
       )}
-      {loadingEffort && <Skeleton style={{ width: 72, height: composerGeometry.secondary }} />}
+      {loadingEffort && <Skeleton style={{ width: iconOnly ? 36 : 72, height: composerGeometry.secondary }} />}
       {speed && (
         <ComposerPill
           toolbar

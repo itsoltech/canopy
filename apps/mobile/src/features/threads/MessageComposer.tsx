@@ -84,7 +84,7 @@ export function MessageComposer({
           <ComposerDockSurface>
             <ComposerBox
               stableSend
-              singleLine={!showContext}
+              singleLine
               label="Message"
               placeholder="Message"
               compact={compact}
@@ -118,7 +118,7 @@ export function MessageComposer({
                 <AttachButton draft={message.files} onFindReference={message.findReference} disabled={locked} />
               }
               contextUsage={showContext ? <ThreadContextUsage usage={thread?.contextUsage} /> : undefined}
-              controls={<ComposerControls state={state} thread={thread} compactSpeed />}
+              controls={<ComposerControls state={state} thread={thread} compactSpeed iconOnly={showContext} />}
             />
             <ThreadEnvironment {...{ compact, worker, thread, message, state, onDetails }} />
           </ComposerDockSurface>
