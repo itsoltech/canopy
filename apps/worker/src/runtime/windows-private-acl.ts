@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const WINDOWS_SID = /^S-1-\d+(?:-\d+)+$/;
@@ -18,7 +18,7 @@ function currentWindowsUserSid(): string {
     stderr: "ignore",
   });
 
-  if (result.exitCode !== 0) throw new Error("could not determine current Windows user SID");
+  if (result.exitCode !== 0) throw new Error(`could not determine current Windows user SID (exit ${result.exitCode})`);
   const match = /"(S-1-\d+(?:-\d+)+)"/.exec(result.stdout.toString("utf8"));
 
   if (!match?.[1] || !WINDOWS_SID.test(match[1])) throw new Error("unexpected Windows user SID format");
@@ -27,38 +27,49 @@ function currentWindowsUserSid(): string {
   return cachedUserSid;
 }
 
-function verifyExactPrivateAcl(dir: string, userSid: string): void {
-  const inspect = Bun.spawnSync([system32Binary("icacls.exe"), dir], { stdout: "pipe", stderr: "ignore" });
+function verifyExactPrivateSddl(dir: string, userSid: string): void {
+  const aclFile = `${dir}.${crypto.randomUUID()}.acl`;
 
-  if (inspect.exitCode !== 0) throw new Error("could not inspect thread secrets directory ACL");
+  try {
+    const save = Bun.spawnSync([system32Binary("icacls.exe"), dir, "/save", aclFile], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
 
-  const prefix = dir.toLowerCase();
+    if (save.exitCode !== 0) throw new Error(`could not inspect thread secrets directory ACL (exit ${save.exitCode})`);
+    const raw = readFileSync(aclFile, "utf16le").replace(/^\uFEFF/, "");
+    const lines = raw.split(/\r?\n/).filter((line) => line.length > 0);
+    const sddl = lines[1] ?? "";
+    const daclMatch = /^D:([A-Z]*)(\(.*\))$/.exec(sddl);
 
-  const aceLines = inspect.stdout
-    .toString("utf8")
-    .split(/\r?\n/)
-    .map((line, index) => {
-      const trimmed = line.replace(/^\uFEFF/, "");
+    if (!daclMatch?.[1]?.includes("P")) throw new Error("unsafe thread secrets directory ACL (unprotected DACL)");
+    const aces = [...daclMatch[2]!.matchAll(/\(([^()]+)\)/g)].map((match) => match[1]!);
 
-      return index === 0 && trimmed.toLowerCase().startsWith(prefix)
-        ? trimmed.slice(dir.length).trim()
-        : trimmed.trim();
-    })
-    .filter((line) => /\([^)]+\)/.test(line));
+    const allowedTrustees = new Set(["SY", "S-1-5-18", userSid, ...(userSid.endsWith("-500") ? ["LA"] : [])]);
+    let hasUserGrant = false;
 
-  const expectedCount = userSid === "S-1-5-18" ? 1 : 2;
+    for (const ace of aces) {
+      const parts = ace.split(";");
 
-  const valid =
-    aceLines.length === expectedCount &&
-    aceLines.every((line) => !line.includes("(I)") && /:\(OI\)\(CI\)\(F\)$/i.test(line)) &&
-    aceLines.some((line) => /\\SYSTEM:\(OI\)\(CI\)\(F\)$/i.test(line));
+      if (parts.length !== 6) throw new Error("unsafe thread secrets directory ACL (malformed ACE)");
+      const [type, flags, rights, , , trustee] = parts;
 
-  if (!valid) throw new Error("unsafe thread secrets directory ACL");
+      if (type !== "A" || !flags || flags.includes("ID") || !rights || !trustee || !allowedTrustees.has(trustee))
+        throw new Error("unsafe thread secrets directory ACL");
+
+      if (trustee === userSid || (userSid.endsWith("-500") && trustee === "LA") || userSid === "S-1-5-18")
+        hasUserGrant = true;
+    }
+
+    if (aces.length === 0 || !hasUserGrant) throw new Error("unsafe thread secrets directory ACL");
+  } finally {
+    rmSync(aclFile, { force: true });
+  }
 }
 
 /**
  * Restricts a directory's NTFS ACL to the current user and LocalSystem, removing inherited permissions,
- * and verifies that no unrelated explicit principal grants remain.
+ * and verifies via SDDL that no inherited or unrelated principal grants remain.
  */
 export function restrictWindowsDirectoryAcl(dir: string): void {
   if (process.platform !== "win32") return;
@@ -80,6 +91,7 @@ export function restrictWindowsDirectoryAcl(dir: string): void {
     { stdout: "ignore", stderr: "ignore" },
   );
 
-  if (result.exitCode !== 0) throw new Error("could not restrict thread secrets directory ACL");
-  verifyExactPrivateAcl(dir, sid);
+  if (result.exitCode !== 0)
+    throw new Error(`could not restrict thread secrets directory ACL (exit ${result.exitCode})`);
+  verifyExactPrivateSddl(dir, sid);
 }
