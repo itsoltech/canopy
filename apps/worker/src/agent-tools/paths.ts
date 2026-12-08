@@ -69,11 +69,13 @@ export function resolveLauncher(path: string, name: string): string {
 
 function windowsBrowserExecutable(root: string): string | undefined {
   const bin = join(root, "bin");
+  const distribution = join("@agent-browser", "cli-win32-x64-msvc", "bin", "agent-browser.exe");
 
   const candidates = [
     ...(process.arch === "arm64" ? [join(bin, "agent-browser-win32-arm64.exe")] : []),
     join(bin, "agent-browser-win32-x64.exe"),
-    join(dirname(root), "@agent-browser", "cli-win32-x64-msvc", "agent-browser.exe"),
+    join(root, "node_modules", distribution),
+    join(dirname(root), distribution),
   ];
 
   // Keep the MCP stdio pipes on the native child. The npm launcher otherwise spawns a second process.
