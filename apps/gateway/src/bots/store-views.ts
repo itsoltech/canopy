@@ -230,8 +230,13 @@ export function messageView(row: MessageRow) {
   });
 }
 
+export function approvalDeadline(row: ApprovalRow) {
+  return row.expires_at && !(row.parked && row.kind === "question") ? new Date(row.expires_at) : undefined;
+}
+
 export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
   const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
+  const deadline = approvalDeadline(row);
 
   return create(bots.BotApprovalSchema, {
     id: row.id,
@@ -256,7 +261,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
         : [],
     status: row.status,
     answer: row.answer,
-    expiresAt: row.expires_at ? timestampFromDate(new Date(row.expires_at)) : undefined,
+    expiresAt: deadline ? timestampFromDate(deadline) : undefined,
     createdAt: timestampFromDate(new Date(row.created_at)),
     options: Array.isArray(row.options)
       ? row.options

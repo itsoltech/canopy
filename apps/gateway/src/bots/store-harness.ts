@@ -241,7 +241,8 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
               'interrupted', '{"error":"This request expired. Do not retry it."}')
             ON CONFLICT (turn_id, call_key) DO UPDATE SET status = 'interrupted',
               result = '{"error":"This request expired. Do not retry it."}'
-            WHERE bot_tool_calls.status = 'pending'`;
+            WHERE bot_tool_calls.status = 'pending'
+              AND NOT EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=bot_tool_calls.id AND a.parked)`;
           yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)}
             WHERE id IN (SELECT id FROM bot_tool_calls WHERE turn_id = ${call.turnId} AND call_key = ${call.callId})
               AND status = 'pending' AND NOT parked`;

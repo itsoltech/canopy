@@ -168,6 +168,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     expect(card.questions.map((q) => q.question)).toEqual(questions.map((q) => q.question));
     expect(card.kind).toBe("question");
     expect(card.status).toBe("pending");
+    expect(card.expiresAt).toBeUndefined();
     expect(card.routineTitle).toBe(r.title);
     expect(snapshot.statusLine).toBe("");
 
@@ -178,6 +179,11 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
     expect(parkedRun.map((t) => t.status)).toEqual(["completed"]);
     expect(JSON.stringify(parkedRun[0]!.checkpoint)).toContain('\\"status\\":\\"parked\\"');
+
+    // Older gateways stored a deadline on parked questions.
+    await query("UPDATE bot_approvals SET expires_at = now() - interval '1 minute' WHERE id = $1", [card.id]);
+    await idle(id);
+    expect((await read(id)).approvals.find((a) => a.id === card.id)?.expiresAt).toBeUndefined();
 
     // The owner's private message runs while the card is still open.
     model = async () => reply("Private answer");
@@ -266,7 +272,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
   test("an expired parked card reports back once; a disabled routine discards its cards", async () => {
     const id = await add();
-    const { r, card } = await parkWith(id, "ask_user", { question: "Ship 2.1?" }, "Asked");
+    const { r, card } = await parkWith(id, "create_bot", { name: "Release helper" }, "Proposed");
 
     // However large the card, its continuation fits the queue.
     await query(

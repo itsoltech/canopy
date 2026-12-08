@@ -301,75 +301,65 @@ describe("bots through official worker harnesses", () => {
     }
   }, 15_000);
 
-  test("interrupting a waiting bot expires approvals and questions without recording an answer", async () => {
-    for (const tool of ["create_project", "ask_user"]) {
-      const bot = await add(Provider.CLAUDE, "always");
-      await send(
-        bot.id,
-        `TOOL:${tool} ARGS:${JSON.stringify(tool === "ask_user" ? { question: "Continue?" } : { name: "Interrupted project" })}`,
-      );
+  test("interrupting a waiting bot expires its approval without recording an answer", async () => {
+    const bot = await add(Provider.CLAUDE, "always");
+    await send(bot.id, 'TOOL:create_project ARGS:{"name":"Interrupted project"}');
+
+    const pending = await eventually(
+      () => read(bot.id),
+      (r) => r.approvals.some((a) => a.status === "pending"),
+    );
+
+    await f.gw.core.bots.interrupt(bot.id);
+    expect((await read(bot.id)).approvals[0]?.status).toBe("expired");
+    await expect(
+      f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true }),
+    ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+  }, 15_000);
+
+  test("a known harness deadline is persisted and expires an approval", async () => {
+    const bot = await add(Provider.CLAUDE, "always");
+    const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
+    let deadline: Date | undefined;
+
+    // This scripted transport supplies a known bound; ordinary HTTP MCP supplies none.
+    const spy = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation((call, workerId) => {
+      if (call.botId === bot.id && call.toolName === "create_project") {
+        deadline ??= new Date(Date.now() + 1500);
+        call.expiresAt = timestampFromDate(deadline);
+      }
+
+      return handle(call, workerId);
+    });
+
+    try {
+      await send(bot.id, 'TOOL:create_project ARGS:{"name":"Deadline project"}');
 
       const pending = await eventually(
         () => read(bot.id),
         (r) => r.approvals.some((a) => a.status === "pending"),
       );
 
-      await f.gw.core.bots.interrupt(bot.id);
-      expect((await read(bot.id)).approvals[0]?.status).toBe("expired");
+      expect(timestampDate(pending.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
+
+      const expired = await eventually(
+        () => read(bot.id),
+        (r) => r.approvals[0]?.status === "expired",
+      );
+
+      const observedAt = Date.now();
+      expect(observedAt - deadline!.getTime()).toBeGreaterThanOrEqual(0);
+      expect(observedAt - deadline!.getTime()).toBeLessThan(1000);
+      expect(timestampDate(expired.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
       await expect(
         f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true, answer: "Yes" }),
       ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      expect((await f.gw.api.getOverview({})).projects.some((p) => p.name === "Deadline project")).toBe(false);
+      await settled(bot.id);
+    } finally {
+      spy.mockRestore();
     }
-  }, 15_000);
-
-  test("a known harness deadline is persisted and enforced for approvals and questions", async () => {
-    for (const tool of ["create_project", "ask_user"]) {
-      const bot = await add(Provider.CLAUDE, "always");
-      const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
-      let deadline: Date | undefined;
-
-      // This scripted transport supplies a known bound; ordinary HTTP MCP supplies none.
-      const spy = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation((call, workerId) => {
-        if (call.botId === bot.id) {
-          deadline ??= new Date(Date.now() + 1500);
-          call.expiresAt = timestampFromDate(deadline);
-        }
-
-        return handle(call, workerId);
-      });
-
-      try {
-        await send(
-          bot.id,
-          `TOOL:${tool} ARGS:${JSON.stringify(tool === "ask_user" ? { question: "Continue?" } : { name: "Deadline project" })}`,
-        );
-
-        const pending = await eventually(
-          () => read(bot.id),
-          (r) => r.approvals.some((a) => a.status === "pending"),
-        );
-
-        expect(timestampDate(pending.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
-
-        const expired = await eventually(
-          () => read(bot.id),
-          (r) => r.approvals[0]?.status === "expired",
-        );
-
-        const observedAt = Date.now();
-        expect(observedAt - deadline!.getTime()).toBeGreaterThanOrEqual(0);
-        expect(observedAt - deadline!.getTime()).toBeLessThan(1000);
-        expect(timestampDate(expired.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
-        await expect(
-          f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true, answer: "Yes" }),
-        ).rejects.toMatchObject({ code: Code.FailedPrecondition });
-        expect((await f.gw.api.getOverview({})).projects.some((p) => p.name === "Deadline project")).toBe(false);
-        await settled(bot.id);
-      } finally {
-        spy.mockRestore();
-      }
-    }
-  }, 15_000);
+  }, 20_000);
 
   test("an offline approval has no age limit and executes once after reconnect", async () => {
     const bot = await add(Provider.CLAUDE, "always");

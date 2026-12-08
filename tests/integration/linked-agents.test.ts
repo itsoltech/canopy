@@ -211,14 +211,16 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
 
   test("a question card on B can be answered from A", async () => {
     modelB = async (i) =>
-      i.messages.at(-1)?.role === "tool"
-        ? reply("Thank you")
-        : {
-            text: "",
-            calls: [
-              { id: "question", name: "ask_user", arguments: { question: "Which choice?", options: ["One", "Two"] } },
-            ],
-          };
+      i.turn?.input.startsWith("Continuation of a parked question")
+        ? reply(i.turn.input.includes("The owner answered: Two") ? "Thank you" : "Missing answer")
+        : i.messages.at(-1)?.role === "tool"
+          ? reply("Waiting for your answer")
+          : {
+              text: "",
+              calls: [
+                { id: "question", name: "ask_user", arguments: { question: "Which choice?", options: ["One", "Two"] } },
+              ],
+            };
     await a.api.sendBotMessage({ botId: q(botB), text: "question please", clientRequestId: id() });
 
     const c = await eventually(
@@ -227,7 +229,6 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     );
 
     const card = c.approvals.find((x) => x.status === "pending")!;
-    expect(card).toBeDefined();
     await a.api.answerBotApproval({ approvalId: q(card.id), approve: true, answer: "Two" });
     expect((await settle(b, botB)).messages.at(-1)?.text).toBe("Thank you");
     modelB = async (i) => reply(`B: ${input(i)}`);

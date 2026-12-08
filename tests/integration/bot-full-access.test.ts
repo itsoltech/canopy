@@ -207,13 +207,24 @@ describe("bot full access approval policy through gateway", () => {
   test("ask_user still asks the owner under full_access", async () => {
     const bot = await add("Questioning bot", { approvalPolicy: "full_access" });
     let answerResult = "";
-    useTool("ask_user", { question: "Which release?", options: ["Beta", "Stable"] }, (r) => (answerResult = r));
+    suite.model = async (input) => {
+      if (input.turn?.input.startsWith("Continuation of a parked question")) {
+        answerResult = input.turn.input;
+
+        return reply("Done");
+      }
+
+      return input.messages.at(-1)?.role === "tool"
+        ? reply("Waiting for your answer")
+        : tool("ask_user", { question: "Which release?", options: ["Beta", "Stable"] });
+    };
+
     await send(bot.id, "Release it");
     const card = await pending(bot.id);
     expect(card.kind).toBe("question");
     await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Stable" });
     await settled(bot.id);
-    expect(JSON.parse(answerResult)).toMatchObject({ answer: "Stable" });
+    expect(answerResult).toContain("The owner answered: Stable");
   }, 15_000);
 
   test("bots cannot set approval_policy to full_access through update_self or create_bot", async () => {
