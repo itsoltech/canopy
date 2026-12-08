@@ -21,6 +21,8 @@ otwiera `/connectors` także wtedy, gdy strona jest już otwarta albo aplikacja
 dopiero się uruchamia. Na iOS i Androidzie Connectors i GitHub pozostają w Settings;
 mobile nie ma strony MCP server. [Stały redirect OAuth](#stały-redirect-oauth)
 
+Status (2026-12-08, kod źródłowy). Prywatny raport z pracy rozpoczętej na Slacku może uruchomić kartę zatwierdzenia odpowiedzi w oryginalnym wątku. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
+
 Status (2026-12-06, kod źródłowy). Bot może zarządzać swoimi subskrypcjami również podczas prywatnego zadania właściciela w tle. [Zarządzanie nasłuchiwaniem](bots.md#konfiguracja-nasłuchiwania-przez-prywatną-rozmowę)
 
 Status (2026-12-04, kod źródłowy). Gateway obsługuje konektory w usłudze [ConnectorsRuntime](../apps/gateway/src/connectors/runtime.ts). Operacje gatewaya, w tym blokadę uprawnień tury, dostaje przez port `ConnectorHost` ([ports.ts](../apps/gateway/src/connectors/ports.ts)), bez importów z `core/` ([usługi domenowe](architecture.md#zasady-zależności)).
@@ -495,6 +497,13 @@ subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki.
 W przypadku plików sprawdza uprawnienia ponownie po przesłaniu ich bajtów do
 Slacka, tuż przed udostępnieniem w rozmowie. Po utracie potwierdzenia wysyłki
 sprawdź rozmowę w Slacku przed ponowieniem.
+
+Gdy bot otrzyma w Canopy prywatny raport z lokalnego wątku, który założył na
+zlecenie ze Slacka, gateway może udostępnić tekstową odpowiedź ograniczoną
+do zweryfikowanego konta, kanału i wątku źródłowego. Karta wymaga
+jednorazowej zgody na treść, także przy Full access i zapisanej regule
+**Always allow** dla kanału. Po zatwierdzeniu gateway sprawdza aktualny dostęp
+do projektu, źródłowej rozmowy i konta Slack Bot.
 
 Konto Slack Bot powiązane z aplikacją Slack User udostępnia też narzędzie
 `canopy_post_slack` botom i wątkom objętym grantem konta Slack User. Ta ścieżka

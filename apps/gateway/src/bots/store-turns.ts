@@ -322,7 +322,9 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
           const parked =
             !matched &&
             parksTool(call.tool.name) &&
-            ((question && parksPrivateQuestion(live)) || (yield* parksInteractions(sql, live)));
+            (call.tool.sourceSlackReply ||
+              (question && parksPrivateQuestion(live)) ||
+              (yield* parksInteractions(sql, live)));
 
           const deadline =
             parked && !question

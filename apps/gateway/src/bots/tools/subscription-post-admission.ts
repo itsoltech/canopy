@@ -9,11 +9,13 @@ import { Invalid } from "../../store/errors.ts";
 import { botHasFullAccess } from "../approval-admission.ts";
 import { BotStore } from "../store.ts";
 import { postFileRows } from "./subscription-post-files.ts";
+import { requireSlackCallbackTarget } from "../slack-callback-target.ts";
 import type { ToolContext } from "./shared.ts";
 
 export interface PostDestination {
   accountId: string;
   channelId: string;
+  threadId: string;
   attachmentIds: readonly string[];
 }
 
@@ -27,11 +29,13 @@ function authorizePost(
   return Effect.gen(function* () {
     const { userId } = c.host;
     const { accountId, channelId, attachmentIds } = message;
+    const scoped = c.call.tool.sourceSlackReply;
     const label = messengerLabel(provider);
+
+    if (scoped || attachmentIds.length) yield* lockModuleAdmission(sql, userId);
 
     if (attachmentIds.length) {
       // Settings (including their first insert) and native connector downloads can change during upload.
-      yield* lockModuleAdmission(sql, userId);
       yield* sql`SELECT a.id FROM connector_accounts a WHERE a.owner_user_id=${userId} AND EXISTS (
         SELECT 1 FROM attachments f JOIN bot_tool_calls call ON call.turn_id=f.bot_turn_id
         JOIN connector_executions e ON e.id=call.id AND e.bot_id=f.bot_id AND e.account_id=a.id
@@ -50,7 +54,10 @@ function authorizePost(
       ORDER BY a.id ${rowLock(sql, sql`FOR SHARE`)}`;
 
     const messengers = yield* MessengerStore;
-    const current = yield* messengers.postRevision(userId, turn, accountId, channelId, provider);
+
+    const current = scoped
+      ? (yield* requireSlackCallbackTarget(sql, userId, turn, message)).revision
+      : yield* messengers.postRevision(userId, turn, accountId, channelId, provider);
 
     if (current !== revision) return yield* Effect.fail(new Invalid(`The ${label} account changed. Try again.`));
 
@@ -59,10 +66,11 @@ function authorizePost(
 
     const [row] = yield* sql<{ approved: boolean | number | null }>`SELECT CASE WHEN a.id IS NOT NULL THEN
         a.turn_id=${turn.id} AND a.bot_id=${turn.bot_id} AND a.kind='approval' AND a.status='approved'
-        AND (a.allowed_by_rule IS NULL OR EXISTS (SELECT 1 FROM bot_approval_rules r
+        AND (CASE WHEN ${!!scoped} THEN a.allowed_by_rule IS NULL AND a.answered_at IS NOT NULL ELSE
+          a.allowed_by_rule IS NULL OR EXISTS (SELECT 1 FROM bot_approval_rules r
           WHERE (r.id || '')=a.allowed_by_rule->>'id' AND r.revoked_at IS NULL
             AND r.owner_user_id=${userId} AND r.bot_id=a.bot_id AND r.kind=${`${provider}_post`}
-            AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId})) END AS approved
+            AND r.target_id=${accountId.toLowerCase()} AND r.tool_name=${channelId}) END) END AS approved
       FROM bot_tool_calls t LEFT JOIN bot_approvals a ON a.id=t.id
       WHERE t.id=${c.call.id} AND t.turn_id=${turn.id}
         AND t.tool->>'source'='platform' AND t.tool->>'name'=${c.call.tool.name} AND ${matchesArgs}
@@ -70,11 +78,7 @@ function authorizePost(
         AND t.status='running'`;
 
     const allowed =
-      row === undefined
-        ? false
-        : row.approved !== null
-          ? Boolean(row.approved)
-          : yield* botHasFullAccess(sql, userId, turn.bot_id);
+      row?.approved === null && !scoped ? yield* botHasFullAccess(sql, userId, turn.bot_id) : Boolean(row?.approved);
 
     if (!allowed) return yield* Effect.fail(new Invalid(`This ${label} post requires approval.`));
 

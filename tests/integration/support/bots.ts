@@ -41,7 +41,7 @@ export class BotsState {
 export function botsSuite({
   database,
   ...options
-}: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker" | "messengerTransport"> & {
+}: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker" | "messengerTransport" | "github"> & {
   database?: "postgres" | "sqlite";
 } = {}) {
   const suite = new BotsState();
