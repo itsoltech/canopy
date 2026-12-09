@@ -2,6 +2,8 @@
 
 Status (2026-12-09, kod źródłowy). Worker zgłasza `generate_text_image_v1` dla obrazu referencyjnego w izolowanym `GenerateText`. [Generowanie kształtu maskotki](bots.md#generowanie-kształtu-maskotki)
 
+Status (2026-12-09, kod źródłowy). Worker Codexa zachowuje powiązanie sesji po przydziale sekretu jako pliku. [Sekrety projektu w Codexie](codex-adapter.md#sekrety-projektu)
+
 Status gałęzi rozwojowej (2026-12-07). Usługi UI `ConnectorService` i
 `GatewayService` udostępniają równoważne `ListIssues`. Odczyt działa w gatewayu.
 [Kontrakt Issues](#lista-zgłoszeń-w-api-ui)
@@ -116,8 +118,9 @@ brak danych o limicie.
 Status (2026-11-28). Capability `thread_provider_switch_v1` włącza przygotowanie
 innej sesji przed startem tury. [Zmiana dostawcy w wątku](thread-provider-switching.md)
 
-Status (2026-11-28). Gateway przyjmuje zmianę sesji Codexa po użyciu sekretu lub loginu projektu.
-Worker korzysta z istniejącego zdarzenia `thread_ready`.
+Status (2026-12-09, kod źródłowy). Gateway zachowuje zgodność ze starszymi
+workerami, które po użyciu sekretu lub loginu projektu mogą zgłosić nową
+sesję Codexa w zdarzeniu `thread_ready`.
 
 Status (2026-11-28). Item `ContextCompaction` może zawierać niezależne pomiary
 `pre_tokens` i `post_tokens`. Gateway zapisuje własny item `ModelChange` przy
@@ -1106,7 +1109,7 @@ Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files
   - Worker wysyła ten wynik kolejką danych dopiero po wysłaniu zdarzeń wątku, które ma już w dzienniku. Każde polecenie czeka na stan dziennika z chwili własnego wyniku. Jeśli zdarzenia nie wyjdą w ciągu 30 s (np. wstrzymany wątek), worker porzuca oczekiwanie i nie odpowiada. Gateway ponawia wtedy to samo polecenie, a dziennik zwraca zapamiętany wynik z nowym stanem.
   - Gateway zatrzymuje wynik, dopóki nie potwierdzi zdarzeń wątku do najwyższego `journal_seq` odebranego przed wynikiem. Prawdziwy `turn_finished` ustala więc wynik tury przed zakończeniem awaryjnym. Późniejsze zdarzenia wątku nie wydłużają oczekiwania.
   - Oczekiwanie kończą termin polecenia, rozłączenie i zwolnienie zdarzeń nieznanego wątku. Bez wyniku polecenie zostaje w outboxie i trafi do workera ponownie.
-- `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Codex może zacząć od nowa po utracie pustego rolloutu. Może też otworzyć czystą sesję po zakończonej turze z wydanym sekretem lub loginem projektu. Gateway sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zapisywanym zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swój identyfikator sesji.
+- `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Bieżący adapter Codexa używa tej ścieżki po utracie pustego rolloutu. Dla starszych workerów gateway przyjmuje również wymianę sesji po zakończonej turze z wydanym sekretem lub loginem projektu. Sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swoje identyfikatory.
 - Gateway czeka na `CommandResult` z timeoutem (np. 10 s). Brak odpowiedzi to błąd w UI, nie cicha porażka.
 - Komendy są trwałe: outbox w PostgreSQL z `expires_at` zależnym od typu. Po `Welcome` gateway dosyła niepotwierdzone komendy, worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowana komenda kończy się błędem w UI. Szczegóły: [durability.md](durability.md#42-outbox-komend).
 - `WORKER_DRAINING`: worker w trakcie zatrzymania nie przyjmuje nowych tur. Komenda zostaje w outboxie i trafi do workera po restarcie.

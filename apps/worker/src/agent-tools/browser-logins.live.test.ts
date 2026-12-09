@@ -253,10 +253,11 @@ test.skipIf(!live)(
 
       const expected = await oneTimeCode(parseOneTimeCodeSetup(setup)!);
       expect((await call("fill_one_time_code", { login: "STAGING_ADMIN", field: "#code" })).isError).toBeFalsy();
-      const code = text(await call("eval", { script: "document.querySelector('#code').value" }));
-      expect(
-        code.includes(expected.code) || code.includes((await oneTimeCode(parseOneTimeCodeSetup(setup)!)).code),
-      ).toBe(true);
+      const code = await call("eval", { script: "document.querySelector('#code').value" });
+      expect(code.isError).toBeFalsy();
+      expect(text(code)).toContain("[REDACTED]");
+      expect(JSON.stringify(code)).not.toContain(expected.code);
+      expect(JSON.stringify(code)).not.toContain((await oneTimeCode(parseOneTimeCodeSetup(setup)!)).code);
 
       const leak = await call("click", { selector: "#leak" });
       expect(leak.isError).toBeFalsy();

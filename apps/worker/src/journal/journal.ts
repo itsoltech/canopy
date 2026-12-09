@@ -157,10 +157,15 @@ export class Journal extends Context.Service<
       openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
       /** Durable admission receipt, retained after turn end and transcript ACK. */
       hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-      /** Commits a plaintext-free marker before a project secret file can be written. */
-      markProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      /** Commits a plaintext-free marker before a project credential is made available. */
+      markProjectSecretTurn(
+        threadId: string,
+        turnId: string,
+        browserOnly?: boolean,
+      ): Effect.Effect<boolean, JournalError>;
       hasProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
       hasProjectSecretHistory(threadId: string, nativeSessionId?: string): Effect.Effect<boolean, JournalError>;
+      hasProjectSecretFileHistory(threadId: string, nativeSessionId: string): Effect.Effect<boolean, JournalError>;
       wasInterrupted(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
       /** Records (or updates) where the turn's harness keeps its record; dropped with the turn's end. */
       noteHarness(threadId: string, turnId: string, harness: TurnHarness): Effect.Effect<void, JournalError>;
@@ -319,6 +324,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     markProjectSecretTurn: turns.markProjectSecretTurn,
     hasProjectSecretTurn: turns.hasProjectSecretTurn,
     hasProjectSecretHistory: turns.hasProjectSecretHistory,
+    hasProjectSecretFileHistory: turns.hasProjectSecretFileHistory,
     noteInterrupt: turns.noteInterrupt,
     noteHarness: turns.noteHarness,
     ...storageCleanup(db, attempt),

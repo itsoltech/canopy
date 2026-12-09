@@ -60,6 +60,9 @@ zachowuje istniejące odwołania do zaszyfrowanych sekretów nagłówków.
 
 ## Loginy projektu
 
+Status (2026-12-09, kod źródłowy). Przydział w pamięci dla Agent Browser
+zachowuje sesję Codexa i historię rozmowy przy następnej turze.
+
 Login projektu ma własną tabelę `project_logins` (migracja `0226_project_logins`). Gateway
 sprzed loginów czyta tylko `project_secrets`, więc nie może loginu wypisać, przydzielić,
 dostarczyć ani nadpisać. Loginy i sekrety mają wspólną przestrzeń nazw w projekcie. Pilnują
@@ -158,7 +161,8 @@ Po wpisaniu wartość zostaje w DOM strony, więc agent może ją odczytać prze
 snapshot albo tekst strony. Canopy nie blokuje tych narzędzi. Maskuje wartości we
 wszystkich tekstowych wynikach Agent Browser tej sesji, w dzienniku i w filtrach harnessów
 (`[REDACTED]`). Maskowane są: hasło, jego postacie po kodowaniu URL i base64, base64 pary
-`username:password`, klucz TOTP i ukryta nazwa użytkownika. Maskowanie wpisanych wartości
+`username:password`, klucz TOTP, wpisane kody jednorazowe i ukryta nazwa użytkownika.
+Maskowanie obejmuje także metadane wyników. Maskowanie wpisanych wartości
 trwa po zakończeniu przydziału, bo strona może je nadal przechowywać. Wartości z przeglądarki
 worker trzyma osobno dla wątku (nie w globalnej liście ręcznych sekretów), więc maskowanie
 i wstrzymywanie strumienia nie dotyka innych wątków. Zamknięcie sesji przeglądarki albo
@@ -363,10 +367,19 @@ ochrony transportu TLS lub zaufanego tunelu, tak samo jak sekrety provider insta
 
 ## Pliki i tryby uprawnień
 
-Plik to `<worker-dataDir>/thread-secrets/<thread-id>/<request-id>`. Katalogi mają
-`0700`, plik `0600`, zapis używa `O_EXCL`, `O_NOFOLLOW` i atomowego rename. Worker
-odrzuca materializację, jeżeli katalog sekretów znajduje się wewnątrz workspace.
-Nie wymaga umieszczania plików w repozytorium ani zmiany sandboxu na pełny dostęp.
+Status (2026-12-09, kod źródłowy). Worker obsługuje pliki z sekretami na
+Windows, także pliki projektowe w obsługiwanych profilach Codexa.
+[Sekrety projektu w Codexie](codex-adapter.md#sekrety-projektu)
+
+Plik to `<worker-dataDir>/thread-secrets/<thread-id>/<request-id>`. Na systemach
+uniksowych katalogi mają `0700`, plik `0600`, a zapis używa `O_EXCL`,
+`O_NOFOLLOW` i atomowego rename. Na Windows worker tworzy katalogi i pliki
+z chronioną listą DACL dla użytkownika workera i `LocalSystem`. Weryfikuje
+uprawnienia na otwartym uchwycie przed zapisem i używa go także do atomowego
+opublikowania pliku. Porównuje ścieżkę uchwytu z kanoniczną ścieżką systemową,
+także gdy katalog danych jest wskazany przez nazwę 8.3. Odmawia wydania pliku,
+gdy nie może potwierdzić jego ochrony lub gdy katalog sekretów znajduje się
+wewnątrz workspace.
 
 Codex `read-only` i `workspace-write` pozwalają czytać takie pliki poza cwd; żaden
 nowy writable root nie jest dodawany. Claude otrzymuje własny katalog wątku jako

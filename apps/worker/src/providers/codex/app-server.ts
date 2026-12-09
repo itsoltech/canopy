@@ -125,6 +125,23 @@ export interface CodexAppServerOptions {
   readonly clientVersion: string;
 }
 
+function accountUpdates() {
+  const listeners = new Set<() => void>();
+
+  return {
+    dispatch() {
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 export class CodexAppServer extends Context.Service<
   CodexAppServer,
   {
@@ -136,6 +153,8 @@ export class CodexAppServer extends Context.Service<
     ): Effect.Effect<CodexMethods[M]["result"], CodexAppServerError>;
     /** Every server notification, for all threads. Subscribe before triggering the work you want to observe. */
     readonly notifications: Stream.Stream<ServerNotification>;
+    /** Called at dispatch, before a later RPC result can be used to admit a credential route. */
+    onAccountUpdated(listener: () => void): () => void;
     /** Last stderr lines of the process, for diagnostics. */
     stderrTail(): string;
     /** Completes with the exit code when the process ends (crash, kill); never while it runs. */
@@ -149,6 +168,7 @@ export class CodexAppServer extends Context.Service<
   static readonly open = (options: CodexAppServerOptions) =>
     Effect.gen(function* () {
       const notifications = yield* PubSub.unbounded<ServerNotification>();
+      const accounts = accountUpdates();
       const stderr: string[] = [];
       let backgroundScope: BackgroundProcessScopeSource | undefined;
 
@@ -217,6 +237,8 @@ export class CodexAppServer extends Context.Service<
         },
         {
           onNotification: (method, params) => {
+            if (method === "account/updated") accounts.dispatch();
+
             // SAFETY: The JSON-RPC envelope is decoded by the peer; the configured Codex process owns
             // the method/params correlation described by the pinned generated protocol bindings.
             const notification = { method, params } as ServerNotification;
@@ -281,6 +303,7 @@ export class CodexAppServer extends Context.Service<
             }),
           ),
         notifications: Stream.fromPubSub(notifications),
+        onAccountUpdated: accounts.subscribe,
         stderrTail: () => stderr.slice(-50).join("\n"),
         exited: Effect.promise(() => proc.exited),
         backgroundProcessScope: () => backgroundScope?.(),

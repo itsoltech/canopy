@@ -102,14 +102,6 @@ export function threadEvents(ctx: CodexThreadContext) {
       if (notification.method === "turn/completed") {
         entry.finishedTurns.add(notification.params.turn.id);
         entry.turnStartPublication.unavailable(notification.params.turn.id);
-
-        if (
-          ctx.projectSecrets &&
-          (yield* journal
-            .hasProjectSecretHistory(entry.platformId, entry.codexId)
-            .pipe(Effect.orElseSucceed(() => true)))
-        )
-          ctx.projectSecrets.retire(entry.platformId, entry.codexId);
       }
 
       const notifications = [...(yield* fromRollout(entry, notification)), notification];

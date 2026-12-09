@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
@@ -481,6 +482,20 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
   transcript(plainSession, "safe recovery output");
 
   const journalPath = join(dataDir, "journal.db");
+  const legacySession = crypto.randomUUID();
+
+  {
+    using oldJournal = new Database(journalPath, { create: true });
+
+    oldJournal.exec(`CREATE TABLE project_secret_turns (
+      thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, native_session_id TEXT NOT NULL,
+      PRIMARY KEY (thread_id, turn_id)
+    )`);
+    oldJournal
+      .query("INSERT INTO project_secret_turns VALUES (?, ?, ?)")
+      .run(threadId, crypto.randomUUID(), legacySession);
+  }
+
   const first = ManagedRuntime.make(Journal.layer(journalPath));
 
   const host = new WorkerHost({
@@ -536,11 +551,35 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
     }
 
     host.secrets.beginProjectTurn(threadId, turnId);
+
+    const login = {
+      ...delivery,
+      requestId: crypto.randomUUID(),
+      memoryOnly: true,
+      login: true,
+      value: JSON.stringify({
+        name: "PROJECT_LOGIN",
+        username: "fixture-user",
+        password: "fixture-password",
+        websites: ["https://example.test"],
+        hide_username: false,
+      }),
+    };
+
+    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      false,
+    );
+
     projectTool.ready();
     const receipt = host.applySecretDelivery(link, delivery);
     expect(receipt.applied).toBe(true);
     receiptFile = receipt.file;
-    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      true,
+    );
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, plainSession)))).toBe(false);
 
     const append = (event: ThreadEventInit) =>
@@ -648,7 +687,12 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
     expect(backgroundDelta.rawJson).toBe("");
     expect(backgroundDelta.body).toMatchObject({ value: { chunk: "" } });
     expect(await restarted.recover()).toMatchObject({ turns: 2, fromTranscript: 2 });
-    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, legacySession)))).toBe(
+      true,
+    );
+    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      true,
+    );
 
     const late = await second.runPromise(
       Journal.use((j) =>

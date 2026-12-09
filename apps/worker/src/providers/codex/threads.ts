@@ -130,18 +130,27 @@ export class CodexThreads extends Context.Service<
   };
 }
 
+function openProjectSecretProtection(launch: CodexThreadsOptions["launch"], codex: CodexAppServer["Service"]) {
+  return Effect.acquireRelease(
+    Effect.try(() => {
+      const protection = codexProjectSecretProtection(launch, codex.userAgent);
+
+      return protection ? { protection, unsubscribe: codex.onAccountUpdated(protection.accountChanged) } : undefined;
+    }).pipe(Effect.orElseSucceed(() => undefined)),
+    (resource) =>
+      Effect.promise(async () => {
+        resource?.unsubscribe();
+        await resource?.protection.close();
+      }),
+  ).pipe(Effect.map((resource) => resource?.protection));
+}
+
 const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHandler) => void) =>
   Effect.gen(function* () {
     const codex = yield* CodexAppServer;
     const journal = yield* Journal;
     const botLogin = yield* profileBotLogin(options);
-
-    const projectSecrets = yield* Effect.acquireRelease(
-      Effect.try(() => codexProjectSecretProtection(options.launch, codex.userAgent)).pipe(
-        Effect.orElseSucceed(() => undefined),
-      ),
-      (resource) => Effect.promise(() => resource?.close() ?? Promise.resolve()),
-    );
+    const projectSecrets = yield* openProjectSecretProtection(options.launch, codex);
 
     const ctx: CodexThreadContext = {
       options,
@@ -179,10 +188,11 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     yield* Effect.forkScoped(
       codex.notifications.pipe(
         Stream.runForEach((notification) => {
-          if (notification.method === "account/updated")
+          if (notification.method === "account/updated") {
             return Effect.sync(usage.accountChanged).pipe(
               Effect.andThen(options.readQuota ? Effect.forkIn(usage.read, scope) : Effect.void),
             );
+          }
 
           if (notification.method === "account/rateLimits/updated")
             return Effect.sync(() => usage.update(notification.params.rateLimits)).pipe(

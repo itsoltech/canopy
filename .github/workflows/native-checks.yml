@@ -158,6 +158,9 @@ jobs:
       - name: Windows CLI launcher argument round-trip
         if: matrix.target == 'windows-x64'
         run: bun test ./packages/process-governor/src/windows-command.test.ts
+      - name: Protect Windows thread secret files on NTFS
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/runtime/windows-thread-secret-storage.test.ts
       - name: Read system memory counters on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./packages/process-governor/src/windows-memory-pressure.test.ts
@@ -199,17 +202,19 @@ jobs:
         run: >-
           bun test ./apps/worker/src/providers/generate-text.test.ts
           -t 'Codex text generation reports safe failure stages'
-      - name: Codex profile login with the released Windows CLI
+      - name: Codex profile login and project secret files with the released Windows CLI
         if: matrix.target == 'windows-x64'
         shell: pwsh
         env:
           CANOPY_LIVE_CODEX_PROFILE_AUTH: "1"
           CANOPY_LIVE_CODEX_EXPECT_WINDOWS: "1"
+          CANOPY_TEST_REQUIRE_CODEX: "1"
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $checksums = [ordered]@{
             '0.164.0' = 'urWPhwh9YavuoAPIkmVYKBTtd5OtGVL4Ki0Fb28dhK/Mz6Pt4LSy+gbRrZFz5+RXrw9ubvXuXDCcd8beYcWhDg=='
             '0.172.0' = '48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA=='
+            '0.174.0' = 'mtEih+wFTZwiWqY+zpuf7PIknEDUUAob5s3Cr5uRu4YeNYUZr9kJrNEZGLmYLs23gUj4Xu4kja1MpKiEr7DlEQ=='
           }
           $failed = $false
           foreach ($version in $checksums.Keys) {
@@ -227,6 +232,8 @@ jobs:
             $env:CANOPY_LIVE_CODEX_EXPECT_VERSION = $version
             Write-Host "Testing Codex $version"
             bun test ./apps/worker/src/bots/codex-profile-auth.live.test.ts
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            bun test ./apps/worker/src/providers/codex/project-secret-protection.test.ts
             if ($LASTEXITCODE -ne 0) { $failed = $true }
           }
           if ($failed) { exit 1 }

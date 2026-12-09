@@ -4,10 +4,11 @@ import { join, sep } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
-import type { OpenTurn } from "../journal/index.ts";
+import { Effect } from "effect";
+import { Journal, type OpenTurn } from "../journal/index.ts";
 import { readClaudeTurn } from "./claude/transcript.ts";
 import { readCodexTurn, threadItem } from "./codex/transcript.ts";
-import { readHarnessRecord, reconcileEvents, WORKER_RESTARTED } from "./reconcile.ts";
+import { readHarnessRecord, reconcileEvents, reconcileTurn, WORKER_RESTARTED } from "./reconcile.ts";
 
 const tempDir = tempDirs();
 
@@ -71,6 +72,34 @@ function movedCodexRollout() {
 }
 
 describe("Codex rollout", () => {
+  test("recovery withholds raw items from a later turn of a session that received a project secret file", async () => {
+    const { active, content, open } = movedCodexRollout();
+    const harness = open.harness;
+
+    if (!harness) throw new Error("Missing fixture harness");
+    mkdirSync(join(active, ".."), { recursive: true });
+    writeFileSync(active, content);
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const journal = yield* Journal;
+        const earlier = "previous-secret-turn";
+        yield* journal.append(open.threadId, { turnId: earlier, body: { case: "turnStarted", value: {} } });
+        yield* journal.noteHarness(open.threadId, earlier, harness);
+        expect(yield* journal.markProjectSecretTurn(open.threadId, earlier)).toBe(true);
+
+        const resumed = { ...open, harness: { ...harness, offset: 0, providerTurn: "turn-done" } };
+        const control = yield* Effect.promise(() => readHarnessRecord(resumed));
+        expect(control?.items.length).toBeGreaterThan(0);
+
+        const recovered = yield* reconcileTurn(resumed, WORKER_RESTARTED);
+        expect(recovered.record?.end?.outcome).toBe(TurnOutcome.COMPLETED);
+        expect(recovered.record?.items).toEqual([]);
+        expect(recovered.events.map((event) => event.body.case)).toEqual(["turnFinished"]);
+      }).pipe(Effect.provide(Journal.layer(join(active, "..", "journal.db")))),
+    );
+  });
+
   test("journal recovery uses the same byte offset after Codex archives and compresses the rollout", async () => {
     const { active, archived, content, open } = movedCodexRollout();
     const compressed = Bun.zstdCompressSync(Buffer.from(content));

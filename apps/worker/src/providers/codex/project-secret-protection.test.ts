@@ -1,28 +1,42 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   AgentToolResultSchema,
   InteractionResponseSchema,
   PermissionMode,
   Provider,
+  RewindThreadSchema,
+  ThreadSecretDeliverySchema,
   ThreadSpecSchema,
   TurnOutcome,
   UserInputSchema,
   type ThreadEvent,
 } from "@canopy/contracts";
+import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, Schema } from "effect";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Journal } from "../../journal/index.ts";
 import { bindProjectSecretFilter, projectSecretGuard } from "../../runtime/project-secret-guard.ts";
+import { ThreadSecretFiles } from "../../runtime/thread-secrets.ts";
 import { resolveProfiles } from "../profiles.ts";
-import { codexAppServerLaunch } from "./launch.ts";
+import { codexAppServerLaunch, codexThreadLaunchArgs } from "./launch.ts";
 import { CodexThreads } from "./threads.ts";
 
 const temp = tempDirs();
-const shell = process.platform !== "win32" && Bun.which("curl");
-const codex = Bun.which("codex");
+const windows = process.platform === "win32";
+const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
+
+if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
+  throw new Error("Set CANOPY_LIVE_CODEX_BIN to the verified Codex executable.");
+
+function fixtureEnv(home: string) {
+  const system = /^(?:PATH|SystemRoot|ComSpec|PATHEXT|TEMP|TMP|USERPROFILE|LOCALAPPDATA|APPDATA|ProgramFiles)$/i;
+
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => system.test(name))), HOME: home };
+}
 
 const ModelInput = Schema.Struct({
   input: Schema.Array(Schema.Struct({ type: Schema.String, output: Schema.optionalKey(Schema.Json) })),
@@ -44,21 +58,24 @@ const functionCall = (name: string, args: Record<string, string | number>) => ({
   arguments: JSON.stringify(args),
 });
 
-function toolSteps(mode: "classic" | "code") {
+function toolSteps(mode: "classic" | "code", payload: string) {
+  if (windows) return windowsToolSteps(mode, payload);
+  const read = `cat '${payload.replaceAll("'", "'\\''")}'`;
+
   if (mode === "code")
     return [
       () => ({
         type: "custom_tool_call",
         name: "exec",
-        input: 'text(await tools.exec_command({cmd:"cat payload; sleep 2; echo end",yield_time_ms:1000}));',
+        input: `text(await tools.exec_command(${JSON.stringify({ cmd: `${read}; sleep 2; echo end`, yield_time_ms: 1000 })}));`,
       }),
     ];
 
   return [
-    () => functionCall("exec_command", { cmd: 'cat payload; printf " PUBLIC_COMPLETE"' }),
+    () => functionCall("exec_command", { cmd: `${read}; printf " PUBLIC_COMPLETE"` }),
     () =>
       functionCall("exec_command", {
-        cmd: 'cat payload; printf " PUBLIC_START"; sleep 2; cat payload; printf " PUBLIC_POLL"; sleep 4',
+        cmd: `${read}; printf " PUBLIC_START"; sleep 2; ${read}; printf " PUBLIC_POLL"; sleep 4`,
         yield_time_ms: 1000,
       }),
     (body: string) =>
@@ -67,30 +84,87 @@ function toolSteps(mode: "classic" | "code") {
         chars: "",
         yield_time_ms: 3000,
       }),
-    () => functionCall("exec_command", { cmd: 'cat payload >&2; echo "Operation not permitted" >&2; exit 1' }),
+    () => functionCall("exec_command", { cmd: `${read} >&2; echo "Operation not permitted" >&2; exit 1` }),
   ];
 }
 
-function mockModel(mode: "classic" | "code", grant: () => Promise<void>) {
+function windowsRead(path: string) {
+  const data = Buffer.from(path, "utf16le").toString("base64");
+
+  return `Get-Content -Raw -LiteralPath ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${data}')))`;
+}
+
+function windowsToolSteps(mode: "classic" | "code", path: string) {
+  const read = windowsRead(path);
+
+  if (mode === "code")
+    return [
+      () => ({
+        type: "custom_tool_call",
+        name: "exec",
+        input: `text(await tools.exec_command(${JSON.stringify({ cmd: `${read}; Start-Sleep -Seconds 2; Write-Output end`, yield_time_ms: 1000 })}));`,
+      }),
+    ];
+
+  return [
+    () => functionCall("exec_command", { cmd: `Write-Host -NoNewline ((${read}) + ' PUBLIC_COMPLETE')` }),
+    () =>
+      functionCall("exec_command", {
+        cmd: `Write-Output ((${read}) + ' PUBLIC_START'); Start-Sleep -Seconds 2; Write-Output ((${read}) + ' PUBLIC_POLL'); Start-Sleep -Seconds 4`,
+        yield_time_ms: 1000,
+      }),
+    (body: string) =>
+      functionCall("write_stdin", {
+        session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
+        chars: "",
+        yield_time_ms: 3000,
+      }),
+    () =>
+      functionCall("exec_command", {
+        cmd: `[Console]::Error.WriteLine((${read}) + 'Operation not permitted'); exit 1`,
+      }),
+  ];
+}
+
+function mockModel(
+  steps: ReturnType<typeof toolSteps>,
+  grant: () => Promise<void>,
+  options: { readonly grantRequest?: number; readonly accountId?: string } = {},
+) {
   const requests: string[] = [];
   const keys: (string | null)[] = [];
+  const accounts: (string | null)[] = [];
   let upgrades = 0;
-  const steps = toolSteps(mode);
+  const grantRequest = options.grantRequest ?? 2;
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (request) => {
       if (request.headers.has("upgrade")) upgrades++;
+      const { pathname, host } = new URL(request.url);
 
-      if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/responses")
-        return new Response(null, { status: 404 });
+      if (request.method === "GET" && pathname.endsWith("/models")) return Response.json({ models: [] });
+
+      if (request.method === "GET" && pathname.endsWith("/accounts/check") && options.accountId)
+        return Response.json({
+          accounts: [
+            {
+              id: options.accountId,
+              workspace_backend_origin: `https://${host}`,
+              account_routing_override: "NO_CONSTRAINT",
+            },
+          ],
+        });
+
+      if (request.method !== "POST" || pathname !== "/v1/responses") return new Response(null, { status: 404 });
       const body = await request.text();
       const i = requests.push(body);
       keys.push(request.headers.get("authorization"));
+      accounts.push(request.headers.get("chatgpt-account-id"));
 
-      if (i === 2) await grant();
-      const call = steps[i - 2]?.(body);
+      if (i === grantRequest) await grant();
+      const call = steps[i - grantRequest]?.(body);
 
       const item = call
         ? { ...call, id: `fixture-tool-${i}`, call_id: `call-${i}` }
@@ -99,7 +173,7 @@ function mockModel(mode: "classic" | "code", grant: () => Promise<void>) {
             id: "answer",
             role: "assistant",
             status: "completed",
-            content: [{ type: "output_text", text: "Done", annotations: [] }],
+            content: [{ type: "output_text", text: `Fixture answer ${i}`, annotations: [] }],
           };
 
       const frames = [
@@ -121,12 +195,12 @@ function mockModel(mode: "classic" | "code", grant: () => Promise<void>) {
     },
   });
 
-  return { url: server.url.href, requests, keys, upgrades: () => upgrades, stop: () => server.stop(true) };
+  return { url: server.url, requests, keys, accounts, upgrades: () => upgrades, stop: () => server.stop(true) };
 }
 
 for (const mode of ["classic", "code"] as const)
-  test.skipIf(!codex || !shell)(
-    `Codex ${mode} model requests redact protected shell results before upstream inference`,
+  test.skipIf(!codex)(
+    `Codex ${mode} keeps its history after a project secret and redacts replayed tool results`,
     async () => {
       const dir = temp("canopy-codex-project-secret-");
       const cwd = join(dir, "project");
@@ -148,36 +222,43 @@ for (const mode of ["classic", "code"] as const)
       const ordinaryTurnId = crypto.randomUUID();
       const turnId = crypto.randomUUID();
       const nextTurnId = crypto.randomUUID();
+      const afterRewindId = crypto.randomUUID();
       const guard = () => projectSecretGuard(spec.threadId);
       const synthetic = `SYNTHETIC_CODEX_${crypto.randomUUID()}`;
-      const values = new Set<string>();
+      const files = new ThreadSecretFiles(join(dir, "worker"));
 
-      const unbind = bindProjectSecretFilter(spec.threadId, {
-        values: () => values,
-        retains: (id) => id === turnId && values.size > 0,
-        fence: () => rmSync(join(cwd, "payload"), { force: true }),
+      const delivery = create(ThreadSecretDeliverySchema, {
+        requestId: crypto.randomUUID(),
+        threadId: spec.threadId,
+        turnId,
+        revision: 1,
+        value: synthetic,
+        cwd,
+        expiresAt: timestampFromDate(new Date(Date.now() + 60_000)),
       });
+
+      const payload = join(files.root, spec.threadId, delivery.requestId);
 
       const admitted = Promise.withResolvers<void>();
       const ordinary = Promise.withResolvers<ThreadEvent>();
       const end = Promise.withResolvers<ThreadEvent>();
       const next = Promise.withResolvers<ThreadEvent>();
+      const afterRewind = Promise.withResolvers<ThreadEvent>();
       const replacements: string[] = [];
-      let mark: (() => Promise<boolean>) | undefined;
+      let mark: (() => boolean) | undefined;
+      let unbind: (() => void) | undefined;
 
-      const model = mockModel(mode, async () => {
+      const model = mockModel(toolSteps(mode, payload), async () => {
         await admitted.promise;
-
-        if (!guard().isReady() || !(await mark?.())) return;
-        values.add(synthetic);
-        writeFileSync(join(cwd, "payload"), synthetic, { mode: 0o600 });
+        files.beginProjectTurn(spec.threadId, turnId);
+        expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: payload });
       });
 
       const profile = resolveProfiles([
         {
           id: "mock",
           kind: "cliproxyapi",
-          baseUrl: model.url,
+          baseUrl: model.url.href,
           apiKey: "fixture",
           providers: ["codex"],
           ...(mode === "code" && { codex: { supportsWebsockets: true, wireApi: "responses", extraHeaders: {} } }),
@@ -187,12 +268,12 @@ for (const mode of ["classic", "code"] as const)
       const layer = CodexThreads.layer({
         launch: codexAppServerLaunch(
           [profile],
-          { PATH: process.env["PATH"], HOME: dir },
+          fixtureEnv(dir),
           codex!,
           undefined,
           dir,
           {},
-          mode === "code" ? ["-c", "features.code_mode_only=true"] : [],
+          codexThreadLaunchArgs(mode === "code" ? ["-c", "features.code_mode_only=true"] : []),
         ),
         clientVersion: "test",
         profile: () => profile,
@@ -205,6 +286,8 @@ for (const mode of ["classic", "code"] as const)
 
           if (event.turnId === nextTurnId && event.body.case === "turnFinished") next.resolve(event);
 
+          if (event.turnId === afterRewindId && event.body.case === "turnFinished") afterRewind.resolve(event);
+
           if (event.body.case === "threadReady" && event.body.value.replacesProviderThreadId)
             replacements.push(event.body.value.replacesProviderThreadId);
         },
@@ -214,13 +297,20 @@ for (const mode of ["classic", "code"] as const)
 
       const continueThread = Effect.gen(function* () {
         const threads = yield* CodexThreads;
-        values.clear();
+        files.finishProjectTurn(spec.threadId, turnId);
+        expect(existsSync(payload)).toBe(false);
+        // Simulate the end of the drain window without waiting for the real-time cleanup timer.
+        unbind = bindProjectSecretFilter(spec.threadId, {
+          values: () => [],
+          retains: () => false,
+          fence: () => {},
+        });
 
         if (mode === "classic") spec.projectSecretsConfigured = false;
         yield* threads.startTurn(
-          { ...spec, cwd: nextCwd },
+          { ...spec, cwd: mode === "classic" ? nextCwd : cwd },
           nextTurnId,
-          create(UserInputSchema, { text: "Continue from the safe session." }),
+          create(UserInputSchema, { text: "Continue the original conversation." }),
         );
 
         return yield* Effect.promise(() => next.promise);
@@ -231,7 +321,7 @@ for (const mode of ["classic", "code"] as const)
           Effect.gen(function* () {
             const threads = yield* CodexThreads;
             const journal = yield* Journal;
-            mark = () => Effect.runPromise(journal.markProjectSecretTurn(spec.threadId, turnId));
+            mark = () => Effect.runSync(journal.markProjectSecretTurn(spec.threadId, turnId));
             spec.providerThreadId = yield* threads.create(spec);
 
             yield* threads.startTurn(
@@ -250,38 +340,54 @@ for (const mode of ["classic", "code"] as const)
             yield* threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Read the fixture" }));
             const finished = yield* Effect.promise(() => end.promise);
 
-            if (mode === "classic") {
-              expect(guard().isReady()).toBe(false);
-              expect(values.size).toBe(1);
-              expect((yield* continueThread).body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+            expect((yield* continueThread).body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+
+            if (mode === "code") {
+              const rewind = create(RewindThreadSchema, { thread: spec, restoreProviderThreadId: crypto.randomUUID() });
+              const error = yield* threads.rewind(rewind).pipe(Effect.flip);
+              expect(error.operation).toBe("restore rewind");
+              yield* threads.startTurn(
+                spec,
+                afterRewindId,
+                create(UserInputSchema, { text: "Continue after failed rewind." }),
+              );
+              expect((yield* Effect.promise(() => afterRewind.promise)).body.value).toMatchObject({
+                outcome: TurnOutcome.COMPLETED,
+              });
             }
 
             return finished;
-          }).pipe(Effect.provide(layer), Effect.timeout("25 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "25 seconds")),
         );
 
         expect(finished.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
 
         if (mode === "code") {
-          expect(values.size).toBe(1);
+          const attempts = model.requests.length;
 
-          const resumed = await Effect.runPromise(
-            continueThread.pipe(Effect.provide(layer), Effect.timeout("10 seconds")),
+          const cold = CodexThreads.use((threads) =>
+            threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: "Continue after restart." })),
           );
 
-          expect(resumed.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+          await expect(Effect.runPromise(cold.pipe(Effect.provide(layer)))).rejects.toThrow(
+            "Codex cannot resume this session because its project secret protection is unavailable.",
+          );
+          expect(model.requests).toHaveLength(attempts);
         }
 
         expect(guard().isReady()).toBe(false);
-        expect(replacements).toEqual([spec.providerThreadId]);
-        expect(model.requests).toHaveLength(mode === "classic" ? 7 : 4);
+        expect(replacements).toEqual([]);
+        expect(model.requests).toHaveLength(mode === "classic" ? 7 : 5);
         expect(model.upgrades()).toBe(0);
         expect(model.keys.every((key) => key === "Bearer fixture")).toBe(true);
         expect(model.requests.every((request) => !request.includes(synthetic))).toBe(true);
         expect(outputs(model.requests.at(-2)).includes("[REDACTED]")).toBe(true);
-        expect(outputs(model.requests.at(-1))).toBe("[]");
-        expect(model.requests.at(-1)).toContain("Continue from the safe session.");
-        expect(model.requests.at(-1)).toContain(nextCwd);
+        expect(outputs(model.requests.at(-1))).toContain("[REDACTED]");
+        expect(model.requests.at(-1)).toContain(`Fixture answer ${model.requests.length - 1}`);
+        expect(model.requests.at(-1)).toContain("Continue the original conversation.");
+        const expectedCwd = mode === "classic" ? nextCwd : cwd;
+        const serializedCwd = JSON.stringify(windows ? realpathSync.native(expectedCwd) : expectedCwd).slice(1, -1);
+        expect(model.requests.at(-1)).toContain(serializedCwd);
         expect(model.requests[1]).toContain("Before the first project secret grant.");
 
         if (mode === "classic") {
@@ -292,10 +398,173 @@ for (const mode of ["classic", "code"] as const)
           expect(outputs(model.requests[5])).toContain("[REDACTED]Operation not permitted");
         }
       } finally {
-        unbind();
+        unbind?.();
+        files.close();
         admitted.resolve();
         await model.stop();
       }
     },
-    30_000,
+    60_000,
+  );
+
+function fixtureAuth(home: string, upstream: URL, useChatgpt: boolean, account: string) {
+  const encode = (value: JsonObject) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+  const token = `${encode({ alg: "none" })}.${encode({
+    email: "fixture@example.invalid",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    "https://api.openai.com/auth": {
+      chatgpt_account_id: account,
+      chatgpt_user_id: crypto.randomUUID(),
+      chatgpt_plan_type: "plus",
+    },
+  })}.fixture`;
+
+  const apiKey = "sk-synthetic-native-fixture";
+
+  const auth = useChatgpt
+    ? {
+        auth_mode: "chatgpt",
+        OPENAI_API_KEY: null,
+        tokens: { id_token: token, access_token: token, refresh_token: "fixture", account_id: account },
+        last_refresh: new Date().toISOString(),
+      }
+    : { auth_mode: "apikey", OPENAI_API_KEY: apiKey };
+
+  writeFileSync(join(home, "auth.json"), JSON.stringify(auth), { mode: 0o600 });
+  writeFileSync(
+    join(home, "config.toml"),
+    [
+      'cli_auth_credentials_store = "file"',
+      `openai_base_url = ${JSON.stringify(new URL("v1", upstream).href)}`,
+      `chatgpt_base_url = ${JSON.stringify(new URL("backend-api", upstream).href)}`,
+      "features.plugins = false",
+      "features.apps = false",
+      "analytics.enabled = false",
+    ].join("\n"),
+  );
+
+  return `Bearer ${useChatgpt ? token : apiKey}`;
+}
+
+const windowsCodex = windows ? (codex ?? undefined) : undefined;
+
+for (const auth of ["apikey", "chatgpt"] as const)
+  test.skipIf(!windows || !codex)(
+    `Codex native (${auth}) on Windows reads a private project secret file and continues the same session`,
+    async () => {
+      const dir = temp("canopy-native-project-secret-");
+      const cwd = join(dir, "project");
+      const home = join(dir, "codex-home");
+      mkdirSync(cwd);
+      mkdirSync(home);
+      const files = new ThreadSecretFiles(join(dir, "worker"));
+
+      const spec = create(ThreadSpecSchema, {
+        threadId: crypto.randomUUID(),
+        provider: Provider.CODEX,
+        cwd,
+        model: "gpt-5.5",
+        permissionMode: PermissionMode.FULL_AUTO,
+        enableAgentBus: true,
+        projectSecretsConfigured: true,
+      });
+
+      const turnId = crypto.randomUUID();
+      const nextId = crypto.randomUUID();
+      const value = `fixture-${crypto.randomUUID()}`;
+
+      const delivery = create(ThreadSecretDeliverySchema, {
+        requestId: crypto.randomUUID(),
+        threadId: spec.threadId,
+        turnId,
+        revision: 1,
+        value,
+        cwd,
+        expiresAt: timestampFromDate(new Date(Date.now() + 60_000)),
+      });
+
+      const path = join(files.root, spec.threadId, delivery.requestId);
+      const account = crypto.randomUUID();
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<ThreadEvent>();
+      const continued = Promise.withResolvers<ThreadEvent>();
+      const replacements: string[] = [];
+      let mark: (() => boolean) | undefined;
+
+      const model = mockModel(
+        [() => functionCall("exec_command", { cmd: `Write-Output ((${windowsRead(path)}) + ' NATIVE_PUBLIC')` })],
+        async () => {
+          await started.promise;
+          files.beginProjectTurn(spec.threadId, turnId);
+          expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: path });
+        },
+        { grantRequest: 1, ...(auth === "chatgpt" && { accountId: account }) },
+      );
+
+      const expectedAuth = fixtureAuth(home, model.url, auth === "chatgpt", account);
+      const profile = resolveProfiles([], ["codex"]).find((entry) => entry.resolved?.kind === "native")?.resolved;
+
+      if (!profile) throw new Error("Missing native fixture profile");
+
+      const layer = CodexThreads.layer({
+        launch: codexAppServerLaunch(
+          [profile],
+          fixtureEnv(dir),
+          windowsCodex,
+          undefined,
+          home,
+          {},
+          codexThreadLaunchArgs(),
+        ),
+        clientVersion: "test",
+        profile: () => profile,
+        publish(event) {
+          if (event.turnId === turnId && event.body.case === "turnStarted") started.resolve();
+
+          if (event.turnId === turnId && event.body.case === "turnFinished") finish.resolve(event);
+
+          if (event.turnId === nextId && event.body.case === "turnFinished") continued.resolve(event);
+
+          if (event.body.case === "threadReady" && event.body.value.replacesProviderThreadId)
+            replacements.push(event.body.value.replacesProviderThreadId);
+        },
+        interact: async () => create(InteractionResponseSchema, { allow: false }),
+        callTool: async () => create(AgentToolResultSchema, { isError: true }),
+      }).pipe(Layer.provideMerge(Journal.layer(join(dir, "journal.db"))));
+
+      try {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const threads = yield* CodexThreads;
+            const journal = yield* Journal;
+            mark = () => Effect.runSync(journal.markProjectSecretTurn(spec.threadId, turnId));
+            spec.providerThreadId = yield* threads.create(spec);
+            yield* threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Read the native fixture." }));
+            expect((yield* Effect.promise(() => finish.promise)).body.value).toMatchObject({
+              outcome: TurnOutcome.COMPLETED,
+            });
+            files.finishProjectTurn(spec.threadId, turnId);
+            expect(existsSync(path)).toBe(false);
+            yield* threads.startTurn(spec, nextId, create(UserInputSchema, { text: "Continue the native fixture." }));
+            expect((yield* Effect.promise(() => continued.promise)).body.value).toMatchObject({
+              outcome: TurnOutcome.COMPLETED,
+            });
+          }).pipe(Effect.provide(layer), Effect.timeout("45 seconds")),
+        );
+
+        expect(replacements).toEqual([]);
+        expect(model.requests).toHaveLength(3);
+        expect(model.keys.every((key) => key === expectedAuth)).toBe(true);
+        expect(model.accounts.every((id) => id === (auth === "chatgpt" ? account : null))).toBe(true);
+        expect(model.requests.some((request) => request.includes(value))).toBe(false);
+        expect(outputs(model.requests.at(-1))).toContain("[REDACTED] NATIVE_PUBLIC");
+        expect(model.requests.at(-1)).toContain("Fixture answer 2");
+      } finally {
+        started.resolve();
+        files.close();
+        await model.stop();
+      }
+    },
+    60_000,
   );

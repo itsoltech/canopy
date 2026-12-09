@@ -1,8 +1,9 @@
 # Adapter Codex (app-server)
 
-Aktualizacja (2026-12-08, kod źródłowy). Testy adaptera sprawdzają osobno
-odmowę ochrony sekretów projektu dla CLIProxyAPI na Windows i dla natywnego
-logowania na Linuksie. [Sekrety projektu](#sekrety-projektu)
+Aktualizacja (2026-12-09, kod źródłowy). Codex na Windows obsługuje pliki
+sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu. Kolejna tura
+zachowuje sesję, gdy worker nadal może maskować jej historię.
+[Sekrety projektu](#sekrety-projektu)
 
 Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
 nie wstrzymuje listy skilli w kompozytorze. [Wzmianki](#wzmianki)
@@ -17,10 +18,6 @@ operację błędem.
 Aktualizacja (2026-12-03, kod źródłowy). Steer korzysta z szybkości aktywnej
 tury, także tury rozpoczętej przez natywny cel Codexa. Gateway przekazuje
 wiadomość bez nadpisania szybkości.
-
-Aktualizacja (2026-12-03, kod źródłowy). Karta odmowy pliku sekretu projektu
-wyjaśnia brak ochrony wyników i wskazuje ograniczenia Codexa na Windows oraz
-przy natywnym logowaniu. [Sekrety projektu](#sekrety-projektu)
 
 Status gałęzi rozwojowej (2026-12-03). Worker zapisuje w logu etap
 błędu izolowanego generowania tekstu, w tym konsultacji doradcy. Rozróżnia
@@ -317,25 +314,29 @@ uzupełnić tylko trwały zapis pierwotnej tury.
 
 ## Sekrety projektu
 
-Status (2026-12-08, kod źródłowy). Komunikat odmowy dotyczy dostępu do pliku
+Status (2026-12-09, kod źródłowy). Komunikat odmowy dotyczy dostępu do pliku
 sekretu. Przy logowaniu w Agent Browser worker używa przydziału w pamięci
-po sprawdzeniu zgody i originu. Oba profile Codexa używają tych samych reguł
-dla tej operacji. [Loginy projektu](secrets.md#loginy-projektu)
+po sprawdzeniu zgody i originu. Tura po takim logowaniu zachowuje identyfikator
+sesji Codexa i poprzednie odpowiedzi, także po restarcie workera. Dotyczy to obu
+profili Codexa. [Loginy projektu](secrets.md#loginy-projektu)
 
-Codex może udostępnić sekret projektu w sesji CLIProxyAPI z włączoną szyną
-agentów, gdy projekt ma zapisane sekrety. Wątki spoza takich projektów
-zachowują oryginalną konfigurację transportu. Worker sprawdza stan projektu
-przy kolejnej turze i stosuje nową konfigurację po zmianie.
-Zweryfikowano CLI 0.164.0 i 0.172.0 na Linuksie z lokalną atrapą
-modelu. Mechanizm wymaga lokalnego `curl`, synchronicznych hooków i bezpośredniego
-połączenia z loopbackiem. Chroniona sesja profilu WebSocket przechodzi na
-HTTP/SSE po odpowiedzi 426 z listenera. Na Windows obsługa hooków ochronnych
-nie ma potwierdzonego działania. Profil natywnego logowania nie udostępnia
-workerowi transportu z potwierdzonym filtrowaniem przed inferencją. Każdy z
-tych warunków wystarcza do odmowy przydziału sekretu projektu. Przydziały są
-też niedostępne przy niestandardowym profilu sandboxa lub z natywnymi
-subagentami. W tych konfiguracjach działają zwykłe tury oraz jednorazowe
-sekrety wątku zgodnie z ich odrębnym kontraktem.
+Status (2026-12-09, kod źródłowy). Tura po przydziale sekretu jako pliku
+korzysta z tej samej sesji Codexa, dopóki dostępna jest ochrona jej historii.
+
+Codex może udostępnić plik sekretu projektu w wątku z włączoną szyną agentów.
+Obsługiwane są sesje CLIProxyAPI oraz na Windows sesje natywne z kluczem API
+lub logowaniem ChatGPT. Adapter dopuszcza CLI 0.164.0, 0.172.0 i 0.174.0.
+Mechanizm wymaga lokalnego `curl` (systemowego `curl.exe` na Windows),
+synchronicznych hooków i bezpośredniego połączenia z loopbackiem.
+Chroniona sesja profilu WebSocket przechodzi na HTTP/SSE po odpowiedzi 426
+z listenera. Pliki projektu są niedostępne między innymi przy niestandardowym
+profilu sandboxa, z natywnymi subagentami i przy natywnym logowaniu poza
+Windows. Zwykłe tury i jednorazowe pliki wątku mają odrębne zasady dostępu.
+
+Testy na Windows dla CLI 0.164.0, 0.172.0 i 0.174.0 sprawdzają CLIProxyAPI
+oraz oba warianty natywnego logowania z lokalną atrapą modelu. Obejmują odczyt
+i usunięcie pliku, maskowanie wyników oraz zachowanie identyfikatora i kontekstu
+sesji w następnej turze.
 
 Worker dodaje wyłącznie w ustawieniach danej sesji dwa hooki z jawnie
 przypiętymi odciskami. Potwierdza wykonanie `SessionStart` i przejście
@@ -344,15 +345,29 @@ udostępnieniem pliku. `PostToolUse` zastępuje ukończony wynik przez
 `decision: block` z zamaskowaną treścią. Codex pomija ten hook dla części
 wyników podczas działania `exec_command` i `write_stdin` oraz dla pewnych
 błędów. Listener dlatego sprawdza także żądania do modelu, w tym wyniki
-trybu kodu, i przepuszcza wyłącznie rozpoznane żądania JSON inferencji.
-Odczyt katalogu modeli i ruch konta biegną poza listenerem.
+trybu kodu, i przepuszcza rozpoznane żądania JSON inferencji.
+W profilu natywnym listener obsługuje również odczyt katalogu modeli.
+Worker potwierdza trasę na podstawie konfiguracji, polityk i stanu konta
+z app-servera. Dla logowania ChatGPT sprawdza też identyfikator konta
+w przekazywanym żądaniu. Zmiana konta unieważnia dotychczasową trasę
+przed następnym użyciem. Ruch związany z logowaniem biegnie poza listenerem.
 
 Codex zapisuje część natywnych wyników w lokalnym rolloucie przed redakcją
-żądań do modelu. Worker zapisuje trwały marker przed utworzeniem pliku z
-sekretem. Po turze marker zamyka inferencję dla tej sesji, a kolejne wejście
-w Canopy używa nowego rolloutu i instrukcji odzyskiwania. Historia Canopy
-pozostaje w dotychczasowym wątku. Fork i rewind, które musiałyby ponownie
-wczytać oznaczony rollout, są odrzucane. Rewind do pustej sesji jest dostępny.
+żądań do modelu. Worker zapisuje marker tury z rodzajem przydziału przed
+udostępnieniem wartości. Przydział plikowy ma pierwszeństwo, gdy w tej samej
+turze nastąpi też logowanie w przeglądarce. Worker rejestruje wzorce
+maskowania przed zapisaniem pliku. Zachowuje je w pamięci ochrony danej sesji
+i maskuje też ponownie wysyłaną historię. Plik i dostęp do niego wygasają według
+reguł przydziału.
+
+Gdy worker utraci wzorce potrzebne do kontynuacji, np. po restarcie procesu
+obsługującego Codexa, kolejna tura zgłasza brak ochrony sesji. Canopy zachowuje
+identyfikator i widoczną historię wątku. Starsze markery bez rodzaju przydziału
+podlegają tej samej regule. Podczas odzyskiwania tury z natywnego zapisu
+worker pomija surowe wyniki także w późniejszych turach tej sesji.
+Markery obu rodzajów chronią
+historię przed ponownym użyciem przy forku, rewindzie, transferze wątku
+i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
 
 ## Tryb kodu (code mode)
 
