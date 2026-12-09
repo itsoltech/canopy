@@ -6,7 +6,7 @@ Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym c
 
 Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
 
-Status (2026-12-08, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
+Status (2026-12-09, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Web i Desktop przyjmują także obraz referencyjny. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
 
 Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
 pozostaje nad odpowiedzią już podczas strumieniowania, tak jak w zapisanej
@@ -2657,7 +2657,9 @@ Sama utrata łącza lub wiek prośby nie wygaszają zgody.
 
 ### Generowanie kształtu maskotki
 
-`GenerateBotMascot` przyjmuje opis do 400 znaków. Dla nowego bota klient przesyła wybór modelu ze szkicu, a dla istniejącego tylko identyfikator bota i opis. Gateway sprawdza właściciela i wybiera połączonego workera z włączoną instancją. Worker uruchamia jednorazowe `GenerateText` z wybraną instancją, modelem i poziomem rozumowania. Dostawca nie dostaje rozmowy ani instrukcji bota, a wywołanie nie ma narzędzi. Zużycie wchodzi do statystyk dostawcy.
+`GenerateBotMascot` przyjmuje opis do 400 znaków i opcjonalnie jeden obraz PNG, JPEG lub WebP do 5 MiB. Z obrazem opis może być pusty. Dla nowego bota klient przesyła wybór modelu ze szkicu, a dla istniejącego identyfikator bota. Gateway sprawdza właściciela i wybiera połączonego workera z włączoną instancją. Worker uruchamia jednorazowe `GenerateText` z wybraną instancją, modelem i poziomem rozumowania.
+
+Worker skaluje obraz, usuwa metadane i przekazuje go jako wejście wizualne do izolowanej sesji. Obsługa wymaga modelu przyjmującego obrazy. W Groku obraz jest dostępny dla instancji natywnej z CLI, które zgłasza obsługę obrazów przez ACP. Po skalowaniu potrzeba co najmniej 8 pikseli na każdym boku i 512 pikseli łącznie. Instancja Groka przez proxy przyjmuje opis. Canopy nie zapisuje obrazu w konfiguracji bota ani w jego rozmowie. Sesja działa bez narzędzi i bez treści rozmowy bota. Zużycie wchodzi do statystyk dostawcy.
 
 Gateway zwraca wersjonowany kontur i wysokość oczu jako wartość dla `BotConfiguration.shape`. Wspólna walidacja ogranicza liczbę poleceń, zakres współrzędnych i położenie twarzy. Przy zapisie gateway ponownie sprawdza kształt. Klienci rysują kontur z własnymi gradientami, kolorem i animacjami. Istniejące identyfikatory kształtów i starsze awatary z hasha zachowują dotychczasową interpretację.
 

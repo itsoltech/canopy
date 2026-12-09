@@ -1266,6 +1266,8 @@ message GenerateText {
   string prompt = 5;
   // finish_check_v1 only. A durable, single-attempt generation with an absolute admission deadline.
   optional int64 finish_check_deadline_ms = 6;
+  // generate_text_image_v1: one raster image passed as visual input to the isolated harness.
+  optional bytes reference_image = 7;
 }
 
 message RunBotTurn {

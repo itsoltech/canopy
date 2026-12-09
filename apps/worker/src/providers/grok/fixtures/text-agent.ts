@@ -50,6 +50,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       id: m.id,
       result: {
         protocolVersion: 1,
+        agentCapabilities: { promptCapabilities: { image: true } },
         _meta: {
           modelState: {
             currentModelId: "grok-4.6",
@@ -78,7 +79,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (m.method === "session/prompt") {
     promptId = m.id;
     const text = m.params.prompt[0].text;
-    record({ event: "prompt", prompt: text });
+    record({
+      event: "prompt",
+      prompt: text,
+      image: m.params.prompt.find((block: JsonObject) => block["type"] === "image"),
+    });
 
     if (text.includes("STUBBORN")) {
       process.on("SIGTERM", () => {});

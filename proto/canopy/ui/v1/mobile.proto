@@ -58,6 +58,8 @@ message ClientCapabilities {
   bool independent_bot_groups = 18;
   // Version of the Issues and Pull Requests module list contracts. Older gateways omit it.
   uint32 module_list_contract_version = 19;
+  // GenerateBotMascot accepts a reference image.
+  bool bot_mascot_reference_image = 20;
 }
 
 message ServerSqliteMigration {

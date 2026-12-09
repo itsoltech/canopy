@@ -20,6 +20,7 @@
     type BotModelDraft,
     type BotProviderInstance,
     type CreateBotDraft,
+    type GenerateDraftMascot,
     type MascotGeneration,
   } from "./draft.ts";
 
@@ -32,6 +33,7 @@
     oncreate,
     onsave,
     ongeneratemascot,
+    allowReferenceImage = false,
     generation,
     loading = false,
     loadError = "",
@@ -44,7 +46,8 @@
     initial?: BotAppearanceDraft;
     oncreate?: (draft: CreateBotDraft) => Promise<void>;
     onsave?: (draft: BotAppearanceDraft) => Promise<void>;
-    ongeneratemascot?: ((draft: BotModelDraft, prompt: string, signal: AbortSignal) => Promise<string>) | undefined;
+    ongeneratemascot?: GenerateDraftMascot | undefined;
+    allowReferenceImage?: boolean;
     generation?: MascotGeneration | undefined;
     loading?: boolean;
     loadError?: string;
@@ -122,7 +125,7 @@
     if (waitingForWorker) return { unavailable: "Start a worker with this bot’s model." };
     const draft: BotModelDraft = { providerInstanceId: instanceId, workerId, model, effort };
 
-    return { run: (prompt, signal) => generate(draft, prompt, signal) };
+    return { run: (input, signal) => generate(draft, input, signal), allowReferenceImage };
   });
 
   let advanced = $state(false);

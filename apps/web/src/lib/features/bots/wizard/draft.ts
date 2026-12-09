@@ -31,11 +31,19 @@ export interface BotModelDraft {
 
 export interface CreateBotDraft extends BotAppearanceDraft, BotModelDraft {}
 
-export type GenerateMascot = (prompt: string, signal: AbortSignal) => Promise<string>;
+export interface MascotGenerationInput {
+  prompt: string;
+  referenceImage?: Uint8Array;
+}
+
+export type GenerateMascot = (input: MascotGenerationInput, signal: AbortSignal) => Promise<string>;
+
+export type GenerateDraftMascot = (draft: BotModelDraft, ...args: Parameters<GenerateMascot>) => Promise<string>;
 
 export interface MascotGeneration {
   run?: GenerateMascot;
   unavailable?: string;
+  allowReferenceImage?: boolean;
 }
 
 /** Revalidate against live props immediately before invoking the caller. */

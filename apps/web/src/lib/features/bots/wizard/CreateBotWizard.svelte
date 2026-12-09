@@ -5,7 +5,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import BotFormDialog from "./BotFormDialog.svelte";
-  import type { BotModelDraft, BotProviderInstance, CreateBotDraft } from "./draft.ts";
+  import type { BotProviderInstance, CreateBotDraft, GenerateDraftMascot } from "./draft.ts";
 
   /** Presentational: the caller supplies availability and persists the validated draft. */
   let {
@@ -14,6 +14,7 @@
     existingNames,
     oncreate,
     ongeneratemascot,
+    allowReferenceImage = false,
     loading = false,
     loadError = "",
     onreload,
@@ -23,7 +24,8 @@
     instances: readonly BotProviderInstance[];
     existingNames: readonly string[];
     oncreate: (draft: CreateBotDraft) => Promise<void>;
-    ongeneratemascot?: ((draft: BotModelDraft, prompt: string, signal: AbortSignal) => Promise<string>) | undefined;
+    ongeneratemascot?: GenerateDraftMascot | undefined;
+    allowReferenceImage?: boolean;
     loading?: boolean;
     loadError?: string;
     onreload?: () => void;
@@ -37,6 +39,7 @@
   {existingNames}
   {oncreate}
   {ongeneratemascot}
+  {allowReferenceImage}
   {loading}
   {loadError}
   {onreload}

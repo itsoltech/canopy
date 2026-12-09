@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeProviderSettings } from "@canopy/domain/provider-settings";
 import { claudeExecutable } from "./claude/executable.ts";
 import { spawnClaude } from "./claude/spawn.ts";
@@ -18,6 +18,8 @@ import type { ConsumedUsage } from "./token-usage.ts";
 import { ClaudeUsage } from "./claude/usage.ts";
 import { codexUsage } from "./usage-limits.ts";
 import type { OpenAiPricingCatalog } from "./pricing/model-catalog.ts";
+import type { NormalizedImage } from "../images/normalize.ts";
+import { userMessage } from "./claude/session-io.ts";
 
 export interface TextInput {
   readonly onConsumedUsage?: ((usage: ConsumedUsage) => void) | undefined;
@@ -26,9 +28,10 @@ export interface TextInput {
   readonly model: string;
   readonly effort: string;
   readonly prompt: string;
+  readonly referenceImage?: NormalizedImage | undefined;
 }
 
-export function codexTextCatalog(model: string, effort: string) {
+export function codexTextCatalog(model: string, effort: string, hasImage = false) {
   return {
     models: [
       {
@@ -47,7 +50,7 @@ export function codexTextCatalog(model: string, effort: string) {
         default_verbosity: null,
         truncation_policy: { mode: "bytes", limit: 10_000 },
         experimental_supported_tools: [],
-        input_modalities: ["text"],
+        input_modalities: hasImage ? ["text", "image"] : ["text"],
         tool_mode: "direct",
         multi_agent_version: null,
         include_skills_usage_instructions: false,
@@ -89,6 +92,16 @@ export function codexTextOverrides(catalog: string): string[] {
   return Object.entries(overrides).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
 }
 
+async function* claudeVisualPrompt(prompt: string, image: NormalizedImage): AsyncGenerator<SDKUserMessage> {
+  yield userMessage([
+    { type: "text", text: prompt },
+    {
+      type: "image",
+      source: { type: "base64", media_type: image.mimeType, data: Buffer.from(image.data).toString("base64") },
+    },
+  ]);
+}
+
 /** Isolated SDK query: no registry, mapper, journal, hooks, tools, local settings or session transcript. */
 export async function generateClaudeText(
   input: TextInput,
@@ -107,7 +120,7 @@ export async function generateClaudeText(
 
   try {
     const q = query({
-      prompt: input.prompt,
+      prompt: input.referenceImage ? claudeVisualPrompt(input.prompt, input.referenceImage) : input.prompt,
       options: {
         cwd: scratch,
         ...(runtime.env && { env: runtime.env }),
@@ -226,7 +239,14 @@ export async function generateCodexText(
 
     if (home.linkFailed || !input.model) throw new CodexTextError("setup");
     const catalog = join(scratch, "models.json");
-    writeFileSync(catalog, JSON.stringify(codexTextCatalog(input.model, input.effort)), { mode: 0o600 });
+    writeFileSync(catalog, JSON.stringify(codexTextCatalog(input.model, input.effort, !!input.referenceImage)), {
+      mode: 0o600,
+    });
+
+    const image = input.referenceImage;
+    const imagePath = image && join(scratch, image.mimeType === "image/png" ? "reference.png" : "reference.jpg");
+
+    if (imagePath && image) writeFileSync(imagePath, image.data, { mode: 0o600 });
 
     const launch = {
       command: [...options.launch.command, ...codexTextOverrides(catalog)],
@@ -246,7 +266,7 @@ export async function generateCodexText(
         Effect.flatMap((server) => {
           stage = "generation";
 
-          return codexTextTurn(server, input, options, scratch);
+          return codexTextTurn(server, input, options, scratch, imagePath);
         }),
         Scope.provide(scope),
       ),
@@ -289,6 +309,7 @@ function codexTextTurn(
   input: TextInput,
   options: CodexTextOptions,
   scratch: string,
+  imagePath: string | undefined,
 ) {
   return Effect.gen(function* () {
     const done = yield* Deferred.make<string, CodexTextError>();
@@ -354,7 +375,10 @@ function codexTextTurn(
       .request("turn/start", {
         threadId,
         serviceTier: "default",
-        input: [{ type: "text", text: input.prompt, text_elements: [] }],
+        input: [
+          { type: "text", text: input.prompt, text_elements: [] },
+          ...(imagePath ? [{ type: "localImage" as const, path: imagePath }] : []),
+        ],
         ...(input.effort && { effort: input.effort }),
         approvalPolicy: "never",
         sandboxPolicy: { type: "readOnly", networkAccess: false },

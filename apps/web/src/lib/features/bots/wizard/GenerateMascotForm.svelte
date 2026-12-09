@@ -5,6 +5,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
+  import MascotReferencePicker, { type MascotReference } from "./MascotReferencePicker.svelte";
   import type { MascotGeneration } from "./draft.ts";
 
   let {
@@ -22,6 +23,14 @@
   } = $props();
 
   let prompt = $state("");
+  let reference = $state.raw<MascotReference>();
+  let readingReference = $state(false);
+  const referenceImage = $derived(generation.allowReferenceImage ? reference?.data : undefined);
+
+  const canGenerate = $derived(
+    !disabled && !readingReference && !!generation.run && !!(prompt.trim() || referenceImage),
+  );
+
   let error = $state<string>();
   let generated = $state(false);
   let pending: AbortController | undefined;
@@ -40,7 +49,7 @@
     const text = prompt.trim();
     const source = generation;
 
-    if (!source.run || !text || disabled || pending) return;
+    if (!source.run || !canGenerate || pending) return;
     const request = new AbortController();
     pending = request;
     generating = true;
@@ -48,7 +57,7 @@
     error = undefined;
 
     try {
-      const shape = await source.run(text, request.signal);
+      const shape = await source.run({ prompt: text, ...(referenceImage && { referenceImage }) }, request.signal);
 
       if (request.signal.aborted || generation !== source || disabled) return;
 
@@ -71,9 +80,10 @@
 </script>
 
 <div class={["grid min-w-0 gap-2", className]}>
-  <Field label="Describe the shape">
+  <Field label="Describe the shape" optional={referenceImage !== undefined}>
     <Textarea
       bind:value={prompt}
+      name="mascotDescription"
       rows={2}
       maxlength={maxMascotPromptLength}
       placeholder="e.g. A round fox with pointed ears"
@@ -81,6 +91,9 @@
       disabled={disabled || generating}
     />
   </Field>
+  {#if generation.allowReferenceImage}
+    <MascotReferencePicker bind:reference bind:reading={readingReference} disabled={disabled || generating} />
+  {/if}
   <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
     <p role="status" class="min-w-0 flex-1 basis-36 text-sm/5 text-muted">
       {generating
@@ -97,12 +110,8 @@
         disabled={!generating}
         onclick={cancel}>Cancel</Button
       >
-      <Button
-        size="sm"
-        icon="sparkles"
-        loading={generating}
-        disabled={disabled || !generation.run || !prompt.trim()}
-        onclick={generate}>Generate shape</Button
+      <Button size="sm" icon="sparkles" loading={generating} disabled={!canGenerate} onclick={generate}
+        >Generate shape</Button
       >
     </div>
   </div>

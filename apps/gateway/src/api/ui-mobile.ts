@@ -82,6 +82,7 @@ export function mobileHandlers(
         archiveWorkerFilter: true,
         queuedPromptEdit: true,
         moduleListContractVersion: 2,
+        botMascotReferenceImage: true,
         independentBotGroups: await core[coreState].actions.run(independentBotGroupsAvailable),
         mobilePush: core.mobilePush.manualAvailable && !!phoneIdentity(core, context),
         managedMobilePush: core.mobilePush.managedAvailable && !!phoneIdentity(core, context),
