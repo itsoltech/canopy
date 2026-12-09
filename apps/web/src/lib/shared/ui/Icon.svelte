@@ -30,9 +30,11 @@
       ? "size-3"
       : size === "sm"
         ? "size-3.5"
-        : size === "md" || !overlay
+        : size === "md"
           ? "size-4"
-          : "size-(--icon-standard) sm:size-(--icon-compact)",
+          : overlay
+            ? "size-(--icon-standard) sm:size-(--icon-compact)"
+            : "ui-icon",
   );
 
   const paths = $derived(icons[name]);

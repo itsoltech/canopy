@@ -22,7 +22,10 @@
 </script>
 
 <div
-  class={["flex h-12 shrink-0 items-center gap-2 px-2 [anchor-name:--toast-header] sm:px-4", workspace && "bg-chrome"]}
+  class={[
+    "app-topbar flex h-(--app-bar-height) shrink-0 items-center gap-(--app-bar-gap) px-2 [anchor-name:--toast-header] sm:px-(--app-bar-padding)",
+    workspace && "bg-chrome",
+  ]}
   data-window-titlebar
   data-workspace-header={workspace ? "" : undefined}
 >
@@ -34,7 +37,7 @@
   >
     <ol
       role="list"
-      class="flex min-w-0 items-center gap-2 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400 [&_[aria-current=page]]:text-zinc-950 dark:[&_[aria-current=page]]:text-white"
+      class="flex min-w-0 items-center gap-(--app-bar-gap) text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400 [&_[aria-current=page]]:text-zinc-950 dark:[&_[aria-current=page]]:text-white"
     >
       {@render children()}
     </ol>
@@ -42,7 +45,9 @@
   </nav>
   {#if workspace}
     <span aria-hidden="true" class="shrink-0 text-zinc-300 dark:text-zinc-700">/</span>
-    <div class="min-w-0 flex-1 self-stretch pt-1.5">{@render workspace()}</div>
+    <div class="h-full max-h-[var(--workspace-tabs-limit,none)] min-w-0 flex-1 self-end pt-(--workspace-tab-inset)">
+      {@render workspace()}
+    </div>
   {/if}
   {#if palette || actions}
     <div class="flex shrink-0 items-center gap-1">

@@ -1,5 +1,8 @@
 # Mapa ustawień Canopy
 
+Status gałęzi rozwojowej (2026-12-09). Web i Desktop zapisują wybór **Interface density**
+lokalnie w profilu klienta. [Skala interfejsu](ui-scale.md)
+
 Status gałęzi rozwojowej (2026-12-07). Przewodnik ustawień w czacie rozpoznaje osobne
 widoki Projects, Connectors i Skills (dawniej Agent environment) w webie i Desktopie.
 [Odpowiedzi czatu](#odpowiedzi-czatu-o-ustawieniach)
@@ -212,6 +215,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Threads / Conversation / Turn activity | While working | urządzenie | Expanded | Rozwinięta lub zwinięta praca podczas tury; Expanded pokazuje postęp, podsumowania rozumowania i narzędzia. Ręczny wybór foldu ma pierwszeństwo; osobny reset |
 | Threads / Conversation / Turn activity | After the turn | urządzenie | Collapse | Collapse zamyka pracę przy niepustej odpowiedzi oznaczonej final_answer, a bez wiarygodnej fazy przy końcu tury; Keep open zostawia ją rozwiniętą. Czytana praca i ręczny wybór pozostają zachowane; osobny reset |
 | Appearance / Themes | Color scheme; Light theme; Dark theme | urządzenie | System; Birch; Birch | Pełne palety, w tym Ash, niezależne dla obu trybów |
+| Appearance / Interface | Interface density | urządzenie | Standard | Compact zagęszcza odstępy i zmniejsza tekst, ikony, górne paski, szynę oraz domyślną szerokość sidebara w układzie desktopowym. Reset pola lub całej strony przywraca Standard |
 | Appearance / Interface | Contrast | urządzenie | Standard | Wzmocnienie kontrastu tekstu pomocniczego i obrysów w obu schematach |
 | Appearance / Interface | Thread width | urządzenie | Comfortable | Szerokość wątku i kompozytora |
 | Appearance / Interface | Effort display | urządzenie | Name | Nazwa lub paski w kontrolkach wysiłku modelu, z dostępną nazwą |

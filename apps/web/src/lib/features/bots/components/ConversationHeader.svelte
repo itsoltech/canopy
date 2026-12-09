@@ -91,7 +91,7 @@
 {:else}
   <header
     class={[
-      "flex h-12 shrink-0 items-center gap-2 px-2 sm:px-4",
+      "app-topbar flex h-(--app-bar-height) shrink-0 items-center gap-(--app-bar-gap) px-2 sm:px-(--app-bar-padding)",
       titlebar && "[anchor-name:--toast-header]",
       className,
     ]}

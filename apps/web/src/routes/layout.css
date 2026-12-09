@@ -60,7 +60,7 @@ html[data-canopy-platform="darwin"] {
 /* Custom Windows/Linux controls share the right chrome, including when Files owns that edge. */
 html:has([data-workspace-header]) .window-controls {
   background: var(--color-chrome);
-  height: max(3rem, var(--window-titlebar-height));
+  height: max(var(--app-bar-height), var(--window-titlebar-height));
 }
 [data-workspace-panel-header] {
   background: var(--color-chrome);
@@ -68,7 +68,7 @@ html:has([data-workspace-header]) .window-controls {
 html[data-canopy-platform][data-window-fullscreen] {
   --window-controls-inset: 0px;
   --window-safe-top: 0px;
-  --window-titlebar-height: var(--window-titlebar-size);
+  --window-titlebar-height: var(--custom-window-titlebar-size, var(--window-titlebar-size));
 }
 html[data-canopy-platform] :is([data-window-drag], [data-window-titlebar]) {
   min-height: var(--window-titlebar-height);
@@ -97,8 +97,9 @@ html[data-canopy-platform="darwin"]
  * to their right (`data-window-side-panel`), and the side panels' own top strips (`data-window-end`).
  */
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]) {
+  --window-titlebar-size: var(--custom-window-titlebar-size, 48px);
   --window-safe-top: var(--window-titlebar-size);
-  --window-controls-width: 7.5rem;
+  --window-controls-width: calc(3 * var(--window-control-size, 2rem) + 1.5rem);
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
   :is([data-window-titlebar], [data-window-end]):not(dialog *) {

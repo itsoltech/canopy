@@ -87,7 +87,7 @@
 
 <div
   class={[
-    "grid grid-cols-1 gap-3 text-base/7 text-pretty wrap-anywhere text-zinc-800 select-text sm:text-sm/6 dark:text-zinc-200",
+    "grid grid-cols-1 gap-[calc(--spacing(3)*var(--interface-spacing-scale))] text-base/7 text-pretty wrap-anywhere text-zinc-800 select-text sm:text-sm sm:leading-(--line-prose) dark:text-zinc-200",
     streaming && "t-stream",
     streaming && revealProse && "t-stream-prose",
     className,

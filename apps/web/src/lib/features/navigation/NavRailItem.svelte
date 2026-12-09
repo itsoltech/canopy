@@ -53,7 +53,7 @@
     "relative shrink-0 rounded-lg text-icon-muted focus-ring hover:bg-zinc-950/5 hover:text-icon-emphasis dark:hover:bg-white/5 desktop:cursor-default",
     labelled
       ? "flex h-10 w-full items-center gap-3 px-2.5 sm:h-9 pointer-coarse:min-h-12"
-      : "grid size-9 place-items-center sm:size-8",
+      : "grid size-9 place-items-center sm:size-[var(--navigation-control-size,2rem)]",
     current && "bg-zinc-950/5 text-icon-emphasis dark:bg-white/5",
     disabled && "opacity-50",
   ]}

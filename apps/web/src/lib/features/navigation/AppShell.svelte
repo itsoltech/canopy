@@ -387,10 +387,12 @@
     {#if pluginsVisible}<PluginLayers target="app.content" position="belowContent" />{/if}
     {#if !ready || firstRun === "loading" || page.error}
       <!-- Keep banners, loading and error content below a static native title strip. -->
-      <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
+      <div class="hidden h-(--app-bar-height) shrink-0 desktop:block" data-window-drag></div>
     {/if}
     {#if overview.connection === "unavailable" && !showGatewayUnavailable && !showBannerInConversation}
-      <div class="absolute inset-x-0 top-12 z-10"><GatewayConnectionBanner /></div>
+      <div class="absolute inset-x-0 top-[max(var(--app-bar-height),var(--window-titlebar-height,0px))] z-10">
+        <GatewayConnectionBanner />
+      </div>
     {/if}
     <main class="flex min-h-0 flex-1 flex-col">
       <!-- A settings page loaded on its own shows in the settings dialog, until it goes over the new thread. -->

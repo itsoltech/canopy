@@ -1,5 +1,8 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
+zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
+
 Status (2026-12-05, kod źródłowy). Na Windows obszar rozmowy i uchwyt zmiany
 szerokości podążają za krawędzią panelu Files/Diff/Preview podczas otwierania,
 zwijania i przełączania na tryb o innej szerokości. [Ruch](#ruch)
@@ -231,15 +234,16 @@ nazwy projektu, osobnego tytułu w breadcrumbs ani osobnego rzędu zakładek. Sy
 dostępną nazwę projektu i tooltip, karta tytułu pełną nazwę w tooltipie i dostępnej
 nazwie; kliknięcie wraca z pliku do rozmowy, a `Switch tab` używa tego samego tytułu.
 Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Nagłówek ma wysokość istniejącego
-headera (3 rem przy standardowym rozmiarze); obszary przeciągania okna i kontrolki
-systemowe desktopu mają odrębne, zarezerwowane miejsce. Zakładki nie są drag region.
+headera. Standard używa 3 rem, Compact 2,5 rem od `sm` bez wskaźnika
+dotykowego. Obszary przeciągania okna i kontrolki systemowe desktopu mają odrębną
+rezerwę. Zakładki są klikalne w każdym stanie paska okna.
 
 Karta tytułu ma `min-width: 0`, ellipsis i maks. `min(20rem, 50%)`, gdy obok są
 widoczne inne karty, a 20 rem, gdy reszta jest w overflow lub kart nie ma. Jej
 zmierzona szerokość wchodzi do przydziału miejsca dla kart plików. Zakładki mają szerokość treści (do 12 rem),
 stały slot dirty/close i pełną ścieżkę w tooltipie. Pas używa `density-chrome`:
 etykiety kart mają 13 px (`--type-compact`) na telefonie i desktopie, a poziomy
-padding etykiety wynosi 10 px zamiast 12 px przy standardowym rozmiarze interfejsu.
+padding etykiety przy domyślnej skali wynosi 10 px w Standard i 8 px w Compact.
 Rozmiary skalują się razem z Interface size. Karta tytułu jest zawsze widoczna
 na pozycji 1. Aktywna karta zachowuje widoczność, ale jej nazwa także skraca się,
 gdy brakuje miejsca. Akcje po prawej mają niekurczące się

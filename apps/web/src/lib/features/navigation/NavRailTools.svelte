@@ -45,7 +45,7 @@
   const settingsLabel = $derived(habitCount ? `Open settings, ${habitSuggestionCount(habitCount)}` : "Open settings");
 
   const iconLink =
-    "relative grid size-9 shrink-0 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-8 dark:hover:bg-white/5 desktop:cursor-default";
+    "relative grid size-9 shrink-0 place-items-center rounded-lg text-icon-muted hover:bg-zinc-950/5 hover:text-icon-emphasis focus-ring sm:size-[var(--navigation-control-size,2rem)] dark:hover:bg-white/5 desktop:cursor-default";
 </script>
 
 <ConnectionStatus

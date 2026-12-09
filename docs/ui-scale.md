@@ -1,5 +1,13 @@
 # Skala typografii i gęstości UI
 
+Status gałęzi rozwojowej (2026-12-09). W webie i Desktopie **Settings → Appearance →
+Interface → Interface density** pozwala przełączać tryby Standard i Compact. Compact
+zmniejsza odstępy w ustawieniach, wierszach wątków, dymkach i treści wiadomości. Od
+40 rem bez wskaźnika dotykowego zmniejsza też tekst, ikony i paski aplikacji.
+Od `lg` szyna zwęża się z 48 do 40 px, a domyślna szerokość sidebara z 288 do
+240 px. Ręczna szerokość ma pierwszeństwo, a reset uchwytu wraca do domyślnej
+szerokości danego trybu. Szuflada zachowuje szerokość szyny i wymiary jej przycisków.
+
 Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią rozmiar
 lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
 krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
@@ -251,6 +259,13 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   są zawsze nakładkowe.
 - W ustawieniach reguły kontrolek z `density.css` pomijają nakładki (`:not(.density-overlay *)`),
   dlatego select czy menu w Settings ma ten sam rozmiar co wszędzie.
+- Compact mnoży jednostkę odstępów motywu (`--theme-space`) przez 0,8. Od 40 rem
+  bez wskaźnika dotykowego główne stopnie tekstu zmieniają się z 14 na 13 px
+  i z 13 na 12 px, wysokość linii Markdown z 24 na 22 px, a kontrolki oparte
+  na `--control-chrome` z 32 na 28 px. Górny pasek aplikacji zmienia wysokość
+  z 48 na 40 px, zwykłe ikony nawigacji z 16 na 14 px, a znak Canopy w sidebarze
+  z 32 na 26 px. Wymiary w rem skaluje **Interface size**, a tekst kodu
+  **Monospace size**. [Rezerwa paska systemowego](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie)
 
 ## Zasady
 

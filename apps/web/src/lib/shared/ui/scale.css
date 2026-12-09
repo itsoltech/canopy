@@ -19,12 +19,76 @@
   --type-meta: 0.71875rem; /* 11.5px: compact secondary and section headers on desktop */
   --type-sidebar-meta: 0.78125rem; /* 12.5px: sidebar row captions on desktop */
   --type-sidebar-mark: 0.5rem; /* 8px: initials in sidebar project marks */
+  --line-prose: 1.5rem; /* 24px: desktop Markdown line height */
   --icon-standard: 1rem; /* 16px: standard rows and controls, overlays on phones */
   --icon-compact: 0.875rem; /* 14px: overlay rows and controls on desktop */
   --icon-dense: 0.75rem; /* 12px: rows set in captions (composer context row) */
   --control-overlay: 1.75rem; /* 28px: overlay rows, buttons, fields on desktop */
   --control-chrome: 2rem; /* 32px: chrome controls (sidebar, toolbars, composer context row) on desktop */
   --control-touch: 2.5rem; /* 40px: least height of a row or control on touch screens */
+  --interface-spacing-scale: 1;
+  --app-bar-height: 3rem;
+  --app-bar-padding: 1rem;
+  --app-bar-gap: 0.5rem;
+  --workspace-tab-inset: 0.375rem;
+  --workspace-tab-padding: 0.625rem;
+  --sidebar-logo-size: 2rem;
+  --rail-padding: 0.5rem;
+  --rail-gap: 0.25rem;
+}
+
+@layer components {
+  .ui-icon {
+    width: var(--ui-icon-size, var(--icon-standard));
+    height: var(--ui-icon-size, var(--icon-standard));
+  }
+}
+
+:root[data-interface-density="compact"] {
+  --interface-spacing-scale: 0.8;
+}
+
+/* Preserve the type and control scale for typing and touch in narrow or touch-first layouts. */
+@media (width >= 40rem) and (not (any-pointer: coarse)) {
+  :root[data-interface-density="compact"] {
+    --type-standard: 0.8125rem;
+    --type-compact-touch: 0.875rem;
+    --type-compact: 0.75rem;
+    --type-sidebar-meta: 0.75rem;
+    --text-base: var(--type-compact-touch);
+    --text-sm: var(--type-standard);
+    --line-prose: 1.375rem;
+    --control-chrome: 1.75rem;
+    --app-bar-height: 2.5rem;
+    --app-bar-padding: 0.75rem;
+    --app-bar-gap: 0.375rem;
+    --workspace-tab-inset: 0.25rem;
+    --workspace-tab-padding: 0.5rem;
+    --workspace-tabs-limit: var(--app-bar-height);
+    --custom-window-titlebar-size: 40px;
+    --window-control-size: 1.75rem;
+  }
+
+  :where(html[data-interface-density="compact"])
+    :is(.app-topbar, [data-workspace-panel-header], #app-sidebar, .nav-rail:not([data-drawer])) {
+    --ui-icon-size: var(--icon-compact);
+    --icon-button-padding: 0.4375rem;
+    --small-icon-button-padding: 0.3125rem;
+    --navigation-control-size: var(--control-chrome);
+  }
+
+  :where(html[data-interface-density="compact"]) .nav-rail:not([data-drawer]) {
+    --rail-padding: 0.375rem;
+    --rail-gap: 0.125rem;
+  }
+
+  :where(html[data-interface-density="compact"]) #app-sidebar {
+    --sidebar-logo-size: 1.625rem;
+  }
+
+  :where(html[data-interface-density="compact"]) .nav-rail:not([data-drawer]) .ui-touch-target {
+    display: none;
+  }
 }
 
 /* Each scope sets the steps on itself: an overlay opened from the sidebar, or a dialog opened from a menu, takes

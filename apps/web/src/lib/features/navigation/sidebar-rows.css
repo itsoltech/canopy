@@ -2,6 +2,16 @@
   --sidebar-gutter: 0.75rem;
   --sidebar-row-inset: 0.25rem;
   --sidebar-row-padding: calc(var(--sidebar-gutter) - var(--sidebar-row-inset));
+  --sidebar-title-line: 1.25rem;
+}
+
+@media (width >= 64rem) and (not (any-pointer: coarse)) {
+  :where(html[data-interface-density="compact"]) #app-sidebar {
+    --sidebar-gutter: 0.625rem;
+    --sidebar-row-inset: 0.1875rem;
+    --sidebar-row-padding: calc(var(--sidebar-gutter) - var(--sidebar-row-inset));
+    --sidebar-title-line: 1.125rem;
+  }
 }
 
 .sidebar-gutter {
@@ -66,8 +76,8 @@
 .sidebar-row [data-project-mark],
 .sidebar-project-choice [data-project-mark],
 .sidebar-group-heading [data-project-mark] {
-  width: var(--icon-standard);
-  height: var(--icon-standard);
+  width: var(--ui-icon-size, var(--icon-standard));
+  height: var(--ui-icon-size, var(--icon-standard));
   font-size: var(--type-sidebar-mark);
 }
 
@@ -82,8 +92,8 @@
 }
 
 .sidebar-row-activity svg {
-  width: var(--icon-standard);
-  height: var(--icon-standard);
+  width: var(--ui-icon-size, var(--icon-standard));
+  height: var(--ui-icon-size, var(--icon-standard));
 }
 
 .sidebar-row-activity-small {

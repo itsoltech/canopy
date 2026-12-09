@@ -150,6 +150,7 @@ appear only as the literal name used by an external tool).
 | schedule | a scheduled message or wake-up | cron, job, timer |
 | custom theme | a named theme with its own light and dark colors, saved on the device | user theme, personal palette |
 | theme editor | the Appearance → Themes view that creates or edits a custom theme | theme builder, style editor, theme generator |
+| Interface density | the Appearance → Interface choice between Standard and Compact | |
 | skill, plugin, marketplace | items in Agent environment | extension, add-on |
 | plugin, plugin package | a frontend extension or its local ZIP in Settings → Plugins | add-on, mod |
 | update channel | Stable, Beta, Nightly | track, ring, branch |
