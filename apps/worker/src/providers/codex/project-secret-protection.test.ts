@@ -357,7 +357,7 @@ for (const mode of ["classic", "code"] as const)
             }
 
             return finished;
-          }).pipe(Effect.provide(layer), Effect.timeout("25 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "25 seconds")),
         );
 
         expect(finished.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });

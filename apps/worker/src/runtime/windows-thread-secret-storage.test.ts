@@ -40,22 +40,33 @@ function powershell(path: string, script: string): void {
 }
 
 function expectPrivateAcl(path: string): void {
-  // Read back through Windows PowerShell independently of the worker FFI bindings.
+  // Read back through .NET independently of the worker FFI bindings.
   powershell(
     path,
     `
-    $acl = Get-Acl -LiteralPath $env:CANOPY_TEST_SECRET_PATH
+    $path = $env:CANOPY_TEST_SECRET_PATH
+    $readDacl = [System.Security.AccessControl.AccessControlSections]::Access
+    $sections = $readDacl -bor [System.Security.AccessControl.AccessControlSections]::Owner
+    $acl = if ([IO.Directory]::Exists($path)) {
+      [IO.Directory]::GetAccessControl($path, $sections)
+    } else {
+      [IO.File]::GetAccessControl($path, $sections)
+    }
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $sidType = [System.Security.Principal.SecurityIdentifier]
     $rules = @($acl.GetAccessRules($true, $true, $sidType))
-    $expected = @($user, 'S-1-5-18' | Sort-Object -Unique)
+    $expected = @{ 'S-1-5-18' = $true }
+    $expected[$user] = $true
     if (!$acl.AreAccessRulesProtected -or $acl.GetOwner($sidType).Value -ne $user) {
       throw 'Expected a protected DACL and the process user as owner'
     }
-    if ($rules.Count -ne $expected.Count -or (Compare-Object $expected @($rules.IdentityReference.Value))) {
+    if ($rules.Count -ne $expected.Count) {
       throw 'Unexpected DACL principals'
     }
     foreach ($rule in $rules) {
+      $principal = $rule.IdentityReference.Value
+      if (!$expected.ContainsKey($principal)) { throw 'Unexpected DACL principal' }
+      $expected.Remove($principal)
       if ($rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or
           $rule.FileSystemRights -ne 'FullControl') {
         throw 'Expected explicit full control for each allowed principal'
