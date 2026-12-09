@@ -78,10 +78,12 @@ function fixture() {
       context?: string;
       journal?: string;
       move?: { cwd: string; text: string };
+      browserLoginFollowUp?: string;
     } = {},
   ) => {
     const events: ThreadEvent[] = [];
     const current = { ...previous, providerProfileId: connection.id };
+    let browserLoginRecorded = false;
 
     const layer = CodexThreads.layer({
       launch: codexAppServerLaunch(
@@ -104,6 +106,17 @@ function fixture() {
       clientVersion: "test",
       profile: () => connection,
       publish: (event) => events.push(event),
+      ...(options.browserLoginFollowUp && {
+        recordEvent: (journal, threadId, init) =>
+          Effect.gen(function* () {
+            const event = yield* journal.append(threadId, init);
+
+            if (event.body.case === "turnStarted" && !events.some((seen) => seen.body.case === "turnStarted"))
+              browserLoginRecorded = yield* journal.markProjectSecretTurn(threadId, event.turnId, true);
+
+            return event;
+          }),
+      }),
       interact: async () => create(InteractionResponseSchema, { allow: false }),
       callTool: async () => create(AgentToolResultSchema, { isError: true }),
     }).pipe(Layer.provide(Journal.layer(join(root, options.journal ?? "journal.db"))));
@@ -121,7 +134,11 @@ function fixture() {
         const providerThreadId =
           prepared?.providerThreadId || current.providerThreadId || (yield* threads.create(current));
 
-        for (const next of [{ cwd: current.cwd, text }, ...(options.move ? [options.move] : [])]) {
+        for (const next of [
+          { cwd: current.cwd, text },
+          ...(options.move ? [options.move] : []),
+          ...(options.browserLoginFollowUp ? [{ cwd: current.cwd, text: options.browserLoginFollowUp }] : []),
+        ]) {
           const turnId = crypto.randomUUID();
           current.cwd = next.cwd;
           yield* threads.startTurn(
@@ -152,6 +169,8 @@ function fixture() {
           events.some((event) => event.body.case === "threadReady" && event.body.value.replacesProviderThreadId),
         ).toBe(false);
 
+        if (options.browserLoginFollowUp) expect(browserLoginRecorded).toBe(true);
+
         if (options.unload) yield* threads.unload(current.threadId);
 
         return { ...current, providerThreadId };
@@ -181,6 +200,30 @@ function fixture() {
 
   return { profile, spec, ask, first, second, device, home, markSecret };
 }
+
+test.skipIf(!codex)(
+  "Codex continues a browser login thread with the same native history before and after restart",
+  async () => {
+    const { profile, spec, ask, first, second } = fixture();
+    const native = profile("native");
+
+    try {
+      const session = await ask(native, spec, "FIXTURE_BROWSER_LOGIN", {
+        browserLoginFollowUp: "FIXTURE_WARM_FOLLOW_UP",
+        unload: true,
+      });
+
+      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+
+      await ask(native, session, "FIXTURE_COLD_FOLLOW_UP");
+      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_WARM_FOLLOW_UP");
+    } finally {
+      await Promise.all([first.stop(), second.stop()]);
+    }
+  },
+  60_000,
+);
 
 test.skipIf(!codex)(
   "Codex keeps full history when resuming across device login and proxy connections",

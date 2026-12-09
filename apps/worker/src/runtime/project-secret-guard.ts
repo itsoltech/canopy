@@ -6,9 +6,15 @@ interface ProjectSecretFilter {
   fence(): void;
 }
 
+export interface ProjectSecretFileMasks {
+  readonly values: Set<string>;
+  readonly paths: Set<string>;
+}
+
 const readyThreads = new Set<string>();
 const sessions = new Map<string, number>();
 const filters = new Map<string, ProjectSecretFilter>();
+const fileMasks = new Map<string, ProjectSecretFileMasks>();
 
 /** The adapter calls ready only after verifying the current session's synchronous tool output filter. */
 export function projectSecretGuard(threadId: string) {
@@ -27,9 +33,17 @@ export function projectSecretGuard(threadId: string) {
       filters.get(threadId)?.fence();
     },
     isReady: () => session === currentSession() && readyThreads.has(threadId),
-    hasValues: () =>
-      filters.get(threadId)?.hasValues?.() ?? !projectSecretValues(threadId)[Symbol.iterator]().next().done,
+    hasValues: () => {
+      const filter = filters.get(threadId);
+
+      return filter?.hasValues?.() ?? (filter ? !filter.values()[Symbol.iterator]().next().done : false);
+    },
     redact: (text: string) => redactSecretText(text, secretPatterns(projectSecretValues(threadId))),
+    snapshotRedactor(retained: Iterable<string>) {
+      const patterns = secretPatterns([...projectSecretValues(threadId), ...retained]);
+
+      return (text: string) => redactSecretText(text, patterns);
+    },
   };
 }
 
@@ -41,12 +55,41 @@ export function bindProjectSecretFilter(threadId: string, filter: ProjectSecretF
   };
 }
 
-export function projectSecretValues(threadId: string): Iterable<string> {
-  return filters.get(threadId)?.values() ?? [];
+/** The live Codex relay owns these masks for the lifetime of the bound native session. */
+export function bindProjectSecretFileMasks(threadId: string, masks: ProjectSecretFileMasks): () => void {
+  fileMasks.set(threadId, masks);
+
+  return () => {
+    if (fileMasks.get(threadId) === masks) fileMasks.delete(threadId);
+  };
 }
 
-export function projectSecretJournalValues(threadId: string): Iterable<string> {
-  return filters.get(threadId)?.journalValues?.() ?? projectSecretValues(threadId);
+export function rememberProjectSecretFile(
+  threadId: string,
+  values: readonly string[],
+  path: string,
+  requestId: string,
+) {
+  const masks = fileMasks.get(threadId);
+
+  if (!masks) return;
+
+  for (const value of values) masks.values.add(value);
+  masks.paths.add(path);
+  masks.paths.add(requestId);
+}
+
+export function* projectSecretValues(threadId: string): Iterable<string> {
+  yield* filters.get(threadId)?.values() ?? [];
+  yield* fileMasks.get(threadId)?.values ?? [];
+}
+
+export function* projectSecretJournalValues(threadId: string): Iterable<string> {
+  const filter = filters.get(threadId);
+  const masks = fileMasks.get(threadId);
+  yield* filter?.journalValues?.() ?? filter?.values() ?? [];
+  yield* masks?.values ?? [];
+  yield* masks?.paths ?? [];
 }
 
 export function retainsProjectSecretOutput(threadId: string, turnId: string): boolean {

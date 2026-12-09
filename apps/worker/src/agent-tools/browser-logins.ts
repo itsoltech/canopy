@@ -218,10 +218,9 @@ export class BrowserLogins {
   async protect(login: GuardedLogin, targets: readonly string[], signal: AbortSignal): Promise<boolean> {
     markSession(this.session);
 
-    if (!login.expiresAt) {
-      for (const value of login.values) this.#entered.add(value);
-      this.#access?.remember(login.values);
-    }
+    // The page can still echo an entered code after the network guard for it expires.
+    for (const value of login.values) this.#entered.add(value);
+    this.#access?.remember(login.values);
 
     return this.guard.protect(login, targets, signal);
   }

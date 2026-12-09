@@ -27,7 +27,9 @@ export function applyLinkSecretDelivery(state: HostState, link: GatewayLink, del
   return state.secrets.apply(
     delivery,
     () =>
-      state.options.runtime.runSync(Journal.use((j) => j.markProjectSecretTurn(delivery.threadId, delivery.turnId))),
+      state.options.runtime.runSync(
+        Journal.use((j) => j.markProjectSecretTurn(delivery.threadId, delivery.turnId, delivery.memoryOnly)),
+      ),
     state.cwds.get(delivery.threadId),
     state.nextWorkspaces.get(delivery.threadId),
   );

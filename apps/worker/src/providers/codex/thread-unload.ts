@@ -86,7 +86,7 @@ export function unloadCodexThread(ctx: CodexThreadContext, threadId: string) {
 }
 
 /** Release only the idle session moving to another checkout. Archive forces a cold native resume. */
-export function releaseCodexPlacement(ctx: CodexThreadContext, spec: ThreadSpec, entry: Entry) {
+export function releaseCodexPlacement(ctx: CodexThreadContext, spec: ThreadSpec, entry: Entry, fileHistory: boolean) {
   return Effect.gen(function* () {
     const blocked = (message: string) => fail(spec.threadId, "switch worktree")({ message });
 
@@ -110,7 +110,10 @@ export function releaseCodexPlacement(ctx: CodexThreadContext, spec: ThreadSpec,
         .pipe(Effect.mapError(fail(spec.threadId, "switch worktree")));
 
     yield* threadEvents(ctx).record(entry);
-    ctx.projectSecrets?.release(spec.threadId);
+
+    if (fileHistory) ctx.projectSecrets?.reset(spec.threadId);
+    else ctx.projectSecrets?.release(spec.threadId);
+
     ctx.byPlatform.delete(spec.threadId);
     ctx.byCodex.delete(entry.codexId);
   });
