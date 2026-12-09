@@ -65,8 +65,12 @@ export function deviceArtifactFixture() {
     op,
     close: async () => {
       lease.abort();
-      await detachDeviceArtifacts(host, link);
-      await runtime.dispose();
+
+      try {
+        await detachDeviceArtifacts(host, link);
+      } finally {
+        await runtime.dispose().finally(() => state.secrets.close());
+      }
     },
   };
 }
