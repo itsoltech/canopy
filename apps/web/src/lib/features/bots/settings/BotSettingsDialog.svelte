@@ -104,7 +104,10 @@
     if (modelChanged || workerId !== savedWorker) return { unavailable: "Save model or worker changes first." };
     const id = botId;
 
-    return { run: (prompt, signal) => generateBotMascot({ botId: id, prompt }, signal) };
+    return {
+      run: (input, signal) => generateBotMascot({ botId: id, ...input }, signal),
+      allowReferenceImage: capabilities?.botMascotReferenceImage ?? false,
+    };
   });
 
   $effect(() => {

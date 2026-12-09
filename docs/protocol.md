@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-09, kod źródłowy). Worker zgłasza `generate_text_image_v1` dla obrazu referencyjnego w izolowanym `GenerateText`. [Generowanie kształtu maskotki](bots.md#generowanie-kształtu-maskotki)
+
 Status gałęzi rozwojowej (2026-12-07). Usługi UI `ConnectorService` i
 `GatewayService` udostępniają równoważne `ListIssues`. Odczyt działa w gatewayu.
 [Kontrakt Issues](#lista-zgłoszeń-w-api-ui)
@@ -790,6 +792,8 @@ interakcji dostawcy. Worker zachowuje kopertę do potwierdzenia, także po recon
 gateway zapisuje `expired` i odsyła `InteractionResponse.cancelled`.
 
 Nietrwała komenda `GenerateText` (capability `generate_text`) uruchamia izolowaną generację przez SDK instancji i zwraca `CommandResult.generated_text`, bez platformowej sesji i dziennika. Capability `cancel_text_generation_v1` dodaje nietrwałą komendę `CancelTextGeneration` z identyfikatorem pierwotnego żądania. Wyłączenie Threads przerywa generację na połączeniu workera obsługującego żądanie. Starszy worker zachowuje 30-sekundowy limit. Szczegóły: [thread-titles.md](thread-titles.md).
+
+Gateway przesyła `GenerateText.reference_image` wyłącznie do workera, który zgłosił `generate_text_image_v1`. Przy generowaniu maskotki obecność obrazu zawęża wybór workera, a brak zgodnego workera powoduje odrzucenie żądania.
 
 Nietrwałe `ReadWorkspaceOrigin` (`Command.read_workspace_origin = 216`, capability `workspace_origin`)
 odczytuje lokalne `remote.origin.url` workspace'u przez process governor z limitem 2 s.

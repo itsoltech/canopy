@@ -2,11 +2,13 @@ import { Journal } from "../journal/index.ts";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { Provider, UsageSchema, type Usage, type Command, type GenerateText } from "@canopy/contracts";
+import { mascotReferenceImageError } from "@canopy/domain/bot-mascot";
 import { Match } from "effect";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
+import { forModel } from "../images/normalize.ts";
 import { codexAppServerLaunch } from "../providers/codex/launch.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
-import { generateGrokText } from "../providers/grok/generate-text.ts";
+import { generateGrokText, GrokTextImageError } from "../providers/grok/generate-text.ts";
 import { CodexTextError, generateClaudeText, generateCodexText, type TextInput } from "../providers/generate-text.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
 import { prepareClaudeHome } from "../providers/claude/home.ts";
@@ -16,6 +18,19 @@ import { CommandError, usableBy, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 
 const TEXT_GENERATION_TIMEOUT_MS = 30_000;
+const MAX_REFERENCE_IMAGE_PIXELS = 4096 ** 2;
+
+async function decodeReferenceImage(bytes: Uint8Array) {
+  const error = mascotReferenceImageError(bytes);
+
+  if (error) throw new CommandError("INVALID_REFERENCE_IMAGE", error, true);
+
+  try {
+    return await forModel(bytes, MAX_REFERENCE_IMAGE_PIXELS);
+  } catch {
+    throw new CommandError("INVALID_REFERENCE_IMAGE", "Could not read the reference image", true);
+  }
+}
 
 /** Register before journal/storage/CLI admission. A queued request must expire with its gateway waiter too. */
 export async function trackGeneration<T>(
@@ -110,6 +125,9 @@ export class TextGeneration {
     const consumed = new Map<string, Usage>();
 
     try {
+      const referenceImage = input.referenceImage && (await decodeReferenceImage(input.referenceImage));
+      abort.signal.throwIfAborted();
+
       const runtime = profile.runtime ?? {};
 
       const sourceHome =
@@ -140,6 +158,7 @@ export class TextGeneration {
 
       const chosen = {
         ...input,
+        referenceImage,
         model,
         onConsumedUsage: (usage: import("../providers/token-usage.ts").ConsumedUsage) => {
           consumed.set(usage.model || model, create(UsageSchema, usage));
@@ -184,6 +203,10 @@ export class TextGeneration {
 
       return { generatedText: text, consumedUsages: [...consumed.values()] };
     } catch (cause) {
+      if (cause instanceof CommandError && cause.code === "INVALID_REFERENCE_IMAGE") throw cause;
+
+      if (cause instanceof GrokTextImageError) throw new CommandError(cause.code, "Grok cannot use this image", true);
+
       if (provider === "codex") this.#logCodexFailure(cause, abort.signal);
 
       // Harness errors may contain an endpoint or auth env; do not forward them to logs or the gateway.

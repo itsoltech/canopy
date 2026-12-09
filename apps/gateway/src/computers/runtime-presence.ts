@@ -1,6 +1,7 @@
 import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
+import { BOT_MASCOT_REFERENCE_IMAGE } from "@canopy/domain/bot-mascot";
 import {
   MIRROR_PAUSED,
   AGENT_MEMORY_AUDIENCE,
@@ -219,6 +220,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
         BOT_PROJECT_SCOPE,
         BOT_HISTORY_RESET,
         BOT_MASCOT_GENERATION,
+        BOT_MASCOT_REFERENCE_IMAGE,
         PROJECT_ROLE_CATALOG,
         QUEUED_PROMPT_EDIT,
         LINKED_BOT_PERMISSION,

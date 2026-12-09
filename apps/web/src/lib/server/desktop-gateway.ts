@@ -24,6 +24,7 @@ export interface GatewayCompatibility {
   linkedComputers: boolean;
   offerOnboarding: boolean;
   archiveWorkerFilter?: boolean;
+  botMascotReferenceImage?: boolean;
   independentBotGroups?: boolean;
   moduleListContractVersion?: number;
   pushRelaySettings?: boolean;
@@ -90,6 +91,7 @@ export function desktopGateway(routesJson: string, token: string) {
         linkedComputers: info.linkedComputers,
         offerOnboarding: info.offerOnboarding,
         archiveWorkerFilter: info.archiveWorkerFilter,
+        botMascotReferenceImage: info.botMascotReferenceImage,
         independentBotGroups: info.independentBotGroups,
         moduleListContractVersion: info.moduleListContractVersion,
         pushRelaySettings: state === "ready" && info.pushRelaySettings,

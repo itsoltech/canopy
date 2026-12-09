@@ -1,4 +1,5 @@
 import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
+import { GENERATE_TEXT_IMAGE } from "@canopy/domain/bot-mascot";
 import {
   ACP_CLI_UPDATES_CAPABILITY,
   ACP_STEER_CAPABILITY,
@@ -96,6 +97,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "codex_device_login_linked",
     "provider_cli_auth_v1",
     "generate_text",
+    GENERATE_TEXT_IMAGE,
     "cancel_text_generation_v1",
     "bot_harness_v1",
     SERVICE_TIERS_CAPABILITY,

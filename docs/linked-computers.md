@@ -1,8 +1,9 @@
 # Połączone komputery
 
-Status (2026-12-08, kod źródłowy). `bot_mascot_generation_v1` udostępnia generowanie
-kształtu maskotki w domu istniejącego bota albo na komputerze jawnie wybranego workera.
-Gateway przekazuje żądanie przez bezpośrednie połączenie. [Generowanie kształtu](bots.md#generowanie-kształtu-maskotki)
+Status (2026-12-09, kod źródłowy). Gateway przekazuje generowanie kształtu maskotki przez
+bezpośrednie połączenie do domu istniejącego bota albo na komputer jawnie wybranego workera.
+Generowanie z opisu używa `bot_mascot_generation_v1`, a żądanie z obrazem wymaga
+`bot_mascot_reference_image_v1` po obu stronach. [Generowanie kształtu](bots.md#generowanie-kształtu-maskotki)
 
 Status gałęzi rozwojowej (2026-12-07). Capability `owner_issue_list_v1` udostępnia
 `ListIssues` przez połączenie komputerów. BFF scala strony domu lokalnego i do

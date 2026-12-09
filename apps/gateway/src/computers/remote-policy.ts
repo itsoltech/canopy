@@ -11,6 +11,7 @@ import {
   REMOTE_THREAD_PANEL,
 } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
+import { BOT_MASCOT_REFERENCE_IMAGE } from "@canopy/domain/bot-mascot";
 import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
 import {
   GITHUB_AGENT_ACCESS,
@@ -196,7 +197,10 @@ export function botFeature(method: { name: string }, request: Message): string |
 
   if (method.name === "SummarizeBotConversation") return BOT_HISTORY_RESET;
 
-  if (method.name === "GenerateBotMascot") return BOT_MASCOT_GENERATION;
+  if (method.name === "GenerateBotMascot")
+    return linkedMessage(bots.GenerateBotMascotRequestSchema, request).referenceImage !== undefined
+      ? BOT_MASCOT_REFERENCE_IMAGE
+      : BOT_MASCOT_GENERATION;
 
   return BOT_METHODS.has(method.name) ? REMOTE_BOTS : undefined;
 }

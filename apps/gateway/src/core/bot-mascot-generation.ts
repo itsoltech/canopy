@@ -1,5 +1,11 @@
 import { Provider, type bots } from "@canopy/contracts";
-import { mascotGenerationPrompt, maxMascotPromptLength, parseGeneratedMascotShape } from "@canopy/domain/bot-mascot";
+import {
+  GENERATE_TEXT_IMAGE,
+  mascotGenerationPrompt,
+  mascotReferenceImageError,
+  maxMascotPromptLength,
+  parseGeneratedMascotShape,
+} from "@canopy/domain/bot-mascot";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { botConfiguration } from "../bots/store.ts";
@@ -28,7 +34,7 @@ async function selection(core: GatewayCore, owner: string, request: bots.Generat
   return botConfiguration(bot);
 }
 
-async function target(core: GatewayCore, config: Selection) {
+async function target(core: GatewayCore, config: Selection, hasReference: boolean) {
   const candidates = (await coreWorkers(core)).flatMap((worker) => {
     if (
       !worker.online ||
@@ -48,10 +54,17 @@ async function target(core: GatewayCore, config: Selection) {
       : [];
   });
 
-  const desktop =
-    core.role === "desktop" && candidates.find(({ connection }) => connection.hello.environmentKind === "desktop");
+  const eligible = hasReference
+    ? candidates.filter(({ connection }) => connection.hello.capabilities.includes(GENERATE_TEXT_IMAGE))
+    : candidates;
 
-  const selected = desktop || candidates[0];
+  const desktop =
+    core.role === "desktop" && eligible.find(({ connection }) => connection.hello.environmentKind === "desktop");
+
+  const selected = desktop || eligible[0];
+
+  if (!selected && candidates.length)
+    throw new ConnectError("Update the worker to generate a shape from an image.", Code.FailedPrecondition);
 
   if (!selected) throw new UnavailableError("Connect a worker with this provider instance to generate a mascot.");
 
@@ -62,9 +75,16 @@ async function generate(core: GatewayCore, owner: string, request: bots.Generate
   signal.throwIfAborted();
   const { actions, options } = core[coreState];
   const description = request.prompt.trim();
+  const { referenceImage } = request;
 
-  if (!description || request.prompt.length > maxMascotPromptLength)
-    throw new InvalidError(`Describe the mascot in 1 to ${maxMascotPromptLength} characters.`);
+  if (request.prompt.length > maxMascotPromptLength)
+    throw new InvalidError(`Keep the shape description to ${maxMascotPromptLength} characters or fewer.`);
+
+  if (referenceImage) {
+    const error = mascotReferenceImageError(referenceImage);
+
+    if (error) throw new InvalidError(error);
+  } else if (!description) throw new InvalidError("Describe the shape or add a reference image.");
 
   const config = await selection(core, owner, request);
   const { provider, providerInstance: profileId, model, effort } = config;
@@ -72,7 +92,7 @@ async function generate(core: GatewayCore, owner: string, request: bots.Generate
   if (!supportsIsolatedRuns(provider) || !profileId || !model.trim() || model.length > 200 || effort.length > 40)
     throw new InvalidError("Choose a provider instance and model for the mascot.");
 
-  const { worker, connection } = await target(core, config);
+  const { worker, connection } = await target(core, config, referenceImage !== undefined);
   const id = Bun.randomUUIDv7();
 
   const cancel = () => {
@@ -99,7 +119,14 @@ async function generate(core: GatewayCore, owner: string, request: bots.Generate
       .sendCommand(
         {
           case: "generateText",
-          value: { provider, profileId, model, effort, prompt: mascotGenerationPrompt(description) },
+          value: {
+            provider,
+            profileId,
+            model,
+            effort,
+            prompt: mascotGenerationPrompt(description, referenceImage !== undefined),
+            ...(referenceImage && { referenceImage }),
+          },
         },
         32_000,
         id,
@@ -113,7 +140,24 @@ async function generate(core: GatewayCore, owner: string, request: bots.Generate
     else if (!signal.aborted) cancel();
     signal.throwIfAborted();
 
-    if (!result?.ok) throw new UnavailableError("The model could not generate a mascot. Try again.");
+    if (referenceImage && result?.errorCode === "INVALID_REFERENCE_IMAGE")
+      throw new InvalidError("Could not read the reference image. Choose a different image.");
+
+    if (referenceImage && result?.errorCode === "REFERENCE_IMAGE_TOO_SMALL")
+      throw new InvalidError("The reference image is too small for Grok. Choose a larger image.");
+
+    if (referenceImage && result?.errorCode === "REFERENCE_IMAGE_PROXY_UNSUPPORTED")
+      throw new ConnectError("Choose a native Grok instance or remove the reference image.", Code.FailedPrecondition);
+
+    if (referenceImage && result?.errorCode === "REFERENCE_IMAGE_CLI_UNSUPPORTED")
+      throw new ConnectError("Update the Grok CLI or remove the reference image.", Code.FailedPrecondition);
+
+    if (!result?.ok)
+      throw new UnavailableError(
+        referenceImage
+          ? "Could not generate a shape from the image. Try again with a model that supports images."
+          : "The model could not generate a mascot. Try again.",
+      );
 
     const shape = parseGeneratedMascotShape(result.generatedText);
 

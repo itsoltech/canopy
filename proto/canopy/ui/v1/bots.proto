@@ -274,6 +274,8 @@ message GenerateBotMascotRequest {
   string worker_id = 5; // Empty selects an available worker.
   string model = 6;
   string effort = 7;
+  // Optional raster reference. With a reference, the description may be empty.
+  optional bytes reference_image = 8;
 }
 message GenerateBotMascotResponse {
   string shape = 1;

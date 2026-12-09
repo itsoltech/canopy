@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ProviderProfileKind, ui, UsageScope } from "@canopy/contracts";
+import { BOT_MASCOT_REFERENCE_IMAGE, GENERATE_TEXT_IMAGE } from "@canopy/domain/bot-mascot";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -13,10 +14,16 @@ const body = "M 20 7 C 29 7 34 12 34 21 C 34 30 29 34 20 34 C 11 34 6 30 6 21 C 
 const text = JSON.stringify({ body, eyeY: 20 });
 const shape = `custom:v1:20:${body}`;
 const description = "A round owl with tiny ears";
+
+const referenceImage = new Uint8Array(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64"),
+);
+
 const capability = { hello: { capabilities: ["generate_text", "cancel_text_generation_v1"] } };
+const imageCapability = { hello: { capabilities: [...capability.hello.capabilities, GENERATE_TEXT_IMAGE] } };
 
 test("mascot previews use the exact draft and saved selection, account usage, and save only through bot settings", async () => {
-  const gw = await startScriptedSqliteTestGateway({ worker: capability });
+  const gw = await startScriptedSqliteTestGateway({ worker: imageCapability });
 
   try {
     const profileId = "mascot-fixture";
@@ -64,7 +71,7 @@ test("mascot previews use the exact draft and saved selection, account usage, an
 
     const pinned = { ...selection, workerId: gw.workerId };
     const draft = { ...selection, prompt: description };
-    const { shape: preview } = await gw.api.generateBotMascot(draft);
+    const { shape: preview } = await gw.api.generateBotMascot({ ...selection, referenceImage });
     expect(preview).toBe(shape);
 
     const configuration = { ...pinned, name: "Mascot fixture", shape: "round", color: "#224488" };
@@ -77,8 +84,12 @@ test("mascot previews use the exact draft and saved selection, account usage, an
 
     for (const request of requests) {
       expect(request).toMatchObject({ provider: Provider.CODEX, profileId, model: "gpt-5.5", effort: "high" });
-      expect(request.prompt).toContain(description);
     }
+
+    expect(requests[0]?.referenceImage).toEqual(referenceImage);
+    expect(requests[0]?.prompt).toContain("Use the attached image as a visual reference.");
+    expect(requests[1]?.referenceImage).toBeUndefined();
+    expect(requests[1]?.prompt).toContain(description);
 
     const usage = await gw.api.getUsageStats({ days: 1 });
     expect(usage.totals).toMatchObject({ inputTokens: 14n, reports: 2n });
@@ -99,6 +110,9 @@ test("mascot previews use the exact draft and saved selection, account usage, an
     expect(await failure(gw.api.generateBotMascot({ botId, ...draft }))).toContain(
       "[invalid_argument] Use the saved bot or a draft model selection.",
     );
+    expect(
+      await failure(gw.api.generateBotMascot({ ...draft, referenceImage: new TextEncoder().encode("<svg />") })),
+    ).toContain("[invalid_argument] Choose a PNG, JPEG, or WebP image.");
     expect(gw.worker.commands.filter((cmd) => cmd.case === "generateText")).toHaveLength(2);
   } finally {
     await gw.close();
@@ -122,7 +136,7 @@ function computer(gw: ScriptedTestGateway) {
 
 test("linked mascot previews honor the bot and selected worker home and reject unplaced linked drafts", async () => {
   const here = await startScriptedSqliteTestGateway({ role: "desktop", worker: capability });
-  const there = await startScriptedSqliteTestGateway({ role: "desktop", worker: capability });
+  const there = await startScriptedSqliteTestGateway({ role: "desktop", worker: imageCapability });
   const localLink = computer(here);
   const homeLink = computer(there);
 
@@ -143,8 +157,18 @@ test("linked mascot previews honor the bot and selected worker home and reject u
       configuration: { ...selection, workerId, name: "Linked mascot", shape: "round", color: "#224488" },
     });
 
-    const saved = await here.api.generateBotMascot({ botId: qualifyId(bot!.id, home), prompt: description });
+    const savedRequest = { botId: qualifyId(bot!.id, home), prompt: description };
+    const saved = await here.api.generateBotMascot({ ...savedRequest, referenceImage });
     expect(saved.shape).toBe(shape);
+    expect(there.worker.commands.find((cmd) => cmd.case === "generateText")?.value.referenceImage).toEqual(
+      referenceImage,
+    );
+
+    const negotiated = localLink.capabilities.bind(localLink);
+    localLink.capabilities = (id) => negotiated(id).filter((name) => name !== BOT_MASCOT_REFERENCE_IMAGE);
+    expect(await failure(here.api.generateBotMascot({ ...savedRequest, referenceImage }))).toContain(
+      "needs an update for this action",
+    );
 
     const draft = await here.api.generateBotMascot({
       ...selection,
@@ -182,6 +206,11 @@ test("non-path output and outlines crossing the face are rejected, and cancellat
   };
 
   try {
+    expect(await failure(gw.api.generateBotMascot({ ...request, referenceImage }))).toContain(
+      "[failed_precondition] Update the worker to generate a shape from an image.",
+    );
+    expect(gw.worker.commands.filter((cmd) => cmd.case === "generateText")).toHaveLength(0);
+
     gw.worker.handlers.set("generateText", (_, reply) =>
       reply(true, { generatedText: JSON.stringify({ body: '<path onload="throw 1"/>', eyeY: 20 }) }),
     );

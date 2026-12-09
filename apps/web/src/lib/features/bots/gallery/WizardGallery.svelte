@@ -141,12 +141,13 @@
     {existingNames}
     oncreate={create}
     ongeneratemascot={generate}
+    allowReferenceImage
   />
   <EditBotAppearance
     bind:open={editOpen}
     value={appearance}
     {existingNames}
-    generation={{ run: generate }}
+    generation={{ run: generate, allowReferenceImage: true }}
     onsave={async (draft) => {
       await new Promise((resolve) => setTimeout(resolve, 600));
       appearance = draft;

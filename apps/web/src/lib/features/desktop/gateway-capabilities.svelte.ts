@@ -64,6 +64,7 @@ export class GatewayCapabilities {
   linkedComputers = $state(false);
   offerOnboarding = $state<boolean>();
   archiveWorkerFilter = $state(false);
+  botMascotReferenceImage = $state(false);
   independentBotGroups = $state(false);
   /** Set by the BFF only in this desktop's local mode, independent of the gateway's role. */
   localDesktop = $state(false);
@@ -196,6 +197,7 @@ export class GatewayCapabilities {
         this.offerOnboarding = value["offerOnboarding"] === true;
         this.independentBotGroups = value["independentBotGroups"] === true;
         this.archiveWorkerFilter = value["archiveWorkerFilter"] === true;
+        this.botMascotReferenceImage = value["botMascotReferenceImage"] === true;
       }
     } catch {
       if (generation === this.#generation) this.state = "unavailable";

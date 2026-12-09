@@ -1,6 +1,6 @@
 # API dla UI i architektura frontendu
 
-Status (2026-12-08, kod źródłowy). `GenerateBotMascot` i `POST /api/bots/generate-mascot` zwracają kształt do podglądu w kreatorze i ustawieniach bota. [Bots](#bots)
+Status (2026-12-09, kod źródłowy). `GenerateBotMascot` i `POST /api/bots/generate-mascot` przyjmują opcjonalny obraz referencyjny i zwracają kształt do podglądu w kreatorze i ustawieniach bota. [Bots](#bots)
 
 Status gałęzi rozwojowej (2026-12-07). Widok Issues w webie i Desktopie
 pokazuje zgłoszenia kont właściciela ze wszystkich komputerów, także przy
@@ -2000,8 +2000,10 @@ do końca tury. Nagłówek grupy brzmi „Logins” albo „Logins and secrets�
 ## Bots
 
 Generowanie maskotki przez BFF używa `POST /api/bots/generate-mascot` z wiadomością
-`GenerateBotMascotRequest` w JSON protobuf. Klient podaje `prompt` i `botId` dla
-zapisanego bota albo `prompt` i wybór instancji, modelu oraz workera ze szkicu.
+`GenerateBotMascotRequest` w JSON protobuf. Klient podaje `botId` dla zapisanego
+bota albo wybór instancji, modelu oraz workera ze szkicu. Wejście to `prompt`,
+`referenceImage` (bajty w base64) albo oba pola. `ClientCapabilities.bot_mascot_reference_image`
+potwierdza obsługę obrazu przez gateway.
 `GenerateBotMascotResponse.shape` można przesłać w `CreateBot` lub `UpdateBot`.
 Samo wywołanie generowania nie zmienia konfiguracji ani rozmowy. [Wygląd bota](bots-wizard.md)
 
