@@ -190,7 +190,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       instructions = jsonString(params["developerInstructions"]) ?? "";
 
       if (params["threadId"] === "missing-rollout") send({ id, error: { code: -32600, message: "no rollout found" } });
-      else send({ id, result: { thread: { id: "fixture-thread", path: null } } });
+      else send({ id, result: { thread: { id: params["threadId"] ?? "", path: null } } });
       break;
     case "thread/inject_items":
       send({ id, result: {} });

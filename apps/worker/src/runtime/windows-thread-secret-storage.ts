@@ -58,7 +58,8 @@ export class WindowsThreadSecretStorage {
   constructor(dataDir: string) {
     // All supported Bun Windows workers use 64-bit Win32 structures.
     if (process.arch !== "x64" && process.arch !== "arm64") throw unsafeStorage();
-    const data = realpathSync(dataDir);
+    // Use the canonical spelling reported by Win32, including expanded 8.3 names.
+    const data = realpathSync.native(dataDir);
 
     if (!/^[a-z]:\\/i.test(data)) throw unsafeStorage();
     this.root = win32.join(data, "thread-secrets");

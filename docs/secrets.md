@@ -376,8 +376,10 @@ uniksowych katalogi mają `0700`, plik `0600`, a zapis używa `O_EXCL`,
 `O_NOFOLLOW` i atomowego rename. Na Windows worker tworzy katalogi i pliki
 z chronioną listą DACL dla użytkownika workera i `LocalSystem`. Weryfikuje
 uprawnienia na otwartym uchwycie przed zapisem i używa go także do atomowego
-opublikowania pliku. Odmawia wydania pliku, gdy nie może potwierdzić jego
-ochrony lub gdy katalog sekretów znajduje się wewnątrz workspace.
+opublikowania pliku. Porównuje ścieżkę uchwytu z kanoniczną ścieżką systemową,
+także gdy katalog danych jest wskazany przez nazwę 8.3. Odmawia wydania pliku,
+gdy nie może potwierdzić jego ochrony lub gdy katalog sekretów znajduje się
+wewnątrz workspace.
 
 Codex `read-only` i `workspace-write` pozwalają czytać takie pliki poza cwd; żaden
 nowy writable root nie jest dodawany. Claude otrzymuje własny katalog wątku jako

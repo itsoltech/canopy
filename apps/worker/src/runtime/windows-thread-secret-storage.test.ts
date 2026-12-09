@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ThreadSecretDeliverySchema } from "@canopy/contracts";
@@ -118,7 +118,8 @@ windows(
 windows(
   "rejects a project file if the thread directory has an extra access rule",
   () => {
-    const files = new ThreadSecretFiles(temp("canopy-secret-acl-"));
+    const data = temp("canopy-secret-acl-");
+    const files = new ThreadSecretFiles(join(dirname(data), basename(data).toUpperCase()));
     const delivery = fileDelivery(temp("canopy-secret-workspace-"), crypto.randomUUID(), crypto.randomUUID());
 
     try {
