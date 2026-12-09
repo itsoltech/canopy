@@ -12,7 +12,7 @@
     draggable="false"
     width="32"
     height="32"
-    class="sidebar-logo-tile size-8 shrink-0"
+    class="sidebar-logo-tile size-(--sidebar-logo-size) shrink-0"
   />
   <div class="min-w-0">
     <div class="truncate leading-5">Canopy</div>

@@ -170,10 +170,14 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 
 ### Nawigacja web/desktop
 
+Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza szynę i domyślną
+szerokość sidebara w układzie kolumnowym. [Skala interfejsu](ui-scale.md)
+
 Status gałęzi rozwojowej (2026-12-07): zaimplementowane w webie i Desktopie;
 dostępność w kanałach według [release.md](release.md).
 
-Web i Desktop mają szynę nawigacji o szerokości 48 px z siedmioma widokami:
+Web i Desktop mają szynę nawigacji z siedmioma widokami. Szerokość od `lg`
+wynosi 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki to
 **Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
 **Projects** i **Skills** (Mod+1…7). Każdy widok poza Connectors i Skills ma
 własny sidebar; od `lg` Mod+B i `SidebarToggle` zwijają go (w Connectors

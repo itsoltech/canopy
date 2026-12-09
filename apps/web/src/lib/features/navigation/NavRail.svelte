@@ -1,6 +1,5 @@
 <script lang="ts">
   import "./nav-rail.css";
-  import { NAV_RAIL_WIDTH } from "@canopy/domain";
   import { CANOPY_VERSION, releaseChannel } from "@canopy/domain/release/version";
   import { sidebarIdentity } from "@canopy/ui/sidebar-art";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
@@ -70,22 +69,24 @@
   class={[
     "nav-rail density-chrome flex h-full shrink-0 flex-col",
     !drawer && "border-r border-divider bg-panel",
-    labelled && "w-full",
+    labelled ? "w-full" : "w-(--rail-width)",
   ]}
   data-drawer={drawer || undefined}
-  style:width={labelled ? undefined : `${NAV_RAIL_WIDTH}px`}
   style:--rail-channel-gradient={channelGradient ?? "none"}
 >
   {#if !drawer}<div class="nav-rail-head hidden h-12 shrink-0" data-window-drag></div>{/if}
   <div
     class={[
-      "nav-rail-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-2",
+      "nav-rail-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-(--rail-padding)",
       labelled ? "px-2" : "items-center",
     ]}
   >
     <nav
       aria-label="Views"
-      class={["flex shrink-0 flex-col gap-1 pb-2", !labelled && "items-center pointer-coarse:gap-3"]}
+      class={[
+        "flex shrink-0 flex-col gap-(--rail-gap) pb-(--rail-padding)",
+        !labelled && "items-center pointer-coarse:gap-3",
+      ]}
     >
       {#each viewIds as id (id)}
         <NavRailItem
@@ -105,8 +106,8 @@
     </nav>
     <div
       class={[
-        "relative mt-auto flex shrink-0 gap-1 self-stretch border-t border-divider py-2 pointer-coarse:gap-3",
-        labelled ? "flex-wrap" : "mx-2 flex-col items-center",
+        "relative mt-auto flex shrink-0 gap-(--rail-gap) self-stretch border-t border-divider py-(--rail-padding) pointer-coarse:gap-3",
+        labelled ? "flex-wrap" : "mx-(--rail-padding) flex-col items-center",
       ]}
     >
       <NavRailTools placement={labelled ? "top-start" : "right-end"} {onOpenUsage} {onOpenActivity} />

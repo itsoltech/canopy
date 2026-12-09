@@ -62,7 +62,10 @@
 {#snippet content(active: boolean, docked = false)}
   <div class="density-chrome @container/workspace-panel flex h-full min-h-0 min-w-0 flex-col bg-surface">
     <div
-      class="flex h-12 shrink-0 items-center justify-between gap-2 px-3"
+      class={[
+        "flex shrink-0 items-center justify-between gap-(--app-bar-gap) px-3",
+        docked ? "h-(--app-bar-height)" : "h-12",
+      ]}
       data-window-end={docked || undefined}
       data-window-drag={docked || undefined}
       data-workspace-panel-header={docked || undefined}

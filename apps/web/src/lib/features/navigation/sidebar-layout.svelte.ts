@@ -1,4 +1,5 @@
 import { maxSidebarWidth, NAV_RAIL_WIDTH, SIDEBAR_WIDTH, sidebarWidthFor } from "@canopy/domain";
+import { MediaQuery } from "svelte/reactivity";
 import type { ResizeChange } from "#lib/shared/ui/resize-handle.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -31,6 +32,7 @@ export class SidebarLayout {
   settling = $state(false);
   #width = $state<number | undefined>(undefined);
   #collapsed = $state<boolean | undefined>(undefined);
+  #desktopPointer = new MediaQuery("(min-width: 64rem) and (not (any-pointer: coarse))");
   #pending: LayoutChange = {};
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -43,17 +45,29 @@ export class SidebarLayout {
     return this.#width ?? devicePreferences.view.sidebarWidth;
   }
 
+  get #compact(): boolean {
+    return this.#desktopPointer.current && devicePreferences.values.interfaceDensity === "compact";
+  }
+
+  get defaultWidth(): number {
+    return this.#compact ? 240 : SIDEBAR_WIDTH.default;
+  }
+
+  get railWidth(): number {
+    return this.#compact ? 40 : NAV_RAIL_WIDTH;
+  }
+
   /** The width the sidebar has when open, px. */
   get width(): number {
-    const saved = this.#saved;
+    const saved = this.#saved || this.defaultWidth;
     const room = this.#room;
 
-    return room === undefined ? saved || SIDEBAR_WIDTH.default : sidebarWidthFor(saved, room);
+    return room === undefined ? saved : sidebarWidthFor(saved, room);
   }
 
   /** The window's width beside the navigation rail. */
   get #room(): number | undefined {
-    return this.viewport === undefined ? undefined : this.viewport - NAV_RAIL_WIDTH;
+    return this.viewport === undefined ? undefined : this.viewport - this.railWidth;
   }
 
   /** The width the column is easing to, px: 0 when collapsed. */
@@ -69,9 +83,9 @@ export class SidebarLayout {
 
   /** `--sidebar-width`: the width capped by the window in CSS too (right on the server's first paint). */
   get cssWidth(): string {
-    const width = this.#saved || SIDEBAR_WIDTH.default;
+    const width = this.#saved || this.defaultWidth;
 
-    const share = `(100vw - ${NAV_RAIL_WIDTH}px) * ${SIDEBAR_WIDTH.viewportShare}`;
+    const share = `(100vw - ${this.railWidth}px) * ${SIDEBAR_WIDTH.viewportShare}`;
 
     return `clamp(${SIDEBAR_WIDTH.min}px, ${width}px, max(${SIDEBAR_WIDTH.min}px, ${share}))`;
   }

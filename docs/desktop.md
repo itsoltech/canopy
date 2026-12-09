@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza górne paski, lewą szynę
+i domyślną szerokość sidebara. Windows i Linux dopasowują własne przyciski okna
+do niższego paska. W oknie macOS rezerwa pod przyciskami systemowymi uwzględnia
+zoom, a karty mieszczą się w niższej części nagłówka. [Skala interfejsu](ui-scale.md)
+
 Status (2026-12-08, kod źródłowy). **Activity notch** rysuje własne kształty
 maskotek tak samo jak małe awatary botów w rozmowach. [Activity notch](#activity-notch)
 
@@ -1466,11 +1471,11 @@ traci kliknięcia. Zasady:
 
 - **Jeden pasek tytułu na stan okna**, oznaczony `data-window-drag`; przeciąga tylko
   jego własny prostokąt. Drzewo zajmuje osobną warstwę tła od góry sidebara do końca wyszukiwarki.
-  - Szyna nawigacji (48 px, od `lg`) na macOS (poza pełnym ekranem) ma u góry pas
+  - Szyna nawigacji (48 px w Standard, 40 px w Compact, od `lg`) na macOS (poza pełnym ekranem) ma u góry pas
     `data-window-drag` wysokości 48 px (`--window-titlebar-height`) pod światłami;
     na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie ten pas jest ukryty,
-    a pierwsza ikona zaczyna się z odstępem 8 px (środek wypada na 24 px, w linii
-    nagłówka i przycisków okna). Na macOS (poza pełnym ekranem) górny pas
+    a pierwsza ikona zaczyna się z odstępem 8 px w Standard lub 6 px w Compact.
+    Jej środek wypada w linii nagłówka i przycisków okna. Na macOS (poza pełnym ekranem) górny pas
     nie rysuje prawej krawędzi i przyjmuje tło sąsiedniego nagłówka (przy widocznym
     sidebarze — `bg-panel` z tym samym gradientem kanału wydania co `SidebarBackdrop`;
     przy ukrytym sidebarze — `bg-chrome` dla nagłówka z kartami przestrzeni roboczej

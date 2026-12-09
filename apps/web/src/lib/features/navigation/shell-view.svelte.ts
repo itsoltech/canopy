@@ -1,7 +1,6 @@
 import type { Navigation } from "$app/navigation";
 import type { ReadonlyURL } from "$app/state";
 import { untrack } from "svelte";
-import { NAV_RAIL_WIDTH } from "@canopy/domain";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
 import { DrawerHold } from "./drawer-hold.ts";
 import type { SidebarLayout } from "./sidebar-layout.svelte.ts";
@@ -77,7 +76,7 @@ export class ShellView {
 
   /** `--rail-width`: the rail's column, 0 in the drawer and on focused pages. */
   get railWidth(): number {
-    return this.#columns ? NAV_RAIL_WIDTH : 0;
+    return this.#columns ? this.#source.sidebar.railWidth : 0;
   }
 
   /** `data-sidebar`: whether a visible sidebar column clears the page header from the native window controls. */
@@ -93,7 +92,7 @@ export class ShellView {
   /** Width left to the workspace once the sidebar reaches its target. */
   get workspaceWidth(): number {
     const { sidebar } = this.#source;
-    const beside = this.#columns ? NAV_RAIL_WIDTH + (this.hasSidebar ? sidebar.target : 0) : 0;
+    const beside = this.railWidth + (this.#columns && this.hasSidebar ? sidebar.target : 0);
 
     return (sidebar.viewport ?? 0) - beside;
   }

@@ -45,7 +45,7 @@
 
 <!-- After the app in the DOM and `no-drag`, so the buttons take clicks over a header's drag region. -->
 <div
-  class="window-controls fixed top-0 right-0 z-50 flex h-12 items-center gap-0.5 pr-2 [[data-window-fullscreen]_&]:hidden"
+  class="window-controls fixed top-0 right-0 z-50 flex h-(--app-bar-height) items-center gap-0.5 pr-2 [[data-window-fullscreen]_&]:hidden"
   role="group"
   aria-label="Window"
 >
@@ -53,7 +53,7 @@
     <button
       type="button"
       class={[
-        "flex size-8 items-center justify-center rounded-lg text-icon-muted focus-ring transition-colors duration-(--duration-fast) ease-smooth-out hover:text-icon-emphasis motion-reduce:transition-none",
+        "flex size-[var(--window-control-size,2rem)] items-center justify-center rounded-lg text-icon-muted focus-ring transition-colors duration-(--duration-fast) ease-smooth-out hover:text-icon-emphasis motion-reduce:transition-none",
         button.action === "close"
           ? "hover:bg-rose-600 hover:text-white active:bg-rose-700 dark:hover:bg-rose-600"
           : "hover:bg-zinc-950/5 active:bg-zinc-950/10 dark:hover:bg-white/10 dark:active:bg-white/15",

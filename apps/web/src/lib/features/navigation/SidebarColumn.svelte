@@ -55,7 +55,7 @@
     value={sidebar.width}
     min={SIDEBAR_WIDTH.min}
     max={sidebar.maxWidth}
-    reset={SIDEBAR_WIDTH.default}
+    reset={sidebar.defaultWidth}
     collapsible
     bind:dragging={sidebar.dragging}
     onresize={(size, collapsed) => sidebar.resize(size, collapsed)}

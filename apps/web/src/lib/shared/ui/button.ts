@@ -60,8 +60,8 @@ const ghostIcon =
 
 // In an overlay the icon is 14px from `sm`: 7px padding keeps `sm` at 28px, level with text buttons and rows.
 const iconPadding = {
-  md: "rounded-lg p-2.5 sm:p-2",
-  sm: "rounded-md p-2 sm:p-1.5",
+  md: "rounded-lg p-2.5 sm:p-[var(--icon-button-padding,0.5rem)]",
+  sm: "rounded-md p-2 sm:p-[var(--small-icon-button-padding,0.375rem)]",
   overlay: "rounded-md p-2 sm:p-[0.4375rem]",
   xs: "size-6 rounded-md",
 } as const;

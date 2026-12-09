@@ -145,7 +145,7 @@
     text={thread.title}
     live={thread.titleGenerating}
     class={[
-      "sidebar-row-title h-5.5 min-w-0 flex-1 overflow-hidden text-base/5.5 sm:h-5 sm:text-sm/5",
+      "sidebar-row-title h-5.5 min-w-0 flex-1 overflow-hidden text-base/5.5 sm:h-(--sidebar-title-line) sm:text-sm/(--sidebar-title-line)",
       thread.titleGenerating
         ? "text-zinc-500 dark:text-zinc-400"
         : "text-zinc-800 group-aria-[current=page]:text-zinc-950 group-data-result:text-zinc-950 dark:text-zinc-200 dark:group-aria-[current=page]:text-white dark:group-data-result:text-white",
@@ -171,8 +171,8 @@
     class={[
       "sidebar-row-padding grid gap-0.5",
       groupedProject
-        ? "sidebar-group-thread rounded-lg py-1.5 sm:py-1 pointer-fine:py-[calc(var(--theme-space)*1.5)] sm:pointer-fine:py-(--theme-space)"
-        : "rounded-xl py-2 pointer-fine:py-[calc(var(--theme-space)*2)]",
+        ? "sidebar-group-thread rounded-lg py-[calc(var(--theme-space)*1.5)] sm:py-(--theme-space) pointer-coarse:py-1.5 sm:pointer-coarse:py-1"
+        : "rounded-xl py-[calc(var(--theme-space)*2)] pointer-coarse:py-2",
     ]}
   >
     <span class={["relative flex min-w-0 items-center", groupedProject ? "gap-2" : "gap-1"]}>

@@ -91,7 +91,7 @@
         />{/if}
       <a
         href={newThreadHref}
-        class="relative grid size-9 place-items-center rounded-lg text-icon-muted focus-ring hover:bg-zinc-950/5 hover:text-icon-emphasis sm:size-8 dark:hover:bg-white/5 desktop:cursor-default"
+        class="relative grid size-9 place-items-center rounded-lg text-icon-muted focus-ring hover:bg-zinc-950/5 hover:text-icon-emphasis sm:size-[var(--navigation-control-size,2rem)] dark:hover:bg-white/5 desktop:cursor-default"
         aria-label="New thread"
         data-sveltekit-reset="false"
         onclick={focusNewThread}
