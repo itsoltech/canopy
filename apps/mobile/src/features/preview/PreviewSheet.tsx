@@ -32,16 +32,7 @@ export function PreviewSheet({
 }) {
   if (!visible) return null;
 
-  return (
-    <PreviewBody
-      key={`${threadId}:${worker?.id ?? ""}`}
-      threadId={threadId}
-      worker={worker}
-      projectId={projectId}
-      offline={offline}
-      onClose={onClose}
-    />
-  );
+  return <PreviewBody threadId={threadId} worker={worker} projectId={projectId} offline={offline} onClose={onClose} />;
 }
 
 function usePreviewSource(
@@ -113,7 +104,6 @@ function PreviewBody({
   const { tool, setTool, target, setTarget, item, preview, live, failed, targetId, bound, allowed, unavailable } =
     usePreviewSource(threadId, worker, projectId, offline);
 
-  const scope = `${tool}:${targetId}`;
   const [lastTarget, setLastTarget] = useState({ tool, id: targetId });
   const editorScope = `${tool}:${targetId || (lastTarget.tool === tool ? lastTarget.id : "")}`;
   const editing = editor?.scope === editorScope ? editor.kind : undefined;
@@ -174,7 +164,6 @@ function PreviewBody({
               enabled={Boolean(item?.enabled)}
               live={live}
               inspecting={inspecting}
-              scope={scope}
               chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
             />
             <PreviewNotice text={preview.notice} />

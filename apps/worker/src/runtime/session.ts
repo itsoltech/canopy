@@ -1,12 +1,15 @@
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { setImmediate } from "node:timers/promises";
+import { writeWorkerFrame } from "../gateway-link/link.ts";
+import { closeJournalWindow, journalWindow } from "../gateway-link/delivery.ts";
 import { applyAck } from "../gateway-link/index.ts";
 import type { WorkerHost } from "./host.ts";
 import type { ManagedRuntime } from "effect";
 import { Journal } from "../journal/index.ts";
-import type { NetworkRoutes } from "@canopy/contracts";
+import type { Command, NetworkRoutes } from "@canopy/contracts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { create } from "@bufbuild/protobuf";
-import { ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
+import { WorkerState, ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
 import type { HostState } from "./host-state.ts";
 import type { LogPullSource } from "@canopy/logs";
 import { workerTracing } from "../diagnostics/tracing.ts";
@@ -24,7 +27,9 @@ export function applyLinkSecretDelivery(state: HostState, link: GatewayLink, del
   return state.secrets.apply(
     delivery,
     () =>
-      state.options.runtime.runSync(Journal.use((j) => j.markProjectSecretTurn(delivery.threadId, delivery.turnId))),
+      state.options.runtime.runSync(
+        Journal.use((j) => j.markProjectSecretTurn(delivery.threadId, delivery.turnId, delivery.memoryOnly)),
+      ),
     state.cwds.get(delivery.threadId),
     state.nextWorkspaces.get(delivery.threadId),
   );
@@ -43,8 +48,23 @@ export async function serveLink(
   log: (message: string) => void = () => {},
   networkRoutes?: (routes: NetworkRoutes) => Promise<void>,
   logs?: LogPullSource,
+  onHeartbeat?: () => void,
 ): Promise<SessionEnd> {
-  host.attach(link);
+  const delivery = journalWindow(
+    await runtime.runPromise(Journal),
+    link,
+    (event) => host.sendPreviews(link, event, true),
+    (event) => host.canSendEvent(event),
+  );
+
+  host.attach(link, delivery);
+
+  const heartbeat = sessionHeartbeat(link, host, () => {
+    delivery.releaseStalled();
+    onHeartbeat?.();
+  });
+
+  void delivery.fill().catch(() => link.close());
   void link.closed.then(() => host.detach(link));
   let drainDelayMs: number | undefined;
 
@@ -63,36 +83,9 @@ export async function serveLink(
         case "diagnosticsTraceCommand":
           link.send({ case: "diagnosticsTraceReply", value: workerTracing.receive(message.payload.value) });
           break;
-        case "diagnosticsLogCommand": {
-          const command = message.payload.value;
-
-          // Explicit exporter work yields independently of transcript ACK and heartbeat handling.
-          if (logs)
-            void logs
-              .receive(command)
-              .then((part) => {
-                link.send({
-                  case: "diagnosticsLogReply",
-                  value: { session: command.session, requestId: command.requestId, part },
-                });
-              })
-              .catch(() => {
-                try {
-                  link.send({
-                    case: "diagnosticsLogReply",
-                    value: {
-                      session: command.session,
-                      requestId: command.requestId,
-                      part: create(ui.DiagnosticsLogPartSchema, { end: true }),
-                    },
-                  });
-                } catch {
-                  /* Link closed. No journal/outbox retry for log payloads. */
-                }
-              });
+        case "diagnosticsLogCommand":
+          pullDiagnostics(message.payload.value, link, logs);
           break;
-        }
-
         case "networkRoutes":
           // Probe concurrently: commands, heartbeats and journal acks stay on the working link.
           void networkRoutes?.(message.payload.value);
@@ -114,19 +107,7 @@ export async function serveLink(
 
         case "command": {
           const command = message.payload.value;
-          const tracing = workerTracing.command(command.kind.case);
-          // Commands run concurrently (a long turn must not block an interrupt); results go back when ready.
-          void host.handleCommand(command, link).then((result) => {
-            tracing?.(!result?.ok);
-
-            if (!result) return; // the worker is stopping: redelivered to the next process
-
-            try {
-              link.send({ case: "commandResult", value: result });
-            } catch {
-              // link closed: the gateway redelivers, the journal answers with the remembered result
-            }
-          });
+          answerCommand(command, host, link, delivery);
           break;
         }
 
@@ -140,7 +121,12 @@ export async function serveLink(
           host.handleBlobChunk(message.payload.value);
           break;
         case "eventAck":
-          workerDiagnostics.record(106, await runtime.runPromise(applyAck(message.payload.value)));
+          // Give the socket a turn to buffer a burst before paying for the next FULL journal commit.
+          await setImmediate();
+          workerDiagnostics.record(
+            106,
+            await runtime.runPromise(applyAck(message.payload.value, link.takeBufferedAcks?.())),
+          );
           break;
         case "drain":
           if (
@@ -162,10 +148,116 @@ export async function serveLink(
       }
     }
   } finally {
+    clearInterval(heartbeat);
     workerTracing.close();
     host.detach(link);
+    link.cancel?.();
+    link.close();
+    await closeJournalWindow(delivery)?.catch(() => {});
     await logs?.close();
   }
 
   return drainDelayMs === undefined ? {} : { drainDelayMs };
+}
+
+/** A parked lane can stay unsent for the whole connection; the reply then waits for the outbox retry. */
+const ENDED_PUBLISH_WAIT_MS = 30_000;
+
+function answerCommand(
+  command: Command,
+  host: WorkerHost,
+  link: GatewayLink,
+  delivery: ReturnType<typeof journalWindow>,
+) {
+  const tracing = workerTracing.command(command.kind.case);
+  // Commands run concurrently (a long turn must not block an interrupt); results go back when ready.
+  void host.handleCommand(command, link).then(async (result) => {
+    tracing?.(!result?.ok);
+
+    if (!result) return; // the worker is stopping: redelivered to the next process
+
+    try {
+      const unloading = result.ok && command.kind.case === "unloadThread" ? command.kind.value.threadId : undefined;
+
+      if (unloading && !link.heldThreads?.has(unloading)) {
+        if (delivery.hasUnsent(unloading)) await delivery.fill();
+
+        if (delivery.hasUnsent(unloading))
+          result = { commandId: command.commandId, errorCode: "THREAD_CLEANUP_PENDING" };
+      }
+
+      // The gateway ends a turn that is not running here. Its journaled end must reach the gateway first.
+      const ended =
+        !result.ok && result.errorCode === "TURN_NOT_RUNNING" && command.kind.case === "interruptTurn"
+          ? command.kind.value.threadId
+          : undefined;
+
+      // A reply before the turn's real end could replace it. Without publication in time, send nothing: the gateway
+      // redelivers the same command and the journal answers with the remembered result against a new watermark.
+      if (
+        ended &&
+        !link.heldThreads?.has(ended) &&
+        (await delivery.afterPublished(ended, AbortSignal.timeout(ENDED_PUBLISH_WAIT_MS))) === false
+      )
+        return;
+
+      // The gateway registers preceding events for ingest before processing the unload or not-running result.
+      await writeWorkerFrame(
+        link,
+        { case: "commandResult", value: result },
+        unloading || ended ? { lane: "data" } : undefined,
+      );
+    } catch {
+      // link closed: the gateway redelivers, the journal answers with the remembered result
+    }
+  });
+}
+
+function sessionHeartbeat(link: GatewayLink, host: WorkerHost, tick?: () => void) {
+  return setInterval(
+    () => {
+      tick?.();
+
+      try {
+        link.send({
+          case: "heartbeat",
+          value: {
+            runningTurns: host.runningTurns().length,
+            state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
+            memoryPressure: host.memoryPressure,
+          },
+        });
+      } catch {
+        link.close();
+      }
+    },
+    (link.welcome.heartbeatIntervalSeconds || 15) * 1000,
+  );
+}
+
+function pullDiagnostics(command: ui.DiagnosticsLogSourceCommand, link: GatewayLink, logs?: LogPullSource) {
+  // Explicit exporter work yields independently of transcript ACK and heartbeat handling.
+  if (logs)
+    void logs
+      .receive(command)
+      .then((part) => {
+        link.send({
+          case: "diagnosticsLogReply",
+          value: { session: command.session, requestId: command.requestId, part },
+        });
+      })
+      .catch(() => {
+        try {
+          link.send({
+            case: "diagnosticsLogReply",
+            value: {
+              session: command.session,
+              requestId: command.requestId,
+              part: create(ui.DiagnosticsLogPartSchema, { end: true }),
+            },
+          });
+        } catch {
+          /* Link closed. No journal/outbox retry for log payloads. */
+        }
+      });
 }

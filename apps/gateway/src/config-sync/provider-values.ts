@@ -259,6 +259,7 @@ export function instanceColumns(values: Values, current: InstanceRow | undefined
       env,
     };
   } catch {
+    // An invalid provider configuration cannot be applied to this computer.
     return undefined;
   }
 }
@@ -288,6 +289,7 @@ export function proxyColumns(values: Values, current: ProxyRow | undefined) {
 
     return { name, kind, baseUrl, codex };
   } catch {
+    // An invalid provider configuration cannot be applied to this computer.
     return undefined;
   }
 }

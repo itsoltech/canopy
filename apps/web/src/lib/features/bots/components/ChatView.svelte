@@ -1,23 +1,17 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
-  import type { Mention, ui } from "@canopy/contracts";
+  import type { bots, Mention, ui } from "@canopy/contracts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import type { ExchangeSegment } from "../chat-timeline.ts";
-  import type {
-    BotStatusView,
-    ChatEntry,
-    ChatMessageView,
-    ConversationView,
-    ParticipantView,
-  } from "@canopy/domain/bot-chat";
+  import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import type { ChatHistory } from "../chat-history.ts";
   import type { MascotState } from "../behaviour.ts";
-  import { stateForStatus } from "../behaviour-math.ts";
   import type { ApprovalAnswer, ApprovalPolicy } from "./ApprovalCard.svelte";
   import BotComposer from "./BotComposer.svelte";
+  import BotStatusRow from "./BotStatusRow.svelte";
   import ChatTimeline from "./ChatTimeline.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
   import WatchBar from "./WatchBar.svelte";
@@ -31,7 +25,7 @@
   /**
    * A whole bot chat: header, the scrolling conversation (opens at the "New" divider, else at the end) and
    * the composer, or the bar with "Close chat" in a bot ⇄ bot chat you only read. The conversation follows
-   * new messages (and what the bot is doing) only while you are at the bottom; scrolled up, a button takes
+   * new messages only while you are at the bottom; scrolled up, a button takes
    * you back down. Reply puts a quote of the message into the composer.
    */
   let {
@@ -44,7 +38,7 @@
     directory = [],
     subtitle,
     firstUnreadId,
-    status,
+    activity,
     answering,
     retrying = false,
     policy,
@@ -60,12 +54,14 @@
     onapprove,
     onpolicy,
     onretry,
+    onprofile,
     onchangemodel,
     onchangeworker,
     onreact,
     onclose,
     onattach,
     actions,
+    headerNotice,
     notice,
     archived,
     class: className,
@@ -79,7 +75,7 @@
     directory?: readonly ParticipantView[];
     subtitle?: string | undefined;
     firstUnreadId?: string | undefined;
-    status?: BotStatusView | undefined;
+    activity?: bots.BotChatActivity | undefined;
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
     policy?: ApprovalPolicy | undefined;
@@ -103,12 +99,14 @@
     onapprove?: ((approvalId: string, answer: ApprovalAnswer) => void) | undefined;
     onpolicy?: ((policy: ApprovalPolicy) => void) | undefined;
     onretry?: (() => void) | undefined;
+    onprofile?: ((button: HTMLButtonElement) => void) | undefined;
     onchangemodel?: (() => void) | undefined;
     onchangeworker?: (() => void) | undefined;
     onreact?: ((messageId: string, emoji: string, active: boolean) => void) | undefined;
     onclose?: (() => void) | undefined;
     onattach?: (() => void) | undefined;
     actions?: Snippet;
+    headerNotice?: Snippet;
     /** Availability or migration notices scroll below the window's conversation header. */
     notice?: Snippet;
     archived?: Snippet;
@@ -119,6 +117,7 @@
   let draftMentions = $state<Mention[]>([]);
   const quoteDrafts = useQuoteDrafts();
   const quoteKey = $derived(`bot:${conversation.id}`);
+  const composerUnavailable = $derived(syncing || Boolean(composerDisabledReason));
   let composerRegion = $state<HTMLElement>();
   const intake = new FileIntake();
 
@@ -148,6 +147,9 @@
   });
 
   let timeline = $state<ReturnType<typeof ChatTimeline>>();
+  let headerHeight = $state(0);
+  const direct = $derived(conversation.kind === "direct");
+  const overlayHeight = $derived(direct ? headerHeight : 0);
   let timelineRegion = $state<HTMLElement>();
   let composer = $state<ReturnType<typeof BotComposer>>();
 
@@ -193,12 +195,9 @@
   });
 
   const mascotState = $derived.by((): MascotState => {
-    if (status) return status.waiting ? "waiting" : stateForStatus(status.text);
     const last = entries.at(-1);
 
     if (last?.kind === "error") return "error";
-
-    if (sending) return "working";
 
     return last?.kind === "message" && conversation.bots.some((bot) => bot.id === last.message.senderId)
       ? "done"
@@ -219,7 +218,10 @@
         threadId: conversation.id,
         kind: "agent_message_markdown",
         language: "",
-        author: conversation.bots.find((b) => b.id === message.senderId)?.name || "Agent",
+        author:
+          message.senderId === "channel"
+            ? (message.messengerLabel ?? "Messenger")
+            : conversation.bots.find((b) => b.id === message.senderId)?.name || "Agent",
         time: message.at?.toLocaleString() ?? "",
       },
     });
@@ -235,19 +237,22 @@
     "relative flex h-full min-h-0 flex-col bg-canvas [--feed-backdrop:var(--color-canvas)] [--feed-column-width:var(--bot-chat-width)]",
     className,
   ]}
+  style:--feed-header-height={`${overlayHeight}px`}
   {@attach intake.zone}
 >
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <ConversationHeader {conversation} {subtitle} state={mascotState} event={messageEvent} class="relative z-10">
-      {#snippet actions()}
-        <span
-          role="status"
-          class="w-16 shrink-0 text-right text-xs text-zinc-500 dark:text-zinc-400"
-          class:invisible={!syncing}>Syncing…</span
-        >
-        {@render actions?.()}
-      {/snippet}
-    </ConversationHeader>
+    <div class={[direct ? "absolute inset-x-0 top-0" : "relative", "z-20 shrink-0"]} bind:clientHeight={headerHeight}>
+      <ConversationHeader
+        {conversation}
+        {subtitle}
+        {onprofile}
+        {syncing}
+        {actions}
+        state={mascotState}
+        event={messageEvent}
+      />
+      {@render headerNotice?.()}
+    </div>
     <div class="relative min-h-0 flex-1" bind:this={timelineRegion}>
       <ChatTimeline
         bind:this={timeline}
@@ -256,7 +261,7 @@
         {me}
         {directory}
         {firstUnreadId}
-        {status}
+        {overlayHeight}
         {answering}
         {retrying}
         {policy}
@@ -279,6 +284,9 @@
         {/snippet}
         {#snippet footer()}
           <div bind:this={composerRegion}>
+            {#if conversation.kind === "direct" && !conversation.archived && conversation.bots[0]}
+              <BotStatusRow bot={conversation.bots[0]} {activity} {onchangeworker} />
+            {/if}
             {#if archived && conversation.archived}
               {@render archived()}
             {:else if conversation.kind === "watch"}
@@ -306,10 +314,10 @@
                 sending={sending || composerDraft?.sending}
                 {running}
                 {stopping}
-                onstop={composerDisabledReason ? undefined : onstop}
+                onstop={composerUnavailable ? undefined : onstop}
                 files={composerDraft?.files}
                 durable={Boolean(composerDraft)}
-                disabled={Boolean(composerDisabledReason) || Boolean(composerDraft && !composerDraft.loaded)}
+                disabled={composerUnavailable || Boolean(composerDraft && !composerDraft.loaded)}
                 disabledReason={composerDisabledReason}
                 onsend={send}
                 {onattach}

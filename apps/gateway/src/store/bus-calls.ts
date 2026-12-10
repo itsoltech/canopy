@@ -1,3 +1,6 @@
+import { rowLock, uuidSet } from "./storage-sql.ts";
+import { waitDeadline } from "./bus-messages.ts";
+import { jsonRows } from "../sql-values.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import {
   type BusFacts,
@@ -8,7 +11,7 @@ import {
 } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { type ThreadRow, type TurnRow } from "./store.ts";
+import { Invalid, type ThreadRow, type TurnRow } from "./store.ts";
 import type { AgentBusArgs } from "@canopy/domain";
 import { recordBusCall } from "./bus-call-record.ts";
 
@@ -58,34 +61,42 @@ export interface BusCallStore {
   supersedeNotifications(callerId: string, targetId: string): Fx<void>;
 }
 
+function beginWait(sql: SqlClient.SqlClient, source: CallSource, args: AgentBusArgs["wait_threads"]) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`SELECT id FROM threads WHERE id = ${source.threadId} ${rowLock(sql)}`;
+      yield* sql`INSERT INTO agent_bus_calls (id, source_thread_id, source_turn_id, source_item_id, tool, arguments, status)
+        VALUES (${source.callId}, ${source.threadId}, ${turnRef(sql, source)}, ${source.itemId || null},
+          'wait_threads', ${JSON.stringify(args)}, 'requested') ON CONFLICT (id) DO NOTHING`;
+
+      const rows = yield* sql<{
+        deadline: Date | string;
+      }>`SELECT ${waitDeadline(sql)} AS deadline FROM agent_bus_calls c WHERE c.id = ${source.callId} AND c.source_thread_id=${source.threadId} AND c.tool='wait_threads'`;
+
+      if (!rows[0]) return yield* Effect.fail(new Invalid("Call not found"));
+
+      return new Date(rows[0].deadline);
+    }),
+  );
+}
+
 export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
   const store: BusCallStore = {
     observe: (recipient, read) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SELECT id FROM threads WHERE id = ${recipient}::uuid FOR UPDATE`;
+          yield* sql`SELECT id FROM threads WHERE id = ${recipient} ${rowLock(sql)}`;
 
           return yield* read;
         }),
       ),
-    beginWait: (source, args) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`SELECT id FROM threads WHERE id = ${source.threadId}::uuid FOR UPDATE`;
-          yield* sql`INSERT INTO agent_bus_calls (id, source_thread_id, source_turn_id, source_item_id, tool, arguments, status)
-        VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${turnRef(sql, source)}, ${source.itemId || null},
-          'wait_threads', ${JSON.stringify(args)}::jsonb, 'requested') ON CONFLICT (id) DO NOTHING`;
-
-          const rows = yield* sql<{ deadline: Date }>`SELECT created_at +
-            coalesce((arguments->>'timeout_seconds')::int, 120) * interval '1 second' AS deadline
-            FROM agent_bus_calls WHERE id = ${source.callId}::uuid`;
-
-          return rows[0]!.deadline;
-        }),
-      ),
+    beginWait: (source, args) => beginWait(sql, source, args),
     storedCall: (callId) =>
       isUuid(callId)
-        ? sql<BusCallRow>`SELECT * FROM agent_bus_calls WHERE id = ${callId}::uuid`.pipe(Effect.map((rows) => rows[0]))
+        ? sql<BusCallRow>`SELECT * FROM agent_bus_calls WHERE id = ${callId.toLowerCase()}`.pipe(
+            Effect.map(jsonRows(sql, "result")),
+            Effect.map((rows) => rows[0] && { ...rows[0], notify: Boolean(rows[0].notify) }),
+          )
         : Effect.succeed(undefined),
     contextTurn: (threadId) => busContextTurn(sql, threadId),
 
@@ -98,11 +109,12 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
         const ids = [...new Set(targetIds)].filter(isUuid);
 
         const addressed = ids.length
-          ? yield* sql.unsafe<ThreadNodeRow>(
-              `SELECT ${nodeColumns} FROM threads WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL
-                AND ($2::text IS NULL OR memory_audience=$2)`,
-              [ids, caller.memory_audience || (matchAudience ? "" : null)],
-            )
+          ? yield* sql<ThreadNodeRow>`SELECT ${sql.literal(nodeColumns)} FROM threads WHERE id IN (${uuidSet(
+              sql,
+              ids.map((id) => id.toLowerCase()),
+            )})
+             AND deleted_at IS NULL AND owner_user_id=${caller.owner_user_id}
+             ${caller.memory_audience || matchAudience ? sql`AND memory_audience=${caller.memory_audience ?? ""}` : sql``}`
           : [];
 
         const byId = new Map(addressed.map((row) => [row.id, node(row)]));
@@ -126,8 +138,8 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
             status: string;
           }>`
                 SELECT i.id, i.thread_id, i.kind, i.routed_to, i.status FROM interaction_requests i
-                JOIN threads t ON t.id=i.thread_id AND t.memory_audience=${caller.memory_audience}
-                WHERE i.id=${interactionId}::uuid`;
+                JOIN threads t ON t.id=i.thread_id AND t.owner_user_id=${caller.owner_user_id} AND t.memory_audience=${caller.memory_audience}
+                WHERE i.id=${interactionId}`;
 
           const row = rows[0];
 
@@ -140,7 +152,7 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
               status: row.status,
             };
 
-            const owner = yield* sql.unsafe<ThreadNodeRow>(`SELECT ${nodeColumns} FROM threads WHERE id=$1::uuid`, [
+            const owner = yield* sql.unsafe<ThreadNodeRow>(`SELECT ${nodeColumns} FROM threads WHERE id=$1`, [
               row.thread_id,
             ]);
 
@@ -153,12 +165,12 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
         if (scheduleId && isUuid(scheduleId)) {
           const rows = yield* sql<{ id: string; thread_id: string }>`
                 SELECT s.id, s.thread_id FROM schedules s JOIN threads t ON t.id=s.thread_id
-                WHERE s.id=${scheduleId}::uuid AND t.memory_audience=${caller.memory_audience} AND s.status IN ('active', 'paused')`;
+                WHERE s.id=${scheduleId} AND t.owner_user_id=${caller.owner_user_id} AND t.memory_audience=${caller.memory_audience} AND s.status IN ('active', 'paused')`;
 
           if (rows[0]) {
             schedule = { id: rows[0].id, threadId: rows[0].thread_id };
 
-            const owner = yield* sql.unsafe<ThreadNodeRow>(`SELECT ${nodeColumns} FROM threads WHERE id=$1::uuid`, [
+            const owner = yield* sql.unsafe<ThreadNodeRow>(`SELECT ${nodeColumns} FROM threads WHERE id=$1`, [
               rows[0].thread_id,
             ]);
 
@@ -169,7 +181,7 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
         const scheduleCount =
           scheduleThreadId && isUuid(scheduleThreadId)
             ? (yield* sql<{ n: number }>`
-                    SELECT count(*)::int AS n FROM schedules WHERE thread_id = ${scheduleThreadId}::uuid AND status IN ('active', 'paused')`)[0]
+                    SELECT CAST(count(*) AS INTEGER) AS n FROM schedules WHERE thread_id = ${scheduleThreadId} AND status IN ('active', 'paused')`)[0]
                 ?.n
             : undefined;
 
@@ -204,9 +216,9 @@ export function busCallStore(sql: SqlClient.SqlClient): BusCallStore {
 }
 
 const threadTreeCounts = (sql: SqlClient.SqlClient, caller: ThreadRow) => sql<{ children: number; active: number }>`
-  SELECT (SELECT count(*)::int FROM threads c WHERE c.parent_thread_id = ${caller.id}::uuid
+  SELECT (SELECT CAST(count(*) AS INTEGER) FROM threads c WHERE c.parent_thread_id = ${caller.id}
     AND c.archived_at IS NULL AND c.deleted_at IS NULL) AS children,
-    (SELECT count(*)::int FROM threads t WHERE t.root_thread_id = ${caller.root_thread_id}::uuid
+    (SELECT CAST(count(*) AS INTEGER) FROM threads t WHERE t.root_thread_id = ${caller.root_thread_id}
       AND t.archived_at IS NULL AND t.deleted_at IS NULL
       AND (t.status IN ('creating', 'running', 'waiting_input')
         OR EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued'))) AS active`;

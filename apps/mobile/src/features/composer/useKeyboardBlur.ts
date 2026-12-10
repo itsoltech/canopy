@@ -1,15 +1,15 @@
 import { useCallback, useEffect, type RefObject } from "react";
-import { Keyboard } from "react-native";
+import { Keyboard, Platform } from "react-native";
 import { useKeyboardHandler } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-/** End writing after dismissal settles, even if the keyboard frame stream missed a transition. */
+/** Android can retain focus after IME dismissal. UIKit owns focus throughout an interactive drag. */
 export function useKeyboardBlur(input: RefObject<{ blur(): void } | null>) {
   const shown = useSharedValue(false);
 
   const blur = useCallback(() => {
-    input.current?.blur();
+    if (Platform.OS === "android") input.current?.blur();
   }, [input]);
 
   useEffect(() => {

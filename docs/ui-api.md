@@ -1,6 +1,161 @@
 # API dla UI i architektura frontendu
 
-Status (2026-11-29). Kompozytor web i desktop pokazuje zapisany wybór doradcy
+Status (2026-12-09, kod źródłowy). `GenerateBotMascot` i `POST /api/bots/generate-mascot` przyjmują opcjonalny obraz referencyjny i zwracają kształt do podglądu w kreatorze i ustawieniach bota. [Bots](#bots)
+
+Status gałęzi rozwojowej (2026-12-07). Widok Issues w webie i Desktopie
+pokazuje zgłoszenia kont właściciela ze wszystkich komputerów, także przy
+wyłączonych Threads, i otwiera z nich nowy wątek. BFF ma odczyt
+`GET /api/issues` ze źródłami, filtrami i kursorami per dom.
+[Lista Issues](#lista-issues) · [Widok Issues](#widok-issues)
+
+Status gałęzi rozwojowej (2026-12-07). Listy Pull requests i Issues używają
+kontraktu w wersji 2: filtry po stronie gatewaya, `ModuleSourceDiagnostic`,
+świeżość źródeł (`stale`, `cachedAt`, `refreshing`) i `capabilities` w odpowiedzi
+BFF. Pasek boczny obu widoków ma trzy stałe strefy z paskiem szybkich filtrów
+i przypiętym paskiem stanu. [Lista pull requestów projektów](#lista-pull-requestów-projektów) ·
+[Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues)
+
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie Projects, Connectors
+(z podstronami GitHub i MCP server) i Skills (dawniej Agent environment) są
+osobnymi widokami szyny pod `/projects`, `/connectors` i `/skills`, a nie sekcjami
+Settings. Stare adresy `/settings/projects…`, `/settings/connectors`,
+`/settings/github`, `/settings/mcp-server` i `/settings/agent-environment` prowadzą
+do nowych stron z zachowaniem podścieżki, zapytania i kotwicy. Na iOS i Androidzie
+Projects, Connectors, GitHub i Agent environment pozostają w Settings; mobile nie
+ma strony MCP server.
+
+Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
+wyświetlają diff bez paska narzędzi, zgodnie z układem ustawionym w Settings.
+
+Status (2026-12-06, kod źródłowy). W webie i Desktopie ostrzeżenie o utracie połączenia z gatewayem zajmuje osobny wiersz pod nagłówkiem wątku, rozmowy z botem, wymiany botów i grupy botów.
+
+Status (2026-12-06, kod źródłowy). Właściciel może w konfiguracji bota przyznać uprawnienia prywatnego czatu również rozmówcom z komunikatorów i innym botom. [Uprawnienia bota](bots.md#uprawnienia-bota-w-różnych-turach)
+
+Status (2026-12-06, kod źródłowy). W webie i Desktopie odpowiedź agenta w wątku pojawia się linia po linii bez pulsującego kursora. Zakończenie odpowiedzi odsłania także ostatnią niepełną linię.
+
+Status (2026-12-06, kod źródłowy). Gateway z SQLite zgłasza `ClientCapabilities.independent_bot_groups`. Web, Desktop i mobile mogą wtedy utworzyć grupę bez projektu. `ListBotRooms` bez filtra zwraca grupy właściciela, a dawne zapytanie o pokoje konkretnego projektu zwraca pustą listę. [Grupy botów](pokoje-botow.md)
+
+Status (2026-12-06, kod źródłowy). W rozmowie z botem pole `BotApproval.questions` zawiera uporządkowaną listę pytań i opcji. Pole `BotQuestion.multiple` (3) włącza wielokrotny wybór dla pojedynczego pytania. Dla zadania z komunikatora `source_context` wskazuje źródło i odbiorcę odpowiedzi. Pole `prompt` nadal zawiera pełną treść karty dla starszych klientów. Klient rozstrzyga cały zestaw jednym wywołaniem `AnswerBotApproval`. [Pytania bota](bots.md#zgody-pytania-i-edycja)
+
+Status (2026-12-05, kod źródłowy). Gdy web, Desktop lub mobile ponownie zapisuje ten sam szkic,
+klient czeka na zakończenie poprzedniego zapisu, łącznie z odzyskaniem szkicu po konflikcie rewizji.
+Dopiero wtedy wysyła kolejne edycje.
+
+Status (2026-12-05, kod źródłowy). Agenci dostają instrukcję podawania zweryfikowanych
+ścieżek do utworzonych plików. Linki `./` otwierają dokładny plik w podglądzie
+wątku w webie, Desktopie, iOS i Androidzie. [Pliki wątku](#pliki-wątku)
+
+Status (2026-12-05, kod źródłowy). Kompozytor web i desktop wskazuje komputer,
+na którym brakuje pamięci, zapowiada automatyczny start oczekujących tur
+i umożliwia anulowanie startu czekającego na wysłanie. [Kolejka](#kolejka)
+
+Status gałęzi rozwojowej (2026-12-05). W webie i Desktopie konfiguracja
+istniejącej instancji Claude z logowaniem urządzenia w zakresie **All workers**
+zapisuje pola **Claude Code** i **Personal settings** po wyjściu z pola
+tekstowego, naciśnięciu Enter lub zmianie opcji. Canopy dodaje te edycje
+do ostatniej potwierdzonej rewizji definicji na gatewayu, z którego ją pobrał.
+Pozostałe zmiany formularza, w tym sekrety, wymagają zatwierdzenia.
+Ustawienia konkretnego workera zatwierdza osobny przycisk.
+Pola **Claude login folder** i **Claude settings folder** wskazują odpowiednio
+konto zalogowane w Claude Code i źródło ustawień. Menu **Settings and history**
+opisuje, gdzie trafi historia nowych wątków, jeszcze przed wyborem trybu.
+
+Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i desktop
+kompozytor pokazuje, że sprawdza poprzednią wysyłkę. Jeśli wynik pozostaje
+nieznany po zakończeniu sprawdzania, można ponowić tę samą wiadomość albo
+odblokować szkic do edycji. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
+
+Status (2026-12-04, kod źródłowy). Obok `GatewayService` gateway podaje sześć
+domenowych usług UI (`BotService`, `GitHubService`, `DiagnosticsService`,
+`ComputerService`, `ConnectorService`, `ThreadService`) z tymi samymi handlerami,
+uwierzytelnieniem, polityką aktora, trasowaniem i diagnostyką. BFF i mobile mają
+typowane klienty domenowe z powrotem do `GatewayService` na starszym gatewayu,
+a część tras `/api/*` korzysta z pomocnika `rpc-route.ts`. [Usługi domenowe](#usługi-domenowe)
+
+Status (2026-12-04, kod źródłowy). W webie i desktopie powód blokady wysyłania podczas przesyłania załączników pojawia się przy przycisku akcji. [Załączniki w tekście](#załączniki-w-tekście)
+
+Status gałęzi rozwojowej (2026-12-04). Przycisk kompozytora web i desktop
+płynnie zmienia szerokość i treść między Continue i Send oraz przy pojawianiu
+się i znikaniu Queue. [Kompozytor](#wskaźnik-kontekstu-composera)
+
+Status gałęzi rozwojowej (2026-12-04). Pasek kompozytora web i desktop pomija
+podpowiedzi skrótów Steer i Queue. [Kompozytor](#wskaźnik-kontekstu-composera)
+
+Status (2026-12-03, kod źródłowy). Każde żądanie `GatewayService` niesie niezmienny `ActorContext` z interceptora listenera, a metody `localServiceOnly` są egzekwowane przed handlerem. Logowanie użytkowników pozostaje otwartą decyzją. [GatewayService](#2-gatewayservice)
+
+Status gałęzi rozwojowej (2026-12-03). Web i Desktop udostępniają
+**Connectors → MCP server** (dawniej Settings → MCP server) na gatewayach obsługujących zewnętrzne MCP. Widok
+pobiera stan, zmienia ustawienia i obsługuje zgody przez odpowiednio `GET`,
+`PUT` i `POST /api/mcp-server`. W trybie reverse proxy właściciel wybiera adres
+nasłuchu z listy lokalnych interfejsów. W trybie Tailscale Serve gateway ustawia
+adres HTTPS i zwraca zaobserwowany stan wpisu. Podczas wyświetlania strony
+w aktywnej karcie widok odświeża stan i listę próśb. Właściciel porównuje identyfikator prośby i adres
+powrotu pokazane w przeglądarce, a następnie zatwierdza lub odrzuca prośbę
+w ustawieniach. Zmiana publicznego originu cofa zgody. Wyłączenie nasłuchu
+pozostawia listę autoryzowanych aplikacji i pozwala cofnąć ich dostęp.
+Klient MCP może zmienić domyślny tryb wątku w granicach uprawnień właściciela
+i odczytać pytania oraz prośby o zgodę na użycie narzędzi.
+[Serwer MCP gatewaya](external-mcp.md)
+
+Status (2026-12-03, kod źródłowy). **Steer** z kompozytora lub kolejki korzysta
+z ustawień aktywnej tury, także po zmianie szybkości. Gdy wiadomość wraca
+do kolejki, zachowuje wybór zapisany dla niej. Web, Desktop i mobile odczytują
+wynik dostarczenia ze strumienia wątku. [Kolejka](#kolejka)
+
+Status (2026-12-03, kod źródłowy). Web i Desktop pokazują uchwyt przeciągania
+w kolejce dopiero od dwóch wiadomości. [Kolejka](#kolejka)
+
+Status (2026-12-03, kod źródłowy). Web, Desktop i mobile usuwają wygasłe szkice przy wczytaniu. Migracja zachowuje dotychczasową kopię do potwierdzenia zapisu szkiców. [Szkice kompozytora](#szkice-kompozytora-i-przekazywanie-między-urządzeniami)
+
+Status (2026-12-02, kod źródłowy). Gdy ponownie łączy się strumień przeglądu, powłoka Web i Desktop zachowuje otwarty widok, pozycję przewijania i fokus edytora. Dodatki pluginów w głównym obszarze treści wracają po wznowieniu strumienia.
+
+Status (2026-12-02, kod źródłowy). `GetPluginActivity` zwraca hostowi pluginów
+aktywność właściciela z bieżącego gatewaya i opcjonalny tekst ostatnich odpowiedzi.
+[Aktywność dla pluginów](#aktywność-dla-pluginów)
+
+Status (2026-12-02, kod źródłowy). Web i Desktop odczytują prywatny kalendarz
+**Activity** przez `GET /api/owner-activity` i gRPC `GetOwnerActivity`. BFF
+nie buforuje odpowiedzi, a karta PNG powstaje w kliencie.
+[Statystyki aktywności](usage.md#statystyki-aktywności)
+
+Status (2026-12-02, kod źródłowy). BFF zwalnia uchwyty anulowania po każdym odczycie współdzielonym i wykonywanym na żądanie. Zamknięcie sesji nadal przerywa oczekujące odczyty. [Współdzielone odczyty](#współdzielone-odczyty)
+
+Status (2026-12-03, kod źródłowy). Snapshot połączonego komputera zachowuje wczytany panel i listy PR wątków o potwierdzonym innym domu. Rewizja PR odświeża wczytaną stronę przez SSE. Wyparcie wpisu z cache BFF pozostawia ostatnią odpowiedź w widoku, a kolejne odświeżenie wyzwala zmiana jego danych. [Współdzielone odczyty](#współdzielone-odczyty)
+
+Status (2026-12-02, kod źródłowy). Pickery doradcy zapisują `AdvisorConfig.effort`
+razem z modelem w ustawieniach, istniejącym wątku lub szkicu nowego wątku.
+Pole korzysta z poziomów z katalogu modelu doradcy.
+[Doradca wątku](threads.md#doradca-wątku)
+
+Status (2026-12-01, kod źródłowy). Mini Preview w webie i desktopie zachowuje
+subskrypcję podczas synchronizacji historii wątku. Po szybkim wywołaniu
+narzędzia pokazuje stan połączenia aż do nadejścia obrazu.
+
+Status (2026-12-01, kod źródłowy). W menu **Bot actions** webu i desktopu właściciel wybiera **Summarize conversation**.
+Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
+od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
+Przy błędzie **Retry** ponawia tę samą operację.
+
+Status (2026-12-01). Właściciel widzi rozmowę ze swoim botem w Canopy razem
+z wiadomościami przyjętymi ze Slacka, Telegrama i Discorda. Etykieta wiadomości
+wskazuje nadawcę i źródło albo potwierdzone miejsce wysyłki. Przy wysłanym
+pliku można otworzyć załącznik.
+[Wspólna rozmowa](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
+Status (2026-12-01). W web i desktopie „Edit message” otwiera wiadomość z kolejki w głównym kompozytorze, razem z załącznikami, wzmiankami, cytatami i ustawieniami tury. „Save” zapisuje zmiany na dotychczasowym miejscu w kolejce. Po zapisie lub anulowaniu wraca wcześniejszy szkic.
+
+Status (2026-12-01, gałąź migracji). Po imporcie z PostgreSQL serwer zgłasza oczekujące potwierdzenie w `GetClientCapabilities`. Web i Desktop Remote pokazują wtedy informację o SQLite na całym ekranie, także po otwarciu linku do wątku. **Accept and continue** wywołuje `AcknowledgeServerSqliteMigration` dla identyfikatora bieżącej instalacji. Po udanym zapisie właściciel może wrócić do wybranego widoku. [Instrukcja dla administratora](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
+Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
+
+Status (2026-11-30). Wspólne tooltipy (`tooltip`) w web i desktopie otwierają się
+pojedynczo po 600 ms najechania. Sąsiednia kontrolka ma własne opóźnienie.
+W kompozytorze pełne nazwy projektu, workspace’u i gałęzi pozostają
+dostępne po skróceniu lub ucięciu ich etykiet. Fokus z klawiatury od razu pokazuje
+podpowiedzi przypisane do kontrolek.
+
+Status (2026-12-01). Kompozytor web i desktop zachowuje niezależne ustawienia
+przeglądu planów i zmian oraz odpowiedzi końcowych. Pokazuje zapisany wybór doradcy
 również po uruchomieniu wątku. Zapisuje go przez `UpdateThread` i pokazuje stan
 ostatniej wczytanej konsultacji z historii wątku. [Doradca wątku](threads.md#doradca-wątku)
 
@@ -25,7 +180,7 @@ Status (2026-11-29). Web i desktop animują nowe linie wiadomości agenta także
 
 Status (2026-11-29). Settings pokazuje urządzenia wykryte na workerze i granty projektów. Podgląd wątku obsługuje wybór celu na innym workerze tego samego gatewaya. [Współdzielone urządzenia](automation-tools.md#urządzenia-innego-workera)
 
-Status (2026-11-29). Ustawienia projektu udostępniają definicje ról z checkoutu na workerze. Użytkownik może wybrać rolę nowego wątku lub wskazać subagenta przez `@`. [Role projektu](agent-bus.md#role-projektu)
+Status (2026-11-30). Ustawienia projektu udostępniają wspólny katalog ról dla wszystkich jego workerów. Użytkownik może wybrać rolę nowego wątku lub wskazać subagenta przez `@`. [Role projektu](agent-bus.md#role-projektu)
 
 Status (2026-11-29). Wybór programu ACP, zapisany profil, wybór modelu i lista aktualizacji pokazują znak agenta. Nazwa i akcent identyfikują instancję. **Use installed command** wypełnia formularz poleceniem z katalogu. **Install on worker** sprawdza dostępność na wybranym własnym workerze i pokazuje wersję do zatwierdzenia. **Browse agents** otwiera wyszukiwanie. Po instalacji profil pozostaje przypisany do tego workera. Wydania Pi instalowane przez Canopy pokazują wersje silnika i adaptera OpenMA. [Profile ACP](configured-acp.md)
 
@@ -92,7 +247,7 @@ Status (2026-11-24): kompozytor istniejącego wątku w web i desktopie otwiera s
 w pełnym rozmiarze na końcu rozmowy. Podczas czytania historii zwija się
 do jednego wiersza z tekstem i główną akcją.
 
-Status (2026-11-27): stopka sidebara w web i desktopie pokazuje podsumowania Usage, Workers, Updates i Provider usage po najechaniu; kliknięcie ikony otwiera pełny widok.
+Status (2026-12-06, kod źródłowy): skróty Usage, Workers, Updates i Provider usage przeszły ze stopki sidebara do dolnej części szyny nawigacji w web i desktopie. Najechanie pokazuje podsumowanie w popoverze otwartym w prawo; kliknięcie ikony otwiera pełny widok. Mobile zachowuje stopkę.
 
 Status (2026-11-24): web i desktop pobierają listę skilli z domu wybranego workera
 i umożliwiają archiwizację lokalnej kopii na połączonym komputerze ze wspólną konfiguracją.
@@ -113,7 +268,7 @@ do stanu odczytu wyników wątków, wiadomości botów oraz rozstrzygnięcia ich
 Status (2026-11-24): web, desktop i mobile zapisują kwadratowe zdjęcie projektu
 i pokazują je w miejscach, w których wcześniej były inicjały.
 
-Status (2026-11-24): w web i desktopie Settings → Projects → projekt ma zakładkę Secrets.
+Status (2026-11-24): w web i desktopie strona projektu (dziś **Projects → projekt**) ma zakładkę Secrets.
 Pozwala dodać sekret projektu, podmienić jego wartość i go usunąć; wartości nie da się odczytać.
 Panel wątku oznacza przydział sekretu projektu i cofa go tylko w tym wątku.
 
@@ -176,7 +331,7 @@ Edytor harmonogramu pozwala potwierdzić Full access dla nowych wątków. Pole
 Kreatory web i mobilny pokazują token workera oddzielnie od polecenia.
 Serwerowe wejścia BFF sprawdzają Host i blokują osadzanie panelu w ramce. Tryb deweloperski
 wymaga zgodnego originu przeglądarki. Podglądy SVG zachowują sandbox odpowiedzi HTTP.
-Stopka sidebara w web/desktop pomija skrót do Workers przy jednym workerze.
+Szyna nawigacji w web/desktop (i stopka sidebara na mobile) pomija skrót do Workers przy jednym workerze.
 Raport Usage pokazuje koszt i tokeny według workera wykonującego pracę.
 W web/desktop przejście z Threads do Bots pomija animację
 zamykania panelu subagentów, a powrót do Threads wymaga mniej przeliczeń układu.
@@ -211,7 +366,7 @@ Kompozytor web/desktop utrzymuje dostępne potwierdzenie Full access podczas nad
 Prywatny czat bota pokazuje aktywność tur ze Slacka i rutyn.
 Właściciel ustawia kolejność zakładek i może zatrzymać pracę wybranego modułu.
 Po zamknięciu panelu PR zaplanowane odświeżenie awatarów wykonuje się
-tylko wtedy, gdy inny otwarty widok nadal ich potrzebuje. Stopka sidebara pokazuje tylko jeden z paneli Usage, Workers, Updates i Provider limits,
+tylko wtedy, gdy inny otwarty widok nadal ich potrzebuje. Dolna sekcja szyny nawigacji w web/desktop (i stopka sidebara na mobile) pokazuje tylko jeden z paneli Usage, Workers, Updates i Provider limits,
 ma osobne ikony Settings i Usage oraz samą kropkę statusu połączenia;
 web/desktop wysyła „Continue” jednym kliknięciem z pustego kompozytora istniejącego wątku między turami;
 `InstallCli` przyjmuje opcjonalne UUID próby do korelacji raportów;
@@ -219,7 +374,7 @@ kontrakt kompozytora i wątków udostępnia szybkość wykonania `service_tier`;
 Claude zachowuje 330 s dla interakcji mimo 15-minutowego limitu MCP dla publikacji obrazów;
 Preview web/desktop używa potwierdzeń klienta po narysowaniu klatki i zachowuje
 subskrypcję przy odświeżaniu metadanych celu oraz naprawie kursora historii;
-Settings → Connectors pokazuje Slack User do autoryzacji MCP i osobną sekcję
+Widok Connectors pokazuje Slack User do autoryzacji MCP i osobną sekcję
 Slack Bot do konfiguracji wiadomości. Bot settings → Messengers wybiera konto
 Slack Bot i trasy przez owner-scoped RPC i BFF; instrukcje tras określają
 trwałe zachowanie dla źródła, a rozmowy korzystają z narzędzi przyznanych botowi;
@@ -263,15 +418,13 @@ Stronicowana historia i cache zachowują nadawcę oraz treść starszych wiadomo
 od agentów razem z itemami, które je pokazują.
 Formularze instancji Claude rozdzielają źródło logowania, prywatny stan i konfigurację użytkownika.
 Zakres workera pokazuje też efektywne katalogi z jego ostatniego raportu.
-Tekst jest streamowany wyłącznie pełnymi liniami, z kursorem inline.
 W web/desktop kolumny tabel Markdown zachowują miejsce na całe słowa.
 Bezpieczny HTML we wspólnym rendererze Markdown,
 lokalne obrazy w podglądzie plików, interaktywny Preview wątku i automatyczny mini
 Preview pod podsumowaniem, opcjonalna retencja archiwum oraz poprawione narożniki,
 typografia i ikony stosu paneli nad composerem są zaimplementowane.
 Automatyczna archiwizacja po merge ma ustawienie konta, nadpisanie projektu i przełącznik w podsumowaniu wątku.
-Web/desktop i mobile informują o trwałym usuwaniu historii 31 dni po ręcznym Delete,
-z zachowaniem plików workspace i krótkim Undo.
+Zmiana na gałęzi rozwojowej (2026-12-01). Web/desktop i mobile informują, że ręczne Delete jest nieodwracalne i zachowuje pliki workspace.
 Na `dev` zwijanie composera steruje wyłącznie skończonymi przejściami CSS.
 Settings → Devices grupuje revokowane urządzenia w domyślnie zwiniętej sekcji.
 Sidebar wyróżnia nieotwarte wątki ze szkicem fioletowym tłem i obrysem.
@@ -494,7 +647,10 @@ display pozostaje niezmienione. Minimalna szerokość pary kontrolek zapobiega
 nakładaniu. Poniżej 24 rem szerokości composera Steer/Queue zachowuje ikonę i menu,
 Text układa licznik i limit w dwóch liniach, a Bar skraca pasek. Dodatkowe kontrolki,
 np. informacja o załącznikach, mogą zawinąć pasek z zachowaniem miejsca na wysyłanie.
-Skróty dostarczania znikają według szerokości composera, niezależnie od viewportu.
+Skróty Steer i Queue działają w edytorze, a menu przycisku wysyłania pokazuje je obok obu trybów.
+Prawa krawędź przycisku wysyłania pozostaje na miejscu. Przy zmianie akcji
+przycisk animuje szerokość, etykietę i ikonę, a menu wyboru trybu płynnie
+się rozwija lub zwija. Przy ograniczonym ruchu zmiana jest natychmiastowa.
 Odczyt po kompaktowaniu i cofnięciu rozmowy: [transcript.md](transcript.md).
 
 ## Limity kont providerów
@@ -507,15 +663,19 @@ nie oznacza zerowego użycia. Zasady źródeł i kredytów: [provider-accounts.m
 
 ## Statystyki zużycia w web/desktop
 
-Status połączenia w stopce sidebara pokazuje samą kropkę, bez etykiety tekstowej.
+Status połączenia w sekcji narzędzi szyny nawigacji (na samej górze tej sekcji,
+nad limitami dostawców) w web i desktopie pokazuje samą kropkę,
+bez etykiety tekstowej. W aplikacji mobilnej stopka sidebara pokazuje kropkę z etykietą
+(„Connected”, „Reconnecting…”); samą kropkę zostawia tylko wariant kompaktowy.
 Pełny stan pozostaje w dostępnej nazwie przycisku i podpowiedzi, a jego zmiany
 są ogłaszane czytnikom ekranu. Kliknięcie kropki nadal otwiera szczegóły i ręczne ponowienie.
 Lokalny desktop nadal pomija kropkę przy zdrowym połączeniu z własnym gatewayem.
 Skrót do Workers pojawia się po wczytaniu pierwszego snapshotu dla zera lub wielu
 workerów. Przy dokładnie jednym workerze skrót jest ukryty niezależnie od jego stanu.
 Sekcja Workers jest dostępna z nawigacji Settings.
-W sidebarze węższym niż 16 rem stopka zmniejsza odstępy i zostawia samą ikonę
-workerów, gdy skrót jest widoczny. Licznik pozostaje w dostępnej nazwie przycisku.
+W szynie nawigacji skrót Workers jest samą ikoną; bursztynowa kropka oznacza, że część
+workerów jest offline. Licznik („2 of 3 workers online”) jest w dostępnej nazwie
+i podpowiedzi.
 Panel Workers pokazuje nazwy i stany workerów ze strumienia overview, najpierw online.
 Przy powtarzających się nazwach dopisuje komputer. Wiersz prowadzi do ustawień workera,
 a „Add worker” otwiera kreator dodawania. Kliknięcie skrótu otwiera Settings → Workers.
@@ -536,6 +696,8 @@ przycisku przejścia. Stuknięcie lub Enter na skrócie otwiera pełny widok.
 Na skrócie **Provider limits** strzałka w dół otwiera podgląd z klawiatury,
 a przytrzymanie otwiera go na ekranie dotykowym. Paski w podglądzie mają statyczne
 etykiety dostępności z numerem konta, okresem i pozostałym limitem.
+W układzie **Provider rings** te same akcje otwierają podgląd jednego dostawcy,
+a kliknięcie lub Enter prowadzi bezpośrednio do Settings → Providers → Limits.
 Host modalu pozostaje w AppShell niezależnie od szerokości sidebara;
 otwarcie na telefonie zamyka nawigację. Starszy gateway bez `GetUsageStats`
 nie pokazuje ikony Usage.
@@ -545,11 +707,12 @@ Kontrolki zachowują gęstość Settings, a pickery korzystają ze zwartej skali
 
 `features/usage` udostępnia widoki Cost i Tokens, okres Today / 7 / 30 / 90 days,
 filtry providera, gatewaya, Requested speed i Activity, wykres dzienny oraz
-zestawienie według workera, providera, modelu, żądanej prędkości, dnia albo bota.
+zestawienie według workera, providera, modelu, żądanej prędkości, dnia, aktywności albo bota.
 Domyślny podział **Worker** wyświetla się, gdy gateway zwróci dane dla tego
 zestawienia. Przy starszej wersji gatewaya pierwszym podziałem jest **Provider**.
-**Usage by activity** pokazuje zużycie wątków, botów, generowania pomocniczego
-i nieprzypisanych raportów. **Breakdown → Bot** sortuje boty według wybranej
+**Usage by activity** pokazuje zużycie wątków, advisora, botów, generowania pomocniczego
+i nieprzypisanych raportów. **Breakdown → Activity** zestawia te kategorie
+według wybranej miary. **Breakdown → Bot** sortuje boty według wybranej
 miary. Lista **Activity** zawęża sumy, wykres dzienny i tabelę do wybranego
 rodzaju aktywności albo jednego bota. Okres obejmuje dni kalendarzowe UTC łącznie z bieżącym dniem;
 Today nie oznacza ruchomych 24 godzin. Dni na wykresie pokazują wartość
@@ -622,6 +785,11 @@ filtrów albo ponowieniem.
 
 ## Szkice kompozytora i przekazywanie między urządzeniami
 
+Status gałęzi rozwojowej (2026-12-04). W istniejącym wątku web i Desktop wiążą
+potwierdzenie wysłania z identyfikatorami szkicu i wysyłki także po odtworzeniu
+stanu kompozytora. Potwierdzenie usuwa wysłaną treść, a późniejsze edycje
+zachowuje pod nowym identyfikatorem.
+
 `@canopy/domain/composer-drafts` jest wspólnym magazynem lokalnym. Klucz to wątek,
 `(project_id, workspace_id, parent_thread_id)` wątku bocznego albo pusty cel zwykłego
 nowego wątku. Zmiana projektu lub workera zachowuje szkic. Formularz przy wysłaniu
@@ -632,8 +800,13 @@ brakuje wspólnego szkicu. Odzyskana oczekująca wysyłka zachowuje pierwotne ż
 Web/desktop zapisuje osobny protobuf JSON celu w localStorage rozdzielonym według
 `client_preferences_scope`; zdarzenie `storage` aktualizuje pozostałe karty.
 Mobile zapisuje osobny plik celu atomowo w Documents, według parowania i certyfikatu. Magazyn ma do 100 szkiców,
-4 MiB i retencję 30 dni; usuwa najstarsze wpisy po przekroczeniu limitów.
-Zawiera tekst, wzmianki, cytaty z notatkami i zakresami, metadane plików oraz jawne
+4 MiB i retencję 30 dni. Przy wczytaniu klient usuwa z urządzenia wygasły wpis,
+jeśli nadal zawiera odczytaną treść. Po przekroczeniu limitów sprząta najstarsze szkice.
+Migracja zbiorczego klucza lub pliku uzupełnia brakujące cele z zachowaniem daty szkicu.
+Klient usuwa źródło dopiero po potwierdzeniu wszystkich zapisów. Po błędzie ponawia zapis
+przy kolejnym opróżnieniu magazynu lub po uruchomieniu aplikacji.
+
+Szkic zawiera tekst, wzmianki, cytaty z notatkami i zakresami, metadane plików oraz jawne
 wybory modelu, wysiłku i uprawnień. Korzysta z dotychczasowych `AttachmentDraft`
 i `QuoteDrafts`; osobny magazyn `permission-drafts` zastępuje wspólny stan szkicu.
 Gotowe pliki odtwarzają się po ID bez uploadu. Niedokończony upload po restarcie
@@ -684,9 +857,12 @@ Kompozytor wybiera obiekt szkicu przed renderem i zachowuje go przez wygaszanie
 poprzedniego widoku. Końcowy zapis lokalny i synchronizacja dotyczą opuszczanego
 wątku, bez ponownego odczytu derived należącego do nieaktywnego komponentu.
 Po otwarciu oczekującego szkicu `GetComposerDraftDelivery` sprawdza receipt i natywne
-przyjęcie wiadomości, bez ponownego wysłania. Banner niepotwierdzonej wysyłki jest
-widoczny dopiero po tym sprawdzeniu, gdy klient nie wysyła i gateway nie ma aktywnej
-próby. W czasie zwykłej wysyłki nie pojawia się ani nie przesuwa kompozytora.
+przyjęcie wiadomości, bez ponownego wysłania. Web i desktop w istniejącym wątku
+pokazują stan sprawdzania pod kompozytorem. Potwierdzenie czyści szkic i przywraca
+edytor. Gdy wynik pozostaje nieznany i gateway nie zgłasza aktywnej próby,
+**Retry sending** ponawia zapisane żądanie z tym samym identyfikatorem i trybem
+dostarczenia. Dostępne są też **Edit draft** i **Discard draft**. W czasie
+wysyłania klient pokazuje postęp w przycisku akcji kompozytora.
 Po przejęciu szkicu przez inne urządzenie źródło czyści wyłącznie kopię zgodną
 z ostatnim zatwierdzonym zapisem o przejętej rewizji. Późniejsze edycje zachowuje
 pod nowym ID wraz z plikami i cytatami; pokazuje cichą informację o przejęciu.
@@ -773,11 +949,16 @@ wyłącznie z żywego watcha bieżącego wątku. `AutomaticPreview` uwzględnia
 trwające wywołania, turę i workera. Zakończenie tury lub przejście agenta do
 innej pracy bez podglądu usuwa miniaturę. Po ponownym połączeniu dopiero
 bieżąca aktywność pozwala ponownie otworzyć Mini.
+Gateway buforuje nowe sygnały aktywności także podczas odczytu i wysyłania
+pierwszego snapshotu do obserwatora. Kolejne partie historii w tym samym
+połączeniu zachowują przyjętą aktywność. Zmiana epoki historii ją usuwa.
 
 `AgentPreviewMini` wyświetla obraz tylko do odczytu. Desktop odświeża
 potwierdzone okno do 12 razy na sekundę. Gdy narzędzie zwraca zrzut,
 Mini może pokazać dokładnie ten obraz. Browser i Device mają limit 4 klatek
 na sekundę. Kolejne operacje w tym samym zakresie zachowują subskrypcję.
+Samo zakończenie wywołania nie wstrzymuje odbioru klatek. Jeśli worker
+jeszcze nie przysłał obrazu, Mini nadal pokazuje stan oczekiwania.
 Minimizacja pozostaje w pamięci sesji klienta per wątek. Otwarcie Mini
 w sidebarze przekazuje potwierdzony cel do ręcznego Preview i przenosi fokus
 na jego pasek narzędzi. Zrzut bez powiązanego okna pozostaje tylko do odczytu.
@@ -1266,7 +1447,7 @@ jawnie włączają obsługę obrazów PR we wspólnym rendererze;
 wątki agentów mają osobny importer lokalnych obrazów Markdown, a zewnętrzne URL
 pozostają linkami. Limity i cache: [github.md](github.md#obrazy-w-treści-pr).
 
-Settings → GitHub na web/desktop i mobile korzysta z RPC opisanych w
+**Connectors → GitHub** na web/desktop i Settings → GitHub na mobile korzystają z RPC opisanych w
 `proto/canopy/ui/v1/github.proto`: konta, start/status/cancel device flow,
 disconnect, jawny wybór istniejącego PAT i stronicowane instalacje/repozytoria.
 Web używa POST `/api/github/{accounts,begin,status,cancel,disconnect,pat,installations,repositories}`.
@@ -1298,6 +1479,63 @@ Re-request review jest osobną akcją przy wykonanym review.
 Receipt accepted potwierdza zlecenie, a watch/polling odczytuje późniejsze queued/in-progress.
 Nie ma dispatch/debug/force-cancel ani automatycznego replay po uncertain.
 Szczegóły i kontrakty: [GitHub](github.md).
+
+### Lista pull requestów projektów
+
+Status gałęzi rozwojowej (2026-12-07). Web BFF podaje
+`GET /api/pull-requests` z parametrami `projectId`, `state` (domyślnie
+`open`), `query`, `limit` (domyślnie 30, maksymalnie 100) i `cursor`.
+Kontrakt w wersji 2 dodaje `involvement` (`authored`, `assigned`,
+`review_requested`, `any_mine`), `reviewStatus`, `checksStatus`,
+`linkedOnly`, `repository` (`owner/name`), `refresh` oraz powtarzalne
+`refreshSourceId`. Każdy parametr występuje najwyżej raz, `all` lub pusty
+oznacza brak filtra, a odświeżenie z `cursor` daje HTTP 400.
+Wynik zawiera `items`, `sources`, `homes`, `nextCursor`,
+`listContractVersion`, `availableRepositories` (autoryzowane repozytoria
+przed filtrem repozytorium) i `capabilities` (`involvement`, `reviewStatus`,
+`checksStatus`, `linkedOnly`, `repository`, `selectiveRefresh`), które są
+prawdziwe tylko przy kontrakcie w wersji 2. Pozycje i
+źródła używają protobuf JSON z dodatkowym `homeId`. Wiersz ma też `assignees`,
+`requestedReviewers`, `viewerRelations` i `unknownFields`; źródło `viewerLogin`
+i `supportedFilters`. Status źródła (`ModuleSourceState`) niesie `stale`,
+`cachedAt`, `refreshing`, `verifiedAt`, `retryAt` i do ośmiu
+`diagnostics` (`ModuleSourceDiagnostic`: `reason`, `detail`, `action`,
+`actionUrl`, `subject`, `unit`, `affectedCount`, `omittedCount`, `retryAt`,
+`filters`); znaczenie pól opisuje
+[Lista pull requestów projektów](github.md#lista-pull-requestów-projektów).
+Pusty `homeId` identyfikuje lokalny gateway. Każdy dom ma etykietę i bieżący stan
+`ready`, `offline`, `unsupported` lub `unavailable`, a dom bez obsługi filtrów
+wersji 2 także diagnozę z akcją `update_computer`
+([Federacja list modułów](linked-computers.md#federacja-list-modułów-w-wersji-2)).
+
+`POST /api/pull-requests/resolve` przyjmuje `homeId`, `repositoryName`,
+`repositoryKey`, `number` i `sourceId` pozycji. Zwraca `pullRequestId`
+otwierany przez `GetPullRequest` lub `externalUrl` dla pozycji z
+konektora. Oba endpointy używają `Cache-Control: private, no-store`.
+
+BFF scala strony według aktualizacji, domu i klucza PR-u. Przechowuje
+wyłącznie kursory domów i pozycje w ich stronach. Żądanie wznowienia
+odczytuje strony z autoryzowanych domów ponownie. Zmiana zakresu dostępu lub
+wygaśnięcie kursora zwraca HTTP 409 i wymaga rozpoczęcia od pierwszej strony.
+Resolve z nieaktualnym `sourceId`, na przykład po rotacji tokenu konta,
+też zwraca HTTP 409.
+
+Klient (`TrackedFeed` w `features/tracked`) po 409 z listy lub kolejnej
+strony czyta pierwszą stronę jeszcze raz. To jedyne ponowienie: kolejny 409
+pokazuje błąd. Zmiana filtrów serwerowych od razu czyści `nextCursor`.
+Udany odczyt kolejnej strony po błędzie przywraca stan gotowości. Ponowne
+użycie listy starszej niż 30 s odczytuje ją od nowa. Po 409 z resolve klient
+pokazuje komunikat **Access to this pull request changed** i odświeża listę.
+Nowy odczyt anuluje poprzedni. Dalsze strony są scalane po kluczu źródła.
+Lista i pasek boczny korzystają z jednego wspólnego odczytu. Zmiana
+`clientPreferencesScope` lub parowanie gatewaya wywołuje
+`resetTrackedFeeds()`: listy, kursory, filtry i zapamiętane wiersze znikają,
+a trwające odczyty są anulowane. `GatewayCapabilities.confirms("/pull-requests")`
+daje `undefined`, dopóki web nie pozna metod gatewaya. Gdy gateway nie podaje
+listy metod albo brakuje `ListProjectPullRequests`
+i `ResolveProjectPullRequest`, daje `false`. `supports()` nadal sprawdza tylko
+`GetPullRequest`
+i `LinkThreadPullRequest`, więc bezpośrednie linki do PR-ów działają.
 
 ## Connectors
 
@@ -1351,7 +1589,7 @@ bindingu, właściciela, konta i TTL. To wspólna ścieżka dla wszystkich
 konektorów OAuth, także aplikacji GitHub i własnych MCP. Parowanie urządzeń nie
 korzysta z przekierowań do BFF i nie ma wyjątku od kontroli origin.
 
-Settings → Connectors korzysta z istniejących Dialog/Select/Checkbox/Disclosure.
+Widok Connectors korzysta z istniejących Dialog/Select/Checkbox/Disclosure.
 `features/connectors` dzieli konto, access picker, formularz aplikacji OAuth,
 formularz połączenia i katalog narzędzi. Wspólne `useConnectorAccounts` ładuje
 katalog dla bota/composera/wątku i odrzuca spóźnione odpowiedzi po zmianie widoku.
@@ -1415,9 +1653,9 @@ dodawania projektu i ustawień. Dotychczasowe ograniczenia domu oraz zakresu kon
 pozostają; domyślny worker i filtry ustawień mogą wskazywać offline worker.
 Settings → Workers zachowuje grupowanie komputerów jako widok zarządzania.
 Sidebar (filtr, grupy) i paleta poleceń korzystają z tych samych wyborów; ustawienia pozostają lokalne.
-Settings → Projects pokazuje sumę projektów wszystkich połączonych komputerów (te same wybory) i przy
-każdym cicho komputery z jego workspace'ami. Stronę ustawień otwiera tylko projekt z rekordem na tym
-komputerze; projekt wyłącznie partnera nie jest linkiem.
+Widok Projects (sidebar, a poniżej `lg` strona `/projects`) pokazuje sumę projektów wszystkich połączonych
+komputerów (te same wybory) i przy każdym cicho komputery z jego workspace'ami. Stronę projektu otwiera
+tylko projekt z rekordem na tym komputerze; projekt wyłącznie partnera nie jest linkiem.
 Reguły niejednoznaczności i zgodność: [linked-computers.md](linked-computers.md#tożsamość-projektu-według-git-origin).
 
 `AddProject` (BFF: `POST /api/projects`, body = `AddProjectRequest` w protobuf JSON, limit 61 min)
@@ -1481,7 +1719,7 @@ worktree konta i projektu bez `location` są wspólne. `Project.global_id` (801)
 po scaleniu origin; `id` nadal wskazuje lokalny wiersz. Gateway tłumaczy `project_id` przez aliasy
 w wywołaniach trasowanych i zbiera workspace'y partnerów w jednym projekcie. Id workspace'ów i workerów
 zachowują kwalifikator komputera. Ustawienia worktree z workerem zapisuje jego dom; edycja jest trasowana.
-Settings → Projects i strona projektu używają `ConfigNotice` oraz Restore; sekcja „Workspaces” pokazuje
+Widok Projects i strona projektu używają `ConfigNotice` oraz Restore; sekcja „Workspaces” pokazuje
 nazwę workera i komputera w zwartych wierszach, kopiowanie ścieżki i menu edycji/usunięcia także dla partnera.
 „Add workspace” otwiera wybór workera, istniejącego katalogu, klonu lub kopii
 workspace'u; mobile używa arkusza. `GetWorkspaceCopyManifest` zwraca metadane
@@ -1632,6 +1870,9 @@ zamiast pozwalać BFF odbierać i kolejno buforować następne klatki. Domyślne
 `false` zachowuje dotychczasowy odbiór mobile i starszych klientów.
 Jeśli cel Desktop/Device zmieni się przed dekodowaniem obrazu, klient potwierdza
 odrzucenie starej klatki, aby nie blokowała pierwszej klatki nowego celu.
+Web i desktop ponawiają przerwany strumień Preview z rosnącym odstępem,
+do trzech prób. Każda próba otwiera nową subskrypcję i ponownie sprawdza
+dostęp. Oczekujące wejście i klatki należą do poprzedniej subskrypcji.
 Device może otworzyć katalog przed Ready po sprawdzeniu instalacji dokładnej
 wersji `0.21.37`, grantu i braku trwającej instalacji; Browser/Desktop oraz
 wywołania modelu/MCP/`RunAgentTool` nadal wymagają Ready.
@@ -1686,12 +1927,12 @@ i `UpdateProjectSettings` nie pozwalają ręcznie modyfikować zasobów systemow
 Scratch powstaje dopiero przy `CreateThread`. `SearchFiles` w scope nowego wątku scratch
 zwraca pustą listę; `ListMentionCatalog` pobiera komendy i umiejętności z katalogu domowego workera.
 Scope istniejącego wątku używa jego cwd. Pliki są zachowywane bez automatycznego cleanupu,
-także po archiwizacji lub soft delete; panel szczegółów opisuje ręczne sprzątanie.
+także po archiwizacji lub usunięciu wątku; panel szczegółów opisuje ręczne sprzątanie.
 
 ## Sekrety projektu
 
 Zasady przechowywania, przydziałów i cofania opisuje [secrets.md](secrets.md).
-Web i desktop pokazują zakładkę **Secrets** w Settings → Projects → projekt
+Web i desktop pokazują zakładkę **Secrets** w Projects → projekt
 (`features/projects/secrets`). Zakładka pojawia się przy zwykłym projekcie tego gatewaya,
 gdy `GetClientCapabilities.methods` zawiera `ListProjectSecrets`. Projekt połączonego
 komputera (`Project.node_id`) jej nie ma: w pierwszej wersji sekretami zarządza jego dom.
@@ -1758,6 +1999,14 @@ do końca tury. Nagłówek grupy brzmi „Logins” albo „Logins and secrets�
 
 ## Bots
 
+Generowanie maskotki przez BFF używa `POST /api/bots/generate-mascot` z wiadomością
+`GenerateBotMascotRequest` w JSON protobuf. Klient podaje `botId` dla zapisanego
+bota albo wybór instancji, modelu oraz workera ze szkicu. Wejście to `prompt`,
+`referenceImage` (bajty w base64) albo oba pola. `ClientCapabilities.bot_mascot_reference_image`
+potwierdza obsługę obrazu przez gateway.
+`GenerateBotMascotResponse.shape` można przesłać w `CreateBot` lub `UpdateBot`.
+Samo wywołanie generowania nie zmienia konfiguracji ani rozmowy. [Wygląd bota](bots-wizard.md)
+
 Boty bezpośrednich partnerów mają kwalifikowane id i `Bot.node_id` (800). `ListBots` sumuje
 domy, pozostałe dozwolone akcje trasują do domu; `WatchBotConversation` zachowuje strumień
 kart i odpowiedzi. `GetBotProviderInstances(GetBotRequest)` / `GET /api/bots/:botId/providers`
@@ -1777,10 +2026,33 @@ odbywa się wyłącznie przez narzędzia bota. `Bot.owner_user_id` (560) pozwala
 lokalną preferencję panelu osobno dla właściciela. `BotApproval.routine_title` (560)
 opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md).
 
-`BotConversation.status_line` opisuje także pracę w tle. Klient wyświetla go pod
-osią czasu, a dostępność przycisku Stop ustala osobno na podstawie `working`.
-Wpisy o odbiorze ze Slacka i przebiegu rutyny przechodzą przez zwykłą paginację
-i przyrostowe aktualizacje historii jako zdarzenia nadawcy `activity`.
+Status (2026-12-06, kod źródłowy). Web, Desktop i mobile renderują wiersz nad polem
+wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zestaw
+stanów prywatnego czatu i przechodzi przez ten sam strumień co historia, również
+w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE`.
+Przy `UNSPECIFIED` starszego gatewaya telefon korzysta z `status_line` i `working`.
+`status_line` pozostaje dostępne dla podglądu pracy w tle, a dostępność
+przycisku Stop nadal zależy od `working`.
+Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
+zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
+`BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.
+Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
+`message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
+temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
+Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
+
+Status (2026-12-06, kod źródłowy). `BotMessage.thread_reply_excerpt` (458)
+przenosi krótki fragment odpowiedzi zapisanej w raporcie z tury wątku dla
+prywatnego czatu bota. Fragment dotyczy raportowanej tury także po późniejszej
+pracy w wątku. Pola `text` używa się nadal jako opisu zdarzenia.
+
+Status (2026-12-06, kod źródłowy). `BotRoomDiscussion.active_workspace_bot_id`
+(13) wskazuje bota, który zlecił trwającą turę workspace’u. Lekki
+`GetBotRoomActivity` podaje te same delegacje jako mapę
+`workspace_thread_bots` (4) według identyfikatorów dyskusji. Oba odczyty
+podają identyfikator delegującego bota także po zakończeniu jego zadania.
+Mapa `running` nadal zawiera wyłącznie stany trwających zadań botów.
+[Aktywność grupy](pokoje-botow.md#kiedy-boty-pracują)
 
 `Bot.unread_count` (561) i `last_read_seq` (562) obejmują widoczne wiadomości bota
 do użytkownika, w tym jawne `message_user`; ukryte wykonania nie zwiększają licznika.
@@ -1788,6 +2060,14 @@ do użytkownika, w tym jawne `message_user`; ukryte wykonania nie zwiększają l
 `DeleteBot` / `DELETE /api/bots/:botId` przyjmuje aktywnego lub archiwalnego bota.
 Żądanie trafia do jego domowego gatewaya i korzysta z tej samej kontroli właściciela.
 Szczegóły zatrzymania pracy i retencji opisuje [cykl życia botów](bots.md#6-api).
+
+`POST /api/bots/:botId/summarize` wywołuje `SummarizeBotConversation`.
+BFF bierze identyfikator bota ze ścieżki. Pusty `conversationId` wskazuje
+prywatny czat właściciela. Klient generuje `requestId` po potwierdzeniu
+i ponownie wysyła ten sam identyfikator, gdy zabraknie odpowiedzi.
+Zamknięcie okna postępu pozwala wrócić do czatu podczas podsumowywania.
+Wyjście z czatu przerywa oczekiwanie klienta i przekazuje sygnał anulowania
+do gatewaya.
 
 `MarkBotRead` / `POST /api/bots/:botId/read` potwierdza `through_seq` monotonicznie,
 z kontrolą właściciela i ograniczeniem do istniejących wiadomości. UI potwierdza
@@ -1798,7 +2078,7 @@ archiwizuje projekt, workspace'y i wątki przez istniejący lifecycle oraz anulu
 harmonogramy projektu, zachowując historię i pliki workerów. Scratch jest wykluczony.
 `OverviewUpdate.project` z `Project.archived_at` (pole **480**) usuwa projekt z indeksu.
 Obie operacje są dostępne również botom z tą samą walidacją; archiwizacja wymaga zgody.
-Właściciel archiwizuje projekt w Settings → Projects → projekt, sekcja **Archive** („Archive project…”,
+Właściciel archiwizuje projekt w Projects → projekt, sekcja **Archive** („Archive project…”,
 potwierdzenie „Archive project?” z liczbą głównych wątków; BFF `POST /api/projects/:projectId/archive`).
 Akcja jest tylko przy zwykłym projekcie tego komputera: nie przy scratch ani projekcie połączonego komputera.
 
@@ -1816,7 +2096,7 @@ usuwa metadane źródła i zapisuje zakodowaną miniaturę do 24 KiB. Pole
 Limit snapshotu w BFF wynosi 8 MiB, tak jak w kolejkach routingu overview gatewaya.
 Puste pole przywraca inicjały w kolorze projektu.
 
-W web i desktopie właściciel otwiera **Settings → Projects → projekt → Project details**.
+W web i desktopie właściciel otwiera **Projects → projekt → Project details**.
 Wiersz **Project image** pozwala wybrać plik, przesunąć obraz w kwadratowym podglądzie
 myszą, dotykiem lub strzałkami, wyśrodkować kliknięty punkt, zmienić powiększenie
 i zapisać kadr. Akcja **Remove** przywraca inicjały po potwierdzeniu. Te same
@@ -1833,6 +2113,8 @@ bieżącą akcję w jednej transakcji. `BotApproval.rule_options`, `allowed_by_r
 i `request_id` (1001–1004) przenoszą opcje, kopię użytej reguły lub widok oryginalnej zgody
 narzędzia w wątku. Odpowiedź na taki widok jest kierowana do tego samego żądania lokalnie
 lub przez istniejącą trasę połączonego komputera; nie tworzy drugiej decyzji.
+`BotConfiguration.trusted_run_permissions` (1006) rozszerza uprawnienia dopuszczonych tur z komunikatorów i wymian między botami. Pole może ustawić właściciel. Przy tworzeniu domyślną wartością jest `false`, a pominięcie pola przy aktualizacji zachowuje poprzednią wartość, także przy zapisie ze starszego klienta.
+
 `BotConfiguration.thread_permission` (1001) wybiera domyślne uprawnienia nowych wątków bota.
 Pole jest opcjonalne: brak przy aktualizacji zachowuje zapisany wybór, przy tworzeniu
 oznacza `user_default` (**Inherit default**), czyli domyślny tryb właściciela z Settings → Threads.
@@ -1890,13 +2172,16 @@ Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](w
 
 ## Pasek boczny i cykl życia wątku
 
-W Settings → General → Modules właściciel wybiera pierwszą zakładkę i włącza lub
-wyłącza Threads albo Bots. `UserSettings.modules.enabled` przechowuje w kolejności
-jeden lub dwa różne identyfikatory (`threads`, `bots`). Dla wcześniejszych kont
-domyślna kolejność to Threads, Bots. Wejście na `/` otwiera pierwszy moduł.
+W Settings → General → Modules właściciel włącza lub wyłącza Threads albo Bots.
+`UserSettings.modules.enabled` przechowuje jeden lub dwa różne identyfikatory
+(`threads`, `bots`); wcześniejsze konta mają oba. Klienci zawsze układają moduły
+w kolejności Threads, Bots, a kolejność zapisana przez starsze wersje nie ma znaczenia.
+Wejście na `/` otwiera pierwszy włączony moduł.
 Bezpośredni link do włączonego modułu otwiera wskazany widok, a do wyłączonego
 prowadzi do pierwszego dostępnego modułu. Po wyłączeniu modułu znikają jego
-nawigacja, polecenia i ustawienia. Gateway wstrzymuje wykonywanie zadań tego modułu.
+polecenia, ustawienia i lista. W aplikacji mobilnej znika też jego zakładka. W web
+i desktopie ikona modułu zostaje w szynie nawigacji, przygaszona, z nazwą „…, turned off”;
+jej kliknięcie i skrót Mod+1/Mod+2 prowadzą do Settings → General. Gateway wstrzymuje wykonywanie zadań tego modułu.
 Ponowne włączenie przywraca dostęp do historii i wznawia obsługę aktywnych harmonogramów.
 Szczegóły rozłączenia agentów opisuje [bots.md](bots.md).
 
@@ -1905,7 +2190,8 @@ Kompozytor nowego wątku ma własny adres `/threads/new`. Starsze linki
 BFF przekazuje `ClientCapabilities.offer_onboarding` jako `offerOnboarding`
 w `GET /api/gateway-capabilities`. Brak sygnału od starszego gatewaya prowadzi
 do zwykłego kompozytora. [Reguły powitania](onboarding.md#1-pierwszy-wątek)
-Przy jednym włączonym module przełącznik zakładek znika. Gdy użytkownik
+W aplikacji mobilnej przy jednym włączonym module przełącznik zakładek znika;
+web i desktop nie mają przełącznika, widoki wybiera się w szynie. Gdy użytkownik
 wyłączy moduł otwarty pod oknem ustawień, dialog pozostaje otwarty,
 a przekierowanie następuje przy jego zamknięciu.
 
@@ -1930,7 +2216,7 @@ przed odczytem Git, aby późne dane nie zmieniały wysokości wycentrowanej tre
 `UserSettings.sidebar` synchronizuje przypięcia (`pinned_thread_ids`, `pinned_bot_ids`).
 Filtr projektów (`project_ids`, puste = wszystkie), grupowanie, kolejność grup, włączenie sekcji Working
 oraz rozwinięcie Working, Snoozed i Archived są lokalne dla urządzenia i gatewaya, przez wspólny
-`@canopy/domain/device-view`. Web i desktop używają localStorage z nieprzezroczystym
+`@canopy/client-state/device-view`. Web i desktop używają localStorage z nieprzezroczystym
 zakresem z BFF (`GET /api/gateway-capabilities`, `clientPreferencesScope`); mobile
 pliku JSON z zakresem certyfikatu i parowania. Brakujące pola są jednorazowo kopiowane
 ze starych lokalnych i synchronizowanych wartości, potem nie podążają za gatewayem.
@@ -2011,20 +2297,18 @@ Zmiana live lub reconnect odświeża licznik i już załadowane strony z nowymi 
 |---|---|
 | `SetThreadArchived` | `{thread_id, archived}`: główny wątek archiwizuje też aktywne boczne w tej samej transakcji (`archived_by=cascade`, `archived_by_thread_id=rodzic`). Przywraca tylko te boczne; wcześniejsze `user` / `agent` pozostają archiwalne. Boczne można niezależnie archiwizować; przywrócenie wymaga aktywnego rodzica. Każdy objęty wątek przerywa turę, anuluje kolejkę i harmonogramy oraz otrzymuje aktualizację live. Przywrócenie nie wznawia pracy. `Thread.archived_at`, `archived_by`, `archived_by_thread_id`, `archived_by_thread_title` opisują czas i autora. `close_thread` zapisuje wątek zamykającego agenta. |
 | `SetThreadRead` | `{thread_id, unread}`: jawny stan `Thread.marked_unread`; znacznik zdarzeń z migracji 0019 pozostaje monotoniczny. `MarkThreadSeen` usuwa też jawne nieprzeczytanie. |
-| `DeleteThread` | `{thread_id}` → `thread_ids`: soft delete wątku i nieusuniętych wcześniej dzieci. Trwały outbox zapisuje przerwania przed ukryciem; kolejka i harmonogramy są anulowane, interakcje wygaszane. `deleted_at` ukrywa wątki w API, listach, wyszukiwaniu, wzmiankach i szynie. Zmiana live z `Thread.deleted_at` usuwa wpis z indeksu klienta. |
-| `RestoreThread` | `{thread_id}` → przywrócone `threads`: cofa tylko tę partię usunięcia i zachowuje wcześniejsze archiwum. Dzieci usunięte wcześniej pozostają usunięte. Najpierw trzeba przywrócić rodzica. Anulowana praca nie wraca do kolejki. |
+| `DeleteThread` | `{thread_id}` → `thread_ids`: nieodwracalne usunięcie wątku i jego nieusuniętych wcześniej dzieci. Trwały outbox zapisuje przerwania przed ukryciem; kolejka i harmonogramy są anulowane, interakcje wygaszane. `deleted_at` ukrywa wątki w API, listach, wyszukiwaniu, wzmiankach i szynie. Zmiana live z `Thread.deleted_at` usuwa wpis z indeksu klienta. |
+| `RestoreThread` | Metoda zachowana dla zgodności protokołu. Gateway odrzuca próbę przywrócenia usuniętego wątku, również przed rozpoczęciem czyszczenia historii. |
 
 Pola cyklu życia zajmują numery 270–289, a nowe pola indeksu i ustawień archiwum 310–329.
 Migracja `0026_sidebar_threads` dodaje metadane cyklu życia i znacznik nieprzeczytania;
 `0028_archive_cascade` rozszerza autora o `cascade` i dodaje indeks archiwum. Filtr, przypięcia
 i rozwinięcie sekcji korzystają z JSON ustawień, bez osobnej tabeli.
-BFF: `POST /api/threads/:id/lifecycle`, `action`: `archive`, `unarchive`, `delete`, `restore`, `read`,
-`unread`. UI potwierdza usunięcie i oferuje toast „Undo” przez sześć sekund.
-Potwierdzenia web/desktop i mobile informują o trwałym usunięciu historii po 31 dniach
-od Delete oraz zachowaniu plików workspace. Nie udostępniają listy usuniętych wątków
-ani późniejszego przywracania. Po 31 dniach gateway kwalifikuje historię do trwałego
-usunięcia z ochroną forków, zachowanych dzieci i niedokończonej pracy; po jej usunięciu
-`RestoreThread` odrzuca próbę odtworzenia.
+Web/desktop wysyła akcje `archive`, `unarchive`, `delete`, `read` i `unread`
+przez `POST /api/threads/:id/lifecycle`.
+W web/desktop i mobile potwierdzenie Delete informuje o trwałym usunięciu
+i zachowaniu plików workspace. Po Delete klient nie pokazuje akcji „Undo”.
+Archiwizację można cofnąć przez `SetThreadArchived`.
 
 `UserSettings.thread_retention` i `UpdateUserSettingsRequest.thread_retention`
 (pole **902**) zawierają `ThreadRetentionSettings.archived_thread_days` (**1**).
@@ -2035,11 +2319,8 @@ Sekcja podlega synchronizacji konfiguracji. Web/desktop i mobile udostępniają
 ustawienie Archived threads (w web/desktop pod Settings → Threads → Archiving), z jawnym zapisem, aby edycja
 liczby nie uruchomiła przypadkowo krótszej retencji.
 Po rozpoczęciu retencji wątek otrzymuje `deleted_at`, więc klienci używają zwykłej
-aktualizacji cyklu życia. `RestoreThread` odrzuca trwale usunięty wątek.
-Ręczne Delete ma niezależny, stały termin 31 dni od `deleted_at`, także gdy
-`archived_thread_days=0`. Grupa Archived threads podaje tę zasadę
-jako informację, bez nowej kontrolki; opcja archiwum steruje tylko terminem od
-`archived_at`. Szczegóły trwałego usuwania: [database-retention.md](database-retention.md).
+aktualizacji cyklu życia. Ręczne Delete kwalifikuje wątek do sprzątania niezależnie
+od `archived_thread_days`. [Retencja i ochrona historii forków](database-retention.md)
 
 `UpdateThread.title` umożliwia rename (`title_source=user`), a `RegenerateTitle` zleca asynchroniczną generację. Globalne ustawienia `textGeneration`, źródła tytułu i aktualizacje live opisuje [thread-titles.md](thread-titles.md).
 
@@ -2070,7 +2351,7 @@ flowchart LR
 - **Gateway jest jedynym stanem globalnym.** Przechowuje projekty, wątki, tury, transkrypty, interakcje i komendy. Orkiestruje workery.
 - **SvelteKit jest BFF.** Przeglądarka rozmawia tylko z nim, po HTTP/1.1. Serwer SvelteKit woła gateway po gRPC z prywatnym tokenem usługi, a zmiany na żywo przekazuje przeglądarce przez **SSE**. Prywatny adres BFF i token usługi zostają na serwerze. UI pokazuje publiczny adres gRPC dla workerów, token enrollment i nowy credential rotacji (sekrety jednorazowo), bez klienta gRPC.
 - **Frontend jest SPA (`ssr = false` w głównym `+layout.ts`).** adapter-node podaje powłokę i pliki statyczne, przekazuje `/api/*` do gateway i obsługuje istniejące akcje formularzy. Dane tras pobierają klientowe `+page.ts` przez `/api/*`; overview, ustawienia i katalog modeli pobierają stany funkcji. Akcje tworzenia wątku i workspace pozostają po stronie BFF: `enhance` zachowuje walidację, błędy pól i przekierowania bez SSR. Projekt dodaje dialog Add project przez `POST /api/projects`.
-- Gateway podaje `GatewayService` na tym samym serwerze HTTP/2 co `WorkerLinkService`, a opcjonalnie także na mobilnym HTTP/1.1 listenerze. Interceptor (`serviceTokenAuth`) przyjmuje token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`, porównanie odporne na pomiar czasu) lub aktywny token urządzenia, mapowany na obecnego pojedynczego właściciela. Administracja parowaniem wymaga tokenu usługi. Workery uwierzytelniają się osobno, w handlerze `WorkerLinkService`.
+- Gateway podaje `GatewayService` i [usługi domenowe](#usługi-domenowe) na tym samym serwerze HTTP/2 co `WorkerLinkService`, a opcjonalnie także na mobilnym HTTP/1.1 listenerze. Interceptory listenerów rozpoznają usługi UI przez jeden rejestr `UI_SERVICES`. Na porcie procesu interceptor `serviceTokenAuth` przyjmuje wyłącznie token usługi BFF (`CANOPY_UI_SERVICE_TOKEN`, porównanie odporne na pomiar czasu). Na listenerze Network access `deviceTokenAuth` przyjmuje wyłącznie aktywny token urządzenia, mapowany na obecnego pojedynczego właściciela; token usługi daje tam `Unauthenticated` ([network-access.md](network-access.md#uwierzytelnianie-na-listenerze)). Workery uwierzytelniają się osobno, w handlerze `WorkerLinkService`.
 - BFF zapisuje błędy unary RPC o statusie HTTP 5xx jako `gateway call failed`: nazwa metody (`method`), czas wywołania (`durationMs`), status i oczyszczony komunikat. Log nie zawiera payloadu, metadanych uwierzytelnienia ani przyczyny transportowej.
 
 ### Dostęp do lokalnego BFF desktopu
@@ -2096,10 +2377,15 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 
 ## 2. `GatewayService`
 
+Stan kodu (2026-12-03). Każda metoda ma wpis w `GATEWAY_RPC_POLICY`. Wpis określa trasowanie żądania, dostęp przez łącze komputerów oraz zakres odświeżenia danych właściciela po udanym zapisie. Na przykład szkice kompozytora obsługuje lokalny gateway, a połączony komputer może odpytać go o potwierdzenie dostarczenia. Handlery sprawdzają uprawnienia zależne od urządzenia i treści żądania. Dodanie metody do kontraktu wymaga uzupełnienia tabeli podczas kompilacji. [Tabela metod](../apps/gateway/src/api/gateway-rpc-policy.ts)
+
+Wywołującego opisuje `ActorContext`, który interceptor listenera ustawia raz na żądanie: `localService` dla tokena usługi BFF na porcie procesu albo `device` dla tokena sparowanego telefonu lub desktopu na Network access ([Network access](network-access.md#uwierzytelnianie-na-listenerze)). Handlery czytają z niego tożsamość i użytkownika, którego dane zmieniają; wywołania przez łącze komputerów nie mają aktora i działają w imieniu właściciela gatewaya. `requireActor` odrzuca żądanie bez aktora kodem `Unauthenticated`. Metody `localServiceOnly` przyjmują tylko aktora `localService`, a pozostali wywołujący dostają `PermissionDenied` przed wykonaniem handlera. [Aktor](../apps/gateway/src/api/actor.ts) · [Egzekwowanie](../apps/gateway/src/api/actor-policy.ts)
+
 | Metoda | Co robi |
 |---|---|
 | `GetOverview` | workery (online, OS, wykryte CLI, profile, wersja konfiguracji i raport) oraz projekty z workspace'ami; historyczne `allowed_roots` jest puste |
 | `WatchOverview` | strumień zmian workerów, projektów i wątków |
+| `GetPluginActivity` | [migawka aktywności właściciela dla hosta pluginów](#aktywność-dla-pluginów) |
 | `WatchThreadHeads` | head'y wybranych wątków (do 32) jako osobny lekki strumień: od razu bieżące, potem tylko zmiany; nowy zestaw otwiera nowy strumień, a `WatchOverview` trwa dalej |
 | `ListDirectory` | przeglądanie dowolnego dostępnego katalogu absolutnego na workerze; pusty `path` otwiera home; odpowiedź zawiera `entries` i rzeczywisty `path` |
 | `CreateProject`, `CreateWorkspace` | projekt; workspace = katalog na workerze |
@@ -2108,7 +2394,8 @@ wobec procesu tego samego użytkownika: [desktop.md](desktop.md#granice-i-zgodno
 | `ListThreads`, `GetThread`, `CreateThread` | wątki projektu (pusty projekt = wszystkie wątki użytkownika); jeden wątek; nowy wątek (główny albo boczny, opcjonalnie fork) z opcjonalną pierwszą wiadomością. Gateway sprawdza według ostatniego raportu workera, że dostawca jest dostępny, a profil istnieje, jest dostępny i obsługuje tego dostawcę; fork zachowuje dostawcę rodzica. Fork od tury („Fork from here”, [threads.md](threads.md#fork-od-tury-fork-from-here)): `fork_at_turn_id` (zakończona tura z widocznej historii wątku `fork_thread_id`, także odziedziczona) bez `parent_thread_id` tworzy nowy wątek główny z miejscem i ustawieniami tamtego wątku (pola miejsca, dostawcy i modelu z żądania są pomijane; pusty tytuł = „Fork of ‹tytuł›”); tura w toku, spoza historii albo bez punktu u dostawcy = `InvalidArgument`. `Thread.fork_after_turn_id` i `fork_after_turn_ordinal` mówią, od której tury (numer w wątku źródłowym). `model` i `effort` to domyślne wątku (`Thread.model`, `Thread.effort`), sprawdzane z katalogiem profilu, gdy worker go zgłosił i jest kompletny (model po `id` albo `resolved_model`; wysiłek z `efforts` modelu, a bez modelu z modelu `is_default`). Model z katalogu bez `efforts` nie ma wysiłku: `Thread.effort` zostaje pusty ([reguła wysiłku](protocol.md#modele-effort-i-steer)) |
 | `SwitchThreadProvider` | `POST /api/threads/[threadId]/messages` z polem `providerSwitch`. BFF przekazuje pełną wiadomość z identyfikatorem próby, wyborem docelowego modelu, wysiłku i prędkości, oczekiwanym dostawcą, profilem, sesją źródłową i identyfikatorem jej przypisania (`expectedProviderBindingId`). Ponowienie wysyła wartości zapisane w szkicu przed pierwszą próbą. Po limicie `continueTurnId` wskazuje oryginalną turę. Odpowiedź ma ten sam typ co przy zwykłej wiadomości. |
 | `SendMessage` | wiadomość; idempotentne po `client_request_id` (także między kolejką a steerem). `model` i `effort` nadpisują domyślne wątku tylko dla tej tury. Z katalogiem sprawdzany jest model i wysiłek podany w wiadomości; domyślny wysiłek wątku nie blokuje wyboru modelu: przy starcie tury model bez `efforts` nie dostaje wysiłku, a wysiłek, którego model nie oferuje, zamienia się na `default_effort` modelu albo pusty (`Turn.effort` = to, z czym tura ruszyła; [reguła wysiłku](protocol.md#modele-effort-i-steer)). `delivery`: `QUEUE` (domyślnie, następna tura → `response.turn`) albo `STEER` (do tury w toku → `response.steer`; bez tury w toku działa jak `QUEUE`). Steer ma statusy `pending` → `accepted` → `delivered` albo `queued` (nie wszedł: tura skończyła się wcześniej albo dostawca odmówił; jest następną turą `queued_turn_id`, powód w `reason`); model i wysiłek z wiadomości obowiązują dopiero w tej turze. `permission_mode` nadpisuje tryb uprawnień wątku tylko dla tej tury (`UNSPECIFIED` = domyślny wątku); steer zostaje przy trybie tury, do której wchodzi, a nadpisanie obowiązuje, gdy wraca do kolejki ([tryb uprawnień tury](protocol.md#modele-effort-i-steer)); nieznana wartość = błąd. W transkrypcie steer to item `user_message` z `client_id = steer.id` w turze, do której wszedł, w miejscu, w którym wszedł. Zmiany na żywo: `ThreadUpdate.steer`, snapshot ma `steers` |
-| `UpdateThread` | domyślny model, wysiłek i tryb uprawnień wątku (`permission_mode`: nieustawiony albo `UNSPECIFIED` = bez zmian; zmienia go tylko właściciel, agenci nie mają do tego narzędzia; `FULL_ACCESS` tylko na workerze z capability `full_access`, inaczej czytelna odmowa, [protocol.md](protocol.md#modele-effort-i-steer)) (`optional`: nieustawione = bez zmian, pusty = domyślny profilu); dotyczy tur bez nadpisania. Podany wysiłek jest sprawdzany z katalogiem; przy samej zmianie modelu dotychczasowy wysiłek idzie za modelem według tej samej reguły (model bez `efforts`: pusty, wysiłek spoza listy: `default_effort` albo pusty). Zmiana idzie w `ThreadUpdate.thread` |
+| `UpdateThread` | domyślny model, wysiłek i tryb uprawnień wątku (`permission_mode`: nieustawiony albo `UNSPECIFIED` = bez zmian; pełny wybór należy do właściciela; zewnętrzne MCP używa osobnego `SetDelegatedThreadPermissions`; `FULL_ACCESS` tylko na workerze z capability `full_access`, inaczej czytelna odmowa, [protocol.md](protocol.md#modele-effort-i-steer)) (`optional`: nieustawione = bez zmian, pusty = domyślny profilu); dotyczy tur bez nadpisania. Podany wysiłek jest sprawdzany z katalogiem; przy samej zmianie modelu dotychczasowy wysiłek idzie za modelem według tej samej reguły (model bez `efforts`: pusty, wysiłek spoza listy: `default_effort` albo pusty). Zmiana idzie w `ThreadUpdate.thread` |
+| `SetDelegatedThreadPermissions` | Ustawia tryb kolejnych tur w granicach delegacji MCP. Podniesienie uprawnień wymaga samodzielnego wątku właściciela i mieści się w domyślnym trybie projektu lub konta. Walidacja i zapis odbywają się na gatewayu wątku. |
 | `UpdateTurnPermissions` | jawna zmiana uprawnień dokładnej bieżącej tury (`thread_id`, `turn_id`, `permission_mode`), tylko właściciel, Claude i połączony worker z `claude_live_permissions_v1`; `FULL_ACCESS` wymaga także `full_access`. Wynik zawiera turę z zastosowanym trybem; trwały event `turn_permissions_changed` zabezpiecza utratę potwierdzenia. Wątki połączonych komputerów są trasowane do domu. Domyślne wątku pozostają bez zmian. Przejście na Full access rozstrzyga oczekujące zgody tej tury, zachowując pytania i formularze; pozostałe zmiany nie zatwierdzają wcześniej przechwyconych natywnych operacji shell; automatyzacja przez bridge ponownie sprawdza tryb i grant. BFF: `POST /api/threads/[id]/permissions` z `turnId` i kluczem enuma `permissionMode` |
 | `ListModels` | katalog modeli workerów (`WorkerModels`: worker → `ProfileModels` per dostawca i profil → `ModelInfo`: `id`, `resolved_model`, `display_name`, `description`, `hidden`, `is_default`, `efforts`, `default_effort`; `detail` = lista niepełna). Bez `refresh` ostatni raport workera (wysyłany po każdej zmianie konfiguracji), z `refresh` lista od nowa z workera (musi być online). Zmiany na żywo: `OverviewUpdate.models`. Puste `efforts` = model bez wyboru wysiłku albo spoza katalogu dostawcy (np. inne modele pośrednika); taki model jest w pełni używalny. Katalog ma tylko modele, które poprowadzą turę agenta (bez obrazów, wideo, TTS, embeddingów itd.; worker je usuwa). `default_effort` = domyślny wysiłek ustawiony przez użytkownika w harnessie na urządzeniu, jeśli model go oferuje, inaczej domyślny modelu, inaczej pusty; tura bez wysiłku działa właśnie z nim ([protocol.md](protocol.md#modele-effort-i-steer)) |
 | `InterruptThread` | przerwanie tury w toku |
@@ -2144,6 +2431,107 @@ potwierdzającego Full access, osadzonego w kompozytorze poza oboma widokami. Na
 lub wycofanie prośby o zgodę pozostawia dialog widocznym. Anulowanie zamyka dialog i
 przywraca dostęp do bieżącego widoku. Jeśli zmieni się wątek lub tura, której dotyczy
 zmiana uprawnień na żywo, dialog zamyka się bez zastosowania wyboru.
+
+### Usługi domenowe
+
+Stan kodu (2026-12-04). `domain_services.proto` dodaje sześć usług w pakiecie
+`canopy.ui.v1`. Każda metoda takiej usługi jest metodą `GatewayService` o tej
+samej nazwie, żądaniu i odpowiedzi; kontrakt `GatewayService` się nie zmienia.
+
+| Usługa | Zakres | Metody |
+|---|---|---|
+| `BotService` | boty, rozmowa, zgody, wyzwalacze, rutyny, przypomnienia, harmonogramy, komunikatory, MCP botów, aktywność dla pluginów | 43 |
+| `GitHubService` | konta i autoryzacja GitHub, dostęp agentów, katalog, konto repozytorium, odczyty, obserwacja, mutacje i tworzenie PR | 60 |
+| `DiagnosticsService` | przegląd, historia, analiza, zgody, raporty, logi, źródła logów, śledzenie, diagnostyka synchronizacji wątku | 17 |
+| `ComputerService` | połączone komputery, parowanie, zarządzanie, wspólna konfiguracja, przeniesienia i transfery wątków | 13 |
+| `ConnectorService` | katalog, konta, OAuth, test, dostęp projektów, zgody wątku, wyszukiwanie zgłoszeń, propozycja wątku, zewnętrzny MCP | 15 |
+| `ThreadService` | wątki, obserwacja, wiadomości, steer, przerwanie, cofanie, kolejka, załączniki, bloby, pliki, diff, git, worktrees, wzmianki, wyszukiwanie, szkice, uprawnienia, interakcje | 75 |
+
+Gateway (`apps/gateway/src/api/ui-services.ts`):
+
+- `UI_SERVICES` to `GatewayService` i `DOMAIN_UI_SERVICES`. `isUiService`
+  wskazuje usługi, którym `serviceTokenAuth` na porcie procesu i
+  `deviceTokenAuth` na Network access ustawiają `ActorContext`. Usługi parowania,
+  sterowania desktopem i workerów nadal uwierzytelniają się same.
+- `uiRoutes` buduje stos handlerów raz (`guardServerSqliteMigration` →
+  `guardModuleWork` → `withDraftDelivery` → `routed` → `uiHandlers` z
+  `withLocalServicePolicy`) i rejestruje go dla `GatewayService` i każdej usługi
+  domenowej z tymi samymi opcjami, w tym `readMaxBytes`. Wpis
+  `GATEWAY_RPC_POLICY`, moduły, trasowanie do połączonych komputerów i odmowy
+  `localServiceOnly` działają więc identycznie na obu ścieżkach.
+- `pickUiService` sprawdza podczas kompilacji, że stos implementuje każdą metodę
+  usługi z tym samym typem. Przy starcie gateway odrzuca metodę domenową bez
+  dokładnego odpowiednika w `GatewayService`.
+- `ui.gatewayMethodOf` z `@canopy/contracts` zwraca metodę `GatewayService`
+  odpowiadającą wywołaniu. Diagnostyka liczy wywołanie domenowe w serii tej
+  metody, więc dashboardy się nie dzielą, a budżet `MAX_METHODS` się nie zmienia.
+  Ten sam odpowiednik decyduje o dopuszczeniu wywołania podczas przenoszenia
+  gatewaya.
+
+Klienci (`@canopy/client-state/ui-services`):
+
+- `uiDomainClients` tworzy typowane klienty `bots`, `github`, `diagnostics`,
+  `computers`, `connectors` i `threads` na podanym transporcie. BFF udostępnia
+  je przez `gatewayDomains()` i `callDomains()` w `gateway.ts`, na tym samym
+  transporcie co `gateway()`: te same pule HTTP/2, limity czasu
+  (`gateway-deadlines.ts` rozpoznaje metody po nazwie) i logowanie błędów.
+  Mobile zwraca je jako `domains` obok `api`.
+- `uiServiceFallback` obsługuje starszy gateway, np. serwer, z którym łączy się
+  Desktop w trybie zdalnym. Przed pierwszym wywołaniem domenowym czyta
+  `GetClientCapabilities`. Gateway z tą zmianą zwraca nazwy obsługiwanych usług
+  w `ClientCapabilities.domain_ui_services`. Wywołanie idzie ścieżką usługi
+  domenowej tylko wtedy, gdy gateway ją wymienia; w przeciwnym razie idzie jako
+  metoda `GatewayService` o tej samej nazwie. Klient nigdy nie wysyła wywołania
+  drugi raz, więc `Unimplemented` z handlera nie powtarza efektów ubocznych.
+  Czekanie na wspólny odczyt możliwości liczy się do limitu czasu i sygnału
+  wywołania: po upływie limitu wywołanie kończy się `DeadlineExceeded`, po
+  anulowaniu `Canceled`, i w obu przypadkach nie trafia do gatewaya. Samo
+  wywołanie dostaje pozostałą część limitu, a odczyt możliwości trwa dalej dla
+  innych wywołań.
+- Nieudany odczyt możliwości (poza `Unimplemented` starego gatewaya) i
+  `Unimplemented` na ścieżce domenowej, także w trakcie strumienia, sprawiają, że
+  następne wywołanie czyta możliwości ponownie. Unieważnienie dotyczy tylko
+  odczytu, który wybrał tę ścieżkę, więc spóźniony błąd nie usuwa nowszego.
+
+Trasy BFF (`apps/web/src/lib/server/rpc-route.ts`):
+
+- `rpcRoute` obsługuje cienką trasę `/api/*` z jednym wywołaniem gatewaya.
+  `body` dekoduje i sprawdza żądanie przed wywołaniem, więc błędna treść lub
+  parametr kończy się 4xx bez wywołania gatewaya. `messageBody` czyta wiadomość
+  kontraktu w protobuf JSON, `schemaBody` czyta JSON zgodny ze schematem Effect,
+  a własny `read` może sprawdzić parametry ścieżki.
+- `call` dostaje klienty domenowe, parametry, URL i żądanie. Błędy gatewaya
+  mapuje `callDomains` tak samo jak `call`. `messageReply` koduje wynik jako
+  protobuf JSON; bez `reply` trasa zwraca `{}`. `noStore` dodaje
+  `cache-control: no-store`.
+- `read` zwraca klucz współdzielonego odczytu BFF, a `invalidates` unieważnia
+  podane klucze po udanym wywołaniu w sesji, w której zaczęło się wywołanie.
+- Na `rpcRoute` przeszły trasy botów, konektorów, połączonych komputerów, części
+  diagnostyki i wątków. Strumienie SSE, trasy z cookies i własnym kształtem
+  odpowiedzi pozostają napisane ręcznie; `GET /api/github/events` korzysta już
+  z `GitHubService`.
+
+[Kontrakt](../proto/canopy/ui/v1/domain_services.proto) · [Rejestr usług](../apps/gateway/src/api/ui-services.ts) · [Klienty](../packages/client-state/src/ui-services.ts) · [Pomocnik tras](../apps/web/src/lib/server/rpc-route.ts)
+
+### Aktywność dla pluginów
+
+`GetPluginActivity` odczytuje aktywność na bieżącym gatewayu. Zakres
+`current` wymaga identyfikatora wątku lub bota, `project` wymaga
+identyfikatora projektu, a `gateway` korzysta z całej lokalnej aktywności
+właściciela. Wskazanie wątku obejmuje jego rodzinę. Żądanie odrzuca
+identyfikatory połączonych komputerów. [API Plugins v1](plugins-api.md)
+
+Migawka zawiera do 16 aktorów, zaczynając od pracujących lub oczekujących
+na decyzję bądź odpowiedź. `truncated` sygnalizuje pominięcie kolejnych
+aktorów. Żądanie wybiera opcjonalne pola `tools`, `usage`, `messages` i `messageText`.
+Gateway odczytuje do czterech narzędzi i dwóch wpisów wiadomości na aktora.
+Zakończone wywołania narzędzi i metadane wiadomości wątku pochodzą z
+ostatnich 512 zdarzeń jego osi czasu. Liczniki wątku pochodzą z ostatniej
+widocznej tury, która raportowała użycie. Subagenci dostawcy nie mają
+osobnych liczników. Pole `messageText` wybiera ostatnie zakończone odpowiedzi
+agentów oraz prywatne odpowiedzi botów z tekstem ograniczonym do 1024 znaków
+Unicode. Migawka pomija tekst wiadomości użytkownika, argumenty i wyniki
+narzędzi oraz tytuły wątków.
 
 ### Harmonogramy tworzące nowe wątki
 
@@ -2207,7 +2595,7 @@ wiadomość, nazwa, cel (wątek albo nowy wątek z projektem, rozmieszczeniem, w
 i trybem uprawnień), harmonogram, strefa, limit uruchomień, koniec i zachowanie po przestoju.
 `Duplicate task` wywołuje `CreateSchedule`; oryginał i jego historia się nie zmieniają. Minione terminy
 nie przechodzą: jednorazowe zadanie dostaje najbliższą pełną godzinę, a miniona data końca zachowuje
-odstęp od utworzenia oryginału, liczony od teraz (`duplicateScheduleTimes` w `@canopy/domain/schedule-display`,
+odstęp od utworzenia oryginału, liczony od teraz (`duplicateScheduleTimes` w `@canopy/client-state/schedule-display`,
 wspólne z mobile). Wystarczy `ListSchedules`: `Schedule` ma pełną konfigurację, a harmonogram nie przechowuje
 cytatów ani załączników. `PreviewSchedule` działa również w edytorze, pokazując trzy
 najbliższe terminy po zmianie cronu lub strefy. Menu i dialog używają istniejących tokenów ruchu
@@ -2294,7 +2682,7 @@ przycisku. Oba elementy pozostają rozdzielone także na telefonie, przy panelac
 nad composerem i podczas jego zwijania. Bez `footerAccessory` inne rozmowy
 zachowują przycisk 8 px nad stopką.
 
-Wąski widok pozostawia pierwszą linię tego samego edytora i przycisk wysyłania/zatrzymania; narzędzia i metadane są zwinięte i `inert`. Nad nim pozostają gęstsze nagłówki subagentów, kolejki i pytań asynchronicznych. Ich treść jest zwinięta i zachowuje stan, a kliknięcie nagłówka rozwija kompozytor i wybrany panel. Synchroniczne `ask_user` utrzymuje pełny widok. Szkic, wzmianki i historia cofania nie są odtwarzane z kopii.
+Wąski widok pozostawia pierwszą linię tego samego edytora i przycisk wysyłania/zatrzymania; narzędzia i metadane są zwinięte i `inert`. Nad nim pozostają gęstsze nagłówki subagentów, kolejki i pytań asynchronicznych. Ich treść jest zwinięta i zachowuje stan. Kliknięcie nagłówka celu, zadań, subagentów lub kolejki rozwija tylko ten panel, a kompozytor zostaje wąski (`data-keeps-compact`); panel otwarty w ten sposób pozostaje otwarty po rozwinięciu kompozytora. Synchroniczne `ask_user` utrzymuje pełny widok. Szkic, wzmianki i historia cofania nie są odtwarzane z kopii.
 
 `ComposerCompaction` obsługuje stan niezależnie od DOM. `ScrollIntent` rozróżnia gesty z inercją, własne korekty `scrollTop` i przewijanie programowe; `VirtualFeed.onreaderscroll` przekazuje wyłącznie ruch czytelnika. Stopka jest nakładką poza scrollerem. Jej naturalny rozmiar obejmuje pole, toolbar, dolny wiersz, zawinięte cytaty, pliki, podsumowania w kompakcie, panele i wspólny dolny inset. `footer-motion.ts` mierzy tę treść, zamiast obserwować klatki animowanej powłoki, i raz aktualizuje przewijalne miejsce na końcu. Ostatni wiersz wraz z akcjami można przewinąć ponad kompozytor w każdym stanie. Przy śledzeniu końca jedna animacja `transform` przesuwa treść razem z powłoką; przy czytaniu historii nie zmienia się widoczna kotwica. Gest przerywa animację z zachowaniem bieżącego położenia. Natywne `overflow-anchor` pozostaje wyłączone. Gradient podąża za nakładką; „Jump to latest” zachowuje pozycję nad zwiniętą krawędzią i wygasa pod rozwiniętym polem. Rozmiary wewnętrzne przełączają się raz, a powłoka animuje wysokość, toolbar i footer przenikają i unoszą się, podpowiedź zanika, a edytor i przycisk wysyłania płynnie zmieniają położenie. Otwarcie używa `--duration-slow`, zamknięcie `--duration-medium` i `--ease-smooth-out`. Reduced motion przełącza natychmiast. W webie i desktopie obowiązują lokalne [ustawienia ruchu](appearance.md#ruch-w-web-i-desktopie).
 
@@ -2307,6 +2695,8 @@ Przy nawigacji TurnRail rezerwa do wyrównania ostatniego wiersza jest liczona r
 „Jump to latest” animuje pozostałą odległość do aktualnego końca na każdej klatce (`EndScroll`, `--duration-slow`, `smoothOut`). Pomiar wierszy i zmiana naturalnej wysokości kompozytora aktualizują cel podczas ruchu. Zakończenie animacji uruchamia zwykłe przypinanie dołu bez oczekiwania na natywne `scrollend` ani okno czasowe blokujące korekty. Zmiana skali interfejsu lub safe area aktualizuje pomiar stopki. Gest czytelnika, nawigacja do wiersza i otwarcie foldu przerywają animację; reduced motion i dalekie skoki używają ścieżki natychmiastowej.
 
 Grupy narzędzi w otwartej sekcji pracy są domyślnie zwinięte, także przy jednej grupie.
+Przed zapisem zmienionych plików lub ustawień tury BFF sprawdza `ClientCapabilities.queued_prompt_edit`, również w trybie zdalnym desktopu. Starszy gateway nadal może zapisać zmiany tekstu i cytatów. Do zmiany plików lub ustawień potrzebna jest jego aktualizacja.
+
 W web/desktop Settings → Threads → Conversation → Turn activity → „Tool calls” ustawia Collapsed albo Expanded niezależnie
 od „While working”. Preferencja jest lokalna dla przeglądarki lub telefonu; ręczny wybór
 grupy przetrwa streaming i wirtualizację. Zwinięty nagłówek zachowuje bieżący krok oraz
@@ -2389,7 +2779,7 @@ przechodzi z „Starting” do „Working” w tym samym miejscu. Potwierdzenie 
 odczyt wyniku nie tworzy drugiej wiadomości po końcu tury. Szczegóły limitów,
 trwałych potwierdzeń i lokalnego revision probe: [linked-computers.md](linked-computers.md).
 
-Web/desktop i mobile współdzielą `domain/composer-connection.ts`. Po pierwszym
+Web/desktop i mobile współdzielą `client-state/composer-connection.ts`. Po pierwszym
 potwierdzeniu live krótka utrata połączenia pozostawia Send dostępne przez 1 s;
 powtarzane sygnały non-live nie przedłużają tego okna. Wysyłanie w tym czasie
 zachowuje niezmienne żądanie i czeka na rzeczywisty live przed każdą próbą.
@@ -2600,10 +2990,14 @@ z „Retry”.
 
 #### Załączniki w tekście
 
-W kompozytorach i edytorze kolejki web/desktop załączniki, wzmianki i cytaty można
+W kompozytorach web/desktop załączniki, wzmianki i cytaty można
 przeciągnąć w obrębie bieżącego pola. Znacznik wskazuje miejsce wstawienia, a jedno
 cofnięcie przywraca poprzednią pozycję. Przeniesienie zachowuje ten sam załącznik
 i przelicza zakresy wzmianek oraz cytatów w szkicu.
+
+Podczas przesyłania plików przycisk wysłania, kolejkowania lub zapisu wiadomości
+jest nieaktywny. Postęp widać na plakietce pliku. Podpowiedź przy przycisku
+pojawia się po najechaniu, fokusie z klawiatury lub dotknięciu.
 
 **Podgląd plików.** Plakietki wiadomości wysłanych, kolejki i kompozytora otwierają
 obrazy w `Lightbox` (powiększanie, nazwa, rozmiar, pobieranie), a pliki tekstowe w
@@ -2640,7 +3034,7 @@ Plik może stać w tekście wiadomości w miejscu, które wybrał użytkownik: w
 
 - **Dla agenta:** pliki w kolejności w tekście, potem pozostałe; notatka: „Each [Attachment N: name] in the message marks where the user put that file.” i linie `- Attachment N: <ścieżka> (…)`; w dostarczonym tekście `[nazwa]` zmienia się w `[Attachment N: nazwa]` (`numberAttachmentMarkers`, `packages/domain/src/mentions/attachments.ts`). Obrazy trafiają do harnessu za swoim znacznikiem ([protocol.md](protocol.md#załączniki-w-tekście)).
 - **Dla UI:** `Turn.message_text` i `Turn.mentions` zostają takie, jak napisał użytkownik; `Turn.attachments` ma kolejność notatki. Fork, historia, wątki boczne i „Full text the agent received” korzystają z tych samych pól.
-- **Edycja w kolejce:** edytor kolejki to pole kompozytora (`MentionEditor`): pliki są plakietkami, wzmianki chipami, a zapis wysyła ich pozycje jak `SendMessage` z `mentions_complete = true` (cała lista z edytora). Umieszczony plik żyje razem ze swoją plakietką: bez niej opuszcza wiadomość (nadal związany z turą, ale nie idzie do agenta); pliki nigdy nieumieszczone zostają, nowe nie dochodzą. Starszy klient edytuje sam tekst i nie wysyła wzmianek ani flagi: gateway odnajduje wtedy dotychczasowe wzmianki w nowym tekście po ich znacznikach (`relocateMentions`, `packages/domain`).
+- **Edycja w kolejce.** Kompozytor przyjmuje nowe pliki przez menu „+”, wklejenie lub upuszczenie. Usunięcie plakietki usuwa plik z wiadomości przy zapisie. Gdy lista plików się zmienia, web wysyła wszystkie wybrane identyfikatory i `attachments_complete = true`. Wzmianki i cytaty idą z zakresami z edytora. Starszy klient może wysłać sam tekst, wtedy gateway odnajduje wcześniejsze wzmianki po znacznikach (`relocateMentions`).
 - **Bez pozycji:** wiadomość (np. ze starszego klienta) ma notatkę bez numerów, jak dotąd.
 
 ### Edit from here
@@ -2677,6 +3071,20 @@ szczegóły i zweryfikowane możliwości harnessów: [threads.md](threads.md).
 
 ### Kolejka
 
+Gdy worker na Windowsie zgłasza presję pamięci (`Worker.memory_pressure`),
+kompozytor wskazuje jego komputer po nazwie i wyjaśnia, że nowe tury startują
+automatycznie po zwolnieniu pamięci. Dalej przyjmuje wiadomości i
+umożliwia zatrzymanie aktywnej tury. `Cancel start` wycofuje wskazaną wiadomość
+użytkownika, jeśli jej polecenie nadal czeka na pierwszą wysyłkę. Jeśli polecenie
+dotarło już do workera, aplikacja pokazuje konflikt i użytkownik może użyć Stop
+po rozpoczęciu. Gateway podejmuje oczekujące polecenia po
+odzyskaniu zapasu. [Ochrona pamięci workera](process-governor.md#presja-pamięci-na-windowsie)
+
+Status (2026-12-04, kod źródłowy). Web i Desktop zapisują stan zwinięcia kolejki
+w pełnym kompozytorze osobno dla każdego wątku w lokalnych preferencjach widoku.
+Nawigacja i ponowne uruchomienie klienta przywracają zapisany stan panelu. Klient
+pamięta do 100 ostatnio zwiniętych kolejek. Domyślnie panel jest rozwinięty.
+
 `Thread.turn_starting` (162) przenosi ten sam stan startu do overview i aktualizacji wątku. Pozwala pokazać „Starting” także przed zdarzeniem `running`, zamiast poprzedniego wyniku tury.
 Podczas tworzenia wątku z pierwszą wiadomością flaga obejmuje też czas od gotowości sesji do zapisania `StartTurn` w outboxie. W tym czasie wątek pozostaje w sekcji Working.
 
@@ -2706,14 +3114,25 @@ i generować ostrzeżenia Svelte `derived_inert`.
 
 Wiadomości czekające za turą w toku (tury `queued`) użytkownik układa. Kolejność kolejki to `Turn.ordinal` (gateway startuje najniższą). Operacje działają tylko na turach `queued`, których gateway jeszcze nie wystartował (jego `StartTurn` nie jest w outboxie); taka tura, albo tura, która już wyszła z kolejki, daje `FailedPrecondition` z powodem („this message already started running”, „this message is no longer in the queue”). Każda zmiana idzie do wszystkich klientów jako `ThreadUpdate.turn`.
 
+W webie i desktopie przeciąganie i skróty zmiany kolejności w wierszu są dostępne
+od dwóch wiadomości. Panel zachowuje miejsce na uchwyt, aby tekst nie przesuwał
+się przy dodaniu lub usunięciu drugiej wiadomości.
+
 | Metoda | Co robi |
 |---|---|
 | `ReorderQueuedTurns` | `{thread_id, turn_ids}` → podane tury dostają, w tej kolejności, miejsca (`ordinal`), które zajmują razem; tury, których klient nie zna (przyszły w międzyczasie), zostają na swoich. Kolejność zmienia się wśród tur kolejki, więc wystartowane tury nie zmieniają miejsca na osi czasu. Także tury agentów i harmonogramów |
-| `EditQueuedTurn` | `{turn_id, text, expected_revision, mentions, mentions_complete, quotes, quotes_complete}` → nowy tekst wiadomości użytkownika, złożony jak w `SendMessage`: wzmianki sprawdzone i rozwiązane ([Wzmianki](#wzmianki)), cytaty w swoich zakresach, notatka załączników przed tekstem; nadpisania (model, wysiłek, tryb) i załączniki zostają; `/goal` nie czeka w kolejce (`InvalidArgument`). Inna `Turn.revision` (161) niż oczekiwana = `FailedPrecondition` (zmieniona gdzie indziej) |
+| `EditQueuedTurn` | Aktualizuje wiadomość o podanym `turn_id` i `expected_revision`. `text`, `mentions`, `quotes` i załączniki składają się jak w `SendMessage`. Flagi `mentions_complete`, `quotes_complete` i `attachments_complete` oznaczają pełne listy, także puste. Przy zmianie plików klient przesyła `attachment_ids`. Opcjonalne `model`, `effort`, `service_tier` i `permission_mode` zmieniają ustawienia tej tury. Pominięte pola zachowują poprzedni wybór. Zmiana rewizji lub start tury od otwarcia edycji daje `FailedPrecondition`; `/goal` daje `InvalidArgument`. |
 | `DeleteQueuedTurn` | wiadomość użytkownika wychodzi z kolejki: `status = cancelled`, `Turn.withdrawn` (160) = `deleted`; oś czasu jej nie pokazuje |
 | `RestoreQueuedTurn` | cofnięcie usunięcia: tura wraca do kolejki na swoje miejsce (idempotentne) |
 | `SteerQueuedTurn` | wiadomość użytkownika (także z plikami, cytatami i wzmiankami; wejście takie, jakie dostałaby tura) idzie teraz do tury w toku: w jednej transakcji powstają steer (`Steer.from_turn_id` (160) = ta tura) i jego outbox, a tura wychodzi z kolejki (`withdrawn = steered`). Pliki trafiają do workera przed wywołaniem harnessu. Dalej jak steer z `SendMessage` (`pending` → `accepted` → `delivered`); gdy nie wejdzie, wraca ta sama tura na swoje miejsce w kolejce (`Steer.queued_turn_id = from_turn_id`), nie nowa na końcu. Bez tury w toku = `FailedPrecondition`, wiadomość zostaje w kolejce |
 | `UserSettings.composer` (160) | `ComposerSettings.running_delivery`: co robi Enter, gdy trwa tura — `STEER` (domyślnie; Mod+Enter = kolejka) albo `QUEUE` (Enter = kolejka, Mod+Enter = steer) |
+
+Odpowiedź `SteerQueuedTurn` potwierdza przyjęcie próby. Panel kolejki
+stosuje aktualizacje tury i steera z `WatchThread`, więc opóźniona odpowiedź
+na kliknięcie nie może ukryć opublikowanej już odmowy. Gdy wiadomość wraca
+do kolejki, stan jest widoczny pod jej treścią. Steer korzysta z ustawień
+aktywnej tury. Jeśli wiadomość wróci do kolejki, wystartuje z własnymi
+ustawieniami, w tym z jawnie wybraną szybkością.
 
 W web/desktop Settings → Threads → Conversation → Messages udostępnia „When the agent is working, send messages as”
 z wyborem Steer / Queue. Web, desktop i mobile zapisują istniejące
@@ -2743,13 +3162,17 @@ Domyślny przełącznik właściciela w **Settings → Threads → Sandbox and s
 jest wyłączony. Projekt może dziedziczyć wybór właściciela
 albo mieć własne ustawienie, również przeciwne do globalnego. Po wyłączeniu ról
 `@` nadal wyszukuje pliki, a agent może delegować zadania bez wskazywania roli.
-Lista odpowiada katalogowi roboczemu na wybranym workerze. Użytkownik może
-zapisać definicję jako Markdown lub zaimportować pliki z katalogu `agents/`
-pluginu. Pliki trafiają do checkoutu i podlegają zwykłym operacjom Git.
-`GetProjectAgentRoles` zwraca definicje i problemy odczytu z ich ścieżkami.
-`SaveProjectAgentRole` przy edycji przyjmuje rewizję odczytanego pliku;
-równoczesna zmiana wymaga ponownego odczytu. `ImportProjectAgentRole`
-przyjmuje jeden dokument Markdown. BFF udostępnia te operacje pod
+Użytkownik może dodawać i edytować role także wtedy, gdy projekt nie ma jeszcze
+workspace’u lub jego workery są offline. Zapisana rola jest dostępna w każdym
+workspace projektu. Import przyjmuje również pliki Markdown z katalogu `agents/` pluginu.
+
+`GetProjectAgentRoles`, `SaveProjectAgentRole` i `ImportProjectAgentRole`
+przyjmują identyfikator projektu. Gateway obsługuje również wcześniejsze żądania
+z identyfikatorem workspace’u lub wątku. Odczyt zwraca role oraz problemy
+napotkane przy przenoszeniu wcześniejszych definicji. Listy wyboru pobierają
+metadane ról, a edytor pobiera pełną definicję po jej identyfikatorze. Zapis wymaga aktualnej
+rewizji edytowanej roli. Usunięcie przez `DeleteProjectAgentRole` również sprawdza
+rewizję. Rozpoczęte już wątki zachowują przyjęte instrukcje. BFF udostępnia te operacje pod
 `/api/agent-roles` i `/api/agent-roles/import`.
 
 Rola wybrana obok modelu w **New thread** ustawia sposób pracy nowego
@@ -2760,6 +3183,14 @@ Agent odczytuje ją jako wskazanie roli przy delegacji przez szynę.
 
 ### Wzmianki
 
+Status (2026-12-06, kod źródłowy). W webie i Desktopie kliknięcie wzmianki o wątku
+w wysłanej wiadomości otwiera wskazany wątek w tym samym oknie. Link używa
+identyfikatora zapisanego we wzmiance, więc działa także w starszych wiadomościach.
+
+Status (2026-12-05, kod źródłowy). Lista skilli otwiera się w webie i Desktopie
+także wtedy, gdy Codex nadal czeka na katalog pluginów lub aplikacji.
+[Katalog Codexa](codex-adapter.md#wzmianki)
+
 Zwinięty kompozytor wątku pokazuje po lewej ikony z licznikami załączników
 i poszczególnych rodzajów wzmianek. Cytaty pozostają tokenami w pierwszej linii szkicu,
 bez osobnego licznika. Pomija puste grupy; etykiety dostępności i tooltipy
@@ -2768,7 +3199,7 @@ Podsumowanie mieści się w dotychczasowej wysokości pola, a pierwsza linia szk
 placeholder skraca się w pozostałym miejscu. Kliknięcie rozwija pole i ustawia fokus
 w edytorze. Rozwinięcie pozostaje nakładką nad osią czasu, ze stałą rezerwą zwiniętego pola.
 
-Komendy, skille, pluginy, pliki, role agentów, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików i ról agentów z checkoutu oraz `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
+Komendy, skille, pluginy, pliki, role agentów, inne wątki, zgłoszenia i pull requesty są wstawiane w tekst wiadomości jako chipy. Wyzwalacze w kompozytorze to `/` dla komend, `$` dla skilli i pluginów, `@` dla plików z checkoutu i ról agentów projektu oraz `#` dla wątków, zgłoszeń i pull requestów. Te same pozycje są w menu „+” obok „Attach files”.
 
 Kompozytor łączy wyniki `SearchThreads` z `SearchIssues` dla wybranego wątku
 lub workspace. Pole `include_pull_requests` włącza dodatkowe wyniki GitHub oznaczone
@@ -2777,8 +3208,10 @@ ostrzeżenia z kont, których nie udało się przeszukać. Szczegóły dostępu 
 [konektory](connectors.md#zgłoszenia-w-kompozytorze-wątku).
 
 Katalog zakresu (wątek albo workspace, dostawca, profil i folder) jest współdzielony przez kompozytory
-karty lub parowania przez minutę, a `agentEnvironmentChanged` unieważnia go wcześniej; pusty katalog też
-jest wczytany, a nieudany nie zastępuje wartości i czyta się ponownie przy następnym kompozytorze.
+karty lub parowania przez minutę. Pusty katalog jest pełnym wynikiem. Web i Desktop sprawdzają katalog
+po otwarciu listy lub zmianie zakresu. Wpisywanie kolejnych liter filtruje wyświetlaną listę.
+Po błędzie kompozytor zachowuje ostatni wynik dla tego zakresu, jeśli jest dostępny,
+i pokazuje komunikat do zamknięcia listy. Ponowne otwarcie ponawia nieudany odczyt.
 Gateway łączy równoczesne zapytania o ten sam niezbuforowany zakres w jedno zapytanie workera.
 Wyszukiwania plików i wątków z tym samym tekstem są ponownie używane przez 8 s. Po ponownym otwarciu listy kompozytor na nowo sprawdza źródła zewnętrzne.
 
@@ -2842,6 +3275,8 @@ Wątek wspomniany przez użytkownika agent może czytać (`get_thread`, `read_th
 
 - Codex: `skills/list` dla folderu wątku: `repo` (`.agents/skills` repozytorium, w UI `project`), `user` (`$CODEX_HOME/skills` oraz `~/.agents/skills` właściciela urządzenia: Codex czyta je mimo izolowanego `CODEX_HOME`), `system` (wbudowane, z ikonami i nazwami wyświetlanymi); `plugin/list` (zainstalowane i włączone; w izolowanym domu brak), `app/list` (konektory konta, tylko gdy worker je włączył, `NativeToolsConfig.connectors`). Komend brak.
 - Claude: `Query.supportedCommands()` procesu uruchomionego jak tura (folder wątku, faktyczny izolowany `CLAUDE_CONFIG_DIR`, `settingSources` project + local), bez promptu. Skillem jest wiersz odpowiadający folderowi `.claude/skills/<nazwa>/SKILL.md` projektu lub `skills/` katalogu konfiguracji, a także `canopy-environment:<nazwa>` z jawnie ładowanego lokalnego pluginu Canopy; reszta to komendy (wbudowane, `.claude/commands` projektu, MCP). Wbudowane komendy terminala, sesji i ustawień, które trzyma platforma (`model`, `effort`, `clear`, `config`, …), subagentów i harmonogramu (gdy wyłączone) oraz natywny `/goal` (zastępuje go `/goal` platformy) są pominięte. Pluginy urządzenia i prywatne `~/.claude/skills` pozostają poza izolowanym domem; skille projektu i zarządzane przez Canopy są widoczne.
+  Osobisty skill z dołączonej kopii ustawień Claude ma w pickerze etykietę bez prefiksu `canopy-user:`. Pełna nazwa nadal identyfikuje skill przy wywołaniu.
+- Antigravity: zarządzane skille z prywatnego katalogu instancji oraz skille bieżącego projektu. W wiadomości nazwa wybranego skilla wskazuje agentowi, którą definicję odczytać z dostępnych w sesji. [Katalog Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
 
 ### Cytaty
 
@@ -3010,6 +3445,15 @@ połączeniu desktopu ze zdalnym gatewayem. Wyszukiwanie filtruje listę po nazw
 wersji i oznaczeniu licencji. Nazwy plików i pełna treść licencji oraz plików notice
 są renderowane jako zwykły tekst dopiero po rozwinięciu danego pakietu.
 
+### Anulowanie aktualizacji Canopy
+
+Status na gałęzi rozwojowej (2026-12-01). `GET /api/updates` przekazuje
+`can_cancel_update_run` z `GetUpdates`. Web i Electron używają tego pola, by
+pokazać **Cancel updates** podczas oczekiwania binarnego gatewaya.
+`POST /api/updates` przekazuje akcję `canopy_cancel_update_run` i id bieżącego
+przebiegu w `desktop_request_id` do `ManageUpdates`.
+[Anulowanie aktualizacji](updates.md#anulowanie-aktualizacji)
+
 ### Notatki aplikacji
 
 `GET /api/updates/whats-new` podaje publiczny, zwalidowany indeks
@@ -3046,11 +3490,20 @@ protobuf JSON odpowiedzi; frontend stosuje je bez kolejnego HTTP ani cyklicznego
 odpytywania panelu i list PR. Pełna projekcja zastępuje starszą odpowiedź w toku
 bez końcowego odczytu. Zmiana celu gatewaya zamyka strumienie i czyści prywatny
 stan przed zmianą tożsamości; wyniki poprzedniej sesji nie mogą go odtworzyć.
-Zmiana udostępnienia usuwa odpowiednie prywatne projekcje przed ponownym odczytem.
-Cache BFF obejmuje do 64 modeli / 8 MiB zakodowanego JSON; po przekroczeniu limitu
-wpis jest usuwany z cache i frontend otrzymuje reset. Zbyt duże lub wyparte modele
-są odczytywane na żądanie; ograniczony rejestr invalidacji i reset całego prefiksu
-po jego przepełnieniu zapobiega zachowaniu starej prywatnej projekcji w rendererze.
+Wersja listy PR jest częścią odpowiedzi. Klucz strony pozostaje ten sam dla danego
+wątku i offsetu, więc panel zachowuje ostatnią stronę do czasu nadejścia nowej odpowiedzi.
+Sesja przechowuje uchwyty anulowania tylko dla odczytów w toku. Po zakończeniu
+odczytu jego uchwyt znika, zarówno przy użyciu cache, jak i przy odczycie na żądanie.
+Snapshot partnera usuwa prywatne projekcje wątków z tego domu i wątków o nieznanym domu
+przed ponownym odczytem. Renderer stosuje reset z BFF raz, a projekcje wątków o potwierdzonym
+innym domu pozostają w cache. Odłączenie komputera i rzeczywista przerwa strumienia gatewaya
+czyszczą prywatne projekcje w BFF.
+Cache BFF obejmuje do 64 modeli / 8 MiB zakodowanego JSON. Renderer zachowuje ostatnią
+odpowiedź dla zbyt dużego lub wypartego wpisu. Przy zmianie danych BFF wysyła `read-model`
+z `refresh: true`. Obserwowany wpis jest wtedy odczytywany raz na serię zmian, a pozostałe
+odświeżają się przy kolejnym użyciu. Starszy renderer dostaje reset przy tej samej zmianie.
+Po przepełnieniu rejestru wyparć BFF odświeża odpowiedni prefiks. Przy cofnięciu dostępu
+reset usuwa zawartość, także dla wpisów wypartych lub objętych takim prefiksem.
 SSE `overview-snapshot` zawiera snapshot i rewizję przerw upstream. Zmiana zestawu
 headów nie zwiększa tej rewizji, więc nie unieważnia wszystkich pozostałych odczytów.
 Po zwolnieniu subskrypcji SSE BFF przez 500 ms nadal odbiera dotychczasowy zestaw
@@ -3092,8 +3545,9 @@ pełny zestaw projektów, łącznie z dostępnymi katalogami scratch.
 `linked_read_completed` → jego RPC. `worker` unieważnia bibliotekę środowiska tylko, gdy zmienia się
 obecność, wersja lub stosowana konfiguracja; broadcast powtarzający niezmienione workery nic nie czyta.
 Web trzyma jeden `QueryCache` na kartę (`lib/shared/queries.svelte.ts`): rekordy workerów
-i środowisko agentów są współdzielone przez strony i pickery, a load trasy korzysta z bieżącej
-wartości (`loadShared`). `OverviewState.resyncs` rośnie przy pierwszym snapshotcie
+i środowisko agentów są współdzielone przez strony i pickery. **Skills** subskrybuje
+`GetAgentEnvironment` przy renderowaniu, więc odczyt nie blokuje nawigacji do zakładek.
+`OverviewState.resyncs` rośnie przy pierwszym snapshotcie
 i rzeczywistej przerwie połączenia renderera lub BFF; zmiana zestawu headów tego
 nie zwiększa. Zakończony odczyt partnera odświeża overview, ale nie ustawienia ani modele.
 
@@ -3203,17 +3657,17 @@ Kod wg funkcji (`#lib/features/*`), kod tylko serwerowy w katalogach `server/` (
 | `lib/shared/wire.ts`, `http.ts` | JSON protobuf (`toJson` / `fromJson`) między serwerem a przeglądarką: te same schematy po obu stronach; `requestJson` (wywołania BFF z przeglądarki, `HttpError` ze statusem, np. 409) |
 | `lib/shared/ui` | prymitywy UI: `Button`, `ButtonLink`, `IconButton`, `Field` + `Input` / `Select` / `Textarea` / `Checkbox` (opcjonalny `aside` obok etykiety, np. znaczniki) / `Radio`, `Fieldset` (grupa kontrolek pod jedną etykietą, z opisem i błędem), `FieldError`, `SearchField` (pole wyszukiwania z lupą), `Badge`, `StatusBadge`, `StatusDot`, `ProjectAvatar`, `Alert`, `EmptyState`, `Dialog` (`size="lg"`: szerszy od `sm`), `Drawer`, `Disclosure` (`remember`: stan w pamięci UI wiersza), `CodeBlock`, `Skeleton`, `SettingsGroup` + `SettingsRow`; wygląd przełącznika segmentowego (`segmented.ts`); `virtual/VirtualFeed` (przewijany czat, opis niżej; `reveal(key)` przewija do wiersza i daje mu fokus) z `SizeIndex` (wysokości wierszy: zmierzone po kluczu, reszta ze średniej grupy, sumy prefiksowe) i `memory.ts` (stan UI wierszy, które lista odmontowała, np. rozwinięte szczegóły); ikony Tabler outline (`@canopy/ui/icons`, wspólna mapa nazw i geometria 24×24 dla web i mobile; stroke 2.25 daje 1.5 px przy rozmiarze 16 px; nazwy `IconName` pozostają stabilne, logotypy dostawców i konektorów są osobne; licencja i źródło: `packages/ui/THIRD_PARTY_NOTICES.md`); warstwa pływająca bez zależności (Popover API, `popover="manual"`, pozycjonowanie z flip/shift w `floating.ts`): `Popover` (zakotwiczony, Escape / klik poza / wyjście fokusu zamyka, fokus wraca do wyzwalacza, na telefonie opcjonalnie arkusz), `DropdownMenu` + `MenuItem` / `MenuCheckItem` / `MenuGroup` / `MenuSeparator` / `MenuSub` (wzorzec menu button: strzałki, Home/End, typeahead, submenu), `Combobox` (WAI-ARIA combobox: autouzupełnianie albo lista inline w pickerach, gotowy na wyszukiwanie po stronie serwera), `SearchPicker` (pigułka otwierająca listę z wyszukiwarką: `Popover` z `Combobox` inline, na telefonie arkusz, opcjonalny link w stopce) + `PickerRow` (opcja listy: znak, nazwa, linia pod nią, status, ptaszek), `TextLink` (link w tekście), `DialogActions` (przyciski dialogu), `ActionForm` (formularz akcji strony z `enhance`: `busy`, `submitted` — błąd strony należy do formularza, który wysłał — i `onsuccess`), `tooltip` (attachment: opóźnienie, od razu przy fokusie z klawiatury, długie przytrzymanie na ekranach dotykowych), `HoverCard` (hover / fokus, stuknięcie na dotyku), `Slider` (dyskretne, podpisane stopnie), `Kbd` + `hotkeys.ts` (`Mod` = ⌘ albo Ctrl), `PillButton` / `PillText` (pigułki kompozytora), `Toaster` + `toast()` (krótkie potwierdzenia, np. „Copied”, z rysowanym ptaszkiem), `GrowIn` (treść, która wrasta i znika wysokością), `ResizeSlot` (miejsce w rzędzie kontrolek płynnie zmieniające szerokość), `ResizeHandle` (uchwyt zmiany szerokości panelu, WAI-ARIA window splitter: przeciąganie myszą / piórem / palcem z pointer capture, jedna aktualizacja na klatkę; strzałki co 16 px, z Shift co 64 px, Home / End, Enter i dwuklik = szerokość domyślna, Escape anuluje; opcjonalnie zwinięcie przy przeciągnięciu poniżej połowy minimum; logika w `resize-handle.ts`), `SheetHandle` (uchwyt arkusza na telefonie: przeciągnięcie w dół zamyka), `Rule` (linia wypełniająca resztę rzędu za etykietą granicy); ruch: tokeny w `routes/layout.css` (wspólna skala: `--duration-*`, `--ease-*`, `--distance-*`, `--scale-*`, `--blur-*`; przy `prefers-reduced-motion` odległości, skale i rozmycie są zerowane, zostaje przezroczystość), przepisy w `motion.css` (klasy `t-*`: menu i popovery rosną od wyzwalacza, dialogi skalują się, arkusze i szuflada wjeżdżają, podpowiedzi, przesuwana pigułka przełącznika segmentowego, akordeon, toast, potrząśnięcie błędu, wejścia `t-swap` / `t-rise` / `t-reveal` / `t-stream`, puls szkieletów; wejście i wyjście warstwy górnej czystym CSS przez `@starting-style`), ich odpowiedniki dla Svelte w `motion.ts` (`expand`, `rise`, `swap`, `iconSwap`, `reorder`, `stagger`, `shake`, `resizeToContent`); otwieranie wolniejsze niż zamykanie, zawartość zamykanego `Popover` / `Dialog` zostaje (inert) do końca wyjścia; `markdown/` renderuje markdown agentów z tokenów `marked` komponentami Svelte (bez `{@html}`, linki tylko http(s)/mailto, obrazy jako linki); `CopyButton` (kopiuje tekst, ikona na chwilę zmienia się w ptaszek); `code/`: podświetlanie składni (`CodeFence` — blok kodu markdown z językiem i kopiowaniem, `CodeFrame` — wspólna rama bloku kodu z nagłówkiem, `LanguagePicker` — pigułka wyboru języka, `CodeLines`, `DiffLines`, `CodeTokens`; opis niżej) |
 | `lib/shared/format.ts`, `clock.svelte.ts` | liczby, czasy, JSON; zegar etykiet względnych (tyka co 30 s) |
-| `features/navigation` | powłoka aplikacji: sekcje „Threads” i „Bots” (`SectionSwitch` z liczbą pracujących drzew wątków i botów, `workingTreeCount` z `@canopy/domain/thread-activity`, oraz oznaczeniami nieprzeczytanych i oczekujących; `sections.svelte.ts`: aktywna sekcja z trasy, Settings zachowuje ostatnią, powrót do ostatniej strony sekcji w pamięci karty); skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka, stopka ze stanem połączenia, `TopBar`, menu mobilne. Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
+| `features/navigation` | powłoka aplikacji: szyna nawigacji `NavRail` (48 px) z widokami z `views.ts` (Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills; Mod+1…7) i skrótami narzędzi `NavRailTools`; kropki stanu widoków z `view-status.ts` (oczekujące, nieprzeczytane, praca; `workingTreeCount` z `@canopy/domain/thread-activity`); wyłączony moduł zostaje w szynie przygaszony i prowadzi do Settings → General; `view-memory.svelte.ts`: aktywny widok z trasy, Settings zachowuje ostatni, powrót do ostatniej strony widoku w pamięci karty; `ShellView`: geometria (`--rail-width`, sidebar dla Threads, Bots, Projects, Issues i Pull requests, bez niego `SidebarToggle` znika, a Mod+B nic nie robi); `ViewSidebar` z `ThreadsSidebar` / `BotsSidebar` / `ProjectsSidebar` / `IssuesSidebar` / `PullRequestsSidebar`; skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka w sidebarze widoku, `TopBar`, szuflada poniżej `lg` z szyną i sidebarem widoku albo, dla widoku bez sidebara, z samą listą widoków z nazwami, bez rozszerzeń `navigation.sidebar`; wybór widoku z sidebarem zostawia ją otwartą na tę jedną nawigację i najwyżej jedno przywrócenie strony widoku zaraz po niej (`restoreViewPage`: `/bots` → ostatni bot); każda inna nawigacja, anulowanie, akcja w sidebarze lub zamknięcie szuflady kończą to zachowanie, a kliknięcie z modyfikatorem go nie zaczyna; zapytania wyszukiwarek Threads, Bots i Projects (`sidebar-search.svelte.ts`) przetrwają przełączanie widoków; `ModulePage`: strona widoku z treścią ustawień (pasek z breadcrumbem, opcjonalny rząd stron, przewijana treść w szerokości i gęstości Settings), `module-route.svelte.ts` (w `features/settings`) daje jej stronom `SettingsRoute` poza nakładką; Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna bez szyny, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
 | `features/commands` | paleta poleceń (Mod+K): `registry.ts` (`Command`, `CommandRegistry`: źródła poleceń dodawane przez funkcje i strony, warunki `when`, podmenu `children`), `contributeCommands` (`commands.svelte.ts`: polecenia strony na czas jej życia), `app-commands.ts` (polecenia całej aplikacji), `palette.ts` (co lista pokazuje dla zapytania, podmenu, ruch klawiszami), `fuzzy.ts` (dopasowanie rozmyte z podświetleniem), `CommandPalette` / `CommandRow`; wspólny wygląd dialogów w stylu palety: `palette-style.ts`, `PaletteOption` (opcja, która nie jest poleceniem), `PaletteFooter` (legenda klawiszy) |
 | `features/overview` | stan workerów, projektów i wszystkich wątków (kontekst, SSE `api/overview/events`; start i każde ponowne połączenie: `GetOverview` + jedno `ListThreads` z pustym projektem, bo strumień niesie tylko zmiany; `subscribe` przekazuje pozostałe zmiany strumienia — ustawienia, harmonogramy — a `resyncs` mówi, że po przerwie trzeba je pobrać od nowa), karta workera w ustawieniach |
-| `features/projects` | Add project (`add/`: dialog w stylu palety otwierany poleceniem „Add project” i przyciskiem w Settings → Projects; kroki worker → źródło → URL → przeglądarka katalogów; `browse-path.ts`: wpisana ścieżka `~/GIT/pin` = katalog i filtr, `..` zwija się od razu; `directory-listing.svelte.ts`: katalogi workera przez trasowane `ListDirectory`, ostatnie żądanie wygrywa); gdzie biegnie nowy wątek: `placement.ts` (`defaultProject`: `?project=`, projekt twojego domyślnego workspace'u, projekt, w którym ostatnio zacząłeś wątek, pierwszy projekt na jakimś workerze, pierwszy projekt; `defaultWorkspace`: domyślny workspace — projektu nad twoim — jeśli należy do projektu, ostatnio użyty w projekcie, pierwszy na workerze online, pierwszy; „ostatnio użyty” wynika z twoich wątków głównych, nic nie jest zapisywane w przeglądarce), `ProjectPicker` (jeden wybór na wspólny origin między komputerami, jedno No project, alternatywne nazwy w szczegółach i wyszukiwaniu, link „Manage projects”), `WorkerPicker` (workery projektu ze wszystkich komputerów, dla No project wszystkie workery; grupy komputerów i rzeczywisty stan obecności; brak scratch workspace'u wyłącza wybór z wyjaśnieniem; link „Manage workers”). Workspace zachowuje oryginalny projekt domu; reguły tożsamości: [linked-computers.md](linked-computers.md#tożsamość-projektu-według-git-origin). |
+| `features/projects` | Add project (`add/`: dialog w stylu palety otwierany poleceniem „Add project” (z jego skrótem) i przyciskiem w widoku Projects, także przy wyłączonym Threads; wtedy Git URL, GitHub repository i Copy from… są wyłączone z wyjaśnieniem, bo gateway odrzuca klonowanie i kopiowanie plików bez Threads; kroki worker → źródło → URL → przeglądarka katalogów; `browse-path.ts`: wpisana ścieżka `~/GIT/pin` = katalog i filtr, `..` zwija się od razu; `directory-listing.svelte.ts`: katalogi workera przez trasowane `ListDirectory`, ostatnie żądanie wygrywa); gdzie biegnie nowy wątek: `placement.ts` (`defaultProject`: `?project=`, projekt twojego domyślnego workspace'u, projekt, w którym ostatnio zacząłeś wątek, pierwszy projekt na jakimś workerze, pierwszy projekt; `defaultWorkspace`: domyślny workspace — projektu nad twoim — jeśli należy do projektu, ostatnio użyty w projekcie, pierwszy na workerze online, pierwszy; „ostatnio użyty” wynika z twoich wątków głównych, nic nie jest zapisywane w przeglądarce), `ProjectPicker` (jeden wybór na wspólny origin między komputerami, jedno No project, alternatywne nazwy w szczegółach i wyszukiwaniu, link „Manage projects”), `WorkerPicker` (workery projektu ze wszystkich komputerów, dla No project wszystkie workery; grupy komputerów i rzeczywisty stan obecności; brak scratch workspace'u wyłącza wybór z wyjaśnieniem; link „Manage workers”). Widok Projects: `ProjectsSidebar`, `ProjectList` (wiersze sidebara albo strony, punkt `projects.listRow`), `ProjectDetail`, `project-list.ts` (`projectHref`, filtr wyszukiwania), akcje workspace'ów `server/workspace-actions.ts`. Workspace zachowuje oryginalny projekt domu; reguły tożsamości: [linked-computers.md](linked-computers.md#tożsamość-projektu-według-git-origin). |
 | `features/threads` | `ThreadState` (snapshot + zdarzenia, `reduceItem`; komunikaty ze snapshotu, zużycie i czas tur z `ui.Turn`, odziedziczona historia forka osobno od własnych tur, tury startowane przez workera, aktywne i wstrzymane harmonogramy wątku), `timeline.ts` (granice tur, zagnieżdżenie po `parent_item_id`; niezmienione itemy zachowują swoje węzły), `feed.ts` (wiersze strony wątku: nagłówek zwiniętej historii forka, jej części i wiersze, linia „Forked from ‹źródło› · Turn N”, własna oś czasu, fold pracy na żywo, steery w drodze — tury w kolejce nie są wierszami osi czasu, pokazuje je panel kolejki; niezmienione wiersze zachowują tożsamość, więc delta przerysowuje jeden wiersz), `work-groups.ts` (domyślnie rozwinięte „Working for …” od startu, „Worked for …” po końcu; preferencje urządzenia w Settings → Threads → Turn activity; grupy narzędzi przeplatane postępem; wiadomości commentary w pracy, final_answer poza foldem; bez fazy wiadomość tymczasowo w slocie odpowiedzi, automatyczne zwinięcie dopiero na końcu), `WorkFold`, `WorkGroup`, `AnswerSlot` (stały wiersz odpowiedzi z przejściem wysokości), `WorkFolds` (preferencje i ręczny stan tury oraz grup w pamięci strony; ręczny wybór jest związany ze stanem segmentu i sekwencją odpowiedzi; rozwinięcie podczas pracy wygasa przy odpowiedzi lub końcu, a wybór po końcu przetrwa późne itemy; czytelnik kotwiczy nagłówek zamiast blokować zwinięcie; stan przetrwa wirtualizację; szczegóły: [timeline-folding.md](timeline-folding.md)), `@canopy/domain/turn-origin` (wspólne z mobile; skąd przyszło wejście tury: użytkownik, zadanie albo wiadomość od agenta, raport, pytanie wątku bocznego, harmonogram twój albo agenta; z `source_kind`, `source_thread_id`, `schedule_id`, `interaction_request_id`, nie z treści; notatka platformy `[canopy] …` do pierwszej pustej linii jest oddzielona od dostarczonej wiadomości, pełny tekst pod „Full text the agent received”), `TurnInput` (wejście tury z pochodzeniem i `hops`), `FeedRowView` (wiersz osi czasu; odziedziczona historia jako zwinięta „History from …” nad turami forka; przy łańcuchu forków części podpisane wątkiem z `from_thread_id`), widoki itemów (`components/items`), karty interakcji (zgoda, pytania, formularz MCP; przy `routed_to = parent` kto odpowiada), `ComposerBox` (pole wiadomości: okrągły przycisk wysyłania / zatrzymania, „pigułki” ustawień; `canSend = false` zostawia pole edytowalne, a wstrzymuje wysłanie — powód podaje `ComposerNotice` pod polem), kompozytor wątku z wyborem modelu i wysiłku na dostawcy i profilu wątku (wybór modelu, wysiłku i uprawnień na następną turę rozstrzyga według reguł opisanych w sekcji „Wybory następnej tury”), steer i kolejka: w trakcie tury Enter (przycisk „Steer”) wysyła wiadomość do tury w toku (`delivery = steer`), Mod+Enter albo menu przycisku (`SteerSendButton`) dodaje ją do kolejki — z włączonym queueing (`UserSettings.composer.running_delivery = QUEUE`) odwrotnie; steer w drodze (`pending`, `accepted`) jest wierszem na końcu osi czasu, dostarczony to item `user_message` z `client_id` = id steera w turze („Steered into this turn”, `isSteerMessage`), a ten, który nie wszedł, to tura w kolejce z powodem (znacznik w panelu kolejki); gdy tura skończyła się przed wysłaniem, kompozytor mówi, że wiadomość pójdzie jako następna tura. Zadania w tle: `BackgroundTaskView` (koniec wyjścia na żywo z rozwinięciem, Stop ze stanem oczekiwania), `BackgroundTasksChip` („N running in background” nad kompozytorem, podgląd wyjścia zadania), `ThreadWorkBadges` (cel i zadania w tle w pasku bocznym); zdarzenia zadania po turze (bez `turn_id`) zostawiają item w turze, w której powstał. Tury celu mają znacznik „Goal” (`Turn.goal_id`). `TurnEnd` (stopka tury: status, czas, model i wysiłek tury z `ui.Turn.model` / `effort` nazwami z katalogu, pełne id w podpowiedzi, tryb uprawnień tury z `ui.Turn.permission_mode` — „Full auto” bursztynowo z tarczą ostrzegawczą, tury sprzed zapisu trybu bez niego — zużycie), `PermissionPicker` (pigułka trybu uprawnień pod polem, po prawej: w nowym wątku i wątku bocznym wybór szkicu — `features/drafts`, w trwałym magazynie urządzenia, przetrwa nawigację i restart, znika po utworzeniu wątku; bez wyboru domyślne z Settings → Threads albo tryb wątku głównego; w istniejącym wątku Codexa picker odczytuje i zmienia domyślne uprawnienia wątku przez `UpdateThread`; dla pozostałych dostawców wybór kompozytora idzie w `SendMessage.permission_mode`; dla bieżącej tury Claude na workerze z `claude_live_permissions_v1` pokazuje zastosowany tryb i zmienia go przez `UpdateTurnPermissions`; etykietę „Next turn” dla działającej tury opisuje sekcja „Wybory następnej tury”; „Full auto” bursztynowo z odznaką „No prompts”), `ThreadPermissionsDialog` („Permissions…” w menu akcji wątku: domyślny tryb wątku przez `UpdateThread`, od następnej tury; ostrzeżenie przy wyborze „Full auto”), `PermissionModeTitle`, `permissionLook` w `labels.ts` (ikona i kolory trybu, wspólne dla pigułki, panelu i stopki), worker pod polem z podglądem (`WorkerHoverCard`), menu akcji wątku (wątek boczny, harmonogram, „Model and effort…” — domyślne wątku przez `UpdateThread`, wysyłane tylko zmienione pola, w `ThreadModelDialog` — kopiowanie linku / katalogu / ID), `providers.ts` (dostawcy i profile dostępne na workerze), fork od tury (`fork.svelte.ts`, `fork-point.ts`, `ForkButton`: „Fork from here” w stopce zakończonej tury obok „Copy answer” — te same zasady pokazywania co Copy, na dotyku zawsze widoczny; spinner w przycisku do otwarcia nowego wątku, błąd jako toast; „Fork thread” w menu akcji i palecie od ostatniej zakończonej tury; BFF `POST /api/threads/[id]/fork { turnId }`), panel kontekstu wątku (komputer, pełna ścieżka, picker bieżącej gałęzi, kto odpowiada na zgody, harmonogramy wątku z wstrzymaniem, wznowieniem, anulowaniem i „Schedule a task”, źródło forka z numerem tury („Forked from … Turn N”), linia wątków; otwarty albo zwinięty według ustawień użytkownika), tworzenie wątków (`server/create-thread.ts`, wspólna akcja; dostawcę i profil sprawdza gateway; wątek boczny bierze projekt, workspace i dostawcę z rodzica przez `GetThread`) |
 | `features/models` | `model-catalog.svelte.ts` (`ModelCatalogState`: katalog `ListModels` per worker; ziarno z loadu layoutu — brak katalogu nie psuje strony — potem `OverviewUpdate.models` ze strumienia, po przerwie `GET api/models`; `refresh(workerId)` = `POST api/models`, czeka do 100 s, błąd, np. worker offline, w stopce pickera). `catalog.ts`: `ModelOption` (dostawca, profil, id modelu, nazwa i opis z katalogu, `resolved_model`, `is_default`, obsługiwane wysiłki, domyślny wysiłek, `detail` niepełnej listy) — interfejs, którym karmione są pickery; modele profilu z katalogu workera bez `hidden`; puste `efforts` = model bez wyboru wysiłku (pigułka wysiłku znika, nic nie jest zgadywane); pusty `default_effort` = „Default” (decyduje dostawca). Tylko profil bez zgłoszonego katalogu (worker, który go nigdy nie wysłał, np. offline albo starszy) dostaje listę zastępczą: domyślny profilu, model z domyślnych, aliasy CLI, modele z wątków i zastępcze wysiłki per dostawca. `findOption` (id albo `resolved_model`, pusty = `is_default`), `threadModelOptions` (modele dostawcy i profilu wątku + jego bieżący model, także spoza listy), `modelOption` (model spoza listy: co katalog o nim wie, także ukryty, inaczej własny bez wysiłków), `turnOverride` (co wiadomość wysyła dla swojej tury); `useThreadModels` w `model-catalog.svelte.ts` (opcje wątku na żywo, dla kompozytora i dialogu). `ModelPicker` + `ModelRow` (na telefonie arkusz: szyna Ulubione, potem jedna karta na instancję dostawcy (`ModelPickerRail`; karta ma znak dostawcy albo agenta ACP, kropkę koloru instancji i nazwę instancji w podpowiedzi, szyna przewija się przy wielu instancjach, Góra/Dół i Home/End przełączają karty); karta instancji pokazuje tylko jej modele i jej grupę „Legacy models”; w nowym wątku przy otwarciu aktywne są Ulubione, jeśli worker oferuje ulubione modele, inaczej karta instancji wybranego modelu; w istniejącym wątku aktywna jest karta instancji wybranego modelu; wyszukiwarka po nazwie, id, opisie i profilu grupuje wyniki według instancji; w Ulubionych wiersz pokazuje kropkę i nazwę instancji (`InstanceTag`), dla ACP i dla dostawcy z kilkoma instancjami; pigułka dopisuje wtedy nazwę instancji, np. `Claude Opus 5.5 · Proxy`; gwiazdka, ⌘1…⌘9 dla pierwszych ulubionych, Alt+Góra/Dół w polu wyszukiwania przełączają karty, Mod+Shift+F gwiazdkuje podświetlony, własny id modelu (instancji z bieżącej karty); stopka: niepełna lista z powodem, odświeżenie listy workera), `EffortPicker` (nazwa wysiłku, model otwierający picker, reset do domyślnego, suwak; bez wyboru pigułka pokazuje domyślny — wątku, jeśli model go przyjmuje, inaczej modelu, albo „Default”, a suwak pusty kciuk), `ModelControls` (obie pigułki razem, odświeżanie katalogu workera; także w nowym wątku bocznym), `ModelIdField` (id modelu z podpowiedziami z katalogów workerów, aliasów i wątków w ustawieniach), `favorites.ts` (ulubione w `UserSettings.model_favorites` przez `SettingsState`: od razu widoczne, błąd zapisu przywraca stan gateway; natywny profil zapisany jako `native`, bo pusty profil znaczy „dowolny”) |
 | `features/goals` | cel harnessu w wątku: `goals.ts` (wygląd statusów, dozwolone akcje jak w gateway: pauza tylko aktywnego, wznowienie innego otwartego, budżet tokenów tylko Codex, iteracje jako tury Codexa albo oceny Claude, `goalPending`: „Starting… / Pausing… / Resuming…”, dopóki harness nie potwierdzi decyzji w `native_status`, `showsGoal`: pasek dla otwartego celu i dla osiągniętego po wczytaniu lokalnej listy ukrytych celów, jeśli nie ma go na liście), `GoalBar` (nad kompozytorem: treść, status, zużycie; rozwija się w pełną treść, ostatni werdykt i `GoalStats`; pauza, wznowienie, usunięcie z potwierdzeniem), `GoalPopover` (ustawienie albo zastąpienie celu w popoverze na górnej krawędzi kompozytora, tej samej szerokości, na telefonie arkusz od dołu; cel jako dokończenie zdania „Done when…” z warunkami dodawanymi jednym kliknięciem, budżet tokenów tylko dla Codexa jako presety albo własna liczba, zdanie o tym, kiedy harness przestanie pracować; Escape i kliknięcie obok zamykają popover i zostawiają szkic do następnego otwarcia), `SetGoalPill` (pigułka „Goal” w kompozytorze, gdy nie ma otwartego celu; także „Set a goal…” w menu wątku) |
 | `features/schedules` | harmonogramy: `ScheduleRow` pokazuje jedną linię wiadomości (odrębna jawna nazwa ma wiadomość poniżej), kompaktowy status i metadane: termin, rozwijany licznik uruchomień, skrócony link do wątku, nazwę komputera i ikonę autora z podpowiedzią. Nazwa będąca początkiem wiadomości nie powtarza jej. Strefa jest widoczna tylko przy różnicy względem urządzenia. Szczegóły zawierają pełną wiadomość, następny termin, ostatnią edycję i pięć ostatnich wystąpień z datami tylko na granicy dni; całe wiersze prowadzą do wątków, a tytuł powtarza się tylko przy innym celu. Web i mobilne Settings stosują tę samą prezentację nazw i terminów. `ScheduleActions`: edytuj, duplikuj (także zakończone i anulowane), wstrzymaj, wznów, anuluj z potwierdzeniem; `ScheduleDialog`: raz albo cyklicznie, strefa czasowa, koniec i zachowanie po przestoju. |
 | `features/bots` | boty (agenci żyjący w gateway, nie na workerach) — na razie bez backendu, tylko komponenty prezentacyjne z lokalnym modelem widoku (`@canopy/domain/bot-chat`, wspólne z mobile: `BotView`, `ParticipantView`, `ConversationView` z `pinned` i `pinOrder`, `ChatMessageView`, `ChatEventView`, `QuestionView`, `LinkView`; bez typów proto, żeby przyszły kontrakt mapował się w jednym miejscu). Awatary-maskotki wyliczane z id bota (`mascot.ts`: kształt, kolor, oczy), `AvatarStack`, przypięte czaty jako duże awatary z gwiazdką na górze sekcji (`PinnedConversations`), wiersze `BotListItem` / `GroupListItem` (przypnij/odepnij, oznacz jako przeczytane: przycisk „…”, prawy klik, Shift+F10, długie przytrzymanie), `ConversationHeader` (bot, grupa, bot ⇄ bot), oś czatu (`layoutChat` z `@canopy/domain/bot-chat`, etykiety dat w `chat-timeline.ts`: linie dat, „New” przed pierwszą nieprzeczytaną, serie wiadomości z awatarem przy ostatniej i nazwą nadawcy w grupach), `ChatBubble` (markdown botów przez bezpieczny renderer), `ChatEventLine` (rutyny, wiadomości przekazane od innych botów), `QuestionCard` (opcje A/B…, wybór klawiszem litery), `LinkChip`, `MessageActions`, `BotComposer` (załączniki i mikrofon jako „coming soon”), `WatchBar` (czytanie rozmowy dwóch botów, „Close chat”). Menu akcji to `DropdownMenu` z zestawu (`ActionItems`: akcje jako dane; menu kontekstowe kotwiczy się przez `anchorOnly` z `Popover`, więc link zachowuje swoje kliknięcie), podpowiedzi to attachment `tooltip`. Przypięcia będą ustawieniem użytkownika w gateway (nie `localStorage`). W produkcji sekcja Bots pokazuje tylko uczciwy pusty stan (`BotsSectionEmpty`) |
 | `features/profiles` | profile dostawców workera (Settings → Workers → worker): `profiles.ts` (stan formularza `ProfileDraft` → `SaveProviderProfileRequest`: sekret bez zmian nie wysyła wartości, klucz „keep / replace / clear”; podpowiedzi przy polach według wspólnych reguł zmiennych z `@canopy/domain`; `withReport`: dostępność na żywo z raportu workera w overview; `initialShown` / `newSince` dla wyboru modeli; wywołania BFF), `ProfileRow` (połączenie, endpoint, zmienne, wątki, status Ready / Pending / Unavailable / Off, menu: edycja, modele per dostawca, wyłącz, usuń), `ProfileDialog` (nazwa, połączenie jako karty `KindChoice`, agenci, endpoint i klucz, `EnvVarEditor` ze zmiennymi i przełącznikiem „Secret”, „Use this profile”; pierwszy błędny element dostaje fokus), `SecretValue` (sekret zapisany: „Set” + Replace / Clear; wpisywanie: pole hasła i „Keep current”), `DeleteProfileDialog` (używany profil: wyjaśnienie i „Turn off”), `ModelSelection` (pełny katalog z wyszukiwarką, All / None dla wyników wyszukiwania, licznik, znaczniki Default / New / Hidden by Codex, „Show new models”, zapis albo „Use the default list”) |
-| `features/attachments` | `draft.svelte.ts` (`AttachmentDraft`: natychmiastowy upload przez XHR, limity, postęp i blokada wysłania), `DraftTray` (miniatury i chipy z postępem, błędami i usuwaniem), `MessageAttachments`, `AttachmentChip`, `FileChip` i `AttachmentChipList` (wspólne podglądy w wiadomościach i kolejce), `AttachmentPreview` (opóźniony popover oraz modal obrazu lub tekstu), `AttachmentContent` (Markdown albo numerowane źródło), `EditorAttachmentPreview` (obsługa chipów kompozytora i edytora kolejki), `AttachmentChipCard` (metadane pozostałych plików i nieudanych uploadów), `ZoomableImage` i `Lightbox` (obraz, powiększanie, podpis, pobieranie), `SeenImage` (obraz widziany przez agenta). `ComposerBox` obsługuje upuszczanie, wklejanie i wybór plików w menu „+”. |
+| `features/attachments` | `draft.svelte.ts` (`AttachmentDraft`: natychmiastowy upload przez XHR, limity, postęp i blokada wysłania), `DraftTray` (miniatury i chipy z postępem, błędami i usuwaniem), `MessageAttachments`, `AttachmentChip`, `FileChip` i `AttachmentChipList` (wspólne podglądy w wiadomościach i kolejce), `AttachmentPreview` (opóźniony popover oraz modal obrazu lub tekstu), `AttachmentContent` (Markdown albo numerowane źródło), `EditorAttachmentPreview` (obsługa chipów kompozytora), `AttachmentChipCard` (metadane pozostałych plików i nieudanych uploadów), `ZoomableImage` i `Lightbox` (obraz, powiększanie, podpis, pobieranie), `SeenImage` (obraz widziany przez agenta). `ComposerBox` obsługuje upuszczanie, wklejanie i wybór plików w menu „+”. |
 | `features/mentions` | wzmianki w kompozytorze: `MentionEditor` (pole tekstowe na `contenteditable`: model = tekst + zakresy wzmianek, każda zmiana przez przeglądarkę — `insertText`, `insertHTML`, `insertLineBreak` — więc cofanie, IME, sprawdzanie pisowni i klawiatury telefonów działają natywnie; wklejanie zawsze jako czysty tekst, pliki do załączników; Backspace usuwa chip w całości; wyzwalacz na początku linii albo po spacji), `editor.ts` (DOM ↔ model, wykrywanie wyzwalacza, przycinanie z przesunięciem zakresów), `caret.ts` (zaznaczenie i kursor), `kinds.ts` (wygląd chipów: ikona rodzaju albo pluginu, kolor akcentu; rejestr elementów w linii `INLINE_RENDERERS`), `MentionList` (lista popupu: grupy, ikony, opisy, dopasowane litery), `sources.svelte.ts` (`MentionSources`: katalog raz na zakres i filtr fuzzy lokalnie, pliki i wątki szukane z opóźnieniem 120 ms, spóźnione odpowiedzi odrzucane), `ComposerPlusMenu` („+”: Attach files i wyzwalacze), `MentionChip` (chip w wysłanej wiadomości). Popup to `Popover` zakotwiczony na całym polu (nad nim, jego szerokość, `t-dropdown`), fokus zostaje w tekście (`aria-activedescendant`). Dlaczego nie biblioteka edytora: jedyną bogatą treścią są chipy, a ProseMirror/Lexical to 60–150 kB. Elementy blokowe szkicu (załączniki, później cytaty) są nad tekstem w `ComposerBox` (`elements`), a nowy rodzaj w linii to nowy element unii `InlineElement` z rendererem w `INLINE_RENDERERS`. Markdown na żywo (opis niżej): `markdown.ts` (reguły: kod inline, płoty), `inline-code.ts` (DOM kodu inline, wyciszone backticki), `code-blocks.ts` + `CodeBlockField` (blok kodu w polu) |
 | `features/settings`, `features/workspaces` | ustawienia jako panel modalny nad aplikacją (wyszukiwarka w bocznej nawigacji filtruje sekcje po nazwach i słowach kluczowych oraz podświetla wpisane fragmenty słów w treści otwartej sekcji, również po przejściu do innej sekcji, z pominięciem osobnych dialogów; breadcrumb strony pod sekcją: projekt albo worker; `SettingsHeading`: tytuł strony pod sekcją z opisem i akcjami), podgląd schematów kolorów; wybór katalogu na workerze (`api/workers/[id]/directory`); `ProjectWorkers` + `ProjectWorkerRow` (sekcja „Workers” ustawień projektu: każdy worker ze statusem i katalogiem projektu albo „Add”; zmiana katalogu i usunięcie z workera), `WorkspaceDirectoryDialog` (dodanie projektu do workera albo zmiana katalogu: `DirectoryPicker`, wymaga workera online), `RemoveWorkspaceDialog` (usunięcie z workera z wyjaśnieniem, że istniejące wątki działają dalej) |
 | `features/settings/SettingsOverlay`, `SettingsDialog`, `SettingsBreadcrumb`, `settings-overlay.svelte.ts`, `settings-route.ts` | ustawienia nad bieżącą stroną przez `beforeNavigate`, `preloadData` (klientowe loady) i `goto(url, { shallow: true, persistState: true })`; własny `+page.svelte` z `import.meta.glob`, URL/parametry/wynik akcji z `useSettingsRoute()`, odświeżenie przez `route.refresh("app:…")`. Strona pod spodem pozostaje zamontowana (szkic, scroll, SSE), jest `inert`; fokus wraca do wyzwalacza. Jedna pozycja historii: Wstecz, Escape, X lub tło zamyka dialog; Dalej go odtwarza. Akcje `enhance` odświeżają też dane nakładki. Przy wejściu wprost SPA pokazuje dialog, po czym odtwarza stronę spod niego (`page.state.settingsOver` albo `/`). Błąd danych 5xx ma ręczne i automatyczne ponawianie co 3 s. Po wykryciu nowej wersji pierwszeństwo ma pełna nawigacja. Zagnieżdżone layouty ustawień nie są obsługiwane w nakładce |
@@ -3230,23 +3684,27 @@ użycia `SwapText` zachowują domyślne wyrównanie do początku wiersza.
 Trasy:
 - `/`: „What should we work on?”; projekt i workspace z `placement.ts`, domyślne projektu nad użytkownikiem, ręczny wybór wygrywa, `?project=` wstępnie wybiera projekt. `ProjectPicker` / `WorkerPicker` pokazują tylko właściwe powiązania. Model, profil dostawcy i wysiłek pochodzą z katalogu wybranego workera (ulubione pierwsze); niewybrany model pozostawia `CreateThread.model` puste. Projekt bez workera, worker offline lub brak agenta blokują wysłanie i wyjaśniają powód; pole pozostaje edytowalne. Bez projektów jest link do ustawień.
 - `/threads/[id]`: klientowy `+page.ts` pobiera `GetThread` przez BFF (404 dla nieznanego); SSE daje snapshot i dalsze zmiany. Panel kontekstu pokazuje drzewo, cele i zadania. „New side thread” prowadzi do `/threads/[id]/new-side-thread`: kompozytor z modelem, wysiłkiem, uprawnieniami i domyślnie włączonym dziedziczeniem historii; kontekst miejsca jest tylko do odczytu. Akcja `?/createSideThread` na tej stronie pobiera rodzica przez `GetThread`, bierze z niego projekt, workspace, dostawcę i instancję oraz wywołuje wspólne `CreateThread`. [Szczegóły przepływu](threads.md#nowy-wątek-boczny-w-webie). `/settings/appearance` i `/settings/threads` edytują wygląd i domyślne nowych wątków; `/settings/schedules` pokazuje wszystkie harmonogramy, także zakończone, i pozwala je tworzyć, wstrzymywać, wznawiać i anulować.
-- `/settings/projects` i `/settings/projects/[id]`: projekty, powiązania z workerami i katalogami (`?/createWorkspace`, `?/updateWorkspace`, `?/removeWorkspace`), domyślne wątków projektu, sekrety projektu (zakładka Secrets) i lista wątków. Stare `/projects/[id]` przekierowuje tutaj. `/settings/workers` i `/settings/workers/[id]` pokazują maszyny i linki do ich dostawców.
+- `/projects` i `/projects/[id]`: widok Projects szyny, dostępny niezależnie od modułu Threads. Od `lg` sidebar widoku (`ProjectsSidebar`) ma wyszukiwarkę, „Add project” i listę projektów wszystkich komputerów, a `/projects` prosi o wybór projektu; poniżej `lg` `/projects` sam pokazuje listę z tą samą wyszukiwarką (`sidebarQueries.projects`). `/projects/[id]` (`ProjectDetail` w `ModulePage`, breadcrumb Projects → projekt) zawiera powiązania z workerami i katalogami (`?/createWorkspace`, `?/updateWorkspace`, `?/removeWorkspace`), domyślne wątków projektu, role agentów, loginy i sekrety projektu (zakładka Logins and secrets) oraz szczegóły z archiwizacją, której potwierdzenie podaje liczbę głównych wątków projektu; „New thread” pojawia się tylko przy włączonym Threads. Kotwice `#workspaces`, `#roles` i `#secrets` ze starszych linków otwierają odpowiednie zakładki. `/settings/workers` i `/settings/workers/[id]` pokazują maszyny i linki do ich dostawców.
+- `/connectors`, `/connectors/github`, `/connectors/mcp-server`: widok Connectors szyny. Wspólny layout (`ModulePage`) ma rząd stron `SegmentedLinks` (Accounts, GitHub, MCP server, ten ostatni tylko gdy gateway obsługuje jego metody) i jedną `SettingsRoute` stron widoku (`provideModuleRoute` z zakresem `/connectors`: `selectTopic` i `consumeQuery` zmieniają adres tylko wtedy, gdy otwarta jest strona tego widoku bez nakładki Settings nad nią). `/connectors` ładuje konta (`depends("app:connectors")`), przyjmuje `?add=github|custom` i `?connection=` (także zmieniony na już otwartej stronie; `slack-bot-authorized` przełącza na Messaging), a powrót OAuth z Desktopu odbiera przy montowaniu i po każdej nawigacji, także na już otwartą stronę.
+- Przeniesione adresy Settings: `movedSettingsHref` (`settings-route.ts`) zamienia `/settings/projects…`, `/settings/connectors`, `/settings/github` i `/settings/mcp-server` na nowe adresy z tą samą podścieżką, zapytaniem i kotwicą, na podstawie `rendererDestinations` z `@canopy/ui/settings`. Korzystają z niego `settingsRedirect`, nakładka Settings (link tego samego originu, `goto` i płytki URL: `settingsOverlay.leave` najpierw zamyka wpis nakładki przez Wstecz, a potem otwiera widok jako nowy wpis, bo płytki wpis dzieli indeks nawigacji ze stroną pod spodem; dawny wpis nakładki z takim adresem, odtworzony przez Wstecz lub Dalej, `settingsOverlay.replaceEntry` zastępuje przez `location.replace` nowym adresem z tym samym zapytaniem i kotwicą: ładuje on aplikację od nowa (z ochroną `beforeunload` niezapisanych plików), zachowuje historię Dalej, a Wstecz ładuje prawdziwą treść poprzedniej strony), `AppShell` (wejście wprost, przed `moduleRedirect`) i zapamiętanie ostatniej strony Settings, które takich adresów nie zapisuje. Stare pliki tras zostają jako puste zaślepki. `GatewayCapabilities.supports` dopasowuje ścieżkę dokładnie albo najdłuższym prefiksem.
+- `/issues`: widok Issues szyny, dostępny niezależnie od modułu Threads; `?home=&issue=` wybiera zgłoszenie. [Widok Issues](#widok-issues)
+- `/pull-requests`: widok Pull requests szyny z listą w sidebarze. [Lista pull requestów projektów](#lista-pull-requestów-projektów). `/pull-requests/[id]` ma własny `TopBar` (przycisk menu poniżej `lg`, pasek tytułu macOS); `?thread=` nadal przekierowuje do panelu w wątku.
 - `/settings/providers`: klientowy `+page.ts` pobiera instancje i pełne katalogi modeli; strona działa też w nakładce. Zakres All workers / worker, status i wersja CLI instancji, definicja (id, kolor, połączenie, runtime i zmienne), nadpisania workera, modele (filtry, ukrywanie, ulubione, własne id i tagi), logowanie, usuwanie. „Add” prowadzi przez Provider → Identity → Config (`pageSlide`). Na telefonie lista i szczegóły są osobnymi panelami.
 
   Claude ma wspólne `UserConfigurationFields` w tworzeniu, definicji i nadpisaniach workera.
-  `Isolated` zachowuje dotychczasową izolację; `Use local configuration` korzysta z lokalnych
-  ustawień i preferencji, zachowując prywatny stan rozmów. `Share a directory` współdzieli
+  **Keep settings separate** zachowuje izolację. **Use local settings** korzysta z lokalnych
+  ustawień i preferencji, zachowując prywatną historię rozmów. **Share settings and history** współdzieli
   pliki sesji z terminalowym Claude Code w katalogu źródłowym. Oba tryby mają osobne przełączniki
   globalnych instrukcji, osobistych skills i hooks; hooks pozostają domyślnie wyłączone.
   Preferencje przechodzą przez kontrolowaną nakładkę: lokalne ustawienia nie zastępują
-  uwierzytelnienia, uprawnień ani narzędzi MCP Canopy. Formularz przypomina o kontroli
-  uprawnień i podłączonych narzędzi. Worker nie przygotowuje ani nie sprząta katalogu
+  uwierzytelnienia, uprawnień ani narzędzi MCP Canopy. Formularz informuje, że hooki mogą
+  zaakceptować wywołanie narzędzia bez pytania. Worker nie przygotowuje ani nie sprząta katalogu
   współdzielonego. Źródło konfiguracji jest niezależne od
-  `Login source` (`home_path`) oraz `Private state directory` (`shadow_home_path`). Puste
+  **Claude login folder** (`home_path`) oraz **Canopy data folder** (`shadow_home_path`). Puste
   `source_path` oznacza wykryty katalog konfiguracji Claude workera; `~/…` rozwija worker
   względem swojego katalogu użytkownika. Wybór lokalnej albo
   współdzielonej konfiguracji rozpoczyna od instrukcji i skills włączonych, hooks wyłączonych;
-  stary brak konfiguracji oznacza `Isolated` i wszystkie trzy opcje wyłączone.
+  stary brak konfiguracji oznacza tryb izolowany i wszystkie trzy opcje wyłączone.
   `InstanceRuntime.user_configuration` ustala definicję; obecne
   `InstanceOverrides[Input].user_configuration` zastępuje cały obiekt, a brak dziedziczy
   definicję (jawna opcja `Inherit definition`). Zapisy i odczyty zachowują tę obecność,
@@ -3265,7 +3723,7 @@ Trasy:
 
 `ModelPicker` pokazuje konkretną nazwę modelu bez opisu i etykiety połączenia; dopisuje nazwę instancji dla ACP i dla dostawcy z kilkoma instancjami (`ModelOption.sharedProvider`). Pole `legacy` katalogu przenosi starsze modele do zwijanej grupy „Legacy models” z licznikiem per instancja; wyszukiwanie i ulubione pokazują je bez zwijania. `Combobox` obsługuje takie grupy przez `groupExpanded` (brak wartości = zwykły nagłówek) i `ontogglegroup`; zwinięte opcje nie uczestniczą w nawigacji strzałkami. `ComboboxGroup` używa wspólnego `expand` i respektuje ograniczenie ruchu. Lista modeli w Settings → Providers pokazuje nazwę i id.
 
-`features/bots/wizard` dostarcza prezentacyjne `CreateBotWizard` i `EditBotAppearance`: współdzielony podgląd maskotki, 14 kształtów, kolory i własny picker HSV/HEX, walidację nazwy oraz istniejące pickery modelu/effortu. Instancje i modele przychodzą przez props, zapis przez asynchroniczny callback. API, adapter i weryfikacja: [bots-wizard.md](bots-wizard.md).
+`features/bots/wizard` dostarcza prezentacyjne `CreateBotWizard` i `EditBotAppearance`: współdzielony podgląd maskotki, 14 gotowych kształtów, generowanie własnego konturu, kolory i własny picker HSV/HEX, walidację nazwy oraz istniejące pickery modelu/effortu. Instancje i modele przychodzą przez props, a zapis i generowanie przez asynchroniczne callbacki. [Kreator](bots-wizard.md)
 - API (JSON): `GET api/overview`, `GET api/threads` (wszystkie wątki użytkownika), `POST api/threads/[id]/messages` (`{text, clientRequestId, model?, effort?, serviceTier?, permissionMode?, delivery?, providerSwitch?}`; `permissionMode` = klucz enuma, tylko ta tura: model i wysiłek tylko tej tury; `delivery` = `queue` (domyślnie) albo `steer`), `POST api/threads/[id]/goal` (`{action: set | pause | resume | clear, objective?, tokenBudget?}` → `SetGoal`), `POST api/threads/[id]/background-tasks/stop` (`{itemId}` → `StopBackgroundTask`), `POST api/threads/[id]/seen` (`{upToSeq}` dziesiętnie → `MarkThreadSeen`), `POST api/threads/[id]/settings` (`{model?, effort?, permissionMode?}` → `UpdateThread`: brak = bez zmian, pusty = domyślny profilu), `GET api/models?workerId=` (ostatnie katalogi), `POST api/models` (`{workerId}`: lista od nowa z workera, 503 gdy offline), `POST .../interrupt`, `POST api/interactions/[id]` (`{allow}` albo odpowiedzi), `GET api/workers/[id]/directory?path=`, `GET api/settings`, `PUT api/settings/user` (`UpdateUserSettingsRequest`), `PUT api/settings/projects/[id]` (`UpdateProjectSettingsRequest`; konflikt wersji → 409), `GET api/projects/[id]/secrets`, `PUT|DELETE api/projects/[id]/secrets/[name]` (sekrety projektu, [opis](#sekrety-projektu)), `GET api/schedules?threadId=&projectId=&includeFinished=true`, `POST api/schedules` (`CreateScheduleRequest`), `POST api/schedules/[id]/status` (`{status: active | paused | cancelled}`), `GET api/providers` (`ListProviderInstances`), `POST api/providers/{save,delete,workers,worker,models,refresh,login}` (odpowiednio `SaveProviderInstanceRequest`, `DeleteProviderInstanceRequest`, `SetInstanceWorkersRequest`, `SetInstanceWorkerRequest`, `SetInstanceModelsRequest`, `RefreshProvidersRequest`, `StartProviderLoginRequest`; nieaktualna wersja albo instancja w użyciu: 409), `GET api/models?unfiltered=1` (katalogi bez wyborów instancji),
 - Wzmianki: `POST api/mentions/catalog`, `api/mentions/files`, `api/mentions/threads` (ciało: `ListMentionCatalogRequest`, `SearchFilesRequest`, `SearchThreadsRequest` w JSON protobuf; odczyty, POST tylko dlatego, że ciałem jest wiadomość kontraktu); `POST api/threads/[id]/messages` przyjmuje `mentions` (JSON protobuf `Mention`, najwyżej 50), formularz nowego wątku ukryte pole `mentions` (to samo jako JSON) obok `message`.
 - Kolejka: `POST api/threads/[id]/queue` (`{turnIds}`, nowa kolejność), `POST api/threads/[id]/queue/[turnId]` (`{action: "edit", text, expectedRevision, mentions?}` | `{action: "delete" | "restore" | "steer"}`); wiadomość, która już ruszyła = 409 z powodem.
@@ -3280,13 +3738,13 @@ Sygnały są pomijane w snapshotach, transkrypcie, journalu, lustrze i replayu.
 Szczegóły autoryzacji podaje
 [protocol.md](protocol.md#lokalne-narzędzia-automatyzacji).
 
-Strumieniowany tekst (wiadomość agenta, rozumowanie, wyjście komendy, narzędzia i zadania w tle) pojawia się linia po linii (`lib/shared/ui/streaming`: `LineReveal`, reguła wspólna z mobile w `@canopy/ui/streaming`): stan trzyma pełny tekst, a widok pokazuje go do ostatniego końca linii; niepełna linia pozostaje buforowana aż do zakończenia itemu albo jego tury (`ThreadDirectory.turnEnded`). Kursor streamingu jest inline przy końcu akapitu, nagłówka, listy lub cytatu; dla kodu, tabel i pozostałych bloków zajmuje róg bloku bez dodawania wiersza. Nagłówek tabeli czeka na wiersz separatora, niepełny płot kodu i wiersz tabeli nie są pokazywane jako surowy markdown, otwarty płot renderuje się jako kod. Markdown jest parsowany tylko przy zmianie widocznego tekstu; `StreamingTokens` zachowuje niezależny prefiks i ponownie parsuje ostatni blok. Edycje, zmiana opcji, normalizacja CR i składnia referencji używają pełnego parsera. Niezmienione tokeny niezależnych bloków, punktów list i wierszy tabel zachowują tożsamość (`shareTokens`); późna definicja referencji wymaga odświeżenia także wcześniejszych bloków. Tekst nowej linii wiadomości agenta pojawia się przez przenikanie z lekkim wyostrzeniem (`t-stream-prose-line`, `--duration-medium`), także w istniejącym akapicie, punkcie listy lub cytacie. Dotyczy to również ostatniej linii odblokowanej przy zakończeniu strumienia. Wiersze tabel i linie kodu (`code/CodeLines`) zachowują wejście przez `t-stream`. Przy ograniczonej lub wyłączonej animacji nowe linie pojawiają się od razu. `CodeBlock` dzieli zwykłe wyjście na niezmienne grupy 32 linii, zachowując pełny tekst, zaznaczenie i przewijanie bez dodatkowego opóźnienia. Zasady i pomiary: [client-performance.md](client-performance.md#strumieniowanie-osi-czasu).
+Strumieniowany tekst (wiadomość agenta, rozumowanie, wyjście komendy, narzędzia i zadania w tle) pojawia się linia po linii (`lib/shared/ui/streaming`: `LineReveal`, reguła wspólna z mobile w `@canopy/ui/streaming`): stan trzyma pełny tekst, a widok pokazuje go do ostatniego końca linii; niepełna linia pozostaje buforowana aż do zakończenia itemu albo jego tury (`ThreadDirectory.turnEnded`). Nagłówek tabeli czeka na wiersz separatora, niepełny płot kodu i wiersz tabeli nie są pokazywane jako surowy markdown, otwarty płot renderuje się jako kod. Markdown jest parsowany tylko przy zmianie widocznego tekstu; `StreamingTokens` zachowuje niezależny prefiks i ponownie parsuje ostatni blok. Edycje, zmiana opcji, normalizacja CR i składnia referencji używają pełnego parsera. Niezmienione tokeny niezależnych bloków, punktów list i wierszy tabel zachowują tożsamość (`shareTokens`); późna definicja referencji wymaga odświeżenia także wcześniejszych bloków. Tekst nowej linii wiadomości agenta pojawia się przez przenikanie z lekkim wyostrzeniem (`t-stream-prose-line`, `--duration-medium`), także w istniejącym akapicie, punkcie listy lub cytacie. Dotyczy to również ostatniej linii odblokowanej przy zakończeniu strumienia. Wiersze tabel i linie kodu (`code/CodeLines`) zachowują wejście przez `t-stream`. Przy ograniczonej lub wyłączonej animacji nowe linie pojawiają się od razu. `CodeBlock` dzieli zwykłe wyjście na niezmienne grupy 32 linii, zachowując pełny tekst, zaznaczenie i przewijanie bez dodatkowego opóźnienia. Zasady i pomiary: [client-performance.md](client-performance.md#strumieniowanie-osi-czasu).
 
 Markdown na żywo w kompozytorze (`features/mentions`): pole formatuje markdown podczas pisania, a tekst zostaje dokładnie ten sam (`value` trzyma backticki i płoty). **Kod inline**: fragment w pojedynczych backtickach w jednej linii (`markdown.ts` `codeSpans`) staje się `<code>` w chwili wpisania zamykającego backticka; backticki zostają tekstem obok, wyciszone przez CSS Custom Highlight API (bez znaczników, więc kursor i pisanie są nietknięte). Po każdej edycji linie, w których DOM nie zgadza się z tekstem (dopisany lub usunięty backtick, `<font>` / `<span style>` zostawione przez przeglądarkę), są pisane od nowa przez `insertHTML` — jeden krok cofania: Ctrl+Z najpierw zdejmuje formatowanie; samo cofanie i ponawianie nie jest formatowane. Chip, `<br>` i blok kończą fragment, więc wzmianki obok kodu działają, a wewnątrz kodu wyzwalacze się nie otwierają. **Blok kodu**: linia samego płotu (`` ``` `` albo `` ```ts ``) i Enter zamienia ją w blok (jedna edycja przeglądarki); wklejony albo przywrócony kompletny płot też jest blokiem. Blok to nieedytowalny element z kodem i językiem w atrybutach `data-*` (z nich czyta serializacja), w który montuje się `CodeBlockField`: pigułka języka (`LanguagePicker`: wyszukiwanie po nazwie i aliasach, wybór zapisuje krótki tag, np. `ts`, „Plain text” — żaden), przycisk usuwania i `<textarea>` z przezroczystym tekstem nad podświetloną kopią (`CodeLines`, leniwie i przyrostowo), więc pisanie, IME, wklejanie (dosłowne), cofanie i klawiatury telefonów są natywne. Klawisze w bloku: Enter / Shift+Enter nowa linia z wcięciem poprzedniej (nigdy nie wysyła; Mod+Enter wysyła), Tab / Shift+Tab wcięcie / cofnięcie wcięcia linii albo zaznaczonych linii (2 spacje), ArrowDown w ostatniej linii, ArrowRight na końcu, Enter w pustej ostatniej linii albo wpisany płot zamykający wychodzą pod blok, ArrowUp w pierwszej linii i ArrowLeft na początku nad blok, Backspace w pustym bloku go usuwa. W tekście: Backspace na początku linii za blokiem i ArrowUp z niej wchodzą na koniec bloku, Delete na końcu linii przed blokiem i ArrowDown z niej — na początek (przeglądarka usunęłaby go w całości albo przeskoczyła). Blok na początku pola albo zaraz za innym blokiem ma przed sobą niewidoczną linię (spacja zerowej szerokości, serializacja ją pomija): bez niej przeglądarka nie usunie elementu nieedytowalnego ani nie postawi kursora nad nim. Serializacja: blok to dokładnie ```` ```lang\nkod\n``` ```` (pusty kod: ```` ```lang\n``` ````); kod z własną linią backticków dostaje dłuższy płot. Tylko płoty, które blok zapisze z powrotem tak samo, stają się blokami (niezamknięte, `~~~`, info ze spacjami zostają tekstem), więc tekst zawsze wraca bez zmian. Kopiowanie i wycinanie z pola dają tekst wiadomości (płoty, znaczniki wzmianek). **Pogrubienie i kursywa** są formatowane na żywo w tym samym edytorze Threads i Bots (`inlineSpans`, lexer używany też przez renderer wiadomości); znaczniki pozostają edytowalnym tekstem. Listy pozostają zwykłym tekstem.
 
 Podświetlanie składni (`lib/shared/ui/code`): Shiki (gramatyki TextMate) na silniku wyrażeń regularnych JavaScript (bez WASM), z `@shikijs/primitive` (bez hast/HTML). Język z tagu płotu albo ścieżki pliku (`languages.ts`: aliasy jak `ts`, `py`, `sh`, `yml`, `Dockerfile`); nieznany albo brak → zwykły tekst, kod inline zawsze zwykły. Highlighter (`highlighter.ts`) i każda gramatyka to osobne chunki ładowane przy pierwszym bloku, który ich potrzebuje. Motyw (`theme.ts`) mapuje zakresy gramatyk na role `--code-*` (wartości dla jasnego i ciemnego schematu w `syntax.css`), więc zmiana schematu nie tokenizuje ponownie; bez pogrubień i kursyw, by kolorowanie nie zmieniało szerokości. `Highlight` (`highlight.svelte.ts`) tokenizuje w kawałkach po ~6 ms między klatkami; linia bez kolorów renderuje się jako zwykły tekst w tym samym miejscu. `IncrementalHighlight` trzyma stan gramatyki po każdej linii: rosnący (strumieniowany) blok kontynuuje od ostatniej niezmienionej linii, a niezmienione linie zachowują obiekty i DOM. Diff (`DiffLines`, `diff.ts`) podświetla kod w języku pliku, osobno stronę nową (kontekst + dodane) i starą (kontekst + usunięte); płot ```` ```diff ```` renderuje się jako diff. Wyjście komend i narzędzi zostaje zwykłe.
 
-**Panel kolejki** (`features/threads/queue`, [Kolejka](#kolejka)). Wiadomości czekające za turą w toku są panelem przyczepionym nad kompozytorem (ta sama powierzchnia, zaokrąglone tylko górne rogi, dolna krawędź chowa się pod kompozytorem): wiersz na wiadomość z ikoną kolejki, tekstem w jednej linii, podpowiedzią nadpisań („GPT-5.5 · High effort · Read only · 2 files”; na telefonie w menu) i akcjami — „↳ Steer” (do tury w toku teraz; tylko gdy tura trwa, nieaktywny dla wiadomości z plikami), kosz (usuwa od razu, toast z „Undo” przywraca na miejsce) i „…” (Edit message, Move to top / bottom, Turn on / off queueing; na telefonie arkusz). Kolejność: przeciąganie za uchwyt (ikona kolejki zamienia się w uchwyt po najechaniu albo fokusie, na dotyku zawsze; palcem też, `touch-action: none` tylko na uchwycie) albo Alt+↑/↓ w wierszu (↑/↓ na uchwycie), z komunikatem dla czytników ekranu; wiersze płyną na nowe miejsca (FLIP, `reorder` na `--duration-fast`), wchodzą i wychodzą `expand`. Przeciąganie (`QueueDrag`) nie zmienia kolejności listy w trakcie gestu: trzymany wiersz unosi się (`--scale-lift`, lekki przechył `--rotate-tilt`) i idzie za wskaźnikiem 1:1 w granicach listy, a wiersze, które mija, odsuwają się o jego wysokość, więc widać lukę, w którą trafi. Po puszczeniu wiersz osiada w luce (`--duration-fast`), dopiero wtedy lista zmienia kolejność, a przesunięcia znikają w tej samej aktualizacji, bez drugiej animacji; anulowany gest wraca wiersze na miejsca. Edycja jest w wierszu (Enter zapisuje, Shift+Enter nowa linia, Escape anuluje), a nie przez kompozytor: wiadomość zostaje na swoim miejscu z nadpisaniami i załącznikami (te są już związane z turą i nie dałoby się ich wysłać drugi raz). Zmiany widać od razu (`QueueState`: lokalna kolejność, ukryte usunięte i wysterowane); gateway je potwierdza, odmowa (wiadomość właśnie ruszyła) przywraca stan z gateway i mówi dlaczego w toaście. Tury wyjęte z kolejki (`Turn.withdrawn`) nie są na osi czasu, a numer „Turn N” je pomija. Usunięcie wiadomości agenta, harmonogramu albo celu nie jest możliwe (tylko kolejność).
+**Panel kolejki** (`features/threads/queue`, [Kolejka](#kolejka)). Wiadomości czekające za turą w toku są panelem przyczepionym nad kompozytorem (ta sama powierzchnia, zaokrąglone tylko górne rogi, dolna krawędź chowa się pod kompozytorem): wiersz na wiadomość z ikoną kolejki, tekstem w jednej linii, podpowiedzią nadpisań („GPT-5.5 · High effort · Read only · 2 files”; na telefonie w menu) i akcjami — „↳ Steer” (do tury w toku teraz; tylko gdy tura trwa, nieaktywny dla wiadomości z plikami), kosz (usuwa od razu, toast z „Undo” przywraca na miejsce) i „…” (Edit message, Move to top / bottom, Turn on / off queueing; na telefonie arkusz). Kolejność: przeciąganie za uchwyt (ikona kolejki zamienia się w uchwyt po najechaniu albo fokusie, na dotyku zawsze; palcem też, `touch-action: none` tylko na uchwycie) albo Alt+↑/↓ w wierszu (↑/↓ na uchwycie), z komunikatem dla czytników ekranu; wiersze płyną na nowe miejsca (FLIP, `reorder` na `--duration-fast`), wchodzą i wychodzą `expand`. Przeciąganie (`QueueDrag`) nie zmienia kolejności listy w trakcie gestu: trzymany wiersz unosi się (`--scale-lift`, lekki przechył `--rotate-tilt`) i idzie za wskaźnikiem 1:1 w granicach listy, a wiersze, które mija, odsuwają się o jego wysokość, więc widać lukę, w którą trafi. Po puszczeniu wiersz osiada w luce (`--duration-fast`), dopiero wtedy lista zmienia kolejność, a przesunięcia znikają w tej samej aktualizacji, bez drugiej animacji; anulowany gest wraca wiersze na miejsca. „Edit message” otwiera tę wiadomość w kompozytorze, a przy jej wierszu pojawia się „Editing”. Użytkownik może zmienić tekst, pliki i ustawienia tury. „Save” lub skrót wysyłania zapisuje zmiany. „Cancel” lub Escape kończy edycję i przywraca poprzedni szkic. Błąd zapisu zostawia treść w edytorze. Zmiany widać od razu (`QueueState`: lokalna kolejność, ukryte usunięte i wysterowane); gateway je potwierdza, odmowa (wiadomość właśnie ruszyła) przywraca stan z gateway i mówi dlaczego w toaście. Tury wyjęte z kolejki (`Turn.withdrawn`) nie są na osi czasu, a numer „Turn N” je pomija. Usunięcie wiadomości agenta, harmonogramu albo celu nie jest możliwe (tylko kolejność).
 
 **Cytaty na osi czasu (Cite).** Zaznaczenie tekstu wytworzonego przez agenta pokazuje
 „Cite” przy końcu zaznaczenia: po puszczeniu myszy, ustaleniu zaznaczenia klawiaturą
@@ -3334,7 +3792,7 @@ obszarze jednego itemu (`data-quote-item`, `data-quote-kind`); zaznaczenie przez
 itemów lub we własnych wiadomościach nie pokazuje Cite. Przejście do źródła rozwija
 pracę albo odziedziczoną historię, przewija do itemu i podświetla go (`data-flash`).
 
-**Załączniki w kompozytorze i na osi czasu.** Oba kompozytory (nowy wątek i wątek) przyjmują pliki spinaczem (na telefonie systemowy wybór z aparatem, galerią i plikami), upuszczeniem na okno wątku (nakładka „Drop files to attach”, na samym polu obwódka w kolorze marki) i wklejeniem (zrzut ekranu, skopiowany obraz albo pliki z menedżera plików, także poza polem: [Wklejanie i upuszczanie plików](#wklejanie-i-upuszczanie-plików)). Każdy plik staje się plakietką w tekście ([Załączniki w tekście](#załączniki-w-tekście)): w miejscu kursora, bez kursora na końcu (menu „+” wraca do miejsca, w którym kursor był przed utratą fokusu; upuszczenie wstawia w punkcie upuszczenia), kilka plików naraz jako kilka plakietek oddzielonych spacjami. Plakietka to ten sam chip co wzmianki (`attachments/inline-chip.ts`): ikona rodzaju (obraz albo plik), nazwa ucięta do 16rem, pełna nazwa i rozmiar w podglądzie. Plik wysyła się od razu: w trakcie spinner i cienki pasek postępu w plakietce, po błędzie czerwona plakietka z ikoną alertu, a wysłanie czeka (podpowiedź przy „+”). Stan siedzi w atrybutach `data-status` / `--progress` ustawianych poza historią cofania, a ikony dzielą jedno miejsce, więc zmiana stanu nie przesuwa tekstu ani nie zmienia wysokości kompozytora. Dotknięcie plakietki obrazu otwiera Lightbox, tekstu lub Markdown modal podglądu, a pozostałego pliku albo nieudanego wysłania kartę z metadanymi i „Remove”.
+**Załączniki w kompozytorze i na osi czasu.** Oba kompozytory (nowy wątek i wątek) przyjmują pliki spinaczem (na telefonie systemowy wybór z aparatem, galerią i plikami), upuszczeniem na okno wątku (nakładka „Drop files to attach”, na samym polu obwódka w kolorze marki) i wklejeniem (zrzut ekranu, skopiowany obraz albo pliki z menedżera plików, także poza polem: [Wklejanie i upuszczanie plików](#wklejanie-i-upuszczanie-plików)). Każdy plik staje się plakietką w tekście ([Załączniki w tekście](#załączniki-w-tekście)): w miejscu kursora, bez kursora na końcu (menu „+” wraca do miejsca, w którym kursor był przed utratą fokusu; upuszczenie wstawia w punkcie upuszczenia), kilka plików naraz jako kilka plakietek oddzielonych spacjami. Plakietka to ten sam chip co wzmianki (`attachments/inline-chip.ts`): ikona rodzaju (obraz albo plik), nazwa ucięta do 16rem, pełna nazwa i rozmiar w podglądzie. Plik wysyła się od razu: w trakcie spinner i cienki pasek postępu w plakietce, po błędzie czerwona plakietka z ikoną alertu. Wysłanie czeka na zakończenie przesyłania, a w razie błędu na usunięcie pliku. Stan siedzi w atrybutach `data-status` / `--progress` ustawianych poza historią cofania, a ikony dzielą jedno miejsce, więc zmiana stanu nie przesuwa tekstu ani nie zmienia wysokości kompozytora. Dotknięcie plakietki obrazu otwiera Lightbox, tekstu lub Markdown modal podglądu, a pozostałego pliku albo nieudanego wysłania kartę z metadanymi i „Remove”.
 
 Plik żyje razem z plakietką (`AttachmentDraft.place`): Backspace i Delete przy plakietce usuwają ją w całości, a z nią plik z wiadomości; „Remove” w karcie usuwa plakietkę tak samo (cofalne). Cofnij i Ponów przywracają plakietkę razem z plikiem: plik bez plakietki zostaje w szkicu, ale nie idzie z wiadomością i nie liczy się do limitów. Kopiowanie i wycinanie w kompozytorze zapisują poza tekstem także typ `application/x-canopy-chips` (tekst z chipami); wklejenie w kompozytorze przywraca chipy, a plakietkę tylko pliku z tego szkicu, który nie ma już plakietki (kopia drugi raz wkleja się jako tekst `[nazwa]`). Tacę plików nad tekstem usunięto: wszystko, czego potrzebowała (postęp, błąd, usunięcie), ma teraz plakietka. Przy wysyłaniu plakietki dostają id wgranych plików (`AttachmentDraft.wire`). Edycja wiadomości w kolejce korzysta z tego samego pola: plakietki i chipy wiadomości, Backspace i Delete usuwają plakietkę w całości, Cofnij ją przywraca, a linia pod polem mówi, które pliki opuszczą wiadomość przy zapisie („plik.txt leaves the message when you save.”). Dodawanie plików do wiadomości w kolejce nie istnieje.
 
@@ -3364,10 +3822,11 @@ Skróty (paleta wiąże globalnie skróty, które pokazuje; skróty z modyfikato
 |---|---|
 | Mod+K | paleta poleceń (otwiera / zamyka) |
 | Mod+Shift+O | nowy wątek w bieżącym projekcie (projekt wątku, wybrany na stronie nowego wątku, inaczej domyślny); Mod+N / Mod+Shift+N należą do przeglądarki (nowe okno, okno prywatne) i strona ich nie dostaje |
-| Mod+B | zwiń / rozwiń pasek boczny (poniżej `lg` otwiera szufladę nawigacji) |
+| Mod+B | zwiń / rozwiń pasek boczny widoku (poniżej `lg` otwiera szufladę nawigacji); w widoku bez sidebara nic nie robi |
+| Mod+1…7 | przejście do widoku szyny: Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills (do ostatniej strony widoku, bez jednorazowych parametrów `add`, `connection`, `create`, `reviewSkill`, `rule`); nie działa, gdy jest otwarty dowolny popover kitu (menu, picker, podsumowanie otwarte najechaniem, podpowiedzi wzmianek), podobnie Mod+B; podpowiedzi (tooltipy), toasty i pasywne komunikaty walidacji nie blokują |
 | Enter / Mod+Enter (kompozytor) | wyślij lub wpleć w trwającą turę / dodaj do kolejki |
 
-Polecenia palety: New thread in ‹bieżący projekt›, New thread in… (podmenu projektów), Toggle sidebar, Change theme (osobne palety Light / Dark, np. Lagoon · Light), Change appearance (System / Light / Dark), Chat width, Open settings, Add project (otwiera dialog Add project); na stronie wątku dodatkowo Interrupt (gdy pracuje), Side thread…, Schedule a task…, Model and effort…, Permissions…, Set / Replace the goal… (wątki workera; wyszarzone, gdy cel nie może być teraz ustawiony), Toggle thread details, Copy thread link, Copy thread id, Copy working directory (tylko w wynikach); Recent threads; projekty (podmenu: nowy wątek, ustawienia projektu, jego wątki); sekcje ustawień (Appearance, Thread defaults, Scheduled tasks, Projects, Workers).
+Polecenia palety: Go to ‹widok› (Mod+1…7), New thread in ‹bieżący projekt›, New thread in… (podmenu projektów), Toggle sidebar, Change theme (osobne palety Light / Dark, np. Lagoon · Light), Change appearance (System / Light / Dark), Chat width, Open settings, Add project (otwiera dialog Add project); na stronie wątku dodatkowo Interrupt (gdy pracuje), Side thread…, Schedule a task…, Model and effort…, Permissions…, Set / Replace the goal… (wątki workera; wyszarzone, gdy cel nie może być teraz ustawiony), Toggle thread details, Copy thread link, Copy thread id, Copy working directory (tylko w wynikach); Recent threads; projekty (podmenu: nowy wątek, strona projektu w widoku Projects, jego wątki); strony widoków poza Settings (Connectors → GitHub, Connectors → MCP server, gdy gateway je obsługuje; Go to ‹widok› znajduje też słowa kluczowe dawnych sekcji Settings); sekcje ustawień (Appearance, Thread defaults, Scheduled tasks, Workers).
 
 Stany: brak gateway (powłoka renderuje się dalej, baner i ponawianie), ponowne łączenie SSE, worker offline (wątek i wiadomości czekają), wątek w tworzeniu lub nieudany, ładowanie (szkielety), puste listy. Układ od telefonu (skrzynka wątków w szufladzie, panel kontekstu jako arkusz) do desktopu (pasek boczny, czat pośrodku, panel z prawej).
 
@@ -3512,7 +3971,7 @@ Symlink wybiera wydanie dla **następnego procesu**; działający serwer nadal u
 Binarny gateway z wbudowanym web stosuje to samo okno inaczej: każda wersja binarki rozpakowuje
 swój build do `CANOPY_WEB_DIR/<wersja>-<hash>` i zostawia trzy ostatnie (oraz każdą, której działający web
 dotknął w ciągu 30 minut). adapter-node podaje tylko
-własną tabelę plików, więc listener web gatewaya (`apps/gateway/src/web/requests.ts`, w procesie
+własną tabelę plików, więc listener web gatewaya (`packages/transport/src/web/requests.ts`, w procesie
 gatewaya, przed handlerem adapter-node) serwuje brakujące `/_app/immutable/*`
 z zachowanych wersji (z nagłówkiem `immutable`). Żądanie bez nagłówka `PROTOCOL_HEADER` traktuje
 jako zwykłe HTTP, więc kontrola `Origin` działa bezpośrednio na loopbacku i za Tailscale Serve.
@@ -3528,7 +3987,13 @@ Wcześniej sprawdza surowy `Host` (DNS rebinding): adresy IP, `localhost`, `CANO
 
 Listener `vite:preloadError` nigdy nie wywołuje `preventDefault()`: Vite rozwiązałby wtedy nieudany import do `undefined`, a router SvelteKit czytałby z niego węzeł trasy (`Cannot read properties of undefined (reading 'component')`). Odrzucony import węzła trasy obsługuje SvelteKit: przy zmienionej wersji robi pełną nawigację, w przeciwnym razie `handleError` zwraca błąd ze `scope: "assets"`, a `+error.svelte` pokazuje „Could not load this page” z przyciskiem Reload (bez banera nowej wersji i bez ponawiania przez gateway). Gdy nie pobierze się start aplikacji (entry, root layout lub root error), `app.html` zamienia szkielet `#canopy-boot` na „Could not start …” z przyciskiem Reload; root layout usuwa ten element po zamontowaniu.
 
-`live-source.ts` sam zamyka uszkodzony EventSource i otwiera nowy z opóźnieniami 1/2/4/8/16/30 s oraz jitterem 80–100%. Reguły backoffu i zatrzaskiwania stanu są wspólne z mobile (`domain/connection-recovery`, [stany i przejścia](mobile.md#stany-połączenia-i-ponawianie)). Udane otwarcie z resynchronizacją zeruje backoff. Retry czeka w ukrytej/offline karcie; focus, widoczność, online i „Reconnect now” wznawiają je od razu z zerowym backoffem. Zdrowy strumień może działać w tle. Heartbeat ma watchdog 30 s; HTTP 200 bez ramki `ready` nie oznacza połączenia. Overview pobiera świeży stan po przerwie i buforuje równoczesne aktualizacje; wątek dostaje nowy snapshot. Status stopki otwiera popover z aktywnością w stałym wierszu i ręcznym ponowieniem. Popover pozostaje otwarty podczas retry i powrotu połączenia; baner jest nakładką bez przesuwania treści.
+`live-source.ts` sam zamyka uszkodzony EventSource i otwiera nowy z opóźnieniami 1/2/4/8/16/30 s oraz jitterem 80–100%. Reguły backoffu i zatrzaskiwania stanu są wspólne z mobile (`client-state/connection-recovery`, [stany i przejścia](mobile.md#stany-połączenia-i-ponawianie)). Udane otwarcie z resynchronizacją zeruje backoff. Retry czeka w ukrytej/offline karcie; focus, widoczność, online i „Reconnect now” wznawiają je od razu z zerowym backoffem. Zdrowy strumień może działać w tle. Heartbeat ma watchdog 30 s; HTTP 200 bez ramki `ready` nie oznacza połączenia. Overview pobiera świeży stan po przerwie i buforuje równoczesne aktualizacje; wątek dostaje nowy snapshot. Status połączenia otwiera popover z aktywnością w stałym wierszu i ręcznym ponowieniem. Popover pozostaje otwarty podczas retry i powrotu połączenia.
+
+W otwartym wątku i rozmowach botów baner stanu gatewaya jest bezpośrednio pod
+nagłówkiem, przed osią czasu. Widok rozmowy uwzględnia jego wysokość, także
+gdy tekst zawija się w wąskim oknie. Po odzyskaniu połączenia wiersz znika.
+Na pozostałych stronach i podczas ładowania lub błędu trasy baner wyświetla
+powłoka aplikacji.
 
 Pierwsza porażka, również jawne SSE `failure` i nieudana resynchronizacja, pokazuje
 Reconnecting… do 3 nieudanych prób lub 12 sekund bez sukcesu. Potem status przechodzi
@@ -3567,7 +4032,7 @@ konfiguracji), filtrowany właścicielem i ograniczony do nadal istniejącego sk
 Brak wersji lub obcy/usunięty skill kończy się odmową; telefon nie zatwierdza
 przywrócenia bez poprawnego podglądu.
 
-Settings → Agent environment korzysta z `GetAgentEnvironment`,
+Widok **Skills** (`/skills` w webie i Desktopie, dawniej Settings → Agent environment; na mobile nadal Settings → Agent environment) korzysta z `GetAgentEnvironment`,
 `SaveInstructionDocument`, `DeleteInstructionDocument`, `SetEnvironmentTags`,
 `PreviewAgentEnvironment`, `ResolveEnvironmentDrift`, `SaveLibrarySkill`,
 `DeleteLibrarySkill`, `ResolveSkillDrift`, `PreviewSkillSource`, `AddSkillSource`,
@@ -3754,7 +4219,8 @@ monospace jest niezależny; terminal zachowuje wysokość wiersza zgodną z wirt
 Podglądy używają Markdown, Diff i Terminal z wątków. LaTeX renderuje KaTeX z
 `trust: false`, ścisłą walidacją oraz limitami rozwinięć/rozmiaru; nie wykonuje HTML
 wiadomości. Wyłączenie przywraca źródło. Preferencje diffów obejmują rzeczywiste
-FileDiffEntry i bloki diff; układ na toolbarze zapisuje tę samą wartość co Diffs.
+FileDiffEntry i bloki diff. Pasek podglądu w Appearance → Typography zapisuje tę samą
+wartość układu co Diffs → Diff viewer.
 Ukrywanie whitespace pomija wyłącznie całe równoważne ciągi zastąpień; zachowuje
 zmiany mieszające whitespace z treścią. Kopiowanie nadal używa oryginalnego źródła.
 
@@ -4038,6 +4504,23 @@ rozszerzenia; sama nazwa bez folderu musi mieć znane rozszerzenie (także obraz
 `@canopy/domain/file-references` obsługuje web i mobile. Kontekst
 ustawia `provideThreadDirectory`, więc działa tylko w wątku; poza nim ścieżki zostają zwykłym kodem.
 
+W odpowiedzi z gotowym plikiem agent sprawdza jego istnienie i podaje link
+Markdown z pełną ścieżką względem katalogu wątku, np.
+`[report.sql](./output/report.sql)` lub `[report.sql](./report.sql)` dla pliku
+w korzeniu. Ścieżka `./` może wskazywać plik bez rozszerzenia i przyjmuje
+zakodowane spacje, np. `./output/sample%20report.sql`. Takie odnośniki zawsze
+otwierają podgląd Canopy. Nie korzystają z podpowiedzi ani wyszukiwania po nazwie.
+Jeśli plik zniknie, podgląd zgłosi brak. Jeśli agent nie potwierdzi jednoznacznego
+pliku, nie podaje linku.
+
+Dostęp do linku wymaga uprawnień do wątku oraz aktualnego gatewaya i osiągalnego
+workera obsługującego dokładne ścieżki. Odczyt używa bieżącego katalogu wątku.
+Po przełączeniu worktree, przeniesieniu lub usunięciu pliku wynik może się zmienić.
+Link nie jest trwałą kopią ani adresem do wklejenia w komunikatorze. Jeśli
+podgląd jest niedostępny, agent może podać zweryfikowaną ścieżkę względną
+razem z kontekstem projektu lub worktree, o ile wolno ją ujawnić odbiorcy.
+W komunikatorze obowiązuje [dostarczenie załącznika przez bota](bots.md#połączenie-z-wątkami).
+
 Zaznaczenie i kopiowanie zachowują widoczny tekst linków, wzmianek i chipów załączników.
 **Cite** zachowuje także ścieżki plików. Zwykłe kliknięcie lub Enter otwiera plik;
 przeciągnięcie zaznaczenia przez link nie otwiera podglądu.
@@ -4193,7 +4676,7 @@ w komunikacie błędu. Poświadczenia trafiają tylko do gatewaya: brak zapisu
 w preferencjach, szkicach lub localStorage. Gateway wyprowadza właściciela
 z kontekstu, a store sprawdza własność kont i botów.
 
-Sekcja Slack Bot w Settings → Connectors pozwala użyć niezależnej aplikacji
+Sekcja Slack Bot w Connectors → Messaging pozwala użyć niezależnej aplikacji
 Slack lub aplikacji zarejestrowanej w Slack User. Dla aplikacji współdzielonej
 uruchamia OAuth bota przez `POST /api/connectors/:accountId/oauth` z
 `slackMessaging: true`. Pozwala edytować konto, wstrzymać odbiór i usunąć trasy
@@ -4206,9 +4689,173 @@ podsumowań w Notion albo delegowania pracy do wątku. Bot może też zarządza�
 trasami i ich instrukcjami na prośbę właściciela w prywatnej rozmowie.
 
 Rozmowy komunikatora używają zwykłego katalogu narzędzi przyznanych botowi;
-istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał ani trasa nie
-nadają osobnego zestawu uprawnień do narzędzi. Każda rozmowa ma odrębną historię,
-bez dołączania prywatnej rozmowy właściciela. Ustawienia właściciela i administracja
-komunikatorami pozostają prywatne; wiadomość z komunikatora nie może ich zmienić.
+istniejące granty i zasady zatwierdzania nadal obowiązują. Kanał i trasa określają źródło oraz domyślną dostawę odpowiedzi. Wiadomości
+z Canopy i komunikatorów mają wspólną historię dla danego bota. Przy zmianie ustawień i zarządzaniu subskrypcjami gateway sprawdza uprawnienia danego uruchomienia bota.
 Zdalne boty pokazują nazwę domu i kierują do zarządzania na tym komputerze.
 Setup aplikacji jest opisany w [connectors.md](connectors.md#slack-jako-komunikator-bota).
+
+## Lista Issues
+
+`GET /api/issues` zwraca JSON z nagłówkiem `Cache-Control: private, no-store`.
+Opcjonalne parametry to `projectId`, `sourceId`, `state` (`all`, `open`, `closed`,
+`unknown`), `assignee` (`all`, `me`, `unassigned`, `user:<key>` z podanym
+`sourceId`), `query` (do 256 znaków), `limit` (1–100, domyślnie 30) i `cursor`.
+Pusty stan i przypisanie oznaczają `all`. Identyfikatory projektu i źródła są UUID.
+Końcówka `~node16` wskazuje dom zdalny. `sourceId` ogranicza odczyt do jego domu.
+Kontrakt w wersji 2 dodaje `author` (`all`, `me`, `user:<key>` z podanym
+`sourceId`), `provider` (`github`, `linear`, `atlassian`), `repository`
+(`owner/name`, wymusza `provider=github`; inny tracker daje HTTP 400), `refresh`
+i powtarzalne `refreshSourceId`. Odpowiedź ma dodatkowo `listContractVersion`,
+`availableRepositories` i `capabilities` (`author`, `provider`, `repository`,
+`selectiveRefresh`), prawdziwe tylko przy wersji 2.
+
+- `items[]` zawiera `canonicalKey`, `key`, `title`, `url`, `description`, `status`
+  (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
+  `assigneeKey`, `assigneeLabel`, `authorKey`, `authorLabel`, `repositoryName`,
+  `repositoryKey`, opcjonalne `viewerIsAuthor`, `source`, `otherSources[]`,
+  `workspaces[]` i `homeId`.
+- Źródło składa się z `sourceId`, `accountId`, `provider` (`linear`, `atlassian`,
+  `github`), `kind` (`mcp`, `native`), `label`, `tenantKey` i `tenantLabel`.
+  Dopasowanie workspace'u ma `sourceId`, `reason` (`repository`, `linear_project`,
+  `project_grant`) oraz `workspace` z polami `projectId`, `workspaceId`, `workerId`,
+  `projectLabel`, `workspaceLabel`. Do wzmianki służy `accountId` wybranego źródła
+  z `source` lub `otherSources`.
+- `sources[]` zawiera `source` (także `viewerKey` i `viewerLabel`), `homeId`,
+  `supportedFilters` i `status` z polami `sourceId`, `label`, `state`, `detail`,
+  `stale`, `refreshing`, `diagnostics[]` (`ModuleSourceDiagnostic`) i opcjonalnymi
+  `verifiedAt`, `cachedAt` oraz `retryAt`. Dostępne stany to
+  `ready`, `partial`, `rate_limited`, `reconnect_required`, `unsupported`,
+  `unsupported_filter` i `unavailable`. Konto Jira może zwrócić kilka statusów
+  z tym samym `sourceId` i różnym `tenantKey`.
+- `homes[]` zawiera `homeId` (pusty w domu lokalnym), `label`, `state` (`ready`,
+  `offline`, `unsupported`, `unavailable`) i opcjonalne `detail`.
+- `nextCursor` jest pusty na końcu. Daty mają format RFC 3339. BFF porządkuje
+  wiersze po `updatedAt` malejąco, następnie po identyfikatorze domu i
+  `canonicalKey` rosnąco. Po HTTP 409 klient pobiera pierwszą stronę od nowa.
+
+Gateway pobiera ograniczoną liczbę stron źródła i oznacza brak pełnego wyniku
+stanem `partial` z diagnozą przyczyny. Gdy źródło nie potrafi wykonać dokładnego
+filtra, zwraca `unsupported_filter` z diagnozą `filter_unsupported`.
+[Filtry i odświeżanie](connectors.md#filtry-i-odświeżanie-listy-zgłoszeń)
+
+### Wspólny układ list Pull requests i Issues
+
+Pasek boczny `/pull-requests` i `/issues` (oraz lista na wąskim ekranie) używa
+`TrackedPane` z trzema strefami, z których przewija się tylko środkowa:
+
+1. `TrackedToolbar`: wyszukiwanie, przycisk menu filtrów z liczbą włączonych
+   filtrów (`FilterButton`) i **Refresh** (wskaźnik tylko dla odświeżenia
+   rozpoczętego przez właściciela). Przy `capabilities.selectiveRefresh`
+   Refresh wysyła `refresh`, a Retry grupy diagnoz `refreshSourceId` jej źródeł;
+   starszy gateway dostaje zwykły odczyt. Pod nimi `FilterStrip`:
+   jedna linia stałej wysokości, przewijana w poziomie, z szybkimi filtrami,
+   usuwalnymi chipami (`FilterChip`) pozostałych włączonych filtrów i stałym
+   miejscem na **Clear filters**. Szybkie filtry Pull requests to **Assigned to
+   me**, **To review** i **By me**, a Issues **Assigned to me**, **Unassigned**
+   i **By me**. Filtr, którego gateway nie obsługuje według `capabilities`,
+   nie ma szybkiego chipa. Szybkie filtry tego samego wymiaru wykluczają się.
+2. `TrackedList`: grupy z przypiętym nagłówkiem bieżącej grupy, ikoną stanu przy
+   nagłówku niepełnego źródła, nawigacją strzałkami/Home/End (`rowNav`) i
+   **Load more**.
+3. `ListStatusBar`: przypięty pasek ze świeżością listy i pigułką problemów,
+   otwierającą `ListStatusPanel` w popoverze lub arkuszu. Diagnozy źródeł
+   i domów są grupowane według przyczyny i działania (`source-groups.ts`,
+   teksty w `source-copy.ts`), najpierw wymagające działania, potem oczekujące,
+   potem informacyjne. Grupa ma jedną akcję (`NoticeAction`), np. Retry
+   z odliczaniem (`RetryCountdown`), otwarcie Connectors, instalacji GitHub App,
+   usunięcie filtra lub komunikat o aktualizacji komputera.
+
+Filtry poza wyszukiwaniem są zapisywane w `localStorage` pod
+`canopy:list-filters:v1:<zakres>:<lista>`, osobno dla zakresu gatewaya; wartość,
+która nie przejdzie walidacji, zostaje zastąpiona domyślną. Wiersz Pull requests
+jest linkiem `/pull-requests/open?repo=…&number=…` z opcjonalnymi `home`, `key`
+i `source`; strona rozwiązuje go przez `POST /api/pull-requests/resolve`
+i zastępuje adres stroną PR-u albo pokazuje **Open on GitHub** dla pozycji z MCP.
+
+`FeedSchedule` (`features/tracked/feed-schedule.ts`) ponawia odczyt pierwszej
+strony bez udziału właściciela: gdy któreś źródło ma `refreshing` po 2, 4 i 8 s,
+potem co 15 s, najwyżej przez 2 min; po najwcześniejszym `retryAt` źródła z
+limitem po około 1 s z losowym opóźnieniem do 2 s, raz na `retryAt` i nie
+częściej niż co 5 s. Timer działa tylko przy widocznym dokumencie, a działanie
+właściciela (odświeżenie, filtr) zaczyna oczekiwania od nowa. Pasek stanu
+pokazuje wiek najstarszej części listy obsłużonej z cache gatewaya.
+
+Na szerokim ekranie bez wybranego wiersza główny obszar pokazuje `ListHome`
+(`PullRequestsHome`, `IssuesHome`): jeden stan, pierwszy pasujący z kolejności
+wybór wiersza (gdy lista ma wiersze), błąd, wczytywanie, brak konta, brak źródeł,
+źródła wymagające właściciela (z grupami diagnoz), brak wyników dla filtrów
+z **Clear filters**, brak pozycji. Pusta lista jest pokazywana dopiero po
+odpowiedzi gatewaya dla bieżących filtrów. Stany wymieniają się w jednej
+komórce siatki bez skoku układu.
+
+### Widok Issues
+
+`/issues` i sidebar widoku (`IssuesSidebar`) korzystają z jednego odczytu
+`issueFeed` (`TrackedFeed` w `features/connectors/issue-feed.svelte.ts`).
+Obowiązują te same zasady co w liście pull requestów: jedno ponowienie
+pierwszej strony po 409, czyszczenie `nextCursor` przy zmianie filtrów i
+czyszczenie list przy zmianie `clientPreferencesScope` lub parowaniu, które
+usuwa też zapamiętane konta i otwarte zgłoszenie. `setTrackedScope` śledzi
+zakres: jego utrata czyści listy i wstrzymuje odczyty, a każdy potwierdzony
+zakres po innym albo po braku zakresu czyści je i czyta pierwszą stronę list
+w użyciu. Domyślne filtry to stan `open` i wszyscy przypisani. Menu filtrów
+ma stan (Open, Closed, All), **Assignee**, **Created by me**, **Tracker**
+(GitHub, Linear, Jira; przy co najmniej dwóch trackerach), konto (przy kilku),
+projekt (już przy jednym, bo lista obejmuje też zgłoszenia spoza projektów)
+i **Repository** spośród `availableRepositories`. Filtr, którego gateway nie
+obsługuje według `capabilities`, jest ukryty, chyba że jest już włączony.
+Szybkie filtry i pasek stanu opisuje
+[Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues). Konta zapamiętuje
+pierwsza strona bez filtra konta, więc wybór konta nie skraca menu; konto
+Jira z kilkoma witrynami ma jedną pozycję. Przy kilku domach etykieta konta
+ma nazwę komputera, a powtarzające się nazwy dostają rozróżnik (komputer,
+początek identyfikatora węzła, rodzaj konta albo pełny identyfikator konta,
+w razie dalszej kolizji z dowolną inną nazwą także numer).
+Projekt i konto wykluczają się tylko wtedy, gdy rekord projektu nie ma
+workspace'u na komputerze konta: projekt współdzielony (ten sam identyfikator
+z workspace'ami partnera) pasuje do konta partnera, a osobny projekt partnera
+scalony po Git origin nie.
+`GatewayCapabilities.confirms("/issues")` wymaga `ListIssues`; starszy
+gateway dostaje komunikat o aktualizacji bez wywołania API.
+
+Grupa listy to jedna witryna jednego konta w jednym domu (`homeId`,
+`sourceId`, `tenantKey`); tak samo klucz komunikatu źródła. Gdy ta sama
+etykieta występuje w kilku domach, nagłówek dostaje nazwę komputera, a konto
+Jira z kilkoma witrynami `tenantLabel`. Nagłówki, które nadal brzmią tak
+samo, dostają `tenantKey`, komputer, początek identyfikatora węzła, rodzaj
+konta albo pełny identyfikator konta.
+Wiersz to link
+`/issues?home=<homeId>&issue=<canonicalKey>` (bez `home` w domu lokalnym)
+z kluczem, tytułem, statusem workflow, przypisaną osobą i czasem
+aktualizacji; nagłówek grupy ma znak trackera konta. Pasek stanu pod listą
+grupuje domy offline, `partial`, `rate_limited` z czasem ponowienia,
+`reconnect_required` (lokalnie link do Connectors lub strony GitHub,
+zdalnie nazwa komputera, na którym trzeba połączyć konto ponownie),
+`unsupported`, `unsupported_filter` i `unavailable` według diagnoz.
+Pusta lista z takimi problemami nie jest potwierdzonym brakiem zgłoszeń:
+szeroka strona bez wyboru pokazuje wtedy **Issues may be missing** z grupami
+diagnoz i ich akcjami, a przy samych filtrach **No issues match these filters**
+z **Clear filters**.
+
+Wybór otwiera `IssueDetail`: tytuł, status, przypisanie, czas aktualizacji,
+opis jako zwykły tekst, sekcję **Start a thread** z workspace'ami z
+`workspaces[]` (jeden wiersz na workspace z powodami dopasowania; worker
+offline, nieznany projekt, wyłączone Threads albo konto lub komputer
+zgłoszenia, których ostatni odczyt nie objął, blokują wiersz z podanym
+powodem) i sekcję **Accounts**. **Open in browser** przyjmuje tylko adresy
+`http` i `https`. Zgłoszenie otwarte z listy zostaje widoczne także po
+zmianie filtrów, dopóki pierwsza strona bez filtra projektu nie pokaże, że
+jego komputer zniknął albo odpowiedział bez którejś z witryn kont, które je
+listowały (dom, konto i `tenantKey`). Odczyt z filtrem konta sprawdza tylko
+witryny tego konta.
+
+Wybrane z adresu zgłoszenie, którego nie ma na liście, uruchamia dociąganie
+najwyżej trzech kolejnych stron bieżących filtrów. Potem strona pokazuje **Issue not in the list**
+z jedną akcją: **Show all issues** (stan `all` bez innych filtrów), gdy
+filtry mogą je ukrywać; **Load more**, gdy są dalsze strony; **Retry**, gdy
+dom zgłoszenia albo jego konto nie zostały odczytane w pełni. Parametry
+adresu znikają dopiero wtedy, gdy pełny odczyt (`all`, bez filtrów, bez
+kursora, dom gotowy, wszystkie jego źródła `ready`) nie ma zgłoszenia. Od `lg` lista
+jest w sidebarze, a pusta strona opisuje stan listy; poniżej `lg` `/issues`
+pokazuje listę z filtrami, a szczegóły mają w pasku tytułu powrót do listy.
+Start wątku opisuje [Nowy wątek z issue](threads.md#nowy-wątek-z-issue).

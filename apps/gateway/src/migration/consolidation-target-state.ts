@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Schema } from "effect";
 import { CutoverError, readCutoverFile, requirePrivateDirectory, writeCutoverFile } from "./cutover-files.ts";
-import { cutoverDigest, cutoverRunId } from "./cutover-protocol.ts";
+import { cutoverDigest, cutoverRunId } from "@canopy/domain/cutover-protocol";
 
 const identifier = Schema.String.check(Schema.isUUID());
 const counts = Schema.Record(Schema.String, Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)));

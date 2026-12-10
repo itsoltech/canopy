@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { accessSummary, sameAccess, type AccessChoice } from "@canopy/domain/access-picker";
+  import { accessSummary, sameAccess, type AccessChoice } from "@canopy/client-state/access-picker";
   import FieldError from "#lib/shared/ui/FieldError.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
   import PickerTrigger from "#lib/shared/ui/PickerTrigger.svelte";

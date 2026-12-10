@@ -1,3 +1,7 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { runDatabase } from "../database-runner.ts";
+import { rowLock } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { lockModuleChanges } from "../store/module-access.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
@@ -7,9 +11,12 @@ import { SqlClient } from "effect/sql";
 import type { ComputerStore } from "../computers/store.ts";
 import type { SharedHost } from "./host.ts";
 import { clockParts, compareClock, nextClock } from "./clock.ts";
-import { configLock, emptyRecord, maxClock, saveRecord, type ConfigRow } from "./persistence.ts";
+import { configLock, emptyRecord, maxClock, saveRecord } from "./persistence.ts";
 import { recordProviders } from "./provider-records.ts";
 import { recoverProviderInstances } from "./provider-apply.ts";
+import { seedProjectRoles } from "./project-role-records.ts";
+import { applyWaitingRoles } from "./project-role-apply.ts";
+import { recoverAliasedRoles } from "./project-rekey.ts";
 import { recordProjects } from "./project-records.ts";
 import { recordEnvironment } from "./environment-records.ts";
 import { recordConnectors } from "./connector-records.ts";
@@ -19,7 +26,7 @@ import { skillDigest } from "@canopy/domain/skill-artifact";
 import { applyRecord, readBatch, receiveItem, syncWorkers, type ReceiveResult } from "./receive.ts";
 import { instanceIds } from "./aliases.ts";
 import { mapSettingsInstances, settingsValues } from "./settings.ts";
-import type { SettingsRow } from "./settings-apply.ts";
+import { readConfigSettings } from "./settings-apply.ts";
 import { recordWorkers } from "./worker-records.ts";
 import { editedField } from "./intent.ts";
 import { publishAgentDefaults } from "./agent-defaults.ts";
@@ -41,24 +48,27 @@ export class ConfigSync {
   async start() {
     const { store, self } = this;
 
-    const workers = await store.runtime.runPromise(
+    const workers = await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const clock = yield* configLock(sql, store.owner);
-        const settings = (yield* sql<SettingsRow>`SELECT * FROM user_settings WHERE user_id=${store.owner}::uuid`)[0];
-        const user = (yield* sql<{ created_at: Date }>`SELECT created_at FROM users WHERE id=${store.owner}::uuid`)[0]!;
+        const settings = (yield* readConfigSettings(sql, store.owner))[0];
+        const user = (yield* sql<{ created_at: Date }>`SELECT created_at FROM users WHERE id=${store.owner}`)[0]!;
 
         const row =
-          (yield* sql<ConfigRow>`SELECT * FROM config_items
-        WHERE owner_user_id=${store.owner}::uuid AND kind='settings' AND global_id='account'`)[0] ??
-          emptyRecord("settings", "account");
+          (yield* configRows(
+            sql,
+            sql`config_items
+        WHERE owner_user_id=${store.owner} AND kind='settings' AND global_id='account'`,
+          ))[0] ?? emptyRecord("settings", "account");
 
         const hlc = `${new Date(settings?.updated_at ?? user.created_at).getTime()}.0.${self()}`;
         let changed = false;
 
         const peers = yield* sql<{
           node_id: string;
-        }>`SELECT node_id FROM computer_peers WHERE owner_user_id=${store.owner}::uuid`;
+        }>`SELECT node_id FROM computer_peers WHERE owner_user_id=${store.owner}`;
 
         const ids = yield* instanceIds(sql, store.owner);
 
@@ -83,12 +93,15 @@ export class ConfigSync {
         const observed = compareClock(row.deleted.hlc, fieldClock) > 0 ? row.deleted.hlc : fieldClock;
 
         if (changed) yield* saveRecord(sql, store.owner, row, observed);
-        else yield* sql`UPDATE config_clock SET hlc=${observed} WHERE owner_user_id=${store.owner}::uuid`;
+        else yield* sql`UPDATE config_clock SET hlc=${observed} WHERE owner_user_id=${store.owner}`;
         const recover = yield* recoverProviderInstances(sql, store.owner);
         const changedWorkers = recover ? yield* syncWorkers(sql, store.owner, store.key) : [];
 
         if (!recover) yield* recordProviders(sql);
         yield* recordProjects(sql);
+        yield* recoverAliasedRoles(sql, store.owner);
+        yield* applyWaitingRoles(sql, store.owner, store.key, true);
+        yield* seedProjectRoles(sql, store.owner, store.key);
         yield* recordConnectors(sql, store.key);
         yield* recordEnvironment(sql);
         yield* recordWorkers(sql, store.owner, self());
@@ -113,7 +126,8 @@ export class ConfigSync {
     const incoming = readBatch(update.items);
     const { store, self, host } = this;
 
-    const result = await store.runtime.runPromise(
+    const result = await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -122,8 +136,8 @@ export class ConfigSync {
             if (incoming.some(({ row }) => row.kind === "settings")) yield* lockModuleChanges(sql, store.owner);
             const clock = yield* configLock(sql, store.owner);
 
-            const consent = (yield* sql`SELECT node_id FROM computer_peers WHERE owner_user_id=${store.owner}::uuid
-          AND node_id=${peer} AND via_node_id IS NULL AND share_config AND peer_share_config FOR SHARE`)[0];
+            const consent = (yield* sql`SELECT node_id FROM computer_peers WHERE owner_user_id=${store.owner}
+          AND node_id=${peer} AND via_node_id IS NULL AND share_config AND peer_share_config ${rowLock(sql, sql`FOR SHARE`)}`)[0];
 
             if (!consent || !allowed())
               return yield* Effect.fail(new ConnectError("Configuration sharing is off", Code.FailedPrecondition));
@@ -140,8 +154,13 @@ export class ConfigSync {
             for (const item of incoming) yield* receiveItem(context, item, outcome);
 
             if (outcome.projects) {
-              const waiting = yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${store.owner}::uuid
-                AND kind IN ('project_settings','worktree_policy') AND schema_version=1`;
+              yield* applyWaitingRoles(sql, store.owner, store.key);
+
+              const waiting = yield* configRows(
+                sql,
+                sql`config_items WHERE owner_user_id=${store.owner}
+                AND kind IN ('project_settings','worktree_policy') AND schema_version=1`,
+              );
 
               for (const row of waiting) {
                 const before = `${row.local_id}:${row.unsupported}`;
@@ -155,11 +174,11 @@ export class ConfigSync {
             if (outcome.environment)
               outcome.environment = (yield* applyWaitingEnvironment(sql, store.owner)) || outcome.environment;
             const workers = outcome.providers ? yield* syncWorkers(sql, store.owner, store.key) : [];
-            yield* sql`UPDATE config_clock SET hlc=${outcome.last} WHERE owner_user_id=${store.owner}::uuid`;
+            yield* sql`UPDATE config_clock SET hlc=${outcome.last} WHERE owner_user_id=${store.owner}`;
 
             if (update.checkpoint)
               yield* sql`INSERT INTO config_peer_cursors(owner_user_id,node_id,cursor)
-          VALUES(${store.owner}::uuid,${peer},${update.checkpoint}) ON CONFLICT(owner_user_id,node_id) DO UPDATE SET cursor=excluded.cursor`;
+          VALUES(${store.owner},${peer},${update.checkpoint}) ON CONFLICT(owner_user_id,node_id) DO UPDATE SET cursor=excluded.cursor`;
 
             return { ...outcome, workers };
           }),
@@ -176,7 +195,7 @@ export class ConfigSync {
 
     if (result.providers) await host.providersChanged?.(result.workers);
 
-    if (result.projects) await host.projectsChanged?.();
+    if (result.projects || result.roles) await host.projectsChanged?.();
 
     if (result.connectors) await host.connectorsChanged?.();
 
@@ -194,7 +213,8 @@ export class ConfigSync {
 
     if (!fetchBlob) return false;
 
-    const missing = await store.runtime.runPromise(
+    const missing = await runDatabase(
+      store.runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => missingBlobs(sql, store.owner)).pipe(
         queryFamily("config.sync"),
         queryRpc,
@@ -204,13 +224,16 @@ export class ConfigSync {
     let changed = false;
 
     for (const hash of missing.slice(0, 64)) {
-      const content = await fetchBlob(peer, hash).catch(() => undefined);
+      const content = await fetchBlob(peer, hash).catch(
+        backgroundFailure("Could not fetch a missing configuration blob"),
+      );
 
       if (!content || skillDigest(content) !== hash) continue;
       const blobs = new Map([[hash, content]]);
 
       changed =
-        (await store.runtime.runPromise(
+        (await runDatabase(
+          store.runtime,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
@@ -228,7 +251,8 @@ export class ConfigSync {
   async publishWorkers() {
     const { store, self } = this;
 
-    return store.runtime.runPromise(
+    return runDatabase(
+      store.runtime,
       Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(recordWorkers(sql, store.owner, self()))).pipe(
         queryFamily("config.sync"),
         queryRpc,
@@ -238,15 +262,19 @@ export class ConfigSync {
 
   async publishComputer(name: string, neighbors: string[]) {
     const { store, self } = this;
-    await store.runtime.runPromise(
+    await runDatabase(
+      store.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {
             const clock = yield* configLock(sql, store.owner);
 
-            const current = (yield* sql<ConfigRow>`SELECT * FROM config_items
-          WHERE owner_user_id=${store.owner}::uuid AND kind='computer' AND global_id=${self()}`)[0];
+            const current = (yield* configRows(
+              sql,
+              sql`config_items
+          WHERE owner_user_id=${store.owner} AND kind='computer' AND global_id=${self()}`,
+            ))[0];
 
             const row = current ?? emptyRecord("computer", self(), self());
             const values = { name, neighbors: [...neighbors].sort() } satisfies Record<string, JsonValue>;

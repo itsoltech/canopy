@@ -3,10 +3,9 @@ import { fromJsonString, toJson, type DescMessage, type MessageShape } from "@bu
 import { PermissionMode, type Provider } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { Match, Option, Predicate, Schema } from "effect";
-import { Invalid } from "../../store/store.ts";
-import type { GatewayCore, GatewayCoreOptions } from "../../core/core.ts";
-import { requiredString } from "../store.ts";
-import { isJsonArray, isJsonObject } from "../json.ts";
+import { Invalid } from "../../store/errors.ts";
+import { isJsonArray, isJsonObject, requiredString } from "../json.ts";
+import type { BotPlatformHost } from "../ports.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolResult, ToolSpec } from "../types.ts";
 
 export type { ToolResult };
@@ -25,8 +24,7 @@ export const object = (properties: JsonObject, required: string[] = []) => ({
 });
 
 export interface ToolContext {
-  core: GatewayCore;
-  options: GatewayCoreOptions;
+  host: BotPlatformHost;
   turn: BotTurn;
   call: StoredCall;
   args: JsonObject;
@@ -129,10 +127,9 @@ export function message<D extends DescMessage>(schema: D, value: JsonValue | und
   }
 }
 
-export function context(core: GatewayCore, options: GatewayCoreOptions, turn: BotTurn, call: StoredCall): ToolContext {
+export function context(host: BotPlatformHost, turn: BotTurn, call: StoredCall): ToolContext {
   return {
-    core,
-    options,
+    host,
     turn,
     call,
     args: call.arguments,
@@ -157,7 +154,7 @@ export function context(core: GatewayCore, options: GatewayCoreOptions, turn: Bo
 
       return isJsonArray(value) ? value.filter(Predicate.isString) : undefined;
     },
-    action: (run) => core.botAction(turn, call, run),
+    action: (run) => host.botAction(turn, call, run),
   };
 }
 

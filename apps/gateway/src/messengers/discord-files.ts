@@ -6,7 +6,10 @@ import { readSlackBody as readLimitedBody } from "./slack-http.ts";
 import type { OutboundFile, OutboundMessage } from "./types.ts";
 
 /** Discord accepts at most ten files in one message. */
-const filesPerMessage = 10;
+export const DISCORD_FILES_PER_MESSAGE = 10;
+
+/** Upload limit per message in servers without boosts. */
+export const MAX_DISCORD_FILE_BYTES = 10 * 1024 ** 2;
 
 export interface DiscordMessage {
   content: string;
@@ -20,7 +23,10 @@ export function discordMessages(message: OutboundMessage, partLength: number, ma
   let bytes = 0;
 
   for (const file of message.files ?? []) {
-    if (current.files.length && (current.files.length === filesPerMessage || bytes + file.data.byteLength > maxBytes)) {
+    if (
+      current.files.length &&
+      (current.files.length === DISCORD_FILES_PER_MESSAGE || bytes + file.data.byteLength > maxBytes)
+    ) {
       messages.push(current);
       current = { content: "", files: [] };
       bytes = 0;
@@ -68,6 +74,7 @@ export async function downloadDiscordFile(
   }
 
   if (!response.ok || Number(response.headers.get("content-length")) > maxBytes) {
+    // The response has already been rejected; its body can already be closed.
     await response.body?.cancel().catch(() => {});
 
     throw response.ok ? discordError("configuration", "file_too_large") : discordError("retryable", "file_unavailable");

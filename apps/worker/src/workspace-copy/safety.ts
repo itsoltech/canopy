@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
+import { lstat, open, realpath, rmdir } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { copySafePath } from "@canopy/domain/workspace-copy";
 import { CommandError } from "../runtime/host-types.ts";
@@ -45,4 +45,21 @@ export async function sameIdentity(path: string, dev: number, ino: number) {
   const stat = await lstat(path).catch(() => undefined);
 
   return Boolean(stat?.isDirectory() && !stat.isSymbolicLink() && stat.dev === dev && stat.ino === ino);
+}
+
+/** The reserved directory is gone, replaced or holds something put there after the reservation. */
+const NOT_OURS = new Set(["ENOENT", "ENOTDIR", "ENOTEMPTY", "EEXIST"]);
+
+/**
+ * Removes a directory reserved for a copy only while it is still the same and empty. It is never removed
+ * recursively: files someone put there after the reservation stay.
+ */
+export async function removeReservation(path: string, dev: number, ino: number): Promise<void> {
+  if (!(await sameIdentity(path, dev, ino))) return;
+
+  try {
+    await rmdir(path);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && NOT_OURS.has(String(error.code)))) throw error;
+  }
 }

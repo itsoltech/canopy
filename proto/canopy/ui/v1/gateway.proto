@@ -18,12 +18,14 @@ import "canopy/worker/v1/thread_diff.proto";
 import "canopy/worker/v1/thread_highlight.proto";
 import "canopy/worker/v1/thread_watch.proto";
 import "canopy/ui/v1/bots.proto";
+import "canopy/ui/v1/bot_rooms.proto";
 import "canopy/ui/v1/bot_channels.proto";
 import "canopy/ui/v1/quotes.proto";
 import "canopy/ui/v1/connectors.proto";
 import "canopy/ui/v1/mobile.proto";
 import "canopy/ui/v1/computers.proto";
 import "canopy/ui/v1/network.proto";
+import "canopy/ui/v1/external_mcp.proto";
 import "canopy/ui/v1/agent_environment.proto";
 import "canopy/ui/v1/desktop.proto";
 import "canopy/ui/v1/cli_import.proto";
@@ -39,6 +41,7 @@ service GatewayService {
   rpc GetProjectAgentRoles(GetProjectAgentRolesRequest) returns (GetProjectAgentRolesResponse);
   rpc SaveProjectAgentRole(SaveProjectAgentRoleRequest) returns (ProjectAgentRole);
   rpc ImportProjectAgentRole(ImportProjectAgentRoleRequest) returns (ProjectAgentRole);
+  rpc DeleteProjectAgentRole(DeleteProjectAgentRoleRequest) returns (google.protobuf.Empty);
   rpc ListMemoryNotes(ListMemoryNotesRequest) returns (ListMemoryNotesResponse);
   rpc UpdateMemoryNote(UpdateMemoryNoteRequest) returns (MemoryNote);
   rpc DeleteMemoryNote(DeleteMemoryNoteRequest) returns (google.protobuf.Empty);
@@ -52,6 +55,7 @@ service GatewayService {
   rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
   rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
   rpc GetUsageStats(GetUsageStatsRequest) returns (GetUsageStatsResponse);
+  rpc GetOwnerActivity(GetOwnerActivityRequest) returns (GetOwnerActivityResponse);
   rpc SaveComposerDraft(SaveComposerDraftRequest) returns (ComposerDraft);
   rpc ListComposerDrafts(ListComposerDraftsRequest) returns (ComposerDraftPage);
   rpc ContinueComposerDraft(ContinueComposerDraftRequest) returns (ComposerDraft);
@@ -63,6 +67,8 @@ service GatewayService {
   rpc SetGitHubRepositoryAccount(SetGitHubRepositoryAccountRequest) returns (GitHubRepositoryAccountResponse);
   rpc ListThreadPullRequests(ThreadPullRequestsRequest) returns (ThreadPullRequestsResponse);
   rpc ListRepositoryPullRequests(RepositoryPullRequestsRequest) returns (RepositoryPullRequestsResponse);
+  rpc ListProjectPullRequests(ListProjectPullRequestsRequest) returns (ListProjectPullRequestsResponse);
+  rpc ResolveProjectPullRequest(ResolveProjectPullRequestRequest) returns (ResolveProjectPullRequestResponse);
   rpc LinkThreadPullRequest(LinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
   rpc UnlinkThreadPullRequest(UnlinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
   rpc GetPullRequest(PullRequestRequest) returns (PullRequestSnapshot);
@@ -166,6 +172,7 @@ service GatewayService {
   // Move stored endpoint variables without returning their values to the client.
   rpc MoveInstanceToProxy(MoveInstanceToProxyRequest) returns (SaveProviderInstanceResponse);
   rpc GetClientCapabilities(ClientCapabilitiesRequest) returns (ClientCapabilities);
+  rpc AcknowledgeServerSqliteMigration(AcknowledgeServerSqliteMigrationRequest) returns (google.protobuf.Empty);
   rpc CreateDesktopPairing(CreateMobilePairingRequest) returns (CreateMobilePairingResponse);
   // Safe model picker metadata for a bot, resolved at its home. No credentials or connector grants.
   rpc GetBotProviderInstances(GetBotRequest) returns (ListProviderInstancesResponse);
@@ -177,6 +184,9 @@ service GatewayService {
   // Owner-scoped Network access for phones, desktop clients and the web BFF.
   rpc GetNetworkAccess(GetNetworkAccessRequest) returns (NetworkAccess);
   rpc UpdateNetworkAccess(UpdateNetworkAccessRequest) returns (NetworkAccess);
+  rpc GetExternalMcp(GetExternalMcpRequest) returns (ExternalMcpStatus);
+  rpc UpdateExternalMcp(UpdateExternalMcpRequest) returns (ExternalMcpStatus);
+  rpc ManageExternalMcpAuthorization(ManageExternalMcpAuthorizationRequest) returns (ExternalMcpStatus);
   rpc GetSharedConfig(SharedConfigRequest) returns (SharedConfigSnapshot);
   rpc ManageSharedConfig(SharedConfigOperation) returns (SharedConfigSnapshot);
   // Stage 8: owner-scoped "Move to…" for threads and bots of this computer.
@@ -227,12 +237,25 @@ service GatewayService {
   // Boty działające wyłącznie w gateway (docs/bots.md).
   rpc CreateBot(CreateBotRequest) returns (GetBotResponse);
   rpc UpdateBot(UpdateBotRequest) returns (GetBotResponse);
+  rpc GenerateBotMascot(GenerateBotMascotRequest) returns (GenerateBotMascotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
   rpc ArchiveBot(ArchiveBotRequest) returns (GetBotResponse);
   rpc UnarchiveBot(UnarchiveBotRequest) returns (GetBotResponse);
+  rpc ListBotRooms(ListBotRoomsRequest) returns (ListBotRoomsResponse);
+  rpc GetBotRoom(GetBotRoomRequest) returns (BotRoomView);
+  rpc GetBotRoomActivity(GetBotRoomActivityRequest) returns (GetBotRoomActivityResponse);
+  rpc CreateBotRoom(CreateBotRoomRequest) returns (BotRoomView);
+  rpc UpdateBotRoom(UpdateBotRoomRequest) returns (BotRoomView);
+  rpc PostBotRoomMessage(PostBotRoomMessageRequest) returns (BotRoomView);
+  rpc ControlBotRoom(ControlBotRoomRequest) returns (BotRoomView);
+  rpc PreviewBotRoomMaterial(PreviewBotRoomMaterialRequest) returns (BotRoomMaterialPreview);
+  rpc GetBotFinishPolicy(GetBotFinishPolicyRequest) returns (BotFinishPolicy);
+  rpc UpdateBotFinishPolicy(UpdateBotFinishPolicyRequest) returns (BotFinishPolicy);
+  rpc ListBotFinishFindings(ListBotFinishFindingsRequest) returns (ListBotFinishFindingsResponse);
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
+  rpc SummarizeBotConversation(SummarizeBotConversationRequest) returns (SummarizeBotConversationResponse);
   rpc SetBotMessageReaction(SetBotMessageReactionRequest) returns (google.protobuf.Empty);
   rpc GetBotDraft(GetBotRequest) returns (BotComposerDraft);
   rpc SaveBotDraft(SaveBotDraftRequest) returns (BotComposerDraft);
@@ -297,6 +320,8 @@ service GatewayService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  // Local, owner-scoped activity with optional reply text for the trusted plugin host.
+  rpc GetPluginActivity(GetPluginActivityRequest) returns (GetPluginActivityResponse);
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
   rpc CreateThreadWithProgress(CreateThreadRequest) returns (stream CreateThreadProgress);
   rpc ContinueThreadInWorktree(ContinueThreadInWorktreeRequest) returns (CreateThreadResponse);
@@ -340,6 +365,8 @@ service GatewayService {
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
   // Domyślny model i wysiłek wątku (kolejne tury bez nadpisania w wiadomości).
   rpc UpdateThread(UpdateThreadRequest) returns (UpdateThreadResponse);
+  // Changes future turn defaults within the owner's configured delegation ceiling.
+  rpc SetDelegatedThreadPermissions(SetDelegatedThreadPermissionsRequest) returns (UpdateThreadResponse);
   // Owner-only live permissions; leaves thread defaults unchanged.
   rpc UpdateTurnPermissions(UpdateTurnPermissionsRequest) returns (UpdateTurnPermissionsResponse);
   // Changes one thread's manual position; bounds are owned, active threads.
@@ -440,6 +467,7 @@ service GatewayService {
   rpc ListMentionCatalog(ListMentionCatalogRequest) returns (ListMentionCatalogResponse);
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
   rpc SearchIssues(SearchIssuesRequest) returns (SearchIssuesResponse);
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
   rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
   // Stan przeczytania (sekcja na końcu pliku): użytkownik widział wątek do zdarzenia up_to_seq (ostatnia wiadomość
@@ -576,14 +604,14 @@ message WorkerRequest { string worker_id = 1; }
 
 message UpdatesRequest {}
 message ManageUpdatesRequest {
-  // Bulk Canopy updates use canopy_update_all, canopy_retry_step and canopy_retry_failed.
+  // Bulk Canopy updates use canopy_update_all, canopy_retry_step, canopy_retry_failed and canopy_cancel_update_run.
   // Older clients can use update_all, retry_step and retry_failed for the same Canopy-only operations.
   string action = 1; // check | channel | gateway | worker | all | desktop | computer | computer_check | app | dismiss_run | app_dismiss | computer_dismiss | desktop_dismiss
   string channel = 2;
   string worker_id = 3;
   bool force = 4;
   bool allow_downgrade = 5; // explicit user choice only
-  string desktop_request_id = 6; // current request for force/dismiss; run id for dismiss_run
+  string desktop_request_id = 6; // current request for force/dismiss; run id for bulk retry, dismiss_run or canopy_cancel_update_run
   string node_id = 7; // computer, computer_check: the directly linked computer whose Canopy app updates or checks
   // Required for app: the user confirmed that this gateway's computer will restart.
   bool confirm_restart = 8;
@@ -641,6 +669,8 @@ message UpdatesSnapshot {
   bool auto_update_supported = 23;
   // Source updates for the owner's local skill library. Absent from linked computer snapshots.
   repeated SkillUpdate skill_updates = 24;
+  // The current owner's update run can be cancelled while its gateway waits for active work.
+  bool can_cancel_update_run = 25;
 }
 // A linked computer's Canopy app and what runs on it. Its ids are qualified with its node.
 message ComputerUpdate {
@@ -663,7 +693,7 @@ message ComputerUpdate {
 // Owner-scoped durable orchestration. No URLs, credentials, force or downgrade grants.
 message UpdateRun {
   string id = 1;
-  string state = 2; // running | succeeded | failed | blocked | superseded | dismissed
+  string state = 2; // running | succeeded | failed | blocked | superseded | dismissed | cancelled
   string reason = 3;
   repeated UpdateStep steps = 4;
   // Started by automatic updates, not by a person.
@@ -675,13 +705,13 @@ message UpdateStep {
   string label = 3;
   string version = 4;
   canopy.worker.v1.Provider provider = 5;
-  string state = 6; // queued | running | succeeded | failed | blocked | dismissed | skipped
+  string state = 6; // queued | running | succeeded | failed | blocked | dismissed | skipped | cancelled
   string reason = 7;
   string started_at = 8;
   string from_version = 9;
   string node_id = 10; // computer: the linked computer
   string request_id = 11; // app update request or opaque CLI install attempt id
-  string finished_at = 12; // when the step succeeded, failed or was blocked
+  string finished_at = 12; // when the step finished
 }
 message RenameWorkerRequest { string worker_id = 1; string name = 2; }
 message RotateWorkerCredentialResponse { string credential = 1; }
@@ -741,10 +771,17 @@ message Worker {
   bool owned = 875;
   // The worker accepts configured ACP instances and explicit registry installations.
   bool acp_agents = 876;
+  // The owner can configure additional Claude import directories on this worker.
+  bool custom_import_directories = 877;
+  repeated string import_claude_config_dirs = 878;
+  // The worker supports mid-turn steering for Antigravity and steering-capable ACP agents (acp_steer_v1).
+  bool acp_steer = 879;
   optional uint32 cli_update_check_minutes = 900; // nadpisanie; brak = konto
   uint32 effective_cli_update_check_minutes = 901;
   google.protobuf.Timestamp cli_updates_checked_at = 902;
   google.protobuf.Timestamp cli_updates_next_check_at = 903;
+  // Live on this connection. New agent workloads wait for the worker to recover.
+  bool memory_pressure = 904;
 }
 
 message Project {
@@ -894,6 +931,11 @@ message Thread {
   string notice_interaction_kind = 1001;
   // unseen_result = interrupted: turę zatrzymał użytkownik (nie system).
   bool interrupted_by_user = 1002;
+  // Sequence of the latest unseen result, zero when it is absent or its turn was started by a bot.
+  optional uint64 notice_result_seq = 1003;
+  // Blocking requests eligible for an alert, or one for an eligible provider wait before its request arrives.
+  optional uint32 notice_interaction_count = 1004;
+  string notice_interaction_id = 1005;
   // Wątek zaimportowany z CLI agenta (docs/import.md); brak = utworzony w Canopy.
   ThreadImport import = 1010;
   // Wybory ostatniej własnej tury użytkownika, niezależnie od strony historii.
@@ -958,6 +1000,9 @@ message ThreadImport {
   // native: dalsze tury wznawiają kopię sesji CLI; history: tylko do odczytu.
   string mode = 2;
   google.protobuf.Timestamp imported_at = 3;
+  // Historical metadata from the source. The branch does not describe the current checkout.
+  string source_agent = 4;
+  string source_branch = 5;
 }
 
 // Wątek agenta, od którego przyszło wejście tury albo steer (zadanie, wiadomość, raport): do oznaczenia wiadomości
@@ -1024,6 +1069,8 @@ message RestoreThreadRewindRequest {
 
 message Turn {
   string id = 1;
+  // Provider/profile selected for this turn by a queued switch or its binding.
+  ThreadProviderSelection provider_selection = 1104;
   // Durable supersession; inherited copies keep their fork's original history.
   string rewind_id = 823;
   optional string shell_command = 240;
@@ -1262,7 +1309,7 @@ message LinkedComputerSnapshot {
 // Planned interruption and its durable outcome. Empty node_id means the connected gateway.
 message GatewayDeparture {
   string id = 1;
-  string state = 2; // updating | restarting | succeeded | failed | rolled_back | dismissed
+  string state = 2; // updating | restarting | succeeded | failed | rolled_back | dismissed | cancelled
   string target_version = 3;
   int64 started_at_ms = 4;
   uint32 window_ms = 5;
@@ -1473,6 +1520,8 @@ message AddProjectRequest {
   }
   // Nonempty: attach explicitly to this existing project instead of matching by origin.
   string project_id = 5;
+  // Directory import: name a new project or reuse the existing workspace at its root.
+  optional string display_name = 6;
 }
 
 message GetWorkspaceCloneSourceRequest {
@@ -1545,6 +1594,52 @@ message GetThreadRequest {
 
 message GetThreadResponse {
   Thread thread = 1;
+}
+
+message GetPluginActivityRequest {
+  string scope = 1; // current | project | gateway
+  string thread_id = 2;
+  string bot_id = 3;
+  string project_id = 4;
+  repeated string fields = 5; // tools | usage | messages | messageText
+}
+
+message GetPluginActivityResponse {
+  repeated PluginActivityActor actors = 1;
+  bool truncated = 2;
+}
+
+message PluginActivityActor {
+  string id = 1;
+  string kind = 2; // agent | subagent | bot
+  string parent_id = 3;
+  string name = 4;
+  string state = 5; // idle | working | approval | answer | completed | failed
+  repeated PluginActivityTool tools = 6;
+  PluginActivityUsage usage = 7;
+  repeated PluginActivityMessage messages = 8;
+}
+
+message PluginActivityTool {
+  string id = 1;
+  string name = 2;
+  string status = 3; // running | completed | failed | cancelled
+  string started_at = 4;
+  string finished_at = 5;
+}
+
+message PluginActivityUsage {
+  uint64 input_tokens = 1;
+  uint64 output_tokens = 2;
+  uint64 cached_input_tokens = 3;
+}
+
+message PluginActivityMessage {
+  string id = 1;
+  string role = 2; // user | agent | bot
+  string created_at = 3;
+  optional string text = 4; // only for eligible replies when messageText is requested
+  optional bool text_truncated = 5;
 }
 
 message ListThreadsResponse {
@@ -2232,6 +2327,32 @@ message UserSettings {
   SandboxProfiles sandbox_profiles = 905;
   AppUpdateSettings app_updates = 906;
   ThreadAutoArchiveSettings thread_auto_archive = 908;
+  ProviderLimitsSettings provider_limits = 909;
+}
+
+// Per-provider visibility in the Provider limits popover and sidebar indicator.
+enum ProviderLimitIndicatorMode {
+  PROVIDER_LIMIT_INDICATOR_MODE_AUTO = 0;
+  PROVIDER_LIMIT_INDICATOR_MODE_LOWEST = 1;
+  PROVIDER_LIMIT_INDICATOR_MODE_LIMIT = 2;
+  PROVIDER_LIMIT_INDICATOR_MODE_HIDDEN = 3;
+}
+
+message SavedProviderLimitLabel {
+  string key = 1;
+  string label = 2;
+}
+
+message ProviderLimitDisplayRule {
+  canopy.worker.v1.Provider provider = 1;
+  repeated string hidden_limit_keys = 2;
+  ProviderLimitIndicatorMode indicator_mode = 3;
+  string indicator_limit_key = 4;
+  repeated SavedProviderLimitLabel known_labels = 5;
+}
+
+message ProviderLimitsSettings {
+  repeated ProviderLimitDisplayRule providers = 1;
 }
 
 // Kept by this gateway only; linked computers do not sync it.
@@ -2348,6 +2469,7 @@ message UpdateUserSettingsRequest {
   // Changes only this thread default, leaving the rest of the section untouched.
   optional bool agent_roles_enabled = 907;
   ThreadAutoArchiveSettings thread_auto_archive = 908;
+  ProviderLimitsSettings provider_limits = 909;
 }
 
 message UpdateUserSettingsResponse {
@@ -2465,6 +2587,11 @@ message RegenerateTitleRequest {
 }
 // Zlecenie przyjęte; nowy tytuł przychodzi przez WatchThread / WatchOverview.
 message RegenerateTitleResponse {}
+
+message SetDelegatedThreadPermissionsRequest {
+  string thread_id = 1;
+  canopy.worker.v1.PermissionMode permission_mode = 2;
+}
 
 message UpdateTurnPermissionsRequest {
   string thread_id = 1;
@@ -3222,7 +3349,7 @@ message ReorderQueuedTurnsResponse {
   repeated Turn turns = 1;
 }
 
-// Nowy tekst wiadomości w kolejce (tylko tury użytkownika). Nadpisania (model, wysiłek, tryb) i załączniki zostają;
+// Edycja wiadomości w kolejce (tylko tury użytkownika). Pominięte nadpisania zachowują dotychczasowe wartości;
 // wejście składa się jak w SendMessage (notatka załączników, wzmianki). „/goal” nie czeka w kolejce (InvalidArgument).
 message EditQueuedTurnRequest {
   string turn_id = 1;
@@ -3237,6 +3364,14 @@ message EditQueuedTurnRequest {
   repeated Quote quotes = 6;
   // Pełna lista cytatów z edytora; starsi klienci zachowują cytaty odnalezione po znacznikach.
   bool quotes_complete = 7;
+  // Jak w SendMessage: pusta wartość lub UNSPECIFIED przywraca dziedziczenie z wątku.
+  optional string model = 40;
+  optional string effort = 41;
+  optional string service_tier = 43;
+  optional canopy.worker.v1.PermissionMode permission_mode = 90;
+  // Pełna lista zachowanych plików i nowych uploadów. Flaga pozwala też usunąć wszystkie.
+  repeated string attachment_ids = 110;
+  bool attachments_complete = 111;
 }
 
 message EditQueuedTurnResponse {

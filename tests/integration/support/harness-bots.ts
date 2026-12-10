@@ -1,15 +1,26 @@
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
+import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
-import { startInstanceFixture } from "./instance-fixture.ts";
-import { eventually } from "./gateway.ts";
+import { startInstanceFixture, startSqliteBotFixture, type InstanceFixture } from "./instance-fixture.ts";
+import { eventually, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
+
+export const botTestDatabases: ("postgres" | "sqlite")[] = dockerAvailable ? ["postgres", "sqlite"] : ["sqlite"];
 
 /** Real WorkerHost and gRPC; only the provider CLIs are scripted. */
-export async function harnessBots(
+export function harnessBots(
   gatewayOptions: Parameters<typeof startInstanceFixture>[1] = {},
   workerOptions: Parameters<typeof startInstanceFixture>[2] = {},
 ) {
-  const f = await startInstanceFixture(true, gatewayOptions, workerOptions);
+  return startInstanceFixture(true, gatewayOptions, workerOptions).then(withBotCalls<TestGateway>);
+}
 
+export function harnessBotsFor(database: "postgres" | "sqlite", options: Parameters<typeof harnessBots>[0] = {}) {
+  return database === "sqlite"
+    ? startSqliteBotFixture(options).then(withBotCalls<ScriptedTestGateway>)
+    : harnessBots(options);
+}
+
+async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixture<Gateway>) {
   for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
     await f.save(provider, "bot-native");
     await f.gw.api.setInstanceModels({

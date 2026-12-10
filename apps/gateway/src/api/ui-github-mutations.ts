@@ -2,9 +2,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { githubClient } from "./github-client.ts";
-import { createPullRequest, reconcileCreate } from "../github/create.ts";
-import { createFormContext, prepareDraftContext } from "../github/create-context.ts";
-import { mutationReceipt } from "../github/mutations.ts";
 
 export function githubMutationHandlers(
   core: GatewayCore,
@@ -46,34 +43,18 @@ export function githubMutationHandlers(
       if (r.action !== expected)
         throw new ConnectError("Choose a supported pull request action.", Code.InvalidArgument);
 
-      return core.github.mutations.run(r, githubClient(c, r.clientBinding));
+      return core.github.accounts.mutations.run(r, githubClient(c, r.clientBinding));
     };
 
   return {
     preparePullRequestMutation: (r, c) =>
       r.action === "create_pr"
-        ? createPullRequest(core, r, githubClient(c, r.clientBinding), true)
-        : core.github.mutations.run(r, githubClient(c, r.clientBinding), true),
-    getPullRequestMutation: async (r, c) => {
-      const receipt = await core.github.mutations.get(r, githubClient(c, r.clientBinding));
-
-      if (r.threadId && receipt.state === "accepted") {
-        const row = (await core.github.run((s) => s.mutationGet(core.github.owner, r.clientRequestId)))[0];
-
-        if (row) {
-          try {
-            return mutationReceipt(await reconcileCreate(core, row));
-          } catch {
-            return receipt;
-          }
-        }
-      }
-
-      return receipt;
-    },
-    getPullRequestCreateContext: (r) => createFormContext(core, r),
-    preparePullRequestDraftContext: (r) => prepareDraftContext(core, r),
-    createPullRequest: (r, c) => createPullRequest(core, r, githubClient(c, r.clientBinding)),
+        ? core.github.createPullRequest(r, githubClient(c, r.clientBinding), true)
+        : core.github.accounts.mutations.run(r, githubClient(c, r.clientBinding), true),
+    getPullRequestMutation: (r, c) => core.github.getMutation(r, githubClient(c, r.clientBinding)),
+    getPullRequestCreateContext: (r) => core.github.createFormContext(r),
+    preparePullRequestDraftContext: (r) => core.github.prepareDraftContext(r),
+    createPullRequest: (r, c) => core.github.createPullRequest(r, githubClient(c, r.clientBinding)),
     setPullRequestDraft: action("set_draft"),
     mergePullRequest: action("merge"),
     setPullRequestQueue: action("queue"),

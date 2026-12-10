@@ -1,14 +1,14 @@
+import { runDatabase } from "../database-runner.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import type { Provider, CommandResult } from "@canopy/contracts";
-import { Effect } from "effect";
+import { Effect, type ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
 import { recordUsage } from "./accounting.ts";
 import type { UsageWorker } from "./storage.ts";
 
 /** Command IDs deduplicate known GenerateText results; a lost ephemeral result cannot be recovered. */
 export function accountGeneration(
-  runtime: CoreRuntime,
+  runtime: ManagedRuntime.ManagedRuntime<SqlClient.SqlClient, unknown>,
   owner: string,
   provider: Provider,
   model: string,
@@ -25,7 +25,8 @@ export function accountGeneration(
 
   if (!harness || !usages.length) return Promise.resolve();
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.withTransaction(

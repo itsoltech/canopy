@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import type { GitHubClient } from "./client.ts";
 import { accountView, uuid } from "./records.ts";
 import { Repository } from "./schemas.ts";
@@ -47,6 +47,9 @@ export class GitHubRepositoryAccounts {
   }
   refresh() {
     return refreshRepositoryAccounts(this.accounts);
+  }
+  resolveNonblocking(name: string) {
+    return this.resolve(name, true);
   }
   async cached(name: string) {
     const { mapping, candidates } = await this.resolve(name, true);
@@ -116,7 +119,7 @@ export class GitHubRepositoryAccounts {
       !(await run((s) => s.repositoryInstalled(owner, row.id, mapping.repository_id))).length
     ) {
       // Only this repository left the installation; other repositories keep their cached reads.
-      await run((s) => s.cacheInvalidateRepository(owner, row.id, mapping.repository_id));
+      await this.client.invalidateRepository(row.id, { repositoryId: mapping.repository_id, repositoryName: name });
       throw new ConnectError(`No connected GitHub account can access ${name}.`, Code.PermissionDenied);
     }
 

@@ -1,15 +1,16 @@
 import { useState } from "react";
 import type { AdvisorConfig } from "@canopy/contracts";
-import { advisorCopy } from "@canopy/ui/advisor";
+import { advisorCopy, advisorReviewOptions } from "@canopy/ui/advisor";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { ModelPickerSheet } from "../models/ModelPicker";
 import type { ModelSection } from "../models/catalog";
 import { SettingSelectRow, SettingToggle } from "../settings/SettingsGroup";
 import { ResetSetting } from "../settings/ResetSetting";
+import { AdvisorEffortRow } from "./AdvisorEffortRow";
 import { advisorChoice, advisorConfig, advisorName, advisorOn } from "./advisor";
 
 /**
- * The advisor's model and automatic review as rows of its own "Advisor" group (web: AdvisorPicker + AdvisorReview). `value` undefined =
+ * The advisor's model, effort and automatic review as rows of its own "Advisor" group. `value` undefined =
  * inherit `inherited` when `inheritable` (a project's defaults), else off.
  */
 export function AdvisorSettingRows({
@@ -55,23 +56,28 @@ export function AdvisorSettingRows({
         onPress={() => setOpen(true)}
         disabled={disabled}
       />
-      {advisorOn(value) && (
-        <SettingToggle
-          title={advisorCopy.reviewTitle}
-          description={advisorCopy.reviewHint}
-          accessory={
-            <ResetSetting
-              label="Reset automatic review to off"
-              changed={value.automaticReview}
-              disabled={disabled}
-              onReset={() => onChange({ ...value, automaticReview: false })}
-            />
-          }
-          value={value.automaticReview}
-          disabled={disabled}
-          onChange={(automaticReview) => onChange({ ...value, automaticReview })}
-        />
+      {advisorOn(effective) && (
+        <AdvisorEffortRow value={effective} choice={chosen} disabled={disabled} onChange={onChange} />
       )}
+      {advisorOn(value) &&
+        advisorReviewOptions.map(({ key, title, hint, reset }) => (
+          <SettingToggle
+            key={key}
+            title={title}
+            description={hint}
+            accessory={
+              <ResetSetting
+                label={reset}
+                changed={value[key]}
+                disabled={disabled}
+                onReset={() => onChange({ ...value, [key]: false })}
+              />
+            }
+            value={value[key]}
+            disabled={disabled}
+            onChange={(checked) => onChange({ ...value, [key]: checked })}
+          />
+        ))}
       <ModelPickerSheet
         title={advisorCopy.pick}
         visible={open}
@@ -84,10 +90,8 @@ export function AdvisorSettingRows({
           { key: "off", label: advisorCopy.off, description: advisorCopy.offDetail },
         ]}
         choice={inheriting ? "inherit" : !advisorOn(value) ? "off" : undefined}
-        onChoice={(key) => onChange(key === "inherit" ? undefined : advisorConfig(undefined, false))}
-        onSelect={(next) =>
-          onChange(advisorConfig(next, value?.automaticReview ?? effective?.automaticReview ?? false))
-        }
+        onChoice={(key) => onChange(key === "inherit" ? undefined : advisorConfig())}
+        onSelect={(next) => onChange(advisorConfig(next, effective))}
       />
     </>
   );

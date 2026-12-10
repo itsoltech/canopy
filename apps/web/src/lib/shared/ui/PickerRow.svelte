@@ -13,6 +13,7 @@
     title,
     suffix,
     detail,
+    fullDetail,
     status,
     selected,
     detailClass,
@@ -25,6 +26,8 @@
     suffix?: string | undefined;
     /** The line under the name. */
     detail?: string | undefined;
+    /** The original value when the line under the name is abbreviated. */
+    fullDetail?: string | undefined;
     /** Right of the name ("Online · Linux"). */
     status?: string | undefined;
     selected: boolean;
@@ -46,6 +49,7 @@
     </div>
     {#if detail}<TruncatedText
         text={detail}
+        fullText={fullDetail}
         class={["text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400", detailClass]}
       />{/if}
   </div>

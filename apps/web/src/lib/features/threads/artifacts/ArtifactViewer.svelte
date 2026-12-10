@@ -12,6 +12,7 @@
   import { windowModal } from "#lib/shared/ui/window-modal.ts";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import ArtifactGallery from "./ArtifactGallery.svelte";
+  import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
   import { artifactDetail, artifactTitle } from "./artifact-meta.ts";
 
   let {
@@ -148,6 +149,8 @@
                 <ArtifactGallery gallery={item.content.value} title={artifactTitle(item)} />
               {:else if item.content.case === "publishedVideo"}
                 <PublishedVideoView video={item.content.value} showCaption={false} />
+              {:else if item.content.case === "pluginProposal" && item.content.value.attachment}
+                <PluginProposalCard attachment={item.content.value.attachment} />
               {:else if item.content.case === "visual"}
                 <p class="text-sm text-muted">Update Canopy on your gateway to open this visual.</p>
               {/if}

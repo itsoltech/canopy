@@ -43,7 +43,7 @@ describe.skipIf(!dockerAvailable)("GitHub merged PR evidence for worktree cleanu
     await f.settings({ cleanupMerged: true });
   }, 60_000);
   afterAll(async () => {
-    fake?.close();
+    await fake?.close();
     await f?.close();
   });
 

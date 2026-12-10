@@ -48,8 +48,7 @@ export const triggerPresentation: Record<TriggerChar, TriggerPresentation> = {
 /** Editor contract, independent of worker catalogs. Each composer supplies only its own sources. */
 export interface MentionSourceSet {
   readonly results: MentionResults;
-  readonly catalog?: { readonly entries: readonly MentionCatalogEntry[] };
-  readonly catalogState?: { readonly loading: boolean; readonly error: string | undefined };
+  catalogResults?(char: "/" | "$", query: string): MentionResults;
   readonly presentation?: Partial<Record<TriggerChar, TriggerPresentation>>;
   readonly renderMention?: (mention: MentionData) => string;
   /** "@" also offers the project's agent roles here (a main thread or a new thread in a project). */
@@ -82,21 +81,18 @@ export function problemOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-export interface CatalogState {
-  loading: boolean;
-  error: string | undefined;
-}
-
 export class MentionSources implements MentionSourceSet {
   readonly #scope: () => MentionScope | undefined;
   readonly #issueScope: () => MentionScope | undefined;
   readonly #threadId: () => string;
   readonly #roleScope: () => RoleScope | undefined;
-  #catalogKey = "";
-  catalog = $state<{ entries: readonly MentionCatalogEntry[]; error?: string; loading: boolean }>({
-    entries: [],
-    loading: false,
-  });
+  #catalogRead: { key: string } | undefined;
+  #catalog = $state.raw<{
+    key: string;
+    entries: readonly MentionCatalogEntry[];
+    loading: boolean;
+    error?: string;
+  }>();
   results = $state<MentionResults>({ options: [], loading: false, error: undefined });
   #run = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +100,7 @@ export class MentionSources implements MentionSourceSet {
 
   /**
    * `scope`: the worker side (thread or new thread); `threadId`: the current thread (not offered under "#");
-   * `roleScope`: the checkout whose agent roles "@" offers; only composers where roles are on pass one.
+   * `roleScope`: the project whose agent roles "@" offers; only composers where roles are on pass one.
    */
   constructor(
     scope: () => MentionScope | undefined,
@@ -118,47 +114,43 @@ export class MentionSources implements MentionSourceSet {
     this.#roleScope = roleScope;
   }
 
-  /** The catalog of the current scope, listed once (refresh: again, e.g. after a new skill). */
-  async loadCatalog(refresh = false): Promise<void> {
-    const scope = this.#scope();
-    const key = scopeKey(scope);
-
-    if (!scope || (!refresh && key === this.#catalogKey && (this.catalog.loading || !this.catalog.error))) return;
-    this.#catalogKey = key;
+  async #loadCatalog(scope: MentionScope, key: string): Promise<void> {
+    if (key === this.#catalogRead?.key) return;
+    const read = { key };
+    this.#catalogRead = read;
     const shared = `ListMentionCatalog:${key}`;
     const current = queries.snapshot<ui.ListMentionCatalogResponse>(shared);
     // Another composer of this scope already listed it: show that at once (an empty catalog is listed too).
-    this.catalog = { entries: current.data?.catalog?.entries ?? [], loading: !current.loaded };
+    const entries = current.data?.catalog?.entries ?? [];
+    this.#catalog = { key, entries, loading: !current.loaded };
 
     try {
-      if (refresh) queries.invalidate(shared);
-      const { catalog } = await queries.read(shared, () => listMentionCatalog(scope, refresh), CATALOG_MAX_AGE_MS);
+      const { catalog } = await queries.read(shared, () => listMentionCatalog(scope), CATALOG_MAX_AGE_MS);
 
-      if (key === this.#catalogKey) this.catalog = { entries: catalog?.entries ?? [], loading: false };
+      if (this.#catalogRead === read) this.#catalog = { key, entries: catalog?.entries ?? [], loading: false };
     } catch (error) {
-      if (key === this.#catalogKey) {
-        this.catalog = { entries: [], loading: false, error: problemOf(error) };
-        this.#catalogKey = "";
-      }
+      if (this.#catalogRead === read) this.#catalog = { key, entries, loading: false, error: problemOf(error) };
     }
   }
 
-  /** Options for a trigger and its query; `results` follows (at once for the catalog, debounced for searches). */
+  /** Prepare the catalog when a scope is opened, or run the debounced search. */
   query(char: TriggerChar, query: string): void {
-    this.close();
-    const run = this.#run;
-
     if (char === "/" || char === "$") {
-      void this.loadCatalog();
-      this.results = { options: this.#fromCatalog(char, query), loading: false, error: undefined };
+      this.#cancelSearch();
+      const scope = this.#scope();
+
+      if (scope) void this.#loadCatalog(scope, scopeKey(scope));
+      else this.#catalogRead = undefined;
 
       return;
     }
 
+    this.close();
+    const run = this.#run;
     const scope = char === "#" ? this.#issueScope() : undefined;
     this.results = { options: [], loading: true, error: undefined };
     this.#timer = setTimeout(
-      async () => {
+      () => {
         if (char === "#") {
           this.#references(scope, query, run);
 
@@ -219,24 +211,32 @@ export class MentionSources implements MentionSourceSet {
       : undefined;
   }
 
-  /** The catalog's state for the open trigger (loading, offline). */
-  get catalogState(): CatalogState {
-    return {
-      loading: this.catalog.loading,
-      error:
-        this.catalog.error ?? (this.#scope() ? undefined : "Choose a worker to mention its commands, skills and files"),
-    };
+  catalogResults(char: "/" | "$", query: string): MentionResults {
+    const scope = this.#scope();
+
+    if (!scope)
+      return { options: [], loading: false, error: "Choose a worker to mention its commands, skills and files" };
+    const catalog = this.#catalog;
+
+    if (catalog?.key !== scopeKey(scope)) return { options: [], loading: true, error: undefined };
+
+    return { options: this.#fromCatalog(catalog.entries, char, query), loading: catalog.loading, error: catalog.error };
   }
 
   close(): void {
+    this.#catalogRead = undefined;
+    this.#cancelSearch();
+  }
+
+  #cancelSearch(): void {
     this.#run++;
     clearTimeout(this.#timer);
     this.#issueSearch?.abort();
     this.#issueSearch = undefined;
   }
 
-  #fromCatalog(char: "/" | "$", query: string): MentionOption[] {
-    const entries = this.catalog.entries.filter((e) =>
+  #fromCatalog(catalog: readonly MentionCatalogEntry[], char: "/" | "$", query: string): MentionOption[] {
+    const entries = catalog.filter((e) =>
       char === "/" ? e.kind === MentionKind.COMMAND : e.kind === MentionKind.SKILL || e.kind === MentionKind.PLUGIN,
     );
 
@@ -271,7 +271,7 @@ export class MentionSources implements MentionSourceSet {
       }));
   }
 
-  /** Roles first (listed once per checkout, filtered here), then the file search; either may fail alone. */
+  /** Roles first (listed once per project, filtered here), then the file search; either may fail alone. */
   #rolesAndFiles(query: string, run: number): void {
     let roles: MentionOption[] | undefined;
     let files: MentionOption[] | undefined;
@@ -339,7 +339,10 @@ export class MentionSources implements MentionSourceSet {
   async #files(query: string): Promise<MentionOption[]> {
     const scope = this.#scope();
 
-    if (!scope) throw new Error("Choose a worker to mention files from its folder");
+    if (!scope) {
+      if (this.offersRoles) return [];
+      throw new Error("Choose a worker to mention files from its folder");
+    }
 
     // Reopening the picker with the same text reuses a search of the last few seconds.
     const { result } = await searches.read(

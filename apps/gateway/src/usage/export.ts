@@ -1,5 +1,6 @@
+import { runDatabase } from "../database-runner.ts";
+import { messageTimestamp } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -7,7 +8,11 @@ import type { ComputerStore } from "../computers/store.ts";
 import { bucketMessage, ensureUsageState, type BucketRow } from "./storage.ts";
 import { addTotals, normalizeUsageTotals } from "./totals.ts";
 
-function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint })[], computerId: string) {
+function groupUsageBuckets(
+  rows: readonly (BucketRow & { group_revision: bigint })[],
+  computerId: string,
+  splitAdvisor: boolean,
+) {
   const groups = Map.groupBy(rows, (row) => BigInt(row.group_revision));
 
   return Array.from(groups, ([revision, group]) => {
@@ -16,9 +21,11 @@ function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint 
     const activities: ui.UsageActivityBucket[] = [];
     const totals = create(ui.UsageTotalsSchema);
 
-    for (const [key, entries] of Map.groupBy(parts, (part) => part.key)) {
+    for (const [key, entries] of Map.groupBy(parts, (part) =>
+      !splitAdvisor && part.key === "advisor" ? "thread" : part.key,
+    )) {
       const amounts = create(ui.UsageTotalsSchema);
-      const workers: ui.UsageWorkerBreakdown[] = [];
+      const workers = new Map<string, ui.UsageWorkerBreakdown>();
       let botName = "";
 
       for (const entry of entries) {
@@ -27,13 +34,20 @@ function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint 
         if (!worker?.totals?.reports) continue;
         worker.totals = normalizeUsageTotals(worker.totals);
         addTotals(amounts, worker.totals);
-        workers.push(worker);
+        const previous = workers.get(worker.workerId);
+
+        if (previous?.totals) {
+          addTotals(previous.totals, worker.totals);
+          previous.name ||= worker.name;
+        } else workers.set(worker.workerId, worker);
         botName ||= entry.botName;
       }
 
-      if (!workers.length) continue;
+      if (!workers.size) continue;
       addTotals(totals, amounts);
-      activities.push(create(ui.UsageActivityBucketSchema, { key, botName, workers, totals: amounts }));
+      activities.push(
+        create(ui.UsageActivityBucketSchema, { key, botName, workers: [...workers.values()], totals: amounts }),
+      );
     }
 
     // SAFETY: Map.groupBy creates a group only after receiving its first row.
@@ -45,7 +59,8 @@ function groupUsageBuckets(rows: readonly (BucketRow & { group_revision: bigint 
 export async function exportUsageBuckets(store: ComputerStore, request: link.UsageBucketsRequest) {
   const identity = await store.identity();
 
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const state = yield* ensureUsageState(sql, store.owner);
@@ -55,15 +70,17 @@ export async function exportUsageBuckets(store: ComputerStore, request: link.Usa
       const rows = yield* sql<BucketRow & { group_revision: bigint }>`
         WITH changed AS (
           SELECT owner_user_id,bucket_start,provider,model,requested_service_tier,max(revision) AS group_revision
-          FROM usage_buckets WHERE owner_user_id=${store.owner}::uuid AND revision>${request.afterRevision}
+          FROM usage_buckets WHERE owner_user_id=${store.owner} AND revision>${request.afterRevision}
           GROUP BY owner_user_id,bucket_start,provider,model,requested_service_tier
           ORDER BY group_revision LIMIT ${limit + 1}
         )
         SELECT b.*,c.group_revision FROM changed c JOIN usage_activity_buckets b
         USING(owner_user_id,bucket_start,provider,model,requested_service_tier)
-        ORDER BY c.group_revision,b.activity_key,b.revision DESC,b.worker_key`;
+        ORDER BY c.group_revision,b.activity_key,b.revision DESC,b.worker_key`.pipe(
+        Effect.provideService(SqlClient.SafeIntegers, true),
+      );
 
-      const buckets = groupUsageBuckets(rows, identity.node_id);
+      const buckets = groupUsageBuckets(rows, identity.node_id, request.splitAdvisorActivity);
       const page = buckets.slice(0, limit);
       const last = page.at(-1);
 
@@ -71,7 +88,7 @@ export async function exportUsageBuckets(store: ComputerStore, request: link.Usa
         buckets: page,
         nextRevision: last?.revision ?? request.afterRevision,
         hasMore: buckets.length > limit,
-        trackingSince: timestampFromDate(state.tracking_since),
+        trackingSince: messageTimestamp(state.tracking_since),
       });
     }),
   );

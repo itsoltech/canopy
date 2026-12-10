@@ -1,9 +1,10 @@
 import { fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 
 let generation = "";
 let lifetime = 0;
+let botDirectory: ReadonlyMap<string, string> | undefined;
 const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; next?: () => void }>();
 
 /** No bridge means memory-only browser use. Never persist conversation content in browser storage. */
@@ -14,7 +15,10 @@ export async function loadHistory<D extends DescMessage>(schema: D, key: string)
     const value = await window.canopyDesktop?.history?.read(key);
 
     if (!value || started !== lifetime) return undefined;
+    const first = generation !== value.generation;
     generation = value.generation;
+
+    if (first && botDirectory) void reconcileBotHistory(botDirectory);
 
     return value.bytes ? fromBinary(schema, value.bytes, { readUnknownFields: false }) : undefined;
   } catch {
@@ -60,12 +64,28 @@ export function removeHistory(key: string) {
   void window.canopyDesktop?.history?.remove(key).catch(() => {});
 }
 
-export function reconcileBotHistory(ids: string[]) {
-  if (generation) void window.canopyDesktop?.history?.reconcileBots?.(generation, ids).catch(() => {});
+export async function reconcileBotHistory(directory: ReadonlyMap<string, string>) {
+  botDirectory = directory;
+  const bridge = window.canopyDesktop?.history;
+  const started = lifetime;
+
+  if (!bridge?.reconcileBots) return;
+
+  // A new window can learn about a reset on the sidebar before opening any cached history.
+  try {
+    const fence = generation || (await bridge.generation?.());
+
+    if (!fence || started !== lifetime || botDirectory !== directory) return;
+    generation = fence;
+    await bridge.reconcileBots?.(fence, [...directory.keys()], Object.fromEntries(directory));
+  } catch {
+    // Older shells and a closing window can drop the optional cache reconciliation.
+  }
 }
 
 export function clearHistory() {
   lifetime++;
+  botDirectory = undefined;
   generation = "";
 
   for (const entry of pending.values()) clearTimeout(entry.timer);

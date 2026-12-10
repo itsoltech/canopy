@@ -1,6 +1,16 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import {
+  pauseSqliteAdmission,
+  resumeSqliteAdmission,
+  sqliteChoices,
+  sqliteGrants,
+  sqliteSequences,
+  sqliteWriteTable,
+  type SqliteAdmission,
+} from "./consolidation-sqlite-write.ts";
 import { Effect } from "effect";
-import { encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
-import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "./consolidation-catalog.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
+import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
 import type { MergeMatch } from "./consolidation-merge.ts";
 import {
   consolidationError,
@@ -8,7 +18,7 @@ import {
   type ConsolidationApproval,
   type ConsolidationInput,
   type ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export function writeConsolidation(
   target: Database,
@@ -20,17 +30,20 @@ export function writeConsolidation(
   approvedSecrets: readonly ApprovedConsolidationSecret[],
 ) {
   return Effect.gen(function* () {
-    yield* target`CREATE TEMP TABLE cc_choices(table_name text,source_key text,choice text,
-      PRIMARY KEY(table_name,source_key)) ON COMMIT DROP`;
-
     const decisions = matches.map(({ id, table, sourceKey }) => ({
       table_name: table,
       source_key: sourceKey,
       choice: approval.conflictChoices[id],
     }));
 
-    yield* target`INSERT INTO pg_temp.cc_choices
+    if (isSqlite(target)) yield* sqliteChoices(target, JSON.stringify(decisions));
+    else {
+      yield* target`CREATE TEMP TABLE cc_choices(table_name text,source_key text,choice text,
+      PRIMARY KEY(table_name,source_key)) ON COMMIT DROP`;
+
+      yield* target`INSERT INTO pg_temp.cc_choices
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(decisions)}::jsonb) r(table_name text,source_key text,choice text)`;
+    }
 
     yield* storeApprovedSecrets(target, input, tables, review, matches, approval, approvedSecrets);
     const hasSlackContext = tables.some(({ name }) => name === "slack_channel_contexts");
@@ -38,6 +51,16 @@ export function writeConsolidation(
     yield* selectConnectorProjectGrants(target, input.target.ownerUserId);
 
     const populated = tables.filter(({ name }) => review.counts[name]);
+
+    if (isSqlite(target)) {
+      const fences = yield* pauseSqliteAdmission(target, populated);
+      yield* sqliteSequences(target, populated);
+
+      for (const table of populated) yield* sqliteWriteTable(target, table, insertConflicts.get(table.name) ?? "");
+
+      return fences;
+    }
+
     const fences = yield* suspendHistoricalAdmission(target, populated, hasSlackContext);
     yield* shiftSequences(target, populated);
 
@@ -53,6 +76,8 @@ export function writeConsolidation(
 
 /** The selected account supplies its complete access policy, even when its grant list is empty. */
 function selectConnectorProjectGrants(sql: Database, owner: string) {
+  if (isSqlite(sql)) return sqliteGrants(sql, owner);
+
   return Effect.gen(function* () {
     yield* sql`DELETE FROM public.connector_project_grants g USING pg_temp.cc_merge m,pg_temp.cc_choices c
       WHERE m.table_name='connector_accounts' AND c.table_name=m.table_name AND c.source_key=m.source_key
@@ -105,11 +130,15 @@ function storeApprovedSecrets(
       const hasKeyId = table.columns.includes("key_id");
       const setKeyId = hasKeyId ? ",key_id=$3" : "";
       const values = hasKeyId ? [envelope, entry.sourceKey, SECRETS_KEY_ID] : [envelope, entry.sourceKey];
-      yield* target.unsafe(
-        `UPDATE ${staged(table.name)} SET ${column}=$1::bytea${setKeyId}
-        WHERE __source_key=$2`,
+
+      const updated = yield* target.unsafe(
+        `UPDATE ${staged(table.name, target)} SET ${column}=$1${isSqlite(target) ? "" : "::bytea"}${setKeyId}
+        WHERE __source_key=$2 AND __has_secret AND ${column} IS NULL RETURNING __source_key`,
         values,
       );
+
+      if (updated.length !== 1)
+        return yield* Effect.fail(consolidationError("A selected secret must match exactly one staged credential."));
       received.delete(entry.id);
     }
   });
@@ -117,18 +146,19 @@ function storeApprovedSecrets(
 
 function retireSourceLeases(sql: Database, hasSlackContext: boolean) {
   return Effect.gen(function* () {
-    yield* sql`UPDATE pg_temp.cc_schedules SET lease_owner=NULL,lease_until=NULL`;
-    yield* sql`UPDATE pg_temp.cc_turns SET lease_owner=NULL,lease_until=NULL`;
-    yield* sql`UPDATE pg_temp.cc_bot_turns SET lease_token=NULL,lease_until=NULL`;
-    yield* sql`UPDATE pg_temp.cc_worker_configs SET applied_at=NULL,applied_version=NULL,applied_ok=NULL,apply_report=NULL`;
-    yield* sql`UPDATE pg_temp.cc_connector_accounts SET slack_refresh_attempt=NULL,slack_refresh_started_at=NULL`;
-    yield* sql`UPDATE pg_temp.cc_github_accounts SET refresh_lease=NULL,refresh_lease_until=NULL`;
-    yield* sql`UPDATE pg_temp.cc_messenger_accounts SET lease_holder=NULL,lease_token=NULL,lease_until=NULL,
+    yield* sql`UPDATE ${sql.unsafe(staged("schedules", sql))} SET lease_owner=NULL,lease_until=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("turns", sql))} SET lease_owner=NULL,lease_until=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("bot_turns", sql))} SET lease_token=NULL,lease_until=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("worker_configs", sql))} SET applied_at=NULL,applied_version=NULL,applied_ok=NULL,apply_report=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("connector_accounts", sql))} SET slack_refresh_attempt=NULL,slack_refresh_started_at=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("github_accounts", sql))} SET refresh_lease=NULL,refresh_lease_until=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("messenger_accounts", sql))} SET lease_holder=NULL,lease_token=NULL,lease_until=NULL,
       refresh_attempt=NULL,refresh_started_at=NULL`;
-    yield* sql`UPDATE pg_temp.cc_messenger_outbound SET lease_token=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("messenger_outbound", sql))} SET lease_token=NULL`;
 
-    if (hasSlackContext) yield* sql`UPDATE pg_temp.cc_slack_channel_contexts SET lease_id=NULL,lease_until=NULL`;
-    yield* sql`UPDATE pg_temp.cc_thread_secrets SET applied_revision=0,file_path=NULL`;
+    if (hasSlackContext)
+      yield* sql`UPDATE ${sql.unsafe(staged("slack_channel_contexts", sql))} SET lease_id=NULL,lease_until=NULL`;
+    yield* sql`UPDATE ${sql.unsafe(staged("thread_secrets", sql))} SET applied_revision=0,file_path=NULL`;
   });
 }
 
@@ -225,7 +255,9 @@ function suspendHistoricalAdmission(sql: Database, tables: readonly SelectedTabl
   });
 }
 
-export function restoreHistoricalAdmission(sql: Database, changes: AdmissionChanges) {
+export function restoreHistoricalAdmission(sql: Database, changes: AdmissionChanges | SqliteAdmission) {
+  if ("sqlite" in changes) return resumeSqliteAdmission(sql, changes);
+
   return Effect.gen(function* () {
     // The new rows must satisfy every original FK before the transaction can become visible.
     yield* sql`SET CONSTRAINTS ALL IMMEDIATE`;

@@ -14,9 +14,16 @@ function recentThreads(threads: Iterable<ui.Thread>): ui.Thread[] {
   return [...threads].filter((t) => !t.parentThreadId && !t.spawnedByAgent).sort((a, b) => created(b) - created(a));
 }
 
+export function projectForWorkspace(projects: readonly ProjectChoice[], workspaceId: string | undefined) {
+  if (workspaceId)
+    return projects.find((project) => project.workspaces.some((workspace) => workspace.id === workspaceId));
+
+  return undefined;
+}
+
 /**
  * Project of a new thread: the requested one (`?project=`), the project of your default workspace, the
- * project you last started a thread in, No project, the first project that lives on a worker, the first project.
+ * project you last started a thread in, No project, then a project on a worker or the first project.
  */
 export function defaultProject(input: {
   projects: readonly ProjectChoice[];
@@ -30,7 +37,7 @@ export function defaultProject(input: {
 
   return (
     byId(requested) ??
-    (defaultWorkspaceId ? projects.find((p) => p.workspaces.some((w) => w.id === defaultWorkspaceId)) : undefined) ??
+    projectForWorkspace(projects, defaultWorkspaceId) ??
     recentThreads(input.threads)
       .map((t) => byId(t.projectId))
       .find((p) => p !== undefined) ??
@@ -64,6 +71,19 @@ export function defaultWorkspace(input: {
     project.workspaces.find((w) => online(w.workerId)) ??
     project.workspaces[0]
   );
+}
+
+/** Match the checkout path too, since a workspace can change directories in place. */
+export function observedCheckoutHead(workspace: ui.Workspace, threads: readonly ui.Thread[]): ui.GitHead | undefined {
+  return recentThreads(threads).find(
+    (t) =>
+      t.workspaceId === workspace.id &&
+      t.workerId === workspace.workerId &&
+      t.cwd === workspace.rootPath &&
+      !t.deletedAt &&
+      !t.worktree &&
+      t.checkoutHead,
+  )?.checkoutHead;
 }
 
 /** A project's workspaces grouped by worker, in the order of the workers' first workspace. */

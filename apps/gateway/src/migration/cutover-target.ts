@@ -19,8 +19,8 @@ import {
   type CutoverHost,
   waitForCutoverService,
 } from "./cutover-host.ts";
+import { CutoverInput } from "./cutover-protocol.ts";
 import {
-  CutoverInput,
   cutoverKey,
   desktopDeviceSchema,
   targetStateSchema,
@@ -28,14 +28,14 @@ import {
   type DesktopCutoverDevice,
   type JoinRequest,
   type MoveRequest,
-} from "./cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import {
   inspectDatabase,
   inspectTrialSample,
   preflightDatabase,
   readRestoreReceipt,
   withTrialDatabase,
-} from "./postgres.ts";
+} from "./migration-database.ts";
 import { clearImportedFence, readFence } from "./relocation-fence.ts";
 
 const decodeState = Schema.decodeUnknownSync(Schema.fromJsonString(targetStateSchema), {
@@ -197,11 +197,16 @@ class TargetCutover {
       const verifying = performance.now();
       const snapshot = await inspectDatabase(trialEnv);
       const sample = await inspectTrialSample(trialEnv);
+      // A v1 SQLite image is upgraded in the private trial. Compare the final export to the
+      // authenticated source schema of that trial, and its identity to the restored database.
+      const source = "postgresMajor" in snapshot ? snapshot : manifest.database;
 
       return {
         archiveSha256: manifest.archiveSha256,
-        postgresMajor: snapshot.postgresMajor,
-        schemaMigration: snapshot.schemaMigration,
+        ...("postgresMajor" in source
+          ? { postgresMajor: source.postgresMajor }
+          : { engine: source.engine, sqliteSchemaVersion: source.sqliteSchemaVersion }),
+        schemaMigration: source.schemaMigration,
         nodeId: snapshot.nodeId,
         certificateSha256: snapshot.certificateSha256,
         receiveMs,
@@ -225,6 +230,9 @@ class TargetCutover {
     const { archiveSha256, database } = manifest;
 
     if (
+      ("sqliteSchemaVersion" in database
+        ? !("sqliteSchemaVersion" in trial) || database.sqliteSchemaVersion !== trial.sqliteSchemaVersion
+        : !("postgresMajor" in trial)) ||
       database.schemaMigration !== trial.schemaMigration ||
       database.nodeId !== trial.nodeId ||
       database.certificateSha256 !== trial.certificateSha256
@@ -351,6 +359,16 @@ function elapsed(started: number) {
 }
 
 async function provisionDestination(env: NodeJS.ProcessEnv) {
+  const path = env["CANOPY_SQLITE_PATH"];
+
+  if (path) {
+    // A previous gateway may have finished restoring v1 and stopped before destination activation.
+    const { preparePublishedGatewaySqlite } = await import("../sqlite-migrate.ts");
+    await preparePublishedGatewaySqlite(env, path);
+
+    return;
+  }
+
   if (!env["CANOPY_DATABASE_RUNTIME_URL"] && !env["CANOPY_DATABASE_RUNTIME_PASSWORD_FILE"]) return;
   const args = [process.execPath, ...(isStandalone() ? [] : [Bun.main]), "migrate"];
   const code = await Bun.spawn(args, { env, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;

@@ -17,6 +17,7 @@
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
     "@canopy/contracts": "workspace:*",
+    "@canopy/client-state": "workspace:*",
     "@canopy/domain": "workspace:*",
     "@canopy/logs": "workspace:*",
     "@canopy/syntax": "workspace:*",
@@ -31,7 +32,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
     "@connectrpc/connect": "2.3.0",
-    "@connectrpc/connect-node": "2.3.0",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@lezer/highlight": "1.2.5",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",
@@ -41,14 +42,14 @@
     "libheif-js": "1.23.5",
     "marked": "18.2.1",
     "mermaid": "12.3.0",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "6.0.5",
     "@sveltejs/kit": "3.4.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tailwindcss/vite": "4.3.5",
-    "@types/katex": "0.16.8",
     "@types/node": "26.6.6",
     "@types/qrcode": "1.5.6",
     "svelte": "5.59.1",

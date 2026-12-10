@@ -236,7 +236,7 @@ describe.skipIf(!dockerAvailable)("project workspaces on other workers", () => {
       ).toContain("Sign in to Git on Second worker (SSH key or credential helper), then retry.");
       expect(existsSync(join(local.dir, "private-clone"))).toBe(false);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });

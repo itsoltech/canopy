@@ -27,7 +27,8 @@ export async function httpTools(server: typeof HttpMcp.Type | undefined): Promis
 export function sdkInventory(send: (message: JsonObject) => void) {
   const pending = new Map<string, (response: JsonObject) => void>();
   let tools: string[] = [];
-  let connected = false;
+  let status: "connected" | "failed" | undefined;
+  let failNextAttachment = false;
 
   const request = (method: string, params: JsonObject = {}) =>
     new Promise<JsonObject>((resolve) => {
@@ -48,25 +49,34 @@ export function sdkInventory(send: (message: JsonObject) => void) {
       pending.get(id)?.(response);
       pending.delete(id);
     },
+    failNextAttachment() {
+      failNextAttachment = true;
+    },
     async configure(enabled: boolean) {
       tools = [];
-      connected = enabled;
+      status = undefined;
 
-      if (enabled) {
-        await request("initialize", {
-          protocolVersion: "2025-03-26",
-          capabilities: {},
-          clientInfo: { name: "Canopy fixture", version: "1" },
-        });
-        const response = await request("tools/list");
-        const decoded = Schema.decodeUnknownSync(Schema.Struct({ mcp_response: Catalog }))(response);
-        tools = decoded.mcp_response.result.tools.map((t) => t.name);
+      if (!enabled) return;
+
+      if (failNextAttachment) {
+        failNextAttachment = false;
+        status = "failed";
+
+        return;
       }
+
+      await request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "Canopy fixture", version: "1" },
+      });
+      const response = await request("tools/list");
+      const decoded = Schema.decodeUnknownSync(Schema.Struct({ mcp_response: Catalog }))(response);
+      tools = decoded.mcp_response.result.tools.map((t) => t.name);
+      status = "connected";
     },
     status() {
-      return connected
-        ? [{ name: "canopy", status: "connected", source: "sdk", tools: tools.map((name) => ({ name })) }]
-        : [];
+      return status ? [{ name: "canopy", status, source: "sdk", tools: tools.map((name) => ({ name })) }] : [];
     },
   };
 }

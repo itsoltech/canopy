@@ -10,7 +10,8 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { startGrpcServer } from "@canopy/transport";
 import { openGatewayLink } from "@canopy/worker/gateway-link";
 import type { BotModel, ModelInput, ModelReply } from "../../../apps/gateway/src/bots/types.ts";
-import { eventually, ScriptedWorker, startTestGateway, type TestGateway } from "./gateway.ts";
+import { eventually, ScriptedWorker, startTestGateway, type ScriptedTestGateway } from "./gateway.ts";
+import { startScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
 
 export const reply = (text: string): ModelReply => ({ text, calls: [] });
 
@@ -23,7 +24,7 @@ export const lastInput = (input: ModelInput) => input.messages.findLast((m) => m
 
 /** State a bots test file shares with its hooks; the gateway fields are set in beforeAll, `current` again on restart. */
 export class BotsState {
-  gw!: TestGateway;
+  gw!: ScriptedTestGateway;
   current!: GatewayCore;
   currentWorker!: ScriptedWorker;
   model: BotModel = async (i) => reply(`Reply: ${lastInput(i)}`);
@@ -37,7 +38,12 @@ export class BotsState {
 }
 
 /** Registers beforeAll/afterAll for the enclosing describe and returns the state plus bot helpers. */
-export function botsSuite(options: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker"> = {}) {
+export function botsSuite({
+  database,
+  ...options
+}: Pick<NonNullable<Parameters<typeof startTestGateway>[0]>, "worker" | "messengerTransport" | "github"> & {
+  database?: "postgres" | "sqlite";
+} = {}) {
   const suite = new BotsState();
   let fixture: ReturnType<typeof Bun.serve> | undefined;
   let closeRestartedLink = async () => {};
@@ -106,7 +112,8 @@ export function botsSuite(options: Pick<NonNullable<Parameters<typeof startTestG
   };
 
   beforeAll(async () => {
-    suite.gw = await startTestGateway({ ...options, botModel: (input) => suite.model(input) });
+    const start = database === "sqlite" ? startScriptedSqliteTestGateway : startTestGateway;
+    suite.gw = await start({ ...options, botModel: (input) => suite.model(input) });
     suite.current = suite.gw.core;
     suite.currentWorker = suite.gw.worker;
     suite.current.bots.start();

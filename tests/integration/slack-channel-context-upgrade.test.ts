@@ -124,27 +124,35 @@ test.skipIf(!dockerAvailable)(
 
       const now = new Date();
       const lease = (await run((s) => s.claimAccount(owner, account, "upgrade", now)))!;
-      const outgoing = await run((s) => s.outbound(owner, lease, now));
-      expect(outgoing.map((row) => row.id).sort()).toEqual([reply!.turn, revoked!.turn].sort());
       const captured: { text: string; channelId: string; threadId: string }[] = [];
+      const polled: string[] = [];
 
-      for (const row of outgoing) {
+      // One reply per poll, sent and settled before the next, as the account session does.
+      for (
+        let [row] = await run((s) => s.outbound(owner, lease, now));
+        row;
+        [row] = await run((s) => s.outbound(owner, lease, now))
+      ) {
+        const { id, text, channelId, threadId } = row;
+        polled.push(id);
+
         const delivery = await run((s) =>
-          s.sendClaimed(owner, lease, row.id, now, async () => {
-            captured.push({ text: row.text, channelId: row.channelId, threadId: row.threadId });
+          s.sendClaimed(owner, lease, id, now, async () => {
+            captured.push({ text, channelId, threadId });
 
-            return { sent: true, channelId: row.channelId, messageId: "200.1" };
+            return { sent: true, channelId, messageId: "200.1" };
           }),
         );
 
         if (delivery)
           await run((s) =>
             Effect.promise(() => delivery.completion).pipe(
-              Effect.flatMap((result) => s.settleOutbound(owner, lease, row.id, result, now)),
+              Effect.flatMap((result) => s.settleOutbound(owner, lease, id, result, now)),
             ),
           );
       }
 
+      expect(polled.sort()).toEqual([reply!.turn, revoked!.turn].sort());
       expect(captured).toEqual([{ text: "Pending legacy reply", channelId: "COLD", threadId: "100.0" }]);
       expect(
         await runtime.runPromise(

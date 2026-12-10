@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { View } from "react-native";
+import { useKnownBot } from "../../state/bot-list";
 import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { useComputerHome } from "../computers/presence";
@@ -15,8 +16,8 @@ export function BotFailureActions({
   retryable: boolean;
   disabled: boolean;
 }) {
-  const { client, online, bots } = useSession();
-  const bot = bots.find((row) => row.id === botId);
+  const { client, online } = useSession();
+  const bot = useKnownBot(botId);
   const home = useComputerHome(bot?.nodeId);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);

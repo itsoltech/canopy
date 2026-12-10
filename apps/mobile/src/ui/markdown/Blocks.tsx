@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import type { Token } from "marked";
+import Animated from "react-native-reanimated";
 import { isMathToken, isToken } from "@canopy/domain/markdown";
 import { Diff } from "../Diff";
 import { useColors, useTypography } from "../theme";
@@ -11,6 +12,9 @@ import { MarkdownTable } from "./MarkdownTable";
 import { MarkdownScopeProvider, useMarkdownScope } from "./scope";
 import { Faced } from "./text-style";
 import { Html } from "./Html";
+
+// These tokens either render no view or let their own children enter independently.
+const ownEntrance = new Set(["space", "def", "list", "table", "blockquote"]);
 
 /** Heading sizes over the body's (web: text-lg/7, text-base/7, then text-base/6), as [size, line height]. */
 const HEADING: ReadonlyMap<number, readonly [number, number]> = new Map([
@@ -62,7 +66,7 @@ function DisplayMath({ raw }: { raw: string }) {
   );
 }
 
-export function MarkdownBlock({ token }: { token: Token }) {
+export const MarkdownBlock = memo(function MarkdownBlock({ token }: { token: Token }) {
   const c = useColors();
   const { restore, selectable, image } = useMarkdownScope();
 
@@ -103,16 +107,26 @@ export function MarkdownBlock({ token }: { token: Token }) {
   if (isToken(token, "html")) return <Prose>{image ? <Html text={token.raw} /> : token.raw.trimEnd()}</Prose>;
 
   return null;
-}
+});
 
 /**
  * Block tokens of a message (web: MarkdownBlocks). `quiet`: inside a quote, where the text steps down to the
  * muted colour (web: text-zinc-600 / 400).
  */
-export function Blocks({ tokens, quiet = false }: { tokens: readonly Token[]; quiet?: boolean }) {
+export const Blocks = memo(function Blocks({ tokens, quiet = false }: { tokens: readonly Token[]; quiet?: boolean }) {
   const c = useColors();
   const scope = useMarkdownScope();
-  const blocks = tokens.map((token, index) => <MarkdownBlock key={index} token={token} />);
+  const quietScope = useMemo(() => (quiet ? { ...scope, ink: c.muted } : scope), [quiet, scope, c.muted]);
 
-  return quiet ? <MarkdownScopeProvider value={{ ...scope, ink: c.muted }}>{blocks}</MarkdownScopeProvider> : blocks;
-}
+  const blocks = tokens.map((token, index) => {
+    if (!scope.stream || ownEntrance.has(token.type)) return <MarkdownBlock key={index} token={token} />;
+
+    return (
+      <Animated.View key={index} entering={scope.stream.entering}>
+        <MarkdownBlock token={token} />
+      </Animated.View>
+    );
+  });
+
+  return quiet ? <MarkdownScopeProvider value={quietScope}>{blocks}</MarkdownScopeProvider> : blocks;
+});

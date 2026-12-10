@@ -19,10 +19,10 @@ export type LocalVersion = { version: string; content_hash: string; commit: stri
 /** A new library revision, so workers get the change like a local save. */
 export function bumpEnvironment(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
-    yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}::uuid) ON CONFLICT DO NOTHING`;
+    yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}) ON CONFLICT DO NOTHING`;
 
     const rows = yield* sql<{ revision: string }>`UPDATE agent_environments SET revision=revision+1
-      WHERE owner_user_id=${owner}::uuid RETURNING revision::text`;
+      WHERE owner_user_id=${owner} RETURNING CAST(revision AS text) AS revision`;
 
     return BigInt(rows[0]!.revision);
   });
@@ -30,7 +30,7 @@ export function bumpEnvironment(sql: SqlClient.SqlClient, owner: string) {
 
 export function localWorkers(sql: SqlClient.SqlClient, owner: string) {
   return Effect.map(
-    sql<{ id: string }>`SELECT id::text FROM workers WHERE owner_user_id=${owner}::uuid
+    sql<{ id: string }>`SELECT id FROM workers WHERE owner_user_id=${owner}
       AND archived_at IS NULL AND revoked_at IS NULL`,
     (rows) => rows.map((r) => create(ui.EnvironmentWorkerSchema, { workerId: r.id })),
   );

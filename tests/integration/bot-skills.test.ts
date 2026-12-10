@@ -157,9 +157,15 @@ describe.skipIf(!dockerAvailable)("learned bot skills through the worker harness
     expect(await call(first.id, "read_skill", { name: report.name })).toMatchObject({ ...report, revision: 1 });
   }, 30_000);
 
-  test("the channel catalog omits private skills and the gateway rejects direct requests by tool name", async () => {
+  test("channel requests can manage private skills only after owner opt-in", async () => {
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");
-    expect(await call(bot.id, "save_skill", report)).toMatchObject({ ...report, revision: 1 });
+    // Give the bot a stored procedure without including it in an owner's shared message or answer.
+    await f.query("INSERT INTO bot_skills(bot_id,name,description,instructions,revision) VALUES ($1,$2,$3,$4,1)", [
+      bot.id,
+      report.name,
+      report.description,
+      report.instructions,
+    ]);
     const channel = await memoryChannel(f, bot.id);
 
     const turnId = await channel(
@@ -218,6 +224,16 @@ describe.skipIf(!dockerAvailable)("learned bot skills through the worker harness
     }
 
     expect(await call(bot.id, "read_skill", { name: report.name })).toMatchObject({ ...report, revision: 1 });
+
+    await f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, trustedRunPermissions: true } });
+    const updated = { ...report, instructions: "Include the release date and on-call engineer.", expected_revision: 1 };
+    const trusted = await channel("1000.2", `PROBE_CONTEXT\nTOOL:save_skill\nARGS:${JSON.stringify(updated)}`);
+    expect(await answer(trusted)).toContain("TOOL_RESULT:");
+    expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names).toContain("save_skill");
+    expect(await call(bot.id, "read_skill", { name: report.name })).toMatchObject({
+      instructions: updated.instructions,
+      revision: 2,
+    });
   }, 30_000);
 
   test("recovering an in-flight preview never starts a second generation", async () => {

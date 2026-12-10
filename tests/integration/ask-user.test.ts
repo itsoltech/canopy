@@ -377,7 +377,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
         requestId: result.question_set_id,
         answerJson: JSON.stringify({ answers: [{ id: "auth", kind: "skipped" }] }),
       }),
-      botId,
+      { id: botId },
     );
 
     const next = await eventually(

@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, ProfileModelsSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { formatBotQuestionAnswers, formatBotQuestionSelection } from "@canopy/domain/bot-chat";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import type { ModelInput } from "../../apps/gateway/src/bots/types.ts";
@@ -156,8 +157,8 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     ]);
     expect(lastInput(seen[0]!)).toContain(text);
     expect(lastInput(seen[0]!)).toContain(`"Kropek" (bot_id ${target.id})`);
-    expect(lastInput(seen[0]!)).toContain("> Wątek został zarchiwizowany.\n> Status: interrupted");
-    expect(lastInput(seen[0]!)).toContain(`Comment: ${quotes[0]!.comment}`);
+    const quoteData = lastInput(seen[0]!).split("\n")[1]!;
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.JsonObject)))(quoteData)).toMatchObject(quotes);
     await send(bot.id, "and now?");
     await settled(bot.id);
     expect(seen[1]!.messages[0]!.text).toContain(`bot_id ${target.id}`);
@@ -238,7 +239,10 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     const bot = await add("Restart");
     await send(bot.id, "survive restart");
     await started.promise;
-    expect((await read(bot.id)).statusLine).toBe("Typing…");
+    expect(await read(bot.id)).toMatchObject({
+      statusLine: "Typing…",
+      chatActivity: bots.BotChatActivity.WORKING,
+    });
     await suite.current.bots.stop();
     suite.model = async (i) => reply(`Recovered: ${lastInput(i)}`);
     await restart();
@@ -249,16 +253,21 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
   });
 
   test("bot exchanges enqueue a target reply and a follow-up beyond eight messages", async () => {
-    const a = await add("A");
-    const b = await add("B");
-    suite.model = async (i) =>
-      i.configuration.name === "B"
-        ? reply("B says hello")
-        : lastInput(i).startsWith("Message from")
-          ? reply("Received B's reply")
-          : i.messages.at(-1)?.role === "tool"
-            ? reply("Sent")
-            : tool("send_bot_message", { bot_id: b.id, text: "hello B" });
+    const a = await add("A", { trustedRunPermissions: true });
+    const b = await add("B", { trustedRunPermissions: true });
+    const permissions: boolean[] = [];
+    suite.model = async (i) => {
+      if (i.turn?.exchange_id) permissions.push(i.tools.some((entry) => entry.name === "save_skill"));
+
+      if (i.configuration.name === "B") return reply("B says hello");
+
+      if (lastInput(i).startsWith("Message from")) return reply("Received B's reply");
+
+      return i.messages.at(-1)?.role === "tool"
+        ? reply("Sent")
+        : tool("send_bot_message", { bot_id: b.id, text: "hello B" });
+    };
+
     await send(a.id, "ask B");
 
     const result = await eventually(
@@ -267,6 +276,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       10_000,
     );
 
+    expect(permissions).toEqual([true, true]);
     expect(result.messages.some((m) => m.text.includes("Message from B"))).toBe(true);
     const exchangeId = result.messages.find((m) => m.exchangeId)!.exchangeId;
     expect((await suite.current.bots.exchange(exchangeId)).some((m) => m.text === "B says hello")).toBe(true);
@@ -371,7 +381,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
   test("ListBots carries the newest waiting card for notifications, only to its owner", async () => {
     const bot = await add("Notices");
     suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool"
+      i.turn?.input.startsWith("Continuation of a parked question") || i.messages.at(-1)?.role === "tool"
         ? reply("Thanks")
         : tool("ask_user", { question: "Ship the **release** now?", options: ["Yes", "No"] });
     await send(bot.id, "ask me");
@@ -390,18 +400,31 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     expect(await suite.gw.runtime.runPromise(BotStore.use((s) => s.list(otherUser)))).toEqual([]);
 
     await suite.current.bots.answer(
-      create(bots.AnswerBotApprovalRequestSchema, { approvalId: listed!.pendingApproval!.id, answer: "Yes" }),
+      create(bots.AnswerBotApprovalRequestSchema, {
+        approvalId: listed!.pendingApproval!.id,
+        approve: true,
+        answer: "Yes",
+      }),
     );
     await settled(bot.id);
     expect((await suite.gw.api.listBots({})).bots.find((b) => b.id === bot.id)?.pendingApproval).toBeUndefined();
   });
 
-  test("questions persist and approvals resume after a gateway restart; interrupt and delete work", async () => {
+  test("batched questions persist and one answer continues the task after a gateway restart", async () => {
     const bot = await add("Questions");
-    suite.model = async (i) =>
-      i.messages.at(-1)?.role === "tool"
-        ? reply(i.messages.at(-1)!.text)
-        : tool("ask_user", { question: "Which project?", options: ["CRM", "Docs"] });
+
+    const questions = [
+      { question: "Which projects?", options: ["CRM", "Web", "Docs"], multiple: true },
+      { question: "When?" },
+    ];
+
+    const answer = "1. Which projects?\n- CRM\n- Docs\n- Mobile\n\n2. When?\nAfter the review";
+    suite.model = async (i) => {
+      if (i.turn?.input.startsWith("Continuation of a parked question")) return reply(i.turn.input);
+
+      return i.messages.at(-1)?.role === "tool" ? reply("Waiting for your answer") : tool("ask_user", { questions });
+    };
+
     await send(bot.id, "question");
 
     const pending = await eventually(
@@ -409,16 +432,33 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       (s) => s.approvals.some((a) => a.status === "pending"),
     );
 
-    expect(pending.approvals[0]!.options).toEqual(["CRM", "Docs"]);
+    expect(pending.approvals).toHaveLength(1);
+    const card = pending.approvals[0]!;
+    expect(card).toMatchObject({
+      questions: [
+        { question: "Which projects?", options: ["CRM", "Web", "Docs"], multiple: true },
+        { question: "When?", options: [], multiple: false },
+      ],
+      prompt: "1. Which projects?\nSelect all that apply.\n- CRM\n- Web\n- Docs\n\n2. When?",
+      options: [],
+    });
+    await settled(bot.id);
     await restart();
-    await suite.current.bots.answer(
-      create(bots.AnswerBotApprovalRequestSchema, {
-        approvalId: pending.approvals[0]!.id,
-        approve: true,
-        answer: "CRM",
-      }),
-    );
-    expect((await settled(bot.id)).messages.at(-1)?.text).toContain("CRM");
+    expect((await read(bot.id)).approvals).toEqual([card]);
+
+    const decide = (text: string) =>
+      suite.current.bots.answer(
+        create(bots.AnswerBotApprovalRequestSchema, { approvalId: card.id, approve: true, answer: text }),
+      );
+
+    const submission = formatBotQuestionAnswers(card.questions, [
+      formatBotQuestionSelection(card.questions[0]!.options, [2, 0], "Mobile"),
+      "After the review",
+    ]);
+
+    expect(await decide(submission)).toMatchObject({ status: "approved", answer, questions: card.questions });
+    expect((await settled(bot.id)).messages.at(-1)?.text).toContain(`The owner answered: ${answer}`);
+    expect(await decide("Late reply")).toMatchObject({ status: "approved", answer, questions: card.questions });
     await send(bot.id, "another question");
     await eventually(
       () => read(bot.id),
@@ -429,6 +469,42 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.current.bots.remove(bot.id);
     expect((await suite.current.bots.list()).some((b) => b.id === bot.id)).toBe(false);
   }, 20_000);
+  test("malformed question batches return a tool error without creating a card", async () => {
+    const bot = await add("Question validation");
+    const q = { question: "When?" };
+
+    const calls = [
+      { questions: [] },
+      { questions: Array.from({ length: 5 }, () => q) },
+      { questions: [{ question: " " }] },
+      { questions: [{ ...q, multiple: true, options: [] }] },
+      { questions: [{ ...q, multiple: "true", options: ["Today"] }] },
+      { questions: [{ question: "a".repeat(2001) }] },
+      { questions: [{ ...q, options: ["a".repeat(201)] }] },
+      { questions: [{ ...q, options: ["a", "b", "c", "d", "e", "f", "g"] }] },
+      { questions: [{ ...q, options: [" "] }] },
+      { questions: [{ ...q, options: [3] }] },
+      { questions: [{ ...q, options: ["today", " today "] }] },
+      { question: "Which?", questions: [q] },
+      { options: ["today"], questions: [q] },
+    ].map((args, index) => ({ id: String(index), name: "ask_user", arguments: args }));
+
+    suite.model = async (input) => {
+      if (input.messages.at(-1)?.role !== "tool") return { text: "", calls };
+      const errors = input.messages.filter((m) => m.role === "tool").map((m) => m.text);
+
+      return reply(errors.join("\n"));
+    };
+
+    await send(bot.id, "Ask for input");
+    const snapshot = await settled(bot.id);
+    expect(snapshot.approvals).toHaveLength(0);
+    const errors = snapshot.messages.at(-1)?.text.split("\n") ?? [];
+    expect(errors).toHaveLength(calls.length);
+
+    for (const error of errors) expect(error).toMatch(/^\{"error":"(?:Use |Option labels)/);
+  });
+
   test("harness aliases stay intact; failed replies are marked and can be retried", async () => {
     await suite.gw.api.saveProviderInstance({
       harness: Provider.CLAUDE,

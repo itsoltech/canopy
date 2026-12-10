@@ -5,10 +5,11 @@
  * `bun scripts/build-binaries.ts [--target linux-x64,darwin-arm64,…|all] [--app gateway,worker] [--outdir DIR]`
  * Defaults: the host target, both apps, dist/release. CANOPY_VERSION overrides scripts/version.ts.
  *
- * Everything JavaScript is bundled (SQL migrations are text imports, proto code is generated TS). The one native
- * dependency, sharp, is embedded per target together with its libvips and extracted on first use to a cache
+ * Everything JavaScript is bundled (SQL migrations are text imports, proto code is generated TS). Sharp
+ * is embedded per target together with its libvips and extracted on first use to a cache
  * directory (CANOPY_NATIVE_DIR, else the user cache dir), keeping sharp's relative layout so its rpath still
  * finds libvips. Other targets' sharp packages come from the npm registry, checked against their integrity.
+ * The macOS gateway also embeds a pinned SQLite library compatible with its schema.
  * The worker launches agent CLIs installed on its machine.
  *
  * `--web DIR` (a `scripts/build-web.ts` output of the same version) embeds the web into the gateway as one
@@ -31,7 +32,9 @@ import {
   type PackageNotice,
 } from "./open-source-licenses.ts";
 import { binaryLicenseSuffix } from "./release-manifest.ts";
+import { sqliteReadWorkerPlugin } from "./sqlite-read-worker.ts";
 import { noAgentClis } from "./agent-clis.ts";
+import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "./macos-sqlite.ts";
 import { packWeb, webBuildVersion } from "../apps/gateway/src/web/archive.ts";
 
 export const TARGETS = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "windows-x64"] as const;
@@ -280,7 +283,7 @@ export function buildBinary(
   return compile(join(root, APPS[app]), outfile, target, options.version, app === "gateway" ? options.web : undefined);
 }
 
-/** One entry point compiled for a target, with sharp (and, for the gateway, optionally the web) embedded. */
+/** One entry point compiled for a target, with its native libraries and optional web archive embedded. */
 export async function compile(
   entry: string,
   outfile: string,
@@ -290,6 +293,12 @@ export async function compile(
 ): Promise<string> {
   const { files, notices } = await sharpFiles(target);
   const native = sharpLoader(files);
+  const sqliteReady = process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0";
+
+  const sqlite =
+    sqliteReady && resolve(entry) === join(root, APPS.gateway) && isMacSqliteTarget(target)
+      ? await buildMacSqlite(target)
+      : undefined;
 
   const build = await Bun.build({
     entrypoints: [
@@ -301,10 +310,15 @@ export async function compile(
     metafile: true,
     minify: { syntax: true, whitespace: true },
     sourcemap: "none",
-    define: { "process.env.CANOPY_VERSION": JSON.stringify(version) },
+    define: {
+      "process.env.CANOPY_VERSION": JSON.stringify(version),
+      CANOPY_SQLITE_RUNTIME_READY: JSON.stringify(sqliteReady),
+    },
     compile: { target: `bun-${target}`, outfile },
     plugins: [
       noAgentClis,
+      ...(resolve(entry) === join(root, APPS.gateway) ? [await sqliteReadWorkerPlugin(target)] : []),
+      ...(sqlite ? [macSqlitePlugin({ kind: "embedded", path: sqlite })] : []),
       ...(web ? [embeddedWebPlugin(web)] : []),
       {
         name: "canopy-native-sharp",
@@ -347,7 +361,14 @@ export async function compile(
 
   if (!build.success) throw new AggregateError(build.logs, `${outfile}: compilation failed`);
 
-  const licenses = mergeNotices([bunRuntimeNotice()], notices, bunNotices(build), web?.notices ?? []);
+  const licenses = mergeNotices(
+    [bunRuntimeNotice()],
+    notices,
+    sqlite ? [sqliteNotice] : [],
+    bunNotices(build),
+    web?.notices ?? [],
+  );
+
   writeFileSync(outfile + binaryLicenseSuffix, noticesText(licenses));
 
   return outfile;

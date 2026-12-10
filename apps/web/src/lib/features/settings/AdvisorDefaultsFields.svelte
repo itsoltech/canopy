@@ -2,7 +2,7 @@
   import { create } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
   import { userAdvisorForProject } from "@canopy/domain/new-thread-choices";
-  import { advisorCopy } from "@canopy/ui/advisor";
+  import { advisorCopy, advisorReviewOptions } from "@canopy/ui/advisor";
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
   import { advisorOn, mergedAdvisorOptions } from "#lib/features/models/advisor.ts";
   import { modelOptions } from "#lib/features/models/catalog.ts";
@@ -66,22 +66,24 @@
 </PreferenceRow>
 {#if advisorOn(value.advisor)}
   {@const advisor = value.advisor}
-  <PreferenceRow
-    title={advisorCopy.reviewTitle}
-    resetLabel="Reset automatic review to off"
-    description={advisorCopy.reviewHint}
-    changed={advisor.automaticReview}
-    onreset={() => set({ advisor: { ...advisor, automaticReview: false } })}
-  >
-    {#snippet control()}
-      <Switch
-        name="advisorAutomaticReview"
-        label={advisorCopy.review}
-        checked={advisor.automaticReview}
-        onchange={(automaticReview) => set({ advisor: { ...advisor, automaticReview } })}
-      />
-    {/snippet}
-  </PreferenceRow>
+  {#each advisorReviewOptions as { key, title, label, hint, reset } (key)}
+    <PreferenceRow
+      {title}
+      resetLabel={reset}
+      description={hint}
+      changed={advisor[key]}
+      onreset={() => set({ advisor: { ...advisor, [key]: false } })}
+    >
+      {#snippet control()}
+        <Switch
+          name={key}
+          {label}
+          checked={advisor[key]}
+          onchange={(checked) => set({ advisor: { ...advisor, [key]: checked } })}
+        />
+      {/snippet}
+    </PreferenceRow>
+  {/each}
   {#if !inherited}
     <AdvisorScopeRow value={value.advisorProjects} onchange={(advisorProjects) => set({ advisorProjects })} />
   {/if}

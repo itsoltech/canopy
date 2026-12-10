@@ -39,9 +39,9 @@
     --settings-label: var(--type-compact);
     --settings-section-gap: calc(var(--theme-space) * 5);
     --settings-row-y: calc(var(--theme-space) * 2);
-    --settings-control-height: 2rem;
+    --settings-control-height: var(--control-chrome);
     --settings-control-font: var(--type-compact);
-    --settings-target: 2rem;
+    --settings-target: var(--control-chrome);
     --settings-tab-height: 1.75rem;
   }
 }

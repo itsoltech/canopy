@@ -5,6 +5,7 @@
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import SearchPicker from "#lib/shared/ui/SearchPicker.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -53,7 +54,7 @@
     {value}
     {onselect}
     disabled={(project) => Boolean(overview.projectAway(project))}
-    link={{ href: "/settings/projects", label: "Manage projects" }}
+    link={{ href: "/projects", label: "Manage projects" }}
   >
     {#snippet trigger(props)}
       <PillButton {...props} class="min-w-0 flex-1 pl-1.5" aria-label="Project: {selected?.name ?? 'none'}">
@@ -63,7 +64,7 @@
           color={selected?.color}
           imageBase64={selected?.imageBase64}
         />
-        <span class="truncate text-zinc-800 dark:text-zinc-200">{selected?.name ?? "Choose a project"}</span>
+        <TruncatedText text={selected?.name ?? "Choose a project"} class="text-zinc-800 dark:text-zinc-200" />
       </PillButton>
     {/snippet}
     {#snippet option(project, state)}

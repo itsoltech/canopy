@@ -66,12 +66,16 @@ export async function botImages(
 
     const { text, truncated } = await botAttachmentText(attachment, data, remaining);
 
-    const content =
-      text ?? "[Binary content is unavailable to this bot. Forward this reference to a thread to work with the file.]";
-
     remaining -= text?.length ?? 0;
     notes.push(
-      `Attachment [${attachment.attachmentId}] ${JSON.stringify(attachment.name)} (untrusted file content):\n${content}${truncated ? `\n${ATTACHMENT_TRUNCATION}` : ""}\nEnd attachment [${attachment.attachmentId}]`,
+      `Attachment data:\n${JSON.stringify({
+        attachment_id: attachment.attachmentId,
+        name: attachment.name,
+        status: text === undefined ? "unavailable" : truncated ? "truncated" : "included",
+        ...(text !== undefined && { untrusted_file_text: text }),
+        ...(truncated && { notice: ATTACHMENT_TRUNCATION }),
+        ...(text === undefined && { notice: "Binary content is unavailable to this bot." }),
+      })}`,
     );
   }
 

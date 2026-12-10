@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type ui } from "@canopy/contracts";
-import { BotComposerSync } from "@canopy/domain/bot-draft";
+import { BotComposerSync } from "@canopy/client-state/bot-draft";
 import * as Crypto from "expo-crypto";
 import type { useSession } from "../../state/session";
 import { emptyValue, type MessageValue } from "../composer/message-value";
@@ -73,6 +73,13 @@ export class BotComposerState {
     };
   };
   snapshot = () => this.version;
+  /** Coarse state for BotConversation; excludes keystrokes after the first character. */
+  screenStateKey = () => {
+    const { text, quotes } = this.value.current;
+    const hasDraft = Boolean(text.length || quotes?.length || this.files.current.length);
+
+    return `${this.sending ? 1 : 0}:${this.sync.loaded ? 1 : 0}:${hasDraft ? 1 : 0}`;
+  };
   notify = () => {
     this.version += 1;
 

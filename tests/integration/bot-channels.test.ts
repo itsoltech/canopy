@@ -1,3 +1,4 @@
+import { verifyMessengerPages } from "./support/bot-chat-history.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -10,18 +11,20 @@ import { exportBot } from "../../apps/gateway/src/computers/move-source.ts";
 import { botRowsJson } from "../../apps/gateway/src/computers/move-payload.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
+import { storeHooksLayer } from "../../apps/gateway/src/store-hooks.ts";
+import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { allowedInboundSlackFile } from "../../apps/gateway/src/messengers/conversation-access.ts";
 import { inboundSlackTurnFiles } from "../../apps/gateway/src/messengers/store-inbound-files.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { connectorStore, type ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
-import { encryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import type { AccountLease, MessengerEvent, SaveMessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
 
 function services(db: TestPostgres, key: Buffer) {
-  return ManagedRuntime.make(
-    Layer.mergeAll(BotStore.layer(key), MessengerStore.layer(key)).pipe(Layer.provideMerge(db.layer)),
-  );
+  const stores = Layer.mergeAll(BotStore.layer(key), MessengerStore.layer(key));
+
+  return ManagedRuntime.make(stores.pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(db.layer)));
 }
 
 describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
@@ -37,7 +40,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
   const botRun = <A, E>(use: (store: BotStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(BotStore.use(use));
 
-  const connectorRun = <A, E>(use: (store: ConnectorStore) => Effect.Effect<A, E>) =>
+  const connectorRun = <A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
     runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => use(connectorStore(sql, key))));
 
   const query = <A extends object>(statement: string, values: readonly (string | number)[] = []) =>
@@ -141,10 +144,10 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
 
     const messages = async () => (await botRun((s) => s.conversation(owner, botId))).messages;
 
-    const receipts = async () =>
-      (await messages()).filter((m) => m.senderId === "activity" && m.text.startsWith("Received "));
+    const receipts = async () => (await messages()).filter((m) => m.senderId === "channel");
 
-    const chatMessages = async () => (await messages()).filter((m) => m.senderId !== "activity");
+    const chatMessages = async () =>
+      (await messages()).filter((m) => m.senderId === "user" || (m.recipientId === "user" && m.kind === "message"));
 
     return { botId, account, route, lease, now, at, event, ingest, dispatch, turns, receipts, chatMessages };
   };
@@ -251,7 +254,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     ).toBe(secondBot);
   });
 
-  test("receipt clocks, restart recovery, root thread followups and external/private history stay isolated", async () => {
+  test("restart and paging preserve the ordered conversation across messenger threads and Canopy", async () => {
     const f = await fixture();
     const privateId = await botRun((s) => s.enqueue(owner, f.botId, "PRIVATE OWNER SECRET", Bun.randomUUIDv7()));
     const privateTurn = (await botRun((s) => s.claim(owner)))!;
@@ -277,38 +280,37 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     const history = await botRun((s) => s.history(external));
     expect(JSON.stringify(history)).toContain("Same author fragment");
     expect(JSON.stringify(history)).toContain("Reply inside canonical thread");
-    expect(JSON.stringify(history)).not.toContain("PRIVATE");
+    expect(JSON.stringify(history)).toContain("PRIVATE OWNER SECRET");
     expect(JSON.stringify(history)).not.toContain("Other author unrelated root");
     expect((await f.chatMessages()).map((m) => m.text)).toEqual(["PRIVATE OWNER SECRET", "PRIVATE ANSWER"]);
-    const [receipt] = await f.receipts();
-    expect(receipt).toMatchObject({
-      kind: "event",
-      text: "Received 3 Slack messages · Workspace · channel C123 · thread 1700.000001",
-    });
-    expect(JSON.stringify(history)).not.toContain(receipt!.text);
     await botRun((s) => s.finish(external, "completed", "EXTERNAL ANSWER"));
     const listed = (await botRun((s) => s.list(owner))).find((bot) => bot.id === f.botId);
-    expect(listed?.lastMessage?.text).toBe("PRIVATE ANSWER");
+    expect(listed?.lastMessage?.text).toBe("Reply inside canonical thread");
     const outgoing = await run((s) => s.outbound(owner, f.lease, f.at(6000)));
     expect(outgoing.map((reply) => reply.threadId)).toEqual(["1700.000001"]);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(6000)))).toEqual([]);
+    expect(listed?.lastUnreadMessage?.text).toBe("PRIVATE ANSWER");
+    const page = (cursor: string, before = 0n) => botRun((s) => s.conversation(owner, f.botId, cursor, 2, before));
+    const previous = await page("");
     await run((s) => s.settleOutbound(owner, f.lease, outgoing[0]!.id, { sent: true }, f.at(6000)));
+    await runtime.dispose();
+    runtime = services(db, key);
+    await verifyMessengerPages(f.botId, previous, page);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(7000)))).toEqual([]);
     await f.ingest("unrelated-thread", "SECOND CONVERSATION", 8000, { threadId: "1800.000001" });
     await f.dispatch(11_000);
     const second = (await botRun((s) => s.claim(owner)))!;
     const secondHistory = JSON.stringify(await botRun((s) => s.history(second)));
     expect(secondHistory).toContain("SECOND CONVERSATION");
-    expect(secondHistory).not.toContain("EXTERNAL ANSWER");
-    expect(secondHistory).not.toContain("Mention root");
+    expect(secondHistory).toContain("EXTERNAL ANSWER");
+    expect(secondHistory).toContain("Mention root");
     await botRun((s) => s.finish(second, "completed", ""));
     await botRun((s) => s.enqueue(owner, f.botId, "Private after channel work", Bun.randomUUIDv7()));
     const laterPrivate = (await botRun((s) => s.claim(owner)))!;
     const privateHistory = JSON.stringify(await botRun((s) => s.history(laterPrivate)));
     expect(privateHistory).toContain("PRIVATE OWNER SECRET");
-    expect(privateHistory).not.toContain(receipt!.text);
-    expect(privateHistory).not.toContain("SECOND CONVERSATION");
-    expect(privateHistory).not.toContain("EXTERNAL ANSWER");
+    expect(privateHistory).toContain("SECOND CONVERSATION");
+    expect(privateHistory).toContain("EXTERNAL ANSWER");
     expect(await botRun((s) => s.handoffContext(laterPrivate))).not.toContain("SECOND CONVERSATION");
     await botRun((s) => s.finish(laterPrivate, "completed", ""));
   });
@@ -385,9 +387,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     expect(await f.turns()).toHaveLength(0);
     await f.dispatch(10_000);
     const turn = (await botRun((s) => s.claim(owner)))!;
-    expect((await f.receipts()).map((m) => m.text)).toEqual([
-      "Received 5 Slack messages · Workspace · channel C123 · thread 1700.000001",
-    ]);
+    expect((await f.receipts()).map((m) => m.text)).toEqual(["body-0", "edited body", "body-3", "body-4", "body-5"]);
     expect(turn.input).toContain("edited body");
     expect(turn.input).not.toContain("body-2");
     expect(turn.input.match(/body-0/g)).toHaveLength(1);
@@ -463,7 +463,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     await botRun((s) => s.finish(later, "completed", "Later summary"));
   });
 
-  test("bounded batches retain every Unicode fragment and unknown outbound sends never repeat", async () => {
+  test("bounded batches retain every Unicode fragment and only an interrupted outbound send is uncertain", async () => {
     const f = await fixture();
     const text = "🌲".repeat(20_000) + "TAIL PRESERVED";
     await f.ingest("large", text);
@@ -481,27 +481,34 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
 
     expect(combined).toContain("TAIL PRESERVED");
     expect(combined.match(/🌲/gu)).toHaveLength(20_000);
-    const pending = await run((s) => s.outbound(owner, f.lease, f.at(50_000)));
-    expect(pending.length).toBeGreaterThan(0);
+
+    const outbox = () =>
+      query<{ id: string; status: string }>(
+        "SELECT id,status FROM messenger_outbound WHERE account_id=$1 ORDER BY available_at,id",
+        [f.account.id],
+      );
+
+    const claimed = async (l: AccountLease) => (await run((s) => s.outbound(owner, l, f.at(50_000)))).map((r) => r.id);
+
+    const [interrupted, ...later] = (await outbox()).map((row) => row.id);
+    expect(later.length).toBeGreaterThan(0);
+    // The gateway stops while the first reply is in flight; later replies were never claimed.
+    expect(await claimed(f.lease)).toEqual([interrupted!]);
     await run((s) => s.releaseAccount(owner, f.lease));
 
-    const nextLease: AccountLease = (await run((s) =>
-      s.claimAccount(owner, f.account.id, "restarted-gateway", f.at(50_000)),
-    ))!;
+    const nextLease = (await run((s) => s.claimAccount(owner, f.account.id, "restarted", f.at(50_000))))!;
 
-    expect(await run((s) => s.outbound(owner, nextLease, f.at(50_000)))).toEqual([]);
+    for (const id of later) {
+      expect(await claimed(nextLease)).toEqual([id]);
+      await run((s) => s.settleOutbound(owner, nextLease, id, { sent: true }, f.at(50_000)));
+    }
 
-    const statuses = await query<{ status: string }>("SELECT status FROM messenger_outbound WHERE account_id=$1", [
-      f.account.id,
-    ]);
-
-    expect(statuses.every((row) => row.status === "uncertain")).toBe(true);
-    expect(await f.receipts()).toHaveLength(1);
-    const notes = await f.chatMessages();
-    expect(notes).toHaveLength(pending.length);
-    expect(notes.every((message) => message.text.includes("Check Slack before resending"))).toBe(true);
-    await run((s) => s.outbound(owner, nextLease, f.at(51_000)));
-    expect(await f.chatMessages()).toHaveLength(notes.length);
+    expect(await claimed(nextLease)).toEqual([]);
+    expect((await outbox()).map((row) => row.status)).toEqual(["uncertain", ...later.map(() => "sent")]);
+    expect((await f.receipts()).map((m) => m.text)).toEqual([text]);
+    // Later polls by the new lease did not repeat the notice.
+    const notes = (await f.chatMessages()).filter((message) => message.text.includes("Check Slack before resending"));
+    expect(notes).toHaveLength(1);
   });
   test("explicit send refusal creates one owner notice and retains the complete response audit", async () => {
     const f = await fixture();
@@ -648,17 +655,7 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
       const turn = (await botRun((s) => s.claim(owner)))!;
 
       const call = await botRun((s) =>
-        s.planCall(
-          turn,
-          Bun.randomUUIDv7(),
-          {
-            name: "source_effect",
-            description: "Exercise source admission",
-            parameters: {},
-            source: "platform",
-          },
-          {},
-        ),
+        s.planCall(turn, Bun.randomUUIDv7(), areaTool.get("write_file")!.spec, { path: "note.txt", text: "pending" }),
       );
 
       await f.ingest("attempted-steer", "Do not apply this after revocation", 8000);

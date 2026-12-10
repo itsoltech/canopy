@@ -8,8 +8,48 @@ import type { Entry, CodexThreadContext } from "./thread-types.ts";
 import { withUserMentions } from "./thread-registry.ts";
 import { warnLateEvent } from "./late-events.ts";
 
+function nativeTurnFence({ options, codex }: CodexThreadContext) {
+  return (entry: Entry, notification: ServerNotification) =>
+    Effect.gen(function* () {
+      const { method, params } = notification;
+
+      const turnId =
+        method === "turn/started" || method === "turn/completed"
+          ? params.turn.id
+          : params && "turnId" in params
+            ? params.turnId
+            : undefined;
+
+      if (!turnId) return false;
+      const alreadySuppressed = entry.suppressedNativeTurns;
+
+      if (alreadySuppressed?.has(turnId)) {
+        if (method === "turn/completed") alreadySuppressed.delete(turnId);
+
+        return true;
+      }
+
+      if (method !== "turn/started" || entry.codexToPlatform.has(turnId) || options.allowProviderTurn?.() !== false)
+        return false;
+
+      const interrupted = yield* codex.request("turn/interrupt", { threadId: entry.codexId, turnId }).pipe(
+        Effect.timeout("2 seconds"),
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+
+      if (interrupted) {
+        (entry.suppressedNativeTurns ??= new Set()).add(turnId);
+        entry.turnStartPublication.unavailable(turnId);
+      }
+
+      return interrupted;
+    });
+}
+
 export function threadEvents(ctx: CodexThreadContext) {
   const { options, journal } = ctx;
+  const suppressNativeTurn = nativeTurnFence(ctx);
 
   /** New rollout items of turns started in this process, as the notification the mapper reads. */
   const rolloutItems = (entry: Entry): ServerNotification[] => {
@@ -55,19 +95,13 @@ export function threadEvents(ctx: CodexThreadContext) {
 
   const recordNotification = (entry: Entry, notification: ServerNotification) =>
     Effect.gen(function* () {
+      if (yield* suppressNativeTurn(entry, notification)) return [];
       warnLateEvent(ctx, entry, notification);
 
       // Stop/steer can race rollout reconciliation and journal enrichment. The provider has already ended.
       if (notification.method === "turn/completed") {
         entry.finishedTurns.add(notification.params.turn.id);
-
-        if (
-          ctx.projectSecrets &&
-          (yield* journal
-            .hasProjectSecretHistory(entry.platformId, entry.codexId)
-            .pipe(Effect.orElseSucceed(() => true)))
-        )
-          ctx.projectSecrets.retire(entry.platformId, entry.codexId);
+        entry.turnStartPublication.unavailable(notification.params.turn.id);
       }
 
       const notifications = [...(yield* fromRollout(entry, notification)), notification];
@@ -111,6 +145,9 @@ export function threadEvents(ctx: CodexThreadContext) {
                 Effect.sync(() => {
                   if (event.body.case === "itemCompleted") entry.mapper.rememberImages(event.body.value.item);
                   options.publish(event);
+
+                  if (next.method === "turn/started" && event.body.case === "turnStarted")
+                    entry.turnStartPublication.published(next.params.turn.id, event.turnId);
                 }),
               ),
             ),
@@ -136,7 +173,13 @@ export function threadEvents(ctx: CodexThreadContext) {
           const pending = entry.pendingNotifications.splice(0);
 
           const recorded = yield* Effect.forEach(pending, (next) =>
-            recordNotification(entry, next).pipe(Effect.orElseSucceed(() => [])),
+            recordNotification(entry, next).pipe(
+              Effect.orElseSucceed(() => {
+                if (next.method === "turn/started") entry.turnStartPublication.unavailable(next.params.turn.id);
+
+                return [];
+              }),
+            ),
           );
 
           return recorded.flat();
@@ -162,6 +205,8 @@ export function threadExit(ctx: CodexThreadContext) {
    */
   const settleAfterExit = (code: number | null) =>
     Effect.gen(function* () {
+      for (const entry of byPlatform.values()) entry.turnStartPublication.close();
+
       const protectedSession =
         ctx.projectSecrets?.sawProjectSecret() ||
         (yield* Effect.forEach([...byPlatform.values()], (entry) =>
@@ -204,6 +249,8 @@ export function threadExit(ctx: CodexThreadContext) {
 
       for (const entry of byPlatform.values())
         for (const codexTurn of entry.codexToPlatform.keys()) entry.finishedTurns.add(codexTurn);
+
+      for (const entry of byPlatform.values()) entry.suppressedNativeTurns?.clear();
     });
 
   return settleAfterExit;

@@ -25,7 +25,7 @@
   label={project ? `Workspace for ${project}` : "Workspace"}
   description={options.length
     ? `Its threads continue in this workspace on ${target}.`
-    : `Add a workspace on ${target} first (Settings → Projects on ${target}).`}
+    : `Add a workspace on ${target} first (Projects on ${target}).`}
 >
   <Select
     name={`move-workspace-${project}`}

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
+  HelloSchema,
   ItemDeltaField,
   ItemStatus,
   ThreadEventSchema,
@@ -10,12 +11,17 @@ import {
   type ThreadEvent,
 } from "@canopy/contracts";
 import { migrate } from "@canopy/db";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
+import { tempDir } from "@canopy/testing";
+import { join } from "node:path";
 import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
-import { Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { randomBytes } from "node:crypto";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { GatewayStore, Ingest } from "../src/store/index.ts";
+import { GatewayStore, Ingest, QueueStore } from "../src/store/index.ts";
+import { storeHooksLayer } from "../src/store-hooks.ts";
 
 let pg: TestPostgres;
 let runtime: ManagedRuntime.ManagedRuntime<Ingest | GatewayStore | SqlClient.SqlClient, unknown>;
@@ -25,37 +31,23 @@ const query = <A extends object>(text: string, params: unknown[] = []) =>
   runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text, params)));
 
 /** User, worker, project, workspace and a main thread with one queued user turn. */
-async function seed() {
+const seedRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const ids = { user: id(), worker: id(), project: id(), workspace: id(), thread: id(), turn: id() };
-  await query(`INSERT INTO users (id, email, display_name, role) VALUES ($1, $2, 'U', 'user')`, [
-    ids.user,
-    `${ids.user}@x`,
-  ]);
-  await query(`INSERT INTO workers (id, owner_user_id, name, credential_hash) VALUES ($1, $2, 'w', 'h')`, [
-    ids.worker,
-    ids.user,
-  ]);
-  await query(`INSERT INTO projects (id, owner_user_id, name, slug) VALUES ($1::uuid, $2, 'P', $1::text)`, [
-    ids.project,
-    ids.user,
-  ]);
-  await query(`INSERT INTO project_workspaces (id, project_id, worker_id, root_path) VALUES ($1, $2, $3, '/repo')`, [
-    ids.workspace,
-    ids.project,
-    ids.worker,
-  ]);
-  await query(
-    `INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, runtime, provider, worker_id, workspace_id, cwd)
-     VALUES ($1, $2, $3, 'main', $1, 'worker', 'codex', $4, $5, '/repo')`,
-    [ids.thread, ids.project, ids.user, ids.worker, ids.workspace],
-  );
-  await query(
-    `INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, input) VALUES ($1, $2, 1, 'user', $3, '{"text":"hi"}')`,
-    [ids.turn, ids.thread, ids.user],
-  );
+  yield* sql`INSERT INTO users (id,email,display_name,role) VALUES (${ids.user},${ids.user + "@x"},'U','user')`;
+  yield* sql`INSERT INTO workers (id,owner_user_id,name,credential_hash) VALUES (${ids.worker},${ids.user},'w','h')`;
+  yield* sql`INSERT INTO projects (id,owner_user_id,name,slug) VALUES (${ids.project},${ids.user},'P',${ids.project})`;
+  yield* sql`INSERT INTO project_workspaces (id,project_id,worker_id,root_path)
+    VALUES (${ids.workspace},${ids.project},${ids.worker},'/repo')`;
+  yield* sql`INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,worker_id,workspace_id,cwd)
+    VALUES (${ids.thread},${ids.project},${ids.user},'main',${ids.thread},'worker','codex',${ids.worker},${ids.workspace},'/repo')`;
+  yield* sql`INSERT INTO turns (id,thread_id,ordinal,trigger,author_user_id,input)
+    VALUES (${ids.turn},${ids.thread},1,'user',${ids.user},'{"text":"hi"}')`;
 
   return ids;
-}
+});
+
+const seed = () => runtime.runPromise(seedRows);
 
 type Body = NonNullable<MessageInitShape<typeof ThreadEventSchema>["body"]>;
 
@@ -73,7 +65,10 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
   beforeAll(async () => {
     pg = await startPostgres({ migrated: true });
     runtime = ManagedRuntime.make(
-      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(Layer.provideMerge(pg.layer)),
+      Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(
+        Layer.provide(storeHooksLayer),
+        Layer.provideMerge(pg.layer),
+      ),
     );
     await runtime.runPromise(migrate);
   }, 60_000);
@@ -495,5 +490,272 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
     await query(`UPDATE goals SET status = 'cancelled', finished_at = now() WHERE id = $1`, [goal]); // the user's clear
     await ingest(4, { case: "goalState", value: { cleared: true } });
     expect(await row()).toMatchObject({ status: "cancelled", native_status: "cleared" });
+  });
+});
+
+describe("SQLite worker storage", () => {
+  const file = join(tempDir("canopy-ingest-sqlite-"), "gateway.sqlite");
+  const layers = Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32)), QueueStore.layer);
+
+  const connect = () =>
+    ManagedRuntime.make(layers.pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(sqliteLayer(file))));
+
+  async function withStore<T>(read: (session: ReturnType<typeof connect>) => Promise<T>) {
+    const session = connect();
+
+    try {
+      return await read(session);
+    } finally {
+      await session.dispose();
+    }
+  }
+
+  test("ingest compacts only exact structured raw values and restores their numeric tokens", async () => {
+    await bootstrapSqlite({ sqlitePath: file });
+    await withStore(async (session) => {
+      const { thread, turn, worker } = await session.runPromise(seedRows);
+      const input = `{"id":9007199254740993,"amount":1.00,"text":"${"x".repeat(1500)}"}`;
+      const rounded = input.replace("9007199254740993", "9007199254740992");
+      const rescaled = input.replace("1.00", "1.0");
+      const raw = [`{"arguments":${input},"input":${rounded},"extra":9007199254740995}`, `{"arguments": ${rescaled}}`];
+
+      const events = raw.map((rawJson, index) => {
+        const item = event(thread, index + 1, turn, {
+          case: "itemCompleted",
+          value: {
+            item: {
+              itemId: String(index),
+              status: ItemStatus.COMPLETED,
+              content: { case: "toolCall", value: { name: "lookup", inputJson: input } },
+            },
+          },
+        });
+
+        item.rawJson = rawJson;
+
+        return item;
+      });
+
+      await session.runPromise(Ingest.use((store) => store.ingest(worker, "journal", events)));
+
+      const rows = await session.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`
+        WITH saved AS (SELECT item_id,raw,raw_payload_refs AS refs,thread_event_raw(raw,payload,raw_payload_refs) AS restored
+          FROM thread_events WHERE thread_id=${thread} AND kind='item_completed')
+        SELECT json_array_length(refs) AS replacements, json_type(raw,'$.arguments') AS arguments_type,
+          restored->'$.arguments.id' AS original_id, restored->'$.arguments.amount' AS amount,
+          restored->'$.input.id' AS distinct_id, restored->'$.extra' AS extra, CASE WHEN refs IS NULL THEN raw END AS unchanged
+        FROM saved ORDER BY item_id`,
+        ),
+      );
+
+      expect(rows).toEqual([
+        {
+          replacements: 1,
+          arguments_type: "null",
+          original_id: "9007199254740993",
+          amount: "1.00",
+          distinct_id: "9007199254740992",
+          extra: "9007199254740995",
+          unchanged: null,
+        },
+        {
+          replacements: null,
+          arguments_type: "object",
+          original_id: "9007199254740993",
+          amount: "1.0",
+          distinct_id: null,
+          extra: null,
+          unchanged: raw[1],
+        },
+      ]);
+    });
+  });
+
+  test("racing replays isolate a malformed event and persist one exact cursor across restart", async () => {
+    await bootstrapSqlite({ sqlitePath: file });
+    const high = 9_007_199_254_740_997n;
+
+    const { ids, write } = await withStore(async (first) => {
+      const ids = await first.runPromise(seedRows);
+      await first.runPromise(
+        SqlClient.SqlClient.use((sql) => sql`UPDATE threads SET last_seq=${high} WHERE id=${ids.thread}`),
+      );
+      const invalid = event(ids.thread.toUpperCase(), 1, ids.turn.toUpperCase());
+      invalid.eventId = invalid.eventId.toUpperCase();
+      invalid.journalSeq = high + 1n;
+      invalid.rawJson = "invalid";
+
+      const item = event(ids.thread, 2, ids.turn, {
+        case: "itemStarted",
+        value: {
+          item: {
+            itemId: "message",
+            status: ItemStatus.IN_PROGRESS,
+            content: { case: "agentMessage", value: {} },
+          },
+        },
+      });
+
+      item.journalSeq = high + 2n;
+      item.eventId = item.eventId.toUpperCase();
+      item.turnId = ids.turn.toUpperCase();
+
+      const delta = event(ids.thread, 3, ids.turn, {
+        case: "itemDelta",
+        value: { itemId: "message", field: ItemDeltaField.TEXT, chunk: "hello" },
+      });
+
+      delta.journalSeq = high + 3n;
+      const batch = [invalid, item, delta];
+      const write = Ingest.use((s) => s.ingest(ids.worker.toUpperCase(), "Journal-A", batch));
+      const wrongWorker = await first.runPromise(Ingest.use((s) => s.ingest(id(), "journal", batch)));
+      expect(new Set(wrongWorker.unknownThreads)).toEqual(new Set([ids.thread, invalid.threadId]));
+      const results = await withStore((second) => Promise.all([first.runPromise(write), second.runPromise(write)]));
+      expect(results.map((r) => r.acks.get(ids.thread))).toEqual([high + 3n, high + 3n]);
+      expect(results.map((r) => r.acks.get(invalid.threadId))).toEqual([high + 1n, high + 1n]);
+      expect(results.flatMap((r) => r.stored).map((e) => [e.seq, e.event.body.case])).toEqual([
+        [high + 1n, "notice"],
+        [high + 2n, "itemStarted"],
+        [high + 3n, "itemDelta"],
+      ]);
+      expect(results.flatMap((r) => r.outcomes)).toEqual([
+        { threadId: ids.thread, kind: "quarantined", reason: "data_error", count: 1 },
+      ]);
+
+      expect(
+        await first.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) => sql`
+        SELECT worker_id, thread_id, event_id, journal_id, payload FROM worker_event_quarantine WHERE thread_id=${ids.thread}`,
+          ),
+        ),
+      ).toEqual([
+        {
+          worker_id: ids.worker,
+          thread_id: ids.thread,
+          event_id: invalid.eventId.toLowerCase(),
+          journal_id: "Journal-A",
+          payload: toBinary(ThreadEventSchema, invalid),
+        },
+      ]);
+
+      return { ids, write };
+    });
+
+    await withStore(async (reopened) => {
+      expect((await reopened.runPromise(write)).stored).toHaveLength(0);
+
+      const [cursor] = await reopened.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql<{ acked: string }>`
+          SELECT CAST(acked_seq AS TEXT) AS acked FROM worker_journal_cursors
+          WHERE worker_id=${ids.worker} AND thread_id=${ids.thread} AND journal_id='Journal-A'`,
+        ),
+      );
+
+      expect(cursor?.acked).toBe(String(high + 3n));
+
+      const projection = await reopened.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`
+          SELECT content->'agentMessage'->>'text' AS text, CAST(last_seq AS TEXT) AS final
+          FROM thread_items WHERE thread_id=${ids.thread} AND item_id='message'`,
+        ),
+      );
+
+      expect(projection).toEqual([{ text: "hello", final: String(high + 3n) }]);
+    });
+  });
+  test("only the owner's queue head can dispatch and its command survives reconnect until ACK", async () => {
+    await bootstrapSqlite({ sqlitePath: file });
+
+    const own = await withStore(async (first) => {
+      const [fixture, foreign] = await Promise.all([first.runPromise(seedRows), first.runPromise(seedRows)]);
+      await first.runPromise(
+        SqlClient.SqlClient.use((sql) =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE turns SET status='cancelled',withdrawn='deleted' WHERE id=${fixture.turn}`;
+              yield* sql`UPDATE threads SET provider_thread_id='worker-session',status='idle' WHERE id=${fixture.thread}`;
+            }),
+          ),
+        ),
+      );
+
+      const queued = await first.runPromise(
+        GatewayStore.use((store) =>
+          store.enqueueTurn({
+            threadId: fixture.thread,
+            userId: fixture.user,
+            text: "run",
+            clientRequestId: "client",
+          }),
+        ),
+      );
+
+      expect(queued.provider_session_id).toBe("worker-session");
+      const own = { ...fixture, turn: queued.id };
+      const head = { ownerUserId: own.user, threadId: own.thread, turnId: own.turn, revision: 0 };
+
+      const wrong = await first.runPromise(
+        QueueStore.use((q) => q.whileHead({ ...head, turnId: foreign.turn }, Effect.succeed("crossed owners"))),
+      );
+
+      expect(wrong).toBeUndefined();
+
+      const admitted = await first.runPromise(
+        QueueStore.use((q) =>
+          q.whileHead(
+            head,
+            GatewayStore.use((store) =>
+              store.enqueueCommand({
+                workerId: own.worker,
+                threadId: own.thread,
+                turnId: own.turn,
+                ttlSeconds: 60,
+                command: {
+                  commandId: own.turn,
+                  kind: { case: "startTurn", value: { threadId: own.thread, turnId: own.turn } },
+                },
+              }),
+            ),
+          ),
+        ),
+      );
+
+      expect(admitted?.commandId).toBe(own.turn);
+      expect(
+        await first.runPromise(QueueStore.use((q) => q.whileHead(head, Effect.succeed("started twice")))),
+      ).toBeUndefined();
+
+      return own;
+    });
+
+    await withStore(async (reopened) => {
+      const hello = create(HelloSchema, { journalId: "journal", capabilities: ["bot_harness_v1"] });
+      const epoch = await reopened.runPromise(GatewayStore.use((s) => s.workerConnected(own.worker, "a", hello)));
+      expect(await reopened.runPromise(GatewayStore.use((s) => s.workerConnected(own.worker, "b", hello)))).toBe(
+        epoch + 1n,
+      );
+      await reopened.runPromise(GatewayStore.use((s) => s.workerDisconnected(own.worker, epoch)));
+      const pending = await reopened.runPromise(GatewayStore.use((s) => s.pendingCommands(own.worker)));
+      expect(pending.map((entry) => entry.command.commandId)).toEqual([own.turn]);
+      const sent = await reopened.runPromise(GatewayStore.use((s) => s.sendPending(pending[0]!.command, () => "sent")));
+      expect(sent).toBe("sent");
+
+      const receipts = await reopened.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`
+        SELECT c.delivered_epoch, w.bot_presence_until IS NOT NULL AS present FROM worker_commands c
+        JOIN worker_connections w ON w.worker_id=c.worker_id WHERE c.id=${own.turn}`,
+        ),
+      );
+
+      expect(receipts).toEqual([{ delivered_epoch: Number(epoch + 1n), present: 1 }]);
+      expect(await reopened.runPromise(GatewayStore.use((s) => s.commandDone(own.turn, true, {})))).toBe(true);
+      expect(await reopened.runPromise(GatewayStore.use((s) => s.pendingCommands(own.worker)))).toEqual([]);
+    });
   });
 });

@@ -5,6 +5,12 @@ poza `PATH` na Windows, wymuszania trybu CLI na macOS i twardego limitu czasu wy
 Dostępność w nightly/beta/stable określają
 [zasady wydań](release.md) i GitHub Releases.
 
+Status gałęzi rozwojowej (2026-12-03). **Connectors → MCP server** (dawniej Settings → MCP server) może zarządzać
+osobnym wpisem Tailscale Serve na gatewayu serwerowym i w Desktop Local.
+Gateway dobiera port, sprawdza wpis i przywraca go pod tym samym adresem, gdy
+brakuje wpisu, port jest wolny, a nasłuch pozostaje włączony.
+[Serwer MCP gatewaya](external-mcp.md#tailscale-serve)
+
 Canopy sam wykrywa Tailscale na komputerze gatewaya i korzysta z niego bez dodatkowej konfiguracji:
 nazwa MagicDNS staje się pierwszym adresem Network access, jeżeli Tailscale jest dozwolony,
 a opcjonalny przełącznik **HTTPS over

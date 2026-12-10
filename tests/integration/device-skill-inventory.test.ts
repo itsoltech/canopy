@@ -361,4 +361,125 @@ describe("device skill inventory", () => {
     expect(f.refresh().skills[0]?.archiveToken).toBe("");
     expect(existsSync(f.path)).toBe(true);
   });
+
+  test("relocates owned Antigravity skills and updates them cleanly after CLI migrates to sibling config/skills", () => {
+    const f = fixture();
+    const gemini = join(f.parent, ".gemini");
+    const legacyHome = join(gemini, "antigravity-cli");
+    const legacyRoot = join(legacyHome, "skills");
+    const config = join(gemini, "config");
+    const migratedRoot = join(config, "skills");
+    const homes = { ...f.homes, deviceHomes: { ...f.homes.deviceHomes, antigravity: legacyHome } };
+
+    f.assign();
+    const skill = f.desired.skills[0]!;
+    skill.harnesses = ["antigravity"];
+
+    const initial = inventorySkills(f.desired, homes, f.ledger);
+    expect(initial.scanned).toBe(true);
+    expect(initial.skills[0]).toMatchObject({ path: join(legacyRoot, f.name), status: "applied", owned: true });
+
+    // Simulate Antigravity CLI 1.5+ migrating antigravity-cli/skills -> config/skills and leaving a symlink.
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, ".migrated"), "");
+    renameSync(legacyRoot, migratedRoot);
+    symlinkSync(migratedRoot, legacyRoot, process.platform === "win32" ? "junction" : "dir");
+
+    const updatedFiles = skillFiles();
+    updatedFiles[0]!.content = Buffer.from("---\nname: code-review\ndescription: v2\n---\nUpdated\n");
+    skill.version = 2n;
+    skill.artifact = validateSkillFiles(updatedFiles);
+
+    const migrated = inventorySkills(f.desired, homes, f.ledger);
+    expect(migrated.scanned).toBe(true);
+    expect(migrated.skills).toHaveLength(1);
+    expect(migrated.skills[0]).toMatchObject({ path: join(migratedRoot, f.name), status: "applied", owned: true });
+    expect(readFileSync(join(migratedRoot, f.name, "SKILL.md"), "utf8")).toContain("Updated");
+    expect(f.ledger.entries.size).toBe(1);
+    expect(f.ledger.entries.has(environmentDigest(`skill:${join(migratedRoot, f.name)}`))).toBe(true);
+
+    // Unassigning removes the relocated owned copy cleanly.
+    f.desired.skills = [];
+    const removed = inventorySkills(f.desired, homes, f.ledger);
+    expect(removed.scanned).toBe(true);
+    expect(removed.skills[0]).toMatchObject({ path: join(migratedRoot, f.name), status: "removed" });
+    expect(existsSync(join(migratedRoot, f.name))).toBe(false);
+    expect(f.ledger.entries.size).toBe(0);
+  });
+
+  test("uses sibling config/skills on a fresh migrated Antigravity CLI home without a legacy skills link", () => {
+    const f = fixture();
+    const gemini = join(f.parent, ".gemini");
+    const legacyHome = join(gemini, "antigravity-cli");
+    const config = join(gemini, "config");
+    const migratedRoot = join(config, "skills");
+    mkdirSync(legacyHome, { recursive: true });
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, ".migrated"), "");
+    const homes = { ...f.homes, deviceHomes: { ...f.homes.deviceHomes, antigravity: legacyHome } };
+
+    f.assign();
+    f.desired.skills[0]!.harnesses = ["antigravity"];
+    const report = inventorySkills(f.desired, homes, f.ledger);
+    expect(report.scanned).toBe(true);
+    expect(report.skills[0]).toMatchObject({ path: join(migratedRoot, f.name), status: "applied", owned: true });
+    expect(existsSync(join(migratedRoot, f.name, "SKILL.md"))).toBe(true);
+  });
+
+  test("fails closed on foreign Antigravity links, conflicting live roots, and locally edited migrated copies", () => {
+    // 1. Foreign symlink must not be overridden by .migrated.
+    const foreign = fixture();
+    const fGemini = join(foreign.parent, ".gemini");
+    const fLegacyHome = join(fGemini, "antigravity-cli");
+    const fConfig = join(fGemini, "config");
+    const outside = join(foreign.parent, "outside-skills");
+    mkdirSync(fLegacyHome, { recursive: true });
+    mkdirSync(fConfig, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(fConfig, ".migrated"), "");
+    symlinkSync(outside, join(fLegacyHome, "skills"), process.platform === "win32" ? "junction" : "dir");
+    const fHomes = { ...foreign.homes, deviceHomes: { ...foreign.homes.deviceHomes, antigravity: fLegacyHome } };
+    foreign.assign();
+    foreign.desired.skills[0]!.harnesses = ["antigravity"];
+    const foreignReport = inventorySkills(foreign.desired, fHomes, foreign.ledger);
+    expect(foreignReport.scanned).toBe(false);
+    expect(foreignReport.skills[0]).toMatchObject({ path: join(fLegacyHome, "skills", foreign.name), status: "error" });
+
+    // 2. Locally edited migrated copy is not silently adopted or overwritten.
+    const edited = fixture();
+    const eGemini = join(edited.parent, ".gemini");
+    const eLegacyHome = join(eGemini, "antigravity-cli");
+    const eLegacyRoot = join(eLegacyHome, "skills");
+    const eConfig = join(eGemini, "config");
+    const eMigratedRoot = join(eConfig, "skills");
+    const eHomes = { ...edited.homes, deviceHomes: { ...edited.homes.deviceHomes, antigravity: eLegacyHome } };
+    edited.assign();
+    edited.desired.skills[0]!.harnesses = ["antigravity"];
+    expect(inventorySkills(edited.desired, eHomes, edited.ledger).skills[0]?.status).toBe("applied");
+    mkdirSync(eConfig, { recursive: true });
+    writeFileSync(join(eConfig, ".migrated"), "");
+    renameSync(eLegacyRoot, eMigratedRoot);
+    symlinkSync(eMigratedRoot, eLegacyRoot, process.platform === "win32" ? "junction" : "dir");
+    writeFileSync(join(eMigratedRoot, edited.name, "SKILL.md"), "user local edit");
+
+    const editedReport = inventorySkills(edited.desired, eHomes, edited.ledger);
+    const migratedStatus = editedReport.skills.find((s) => s.path === join(eMigratedRoot, edited.name));
+    expect(migratedStatus).toMatchObject({ status: "drift", owned: false });
+    expect(readFileSync(join(eMigratedRoot, edited.name, "SKILL.md"), "utf8")).toBe("user local edit");
+
+    // 3. Conflicting live regular legacy root stays on legacy even if config/.migrated exists.
+    const live = fixture();
+    const lGemini = join(live.parent, ".gemini");
+    const lLegacyHome = join(lGemini, "antigravity-cli");
+    const lConfig = join(lGemini, "config");
+    mkdirSync(join(lLegacyHome, "skills"), { recursive: true });
+    mkdirSync(lConfig, { recursive: true });
+    writeFileSync(join(lConfig, ".migrated"), "");
+    const lHomes = { ...live.homes, deviceHomes: { ...live.homes.deviceHomes, antigravity: lLegacyHome } };
+    live.assign();
+    live.desired.skills[0]!.harnesses = ["antigravity"];
+    expect(inventorySkills(live.desired, lHomes, live.ledger).skills[0]?.path).toBe(
+      join(lLegacyHome, "skills", live.name),
+    );
+  });
 });

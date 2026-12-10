@@ -1,5 +1,5 @@
 import { runProcess } from "@canopy/process-governor";
-import { agentCursor } from "@canopy/ui/agent-cursor";
+import { agentCursor } from "@canopy/domain/design/agent-cursor";
 import renderer from "./desktop-pointer-macos.jxa.txt" with { type: "text" };
 import type { DesktopPointerAction } from "./desktop-pointer-types.ts";
 

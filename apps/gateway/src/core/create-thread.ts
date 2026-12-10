@@ -1,44 +1,26 @@
-import { supportsNativeGoals } from "@canopy/domain/harnesses";
-import { create } from "@bufbuild/protobuf";
-import { MentionKind, PermissionMode, Provider, ui, type SandboxProfileBinding } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { corePrepareWorkspace, resolveWorkspaceMode, type PreparedWorkspace } from "../worktrees/core-worktrees.ts";
-import { coreNameBranchLater } from "../worktrees/branch-naming.ts";
-import { prepareAgentStartWorktree } from "../worktrees/agent-start-worktree.ts";
-import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
+import { claimedThreadCreation, saveRemoteParent, type RemoteParent } from "../store/thread-creation-admission.ts";
+import { planCreation, type CreationPlan } from "./thread-creation-plan.ts";
+import { defaultThreadPermission } from "./thread-permission-default.ts";
+import { create, type JsonValue } from "@bufbuild/protobuf";
+import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
+import type { PreparedWorkspace } from "../worktrees/index.ts";
+import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import { harnessOf, turnEffort, type ThreadRow } from "../store/index.ts";
+import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreState, InvalidError } from "./core-context.ts";
-import { coreCheckProvider, coreForkRequest, coreStartThread } from "./core-threads.ts";
+import { coreStartThread } from "./core-threads.ts";
 import { coreAutoTitle, coreUiThread } from "./core-titles.ts";
-import { coreMessageAttachments } from "./core-attachments.ts";
-import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
-import { coreCheckModel, coreProfileModels } from "./core-models.ts";
+import { prepareInitialMessage, type InitialMessage } from "./thread-creation-input.ts";
+import { coreComposeInput } from "./core-mentions.ts";
 import { coreGoals } from "./core-goals.ts";
-import {
-  checkSandboxPlacement,
-  ownerSandboxBinding,
-  sandboxGoalText,
-  SANDBOX_GOAL_UNAVAILABLE,
-  SANDBOX_MODE_REQUIRED,
-  SANDBOX_SHELL_UNAVAILABLE,
-} from "./thread-sandbox.ts";
-import { coreShellInput } from "./core-shell.ts";
+import { SANDBOX_GOAL_UNAVAILABLE, SANDBOX_SHELL_UNAVAILABLE } from "./thread-sandbox.ts";
 import { requireThreadModule } from "./thread-module-runtime.ts";
 import type { GatewayCore } from "./core.ts";
-import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
 import { isPlatformCommand } from "./mentions.ts";
 import type { CreationProgress } from "./thread-progress.ts";
-import { checkAdvisorPlacement } from "./thread-advisor.ts";
-import { inheritThreadServiceTier } from "./thread-service-tier.ts";
 import { titleContext } from "./thread-titles.ts";
-import {
-  hasProjectRoleMention,
-  prepareCreationAgentRole,
-  requireProjectAgentRoles,
-} from "./thread-project-agent-roles.ts";
+import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import {
   canDelegateWithAgentRole,
   FORK_ROLE_UNAVAILABLE,
@@ -51,14 +33,6 @@ import {
   singleCreation,
 } from "./worktree-preparation.ts";
 
-interface RemoteParent {
-  ref: string;
-  kind: string;
-  instructions: string;
-  interactions: string;
-  permissionModeNote?: string;
-}
-
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
   ownerInput: boolean;
@@ -66,6 +40,9 @@ interface CreationOptions {
   progress: CreationProgress | undefined;
   initialTurn?: (row: ThreadRow) => Promise<void>;
   handoff?: string;
+  agentCall?: boolean;
+  botAttachments?: () => Promise<string[]>;
+  beforeCommit?: () => Promise<void>;
 }
 
 async function completedCreation(core: GatewayCore, input: ui.CreateThreadRequest) {
@@ -101,92 +78,8 @@ async function completedCreation(core: GatewayCore, input: ui.CreateThreadReques
   return coreUiThread(core, previous);
 }
 
-async function checkPlacement(core: GatewayCore, input: ui.CreateThreadRequest, automated?: AutomatedAccess) {
-  if (input.parentThreadId) {
-    const parent = await coreRun(core, (s) => s.thread(input.parentThreadId));
-
-    if (parent.owner_user_id === core[coreState].options.userId && threadSandbox(parent))
-      throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
-  }
-
-  const source =
-    input.forkAtTurnId && !input.parentThreadId ? await coreForkRequest(core, input, automated !== undefined) : input;
-
-  return resolveWorkspaceMode(core, source);
-}
-
-async function resolveCreationRole(core: GatewayCore, scoped: ui.CreateThreadRequest, automated?: AutomatedAccess) {
-  const selection = await prepareCreationAgentRole(core, scoped);
-  const asked = await inheritThreadServiceTier(core, selection?.request ?? scoped);
-
-  await coreCheckProvider(core, asked, automated !== undefined);
-  await checkAdvisorPlacement(core, asked.advisor, asked.workspaceId);
-
-  const where = { workspaceId: asked.workspaceId, provider: asked.provider, profileId: asked.providerProfileId };
-  await coreCheckModel(core, where, asked.model, asked.effort, asked.serviceTier);
-  const effort = turnEffort((await coreProfileModels(core, where)).models, asked.model, asked.effort);
-
-  return { request: effort === asked.effort ? asked : { ...asked, effort }, role: selection?.role };
-}
-
-async function prepareInitialMessage(core: GatewayCore, request: ui.CreateThreadRequest, ownerInput: boolean) {
-  if (
-    !request.initialAttachmentIds.length &&
-    !request.initialMentions.length &&
-    !request.initialQuotes.length &&
-    !(ownerInput && request.initialMessage.startsWith("!"))
-  )
-    return;
-
-  const projects = await coreRun(core, (s) => s.listProjects(core[coreState].options.userId));
-  const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === request.workspaceId);
-
-  const files = request.initialAttachmentIds.length
-    ? await coreMessageAttachments(core, request.initialAttachmentIds, workspace?.workerId ?? "")
-    : undefined;
-
-  const { mentions, goal } = await coreMessageMentions(
-    core,
-    {
-      projectId: request.projectId,
-      workspaceId: request.workspaceId,
-      worktreeId: request.worktreeId,
-      noRoleDelegation: Boolean(request.parentThreadId || request.sandboxProfileId || !ownerInput),
-      cwd: request.cwd || workspace?.rootPath || "",
-    },
-    request.initialMessage,
-    request.initialMentions,
-    files?.files,
-  );
-
-  const quotes = checkedQuotes(
-    request.initialQuotes,
-    (reason) => new InvalidError(reason),
-    request.initialMessage,
-    request.initialMentions,
-  );
-
-  for (const quote of quotes)
-    if (quote.sourceThreadId) await coreCheckQuoteSources(core, [quote], quote.sourceThreadId);
-
-  if (goal !== undefined && files) throw new InvalidError("a /goal message cannot carry attachments");
-
-  const shell = ownerInput
-    ? coreShellInput(request.initialMessage, Boolean(files || request.initialMentions.length))
-    : undefined;
-
-  return { files, mentions, goal, quotes, shell };
-}
-
-type InitialMessage = Awaited<ReturnType<typeof prepareInitialMessage>>;
-
 async function annotateRemoteParent(core: GatewayCore, row: ThreadRow, parent: RemoteParent) {
-  await core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE threads SET remote_parent_ref=${parent.ref},remote_parent_kind=${parent.kind},interaction_route=${parent.interactions},settings=settings || ${JSON.stringify({ instructions: parent.instructions })}::jsonb WHERE id=${row.id}::uuid`;
-    }),
-  );
+  await core[coreState].actions.run(saveRemoteParent(row.id, parent));
   row.remote_parent_ref = parent.ref;
   row.remote_parent_kind = parent.kind;
   row.interaction_route = parent.interactions === "human" ? "human" : "parent";
@@ -210,6 +103,7 @@ async function startPreparedThread(
   } = core[coreState];
 
   const commit = async () => {
+    await options.beforeCommit?.();
     await requireThreadModule(core);
 
     if (role || hasProjectRoleMention(message?.mentions)) await requireProjectAgentRoles(core, request.projectId);
@@ -218,7 +112,7 @@ async function startPreparedThread(
       options.ownerInput && !options.automated && !message?.shell && !!request.initialMessage.trim();
 
     const row = pending
-      ? await finishWorktreePlacement(core, pending, request, role, sandboxProfile)
+      ? await finishWorktreePlacement(core, pending, request)
       : await coreRun(core, (s) =>
           s.createThread(
             userId,
@@ -281,7 +175,12 @@ async function startPreparedThread(
 
   const row = await actions.transaction(commit);
 
-  if (prepared.nameLater) coreNameBranchLater(core, row, request.initialMessage, prepared.nameLater.worktree);
+  if (prepared.nameLater) {
+    const { worktree } = prepared.nameLater;
+    const name = () => core.worktrees.nameBranchLater(row, request.initialMessage, worktree);
+
+    if (!actions.defer(name)) name();
+  }
 
   if (message?.goal === undefined && (message || request.initialMessage.trim()))
     coreAutoTitle(
@@ -297,14 +196,7 @@ async function startPreparedThread(
   return coreUiThread(core, row);
 }
 
-async function createOnce(
-  core: GatewayCore,
-  input: ui.CreateThreadRequest,
-  options: CreationOptions,
-  fingerprint?: string,
-) {
-  const { progress } = options;
-
+function validateCreation(input: ui.CreateThreadRequest, options: CreationOptions) {
   if (input.sandboxProfileId && (!options.ownerInput || options.automated || options.remoteParent))
     throw new InvalidError("Only the owner can select a sandbox profile.");
 
@@ -314,7 +206,17 @@ async function createOnce(
 
   if (input.agentRole && (!options.ownerInput || options.automated || options.remoteParent))
     throw new InvalidError("Choose a project role when starting a thread in Canopy.");
+}
 
+async function createOnce(
+  core: GatewayCore,
+  input: ui.CreateThreadRequest,
+  options: CreationOptions,
+  fingerprint?: string,
+) {
+  const { progress } = options;
+
+  validateCreation(input, options);
   progress?.("check_workspace", "running");
   const previous = await completedCreation(core, input);
 
@@ -327,32 +229,47 @@ async function createOnce(
     return previous;
   }
 
-  const scoped = await checkPlacement(core, input, options.automated);
+  // Placement validation owns the rejection for a missing or inaccessible workspace.
+  const request =
+    options.ownerInput && !options.automated && !input.parentThreadId && !input.forkAtTurnId && !input.permissionMode
+      ? { ...input, permissionMode: (await defaultThreadPermission(core, input.projectId)) ?? input.permissionMode }
+      : input;
 
-  if (scoped.agentRole || hasProjectRoleMention(scoped.initialMentions))
-    await requireProjectAgentRoles(core, scoped.projectId);
+  return withPreparedThread(
+    core,
+    await planCreation(core, request, options.automated),
+    options,
+    (start) => start(),
+    fingerprint,
+  );
+}
 
-  const roleNeedsCheckout = scoped.agentRole && scoped.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE;
-  const execution = roleNeedsCheckout ? undefined : await resolveCreationRole(core, scoped, options.automated);
-  const asked = execution?.request ?? scoped;
-  let sandbox = execution && (await checkCreationInput(core, asked));
+async function withPreparedThread<T>(
+  core: GatewayCore,
+  plan: CreationPlan,
+  options: CreationOptions,
+  accept: (start: () => Promise<ui.Thread>) => Promise<T>,
+  fingerprint?: string,
+) {
+  const { progress } = options;
+  const { request: asked, role, sandbox } = plan;
 
   const pending =
     fingerprint && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-      ? await reserveWorktreeThread(
-          core,
-          roleNeedsCheckout ? roleWorktreePlaceholder(asked) : asked,
-          fingerprint,
-          sandbox,
-          roleNeedsCheckout ? { agentRole: asked.agentRole } : undefined,
-        )
+      ? await reserveWorktreeThread(core, asked, fingerprint, sandbox, role)
       : undefined;
 
+  let discard: (() => Promise<void>) | undefined;
+
   try {
-    let prepared =
-      options.initialTurn && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
-        ? await prepareAgentStartWorktree(core, asked)
-        : await corePrepareWorkspace(core, asked, progress);
+    const prepared =
+      options.agentCall && asked.workspaceMode === ui.WorkspaceMode.NEW_WORKTREE
+        ? await core.worktrees.prepareAgentWorkspace(asked, !options.remoteParent && !options.automated?.startedByBot)
+        : await core.worktrees.prepareWorkspace(asked, progress);
+
+    const worktree = prepared.createdWorktree;
+
+    if (options.agentCall && worktree) discard = () => core.worktrees.discardAgentWorktree(worktree);
 
     progress?.("check_workspace", "completed");
 
@@ -361,20 +278,13 @@ async function createOnce(
       progress?.("create_worktree", "skipped");
     }
 
-    const resolved = execution ?? (await resolveCreationRole(core, prepared.request, options.automated));
-
-    if (!execution) {
-      sandbox = await checkCreationInput(core, resolved.request);
-      prepared = { ...prepared, request: resolved.request };
-    }
-
     progress?.("prepare_message", "running");
     const message = await prepareInitialMessage(core, prepared.request, options.ownerInput);
 
     if (
-      resolved.role &&
+      role &&
       message?.mentions.some((mention) => mention.kind === MentionKind.AGENT_ROLE) &&
-      !canDelegateWithAgentRole(resolved.role)
+      !canDelegateWithAgentRole(role)
     )
       throw new InvalidError("This agent role cannot delegate to other project roles.");
 
@@ -384,53 +294,31 @@ async function createOnce(
     progress?.("prepare_message", "completed");
     progress?.("start_thread", "running");
 
-    return await startPreparedThread(core, prepared, message, options, pending, sandbox, resolved.role);
+    let started = false;
+
+    const result = await accept(async () => {
+      // Bot forwards become thread-owned references only inside the fenced creation transaction.
+      const ids = await options.botAttachments?.();
+
+      const initial = ids?.length
+        ? await prepareInitialMessage(core, { ...prepared.request, initialAttachmentIds: ids }, false)
+        : message;
+
+      const thread = await startPreparedThread(core, prepared, initial, options, pending, sandbox, role);
+      started = true;
+
+      return thread;
+    });
+
+    if (started) discard = undefined;
+
+    return result;
   } catch (error) {
     if (pending) await failWorktreePreparation(core, pending, error);
     throw error;
+  } finally {
+    await discard?.();
   }
-}
-
-function roleWorktreePlaceholder(request: ui.CreateThreadRequest): ui.CreateThreadRequest {
-  return {
-    ...request,
-    provider: Provider.CODEX,
-    providerProfileId: "",
-    permissionMode: PermissionMode.ASK,
-    sandboxProfileId: "",
-    sandboxProfileDigest: "",
-  };
-}
-
-async function checkCreationInput(core: GatewayCore, request: ui.CreateThreadRequest) {
-  if (
-    !supportsNativeGoals(request.provider) &&
-    request.initialMentions.some((m) => isPlatformCommand(m) && m.name === "goal")
-  )
-    throw new InvalidError("This provider does not support native goals.");
-
-  const sandbox = await creationSandbox(core, request);
-
-  if (sandbox && request.initialMessage.startsWith("!")) throw new InvalidError(SANDBOX_SHELL_UNAVAILABLE);
-
-  if (sandbox && sandboxGoalText(request.initialMessage)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
-
-  return sandbox;
-}
-
-async function creationSandbox(core: GatewayCore, request: ui.CreateThreadRequest) {
-  if (!request.sandboxProfileId) return;
-
-  if (request.permissionMode !== PermissionMode.FULL_AUTO) throw new InvalidError(SANDBOX_MODE_REQUIRED);
-
-  const profile = await ownerSandboxBinding(core, request.sandboxProfileId, request.sandboxProfileDigest);
-  const projects = await coreRun(core, (s) => s.listProjects(core[coreState].options.userId));
-  const workspace = projects.flatMap((project) => project.workspaces).find((item) => item.id === request.workspaceId);
-
-  if (!workspace) throw new InvalidError("Workspace not found.");
-  await checkSandboxPlacement(core, workspace.workerId, request.provider, request.providerProfileId, profile);
-
-  return profile;
 }
 
 export function coreCreateThread(
@@ -438,7 +326,9 @@ export function coreCreateThread(
   input: ui.CreateThreadRequest,
   remoteParent?: RemoteParent,
   ownerInput = false,
-  automated = remoteParent ? { permissionModeNote: remoteParent.permissionModeNote ?? "" } : undefined,
+  automated: AutomatedAccess | undefined = remoteParent
+    ? { permissionModeNote: remoteParent.permissionModeNote ?? "", subagent: remoteParent.kind === "thread" }
+    : undefined,
   progress?: CreationProgress,
 ): Promise<ui.Thread> {
   const options = { remoteParent, ownerInput, automated, progress };
@@ -454,27 +344,106 @@ export function coreCreateThread(
   return createOnce(this, input, options);
 }
 
-export function createThreadWithAgentTurn(
+export async function createThreadWithAgentTurn(
+  core: GatewayCore,
+  input: ui.CreateThreadRequest,
+  call: {
+    automated: AutomatedAccess;
+    remoteParent?: RemoteParent;
+    initialTurn?: (row: ThreadRow) => Promise<void>;
+    authorizeAndReplay: () => Promise<JsonValue | undefined>;
+    record: (thread: ui.Thread) => Promise<JsonValue>;
+  },
+): Promise<JsonValue> {
+  const {
+    actions,
+    options: { userId },
+  } = core[coreState];
+
+  const options: CreationOptions = {
+    agentCall: true,
+    ownerInput: false,
+    remoteParent: call.remoteParent,
+    progress: undefined,
+    automated: call.automated,
+    ...(call.initialTurn && { initialTurn: call.initialTurn }),
+  };
+
+  validateCreation(input, options);
+
+  const check = async () => {
+    const previous = await call.authorizeAndReplay();
+
+    if (previous !== undefined) return previous;
+
+    const claimed = await actions.run(claimedThreadCreation(userId, input.clientRequestId));
+
+    if (claimed) throw new InvalidError("This request already belongs to another thread.");
+
+    return undefined;
+  };
+
+  const previous = await actions.transaction(check);
+
+  if (previous !== undefined) return previous;
+
+  return withPreparedThread(core, await planCreation(core, input, options.automated), options, (start) =>
+    actions.transaction(async () => {
+      const saved = await check();
+
+      return saved !== undefined ? saved : call.record(await start());
+    }),
+  );
+}
+
+export async function planBotThreadCreation(
   core: GatewayCore,
   input: ui.CreateThreadRequest,
   automated: AutomatedAccess,
-  initialTurn: (row: ThreadRow) => Promise<void>,
-): Promise<ui.Thread> {
-  return createOnce(core, input, {
+  botAttachments: () => Promise<string[]>,
+) {
+  const options = {
+    remoteParent: undefined,
     ownerInput: false,
     automated,
-    initialTurn,
-    remoteParent: undefined,
     progress: undefined,
-  });
+    agentCall: true,
+    botAttachments,
+  };
+
+  validateCreation(input, options);
+  const plan = await planCreation(core, input, options.automated);
+  const { workspace } = await core.worktrees.ownWorkspace(plan.request.workspaceId);
+
+  if (workspace.projectId !== plan.request.projectId) throw new InvalidError("workspace not found");
+
+  const claimed = await core[coreState].actions.run(
+    claimedThreadCreation(core[coreState].options.userId, input.clientRequestId),
+  );
+
+  if (claimed) throw new InvalidError("This request already belongs to another thread.");
+
+  return {
+    request: plan.request,
+    rootPath: workspace.rootPath,
+    workerId: workspace.workerId,
+    prepare: <T>(accept: (start: () => Promise<ui.Thread>) => Promise<T>) =>
+      withPreparedThread(core, plan, options, accept),
+  };
 }
 
-export function createThreadWithHandoff(core: GatewayCore, input: ui.CreateThreadRequest, handoff: string) {
+export function createThreadWithHandoff(
+  core: GatewayCore,
+  input: ui.CreateThreadRequest,
+  handoff: string,
+  beforeCommit?: () => Promise<void>,
+) {
   return createOnce(core, input, {
     remoteParent: undefined,
     ownerInput: false,
     automated: undefined,
     progress: undefined,
     handoff,
+    ...(beforeCommit && { beforeCommit }),
   });
 }

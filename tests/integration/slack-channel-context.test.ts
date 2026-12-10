@@ -135,6 +135,7 @@ test.skipIf(!dockerAvailable)(
       const bot = await f.add(Provider.CODEX);
       await f.send(bot.id, "PRIVATE_OWNER_CONTEXT");
       expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+      const privateSession = f.records().findLast((r) => r.event === "turn")?.session;
       const route = await connectChannel(f.gw, bot.id, slack);
       // A client that omits the additive field must leave the explicit opt-in in place.
       const { channelContext, ...olderRoute } = route;
@@ -169,13 +170,17 @@ test.skipIf(!dockerAvailable)(
         Boolean,
       );
 
+      expect(privateSession).toBeTruthy();
+      expect(f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session).toBe(
+        privateSession,
+      );
       expect(input?.match(/Can we use that\?/g)).toHaveLength(1);
       expect(input).toContain('"message":"100.1","thread_root":null');
       expect(input).toContain('"message":"100.2","thread_root":"100.1","author":"UALLOWED"');
       expect(input).toContain('"message":"100.3","thread_root":null');
       expect(input).toContain("Friday works if the seal is matte.");
 
-      for (const excluded of ["OTHER_CHANNEL_CONTEXT", "OUTSIDE_AUTHOR_CONTEXT", "PRIVATE_OWNER_CONTEXT", "FPASSIVE"])
+      for (const excluded of ["OTHER_CHANNEL_CONTEXT", "OUTSIDE_AUTHOR_CONTEXT", "FPASSIVE"])
         expect(input).not.toContain(excluded);
 
       expect(
@@ -200,7 +205,7 @@ test.skipIf(!dockerAvailable)(
       await f.release("shared");
       await f.release("optout");
       await f.close();
-      slack.close();
+      await slack.close();
     }
   },
   40_000,
@@ -351,7 +356,7 @@ test.skipIf(!dockerAvailable)(
       expect(await replies()).toEqual([]);
     } finally {
       await gw.close();
-      slack.close();
+      await slack.close();
     }
   },
   25_000,

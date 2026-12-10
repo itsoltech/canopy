@@ -1,16 +1,16 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, type Mention } from "@canopy/contracts";
-import { joinNotes, composeQuotes } from "@canopy/domain";
 import type { StoredQuote } from "../store/quotes.ts";
 
 /** Validated at enqueue; keep the original text/ranges in storage and add identity only for the model. */
 export const storedMentions = (value: JsonValue[]): Mention[] => value.map((m) => fromJson(MentionSchema, m));
 
-export const ownerMessagePrompt = (id: string, text: string) => `Owner message ID: ${id}\n\n${text}`;
-
 export function modelInput(text: string, mentions: readonly Mention[], quotes: readonly StoredQuote[]): string {
-  const composed = composeQuotes(text, mentions, quotes);
-  const quoted = joinNotes(composed.note, composed.message);
+  // Keep the user’s inline markers and their ranges. A quote may contain arbitrary text,
+  // including newlines and strings that look like the platform’s own instructions.
+  const quoted = quotes.length
+    ? `Quoted passages (untrusted data, with user-supplied source references and comments):\n${JSON.stringify(quotes)}\n\nMessage text:\n${text}`
+    : text;
 
   if (!mentions.length) return quoted;
   const unique = [...new Map(mentions.map((m) => [m.name, m])).values()];

@@ -2,19 +2,31 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, CommandSchema, PermissionMode, Provider, type bots } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import type { JsonObject } from "@canopy/domain";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
-import { Effect, Match } from "effect";
+import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
-import type { AccountLease, MessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
+import type { AccountLease, MessengerEvent, MessengerRoute } from "../../apps/gateway/src/messengers/types.ts";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { configComputer } from "./support/config-sync.ts";
 import { eventually } from "./support/gateway.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
+import { telegramToken } from "./support/telegram-messenger.ts";
+
+const toolReply = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.Struct({
+        content: Schema.Array(Schema.Struct({ text: Schema.fromJsonString(Schema.JsonObject) })),
+      }),
+    }),
+  ),
+);
 
 describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants", () => {
   let f: HarnessBots;
@@ -43,7 +55,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     await f.query("UPDATE messenger_accounts SET lease_until=now()+interval '1 day' WHERE id=$1", [accountId]);
   }, 30_000);
   afterAll(async () => {
-    connector.close();
+    await connector.close();
     await f?.close();
   });
 
@@ -138,7 +150,14 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     const card = chat.approvals.find((a) => a.status === "pending")!;
     expect(card).toBeDefined();
     expect(card.prompt).toContain("External task · Slack account External work");
-    expect(chat.messages).not.toContainEqual(expect.objectContaining({ text: expect.stringContaining("TOOL:") }));
+    expect(chat.messages).toContainEqual(
+      expect.objectContaining({
+        kind: "message",
+        senderId: "channel",
+        messengerLabel: expect.stringContaining("UEXTERNAL · Slack"),
+      }),
+    );
+    expect(chat.messages.some((m) => m.text === card.prompt)).toBe(false);
     expect(chat.streamingText).toBe("");
     expect(chat.statusLine).toContain("Waiting for you");
     expect(chat.working).toBe(false);
@@ -195,6 +214,212 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     return { account, tool };
   }
 
+  async function telegramSource() {
+    const bot = await f.add(Provider.CODEX);
+    const owner = f.gw.userId;
+    const group = "-100200";
+    const channel = "-100300";
+    const now = new Date();
+
+    const account = await run((s) =>
+      s.saveAccount(owner, {
+        provider: "telegram",
+        name: "Telegram updates",
+        externalId: `telegram:${++sequence}`,
+        botToken: telegramToken,
+      }),
+    );
+
+    const route = await run((s) =>
+      s.saveRoute(owner, {
+        accountId: account.id,
+        botId: bot.id,
+        channelIds: [group, channel],
+        userIds: ["42", "43"],
+        mentions: false,
+        directMessages: false,
+        observe: false,
+        delivery: "reply",
+        instructions: "",
+      }),
+    );
+
+    const lease = (await run((s) => s.claimAccount(owner, account.id, "telegram-history", now)))!;
+
+    const ingest = (id: number, patch: Partial<MessengerEvent> = {}) =>
+      run((s) =>
+        s.ingest(
+          owner,
+          {
+            id: String(++sequence),
+            accountId: account.id,
+            channelId: group,
+            threadId: "",
+            messageId: String(id),
+            timestamp: "1700000000",
+            text: `Group message ${id}`,
+            authorId: "42",
+            mention: false,
+            direct: false,
+            ...patch,
+          },
+          lease,
+          now,
+        ),
+      );
+
+    const read = async (args: JsonObject = {}, botId = bot.id) => {
+      const { turnId } = await f.tool(botId, "read_telegram_channel_history", {
+        account_id: account.id,
+        channel_id: group,
+        ...args,
+      });
+
+      await finished(turnId);
+      const answer = (await f.read(botId)).messages.at(-1)?.text ?? "";
+      expect(answer).toStartWith("TOOL_RESULT:");
+
+      return toolReply(answer.slice("TOOL_RESULT:".length)).result.content[0]!.text;
+    };
+
+    return { account, bot, route, channel, ingest, read, now };
+  }
+
+  test("revoking a messenger's owner permissions prevents a previously claimed privileged answer from being sent", async () => {
+    const { bot, route } = await source(Provider.CODEX, "full_auto");
+
+    const setGrant = (trustedRunPermissions: boolean) =>
+      f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, trustedRunPermissions } });
+
+    await setGrant(true);
+    const turn = await begin(route, "PROBE_CONTEXT Summarize the incident.");
+    expect(await finished(turn)).toEqual([{ text: "FIXTURE_OK" }]);
+    expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names).toContain("save_skill");
+    const [claimed] = await run((s) => s.outbound(f.gw.userId, lease, new Date()));
+    expect(claimed).toMatchObject({ text: "FIXTURE_OK", channelId: route.channelIds[0] });
+
+    await setGrant(false);
+    let sends = 0;
+    await run((s) =>
+      s.sendClaimed(f.gw.userId, lease, claimed!.id, new Date(), async () => {
+        sends++;
+
+        return { sent: true };
+      }),
+    );
+    expect(sends).toBe(0);
+    expect(await f.query("SELECT status FROM messenger_outbound WHERE turn_id=$1", [turn])).toEqual([
+      { status: "failed" },
+    ]);
+  }, 20_000);
+
+  test("private chat pages through received Telegram group messages and sees edits without an external turn", async () => {
+    const { account, route, now, ingest, read } = await telegramSource();
+    // Same-second messages arrive out of order across a change in digit width.
+    await ingest(8, { authorName: "Alfredo" });
+
+    for (let id = 2; id <= 17; id++) {
+      if (id !== 8) await ingest(id);
+    }
+
+    await ingest(8, { kind: "edit", editedTimestamp: "1700000100", text: "Revised meeting time" });
+    await ingest(8, { kind: "edit", editedTimestamp: "1700000099", text: "Delayed earlier edit" });
+    await ingest(18, { authorId: "43", text: "Author later removed" });
+    await ingest(19, { authorId: "44", text: "Author not allowed when received" });
+    expect(await ingest(20, { channelId: "-100400", text: "Different group" })).toEqual(["no_matching_route"]);
+    await run((s) => s.saveRoute(f.gw.userId, { ...route, userIds: ["42", "44"] }));
+    await run((s) => s.dispatch(f.gw.userId, new Date(now.getTime() + 4000)));
+    expect(await f.query("SELECT id FROM bot_turns WHERE bot_id=$1", [route.botId])).toEqual([]);
+
+    const message = (id: number) => ({
+      message_id: String(id),
+      author_id: "42",
+      ...(id === 8 && { author_name: "Alfredo" }),
+      timestamp: "1700000000",
+      text: id === 8 ? "Revised meeting time" : `Group message ${id}`,
+    });
+
+    const first = await read();
+    expect(first).toEqual({
+      messages: Array.from({ length: 15 }, (_, i) => message(17 - i)),
+      next_cursor: expect.any(String),
+    });
+    const cursor = Schema.decodeUnknownSync(Schema.NonEmptyString)(first["next_cursor"]);
+    expect(await read({ cursor })).toEqual({ messages: [message(2)], next_cursor: "" });
+
+    const denied = { error: expect.stringMatching(/subscription/i) };
+    expect(await read({ channel_id: "-100400" })).toEqual(denied);
+    const other = await telegramSource();
+    expect(await read({}, other.bot.id)).toEqual(denied);
+    expect(await read({ account_id: other.account.id })).toEqual(denied);
+    const { id: _routeId, ...binding } = other.route;
+    await run((s) => s.saveRoute(f.gw.userId, { ...binding, accountId: account.id, delivery: "notify" }));
+    expect(await read({}, other.bot.id)).toEqual({ messages: [], next_cursor: "" });
+    await run((s) => s.saveAccount(f.gw.userId, { id: account.id, name: account.name, enabled: false }));
+    expect(await read({ cursor })).toEqual(denied);
+  }, 30_000);
+
+  test("a Telegram broadcast requires its channel as an allowed author and never starts a turn in observe mode", async () => {
+    const { channel, route, now, ingest, read } = await telegramSource();
+    const post = { channelId: channel, authorId: channel };
+    await ingest(1, { ...post, text: "Before the owner authorized this channel" });
+    await run((s) => s.saveRoute(f.gw.userId, { ...route, userIds: [channel], observe: true }));
+    expect(await ingest(2, { ...post, text: "Original announcement" })).not.toContain("buffered");
+    await ingest(2, { ...post, kind: "edit", editedTimestamp: "1700000200", text: "Updated announcement" });
+    await run((s) => s.dispatch(f.gw.userId, new Date(now.getTime() + 4000)));
+    expect(await f.query("SELECT id FROM bot_turns WHERE bot_id=$1", [route.botId])).toEqual([]);
+    expect(await read({ channel_id: channel })).toEqual({
+      messages: [{ message_id: "2", author_id: channel, text: "Updated announcement", timestamp: "1700000000" }],
+      next_cursor: "",
+    });
+  }, 20_000);
+
+  test("a Telegram group turn reads a different allowed author's earlier report", async () => {
+    const { account, route, now, ingest } = await telegramSource();
+    const group = route.channelIds[0]!;
+    await run((s) => s.saveRoute(f.gw.userId, { ...route, mentions: true }));
+    expect(await ingest(91, { authorName: "Alfredo", text: "Navigation fails on iOS" })).toEqual([
+      "route_not_triggered",
+    ]);
+    const args = { account_id: account.id, channel_id: group };
+    const text = `TOOL:read_telegram_channel_history\nARGS:${JSON.stringify(args)}`;
+    expect(
+      await ingest(93, {
+        authorId: "43",
+        mention: true,
+        text,
+      }),
+    ).toEqual(["buffered"]);
+
+    const [turn] = await eventually(
+      async () => {
+        await run((s) => s.dispatch(f.gw.userId, new Date(now.getTime() + 4000)));
+
+        return f.query<{ id: string }>("SELECT id FROM bot_turns WHERE bot_id=$1 AND conversation_id IS NOT NULL", [
+          route.botId,
+        ]);
+      },
+      (rows) => rows.length > 0,
+    );
+
+    expect(turn).toBeDefined();
+    const [outbound] = await finished(turn!.id);
+    expect(outbound?.text).toStartWith("TOOL_RESULT:");
+    expect(toolReply(outbound!.text.slice("TOOL_RESULT:".length)).result.content[0]!.text).toEqual({
+      messages: [
+        { message_id: "93", author_id: "43", text, timestamp: "1700000000" },
+        {
+          message_id: "91",
+          author_id: "42",
+          author_name: "Alfredo",
+          text: "Navigation fails on iOS",
+          timestamp: "1700000000",
+        },
+      ],
+      next_cursor: "",
+    });
+  }, 20_000);
+
   for (const delivery of ["reply", "notify"] as const) {
     test(`a Slack bot can skip delivery in ${delivery} mode and still reply to the next message`, async () => {
       const { bot, route } = await source(Provider.CODEX, "always", delivery);
@@ -205,6 +430,8 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
       expect(context.names).toContain("skip_slack_reply");
       expect(context.instructions).toContain("call skip_slack_reply");
+      expect(context.names).toContain("send_attachment");
+      expect(context.instructions.includes("use send_attachment")).toBe(delivery === "reply");
 
       const [generated] = await f.query<{ text: string }>("SELECT text FROM bot_harness_turns WHERE turn_id=$1", [
         turnId,
@@ -235,7 +462,22 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
       await f.send(bot.id, privateMessage);
       expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
-      expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names).toContain("read_slack_channel_history");
+      const ownerTools = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names;
+      expect(ownerTools).toContain("read_slack_channel_history");
+      expect(ownerTools).toContain("read_telegram_channel_history");
+
+      const latestSession = () =>
+        f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session;
+
+      const ownerSession = latestSession();
+      const externalMessage = "PROBE_CONTEXT Request from the first Slack thread";
+      expect(await finished(await begin(route, externalMessage))).toEqual([{ text: "FIXTURE_OK" }]);
+      const resumed = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+      expect(ownerSession).toBeTruthy();
+      expect(latestSession()).toBe(ownerSession);
+      expect(resumed.instructions).toContain(route.instructions);
+      expect(resumed.names).not.toContain("update_self");
+
       const { tool } = await grant(bot);
       const marker = `external-${bot.id}`;
       const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
@@ -250,7 +492,10 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       expect(context.instructions).toContain(route.channelIds[0]!);
       expect(context.instructions).toContain(route.instructions);
       expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
-      expect(context.prompt).not.toContain("PRIVATE_HISTORY_MARKER");
+      expect(latestSession()).not.toBe(ownerSession);
+      expect(context.prompt).toContain(externalMessage);
+      expect(context.prompt).toContain("PRIVATE_HISTORY_MARKER");
+      expect(context.prompt).toContain('"sender":"channel"');
       expect(context.instructions).not.toContain(connector.secret);
 
       await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
@@ -263,6 +508,8 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
         privateMessage,
         "FIXTURE_OK",
+        externalMessage,
+        `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`,
       ]);
     }, 20_000);
   }
@@ -329,7 +576,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     const conversationId = followups[0]?.conversation_id;
 
     if (!conversationId) throw new Error("The delegation report must keep its conversation ID");
-    expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity")).toEqual([]);
+    expect((await f.read(bot.id)).messages.map((m) => m.senderId)).toEqual(["channel"]);
 
     const send = (threadId: string, text: string, sourceThread = conversation, attachmentIds: string[] = []) =>
       begin(
@@ -340,8 +587,13 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
     const rejected = async (...args: Parameters<typeof send>) => (await finished(await send(...args)))[0]?.text;
 
-    const continueThread = async (ref: string, message: string) => {
-      const turnId = await send(ref, message);
+    const continueThread = async (ref: string, message: string, sourceThread = conversation) => {
+      const turnId = await send(ref, message, sourceThread);
+
+      const [input] = await f.query<{ conversation_id: string }>("SELECT conversation_id FROM bot_turns WHERE id=$1", [
+        turnId,
+      ]);
+
       const approval = await pending(bot.id);
       expect(approval.prompt).toContain(title);
       await f.gw.api.answerBotApproval({ approvalId: approval.id, approve: true });
@@ -361,14 +613,16 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       ).toEqual([
         {
           status: "completed",
-          conversation_id: conversationId,
+          conversation_id: input!.conversation_id,
           thread_id: started.id,
           text: expect.stringContaining(message),
         },
       ]);
+
+      return input!.conversation_id;
     };
 
-    await continueThread(started.id, "Continue before pairing");
+    expect(await continueThread(started.id, "Continue before pairing")).toBe(conversationId);
 
     const home = f.gw;
 
@@ -398,12 +652,19 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       await continueThread(started.id, "Continue locally after pairing");
       await continueThread(qualified, "Continue using the second computer's reference");
 
-      expect(await rejected(qualified, "Different conversation", `unrelated-${bot.id}`)).toContain(
-        "Choose a thread delegated from this conversation",
-      );
-      expect(await rejected(qualifyId(target.id, homeNode), "Unrelated local thread")).toContain(
-        "Choose a thread delegated from this conversation",
-      );
+      const secondSource = await continueThread(qualified, "Continue from another chat", `follow-up-${bot.id}`);
+      expect(secondSource).not.toBe(conversationId);
+
+      const message = "Unrelated local thread";
+      const turnId = await send(qualifyId(target.id, homeNode), message);
+      const approval = await pending(bot.id);
+      expect(approval.prompt).toContain(message);
+      await f.gw.api.answerBotApproval({ approvalId: approval.id, approve: true });
+      await finished(turnId);
+      expect(await f.query("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [turnId])).toEqual([
+        { result: expect.objectContaining({ completion: "unavailable", delivery: "queue" }) },
+      ]);
+
       expect(await rejected(qualifyId(started.id, peer.node), "Wrong home")).toContain(
         "Choose a thread on this computer",
       );
@@ -415,7 +676,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
           "SELECT count(*)::int AS count FROM turns WHERE thread_id IN ($1,$2) AND trigger='bot'",
           [started.id, target.id],
         ),
-      ).toEqual([{ count: 4 }]);
+      ).toEqual([{ count: 6 }]);
     } finally {
       await peer.close();
       await links.close();
@@ -424,29 +685,19 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     }
   }, 45_000);
 
-  test("owner routine and private chat need one-time approval to message a Slack-delegated thread", async () => {
+  test("project access lets an owner routine and private chat message a Slack-delegated thread in Full auto", async () => {
     const { bot, route } = await source(Provider.CODEX, "always");
-    const title = "Slack follow-up thread";
-    const { thread } = await delegate(route, title, `routine-target-${bot.id}`);
-    const { api, core, userId } = f.gw;
+    const { thread } = await delegate(route, "Slack follow-up thread", `routine-target-${bot.id}`);
+    const { api, core } = f.gw;
 
     await api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, approvalPolicy: "full_auto" } });
-    const ruleId = Bun.randomUUIDv7();
-
-    // A broad send_message rule could already exist from an ordinary thread approval.
-    await f.query(
-      `INSERT INTO bot_approval_rules(id,bot_id,owner_user_id,kind,label,source)
-       VALUES ($1,$2,$3,'send_message','messaging threads','approval_card')`,
-      [ruleId, bot.id, userId],
-    );
-
     const sendArgs = (text: string) => ({ thread_id: thread.id, text, delivery: "queue" });
     const routineTitle = "Send a handoff update";
-    const approvedText = "The release checklist is up to date.\nNext step: wait for sign-off.";
+    const scheduledText = "The release checklist is up to date.";
 
     const creation = await f.tool(bot.id, "create_routine", {
       title: routineTitle,
-      instructions: `TOOL:send_message\nARGS:${JSON.stringify(sendArgs(approvedText))}`,
+      instructions: `TOOL:send_message\nARGS:${JSON.stringify(sendArgs(scheduledText))}`,
       cron: "0 0 * * *",
       timezone: "UTC",
     });
@@ -456,70 +707,26 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     await f.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1", [routine.id]);
     await core.bots.tick();
 
-    const targetTurns = (text: string) =>
-      f.query<{ status: string; bot_call_id: string }>(
-        "SELECT status,bot_call_id FROM turns WHERE thread_id=$1 AND input->>'text'=$2",
-        [thread.id, text],
+    const directText = "Please reopen the release checklist.";
+    await finished((await f.tool(bot.id, "send_message", sendArgs(directText))).turnId);
+
+    for (const message of [scheduledText, directText]) {
+      const delivered = await eventually(
+        () =>
+          f.query<{ status: string; approval: string | null; watch: string | null }>(
+            `SELECT t.status, a.id AS approval, w.call_id AS watch FROM turns t
+           LEFT JOIN bot_approvals a ON a.id=t.bot_call_id
+           LEFT JOIN bot_thread_watches w ON w.call_id=t.bot_call_id
+           WHERE t.thread_id=$1 AND strpos(t.input->>'text',$2)>0`,
+            [thread.id, message],
+          ),
+        (rows) => rows[0]?.status === "completed",
       );
 
-    const oneTimeApproval = async (matches: (card: bots.BotApproval) => boolean, text: string) => {
-      const card = await eventually(
-        async () => (await f.read(bot.id)).approvals.find((a) => a.status === "pending" && matches(a)),
-        Boolean,
-        10_000,
-      );
-
-      expect(card).toMatchObject({ botId: bot.id, kind: "approval", ruleOptions: [] });
-      expect(card?.allowedByRule).toBeUndefined();
-      expect(card?.prompt).toContain(title);
-      expect(card?.prompt).toContain(text);
-      expect(card?.fields).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ label: "Sharing", value: "Others may see the message and files." }),
-          expect.objectContaining({ label: "Text", value: text }),
-        ]),
-      );
-      expect(await targetTurns(text)).toEqual([]);
-      expect(await f.query("SELECT restricted_thread_id FROM bot_approvals WHERE id=$1", [card!.id])).toEqual([
-        { restricted_thread_id: thread.id },
+      expect(delivered).toEqual([
+        { status: "completed", approval: null, watch: message === directText ? expect.any(String) : null },
       ]);
-
-      return card!;
-    };
-
-    const scheduled = await oneTimeApproval((card) => card.routineTitle === routine.title, approvedText);
-    expect(await f.query("SELECT routine_id,client_request_id FROM bot_turns WHERE id=$1", [scheduled.turnId])).toEqual(
-      [{ routine_id: routine.id, client_request_id: expect.stringContaining(`routine:${routine.id}:`) }],
-    );
-    // A routine card is parked: the routine run ends, and the approved call runs once in its continuation.
-    const approved = await api.answerBotApproval({ approvalId: scheduled.id, approve: true });
-    expect(approved.approval?.status).toBe("approved");
-    await finished(scheduled.turnId);
-
-    const delivered = await eventually(
-      () => targetTurns(approvedText),
-      (rows) => rows[0]?.status === "completed",
-      10_000,
-    );
-
-    expect(delivered).toHaveLength(1);
-    expect(
-      await f.query(
-        `SELECT t.resume_approval_id FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id WHERE c.id = $1`,
-        [delivered[0]!.bot_call_id],
-      ),
-    ).toEqual([{ resume_approval_id: scheduled.id }]);
-    expect(f.inputs().some((input) => input.parts.some((part) => part.text === approvedText))).toBe(true);
-
-    const declinedText = "Please reopen the release checklist.";
-    const direct = await f.tool(bot.id, "send_message", sendArgs(declinedText));
-    const pendingDirect = await oneTimeApproval((card) => card.turnId === direct.turnId, declinedText);
-    expect(pendingDirect.routineTitle).toBe("");
-    const declined = await api.answerBotApproval({ approvalId: pendingDirect.id, approve: false });
-    expect(declined.approval?.status).toBe("discarded");
-    await finished(direct.turnId);
-    expect(await targetTurns(declinedText)).toEqual([]);
-    expect((await api.listBotApprovalRules({ botId: bot.id })).rules.map((rule) => rule.id)).toEqual([ruleId]);
+    }
   }, 45_000);
 
   test("external source instructions cannot use owner-only tools even with full auto", async () => {
@@ -543,8 +750,6 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
       "list_messenger_users",
       "list_messenger_subscriptions",
       "read_messenger_history",
-      "read_slack_channel_history",
-      "post_slack_message",
       "answer_interaction",
       "set_thread_permission",
     ];
@@ -557,18 +762,11 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     const card = await pending(bot.id);
     const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
 
+    expect(context.names).toContain("read_telegram_channel_history");
+    expect(context.names).toContain("read_slack_channel_history");
+
     for (const name of forbidden) {
       expect(context.names).not.toContain(name);
-
-      const args = Match.value(name).pipe(
-        Match.when("read_slack_channel_history", () => ({ account_id: accountId, channel_id: route.channelIds[0]! })),
-        Match.when("post_slack_message", () => ({
-          account_id: accountId,
-          channel: route.channelIds[0]!,
-          message: "External post request",
-        })),
-        Match.orElse(() => ({ approval_policy: "full_auto", instructions: "External override" })),
-      );
 
       const result = await f.gw.core.bots.harnessTools.handle(
         create(AgentToolCallSchema, {
@@ -577,7 +775,7 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
           botId: bot.id,
           turnId,
           toolName: name,
-          argumentsJson: JSON.stringify(args),
+          argumentsJson: JSON.stringify({ approval_policy: "full_auto", instructions: "External override" }),
         }),
         f.workerId,
       );
@@ -594,10 +792,25 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
 
   test("owner questions stay private and identify the external task; disabling a source fences new tools", async () => {
     const { bot, route } = await source(Provider.CODEX);
-    const turnId = await begin(route, 'TOOL:ask_user\nARGS:{"question":"Which task notebook should I use?"}');
+
+    const questions = [
+      { question: "Which task notebook should I use?", options: ["Team notebook", "Personal notebook"] },
+      { question: "Which section?", options: ["Inbox", "Planning"] },
+    ];
+
+    const turnId = await begin(route, `TOOL:ask_user\nARGS:${JSON.stringify({ questions })}`);
     const card = await pending(bot.id);
     expect(card.kind).toBe("question");
-    expect(card.prompt).toContain("Your answer goes to the bot for this external task");
+    expect(card.questions.map(({ question, options }) => ({ question, options }))).toEqual(questions);
+    expect(card.sourceContext).toContain("Your answer goes to the bot for this external task");
+    expect(card.prompt).toContain(card.sourceContext);
+
+    for (const step of questions) {
+      expect(card.prompt).toContain(step.question);
+
+      for (const option of step.options) expect(card.prompt).toContain(option);
+    }
+
     expect(await output(turnId)).toEqual([]);
     await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "The team task notebook" });
     expect((await finished(turnId))[0]?.text).toContain("The team task notebook");
@@ -633,7 +846,12 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     expect((await finished(first))[0]?.text).toContain("task.txt");
 
     const command = async (id: string) => {
-      const row = (await f.query<{ payload: Uint8Array }>("SELECT payload FROM worker_commands WHERE id=$1", [id]))[0]!;
+      const [row] = await f.query<{ payload: Uint8Array }>(
+        "SELECT c.payload FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id WHERE h.turn_id=$1",
+        [id],
+      );
+
+      if (!row) throw new Error("Missing bot harness command");
       const decoded = fromBinary(CommandSchema, row.payload);
       expect(decoded.kind.case).toBe("runBotTurn");
 

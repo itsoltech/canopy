@@ -1,42 +1,55 @@
+import { RoomFinishPolicy } from "../bot-rooms/RoomFinishPolicy";
 import { Text, View } from "react-native";
 import { useState } from "react";
 import type { bots } from "@canopy/contracts";
-import { learnFromConversation } from "@canopy/domain/bot-chat";
+import type { MascotState } from "@canopy/ui/mascot-expression";
+import { modelDisplayName } from "@canopy/domain/model-name";
+import { botSummaryCopy, learnFromConversation } from "@canopy/domain/bot-chat";
 import { Button, Sheet } from "../../ui/components";
+import { useSettingsResource } from "../settings/resource";
+import { BotSummarySheet } from "./BotSummarySheet";
 import { BotSettings } from "./BotSettings";
-import { PanelRow } from "../threads/ThreadPanel";
-import { ThreadPanelSection } from "../threads/ThreadPanelSection";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { SettingsDisclosure } from "../settings/SettingsDisclosure";
 import { useAppearance } from "../../state/appearance";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { BotAvatar } from "./BotAvatar";
 import { BotSchedules } from "./BotSchedules";
 import { BotWaitingCards } from "./BotWaitingCards";
 
+interface BotDetailProps {
+  bot: bots.Bot | undefined;
+  conversation?: bots.BotConversation;
+  mascotState: MascotState;
+  delegatedThreads: bots.Bot["delegatedThreads"];
+  visible: boolean;
+  onClose: () => void;
+  selectedRule?: string;
+  readOnly?: boolean;
+  onFinding?: (id: string) => void;
+  onReveal?: (approvalId: string) => void;
+  onLearn?: (() => void) | undefined;
+}
+
 export function BotDetailsPanel({
   bot,
   conversation,
+  mascotState,
   delegatedThreads,
   visible,
   onClose,
   selectedRule = "",
   readOnly = true,
   onReveal,
+  onFinding,
   onLearn,
-}: {
-  bot: bots.Bot | undefined;
-  conversation?: bots.BotConversation;
-  delegatedThreads: bots.Bot["delegatedThreads"];
-  visible: boolean;
-  onClose: () => void;
-  selectedRule?: string;
-  readOnly?: boolean;
-  onReveal?: (approvalId: string) => void;
-  onLearn?: (() => void) | undefined;
-}) {
+}: BotDetailProps) {
   const c = useColors();
   const { threadsEnabled } = useAppearance();
   const settingsBot = conversation?.bot;
   const [settings, setSettings] = useState(false);
+  const [summary, setSummary] = useState(false);
+  const capabilities = useSettingsResource("GetClientCapabilities", (api) => api.getClientCapabilities({}), visible);
 
   if (settingsBot && visible && (settings || selectedRule))
     return (
@@ -53,29 +66,82 @@ export function BotDetailsPanel({
     );
 
   return (
-    <Sheet title="Bot details" visible={visible} onClose={onClose}>
+    <>
+      <Sheet title="Bot details" visible={visible && !summary} onClose={onClose}>
+        {bot && (
+          <>
+            <View style={{ alignItems: "center", gap: 8, paddingVertical: 8 }}>
+              <BotAvatar
+                bot={bot}
+                size={80}
+                state={mascotState}
+                alive={!readOnly && Boolean(conversation)}
+                event={bot.lastMessage?.id}
+              />
+              <Text accessibilityRole="header" style={[styles.heading, { color: c.text, textAlign: "center" }]}>
+                {bot.configuration?.name}
+              </Text>
+              <Text style={[styles.meta, { color: c.muted, textAlign: "center" }]}>
+                {modelDisplayName(bot.configuration?.model ?? "")}
+              </Text>
+              <Button
+                title="Edit bot"
+                icon="pencil-square"
+                size="sm"
+                disabled={readOnly}
+                onPress={() => setSettings(true)}
+              />
+            </View>
+            {conversation && onReveal && <BotWaitingCards approvals={conversation.approvals} onReveal={onReveal} />}
+            <SettingsGroup title="Conversation">
+              <SettingsDisclosure title="Instructions">
+                <Text selectable style={[styles.body, { color: c.text }]}>
+                  {bot.configuration?.instructions || "No instructions"}
+                </Text>
+              </SettingsDisclosure>
+              {!bot.archived && !!conversation?.messages.length && (
+                <Button
+                  title={learnFromConversation.label}
+                  icon="light-bulb"
+                  variant="ghost"
+                  style={{ justifyContent: "flex-start" }}
+                  multiline
+                  disabled={!onLearn}
+                  onPress={() => onLearn?.()}
+                />
+              )}
+              {!bot.archived &&
+                !!conversation?.messages.length &&
+                capabilities.data?.methods.includes("SummarizeBotConversation") && (
+                  <Button
+                    title={botSummaryCopy.action}
+                    icon="document-text"
+                    variant="ghost"
+                    style={{ justifyContent: "flex-start" }}
+                    multiline
+                    disabled={readOnly}
+                    onPress={() => setSummary(true)}
+                  />
+                )}
+            </SettingsGroup>
+            {visible && !readOnly && !bot.archived && !bot.nodeId && (
+              <RoomFinishPolicy kind="bot" id={bot.id} onJump={onFinding} />
+            )}
+            {threadsEnabled && <DelegatedThreadCounts counts={delegatedThreads} />}
+            {conversation && <BotSchedules conversation={conversation} readOnly={readOnly} />}
+          </>
+        )}
+      </Sheet>
       {bot && (
-        <>
-          <BotAvatar bot={bot} size={64} />
-          <Text style={[styles.heading, { color: c.text }]}>{bot.configuration?.name}</Text>
-          {!bot.archived && !!conversation?.messages.length && (
-            <Button
-              title={learnFromConversation.label}
-              icon="light-bulb"
-              multiline
-              disabled={!onLearn}
-              onPress={() => onLearn?.()}
-            />
-          )}
-          <PanelRow title="Model" value={bot.configuration?.model || "Default model"} icon="cpu-chip" />
-          {threadsEnabled && <DelegatedThreadCounts counts={delegatedThreads} />}
-          <PanelRow title="Instructions" value={bot.configuration?.instructions || "No instructions"} />
-          {conversation && onReveal && <BotWaitingCards approvals={conversation.approvals} onReveal={onReveal} />}
-          {conversation && <BotSchedules conversation={conversation} readOnly={readOnly} />}
-          <Button title="Bot settings" disabled={readOnly} onPress={() => setSettings(true)} />
-        </>
+        <BotSummarySheet
+          key={bot.id}
+          bot={bot}
+          visible={visible && summary}
+          disabled={readOnly}
+          onClose={() => setSummary(false)}
+        />
       )}
-    </Sheet>
+    </>
   );
 }
 
@@ -84,12 +150,12 @@ function DelegatedThreadCounts({ counts }: { counts: bots.Bot["delegatedThreads"
   const type = useTypography();
 
   return (
-    <ThreadPanelSection title="Delegated threads">
+    <SettingsGroup title="Delegated threads">
       {[
         { label: "Working", count: counts?.working },
         { label: "Finished", count: counts?.finished },
       ].map(({ label, count }) => (
-        <View key={label} style={[styles.row, { minHeight: 36 }]}>
+        <View key={label} style={styles.row}>
           <Text style={[type.chrome, { color: c.text, flex: 1 }]}>{label}</Text>
           <Text style={[type.chrome, { color: c.text, fontVariant: ["tabular-nums"] }]}>
             {count?.toLocaleString() ?? "—"}
@@ -97,10 +163,10 @@ function DelegatedThreadCounts({ counts }: { counts: bots.Bot["delegatedThreads"
         </View>
       ))}
       {!counts && (
-        <View style={[styles.row, { minHeight: 36 }]}>
+        <View style={styles.row}>
           <Text style={[type.chrome, { color: c.muted }]}>Thread status unavailable</Text>
         </View>
       )}
-    </ThreadPanelSection>
+    </SettingsGroup>
   );
 }

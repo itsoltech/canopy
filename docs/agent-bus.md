@@ -1,6 +1,22 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
-Status (2026-11-29). Po włączeniu ról projektu główny agent może użyć `spawn_thread.role`. Role są domyślnie wyłączone. [Role projektu](#role-projektu)
+Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
+
+Status (2026-12-03, kod źródłowy). Gateway przygotowuje worktree dla lokalnego i połączonego `start_thread` oraz połączonego `spawn_thread` poza transakcją bazy. Przed zapisem ponownie sprawdza uprawnienia wywołującego lub powiązanie komputerów. Wątek, pierwsza tura, wynik wywołania i polecenie uruchomienia zapisują się razem. Gdy zapis się nie powiedzie, gateway zleca usunięcie nieużywanego checkoutu, o ile nie ma w nim zmian.
+
+Status (2026-12-03, kod źródłowy). Odrzucona notatka CI czeka na inną turę.
+Gateway pamięta, do której tury próbował ją dołączyć, także po restarcie.
+Ponowne dostarczenie notatek po zakończeniu tury nie wstrzymuje przetwarzania zdarzeń workera.
+[Checki CI](#checki-ci)
+
+Status (2026-12-02, kod źródłowy). `propose_plugin` publikuje ZIP do przeglądu przez właściciela w prywatnym wątku. Gateway SQLite przyjmuje wywołanie tylko w aktywnej turze po bezpośrednim wejściu właściciela. Potwierdzenie i wpis transkryptu zapisują się atomowo z paczką. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
+Status (2026-12-01). Dla lokalnej delegacji tego samego bota gateway rozpoznaje
+wspólną rozmowę w Canopy, na Slacku, Telegramie i Discordzie. Bot może odnaleźć
+wcześniej założony wątek z innego kanału, przekazać mu dalsze informacje
+i otrzymać wynik obserwowanej tury jeden raz. [Połączenie bota z wątkami](bots.md#połączenie-z-wątkami)
+
+Status (2026-11-30). Gateway przechowuje wspólne role projektu dla wszystkich jego workerów. Przy imporcie dotychczasowych ról pomija usunięte worktree. Po włączeniu ról główny agent może użyć `spawn_thread.role`. [Role projektu](#role-projektu)
 
 Status (2026-11-28). Przy wywołaniu `spawn_thread` lub `start_thread` na połączonym
 komputerze wątek ACP musi wskazać agenta docelowego. `list_agents` z parametrem
@@ -56,6 +72,8 @@ stan, zapisany powód i dostępną częściową odpowiedź, gdy odbiorca ma dost
 tury. Przy mieszanych źródłach obowiązują ograniczenia opisane w
 [bots.md](bots.md) i [linked-computers.md](linked-computers.md).
 Dostępność w kanałach według [release.md](release.md).
+
+Status gałęzi rozwojowej (2026-12-01). Co pięć sekund scheduler sprawdza w indeksie SQLite, czy właściciel ma harmonogram do uruchomienia. Pusty przebieg wymaga jednego odczytu. Przejęcie dzierżawy ponownie sprawdza termin, moduł Threads i właściciela projektu.
 
 Status harmonogramów (2026-11-20): właściciel może ustawić Full access dla nowych
 wątków na webie, desktopie i telefonie. Scheduler wybiera worker z obsługą tego trybu.
@@ -140,7 +158,7 @@ Zestaw narzędzi szyny wątku Codexa jest ustalany przy `thread/start`. Wątki u
 | `send_message.delivery = steer` | działa: gdy cel ma turę w toku, wiadomość (z notatką o nadawcy) trafia do niej (`turn_steers`, `SteerTurn`; Codex `turn/steer`, Claude strumień wejścia). Wynik narzędzia: `delivery: "steer"` i `turn_id` tury w toku. Powiadomienie przychodzi, gdy skończy się tura, do której wiadomość weszła (wywołanie wskazuje ją dopiero po wejściu). Nie weszła (tura skończyła się wcześniej, odmowa dostawcy): następna tura `agent_bus` z tym samym wywołaniem i `hops`, powiadomienie po niej. Bez tury w toku: kolejka (`delivery: "queue"`) |
 | `list_background_tasks`, `get_background_task`, `stop_background_task` | działa (2026-11-02): zadania w tle wątku, sekcja „Zadania w tle” niżej |
 | `link_pull_request`, `watch_pr_checks`, `list_pr_watches`, `cancel_pr_watch` | działa (2026-11-15): ręczne linkowanie PR oraz checki CI podlinkowanych PR, sekcja „Checki CI” niżej |
-| `schedule_wakeup`, `schedule_recurring`, `list_schedules`, `cancel_schedule` | działa (użytkownik ma to samo w UI API: `ListSchedules`, `CreateSchedule`, `SetScheduleStatus`): `Scheduler` w gateway (`apps/gateway/src/core/scheduler.ts`, co 5 s), cron Buna ze strefą czasową (`core/cron.ts`); minimalny odstęp sprawdzany na rzeczywistych terminach |
+| `schedule_wakeup`, `schedule_recurring`, `list_schedules`, `cancel_schedule` | działa (użytkownik ma to samo w UI API: `ListSchedules`, `CreateSchedule`, `SetScheduleStatus`): `Scheduler` w gateway (`apps/gateway/src/core/scheduler.ts`, co 5 s), cron Buna ze strefą czasową (`store/cron.ts`); minimalny odstęp sprawdzany na rzeczywistych terminach |
 
 Powiązane: [threads.md](threads.md), [execution.md](execution.md), [transcript.md](transcript.md).
 
@@ -306,7 +324,7 @@ Po dodaniu powiązania z PR gateway automatycznie wysyła notatki o konflikcie z
 wyniku checków do agenta. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
 ([github.md §10](github.md#10-powiązania-z-istniejącymi-funkcjami)). Agent może użyć `watch_pr_checks`, gdy
 potrzebuje własnego filtra lub bieżącego odczytu. Definicje: `packages/domain/src/agent-bus/pr-checks.ts`, ocena checków
-i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/core/pr-check-{watches,tools}.ts`,
+i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/github/pr-check-{watches,tools}.ts`,
 tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
 
 - **Automatyczne notatki.** Obserwacja zapisana razem z nowym linkiem śledzi otwarty PR i kolejne commity.
@@ -331,7 +349,7 @@ tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
 - **Nowe commity.** Watch idzie za head SHA PR: nowy commit zeruje oceniony stan i oznacza notatkę „new commit”. Każdy śledzony commit dodaje przeskok (`hops` watcha = tura wywołująca + 1, plus liczba commitów), więc pętla „napraw, wypchnij, znów fail” bez człowieka przestaje budzić wątek na limicie 256; powyżej limitu notatka czeka na następną turę.
 - **Koniec.** Z notatką: wszystkie checki przeszły (`passed`; przy samym `failure` bez notatki), PR scalony lub zamknięty, `timeout`, brak checków commita przez 10 min (`no_checks`), utrata dostępu (`access`), odłączenie PR od wątku (`unlinked`). Bez notatki: `cancel_pr_watch`, zastąpienie, archiwum lub usunięcie wątku. Porażka nie kończy watcha: czeka na poprawkę do końca czasu.
 - **Treść.** Repozytorium, numer, krótki SHA, liczniki, wymienione checki (nazwa, stan, dostawca, `run_id`, URL; do 20), czy watch trwa i jak go zatrzymać, a przy porażce `gh run view <run_id> --log-failed`. Nazwy checków są oznaczone jako dane z GitHub, nie polecenia. Bez logów i outputu checków.
-- **Dostarczenie** jak notatki o zadaniach w tle ([execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania)): steer platformy do tury w toku (`turn_steers.background_note`), a bez niej tura `trigger = pr_checks`. Steer, który nie wszedł, oddaje notatki do ponownego dostarczenia; restart gatewaya wznawia notatki i niewysłane tury z bazy. Wejście tury i steera niesie notatki (`sourceKind: pr_checks`, `prChecks`), więc oś czasu (`Turn.pr_checks`, `Steer.pr_checks`) nie łączy innych tabel.
+- **Dostarczenie.** Gateway próbuje dołączyć notatkę do bieżącej tury przez steer platformy (`turn_steers.background_note`). Po odrzuceniu notatka czeka na inną turę. Gdy wątek jest wolny, notatka z prawem pobudki uruchamia turę `trigger = pr_checks`. Gateway po restarcie wczytuje z bazy oczekujące notatki, identyfikatory tur, które je odrzuciły, i niewysłane tury. Wejście tury i steera zawiera notatki (`sourceKind: pr_checks`, `prChecks`), których używa oś czasu (`Turn.pr_checks`, `Steer.pr_checks`).
 - **Znacznik.** Lista PR wątku (`PullRequestLink.watched_until`) oznacza PR z aktywnym watchem ikoną oka i podpowiedzią „Agent watches checks until …” (web i mobile). Start i koniec watcha podbijają `threads.pull_request_revision` i rozgłaszają wątek, więc lista odświeża się sama. Zatrzymać watch może agent (`cancel_pr_watch`); UI nie ma przycisku Stop.
 - **Polling.** `PrCheckWatches.tick` co 5 s trzyma PR aktywnych watchy we wspólnym producencie widocznego PR (`github/watch.ts`, `pollAgentWatches`: te same terminy 15/60 s, ETagi, `x-poll-interval`, budżety i single-flight) i czyta strony checków (`github/checks.ts`, ten sam cache) tylko po zmianie sygnału producenta. Przy checkach w toku lub oczekiwaniu na wynik obliczania stanu scalenia ponawia odczyt co 2 min także bez zmiany sygnału. Przed zakończeniem aktywnej obserwacji po zielonym CI gateway weryfikuje metadane PR, ponieważ szybki odczyt checków może wyprzedzić wykrycie zmiany bazy.
 
@@ -440,8 +458,15 @@ włączyć role albo je wyłączyć. Gdy role są wyłączone, `spawn_thread` na
 zwykłe zadania i doraźne instrukcje. Ustawienie dotyczy nowych odwołań do ról.
 Wątki uruchomione wcześniej korzystają z zapisanego zestawu instrukcji.
 
-Worker szuka ról w `.agents/agents/` względem katalogu roboczego projektu.
-Plik `code-reviewer.md` albo `code-reviewer/agent.md` definiuje jedną rolę.
+Gateway przechowuje definicje w bazie projektu. Wszystkie jego workery i worktree
+korzystają z tych samych ról. Role można tworzyć w ustawieniach projektu lub importować z Markdown.
+Przy pierwszym dostępie po aktualizacji gateway pobiera dotychczasowe pliki
+`.agents/agents/<slug>.md` i `.agents/agents/<slug>/agent.md` z zarejestrowanych
+workspace’ów i worktree. Gdy worker potwierdzi brak katalogu worktree, gateway kończy jego sprawdzanie bez ostrzeżenia. Katalog niedostępnego workera może przejąć przy kolejnym dostępie
+po jego ponownym połączeniu lub aktualizacji. Oryginalne pliki pozostają na dysku.
+Gdy różne definicje mają ten sam identyfikator, gateway zachowuje wcześniej zapisaną
+wersję i wskazuje plik, który można zaimportować pod innym identyfikatorem.
+
 Nagłówek YAML opisuje jej zastosowanie i ustawienia uruchomienia, a treść
 Markdown zawiera instrukcje dla wykonawcy. Tak wygląda definicja reviewera.
 
@@ -491,13 +516,14 @@ narzędzia wbudowane. Rola z taką listą nie może wywołać narzędzia MCP
 `ask_advisor`. Automatyczne przeglądy nadal wynikają z ustawień doradcy
 wybranych przez właściciela. [Doradca wątku](threads.md#doradca-wątku)
 
-Gateway rozwiązuje rolę w docelowym katalogu roboczym, również po przygotowaniu
-nowego worktree. Przy utworzeniu wątku utrwala identyfikator, instrukcje
-i ograniczenia roli. Zmiana pliku dotyczy kolejnych uruchomień. Wznowienie
+Przy utworzeniu wątku gateway pobiera rolę z projektu, sprawdza możliwości wybranego
+workera i utrwala identyfikator, instrukcje oraz ograniczenia roli.
+Edycja roli w projekcie dotyczy kolejnych uruchomień. Wznowienie
 i kontynuacja po usunięciu worktree korzystają z zapisanej definicji.
 
 Użytkownik może rozpocząć wątek z rolą na połączonym komputerze, którego
-gateway obsługuje role. Może również forkować własny wątek z zachowaniem
+gateway obsługuje role. Jeśli oba gatewaye udostępniają konfigurację, definicje ról wspólnego projektu
+synchronizują się między nimi. Użytkownik może również forkować własny wątek z zachowaniem
 utrwalonej roli. Delegacja przez `spawn_thread.role` uruchamia nową sesję
 na komputerze rodzica. Gateway odrzuca połączenie nazwanej roli z natywnym
 forkiem oraz transfer istniejącego wątku z rolą do innego gatewaya.
@@ -662,7 +688,7 @@ Gdy dostawca w wątku bocznym prosi o zgodę albo zadaje pytanie ([execution.md]
 
 Harmonogram jest funkcją platformy, nie dostawcy: trwały (`schedules`), widoczny w UI, przeżywa restart i wyłączenie workera.
 
-- Gateway odpala zaległe harmonogramy z dzierżawą (`FOR UPDATE SKIP LOCKED`) jako tury `trigger = schedule`. Jeśli worker jest offline, tura czeka w kolejce jak każda inna.
+- Gateway atomowo przejmuje dzierżawę i uruchamia zaległe harmonogramy jako tury `trigger = schedule`. Jeśli worker jest offline, tura czeka w kolejce jak każda inna.
 - Scheduler przejmuje po jednym wystąpieniu bezpośrednio przed wykonaniem, do 50 na tick. Lease wynosi 180 sekund; oczekujące zadania nie tracą dzierżaw podczas przygotowania wcześniejszego workspace'u.
 - Błąd przygotowania workspace'u skraca własną, nadal aktualną dzierżawę do 4 sekund od ticka; zachowuje wystąpienie do ponowienia i nie zmienia dzierżawy nowszego wykonawcy.
 - Po przestoju `missed_policy` decyduje: jedna tura nadrabiająca (`run_once`, domyślnie) albo pominięcie (`skip`).
@@ -855,6 +881,7 @@ Regresje wiadomości: `tests/integration/agent-bus-messages.test.ts` — przerwa
 - **Codex:** `thread/start { dynamicTools }` ze specyfikacji `agentBusToolSpecs(agentBusToolsFor(depth))`. Pole jest eksperymentalne; plan B to lokalny serwer MCP.
   - `thread/resume` i `thread/fork` nie przyjmują `dynamicTools`. Codex trzyma narzędzia z wątkiem: działają po wznowieniu w nowym procesie i w forkach (sprawdzone na żywo).
   - Skutek: wątek boczny utworzony forkiem wątku głównego widzi też narzędzia orkiestratora (`spawn_thread` itd.). Gateway i tak odrzuca je według poziomu wywołującego (`authorizeBusCall`).
+  - `spawn_thread` czeka na zapis i publikację `turn_started` dla identyfikatora tury podanego przez Codexa. Gateway sprawdza następnie, czy wywołanie nadal dotyczy bieżącej tury.
   - Prywatny MCP `canopy_connectors` udostępnia konektory kont oraz `message_delegating_bot` we wątkach uruchomionych przez bota. Zmiana katalogu wchodzi na granicy tur przez unsubscribe/resume z historią. Szczegóły w [connectors.md](connectors.md#ograniczenia-sesji-harnessów).
 - **Grok ACP:** prywatny, uwierzytelniony serwer MCP workera udostępnia ten sam schemat `show_images` co pozostałe harnessy.
 - `ThreadSpec.instructions` odróżnia oglądanie przez model od publikowania dla użytkownika i zaleca reprezentatywne obrazy przed usunięciem źródeł. Stary wątek Codexa z utrwalonym katalogiem bez `show_images` wymaga nowego wątku; agent ma jawnie powiedzieć o braku narzędzia. Fork i samo resume nie odświeżają katalogu.

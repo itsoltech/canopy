@@ -1,12 +1,15 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { messengerAdapter } from "./adapters.ts";
-import { coreState } from "../core/core-context.ts";
-import { AttachmentStore } from "../store/attachments.ts";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerAdapter, MessengerTransport } from "./provider.ts";
 import type { AccountLease, MessengerAccount, MessengerCredentials, OutboundMessage, OutboundResult } from "./types.ts";
+import type { MessengerHost } from "./ports.ts";
 import type { MessengerRuntime } from "./runtime.ts";
+
+/** Messages one pump sends before yielding to the next poll. Each is claimed only when its turn comes. */
+const SENDS_PER_PUMP = 10;
 
 export const credentialKey = (credentials: MessengerCredentials) =>
   createHash("sha256").update(JSON.stringify(credentials)).digest("hex");
@@ -45,7 +48,8 @@ export class MessengerAccountSession {
   failed = false;
 
   constructor(
-    readonly runtime: MessengerRuntime,
+    private readonly runtime: Pick<MessengerRuntime, "owner" | "run" | "enabled" | "now">,
+    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment">,
     readonly account: MessengerAccount,
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
@@ -56,7 +60,10 @@ export class MessengerAccountSession {
     this.#task = this.#connectWithRetry(credentials).catch(async () => {
       if (!this.abort.signal.aborted) {
         this.failed = true;
-        await this.status("needs_reconnect").catch(() => {});
+        await this.status("needs_reconnect").catch((cause: unknown) => {
+          if (!this.abort.signal.aborted)
+            backgroundFailure("Could not record the messenger reconnect requirement", this.host.log)(cause);
+        });
       }
     });
   }
@@ -84,8 +91,8 @@ export class MessengerAccountSession {
 
   async #connect(credentials: MessengerCredentials): Promise<void> {
     await this.status("connecting");
-    const { log, messengerTransport } = this.runtime.options;
-    const identity = await this.#adapter.validate(credentials, this.abort.signal, messengerTransport);
+    const { log, transport } = this.host;
+    const identity = await this.#adapter.validate(credentials, this.abort.signal, transport);
 
     if (identity.externalId !== this.account.externalId) throw new Error("Messenger identity changed");
     this.abort.signal.throwIfAborted();
@@ -97,7 +104,7 @@ export class MessengerAccountSession {
         accountId: this.account.id,
         credentials,
         botUserId: identity.botUserId,
-        ...(messengerTransport && { transport: messengerTransport }),
+        ...(transport && { transport }),
         ...(log && { log: (message: string) => log(`${prefix} ${message}`) }),
         onEvent: (event) =>
           this.runtime.run((s) => s.ingest(this.runtime.owner, event, this.lease, this.runtime.now())),
@@ -110,58 +117,61 @@ export class MessengerAccountSession {
   pump(): void {
     if (!this.#connected || this.#sending || this.abort.signal.aborted || this.failed) return;
     this.#sending = this.#send()
-      .catch(() => {})
+      .catch((cause: unknown) => {
+        if (!this.abort.signal.aborted)
+          backgroundFailure("Could not process the messenger outbox", this.host.log)(cause);
+      })
       .finally(() => {
         this.#sending = undefined;
       });
   }
 
   async #send(): Promise<void> {
-    const rows = await this.runtime.run((s) => s.outbound(this.runtime.owner, this.lease, this.runtime.now()));
+    for (let count = 0; count < SENDS_PER_PUMP && !this.abort.signal.aborted; count++) {
+      const [row] = await this.runtime.run((s) => s.outbound(this.runtime.owner, this.lease, this.runtime.now()));
 
-    for (const row of rows) {
-      // File bytes are read before the send is claimed, so no row locks are held during the read.
-      const message = await this.#withFiles(row).catch(() => undefined);
-
-      if (!message) {
-        await this.runtime.run((s) =>
-          s.settleOutbound(this.runtime.owner, this.lease, row.id, { sent: false, refused: true }, this.runtime.now()),
-        );
-        continue;
-      }
-
-      const delivery = this.abort.signal.aborted
-        ? undefined
-        : await this.runtime.run((s) =>
-            s.sendClaimed(this.runtime.owner, this.lease, message.id, this.runtime.now(), () =>
-              sendReply(
-                this.#adapter,
-                this.#credentials,
-                message,
-                this.abort.signal,
-                this.runtime.options.messengerTransport,
-              ),
-            ),
-          );
-
-      const result = delivery ? await delivery.completion : { sent: false, retryAfterMs: 1000 };
-      await this.runtime.run((s) =>
-        s.settleOutbound(this.runtime.owner, this.lease, message.id, result, this.runtime.now()),
-      );
+      if (!row) return;
+      await this.#deliver(row);
     }
+  }
+
+  async #deliver(row: OutboundMessage): Promise<void> {
+    // File bytes are read before the send is admitted, so no row locks are held during the read.
+    // A file read failure refuses the message before it is sent.
+    const message = await this.#withFiles(row).catch(() => undefined);
+
+    if (!message) {
+      await this.runtime.run((s) =>
+        s.settleOutbound(this.runtime.owner, this.lease, row.id, { sent: false, refused: true }, this.runtime.now()),
+      );
+
+      return;
+    }
+
+    const delivery = this.abort.signal.aborted
+      ? undefined
+      : await this.runtime.run((s) =>
+          s.sendClaimed(this.runtime.owner, this.lease, message.id, this.runtime.now(), () =>
+            sendReply(this.#adapter, this.#credentials, message, this.abort.signal, this.host.transport),
+          ),
+        );
+
+    const result = delivery ? await delivery.completion : { sent: false, retryAfterMs: 1000 };
+    await this.runtime.run((s) =>
+      s.settleOutbound(this.runtime.owner, this.lease, message.id, result, this.runtime.now()),
+    );
   }
 
   async #withFiles(message: OutboundMessage): Promise<OutboundMessage> {
     const rows = await this.runtime.run((s) => s.outboundFiles(this.runtime.owner, message.id));
 
     if (!rows.length) return message;
-    const { actions } = this.runtime.core[coreState];
 
     const files = await Promise.all(
       rows.map(async (file) => {
-        const blob = await actions.run(AttachmentStore.use((s) => s.blob(file.sha256)));
+        const data = await this.host.readAttachment(file.sha256);
 
-        return { name: file.name, mimeType: file.mime_type, data: blob.data };
+        return { name: file.name, mimeType: file.mime_type, data };
       }),
     );
 

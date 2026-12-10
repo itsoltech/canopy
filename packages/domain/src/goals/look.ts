@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "../design/icon-names.ts";
 import { humanizeEnum } from "../humanize.ts";
 import type { Tone } from "../status-look.ts";
 

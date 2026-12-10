@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/usage.proto.
  */
 export const file_canopy_ui_v1_usage: GenFile = /*@__PURE__*/
-  fileDesc("ChhjYW5vcHkvdWkvdjEvdXNhZ2UucHJvdG8SDGNhbm9weS51aS52MSK/AwoLVXNhZ2VUb3RhbHMSFAoMaW5wdXRfdG9rZW5zGAEgASgEEhUKDW91dHB1dF90b2tlbnMYAiABKAQSGwoTY2FjaGVkX2lucHV0X3Rva2VucxgDIAEoBBIgChhjYWNoZV93cml0ZV9pbnB1dF90b2tlbnMYBCABKAQSHwoXcmVhc29uaW5nX291dHB1dF90b2tlbnMYBSABKAQSGQoRcmVwb3J0ZWRfY29zdF91c2QYBiABKAESDwoHcmVwb3J0cxgHIAEoBBIcChR1bmtub3duX2Nvc3RfcmVwb3J0cxgIIAEoBBIaChJlc3RpbWF0ZWRfY29zdF91c2QYCSABKAESJgoedW5rbm93bl9lc3RpbWF0ZWRfY29zdF9yZXBvcnRzGAogASgEEhoKEmVmZmVjdGl2ZV9jb3N0X3VzZBgLIAEoARImCh51bmtub3duX2VmZmVjdGl2ZV9jb3N0X3JlcG9ydHMYDCABKAQSJwofZWZmZWN0aXZlX3JlcG9ydGVkX2Nvc3RfcmVwb3J0cxgNIAEoBBIoCiBlZmZlY3RpdmVfZXN0aW1hdGVkX2Nvc3RfcmVwb3J0cxgOIAEoBCKJAgoLVXNhZ2VCdWNrZXQSMAoMYnVja2V0X3N0YXJ0GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghwcm92aWRlchgCIAEoCRINCgVtb2RlbBgDIAEoCRIpCgZ0b3RhbHMYBCABKAsyGS5jYW5vcHkudWkudjEuVXNhZ2VUb3RhbHMSEAoIcmV2aXNpb24YBSABKAQSEwoLY29tcHV0ZXJfaWQYBiABKAkSHgoWcmVxdWVzdGVkX3NlcnZpY2VfdGllchgHIAEoCRI1CgphY3Rpdml0aWVzGAggAygLMiEuY2Fub3B5LnVpLnYxLlVzYWdlQWN0aXZpdHlCdWNrZXQilAEKE1VzYWdlQWN0aXZpdHlCdWNrZXQSCwoDa2V5GAEgASgJEhAKCGJvdF9uYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscxIzCgd3b3JrZXJzGAQgAygLMiIuY2Fub3B5LnVpLnYxLlVzYWdlV29ya2VyQnJlYWtkb3duImIKFFVzYWdlV29ya2VyQnJlYWtkb3duEhEKCXdvcmtlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscyLDAQoLVXNhZ2VTb3VyY2USEwoLY29tcHV0ZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgSMgoOdHJhY2tpbmdfc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWxvY2FsGAYgASgIEg4KBnN0YXR1cxgHIAEoCSJICg5Vc2FnZUJyZWFrZG93bhILCgNrZXkYASABKAkSKQoGdG90YWxzGAIgASgLMhkuY2Fub3B5LnVpLnYxLlVzYWdlVG90YWxzIlwKEVVzYWdlQm90QnJlYWtkb3duEg4KBmJvdF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscyKPAQoIVXNhZ2VEYXkSJwoDZGF5GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgZ0b3RhbHMYAiABKAsyGS5jYW5vcHkudWkudjEuVXNhZ2VUb3RhbHMSLwoJcHJvdmlkZXJzGAMgAygLMhwuY2Fub3B5LnVpLnYxLlVzYWdlQnJlYWtkb3duIrIBChRHZXRVc2FnZVN0YXRzUmVxdWVzdBIMCgRkYXlzGAEgASgNEhAKCHByb3ZpZGVyGAIgASgJEhMKC2NvbXB1dGVyX2lkGAMgASgJEiMKFnJlcXVlc3RlZF9zZXJ2aWNlX3RpZXIYBCABKAlIAIgBARIVCg1hY3Rpdml0eV9raW5kGAUgASgJEg4KBmJvdF9pZBgGIAEoCUIZChdfcmVxdWVzdGVkX3NlcnZpY2VfdGllciKMBQoVR2V0VXNhZ2VTdGF0c1Jlc3BvbnNlEikKBnRvdGFscxgBIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscxIkCgRkYXlzGAIgAygLMhYuY2Fub3B5LnVpLnYxLlVzYWdlRGF5Ei8KCXByb3ZpZGVycxgDIAMoCzIcLmNhbm9weS51aS52MS5Vc2FnZUJyZWFrZG93bhIsCgZtb2RlbHMYBCADKAsyHC5jYW5vcHkudWkudjEuVXNhZ2VCcmVha2Rvd24SKgoHc291cmNlcxgFIAMoCzIZLmNhbm9weS51aS52MS5Vc2FnZVNvdXJjZRItCglzdGFydHNfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEisKB2VuZHNfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3BhcnRpYWwYCCABKAgSLAoGc3BlZWRzGAkgAygLMhwuY2Fub3B5LnVpLnYxLlVzYWdlQnJlYWtkb3duEjAKCmFjdGl2aXRpZXMYCiADKAsyHC5jYW5vcHkudWkudjEuVXNhZ2VCcmVha2Rvd24SLQoEYm90cxgLIAMoCzIfLmNhbm9weS51aS52MS5Vc2FnZUJvdEJyZWFrZG93bhIjChtzdXBwb3J0c19hY3Rpdml0eV9icmVha2Rvd24YDCABKAgSHgoWaGFzX3VuYXR0cmlidXRlZF91c2FnZRgNIAEoCBIzCgd3b3JrZXJzGA4gAygLMiIuY2Fub3B5LnVpLnYxLlVzYWdlV29ya2VyQnJlYWtkb3duEiEKGXN1cHBvcnRzX3dvcmtlcl9icmVha2Rvd24YDyABKAhiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChhjYW5vcHkvdWkvdjEvdXNhZ2UucHJvdG8SDGNhbm9weS51aS52MSK/AwoLVXNhZ2VUb3RhbHMSFAoMaW5wdXRfdG9rZW5zGAEgASgEEhUKDW91dHB1dF90b2tlbnMYAiABKAQSGwoTY2FjaGVkX2lucHV0X3Rva2VucxgDIAEoBBIgChhjYWNoZV93cml0ZV9pbnB1dF90b2tlbnMYBCABKAQSHwoXcmVhc29uaW5nX291dHB1dF90b2tlbnMYBSABKAQSGQoRcmVwb3J0ZWRfY29zdF91c2QYBiABKAESDwoHcmVwb3J0cxgHIAEoBBIcChR1bmtub3duX2Nvc3RfcmVwb3J0cxgIIAEoBBIaChJlc3RpbWF0ZWRfY29zdF91c2QYCSABKAESJgoedW5rbm93bl9lc3RpbWF0ZWRfY29zdF9yZXBvcnRzGAogASgEEhoKEmVmZmVjdGl2ZV9jb3N0X3VzZBgLIAEoARImCh51bmtub3duX2VmZmVjdGl2ZV9jb3N0X3JlcG9ydHMYDCABKAQSJwofZWZmZWN0aXZlX3JlcG9ydGVkX2Nvc3RfcmVwb3J0cxgNIAEoBBIoCiBlZmZlY3RpdmVfZXN0aW1hdGVkX2Nvc3RfcmVwb3J0cxgOIAEoBCKJAgoLVXNhZ2VCdWNrZXQSMAoMYnVja2V0X3N0YXJ0GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghwcm92aWRlchgCIAEoCRINCgVtb2RlbBgDIAEoCRIpCgZ0b3RhbHMYBCABKAsyGS5jYW5vcHkudWkudjEuVXNhZ2VUb3RhbHMSEAoIcmV2aXNpb24YBSABKAQSEwoLY29tcHV0ZXJfaWQYBiABKAkSHgoWcmVxdWVzdGVkX3NlcnZpY2VfdGllchgHIAEoCRI1CgphY3Rpdml0aWVzGAggAygLMiEuY2Fub3B5LnVpLnYxLlVzYWdlQWN0aXZpdHlCdWNrZXQilAEKE1VzYWdlQWN0aXZpdHlCdWNrZXQSCwoDa2V5GAEgASgJEhAKCGJvdF9uYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscxIzCgd3b3JrZXJzGAQgAygLMiIuY2Fub3B5LnVpLnYxLlVzYWdlV29ya2VyQnJlYWtkb3duImIKFFVzYWdlV29ya2VyQnJlYWtkb3duEhEKCXdvcmtlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscyLDAQoLVXNhZ2VTb3VyY2USEwoLY29tcHV0ZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgSMgoOdHJhY2tpbmdfc2luY2UYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWxvY2FsGAYgASgIEg4KBnN0YXR1cxgHIAEoCSJICg5Vc2FnZUJyZWFrZG93bhILCgNrZXkYASABKAkSKQoGdG90YWxzGAIgASgLMhkuY2Fub3B5LnVpLnYxLlVzYWdlVG90YWxzIlwKEVVzYWdlQm90QnJlYWtkb3duEg4KBmJvdF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBnRvdGFscxgDIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscyKPAQoIVXNhZ2VEYXkSJwoDZGF5GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgZ0b3RhbHMYAiABKAsyGS5jYW5vcHkudWkudjEuVXNhZ2VUb3RhbHMSLwoJcHJvdmlkZXJzGAMgAygLMhwuY2Fub3B5LnVpLnYxLlVzYWdlQnJlYWtkb3duIrIBChRHZXRVc2FnZVN0YXRzUmVxdWVzdBIMCgRkYXlzGAEgASgNEhAKCHByb3ZpZGVyGAIgASgJEhMKC2NvbXB1dGVyX2lkGAMgASgJEiMKFnJlcXVlc3RlZF9zZXJ2aWNlX3RpZXIYBCABKAlIAIgBARIVCg1hY3Rpdml0eV9raW5kGAUgASgJEg4KBmJvdF9pZBgGIAEoCUIZChdfcmVxdWVzdGVkX3NlcnZpY2VfdGllciKMBQoVR2V0VXNhZ2VTdGF0c1Jlc3BvbnNlEikKBnRvdGFscxgBIAEoCzIZLmNhbm9weS51aS52MS5Vc2FnZVRvdGFscxIkCgRkYXlzGAIgAygLMhYuY2Fub3B5LnVpLnYxLlVzYWdlRGF5Ei8KCXByb3ZpZGVycxgDIAMoCzIcLmNhbm9weS51aS52MS5Vc2FnZUJyZWFrZG93bhIsCgZtb2RlbHMYBCADKAsyHC5jYW5vcHkudWkudjEuVXNhZ2VCcmVha2Rvd24SKgoHc291cmNlcxgFIAMoCzIZLmNhbm9weS51aS52MS5Vc2FnZVNvdXJjZRItCglzdGFydHNfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEisKB2VuZHNfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3BhcnRpYWwYCCABKAgSLAoGc3BlZWRzGAkgAygLMhwuY2Fub3B5LnVpLnYxLlVzYWdlQnJlYWtkb3duEjAKCmFjdGl2aXRpZXMYCiADKAsyHC5jYW5vcHkudWkudjEuVXNhZ2VCcmVha2Rvd24SLQoEYm90cxgLIAMoCzIfLmNhbm9weS51aS52MS5Vc2FnZUJvdEJyZWFrZG93bhIjChtzdXBwb3J0c19hY3Rpdml0eV9icmVha2Rvd24YDCABKAgSHgoWaGFzX3VuYXR0cmlidXRlZF91c2FnZRgNIAEoCBIzCgd3b3JrZXJzGA4gAygLMiIuY2Fub3B5LnVpLnYxLlVzYWdlV29ya2VyQnJlYWtkb3duEiEKGXN1cHBvcnRzX3dvcmtlcl9icmVha2Rvd24YDyABKAgiGQoXR2V0T3duZXJBY3Rpdml0eVJlcXVlc3QiagoTT3duZXJBY3Rpdml0eUNvdW50cxIPCgd0aHJlYWRzGAEgASgEEhEKCXN1YmFnZW50cxgCIAEoBBINCgV0dXJucxgDIAEoBBIQCghtZXNzYWdlcxgEIAEoBBIOCgZhZ2VudHMYBSABKAQiUgoQT3duZXJBY3Rpdml0eURheRILCgNkYXkYASABKAkSMQoGY291bnRzGAIgASgLMiEuY2Fub3B5LnVpLnYxLk93bmVyQWN0aXZpdHlDb3VudHMikwEKGEdldE93bmVyQWN0aXZpdHlSZXNwb25zZRIsCgRkYXlzGAEgAygLMh4uY2Fub3B5LnVpLnYxLk93bmVyQWN0aXZpdHlEYXkSMQoGdG90YWxzGAIgASgLMiEuY2Fub3B5LnVpLnYxLk93bmVyQWN0aXZpdHlDb3VudHMSFgoOdHJhY2tpbmdfc2luY2UYAyABKAliBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * Input includes cache read/write; reasoning is part of output. Never sum subsets twice.
@@ -379,7 +379,7 @@ export type GetUsageStatsRequest = Message<"canopy.ui.v1.GetUsageStatsRequest"> 
   requestedServiceTier?: string | undefined;
 
   /**
-   * Empty selects all. Otherwise: thread | bot | generation | unattributed.
+   * Empty selects all. Otherwise: thread | advisor | bot | generation | unattributed.
    *
    * @generated from field: string activity_kind = 5;
    */
@@ -490,4 +490,111 @@ export type GetUsageStatsResponse = Message<"canopy.ui.v1.GetUsageStatsResponse"
  */
 export const GetUsageStatsResponseSchema: GenMessage<GetUsageStatsResponse> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_usage, 9);
+
+/**
+ * @generated from message canopy.ui.v1.GetOwnerActivityRequest
+ */
+export type GetOwnerActivityRequest = Message<"canopy.ui.v1.GetOwnerActivityRequest"> & {
+};
+
+/**
+ * Describes the message canopy.ui.v1.GetOwnerActivityRequest.
+ * Use `create(GetOwnerActivityRequestSchema)` to create a new message.
+ */
+export const GetOwnerActivityRequestSchema: GenMessage<GetOwnerActivityRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_usage, 10);
+
+/**
+ * @generated from message canopy.ui.v1.OwnerActivityCounts
+ */
+export type OwnerActivityCounts = Message<"canopy.ui.v1.OwnerActivityCounts"> & {
+  /**
+   * @generated from field: uint64 threads = 1;
+   */
+  threads: bigint;
+
+  /**
+   * @generated from field: uint64 subagents = 2;
+   */
+  subagents: bigint;
+
+  /**
+   * @generated from field: uint64 turns = 3;
+   */
+  turns: bigint;
+
+  /**
+   * @generated from field: uint64 messages = 4;
+   */
+  messages: bigint;
+
+  /**
+   * Distinct provider profiles that started a turn in this bucket.
+   *
+   * @generated from field: uint64 agents = 5;
+   */
+  agents: bigint;
+};
+
+/**
+ * Describes the message canopy.ui.v1.OwnerActivityCounts.
+ * Use `create(OwnerActivityCountsSchema)` to create a new message.
+ */
+export const OwnerActivityCountsSchema: GenMessage<OwnerActivityCounts> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_usage, 11);
+
+/**
+ * @generated from message canopy.ui.v1.OwnerActivityDay
+ */
+export type OwnerActivityDay = Message<"canopy.ui.v1.OwnerActivityDay"> & {
+  /**
+   * YYYY-MM-DD in UTC.
+   *
+   * @generated from field: string day = 1;
+   */
+  day: string;
+
+  /**
+   * @generated from field: canopy.ui.v1.OwnerActivityCounts counts = 2;
+   */
+  counts?: OwnerActivityCounts | undefined;
+};
+
+/**
+ * Describes the message canopy.ui.v1.OwnerActivityDay.
+ * Use `create(OwnerActivityDaySchema)` to create a new message.
+ */
+export const OwnerActivityDaySchema: GenMessage<OwnerActivityDay> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_usage, 12);
+
+/**
+ * @generated from message canopy.ui.v1.GetOwnerActivityResponse
+ */
+export type GetOwnerActivityResponse = Message<"canopy.ui.v1.GetOwnerActivityResponse"> & {
+  /**
+   * Exactly 365 UTC days through today, oldest first.
+   *
+   * @generated from field: repeated canopy.ui.v1.OwnerActivityDay days = 1;
+   */
+  days: OwnerActivityDay[];
+
+  /**
+   * @generated from field: canopy.ui.v1.OwnerActivityCounts totals = 2;
+   */
+  totals?: OwnerActivityCounts | undefined;
+
+  /**
+   * Earlier days include only history retained at the time of the upgrade.
+   *
+   * @generated from field: string tracking_since = 3;
+   */
+  trackingSince: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.GetOwnerActivityResponse.
+ * Use `create(GetOwnerActivityResponseSchema)` to create a new message.
+ */
+export const GetOwnerActivityResponseSchema: GenMessage<GetOwnerActivityResponse> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_usage, 13);
 

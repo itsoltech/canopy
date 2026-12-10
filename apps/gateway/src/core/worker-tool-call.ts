@@ -1,3 +1,8 @@
+import { handleRoomTool } from "../bot-rooms/harness-tools.ts";
+import { freshOperationResult } from "../bots/operation-delivery.ts";
+import { create } from "@bufbuild/protobuf";
+import { AgentToolResultSchema } from "@canopy/contracts";
+import { BOT_OPERATION_RECOVERY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { threadMemoryCall } from "./thread-memory.ts";
 import type { AgentToolCall } from "@canopy/contracts";
@@ -11,6 +16,17 @@ import type { GatewayCore } from "./core.ts";
 
 async function callTool(core: GatewayCore, connection: WorkerConnection, call: AgentToolCall) {
   const { workerId } = connection;
+
+  if (
+    call.botId &&
+    call.toolName === "read_bot_operation" &&
+    !connection.hello.capabilities.includes(BOT_OPERATION_RECOVERY_CAPABILITY)
+  )
+    return create(AgentToolResultSchema, {
+      callId: call.callId,
+      isError: true,
+      content: "Update the worker to read operation receipts.",
+    });
 
   if (call.botId) return core.bots.harnessTools.handle(call, workerId);
 
@@ -31,16 +47,40 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
   state.workerToolCalls++;
 
   try {
-    if (call.toolName === "route_agent_device") {
+    const roomResult = await handleRoomTool(core, connection, call);
+
+    if (!roomResult && !call.botId && call.toolName === "route_agent_device") {
       await getRemoteDevices(core).route(call, connection);
 
       return;
     }
 
-    const result = await callTool(core, connection, call);
+    const result = roomResult ?? (await callTool(core, connection, call));
 
     try {
-      connection.send({ case: "agentToolResult", value: result });
+      const roomRead =
+        call.toolName === "read_room_material" ||
+        call.toolName === "read_room_history" ||
+        call.toolName === "ask_room_owner";
+
+      if (call.botId && (call.toolName === "read_bot_operation" || roomRead) && !result.isError) {
+        let fresh: typeof result;
+        await connection.sendAuthorizedResult(call.callId, undefined, {
+          authorize: async () => {
+            fresh = roomRead
+              ? ((await handleRoomTool(core, connection, call)) ??
+                create(AgentToolResultSchema, {
+                  callId: call.callId,
+                  isError: true,
+                  content: "This room work is unavailable.",
+                }))
+              : await freshOperationResult(core.bots.harnessTools, call, connection.workerId);
+          },
+          read: () => fresh,
+        });
+      } else {
+        await connection.write({ case: "agentToolResult", value: result });
+      }
     } catch {
       // A worker whose link closed re-sends the call and gets the stored result.
     }

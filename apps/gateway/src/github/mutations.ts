@@ -133,7 +133,9 @@ export class GitHubMutations {
 
     if (
       !row ||
-      (r.threadId ? row.thread_id !== r.threadId : row.pull_request_id !== r.pullRequestId) ||
+      (r.threadId
+        ? row.thread_id !== r.threadId.toLowerCase()
+        : row.pull_request_id !== r.pullRequestId.toLowerCase()) ||
       row.client_binding !== client
     )
       throw new ConnectError("Mutation not found", Code.NotFound);

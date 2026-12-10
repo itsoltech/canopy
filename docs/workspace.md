@@ -1,5 +1,34 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
+zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
+
+Status (2026-12-05, kod źródłowy). Na Windows obszar rozmowy i uchwyt zmiany
+szerokości podążają za krawędzią panelu Files/Diff/Preview podczas otwierania,
+zwijania i przełączania na tryb o innej szerokości. [Ruch](#ruch)
+
+Status (2026-12-05, kod źródłowy). W webie, Desktopie, iOS i Androidzie jawny link
+do pliku zaczynający się od `./` otwiera dokładną ścieżkę w katalogu wątku,
+również na połączonym komputerze. [Pliki wątku](ui-api.md#pliki-wątku)
+
+Status (2026-12-04, kod źródłowy). Gdy podgląd w karcie `Diff` straci ważność, `Refresh changes` pobiera aktualne zmiany i wraca do wybranego pliku, jeśli nadal jest na liście.
+
+Status (2026-12-04, kod źródłowy). Okno `Review` pokazuje edytowany komentarz obok ponumerowanego fragmentu kodu. Przy wielu komentarzach przełącznik pozwala wybrać jeden z nich, a opcjonalne podsumowanie jest rozwijane.
+
+Status (2026-12-04, kod źródłowy). W karcie `Diff` w webie i desktopie komentarz może objąć zakres linii. Ze szkicu można usunąć komentarz albo odrzucić całe review.
+
+Status (2026-12-04, kod źródłowy). Wiersze karty `Diff` w webie i desktopie mają 1,25 rem wysokości, 1,5 rem poniżej `sm` i 2,5 rem przy obsłudze dotykiem.
+
+Status (2026-12-04, kod źródłowy). W webie i desktopie etykiety zamykanych zakładek mają stały odstęp 0,375 rem od tła przycisku zamykania.
+
+Status (2026-12-02, kod źródłowy). **Review plugin** w rozmowie lub w **Thread details → Artifacts** otwiera przegląd paczki przygotowanej przez agenta. Właściciel może zatwierdzić ją w lokalnym profilu klienta. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
+Status (2026-12-01). Odczyt overview zwraca zapisaną tożsamość Git workspace’u bez oczekiwania na workera. Gateway sprawdza nową ścieżkę przy zapisie workspace’u i okresowo rozsyła wykryte zmiany. [Tożsamość projektu według Git origin](linked-computers.md#tożsamość-projektu-według-git-origin)
+
+Status (2026-11-30). Karta lokalnych zmian Git w web i desktop ma wyraźniejsze
+tło dodanych i usuniętych linii w obu motywach, zgodne z paletą w Settings → Diffs,
+oraz kolorowanie składni rozpoznanych plików.
+
 Status (2026-11-29). W wąskim widoku wątku na webie i desktopie otwarcie lub zwinięcie mini Preview pod przyciskiem Thread details zachowuje położenie górnego gradientu rozmowy.
 
 Status (2026-11-28). Sekcja **Artifacts** w Thread details na webie i desktopie otwiera opublikowane obrazy, galerie, nagrania i interaktywne karty z całego bieżącego wątku. **Show all** płynnie rozwija listę wraz z polem wyszukiwania, a **Show fewer** zwija ją do trzech pozycji.
@@ -205,15 +234,16 @@ nazwy projektu, osobnego tytułu w breadcrumbs ani osobnego rzędu zakładek. Sy
 dostępną nazwę projektu i tooltip, karta tytułu pełną nazwę w tooltipie i dostępnej
 nazwie; kliknięcie wraca z pliku do rozmowy, a `Switch tab` używa tego samego tytułu.
 Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Nagłówek ma wysokość istniejącego
-headera (3 rem przy standardowym rozmiarze); obszary przeciągania okna i kontrolki
-systemowe desktopu mają odrębne, zarezerwowane miejsce. Zakładki nie są drag region.
+headera. Standard używa 3 rem, Compact 2,5 rem od `sm` bez wskaźnika
+dotykowego. Obszary przeciągania okna i kontrolki systemowe desktopu mają odrębną
+rezerwę. Zakładki są klikalne w każdym stanie paska okna.
 
 Karta tytułu ma `min-width: 0`, ellipsis i maks. `min(20rem, 50%)`, gdy obok są
 widoczne inne karty, a 20 rem, gdy reszta jest w overflow lub kart nie ma. Jej
 zmierzona szerokość wchodzi do przydziału miejsca dla kart plików. Zakładki mają szerokość treści (do 12 rem),
 stały slot dirty/close i pełną ścieżkę w tooltipie. Pas używa `density-chrome`:
 etykiety kart mają 13 px (`--type-compact`) na telefonie i desktopie, a poziomy
-padding etykiety wynosi 10 px zamiast 12 px przy standardowym rozmiarze interfejsu.
+padding etykiety przy domyślnej skali wynosi 10 px w Standard i 8 px w Compact.
 Rozmiary skalują się razem z Interface size. Karta tytułu jest zawsze widoczna
 na pozycji 1. Aktywna karta zachowuje widoczność, ale jej nazwa także skraca się,
 gdy brakuje miejsca. Akcje po prawej mają niekurczące się
@@ -423,6 +453,14 @@ Dzięki temu miliony wierszy nie tworzą milionów
 węzłów DOM ani jednego wielkiego odczytu do przeglądarki. Binaria i zmiany samych
 metadanych mają jawny opis zamiast pustego diffu.
 
+Czytnik koloruje składnię Shiki dla stron w oknie renderowania. Stan gramatyki
+jest osobny dla starej i nowej strony oraz zaczyna się od nowa na granicy
+fragmentu diffu lub strony. Praca przebiega porcjami i przerywa się po przewinięciu
+poza stronę. Czytnik czeka z pokazaniem nowych kolorów do wyczyszczenia zaznaczenia
+tekstu. Kod pojawia się od razu, a nieznane języki i wiersze przekraczające
+budżet kolorowania pozostają zwykłym tekstem. Znaki +/− oznaczają zmiany także
+bez koloru.
+
 Odczyty odnoszą się do nietrwałej migawki zmian na workerze. `Refresh changes` tworzy
 nową migawkę, zamiast mieszać strony ze zmieniających się plików. Brak repozytorium,
 wygaśnięcie migawki, niedostępność komputera lub przekroczenie limitu odczytu mają
@@ -431,10 +469,24 @@ Budowa migawki ma budżet 1 GiB przetworzonych bajtów, do 10 000 plików
 i 2 MiB metadanych. Pojedynczy wiersz może mieć do 256 KiB, a strona do
 512 KiB protobuf; krótsza strona nie ucina treści, klient doczytuje kolejne wiersze.
 Pozostają cztery migawki na worker, pięć minut ważności i 30 sekund na budowę.
+Po wygaśnięciu migawki lub podmianie katalogu czytnik zatrzymuje jej odczyty
+i pokazuje `Refresh changes`. Akcja odbudowuje diff i wraca do nagłówka wybranego
+pliku albo do pierwszego pliku, jeśli wybrany zniknął z listy. Przejściowy błąd
+odczytu wciąż można ponowić przez `Retry lines`.
 
-Komentarz wybiera linię i stronę diffu oraz zachowuje ścieżkę, numer, tekst kodu
-i tożsamość migawki. Szkic review pozwala przejrzeć, poprawić i usunąć uwagi przed
-`Send review`. Odświeżenie zmian nie przenosi starych komentarzy na nowe linie:
+Kliknięcie numeru zaznacza linię. Shift+kliknięcie kolejnego numeru albo
+`Select range` i wybór kolejnego numeru zaznacza zakres po tej samej stronie
+jednego fragmentu diffu. Pasek zaznaczenia pozwala wyczyścić wybór lub otworzyć
+`Add comment`. Komentarz zachowuje ścieżkę, stronę, oba końce zakresu, tekst kodu
+i tożsamość migawki. Cytat powstaje ze stron migawki, również poza widocznym oknem.
+`Cancel` zamyka edytor bez zapisywania komentarza. W `Review` akcja
+`Remove comment` usuwa pojedynczą uwagę, `Keep draft` zachowuje szkic, a
+`Discard review` usuwa komentarze i podsumowanie. Jeśli wpisano tekst, odrzucenie
+wymaga potwierdzenia. Szkic z niepotwierdzoną próbą wysłania można ponowić.
+Przy wielu komentarzach przełącznik pokazuje nazwę pliku i zakres każdej
+uwagi. Wybrany komentarz jest edytowalny obok kodu, a w wąskim oknie pod nim.
+`Add summary` rozwija opcjonalne podsumowanie pod komentarzem.
+Odświeżenie zmian nie przenosi starych komentarzy na nowe linie:
 pozostawia ich pierwotny kontekst. Zamykanie karty i zmiana wątku nie usuwa szkicu.
 Szkice są lokalne dla urządzenia, zakresu właściciela/połączenia i wątku; nie trafiają
 do agenta ani do GitHub przed wysłaniem.
@@ -476,7 +528,7 @@ Położenie kolumny liczy wyłącznie CSS (`layout.css`, `data-chat-placement`):
 szerokości sidebara (`--sidebar-extent`), szerokości obszaru (`100%`) i miejsca
 podsumowania (`--chat-card-space`). Rezerwa uwzględnia stałą szerokość karty lub
 mini Preview albo zmierzoną szerokość pigułki. Położenie wynika z tych wartości
-w CSS, więc kolumna rusza się w tej samej klatce co sidebar i prawy panel.
+w CSS, więc kolumna rozmowy podąża za krawędzią prawego panelu w czasie ruchu.
 Sidebar i panel zmieniają tylko dostępną przestrzeń. Kolumna pozostaje na środku,
 gdy się tam mieści. Gdy zamknięcie Files przenosi zwiniętą pigułkę z wiersza
 nad osią obok rozmowy, pigułka zachowuje swój wiersz do końca ruchu panelu.
@@ -640,19 +692,28 @@ zapisywane w stanie workspace'u ani transkrypcie. Szczegóły backendów i grant
 
 - Lewy sidebar: kolumna (`t-sidebar`) zmienia szerokość `--sidebar-extent`
   (zarejestrowana, niedziedziczona właściwość): otwarcie `--duration-slow`, zamknięcie
-  `--duration-medium`, `--ease-smooth-out`. Kolumny rozmowy animują własną kopię tej
+  `--duration-medium`, `--ease-layout`. Ta krzywa rozkłada ruch na cały czas trwania,
+  bo kolumna przesuwa całą stronę. Kolumny rozmowy animują własną kopię tej
   wartości z tym samym czasem i krzywą; obie animacje startują w tej samej zmianie
   stylu, więc w każdej klatce mają tę samą wartość. Reszta strony nie przelicza
   stylów co klatkę. `--sidebar-width` jest ustawiane tylko na kolumnie sidebara
   i obszarze wątku, więc przeciąganie uchwytu też nie przelicza całej strony.
+  Kolumna przycina panel, więc ten wsuwa się spod railu i nie zachodzi na niego.
+  Przejście między widokiem z sidebarem a widokiem bez niego (np. Threads → Connectors)
+  animuje się jak przełącznik: kolumna zostaje z treścią poprzedniego widoku, dopóki
+  się nie zwinie, a przy powrocie otwiera się od zera. Rail na macOS płynnie zmienia
+  przy tym tło, obramowanie i zaokrąglenie.
 - Panel Files/Preview: siatka obszaru zmienia kolumnę panelu (`t-panel-column`):
   otwarcie `--duration-slow`, zamknięcie `--duration-medium`, `--ease-smooth-out`.
-  Kolumna wątku płynnie zmienia szerokość. Treść panelu ma stałą szerokość przy
-  lewej krawędzi kolumny i tylko przenika (`t-panel`); zamykana kolumna ją przycina,
-  więc nigdy nie zasłania rozmowy. Przeciąganie uchwytu wyłącza przejście.
+  Kolumna wątku płynnie zmienia szerokość, a uchwyt podąża za krawędzią siatki.
+  Treść panelu jest układana w docelowej szerokości, a ruchoma kolumna ją przycina.
+  Przeciąganie uchwytu wyłącza przejście.
   Animacje otwierania, zamykania i zmiany szerokości działają tylko w obrębie
   tego samego wątku. Zmiana wątku odtwarza kolumnę, przezroczystość panelu
   i arkusz na wąskim ekranie natychmiast, także w trakcie trwającego przejścia.
+  Na Windows prawa krawędź treści przylega do okna. Przełącznik trybu zachowuje
+  położenie obok kontrolek okna, gdy mieści się z nimi w jednym wierszu. Zawartość
+  karty Files, Diff lub Preview krótko przenika po przełączeniu.
 - Podsumowanie: rozwinięte albo zwinięte naciśnięciem (pigułka, przycisk zwijania,
   Escape, kliknięcie obok) zachowuje się jak zakotwiczony popover: pigułka morfuje
   w kartę i karta z powrotem w pigułkę (`popover-morph.ts`, opis w `ui-scale.md`),
@@ -750,7 +811,7 @@ i akcję `Open thread`; nie przełączają samoczynnie i nie kradną fokusu edyt
 
 **Stan widoku jest per urządzenie, nie synchronizuje się.** Nie dodajemy pól
 zakładek do `UserSettings`, snapshotów ani wspólnej konfiguracji linked computers.
-Web/desktop rozszerzają istniejące `DevicePreferences` / `domain/device-view`,
+Web/desktop rozszerzają istniejące `DevicePreferences` / `client-state/device-view`,
 w zakresie `clientPreferencesScope` i właściciela. Mobile używa istniejącego pliku
 preferencji w zakresie parowania i pinu. Dwa urządzenia zaczynają z własnym układem.
 Po utracie storage pozostaje działająca sesja i informacja o braku zapisu preferencji.
@@ -769,7 +830,7 @@ do wątku i świadomie otwartych linków, bez dziesiątek wpisów po przeglądan
 
 ### Klawiatura i dostępność
 
-Nowe komendy trafiają do wspólnego `@canopy/ui/keybindings` i istniejącej palety.
+Nowe komendy trafiają do wspólnego `@canopy/domain/design/keybindings` (reeksport w `@canopy/ui/keybindings`) i istniejącej palety.
 Dodajemy konteksty workspace/file oraz wykrywanie kolizji; obecne `Mod+K`, `Mod+B`,
 `Mod+Shift+O`, skróty modeli i cytowania zachowują znaczenie. Desktop domyślnie
 zamyka aktywną kartę przez `Mod+W` (`⌘W` na macOS, `Ctrl+W` na Windows/Linux),
@@ -1213,9 +1274,8 @@ otwarcie nakładki `fast` 250 ms, zamknięcie `quick` 150 ms; panel `slow` / `me
 400 / 350 ms; `smoothOut`. Mobile używa istniejącego `sheetSpring` na wątku UI.
 Nie dodajemy biblioteki animacji ani osobnej skali czasów.
 
-Panel Files/Preview i karta podsumowania animują się według §2 („Ruch”). Kolumna wątku
-zmienia szerokość płynnie razem z kolumną panelu, a treść panelu ma stałą szerokość
-i tylko przenika, więc nie przeskakuje ani nie zasłania rozmowy. Szerokość
+Panel Files/Preview i karta podsumowania animują się według §2 („Ruch”). Treść
+panelu jest układana od razu w docelowej szerokości. Szerokość
 Files jest wspólna dla urządzenia; Preview zachowuje szerokość w pamięci
 strony. Zmiana wątku przywraca jego własny stan otwarcia i aktywny moduł panelu.
 Przy reduced motion wszystkie te przejścia są natychmiastowe. Resize nie uruchamia

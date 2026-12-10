@@ -1,10 +1,12 @@
+import { sqlErrorCode } from "./event-quarantine.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { messageTimestamp } from "../sql-values.ts";
 import { ui, type Command } from "@canopy/contracts";
 import { SPAWN_PERMISSION_MODES, type SpawnPermissionMode } from "@canopy/domain";
 import { Effect, Predicate } from "effect";
 import type { SqlError } from "effect/sql";
-import { Invalid, NotFound, type ThreadRow, type TurnRow } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
+import type { ThreadRow, TurnRow } from "./rows.ts";
 
 export class ScheduleConflict extends Error {
   override readonly name = "ScheduleConflict";
@@ -86,18 +88,18 @@ export interface ScheduleRow {
   thread_id: string | null;
   kind: "once" | "recurring";
   prompt: string;
-  run_at: Date | null;
+  run_at: Date | string | null;
   cron: string | null;
   timezone: string;
-  until: Date | null;
+  until: Date | string | null;
   max_runs: number | null;
   runs: number;
-  next_run_at: Date | null;
+  next_run_at: Date | string | null;
   missed_policy: "run_once" | "skip";
   status: string;
   hops: number;
   last_turn_id?: string | null;
-  created_at?: Date;
+  created_at?: Date | string;
   created_by_user_id?: string | null;
   project_id: string;
   /** Joined for schedules created through an agent-bus call. */
@@ -108,11 +110,11 @@ export interface ScheduleRow {
   name: string;
   placement_cursor: string | null;
   lease_owner: string | null;
-  lease_until: Date | null;
-  occurrence_at: Date | null;
+  lease_until: Date | string | null;
+  occurrence_at: Date | string | null;
   version: number;
   last_edited_by_user_id: string | null;
-  last_edited_at: Date | null;
+  last_edited_at: Date | string | null;
   recent_runs?: JsonValue[];
   owner_user_id?: string;
 }
@@ -185,7 +187,7 @@ export interface ForwardedInteraction {
 }
 
 export function toUiSchedule(row: ScheduleRow): ui.Schedule {
-  const ts = (date: Date | null | undefined) => (date ? timestampFromDate(new Date(date)) : undefined);
+  const ts = (date: Date | string | null | undefined) => (date ? messageTimestamp(date) : undefined);
   const runAt = ts(row.run_at);
   const until = ts(row.until);
   const next = ts(row.next_run_at);
@@ -237,9 +239,5 @@ export function truncateJson(value: Record<string, JsonValue>): Record<string, J
 }
 
 export function isUniqueViolation(error: SqlError.SqlError): boolean {
-  for (let current: unknown = error, i = 0; i < 5 && Predicate.isObject(current); i++, current = current["cause"]) {
-    if (current["code"] === "23505") return true;
-  }
-
-  return false;
+  return sqlErrorCode(error) === "23505";
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import { connectorMarks } from "./marks.ts";
+  import { connectorMarks } from "@canopy/ui/connector-marks";
 
   let { type, class: className }: { type: string; class?: ClassValue } = $props();
 </script>

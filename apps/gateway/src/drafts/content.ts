@@ -1,3 +1,4 @@
+import { rowLock } from "../store/storage-sql.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { MentionKind, ui } from "@canopy/contracts";
 import { checkMentions } from "@canopy/domain";
@@ -5,7 +6,7 @@ import { isUnplacedComposerTarget } from "@canopy/domain/composer-drafts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound } from "../store/errors.ts";
-import { checkedQuotes } from "../core/quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 import { AttachmentStore, toUiAttachment } from "../store/attachments.ts";
 import { advisorProblem } from "../store/thread-advisor.ts";
 import { toUiQuote } from "../store/quotes.ts";
@@ -55,7 +56,7 @@ export function validateDraft(sql: SqlClient.SqlClient, owner: string, draft: ui
         project_id: string;
         workspace_id: string;
       }>`SELECT title,project_id,workspace_id FROM threads
-        WHERE id=${threadId}::uuid AND owner_user_id=${owner}::uuid AND deleted_at IS NULL FOR SHARE`)[0];
+        WHERE id=${threadId.toLowerCase()} AND owner_user_id=${owner} AND deleted_at IS NULL ${rowLock(sql, sql`FOR SHARE`)}`)[0];
 
       if (!row) return yield* Effect.fail(new NotFound("Thread not found"));
 
@@ -69,8 +70,8 @@ export function validateDraft(sql: SqlClient.SqlClient, owner: string, draft: ui
       const row = (yield* sql<{
         name: string;
       }>`SELECT p.name FROM projects p JOIN project_workspaces w ON w.project_id=p.id
-        WHERE p.id=${target.projectId}::uuid AND w.id=${target.workspaceId}::uuid
-        AND p.owner_user_id=${owner}::uuid AND p.archived_at IS NULL FOR SHARE OF p`)[0];
+        WHERE p.id=${target.projectId.toLowerCase()} AND w.id=${target.workspaceId.toLowerCase()}
+        AND p.owner_user_id=${owner} AND p.archived_at IS NULL ${rowLock(sql, sql`FOR SHARE OF p`)}`)[0];
 
       if (!row) return yield* Effect.fail(new NotFound("Workspace not found"));
       title = `New thread · ${row.name}`;
@@ -102,8 +103,8 @@ export function validateDraft(sql: SqlClient.SqlClient, owner: string, draft: ui
       if (!uuid.test(quote.sourceThreadId)) return yield* Effect.fail(new NotFound("Citation source not found"));
 
       const owned =
-        yield* sql`SELECT id FROM threads WHERE id=${quote.sourceThreadId}::uuid AND owner_user_id=${owner}::uuid
-        UNION ALL SELECT id FROM bots WHERE id=${quote.sourceThreadId}::uuid AND owner_user_id=${owner}::uuid`;
+        yield* sql`SELECT id FROM threads WHERE id=${quote.sourceThreadId.toLowerCase()} AND owner_user_id=${owner}
+        UNION ALL SELECT id FROM bots WHERE id=${quote.sourceThreadId.toLowerCase()} AND owner_user_id=${owner}`;
 
       if (!owned.length) return yield* Effect.fail(new NotFound("Citation source not found"));
     }

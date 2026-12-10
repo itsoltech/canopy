@@ -30,6 +30,8 @@ message BotConfiguration {
   optional bool files = 1003;
   string service_tier = 1004;
   BotProjectScope project_scope = 1005; // Current access. Older gateways omit it.
+  // Owner-only. Disabled by default. Omit on update to keep the current value.
+  optional bool trusted_run_permissions = 1006;
 }
 message BotProjectScope {
   optional bool all_projects = 1; // Required on an explicit edit.
@@ -42,6 +44,8 @@ message Bot {
   google.protobuf.Timestamp updated_at = 4;
   // Podgląd ostatniej zapisanej wiadomości na liście i w snapshotcie rozmowy.
   BotMessage last_message = 350;
+  // Newest unread owner-directed message when a later messenger entry occupies the preview.
+  BotMessage last_unread_message = 351;
   bool archived = 430;
   // Pochodzenie: nazwa twórcy w chwili utworzenia, zachowana po zmianie nazwy/usunięciu.
   string created_by_bot_id = 600;
@@ -60,6 +64,8 @@ message Bot {
   optional bool executing = 1001;
   // Obecne w aktualnym podsumowaniu listy, gdy bot ma dostęp do wątków.
   BotDelegatedThreads delegated_threads = 1002;
+  // Changes when the owner replaces chat history with a summary.
+  string history_generation = 1003;
 }
 message BotDelegatedThreads {
   uint32 working = 1;
@@ -91,6 +97,12 @@ message BotMessage {
   bool reactions_available = 454;
   // Zakodowana propozycja motywu do podglądu w ustawieniach web/desktop.
   string theme_builder_patch = 455;
+  // Sender and source for incoming messenger text, or destination for a confirmed post.
+  string messenger_label = 456;
+  // Private bot chat proposal published by the gateway.
+  PluginProposal plugin_proposal = 457;
+  // Bounded plain-text excerpt of the reply delivered with this thread report.
+  string thread_reply_excerpt = 458;
 }
 message BotSettingChange {
   string field = 1;
@@ -125,6 +137,18 @@ message BotApproval {
   bool parked = 1113;
   // What started the run that asked: routine or trigger; empty for other turns.
   string routine_kind = 1115;
+  // Structured ask_user batch. The prompt also describes every question for older clients.
+  repeated BotQuestion questions = 1116;
+  // Owner-facing source and disclosure notice, also prefixed to prompt for older clients.
+  string source_context = 1117;
+  // The projected permission belongs to a bot-started thread turn. Keep the card silent.
+  bool thread_turn_started_by_bot = 1118;
+}
+message BotQuestion {
+  string question = 1;
+  repeated string options = 2;
+  // The owner can select several options and add their own text.
+  bool multiple = 3;
 }
 message BotApprovalRule {
   string id = 1;
@@ -144,6 +168,15 @@ message DeleteBotApprovalRuleResponse {}
 message ListThreadApprovalsRequest { string thread_id = 1; repeated string other_thread_ids = 2; }
 message ListThreadApprovalsResponse { repeated BotApproval approvals = 1; }
 message BotApprovalField { string label = 1; string value = 2; }
+enum BotChatActivity {
+  BOT_CHAT_ACTIVITY_UNSPECIFIED = 0;
+  BOT_CHAT_ACTIVITY_IDLE = 1;
+  BOT_CHAT_ACTIVITY_WORKING = 2;
+  BOT_CHAT_ACTIVITY_TYPING = 3;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_THREAD_RESULT = 4;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_YOU = 5;
+  BOT_CHAT_ACTIVITY_WAITING_FOR_WORKER = 6;
+}
 message BotConversation {
   Bot bot = 1;
   repeated BotMessage messages = 2;
@@ -166,6 +199,8 @@ message BotConversation {
   uint64 history_before_seq = 1110;
   bool history_has_more = 1111;
   bool history_reset = 1112;
+  // Live activity of this private chat, independent of the bot's background activity and tool names.
+  BotChatActivity chat_activity = 1115;
 }
 message BotRoutine {
   string id = 1;
@@ -196,7 +231,7 @@ message BotTrigger {
   string instructions = 4;
   // Event type from the trigger catalogue, e.g. thread.turn_finished.
   string event = 5;
-  // The validated filter (scope, where, exclude_own, coalesce_seconds, max_turns_per_hour) as JSON.
+  // The validated event trigger filter as JSON.
   string filter_json = 6;
   // Plain-language summary of the filter, made by the gateway.
   string description = 7;
@@ -229,6 +264,21 @@ message UpdateBotRequest {
   string bot_id = 1;
   BotConfiguration configuration = 2;
   BotProjectScope project_scope = 3; // Owner edit. Omitted preserves stored access.
+}
+message GenerateBotMascotRequest {
+  string prompt = 1;
+  // When set, use the saved bot configuration. Draft selection fields must be empty.
+  string bot_id = 2;
+  canopy.worker.v1.Provider provider = 3;
+  string provider_instance = 4;
+  string worker_id = 5; // Empty selects an available worker.
+  string model = 6;
+  string effort = 7;
+  // Optional raster reference. With a reference, the description may be empty.
+  optional bytes reference_image = 8;
+}
+message GenerateBotMascotResponse {
+  string shape = 1;
 }
 message GetBotRequest { string bot_id = 1; }
 message GetBotResponse { Bot bot = 1; }
@@ -274,6 +324,13 @@ message SaveBotDraftRequest {
   uint64 expected_revision = 3;
 }
 message SendBotMessageResponse { string turn_id = 1; }
+// Starts a fresh session with a saved summary of the owner's conversation.
+message SummarizeBotConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2; // Empty selects the owner's private conversation.
+  string request_id = 3; // Stable across retries.
+}
+message SummarizeBotConversationResponse { string summary = 1; }
 message SetBotMessageReactionRequest {
   string bot_id = 1;
   string message_id = 2;

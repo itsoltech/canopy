@@ -14,11 +14,12 @@ import { toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { DesktopGatewayMigration } from "./runtime/migration-desktop.ts";
 import type { MigrationJournal } from "./runtime/migration-state.ts";
+import { MEMORY_LOG_FLAG, startMemoryLog } from "./runtime/memory-log.ts";
 
 export interface ControllerArguments {
   directory?: string;
   paths?: RuntimePaths;
-  secrets?: Secrets;
+  secrets?: Secrets | null;
   webToken?: string;
   configuration?: ConfigurationInput;
   state?: string;
@@ -33,7 +34,7 @@ export interface ControllerArguments {
 }
 
 type ControllerRequest = { id: number } & (
-  | { action: "initialize"; directory: string; paths: RuntimePaths; secrets: Secrets; webToken: string }
+  | { action: "initialize"; directory: string; paths: RuntimePaths; secrets: Secrets | null; webToken: string }
   | { action: "restore"; remoteClient?: DesktopClientCredential }
   | { action: "configure"; configuration: ConfigurationInput; remoteClient?: DesktopClientCredential }
   | { action: "presence"; state: string; targetVersion?: string }
@@ -77,6 +78,18 @@ let queue = Promise.resolve();
 let control: RemoteDesktopControl | LocalDesktopControl | undefined;
 let updateState = "";
 let migration: DesktopGatewayMigration | undefined;
+let stopMemoryLog = () => {};
+
+function logControllerMemory(current: DesktopRuntime) {
+  return startMemoryLog(() => {
+    const { rss, heapUsed, heapTotal, external } = process.memoryUsage();
+
+    current.logs.write(
+      "web",
+      `memory controller pid=${process.pid} started_at_ms=${Math.trunc(performance.timeOrigin)} rss_bytes=${rss} heap_used_bytes=${heapUsed} heap_total_bytes=${heapTotal} external_bytes=${external}`,
+    );
+  });
+}
 
 function connectControl() {
   control?.stop();
@@ -105,6 +118,7 @@ function connectControl() {
 async function stop() {
   if (ending) return;
   ending = true;
+  stopMemoryLog();
   control?.stop();
   migration?.stop();
 
@@ -181,7 +195,9 @@ lines.on("line", (line) => {
           request.webToken,
         );
         runtime.hostWebInThisProcess();
-        migration = new DesktopGatewayMigration(runtime, request.secrets.secretsKey);
+
+        if (process.argv.includes(MEMORY_LOG_FLAG)) stopMemoryLog = logControllerMemory(runtime);
+        migration = new DesktopGatewayMigration(runtime, request.secrets?.secretsKey ?? null);
         const origin = await runtime.initialize(false);
         send({ id, result: { origin, status: runtime.status } });
       } else if (request.action === "restore" && runtime) {

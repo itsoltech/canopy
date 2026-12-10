@@ -227,12 +227,18 @@ function PullRequestContent({
             id={id}
             snapshot={data}
             header={header}
+            active={tab === "timeline"}
           />
         </View>
       )}
       {data && visited.includes("code") && (
         <View style={{ flex: 1, display: tab === "code" ? "flex" : "none" }}>
-          <PullRequestCode key={`${data.accountId}:${data.accessRevision}:${id}`} snapshot={data} header={header} />
+          <PullRequestCode
+            key={`${data.accountId}:${data.accessRevision}:${id}`}
+            snapshot={data}
+            header={header}
+            active={tab === "code"}
+          />
         </View>
       )}
     </>

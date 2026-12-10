@@ -1,0 +1,289 @@
+// Domain-scoped UI services (docs/ui-api.md, "Usługi domenowe"). Additive views of GatewayService: every rpc
+// here is a GatewayService rpc with the same name, request and response. The gateway serves both paths with one
+// handler stack, authentication, actor policy, routing and diagnostics. Before sending a call, clients choose
+// the domain service or its GatewayService rpc from ClientCapabilities.domain_ui_services; they never retry a call
+// that answered Unimplemented.
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+import "google/protobuf/empty.proto";
+import "canopy/ui/v1/gateway.proto";
+import "canopy/ui/v1/thread_transfer.proto";
+import "canopy/worker/v1/thread_directory.proto";
+import "canopy/worker/v1/thread_diff.proto";
+import "canopy/worker/v1/thread_highlight.proto";
+import "canopy/worker/v1/thread_watch.proto";
+import "canopy/ui/v1/bots.proto";
+import "canopy/ui/v1/bot_rooms.proto";
+import "canopy/ui/v1/bot_channels.proto";
+import "canopy/ui/v1/connectors.proto";
+import "canopy/ui/v1/computers.proto";
+import "canopy/ui/v1/external_mcp.proto";
+import "canopy/ui/v1/github.proto";
+import "canopy/ui/v1/diagnostics.proto";
+import "canopy/ui/v1/composer_drafts.proto";
+
+// Bots that run only in the gateway (docs/bots.md): CRUD, conversation, approvals, triggers, routines,
+// schedules, messengers and plugin activity.
+service BotService {
+  rpc ListBotRooms(ListBotRoomsRequest) returns (ListBotRoomsResponse);
+  rpc GetBotRoom(GetBotRoomRequest) returns (BotRoomView);
+  rpc GetBotRoomActivity(GetBotRoomActivityRequest) returns (GetBotRoomActivityResponse);
+  rpc CreateBotRoom(CreateBotRoomRequest) returns (BotRoomView);
+  rpc UpdateBotRoom(UpdateBotRoomRequest) returns (BotRoomView);
+  rpc PostBotRoomMessage(PostBotRoomMessageRequest) returns (BotRoomView);
+  rpc ControlBotRoom(ControlBotRoomRequest) returns (BotRoomView);
+  rpc PreviewBotRoomMaterial(PreviewBotRoomMaterialRequest) returns (BotRoomMaterialPreview);
+  rpc GetBotFinishPolicy(GetBotFinishPolicyRequest) returns (BotFinishPolicy);
+  rpc UpdateBotFinishPolicy(UpdateBotFinishPolicyRequest) returns (BotFinishPolicy);
+  rpc ListBotFinishFindings(ListBotFinishFindingsRequest) returns (ListBotFinishFindingsResponse);
+  rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
+  rpc CreateBot(CreateBotRequest) returns (GetBotResponse);
+  rpc UpdateBot(UpdateBotRequest) returns (GetBotResponse);
+  rpc GenerateBotMascot(GenerateBotMascotRequest) returns (GenerateBotMascotResponse);
+  rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
+  rpc ArchiveBot(ArchiveBotRequest) returns (GetBotResponse);
+  rpc UnarchiveBot(UnarchiveBotRequest) returns (GetBotResponse);
+  rpc GetBot(GetBotRequest) returns (GetBotResponse);
+  rpc GetBotProviderInstances(GetBotRequest) returns (ListProviderInstancesResponse);
+  rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
+  rpc SummarizeBotConversation(SummarizeBotConversationRequest) returns (SummarizeBotConversationResponse);
+  rpc SetBotMessageReaction(SetBotMessageReactionRequest) returns (google.protobuf.Empty);
+  rpc GetBotDraft(GetBotRequest) returns (BotComposerDraft);
+  rpc SaveBotDraft(SaveBotDraftRequest) returns (BotComposerDraft);
+  rpc WatchBotConversation(WatchBotConversationRequest) returns (stream BotConversation);
+  rpc ReadBotExchange(ReadBotExchangeRequest) returns (ReadBotExchangeResponse);
+  rpc AnswerBotApproval(AnswerBotApprovalRequest) returns (AnswerBotApprovalResponse);
+  rpc ListBotApprovalRules(ListBotApprovalRulesRequest) returns (ListBotApprovalRulesResponse);
+  rpc ListThreadApprovals(ListThreadApprovalsRequest) returns (ListThreadApprovalsResponse);
+  rpc DeleteBotApprovalRule(DeleteBotApprovalRuleRequest) returns (DeleteBotApprovalRuleResponse);
+  rpc InterruptBot(InterruptBotRequest) returns (InterruptBotResponse);
+  rpc RetryBot(RetryBotRequest) returns (RetryBotResponse);
+  rpc SetBotRoutineEnabled(SetBotRoutineEnabledRequest) returns (BotRoutineResponse);
+  rpc DeleteBotRoutine(DeleteBotRoutineRequest) returns (DeleteBotRoutineResponse);
+  rpc SetBotTriggerEnabled(SetBotTriggerEnabledRequest) returns (BotTriggerResponse);
+  rpc DeleteBotTrigger(DeleteBotTriggerRequest) returns (DeleteBotTriggerResponse);
+  rpc CancelBotReminder(CancelBotReminderRequest) returns (CancelBotReminderResponse);
+  rpc MarkBotRead(MarkBotReadRequest) returns (GetBotResponse);
+  rpc SaveBotMcpServer(SaveBotMcpServerRequest) returns (SaveBotMcpServerResponse);
+  rpc ListBotMcpServers(ListBotMcpServersRequest) returns (ListBotMcpServersResponse);
+  rpc DeleteBotMcpServer(DeleteBotMcpServerRequest) returns (DeleteBotMcpServerResponse);
+  rpc TestBotMcpServer(TestBotMcpServerRequest) returns (TestBotMcpServerResponse);
+  rpc ListMessengerAccounts(ListMessengerAccountsRequest) returns (ListMessengerAccountsResponse);
+  rpc SaveMessengerAccount(SaveMessengerAccountRequest) returns (SaveMessengerAccountResponse);
+  rpc DeleteMessengerAccount(DeleteMessengerAccountRequest) returns (DeleteMessengerAccountResponse);
+  rpc ListBotMessengerRoutes(ListBotMessengerRoutesRequest) returns (ListBotMessengerRoutesResponse);
+  rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
+  rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse);
+  rpc CreateSchedule(CreateScheduleRequest) returns (CreateScheduleResponse);
+  rpc UpdateSchedule(UpdateScheduleRequest) returns (UpdateScheduleResponse);
+  rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse);
+  rpc SetScheduleStatus(SetScheduleStatusRequest) returns (SetScheduleStatusResponse);
+  rpc GetPluginActivity(GetPluginActivityRequest) returns (GetPluginActivityResponse);
+}
+
+// GitHub accounts, repository access and pull requests (docs/github.md).
+service GitHubService {
+  rpc ListGitHubAccounts(GitHubAccountsRequest) returns (GitHubAccountsResponse);
+  rpc BeginGitHubDeviceAuth(BeginGitHubDeviceAuthRequest) returns (GitHubDeviceAuthResponse);
+  rpc GetGitHubDeviceAuth(GitHubDeviceAuthRequest) returns (GitHubDeviceAuthResponse);
+  rpc CancelGitHubDeviceAuth(GitHubDeviceAuthRequest) returns (GitHubDeviceAuthResponse);
+  rpc DisconnectGitHubAccount(GitHubAccountRequest) returns (GitHubAccountResponse);
+  rpc UseGitHubPat(UseGitHubPatRequest) returns (GitHubAccountResponse);
+  rpc GetGitHubAgentAccess(GetGitHubAgentAccessRequest) returns (GitHubAgentAccessResponse);
+  rpc SetGitHubAgentAccess(SetGitHubAgentAccessRequest) returns (GitHubAgentAccessResponse);
+  rpc ListGitHubInstallations(GitHubCatalogueRequest) returns (GitHubInstallationsResponse);
+  rpc ListGitHubRepositories(GitHubCatalogueRequest) returns (GitHubRepositoriesResponse);
+  rpc GetGitHubUpdateAccount(GitHubAccountsRequest) returns (GitHubUpdateAccountResponse);
+  rpc SetGitHubUpdateAccount(GitHubUpdateAccountRequest) returns (GitHubUpdateAccountResponse);
+  rpc GetGitHubRepositoryAccount(GitHubRepositoryAccountRequest) returns (GitHubRepositoryAccountResponse);
+  rpc SetGitHubRepositoryAccount(SetGitHubRepositoryAccountRequest) returns (GitHubRepositoryAccountResponse);
+  rpc ListThreadPullRequests(ThreadPullRequestsRequest) returns (ThreadPullRequestsResponse);
+  rpc ListRepositoryPullRequests(RepositoryPullRequestsRequest) returns (RepositoryPullRequestsResponse);
+  rpc ListProjectPullRequests(ListProjectPullRequestsRequest) returns (ListProjectPullRequestsResponse);
+  rpc ResolveProjectPullRequest(ResolveProjectPullRequestRequest) returns (ResolveProjectPullRequestResponse);
+  rpc LinkThreadPullRequest(LinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
+  rpc UnlinkThreadPullRequest(UnlinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
+  rpc GetPullRequest(PullRequestRequest) returns (PullRequestSnapshot);
+  rpc GetPullRequestAvatar(PullRequestAvatarRequest) returns (PullRequestAvatar);
+  rpc GetPullRequestImage(PullRequestImageRequest) returns (PullRequestImage);
+  rpc RefreshPullRequest(PullRequestRequest) returns (PullRequestSnapshot);
+  rpc WatchPullRequest(WatchPullRequestRequest) returns (stream PullRequestUpdate);
+  rpc ListPullRequestTimeline(PullRequestPageRequest) returns (PullRequestTimelinePage);
+  rpc ListPullRequestReviewThreads(PullRequestPageRequest) returns (PullRequestReviewThreadsPage);
+  rpc ListPullRequestChecks(PullRequestPageRequest) returns (PullRequestChecksPage);
+  rpc ListPullRequestCheckJobs(PullRequestPageRequest) returns (PullRequestJobsPage);
+  rpc GetPullRequestJobLog(PullRequestPageRequest) returns (PullRequestJobLogPage);
+  rpc ListPullRequestFiles(PullRequestPageRequest) returns (PullRequestFilesPage);
+  rpc ListPullRequestCommits(PullRequestPageRequest) returns (PullRequestCommitsPage);
+  rpc GetPullRequestDiff(PullRequestPageRequest) returns (PullRequestDiff);
+  rpc PreparePullRequestContext(PreparePullRequestContextRequest) returns (PullRequestContextResponse);
+  rpc PreparePullRequestMutation(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc GetPullRequestMutation(PullRequestMutationRequestRef) returns (PullRequestMutationReceipt);
+  rpc CreatePullRequestComment(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc ReplyPullRequestReviewThread(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc UpdatePullRequestComment(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc DeletePullRequestComment(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestFileViewed(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc GetPullRequestReviewDraft(PullRequestPageRequest) returns (PullRequestReviewDraft);
+  rpc AddPullRequestReviewComment(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SubmitPullRequestReview(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc DiscardPullRequestReview(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestReviewThreadResolved(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc GetPullRequestCreateContext(PullRequestCreateContextRequest) returns (PullRequestCreateContext);
+  rpc PreparePullRequestDraftContext(PullRequestCreateContextRequest) returns (PullRequestContextResponse);
+  rpc CreatePullRequest(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestDraft(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc MergePullRequest(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestQueue(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestAutoMerge(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc UpdatePullRequestBranch(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestOpen(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc GetPullRequestMetadata(PullRequestPageRequest) returns (PullRequestMetadataPage);
+  rpc UpdatePullRequestDetails(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc RequestPullRequestReviewers(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestAssignees(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc SetPullRequestLabels(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc RerunPullRequestChecks(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+  rpc CancelPullRequestCheckRun(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
+}
+
+// Diagnostics of this computer and its linked computers (docs/diagnostics.md).
+service DiagnosticsService {
+  rpc GetDiagnostics(DiagnosticsRequest) returns (DiagnosticsSnapshot);
+  rpc GetComputerDiagnostics(ComputerDiagnosticsRequest) returns (ComputerDiagnostics);
+  rpc GetDiagnosticsGrants(DiagnosticsRequest) returns (DiagnosticsGrants);
+  rpc SetDiagnosticsGrant(DiagnosticsGrantRequest) returns (DiagnosticsGrants);
+  rpc SubmitDiagnostics(SubmitDiagnosticsRequest) returns (DiagnosticsReceipt);
+  rpc ResetDiagnostics(ResetDiagnosticsRequest) returns (DiagnosticsReceipt);
+  rpc PrepareDiagnosticsReport(DiagnosticsReportRequest) returns (DiagnosticsReport);
+  rpc InvestigateDiagnostics(InvestigateDiagnosticsRequest) returns (DiagnosticsInvestigation);
+  rpc CollectDiagnosticsLogs(CollectDiagnosticsLogsRequest) returns (DiagnosticsLogsJob);
+  rpc GetDiagnosticsLogsJob(DiagnosticsLogsJobRequest) returns (DiagnosticsLogsJob);
+  rpc CancelDiagnosticsLogs(DiagnosticsLogsJobRequest) returns (DiagnosticsLogsJob);
+  rpc DownloadDiagnosticsLogs(DiagnosticsLogsJobRequest) returns (stream DiagnosticsLogPart);
+  rpc WatchDiagnosticsLogSource(DiagnosticsLogSourceRegistration) returns (stream DiagnosticsLogSourceCommand);
+  rpc ReplyDiagnosticsLogSource(DiagnosticsLogSourceReply) returns (DiagnosticsReceipt);
+  rpc ControlDiagnosticsTrace(DiagnosticsTraceRequest) returns (DiagnosticsTraceState);
+  rpc ExportDiagnosticsTrace(DiagnosticsTraceRequest) returns (DiagnosticsTraceExport);
+  rpc GetThreadSyncDiagnostics(ThreadSyncDiagnosticsRequest) returns (ThreadSyncDiagnostics);
+}
+
+// Linked computers (docs/linked-computers.md): pairing, management, shared configuration, moves and thread transfers.
+service ComputerService {
+  rpc GetComputers(ComputersRequest) returns (ComputersSnapshot);
+  rpc CreateComputerPairing(CreateComputerPairingRequest) returns (ComputerPairing);
+  rpc LinkComputer(LinkComputerRequest) returns (ComputersSnapshot);
+  rpc ManageComputer(ComputerOperationRequest) returns (ComputersSnapshot);
+  rpc ManageConfigNotice(ConfigNoticeOperation) returns (ComputersSnapshot);
+  rpc GetSharedConfig(SharedConfigRequest) returns (SharedConfigSnapshot);
+  rpc ManageSharedConfig(SharedConfigOperation) returns (SharedConfigSnapshot);
+  rpc PreviewMove(MovePreviewRequest) returns (MovePreview);
+  rpc StartMove(StartMoveRequest) returns (MovesSnapshot);
+  rpc GetMoves(MovesRequest) returns (MovesSnapshot);
+  rpc PreviewThreadTransfer(ThreadTransferPreviewRequest) returns (ThreadTransferPreview);
+  rpc StartThreadTransfer(StartThreadTransferRequest) returns (ThreadTransfer);
+  rpc GetThreadTransfer(ThreadTransferRequest) returns (ThreadTransfer);
+}
+
+// Connectors (docs/connectors.md): catalogue, accounts, OAuth, access, thread grants, issue search and external MCP.
+service ConnectorService {
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  rpc SaveConnectorAccount(SaveConnectorAccountRequest) returns (ConnectorAccountResponse);
+  rpc SetConnectorAccess(SetConnectorAccessRequest) returns (ConnectorAccountResponse);
+  rpc DisconnectConnector(ConnectorAccountRequest) returns (ConnectorAccountResponse);
+  rpc DeleteConnectorAccount(ConnectorAccountRequest) returns (DeleteConnectorAccountResponse);
+  rpc TestConnector(ConnectorAccountRequest) returns (TestConnectorResponse);
+  rpc SaveConnectorOAuthApp(SaveConnectorOAuthAppRequest) returns (SaveConnectorOAuthAppResponse);
+  rpc BeginConnectorOAuth(BeginConnectorOAuthRequest) returns (BeginConnectorOAuthResponse);
+  rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse);
+  rpc SetThreadConnectorGrant(SetThreadConnectorGrantRequest) returns (ThreadPanel);
+  rpc SearchIssues(SearchIssuesRequest) returns (SearchIssuesResponse);
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
+  rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
+  rpc GetExternalMcp(GetExternalMcpRequest) returns (ExternalMcpStatus);
+  rpc UpdateExternalMcp(UpdateExternalMcpRequest) returns (ExternalMcpStatus);
+  rpc ManageExternalMcpAuthorization(ManageExternalMcpAuthorizationRequest) returns (ExternalMcpStatus);
+}
+
+// Threads: lifecycle, live watch, turns, queue, files, git, worktrees, attachments, composer drafts,
+// permissions and interactions.
+service ThreadService {
+  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
+  rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
+  rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
+  rpc CreateThreadWithProgress(CreateThreadRequest) returns (stream CreateThreadProgress);
+  rpc ContinueThreadInWorktree(ContinueThreadInWorktreeRequest) returns (CreateThreadResponse);
+  rpc WatchThread(WatchThreadRequest) returns (stream ThreadUpdate);
+  rpc WatchThreadHeads(WatchThreadHeadsRequest) returns (stream ThreadHeads);
+  rpc GetThreadSyncContent(ThreadSyncContentRequest) returns (ThreadSyncContentChunk);
+  rpc GetThreadPanel(GetThreadRequest) returns (ThreadPanel);
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  rpc SwitchThreadProvider(SwitchThreadProviderRequest) returns (SendMessageResponse);
+  rpc InterruptThread(InterruptThreadRequest) returns (InterruptThreadResponse);
+  rpc PrepareThreadRewind(ThreadRewindRequest) returns (ThreadRewindPreview);
+  rpc RewindThread(ThreadRewindRequest) returns (ThreadRewindResponse);
+  rpc RestoreThreadRewind(RestoreThreadRewindRequest) returns (ThreadRewindResponse);
+  rpc GetThreadRewind(RestoreThreadRewindRequest) returns (ThreadRewindResponse);
+  rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
+  rpc AnswerThreadSecret(AnswerThreadSecretRequest) returns (ThreadSecretResponse);
+  rpc RevokeThreadSecret(RevokeThreadSecretRequest) returns (ThreadSecretResponse);
+  rpc UpdateThread(UpdateThreadRequest) returns (UpdateThreadResponse);
+  rpc SetDelegatedThreadPermissions(SetDelegatedThreadPermissionsRequest) returns (UpdateThreadResponse);
+  rpc UpdateTurnPermissions(UpdateTurnPermissionsRequest) returns (UpdateTurnPermissionsResponse);
+  rpc ReorderThread(ReorderThreadRequest) returns (GetThreadResponse);
+  rpc RegenerateTitle(RegenerateTitleRequest) returns (RegenerateTitleResponse);
+  rpc SetGoal(SetGoalRequest) returns (SetGoalResponse);
+  rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
+  rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
+  rpc SetThreadRead(SetThreadReadRequest) returns (MarkThreadSeenResponse);
+  rpc SetThreadArchived(SetThreadArchivedRequest) returns (GetThreadResponse);
+  rpc SetThreadSnooze(SetThreadSnoozeRequest) returns (GetThreadResponse);
+  rpc DeleteThread(DeleteThreadRequest) returns (DeleteThreadResponse);
+  rpc RestoreThread(RestoreThreadRequest) returns (ListThreadsResponse);
+  rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
+  rpc ListMentionCatalog(ListMentionCatalogRequest) returns (ListMentionCatalogResponse);
+  rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+  rpc ReorderQueuedTurns(ReorderQueuedTurnsRequest) returns (ReorderQueuedTurnsResponse);
+  rpc EditQueuedTurn(EditQueuedTurnRequest) returns (EditQueuedTurnResponse);
+  rpc DeleteQueuedTurn(DeleteQueuedTurnRequest) returns (DeleteQueuedTurnResponse);
+  rpc RestoreQueuedTurn(RestoreQueuedTurnRequest) returns (RestoreQueuedTurnResponse);
+  rpc SteerQueuedTurn(SteerQueuedTurnRequest) returns (SteerQueuedTurnResponse);
+  rpc UploadAttachment(UploadAttachmentRequest) returns (UploadAttachmentResponse);
+  rpc GetAttachment(GetAttachmentRequest) returns (GetAttachmentResponse);
+  rpc GetThreadBlob(GetThreadBlobRequest) returns (GetThreadBlobResponse);
+  rpc GetVisual(GetVisualRequest) returns (GetVisualResponse);
+  rpc ListThreadArtifacts(ListThreadArtifactsRequest) returns (stream ListThreadArtifactsResponse);
+  rpc ReadThreadFile(ThreadFileRequest) returns (ThreadFile);
+  rpc ListThreadDirectory(ListThreadDirectoryRequest) returns (canopy.worker.v1.ThreadDirectoryPage);
+  rpc ListThreadDiff(ListThreadDiffRequest) returns (canopy.worker.v1.ThreadDiffSnapshot);
+  rpc ReadThreadDiff(ReadThreadDiffRequest) returns (canopy.worker.v1.ThreadDiffPage);
+  rpc GetThreadFileHighlight(ThreadFileHighlightRequest) returns (canopy.worker.v1.ThreadFileHighlight);
+  rpc WatchThreadFiles(WatchThreadFilesRequest) returns (stream canopy.worker.v1.ThreadFilesUpdate);
+  rpc WriteThreadFile(WriteThreadFileRequest) returns (ThreadFile);
+  rpc DeleteThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  rpc RevealThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  rpc RevealThreadDirectory(ThreadBranchesRequest) returns (google.protobuf.Empty);
+  rpc ListThreadBranches(ThreadBranchesRequest) returns (ListGitRefsResponse);
+  rpc GetThreadGitStatus(ThreadBranchesRequest) returns (ThreadGitStatusResponse);
+  rpc PullThreadOrigin(ThreadBranchesRequest) returns (ThreadGitStatusResponse);
+  rpc SwitchThreadBranch(SwitchThreadBranchRequest) returns (SwitchThreadBranchResponse);
+  rpc GetWorktreeSettings(GetWorktreeSettingsRequest) returns (WorktreeSettingsResponse);
+  rpc UpdateWorktreeSettings(UpdateWorktreeSettingsRequest) returns (WorktreeSettingsResponse);
+  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
+  rpc CleanupWorktrees(CleanupWorktreesRequest) returns (ListWorktreesResponse);
+  rpc RemoveWorktree(RemoveWorktreeRequest) returns (WorktreeEntry);
+  rpc CleanUpFailedWorktree(CleanUpFailedWorktreeRequest) returns (google.protobuf.Empty);
+  rpc RevealWorktree(RemoveWorktreeRequest) returns (google.protobuf.Empty);
+  rpc ListGitRefs(ListGitRefsRequest) returns (ListGitRefsResponse);
+  rpc SaveComposerDraft(SaveComposerDraftRequest) returns (ComposerDraft);
+  rpc ListComposerDrafts(ListComposerDraftsRequest) returns (ComposerDraftPage);
+  rpc ContinueComposerDraft(ContinueComposerDraftRequest) returns (ComposerDraft);
+  rpc DeleteComposerDraft(DeleteComposerDraftRequest) returns (google.protobuf.Empty);
+  rpc WatchComposerDrafts(WatchComposerDraftsRequest) returns (stream ComposerDraftChange);
+  rpc GetComposerDraftDelivery(GetComposerDraftDeliveryRequest) returns (ComposerDraftDelivery);
+}

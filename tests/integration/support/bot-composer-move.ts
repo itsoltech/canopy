@@ -6,7 +6,7 @@ import type { TestGateway } from "./gateway.ts";
 export async function botForMove(
   gateway: TestGateway,
   name: string,
-  permissions: Pick<bots.BotConfiguration, "approvalPolicy"> & Partial<Pick<bots.BotConfiguration, "threadPermission">>,
+  permissions: Pick<bots.BotConfiguration, "approvalPolicy" | "threadPermission" | "trustedRunPermissions">,
 ) {
   const created = await gateway.api.createBot({
     configuration: create(bots.BotConfigurationSchema, {

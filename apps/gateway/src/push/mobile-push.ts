@@ -1,8 +1,9 @@
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CoreRuntime, GatewayCoreOptions } from "../core/core-context.ts";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { readMobilePushBadge } from "./badge.ts";
 import { dispatchPushDismissals, type DismissalRelay } from "./dismissals.ts";
 import { encryptPushPreview, readPushPreview } from "./previews.ts";
@@ -81,7 +82,7 @@ export class MobilePush {
 
     if (!key) return;
 
-    const saved = await this.runtime.runPromise(loadPushRelaySettings(this.userId, key)).catch(() => {
+    const saved = await runDatabase(this.runtime, loadPushRelaySettings(this.userId, key)).catch(() => {
       throw new Error("Could not load mobile push relay settings");
     });
 
@@ -115,7 +116,7 @@ export class MobilePush {
       const useManaged = !next && (choice.useManaged || this.#managedByDefault);
       const changedRoute = this.managedAvailable !== useManaged || next?.origin !== current?.origin;
       const changed = changedRoute || next?.bearer !== current?.bearer || next?.ca !== current?.ca;
-      await this.runtime.runPromise(savePushRelaySettings(this.userId, key, choice, changedRoute));
+      await runDatabase(this.runtime, savePushRelaySettings(this.userId, key, choice, changedRoute));
 
       if (changed) {
         this.#replaceRelay(next && { ...next, secretsKey: key }, useManaged);
@@ -170,7 +171,8 @@ export class MobilePush {
           ? { origin: relay.options.origin, tokenHash: expoTokenHash(expoToken) }
           : undefined;
 
-      const result = await this.runtime.runPromise(
+      const result = await runDatabase(
+        this.runtime,
         setMobilePushSubscription(this.userId, deviceId, registration, managed),
       );
 
@@ -185,7 +187,7 @@ export class MobilePush {
 
   async resolve(deviceId: string, receipt: string) {
     const job = PUSH_ID.test(receipt)
-      ? await this.runtime.runPromise(resolveMobilePush(this.userId, deviceId, receipt))
+      ? await runDatabase(this.runtime, resolveMobilePush(this.userId, deviceId, receipt))
       : undefined;
 
     if (!job) throw new ConnectError("Notification is no longer available", Code.NotFound);
@@ -203,7 +205,7 @@ export class MobilePush {
       throw new ConnectError("Invalid notification receipts", Code.InvalidArgument);
 
     const rows = receipts.length
-      ? await this.runtime.runPromise(dismissibleMobilePush(this.userId, deviceId, receipts))
+      ? await runDatabase(this.runtime, dismissibleMobilePush(this.userId, deviceId, receipts))
       : [];
 
     return create(ui.ListDismissibleMobilePushResponseSchema, { receiptIds: rows.map(({ id }) => id) });
@@ -217,13 +219,15 @@ export class MobilePush {
   #schedule() {
     if (!this.#intakeActive || !this.#relay || this.#timer || this.#closed) return;
 
-    this.#timer = setInterval(() => {
-      this.#running ??= this.dispatch()
-        .catch(() => this.log?.("Mobile push processing deferred"))
-        .finally(() => {
-          this.#running = undefined;
-        });
-    }, 2000);
+    this.#timer = detachDatabaseScope(() =>
+      setInterval(() => {
+        this.#running ??= this.dispatch()
+          .catch(() => this.log?.("Mobile push processing deferred"))
+          .finally(() => {
+            this.#running = undefined;
+          });
+      }, 2000),
+    );
     this.#timer.unref();
   }
 
@@ -262,10 +266,10 @@ export class MobilePush {
 
   async #dispatchPushJobs(relay: ActiveRelay) {
     const managedOrigin = relay.kind === "managed" ? relay.options.origin : undefined;
-    const jobs = await this.runtime.runPromise(claimPushJobs(this.userId, managedOrigin));
+    const jobs = await runDatabase(this.runtime, claimPushJobs(this.userId, managedOrigin));
 
     const badge = jobs.some((job) => job.platform === "ios" && !job.ticket_id)
-      ? await this.runtime.runPromise(readMobilePushBadge(this.userId)).catch(() => {
+      ? await runDatabase(this.runtime, readMobilePushBadge(this.userId)).catch(() => {
           this.log?.("Mobile push badge unavailable");
 
           return undefined;
@@ -283,7 +287,7 @@ export class MobilePush {
 
     if (!options || signal.aborted) return;
     const { origin, secretsKey } = options;
-    const jobs = await this.runtime.runPromise(claimPushRevocations(this.userId, origin));
+    const jobs = await runDatabase(this.runtime, claimPushRevocations(this.userId, origin));
 
     const results = await Promise.allSettled(
       jobs.map(async (job) => {
@@ -296,7 +300,7 @@ export class MobilePush {
         const bearer = decryptSecret(key, job.encrypted_bearer);
 
         if (await revokePushGrant(options, bearer, signal))
-          await this.runtime.runPromise(settlePushRevocation(this.userId, job.id));
+          await runDatabase(this.runtime, settlePushRevocation(this.userId, job.id));
       }),
     );
 
@@ -323,6 +327,7 @@ export class MobilePush {
 
   #serial<A>(run: () => Promise<A>) {
     const next = this.#queue.then(run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#queue = next.catch(() => {});
 
     return next;
@@ -364,9 +369,10 @@ export class MobilePush {
       const grant = credentials.grant;
 
       if (outcome.outcome === "unauthorized" && grant)
-        await this.runtime.runPromise(invalidatePushGrant(this.userId, job.device_id, grant.id, grant.expiresAt));
+        await runDatabase(this.runtime, invalidatePushGrant(this.userId, job.device_id, grant.id, grant.expiresAt));
 
-      await this.runtime.runPromise(
+      await runDatabase(
+        this.runtime,
         settlePushJob(this.userId, job, outcome.outcome === "unauthorized" ? { outcome: "retry" } : outcome),
       );
     });
@@ -375,7 +381,8 @@ export class MobilePush {
   async #deliveryCredentials(relay: ActiveRelay, job: PushJob) {
     const { options } = relay;
 
-    const live = await this.runtime.runPromise(
+    const live = await runDatabase(
+      this.runtime,
       livePushDelivery(this.userId, job, relay.kind === "managed" ? options.origin : undefined),
     );
 
@@ -399,7 +406,7 @@ export class MobilePush {
   }
 
   async #payload(key: Buffer, job: PushJob, badge: number | undefined) {
-    const content = await this.runtime.runPromise(readPushPreview(this.userId, job));
+    const content = await runDatabase(this.runtime, readPushPreview(this.userId, job));
 
     if (!content) return;
     const previewKey = Buffer.from(decryptSecret(key, job.encrypted_preview_key), "base64url");

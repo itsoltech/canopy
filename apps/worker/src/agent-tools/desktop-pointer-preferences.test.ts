@@ -28,10 +28,10 @@ afterEach(() => {
   for (const path of scratch.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
-test("pointer preferences persist only opted-in sessions, including case-distinct and Windows-reserved IDs", () => {
+test("pointer preferences persist styles and opt-outs, including case-distinct and Windows-reserved IDs", () => {
   const f = fixture();
   expect(f.store.get("CON")).toBeUndefined();
-  f.store.set("CON", undefined);
+  f.store.clear("CON");
   expect(readdirSync(f.dir)).toEqual([]);
   const second = { ...style, ripple: false };
   f.store.set("CON", style);
@@ -40,7 +40,9 @@ test("pointer preferences persist only opted-in sessions, including case-distinc
   expect(restored.get("CON")).toEqual(style);
   expect(restored.get("con")).toEqual(second);
   expect(readdirSync(f.root)).toHaveLength(2);
-  f.store.set("CON", undefined);
+  f.store.set("CON", null);
+  expect(new DesktopPointerPreferences(f.dir).get("CON")).toBeNull();
+  restored.clear("CON");
   expect(restored.get("CON")).toBeUndefined();
   expect(restored.get("con")).toEqual(second);
   const remaining = readdirSync(f.root);
@@ -57,18 +59,20 @@ test("refuses unsafe keys, oversized or invalid stored styles and redirected pre
   expect(f.store.get("one")).toEqual(style);
   const file = join(f.root, readdirSync(f.root)[0]!);
   writeFileSync(file, "{");
-  expect(f.store.get("one")).toBeUndefined();
+  expect(f.store.get("one")).toBeNull();
   writeFileSync(file, JSON.stringify({ session: "other", style }));
-  expect(f.store.get("one")).toBeUndefined();
+  expect(f.store.get("one")).toBeNull();
   writeFileSync(file, JSON.stringify({ session: "one", style, ignored: "x".repeat(1024) }));
-  expect(f.store.get("one")).toBeUndefined();
+  expect(f.store.get("one")).toBeNull();
   rmSync(f.root, { recursive: true });
   const other = fixture();
   other.store.set("one", { ...style, size: 4 });
   symlinkSync(other.root, f.root, "junction");
-  expect(f.store.get("one")).toBeUndefined();
+  expect(f.store.get("one")).toBeNull();
   expect(() => f.store.set("one", style)).toThrow();
-  expect(() => f.store.set("one", undefined)).toThrow();
+  expect(f.store.get("missing")).toBeNull();
+  expect(() => f.store.set("one", null)).toThrow();
+  expect(() => f.store.clear("one")).toThrow();
   expect(other.store.get("one")?.size).toBe(4);
 });
 
@@ -102,7 +106,7 @@ test("separate workers committing concurrent opt-ins retain each session's compl
       }),
     );
 
-    for (const child of children) child.stdin.end();
+    await Promise.all(children.map((child) => child.stdin.end()));
     expect(await Promise.all(children.map((child) => child.exited))).toEqual([0, 0]);
     expect(sessions.map((session) => f.store.get(session))).toEqual([
       { ...style, size: 1 },

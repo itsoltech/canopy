@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
+  AdvisorConfigSchema,
   AgentToolResultSchema,
   ForkSpecSchema,
   InteractionResponseSchema,
@@ -71,6 +72,57 @@ function fixture(scenario: JsonObject = {}, qualified = true) {
 
   return { runtime, spec, home, events, trace, setScenario };
 }
+
+test("advisor inspection follows the admitted Codex turn, local environment and native policy", async () => {
+  const { runtime, spec, setScenario } = fixture();
+  spec.sandboxProfile = undefined;
+  spec.advisor = create(AdvisorConfigSchema, { model: "review" });
+  spec.permissionMode = PermissionMode.READ_ONLY;
+  mkdirSync(join(spec.cwd, ".git"));
+
+  try {
+    const threads = await runtime.runPromise(CodexThreads);
+    spec.providerThreadId = await runtime.runPromise(threads.create(spec));
+    const overridden = { ...spec, permissionMode: PermissionMode.FULL_AUTO };
+    expect(threads.permitsAdvisorInspection(spec, "allowed")).toBe(false);
+    await runtime.runPromise(
+      threads.startTurn(spec, "allowed", input, { model: "", effort: "", permissionMode: PermissionMode.FULL_AUTO }),
+    );
+    expect(threads.permitsAdvisorInspection(overridden, "allowed")).toBe(true);
+    expect(threads.permitsAdvisorInspection(spec, "allowed")).toBe(false);
+    expect(threads.permitsAdvisorInspection({ ...overridden, providerBindingId: "other" }, "allowed")).toBe(false);
+    expect(threads.permitsAdvisorInspection(overridden, "other")).toBe(false);
+
+    for (const [turn, scenario] of [
+      ["hook", { hooks: [{ enabled: true }] }],
+      ["managed", { requirements: { defaultPermissions: "restricted" } }],
+    ] as const) {
+      setScenario(scenario);
+      await runtime.runPromise(threads.startTurn(spec, turn, input));
+      expect(threads.permitsAdvisorInspection(spec, turn)).toBe(false);
+    }
+
+    for (const [turn, scenario] of [
+      ["remote", { environment: "remote" }],
+      ["custom", { effectiveProfile: "restricted-files" }],
+    ] as const) {
+      setScenario(scenario);
+      const next = { ...spec, threadId: crypto.randomUUID(), providerThreadId: "" };
+      next.providerThreadId = await runtime.runPromise(threads.create(next));
+      await runtime.runPromise(threads.startTurn(next, turn, input));
+      expect(threads.permitsAdvisorInspection(next, turn)).toBe(false);
+    }
+
+    setScenario({});
+    await runtime.runPromise(threads.startTurn(spec, "mutable", input));
+    expect(threads.permitsAdvisorInspection(spec, "mutable")).toBe(true);
+    mkdirSync(join(spec.cwd, ".codex"));
+    writeFileSync(join(spec.cwd, ".codex", "config.toml"), "[features]\nhooks=true");
+    expect(threads.permitsAdvisorInspection(spec, "mutable")).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
 const linuxTest = test.skipIf(process.platform !== "linux");
 

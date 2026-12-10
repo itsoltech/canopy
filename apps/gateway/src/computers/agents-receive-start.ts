@@ -4,15 +4,13 @@ import { decodeAgentBusCall } from "@canopy/domain";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { qualifyId } from "@canopy/domain/computers";
 import { Result } from "effect";
-import { BusRefusal } from "../core/agent-bus-context.ts";
-import { agentStartRequest } from "../core/agent-thread-start.ts";
-import { createThreadWithAgentTurn } from "../core/create-thread.ts";
+import { BusRefusal } from "../errors.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
-import { createWorktreeRefusal } from "../worktrees/automation.ts";
-import { ownWorkspace } from "../worktrees/core-worktrees.ts";
+import { createWorktreeRefusal } from "../worktrees/index.ts";
 import { fail, requireLinkedChainCapacity, uuid, type Arguments } from "./agents-context.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
 import { delegatedInstanceId, delegatedSelector, requireLinkedAcpSupport } from "./agents-provider.ts";
+import type { IncomingTurn } from "./agents-receive-turn.ts";
 import type { LinkedAgents } from "./agents.ts";
 
 export async function receiveAgentThreadStart(
@@ -20,6 +18,7 @@ export async function receiveAgentThreadStart(
   node: string,
   call: computerLink.LinkedAgentCall,
   args: Arguments,
+  incoming: IncomingTurn,
 ) {
   if (call.actorKind !== "thread" || call.hops < 1) return fail("Invalid thread start request");
   const { sender_name: _name, ...options } = args;
@@ -41,13 +40,13 @@ export async function receiveAgentThreadStart(
   requireLinkedChainCapacity(call.hops, selection.notify ?? true);
 
   try {
-    const placement = await ownWorkspace(host.core, selection.workspace);
+    const placement = await host.gateway.worktrees.ownWorkspace(selection.workspace);
 
     if (placement.worker.id !== selection.worker) return fail("The workspace does not belong to the chosen worker.");
 
     if (!placement.worker.online) return fail("The target worker is offline; no work was queued.");
     const sender = await receivedAgentSender(host, node, call);
-    const home = host.core.computers!.hello().nodeId;
+    const home = host.gateway.computers!.hello().nodeId;
 
     const provider = await delegatedSelector(host, node, selection.provider, "toLocal");
     sender.providerProfileId = await delegatedInstanceId(
@@ -58,8 +57,7 @@ export async function receiveAgentThreadStart(
       "toLocal",
     );
 
-    const request = await agentStartRequest(
-      host.core,
+    const request = await host.gateway.agentStartRequest(
       provider ? { ...selection, provider } : selection,
       placement,
       {
@@ -77,37 +75,41 @@ export async function receiveAgentThreadStart(
     request.clientRequestId = `agent:${qualifyId(call.callId, node)}`;
     let turn = "";
 
-    const thread = await createThreadWithAgentTurn(host.core, request, {}, async (row) => {
-      turn = Bun.randomUUIDv7();
-      const note = `[canopy] Task from the thread "${sender.title}" (thread_id: ${sender.threadId}).`;
-      await host.query(
-        `INSERT INTO turns (id,thread_id,ordinal,trigger,linked_call_id,hops,input)
-         VALUES ($1::uuid,$2::uuid,1,'linked_agent',$3::uuid,$4,$5::jsonb)`,
-        [
-          turn,
-          row.id,
-          call.callId,
-          call.hops,
-          JSON.stringify({
-            text: `${note}\n\n${selection.prompt}`,
-            note,
-            message: selection.prompt,
-            sourceKind: "task",
-            sender: toJson(ui.AgentSenderSchema, sender),
-          }),
-        ],
-      );
-    });
-
-    return {
-      target: thread.id,
-      turn,
-      placement: {
-        project_id: qualifyId(thread.projectId, home),
-        workspace_id: qualifyId(thread.workspaceId, home),
-        worker_id: qualifyId(thread.workerId, home),
+    return await host.gateway.createThreadWithAgentTurn(request, {
+      automated: {},
+      authorizeAndReplay: incoming.authorizeAndReplay,
+      initialTurn: async (row) => {
+        turn = Bun.randomUUIDv7();
+        const note = `[canopy] Task from the thread "${sender.title}" (thread_id: ${sender.threadId}).`;
+        await host.query(
+          `INSERT INTO turns (id,thread_id,ordinal,trigger,linked_call_id,hops,input)
+         VALUES ($1,$2,1,'linked_agent',$3,$4,$5)`,
+          [
+            turn,
+            row.id,
+            call.callId,
+            call.hops,
+            JSON.stringify({
+              text: `${note}\n\n${selection.prompt}`,
+              note,
+              message: selection.prompt,
+              sourceKind: "task",
+              sender: toJson(ui.AgentSenderSchema, sender),
+            }),
+          ],
+        );
       },
-    };
+      record: (thread) =>
+        incoming.record({
+          target: thread.id,
+          turn,
+          placement: {
+            project_id: qualifyId(thread.projectId, home),
+            workspace_id: qualifyId(thread.workspaceId, home),
+            worker_id: qualifyId(thread.workerId, home),
+          },
+        }),
+    });
   } catch (cause) {
     const detail = cause instanceof BusRefusal ? cause.message : createWorktreeRefusal(cause);
 

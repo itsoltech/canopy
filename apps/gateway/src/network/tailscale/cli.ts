@@ -29,6 +29,7 @@ function runnable(file: string) {
 
     return true;
   } catch {
+    // Inaccessible candidates are skipped while locating the local Tailscale installation.
     return false;
   }
 }
@@ -64,6 +65,7 @@ export function locateTailscale(lookup: TailscaleLookup = {}): TailscaleAccess |
 
       return true;
     } catch {
+      // Inaccessible candidates are skipped while locating the local Tailscale installation.
       return false;
     }
   });

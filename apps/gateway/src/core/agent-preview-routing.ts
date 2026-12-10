@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { create, toBinary } from "@bufbuild/protobuf";
 import {
@@ -39,7 +40,7 @@ async function origin(core: GatewayCore, threadId: string) {
   if (!AGENT_WORKER_ID.test(threadId)) throw new ConnectError("Invalid thread id", Code.InvalidArgument);
   const { runtime, userId } = core[coreState].options;
 
-  if (!(await runtime.runPromise(ownerModuleEnabled(userId, "threads"))))
+  if (!(await runDatabase(runtime, ownerModuleEnabled(userId, "threads"))))
     throw new ConnectError(moduleDisabledMessage("threads"), Code.FailedPrecondition);
   const thread = await coreRun(core, (store) => store.thread(threadId));
 

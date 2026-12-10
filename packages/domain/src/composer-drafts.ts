@@ -1,6 +1,8 @@
 import { clone, create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 
+import { ComposerDraftWrites, type DraftMigration } from "./composer-draft-writes.ts";
+
 export { loadComposerDraftPages } from "./composer-draft-pages.ts";
 
 export const composerTargetKey = (target: ui.ComposerDraftTarget) =>
@@ -83,6 +85,7 @@ export class ComposerLocalStore {
   #keys = new Map<string, Set<() => void>>();
   #serialized = new Map<string, string>();
   #dirty = new Set<string>();
+  #writes: ComposerDraftWrites;
   #timer: ReturnType<typeof setTimeout> | undefined;
   error = "";
   closed = false;
@@ -90,10 +93,11 @@ export class ComposerLocalStore {
   snapshot = () => this.version;
 
   constructor(
-    readonly persist: (key: string, raw: string | null) => void,
+    persist: (key: string, raw: string | null) => void | Promise<void>,
     readonly newId: () => string,
-    readonly settled?: () => Promise<void>,
-  ) {}
+  ) {
+    this.#writes = new ComposerDraftWrites(persist);
+  }
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -115,17 +119,17 @@ export class ComposerLocalStore {
     };
   }
   /** Cross-tab changes affect only their target and never rewrite another tab's data. */
-  receive(key: string, raw: string | null) {
-    if (this.#dirty.has(key)) return false;
+  receive(key: string, raw: string | null): "accepted" | "pending" | "expired" | "invalid" {
+    if (this.#dirty.has(key) || this.#writes.has(key)) return "pending";
     const had = this.#entries.has(key);
 
     try {
       if (raw) {
         const entry = fromJsonString(ui.LocalComposerDraftSchema, raw);
 
-        if (!entry.draft?.target || composerTargetKey(entry.draft.target) !== key) return false;
+        if (!entry.draft?.target || composerTargetKey(entry.draft.target) !== key) return "invalid";
 
-        if (Date.now() - Number(entry.touchedAtMs) >= maxAge) return false;
+        if (Date.now() - Number(entry.touchedAtMs) >= maxAge) return "expired";
         this.#entries.set(key, entry);
         this.#serialized.set(key, raw);
       } else {
@@ -135,37 +139,34 @@ export class ComposerLocalStore {
 
       this.#emitKey(key, had !== this.#entries.has(key));
 
-      return true;
+      return "accepted";
+    } catch {
+      this.error = "Could not restore drafts. Start a new draft.";
+
+      return "invalid";
+    }
+  }
+  /** Import missing targets after reading per-target records, preserving their original expiry. */
+  migrate(raw: string, migration: DraftMigration) {
+    try {
+      const loaded = fromJsonString(ui.LocalComposerDraftsSchema, raw);
+
+      for (const entry of loaded.entries.slice(0, maxEntries)) {
+        if (!entry.draft?.target || this.get(entry.draft.target)) continue;
+        const key = composerTargetKey(entry.draft.target);
+        const serialized = toJsonString(ui.LocalComposerDraftSchema, entry);
+
+        if (this.receive(key, serialized) === "accepted") this.#writes.set(key, serialized);
+      }
+
+      this.#prune();
+      this.#writes.migrate(migration);
+
+      return this.#flushWrites();
     } catch {
       this.error = "Could not restore drafts. Start a new draft.";
 
       return false;
-    }
-  }
-  load(raw: string | null) {
-    this.#entries.clear();
-    this.#serialized.clear();
-
-    if (!raw) {
-      this.#emit();
-
-      return;
-    }
-
-    try {
-      const loaded = fromJsonString(ui.LocalComposerDraftsSchema, raw);
-      this.#entries.clear();
-
-      for (const entry of loaded.entries.slice(0, maxEntries)) {
-        if (entry.draft?.target && Date.now() - Number(entry.touchedAtMs) < maxAge) {
-          this.#entries.set(composerTargetKey(entry.draft.target), entry);
-          this.#serialized.set(composerTargetKey(entry.draft.target), toJsonString(ui.LocalComposerDraftSchema, entry));
-        }
-      }
-
-      this.#emit();
-    } catch {
-      this.error = "Could not restore drafts. Start a new draft.";
     }
   }
   sourceDraftIds() {
@@ -245,28 +246,41 @@ export class ComposerLocalStore {
 
     next.touchedAtMs = BigInt(Date.now());
     this.#entries.set(key, next);
-    this.#serialized.set(key, toJsonString(ui.LocalComposerDraftSchema, next));
     this.#dirty.add(key);
     this.#save();
     this.#emitKey(key, !previous);
   }
   remove(target: ui.ComposerDraftTarget) {
+    if (this.closed) return;
     const key = composerTargetKey(target);
 
     if (!this.#entries.delete(key)) return;
     this.#serialized.delete(key);
-    this.#dirty.add(key);
+    this.#dirty.delete(key);
+    this.#writes.set(key, null);
     this.#save();
     this.#emitKey(key, true);
   }
   #save() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.flush(), 250);
+    this.#timer = setTimeout(() => void this.flush(), 250);
   }
-  flush() {
-    clearTimeout(this.#timer);
+  #materializeDirty() {
+    if (!this.#dirty.size) return;
 
-    if (this.closed) return;
+    for (const key of this.#dirty) {
+      const entry = this.#entries.get(key);
+
+      if (!entry) continue;
+      const raw = toJsonString(ui.LocalComposerDraftSchema, entry);
+      this.#serialized.set(key, raw);
+      this.#writes.set(key, raw);
+    }
+
+    this.#dirty.clear();
+  }
+  #prune() {
+    this.#materializeDirty();
 
     const sorted = this.list()
       .filter((e) => Date.now() - Number(e.touchedAtMs) < maxAge)
@@ -287,25 +301,37 @@ export class ComposerLocalStore {
 
     for (const [key, entry] of this.#entries)
       if (!kept.has(key) && entry.draft?.target) this.remove(entry.draft.target);
+  }
+  flush() {
+    clearTimeout(this.#timer);
 
-    try {
-      for (const key of this.#dirty) this.persist(key, this.#serialized.get(key) ?? null);
-      this.#dirty.clear();
-      this.error = "";
-    } catch {
-      this.error = "Could not keep this draft after closing the app. Free some storage, then retry.";
-    }
+    if (this.closed) return false;
+    this.#prune();
+
+    return this.#flushWrites();
+  }
+  #flushWrites() {
+    const result = this.#writes.flush();
+
+    const report = (saved: boolean) => {
+      this.error = saved ? "" : "Could not keep this draft after closing the app. Free some storage, then retry.";
+
+      return saved;
+    };
+
+    return result instanceof Promise ? result.then(report) : report(result);
   }
   async checkpoint() {
-    this.flush();
-    await this.settled?.();
+    return this.flush();
   }
   dispose() {
-    this.flush();
+    const saved = this.flush();
     this.closed = true;
     clearTimeout(this.#timer);
     this.#listeners.clear();
     this.#keys.clear();
+
+    return saved;
   }
   #emitKey(key: string, membership: boolean) {
     for (const listener of this.#keys.get(key) ?? []) listener();

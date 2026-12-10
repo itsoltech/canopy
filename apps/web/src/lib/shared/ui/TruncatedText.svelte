@@ -13,16 +13,24 @@
   let {
     text,
     hint,
+    fullText,
     class: className,
     children,
-  }: { text?: string; hint?: string | undefined; class?: ClassValue; children?: Snippet } = $props();
+  }: {
+    text?: string;
+    hint?: string | undefined;
+    /** The original value when the displayed text was already shortened. */
+    fullText?: string | undefined;
+    class?: ClassValue;
+    children?: Snippet;
+  } = $props();
 
   let full = $state<string>();
 </script>
 
 <span
   class={["block min-w-0 truncate", className]}
-  {@attach clipped((fit) => (full = fit.clipped))}
-  {@attach tooltip(full ?? (hint !== text ? hint : undefined))}
+  {@attach fullText === undefined ? clipped((fit) => (full = fit.clipped)) : undefined}
+  {@attach tooltip(fullText ?? full ?? (hint !== text ? hint : undefined))}
   >{#if children}{@render children()}{:else}{text}{/if}</span
 >

@@ -77,6 +77,7 @@ function parseJson(text: string): Option.Option<JsonValue> {
 
     return Option.some(json);
   } catch {
+    // A non-JSON CLI response has no usable status.
     return Option.none();
   }
 }

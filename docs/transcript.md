@@ -1,5 +1,25 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-04, kod źródłowy). Adaptery Codexa, Claude i ACP rozpoznają kod
+wyjścia polecenia jako wynik uruchomionego procesu. Szczegóły widoku opisuje
+[oś rozmowy](timeline-folding.md).
+
+Status (2026-12-03, kod źródłowy). W web i desktopie przewijanie kółkiem nad
+natywnym paskiem osi rozmowy wstrzymuje śledzenie końca również wtedy, gdy klient
+odczyta zmianę pozycji przed zdarzeniem kółka.
+
+Status (2026-12-02, kod źródłowy). Gateway zapisuje propozycję pluginu jako właścicielski wpis `plugin_proposal` z referencją do ZIP-a. Wpis jest wynikiem tury widocznym poza zwiniętą pracą. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
+Status (2026-12-02, gałąź rozwojowa). W web i desktopie gradient kompozytora
+sięga lewej krawędzi rozmowy i biegnie pod znacznikami tur.
+
+Status (2026-12-02, gałąź rozwojowa). Web i desktop odsłaniają historię
+po pomiarze wierszy w otwieranym widoku i odtworzeniu pozycji przewijania.
+
+Status (2026-12-01, gałąź rozwojowa). W SQLite odczyt okna historii i dogrzewanie
+transkryptu używają kluczy wątków z łańcucha forka do indeksowanych odczytów tur,
+elementów i powiązanych wiadomości sterujących.
+
 Status (2026-11-29). Web i desktop udostępniają szeroki podgląd wiadomości
 w wątku, gdy tabela lub kod skorzystają z dodatkowej szerokości.
 
@@ -112,6 +132,14 @@ granic forka i cofniętych tur. Kolejne przełączenie korzysta z tych samych
 | `usage_updated` | `assistant.message.usage`, usage ze `stream_event`, limit z `result.modelUsage` | `thread/tokenUsage/updated`: rozliczenia z `total`, kontekst z `last` |
 
 Mapowanie sprawdzamy na przypiętych wersjach adapterów. Nowy typ dostawcy bez mapowania nie jest błędem: trafia do `thread_events` z `raw`, a jeśli ma treść, także jako `provider_item`.
+
+Dodatni kod wyjścia zapisujemy przy zakończonym poleceniu razem z jego wynikiem.
+Codex przekazuje pole `exitCode` albo nagłówek wyniku w rolloucie. Claude dodaje
+nagłówek `Exit code N` do wyniku polecenia, a ACP może podać `rawOutput.exit_code`.
+Jawne odrzucenia i przerwania zachowują swój status. Gdy dostawca zgłasza błąd
+bez wiarygodnego kodu wyjścia procesu, wiersz wywołania zachowuje status błędu.
+Klienci stosują tę samą regułę wobec dodatnich kodów w zapisanej historii.
+Odczyt transkryptu Claude przy odzyskiwaniu tury i imporcie rozpoznaje ten sam nagłówek.
 
 ### Bieżące okno kontekstu
 
@@ -273,7 +301,9 @@ Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna
 bieg po udostępnieniu danych i zakończeniu przygotowania. Obejmuje pomiar
-wierszy. Po ustawieniu pozycji klient może już pokazać historię i doczytać
+wierszy zamontowanych w bieżącym widoku. Zapamiętane wysokości pomagają wybrać
+początkowe okno, a do odsłonięcia historii klient używa aktualnych pomiarów.
+Po ustawieniu pozycji klient może już pokazać historię i doczytać
 brakującą pracę w pobliżu widoku. Watch porównuje
 status z overview z turami widoku dopiero po otrzymaniu snapshotu.
 Doczytanie zwykłej strony niepełnego okna trafia do miernika `Timeline recoveries`.

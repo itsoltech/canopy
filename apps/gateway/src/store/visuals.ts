@@ -1,3 +1,4 @@
+import { databaseNow, rowLock } from "./storage-sql.ts";
 import { create, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
@@ -50,7 +51,7 @@ export interface VisualRow {
   html_document: boolean;
   spec: string;
   sha256: string;
-  created_at: Date;
+  created_at: Date | string;
 }
 
 export const visualItemId = (visualId: string) => `visual-${visualId}`;
@@ -81,7 +82,7 @@ export function visualManifest(row: Omit<VisualRow, "created_at" | "thread_id" |
     version: row.version,
     schemaVersion: row.schema_version,
     kitVersion: row.kit_version,
-    htmlDocument: row.html_document,
+    htmlDocument: Boolean(row.html_document),
     title: row.title,
     description: row.description,
     height: row.height,
@@ -93,12 +94,12 @@ export function visualManifest(row: Omit<VisualRow, "created_at" | "thread_id" |
 /** The thread, its pinned worker and the running source turn, locked in that order. */
 function lockSource(sql: SqlClient.SqlClient, input: VisualPublication) {
   return Effect.gen(function* () {
-    const thread = yield* sql`SELECT id FROM threads WHERE id=${input.source.threadId}::uuid
-      AND owner_user_id=${input.ownerId}::uuid AND worker_id=${input.workerId}::uuid
-      AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
+    const thread = yield* sql`SELECT id FROM threads WHERE id=${input.source.threadId}
+      AND owner_user_id=${input.ownerId} AND worker_id=${input.workerId}
+      AND deleted_at IS NULL AND archived_at IS NULL ${rowLock(sql)}`;
 
-    const turn = yield* sql`SELECT id FROM turns WHERE id=${input.source.turnId}::uuid
-      AND thread_id=${input.source.threadId}::uuid AND status='running' FOR UPDATE`;
+    const turn = yield* sql`SELECT id FROM turns WHERE id=${input.source.turnId}
+      AND thread_id=${input.source.threadId} AND status='running' ${rowLock(sql)}`;
 
     if (!thread.length || !turn.length) return yield* Effect.fail(new Invalid("This turn is no longer running."));
   });
@@ -107,8 +108,8 @@ function lockSource(sql: SqlClient.SqlClient, input: VisualPublication) {
 function turnBudget(sql: SqlClient.SqlClient, input: VisualPublication) {
   return Effect.gen(function* () {
     const totals = yield* sql<{ count: string; bytes: string }>`
-      SELECT count(*)::text AS count, coalesce(sum(octet_length(spec)),0)::text AS bytes
-      FROM thread_visuals WHERE turn_id=${input.source.turnId}::uuid`;
+      SELECT CAST(count(*) AS TEXT) AS count, CAST(coalesce(sum(octet_length(spec)),0) AS TEXT) AS bytes
+      FROM thread_visuals WHERE turn_id=${input.source.turnId}`;
 
     if (Number(totals[0]!.count) + 1 > VISUAL_LIMITS.perTurn)
       return yield* Effect.fail(
@@ -130,14 +131,14 @@ function nextVersion(sql: SqlClient.SqlClient, input: VisualPublication) {
       thread_id: string;
       html_document: boolean;
     }>`SELECT version, thread_id, html_document FROM thread_visuals
-      WHERE visual_id=${input.update.visualId}::uuid ORDER BY version DESC LIMIT 1 FOR UPDATE`;
+      WHERE visual_id=${input.update.visualId} ORDER BY version DESC LIMIT 1 ${rowLock(sql)}`;
 
     const latest = rows[0];
 
     if (!latest || latest.thread_id !== input.source.threadId)
       return yield* Effect.fail(new Invalid("Visual not found in this thread. Publish a new visual instead."));
 
-    if (latest.html_document !== Boolean(input.htmlDocument))
+    if (Boolean(latest.html_document) !== Boolean(input.htmlDocument))
       return yield* Effect.fail(new Invalid("Keep the visual format when updating. Publish a new visual instead."));
 
     if (latest.version !== input.update.expectedVersion)
@@ -148,7 +149,7 @@ function nextVersion(sql: SqlClient.SqlClient, input: VisualPublication) {
       );
 
     const item = yield* sql<{ turn_id: string }>`SELECT turn_id FROM thread_items
-      WHERE thread_id=${input.source.threadId}::uuid AND item_id=${visualItemId(input.update.visualId)}`;
+      WHERE thread_id=${input.source.threadId} AND item_id=${visualItemId(input.update.visualId)}`;
 
     return {
       visualId: input.update.visualId,
@@ -170,8 +171,8 @@ export function publishVisual(sql: SqlClient.SqlClient, input: VisualPublication
 
       yield* sql`INSERT INTO thread_visuals(visual_id,version,thread_id,owner_user_id,turn_id,call_id,item_id,title,
           description,height,schema_version,kit_version,spec,sha256,html_document)
-        VALUES (${visualId}::uuid,${version},${source.threadId}::uuid,${input.ownerId}::uuid,${source.turnId}::uuid,
-          ${source.callId}::uuid,${itemId},${input.title},${input.description},${input.height},${VISUAL_SCHEMA_VERSION},
+        VALUES (${visualId},${version},${source.threadId},${input.ownerId},${source.turnId},
+          ${source.callId},${itemId},${input.title},${input.description},${input.height},${VISUAL_SCHEMA_VERSION},
           ${input.htmlDocument ? HTML_KIT_VERSION : VISUAL_KIT_VERSION},${input.spec},${input.sha256},${Boolean(input.htmlDocument)})`;
 
       const visual = visualManifest({
@@ -193,7 +194,10 @@ export function publishVisual(sql: SqlClient.SqlClient, input: VisualPublication
         content: { case: "visual", value: visual },
       });
 
-      const locked = yield* sql<{ last_seq: string }>`SELECT last_seq FROM threads WHERE id=${source.threadId}::uuid`;
+      const locked = yield* sql<{
+        last_seq: string;
+      }>`SELECT CAST(last_seq AS TEXT) AS last_seq FROM threads WHERE id=${source.threadId}`;
+
       const seq = BigInt(locked[0]!.last_seq) + 1n;
 
       const event = create(ThreadEventSchema, {
@@ -207,12 +211,12 @@ export function publishVisual(sql: SqlClient.SqlClient, input: VisualPublication
       const content = JSON.stringify(toJson(ItemSchema, item));
 
       yield* sql`INSERT INTO thread_events(thread_id,seq,event_id,origin,turn_id,kind,item_id,payload,occurred_at)
-        VALUES (${source.threadId}::uuid,${seq},${event.eventId}::uuid,'gateway',${itemTurnId}::uuid,
-          'item_completed',${itemId},${JSON.stringify(toJson(ThreadEventSchema, event))}::jsonb,now())`;
+        VALUES (${source.threadId},${seq},${event.eventId},'gateway',${itemTurnId},
+          'item_completed',${itemId},${JSON.stringify(toJson(ThreadEventSchema, event))},${databaseNow(sql)})`;
       yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-        VALUES (${source.threadId}::uuid,${itemId},${itemTurnId}::uuid,'visual','completed',${content}::jsonb,${seq},${seq})
+        VALUES (${source.threadId},${itemId},${itemTurnId},'visual','completed',${content},${seq},${seq})
         ON CONFLICT (thread_id,item_id) DO UPDATE SET content=EXCLUDED.content,status='completed',last_seq=EXCLUDED.last_seq`;
-      yield* sql`UPDATE threads SET last_seq=${seq} WHERE id=${source.threadId}::uuid`;
+      yield* sql`UPDATE threads SET last_seq=${seq} WHERE id=${source.threadId}`;
 
       const result: JsonValue = {
         delivered: true,
@@ -232,8 +236,8 @@ export function publishVisual(sql: SqlClient.SqlClient, input: VisualPublication
       const tool = input.htmlDocument ? "render_html" : "render_visual";
       yield* insertCall(sql, { source, tool, args: audited, status: "completed", result });
       yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${source.callId}::uuid,${input.ownerId}::uuid,${`thread.${tool}`},'thread',${source.threadId}::uuid,
-          ${JSON.stringify({ visual_id: visualId, version, size_bytes: visual.sizeBytes.toString() })}::jsonb)`;
+        VALUES (${source.callId},${input.ownerId},${`thread.${tool}`},'thread',${source.threadId},
+          ${JSON.stringify({ visual_id: visualId, version, size_bytes: visual.sizeBytes.toString() })})`;
 
       const published: PublishedVisual = { result, seq, event };
 
@@ -255,16 +259,16 @@ export function readVisual(
 ) {
   return Effect.gen(function* () {
     // The visual's own thread (also after a move, whose items live in its history), or a fork that shows it.
-    const shown = yield* sql`SELECT 1 FROM threads t WHERE t.id=${threadId}::uuid AND t.owner_user_id=${ownerId}::uuid
+    const shown = yield* sql`SELECT 1 FROM threads t WHERE t.id=${threadId} AND t.owner_user_id=${ownerId}
       AND t.deleted_at IS NULL AND (
-        EXISTS (SELECT 1 FROM thread_visuals v WHERE v.visual_id=${visualId}::uuid AND v.thread_id=t.id)
+        EXISTS (SELECT 1 FROM thread_visuals v WHERE v.visual_id=${visualId} AND v.thread_id=t.id)
         OR EXISTS (SELECT 1 FROM thread_items i WHERE i.thread_id=t.id AND i.item_id=${visualItemId(visualId)}
           AND i.type='visual'))`;
 
     const rows = shown.length
       ? yield* sql<VisualRow>`SELECT visual_id,version,thread_id,turn_id,item_id,title,description,height,schema_version,
-            kit_version,spec,sha256,html_document,created_at FROM thread_visuals
-          WHERE visual_id=${visualId}::uuid AND owner_user_id=${ownerId}::uuid ORDER BY version`
+            kit_version,spec,sha256,html_document,CAST(created_at AS TEXT) AS created_at FROM thread_visuals
+          WHERE visual_id=${visualId} AND owner_user_id=${ownerId} ORDER BY version`
       : [];
 
     const row = version ? rows.find((r) => r.version === version) : rows.at(-1);

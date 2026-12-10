@@ -5,7 +5,7 @@ import { ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -30,14 +30,14 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   test("two owners use gRPC against the same real store, including attempt and catalogue isolation", async () => {
     fixture.mode("success");
     const attempt = (await gw.api.beginGitHubDeviceAuth({ clientRequestId: crypto.randomUUID() }, browser)).attempt!;
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     const account = (await gw.api.getGitHubDeviceAuth({ attemptId: attempt.id }, browser)).attempt!.accountId;
 
     const user = await gw.runtime.runPromise(
@@ -54,7 +54,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
 
     const grpc = await startGrpcServer({
       routes: uiRoutes(core),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(core))],
       host: "127.0.0.1",
       port: 0,
     });
@@ -111,7 +111,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     expect((await gw.api.listGitHubAccounts({})).accounts.some((a) => a.authKind === "pat")).toBe(false);
     const selected = (await gw.api.useGitHubPat({ connectorAccountId: account.id })).account!;
     expect(selected).toMatchObject({ login: "account-202", authKind: "pat", connectorAccountId: account.id });
-    const stored = await gw.core.github.run((s) => s.owned(gw.userId, selected.id));
+    const stored = await gw.core.github.accounts.run((s) => s.owned(gw.userId, selected.id));
     expect(stored.credentials).toBeNull();
     expect(stored.connector_revision).toBe(account.revision);
 
@@ -132,7 +132,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     expect((await gw.api.listGitHubAccounts({})).accounts.find((a) => a.id === selected.id)!.status).toBe(
       "needs_reconnect",
     );
-    expect(await failure(gw.core.github.access.get(selected.id, "/user"))).toContain("Reconnect");
+    expect(await failure(gw.core.github.accounts.access.get(selected.id, "/user"))).toContain("Reconnect");
   });
 
   test("removing a PAT retires repository grants created while the same GitHub user used the App", async () => {
@@ -156,11 +156,11 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     ).account!;
 
     expect((await gw.api.useGitHubPat({ connectorAccountId: pat.id })).account?.id).toBe(device.id);
-    expect(await failure(gw.core.github.agentBinding(native!.id, access.revision))).toContain("unavailable");
-    await gw.core.github.run((store) => store.setUpdateAccount(gw.userId, device.id, false));
+    expect(await failure(gw.core.github.accounts.agentBinding(native!.id, access.revision))).toContain("unavailable");
+    await gw.core.github.accounts.run((store) => store.setUpdateAccount(gw.userId, device.id, false));
     await gw.api.deleteConnectorAccount({ accountId: pat.id });
     expect((await gw.api.listGitHubAccounts({})).accounts.some((a) => a.id === device.id)).toBe(false);
-    expect(await gw.core.github.run((store) => store.updateAccount(gw.userId))).toMatchObject({
+    expect(await gw.core.github.accounts.run((store) => store.updateAccount(gw.userId))).toMatchObject({
       account_id: null,
       enabled: false,
     });
@@ -197,7 +197,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
       ),
     );
 
-    expect((await gw.core.github.access.get(account.id, "/user")).value).toMatchObject({ id: 301 });
+    expect((await gw.core.github.accounts.access.get(account.id, "/user")).value).toMatchObject({ id: 301 });
     expect((await gw.api.useGitHubPat({ connectorAccountId: selected.id })).account?.login).toBe("account-301");
   });
 
@@ -208,7 +208,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     });
 
     gw.core.network = network;
-    const unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    const unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const transport = nodePinnedTransport();

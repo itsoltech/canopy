@@ -1,36 +1,40 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { createClient } from "@connectrpc/connect";
-import { createHash } from "node:crypto";
+import { Code, createClient } from "@connectrpc/connect";
+import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CliInstallMethod, CliToolSchema, CliToolsReportSchema, Provider, ui, update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { CLI_INSTALL_UPGRADE_ONLY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { bulkUpdatesAvailable, externalUpdatesAvailable } from "@canopy/domain/release/update-plan";
-import { tempDir } from "@canopy/testing";
+import { tempDirs } from "@canopy/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { ReleaseManifest } from "@canopy/updater";
+import { readUpdateRecord, type ReleaseManifest } from "@canopy/updater";
+import { canonicalTime } from "../../apps/gateway/src/sql-values.ts";
 import { UpdateRunStore } from "../../apps/gateway/src/updates/run-store.ts";
 import { UpdateCenter } from "../../apps/gateway/src/updates/center.ts";
 import { updatesSnapshot } from "../../apps/gateway/src/updates/center-composition.ts";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 
+const tempDir = tempDirs();
 const cleanups: (() => Promise<void> | void)[] = [];
 
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 
-async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") {
+async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0", idle?: () => Promise<boolean>) {
   const directory = tempDir("canopy-update-center-");
   const binary = join(directory, "gateway");
   await writeFile(binary, "old gateway", { mode: 0o700 });
   const bytes = "new gateway and worker fixture";
   const hash = createHash("sha256").update(bytes).digest("hex");
+  const gatewayOs = process.platform === "darwin" ? "darwin" : "linux";
+  const gatewayArch = process.arch === "arm64" ? "arm64" : "x64";
 
   const manifest: ReleaseManifest = {
     schema: 1,
@@ -39,17 +43,20 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") 
     commit: "abcdef0",
     published_at: "2026-11-04T00:00:00Z",
     protocol: { worker_link: 1, update: 1 },
-    assets: ["gateway", "worker"].flatMap((app) => [
-      {
-        app: app === "gateway" ? "gateway" : "worker",
-        os: "linux",
-        arch: "x64",
-        name: `canopy-${app}-linux-x64`,
-        url: "https://releases.fixture/binary",
-        sha256: hash,
-        size: bytes.length,
-      },
-    ]),
+    assets: (
+      [
+        { app: "gateway", os: gatewayOs, arch: gatewayArch },
+        { app: "worker", os: "linux", arch: "x64" },
+      ] as const
+    ).map(({ app, os, arch }) => ({
+      app,
+      os,
+      arch,
+      name: `canopy-${app}-${os}-${arch}`,
+      url: "https://releases.fixture/binary",
+      sha256: hash,
+      size: bytes.length,
+    })),
   };
 
   const release = {
@@ -65,66 +72,103 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") 
     fetch: () => Response.json({ latest: "2.0.0", version: "2.0.0" }),
   });
 
-  cleanups.push(() => {
-    registry.stop(true);
-  });
+  cleanups.push(() => registry.stop(true));
   let restarted = false;
+  let downloads = 0;
 
-  const gateway = await startTestGateway({
-    updates: {
-      kind,
-      version,
-      binaryPath: binary,
-      cacheDir: join(directory, "cache"),
-      restart: async () => {
-        restarted = true;
-      },
-      source: {
-        baseUrl: "https://releases.fixture",
-        fetch: async (input) => {
-          const path = new URL(String(input)).pathname;
+  const file = join(directory, "gateway.sqlite");
+  const key = randomBytes(32);
 
-          if (path === "/binary") return new Response(bytes);
+  const open = (previous?: ScriptedTestGateway) =>
+    openScriptedSqliteTestGateway(
+      file,
+      key,
+      {
+        updates: {
+          sqlite: true,
+          kind,
+          version,
+          binaryPath: binary,
+          cacheDir: join(directory, "cache"),
+          ...(idle && { idle }),
+          restart: async () => {
+            restarted = true;
+          },
+          source: {
+            baseUrl: "https://releases.fixture",
+            fetch: async (input) => {
+              const path = new URL(String(input)).pathname;
 
-          if (path.startsWith("/manifest"))
-            return Response.json({ ...manifest, version: path.slice("/manifest/".length) || manifest.version });
+              if (path === "/binary") {
+                downloads++;
 
-          if (path.includes("/tags/")) {
-            const requestedVersion = path.split("/tags/v")[1] || manifest.version;
+                return new Response(bytes);
+              }
 
-            return Response.json({
-              ...release,
-              tag_name: `v${requestedVersion}`,
-              assets: [
-                {
-                  name: "manifest.json",
-                  browser_download_url: `https://releases.fixture/manifest/${requestedVersion}`,
-                },
-              ],
-            });
-          }
+              if (path.startsWith("/manifest"))
+                return Response.json({ ...manifest, version: path.slice("/manifest/".length) || manifest.version });
 
-          return Response.json([release]);
+              if (path.includes("/tags/")) {
+                const requestedVersion = path.split("/tags/v")[1] || manifest.version;
+
+                return Response.json({
+                  ...release,
+                  tag_name: `v${requestedVersion}`,
+                  assets: [
+                    {
+                      name: "manifest.json",
+                      browser_download_url: `https://releases.fixture/manifest/${requestedVersion}`,
+                    },
+                  ],
+                });
+              }
+
+              return Response.json([release]);
+            },
+          },
         },
+        cliLatest: {
+          sources: {
+            claude: `${registry.url}`,
+            codex: `${registry.url}`,
+            grok: `${registry.url}`,
+            antigravity: `${registry.url}`,
+          },
+          allowHttpForTests: true,
+        },
+        worker: { hello: { capabilities: ["cli_install", CLI_INSTALL_UPGRADE_ONLY_CAPABILITY] } },
       },
-    },
-    cliLatest: {
-      sources: {
-        claude: `${registry.url}`,
-        codex: `${registry.url}`,
-        grok: `${registry.url}`,
-        antigravity: `${registry.url}`,
-      },
-      allowHttpForTests: true,
-    },
-    worker: { hello: { capabilities: ["cli_install", CLI_INSTALL_UPGRADE_ONLY_CAPABILITY] } },
-  });
+      previous,
+    );
 
-  cleanups.push(async () => {
+  const first = await connectUpdates(await open());
+
+  return {
+    ...first,
+    restarted: () => restarted,
+    downloads: () => downloads,
+    async replaceGateway() {
+      await first.close();
+
+      return connectUpdates(await open(first.gateway));
+    },
+  };
+}
+
+async function connectUpdates(gateway: ScriptedTestGateway) {
+  const abort = new AbortController();
+  let closed = false;
+
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    abort.abort();
     gateway.core.updateCenter.stop();
     gateway.core.updates.close();
     await gateway.close();
-  });
+  };
+
+  cleanups.push(close);
   await gateway.core.updates.start();
   await gateway.core.updates.check();
   await gateway.core.cli.latest.refresh();
@@ -142,16 +186,14 @@ async function fixture(kind: "binary" | "docker" = "binary", version = "2.0.0") 
     workerLinkProtocol: 1,
   };
 
-  const abort = new AbortController();
-  cleanups.push(() => abort.abort());
   const iterator = client.watch(hello, { headers, signal: abort.signal })[Symbol.asyncIterator]();
   const opened = await iterator.next();
   expect(opened.value?.gateway?.healthy).toBe(true);
 
-  return { gateway, client, headers, hello, iterator, restarted: () => restarted };
+  return { gateway, client, headers, hello, iterator, close };
 }
 
-function cliReport(gateway: TestGateway, version: string) {
+function cliReport(gateway: ScriptedTestGateway, version: string) {
   const tool = create(CliToolSchema, {
     provider: Provider.CLAUDE,
     method: CliInstallMethod.NATIVE,
@@ -169,7 +211,7 @@ function cliReport(gateway: TestGateway, version: string) {
   );
 }
 
-async function workerCommand(f: Awaited<ReturnType<typeof fixture>>, center = f.gateway.core.updateCenter) {
+async function workerCommand(f: Awaited<ReturnType<typeof connectUpdates>>, center = f.gateway.core.updateCenter) {
   let event = await f.iterator.next();
 
   while (!event.value?.command) {
@@ -185,7 +227,7 @@ async function workerCommand(f: Awaited<ReturnType<typeof fixture>>, center = f.
   return event.value.command;
 }
 
-function externalCliReport(gateway: TestGateway) {
+function externalCliReport(gateway: ScriptedTestGateway) {
   return gateway.core.cli.report(
     gateway.core.link.connections.get(gateway.workerId)!,
     create(CliToolsReportSchema, {
@@ -206,7 +248,7 @@ function externalCliReport(gateway: TestGateway) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("ordered update all through authenticated gateway and worker gRPC", () => {
+describe("ordered update all through SQLite gateway and worker gRPC", () => {
   test("a recreated gateway resumes the same worker run without updating the advertised CLI", async () => {
     const f = await fixture();
     const started = await f.gateway.api.manageUpdates({ action: "update_all" });
@@ -219,32 +261,20 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     expect(command.version).toBe("2.0.0");
     await f.gateway.core.updateCenter.tick();
     expect(f.gateway.worker.commands.some((c) => c.case === "installCli")).toBe(false);
-    const store = new UpdateRunStore(f.gateway.runtime, f.gateway.userId);
-
-    const resumed = new UpdateCenter({
-      read: () => store.read(),
-      write: (run) => store.write(run),
-      snapshot: () => updatesSnapshot(f.gateway.core),
-      manage: (r) => f.gateway.core.updates.manage(r),
-      desktop: async () => {
-        throw new Error("No desktop selected");
-      },
-      computer: async () => {
-        throw new Error("No computer selected");
-      },
-    });
-
-    expect((await resumed.status())?.id).toBe(started.run?.id);
-    await f.client.report(
-      { workerId: f.gateway.workerId, commandId: command.id, state: "succeeded", version: "2.0.0" },
-      { headers: f.headers },
+    const next = await f.replaceGateway();
+    const restored = (await next.gateway.api.getUpdates({})).run;
+    expect(restored).toMatchObject({ id: started.run!.id, state: "running" });
+    expect((await workerCommand(next)).id).toBe(command.id);
+    await next.client.report(
+      { workerId: next.gateway.workerId, commandId: command.id, state: "succeeded", version: "2.0.0" },
+      { headers: next.headers },
     );
-    await f.client.check({ ...f.hello, version: "2.0.0" }, { headers: f.headers });
-    await resumed.tick();
-    await resumed.tick();
-    expect(f.gateway.worker.commands.filter((c) => c.case === "installCli")).toHaveLength(0);
-    await f.gateway.api.updateUserSettings({ expectedVersion: settingsVersion, timezone: "Europe/Warsaw" });
-    expect((await f.gateway.api.getUpdates({})).run?.state).toBe("succeeded");
+    await next.client.check({ ...next.hello, version: "2.0.0" }, { headers: next.headers });
+    await next.gateway.core.updateCenter.tick();
+    await next.gateway.core.updateCenter.tick();
+    expect(next.gateway.worker.commands.filter((c) => c.case === "installCli")).toHaveLength(0);
+    await next.gateway.api.updateUserSettings({ expectedVersion: settingsVersion, timezone: "Europe/Warsaw" });
+    expect((await next.gateway.api.getUpdates({})).run).toMatchObject({ id: started.run!.id, state: "succeeded" });
   });
 
   test("update progress is pushed to overview subscribers, and an idle stream gets no notices", async () => {
@@ -302,6 +332,11 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     expect(run?.steps[0]?.reason).toContain("SHA-256 mismatch");
     expect(run?.steps).toHaveLength(1);
     expect(f.gateway.worker.commands.some((c) => c.case === "installCli")).toBe(false);
+
+    await f.client.check({ ...f.hello, version: "2.0.0" }, { headers: f.headers });
+    const resolved = (await f.gateway.api.getUpdates({})).run;
+    expect(resolved).toMatchObject({ id: run!.id, state: "succeeded", reason: "" });
+    expect(resolved?.steps[0]?.state).toBe("succeeded");
   });
 
   test("a remote app and an unrelated binary worker update together; a current app is omitted", async () => {
@@ -467,11 +502,75 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     expect((await f.gateway.api.getUpdates({})).run?.id).toBe(run.id);
   });
 
+  test("retrying an older bulk run leaves a newer standalone worker update in progress", async () => {
+    const f = await fixture();
+    await f.gateway.api.manageUpdates({ action: "worker", workerId: f.gateway.workerId });
+    const command = await workerCommand(f);
+    await f.client.report(
+      { workerId: f.gateway.workerId, commandId: command.id, state: "waiting_idle", version: command.version },
+      { headers: f.headers },
+    );
+
+    const run = create(ui.UpdateRunSchema, {
+      id: crypto.randomUUID(),
+      state: "failed",
+      steps: [
+        {
+          kind: "gateway",
+          label: "Gateway",
+          version: "1.5.0",
+          state: "failed",
+          reason: "The selected gateway release changed; check for updates and retry",
+        },
+        {
+          kind: "worker",
+          workerId: f.gateway.workerId,
+          version: "1.5.0",
+          state: "blocked",
+          reason: "Update Gateway successfully before retrying this item.",
+        },
+      ],
+    });
+
+    const store = new UpdateRunStore(f.gateway.runtime, f.gateway.userId);
+    await store.write(run);
+
+    const result = await f.gateway.api.manageUpdates({ action: "canopy_retry_failed", desktopRequestId: run.id });
+
+    expect(result.run).toMatchObject({ id: run.id, state: "superseded", reason: "" });
+    expect(result.run?.steps.map((step) => [step.state, step.version])).toEqual([
+      ["succeeded", "1.5.0"],
+      ["dismissed", "1.5.0"],
+    ]);
+    expect(await store.read()).toEqual(result.run!);
+    expect(result.workers.find((worker) => worker.workerId === f.gateway.workerId)).toMatchObject({
+      version: "1.0.0",
+      targetVersion: "2.0.0",
+      state: "waiting_idle",
+    });
+    const [stored] = await f.gateway.core.updates.options.persistence.workers();
+
+    expect(stored?.command?.id).toBe(command.id);
+    expect(f.downloads()).toBe(0);
+    expect(f.restarted()).toBe(false);
+  });
+
   test("a self-updatable gateway stages and restarts first; the chain waits for its new running version", async () => {
     const f = await fixture("binary", "1.0.0");
     const started = await f.gateway.api.manageUpdates({ action: "update_all" });
     expect(started.run?.steps[0]?.kind).toBe("gateway");
     expect(await eventually(async () => f.restarted(), Boolean)).toBe(true);
+    expect(await readUpdateRecord(f.gateway.core.updates.options.binaryPath)).toMatchObject({
+      state: "restarting",
+      previousGatewayDatabase: "sqlite",
+    });
+    expect(await f.gateway.api.getUpdates({})).toMatchObject({
+      gatewayState: "restarting",
+      canCancelUpdateRun: false,
+    });
+    await expect(
+      f.gateway.api.manageUpdates({ action: "canopy_cancel_update_run", desktopRequestId: started.run!.id }),
+    ).rejects.toMatchObject({ code: Code.FailedPrecondition });
     await f.gateway.core.updateCenter.tick();
     const run = await new UpdateRunStore(f.gateway.runtime, f.gateway.userId).read();
     expect(run?.steps.map((s) => s.state)).toEqual(["running", "queued"]);
@@ -529,6 +628,95 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     }
   });
 
+  test("cancelling while the gateway waits frees queued updates and resumes deferred turns", async () => {
+    let idle = false;
+    const idleObserved = Promise.withResolvers<void>();
+
+    const f = await fixture("binary", "1.0.0", async () => {
+      if (idle) idleObserved.resolve();
+
+      return idle;
+    });
+
+    const { api, core, worker, workerId } = f.gateway;
+    const projectId = (await api.createProject({ name: "Update cancellation" })).project!.id;
+    const workspaceId = (await api.createWorkspace({ projectId, workerId, rootPath: "/repo/update" })).workspace!.id;
+
+    const thread = (
+      await api.createThread({ projectId, workspaceId, provider: Provider.CODEX, clientRequestId: crypto.randomUUID() })
+    ).thread!;
+
+    await eventually(
+      () => api.getThread({ threadId: thread.id }),
+      (r) => r.thread?.status === "idle",
+    );
+    const { run } = await api.manageUpdates({ action: "canopy_update_all" });
+
+    const waiting = await eventually(
+      () => api.getUpdates({}),
+      (r) => r.canCancelUpdateRun,
+    );
+
+    expect(waiting).toMatchObject({ gatewayState: "waiting_idle", departure: { state: "updating" } });
+    expect(waiting.run?.steps.map(({ state }) => state)).toEqual(["running", "queued"]);
+    const { turn } = await api.sendMessage({ threadId: thread.id, text: "Resume after cancellation" });
+    const turnStarted = () => worker.commands.some((c) => c.case === "startTurn" && c.value.turnId === turn!.id);
+    expect(turn?.status).toBe("queued");
+    expect(turnStarted()).toBe(false);
+
+    const save = core.departures.cancelUpdate.bind(core.departures);
+    const saving = Promise.withResolvers<void>();
+    const allowSave = Promise.withResolvers<void>();
+
+    const spy = spyOn(core.departures, "cancelUpdate").mockImplementation(async (version, persist) => {
+      saving.resolve();
+      await allowSave.promise;
+      await save(version, persist);
+    });
+
+    const request = { action: "canopy_cancel_update_run", desktopRequestId: run!.id };
+    const cancel = api.manageUpdates(request);
+
+    try {
+      await saving.promise;
+      idle = true;
+      await idleObserved.promise;
+      expect((await api.getUpdates({})).gatewayState).toBe("waiting_idle");
+      expect(turnStarted()).toBe(false);
+    } finally {
+      allowSave.resolve();
+
+      try {
+        await cancel;
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    const cancelled = await cancel;
+    expect(cancelled).toMatchObject({
+      gatewayState: "idle",
+      canCancelUpdateRun: false,
+      departure: { state: "cancelled" },
+      run: { id: run!.id, state: "cancelled" },
+    });
+    expect(cancelled.run?.steps.map(({ state }) => state)).toEqual(["cancelled", "cancelled"]);
+    expect(bulkUpdatesAvailable(cancelled)).toBe(true);
+    expect(await eventually(async () => turnStarted(), Boolean)).toBe(true);
+    await core.updateCenter.tick();
+    expect(await api.manageUpdates(request)).toMatchObject({ run: { id: run!.id, state: "cancelled" } });
+    expect(f.downloads()).toBe(0);
+    expect(f.restarted()).toBe(false);
+
+    const { gateway: reopened } = await f.replaceGateway();
+    expect(await reopened.api.getUpdates({})).toMatchObject({
+      gatewayState: "idle",
+      departure: { state: "cancelled" },
+      run: { id: run!.id, state: "cancelled" },
+    });
+    expect(await reopened.core.updateCenter.begin(true, true)).toBeUndefined();
+  });
+
   test("automatic updates run Update all only after opt-in and once the owner's turns are quiet", async () => {
     const f = await fixture("binary", "1.0.0");
     const { api, core, runtime } = f.gateway;
@@ -550,17 +738,21 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     const sql = <A>(query: (sql: SqlClient.SqlClient) => Effect.Effect<A, unknown>) =>
       runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, query));
 
-    await eventually(
-      () => sql((q) => q<{ status: string }>`SELECT status FROM turns WHERE thread_id = ${thread.id}::uuid`),
-      (rows) => rows[0]?.status === "completed",
-    );
+    expect(
+      await eventually(
+        () => sql((q) => q<{ status: string }>`SELECT status FROM turns WHERE thread_id = ${thread.id}`),
+        (rows) => rows[0]?.status === "completed",
+      ),
+    ).toMatchObject([{ status: "completed" }]);
     expect(await auto.tick()).toBe(false);
+
+    const inactive = canonicalTime(new Date(Date.now() - 600_000));
 
     const turns = (status: string) =>
       sql(
-        (q) => q`UPDATE turns SET status = ${status}, queued_at = now() - interval '10 minutes',
-          started_at = now() - interval '10 minutes', completed_at = now() - interval '10 minutes'
-          WHERE thread_id = ${thread.id}::uuid`,
+        (q) => q`UPDATE turns SET status = ${status}, queued_at = ${inactive},
+          started_at = ${inactive}, completed_at = ${inactive}
+          WHERE thread_id = ${thread.id}`,
       );
 
     await turns("running");
@@ -686,7 +878,7 @@ describe.skipIf(!dockerAvailable)("ordered update all through authenticated gate
     await f.gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE users SET role = 'user' WHERE id = ${f.gateway.userId}::uuid`;
+        yield* sql`UPDATE users SET role = 'user' WHERE id = ${f.gateway.userId}`;
       }),
     );
     expect(

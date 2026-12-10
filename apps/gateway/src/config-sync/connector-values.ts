@@ -119,6 +119,7 @@ export function connectorColumns(values: Values) {
       tools: tools.map((t) => toJson(ConnectorToolSchema, fromJson(ConnectorToolSchema, t))),
     };
   } catch {
+    // Unsupported connector settings are left out of synchronization.
     return undefined;
   }
 }

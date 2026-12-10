@@ -7,6 +7,11 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { AgentBusStore, GatewayStore, GoalStore, SteerStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { Code } from "@connectrpc/connect";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { connectIssueMcp, linearMcp, linearRow } from "./support/owner-issues.ts";
+import { connectGitHub } from "./support/github-pr.ts";
+import { projectPrFixture, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("Threads module execution", () => {
@@ -76,7 +81,16 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
       const due = await gw.runtime.runPromise(AgentBusStore.use((s) => s.claimDueSchedules("other-owner", now, 60)));
       expect(due.map((s) => s.id)).toEqual([otherSchedule.id]);
     } finally {
-      await gw.runtime.runPromise(AgentBusStore.use((s) => s.cancelSchedule(otherSchedule.id)));
+      await gw.runtime.runPromise(
+        AgentBusStore.use((s) =>
+          s.setScheduleStatus({
+            userId: other,
+            scheduleId: otherSchedule.id,
+            expectedVersion: otherSchedule.version,
+            status: "cancelled",
+          }),
+        ),
+      );
       await toggle(true);
     }
   });
@@ -307,3 +321,40 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
     }
   });
 });
+
+test("the Threads module can be suspended while Issues and pull request reads stay available", async () => {
+  const fixture = projectPrFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+  const issues = linearMcp([linearRow(1)]);
+
+  try {
+    await connectGitHub(gw, fixture);
+    const account = await connectIssueMcp(gw, issues);
+    const placement = await prWorkspace(gw, "/repo/suspended-project");
+    const { user } = await gw.api.getSettings({});
+    await gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled: ["bots"] } });
+    expect((await gw.api.listIssues({ sourceId: account.id })).items.map((row) => row.key)).toEqual(["LIN-1"]);
+    const list = await gw.api.listProjectPullRequests({ projectId: placement.projectId, query: "#3" });
+    expect(list.items.map((row) => row.number)).toEqual([3]);
+    const [row] = list.items;
+
+    const resolved = await gw.api.resolveProjectPullRequest({
+      repositoryName: row!.repositoryName,
+      repositoryKey: row!.repositoryKey,
+      number: row!.number,
+      sourceId: row!.sourceId,
+    });
+
+    expect(resolved.destination.case).toBe("pullRequestId");
+    expect(await prErrorCode(gw.api.linkThreadPullRequest({ threadId: crypto.randomUUID(), url: row!.url }))).toBe(
+      Code.FailedPrecondition,
+    );
+    expect(await prErrorCode(gw.api.createThread({ ...placement, provider: Provider.CODEX }))).toBe(
+      Code.FailedPrecondition,
+    );
+  } finally {
+    await gw.close();
+    await fixture.close();
+    await issues.close();
+  }
+}, 30_000);

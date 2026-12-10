@@ -1,13 +1,23 @@
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
+import { GENERATE_TEXT_IMAGE } from "@canopy/domain/bot-mascot";
 import {
   ACP_CLI_UPDATES_CAPABILITY,
+  ACP_STEER_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   ADVISOR_REVIEW_DELIVERY_CAPABILITY,
+  FINISH_CHECK_CAPABILITY,
   AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  BOT_CONVERSATION_RECOVERY_CAPABILITY,
+  BOT_OPERATION_RECOVERY_CAPABILITY,
+  BOT_PROJECT_ROOMS_CAPABILITY,
+  BOT_ROOMS_CAPABILITY,
+  BOT_ROOM_MEMBERS_CAPABILITY,
+  BOT_ROOM_REPLIES_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   SERVICE_TIERS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
@@ -19,6 +29,7 @@ import {
   THREAD_WORKTREE_SWITCH_CAPABILITY,
   THREAD_VISUALS_CAPABILITY,
   THREAD_HTML_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   THREAD_FILE_DOWNLOAD_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
@@ -28,6 +39,7 @@ import {
   WORKSPACE_COPY_LEGACY_CAPABILITY,
   SKILL_INSTALLER_CAPABILITY,
   PROJECT_AGENT_ROLES_CAPABILITY,
+  PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { PROJECT_LOGINS } from "@canopy/domain/project-logins";
@@ -60,6 +72,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     PROVIDER_SETTINGS_CAPABILITY,
     ANTIGRAVITY_ACP_CAPABILITY,
     ACP_THREADS_CAPABILITY,
+    ACP_STEER_CAPABILITY,
     ACP_CLI_UPDATES_CAPABILITY,
     SANDBOX_PROFILES_CAPABILITY,
     "running_turns",
@@ -71,12 +84,20 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "attachments",
     STEER_ATTACHMENTS_CAPABILITY,
     ADVISOR_REVIEW_DELIVERY_CAPABILITY,
+    FINISH_CHECK_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+    BOT_CONVERSATION_RECOVERY_CAPABILITY,
+    BOT_OPERATION_RECOVERY_CAPABILITY,
+    BOT_PROJECT_ROOMS_CAPABILITY,
+    BOT_ROOMS_CAPABILITY,
+    BOT_ROOM_MEMBERS_CAPABILITY,
+    BOT_ROOM_REPLIES_CAPABILITY,
     "probe_providers",
     "codex_device_login",
     "codex_device_login_linked",
     "provider_cli_auth_v1",
     "generate_text",
+    GENERATE_TEXT_IMAGE,
     "cancel_text_generation_v1",
     "bot_harness_v1",
     SERVICE_TIERS_CAPABILITY,
@@ -129,9 +150,11 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     // thread_files_v1: read, write, delete and open a thread's files (ReadFile and the others).
     "thread_files_v1",
     PROJECT_AGENT_ROLES_CAPABILITY,
+    PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
     THREAD_FILE_REVEAL_CAPABILITY,
     "thread_image_replies_v1",
     "thread_file_preview_v1",
+    THREAD_EXACT_FILE_PATH_CAPABILITY,
     THREAD_FILE_DOWNLOAD_CAPABILITY,
     "thread_directory_v1",
     "thread_diff_v1",
@@ -156,6 +179,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "cli_import_v1",
     // cli_import_library_v1: the scan also lists settings and library items, and reads them on request.
     "cli_import_library_v1",
+    IMPORT_DIRECTORIES_CAPABILITY,
     // full_access: PERMISSION_MODE_FULL_ACCESS runs unsandboxed; not announced when worker.json turns it off.
     ...(options.fullAccess ? ["full_access"] : []),
   ];

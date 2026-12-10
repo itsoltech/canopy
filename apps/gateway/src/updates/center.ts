@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, clone } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -6,6 +8,8 @@ import { knownUpdateOffline } from "@canopy/domain/release/update-offline";
 import { remoteStepCurrent, remoteStepDismissed } from "./remote-outcome.ts";
 import {
   dependencyFailureReason,
+  cancelQueuedSteps,
+  finishUpdateRun,
   pendingUpdate,
   retryUpdateSteps,
   succeedUpdate,
@@ -17,14 +21,16 @@ import { computerUpdated } from "./computer-completion.ts";
 import { gatewayUpdateLifecycle } from "@canopy/domain/release/update-status";
 import { updateBusyState } from "./versions.ts";
 import { automaticRunDue, AutoUpdates, type AutoUpdateOptions } from "./auto.ts";
+import { needsRetry, reconcileStoppedRun } from "./stopped-run.ts";
 
 const UPDATE_TIMEOUT_MS = 35 * 60_000;
 
 export interface UpdateCenterOptions {
   read(): Promise<ui.UpdateRun | undefined>;
-  write(run: ui.UpdateRun): Promise<void>;
+  write(run: ui.UpdateRun, departure?: ui.GatewayDeparture): Promise<void>;
   snapshot(): Promise<ui.UpdatesSnapshot>;
-  manage(request: ui.ManageUpdatesRequest, nodeId?: string): Promise<ui.UpdatesSnapshot>;
+  manage(request: ui.ManageUpdatesRequest, nodeId?: string, runId?: string): Promise<ui.UpdatesSnapshot>;
+  cancelGateway?(runId: string, persist: (departure?: ui.GatewayDeparture) => Promise<void>): Promise<void>;
   app?(): Promise<string>;
   desktop(request: ui.ManageUpdatesRequest): Promise<string | void>;
   /** Asks a linked computer for an app update; returns the request id there. */
@@ -55,10 +61,10 @@ export class UpdateCenter {
   start() {
     this.automatic?.start();
     this.timer ??= setInterval(() => {
-      void this.tick().catch(() => undefined);
+      void detachDatabaseScope(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
     }, 2000);
     this.timer.unref?.();
-    void this.tick().catch(() => undefined);
+    void detachDatabaseScope(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
   }
   stop() {
     this.automatic?.stop();
@@ -127,7 +133,7 @@ export class UpdateCenter {
       return snapshot;
     });
 
-    if (snapshot) await this.tick(snapshot).catch(() => undefined);
+    if (snapshot) await this.tick(snapshot).catch(backgroundFailure("Could not advance the update run"));
 
     return snapshot;
   }
@@ -204,13 +210,15 @@ export class UpdateCenter {
             };
 
             this.launching.set(`${run.id}/${index}`, launch);
-            void this.launch(launch.step, snapshot)
-              .catch((cause: Error) => {
-                launch.error = cause;
-              })
-              .finally(() => {
-                launch.settled = true;
-              });
+            void detachDatabaseScope(() =>
+              this.launch(launch.step, snapshot, run.id)
+                .catch((cause: Error) => {
+                  launch.error = cause;
+                })
+                .finally(() => {
+                  launch.settled = true;
+                }),
+            );
           }
         } catch (cause) {
           this.fail(step, cause);
@@ -219,9 +227,7 @@ export class UpdateCenter {
 
       if (!run.steps.some(pendingUpdate)) {
         this.reconnects.clear();
-        const failed = run.steps.find((item) => ["failed", "blocked"].includes(item.state));
-        run.state = failed?.state || "succeeded";
-        run.reason = failed ? "Some updates failed. Retry the failed items." : "";
+        finishUpdateRun(run);
       }
 
       if (run.state === "running" && run.steps.some((step) => ["failed", "blocked"].includes(step.state)))
@@ -260,7 +266,7 @@ export class UpdateCenter {
       cause instanceof ConnectError ? cause.rawMessage : cause instanceof Error ? cause.message : "Update failed";
   }
 
-  private async launch(step: ui.UpdateStep, snapshot: ui.UpdatesSnapshot) {
+  private async launch(step: ui.UpdateStep, snapshot: ui.UpdatesSnapshot, runId: string) {
     const home =
       step.nodeId && step.kind !== "computer"
         ? snapshot.computers.find((item) => item.nodeId === step.nodeId)?.updates
@@ -277,7 +283,7 @@ export class UpdateCenter {
 
       if (snapshot.availableVersion !== step.version)
         throw new Error("The selected gateway release changed; check for updates and retry");
-      await this.options.manage(create(ui.ManageUpdatesRequestSchema, { action: "gateway" }));
+      await this.options.manage(create(ui.ManageUpdatesRequestSchema, { action: "gateway" }), undefined, runId);
     } else if (step.kind === "worker") {
       if (home.gatewayVersion !== step.version)
         throw new Error("Update the gateway to the selected worker version first");
@@ -365,31 +371,11 @@ export class UpdateCenter {
   private async currentStatus(snapshot?: ui.UpdatesSnapshot) {
     const run = await this.readRun();
 
-    if (run && ["failed", "blocked"].includes(run.state)) {
-      const failed = run.steps.filter((step) => ["failed", "blocked"].includes(step.state));
+    if (run && needsRetry(run)) {
       const current = snapshot ?? (await this.options.snapshot());
 
-      let resolved = false;
-
-      for (const step of failed) {
-        const dismissed = remoteStepDismissed(step, current);
-
-        if (!dismissed && !remoteStepCurrent(step, current)) continue;
-
-        if (dismissed) step.state = "dismissed";
-        else succeedUpdate(step);
-        step.reason = "";
-        resolved = true;
-      }
-
-      if (resolved) {
-        const remaining = run.steps.find((step) => ["failed", "blocked"].includes(step.state));
-        run.state =
-          remaining?.state ??
-          (run.steps.every((step) => ["succeeded", "skipped"].includes(step.state)) ? "succeeded" : "superseded");
-        run.reason = remaining ? `${remaining.label}: ${remaining.reason}` : "";
-        await this.options.write(run);
-      }
+      if (reconcileStoppedRun(run, current)) await this.options.write(run);
+      const failed = run.steps.filter(needsRetry);
 
       // Hide only the obsolete external-gateway failure; real failures keep their history.
       if (
@@ -409,13 +395,34 @@ export class UpdateCenter {
     return this.requeue(requestId, (run) => (run.steps[index] ? [run.steps[index]] : []), confirmRestart);
   }
 
+  cancel(requestId: string) {
+    return this.serialize(async () => {
+      const run = await this.readRun();
+      const gateway = run?.steps.find((step) => step.kind === "gateway");
+
+      if (run?.id === requestId && gateway?.state === "cancelled") return;
+
+      if (
+        run?.id !== requestId ||
+        run.state !== "running" ||
+        gateway?.state !== "running" ||
+        !this.options.cancelGateway
+      )
+        throw new ConnectError("Choose the current waiting update to cancel.", Code.FailedPrecondition);
+
+      await this.options.cancelGateway(run.id, async (departure) => {
+        cancelQueuedSteps(run, gateway);
+        await this.options.write(run, departure);
+
+        if (run.state !== "running") this.reconnects.clear();
+        this.launching.delete(`${run.id}/${run.steps.indexOf(gateway)}`);
+      });
+    });
+  }
+
   /** Retry failed: every failed or blocked step of the current stopped run, in one durable change. */
   retryFailed(requestId: string, confirmRestart = false) {
-    return this.requeue(
-      requestId,
-      (run) => run.steps.filter((step) => ["failed", "blocked"].includes(step.state)),
-      confirmRestart,
-    );
+    return this.requeue(requestId, (run) => run.steps.filter(needsRetry), confirmRestart);
   }
 
   private requeue(requestId: string, choose: (run: ui.UpdateRun) => ui.UpdateStep[], confirmRestart: boolean) {
@@ -423,13 +430,18 @@ export class UpdateCenter {
       const run = await this.readRun();
       const steps = run && run.id === requestId && run.state !== "running" ? choose(run) : [];
 
-      if (!run || !steps.length || steps.some((step) => !["failed", "blocked"].includes(step.state)))
+      if (!run || !steps.length || steps.some((step) => !needsRetry(step)))
         throw new ConnectError("Choose a failed update from the current results.", Code.FailedPrecondition);
 
       const snapshot = await this.options.snapshot();
+      const candidates = retryUpdateSteps(run.steps, steps);
+
+      if (reconcileStoppedRun(run, snapshot)) await this.options.write(run);
+      const retry = candidates.filter(needsRetry);
+
+      if (!retry.length) return;
       const plan = plannedUpdateRun(snapshot, "").steps;
       const skipped = new Map<ui.UpdateStep, string>();
-      const retry = retryUpdateSteps(run.steps, steps);
 
       for (const step of retry) {
         const offline = knownUpdateOffline(step, snapshot);
@@ -466,7 +478,7 @@ export class UpdateCenter {
       // A person took over: automation may try these targets again after a later failure is dismissed.
       run.automatic = false;
       await this.options.write(run);
-    }).then(() => this.tick().catch(() => undefined));
+    }).then(() => this.tick().catch(backgroundFailure("Could not advance the update run")));
   }
 
   dismiss(requestId: string, acknowledge?: (step: ui.UpdateStep) => Promise<void>) {

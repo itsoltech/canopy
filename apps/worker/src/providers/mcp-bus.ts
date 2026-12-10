@@ -28,6 +28,7 @@ import type { JsonValue } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "./json.ts";
 import { connectorImages } from "./mcp-connector-result.ts";
 import { threadSecretOutputGuard } from "../runtime/thread-secrets.ts";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 
 const McpRequest = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
@@ -67,7 +68,11 @@ export interface PlatformMcpOptions {
   toolUseId?(tool: string, args: JsonValue): string | undefined;
   turnId(): string;
   callTool(call: AgentToolCall, signal?: AbortSignal): Promise<AgentToolResult>;
-  attachmentContent?(attachments: readonly InputAttachment[], signal: AbortSignal): Promise<McpAttachmentResult>;
+  attachmentContent?(
+    attachments: readonly InputAttachment[],
+    signal: AbortSignal,
+    call: AgentToolCall,
+  ): Promise<McpAttachmentResult>;
 }
 
 export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
@@ -165,6 +170,7 @@ async function callTool(
 ): Promise<Response> {
   const itemId = options.toolUseId?.(rpc.params!.name!, rpc.params?.arguments ?? {}) ?? crypto.randomUUID();
   const turnId = options.turnId();
+  const toolName = rpc.params!.name!;
   const argumentsJson = JSON.stringify(rpc.params?.arguments ?? {});
   const connector = options.connectorTools?.find((t) => t.name === rpc.params!.name);
 
@@ -195,7 +201,12 @@ async function callTool(
                     }
                   : {
                       case: "agentBusCall",
-                      value: { toolName: rpc.params!.name!, argumentsJson, resultJson, isError },
+                      value: {
+                        toolName,
+                        argumentsJson: toolName === PLUGIN_PROPOSAL_TOOL ? "{}" : argumentsJson,
+                        resultJson,
+                        isError,
+                      },
                     },
               },
             },
@@ -236,22 +247,21 @@ async function callTool(
 
     await record(ItemStatus.IN_PROGRESS);
 
-    const result = await options.callTool(
-      create(AgentToolCallSchema, {
-        callId: toolCallId(options.threadId, itemId),
-        threadId: options.threadId,
-        turnId,
-        itemId,
-        toolName: rpc.params!.name!,
-        argumentsJson,
-        connectorAccountId: connector?.accountId ?? "",
-      }),
-      signal,
-    );
+    const call = create(AgentToolCallSchema, {
+      callId: toolCallId(options.threadId, itemId),
+      threadId: options.threadId,
+      turnId,
+      itemId,
+      toolName,
+      argumentsJson,
+      connectorAccountId: connector?.accountId ?? "",
+    });
+
+    const result = await options.callTool(call, signal);
 
     const files =
       connector && !result.isError && result.attachments.length
-        ? await options.attachmentContent?.(result.attachments, signal)
+        ? await options.attachmentContent?.(result.attachments, signal, call)
         : undefined;
 
     const isError = result.isError || (files?.isError ?? false);

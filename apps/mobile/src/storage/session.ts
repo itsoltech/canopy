@@ -1,25 +1,44 @@
+import type { ui } from "@canopy/contracts";
 import * as SecureStore from "expo-secure-store";
 import type { MobileConnection } from "../api/routes";
 import { isGatewayAddress } from "../api/client";
 
 export type MobilePushPreference = "on" | "off";
 
+export type ServerMigrationNotice = Pick<ui.ServerSqliteMigration, "installationId" | "databaseDirectory" | "docker">;
+
 export interface DeviceSession extends MobileConnection {
   gatewayUrl: string;
   deviceId: string;
   deviceName: string;
+  lastThreadProjectId?: string;
   moduleOrder?: string;
   mobilePush?: MobilePushPreference;
+  pendingServerMigration?: ServerMigrationNotice;
   token: string;
 }
 
 const key = "canopy.device.v1";
 
+export async function hasSavedSession() {
+  return (await SecureStore.getItemAsync(key)) !== null;
+}
+
 function isDeviceSession(value: unknown): value is DeviceSession {
   return (
     !!value &&
     typeof value === "object" &&
+    (!("lastThreadProjectId" in value) || typeof value.lastThreadProjectId === "string") &&
     (!("moduleOrder" in value) || typeof value.moduleOrder === "string") &&
+    (!("pendingServerMigration" in value) ||
+      (!!value.pendingServerMigration &&
+        typeof value.pendingServerMigration === "object" &&
+        "installationId" in value.pendingServerMigration &&
+        typeof value.pendingServerMigration.installationId === "string" &&
+        "databaseDirectory" in value.pendingServerMigration &&
+        typeof value.pendingServerMigration.databaseDirectory === "string" &&
+        "docker" in value.pendingServerMigration &&
+        typeof value.pendingServerMigration.docker === "boolean")) &&
     (!("mobilePush" in value) || value.mobilePush === "on" || value.mobilePush === "off") &&
     "gatewayUrl" in value &&
     typeof value.gatewayUrl === "string" &&
@@ -107,6 +126,44 @@ export class SessionPersistence {
       this.#current = next;
     });
   }
+
+  rememberThreadProject(deviceId: string, lastThreadProjectId: string) {
+    return this.#serial(async () => {
+      const current = this.#current;
+
+      if (!current || current.deviceId !== deviceId || current.lastThreadProjectId === lastThreadProjectId) return;
+      const next = { ...current, lastThreadProjectId };
+      await saveSession(next);
+      this.#current = next;
+    });
+  }
+
+  rememberServerMigration = (deviceId: string, notice: ServerMigrationNotice | undefined) =>
+    this.#serial(async () => {
+      const current = this.#current;
+      const previous = current?.pendingServerMigration;
+
+      if (!current || current.deviceId !== deviceId) return;
+
+      if (
+        previous?.installationId === notice?.installationId &&
+        previous?.docker === notice?.docker &&
+        previous?.databaseDirectory === notice?.databaseDirectory
+      )
+        return;
+
+      const next = { ...current };
+
+      if (notice)
+        next.pendingServerMigration = {
+          installationId: notice.installationId,
+          docker: notice.docker,
+          databaseDirectory: notice.databaseDirectory,
+        };
+      else delete next.pendingServerMigration;
+      await saveSession(next);
+      this.#current = next;
+    });
 
   rememberMobilePush = (deviceId: string, mobilePush: MobilePushPreference | undefined) =>
     this.#serial(async () => {

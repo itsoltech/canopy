@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -62,7 +63,7 @@ export class ThreadSnoozes {
   }
 
   #tick(): void {
-    this.#running ??= this.#write(() => this.#expire())
+    this.#running ??= detachDatabaseScope(() => this.#write(() => this.#expire()))
       .catch((error) => coreLog(this.core, `Thread snooze expiry failed: ${describeError(error)}`))
       .finally(() => {
         this.#running = undefined;

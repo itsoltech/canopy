@@ -1,3 +1,5 @@
+import { botSummaryTimeoutMs } from "@canopy/domain/bot-chat";
+import { mascotGenerationTimeoutMs } from "@canopy/domain/bot-mascot";
 import { ACP_REGISTRY_INSTALL_TIMEOUT_MS, ACP_REGISTRY_LIST_TIMEOUT_MS } from "@canopy/domain/acp-agents";
 
 // An agent's aggregate catalog may include live, permission-scoped results received within this budget.
@@ -33,6 +35,8 @@ export const PEER_LONG_CALL_TIMEOUTS = new Map([
   ["GetThreadGitStatus", 35_000],
   ["PullThreadOrigin", 150_000],
   ["SwitchWorkspaceBranch", 150_000],
+  ["SummarizeBotConversation", botSummaryTimeoutMs + 5_000],
+  ["GenerateBotMascot", mascotGenerationTimeoutMs + 5_000],
   ["AddProject", 61 * 60_000],
   ["CreateThread", 120_000],
   ["ListWorktrees", 120_000],

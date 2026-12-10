@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { configRows } from "./record-query.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Option, Schema } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
@@ -30,10 +32,10 @@ type InstanceRow = {
 export function globalIds(sql: SqlClient.SqlClient, owner: string, kind: string) {
   return Effect.gen(function* () {
     const records = yield* sql<{ global_id: string; local_id: string }>`SELECT global_id,local_id FROM config_items
-      WHERE owner_user_id=${owner}::uuid AND kind=${kind} AND unsupported=''`;
+      WHERE owner_user_id=${owner} AND kind=${kind} AND unsupported=''`;
 
     const aliases = yield* sql<{ alias_id: string; global_id: string }>`SELECT alias_id,global_id FROM config_aliases
-      WHERE owner_user_id=${owner}::uuid AND kind=${kind}`;
+      WHERE owner_user_id=${owner} AND kind=${kind}`;
 
     const globals = new Map(records.map((r) => [r.local_id || r.global_id, r.global_id]));
     const locals = new Map(records.map((r) => [r.global_id, r.local_id || r.global_id]));
@@ -59,8 +61,8 @@ function instanceValue(row: InstanceRow): JsonValue {
   const overrides = Option.getOrUndefined(overridesOf(row.overrides));
 
   return {
-    enabled: row.enabled,
-    keySet: row.own_key || (overrides?.apiKey !== undefined && overrides.apiKey !== null),
+    enabled: row.enabled === null ? null : Boolean(row.enabled),
+    keySet: Boolean(row.own_key) || (overrides?.apiKey !== undefined && overrides.apiKey !== null),
     overrides: (names(row.overrides) ? Object.keys(row.overrides) : [])
       .filter((key) => key !== "apiKey" && key !== "env")
       .sort(),
@@ -73,21 +75,21 @@ function homeValues(
   owner: string,
 ): Effect.Effect<Map<string, Map<string, JsonValue>>, SqlError.SqlError> {
   return Effect.gen(function* () {
-    const workers = yield* sql<WorkerRow>`SELECT id::text,name,os,arch,capabilities->>'hostname' AS hostname,
-      revoked_at IS NOT NULL AS revoked FROM workers WHERE owner_user_id=${owner}::uuid AND archived_at IS NULL ORDER BY id`;
+    const workers = yield* sql<WorkerRow>`SELECT id,name,os,arch,capabilities->>'hostname' AS hostname,
+      revoked_at IS NOT NULL AS revoked FROM workers WHERE owner_user_id=${owner} AND archived_at IS NULL ORDER BY id`;
 
-    const configs = yield* sql<{ worker_id: string; minutes: number | null }>`SELECT c.worker_id::text,
-      (c.config->>'cliUpdateCheckMinutes')::int AS minutes FROM worker_configs c JOIN workers w ON w.id=c.worker_id
-      WHERE w.owner_user_id=${owner}::uuid`;
+    const configs = yield* sql<{ worker_id: string; minutes: number | null }>`SELECT c.worker_id,
+      CAST(c.config->>'cliUpdateCheckMinutes' AS integer) AS minutes FROM worker_configs c JOIN workers w ON w.id=c.worker_id
+      WHERE w.owner_user_id=${owner}`;
 
     const environments = yield* sql<{ worker_id: string; manual_tags: string[]; automatic_tags: string[] }>`SELECT
-      e.worker_id::text,e.manual_tags,e.automatic_tags FROM worker_environments e JOIN workers w ON w.id=e.worker_id
-      WHERE w.owner_user_id=${owner}::uuid`;
+      e.worker_id,e.manual_tags,e.automatic_tags FROM worker_environments e JOIN workers w ON w.id=e.worker_id
+      WHERE w.owner_user_id=${owner}`.pipe(Effect.map(jsonRows(sql, "manual_tags", "automatic_tags")));
 
-    const instances = yield* sql<InstanceRow>`SELECT i.harness,i.instance_id,i.worker_id::text,i.enabled,i.overrides,
+    const instances = yield* sql<InstanceRow>`SELECT i.harness,i.instance_id,i.worker_id,i.enabled,i.overrides,
         COALESCE(p.worker_scoped AND p.secret_id IS NOT NULL,false) AS own_key
       FROM provider_instance_workers i JOIN workers w ON w.id=i.worker_id LEFT JOIN proxies p ON p.id=i.proxy_id
-      WHERE i.harness<>'acp' AND w.owner_user_id=${owner}::uuid`;
+      WHERE i.harness<>'acp' AND w.owner_user_id=${owner}`.pipe(Effect.map(jsonRows(sql, "overrides")));
 
     const workspaces = yield* sql<{
       id: string;
@@ -96,13 +98,15 @@ function homeValues(
       root_path: string;
       worktrees: number;
     }>`
-      SELECT ws.id::text,ws.project_id::text,ws.worker_id::text,ws.root_path,
-        (SELECT count(*) FROM worktrees t WHERE t.workspace_id=ws.id AND t.removed_at IS NULL)::int AS worktrees
+      SELECT ws.id,ws.project_id,ws.worker_id,ws.root_path,
+        CAST((SELECT count(*) FROM worktrees t WHERE t.workspace_id=ws.id AND t.removed_at IS NULL) AS integer) AS worktrees
       FROM project_workspaces ws JOIN projects p ON p.id=ws.project_id
-      WHERE p.owner_user_id=${owner}::uuid AND ws.archived_at IS NULL ORDER BY ws.id`;
+      WHERE p.owner_user_id=${owner} AND ws.archived_at IS NULL ORDER BY ws.id`;
 
     const worktree = yield* sql<{ project_id: string | null; worker_id: string; settings: JsonValue }>`SELECT
-      project_id::text,worker_id::text,settings FROM worktree_settings WHERE owner_user_id=${owner}::uuid AND worker_id IS NOT NULL`;
+      project_id,worker_id,settings FROM worktree_settings WHERE owner_user_id=${owner} AND worker_id IS NOT NULL`.pipe(
+      Effect.map(jsonRows(sql, "settings")),
+    );
 
     const instance = yield* instanceIds(sql, owner);
     const projects = yield* projectIds(sql, owner);
@@ -118,7 +122,7 @@ function homeValues(
           os: w.os,
           arch: w.arch,
           hostname: w.hostname ?? "",
-          revoked: w.revoked,
+          revoked: Boolean(w.revoked),
           tags: [...(environment?.manual_tags ?? [])].sort(),
           automaticTags: [...(environment?.automatic_tags ?? [])].sort(),
           cliUpdateCheckMinutes: minutes ?? null,
@@ -156,8 +160,11 @@ export function recordWorkers(sql: SqlClient.SqlClient, owner: string, node: str
   return Effect.gen(function* () {
     const clock = yield* configLock(sql, owner);
 
-    const records = yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind=${WORKER_KIND} AND home_node_id=${node}`;
+    const records = yield* configRows(
+      sql,
+      sql`config_items WHERE owner_user_id=${owner}
+      AND kind=${WORKER_KIND} AND home_node_id=${node}`,
+    );
 
     const values = yield* homeValues(sql, owner);
     const pending: ConfigRow[] = [];

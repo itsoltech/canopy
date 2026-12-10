@@ -7,6 +7,8 @@ export function artifactTitle({ content }: Item): string {
       return content.value.title || "Visual";
     case "publishedVideo":
       return content.value.caption || content.value.attachment?.name || "Video";
+    case "pluginProposal":
+      return content.value.attachment?.name || "Plugin";
     case "imageGallery": {
       const first = content.value.images[0];
 
@@ -20,6 +22,8 @@ export function artifactTitle({ content }: Item): string {
 
 export function artifactDetail({ content }: Item): string {
   switch (content.case) {
+    case "pluginProposal":
+      return "Plugin proposal";
     case "visual":
       return `${content.value.htmlDocument ? "HTML visual" : "Visual"} · Version ${content.value.version}`;
     case "publishedVideo": {

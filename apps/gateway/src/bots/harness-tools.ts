@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolResultSchema, type AgentToolCall, type AgentToolResult } from "@canopy/contracts";
 import { Option, Schema } from "effect";
-import type { JsonObject } from "@canopy/domain";
+import { BOT_READ_ATTACHMENT_TOOL, type JsonObject } from "@canopy/domain";
 import { canonicalJson } from "../store/instance-config.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import type { BotsRuntime } from "./runtime.ts";
@@ -13,9 +13,12 @@ import { botConfiguration } from "./store-views.ts";
 import { slackDownloadAttachments } from "../connectors/slack-download-tool.ts";
 import { failed } from "../connectors/calls.ts";
 import { connectorResultFields } from "./mcp-result.ts";
+import { classifyBotOperation } from "./operation-outcome.ts";
+import { readBotAttachmentResult } from "./read-attachment.ts";
 
 const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const isJson = Schema.is(Schema.Json);
+const isPlatformError = Schema.is(Schema.Struct({ error: Schema.String }));
 
 /** Uses the existing bot executors; MCP never bypasses approvals or the turn lease. */
 export class HarnessTools {
@@ -138,18 +141,31 @@ export class HarnessTools {
 
         this.waiting(turn.id, false);
 
-        const answer =
-          call.connectorAccountId && isJson(result)
-            ? create(AgentToolResultSchema, {
-                callId: call.callId,
-                ...connectorResultFields(result),
-                isError: failed(result),
-              })
-            : reply(JSON.stringify(result ?? null));
+        // The worker may have received a catalog without account IDs before the gateway upgraded.
+        const tool = tools.find((entry) => entry.name === call.toolName);
 
-        answer.attachments = slackDownloadAttachments(result, call.toolName);
+        if (tool?.source === "platform" && tool.name === BOT_READ_ATTACHMENT_TOOL) {
+          const file = readBotAttachmentResult(result);
 
-        return answer;
+          if (file) {
+            const answer = reply(JSON.stringify({ attachment_id: file.attachmentId }));
+            answer.attachments = [file];
+
+            return answer;
+          }
+        }
+
+        const isError =
+          isPlatformError(result) || (!!tool && classifyBotOperation(tool, "completed", result) === "denied");
+
+        if (tool?.source !== "mcp" || !isJson(result)) return reply(JSON.stringify(result ?? null), isError);
+
+        return create(AgentToolResultSchema, {
+          callId: call.callId,
+          ...connectorResultFields(result),
+          isError: isError || failed(result),
+          attachments: slackDownloadAttachments(result, tool.name),
+        });
       } catch {
         this.waiting(turn.id, false);
 

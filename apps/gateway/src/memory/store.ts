@@ -1,6 +1,9 @@
+import { activeAction, runDatabase } from "../database-runner.ts";
+import { isSqlite } from "../store/storage-sql.ts";
+import { timestampParam } from "../sql-values.ts";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core-context.ts";
+
 import { Invalid } from "../store/errors.ts";
 import {
   checkedDraft,
@@ -42,16 +45,18 @@ function decodeCursor(cursor?: string) {
 }
 
 function scopeVersion(sql: SqlClient.SqlClient, owner: string, keys: string[]) {
-  return sql<{ version: string }>`SELECT coalesce(string_agg(revision::text, ',' ORDER BY scope_key), '') AS version
-    FROM agent_memory_scopes WHERE owner_user_id=${owner}::uuid AND scope_key IN ${sql.in(keys)}`;
+  return sql<{
+    version: string;
+  }>`SELECT coalesce(string_agg(CAST(revision AS text), ',' ORDER BY scope_key), '') AS version
+    FROM agent_memory_scopes WHERE owner_user_id=${owner} AND scope_key IN ${sql.in(keys)}`;
 }
 
 function snapshot(sql: SqlClient.SqlClient, owner: string, keys: string[], expected?: string) {
   type Row = ({ id: null } | NoteRow) & { version: string };
 
   return sql<Row>`SELECT clock.version,n.* FROM (${scopeVersion(sql, owner, keys)}) clock
-    LEFT JOIN agent_memory_notes n ON n.owner_user_id=${owner}::uuid AND n.scope_key IN ${sql.in(keys)}
-      AND (${expected ?? null}::text IS NULL OR clock.version=${expected ?? null}::text)`.pipe(
+    LEFT JOIN agent_memory_notes n ON n.owner_user_id=${owner} AND n.scope_key IN ${sql.in(keys)}
+      AND (CAST(${expected ?? null} AS text) IS NULL OR clock.version=CAST(${expected ?? null} AS text))`.pipe(
     Effect.map((rows) => ({
       // SAFETY: The ungrouped aggregate yields one clock row even with no notes.
       version: rows[0]!.version,
@@ -60,10 +65,16 @@ function snapshot(sql: SqlClient.SqlClient, owner: string, keys: string[], expec
   );
 }
 
+export interface MemoryRuntime {
+  readonly runPromise: MemoryRunner;
+}
+
 class MemoryStore {
   readonly #indexes = new MemoryIndexCache();
 
-  constructor(readonly runtime: CoreRuntime) {}
+  constructor(readonly runtime: MemoryRuntime) {}
+
+  readonly run: MemoryRunner = (effect) => runDatabase(this.runtime, effect);
 
   async search(
     owner: string,
@@ -71,12 +82,20 @@ class MemoryStore {
     queries: readonly string[],
     limit?: number,
     automatic = false,
-    run: MemoryRunner = this.runtime.runPromise,
+    run: MemoryRunner = this.run,
   ) {
     const keys = [...new Set(scopes.map(scopeKey))].sort();
     const count = pageLimit(limit, 5, 20);
 
     if (!keys.length || !queries.some((query) => query.trim())) return [];
+
+    // Uncommitted revisions can roll back and be reused. Keep that snapshot out of the shared index.
+    if (activeAction(this.runtime)) {
+      const view = await run(SqlClient.SqlClient.use((sql) => snapshot(sql, owner, keys)));
+
+      return new MemoryIndex(view.notes).search(queries, count, automatic);
+    }
+
     const cacheKey = JSON.stringify([owner, keys]);
     const [probe] = await run(SqlClient.SqlClient.use((sql) => scopeVersion(sql, owner, keys)));
     // SAFETY: The ungrouped revision aggregate always yields exactly one row.
@@ -100,10 +119,10 @@ class MemoryStore {
     const keys = scopes.map(scopeKey);
     const count = pageLimit(limit, 5, 20);
 
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use(
         (sql) => sql<NoteRow>`
-      SELECT * FROM agent_memory_notes WHERE owner_user_id=${owner}::uuid AND pinned AND scope_key IN ${sql.in(keys)}
+      SELECT * FROM agent_memory_notes WHERE owner_user_id=${owner} AND pinned AND scope_key IN ${sql.in(keys)}
       ORDER BY updated_at DESC,id DESC LIMIT ${count}`,
       ),
     );
@@ -121,7 +140,7 @@ class MemoryStore {
 
     if (text.length > 200 || text.includes("\0")) throw new Invalid("Use up to 200 characters to search notes.");
 
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use((sql) => {
         const filter = Predicate.isString(scope)
           ? sql`AND scope_key LIKE ${`${scope}:%`}`
@@ -129,22 +148,25 @@ class MemoryStore {
             ? sql`AND scope_key=${scopeKey(scope)}`
             : sql``;
 
-        const page = cursor ? sql`AND (updated_at,id)<(${cursor.date}::timestamptz,${cursor.id}::uuid)` : sql``;
+        const page = cursor ? sql`AND (updated_at,id)<(${timestampParam(sql, cursor.date)},${cursor.id})` : sql``;
 
         const placement =
           projectId || workerId
-            ? sql`AND EXISTS (SELECT FROM agent_memory_scopes s
+            ? sql`AND EXISTS (SELECT 1 FROM agent_memory_scopes s
                 WHERE s.owner_user_id=n.owner_user_id AND s.scope_key=n.scope_key
-                  AND (${projectId}::uuid IS NULL OR s.project_id=${projectId}::uuid)
-                  AND (${workerId}::uuid IS NULL OR s.worker_id=${workerId}::uuid))`
+                  AND (CAST(${projectId} AS text) IS NULL OR s.project_id=${projectId})
+                  AND (CAST(${workerId} AS text) IS NULL OR s.worker_id=${workerId}))`
             : sql``;
 
         const match = text
-          ? sql`AND (strpos(lower(title), lower(${text})) > 0 OR strpos(lower(body), lower(${text})) > 0
-              OR EXISTS (SELECT FROM unnest(aliases) AS a(alias) WHERE strpos(lower(a.alias), lower(${text})) > 0))`
+          ? isSqlite(sql)
+            ? sql`AND (instr(canopy_lower(title),canopy_lower(${text}))>0 OR instr(canopy_lower(body),canopy_lower(${text}))>0
+                OR EXISTS (SELECT 1 FROM json_each(aliases) a WHERE instr(canopy_lower(a.value),canopy_lower(${text}))>0))`
+            : sql`AND (strpos(lower(title), lower(${text})) > 0 OR strpos(lower(body), lower(${text})) > 0
+              OR EXISTS (SELECT 1 FROM unnest(aliases) AS a(alias) WHERE strpos(lower(a.alias), lower(${text})) > 0))`
           : sql``;
 
-        return sql<NoteRow>`SELECT n.* FROM agent_memory_notes n WHERE owner_user_id=${owner}::uuid
+        return sql<NoteRow>`SELECT n.* FROM agent_memory_notes n WHERE owner_user_id=${owner}
         ${filter} ${placement} ${match} ${page}
         ORDER BY updated_at DESC,id DESC LIMIT ${limit + 1}`;
       }),
@@ -157,11 +179,11 @@ class MemoryStore {
   }
 
   async filterScopes(owner: string) {
-    const rows = await this.runtime.runPromise(
+    const rows = await this.run(
       SqlClient.SqlClient.use(
         (sql) => sql<{ scope_key: string }>`SELECT s.scope_key FROM agent_memory_scopes s
-          WHERE s.owner_user_id=${owner}::uuid AND s.project_id IS NOT NULL
-            AND EXISTS (SELECT FROM agent_memory_notes n WHERE n.owner_user_id=s.owner_user_id AND n.scope_key=s.scope_key)`,
+          WHERE s.owner_user_id=${owner} AND s.project_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM agent_memory_notes n WHERE n.owner_user_id=s.owner_user_id AND n.scope_key=s.scope_key)`,
       ),
     );
 
@@ -173,7 +195,7 @@ class MemoryStore {
     scope: MemoryScope,
     draft: MemoryDraft,
     options: SaveOptions = {},
-    run: MemoryRunner = this.runtime.runPromise,
+    run: MemoryRunner = this.run,
   ) {
     return run(SqlClient.SqlClient.use((sql) => saveNote(sql, owner, scope, draft, options)));
   }
@@ -181,19 +203,17 @@ class MemoryStore {
   async edit(owner: string, id: string, draft: MemoryDraft, expectedRevision: number) {
     const validated = checkedDraft(draft);
 
-    return this.runtime.runPromise(
-      SqlClient.SqlClient.use((sql) => editNote(sql, owner, id, validated, expectedRevision)),
-    );
+    return this.run(SqlClient.SqlClient.use((sql) => editNote(sql, owner, id, validated, expectedRevision)));
   }
 
   async remove(owner: string, id: string, expectedRevision: number) {
-    await this.runtime.runPromise(SqlClient.SqlClient.use((sql) => removeNote(sql, owner, id, expectedRevision)));
+    await this.run(SqlClient.SqlClient.use((sql) => removeNote(sql, owner, id, expectedRevision)));
   }
 }
 
-const stores = new WeakMap<CoreRuntime, MemoryStore>();
+const stores = new WeakMap<MemoryRuntime, MemoryStore>();
 
-export function memoryFor(runtime: CoreRuntime) {
+export function memoryFor(runtime: MemoryRuntime) {
   let store = stores.get(runtime);
 
   if (!store) {

@@ -1,3 +1,5 @@
+import { Ring } from "./ring.ts";
+
 /**
  * Async queue exposed as a single-consumer AsyncIterable. Optional bounds fail one slow reader.
  * Turns push-style producers into the AsyncIterable shape Connect streams expect.
@@ -5,19 +7,20 @@
  * (it also needs the full generator protocol: next/return/throw).
  */
 export class AsyncChannel<T> implements AsyncIterable<T> {
-  readonly #buffer: { value: T; bytes: number }[] = [];
+  readonly #buffer = new Ring<{ value: T; bytes: number }>();
   readonly #iterator: AsyncGenerator<T, void, undefined> = this.#drain();
   #wake: (() => void) | undefined;
   #closed = false;
   #error: unknown;
   #bytes = 0;
   #fixedPrefix = 0;
-  readonly #writers = new Set<() => void>();
+  readonly #writers = new Set<() => boolean>();
   constructor(
     readonly limits?: {
       maxItems: number;
       maxBytes?: number;
       reservedItems?: number;
+      reservedBytes?: number;
       sizeOf?: (value: T) => number;
       /** At capacity, return discardable indices and the count of input entries sealed against future pushes. */
       compact?: (pending: readonly T[]) => { removed: ReadonlySet<number>; fixedPrefix: number };
@@ -46,7 +49,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
       (this.#buffer.length >= this.limits.maxItems || this.#bytes + bytes > (this.limits.maxBytes ?? Infinity))
     ) {
       if (!this.#compact(value, bytes)) {
-        this.#buffer.length = 0;
+        this.#buffer.truncate(0);
         this.#bytes = 0;
         this.close(this.limits.overflow());
 
@@ -64,58 +67,71 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
 
   #compact(value: T, bytes: number): boolean {
     if (!this.limits?.compact || bytes > (this.limits.maxBytes ?? Infinity)) return false;
-    const suffix = this.#buffer.slice(this.#fixedPrefix);
+    const suffix = [];
+
+    for (let i = this.#fixedPrefix; i < this.#buffer.length; i++) {
+      // SAFETY: i is inside the occupied part of the ring.
+      suffix.push(this.#buffer.at(i)!);
+    }
+
     suffix.push({ value, bytes });
     const { removed, fixedPrefix } = this.limits.compact(suffix.map((entry) => entry.value));
 
     if (!removed.size) return false;
     this.#bytes += bytes;
-    let kept = this.#fixedPrefix;
+    this.#buffer.truncate(this.#fixedPrefix);
 
     for (const [index, entry] of suffix.entries()) {
       if (removed.has(index)) this.#bytes -= entry.bytes;
       else {
-        this.#buffer[kept++] = entry;
+        this.#buffer.push(entry);
 
         if (index < fixedPrefix) this.#fixedPrefix++;
       }
     }
 
-    this.#buffer.length = kept;
     this.#resumeWriters();
 
-    return kept <= this.limits.maxItems && this.#bytes <= (this.limits.maxBytes ?? Infinity);
+    return this.#buffer.length <= this.limits.maxItems && this.#bytes <= (this.limits.maxBytes ?? Infinity);
   }
 
   /** Lossless producers wait for capacity. Reserved slots remain available to synchronous control frames. */
   async write(value: T, signal: AbortSignal, size?: number): Promise<boolean> {
     const bytes = size ?? this.limits?.sizeOf?.(value) ?? 1;
 
-    if (this.limits && bytes > (this.limits.maxBytes ?? Infinity)) throw this.limits.overflow();
+    const availableBytes = (this.limits?.maxBytes ?? Infinity) - (this.limits?.reservedBytes ?? 0);
 
-    while (!this.#closed) {
-      signal.throwIfAborted();
+    if (this.limits && bytes > availableBytes) throw this.limits.overflow();
 
-      if (
-        !this.limits ||
-        (this.#buffer.length < this.limits.maxItems - (this.limits.reservedItems ?? 0) &&
-          this.#bytes + bytes <= (this.limits.maxBytes ?? Infinity))
-      )
-        return this.push(value, bytes);
+    if (this.#closed) return false;
+    signal.throwIfAborted();
 
-      await new Promise<void>((resolve) => {
-        const resume = () => {
-          this.#writers.delete(resume);
-          signal.removeEventListener("abort", resume);
-          resolve();
-        };
+    const fits = () =>
+      !this.limits ||
+      (this.#buffer.length < this.limits.maxItems - (this.limits.reservedItems ?? 0) &&
+        this.#bytes + bytes <= availableBytes);
 
-        this.#writers.add(resume);
-        signal.addEventListener("abort", resume, { once: true });
-      });
-    }
+    if (!this.#writers.size && fits()) return this.push(value, bytes);
 
-    return false;
+    return new Promise<boolean>((resolve, reject) => {
+      const admit = () => {
+        if (!this.#closed && !fits()) return false;
+        this.#writers.delete(admit);
+        signal.removeEventListener("abort", cancel);
+        resolve(!this.#closed && this.push(value, bytes));
+
+        return true;
+      };
+
+      const cancel = () => {
+        this.#writers.delete(admit);
+        reject(signal.reason);
+        this.#resumeWriters();
+      };
+
+      this.#writers.add(admit);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
   }
 
   /** Ends the stream. Buffered values are still delivered, then `cause` is thrown if given. */
@@ -129,7 +145,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
 
   /** End a cancelled stream without delivering any queued values. */
   discard(): void {
-    this.#buffer.length = 0;
+    this.#buffer.truncate(0);
     this.#bytes = 0;
     this.#fixedPrefix = 0;
     this.close();
@@ -141,7 +157,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
 
   /** Let the single consumer take an already buffered matching head without waiting for another write. */
   takeIf(matches: (value: T) => boolean): T | undefined {
-    const head = this.#buffer[0];
+    const head = this.#buffer.at(0);
 
     if (!head || !matches(head.value)) return;
 
@@ -149,7 +165,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
   }
 
   #shift(): T {
-    const entry = this.#buffer.shift()!;
+    const entry = this.#buffer.removeHead();
     this.#bytes -= entry.bytes;
 
     if (this.#fixedPrefix) this.#fixedPrefix--;
@@ -174,7 +190,7 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
     } finally {
       // Consumer stopped early (break/return/throw): drop the rest and refuse new values.
       this.#closed = true;
-      this.#buffer.length = 0;
+      this.#buffer.truncate(0);
       this.#bytes = 0;
       this.#resumeWriters();
     }
@@ -187,6 +203,6 @@ export class AsyncChannel<T> implements AsyncIterable<T> {
   }
 
   #resumeWriters(): void {
-    for (const resume of this.#writers) resume();
+    for (const resume of this.#writers) if (!resume()) break;
   }
 }

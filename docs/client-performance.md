@@ -306,6 +306,10 @@ Dynamiczne importy, gramatyki highlightera i żądania sieciowe nie należą do 
 
 ## Mobile: pomiary bez natywnego runtime
 
+Listę kontrolną przeglądu zmian w kodzie `apps/mobile` (kaskady renderowania, strumienie RPC,
+synchroniczne I/O, animacje Reanimated, scroll/pasek stanu iOS i moduły natywne) opisuje
+[przegląd zmian mobilnych](mobile-review.md).
+
 `bun scripts/bench/client-js.ts` raportuje medianę i p95 po rozgrzewce:
 dekodowanie i reducer 200 delt, przygotowanie web feedu, mobilne `visibleTurns`,
 `turnBody` dla zwykłej tury i 5000 zagnieżdżonych itemów, tokenizację długiego
@@ -525,6 +529,16 @@ zmienionych wierszy, nie z liczbą wątków:
 - `Intl.DateTimeFormat` twórz raz na zestaw opcji; listy formatują daty w każdym wierszu.
 - Komponent powtarzany w wierszach nie rejestruje nasłuchów na `document`, jeśli nie są
   potrzebne (tooltip nasłuchuje stuknięć poza sobą tylko dla `touch: "tap"`).
+- Ciągłe animacje wskaźników pracy (`Spinner`, `StatusDot`, `ProgressRing`, `TaskMark`,
+  `SyncStatus`, obracane ikony akcji i pierścień w **Activity notch**) obracają lub
+  skalują osobny kontener HTML (`<span>`), a nie bezpośrednio `<svg>` ani element `<path>`:
+  w Chromium transformacje na elementach SVG wracają do głównego wątku i wymuszają
+  przeliczanie stylów (a przy `transform-box: view-box` także layout) przy każdym
+  odświeżeniu ekranu (do 120 Hz). Ciągłe pętle tła używają `runningAnimation` do
+  wstrzymywania poza widokiem, a shimmer etykiet (`LiveText`, `BotStatusLine`,
+  rozwinięty Activity notch) przesuwa warstwy wyłącznie przez `transform`, bez
+  animowania `mask-position` ani `background-position`; w głównym oknie `focusedAnimation`
+  zdejmuje warstwy `mask-image`, gdy okno Canopy traci fokus, więc w tle nie obciążają GPU.
 - Mobile: wiersze FlatList są w `memo` z komparatorem obejmującym dane wiersza.
   Status i wiek subskrybują jeden zegar przez `useTimeLabel`; snapshotem jest gotowy
   tekst, więc tyknięcie bez zmiany etykiety nie renderuje nawet komponentu statusu.

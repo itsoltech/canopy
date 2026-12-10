@@ -56,19 +56,20 @@ export function mutationInput(scope: MutationScope, r: github.PullRequestMutatio
 }
 
 /** Share the read queue and budget; no transaction spans network I/O and no write is replayed. */
-export async function mutationQueue<T>(scope: MutationAccess, use: (renew: () => Promise<void>) => Promise<T>) {
+interface MutationQueueScope {
+  access: AccessToken;
+  prs: {
+    client: Pick<GitHubPullRequests["client"], "admission">;
+    accounts: Pick<GitHubPullRequests["accounts"], "http" | "run">;
+  };
+}
+
+export async function mutationQueue<T>(scope: MutationQueueScope, use: (renew: () => Promise<void>) => Promise<T>) {
   const { accounts } = scope.prs;
   const { run, http } = accounts;
   const user = scope.access.row.github_user_id;
-  const lease = Bun.randomUUIDv7();
-  const deadline = Date.now() + 30_000;
 
-  while (!(await run((s) => s.apiClaim(user, lease)))) {
-    if (Date.now() > deadline) throw new ConnectError("GitHub is busy. Try again in a moment.", Code.Unavailable);
-    await Bun.sleep(50);
-  }
-
-  try {
+  return scope.prs.client.admission.use(run, user, "mutation", AbortSignal.timeout(30_000), async (lease) => {
     const budget = await run((s) => s.budget(user, "graphql", http.now()));
 
     if (
@@ -92,9 +93,7 @@ export async function mutationQueue<T>(scope: MutationAccess, use: (renew: () =>
           Code.FailedPrecondition,
         );
     });
-  } finally {
-    await run((s) => s.apiRelease(lease));
-  }
+  });
 }
 
 export function mutationDocument(action: string, kind: string) {

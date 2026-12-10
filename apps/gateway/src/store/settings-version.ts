@@ -8,7 +8,7 @@ export class SettingsConflict extends Error {
 }
 
 /** Writes `next` if the stored version is still `expected` (0 = nothing stored yet). */
-export const writeSettingsRow = <R extends { version: bigint | number }>(input: {
+export const writeSettingsRow = <R extends { version: string | bigint | number }>(input: {
   current: R | undefined;
   expected: bigint;
   next: object;

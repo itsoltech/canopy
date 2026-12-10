@@ -1,9 +1,8 @@
+import { runDatabase } from "../database-runner.ts";
+import { matchChannelTopics } from "./channel-context-search.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { botConfiguration } from "../bots/store.ts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreState } from "../core/core-context.ts";
-import { textGenerationTarget } from "../memory/reflection-generation.ts";
+import type { MessengerHost } from "./ports.ts";
 import { lockReflectionWorker } from "../memory/reflection-profiles.ts";
 import { accountGeneration } from "../usage/generation.ts";
 import {
@@ -14,7 +13,7 @@ import {
   retryChannelAnalysis,
   type ChannelAnalysis,
 } from "./channel-context-analysis-store.ts";
-import { channelExcerpt, formatChannelEntry, formatChannelTopic, matchChannelTopics } from "./channel-context-read.ts";
+import { channelExcerpt, formatChannelEntry, formatChannelTopic } from "./channel-context-read.ts";
 
 const resultSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -131,37 +130,25 @@ function parseTopics(batch: AnalysisBatch, text: string) {
   return topics;
 }
 
-async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: AnalysisBatch, now: () => Date) {
-  const { runtime, userId: owner } = core[coreState].options;
+async function generateTopics(host: MessengerHost, job: ChannelAnalysis, batch: AnalysisBatch) {
+  const { runtime, userId: owner } = host;
   // The applied catalog is used for authorization and the small-model preference.
-  const config = botConfiguration(job);
-
-  const target = await textGenerationTarget(
-    core,
-    {
-      owner_user_id: owner,
-      provider: config.provider,
-      profile_id: config.providerInstance,
-      model: "",
-      effort: "",
-    },
-    { model: config.model, effort: "", ...(config.workerId && { workerId: config.workerId }) },
-  );
+  const target = await host.generationTarget(job.configuration);
 
   if (!target) return undefined;
   const { connection, worker, provider, profileId, model, effort } = target;
   const commandId = Bun.randomUUIDv7();
 
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          if (!(yield* lockChannelAnalysis(sql, owner, job, now()))) return undefined;
+          if (!(yield* lockChannelAnalysis(sql, owner, job, host.now()))) return undefined;
 
           if (!(yield* lockReflectionWorker(sql, owner, worker))) return undefined;
 
-          if (core.updates.draining || !connection.isOpen || core.link.connections.get(worker.id) !== connection)
-            return undefined;
+          if (!host.canGenerate(target)) return undefined;
 
           return {
             ack: connection
@@ -170,6 +157,7 @@ async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: An
                 32_000,
                 commandId,
               )
+              // The caller handles a missing ACK after leaving the transaction.
               .catch(() => undefined),
           };
         }),
@@ -186,25 +174,33 @@ async function generateTopics(core: GatewayCore, job: ChannelAnalysis, batch: An
 }
 
 /** Runs beside delivery and ingestion. A gateway restart can reclaim an expired batch. */
-export async function analyzeSlackChannel(core: GatewayCore, now: () => Date) {
-  const { runtime, userId: owner } = core[coreState].options;
-  const job = await runtime.runPromise(SqlClient.SqlClient.use((sql) => reserveChannelAnalysis(sql, owner, now())));
+export async function analyzeSlackChannel(host: MessengerHost) {
+  const { runtime, userId: owner } = host;
+
+  const job = await runDatabase(
+    runtime,
+    SqlClient.SqlClient.use((sql) => reserveChannelAnalysis(sql, owner, host.now())),
+  );
 
   if (!job) return;
   let finished = false;
 
   try {
-    const batch = await runtime.runPromise(SqlClient.SqlClient.use((sql) => analysisBatch(sql, job)));
+    const batch = await runDatabase(
+      runtime,
+      SqlClient.SqlClient.use((sql) => analysisBatch(sql, job)),
+    );
 
     if (!batch) return;
-    const topics = batch.prompt ? await generateTopics(core, job, batch, now) : [];
+    const topics = batch.prompt ? await generateTopics(host, job, batch) : [];
 
     if (!topics) return;
-    finished = await runtime.runPromise(
+    finished = await runDatabase(
+      runtime,
       SqlClient.SqlClient.use((sql) =>
         sql.withTransaction(
           Effect.gen(function* () {
-            if (!(yield* lockChannelAnalysis(sql, owner, job, now()))) return false;
+            if (!(yield* lockChannelAnalysis(sql, owner, job, host.now()))) return false;
             yield* finishChannelAnalysis(sql, job, batch.through, topics);
 
             return true;
@@ -213,6 +209,10 @@ export async function analyzeSlackChannel(core: GatewayCore, now: () => Date) {
       ),
     );
   } finally {
-    if (!finished) await runtime.runPromise(SqlClient.SqlClient.use((sql) => retryChannelAnalysis(sql, job, now())));
+    if (!finished)
+      await runDatabase(
+        runtime,
+        SqlClient.SqlClient.use((sql) => retryChannelAnalysis(sql, job, host.now())),
+      );
   }
 }

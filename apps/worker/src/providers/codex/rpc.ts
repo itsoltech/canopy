@@ -73,13 +73,25 @@ export class JsonRpcPeer {
     this.#handlers = handlers;
   }
 
-  request(method: string, params: JsonValue): Promise<JsonValue | undefined> {
+  request(method: string, params: JsonValue, signal?: AbortSignal): Promise<JsonValue | undefined> {
     if (this.#closed) return Promise.reject(this.#closed);
     const id = this.#nextId++;
+    let abort: (() => void) | undefined;
 
-    return new Promise((resolve, reject) => {
+    return new Promise<JsonValue | undefined>((resolve, reject) => {
+      signal?.throwIfAborted();
+
+      if (signal) {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+      }
+
       this.#pending.set(id, { method, resolve, reject });
       this.#send({ id, method, params });
+    }).finally(() => {
+      this.#pending.delete(id);
+
+      if (abort) signal?.removeEventListener("abort", abort);
     });
   }
 
@@ -92,6 +104,8 @@ export class JsonRpcPeer {
   async run(): Promise<void> {
     try {
       for await (const line of this.#transport.lines) {
+        if (this.#closed) break;
+
         if (line.trim() === "") continue;
         let message: Incoming;
 
@@ -104,9 +118,9 @@ export class JsonRpcPeer {
         this.#dispatch(message);
       }
 
-      this.#close(new RpcClosedError("codex app-server closed its output"));
+      this.close(new RpcClosedError("codex app-server closed its output"));
     } catch (error) {
-      this.#close(error instanceof Error ? error : new RpcClosedError(String(error)));
+      this.close(error instanceof Error ? error : new RpcClosedError(String(error)));
     }
   }
 
@@ -153,7 +167,7 @@ export class JsonRpcPeer {
     if (!this.#closed) this.#send(message);
   }
 
-  #close(error: Error): void {
+  close(error: Error): void {
     if (this.#closed) return;
     this.#closed = error;
 

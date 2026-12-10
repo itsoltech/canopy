@@ -9,8 +9,8 @@ import {
   type DatabaseSnapshot,
 } from "./postgres-metadata.ts";
 import { portableRestoreSql } from "./postgres-portable.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import {
-  DatabaseMigrationError,
   postgresOutput,
   psqlFlags,
   requirePostgresTool,

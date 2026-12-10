@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
@@ -11,7 +13,7 @@ import { LAN_ROUTES, MOVE_ITEMS, RELAY } from "@canopy/domain/computers";
 import { RemoteCalls } from "./remote.ts";
 import { ACP_REGISTRY_METHODS } from "./remote-policy.ts";
 
-import { certificateIdentity, linkAddress } from "./identity.ts";
+import { certificateIdentity, linkAddress } from "@canopy/transport/computer-identity";
 
 import { computersHeartbeat, computersTrack } from "./runtime-connection.ts";
 import { computersState, type Connection } from "./runtime-context.ts";
@@ -28,8 +30,7 @@ import { RESTART_PRESENCE } from "@canopy/domain/computer-presence";
 import { linkFailure } from "./link-session.ts";
 import { wireHello } from "./hello.ts";
 import { HeartbeatEcho } from "@canopy/domain/diagnostics";
-import { registered } from "../diagnostics/registry.ts";
-import { receiveDiagnosticsInvalidation } from "../diagnostics/invalidation.ts";
+import { registered } from "../diagnostics/registered-method.ts";
 
 export async function computersReceive(
   hostContext: LinkedComputers,
@@ -40,7 +41,7 @@ export async function computersReceive(
   const body = frame.body;
 
   if (body.case === "diagnosticsInvalidated" && connection.ready && connection.capabilities?.has("diagnostics_v1"))
-    return receiveDiagnosticsInvalidation(hostContext, nodeId, body.value);
+    return hostContext.options.gateway?.diagnostics.receiveInvalidation(hostContext, nodeId, body.value);
 
   if (body.case === "heartbeatEcho" && connection.ready) {
     connection.echo?.receive(body.value.sequence);
@@ -51,7 +52,7 @@ export async function computersReceive(
   if (body.case === "heartbeat" && connection.ready) {
     if (body.value.echoSequence && connection.echo)
       connection.send({ body: { case: "heartbeatEcho", value: { sequence: body.value.echoSequence } } });
-    hostContext.options.core?.diagnostics.link(nodeId, "computer")?.heartbeat();
+    hostContext.options.gateway?.diagnostics.link(nodeId, "computer")?.heartbeat();
 
     return computersHeartbeat(hostContext, nodeId, connection);
   }
@@ -127,7 +128,7 @@ export async function computersReceive(
       throw new ConnectError("Unknown presence state", Code.InvalidArgument);
 
     if (body.value.departure)
-      hostContext.options.core?.hub.publishOverview(
+      hostContext.options.gateway?.hub.publishOverview(
         create(ui.OverviewUpdateSchema, {
           change: { case: "gatewayDeparture", value: { ...body.value.departure, nodeId } },
         }),
@@ -156,8 +157,8 @@ export async function computersReceive(
     hostContext[computersState].retry.delete(nodeId);
     computersEmit(hostContext, nodeId);
   } else if (body.case === "heartbeat") {
-    await hostContext.store.query(
-      "UPDATE computer_peers SET last_seen=now() WHERE owner_user_id=$1::uuid AND node_id=$2",
+    await hostContext.store.dialectQuery(
+      (d) => `UPDATE computer_peers SET last_seen=${d.now} WHERE owner_user_id=$1 AND node_id=$2`,
       [hostContext.store.owner, nodeId],
     );
   } else throw new ConnectError("Unsupported link message", Code.InvalidArgument);
@@ -175,7 +176,7 @@ export async function* computersAccept(
 
   if (!peer) {
     const revoked = await hostContext.store.query(
-      "SELECT node_id FROM computer_revocations WHERE owner_user_id=$1::uuid AND node_id=$2",
+      "SELECT node_id FROM computer_revocations WHERE owner_user_id=$1 AND node_id=$2",
       [hostContext.store.owner, remote.nodeId],
     );
 
@@ -282,8 +283,8 @@ async function receiveHandshake(
 
   const updateNodeId = protocol ? "" : hello.maxProtocol < local.minProtocol ? nodeId : local.nodeId;
   await hostContext.store.query(
-    `UPDATE computer_peers SET name=$3,app_version=$4,min_protocol=$5,max_protocol=$6,capabilities=$7::jsonb
-        WHERE owner_user_id=$1::uuid AND node_id=$2`,
+    `UPDATE computer_peers SET name=$3,app_version=$4,min_protocol=$5,max_protocol=$6,capabilities=$7
+        WHERE owner_user_id=$1 AND node_id=$2`,
     [
       hostContext.store.owner,
       nodeId,
@@ -320,7 +321,7 @@ async function receiveHandshake(
           ? (connection.configAccess?.signal ??
             AbortSignal.abort(new ConnectError("Configuration sharing is off", Code.FailedPrecondition)))
           : undefined,
-      observe: (method) => hostContext.options.core?.diagnostics.collector.start(registered(method, "home").id),
+      observe: (method) => hostContext.options.gateway?.diagnostics.collector.start(registered(method, "home").id),
     });
 
   // Queue the welcome before callers or mirror subscriptions can use this link.
@@ -339,7 +340,7 @@ async function receiveHandshake(
                 ? "updating"
                 : hostContext[computersState].announced,
             announcedAtMs: BigInt(Date.now()),
-            departure: await hostContext.options.core?.departures.snapshot(),
+            departure: await hostContext.options.gateway?.departures.snapshot(),
           },
         },
       });
@@ -369,6 +370,12 @@ async function receiveHandshake(
   if (protocol && hostContext.moves && hello.capabilities.includes(MOVE_ITEMS)) {
     if (hostContext.redirects.size)
       connection.send({ body: { case: "moved", value: { items: hostContext.redirects.list() } } });
-    setTimeout(() => void hostContext.moves?.tick().catch(() => {}), 0);
+    setTimeout(
+      () =>
+        void detachDatabaseScope(() =>
+          hostContext.moves?.tick().catch(backgroundFailure("Computer move recovery failed")),
+        ),
+      0,
+    );
   }
 }

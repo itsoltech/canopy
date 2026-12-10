@@ -4,13 +4,14 @@ import { Effect } from "effect";
 import { type WorkerConnection } from "../worker-link/index.ts";
 import { attachmentPath, attachmentsNote, formatSize, orderAttachments, withAttachmentsNote } from "@canopy/domain";
 import { AttachmentRejected, prepareAttachment } from "../attachments/prepare.ts";
-import { AttachmentStore, toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
+import { AttachmentStore, toUiAttachment, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 import { NotFound } from "../store/index.ts";
 import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInputJson } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
 import { previewBuffers } from "./preview-buffers.ts";
-import { acceptsPreview } from "../attachments/preview-policy.ts";
+import { acceptsPreview } from "../store/preview-policy.ts";
+import { workerBotAttachment } from "../bots/attachment-bytes.ts";
 
 /** What a badge of a placed file shows: the stored name and kind (image | file). */
 export interface PlacedFile {
@@ -38,59 +39,72 @@ export function attachmentsInput(
   return { text: withAttachmentsNote(note, message), note, message, attachments: ordered };
 }
 
-/**
- * The attachments of a new message: the user's, unsent, within the limits, for a worker that takes attachments.
- * `files`: each file's stored name and kind (placed files' badges are checked against them). `input` prepares the turn
- * input: the platform note with each file's path on that worker, then the message.
- */
+function storedUpload(row: AttachmentRow, path: string): StoredAttachment {
+  return {
+    id: row.id,
+    name: row.name,
+    mimeType: row.mime_type,
+    kind: row.kind,
+    sizeBytes: Number(row.size_bytes),
+    ...(row.width && { width: row.width }),
+    ...(row.height && { height: row.height }),
+    sha256: row.sha256,
+    hasThumbnail: row.thumb_sha256 !== null,
+    ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
+    path,
+  };
+}
+
+/** Resolve uploads owned by the sender alongside files retained from this queued turn's stored input. */
 export async function coreMessageAttachments(
   hostContext: GatewayCore,
-  ids: readonly string[],
+  attachmentIds: readonly string[],
   workerId: string,
+  previous: readonly StoredAttachment[] = [],
 ): Promise<{
   files: ReadonlyMap<string, PlacedFile>;
   input(threadId: string, message: string, mentions?: readonly Mention[]): TurnInputJson;
 }> {
   const limits = await hostContext.attachmentLimits;
+  const ids = attachmentIds.map((id) => id.toLowerCase());
 
   if (ids.length > limits.maxFiles)
     throw new InvalidError(`up to ${limits.maxFiles} files can be attached to one message`);
-  const rows = await coreAttachments(hostContext, (s) => s.forMessage(hostContext[coreState].options.userId, ids));
 
-  if (rows.filter((r) => /^github-pr-\d+-[a-f0-9]{12}\.md$/.test(r.name)).length > 3)
+  if (new Set(ids).size !== ids.length) throw new InvalidError("an attachment is listed twice");
+  const kept = new Map(previous.map((a) => [a.id, a]));
+  const added = ids.filter((id) => !kept.has(id));
+  const uploads = await coreAttachments(hostContext, (s) => s.forMessage(hostContext[coreState].options.userId, added));
+  const byId = new Map(uploads.map((row) => [row.id, row]));
+  const files = ids.map((id) => kept.get(id) ?? byId.get(id)!);
+
+  if (files.filter((file) => /^github-pr-\d+-[a-f0-9]{12}\.md$/.test(file.name)).length > 3)
     throw new InvalidError("up to 3 pull request contexts can be attached to one message");
-  const total = rows.reduce((sum, r) => sum + Number(r.size_bytes), 0);
+  const total = files.reduce((sum, file) => sum + ("path" in file ? file.sizeBytes : Number(file.size_bytes)), 0);
 
   if (total > limits.maxMessageBytes)
     throw new InvalidError(
       `the attachments are ${formatSize(total)}; a message can carry up to ${formatSize(limits.maxMessageBytes)}`,
     );
-  const { root, os } = await coreAttachments(hostContext, (s) => s.workerRoot(workerId));
+  const destination = added.length ? await coreAttachments(hostContext, (s) => s.workerRoot(workerId)) : undefined;
 
-  if (!root)
+  if (added.length && !destination?.root)
     throw new InvalidError(
       "this thread's worker cannot take attachments yet (it has not connected since it was updated)",
     );
 
   return {
-    files: new Map(rows.map((r) => [r.id, { name: r.name, kind: r.kind }])),
-    input: (threadId, message, mentions = []) => {
-      const attachments: StoredAttachment[] = rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        mimeType: r.mime_type,
-        kind: r.kind,
-        sizeBytes: Number(r.size_bytes),
-        ...(r.width && { width: r.width }),
-        ...(r.height && { height: r.height }),
-        sha256: r.sha256,
-        hasThumbnail: r.thumb_sha256 !== null,
-        ...(r.duration_ms && { durationMs: Number(r.duration_ms) }),
-        path: attachmentPath(root, os, threadId, r.id, r.name),
-      }));
-
-      return attachmentsInput(attachments, message, mentions);
-    },
+    files: new Map(files.map((file) => [file.id, file])),
+    input: (threadId, message, mentions = []) =>
+      attachmentsInput(
+        files.map((file) =>
+          "path" in file
+            ? file
+            : storedUpload(file, attachmentPath(destination!.root, destination!.os, threadId, file.id, file.name)),
+        ),
+        message,
+        mentions,
+      ),
   };
 }
 
@@ -129,14 +143,12 @@ export async function coreSendBlob(
   connection: WorkerConnection,
   request: FetchBlob,
 ): Promise<void> {
-  const reply = (value: { offset?: bigint; data?: Uint8Array; last: boolean; error?: string }) => {
+  const reply = async (value: { offset?: bigint; data?: Uint8Array; last: boolean; error?: string }) => {
     try {
-      connection.send({
+      return await connection.write({
         case: "blobChunk",
         value: { requestId: request.requestId, sha256: request.sha256, ...value },
       });
-
-      return true;
     } catch {
       return false; // link closed: the worker asks again with the redelivered StartTurn
     }
@@ -145,13 +157,16 @@ export async function coreSendBlob(
   let data: Uint8Array;
 
   try {
-    data = await coreAttachments(hostContext, (s) =>
-      request.botId
-        ? s.workerBotBlob(connection.workerId, request.botId, request.botTurnId, request.sha256)
-        : s.workerBlob(connection.workerId, request.threadId, request.sha256),
-    );
+    const { actions, options } = hostContext[coreState];
+
+    data =
+      request.botId || request.botToolCallId || request.attachmentId
+        ? await actions.run(workerBotAttachment(options.userId, connection.workerId, request))
+        : await coreAttachments(hostContext, (s) =>
+            s.workerBlob(connection.workerId, request.threadId, request.sha256),
+          );
   } catch (error) {
-    reply({
+    await reply({
       last: true,
       error: error instanceof NotFound ? "attachment not found" : `attachment not readable: ${describeError(error)}`,
     });
@@ -162,7 +177,7 @@ export async function coreSendBlob(
   for (let offset = 0; offset < data.length || offset === 0; offset += BLOB_CHUNK_BYTES) {
     const end = Math.min(offset + BLOB_CHUNK_BYTES, data.length);
 
-    if (!reply({ offset: BigInt(offset), data: data.subarray(offset, end), last: end >= data.length })) return;
+    if (!(await reply({ offset: BigInt(offset), data: data.subarray(offset, end), last: end >= data.length }))) return;
 
     if (end >= data.length) break;
   }

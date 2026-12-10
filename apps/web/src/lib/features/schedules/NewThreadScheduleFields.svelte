@@ -2,7 +2,10 @@
   import { Provider, PermissionMode, type SandboxProfile, ui } from "@canopy/contracts";
   import { providerKeyOf, providerName } from "#lib/features/threads/providers.ts";
   import { scheduleWorkerEligible } from "@canopy/domain";
-  import { scheduledFullAccessDescription, scheduledFullAccessUnavailable } from "@canopy/domain/schedule-display";
+  import {
+    scheduledFullAccessDescription,
+    scheduledFullAccessUnavailable,
+  } from "@canopy/client-state/schedule-display";
   import { acpScheduledFullAccessConfirmation } from "@canopy/ui/acp-agent";
   import { create } from "@bufbuild/protobuf";
   import { untrack } from "svelte";

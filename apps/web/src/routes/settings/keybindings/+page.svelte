@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { bindingEnabled } from "@canopy/ui/keybindings";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { useCommands } from "#lib/features/commands/registry.ts";
@@ -89,7 +88,6 @@
   }
 </script>
 
-<svelte:head><title>Keybindings · Settings · {applicationName}</title></svelte:head>
 <div class="settings-stack">
   <p class="max-w-xl text-sm/5 text-zinc-500">This device · Shortcuts apply to this browser or desktop app.</p>
   <div class="flex items-stretch gap-2">

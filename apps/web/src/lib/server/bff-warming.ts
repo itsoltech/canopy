@@ -2,10 +2,10 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { ThreadCache } from "@canopy/domain/thread-cache";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
-import { ThreadWarmer } from "@canopy/domain/thread-warmer";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
+import { ThreadWarmer } from "@canopy/client-state/thread-warmer";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { THREAD_WARM_LIMITS } from "@canopy/domain/thread-warm-set";
+import { THREAD_WARM_LIMITS } from "@canopy/client-state/thread-warm-set";
 
 /** One bounded cache and background queue for the BFF, shared by every renderer window. */
 export class BffWarming {

@@ -1,18 +1,17 @@
+import { readProfileQuotaReset } from "../store/provider-usage.ts";
 import { queuedProviderSwitch, switchTarget } from "../store/provider-switch-intent.ts";
 import { TRANSFER_BUSY } from "../store/errors.ts";
-import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
-import { messageServiceTier } from "./message-service-tier.ts";
+import { checkMessageChoices } from "./message-choices.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { toUiSteer, toUiTurn, type ThreadRow } from "../store/index.ts";
-import { checkedQuotes, coreCheckQuoteSources } from "./quotes.ts";
+import { coreCheckQuoteSources } from "./quotes.ts";
+import { checkedQuotes } from "../store/quotes.ts";
 import { titleContext } from "./thread-titles.ts";
 import { checkedPermissionMode, coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { coreCheckFullAccess } from "./full-access.ts";
 import { coreMessageAttachments } from "./core-attachments.ts";
 import { coreComposeInput, coreMessageMentions } from "./core-mentions.ts";
-import { coreCheckModel } from "./core-models.ts";
 import { coreAutoTitle } from "./core-titles.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { providerOf } from "../store/instance-config.ts";
@@ -26,7 +25,7 @@ import {
 } from "./thread-sandbox.ts";
 import { coreShellInput } from "./core-shell.ts";
 import { coreEnqueueTurn } from "./core-enqueue-turn.ts";
-import { coreSendSteer, coreSteers, type LinkedMessageInput } from "./core-messages.ts";
+import { coreSendSteer, coreSteers, coreThreadSupportsSteer, type LinkedMessageInput } from "./core-messages.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
@@ -145,20 +144,7 @@ export async function prepareMessage(
     return { thread, goal };
   }
 
-  // Only the message's own effort is judged: the thread's default falls back when the turn starts (turnEffort).
-  await coreCheckModel(
-    core,
-    { thread },
-    request.model || thread.settings.model || "",
-    request.effort,
-    await messageServiceTier(core, thread, request),
-  );
-
-  if (!supportsThreadPermission(providerOf(thread.provider), request.permissionMode))
-    throw new InvalidError(permissionGuidance(providerOf(thread.provider)));
-
-  const permissionMode = checkedPermissionMode(request.permissionMode);
-  coreCheckFullAccess(core, thread.worker_id, request.permissionMode);
+  const permissionMode = await checkMessageChoices(core, thread, request);
 
   const input =
     linked?.input ??
@@ -194,7 +180,7 @@ export async function admitMessage(
   state: AdmissionState,
   ownerInput: boolean,
 ): Promise<MessageResponse> {
-  const { threadId, clientRequestId } = request;
+  const { clientRequestId } = request;
   let prepared = validated;
 
   // Archived, rewinding, reconfigured, a pull request (un)linked or an import started since the checks: validate
@@ -207,7 +193,7 @@ export async function admitMessage(
   )
     prepared = await prepareMessage(core, request, linked);
   else if (!prepared.replay) {
-    const existing = await nativeReplay(core, threadId, clientRequestId);
+    const existing = await nativeReplay(core, prepared.thread.id, clientRequestId);
 
     if (existing) return existing;
   }
@@ -215,6 +201,7 @@ export async function admitMessage(
   if (prepared.replay) return prepared.replay;
   await checkReplySuggestion(core, request);
   const { thread } = prepared;
+  const threadId = thread.id;
 
   if (hasProjectRoleMention(request.mentions)) await requireProjectAgentRoles(core, thread.project_id);
 
@@ -239,7 +226,11 @@ export async function admitMessage(
     request.delivery === ui.MessageDelivery.STEER &&
     running &&
     thread.worker_id &&
-    !threadSandbox(thread)
+    !threadSandbox(thread) &&
+    (await coreThreadSupportsSteer(core, thread)) &&
+    !(await core[coreState].actions.run(
+      readProfileQuotaReset(thread, core.usage.now(), running.model || thread.settings.model || ""),
+    ))
   ) {
     const created = await coreSteers(core, (s) =>
       s.create({

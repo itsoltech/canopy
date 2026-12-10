@@ -1,3 +1,4 @@
+import type { SharedHost } from "../config-sync/index.ts";
 import { linkedCliAccess } from "../computers/cli-access.ts";
 import { shareAcpOverview } from "../computers/mirror-projection.ts";
 import { moduleStreamSignal, requireModuleWork } from "./module-work.ts";
@@ -6,8 +7,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, computerLink as link, ui } from "@canopy/contracts";
 import { nodeRef, splitId, REMOTE_WORKTREES } from "@canopy/domain/computers";
 import { Code, ConnectError, createHandlerContext } from "@connectrpc/connect";
-import { linkedMessage, mapIds, methodNamed, SERVED, WORKER_SETTINGS, type RemoteServe } from "../computers/remote.ts";
-import type { SharedHost } from "../config-sync/host.ts";
+import { linkedMessage, mapIds, methodNamed, type RemoteServe } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import {
   redirected,
@@ -26,7 +26,7 @@ import { toConnectError } from "./ui-errors.ts";
 import { ConfigIds, localProjectIds, refuseMissingInstance } from "./routed-config.ts";
 import { harnessOf } from "../store/instance-config.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { refuseRemoteWorktree, refuseRemoteBranchSwitch } from "../worktrees/remote.ts";
+import { refuseRemoteWorktree, refuseRemoteBranchSwitch } from "../worktrees/index.ts";
 import { validateUserSettings } from "../core/settings-validation.ts";
 import {
   coreCheckThreadDefaults,
@@ -46,33 +46,25 @@ import { linkedWrite } from "../computers/write-diagnostics.ts";
 import { bindGitHubRequest } from "./github-client.ts";
 import { linkedThreadPanel } from "./routed-thread-panel.ts";
 import { requireLinkedModules, requiresLinkedModules } from "../computers/agents-module-access.ts";
+import { gatewayRpcMethods, type CustomRoutedMethod } from "./gateway-rpc-policy.ts";
+import { ownerUserId } from "./actor.ts";
+import { publishModuleListProjects, receiveModuleListFilter, requireModuleListHome } from "./routed-module-lists.ts";
 import { linkedArchive } from "./routed-archived.ts";
-
-/**
- * Answered by this gateway even for qualified ids of linked computers, never refused or forwarded:
- * - private drafts belong to this owner's connected gateway; their handlers authorize the target separately and
- *   draft contents never enter mirror/config feeds;
- * - heads of linked threads are this gateway's own visible mirror checkpoints, read owner-scoped and locally
- *   (overviewThreadHeads), as for WatchOverview.thread_head_ids.
- */
-function servedHere(method: string): boolean {
-  return /ComposerDraft/.test(method) || method === "WatchThreadHeads";
-}
 
 export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
   // SAFETY: Each entry is invoked with the request decoded by its own GatewayService method descriptor.
   const own = local as Record<string, Handler>;
   const handlers: Record<string, Handler> = {};
 
-  for (const method of ui.GatewayService.methods) {
+  for (const [method, policy] of gatewayRpcMethods) {
     const handler = own[method.localName]!;
 
-    if (servedHere(method.name)) {
+    if (policy.routing === "serveHere") {
       handlers[method.localName] = handler;
       continue;
     }
 
-    if (!SERVED.has(method.name)) {
+    if (policy.routing === "localOnly" || policy.routing === "customLocal") {
       // Settings, credentials and administration stay per computer in this stage.
       handlers[method.localName] =
         method.methodKind === "unary"
@@ -96,6 +88,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
             bindGitHubRequest(method, input, context);
             const request = redirected(core, method, input);
             const node = target(method, request);
+            requireModuleListHome(request, Boolean(node));
 
             if (!node) {
               await refuseFrozen(core, method, request);
@@ -103,7 +96,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
               return settled(core, method, unary(handler, request, context));
             }
 
-            if (WORKER_SETTINGS.has(method.name)) return sendWorkerSetting(core, method, request, node, context);
+            if (policy.routing === "workerSetting") return sendWorkerSetting(core, method, request, node, context);
 
             const home = await peerOf(core, node, method, request);
             refuseRemoteBranchSwitch(method, core.computers?.capabilities(home) ?? [], request);
@@ -145,7 +138,7 @@ export function routed(core: GatewayCore, local: UiHandlers): UiHandlers {
 
   const routedOne = handlers;
 
-  const overrides: Partial<UiHandlers> = {
+  const overrides: Pick<UiHandlers, CustomRoutedMethod> = {
     readBotExchange: async (request) => {
       const response = await core.linkedAgents.exchangeView(create(bots.ReadBotExchangeRequestSchema, request));
 
@@ -232,7 +225,8 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
       refuseRemoteWorktree(method, request, core?.computers?.hello().capabilities.includes(REMOTE_WORKTREES));
 
     if (core) {
-      await requireModuleWork(core, method.localName, request);
+      // A linked computer acts for this gateway's owner.
+      await requireModuleWork(core, ownerUserId(core), method.localName, request);
       await refuseFrozen(core, method, request);
     }
 
@@ -256,7 +250,12 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
 
     if (botThreadAccess && core && peerNodeId) await requireLinkedModules(core.linkedAgents);
     const ids = core && peerNodeId ? await ConfigIds.for(core, peerNodeId) : undefined;
-    await ids?.map(method.input, request, "toLocal", true);
+
+    if (core?.computers && peerNodeId && ids) {
+      const explicit = await receiveModuleListFilter(request, ids);
+
+      if (!explicit) await ids.map(method.input, request, "toLocal", true);
+    }
 
     if (core && peerNodeId) await receiveHomeAction(core, method, request, peerNodeId);
 
@@ -277,7 +276,8 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
       url: "",
     });
 
-    const setting = core && peerNodeId && WORKER_SETTINGS.has(method.name) ? peerNodeId : undefined;
+    const setting =
+      core && peerNodeId && gatewayRpcMethods.get(method)?.routing === "workerSetting" ? peerNodeId : undefined;
 
     try {
       if (setting) {
@@ -293,7 +293,12 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
         if (peerNodeId) shareAcpOverview(response, linkedCliAccess(core?.computers, peerNodeId));
 
         if (core && peerNodeId) await auditHomeAction(core, "received", method, response, peerNodeId);
-        await ids?.map(method.output, response, "toGlobal");
+
+        if (core?.computers && ids) {
+          const published = await publishModuleListProjects(response, ids, core.computers.hello().nodeId);
+
+          if (!published) await ids.map(method.output, response, "toGlobal");
+        }
 
         if (setting) await receivedWorkerSetting(core!, method, request, setting);
         yield response;
@@ -355,8 +360,8 @@ export function sharedHost(core: GatewayCore, _local: UiHandlers): SharedHost {
     projectsChanged: async () => {
       const archived =
         (await core.computers?.store.query<{ id: string; name: string; color: string; image_base64: string }>(
-          `SELECT id::text,name,COALESCE(color,'') AS color,COALESCE(image_base64,'') AS image_base64
-            FROM projects WHERE owner_user_id=$1::uuid AND archived_at IS NOT NULL AND kind='project'`,
+          `SELECT id,name,COALESCE(color,'') AS color,COALESCE(image_base64,'') AS image_base64
+            FROM projects WHERE owner_user_id=$1 AND archived_at IS NOT NULL AND kind='project'`,
           [core.computers.store.owner],
         )) ?? [];
 

@@ -1,18 +1,21 @@
+import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { Effect } from "effect";
-import type { CoreRuntime } from "../core/core-context.ts";
-import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { GatewayStore } from "../store/store.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
+import type { ConnectorHost } from "./ports.ts";
 import { ConnectorFailure, type ExecutionSource } from "./store.ts";
 
-export function connectorTurn(runtime: CoreRuntime, source: ExecutionSource) {
+type TurnReader = Pick<ConnectorHost, "runtime" | "readTurnPermissions">;
+
+export function connectorTurn(host: TurnReader, source: ExecutionSource) {
   const { threadId, turnId } = source;
 
   if (!threadId || !turnId) throw new ConnectorFailure("Connector call requires the active turn");
 
-  return readTurnPermissions(runtime, threadId, turnId, () =>
-    runtime.runPromise(
+  return host.readTurnPermissions(threadId, turnId, () =>
+    runDatabase(
+      host.runtime,
       GatewayStore.use((s) =>
         Effect.gen(function* () {
           if (!(yield* ownerModuleEnabled(source.userId, "threads")))
@@ -43,12 +46,12 @@ export function connectorTurn(runtime: CoreRuntime, source: ExecutionSource) {
 
 /** An earlier approval cannot override a mode restriction applied while the call was waiting. */
 export async function checkConnectorTurn(
-  runtime: CoreRuntime,
+  host: TurnReader,
   source: ExecutionSource,
   readOnly: boolean,
   approved = false,
 ): Promise<void> {
-  const current = await connectorTurn(runtime, source);
+  const current = await connectorTurn(host, source);
 
   if (!readOnly && current.mode === "READ_ONLY")
     throw new ConnectorFailure("Read-only threads cannot call connector tools that may write");

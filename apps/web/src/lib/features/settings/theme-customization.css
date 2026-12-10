@@ -9,7 +9,7 @@
   --radius-3xl: calc(1.5rem * var(--theme-radius-scale));
   --radius-4xl: calc(2rem * var(--theme-radius-scale));
   --theme-spacing-scale: 1;
-  --theme-space: calc(var(--spacing) * var(--theme-spacing-scale));
+  --theme-space: calc(var(--spacing) * var(--theme-spacing-scale) * var(--interface-spacing-scale));
 }
 
 [data-corner-radius="square"] {

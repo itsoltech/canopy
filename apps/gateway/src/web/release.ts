@@ -8,6 +8,7 @@ import type { EmbeddedWebArchive } from "./embedded.ts";
 /** Releases kept on disk: the running one and the previous ones whose hashed assets open tabs may still load. */
 export const WEB_RELEASES_KEPT = 3;
 const COMPLETE = ".complete";
+const WINDOWS_RENAME_DELAYS_MS = [50, 100, 200, 400, 800, 1000];
 
 /** A running web touches its release this often; anything touched within IN_USE_MS is never pruned. */
 export const TOUCH_MS = 10 * 60 * 1000;
@@ -32,6 +33,7 @@ async function writable(directory: string): Promise<boolean> {
 
     return true;
   } catch {
+    // A failed write probe selects the private fallback directory.
     return false;
   }
 }
@@ -86,22 +88,45 @@ async function completed(base: string): Promise<{ directory: string; used: numbe
   return releases.sort((a, b) => b.used - a.used);
 }
 
-/** Unpacks next to the target and renames it into place; another instance finishing first is success too. */
-async function extract(archive: EmbeddedWebArchive, base: string, directory: string): Promise<void> {
+async function publishRelease(partial: string, directory: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(partial, directory);
+
+      return;
+    } catch (cause) {
+      // Another instance can publish the same complete release between attempts.
+      if (existsSync(join(directory, COMPLETE))) return;
+      // Windows can briefly deny a directory rename while a newly written file is open.
+      const delay = WINDOWS_RENAME_DELAYS_MS[attempt];
+      const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
+      const locked = code === "EPERM" || code === "EACCES" || code === "EBUSY";
+
+      if (process.platform !== "win32" || delay === undefined || !locked) throw cause;
+      await Bun.sleep(delay);
+    }
+  }
+}
+
+/** Unpacks next to the target so only a complete release becomes visible. */
+async function extract(
+  archive: EmbeddedWebArchive,
+  base: string,
+  directory: string,
+  log: (message: string) => void,
+): Promise<void> {
   const partial = join(base, `.partial-${crypto.randomUUID()}`);
+  await mkdir(partial, { mode: 0o755 });
 
   try {
-    await mkdir(partial, { mode: 0o755 });
     await unpackWeb(await Bun.file(archive.file).bytes(), partial);
     await Bun.write(join(partial, COMPLETE), JSON.stringify({ version: archive.version }));
 
-    // The release only ever appears complete (its marker is written before this rename), so a failed rename
-    // means another instance got there first, or a real error; the existing directory is never removed.
-    await rename(partial, directory).catch((cause: unknown) => {
-      if (!existsSync(join(directory, COMPLETE))) throw cause;
-    });
+    await publishRelease(partial, directory);
   } finally {
-    await rm(partial, { recursive: true, force: true });
+    await rm(partial, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 5 : 0 }).catch(
+      (cause: unknown) => log(`web: could not remove staging directory ${partial}: ${String(cause)}`),
+    );
   }
 }
 
@@ -124,7 +149,7 @@ export async function prepareWebRelease(
   const base = await root(configured, log);
   const directory = join(base, `${archive.version.replace(/[^\w.+-]/g, "_")}-${archive.key}`);
 
-  if (!existsSync(join(directory, COMPLETE))) await extract(archive, base, directory);
+  if (!existsSync(join(directory, COMPLETE))) await extract(archive, base, directory, log);
   await touchWebRelease(directory);
   const others = (await completed(base)).filter((release) => release.directory !== directory);
   const previous = others.slice(0, WEB_RELEASES_KEPT - 1).map((release) => release.directory);

@@ -1,3 +1,6 @@
+import { timestampParam } from "../sql-values.ts";
+import { appendWarning, historyTarget } from "./sql.ts";
+import { databaseNow, uuidSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { JsonValue } from "@bufbuild/protobuf";
@@ -11,9 +14,9 @@ import { admitImport, importTransaction, withImportModule, type Locks } from "./
  */
 
 export const setRunStatus = (sql: SqlClient.SqlClient, runId: string, status: string, error: string | null = null) =>
-  sql`UPDATE import_runs SET status = ${status}, error = ${error}, updated_at = now(),
-             finished_at = CASE WHEN ${status} IN ('completed', 'failed', 'cancelled', 'undone') THEN now() END
-       WHERE id = ${runId}::uuid`;
+  sql`UPDATE import_runs SET status = ${status}, error = ${error}, updated_at = ${databaseNow(sql)},
+             finished_at = CASE WHEN ${status} IN ('completed', 'failed', 'cancelled', 'undone') THEN ${databaseNow(sql)} END
+       WHERE id = ${runId}`;
 
 /** The run paused or stopped while one of its threads was being imported. */
 export class ImportStopped extends Error {
@@ -50,12 +53,12 @@ export const runnerRunStatus = (sql: SqlClient.SqlClient, runId: string, status:
 export const pauseThreadImports = (sql: SqlClient.SqlClient, owner: string) =>
   Effect.gen(function* () {
     const active = yield* sql<{ id: string }>`SELECT id FROM import_runs
-      WHERE owner_user_id = ${owner}::uuid AND status = 'running' ORDER BY id`;
+      WHERE owner_user_id = ${owner} AND status = 'running' ORDER BY id`;
 
     for (const run of active)
-      yield* sql`UPDATE import_runs SET status = 'paused', updated_at = now(),
+      yield* sql`UPDATE import_runs SET status = 'paused', updated_at = ${databaseNow(sql)},
         error = 'The import continues when Threads is enabled and the worker is online.'
-        WHERE id = ${run.id}::uuid AND status = 'running'`;
+        WHERE id = ${run.id} AND status = 'running'`;
   });
 
 /** Idle ticks only read the owner's open runs. A legacy running import can need pausing after a restart. */
@@ -63,8 +66,8 @@ export const openImports = (sql: SqlClient.SqlClient, owner: string, workerId?: 
   Effect.gen(function* () {
     const open = yield* sql<{ id: string; worker_id: string; status: string; enabled: boolean }>`
       SELECT id, worker_id, status, ${ownerModule(sql, owner, "threads")} AS enabled FROM import_runs
-      WHERE owner_user_id = ${owner}::uuid AND status IN ('running', 'paused')
-        AND (${workerId ?? null}::uuid IS NULL OR worker_id = ${workerId ?? null}::uuid)`;
+      WHERE owner_user_id = ${owner} AND status IN ('running', 'paused')
+        AND (CAST(${workerId ?? null} AS text) IS NULL OR worker_id = ${workerId ?? null})`;
 
     if (open[0]?.enabled) return open;
 
@@ -79,8 +82,8 @@ export const resumePaused = (sql: SqlClient.SqlClient, owner: string, runId: str
   withImportModule(sql, owner, (enabled) =>
     enabled
       ? Effect.map(
-          sql`UPDATE import_runs SET status = 'running', error = NULL, updated_at = now()
-         WHERE id = ${runId}::uuid AND owner_user_id = ${owner}::uuid AND status = 'paused' RETURNING id`,
+          sql`UPDATE import_runs SET status = 'running', error = NULL, updated_at = ${databaseNow(sql)}
+         WHERE id = ${runId} AND owner_user_id = ${owner} AND status = 'paused' RETURNING id`,
           (rows) => rows.length > 0,
         )
       : Effect.succeed(false),
@@ -95,10 +98,10 @@ export const resumeRun = (sql: SqlClient.SqlClient, ownerId: string, runId: stri
       if (run?.owner_user_id !== ownerId || !["paused", "completed", "failed"].includes(run.status)) return false;
       yield* sql`
         UPDATE import_items SET status = CASE WHEN thread_id IS NULL THEN 'pending' ELSE 'importing' END, error = NULL,
-               updated_at = now()
-         WHERE run_id = ${runId}::uuid AND status = 'failed'`;
-      yield* sql`UPDATE import_library_items SET status = 'pending', error = NULL, updated_at = now()
-                  WHERE run_id = ${runId}::uuid AND status = 'failed'`;
+               updated_at = ${databaseNow(sql)}
+         WHERE run_id = ${runId} AND status = 'failed'`;
+      yield* sql`UPDATE import_library_items SET status = 'pending', error = NULL, updated_at = ${databaseNow(sql)}
+                  WHERE run_id = ${runId} AND status = 'failed'`;
       yield* setRunStatus(sql, runId, "running");
 
       return true;
@@ -118,11 +121,11 @@ export const failItem = (sql: SqlClient.SqlClient, itemId: string, error: string
       if (!item || locks.runs.get(item.run_id)?.status !== "running" || !["pending", "importing"].includes(item.status))
         return { failed: false, dropped: undefined };
       yield* sql`
-        UPDATE import_items SET status = 'failed', error = ${error}, updated_at = now(), attempts = attempts + 1
-         WHERE id = ${itemId}::uuid`;
+        UPDATE import_items SET status = 'failed', error = ${error}, updated_at = ${databaseNow(sql)}, attempts = attempts + 1
+         WHERE id = ${itemId}`;
 
       if (item.thread_id)
-        yield* sql`UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${item.thread_id}::uuid AND mode = 'native'`;
+        yield* sql`UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${item.thread_id} AND mode = 'native'`;
 
       return { failed: true, dropped: yield* dropEmpty(sql, item.id, item.thread_id) };
     }),
@@ -132,11 +135,11 @@ export const failItem = (sql: SqlClient.SqlClient, itemId: string, error: string
 export const dropEmpty = (sql: SqlClient.SqlClient, itemId: string, threadId: string | null) =>
   Effect.gen(function* () {
     if (!threadId) return undefined;
-    const turns = yield* sql`SELECT 1 FROM turns WHERE thread_id = ${threadId}::uuid LIMIT 1`;
+    const turns = yield* sql`SELECT 1 FROM turns WHERE thread_id = ${threadId} LIMIT 1`;
 
     if (turns.length > 0) return undefined;
-    yield* sql`UPDATE threads SET deleted_at = now() WHERE id = ${threadId}::uuid AND deleted_at IS NULL`;
-    yield* sql`UPDATE import_items SET thread_id = NULL WHERE id = ${itemId}::uuid`;
+    yield* sql`UPDATE threads SET deleted_at = ${databaseNow(sql)} WHERE id = ${threadId} AND deleted_at IS NULL`;
+    yield* sql`UPDATE import_items SET thread_id = NULL WHERE id = ${itemId}`;
 
     return threadId;
   });
@@ -168,15 +171,26 @@ export const finishItem = (
 
       if (adopted) {
         const set = yield* sql`
-          UPDATE threads SET provider_thread_id = ${adopted.sessionId} WHERE id = ${adopted.threadId}::uuid
+          UPDATE threads SET provider_thread_id = ${adopted.sessionId} WHERE id = ${adopted.threadId}
              AND (provider_thread_id IS NULL OR provider_thread_id = ${adopted.sessionId}) RETURNING id`;
 
         if (set.length === 0) return yield* Effect.fail(new SessionTaken());
         // Continues natively again (a failed attempt had turned it to history).
-        yield* sql`UPDATE thread_imports SET mode = 'native' WHERE thread_id = ${adopted.threadId}::uuid`;
+        yield* sql`UPDATE thread_imports SET mode = 'native' WHERE thread_id = ${adopted.threadId}`;
       }
 
-      yield* sql`UPDATE import_items SET status = 'done', error = NULL, updated_at = now() WHERE id = ${itemId}::uuid`;
+      // Archived threads reject new turns. Restore the source archive after the final page is durable.
+      yield* sql`UPDATE import_items SET status='done', error=NULL, updated_at=${databaseNow(sql)} WHERE id=${itemId}`;
+
+      const [archive] = yield* sql<{
+        archived: string;
+        thread_id: string;
+      }>`SELECT target->>'archivedAt' AS archived,thread_id
+        FROM import_items i WHERE i.id=${itemId} AND i.agent_cli='t3' AND i.target->>'archivedAt' IS NOT NULL`;
+
+      if (archive)
+        yield* sql`UPDATE threads AS t SET status='archived', archived_at=${timestampParam(sql, archive.archived)}
+        WHERE t.id=${archive.thread_id} AND t.archived_at IS NULL`;
 
       return true;
     }),
@@ -196,13 +210,13 @@ export const finishEmpty = (sql: SqlClient.SqlClient, itemId: string, threadId: 
   importTransaction(sql, { items: [itemId], threads: [threadId] }, (locks) =>
     Effect.gen(function* () {
       yield* fenceItem(locks, itemId);
-      const turns = yield* sql`SELECT 1 FROM turns WHERE thread_id = ${threadId}::uuid LIMIT 1`;
+      const turns = yield* sql`SELECT 1 FROM turns WHERE thread_id = ${threadId} LIMIT 1`;
 
       if (turns.length > 0) return { empty: false, dropped: undefined };
       yield* sql`
-        UPDATE import_items SET warnings = warnings || '["Nothing to import"]'::jsonb, status = 'done', error = NULL,
-               updated_at = now()
-         WHERE id = ${itemId}::uuid`;
+        UPDATE import_items SET warnings = ${appendWarning(sql, "Nothing to import")}, status = 'done', error = NULL,
+               updated_at = ${databaseNow(sql)}
+         WHERE id = ${itemId}`;
 
       return { empty: true, dropped: yield* dropEmpty(sql, itemId, threadId) };
     }),
@@ -218,9 +232,9 @@ export const adoptionFailed = (sql: SqlClient.SqlClient, itemId: string, threadI
   importTransaction(sql, { items: [itemId], threads: [threadId] }, (locks) =>
     Effect.gen(function* () {
       yield* fenceItem(locks, itemId);
-      yield* sql`UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${threadId}::uuid`;
-      yield* sql`UPDATE import_items SET warnings = warnings || ${JSON.stringify([reason])}::jsonb,
-                        target = jsonb_set(target, '{mode}', '"history"') WHERE id = ${itemId}::uuid`;
+      yield* sql`UPDATE thread_imports SET mode = 'history' WHERE thread_id = ${threadId}`;
+      yield* sql`UPDATE import_items SET warnings = ${appendWarning(sql, reason)},
+                        target = ${historyTarget(sql)} WHERE id = ${itemId}`;
     }),
   );
 
@@ -240,12 +254,12 @@ export const cancelRun = (sql: SqlClient.SqlClient, ownerId: string, runId: stri
 
       if (run?.owner_user_id !== ownerId || !["running", "paused"].includes(run.status)) return [];
       yield* setRunStatus(sql, runId, "cancelled");
-      yield* sql`UPDATE import_items SET status = 'cancelled', updated_at = now() WHERE run_id = ${runId}::uuid AND status = 'pending'`;
-      yield* sql`UPDATE import_library_items SET status = 'cancelled', updated_at = now() WHERE run_id = ${runId}::uuid AND status = 'pending'`;
+      yield* sql`UPDATE import_items SET status = 'cancelled', updated_at = ${databaseNow(sql)} WHERE run_id = ${runId} AND status = 'pending'`;
+      yield* sql`UPDATE import_library_items SET status = 'cancelled', updated_at = ${databaseNow(sql)} WHERE run_id = ${runId} AND status = 'pending'`;
 
       const removed = yield* sql<{ id: string; thread_id: string | null; base: JsonValue | null }>`
-        UPDATE import_items SET status = 'cancelled', updated_at = now()
-         WHERE run_id = ${runId}::uuid AND status = 'importing' RETURNING id, thread_id, base`;
+        UPDATE import_items SET status = 'cancelled', updated_at = ${databaseNow(sql)}
+         WHERE run_id = ${runId} AND status = 'importing' RETURNING id, thread_id, base`;
 
       const threads: string[] = [];
       const reverted: string[] = [];
@@ -267,7 +281,7 @@ export const cancelRun = (sql: SqlClient.SqlClient, ownerId: string, runId: stri
       }
 
       if (threads.length > 0)
-        yield* sql`UPDATE threads SET deleted_at = now() WHERE id = ANY(${threads}::uuid[]) AND deleted_at IS NULL`;
+        yield* sql`UPDATE threads SET deleted_at = ${databaseNow(sql)} WHERE id IN (${uuidSet(sql, threads)}) AND deleted_at IS NULL`;
 
       // Every thread that changed (removed or put back), for the UI.
       return [...threads, ...reverted];
@@ -294,13 +308,13 @@ export const undoRun = (sql: SqlClient.SqlClient, ownerId: string, runId: string
 
       const appends = yield* sql<{ id: string; thread_id: string | null; base: JsonValue | null }>`
         SELECT id, thread_id, base FROM import_items
-         WHERE run_id = ${runId}::uuid AND base IS NOT NULL AND status IN ('done', 'failed') ORDER BY id`;
+         WHERE run_id = ${runId} AND base IS NOT NULL AND status IN ('done', 'failed') ORDER BY id`;
 
       const reverted: string[] = [];
 
       for (const item of appends) {
         // The append lets go of the source first: the earlier import takes it back.
-        yield* sql`UPDATE import_items SET status = 'undone', updated_at = now() WHERE id = ${item.id}::uuid`;
+        yield* sql`UPDATE import_items SET status = 'undone', updated_at = ${databaseNow(sql)} WHERE id = ${item.id}`;
 
         if (!item.thread_id || !(yield* revertAppend(sql, item))) continue;
         reverted.push(item.thread_id);
@@ -309,9 +323,9 @@ export const undoRun = (sql: SqlClient.SqlClient, ownerId: string, runId: string
 
       const created = yield* sql<{ thread_id: string }>`
         SELECT i.thread_id FROM import_items i JOIN threads t ON t.id = i.thread_id
-         WHERE i.run_id = ${runId}::uuid AND t.deleted_at IS NULL AND i.base IS NULL`;
+         WHERE i.run_id = ${runId} AND t.deleted_at IS NULL AND i.base IS NULL`;
 
-      yield* sql`UPDATE import_items SET status = 'undone', updated_at = now() WHERE run_id = ${runId}::uuid AND status <> 'cancelled'`;
+      yield* sql`UPDATE import_items SET status = 'undone', updated_at = ${databaseNow(sql)} WHERE run_id = ${runId} AND status <> 'cancelled'`;
       yield* setRunStatus(sql, runId, "undone");
 
       return { undone: true, created: created.map((r) => r.thread_id), reverted };
@@ -323,7 +337,7 @@ export const releaseDeleted = (sql: SqlClient.SqlClient, ownerId: string, worker
   Effect.gen(function* () {
     const held = yield* sql<{ id: string }>`
       SELECT i.id FROM import_items i JOIN threads t ON t.id = i.thread_id
-       WHERE t.deleted_at IS NOT NULL AND i.owner_user_id = ${ownerId}::uuid AND i.worker_id = ${workerId}::uuid
+       WHERE t.deleted_at IS NOT NULL AND i.owner_user_id = ${ownerId} AND i.worker_id = ${workerId}
          AND i.status IN ('done', 'failed', 'importing')`;
 
     if (held.length === 0) return;
@@ -333,8 +347,8 @@ export const releaseDeleted = (sql: SqlClient.SqlClient, ownerId: string, worker
       sql,
       { items: ids },
       () => sql`
-        UPDATE import_items i SET status = 'undone', updated_at = now() FROM threads t
-         WHERE t.id = i.thread_id AND t.deleted_at IS NOT NULL AND i.id = ANY(${ids}::uuid[])
+        UPDATE import_items AS i SET status = 'undone', updated_at = ${databaseNow(sql)} FROM threads t
+         WHERE t.id = i.thread_id AND t.deleted_at IS NOT NULL AND i.id IN (${uuidSet(sql, ids)})
            AND i.status IN ('done', 'failed', 'importing')`,
     );
   });

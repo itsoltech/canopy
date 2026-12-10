@@ -15,12 +15,10 @@ import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 /** One displayed window. Keep the animated point in image coordinates, including during layout changes. */
 export function PreviewCursor({
   cursor,
-  loaded,
   width,
   height,
 }: {
   cursor?: AgentPreviewCursor;
-  loaded: boolean;
   width: number;
   height: number;
 }) {
@@ -50,7 +48,6 @@ export function PreviewCursor({
   );
 
   useLayoutEffect(() => {
-    if (!loaded) return;
     const from = previous.current;
     const first = !painted.current;
     painted.current = true;
@@ -79,7 +76,7 @@ export function PreviewCursor({
 
     visible.set(1);
     lastAction.current = cursor.actionId;
-  }, [cursor, loaded, reduced, position, clickAt, pulse, visible]);
+  }, [cursor, reduced, position, clickAt, pulse, visible]);
 
   const marker = useAnimatedStyle(() => ({
     opacity: visible.get(),

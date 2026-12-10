@@ -4,7 +4,7 @@ import { computerLink as link, ui } from "@canopy/contracts";
 
 import { Match } from "effect";
 
-import type { GatewayCore } from "../core/core.ts";
+import type { MoveGateway } from "./ports.ts";
 
 import type { Redirects } from "./redirects.ts";
 
@@ -30,7 +30,7 @@ export const ASK_AFTER_MS = 3_000;
 export type MovePhase = "frozen" | "prepared" | "committed" | "staged" | "decided";
 
 export type MoveHost = {
-  core: GatewayCore;
+  gateway: MoveGateway;
   redirects: Redirects;
   self(): { nodeId: string; name: string };
   name(nodeId: string): Promise<string>;

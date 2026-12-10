@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, type Client } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { routedPinnedTransport } from "@canopy/transport";
@@ -18,7 +18,8 @@ import { MobileDeparture, plannedDeparture } from "../../apps/mobile/src/api/dep
 import { bulkUpdatesAvailable, computerAction } from "../../apps/mobile/src/features/updates/model.ts";
 import { computerUpdate } from "@canopy/domain/release/computer-update";
 import { LocalApp } from "./support/local-app.ts";
-import { SERVICE_TOKEN, startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
+import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
 const makeTemp = tempDirs();
 
@@ -40,8 +41,10 @@ const updates = (version: string) => ({
   source: { baseUrl: "https://releases.fixture", fetch: async () => Response.json([]) },
 });
 
-describe.skipIf(!dockerAvailable)("paired client updates its gateway's own desktop app", () => {
-  let gateway: TestGateway;
+describe("paired client updates its SQLite gateway's own desktop app", () => {
+  const file = join(makeTemp("canopy-mobile-app-updates-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  let gateway: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   let app: LocalApp;
@@ -55,7 +58,7 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.unsafe<{ details: Record<string, string> }>(text, params);
+        return yield* sql.unsafe<Record<string, string>>(text, params);
       }),
     );
 
@@ -65,7 +68,7 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
       host: "127.0.0.1",
     });
     gateway.core.network = network;
-    unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gateway.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }
@@ -74,7 +77,7 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
     createClient(ui.GatewayService, routedPinnedTransport(gateway.core.mobile.networkRoutes(), token).transport);
 
   beforeAll(async () => {
-    gateway = await startTestGateway({ role: "desktop", updates: updates("1.0.0") });
+    gateway = await openScriptedSqliteTestGateway(file, key, { role: "desktop", updates: updates("1.0.0") });
     await openNetwork();
     const invitation = await gateway.api.createMobilePairing({});
 
@@ -135,9 +138,11 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
       GatewayStore.use((s) => s.ensureUser("other-updater@test.invalid", "Other")),
     );
 
-    await query("UPDATE mobile_devices SET owner_user_id = $1::uuid WHERE id = $2::uuid", [other, deviceId]);
+    await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [other, deviceId]);
+    // Edits outside revoke() must reset cached device authentication.
+    gateway.core.mobile.reset();
     expect(await errorCode(phone.manageUpdates({ action: "app", confirmRestart: true }))).toBe(Code.Unauthenticated);
-    await query("UPDATE mobile_devices SET owner_user_id = $1::uuid WHERE id = $2::uuid", [gateway.userId, deviceId]);
+    await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [gateway.userId, deviceId]);
     expect(await errorCode(phone.reportAppControl({ sessionId: "fake", state: { phase: "succeeded" } }))).toBe(
       Code.PermissionDenied,
     );
@@ -246,9 +251,14 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
     expect((await gateway.api.manageUpdates({ action: "app", confirmRestart: true })).app?.requestId).toBe(requestId);
     expect(app.checks).toBe(1);
     expect(app.restarts).toBe(0);
-    const audit = await query("SELECT details FROM audit_log WHERE action = 'desktop.update.request'", []);
+
+    const audit = await query(
+      "SELECT details->>'requestId' AS requestId, details->>'device' AS device FROM audit_log WHERE action = 'desktop.update.request'",
+      [],
+    );
+
     expect(audit).toHaveLength(1);
-    expect(audit[0]?.["details"]).toMatchObject({ requestId, device: deviceId });
+    expect(audit[0]).toMatchObject({ requestId, device: deviceId });
   }, 20_000);
 
   test("idle restart announces the outage and the same phone reconnects after gateway replacement", async () => {
@@ -271,15 +281,8 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
     unmount();
     await network.close();
 
-    const storage = {
-      pg: gateway.pg,
-      secretsKey: gateway.secretsKey,
-      workerId: gateway.workerId,
-      workerCredential: gateway.workerCredential,
-    };
-
-    await gateway.close(true);
-    gateway = await startTestGateway({ role: "desktop", storage, updates: updates("1.1.0") });
+    await gateway.close();
+    gateway = await openScriptedSqliteTestGateway(file, key, { role: "desktop", updates: updates("1.1.0") }, gateway);
     await openNetwork();
     phone = paired();
     app = new LocalApp(gateway, journal, "1.1.0", "1.1.0");
@@ -290,8 +293,13 @@ describe.skipIf(!dockerAvailable)("paired client updates its gateway's own deskt
     departure.reconcile(recovered, pending);
     expect(departure.snapshot()?.state).toBe("succeeded");
     expect(app.checks).toBe(0);
-    const audit = await query("SELECT details FROM audit_log WHERE action = 'desktop.update.outcome'", []);
+
+    const audit = await query(
+      "SELECT details->>'requestId' AS requestId, details->>'outcome' AS outcome FROM audit_log WHERE action = 'desktop.update.outcome'",
+      [],
+    );
+
     expect(audit).toHaveLength(1);
-    expect(audit[0]?.["details"]).toMatchObject({ requestId, outcome: "succeeded" });
+    expect(audit[0]).toMatchObject({ requestId, outcome: "succeeded" });
   }, 30_000);
 });

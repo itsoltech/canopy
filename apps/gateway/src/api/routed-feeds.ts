@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import type { LinkedComputers } from "../computers/index.ts";
 import { LINKED_FEEDS } from "../core/owner-feeds.ts";
 
 /** Announces complete push coverage; a reachable home without a feed keeps clients polling it. */

@@ -1,10 +1,11 @@
+import { afterDatabaseCommit, detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState, describeError, InvalidError, UnavailableError } from "../core/core-context.ts";
-import { coreBroadcastThread, coreLog } from "../core/core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreLog } from "../core/core-broadcast.ts";
 import { coreWorkers } from "../core/core-providers.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { CheckoutWrites, checkoutMoving } from "./fences.ts";
@@ -94,9 +95,12 @@ export class ThreadTransfers {
     );
 
     // Launched before anything else can fail; the periodic tick rolls back a preparation nobody runs.
-    this.#launch(id);
+    afterDatabaseCommit(this.core[coreState].options.runtime, () => this.#launch(id));
 
-    for (const threadId of plan.family) await coreBroadcastThread(this.core, threadId).catch(() => undefined);
+    for (const threadId of plan.family)
+      await coreBroadcastThread(this.core, threadId).catch(
+        coreBackgroundFailure(this.core, "Could not broadcast thread transfer state"),
+      );
 
     return this.get({ id });
   }
@@ -111,8 +115,16 @@ export class ThreadTransfers {
 
   /** After a restart: preparations roll back, committed moves release their packages. */
   resume(): void {
-    void this.#recover().catch((cause: unknown) => coreLog(this.core, `thread transfers: ${describeError(cause)}`));
-    this.#timer ??= setInterval(() => void this.#release().catch(() => undefined), RELEASE_INTERVAL_MS);
+    void detachDatabaseScope(() =>
+      this.#recover().catch((cause: unknown) => coreLog(this.core, `thread transfers: ${describeError(cause)}`)),
+    );
+    this.#timer ??= setInterval(
+      () =>
+        void detachDatabaseScope(() =>
+          this.#release().catch(coreBackgroundFailure(this.core, "Could not sweep thread transfer releases")),
+        ),
+      RELEASE_INTERVAL_MS,
+    );
   }
 
   async stop() {
@@ -173,7 +185,9 @@ export class ThreadTransfers {
       // Held until the decision: Canopy saves nothing into the checkout while it moves.
       release = await this.writes.block(prepared.source_worker_id, prepared.source_cwd);
     } catch (error) {
-      await this.#rollBack(prepared, failure(error instanceof Error ? error : undefined)).catch(() => undefined);
+      await this.#rollBack(prepared, failure(error instanceof Error ? error : undefined)).catch(
+        coreBackgroundFailure(this.core, "Could not roll back the thread transfer"),
+      );
 
       return;
     }
@@ -203,18 +217,23 @@ export class ThreadTransfers {
       const events = await this.core[coreState].actions.run(commitTransfer(row, names));
 
       for (const event of events) {
-        this.core.githubDetection.request(event.threadId);
+        this.core.github.detection.request(event.threadId);
         this.core.hub.publishThread(
           event.threadId,
           create(ui.ThreadUpdateSchema, { change: { case: "event", value: { seq: event.seq, event: event.event } } }),
         );
       }
     } catch (error) {
-      await this.#rollBack(row, failure(error instanceof Error ? error : undefined)).catch(() => undefined);
+      await this.#rollBack(row, failure(error instanceof Error ? error : undefined)).catch(
+        coreBackgroundFailure(this.core, "Could not roll back the thread transfer"),
+      );
 
       return;
     } finally {
-      for (const threadId of row.family) await coreBroadcastThread(this.core, threadId).catch(() => undefined);
+      for (const threadId of row.family)
+        await coreBroadcastThread(this.core, threadId).catch(
+          coreBackgroundFailure(this.core, "Could not broadcast thread transfer state"),
+        );
     }
 
     await this.#releaseOne(await load());
@@ -231,7 +250,10 @@ export class ThreadTransfers {
     if (current.state === "preparing" || current.state === "prepared") {
       await run(abortTransfer(current, error));
 
-      for (const threadId of row.family) await coreBroadcastThread(this.core, threadId).catch(() => undefined);
+      for (const threadId of row.family)
+        await coreBroadcastThread(this.core, threadId).catch(
+          coreBackgroundFailure(this.core, "Could not broadcast thread transfer state"),
+        );
     }
 
     const decided = await run(loadTransfer(this.#owner, row.id));
@@ -245,8 +267,10 @@ export class ThreadTransfers {
       await transferOperation(this.core, row.target_worker_id, { action: { case: "release", value: row.id } });
       await transferOperation(this.core, row.source_worker_id, { action: { case: "release", value: row.id } });
       await this.core[coreState].actions.run(finishTransfer(row.id));
-    } catch {
-      // A worker is offline: the next tick tries again.
+    } catch (cause) {
+      // Offline workers are retried on the next release sweep.
+      if (!(cause instanceof UnavailableError))
+        coreBackgroundFailure(this.core, "Could not finish releasing the thread transfer")(cause);
     }
   }
 

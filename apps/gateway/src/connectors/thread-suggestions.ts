@@ -5,7 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { McpConnection } from "../bots/types.ts";
 import { waitForRead } from "../github/client.ts";
 import { githubName } from "../github/discovery.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings-version.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";
@@ -167,6 +167,7 @@ export class ThreadSuggestions {
     const readScope = async () => {
       const target = await placement();
       const repository = target.settings.github ? githubName(target.git_origin) : "";
+      // Without a readable native repository the other suggestion sources can still contribute.
       const native = repository ? await gitHubSource(github, repository).catch(() => undefined) : undefined;
       const { linear, settings } = target;
 
@@ -259,9 +260,11 @@ export class ThreadSuggestions {
         TTL_MS,
         signal,
       )
+      // A suggestion is optional when its lookup times out or is unavailable.
       .catch(() => null);
 
     if (!candidate || signal.aborted) return empty;
+    // Return a suggestion only after its current scope and availability are confirmed.
     const [current, inUse] = await Promise.all([readScope(), active([candidate.issue.url])]).catch(() => []);
 
     if (current?.key !== key || inUse?.has(candidate.issue.url) || signal.aborted) return empty;

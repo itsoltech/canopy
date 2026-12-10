@@ -52,6 +52,7 @@ export interface UsageData {
 
 export const usageActivities = [
   { value: "thread", label: "Threads" },
+  { value: "advisor", label: "Advisor" },
   { value: "bot", label: "Bots" },
   {
     value: "generation",

@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
@@ -15,21 +17,22 @@ export function warmRangeMirror(store: ComputerStore, node: string, input: ui.Wa
   if (input.syncCursor && input.syncCursor.threadId !== input.threadId)
     throw new ConnectError("Thread cursor identity mismatch", Code.InvalidArgument);
 
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+          if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
           const thread = splitId(input.threadId).id;
 
           const state = (yield* sql<{ epoch: string; applied: string }>`
-            SELECT s.visible_epoch::text AS epoch,s.visible_applied_seq::text AS applied
+            SELECT s.visible_epoch AS epoch,CAST(s.visible_applied_seq AS TEXT) AS applied
             FROM thread_range_state s JOIN computer_peers p
               ON p.owner_user_id=s.owner_user_id AND p.node_id=s.origin_node_id
-            WHERE s.owner_user_id=${store.owner}::uuid AND s.origin_node_id=${node}
-              AND s.thread_id=${thread}::uuid AND (p.via_node_id IS NULL OR p.relay_role IN ('home','both'))`)[0];
+            WHERE s.owner_user_id=${store.owner} AND s.origin_node_id=${node}
+              AND s.thread_id=${thread} AND (p.via_node_id IS NULL OR p.relay_role IN ('home','both'))`)[0];
 
           if (!state) return undefined;
           const head = BigInt(state.applied);
@@ -37,10 +40,10 @@ export function warmRangeMirror(store: ComputerStore, node: string, input: ui.Wa
 
           const rows =
             cursor && cursor.epoch === state.epoch && cursor.appliedSeq <= head && head - cursor.appliedSeq <= 256n
-              ? yield* sql<{ seq: string; payload: Uint8Array }>`SELECT seq::text,payload
-                FROM thread_mirror_recent_ranges WHERE owner_user_id=${store.owner}::uuid AND origin_node_id=${node}
-                AND thread_id=${thread}::uuid AND epoch=${state.epoch}::uuid
-                AND seq>${cursor.appliedSeq} AND seq<=${head} ORDER BY seq LIMIT 256`
+              ? yield* sql<{ seq: string; payload: Uint8Array }>`SELECT CAST(seq AS TEXT) AS seq,payload
+                FROM thread_mirror_recent_ranges WHERE owner_user_id=${store.owner} AND origin_node_id=${node}
+                AND thread_id=${thread} AND epoch=${state.epoch}
+                AND seq>${cursor.appliedSeq} AND seq<=${head} ORDER BY thread_mirror_recent_ranges.seq LIMIT 256`
               : [];
 
           // Upgrades, retention and epoch changes can remove a suffix. Reset only

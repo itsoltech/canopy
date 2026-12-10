@@ -1,8 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { AdvisorConfigSchema, AdvisorTrigger, type AdvisorConfig } from "@canopy/contracts";
+import { AdvisorConfigSchema, type AdvisorConfig } from "@canopy/contracts";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
 import { modelDisplayName } from "@canopy/domain/model-name";
-import type { AdvisorConsultationKind } from "@canopy/ui/advisor";
 import { findChoice, profileValue, type ModelChoice, type ModelSection } from "../models/catalog";
 
 /**
@@ -20,12 +19,24 @@ export function advisorSections(sections: readonly ModelSection[]): ModelSection
   });
 }
 
-export function advisorConfig(choice: ModelChoice | undefined, automaticReview: boolean): AdvisorConfig {
+export function advisorConfig(choice?: ModelChoice, previous?: AdvisorConfig): AdvisorConfig {
+  if (!choice) return create(AdvisorConfigSchema);
+
+  const sameModel =
+    advisorOn(previous) &&
+    previous.provider === choice.provider &&
+    profileValue(previous.providerProfileId) === choice.profileId &&
+    (previous.model === choice.model ||
+      previous.model === choice.resolvedModel ||
+      choice.aliases.includes(previous.model));
+
   return create(AdvisorConfigSchema, {
-    provider: choice?.provider,
-    providerProfileId: choice?.profileId ?? "",
-    model: choice?.model ?? "",
-    automaticReview: !!choice && automaticReview,
+    automaticReview: previous?.automaticReview,
+    reviewFinalAnswer: previous?.reviewFinalAnswer,
+    provider: choice.provider,
+    providerProfileId: choice.profileId,
+    model: choice.model,
+    effort: sameModel && choice.efforts.includes(previous.effort) ? previous.effort : "",
   });
 }
 
@@ -45,15 +56,14 @@ export function advisorChoice(config: AdvisorConfig | undefined, sections: reado
 export const advisorName = (config: AdvisorConfig | undefined, choice?: ModelChoice) =>
   choice?.name ?? (advisorOn(config) ? modelDisplayName(config.model) : "");
 
-export const consultationKind = (trigger: AdvisorTrigger): AdvisorConsultationKind =>
-  trigger === AdvisorTrigger.PLAN_REVIEW ? "plan" : trigger === AdvisorTrigger.DIFF_REVIEW ? "diff" : "requested";
-
 export const sameAdvisor = (a: AdvisorConfig | undefined, b: AdvisorConfig | undefined): boolean =>
   (a?.model ?? "") === (b?.model ?? "") &&
   (!a?.model ||
     (a.provider === b?.provider &&
       profileValue(a.providerProfileId) === profileValue(b.providerProfileId) &&
-      a.automaticReview === b.automaticReview));
+      a.automaticReview === b.automaticReview &&
+      a.reviewFinalAnswer === b.reviewFinalAnswer &&
+      (a.effort ?? "") === (b.effort ?? "")));
 
 /** Advisor sections across workers, once per instance (defaults apply wherever a thread runs). */
 export function mergedAdvisorSections(lists: Iterable<readonly ModelSection[]>): ModelSection[] {

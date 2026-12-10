@@ -16,6 +16,7 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
@@ -797,17 +798,17 @@ describe.skipIf(!dockerAvailable)("bot platform tools through the UI core", () =
       throw new Error("fixture crash after insert before result");
     };
 
-    expect(await botPlatform(gw.core, options, turn, call)).toHaveProperty("error");
+    expect(await botPlatform(coreBotPlatformHost(gw.core, options), turn, call)).toHaveProperty("error");
     gw.core.createProject = original;
     expect((await gw.api.getOverview({})).projects.some((p) => p.name === "Atomic restart project")).toBe(false);
     await gw.runtime.runPromise(BotStore.use((s) => s.release(turn)));
     const restarted = new GatewayCore(options);
     const reclaimed = (await restarted.bots.run((s) => s.claim(gw.userId)))!;
-    const result = await botPlatform(restarted, options, reclaimed, call);
+    const result = await botPlatform(coreBotPlatformHost(restarted, options), reclaimed, call);
     expect(result).toHaveProperty("id");
     await restarted.bots.run((s) => s.release(reclaimed));
     const resumed = (await restarted.bots.run((s) => s.claim(gw.userId)))!;
-    expect(await botPlatform(new GatewayCore(options), options, resumed, call)).toEqual(result);
+    expect(await botPlatform(coreBotPlatformHost(new GatewayCore(options), options), resumed, call)).toEqual(result);
     expect((await gw.api.getOverview({})).projects.filter((p) => p.name === "Atomic restart project")).toHaveLength(1);
     await restarted.bots.run((s) => s.finish(resumed, "completed", "Recovered"));
   }, 15_000);

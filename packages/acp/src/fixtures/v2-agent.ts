@@ -90,7 +90,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 
       {
         const result = frame({ id: m.id, result: { sessionId: session, ...config() } });
-        modelConfigId = "updated-model-id";
+
+        if (!process.argv.includes("static-config")) modelConfigId = "updated-model-id";
 
         const updated = frame({
           method: "session/update",
@@ -133,12 +134,41 @@ for await (const line of createInterface({ input: process.stdin })) {
         break;
       }
 
+      if (promptText === "steer-mid") {
+        send({ id: m.id, result: { messageId: "steer-msg-1" } });
+        update(session, { sessionUpdate: "agent_message_chunk", messageId: "s1", content: text("Steered v2") });
+        state(session, "idle", { stopReason: "end_turn" });
+        break;
+      }
+
+      if (promptText === "steer-after-idle") {
+        state(session, "idle", { stopReason: "end_turn" });
+        send({ id: m.id, result: { messageId: "held-msg" } });
+        state(session, "running");
+        update(session, { sessionUpdate: "agent_message_chunk", messageId: "s2", content: text("After idle steer") });
+        state(session, "idle", { stopReason: "end_turn" });
+        break;
+      }
+
+      if (promptText === "steer-cancel") {
+        send({ id: m.id, error: { code: -32800, message: "Cancelled before insertion" } });
+        state(session, "idle", { stopReason: "end_turn" });
+        break;
+      }
+
+      if (promptText === "missing-ack") {
+        state(session, "running");
+        update(session, { sessionUpdate: "agent_message_chunk", messageId: "unacked", content: text("Done") });
+        state(session, "idle", { stopReason: "end_turn" });
+        break;
+      }
+
       if (promptText !== "late-ack" && promptText !== "early-preview") send({ id: m.id, result: { messageId: uid } });
       // An initial or repeated snapshot can race a new foreground turn. It cannot complete this submission.
       state(session, "idle", { stopReason: "cancelled" });
       state(session, "running");
 
-      if (promptText === "hang-after-ack") {
+      if (promptText === "hang-after-ack" || promptText.endsWith("\n\nhang-after-ack")) {
         update(session, { sessionUpdate: "agent_message_chunk", messageId: "acknowledged", content: text("Accepted") });
         break;
       }

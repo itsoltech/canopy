@@ -116,7 +116,7 @@ function GatewayRow({ snapshot }: { snapshot: ui.UpdatesSnapshot }) {
                 icon: "arrow-down-tray",
                 label: "Update gateway",
                 disabled: active || !snapshot.admin,
-                run: () => manage({ action: "gateway" }, key),
+                run: () => void manage({ action: "gateway" }, key),
               }
             : undefined
       }
@@ -207,7 +207,7 @@ function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: st
                     ? WAITING
                     : undefined
                   : status === "queued" || updateInProgress(status)
-                    ? binaryUpdateDetail(worker.state)
+                    ? binaryUpdateDetail(worker.state, worker.reason)
                     : undefined
                 : reason
             }
@@ -233,7 +233,11 @@ function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: st
                   size="sm"
                   disabled={active}
                   onPress={() =>
-                    manage({ action: "desktop_dismiss", workerId: worker.workerId, desktopRequestId: app.requestId })
+                    void manage({
+                      action: "desktop_dismiss",
+                      workerId: worker.workerId,
+                      desktopRequestId: app.requestId,
+                    })
                   }
                 />
               )

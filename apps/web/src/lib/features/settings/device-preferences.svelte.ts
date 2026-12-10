@@ -5,7 +5,7 @@ import {
   deviceViewDefaults,
   deviceViewStorageKey,
   type DeviceViewValues,
-} from "@canopy/domain/device-view";
+} from "@canopy/client-state/device-view";
 
 /** Values are strings at the storage boundary; only declared choices are accepted. */
 export const deviceChoices = {
@@ -27,9 +27,11 @@ export const deviceChoices = {
   animationSpeed: ["fast", "standard", "slow"],
   reduceMotion: ["system", "always"],
   focusIndicators: ["keyboard", "always", "off"],
+  interfaceDensity: ["standard", "compact"],
   contrast: ["standard", "strong", "maximum"],
   effortDisplay: ["name", "bars"],
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
+  providerLimitsLayout: ["grouped", "separate"],
   renderMath: ["on", "off"],
   seasonalAccents: ["on", "off"],
   interfaceFont: ["canopy", "system", "serif"],
@@ -66,9 +68,11 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   animationSpeed: "standard",
   reduceMotion: "system",
   focusIndicators: "keyboard",
+  interfaceDensity: "standard",
   contrast: "standard",
   effortDisplay: "name",
   contextDisplay: "off",
+  providerLimitsLayout: "separate",
   renderMath: "on",
   seasonalAccents: "on",
   interfaceFont: "canopy",
@@ -211,13 +215,13 @@ export const notificationDeviceKeys = [
   "botNotifications",
   ...Object.values(limitResetDeviceKeys),
   "inAppNotifications",
-  "activityNotch",
 ] as const;
 
 export const appearanceDeviceKeys = [
   "animations",
   "animationSpeed",
   "reduceMotion",
+  "interfaceDensity",
   "contrast",
   "effortDisplay",
   "contextDisplay",

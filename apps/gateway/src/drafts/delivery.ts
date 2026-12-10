@@ -115,7 +115,7 @@ export function withDraftDelivery(core: GatewayCore, handlers: UiHandlers): UiHa
           const sql = yield* SqlClient.SqlClient;
 
           for (const id of result.threadIds ?? [])
-            yield* sql`DELETE FROM composer_drafts WHERE owner_user_id=${userId}::uuid AND target_thread_ref=${id}`;
+            yield* sql`DELETE FROM composer_drafts WHERE owner_user_id=${userId} AND target_thread_ref=${id}`;
         }),
       );
       notifyDrafts(core);

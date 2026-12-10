@@ -203,7 +203,9 @@
           data-tab-id={tab.id}
           class={[
             "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-t-lg text-sm focus-ring -outline-offset-2",
-            tab.id === "thread" ? "px-2.5" : "pl-2.5",
+            tab.id === "thread"
+              ? "px-(--workspace-tab-padding)"
+              : "pr-(--workspace-tab-inset) pl-(--workspace-tab-padding)",
             tab.id === active.id ? "text-zinc-950 dark:text-white" : "text-muted",
           ]}
           onclick={() => view?.select(tab.id)}

@@ -54,7 +54,7 @@ export function WorkspaceClose({
         {tabs
           .filter((tab) => tab.document.error)
           .map((tab) => (
-            <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
+            <Text key={tab.id} accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
               {tab.document.error}
             </Text>
           ))}

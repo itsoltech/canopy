@@ -52,6 +52,9 @@
         ]}
       />
     </span>
+    {#if candidate.sourceDirectory}
+      <span class="block text-sm text-muted sm:text-xs"><TruncatedText text={candidate.sourceDirectory} /></span>
+    {/if}
     <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500 sm:text-xs dark:text-zinc-400">
       <span>{formatRelative(candidate.updatedAt)}</span>
       <span aria-hidden="true">·</span>
@@ -60,7 +63,9 @@
       <span aria-hidden="true">·</span>
       <span>{ORIGINS.get(candidate.origin) ?? candidate.origin}</span>
       {#if statuses.get(candidate.status)}<Badge compact tone="sky">{statuses.get(candidate.status)}</Badge>{/if}
-      {#if candidate.continueMode === "history"}
+      {#if candidate.status === "unavailable"}
+        <span>{candidate.reason}</span>
+      {:else if candidate.continueMode === "history"}
         <span {@attach tooltip(candidate.reason)}><Badge compact tone="amber">History only</Badge></span>
       {/if}
       {#if candidate.flaggedSecrets > 0}

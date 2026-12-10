@@ -1,3 +1,5 @@
+import { isSqlite, uuidSet, databaseNow } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { acpAssignments } from "./acp-instances.ts";
 import { harnessName } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -54,20 +56,26 @@ export class ModelStore extends Context.Service<
         save: ({ workerId, configVersion, profiles }) =>
           sql<Row>`
             INSERT INTO worker_model_catalogs (worker_id, config_version, profiles)
-            VALUES (${workerId}::uuid, ${configVersion}, ${JSON.stringify(profiles.map((p) => toJson(ProfileModelsSchema, p)))}::jsonb)
-            ON CONFLICT (worker_id) DO UPDATE SET config_version = EXCLUDED.config_version, profiles = EXCLUDED.profiles, updated_at = now()
-            RETURNING *`.pipe(Effect.map((rows) => toUi(rows[0]!))),
+            VALUES (${workerId}, ${configVersion}, ${JSON.stringify(profiles.map((p) => toJson(ProfileModelsSchema, p)))})
+            ON CONFLICT (worker_id) DO UPDATE SET config_version = EXCLUDED.config_version, profiles = EXCLUDED.profiles, updated_at = ${databaseNow(sql)}
+            RETURNING *, CAST(config_version AS TEXT) AS config_version`.pipe(
+            Effect.map(jsonRows(sql, "profiles")),
+            Effect.map((rows) => toUi(rows[0]!)),
+          ),
 
         catalogs: (owner, workerIds) => {
           if (workerIds?.length === 0) return Effect.succeed([]);
 
           return sql<Row>`
-            SELECT m.*, CASE WHEN w.owner_user_id=${owner}::uuid AND w.capabilities->>'acpAgents'='true'
-              THEN ${acpAssignments(sql)} ELSE '{}'::jsonb END AS acp_assignments FROM worker_model_catalogs m JOIN workers w ON w.id = m.worker_id
-            WHERE (w.owner_user_id = ${owner}::uuid OR w.owner_user_id IS NULL)
+            SELECT m.*, CAST(m.config_version AS TEXT) AS config_version, CASE WHEN w.owner_user_id=${owner} AND ${isSqlite(sql) ? sql`json_type(w.capabilities,'$.acpAgents')='true'` : sql`w.capabilities->>'acpAgents'='true'`}
+              THEN ${acpAssignments(sql)} ELSE '{}' END AS acp_assignments FROM worker_model_catalogs m JOIN workers w ON w.id = m.worker_id
+            WHERE (w.owner_user_id = ${owner} OR w.owner_user_id IS NULL)
               AND w.archived_at IS NULL
-              ${workerIds ? sql`AND m.worker_id = ANY(${workerIds}::uuid[])` : sql``}
-            ORDER BY m.worker_id`.pipe(Effect.map((rows) => rows.map(toUi)));
+              ${workerIds ? sql`AND m.worker_id IN (${uuidSet(sql, workerIds)})` : sql``}
+            ORDER BY m.worker_id`.pipe(
+            Effect.map(jsonRows(sql, "profiles", "acp_assignments")),
+            Effect.map((rows) => rows.map(toUi)),
+          );
         },
       });
 

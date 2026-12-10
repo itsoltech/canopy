@@ -22,9 +22,9 @@ async function linkedThreadDelivery(
     return "steer";
 
   const children = await host.query(
-    `SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2
-      AND direction='outgoing' AND actor_id=$3::uuid AND actor_kind='thread'
-      AND target_id=$4::uuid AND target_kind='thread' AND parent_link AND NOT detached LIMIT 1`,
+    `SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2
+      AND direction='outgoing' AND actor_id=$3 AND actor_kind='thread'
+      AND target_id=$4 AND target_kind='thread' AND parent_link AND NOT detached LIMIT 1`,
     [host.owner, node, caller.id, target],
   );
 

@@ -6,14 +6,14 @@ import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { mergeThreadHistoryPage } from "@canopy/domain/history-pages";
 import { loadThreadItem } from "@canopy/domain/thread-content";
 import { threadWatchReady } from "@canopy/domain/thread-watch-state";
-import { ComposerConnection } from "@canopy/domain/composer-connection";
+import { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { confirmMessage } from "../../apps/mobile/src/features/threads/pending-message.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { SERVICE_TOKEN, startTestGateway, eventually } from "./support/gateway.ts";
+import { startTestGateway, eventually } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
@@ -59,7 +59,7 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
     await store.query("UPDATE threads SET last_seq=2000 WHERE id=$1::uuid", [thread]);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gateway.core.network = network;
-    unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gateway.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const routes = gateway.core.mobile.networkRoutes();

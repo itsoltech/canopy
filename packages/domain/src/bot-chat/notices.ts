@@ -10,7 +10,11 @@ export interface BotSeen {
   readonly approvalAt: number;
 }
 
-const approvalAt = (bot: bots.Bot) => (bot.pendingApproval?.createdAt ? timestampMs(bot.pendingApproval.createdAt) : 0);
+const alertApproval = (bot: bots.Bot) =>
+  bot.pendingApproval?.threadTurnStartedByBot ? undefined : bot.pendingApproval;
+
+const approvalAt = (approval: bots.BotApproval | undefined) =>
+  approval?.createdAt ? timestampMs(approval.createdAt) : 0;
 
 const fresh = (at: Parameters<typeof timestampMs>[0] | undefined, now: number) =>
   at !== undefined && now - timestampMs(at) < 10 * 60_000;
@@ -21,18 +25,18 @@ export function botSeen(before: BotSeen | undefined, bot: bots.Bot): BotSeen {
 
   return {
     seq: before && before.seq > seq ? before.seq : seq,
-    approvalAt: Math.max(before?.approvalAt ?? 0, approvalAt(bot)),
+    approvalAt: Math.max(before?.approvalAt ?? 0, approvalAt(alertApproval(bot))),
   };
 }
 
 /** A fresh owner-facing card takes precedence over a fresh message. Archived bots stay quiet. */
 export function botEvent(before: BotSeen | undefined, next: bots.Bot, now: number): BotEvent | undefined {
   if (!before || next.archived) return;
-  const approval = next.pendingApproval;
+  const approval = alertApproval(next);
 
-  if (approval && approvalAt(next) > before.approvalAt && fresh(approval.createdAt, now))
+  if (approval && approvalAt(approval) > before.approvalAt && fresh(approval.createdAt, now))
     return { kind: approval.kind === "question" ? "answer" : "approval", approval };
-  const message = next.lastMessage;
+  const message = next.lastUnreadMessage ?? next.lastMessage;
 
   if (
     message &&

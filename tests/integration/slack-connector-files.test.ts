@@ -53,7 +53,7 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
 
   afterAll(async () => {
     await f?.close();
-    mcp.close();
+    await mcp.close();
   });
 
   test("a granted bot imports a forwardable image, and a read-only thread can download it with project access", async () => {
@@ -105,7 +105,13 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
     expect(await findTool(projectScope)).toBeUndefined();
 
     await f.tool(bot.id, tool.name, { file_id: slackFileId });
-    await f.settled(bot.id);
+    const output = (await f.settled(bot.id)).messages.at(-1)!.text;
+    expect(output).toStartWith("TOOL_RESULT:");
+    const downloaded = JSON.parse(output.slice("TOOL_RESULT:".length));
+    expect(downloaded.result).toMatchObject({
+      isError: false,
+      content: expect.arrayContaining([expect.objectContaining({ type: "image", data: expect.any(String) })]),
+    });
 
     const imported = await f.query<{ id: string; name: string; sha256: string }>(
       "SELECT id,name,sha256 FROM attachments WHERE bot_id=$1 AND slack_file_id=$2",
@@ -137,14 +143,27 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
 
     expect(forwarded?.subarray(1, 4).toString()).toBe("PNG");
 
+    await f.tool(bot.id, "send_attachment", { attachment_id: imported[0]!.id, caption: "Slack image" });
+    const sent = (await f.settled(bot.id)).messages.find((m) => m.senderId === bot.id && m.text === "Slack image");
+    const copy = sent?.attachments[0];
+    expect(copy).toMatchObject({ name: "screen.png", sha256: imported[0]!.sha256 });
+    expect(copy!.id).not.toBe(imported[0]!.id);
+
     const projectGrant = await api.setConnectorAccess({
       accountId: account.id,
       expectedRevision: granted.account!.revision,
-      botIds: [bot.id],
       projectIds: [thread.projectId],
     });
 
     expect((await findTool(projectScope))?.name).toBe(tool.name);
+    const listing = await f.tool(bot.id, "list_attachments");
+    await f.settled(bot.id);
+    expect(
+      await f.query(
+        "SELECT jsonb_path_query_array(result,'$[*].id') AS ids FROM bot_tool_calls WHERE turn_id=$1 AND tool->>'name'='list_attachments' AND status='completed'",
+        [listing.turnId],
+      ),
+    ).toEqual([{ ids: [copy!.id] }]);
 
     const turn = await api.sendMessage({
       threadId: thread.id,

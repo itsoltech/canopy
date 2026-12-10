@@ -1,58 +1,109 @@
-import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
-import Animated from "react-native-reanimated";
-import { useMotion } from "../../../ui/motion";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ScrollView } from "react-native";
+import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { useMotion, useTween } from "../../../ui/motion";
 import { useColors } from "../../../ui/theme";
+import { ComposerLayoutMotion } from "../../composer/ComposerCoverage";
+import { TRAY_ROW } from "./TrayHeader";
 
-/** The composer box's corner radius: the tray's sides meet its straight top edge. */
-const INSET = 16;
-
-/** Cancel FloatingComposer's top padding without adding empty space below the last tray header. */
-export const TRAY_OVERLAP = 8;
-
-/**
- * The panels attached above the composer (web: ComposerTop): goal, subagents, queue and requests in one stack on the
- * composer's surface, with only its top corners rounded; its bottom edge is the composer's top border. Each panel
- * draws a hairline above itself; the stack's own border covers the first one. Taller than its room, it scrolls.
- */
-export function ComposerTray({ children }: { children: ReactNode }) {
+/** Full-width card above the dock. Taller stacks scroll within their available space. */
+export function ComposerTray({ children, visible }: { children: ReactNode; visible: boolean }) {
   const c = useColors();
-  const { rise } = useMotion();
+  const { motion: layoutMotion, accessoryHeight, panelPresence, panelsHidden } = useContext(ComposerLayoutMotion) ?? {};
+  const [present, setPresent] = useState(visible);
+  const [contentHeight, setContentHeight] = useState(TRAY_ROW);
+  const previous = useRef(children);
+  const height = useTween(visible ? contentHeight + 2 : 0);
+  const extent = useDerivedValue(() => height.get() * (panelPresence?.get() ?? 1));
+  const shown = visible && !panelsHidden;
+
+  if (visible && !present) setPresent(true);
+
+  useLayoutEffect(() => {
+    if (visible) previous.current = children;
+  }, [children, visible]);
+
+  useAnimatedReaction(
+    () => height.get(),
+    (next, last) => {
+      if (!visible && next === 0 && last !== 0) scheduleOnRN(setPresent, false);
+    },
+  );
+
+  useAnimatedReaction(
+    () => extent.get(),
+    (next, last) => {
+      if (layoutMotion && next !== last) layoutMotion.set(layoutMotion.get() + 1);
+    },
+  );
+
+  const shape = useAnimatedStyle(() => {
+    const presence = panelPresence?.get() ?? 1;
+    const size = extent.get();
+
+    return {
+      height: size,
+      opacity: presence,
+      borderWidth: Math.min(presence, size / 2),
+      marginTop: accessoryHeight?.get() ? Math.min(8 * presence, size) : 0,
+    };
+  });
+
+  if (!present) return null;
 
   return (
     <Animated.View
-      entering={rise.entering}
-      exiting={rise.exiting}
-      style={{
-        flexShrink: 1,
-        minHeight: 0,
-        marginHorizontal: INSET,
-        marginBottom: -TRAY_OVERLAP,
-        backgroundColor: c.surface,
-        borderTopLeftRadius: 16,
-        borderTopRightRadius: 16,
-        borderWidth: 1,
-        borderBottomWidth: 0,
-        borderColor: c.line,
-        overflow: "hidden",
-      }}
+      pointerEvents={shown ? "auto" : "none"}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[
+        {
+          flexShrink: 1,
+          minHeight: 0,
+          backgroundColor: c.surface,
+          borderRadius: 16,
+          borderColor: c.rule,
+          overflow: "hidden",
+        },
+        shape,
+      ]}
     >
       <ScrollView
         bounces={false}
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
+        onContentSizeChange={
+          visible
+            ? (_width, next) => {
+                if (next > 0) setContentHeight(next);
+              }
+            : undefined
+        }
         style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ rowGap: 1, backgroundColor: c.line }}
       >
-        <View style={{ marginTop: -1 }}>{children}</View>
+        {visible ? children : previous.current}
       </ScrollView>
     </Animated.View>
   );
 }
 
-/** One panel of the tray: the hairline above it and its content. */
+/** Fill each panel so the tray draws dividers only between visible panels. */
 export function TrayPanel({ children }: { children: ReactNode }) {
   const c = useColors();
 
-  return <View style={{ borderTopWidth: 1, borderColor: c.line }}>{children}</View>;
+  const { layout, rise } = useMotion();
+
+  return (
+    <Animated.View
+      entering={rise.entering}
+      exiting={rise.exiting}
+      layout={layout}
+      style={{ backgroundColor: c.surface }}
+    >
+      {children}
+    </Animated.View>
+  );
 }

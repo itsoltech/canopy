@@ -10,7 +10,8 @@ import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { CodeBlock } from "../CodeBlock";
 import { ItemFrame } from "../ItemFrame";
-import { useTimelineDirectory } from "../directory";
+import { activityHeader } from "../activity-header";
+import { useTimelineThread } from "../directory";
 import { RawToggle } from "./parts";
 
 const SUBJECTS = new Map([
@@ -23,7 +24,7 @@ const SUBJECTS = new Map([
 export function InteractionPromptView({ prompt, status }: { prompt: InteractionPrompt; status: ItemStatus }) {
   const c = useColors();
   const violet = useTone("violet").text;
-  const directory = useTimelineDirectory();
+  const answeredBy = useTimelineThread(prompt.answeredByThreadId);
   const permission = prompt.kind === InteractionKind.PERMISSION;
   const kind = permission ? "Permission" : prompt.kind === InteractionKind.QUESTION ? "Question" : "Form";
   const subject = permission ? (SUBJECTS.get(prompt.toolName) ?? humanizeToolName(prompt.toolName)) : "";
@@ -41,13 +42,15 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
         .join(" ") + (questions.length > 1 ? ` · +${questions.length - 1}` : "")
     : "";
 
-  const by = prompt.answeredByThreadId
-    ? `answered by ${directory.thread(prompt.answeredByThreadId)?.title || "the parent agent"}`
-    : prompt.answeredByUserId
-      ? "answered by you"
-      : prompt.routedTo === "parent" && !prompt.outcome
-        ? "for the parent agent"
-        : "";
+  const by = prompt.answeredByBot
+    ? "answered by the bot"
+    : prompt.answeredByThreadId
+      ? `answered by ${answeredBy?.title || "the parent agent"}`
+      : prompt.answeredByUserId
+        ? "answered by you"
+        : prompt.routedTo === "parent" && !prompt.outcome
+          ? "for the parent agent"
+          : "";
 
   const look = statusLook(prompt.outcome || "pending");
 
@@ -58,7 +61,7 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
       label={[kind, subject || preview, by].filter(Boolean).join(" ")}
       title={
         <RequestHeader expiresAt={prompt.expiresAt} pending={!prompt.outcome}>
-          <Text numberOfLines={1} style={[styles.work, { color: c.soft }]}>
+          <Text numberOfLines={1} style={[activityHeader.title, { color: c.soft }]}>
             {kind}
             {preview ? <Text style={{ color: c.muted }}>{`  ${preview}`}</Text> : null}
             {subject ? <Text style={{ color: c.strong }}>{`  ${subject}`}</Text> : null}

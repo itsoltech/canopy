@@ -7,7 +7,7 @@
   import CopyJobDetails from "./CopyJobDetails.svelte";
   import { copyJobs } from "./copy-jobs.svelte.ts";
 
-  /** Background workspace copies above the sidebar footer: one compact row each, details in a popover. */
+  /** Background workspace copies at the bottom of the sidebar: one compact row each, details in a popover. */
   const overview = useOverview();
   let open = $state<string>();
 

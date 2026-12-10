@@ -1,9 +1,10 @@
+import { runDatabase } from "../database-runner.ts";
 import { createHmac } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { CoreRuntime } from "../core/core-context.ts";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import {
   completeEnrollmentBody,
   requestPushChallenge,
@@ -57,7 +58,7 @@ export async function beginManagedMobilePush(
   const { origin, secretsKey } = options;
   const tokenHash = expoTokenHash(token);
   const input = { origin, tokenHash, encryptedToken: encryptSecret(secretsKey, token) };
-  let state = await runtime.runPromise(reservePushEnrollment(owner, device, input), { signal });
+  let state = await runDatabase(runtime, reservePushEnrollment(owner, device, input), { signal });
 
   if (state?.kind === "grant") {
     const { grant, platform } = state;
@@ -67,10 +68,11 @@ export async function beginManagedMobilePush(
     if (!refreshGrantId && new Date(grant.expires_at).getTime() <= Date.now() + RENEW_WITHIN_MS) {
       const key = pushGrantKey(secretsKey, owner, device, { origin, platform, tokenHash });
       const bearer = decryptSecret(key, grant.encrypted_bearer);
+      // Keep the existing grant until renewal succeeds or the relay explicitly rejects it.
       const renewal = await requestPushRenewal(options, bearer, signal).catch(() => null);
 
       if (renewal) {
-        if (!(await runtime.runPromise(renewPushGrant(owner, device, grant.id, renewal), { signal })))
+        if (!(await runDatabase(runtime, renewPushGrant(owner, device, grant.id, renewal), { signal })))
           throw enrollmentRequired();
 
         if (renewal.reattest) refreshGrantId = grant.id;
@@ -78,7 +80,8 @@ export async function beginManagedMobilePush(
     }
 
     if (refreshGrantId || rejectedGrantId)
-      state = await runtime.runPromise(
+      state = await runDatabase(
+        runtime,
         reservePushEnrollment(owner, device, { ...input, refreshGrantId, rejectedGrantId }),
         { signal },
       );
@@ -97,13 +100,14 @@ export async function beginManagedMobilePush(
 
   const reply = await requestPushChallenge(options, platform, token, binding.toString("base64url"), signal).catch(
     (error) => {
+      // An existing grant remains usable while a replacement challenge is unavailable.
       if (!refreshExistingGrant) throw error;
     },
   );
 
   if (!reply) return create(ui.BeginManagedMobilePushResponseSchema);
   const claim = encryptSecret(secretsKey, reply.claim);
-  const saved = await runtime.runPromise(savePushChallenge(owner, device, requestId, reply.id, claim), { signal });
+  const saved = await runDatabase(runtime, savePushChallenge(owner, device, requestId, reply.id, claim), { signal });
 
   if (!saved) throw enrollmentRequired();
 
@@ -135,7 +139,7 @@ export async function completeManagedMobilePush(
   )
     throw new ConnectError("Invalid push attestation", Code.InvalidArgument);
   const { origin, secretsKey } = options;
-  const pending = await runtime.runPromise(claimPushChallenge(owner, device, origin, enrollmentId), { signal });
+  const pending = await runDatabase(runtime, claimPushChallenge(owner, device, origin, enrollmentId), { signal });
 
   if (!pending) throw enrollmentRequired();
 
@@ -151,7 +155,8 @@ export async function completeManagedMobilePush(
   const key = pushGrantKey(secretsKey, owner, device, scope);
   const bearer = encryptSecret(key, grant.bearer);
 
-  const stored = await runtime.runPromise(
+  const stored = await runDatabase(
+    runtime,
     registerManagedPush(
       owner,
       device,
@@ -166,7 +171,7 @@ export async function completeManagedMobilePush(
   );
 
   if (!stored) {
-    await runtime.runPromise(enqueuePushRevocation(owner, device, scope, bearer));
+    await runDatabase(runtime, enqueuePushRevocation(owner, device, scope, bearer));
     throw enrollmentRequired();
   }
 

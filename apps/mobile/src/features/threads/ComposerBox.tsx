@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { type ComponentRef, type ReactNode, type RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { Skeleton } from "../../ui/Skeleton";
@@ -8,18 +8,11 @@ import type { Mention, ui } from "@canopy/contracts";
 import type { BadgeTone } from "../composer/MessageText";
 import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { ComposerInput } from "../composer/ComposerInput";
-import type { ComposerPendingItem } from "@canopy/domain/composer-pending";
+import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
-import { SendButtons } from "./SendButtons";
+import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, SPLIT_SEND_WIDTH } from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";
 
-/** What each trigger character does, as on the web; no-break spaces keep each item on one line. */
-const triggerHint = (roles: boolean) =>
-  ["/ commands", "$ skills", roles ? "@ roles and files" : "@ files", "# references"]
-    .map((item) => item.replaceAll(" ", "\u00a0"))
-    .join(" · ");
-
-/** Badges in the text (the message draft's files); without it the field is plain text. */
 export interface ComposerBadges {
   onBlur?: () => void;
   mentions: readonly Mention[];
@@ -47,15 +40,21 @@ export interface ComposerBoxProps {
   /** Pinned before the field in inline mode, or to the toolbar's left edge. */
   attachment?: ReactNode;
   controls?: ReactNode;
+  /** Independent toolbar control, so it can wrap beside rather than with Attach. */
+  contextUsage?: ReactNode;
   /** Draft actions reserve their own height only while their tab is visible. */
   drafts?: ReactNode;
   compact?: boolean;
   pending?: readonly ComposerPendingItem[];
   /** Bot chats keep their one-row pill when expanded; long drafts still grow. */
   inline?: boolean;
-  /** An action slot before Send in an inline composer. Keeps the Send button visible. */
+  /** An action alongside Send while the bot is answering. */
   beforeSend?: ReactNode;
   onExpand?: () => void;
+  /** Keep the toolbar on one non-wrapping row when secondary options live in a sheet. */
+  singleLine?: boolean;
+  /** Keep a split-send slot across all delivery states. */
+  stableSend?: boolean;
   placeholder?: string;
   /** Above the text (attachment chips). */
   top?: ReactNode;
@@ -63,10 +62,6 @@ export interface ComposerBoxProps {
   files?: number;
   label?: string;
   badges?: ComposerBadges;
-  /** The composer takes mentions and shell commands: the empty field lists their trigger characters. */
-  triggers?: boolean;
-  /** "@" offers the project's agent roles too (a main thread's composer, New thread). */
-  roleHints?: boolean;
   /** Bot chats treat leading exclamation marks as ordinary text. */
   shellCommands?: boolean;
   shellUnavailable?: string;
@@ -87,31 +82,35 @@ export function ComposerBox({
   busy,
   attachment,
   controls,
+  contextUsage,
   drafts,
   compact = false,
   pending,
   inline = false,
   beforeSend,
   onExpand,
-  placeholder = "Ask anything…",
+  singleLine = false,
+  stableSend = false,
+  placeholder,
   top,
   files = 0,
   label = "Message to your agent",
   badges,
-  triggers = false,
-  roleHints = false,
   shellCommands = true,
   shellUnavailable,
   canSend = true,
 }: ComposerBoxProps) {
   const c = useColors();
-  const [sendWidth, setSendWidth] = useState(36);
-  const sendInset = Math.max(60, sendWidth + 14);
   const empty = !text.trim() && files === 0;
   // A leading "!" runs the text as a shell command on the worker when it is delivered (docs/ui-api.md).
-  const shell = shellCommands && (shellUnavailable ? startsWithShellCommand(text) : text.startsWith("!"));
+  const shell = shellCommands && startsWithShellCommand(text);
   const shellIssue = shell && (shellUnavailable || text.trim() === "!" || files > 0);
   const stop = running && empty && Boolean(onStop);
+
+  const alternate = running && !empty ? onAlternate : undefined;
+
+  const queue = running && !stop && primary === "queue";
+  const sendWidth = stableSend || alternate ? SPLIT_SEND_WIDTH : queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH;
 
   const unavailable = stop
     ? (stopDisabled ?? (disabled || busy || false))
@@ -134,7 +133,7 @@ export function ComposerBox({
           backgroundColor: c.surface,
           borderRadius: inline ? 24 : 16,
           flexDirection: inline ? "row" : "column",
-          alignItems: inline ? "center" : undefined,
+          alignItems: inline ? "flex-end" : undefined,
           borderWidth: 1,
           borderColor: shell ? c.danger : c.line,
           boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
@@ -145,7 +144,7 @@ export function ComposerBox({
             {top}
           </ComposerFold>
         ) : null}
-        {inline && attachment ? <View style={{ paddingLeft: 4, flexShrink: 0 }}>{attachment}</View> : null}
+        {inline && attachment ? <View style={{ padding: 6, flexShrink: 0 }}>{attachment}</View> : null}
 
         <ComposerInput
           text={text}
@@ -155,58 +154,55 @@ export function ComposerBox({
           compact={compact}
           pending={pending}
           onExpand={onExpand}
-          placeholder={
-            triggers
-              ? triggerHint(roleHints) + (shellCommands && !shellUnavailable ? " · !\u00a0shell" : "")
-              : placeholder
-          }
-          triggers={triggers}
+          placeholder={placeholder ?? "Ask anything…"}
           label={label}
           badges={badges}
-          sendInset={sendInset}
+          sendInset={Math.max(60, sendWidth + 14)}
         />
         {!inline && (
           <ComposerFold open={!compact} expandedHeight={composerGeometry.toolbar} hideWhileWriting={false}>
-            <ComposerControls {...{ shell, shellUnavailable, files, attachment }} sendWidth={sendWidth}>
+            <ComposerControls
+              {...{ shell, shellUnavailable, files, attachment, contextUsage, singleLine, stableSend }}
+              sendWidth={sendWidth}
+            >
               {controls}
             </ComposerControls>
           </ComposerFold>
         )}
-        {!inline || beforeSend || !empty || running ? (
-          <Animated.View
-            onLayout={(event) => setSendWidth(event.nativeEvent.layout.width)}
-            style={[
-              styles.row,
-              inline
-                ? { padding: 4, paddingLeft: 0, flexShrink: 0 }
-                : [{ position: "absolute", right: 10 }, sendPosition],
-              { gap: 4 },
-            ]}
-          >
-            {beforeSend}
-            <SendButtons
-              alternate={running && !empty ? onAlternate : undefined}
-              primary={primary}
-              onSend={stop ? onStop : onSend}
-              stop={stop}
-              running={running}
-              disabled={stop ? unavailable : disabled}
-              busy={busy}
-              unavailable={unavailable}
-            />
-          </Animated.View>
-        ) : null}
+        <Animated.View
+          style={[
+            styles.row,
+            inline
+              ? { padding: 6, gap: 12, flexShrink: 0 }
+              : [{ position: "absolute", right: 10, gap: 4 }, sendPosition],
+          ]}
+        >
+          {beforeSend}
+          <SendButtons
+            hitSlop={inline ? 6 : undefined}
+            alternate={alternate}
+            primary={primary}
+            onSend={stop ? onStop : onSend}
+            stop={stop}
+            running={running}
+            disabled={stop ? unavailable : disabled}
+            busy={busy}
+            unavailable={unavailable}
+          />
+        </Animated.View>
       </View>
     </View>
   );
 }
 
-/** The last slot keeps the floating send action on the last line when the toolbar wraps. */
 function ComposerControls({
   shell,
   shellUnavailable,
   files,
   attachment,
+  contextUsage,
+  singleLine,
+  stableSend,
   sendWidth,
   children,
 }: {
@@ -214,25 +210,62 @@ function ComposerControls({
   shellUnavailable?: string;
   files: number;
   attachment: ReactNode;
+  contextUsage: ReactNode;
+  singleLine: boolean;
+  stableSend: boolean;
   sendWidth: number;
   children: ReactNode;
 }) {
   const c = useColors();
 
+  const controls = shell ? (
+    <Text accessibilityLiveRegion="polite" style={[styles.caption, { color: c.danger, flex: 1 }]}>
+      {shellUnavailable ||
+        (files > 0 ? "Remove the files to run a shell command." : "Runs as a shell command when delivered.")}
+    </Text>
+  ) : (
+    <>
+      {attachment}
+      {contextUsage}
+      {children}
+    </>
+  );
+
+  const slot = <View style={{ width: sendWidth, height: SEND_BUTTON_WIDTH, marginLeft: "auto", flexShrink: 0 }} />;
+
   return (
     <View
-      style={[styles.row, { minHeight: composerGeometry.toolbar, padding: 10, gap: 4, rowGap: 0, flexWrap: "wrap" }]}
+      style={[
+        styles.row,
+        {
+          minHeight: composerGeometry.toolbar,
+          padding: 10,
+          gap: 4,
+          rowGap: 0,
+          flexWrap: singleLine || stableSend ? "nowrap" : "wrap",
+        },
+      ]}
     >
-      {!shell && attachment}
-      {shell ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.caption, { color: c.danger, flex: 1 }]}>
-          {shellUnavailable ||
-            (files > 0 ? "Remove the files to run a shell command." : "Runs as a shell command when delivered.")}
-        </Text>
+      {stableSend ? (
+        <View
+          style={[
+            styles.row,
+            {
+              flex: 1,
+              minWidth: 0,
+              minHeight: SEND_BUTTON_WIDTH,
+              flexWrap: singleLine ? "nowrap" : "wrap",
+              gap: 4,
+              rowGap: 0,
+            },
+          ]}
+        >
+          {controls}
+        </View>
       ) : (
-        children
+        controls
       )}
-      <View style={{ width: sendWidth, height: 36, marginLeft: "auto" }} />
+      {slot}
     </View>
   );
 }
@@ -248,8 +281,10 @@ export function ComposerPill({
   loadingWidth,
   loading,
   toolbar,
+  iconOnly = false,
   triggerRef,
   expanded,
+  disabled = false,
 }: {
   icon: Parameters<typeof Icon>[0]["name"];
   title: string;
@@ -261,8 +296,10 @@ export function ComposerPill({
   loadingWidth?: number;
   loading?: boolean;
   toolbar?: boolean;
+  iconOnly?: boolean;
   triggerRef?: RefObject<ComponentRef<typeof View> | null>;
   expanded?: boolean;
+  disabled?: boolean;
 }) {
   const c = useColors();
   const tone = danger ? c.danger : warning ? c.warning : c.muted;
@@ -272,12 +309,14 @@ export function ComposerPill({
       <Pressable
         ref={triggerRef}
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded, disabled }}
         accessibilityLabel={accessibilityLabel}
+        disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => ({
           minHeight: composerGeometry.secondary,
-          width: loading ? loadingWidth : undefined,
+          width: iconOnly ? 36 : loading ? loadingWidth : undefined,
+          justifyContent: iconOnly ? "center" : undefined,
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
@@ -287,13 +326,17 @@ export function ComposerPill({
         })}
       >
         {leading ?? <Icon name={icon} size={14} color={tone} />}
-        <Text
-          numberOfLines={toolbar ? 2 : 1}
-          style={[styles.meta, { color: tone, maxWidth: toolbar ? undefined : 140, flexShrink: 1 }]}
-        >
-          {title}
-        </Text>
-        <Icon name="chevron-down" size={12} />
+        {!iconOnly && (
+          <>
+            <Text
+              numberOfLines={toolbar ? 2 : 1}
+              style={[styles.meta, { color: tone, maxWidth: toolbar ? undefined : 140, flexShrink: 1 }]}
+            >
+              {title}
+            </Text>
+            <Icon name="chevron-down" size={12} color={disabled ? "transparent" : undefined} />
+          </>
+        )}
       </Pressable>
     </Skeleton>
   );

@@ -1,6 +1,13 @@
+import { bindClaudeSessionHome } from "../providers/claude/session-state.ts";
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { Provider, ProviderConfigurationMode, ProviderProfileKind, WorkerConfigSchema } from "@canopy/contracts";
+import {
+  CommandSchema,
+  Provider,
+  ProviderConfigurationMode,
+  ProviderProfileKind,
+  WorkerConfigSchema,
+} from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
 import {
   chmodSync,
@@ -12,13 +19,15 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { Effect, Exit, ManagedRuntime, Scope } from "effect";
-import { applyWorkerConfig } from "../config/remote.ts";
+import { applyWorkerConfig, systemProbe } from "../config/remote.ts";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { HostContext } from "./host-context.ts";
 import { HostState } from "./host-state.ts";
+import { WorkerHost } from "./host.ts";
 import { probeRecords } from "../../../../tests/integration/fixtures/instance-probe.ts";
 
 async function fixture() {
@@ -102,13 +111,121 @@ test("shared runtime uses the selected source in the real SDK and prepares only 
   }
 }, 20_000);
 
+test("Claude probes, runs and signs out against the effective login source", async () => {
+  const root = realpathSync(tempDir("canopy-claude-login-sources-"));
+  const deviceConfig = join(root, "default-config");
+  const deviceLogin = join(root, "default-login");
+  const selected = join(root, ".claude_2");
+  const inputPath = `~/${relative(homedir(), selected)}`;
+  const dataDir = join(root, "data");
+  const trace = join(root, "trace.jsonl");
+
+  for (const dir of [deviceConfig, deviceLogin, selected]) mkdirSync(dir);
+
+  writeFileSync(join(deviceLogin, ".credentials.json"), "fixture-default-login");
+  writeFileSync(join(selected, ".credentials.json"), "fixture-refreshed");
+  const executable = resolve(import.meta.dir, "../../../../tests/integration/fixtures/auth-claude.ts");
+  const runtime = ManagedRuntime.make(Journal.layer(join(root, "journal.db")));
+
+  const host = new WorkerHost({
+    runtime,
+    dataDir,
+    clientVersion: "test",
+    deviceHomes: { claude: deviceConfig, claudeSecureStorage: deviceLogin, codex: join(root, "codex") },
+    probe: { ...systemProbe, which: () => executable, version: () => "2.1.308" },
+  });
+
+  try {
+    const config = create(WorkerConfigSchema, {
+      version: 1n,
+      claude: { enabled: true },
+      profiles: [
+        { id: "native", kind: ProviderProfileKind.NATIVE, providers: [Provider.CLAUDE] },
+        {
+          id: "alternate",
+          kind: ProviderProfileKind.NATIVE,
+          providers: [Provider.CLAUDE],
+          homePath: inputPath,
+          userConfiguration: { mode: ProviderConfigurationMode.LOCAL, sourcePath: inputPath },
+          env: [
+            { name: "INSTANCE_TRACE", value: trace },
+            { name: "FIXTURE_EXPECT_CLAUDE_LOGIN", value: "fixture-refreshed" },
+          ],
+        },
+      ],
+    });
+
+    const report = await host.applyConfig(config);
+    const alternateHome = join(dataDir, "homes", "claude-alternate");
+    const alternate = report.profiles?.find((profile) => profile.id === "alternate");
+
+    expect(alternate).toMatchObject({
+      available: true,
+      authenticated: true,
+      loginHomePath: selected,
+      configurationHomePath: selected,
+      sessionHomePath: alternateHome,
+    });
+    expect(
+      report.profiles?.find((profile) => profile.id === "native" && profile.providers?.includes(Provider.CLAUDE)),
+    ).toMatchObject({
+      available: true,
+      authenticated: true,
+      loginHomePath: deviceLogin,
+    });
+
+    const accounts = await host.handleCommand(
+      create(CommandSchema, {
+        commandId: "accounts",
+        kind: { case: "getProviderAccounts", value: { configVersion: 1n, provider: Provider.CLAUDE } },
+      }),
+    );
+
+    expect(accounts?.ok).toBe(true);
+    expect(accounts?.providerAccounts?.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          profileId: "alternate",
+          account: expect.objectContaining({ state: "signed_in", plan: "refreshed", loginDir: selected }),
+        }),
+        expect.objectContaining({
+          profileId: "native",
+          account: expect.objectContaining({ state: "signed_in", plan: "max", loginDir: deviceLogin }),
+        }),
+      ]),
+    );
+
+    await host.handleCommand(
+      create(CommandSchema, {
+        commandId: "models",
+        kind: { case: "listModels", value: { provider: Provider.CLAUDE, profileId: "alternate" } },
+      }),
+    );
+    expect(probeRecords(trace).some((record) => record.event === "spawn" && record.home === alternateHome)).toBe(true);
+
+    const logout = await host.handleCommand(
+      create(CommandSchema, {
+        commandId: "logout",
+        kind: { case: "logoutProvider", value: { provider: Provider.CLAUDE, profileId: "alternate" } },
+      }),
+    );
+
+    expect(logout?.ok).toBe(true);
+    expect(existsSync(join(selected, ".credentials.json"))).toBe(false);
+    expect(readFileSync(join(deviceLogin, ".credentials.json"), "utf8")).toBe("fixture-default-login");
+  } finally {
+    await host.close();
+    await runtime.dispose();
+  }
+}, 20_000);
+
 test("runtime restart does not recreate a deleted private home bound to older sessions", async () => {
   const f = await fixture();
 
   try {
     mkdirSync(f.privateHome);
     await f.runtime.runPromise(
-      Journal.use((journal) => journal.bindClaudeSessionHome("retained-thread", f.privateHome)),
+      Journal.use((journal) => bindClaudeSessionHome(journal, "retained-thread", f.privateHome)),
     );
     rmSync(f.privateHome, { recursive: true });
     await expect(f.ctx.ops.startClaude(f.profile, "fixture")).rejects.toThrow("session home is unavailable");

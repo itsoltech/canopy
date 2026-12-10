@@ -55,17 +55,19 @@ export async function mutationScope(prs: GitHubPullRequests, r: github.PullReque
   const pr = await accounts.run((s) => s.prOwned(accounts.owner, r.pullRequestId));
   const selected = await repositories.selected(pr.repository_name);
 
-  if (selected.row.id !== r.accountId || BigInt(selected.row.revision) !== r.accessRevision)
+  if (selected.row.id !== r.accountId.toLowerCase() || BigInt(selected.row.revision) !== r.accessRevision)
     throw new ConnectError("Repository account changed. Refresh before sending.", Code.FailedPrecondition);
   // Writes always revalidate the installation; its fifteen-minute read cache is insufficient here.
-  await accounts.catalogue.refresh(r.accountId, true);
-  const access = await accounts.access.token(r.accountId);
+  await accounts.catalogue.refresh(selected.row.id, true);
+  const access = await accounts.access.token(selected.row.id);
 
   if (access.row.revision !== selected.row.revision)
     throw new ConnectError("Account changed. Refresh before sending.", Code.FailedPrecondition);
 
   if (access.row.auth_kind === "device") {
-    const installed = await accounts.run((s) => s.mutationPermission(accounts.owner, r.accountId, pr.repository_id));
+    const installed = await accounts.run((s) =>
+      s.mutationPermission(accounts.owner, selected.row.id, pr.repository_id),
+    );
 
     const permitted = installed.some(
       (i) =>

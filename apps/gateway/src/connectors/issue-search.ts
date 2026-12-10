@@ -2,21 +2,18 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { exactTrackerMatch, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { CompatibilityCallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Effect } from "effect";
-import { listMcpTools, withMcp } from "../bots/mcp.ts";
-import type { McpConnection } from "../bots/types.ts";
 import { githubName } from "../github/discovery.ts";
 import { searchGitHubMentions } from "../github/issue-mentions.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid } from "../store/errors.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { searchProviderIssues } from "./issue-providers.ts";
-import { redactConnector } from "./oauth.ts";
-import type { AccountRow, Credentials } from "./records.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";
 
-type ConnectAccount = (accountId: string) => Promise<{ row: AccountRow; server: McpConnection; value: Credentials }>;
+import { withIssueReader, type IssueConnection } from "./issue-read-transport.ts";
+
+type ConnectAccount = (accountId: string) => Promise<IssueConnection>;
 
 const githubUrlKey = (url: string) => url.toLowerCase().replace(/\/$/, "");
 
@@ -39,56 +36,40 @@ async function searchAccount(context: SearchContext, account: IssueAccount) {
   if (String(connection.row.revision) !== account.revision || !(await context.granted(account)))
     throw new Error("Issue account changed");
 
-  return withMcp(connection.server, signal, async (client) => {
-    const tools = await listMcpTools(client, connection.server, signal);
-    const allowed = new Set(tools.filter((tool) => tool.readOnly).map((tool) => tool.remoteName));
+  const check = async () => {
+    if (!(await context.granted(account))) throw new Error("Issue account changed");
+  };
 
-    let warning = "";
+  return withIssueReader(
+    connection,
+    signal,
+    check,
+    (name, outcome) => context.audit(account, name, outcome),
+    async ({ call }) => {
+      let warning = "";
 
-    const hits = await searchProviderIssues(
-      account.provider,
-      query,
-      async (name, args) => {
-        if (!allowed.has(name)) throw new Error("Issue search tool is unavailable");
-
-        if (!(await context.granted(account))) throw new Error("Issue account changed");
-        signal.throwIfAborted();
-
-        const result = await client.callTool({ name, arguments: args }, undefined, { signal }).catch(async (error) => {
-          await context.audit(account, name, "error");
-          throw error;
-        });
-
-        await context.audit(account, name, result.isError ? "error" : "completed");
-        const json = JSON.stringify(result);
-
-        if (json.length > 1_000_000) throw new Error("Issue search response is too large");
-
-        const safe = redactConnector(json, connection.value);
-
-        return safe === json ? result : CompatibilityCallToolResultSchema.parse(JSON.parse(safe));
-      },
-      {
+      const hits = await searchProviderIssues(account.provider, query, call, {
         repository,
         limit,
         includePullRequests: context.includePullRequests,
         onPartialFailure: (kind) => {
           warning = `Could not search GitHub ${kind} with ${account.name}. Check the connection or try again.`;
         },
-      },
-    );
+      });
 
-    const issues = hits.map((issue) =>
-      create(ui.IssueSearchMatchSchema, {
-        ...issue,
-        accountId: account.id,
-        accountLabel: account.name,
-        provider: account.provider,
-      }),
-    );
+      const issues = hits.map((issue) =>
+        create(ui.IssueSearchMatchSchema, {
+          ...issue,
+          accountId: account.id,
+          accountLabel: account.name,
+          provider: account.provider,
+        }),
+      );
 
-    return { issues, warning };
-  });
+      return { issues, warning };
+    },
+    false,
+  );
 }
 
 function searchConnectors(accounts: readonly IssueAccount[], context: SearchContext) {

@@ -152,9 +152,10 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
     expect(await failure(a.core.getThread(thread))).toBeTruthy();
   }, 30_000);
 
-  test("remote completion uses an isolated harness session, stores a readable event and commits one answer", async () => {
-    const latestTurn = () => fixture.records().findLast((r) => r.harness === "claude" && r.event === "turn");
-    const ownerTurn = latestTurn();
+  test("remote completion resumes the delegating owner session, stores a readable event and commits one answer", async () => {
+    const harnessTurns = () => fixture.records().filter((r) => r.harness === "claude" && r.event === "turn");
+    const before = harnessTurns();
+    const ownerTurn = before.at(-1);
     expect(ownerTurn).toBeDefined();
     const held = [...b.worker.started.keys()].at(-1)!;
     b.worker.holdTurns = false;
@@ -181,18 +182,16 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
     expect(turns[0]?.input).toContain("Remote reply");
     const history = await a.core.bots.run((s) => s.history(turns[0]!));
     expect(history.some((m) => m.role === "user" && m.text === turns[0]!.input)).toBe(true);
-    const callback = latestTurn();
-    expect(callback).toBeDefined();
-    expect(callback!.session).not.toBe(ownerTurn!.session);
-    expect(callback!.home).not.toBe(ownerTurn!.home);
+    expect(harnessTurns().slice(before.length)).toMatchObject([{ session: ownerTurn!.session, home: ownerTurn!.home }]);
 
-    const projected = await fixture.query<{ text: string; items: Record<string, string> }>(
-      "SELECT h.text,h.items FROM bot_harness_turns h JOIN bot_turns t ON t.id=h.turn_id WHERE t.bot_id=$1::uuid ORDER BY t.created_at DESC LIMIT 1",
-      [bot],
+    const answers = await fixture.query<{ projected: string; delivered: string }>(
+      `SELECT h.text AS projected, m.text AS delivered FROM bot_harness_turns h
+       JOIN bot_messages m ON m.turn_id=h.turn_id AND m.sender_id=$2
+       WHERE h.turn_id=$1 AND m.recipient_id='user'`,
+      [turns[0]!.id, bot],
     );
 
-    expect(projected[0]?.text).toBe("FIXTURE_OK");
-    expect(Object.values(projected[0]!.items)).toEqual(["FIXTURE_OK"]);
+    expect(answers).toEqual([{ projected: "FIXTURE_OK", delivered: "FIXTURE_OK" }]);
   }, 30_000);
 
   test("a bot continues a page from a linked thread on its home computer", async () => {

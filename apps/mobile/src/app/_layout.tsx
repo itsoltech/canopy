@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Platform, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
+import { CurrentRouteTracker } from "../state/current-route";
 import { SessionProvider, useSession } from "../state/session";
 import { UsagePingProvider } from "../state/usage-ping";
 import { ListSkeleton } from "../ui/Skeleton";
@@ -16,6 +18,7 @@ import { useColors } from "../ui/theme";
 import { useReducedMotion } from "../ui/motion";
 import { DevicePreferencesProvider } from "../features/settings/device-preferences";
 import { HabitReviewNotice } from "../features/settings/HabitReviewNotice";
+import { ServerMigrationGate } from "../features/navigation/ServerMigrationGate";
 import { InAppAlerts } from "../features/navigation/InAppAlerts";
 import { PushProvider } from "../features/notifications/PushProvider";
 import { PushTaps } from "../features/notifications/PushTaps";
@@ -42,29 +45,43 @@ import {
 
 export const unstable_settings = { anchor: "(main)" };
 
-/** Settings and Usage cover the workspace without resizing the thread underneath. */
+function ScreenLayout({ children }: { children: ReactNode }) {
+  return (
+    <LayoutAnimationConfig skipEntering skipExiting>
+      <ScreenActivity>{children}</ScreenActivity>
+    </LayoutAnimationConfig>
+  );
+}
+
+/** Settings and reports cover the workspace without resizing the thread underneath. */
 function Navigation() {
   const c = useColors();
   const reduced = useReducedMotion();
   const { session, ready } = useSession();
   const { modulesReady } = useAppearance();
+  const statusBarStyle = c.dark ? "light" : "dark";
 
-  if (!ready || (session && !modulesReady)) return <ListSkeleton />;
+  if (!ready || (session && !modulesReady)) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.background }}>
+        <StatusBar style={statusBarStyle} />
+        <ListSkeleton />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
-      <StatusBar style={c.dark ? "light" : "dark"} />
+      <StatusBar style={statusBarStyle} />
+      <CurrentRouteTracker />
       <Stack
-        screenLayout={({ children }) => (
-          <LayoutAnimationConfig skipEntering skipExiting>
-            <ScreenActivity>{children}</ScreenActivity>
-          </LayoutAnimationConfig>
-        )}
-        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}
+        screenLayout={ScreenLayout}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background }, statusBarStyle }}
       >
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(main)" options={{ animation: "none" }} />
           <Stack.Screen name="usage" options={{ animation: reduced ? "none" : "default" }} />
+          <Stack.Screen name="activity" options={{ animation: reduced ? "none" : "default" }} />
           <Stack.Screen
             name="settings"
             options={{
@@ -103,15 +120,17 @@ function SessionUI() {
   return (
     <OverviewBusProvider>
       <AppearanceProvider key={session?.deviceId ?? "unpaired"}>
-        <OverviewProvider>
-          <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
-            <LayoutProvider>
-              <BotListSync />
-              {Platform.OS === "ios" && <AppIconBadge />}
-              <Navigation />
-            </LayoutProvider>
-          </UpdatesProvider>
-        </OverviewProvider>
+        <ServerMigrationGate>
+          <OverviewProvider>
+            <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
+              <LayoutProvider>
+                <BotListSync />
+                {Platform.OS === "ios" && <AppIconBadge />}
+                <Navigation />
+              </LayoutProvider>
+            </UpdatesProvider>
+          </OverviewProvider>
+        </ServerMigrationGate>
       </AppearanceProvider>
     </OverviewBusProvider>
   );

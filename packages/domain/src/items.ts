@@ -80,33 +80,67 @@ export function itemStatus(item: Item): string {
   return (ItemStatus[item.status] ?? "UNSPECIFIED").toLowerCase();
 }
 
+/** A reported process exit is an outcome of running the command. Runners can also report negative error sentinels. */
+export function commandStatus(status: ItemStatus, exitCode: number | null | undefined): ItemStatus {
+  return status === ItemStatus.FAILED && exitCode != null && exitCode > 0 ? ItemStatus.COMPLETED : status;
+}
+
 /** Placeholder for a delta whose started event never arrived. Callers may choose to create it. */
 export function emptyItem(itemId: string): Item {
   return create(ItemSchema, { itemId, status: ItemStatus.IN_PROGRESS });
 }
 
 function applyDelta(current: Item, delta: ItemDelta): Item {
-  const next = clone(ItemSchema, current);
-  const { content } = next;
+  const { content } = current;
 
   switch (delta.field) {
     case ItemDeltaField.TEXT:
-      if (content.case === "agentMessage" || content.case === "reasoning") content.value.text += delta.chunk;
+      if (content.case === "agentMessage")
+        return {
+          ...current,
+          content: { case: "agentMessage", value: { ...content.value, text: content.value.text + delta.chunk } },
+        };
+
+      if (content.case === "reasoning")
+        return {
+          ...current,
+          content: { case: "reasoning", value: { ...content.value, text: content.value.text + delta.chunk } },
+        };
       break;
     case ItemDeltaField.SUMMARY:
-      if (content.case === "reasoning") content.value.summary += delta.chunk;
+      if (content.case === "reasoning")
+        return {
+          ...current,
+          content: { case: "reasoning", value: { ...content.value, summary: content.value.summary + delta.chunk } },
+        };
       break;
     case ItemDeltaField.OUTPUT:
-      if (content.case === "commandExecution" || content.case === "toolCall" || content.case === "backgroundTask") {
-        content.value.output += delta.chunk;
-      }
+      if (content.case === "commandExecution")
+        return {
+          ...current,
+          content: {
+            case: "commandExecution",
+            value: { ...content.value, output: content.value.output + delta.chunk },
+          },
+        };
 
+      if (content.case === "toolCall")
+        return {
+          ...current,
+          content: { case: "toolCall", value: { ...content.value, output: content.value.output + delta.chunk } },
+        };
+
+      if (content.case === "backgroundTask")
+        return {
+          ...current,
+          content: { case: "backgroundTask", value: { ...content.value, output: content.value.output + delta.chunk } },
+        };
       break;
     default:
       break;
   }
 
-  return next;
+  return clone(ItemSchema, current);
 }
 
 function keepAccumulated(previous: Item, next: Item): void {

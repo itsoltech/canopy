@@ -113,6 +113,7 @@
   });
 
   let dialog = $state<HTMLDialogElement>();
+  let toastLayer = $state<HTMLDivElement>();
   let exited: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => () => clearTimeout(exited));
@@ -122,7 +123,7 @@
   });
 
   $effect(() => {
-    if (!dialog) return;
+    if (!dialog || !toastLayer) return;
 
     if (open && !dialog.matches(":modal")) {
       clearTimeout(exited);
@@ -130,6 +131,8 @@
       // Rendered open (on the server too, non-modal); reopen as modal for focus trapping and an inert page.
       if (dialog.open) dialog.close();
       dialog.showModal();
+      // Share the window anchors while keeping the toast actions inside the native modal.
+      toastLayer.showPopover();
       // Start in the settings search (on narrow screens it is hidden: the close button gets focus).
       const search = dialog.querySelector<HTMLElement>("[data-autofocus]");
 
@@ -138,6 +141,7 @@
     }
 
     if (!open && dialog.open) {
+      toastLayer.hidePopover();
       dialog.close();
       exited = setTimeout(onexited, exitDuration(dialog));
     }
@@ -171,7 +175,7 @@
       ]}
 >
   {#if activePreview}
-    <div class="[anchor-name:--settings-toast-header]">{@render activePreview.controls(exitPreview)}</div>
+    {@render activePreview.controls(exitPreview)}
   {/if}
   <div class="flex h-full" hidden={!!activePreview}>
     {#if !focused}
@@ -183,18 +187,18 @@
     {/if}
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       {#if focused}
-        <div class="border-b border-divider [anchor-name:--settings-toast-header]" data-window-drag>
+        <div class="border-b border-divider" data-window-drag>
           <div class="mx-auto flex min-h-12 max-w-(--settings-content-width) items-center px-4 sm:px-6">
             <Button variant="ghost" icon="arrow-left" data-autofocus onclick={onclose}>Back</Button>
-            <SettingsBreadcrumb focused bind:query />
+            <SettingsBreadcrumb {open} focused bind:query />
           </div>
         </div>
       {:else}
         <div
-          class="flex min-h-11 shrink-0 items-center gap-2 border-b border-zinc-950/5 pr-2 pl-4 [anchor-name:--settings-toast-header] dark:border-white/8"
+          class="flex min-h-11 shrink-0 items-center gap-2 border-b border-zinc-950/5 pr-2 pl-4 dark:border-white/8"
           data-window-drag
         >
-          <SettingsBreadcrumb class="flex-1" bind:query />
+          <SettingsBreadcrumb {open} class="flex-1" bind:query />
           <IconButton icon="x-mark" label="Close settings" onclick={onclose} />
         </div>
       {/if}
@@ -222,5 +226,5 @@
       </div>
     </div>
   </div>
-  {#if open}<Toaster inDialog />{/if}
+  <Toaster inDialog bind:layer={toastLayer} />
 </dialog>

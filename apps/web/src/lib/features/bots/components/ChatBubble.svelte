@@ -11,26 +11,29 @@
   import { formatLocalDateTime } from "#lib/shared/format.ts";
   import { fullDateLabel } from "../chat-timeline.ts";
   import { contextMenu } from "../context-menu.ts";
-  import { mentionRanges, structuredMentionRanges } from "../mentions.ts";
+  import { structuredMentionRanges } from "../mentions.ts";
   import { retainStreamWidth } from "../stream-width.ts";
-  import type { ChatMessageView, ParticipantView } from "@canopy/domain/bot-chat";
+  import { messengerPreview, type ChatMessageView, type ParticipantView } from "@canopy/domain/bot-chat";
   import ActionItems from "./ActionItems.svelte";
   import BotChip from "./BotChip.svelte";
   import LinkChip from "./LinkChip.svelte";
   import MessageActions from "./MessageActions.svelte";
+  import MessengerMessageHeader from "./MessengerMessageHeader.svelte";
   import { botReactionOptions } from "@canopy/domain/bot-reactions";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import MessageRow from "./MessageRow.svelte";
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import WideMessagePreview from "#lib/features/messages/WideMessagePreview.svelte";
+  import FindableMessagePanel from "#lib/features/threads/components/items/FindableMessagePanel.svelte";
+  import { useRemembered } from "#lib/shared/ui/memory.ts";
 
   /**
-   * One message in a run. Bots write markdown (safe renderer) on soft grey, other bots named in it become
-   * chips in their colour; your messages are plain text on the dark neutral (light in dark mode), on the
-   * right. The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
+   * One message in a run. Bots write markdown on soft grey. Your messages are plain text on the right,
+   * on a dark background (light in dark mode). The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
    * the sender's name above the first (groups and watched chats). Actions (reply, copy, …) appear beside
-   * the bubble on hover or focus; on touch screens a long press opens them as a menu.
+   * the bubble on hover or focus; on touch screens a long press opens them as a menu. Slack, Telegram and
+   * Discord messages are folded to one line until opened, so they don't crowd the conversation.
    */
   let {
     message,
@@ -61,7 +64,7 @@
     showName?: boolean;
     /** Name of the author of the quoted message. */
     replyToName?: string | undefined;
-    /** Bots whose names become chips in the text. */
+    /** Directory for resolving stored bot mention ids. */
     bots?: readonly ParticipantView[];
     conversationId?: string;
     /** Selected reactions when this message supports the owner's reaction action. */
@@ -98,35 +101,28 @@
   ]);
 
   const end = $derived(side === "end");
+  const messenger = $derived(message.messengerDirection);
+  const messengerMemory = useRemembered<boolean>("messenger-message");
+  let messengerOpen = $state(messengerMemory?.get() ?? false);
+  const messengerBodyId = `${reactionTriggerId}-body`;
+
+  $effect(() => messengerMemory?.set(messengerOpen));
 
   // botEntries gives the transient reply a separate id; settlement mounts a fresh, content-sized bubble.
   const streaming = $derived(message.id.startsWith("stream:"));
 
   const sentAt = $derived(message.delivery ? undefined : message.at);
 
-  const mentions = $derived(
-    (mine
-      ? [
-          ...structuredMentionRanges(message.text, message.mentions ?? [], bots).map((r) => ({
-            ...r,
-            connector: undefined,
-          })),
-          ...(message.mentions ?? [])
-            .filter((m) => m.kind === MentionKind.CONNECTOR && m.start < m.end && m.end <= message.text.length)
-            .map((m) => ({ start: m.start, end: m.end, connector: m, bot: undefined })),
-        ]
-      : mentionRanges(
-          message.text,
-          bots.filter((b) => b.id !== message.senderId),
-        ).map((r) => ({ ...r, connector: undefined }))
-    )
-      .map((m) => ({ ...m, quote: undefined }))
-      .sort((a, b) => a.start - b.start),
-  );
-
   const inline = $derived(
     [
-      ...mentions,
+      ...structuredMentionRanges(message.text, message.mentions ?? [], bots).map((range) => ({
+        ...range,
+        connector: undefined,
+        quote: undefined,
+      })),
+      ...(message.mentions ?? [])
+        .filter((m) => m.kind === MentionKind.CONNECTOR && m.start < m.end && m.end <= message.text.length)
+        .map((m) => ({ start: m.start, end: m.end, connector: m, bot: undefined, quote: undefined })),
       ...(message.quotes ?? []).flatMap((quote) =>
         quote.start !== undefined && quote.end !== undefined
           ? [{ start: quote.start, end: quote.end, quote, connector: undefined, bot: undefined }]
@@ -155,6 +151,8 @@
 {#snippet agentText()}
   <Markdown
     text={message.text}
+    {streaming}
+    animateProse={streaming}
     class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
     elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
   />
@@ -175,33 +173,67 @@
     />{/if}
 {/snippet}
 
-<MessageRow {sender} {side} {mine} showAvatar={last} {showName} {gutter} class={["group/message", className]}>
-  {#if message.replyTo}
-    <p
-      class={[
-        "flex items-center gap-1.5 px-3 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
-        mine ? "max-w-[min(85%,var(--chat-user-bubble-width))]" : "max-w-(--chat-bubble-width)",
-        end && "flex-row-reverse",
-      ]}
+{#snippet messageContent()}
+  {#if looseQuotes.length}<MessageQuotes
+      quotes={looseQuotes}
+      inverted={mine}
+      class="pb-2"
+    />{/if}{#if mine}{#each inline as found, index (found.start)}{message.text.slice(
+        index === 0 ? 0 : inline[index - 1]!.end,
+        found.start,
+      )}{@render mention(index)}{/each}{message.text.slice(
+      inline.at(-1)?.end ?? 0,
+    )}{:else if message.senderId === "channel"}<p
+      class="text-base/7 text-pretty whitespace-pre-wrap text-zinc-800 sm:text-sm/6 dark:text-zinc-200"
     >
-      <Icon name="arrow-uturn-left" class="size-3.5 shrink-0 fill-zinc-400 dark:fill-zinc-500" />
-      <span class="min-w-0 truncate select-text"
-        ><span class="font-medium">{replyToName ?? "Reply"}</span>: {message.replyTo.excerpt}</span
+      {message.text}
+    </p>{:else}<div bind:this={previewSource} data-quote-kind="agent_message" aria-busy={streaming || undefined}>
+      {@render agentText()}
+    </div>{/if}
+{/snippet}
+
+<MessageRow
+  {sender}
+  {side}
+  {mine}
+  showAvatar={last}
+  avatarAlign={sender?.kind === "bot" ? "bottom" : "center"}
+  showName={showName && !messenger}
+  {gutter}
+  class={["group/message", className]}
+>
+  {#snippet before()}
+    {#if message.replyTo}
+      <p
+        class={[
+          "flex items-center gap-1.5 px-3 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
+          mine ? "max-w-[min(85%,var(--chat-user-bubble-width))]" : "max-w-(--chat-bubble-width)",
+          end && "flex-row-reverse",
+        ]}
       >
-    </p>
-  {/if}
+        <Icon name="arrow-uturn-left" class="size-3.5 shrink-0 fill-zinc-400 dark:fill-zinc-500" />
+        <span class="min-w-0 truncate select-text"
+          ><span class="font-medium">{replyToName ?? "Reply"}</span>: {message.replyTo.excerpt}</span
+        >
+      </p>
+    {/if}
+  {/snippet}
   <div class={["relative flex max-w-full min-w-0 items-center gap-1", !mine && "w-full", end && "flex-row-reverse"]}>
     <DropdownMenu label="Message actions" bind:open={touchMenuOpen} placement={end ? "bottom-end" : "bottom-start"}>
       {#snippet trigger(props)}
         <div
           {...anchorOnly(props)}
           class={[
-            "min-w-[var(--chat-stream-width,0px)] px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)] wrap-anywhere select-text",
-            mine ? "max-w-[min(100%,var(--chat-user-bubble-width))]" : "w-fit max-w-(--chat-bubble-width)",
-            corners,
-            mine
-              ? "bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
-              : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
+            "min-w-[var(--chat-stream-width,0px)] wrap-anywhere select-text",
+            messenger
+              ? "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))] overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15"
+              : [
+                  "px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)]",
+                  corners,
+                  mine
+                    ? "max-w-[min(100%,var(--chat-user-bubble-width))] bg-zinc-900 text-base/6 whitespace-pre-wrap text-white [--bot-chip-dark-target:black] [--bot-chip-light-target:white] sm:text-sm/6 dark:bg-zinc-100 dark:text-zinc-950"
+                    : "w-fit max-w-(--chat-bubble-width) bg-zinc-100 text-zinc-900 dark:bg-zinc-800/80 dark:text-zinc-100 [&_pre]:my-1 [&>div]:gap-2 [&>div]:text-base/6 sm:[&>div]:text-sm/6",
+                ],
             message.delivery === "sending" && "opacity-60",
           ]}
           data-quote-item={message.id}
@@ -213,20 +245,26 @@
             if (matchMedia("(pointer: coarse)").matches) touchMenuOpen = true;
           })}
         >
-          <span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
-          >{#if looseQuotes.length}<MessageQuotes
-              quotes={looseQuotes}
-              inverted={mine}
-              class="pb-2"
-            />{/if}{#if mine}{#each inline as found, index (found.start)}{message.text.slice(
-                index === 0 ? 0 : inline[index - 1]!.end,
-                found.start,
-              )}{@render mention(index)}{/each}{message.text.slice(inline.at(-1)?.end ?? 0)}{:else}<div
-              bind:this={previewSource}
-              data-quote-kind="agent_message"
-            >
-              {@render agentText()}
-            </div>{/if}
+          {#if messenger}
+            <MessengerMessageHeader
+              direction={messenger}
+              label={message.messengerLabel}
+              preview={messengerPreview(message)}
+              controls={messengerBodyId}
+              bind:expanded={messengerOpen}
+            />
+            <FindableMessagePanel id={messengerBodyId} bind:expanded={messengerOpen}>
+              {#if message.text || looseQuotes.length || message.links?.length || message.attachments?.length}
+                <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
+                  {#if message.text || looseQuotes.length}{@render messageContent()}{/if}
+                  {#if message.links?.length || message.attachments?.length}
+                    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
+                  {/if}
+                </div>
+              {/if}
+            </FindableMessagePanel>
+          {:else}<span class="sr-only" data-quote-skip>{mine ? "You" : (sender?.name ?? "Unknown")}:</span
+            >{@render messageContent()}{/if}
         </div>
       {/snippet}
       <ActionItems actions={touchItems} />
@@ -251,55 +289,57 @@
       </WideMessagePreview>
     {/if}
   </div>
-  {@render supplementalContent()}
-  {#if activeReactions.length}
-    <ul
-      role="list"
-      aria-label={mine ? "Bot reactions" : "Your reactions"}
-      class={["flex max-w-full flex-wrap items-center gap-1", end && "justify-end"]}
-    >
-      {#each activeReactions as { emoji, label } (emoji)}
-        <li>
-          {#if react}
-            <button
-              type="button"
-              aria-label={`Remove reaction: ${label}`}
-              class={[reactionPill, "font-emoji focus-ring hover:bg-zinc-200 dark:hover:bg-zinc-700"]}
-              {@attach tooltip(`Remove reaction: ${label}`)}
-              onclick={() => {
-                document.getElementById(reactionTriggerId)?.focus({ preventScroll: true });
-                react?.(emoji, false);
-              }}>{emoji}</button
-            >
-          {:else}
-            <span class={reactionPill} title={label}>
-              <span class="font-emoji" aria-hidden="true">{emoji}</span><span class="sr-only">{label}</span>
-            </span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  {#if sentAt}
-    <time
-      datetime={sentAt.toISOString()}
-      data-quote-skip
-      class={[
-        "max-w-full px-3 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
-        end && "text-right",
-      ]}
-    >
-      {formatLocalDateTime(sentAt)}
-    </time>
-  {/if}
-  {#if message.delivery}
-    <p
-      role="status"
-      class={message.delivery === "failed"
-        ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
-        : "sr-only"}
-    >
-      {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
-    </p>
-  {/if}
+  {#snippet after()}
+    {#if !messenger}{@render supplementalContent()}{/if}
+    {#if activeReactions.length}
+      <ul
+        role="list"
+        aria-label={mine ? "Bot reactions" : "Your reactions"}
+        class={["flex max-w-full flex-wrap items-center gap-1", end && "justify-end"]}
+      >
+        {#each activeReactions as { emoji, label } (emoji)}
+          <li>
+            {#if react}
+              <button
+                type="button"
+                aria-label={`Remove reaction: ${label}`}
+                class={[reactionPill, "font-emoji focus-ring hover:bg-zinc-200 dark:hover:bg-zinc-700"]}
+                {@attach tooltip(`Remove reaction: ${label}`)}
+                onclick={() => {
+                  document.getElementById(reactionTriggerId)?.focus({ preventScroll: true });
+                  react?.(emoji, false);
+                }}>{emoji}</button
+              >
+            {:else}
+              <span class={reactionPill} title={label}>
+                <span class="font-emoji" aria-hidden="true">{emoji}</span><span class="sr-only">{label}</span>
+              </span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if sentAt}
+      <time
+        datetime={sentAt.toISOString()}
+        data-quote-skip
+        class={[
+          "max-w-full px-3 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400",
+          end && "text-right",
+        ]}
+      >
+        {formatLocalDateTime(sentAt)}
+      </time>
+    {/if}
+    {#if message.delivery}
+      <p
+        role="status"
+        class={message.delivery === "failed"
+          ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
+          : "sr-only"}
+      >
+        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
+      </p>
+    {/if}
+  {/snippet}
 </MessageRow>

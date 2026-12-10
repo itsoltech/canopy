@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { bots, type Mention, ui } from "@canopy/contracts";
-import { BotComposerSync } from "@canopy/domain/bot-draft";
+import { BotComposerSync } from "@canopy/client-state/bot-draft";
 import { inlineLegacyQuotes, type AttachmentLimits } from "@canopy/domain";
 import { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
 import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";

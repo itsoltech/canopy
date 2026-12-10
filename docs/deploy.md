@@ -1,10 +1,30 @@
 # Wdrożenie
 
-Canopy to PostgreSQL + gateway + web (BFF i SPA) oraz workery na maszynach,
-które uruchamiają agentów. W nightly web jest wbudowany w gateway; obecne stable i beta
-uruchamiają osobną usługę web. Ten dokument opisuje kod na `dev`; poniższe instrukcje
+Serwer Canopy uruchamia gateway z bazą danych i webem (BFF i SPA). Workery działają na maszynach,
+które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Ten dokument opisuje kod na `dev`; poniższe instrukcje
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
+
+Status (2026-12-03, kod źródłowy). Gateway zapisuje w logu awarie zadań w tle, m.in. odświeżania
+kont, publikacji zmian wątków i sprzątania po transferach. Wpis zawiera stały opis operacji oraz kod RPC,
+jeżeli jest znany. Przy powtarzającej się awarii tej samej operacji kolejny wpis pojawia się najwcześniej
+po minucie i podaje liczbę pominiętych powtórzeń.
+
+Status gałęzi rozwojowej (2026-12-03). Opcjonalny serwer MCP gatewaya z SQLite słucha na
+osobnym porcie. Gateway może skonfigurować HTTPS przez Tailscale Serve. Klienci
+spoza tailnetu potrzebują osiągalnego proxy HTTPS.
+[Konfiguracja proxy i Compose](external-mcp.md#nasłuch-i-wdrożenie)
+
+Aktualizacja (2026-12-03). Bez `CANOPY_HOST` port procesu gatewaya słucha tylko na `127.0.0.1`
+(wcześniej `0.0.0.0`). Obraz, compose, desktop i przykładowy `gateway.env` ustawiają tę zmienną jawnie.
+Port procesu odrzuca zbyt duże wiadomości przed uwierzytelnieniem i przyjmuje wyłącznie token usługi BFF.
+[Port procesu](#port-procesu-gatewaya-canopy_host)
+
+Status (2026-12-01). Instalator serwera w tej rewizji automatycznie rozpoznaje obsługę SQLite w wybranym obrazie. Po imporcie z PostgreSQL właściciel musi zaakceptować informację o zmianie bazy. Ekran dla Dockera podaje katalog, który musi przetrwać odtworzenie kontenera. Wcześniejsze obrazy działają z PostgreSQL. Dostępność przełączenia w nightly, beta i stable zależy od opublikowania zgodnego gatewaya w danym kanale. [SQLite w Compose i systemd](#sqlite-w-compose-i-systemd) · [Instalacja bez Dockera](#gateway-z-wbudowanym-web-jedna-binarka)
+
+Aktualizacja (2026-11-30). Na Windows gateway ponawia zmianę nazwy katalogu z rozpakowanym webem,
+jeśli system chwilowo blokuje tę operację. Po wyczerpaniu prób zgłasza ostatni błąd zmiany nazwy.
+Błąd usuwania katalogu tymczasowego zapisuje osobno w logu.
 
 Aktualizacja (2026-11-24): web/desktop udostępnia ustawienia relaya mobilnych powiadomień w zakładce **Push relay**.
 
@@ -23,7 +43,7 @@ sieć workera od panelu właściciela, a samodzielny web domyślnie słucha na l
 i sprawdza nagłówek Host. Kod zawiera operacyjne CLI `storage inspect` i jawny
 reclaim offline przez `VACUUM FULL`. Dostępność w nightly/beta/stable wynika
 z wersji binarki. Polecenia `storage` działają poza migracją i usługami aplikacji.
-Compose i Desktop Local wykonują `canopy-gateway migrate` przed uruchomieniem gatewaya na oddzielnym koncie SQL.
+W wydaniach z PostgreSQL Compose i Desktop Local wykonują `canopy-gateway migrate` przed uruchomieniem gatewaya na oddzielnym koncie SQL.
 Migracja `0184` automatycznie zachowuje podglądy obrazów w historii każdego użytkownika, również przy odłączonych workerach.
 Od 2026-11-19 w kodzie jednorazowy token enrollmentu jest podawany przez stdin.
 Binarny updater na kanale `nightly` wybiera wyłącznie wydania nightly.
@@ -46,9 +66,9 @@ login/klucz właściwego konta. Claude SDK zawsze dostaje jawny plik wykonywalny
 brak instalacji raportuje jako „Claude Code is not installed on this computer”.
 W kontenerze CLI musi być dostępne wewnątrz kontenera, nie tylko na hoście.
 
-Desktop w trybie lokalnym pobiera PostgreSQL o wersji i SHA-512 przypiętych podczas
-budowania; po instalacji działa z cache offline. Tryb remote nic nie pobiera.
-Compose uruchamia osobny PostgreSQL. Tag `postgres:17` obejmuje poprawki z 17.12
+Nowy profil Desktop Local tej rewizji tworzy plik SQLite. Dla wcześniejszego profilu z lokalnym klastrem pobiera w razie potrzeby przypiętą wersję PostgreSQL do importu. Tryb remote korzysta z bazy serwera.
+
+**Wdrożenia na PostgreSQL.** Compose z wcześniejszym gatewayem uruchamia osobny PostgreSQL. Tag `postgres:17` obejmuje poprawki z 17.12
 i kolejne wydania w linii 17. W istniejącym wdrożeniu `docker compose pull postgres`
 pobiera aktualny obraz, a `docker compose up -d --no-deps postgres` odtwarza
 kontener z zachowaniem wolumenu danych.
@@ -86,14 +106,12 @@ Pliki wdrożenia muszą pochodzić z tej samej gałęzi co wybrany kanał obraz�
 
 | Kanał | Compose i `.env.example` | `CANOPY_TAG` | Web |
 | --- | --- | --- | --- |
-| stable | [`main/deploy`](https://github.com/itsoltech/canopy/tree/main/deploy) | `latest` lub `stable` | obecnie osobna usługa `canopy-web` |
-| beta | [`next/deploy`](https://github.com/itsoltech/canopy/tree/next/deploy) | `beta` | obecnie osobna usługa `canopy-web` |
+| stable | [`main/deploy`](https://github.com/itsoltech/canopy/tree/main/deploy) | `latest` lub `stable` | wbudowany w `canopy-gateway` |
+| beta | [`next/deploy`](https://github.com/itsoltech/canopy/tree/next/deploy) | `beta` | wbudowany w `canopy-gateway` |
 | nightly | [`dev/deploy`](https://github.com/itsoltech/canopy/tree/dev/deploy) | `nightly` | wbudowany w `canopy-gateway` |
 | konkretne wydanie | ten sam tag wydania | ten sam tag | zgodnie z plikami tego wydania |
 
-Wbudowany web trafi do beta i stable przez promocję. Samo ustawienie `CANOPY_TAG=nightly`
-w starym Compose nie zastępuje migracji pliku. Tak samo Compose z `dev` nie pasuje
-do starszego obrazu `latest`, który nie zawiera web.
+Przy aktualizacji wydania z osobnym webem pobierz także plik Compose z wybranego wydania.
 
 ## Docker Compose (jeden host)
 
@@ -145,26 +163,32 @@ SHA-256 pobranych bajtów przed uruchomieniem. Zamiast systemd użytkownika
 a test sprawdza unit (`Restart=always`, PATH) i aktywację. To dry-run menedżera usługi,
 nie test prawdziwego systemd/launchd; te wymagają sesji właściwego systemu.
 
+Na Linuksie instalator wymaga Pythona 3.8 lub nowszego i Docker Compose z obsługą tagu `!override` (2.24.4 lub nowszy). Pliki wdrożenia pobierz z tej samej rewizji zawierającej instalator. W `.env` wybierz kanał obrazu przez `CANOPY_TAG`, domyślnie `latest` pobiera stable. Można też wskazać dokładny tag starszego gatewaya. Dla archiwalnych rewizji plików wdrożenia sprzed dodania `canopy-server` obowiązuje instrukcja z ich tagu.
+
 ```sh
 mkdir canopy && cd canopy
-CANOPY_REF=main        # next dla beta, dev dla nightly, albo dokładny tag wydania
-curl -fLO "https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy/docker-compose.yml"
-curl -fL -o .env "https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy/.env.example"
-# uzupełnij .env: POSTGRES_PASSWORD, CANOPY_UI_SERVICE_TOKEN, CANOPY_SECRETS_KEY, CANOPY_TAG
-# CANOPY_TAG musi odpowiadać CANOPY_REF: latest/stable, beta, nightly albo dokładny tag
-docker compose up -d
-docker compose ps        # sprawdź usługi z Compose wybranego wydania
+CANOPY_REF=dev       # albo tag plików wdrożenia zawierający canopy-server
+base="https://raw.githubusercontent.com/itsoltech/canopy/$CANOPY_REF/deploy"
+curl -fLO "$base/docker-compose.yml"
+curl -fLO "$base/canopy-server"
+chmod +x canopy-server
+umask 077
+curl -fL -o .env "$base/.env.example"
+# Uzupełnij CANOPY_UI_SERVICE_TOKEN i CANOPY_SECRETS_KEY. Wybierz CANOPY_TAG.
+./canopy-server install
+docker compose ps
 ```
+
+W istniejącym katalogu wdrożenia zachowaj `.env`, nazwę projektu, wolumeny i własne pliki override. Pobierz `canopy-server` jak wyżej, a następnie uruchom `./canopy-server update`. Polecenie pobiera wybrany obraz i rozpoznaje format bazy przed zatrzymaniem usług. Nowa instalacja na obrazie wymagającym PostgreSQL dostaje wygenerowane prywatne hasło bazy. Przy aktualizacji instalator używa dotychczasowych poświadczeń.
 
 Web pod `127.0.0.1:3000` działa jako właściciel, bez logowania użytkowników.
 Udostępniaj go w prywatnej sieci z ograniczonym dostępem (np. ACL Tailscale) albo
 przez proxy z uwierzytelnianiem. TLS szyfruje połączenie; nie ogranicza dostępu.
 Dotyczy to osobnego i wbudowanego web.
 
-**Przejście z osobnego obrazu `canopy-web` na wydanie z wbudowanym web (obecnie nightly).**
+**Przejście z osobnego obrazu `canopy-web` na wydanie z wbudowanym web.**
 W tym wariancie obraz `canopy-gateway` serwuje web i nie używa osobnego obrazu `canopy-web`.
-Stable/beta nadal korzystają ze swojego osobnego obrazu web; poniższe kroki dotyczą
-dopiero przejścia na wydanie z wbudowanym web. W istniejącym `docker-compose.yml`:
+W istniejącym `docker-compose.yml`:
 
 1. Usuń usługę `web`.
 2. Przenieś jej port do usługi `gateway`: `- "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"`.
@@ -175,8 +199,7 @@ dopiero przejścia na wydanie z wbudowanym web. W istniejącym `docker-compose.y
 5. Opcjonalnie wolumen `gateway-cache:/home/canopy/.cache/canopy` (stare chunki dla otwartych kart).
 6. Przenieś z pliku wydania definicje sieci, przypisania usług i przekaźnik `worker-link` z profilu workera.
    Zachowaj dotychczasowe nazwy i zawartość wolumenów. Samo pobranie nowego obrazu nie zmienia sieci.
-7. `docker compose pull && docker compose up -d --remove-orphans`. Przy włączonym profilu workera
-   wykonaj te polecenia z `docker compose --profile worker`, aby odtworzyć również jego podłączenie do sieci.
+7. Uruchom `./canopy-server update`. Wdrożenie z workerem aktualizuj przez `COMPOSE_PROFILES=worker ./canopy-server update`. Po sprawdzeniu nowego gatewaya usuń dawny kontener osobnego webu.
 
 Najprościej pobrać Compose i `.env.example` z gałęzi lub tagu wybranego wydania
 z wbudowanym web (tabela powyżej), zachować własne sekrety i dopisać w `.env`
@@ -192,9 +215,11 @@ ze źródeł (`0.0.0-dev`) go nie pokazują.
 
 Wszystkie zmienne opisuje [`deploy/.env.example`](../deploy/.env.example). `CANOPY_SECRETS_KEY`
 szyfruje klucze providerów i tokeny konektorów w bazie — zachowaj kopię; jego utrata oznacza
-ponowne wpisanie sekretów.
+ponowne wpisanie sekretów. Opcjonalne `CANOPY_SECRETS_KEYS` i `CANOPY_SECRETS_ACTIVE_KEY_ID`
+włączają rotację klucza sekretów projektu; kopia zapasowa musi objąć także te klucze.
+[Koperta i rotacja klucza](secrets.md#koperta-i-rotacja-klucza)
 
-Logowanie kont GitHub w Settings → GitHub domyślnie używa oficjalnej aplikacji
+Logowanie kont GitHub w Connectors → GitHub (mobile: Settings → GitHub) domyślnie używa oficjalnej aplikacji
 **Canopy by IT SOL**. Opcjonalne, publiczne `CANOPY_GITHUB_APP_CLIENT_ID`
 i `CANOPY_GITHUB_APP_SLUG` w środowisku gatewaya nadpisują te wartości dla forków.
 Compose przekazuje je z `.env`; jawnie puste wartości wyłączają device flow i dają spokojny
@@ -202,7 +227,43 @@ stan braku konfiguracji. Nie istnieje client secret ani private key. Tokeny uży
 są szyfrowane tym samym `CANOPY_SECRETS_KEY`, wyłącznie w gatewayu konta.
 Rejestrację aplikacji i zakres device flow opisuje [github.md](github.md#2-github-app-i-konta).
 
-### PostgreSQL i role gatewaya
+### SQLite w Compose i systemd
+
+Instalator sprawdza możliwości wskazanego obrazu bez połączenia z bazą. Dla gatewaya obsługującego SQLite pobiera konfigurację Compose z tego samego obrazu i automatycznie wykonuje import. Po potwierdzeniu tożsamości bazy dodaje wybrany zestaw plików do `COMPOSE_FILE` w `.env`. Jeśli wdrożenie ma własny zestaw plików, umieść `COMPOSE_FILE` w projektowym `.env`. Po zapisaniu konfiguracji zwykły `docker compose up -d` i ponowne uruchomienie kontenera korzystają już z SQLite. Polecenie `./canopy-server up` ponawia przerwaną instalację z lokalnym obrazem. Próba aktualizacji gotowej instalacji SQLite na obraz wymagający PostgreSQL kończy się błędem przed startem gatewaya.
+
+Test integracyjny sprawdza wdrożenie na osobnych wolumenach Docker z lokalnym obrazem zawierającym obsługę SQLite. Z katalogu repozytorium zbuduj obraz przez `docker build --target gateway -t canopy-sqlite-test .`, a następnie uruchom `CANOPY_SQLITE_COMPOSE_TEST_IMAGE=canopy-sqlite-test bun run check:tmp ./tests/integration/compose-sqlite-upgrade.test.ts`. Opcjonalne `CANOPY_POSTGRES_COMPOSE_TEST_IMAGE` wskazuje lokalny obraz wcześniejszego gatewaya do próby aktualizacji oraz odmowy powrotu do PostgreSQL.
+
+Przy pierwszej instalacji wystarczą obraz, token UI i klucz szyfrowania. Skrypt tworzy prywatną bazę w wolumenie `gateway-data`. Na istniejącym serwerze odczytuje poprzedni wolumen i poświadczenie właściciela. Przed zatrzymaniem usług porównuje adres, port i nazwę bazy z połączeniem używanym przez dotychczasowy kontener gatewaya. Dane logowania właściciela i gatewaya mogą być różne. Przy rozbieżności popraw adres źródła w konfiguracji i ponów aktualizację. Importer sprawdza w PostgreSQL, czy obie role odczytywały tabele Canopy ze schematu `public`. Przed przełączeniem zachowaj sprawdzoną kopię bazy oraz `CANOPY_SECRETS_KEY`. Zapewnij miejsce na plik SQLite obok całego źródłowego wolumenu.
+
+Po sprawdzeniu obrazu i źródła skrypt zatrzymuje gateway i migrator. Jeśli źródłem jest lokalny wolumen, zatrzymuje również usługę PostgreSQL wybranego projektu. Na czas kopiowania uruchamia poprzedni wolumen PostgreSQL w prywatnej sieci dostępnej migratorowi. Zachowuje numer portu wewnątrz sieci i usuwa publikację portu na hoście. Pusty wolumen źródłowy kończy przełączenie błędem. Importer sprawdza blokadę poprzedniego gatewaya, zawartość bazy i skróty blobów. Przed publikacją SQLite zapisuje trwałą blokadę ponownego uruchomienia starego gatewaya. Skrypt zatrzymuje lokalny PostgreSQL również po błędzie importu. Jeśli instalacja podaje w `.env` adres zewnętrznego PostgreSQL przez `CANOPY_DATABASE_URL`, migrator odtwarza ustawienia sieci poprzedniego gatewaya (standardowo sieć `control`). Zewnętrzny serwer musi być osiągalny z tej sieci i mieć schemat obsługujący blokadę startu gatewaya. Jego proces pozostaje pod kontrolą administratora.
+
+Gateway uruchamia się po sprawdzeniu gotowości bazy. Dostaje prawo zapisu do `gateway-data`. Kontener migrujący korzysta z poświadczenia PostgreSQL tylko podczas importu. Zaszyfrowane poświadczenia aplikacji zachowują ten sam klucz z `.env`. Instalator zapisuje identyfikator bazy w `.canopy-sqlite-<projekt>/installation.json` i przypisuje go do konfiguracji kontenera gatewaya. Gateway sprawdza ten identyfikator również przy bezpośrednim restarcie przez Dockera. Zachowaj ten katalog przy aktualizacji plików wdrożenia. Do aktualizacji obrazu pod ruchomym tagiem użyj `./canopy-server update`. Po utracie pliku lub podmianie wolumenu instalator zatrzymuje się przed startem gatewaya. Do kopii offline zatrzymaj gateway i zachowaj cały wolumen `gateway-data`, katalog instalacji oraz klucz szyfrowania.
+
+Jeśli wolumen zawiera już SQLite w wersji schematu 1, `migrate --sqlite-status` sprawdza jego tożsamość bez zapisu. Po zatrzymaniu starego gatewaya nowa wersja aktualizuje plik do schematu 2 przy starcie, także przy `CANOPY_MIGRATE=0`. Ta aktualizacja nie wymaga połączenia z PostgreSQL.
+
+Jeśli poprzedni proces pozostawił dziennik wycofania wymagający odtworzenia albo plik WAL bez indeksu `-shm`, polecenie statusu weryfikuje prywatną kopię. W takim przypadku w katalogu tymczasowym migratora może być potrzebne miejsce na bazę i dziennik.
+
+#### Zabezpieczenie bazy po migracji serwera
+
+Po zakończonym imporcie otwarcie lub ponowne połączenie z serwerem wyświetla informację o przejściu na SQLite. Właściciel wybiera **Accept and continue**, aby wrócić do pracy. Gateway zapisuje potwierdzenie dla tej instalacji. Restart ani zmiana urządzenia nie wymagają ponownej akceptacji. Trwające zadania workerów i botów mogą być kontynuowane podczas oczekiwania na decyzję.
+
+W Dockerze sprawdź, czy działający kontener i konfiguracja Compose wskazują ten sam trwały wolumen lub katalog hosta w miejscu pokazanym na ekranie. Instalator `./canopy-server update` konfiguruje to montowanie za Ciebie. Domyślne mapowanie dla usługi `gateway` to `gateway-data:/home/canopy/.local/share/canopy/database`. Przy własnej ścieżce SQLite użyj katalogu wyświetlonego przez gateway.
+
+Jeśli jedyna kopia bazy znajduje się wewnątrz kontenera, jego odtworzenie może bezpowrotnie usunąć wątki, boty i pozostałe dane. Przy takim wdrożeniu:
+
+1. Zatrzymaj gateway, pozostawiając kontener na miejscu. Skopiuj z niego cały katalog bazy razem z plikiem `.authority` i plikami dziennika SQLite. Zachowaj też klucz szyfrowania z konfiguracji wdrożenia.
+2. Odtwórz kopię w trwałym wolumenie lub katalogu hosta. Sprawdź zawartość i prawa zapisu dla użytkownika gatewaya.
+3. Zaktualizuj montowanie usługi `gateway` w Compose. Przed odtworzeniem kontenera sprawdź w wynikowej konfiguracji źródło wolumenu i ścieżkę docelową. Zachowaj kopię do sprawdzenia historii po uruchomieniu.
+
+#### Binarka pod systemd
+
+Wersja z SQLite używa `$STATE_DIRECTORY/database/gateway.sqlite`. Dla unitu z tego dokumentu jest to `/var/lib/canopy/database/gateway.sqlite`. Bez `StateDirectory` sprawdza `$XDG_DATA_HOME/canopy/database`, domyślnie `~/.local/share/canopy/database`. `CANOPY_SQLITE_PATH` wskazuje inną bezwzględną ścieżkę. Nowa instalacja tworzy bazę przy starcie z samym tokenem UI i kluczem szyfrowania. Istniejąca instalacja z `CANOPY_DATABASE_URL` używa tego połączenia do jednorazowego importu po zatrzymaniu starego gatewaya. Dla wdrożeń z `CANOPY_MIGRATE=0` poprzedzający start krok `canopy-gateway migrate` potrzebuje połączenia właściciela i tego samego katalogu stanu co usługa gatewaya. Po udanym imporcie kolejne starty działają także przy wyłączonej bazie źródłowej. Administrator może wtedy usunąć zależność `Requires=postgresql.service` ze starego unitu i zatrzymać dedykowany PostgreSQL.
+
+Jeśli własny unit wykonuje import przez `ExecStartPre`, jego `TimeoutStartSec` musi obejmować skopiowanie i weryfikację całej bazy. Limit tego kroku ustala systemd.
+
+Sprawdź też warunki uruchomienia starszego unitu przez `systemctl cat canopy-gateway.service`. Jeśli skrypt w `ExecStartPre` czeka na port PostgreSQL, po migracji będzie nadal blokował start przy wyłączonej bazie źródłowej. Pozostaw tę kontrolę na czas importu. Po potwierdzeniu gotowości poleceniem `canopy-gateway migrate --sqlite-status` z konfiguracją usługi usuń warunek dostępności PostgreSQL, zachowaj pozostałe kroki startowe i przeładuj konfigurację systemd.
+
+### Wydania z PostgreSQL i role gatewaya
 
 Na dedykowanej bazie Canopy jednorazowa usługa `migrate` w sieci `control`
 używa konta bootstrapu z dotychczasowym `POSTGRES_PASSWORD`. Stosuje oczekujące
@@ -242,9 +303,9 @@ następcy. Pozostaw zapas miejsca na oba indeksy podczas przebudowy i obserwuj
 `pg_stat_progress_create_index`; długie transakcje mogą opóźniać zakończenie.
 
 Domyślnie web i port procesu gatewaya są wystawione tylko na `127.0.0.1`.
-W stable/beta port web publikuje osobna usługa `web`, która dostaje `GATEWAY_URL`,
+W starszych wydaniach port web publikuje osobna usługa `web`, która dostaje `GATEWAY_URL`,
 `GATEWAY_SERVICE_TOKEN`, `PROTOCOL_HEADER`, `HOST_HEADER` i `BODY_SIZE_LIMIT`.
-`CANOPY_WEB*` z poniższego opisu dotyczy nightly z wbudowanym web:
+`CANOPY_WEB*` z poniższego opisu dotyczy wydań z wbudowanym web:
 
 - **web** (`WEB_PORT`, 3000, w kontenerze gatewaya): obraz `canopy-gateway` uruchamia wbudowany web
   tak jak binarka ([niżej](#gateway-z-wbudowanym-web-jedna-binarka)); `CANOPY_WEB=off` daje gateway
@@ -264,7 +325,9 @@ W stable/beta port web publikuje osobna usługa `web`, która dostaje `GATEWAY_U
 - **gateway** (`GATEWAY_PORT`, 7443; wewnątrz procesu `CANOPY_PORT`): port dla BFF i istniejących
   lokalnych oraz zdalnych workerów. Nadal obsługuje WorkerLink, Enrollment i zamrożony UpdateService.
   Zachowaj dotychczasowe publikowanie i przekazywanie TCP (również przez tailnet); aktualizacja
-  gatewaya ani workera nie wymaga zmiany konfiguracji lub ponownego enrollmentu.
+  gatewaya ani workera nie wymaga zmiany konfiguracji lub ponownego enrollmentu. Obraz ustawia
+  `CANOPY_HOST=0.0.0.0` wewnątrz kontenera, a compose publikuje port na `127.0.0.1` hosta
+  (`GATEWAY_BIND`).
 - **Network access** (`CANOPY_NETWORK_PORT`, domyślnie 24443 w compose): surowy TCP dla telefonów,
   sparowanych klientów desktopowych i zdalnych workerów. Włącz go w Settings → Network access i dodaj nazwę/IP hosta.
   Nie kończ TLS na proxy; klient przypina certyfikat gatewaya. Adresy workerów i limity uploadów
@@ -444,14 +507,14 @@ Przy pierwszym starcie binarka rozpakowuje bibliotekę sharp/libvips do `~/.cach
 
 ### Gateway z wbudowanym web (jedna binarka)
 
-**Dostępność: nightly; do beta/stable trafi przez promocję.** Poniższe zmienne
+**Dostępność w stable od v0.4.0.** Poniższe zmienne
 `CANOPY_WEB*` i procedura przejścia dotyczą wydania z wbudowanym web. Binarki
 starszych wydań wymagają osobnego BFF.
 
 Binarka `canopy-gateway-<os>-<arch>` zawiera też web (BFF i SPA) w tej samej wersji. Jedna usługa
 systemd uruchamia supervisor i jeden proces z gatewayem i web, bez Dockera. W przeglądarce lub
 aplikacji desktopowej **Update gateway** w **Settings → App updates → Status** podmienia całość bez logowania na serwer.
-PostgreSQL działa jako osobna usługa.
+Wersja obsługująca SQLite zapisuje bazę w katalogu stanu gatewaya. Wcześniejsze wersje wymagają działającej usługi PostgreSQL.
 
 ```text
 systemd ─ canopy-gateway      supervisor (ok. 55 MB): rollback, execve po aktualizacji
@@ -500,7 +563,7 @@ pod którymi otwierasz UI (`CANOPY_WEB_ALLOWED_HOSTS`, niżej); albo (b) zostaw 
 i ustaw `CANOPY_WEB=off`. Bez tego nowa wersja zastanie zajęty port 3000 i aktualizacja
 zostanie cofnięta z tym powodem; `CANOPY_WEB_PORT` z wolnym portem też wystarczy.
 
-**PostgreSQL.** Pakiet dystrybucji (`postgresql`) albo, opcjonalnie, sama baza w Dockerze:
+**PostgreSQL dla starszych wydań.** Dla nowego gatewaya z obsługą SQLite przejdź do instalacji binarki. Przy aktualizacji istniejącej bazy uruchom jej dotychczasową usługę na czas pierwszego importu. Wydania wymagające PostgreSQL mogą używać pakietu dystrybucji (`postgresql`) albo bazy w Dockerze.
 
 ```sh
 docker run -d --name canopy-postgres --restart unless-stopped \
@@ -513,24 +576,30 @@ binarki musi być zapisywalny dla użytkownika usługi (bez symlinku do pliku):
 
 ```sh
 sudo useradd --system --home /var/lib/canopy --shell /usr/sbin/nologin canopy
-TAG=v0.3.0-nightly.1   # dokładne wydanie; kanał wybierasz później w aplikacji
-curl -fLO https://github.com/itsoltech/canopy/releases/download/$TAG/canopy-gateway-linux-x64
+TAG=v0.11.0   # przykład; wybierz dokładny tag z GitHub Releases
+ARCH=x64      # arm64 dla serwera ARM
+curl -fLO "https://github.com/itsoltech/canopy/releases/download/$TAG/canopy-gateway-linux-$ARCH"
 curl -fLO https://github.com/itsoltech/canopy/releases/download/$TAG/checksums.txt
 sha256sum -c --ignore-missing checksums.txt
 sudo install -d -o canopy -g canopy /opt/canopy/bin
-sudo install -o canopy -g canopy -m 0755 canopy-gateway-linux-x64 /opt/canopy/bin/canopy-gateway
+sudo install -o canopy -g canopy -m 0755 "canopy-gateway-linux-$ARCH" /opt/canopy/bin/canopy-gateway
 sudo install -d -m 0700 /etc/canopy
 ```
 
 `/etc/canopy/gateway.env` (`root:root`, `0600`; systemd czyta go przed zmianą użytkownika):
 
 ```sh
-CANOPY_DATABASE_URL=postgres://canopy:…@127.0.0.1:5432/canopy
-CANOPY_UI_SERVICE_TOKEN=…        # openssl rand -hex 32; web dostaje go automatycznie
-CANOPY_SECRETS_KEY=…             # openssl rand -base64 32; kopia razem z backupem bazy
-CANOPY_HOST=0.0.0.0              # port gRPC dla workerów (i BFF)
+# Przy aktualizacji zachowaj istniejące CANOPY_DATABASE_URL na czas importu.
+# Dla starszego gatewaya skonfiguruj obowiązkowe połączenie PostgreSQL.
+# CANOPY_DATABASE_URL=postgres://canopy:…@127.0.0.1:5432/canopy
+# Wygeneruj przez openssl rand -hex 32.
+CANOPY_UI_SERVICE_TOKEN=…
+# Wygeneruj przez openssl rand -base64 32 i zachowaj kopię z backupem bazy.
+CANOPY_SECRETS_KEY=…
+CANOPY_HOST=127.0.0.1
 CANOPY_PORT=7443
-CANOPY_UPDATE_CHANNEL=nightly    # kanał początkowy; potem zmieniasz go w aplikacji
+# Dopasuj do kanału zainstalowanego wydania.
+CANOPY_UPDATE_CHANNEL=stable
 # Web (wartości domyślne):
 # CANOPY_WEB=on
 # CANOPY_WEB_HOST=127.0.0.1
@@ -555,12 +624,29 @@ CANOPY_UPDATE_CHANNEL=nightly    # kanał początkowy; potem zmieniasz go w apli
 
 `HOST`, `PORT` i `GATEWAY_SERVICE_TOKEN` web wylicza sam z `CANOPY_WEB_*` i `CANOPY_UI_SERVICE_TOKEN`.
 
+#### Port procesu gatewaya (`CANOPY_HOST`)
+
+| Zmienna | Domyślnie | Znaczenie |
+| --- | --- | --- |
+| `CANOPY_HOST` | `127.0.0.1` | Adres nasłuchu portu procesu (BFF, WorkerLink, Enrollment, UpdateService). Bez TLS port mówi h2c. Adres spoza loopbacku bez `CANOPY_TLS_CERT` i `CANOPY_TLS_KEY` daje przy starcie ostrzeżenie w logu, poza kontenerem Docker. |
+| `CANOPY_PORT` | `7443` | Port procesu. |
+| `CANOPY_TLS_CERT`, `CANOPY_TLS_KEY` | brak | Certyfikat i klucz PEM portu procesu; bez nich h2c. |
+
+Starsze wersje bez `CANOPY_HOST` słuchały na `0.0.0.0`. Jeśli zdalne workery łączą się z
+portem procesu bezpośrednio (bez Network access), ustaw `CANOPY_HOST` jawnie, najlepiej razem z TLS.
+
+`GatewayService` na porcie procesu przyjmuje wyłącznie `CANOPY_UI_SERVICE_TOKEN`; tokeny telefonów
+i desktopów działają tylko na Network access. Connect sprawdza rozmiar wiadomości przed
+interceptorami uwierzytelniania. Limit portu procesu to 128 MiB na wiadomość, tyle ile gateway
+przyjmuje w raporcie środowiska agenta od workera. `GatewayService` ma 42 MiB, jak na Network access
+(załącznik do 40 MiB z zapasem na pola protobuf). Większa wiadomość kończy się `ResourceExhausted`.
+
 `/etc/systemd/system/canopy-gateway.service`:
 
 ```ini
 [Unit]
 Description=Canopy gateway and web
-After=network-online.target postgresql.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -590,7 +676,7 @@ WantedBy=multi-user.target
 `systemctl daemon-reload && systemctl enable --now canopy-gateway`. Kontrola:
 `curl -s http://127.0.0.1:3000/api/health` (wersja web) i `canopy-gateway healthcheck`
 (z tymi samymi `CANOPY_HOST`/`CANOPY_PORT`); log: `journalctl -u canopy-gateway`.
-`StateDirectory` daje zapisywalny HOME (`/var/lib/canopy`) dla Git i logów; domyślny
+W starym unicie z lokalnym PostgreSQL można zachować `After=postgresql.service`, aby istniejąca baza była gotowa na pierwszy import. Przy błędzie dostępu do źródła gateway zatrzymuje start i zachowuje stan do ponowienia. Po potwierdzeniu SQLite można wyłączyć dedykowaną usługę PostgreSQL. `StateDirectory` daje zapisywalny HOME (`/var/lib/canopy`) dla Git i logów; domyślny
 `KillMode=control-group` zatrzymuje także web.
 
 **HTTPS przez Tailscale Serve.** Web zostaje na loopbacku. Najprościej włączyć Settings → Network
@@ -682,8 +768,7 @@ które jeszcze nie zna przekazania, wymaga jednego restartu usługi.
 
 Obrazy Docker (`CANOPY_INSTALL_KIND=docker`), instalacje ze źródeł i runtime
 desktopu nie używają tego przekazania. W Compose pozostaje `restart: unless-stopped`
-do zwykłych awarii; nowy kod kontenera wchodzi przez `docker compose pull` i
-odtworzenie kontenera, także pod tini. Przekazanie binarki nie zależy od `restart:`
+do zwykłych awarii. `./canopy-server update` pobiera nowy obraz i odtwarza kontenery, także pod tini. Przekazanie binarki nie zależy od `restart:`
 i nie służy do aktualizacji obrazu.
 
 ## Przeniesienie bazy gatewaya na inny serwer
@@ -695,7 +780,9 @@ Operator przygotowuje usługi oraz trasy klientów. Dostępność w kanałach wy
 ### Przełączenie serwera przez SSH
 
 Użyj tego samego wydania Canopy z obsługą blokady migracji po obu stronach.
-Przygotuj na celu oddzielną pustą bazę, jej własne poświadczenia administracyjne
+Dla SQLite ustaw bezwzględną ścieżkę `CANOPY_SQLITE_PATH` na obu hostach. Na celu przygotuj pustą lokalizację z miejscem na dwukrotność rozmiaru bazy i działaj jako użytkownik usługi z dostępem do katalogu danych. Koordynator odtwarza próbę w prywatnym katalogu obok bazy. Źródło i cel muszą używać zgodnej wersji schematu SQLite. Gateway obsługujący schemat 2 przyjmuje podpisane archiwum SQLite ze schematem 1 i metadanymi PostgreSQL 0243. Porównuje oryginalny katalog z podpisanym manifestem, a następnie aktualizuje prywatną kopię przed publikacją.
+
+Dla PostgreSQL przygotuj na celu oddzielną pustą bazę, jej własne poświadczenia administracyjne
 i konto z prawem `CREATEDB` na potrzeby odtworzenia próbnego. PostgreSQL celu
 musi być w tej samej lub nowszej wersji głównej. Oba hosty potrzebują `flock`
 i pakietu klienta PostgreSQL (`psql`, `pg_dump`, `pg_restore`).
@@ -745,7 +832,7 @@ obowiązkowe. Poświadczenia PostgreSQL i token usługi pochodzą z konfiguracji
 właściwego hosta. Odbiornik dostaje klucz szyfrowania źródła razem z archiwum
 przez stdin zaszyfrowanego połączenia SSH.
 
-W pliku dotenv celu ustaw `CANOPY_DATABASE_URL` operatora i ten sam
+W pliku dotenv celu ustaw `CANOPY_SQLITE_PATH` (dla PostgreSQL połączenie operatora `CANOPY_DATABASE_URL`) i ten sam
 `CANOPY_DEV_USER_EMAIL`, którego używa źródło. Przy rozdzielonych rolach ustaw
 także lokalne dane do provisioningu runtime celu. Zatrzymaj usługę celu przed
 przygotowaniem. W jej unicie dodaj obowiązkowy wpis
@@ -801,7 +888,7 @@ gatewaya z jego kluczem, kontem właściciela i adresami `networkOrigins`.
 Opcjonalne `CANOPY_MIGRATION_JOIN_CONFIG` wskazuje osobną konfigurację odbioru.
 Jeśli oba pliki dotyczą tej samej usługi, użyj w nich tego samego
 `stateDirectory`, żeby koordynator serializował przełączenia.
-Konto PostgreSQL potrzebuje uprawnień właściciela tabel i `CREATEDB`.
+Dla SQLite konto systemowe prowadzące import potrzebuje zapisu w katalogu bazy i miejsca na kopię próbną. Dla PostgreSQL konto SQL potrzebuje uprawnień właściciela tabel i `CREATEDB`.
 
 Osoba na każdym Desktopie potwierdza dołączenie lokalnie. Może to zrobić,
 gdy komputer wróci do sieci. Odbiornik sprawdza podpis paczki danych domowych
@@ -818,15 +905,16 @@ i zatwierdź nowy raport. Szczegóły danych i powiązań opisuje
 
 ### Ręczny eksport i odtworzenie
 
-Użyj tego samego wydania Canopy po obu stronach i PostgreSQL na celu w tej samej
-lub nowszej głównej wersji. Na hoście uruchamiającym polecenie potrzebne są
+Użyj tego samego wydania Canopy i silnika bazy po obu stronach. Dla SQLite ustaw `CANOPY_SQLITE_PATH` w środowisku operatora. Eksport tworzy spójną kopię przez `VACUUM INTO`. Odtworzenie wymaga pustej lokalizacji i wyłączonego gatewaya.
+
+Dla PostgreSQL użyj na celu tej samej lub nowszej wersji głównej. Na hoście uruchamiającym polecenie potrzebne są
 `psql`, `pg_dump` i `pg_restore` zgodne z serwerem i archiwum. Standardowy
 obraz gatewaya nie zawiera narzędzi PostgreSQL. W instalacji Compose uruchom
 polecenie z binarki operatora mającej prywatną trasę do bazy i dostęp do jej konta
 bootstrapu. Nigdy nie wystawiaj bazy do internetu dla tej operacji.
 
-**Próba.** W załadowanym prywatnym środowisku źródła ustaw `CANOPY_DATABASE_URL`
-z uprawnieniami do odczytu całej bazy, `CANOPY_SECRETS_KEY` i ten sam
+**Próba.** W prywatnym środowisku źródła ustaw ścieżkę do SQLite lub `CANOPY_DATABASE_URL`
+z uprawnieniami do odczytu całej bazy PostgreSQL, `CANOPY_SECRETS_KEY` i ten sam
 `CANOPY_DEV_USER_EMAIL`, którego używa gateway. Polecenie może czytać działające źródło.
 Wskaż nieistniejący katalog pod zaufanym katalogiem operatora.
 
@@ -840,8 +928,7 @@ ACL katalogu i plików tymczasowych do swojego konta. Archiwum zawiera
 dane aplikacji, w tym historie i załączniki. Manifest uwierzytelnia je kluczem
 źródłowego gatewaya. Przekaż klucz szyfrowania osobnym prywatnym kanałem.
 W środowisku celu załaduj ten klucz i ten sam `CANOPY_DEV_USER_EMAIL`.
-`CANOPY_DATABASE_URL` musi wskazywać oddzielną, pustą bazę próbną z kontem
-operatora. Zablokuj dostęp działających gatewayów do tej bazy.
+Dla SQLite wybierz nową ścieżkę próbną. Dla PostgreSQL `CANOPY_DATABASE_URL` musi wskazywać oddzielną, pustą bazę próbną z kontem operatora. Zablokuj dostęp działających gatewayów do tej bazy.
 
 ```sh
 canopy-gateway migration verify --bundle ./canopy-trial
@@ -891,9 +978,8 @@ Odczyt nie przenosi rekordów. Stan pracy może się zmienić po odczycie.
 Scenariusze serwerowe i konsolidacja używają osobnych baz PostgreSQL
 i procesów gatewaya. Transport serwerowy jest sprawdzany przez prywatny
 `sshd` nasłuchujący na loopbackie, z własnym kluczem i wymuszonym poleceniem.
-Scenariusz Desktopu wymaga zbudowanego runtime i klienta PostgreSQL 18.
-Test rozpoczyna pracę na wbudowanej bazie, uruchamia cel w osobnym klastrze
-i odtwarza stan kontrolera po przerwaniu przełączenia.
+Scenariusz Desktopu wymaga zbudowanego runtime. Domyślna paczka sprawdza przeniesienie między dwiema bazami SQLite.
+Test wcześniejszego formatu korzysta z PostgreSQL 18. W obu wariantach test odtwarza stan kontrolera po przerwaniu przełączenia.
 
 ```sh
 bun run --cwd apps/desktop build
@@ -902,6 +988,10 @@ CANOPY_LIVE=1 bun run check:tmp \
   ./tests/integration/gateway-consolidation.live.test.ts \
   ./apps/desktop/test/migration-desktop.live.test.ts
 ```
+
+## Inspekcja i odzyskiwanie miejsca SQLite
+
+Uruchom `canopy-gateway storage inspect` z katalogiem stanu usługi lub jej `CANOPY_SQLITE_PATH`. Wynik zawiera rozmiar bazy, wolne strony i miejsce zajęte przez poszczególne tabele oraz indeksy. Aby zwrócić wolne strony systemowi plików, zatrzymaj gateway i wykonaj `canopy-gateway storage reclaim --offline`. Polecenie bierze wyłączną blokadę i przepisuje cały plik przez `VACUUM`. Zapewnij miejsce na kopię roboczą bazy. W Compose uruchom polecenia przez `docker compose run --rm --no-deps migrate storage …` z wolumenem wdrożenia.
 
 ## Inspekcja i fizyczne odzyskiwanie miejsca PostgreSQL
 
@@ -965,19 +1055,21 @@ CLI nie wykonuje automatycznych prób ani reclaimu podczas startu gatewaya.
 ## Aktualizacja
 
 - **Docker**: tag kanału (`stable`/`latest`, `beta`, `nightly`, `v1`) wskazuje nowy obraz po wydaniu:
-  `docker compose pull && docker compose up -d`. Obraz `canopy-gateway` niesie też web, więc to jedna
+  `./canopy-server update` w katalogu wdrożenia. Instalator pobiera obrazy i uruchamia migrację właściwą dla wydania. Obraz `canopy-gateway` niesie też web, więc to jedna
   aktualizacja; kontener nigdy nie aktualizuje się sam (`CANOPY_INSTALL_KIND=docker`).
-  **Settings → App updates → Status** pokazuje „Pull the new image tag and recreate this container”.
+  **Settings → App updates → Status** podaje polecenie instalatora dla Compose oraz osobną instrukcję dla samodzielnego kontenera.
   Gateway migruje bazę przy starcie.
-  Migracje są tylko w przód — przed aktualizacją wersji `X.Y` zrób kopię bazy (`pg_dump`).
+  Migracje działają w przód. Przed aktualizacją wersji `X.Y` zrób kopię bazy.
+  Dla SQLite zachowaj zatrzymany wolumen, katalog instalacji i klucz szyfrowania. Dla źródła PostgreSQL użyj `pg_dump` i zachowaj klucz.
   Powrót do starszej wersji po migracji wymaga przywrócenia kopii.
 - **Binaria**: w **Settings → App updates → Status** wybierz **Update gateway** lub **Update all**. Gateway pobiera
   binarkę z `manifest.json` kanału, sprawdza SHA-256, zostawia `.bak` i atomowo podmienia plik,
   czeka na koniec aktywnych tur i restartuje się. Ta sama binarka niesie web, więc jedna
   aktualizacja podmienia oba; nowy gateway uruchamia web nowej wersji, a otwarte karty pokazują
   „A new version is available” i do czasu przeładowania pobierają swoje chunki z zachowanych
-  wersji. Jeśli nowy gateway albo jego web nie staną się zdrowe w 90 s, supervisor przywraca
-  `.bak` i wraca poprzednia wersja obu. Potem supervisor przechodzi na nowy kod przez `execve`,
+  wersji. Przy aktualizacji w obrębie tego samego formatu bazy brak gotowości gatewaya lub web przez 90 s powoduje przywrócenie `.bak`.
+  Podczas jednorazowego przejścia z PostgreSQL do SQLite nowa binarka może dokończyć import po tym czasie. Po przerwaniu usługa wznawia tę samą wersję.
+  Po potwierdzeniu startu supervisor przechodzi na nowy kod przez `execve`,
   bez zmiany PID-u usługi. Ręcznie: podmień plik (sprawdź `checksums.txt`) i
   `systemctl restart canopy-gateway`. Kolejność: gateway (z web), potem workery. Gateway z
   `CANOPY_WEB=off` i osobny web aktualizuje się jak wcześniej: gateway, potem web.

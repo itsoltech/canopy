@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ItemStatus, type AgentBusCall } from "@canopy/contracts";
+  import { PROJECT_SECRET_OUTPUT_UNPROTECTED } from "@canopy/domain";
   import { isString, listOf, parseObject, str } from "#lib/shared/json.ts";
   import { humanizeEnum, humanizeSeconds, plural } from "@canopy/domain/humanize";
   import { structure, structureJson } from "#lib/shared/structure.ts";
@@ -25,7 +26,7 @@
     worktreeSwitchFacts,
   } from "@canopy/domain/tools";
   import { scheduleOf, schedulesOf } from "./tools/bus-schedules.ts";
-  import { watchCallFacts } from "@canopy/domain/pr-check-display";
+  import { watchCallFacts } from "@canopy/client-state/pr-check-display";
   import MiniTranscript from "./tools/bus/MiniTranscript.svelte";
   import ScheduleSummary from "./tools/bus/ScheduleSummary.svelte";
   import ThreadSummaryList from "./tools/bus/ThreadSummaryList.svelte";
@@ -51,6 +52,11 @@
   const running = $derived(status === ItemStatus.IN_PROGRESS);
   const look = $derived(busLook(tool, args, running, call.isError, result));
   const failed = $derived(call.isError || status === ItemStatus.FAILED);
+
+  const projectSecretRefused = $derived(
+    tool === "request_secret" && call.isError && call.resultJson === PROJECT_SECRET_OUTPUT_UNPROTECTED,
+  );
+
   const directory = useThreadDirectory();
 
   // The thread it is about: target_thread_id when the gateway sets it, otherwise the result (spawn_thread) or the arguments.
@@ -270,14 +276,14 @@
           <ScheduleSummary {schedule} />
         </li>{/each}
     </ul>
-  {:else if !known.has(tool)}
+  {:else if !known.has(tool) && !projectSecretRefused}
     <Section label="Arguments"><StructuredView node={structure(args)} /></Section>
     {#if !call.isError}<Section label="Result"><StructuredView node={structureJson(call.resultJson)} /></Section>{/if}
   {/if}
   <RawToggle
     parts={[
       { label: "Arguments", text: call.argumentsJson === "{}" ? "" : call.argumentsJson },
-      { label: "Result", text: call.resultJson },
+      { label: "Result", text: projectSecretRefused ? "" : call.resultJson },
     ]}
   />
   {#if subagent}

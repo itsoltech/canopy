@@ -1,10 +1,13 @@
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
+import { insertTurn } from "./turn-record.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { GoalStateSchema, ui, type GoalState } from "@canopy/contracts";
 import { goalStatusAfterFailure, goalStatusFromHarness, isFinished, type GoalStatus } from "@canopy/domain";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
-import { NotFound, type TurnRow } from "./store.ts";
+import { NotFound } from "./errors.ts";
+import type { TurnRow } from "./rows.ts";
 import { GOAL_ADJUSTMENT_FAILED, goalTargetAdmitted, NO_GOAL_BUDGET, NO_NATIVE_GOAL } from "./goal-provider-switch.ts";
 import { goalReportBinding, normalizedObjective, recordBindingUsage } from "./goal-provider-usage.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -38,6 +41,25 @@ export interface GoalRow {
   error_at: Date | null;
 }
 
+/** Preserve exact token counters while returning the timestamps and bounded counts expected by callers. */
+export const goalRows = (sql: SqlClient.SqlClient) => (query: Effect.Effect<readonly GoalRow[], SqlError.SqlError>) =>
+  isSqlite(sql)
+    ? query.pipe(
+        Effect.provideService(SqlClient.SafeIntegers, true),
+        Effect.map((rows) =>
+          rows.map((row) => ({
+            ...row,
+            time_used_seconds: Number(row.time_used_seconds),
+            turns_used: Number(row.turns_used),
+            created_at: new Date(row.created_at),
+            updated_at: new Date(row.updated_at),
+            finished_at: row.finished_at && new Date(row.finished_at),
+            error_at: row.error_at && new Date(row.error_at),
+          })),
+        ),
+      )
+    : query;
+
 export function toUiGoal(row: GoalRow): ui.Goal {
   return create(ui.GoalSchema, {
     id: row.id,
@@ -62,8 +84,9 @@ export function toUiGoal(row: GoalRow): ui.Goal {
 /** Open goal first, else the most recently created one. */
 const latestGoal = (sql: SqlClient.SqlClient, threadId: string) =>
   sql<GoalRow>`
-    SELECT * FROM goals WHERE thread_id = ${threadId}::uuid
+    SELECT * FROM goals WHERE thread_id = ${threadId}
      ORDER BY (status NOT IN ('achieved', 'cancelled')) DESC, created_at DESC LIMIT 1`.pipe(
+    goalRows(sql),
     Effect.map((rows) => rows[0]),
   );
 
@@ -97,7 +120,9 @@ export const applyGoalState = (sql: SqlClient.SqlClient, threadId: string, turnI
     const cleared = state.cleared || state.nativeStatus === "cleared";
 
     const open = (yield* sql<GoalRow>`
-      SELECT * FROM goals WHERE thread_id = ${threadId}::uuid AND status NOT IN ('achieved', 'cancelled') FOR UPDATE`)[0];
+      SELECT * FROM goals WHERE thread_id = ${threadId} AND status NOT IN ('achieved', 'cancelled') ${rowLock(sql)}`.pipe(
+      goalRows(sql),
+    ))[0];
 
     // A reused target can report its previous evaluator before the platform installs this goal.
     if (open?.provider_resume_switch_id) {
@@ -127,14 +152,14 @@ export const applyGoalState = (sql: SqlClient.SqlClient, threadId: string, turnI
       if (cleared || !state.objective) return undefined;
 
       if (open) {
-        yield* sql`UPDATE goals SET status = 'cancelled', last_reason = 'replaced by a new goal', finished_at = now(), updated_at = now() WHERE id = ${open.id}::uuid`;
+        yield* sql`UPDATE goals SET status = 'cancelled', last_reason = 'replaced by a new goal', finished_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)} WHERE id = ${open.id}`;
       }
 
       const id = Bun.randomUUIDv7();
       yield* sql`
         INSERT INTO goals (id, thread_id, objective, status, created_by, native_status)
-        VALUES (${id}::uuid, ${threadId}::uuid, ${state.objective}, 'active', 'provider', ${state.nativeStatus || null})`;
-      goal = (yield* sql<GoalRow>`SELECT * FROM goals WHERE id = ${id}::uuid`)[0]!;
+        VALUES (${id}, ${threadId}, ${state.objective}, 'active', 'provider', ${state.nativeStatus || null})`;
+      goal = (yield* sql<GoalRow>`SELECT * FROM goals WHERE id = ${id}`.pipe(goalRows(sql)))[0]!;
     }
 
     // A finished goal stays finished: late reports only update its usage.
@@ -152,24 +177,24 @@ export const applyGoalState = (sql: SqlClient.SqlClient, threadId: string, turnI
         : goalStatusFromHarness(provider, state.nativeStatus, cleared, goal.status);
 
     if (turnId)
-      yield* sql`UPDATE turns SET goal_id = ${goal.id}::uuid WHERE id = ${turnId}::uuid AND thread_id = ${threadId}::uuid AND goal_id IS NULL`;
+      yield* sql`UPDATE turns SET goal_id = ${goal.id} WHERE id = ${turnId} AND thread_id = ${threadId} AND goal_id IS NULL`;
 
     yield* sql`INSERT INTO goal_provider_usage(goal_id,binding_id,provider,profile_id,session_id,tokens_used,time_used_seconds,iterations)
       SELECT g.id,${active.binding_id},${provider},${active.profile_id},${active.session_id},g.tokens_used,g.time_used_seconds,g.turns_used
-      FROM goals g WHERE g.id=${goal.id}::uuid AND NOT EXISTS (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=g.id)
+      FROM goals g WHERE g.id=${goal.id} AND NOT EXISTS (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=g.id)
       ON CONFLICT DO NOTHING`;
     yield* recordBindingUsage(sql, goal.id, active.binding_id, provider, state);
     const native = JSON.stringify(toJson(GoalStateSchema, state));
     yield* sql`
       UPDATE goals SET status = ${status},
                        native_status = ${cleared ? "cleared" : state.nativeStatus || goal.native_status},
-                       native_state = ${native}::jsonb,
+                       native_state = ${native},
                        token_budget = CASE WHEN EXISTS (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=goals.id AND b.binding_id<>${active.binding_id})
                          THEN token_budget ELSE coalesce(${state.tokenBudget > 0n ? state.tokenBudget : null}, token_budget) END,
                        last_reason = coalesce(${state.lastReason || null}, last_reason),
-                       finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, now()) ELSE NULL END,
-                       updated_at = now()
-       WHERE id = ${goal.id}::uuid`;
+                       finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, ${databaseNow(sql)}) ELSE NULL END,
+                       updated_at = ${databaseNow(sql)}
+       WHERE id = ${goal.id}`;
 
     return goal.id;
   });
@@ -203,7 +228,8 @@ export class GoalStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       const goal = (goalId: string) =>
-        sql<GoalRow>`SELECT * FROM goals WHERE id = ${goalId}::uuid`.pipe(
+        sql<GoalRow>`SELECT * FROM goals WHERE id = ${goalId}`.pipe(
+          goalRows(sql),
           Effect.flatMap((rows) => (rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("goal not found")))),
         );
 
@@ -214,14 +240,14 @@ export class GoalStore extends Context.Service<
           sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`
-                UPDATE goals SET status = 'cancelled', last_reason = 'replaced by a new goal', finished_at = now(), updated_at = now()
-                 WHERE thread_id = ${threadId}::uuid AND status NOT IN ('achieved', 'cancelled')`;
+                UPDATE goals SET status = 'cancelled', last_reason = 'replaced by a new goal', finished_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
+                 WHERE thread_id = ${threadId} AND status NOT IN ('achieved', 'cancelled')`;
               const id = Bun.randomUUIDv7();
               yield* sql`
                 INSERT INTO goals (id, thread_id, objective, status, created_by, created_by_user_id, token_budget,provider_resume_switch_id)
-                SELECT ${id}::uuid,t.id,${objective},'active','user',${userId}::uuid,${tokenBudget > 0n ? tokenBudget : null},
+                SELECT ${id},t.id,${objective},'active','user',${userId},${tokenBudget > 0n ? tokenBudget : null},
                   (SELECT s.id FROM thread_provider_switches s WHERE s.id=t.provider_binding_id AND NOT (${goalTargetAdmitted(sql)}))
-                  FROM threads t WHERE t.id=${threadId}::uuid`;
+                  FROM threads t WHERE t.id=${threadId}`;
 
               return yield* goal(id);
             }),
@@ -229,9 +255,9 @@ export class GoalStore extends Context.Service<
         setStatus: (goalId, status) =>
           sql`
             UPDATE goals SET status = ${status}, resume_after_module_enable = FALSE,
-                             last_reason=CASE WHEN ${status}='active' AND last_reason IN (${NO_GOAL_BUDGET},${NO_NATIVE_GOAL},${GOAL_ADJUSTMENT_FAILED}) THEN NULL ELSE last_reason END, updated_at = now(), error = NULL, error_at = NULL,
-                             finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, now()) ELSE NULL END
-             WHERE id = ${goalId}::uuid`.pipe(Effect.flatMap(() => goal(goalId))),
+                             last_reason=CASE WHEN ${status}='active' AND last_reason IN (${NO_GOAL_BUDGET},${NO_NATIVE_GOAL},${GOAL_ADJUSTMENT_FAILED}) THEN NULL ELSE last_reason END, updated_at = ${databaseNow(sql)}, error = NULL, error_at = NULL,
+                             finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, ${databaseNow(sql)}) ELSE NULL END
+             WHERE id = ${goalId}`.pipe(Effect.flatMap(() => goal(goalId))),
         commandFailed: (goalId, error) =>
           sql.withTransaction(
             Effect.gen(function* () {
@@ -239,7 +265,7 @@ export class GoalStore extends Context.Service<
 
               const thread = (yield* sql<{
                 provider: string;
-              }>`SELECT provider FROM threads WHERE id = ${current.thread_id}::uuid`)[0];
+              }>`SELECT provider FROM threads WHERE id = ${current.thread_id}`)[0];
 
               const target =
                 thread?.provider === "claude" || thread?.provider === "codex"
@@ -247,13 +273,13 @@ export class GoalStore extends Context.Service<
                   : "blocked";
 
               const other = yield* sql`
-                SELECT 1 FROM goals WHERE thread_id = ${current.thread_id}::uuid AND id <> ${goalId}::uuid AND status NOT IN ('achieved', 'cancelled')`;
+                SELECT 1 FROM goals WHERE thread_id = ${current.thread_id} AND id <> ${goalId} AND status NOT IN ('achieved', 'cancelled')`;
 
               const status = isFinished(target) || other.length === 0 ? target : current.status;
               yield* sql`
-                UPDATE goals SET status = ${status}, error = ${error}, error_at = now(), updated_at = now(),
-                                 finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, now()) ELSE NULL END
-                 WHERE id = ${goalId}::uuid
+                UPDATE goals SET status = ${status}, error = ${error}, error_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)},
+                                 finished_at = CASE WHEN ${status} IN ('achieved', 'cancelled') THEN coalesce(finished_at, ${databaseNow(sql)}) ELSE NULL END
+                 WHERE id = ${goalId}
                    AND NOT resume_after_module_enable AND provider_resume_switch_id IS NULL AND (status <> 'paused' OR (last_reason IS DISTINCT FROM 'thread closed' AND last_reason IS DISTINCT FROM ${GOAL_ADJUSTMENT_FAILED}))`;
 
               return yield* goal(goalId);
@@ -263,27 +289,35 @@ export class GoalStore extends Context.Service<
           sql<GoalRow>`
             WITH failed AS (
               SELECT u.goal_id,t.provider_binding_id,g.status='active' AND g.native_status IS NULL
-                AND EXISTS (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=g.id AND b.binding_id<>t.provider_binding_id::text)
+                AND EXISTS (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=g.id AND b.binding_id<>CAST(t.provider_binding_id AS TEXT))
                 AS restoring FROM turns u JOIN goals g ON g.id=u.goal_id JOIN threads t ON t.id=u.thread_id
-                WHERE u.id=${turnId}::uuid AND NOT EXISTS (SELECT 1 FROM thread_provider_switches s
+                WHERE u.id=${turnId} AND NOT EXISTS (SELECT 1 FROM thread_provider_switches s
                   WHERE s.thread_id=t.id AND s.state='completed' AND (u.first_seq<=s.through_seq OR (u.first_seq IS NULL
                     AND EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id=u.id AND c.kind='startTurn' AND c.created_at<s.created_at))))
             )
-            UPDATE goals g SET error=${error},error_at=now(),updated_at=now(),
+            UPDATE goals AS g SET error=${error},error_at=${databaseNow(sql)},updated_at=${databaseNow(sql)},
               status=CASE WHEN f.restoring THEN 'blocked' ELSE g.status END,
               provider_resume_switch_id=CASE WHEN f.restoring THEN f.provider_binding_id ELSE g.provider_resume_switch_id END
-              FROM failed f WHERE g.id=f.goal_id RETURNING g.*`.pipe(Effect.map((rows) => rows[0])),
+              FROM failed f WHERE g.id=f.goal_id RETURNING ${isSqlite(sql) ? sql`*` : sql`g.*`}`.pipe(
+            goalRows(sql),
+            Effect.map((rows) => rows[0]),
+          ),
         commandSucceeded: (goalId) =>
           sql<GoalRow>`
-            UPDATE goals SET error = NULL, error_at = NULL, updated_at = now() WHERE id = ${goalId}::uuid AND error IS NOT NULL
+            UPDATE goals SET error = NULL, error_at = NULL, updated_at = ${databaseNow(sql)} WHERE id = ${goalId} AND error IS NOT NULL
               AND provider_resume_switch_id IS NULL AND last_reason IS DISTINCT FROM ${GOAL_ADJUSTMENT_FAILED}
-            RETURNING *`.pipe(Effect.map((rows) => rows[0])),
+            RETURNING *`.pipe(
+            goalRows(sql),
+            Effect.map((rows) => rows[0]),
+          ),
         enqueueGoalTurn: ({ threadId, goalId, text, turnId }) =>
-          sql<TurnRow>`
+          insertTurn(
+            sql,
+            sql`
             INSERT INTO turns (id, thread_id, ordinal, trigger, goal_id, input)
-            SELECT ${turnId ?? Bun.randomUUIDv7()}::uuid, ${threadId}::uuid, coalesce(max(ordinal), 0) + 1, 'goal', ${goalId}::uuid, ${JSON.stringify({ text })}::jsonb
-              FROM turns WHERE thread_id = ${threadId}::uuid
-            RETURNING *`.pipe(Effect.map((rows) => rows[0]!)),
+            SELECT ${turnId ?? Bun.randomUUIDv7()}, ${threadId}, coalesce(max(ordinal), 0) + 1, 'goal', ${goalId}, ${JSON.stringify({ text })}
+              FROM turns WHERE thread_id = ${threadId}`,
+          ).pipe(Effect.map((rows) => rows[0]!)),
       });
 
       return queryMethods("goals.store", store);

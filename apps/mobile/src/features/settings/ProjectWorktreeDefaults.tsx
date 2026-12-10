@@ -4,8 +4,11 @@ import { Button } from "../../ui/components";
 import { ResetSetting } from "./ResetSetting";
 import { SettingChoice, SettingsGroup } from "./SettingsGroup";
 import { ResourceState, useSettingsResource } from "./resource";
+import { useSaveWorktreeSettings } from "./save-worktree-settings";
 
 export function ProjectWorktreeDefaults({ projectId, onOpen }: { projectId: string; onOpen: () => void }) {
+  const saveSettings = useSaveWorktreeSettings();
+
   const resource = useSettingsResource(`GetWorktreeSettings:${projectId}:`, (api) =>
     api.getWorktreeSettings({ projectId, workerId: "" }),
   );
@@ -15,7 +18,7 @@ export function ProjectWorktreeDefaults({ projectId, onOpen }: { projectId: stri
   const update = (defaultMode: ui.WorkspaceMode) =>
     data &&
     void resource.run((api) =>
-      api.updateWorktreeSettings({
+      saveSettings(api, {
         projectId,
         expectedVersion: data.version,
         settings: create(ui.WorktreeSettingsSchema, {

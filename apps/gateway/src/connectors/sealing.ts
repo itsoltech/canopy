@@ -1,6 +1,7 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import { fail, oauthIdentityChanged, type AccountRow, type Credentials } from "./records.ts";
 
 /** Sealed credentials: only this store encrypts and decrypts them. */
@@ -21,7 +22,7 @@ export function connectorSealing(sql: SqlClient.SqlClient, key: Buffer) {
       for (const [name, ref] of Object.entries(row.legacy_headers)) {
         const secret = (yield* sql<{
           ciphertext: Uint8Array;
-        }>`SELECT ciphertext FROM secrets WHERE id=${ref.secretRef}::uuid AND owner_user_id=${row.owner_user_id}::uuid`)[0];
+        }>`SELECT ciphertext FROM secrets WHERE id=${ref.secretRef} AND owner_user_id=${row.owner_user_id}`)[0];
 
         if (!secret) return yield* fail("Connector credentials unavailable");
         headers[name] = decryptSecret(key, secret.ciphertext);
@@ -30,9 +31,10 @@ export function connectorSealing(sql: SqlClient.SqlClient, key: Buffer) {
       return { ...value, headers };
     });
 
-  const updateCredentials = (row: AccountRow, value: Credentials, status = row.status) =>
+  const updateCredentials = (row: AccountRow, value: Credentials, status = row.status, advanceRevision = false) =>
     Effect.gen(function* () {
-      if (row.connector_type === "github_repository") return yield* fail("Manage agent access in Settings → GitHub");
+      if (row.connector_type === "github_repository")
+        return yield* fail("Open GitHub in Canopy to manage agent access");
 
       if (row.connector_type === "slack") {
         const previous = unseal(row);
@@ -40,14 +42,14 @@ export function connectorSealing(sql: SqlClient.SqlClient, key: Buffer) {
         const identityChanged = oauthIdentityChanged(previous, value);
 
         yield* sql`UPDATE messenger_accounts SET status='needs_authorization',lease_token=NULL,lease_until=NULL,revision=revision+1
-        WHERE connector_account_id=${row.id}::uuid AND owner_user_id=${row.owner_user_id}::uuid
-        AND ((${value.slackTeamId ?? null}::text IS NOT NULL AND connector_team_id IS DISTINCT FROM ${value.slackTeamId ?? null})
+        WHERE connector_account_id=${row.id} AND owner_user_id=${row.owner_user_id}
+        AND ((CAST(${value.slackTeamId ?? null} AS TEXT) IS NOT NULL AND connector_team_id IS DISTINCT FROM ${value.slackTeamId ?? null})
           OR ${identityChanged})`;
       }
 
       yield* sql`UPDATE connector_accounts SET credentials=${seal(value)},legacy_headers='{}',status=${status},error=NULL,
       slack_team_id=COALESCE(${value.slackTeamId ?? null},slack_team_id),slack_refresh_attempt=NULL,slack_refresh_started_at=NULL,
-      updated_at=now() WHERE id=${row.id}::uuid`;
+      revision=revision+${advanceRevision ? 1 : 0},updated_at=${databaseNow(sql)} WHERE id=${row.id}`;
     });
 
   return { opened, unseal, seal, credentials, updateCredentials };

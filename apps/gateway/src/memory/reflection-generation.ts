@@ -1,3 +1,6 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { Provider, type ProfileModels } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -46,7 +49,7 @@ function reflectionModel(catalog: ProfileModels, settings: ModelSelection) {
   return { model: model.id, effort };
 }
 
-interface GenerationTarget {
+export interface GenerationTarget {
   worker: { id: string; name: string; version: bigint };
   connection: WorkerConnection;
   provider: Provider;
@@ -71,7 +74,7 @@ export async function textGenerationTarget(
 
   if (!connections.size) return undefined;
 
-  const profiles = await core[coreState].options.runtime.runPromise(
+  const profiles = await core[coreState].actions.run(
     SqlClient.SqlClient.use((sql) => reflectionProfiles(sql, settings.owner_user_id, [...connections.keys()])),
   );
 
@@ -105,10 +108,11 @@ export async function cancelReflection(core: GatewayCore) {
   if (!job || !job.connection.hello.capabilities.includes("cancel_text_generation_v1")) return;
   const { runtime, userId } = core[coreState].options;
 
-  const valid = await runtime.runPromise(
+  const valid = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use(
       (sql) => sql`SELECT 1 FROM memory_reflection_settings
-    WHERE owner_user_id=${userId}::uuid AND enabled AND revision=${job.revision}`,
+    WHERE owner_user_id=${userId} AND enabled AND revision=${job.revision}`,
     ),
   );
 
@@ -116,6 +120,7 @@ export async function cancelReflection(core: GatewayCore) {
   pending.delete(core);
   await job.connection
     .sendCommand({ case: "cancelTextGeneration", value: { commandId: job.id } }, 5000)
+    // The saved settings revision fences late generation results if cancellation misses the worker.
     .catch(() => {});
 }
 
@@ -134,7 +139,8 @@ export async function reflectionGenerate(
   const job = { id, revision: settings.revision, connection };
 
   // The budget reservation committed separately. Hold admission locks only through queuing the command on the link.
-  const sent = await runtime.runPromise(
+  const sent = await runDatabase(
+    runtime,
     SqlClient.SqlClient.use((sql) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -143,9 +149,9 @@ export async function reflectionGenerate(
           if (!(yield* lockedOwnerModule(sql, owner, "threads"))) return undefined;
 
           const [live] =
-            yield* sql`SELECT FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
-      WHERE s.owner_user_id=${owner}::uuid AND s.enabled AND s.revision=${settings.revision}
-        AND r.id=${id}::uuid AND r.state='running' AND r.lease_until>${now} FOR SHARE OF s,r`;
+            yield* sql`SELECT 1 FROM memory_reflection_settings s JOIN memory_reflection_runs r USING(owner_user_id)
+      WHERE s.owner_user_id=${owner} AND s.enabled AND s.revision=${settings.revision}
+        AND r.id=${id} AND r.state='running' AND r.lease_until>${now} ${rowLock(sql, sql`FOR SHARE OF s,r`)}`;
 
           if (!live || !(yield* checkSources(sql, settings, now, sources))) return undefined;
 
@@ -165,6 +171,7 @@ export async function reflectionGenerate(
                 32_000,
                 id,
               )
+              // A missing ACK is recorded as an unknown outcome after commit.
               .catch(() => undefined),
           };
         }),
@@ -173,7 +180,14 @@ export async function reflectionGenerate(
   );
 
   if (!sent) return { state: "unsent" as const };
-  const cancellation = setInterval(() => void cancelReflection(core).catch(() => {}), 3000);
+
+  const cancellation = setInterval(
+    () =>
+      void detachDatabaseScope(() =>
+        cancelReflection(core).catch(coreBackgroundFailure(core, "Could not check cancellation of memory reflection")),
+      ),
+    3000,
+  );
 
   try {
     const result = await sent.ack;

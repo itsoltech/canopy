@@ -1,3 +1,5 @@
+import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
+import type { StoreDatabase } from "../store/transaction.ts";
 import { create, toJson } from "@bufbuild/protobuf";
 import {
   AgentTool,
@@ -10,9 +12,8 @@ import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/do
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
-import type { CoreRuntime, GatewayCore } from "./core.ts";
+import type { GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import {
   AGENT_TOOLS as TOOLS,
@@ -22,8 +23,9 @@ import {
   validateAgentTool as validateTool,
   validateAgentToolOperation as validateOperation,
 } from "./agent-tools-validation.ts";
-import { DeviceInventories, withoutDeviceInventory } from "./device-inventories.ts";
-import { saveDeviceSharing, saveToolEnabled, sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
+import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
+import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
+import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
 import { agentToolRows, type AgentToolRow } from "./agent-tool-rows.ts";
 
@@ -36,7 +38,7 @@ const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
   Boolean(info?.installed && info.version === VERSIONS.get(AgentTool.DEVICE) && info.install?.state !== "running");
 
 export interface AgentToolsOptions {
-  readonly runtime: CoreRuntime;
+  readonly run: <A, E>(effect: Effect.Effect<A, E, StoreDatabase>) => Promise<A>;
   readonly userId: string;
   readonly instanceId: string;
   readonly link: WorkerLink;
@@ -54,8 +56,8 @@ export class AgentTools {
     this.#options = options;
   }
 
-  #run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
-    return this.#options.runtime.runPromise(effect.pipe(queryFamily("workers.store"), queryRpc));
+  #run<A, E>(effect: Effect.Effect<A, E, StoreDatabase>): Promise<A> {
+    return this.#options.run(effect.pipe(queryFamily("workers.store"), queryRpc));
   }
 
   #connection(id: string) {
@@ -98,15 +100,7 @@ export class AgentTools {
     const userId = this.#options.userId;
     const instance = this.#options.instanceId;
 
-    const rows = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('agentTools', ${json}::jsonb)
-          WHERE id = ${id}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL
-          AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${id}::uuid AND instance_id=${instance} AND epoch=${registrationEpoch}::bigint) RETURNING id`;
-      }),
-    );
+    const rows = await this.#run(saveWorkerToolReport(id, userId, instance, registrationEpoch, json));
 
     if (rows.length && connection === this.#options.link.connections.get(id) && connection.isOpen) {
       const device = report.tools.find((tool) => tool.tool === AgentTool.DEVICE);

@@ -14,7 +14,9 @@ import { InstanceDetail } from "../providers/InstanceDetail";
 import { InstanceRow } from "../providers/InstanceRow";
 import { ProviderProxyLimits } from "../providers/ProviderProxyLimits";
 import { ConfigNoticesFor } from "./ConfigNoticesFor";
+import { ProviderLimitsSettings } from "./ProviderLimitsSettings";
 import { SettingChoice, SettingsActions, SettingsGroup } from "./SettingsGroup";
+import { SettingsTopics } from "./SettingsTopics";
 import { ResourceState, useSettingsResource } from "./resource";
 
 import { createSettingsViewState } from "./SettingsScroll";
@@ -76,11 +78,11 @@ function useProviderPanel() {
     return { ...instances, ...records };
   });
 
-  const initial = useLocalSearchParams<{ worker?: string }>();
+  const initial = useLocalSearchParams<{ worker?: string; instance?: string }>();
   const route = useRoute();
-  const entry = initial.worker ? route.key : undefined;
+  const entry = initial.worker || initial.instance ? route.key : undefined;
   const [scope, setScope] = useProviderScope(entry, initial.worker ?? "");
-  const [selectedKey, setSelected] = useSelectedInstance(entry);
+  const [selectedKey, setSelected] = useSelectedInstance(entry, initial.instance);
   const workerOptions = useWorkerRecordOptions(resource.data?.records ?? []);
   const record = resource.data?.records.find((w) => w.workerId === scope);
 
@@ -103,7 +105,7 @@ function useProviderPanel() {
       : [])
   ).map((instance) => live(instance, overview.workers, resource.data?.records ?? []));
 
-  const selected = instances.find((i) => keyOf(i) === selectedKey);
+  const selected = resource.initialLoading ? undefined : instances.find((i) => keyOf(i) === selectedKey);
 
   const [toggling, setToggling] = useState<string>();
   const [refresh, setRefresh] = useState<{ busy: boolean; checked: boolean; skipped: string[] }>();
@@ -145,7 +147,7 @@ function useProviderPanel() {
   };
 }
 
-export function ProviderSettings() {
+function ProviderInstancesTab({ now }: { now: number }) {
   const {
     refresh,
     refreshAll,
@@ -166,8 +168,6 @@ export function ProviderSettings() {
 
   const c = useColors();
   const [adding, setAdding] = useState(false);
-  const minute = useTimeLabel((time) => String(Math.floor(time / 60_000)), true);
-  const now = Number(minute) * 60_000;
 
   return (
     <ResourceState resource={resource}>
@@ -260,5 +260,22 @@ export function ProviderSettings() {
         )}
       </Sheet>
     </ResourceState>
+  );
+}
+
+export function ProviderSettings() {
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  const minute = useTimeLabel((time) => String(Math.floor(time / 60_000)), true);
+  const now = Number(minute) * 60_000;
+
+  return (
+    <SettingsTopics
+      defaultTopic={topic}
+      scopeKey="providers"
+      topics={[
+        { id: "instances", label: "Instances", content: <ProviderInstancesTab now={now} /> },
+        { id: "limits", label: "Limits", content: <ProviderLimitsSettings now={now} /> },
+      ]}
+    />
   );
 }

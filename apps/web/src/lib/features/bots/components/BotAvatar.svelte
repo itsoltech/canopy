@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
-  import { mascotFor, mascotShapes, type BotAppearance } from "../mascot.ts";
+  import { mascotFor, resolveMascotShape, type BotAppearance } from "../mascot.ts";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import AvatarBadge from "./AvatarBadge.svelte";
   import MascotFace from "./MascotFace.svelte";
@@ -50,7 +50,7 @@
   };
 
   const mascot = $derived(mascotFor(participant.id, participant.shape));
-  const configuredShape = $derived(mascotShapes.find((s) => s.id === participant.shape)?.id);
+  const configuredShape = $derived(resolveMascotShape(participant.shape) ? participant.shape : undefined);
 
   const chosenAppearance = $derived(
     appearance ??
@@ -89,9 +89,7 @@
   {:else if participant.kind === "bot" && size === "xs" && !appearance}
     {@html botAvatarHtml(participant)}
   {:else if chosenAppearance}
-    <span class="grid size-full place-items-center rounded-full bg-zinc-950/5 dark:bg-white/10"
-      ><MascotFace {...chosenAppearance} alive={alive && size !== "xs"} {state} {event} class="size-full" /></span
-    >
+    <MascotFace {...chosenAppearance} alive={alive && size !== "xs"} {state} {event} class="size-full" />
   {:else}
     <MascotFace
       legacy={mascot}
@@ -99,7 +97,7 @@
       alive={alive && size !== "xs"}
       {state}
       {event}
-      class={["size-full rounded-full", mascot.tone.background]}
+      class="size-full"
     />
   {/if}
 

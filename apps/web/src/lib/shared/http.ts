@@ -1,3 +1,4 @@
+import { migrationRequired, requireMigrationReview } from "./server-sqlite-migration.ts";
 import { isJsonObject, isString, bodyJson, type JsonValue } from "./json.ts";
 
 /** A request body: JSON values, with fields set to `undefined` left out (as `JSON.stringify` does). */
@@ -25,15 +26,20 @@ export class HttpError extends Error {
  * Gives up after `timeoutMs` (40 s; longer for calls that wait on a worker).
  */
 export async function requestJson(
-  method: "GET" | "POST" | "PUT" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: JsonBody,
   timeoutMs = 40_000,
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ): Promise<JsonValue> {
   const response = await fetch(path, {
     method,
-    headers: { accept: "application/json", ...(body !== undefined && { "content-type": "application/json" }) },
+    headers: {
+      ...headers,
+      accept: "application/json",
+      ...(body !== undefined && { "content-type": "application/json" }),
+    },
     ...(body !== undefined && { body: JSON.stringify(body) }),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
@@ -42,6 +48,8 @@ export async function requestJson(
 
   if (!response.ok) {
     const message = isJsonObject(payload) ? payload["message"] : undefined;
+
+    if (response.status === 409 && message === migrationRequired) requireMigrationReview();
     throw new HttpError(response.status, isString(message) ? message : `Request failed (${response.status})`);
   }
 

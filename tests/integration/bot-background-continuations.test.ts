@@ -14,6 +14,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
@@ -292,7 +293,7 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     );
   });
 
-  test("a recurring routine keeps its own context and completes promptly without background work", async () => {
+  test("an owner's routine can read the watched thread and receives its own completion report", async () => {
     const thread = await fixedThread();
     const id = await bot("Scheduled coordinator");
     const { bots } = suite.current;
@@ -303,7 +304,13 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     const spec = areaTool.get("create_routine")!.spec;
     const creation = await bots.run((s) => s.planCall(creator, "create", spec, config));
     const routine = creation.id;
-    const created = await botPlatform(suite.current, suite.current[coreState].options, creator, creation);
+
+    const created = await botPlatform(
+      coreBotPlatformHost(suite.current, suite.current[coreState].options),
+      creator,
+      creation,
+    );
+
     expect(created).toMatchObject({ id: routine });
     await bots.run((s) => s.finish(creator, "completed", ""));
     const work = await watch(thread, id, { routineId: routine, routineTitle: "Check progress" });
@@ -339,10 +346,16 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     expect(questionTurn.client_request_id).toBe(`thread-question:${work.callId}:${requestId}`);
     const read = areaTool.get("read_thread")!.spec;
     const readCall = await bots.run((s) => s.planCall(questionTurn, "read-question", read, { thread_id: thread }));
-    const preview = await botPlatform(suite.current, suite.current[coreState].options, questionTurn, readCall);
+
+    const preview = await botPlatform(
+      coreBotPlatformHost(suite.current, suite.current[coreState].options),
+      questionTurn,
+      readCall,
+    );
+
     expect(preview).toMatchObject({
-      turns: [],
-      messages: [],
+      turns: expect.arrayContaining([expect.objectContaining({ id: work.turn, status: "running" })]),
+      messages: expect.arrayContaining([{ role: "assistant", text: "Echo: Earlier unrelated work" }]),
       interactions: [expect.objectContaining({ requestId, request: { question: "Which milestone should I use?" } })],
     });
     await bots.run((s) => s.finish(questionTurn, "completed", ""));
@@ -362,6 +375,17 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
       () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id=$1", [permissionId]),
       (rows) => rows[0]?.status === "pending",
     );
+    await deliver();
+    await deliver();
+
+    const permissionNotices = () =>
+      query("SELECT bot_id, routine_id, input FROM bot_turns WHERE client_request_id=$1", [
+        `thread-question:${work.callId}:${permissionId}`,
+      ]);
+
+    expect(await permissionNotices()).toEqual([
+      { bot_id: id, routine_id: routine, input: expect.stringContaining(permissionId) },
+    ]);
     await suite.gw.api.answerInteraction({ requestId: permissionId, allow: false });
 
     const answer = await eventually(
@@ -371,11 +395,7 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
 
     expect(answer).toEqual({ requestId: permissionId, allow: false });
     await deliver();
-    expect(
-      await query("SELECT id FROM bot_turns WHERE client_request_id=$1", [
-        `thread-question:${work.callId}:${permissionId}`,
-      ]),
-    ).toEqual([]);
+    expect(await permissionNotices()).toHaveLength(1);
 
     result(thread, work.turn, "Routine result");
     await expectStatus(work.turn, "completed");

@@ -2,16 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { needsYou } from "@canopy/domain/thread-activity";
-import { sidebarChildren } from "@canopy/domain/sidebar-threads";
+import { notificationEvent, newInteractionNotice } from "@canopy/domain/thread-notification";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useAppearance } from "../../state/appearance";
 import { useSession } from "../../state/session";
 import { InAppAlertBanner } from "./InAppAlertBanner";
 import { useBotAlerts, type InAppAlert } from "./useBotAlerts";
 
-type NoticeRevision = { revision: string; snoozed: boolean };
+type NoticeBaseline = { thread: ui.Thread; snoozed: boolean };
 
 function threadSnoozed(threads: ReadonlyMap<string, ui.Thread>, id: string) {
   const thread = threads.get(id);
@@ -21,12 +21,13 @@ function threadSnoozed(threads: ReadonlyMap<string, ui.Thread>, id: string) {
 
 /** Alert only for live changes after the initial snapshot, never replay historical results. */
 export function InAppAlerts() {
-  const { threads, loaded } = useOverview();
+  const threads = useOverviewThreads();
+  const { loaded } = useOverview();
   const { active } = useSession();
   const { threadsEnabled, botsEnabled } = useAppearance();
   const { values } = useDevicePreferences();
   const { id } = useGlobalSearchParams<{ id?: string }>();
-  const previous = useRef<Map<string, NoticeRevision> | null>(null);
+  const previous = useRef<Map<string, NoticeBaseline> | null>(null);
   const byId = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
   const sequence = useRef(0);
   const [alert, setAlert] = useState<(InAppAlert & { sequence: number }) | undefined>();
@@ -44,49 +45,37 @@ export function InAppAlerts() {
       return;
     }
 
-    // A subagent's result belongs inside its parent. Questions routed to the user alert once on that parent.
-    const notices = threads
-      .filter((t) => !t.spawnedByAgent && !t.deletedAt && t.status !== "archived")
-      .map((t) => {
-        const { subagentsNeedingInput } = sidebarChildren(threads.filter((child) => child.parentThreadId === t.id));
-        const needs = needsYou(t) || subagentsNeedingInput.length > 0;
+    const before = previous.current;
+    previous.current = new Map(
+      threads.map((thread) => [thread.id, { thread, snoozed: threadSnoozed(byId, thread.id) }]),
+    );
 
-        return {
-          thread: t,
-          status: needs ? "Needs input" : t.unseenResult,
-          snoozed: isThreadSnoozed(t, (threadId) => byId.get(threadId)),
-          revision: `${t.status}:${t.unseenResult}:${needsYou(t) ? t.pendingInteractions : 0}:${subagentsNeedingInput
-            .map((child) => child.id)
-            .sort()
-            .join(",")}`,
-        };
-      });
+    if (!before || values.inAppNotifications !== "on") return;
 
-    const current = new Map(notices.map(({ thread, revision, snoozed }) => [thread.id, { revision, snoozed }]));
+    for (const thread of threads) {
+      // A subagent's human-routed question appears on its parent.
+      const target = thread.spawnedByAgent ? byId.get(thread.parentThreadId) : thread;
 
-    // Advance the baseline during snooze too. The transition back to awake only sets a new baseline.
-    const changed = notices.find((notice) => {
-      const prior = previous.current?.get(notice.thread.id);
+      if (!target || target.spawnedByAgent || target.id === id || target.deletedAt || target.status === "archived")
+        continue;
+      const prior = before.get(target.id);
 
-      return (
-        notice.thread.id !== id &&
-        prior &&
-        !prior.snoozed &&
-        !notice.snoozed &&
-        prior.revision !== notice.revision &&
-        notice.status
-      );
-    });
+      if (!prior || prior.snoozed || previous.current.get(target.id)?.snoozed) continue;
 
-    previous.current = current;
+      const event = thread.spawnedByAgent
+        ? !thread.deletedAt && newInteractionNotice(before.get(thread.id)?.thread, thread) && "answer"
+        : notificationEvent(prior.thread, thread);
 
-    if (changed && values.inAppNotifications === "on")
+      if (!event) continue;
+
       showAlert({
-        id: changed.thread.id,
+        id: target.id,
         kind: "thread",
-        title: changed.thread.title || "Untitled thread",
-        status: changed.status,
+        title: target.title || "Untitled thread",
+        status: event === "answer" || event === "approval" ? "Needs input" : thread.unseenResult,
       });
+      break;
+    }
   }, [threads, byId, loaded, id, active, values.inAppNotifications, threadsEnabled, showAlert]);
   useEffect(() => {
     if (!alert) return;

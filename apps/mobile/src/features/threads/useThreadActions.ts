@@ -2,8 +2,9 @@ import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { router } from "expo-router";
 import { ui } from "@canopy/contracts";
+import { getCurrentRoute } from "../../state/current-route";
 import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
@@ -20,8 +21,6 @@ export function useThreadActions(thread: ui.Thread) {
   const appearance = useAppearance();
   const { settleThread } = useOverview();
   const home = useComputerHome(thread.nodeId);
-  const { id } = useGlobalSearchParams<{ id?: string }>();
-  const path = usePathname();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const pinned = appearance.user?.sidebar?.pinnedThreadIds.includes(thread.id) ?? false;
@@ -71,17 +70,11 @@ export function useThreadActions(thread: ui.Thread) {
         const result = await client.api.deleteThread({ threadId: thread.id });
 
         for (const deletedId of result.threadIds) drafts?.removeThread(deletedId);
-        const reopen = path.startsWith("/thread/") && id && result.threadIds.includes(id) ? id : undefined;
 
-        if (reopen) router.replace("/");
-        toast("Thread deleted", {
-          label: "Undo",
-          run: async () => {
-            await client.api.restoreThread({ threadId: thread.id });
+        const { pathname: path, id } = getCurrentRoute();
 
-            if (reopen) router.push({ pathname: "/thread/[id]", params: { id: reopen } });
-          },
-        });
+        if (path.startsWith("/thread/") && id && result.threadIds.includes(id)) router.replace("/");
+        toast("Thread deleted");
       }
 
       return true;
@@ -108,7 +101,7 @@ export function useThreadActions(thread: ui.Thread) {
     if (action === "delete" && general?.confirmDelete !== false) {
       confirm({
         title: "Delete thread?",
-        description: `This deletes “${thread.title || "Untitled thread"}” and its side threads. Running turns stop. Canopy cancels their schedules. Canopy permanently deletes their history after 31 days. Workspace files stay unchanged. You can undo this for a few seconds.`,
+        description: `This permanently deletes “${thread.title || "Untitled thread"}” and its side threads. Running turns stop. Canopy cancels scheduled work. You keep your workspace files.`,
         confirm: "Delete thread",
         action: () => void execute(action),
       });

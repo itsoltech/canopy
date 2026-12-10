@@ -1,4 +1,4 @@
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 
 /** Resolve a project grant before reading merge evidence and check it again after the upstream reads. */
 export async function cleanupAccess(accounts: GitHubAccounts, project: string, name: string) {
@@ -7,6 +7,7 @@ export async function cleanupAccess(accounts: GitHubAccounts, project: string, n
 
   for (const grant of await grants()) {
     const binding = () => accounts.agentBinding(grant.id, BigInt(grant.revision));
+    // A grant that cannot be verified cannot authorize a cleanup read.
     const first = await binding().catch(() => undefined);
 
     if (first?.repositoryName.toLowerCase() !== name.toLowerCase()) continue;

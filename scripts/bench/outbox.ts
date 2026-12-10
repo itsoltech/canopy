@@ -1,9 +1,9 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { migrate } from "@canopy/db";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GatewayStore } from "../../apps/gateway/src/store/index.ts";
+import { benchmarkCommand, readOutbox } from "./outbox-workload.ts";
 import type { OutboxRow } from "../../apps/gateway/src/store/rows.ts";
 import { database } from "./database.ts";
 import { runtime, type BenchRuntime } from "./runtime.ts";
@@ -23,13 +23,7 @@ const fixture = Effect.gen(function* () {
 
   for (let offset = 0; offset < 4096; offset += 128) {
     const rows = Array.from({ length: 128 }, (_, n) => {
-      const id = Bun.MD5.hash(`outbox-${offset + n}`, "hex");
-      const uuid = `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
-
-      const payload = toBinary(
-        CommandSchema,
-        create(CommandSchema, { commandId: uuid, kind: { case: "unloadThread", value: { threadId: ids.thread } } }),
-      );
+      const { id: uuid, payload } = benchmarkCommand(offset + n);
 
       return { id: uuid, ordinal: offset + n, payload: Buffer.from(payload).toString("base64") };
     });
@@ -58,19 +52,7 @@ const run = async (r: BenchRuntime, baseline: boolean, all: boolean) => {
       )
     ).length;
 
-  let after: string | undefined;
-  let count = 0;
-
-  for (;;) {
-    const page = await r.runPromise(GatewayStore.use((s) => s.pendingCommands(ids.worker, after)));
-    count += page.length;
-
-    if (!all || !page.length) return count;
-    const next = page.at(-1)!.command.commandId;
-
-    if (next === after) throw new Error("Outbox cursor did not advance");
-    after = next;
-  }
+  return readOutbox(r, all);
 };
 
 try {

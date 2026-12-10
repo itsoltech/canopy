@@ -72,6 +72,8 @@ function startGateway(env: NodeJS.ProcessEnv, preload?: string) {
       "--preload",
       join(import.meta.dir, "support/gateway-relocation-loopback.ts"),
       ...(preload ? ["--preload", preload] : []),
+      "--define",
+      "CANOPY_SQLITE_RUNTIME_READY=false",
       "apps/gateway/src/main.ts",
     ],
     { env, stdout: "pipe", stderr: "pipe" },

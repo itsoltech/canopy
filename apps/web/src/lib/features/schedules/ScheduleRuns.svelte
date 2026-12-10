@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
-  import { scheduleRunLabel } from "@canopy/domain/schedule-display";
+  import { scheduleRunLabel } from "@canopy/client-state/schedule-display";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { dayKey, formatDay, formatTime, formatDateTime } from "#lib/shared/format.ts";
 

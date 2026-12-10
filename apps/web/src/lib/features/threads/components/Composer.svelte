@@ -1,11 +1,17 @@
 <script lang="ts">
-  import { InteractionKind, ui } from "@canopy/contracts";
-  import { tick, untrack, type Snippet } from "svelte";
+  import { InteractionKind, Provider, ui } from "@canopy/contracts";
+  import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
+  import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
   import ComposerTop from "./ComposerTop.svelte";
+  import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
+  import ComposerUsageWarning from "./ComposerUsageWarning.svelte";
+  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
+  import { composerModelThread } from "#lib/features/models/thread-model-choice.ts";
   import QuestionForm from "./interactions/QuestionForm.svelte";
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
   import { create } from "@bufbuild/protobuf";
@@ -15,14 +21,20 @@
   import { ComposerPermissionsState } from "./composer-permissions.svelte.ts";
   import ComposerPermissions from "./ComposerPermissions.svelte";
   import FullAccessConfirm from "./FullAccessConfirm.svelte";
-  import type { ComposerConnection } from "@canopy/domain/composer-connection";
+  import type { ComposerConnection } from "@canopy/client-state/composer-connection";
   import type { TimelineEntry } from "../thread-types.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   let {
     thread,
     worker,
     running,
+    recoveryQueued,
+    editing,
+    onsave,
+    oncancel,
     runningTurn,
+    oncancelstart,
     advisorConsultation,
     onconsultation,
     onturn,
@@ -40,11 +52,13 @@
     onexpand,
     onfocuschange,
     class: className,
-  }: {
+  }: QueuedComposerProps & {
     thread: ui.Thread;
     worker: ui.Worker | undefined;
     running: boolean;
+    recoveryQueued: boolean;
     runningTurn?: ui.Turn | undefined;
+    oncancelstart?: (() => Promise<void>) | undefined;
     advisorConsultation?: TimelineEntry | undefined;
     onconsultation?: ((id: string) => void) | undefined;
     onturn?: (turn: ui.Turn) => void;
@@ -65,6 +79,7 @@
   } = $props();
 
   const settings = useSettings();
+  const catalogs = useModelCatalog();
 
   // Keep the outgoing composer's draft alive while its keyed feed transitions out.
   let saved = $state.raw(
@@ -124,9 +139,57 @@
   let approvalEditorRequest = $state<string>();
   const approvalEditorOpen = $derived(Boolean(approval && approvalEditorRequest === approval.requestId));
 
+  // Antigravity refuses mid-turn steers while a permission prompt is open; other non-steering harnesses queue too.
+  const canSteerDuringApproval = $derived(
+    !thread.sandboxProfile &&
+      !thread.pendingProviderSelection &&
+      thread.provider !== Provider.ANTIGRAVITY &&
+      supportsThreadSteer({
+        provider: thread.provider,
+        workerSupportsAcpSteer: worker?.acpSteer,
+        profileSupportsSteer: profileSteerSupport(
+          catalogs.of(thread.workerId),
+          thread.provider,
+          thread.providerProfileId,
+        ),
+      }),
+  );
+
   // Blocking questions stay expanded; asynchronous answers follow composer compaction.
-  const folded = $derived(compact && active?.asynchronous !== false);
+  const folded = $derived(compact && !editing && active?.asynchronous !== false);
+  const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
+
+  const forMessage = $derived(composerModelThread(thread));
+  const targetProvider = $derived(saved.choices.provider || forMessage.provider);
+
+  const targetProfileId = $derived(
+    (saved.choices.provider ? saved.choices.providerProfileId : forMessage.providerProfileId) || "native",
+  );
+
+  const usage = $derived(
+    worker?.providerInstances.find((instance) => instance.harness === targetProvider && instance.id === targetProfileId)
+      ?.usage,
+  );
+
+  let now = $state(Date.now());
+  const quotaWindows = $derived(usageWarningWindows(usage, now));
+  const billingNotice = $derived(usageBillingNotice(usage, now));
+
+  const showUsageWarning = $derived(
+    !editing && !hideMessage && (quotaWindows.length > 0 || billingNotice || recoveryQueued),
+  );
+
   let root = $state<HTMLDivElement>();
+
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+
+    return () => clearInterval(timer);
+  });
+
+  function keepsCompact(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("[data-keeps-compact]") !== null;
+  }
 </script>
 
 {#snippet permissionControl()}
@@ -145,20 +208,32 @@
   data-pending-decision={Boolean(answering || approval) || undefined}
   data-compact={folded || undefined}
   onfocusin={(event) => {
-    // Panels that open on their own (subagents) leave the compact composer folded.
-    if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
+    if (keepsCompact(event.target)) return;
     onfocuschange?.(true);
     onexpand?.();
   }}
   onfocusout={() => {
-    void tick().then(() => onfocuschange?.(Boolean(root?.contains(document.activeElement))));
+    void tick().then(() => {
+      const focused = document.activeElement;
+
+      onfocuschange?.(Boolean(root?.contains(focused)) && !keepsCompact(focused));
+    });
   }}
 >
-  {#if top || status || (session && !session.done)}
+  {#if top || status || showUsageWarning || (session && !session.done)}
     <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
       <ComposerTop decision={Boolean(answering)}>
         {#if !answering}{@render top?.()}{/if}
         {@render status?.()}
+        {#if showUsageWarning}
+          <ComposerUsageWarning
+            windows={quotaWindows}
+            billing={billingNotice}
+            {recoveryQueued}
+            {now}
+            href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
+          />
+        {/if}
         {#if session && !session.done}<QuestionForm
             {session}
             {disabled}
@@ -170,7 +245,7 @@
     </div>
   {/if}
   <!-- Keep the message draft mounted while answering. It returns intact when switching modes. -->
-  {#if approval && !answering}
+  {#if approval && !answering && !editing}
     <div
       data-feed-edge
       class="relative flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface p-2 text-sm/5 text-zinc-500 dark:text-zinc-400"
@@ -182,7 +257,7 @@
         variant="ghost"
         aria-expanded={approvalEditorOpen}
         onclick={() => (approvalEditorRequest = approvalEditorOpen ? undefined : approval.requestId)}
-        >{thread.sandboxProfile
+        >{!canSteerDuringApproval
           ? approvalEditorOpen
             ? "Hide editor"
             : "Queue a message"
@@ -192,30 +267,39 @@
       >
     </div>
   {/if}
-  <div
-    class={["relative min-w-0", (answering || (approval && !approvalEditorOpen)) && "hidden"]}
-    inert={Boolean(answering || (approval && !approvalEditorOpen))}
-  >
-    <MessageComposer
-      {thread}
-      {worker}
-      {running}
-      bind:saved
-      runningTurnId={runningTurn?.id}
-      {advisorConsultation}
-      {onconsultation}
-      permissions={permissionControl}
-      permissionMode={permissions.messageMode}
-      savingPermissions={permissions.busy}
-      {connection}
-      {disabled}
-      {note}
-      {onsent}
-      ongoal={permissions.sandboxProfile ? undefined : ongoal}
-      compact={folded || Boolean(approval)}
-      {panelsLabel}
-      {onexpand}
-    />
+  <div class={["relative min-w-0", hideMessage && "hidden"]} inert={hideMessage}>
+    <PluginPoint
+      target="threads.composerBody"
+      model={{ running, compact: folded, disabled }}
+      instance={thread.id}
+      preserveOriginal
+    >
+      <MessageComposer
+        {thread}
+        {worker}
+        {running}
+        {recoveryQueued}
+        {editing}
+        {onsave}
+        {oncancel}
+        bind:saved
+        runningTurnId={runningTurn?.id}
+        {oncancelstart}
+        {advisorConsultation}
+        {onconsultation}
+        permissions={permissionControl}
+        permissionMode={permissions.messageMode}
+        savingPermissions={permissions.busy}
+        {connection}
+        {disabled}
+        {note}
+        {onsent}
+        ongoal={permissions.sandboxProfile ? undefined : ongoal}
+        compact={folded || Boolean(approval)}
+        {panelsLabel}
+        {onexpand}
+      />
+    </PluginPoint>
   </div>
   <!-- The editor is hidden and the tray can unmount while this dialog is open. -->
   <FullAccessConfirm

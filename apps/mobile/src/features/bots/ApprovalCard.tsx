@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { ConnectError } from "@connectrpc/connect";
 import { router } from "expo-router";
@@ -13,6 +13,7 @@ import { styles, useColors } from "../../ui/theme";
 import Animated from "react-native-reanimated";
 import { useMotion } from "../../ui/motion";
 import { Swap } from "../../ui/MotionViews";
+import { BotQuestionForm } from "./BotQuestionWizard";
 import { BotApprovalPolicy } from "./BotApprovalPolicy";
 
 /** Which background run asked, and that a parked card's answer starts a new run. */
@@ -39,7 +40,7 @@ function useApprovalResponse({ approval, readOnly = false, onAnswer }: ApprovalC
   const [late, setLate] = useState(false);
 
   async function respond(approve: boolean, text = answer, ruleOptionId = "") {
-    if (readOnly || approval.status !== "pending") return;
+    if (busy || late || readOnly || approval.status !== "pending") return;
     setBusy(true);
     setError("");
 
@@ -87,17 +88,27 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
       </Text>
     );
 
+  const origin = approval.routineTitle ? (
+    <Text style={[styles.meta, { color: c.muted }]}>{approvalOrigin(approval)}</Text>
+  ) : null;
+
+  if (question && approval.questions.length > 0)
+    return (
+      <ApprovalFrame>
+        {origin}
+        <BotQuestionForm
+          approval={approval}
+          readOnly={readOnly}
+          expired={expired}
+          busy={busy}
+          onRespond={(approve, text) => void respond(approve, text)}
+        />
+        {error ? <Notice error>{error}</Notice> : null}
+      </ApprovalFrame>
+    );
+
   return (
-    <View
-      style={{
-        borderWidth: 1,
-        borderColor: c.line,
-        borderRadius: 16,
-        padding: 16,
-        gap: 12,
-        backgroundColor: c.surface,
-      }}
-    >
+    <ApprovalFrame>
       <View style={styles.row}>
         <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
         <Text numberOfLines={1} style={[styles.label, { flex: 1, color: c.text }]}>
@@ -111,7 +122,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
           disabled={readOnly || busy || approval.status !== "pending" || expired}
         />
       )}
-      {approval.routineTitle ? <Text style={[styles.meta, { color: c.muted }]}>{approvalOrigin(approval)}</Text> : null}
+      {origin}
       <Text selectable style={[styles.body, { color: c.text }]}>
         {approval.prompt}
       </Text>
@@ -148,6 +159,25 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
         canSend={!question || Boolean(answer.trim())}
         respond={(approve) => void respond(approve)}
       />
+    </ApprovalFrame>
+  );
+}
+
+function ApprovalFrame({ children }: { children: ReactNode }) {
+  const c = useColors();
+
+  return (
+    <View
+      style={{
+        borderWidth: 1,
+        borderColor: c.line,
+        borderRadius: 16,
+        padding: 16,
+        gap: 12,
+        backgroundColor: c.surface,
+      }}
+    >
+      {children}
     </View>
   );
 }

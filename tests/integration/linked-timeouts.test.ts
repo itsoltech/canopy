@@ -8,7 +8,7 @@ import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { createClient } from "@connectrpc/connect";
 import { connectNodeAdapter, createGrpcTransport } from "@connectrpc/connect-node";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { createServer, type ServerHttp2Session } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { isolatedGatewayTransport } from "../../apps/web/src/lib/server/gateway-transport.ts";
@@ -200,7 +200,10 @@ describe.skipIf(!dockerAvailable)("linked computer read deadlines and recovery",
 
     const server = createServer(
       { settings: { maxConcurrentStreams: 1 } },
-      connectNodeAdapter({ routes: uiRoutes(f.a.core), interceptors: [serviceTokenAuth(SERVICE_TOKEN)] }),
+      connectNodeAdapter({
+        routes: uiRoutes(f.a.core),
+        interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(f.a.core))],
+      }),
     );
 
     server.on("session", (session) => {

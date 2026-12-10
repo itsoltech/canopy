@@ -1,6 +1,8 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { normalizeColor } from "@canopy/ui/color";
+import { normalizeColor } from "@canopy/domain/design/color";
 import { Effect, Predicate, Result, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { equalValue, type ConfigRow } from "./persistence.ts";
@@ -11,9 +13,9 @@ import { mapSettingsInstances, type SettingsJson } from "./settings.ts";
 import { DEFAULT_FIELDS, knownProjectOrigin, patchLeaves, POLICY_FIELDS, UUID } from "./project-values.ts";
 import { receiveAgentDefaults } from "./agent-defaults.ts";
 import { valuesOf } from "./provider-values.ts";
-import { settingsProblem } from "../worktrees/settings.ts";
+import { settingsProblem } from "../worktrees/index.ts";
 import type { SharedHost } from "./host.ts";
-import { isProjectImage } from "../core/project-image.ts";
+import { isProjectImage } from "../project-image.ts";
 
 type Stored = { settings: SettingsJson };
 
@@ -23,8 +25,8 @@ const object = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Muta
 export function applyProject(sql: SqlClient.SqlClient, owner: string, row: ConfigRow) {
   return Effect.gen(function* () {
     if (row.global_id === "scratch") {
-      const scratch = (yield* sql<{ id: string }>`SELECT id::text FROM projects
-        WHERE owner_user_id=${owner}::uuid AND kind='scratch'`)[0];
+      const scratch = (yield* sql<{ id: string }>`SELECT id FROM projects
+        WHERE owner_user_id=${owner} AND kind='scratch'`)[0];
 
       if (scratch) row.local_id = scratch.id;
 
@@ -33,14 +35,14 @@ export function applyProject(sql: SqlClient.SqlClient, owner: string, row: Confi
 
     if (!UUID.test(row.local_id)) return void (row.unsupported = NOT_SUPPORTED);
 
-    const existing = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id::text FROM projects
-      WHERE id=${row.local_id}::uuid`)[0];
+    const existing = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM projects
+      WHERE id=${row.local_id}`)[0];
 
     if (existing && existing.owner_user_id !== owner) return void (row.unsupported = NOT_SUPPORTED);
 
     if (!alive(row)) {
-      yield* sql`UPDATE projects SET archived_at=COALESCE(archived_at,now()),config_deleted=true
-        WHERE owner_user_id=${owner}::uuid AND id=${row.local_id}::uuid AND kind<>'scratch'`;
+      yield* sql`UPDATE projects SET archived_at=COALESCE(archived_at,${databaseNow(sql)}),config_deleted=true
+        WHERE owner_user_id=${owner} AND id=${row.local_id} AND kind<>'scratch'`;
       yield* cancelSchedules(sql, owner, row.local_id);
 
       return;
@@ -65,11 +67,11 @@ export function applyProject(sql: SqlClient.SqlClient, owner: string, row: Confi
     )
       return void (row.unsupported = NOT_SUPPORTED);
     yield* sql`INSERT INTO projects(id,owner_user_id,name,slug,kind,archived_at,color,image_base64)
-      VALUES(${row.local_id}::uuid,${owner}::uuid,${name},${`project-${row.local_id}`},'project',
-        CASE WHEN ${v["archived"]} THEN now() ELSE NULL END,${color ?? null},${image ?? null})
+      VALUES(${row.local_id},${owner},${name},${`project-${row.local_id}`},'project',
+        CASE WHEN ${v["archived"]} THEN ${databaseNow(sql)} ELSE NULL END,${color ?? null},${image ?? null})
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,archived_at=excluded.archived_at,
         color=COALESCE(excluded.color,projects.color),image_base64=COALESCE(excluded.image_base64,projects.image_base64),
-        config_deleted=false,updated_at=now() WHERE projects.owner_user_id=${owner}::uuid AND projects.kind='project'`;
+        config_deleted=false,updated_at=${databaseNow(sql)} WHERE projects.owner_user_id=${owner} AND projects.kind='project'`;
 
     if (v["archived"]) yield* cancelSchedules(sql, owner, row.local_id);
   });
@@ -77,7 +79,7 @@ export function applyProject(sql: SqlClient.SqlClient, owner: string, row: Confi
 
 function cancelSchedules(sql: SqlClient.SqlClient, owner: string, project: string) {
   return sql`UPDATE schedules SET status='cancelled',next_run_at=NULL,lease_owner=NULL,lease_until=NULL,version=version+1
-    WHERE project_id=${project}::uuid AND project_id IN (SELECT id FROM projects WHERE owner_user_id=${owner}::uuid)
+    WHERE project_id=${project} AND project_id IN (SELECT id FROM projects WHERE owner_user_id=${owner})
       AND status IN ('active','paused')`;
 }
 
@@ -99,8 +101,8 @@ export function applyProjectConfiguration(sql: SqlClient.SqlClient, owner: strin
 
     if (
       local !== "account" &&
-      !(yield* sql`SELECT 1 FROM projects WHERE id=${local}::uuid
-      AND owner_user_id=${owner}::uuid`).length
+      !(yield* sql`SELECT 1 FROM projects WHERE id=${local}
+      AND owner_user_id=${owner}`).length
     )
       return;
 
@@ -112,7 +114,7 @@ export function applyProjectConfiguration(sql: SqlClient.SqlClient, owner: strin
 function applyDefaults(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, host: SharedHost) {
   return Effect.gen(function* () {
     const current = (yield* sql<Stored>`SELECT s.settings FROM project_settings s JOIN projects p ON p.id=s.project_id
-      WHERE s.project_id=${row.local_id}::uuid AND p.owner_user_id=${owner}::uuid`)[0];
+      WHERE s.project_id=${row.local_id} AND p.owner_user_id=${owner}`.pipe(Effect.map(jsonRows(sql, "settings"))))[0];
 
     const ids = yield* instanceIds(sql, owner);
     const values = mapSettingsInstances(valuesOf(row.fields), ids.toLocal);
@@ -134,9 +136,9 @@ function applyDefaults(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, 
 
     if (Result.isFailure(valid)) return void (row.unsupported = NOT_SUPPORTED);
     yield* sql`INSERT INTO project_settings(project_id,settings,version,updated_by)
-      VALUES(${row.local_id}::uuid,${JSON.stringify(next)}::jsonb,1,${owner}::uuid)
+      VALUES(${row.local_id},${JSON.stringify(next)},1,${owner})
       ON CONFLICT(project_id) DO UPDATE SET settings=excluded.settings,version=project_settings.version+1,
-        updated_at=now(),updated_by=excluded.updated_by`;
+        updated_at=${databaseNow(sql)},updated_by=excluded.updated_by`;
   });
 }
 
@@ -144,8 +146,10 @@ function applyPolicy(sql: SqlClient.SqlClient, owner: string, row: ConfigRow) {
   return Effect.gen(function* () {
     const project = row.local_id === "account" ? null : row.local_id;
 
-    const current = (yield* sql<Stored>`SELECT settings FROM worktree_settings WHERE owner_user_id=${owner}::uuid
-      AND project_id IS NOT DISTINCT FROM ${project}::uuid AND worker_id IS NULL`)[0];
+    const current = (yield* sql<Stored>`SELECT settings FROM worktree_settings WHERE owner_user_id=${owner}
+      AND project_id IS NOT DISTINCT FROM ${project} AND worker_id IS NULL`.pipe(
+      Effect.map(jsonRows(sql, "settings")),
+    ))[0];
 
     const patch = alive(row) ? valuesOf(row.fields) : Object.fromEntries([...POLICY_FIELDS].map((f) => [f, null]));
     const next = patchLeaves(current?.settings ?? {}, patch, POLICY_FIELDS);
@@ -160,8 +164,8 @@ function applyPolicy(sql: SqlClient.SqlClient, owner: string, row: ConfigRow) {
       return void (row.unsupported = NOT_SUPPORTED);
     const json = { ...next, ...object(toJson(ui.WorktreeSettingsSchema, parsed.success)) };
     yield* sql`INSERT INTO worktree_settings(owner_user_id,project_id,settings)
-      VALUES(${owner}::uuid,${project}::uuid,${JSON.stringify(json)}::jsonb)
-      ON CONFLICT(owner_user_id,project_id,worker_id) DO UPDATE SET settings=excluded.settings,
-        version=worktree_settings.version+1,updated_at=now()`;
+      VALUES(${owner},${project},${JSON.stringify(json)})
+      ON CONFLICT(owner_user_id,${isSqlite(sql) ? sql`coalesce(project_id,''),coalesce(worker_id,'')` : sql`project_id,worker_id`}) DO UPDATE SET settings=excluded.settings,
+        version=worktree_settings.version+1,updated_at=${databaseNow(sql)}`;
   });
 }

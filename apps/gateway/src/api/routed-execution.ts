@@ -4,13 +4,30 @@ import { REMOTE_THREADS } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage } from "../computers/remote.ts";
+import { coreRun } from "../core/core-broadcast.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { harnessOf } from "../store/instance-config.ts";
+import { ownerUserId } from "./actor.ts";
 import { refuseMissingInstance } from "./routed-config.ts";
 import { PLAIN } from "./routed-context.ts";
 
 /** Execution stays at one home, independently of configuration sharing. No deferred remote work. */
 export async function receiveHomeAction(core: GatewayCore, method: DescMethod, request: Message, peer: string) {
+  if (method.name === "GenerateBotMascot") {
+    if (!(await core.computers?.store.peer(peer)))
+      throw new ConnectError("Mascot generation requires a direct computer link.", Code.PermissionDenied);
+
+    const { botId, workerId } = linkedMessage(bots.GenerateBotMascotRequestSchema, request);
+
+    if (
+      !botId &&
+      (!PLAIN.test(workerId) || !(await coreRun(core, (s) => s.ownsWorker(workerId.toLowerCase(), ownerUserId(core)))))
+    )
+      throw new ConnectError("Choose a worker on this computer.", Code.PermissionDenied);
+
+    return;
+  }
+
   if (method.name !== "CreateBot" && method.name !== "CreateSchedule") return;
   const computers = core.computers;
   const link = await computers?.store.computer(peer);
@@ -25,10 +42,10 @@ export async function receiveHomeAction(core: GatewayCore, method: DescMethod, r
     if (
       !PLAIN.test(worker) ||
       !(
-        await computers.store.query(
-          "SELECT 1 FROM workers WHERE id=$1::uuid AND owner_user_id=$2::uuid AND archived_at IS NULL",
-          [worker, computers.store.owner],
-        )
+        await computers.store.query("SELECT 1 FROM workers WHERE id=$1 AND owner_user_id=$2 AND archived_at IS NULL", [
+          worker,
+          computers.store.owner,
+        ])
       ).length
     )
       throw new ConnectError("Choose a worker on this computer.", Code.PermissionDenied);
@@ -65,7 +82,7 @@ export async function auditHomeAction(
 
   if (!id) return;
   await store.query(
-    "INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details) VALUES($1::uuid,$2::uuid,$3,$4,$5::uuid,$6::jsonb)",
+    "INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details) VALUES($1,$2,$3,$4,$5,$6)",
     [
       crypto.randomUUID(),
       store.owner,

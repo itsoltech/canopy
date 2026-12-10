@@ -23,7 +23,7 @@
 </script>
 
 <ConversationRow {conversation} {href} {current} class={className} {...handlers}>
-  {#snippet avatar()}
-    {#if bot}<BotAvatar participant={bot} />{/if}
+  {#snippet avatar(working: boolean)}
+    {#if bot}<BotAvatar participant={bot} state={working ? "working" : "idle"} />{/if}
   {/snippet}
 </ConversationRow>

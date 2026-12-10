@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { isSqlite, uuidSet, secondsFromNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "../core/core.ts";
@@ -25,28 +27,28 @@ export class AutoUpdateStore {
    */
   async due(online: readonly string[]): Promise<boolean> {
     const owner = this.owner;
-    const quiet = `${AUTO_UPDATE_QUIET_MS / 1000} seconds`;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         // The recent-activity probe matches turns_last_activity: one index range per thread.
         return yield* sql<ActivityRow>`SELECT
-          coalesce((SELECT (settings#>>'{appUpdates,autoUpdate}')::boolean FROM user_settings
-            WHERE user_id = ${owner}::uuid), false) AS enabled,
+          coalesce((SELECT ${isSqlite(sql) ? sql`json_type(settings,'$.appUpdates.autoUpdate')='true'` : sql`(settings#>>'{appUpdates,autoUpdate}')::boolean`} FROM user_settings
+            WHERE user_id = ${owner}), false) AS enabled,
           EXISTS (SELECT 1 FROM turns u JOIN threads t ON t.id = u.thread_id
-            WHERE t.owner_user_id = ${owner}::uuid AND u.status IN ('queued', 'running')
-              AND t.worker_id = ANY(${online}::uuid[]))
+            WHERE t.owner_user_id = ${owner} AND u.status IN ('queued', 'running')
+              AND t.worker_id IN (${uuidSet(sql, online)}))
           OR EXISTS (SELECT 1 FROM thread_items i JOIN threads t ON t.id = i.thread_id
-            WHERE t.owner_user_id = ${owner}::uuid AND i.type = 'background_task' AND i.status = 'in_progress'
-              AND t.worker_id = ANY(${online}::uuid[]))
+            WHERE t.owner_user_id = ${owner} AND i.type = 'background_task' AND i.status = 'in_progress'
+              AND t.worker_id IN (${uuidSet(sql, online)}))
           OR EXISTS (SELECT 1 FROM bot_turns b JOIN bots o ON o.id = b.bot_id
-            WHERE o.owner_user_id = ${owner}::uuid AND b.status IN ('queued', 'running'))
+            WHERE o.owner_user_id = ${owner} AND b.status IN ('queued', 'running'))
           OR EXISTS (SELECT 1 FROM turns u JOIN threads t ON t.id = u.thread_id
-            WHERE t.owner_user_id = ${owner}::uuid
-              AND greatest(u.queued_at, coalesce(u.started_at, u.queued_at), coalesce(u.completed_at, u.queued_at))
-                > now() - ${quiet}::interval) AS busy`;
+            WHERE t.owner_user_id = ${owner}
+              AND ${isSqlite(sql) ? sql`max` : sql`greatest`}(u.queued_at, coalesce(u.started_at, u.queued_at), coalesce(u.completed_at, u.queued_at))
+                > ${secondsFromNow(sql, -AUTO_UPDATE_QUIET_MS / 1000)}) AS busy`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
 

@@ -36,6 +36,7 @@ export function wantedRuntimes(ctx: HostContext): Map<string, WantedRuntime> {
         provider,
         profile,
         executableRevision: status.executableRevision,
+        ...(harness === "antigravity" && { cliVersion: status.version }),
         ...(harness === "acp" && { cliRevision: ctx.state.cli.acpRuntimeRevision(profile.id) }),
         nativeTools: config.nativeTools,
         login: ctx.state.loginGenerations.get(`${harness}/${profile.id}`) ?? 0,
@@ -106,7 +107,7 @@ export async function stopRuntime(ctx: HostContext, key: string): Promise<void> 
   else {
     const previous = ctx.state.acp.get(key);
     ctx.state.acp.delete(key);
-    await previous?.runtime.close();
+    await previous?.close();
   }
 }
 

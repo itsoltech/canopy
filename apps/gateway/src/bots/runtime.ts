@@ -1,48 +1,29 @@
+import { backgroundFailure } from "../background-failure.ts";
+import type { BotRuntimeOptions } from "./runtime-options.ts";
+import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { botModelContext, botModelReply, endSupersededTrigger, TriggerSuperseded } from "./runtime-reply.ts";
 import { create } from "@bufbuild/protobuf";
-import { bots, type ui } from "@canopy/contracts";
-import { classifyFailure, ProviderFailure, safeFailureDetail, type JsonObject } from "@canopy/domain";
+import { bots } from "@canopy/contracts";
+import { BotHistoryChanged } from "./harness-admission.ts";
+import { classifyFailure, ProviderFailure, safeFailureDetail } from "@canopy/domain";
 import { botApprovalContext } from "./approval-context.ts";
 import { Effect, Schema } from "effect";
-import type { CoreRuntime } from "../core/core.ts";
 import { Invalid, NotFound } from "../store/store.ts";
 import { splitId } from "@canopy/domain/computers";
 import { runHandoff } from "./runtime-handoff.ts";
 import { botView, BotStore } from "./store.ts";
-import type { BotModel, BotSteerDelivery, BotTurn, ModelInput, StoredCall, ToolResult, ToolSpec } from "./types.ts";
-import type { PreparedBotTool } from "./types.ts";
-import type { ConnectorsRuntime } from "../connectors/runtime.ts";
+import type { BotModel, BotSteerDelivery, BotTurn, ModelInput } from "./types.ts";
 import { runToolCall, turnInstructions, WAITING } from "./turn-steps.ts";
 import { HarnessTools } from "./harness-tools.ts";
-import { externalInstructions } from "./external-instructions.ts";
+import { botToolGuidance, externalInstructions } from "./external-instructions.ts";
 import { watchConversation } from "./watch-conversation.ts";
 
 /** Model implementations are pluggable; whatever they return becomes stored JSON only as an object. */
 const toolArguments = Schema.decodeUnknownSync(Schema.JsonObject);
 
-export interface BotRuntimeOptions {
-  runtime: CoreRuntime;
-  userId: string;
-  connectors: ConnectorsRuntime;
-  model?: BotModel;
-  harness?: BotModel;
-  deliverInterrupt?: (workerId: string) => Promise<void>;
-  deliverSteer?: (input: BotSteerDelivery) => Promise<boolean>;
-  settingsChanged?: (settings: ui.UserSettings) => void;
-  now?: () => Date;
-  platform: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
-  replayPlatform?: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
-  describeTool?: (tool: ToolSpec, args: JsonObject) => Promise<string>;
-  /** Validates a call before an approval card exists; returns the card's wording when the tool has its own. */
-  prepareTool?: (turn: BotTurn, call: StoredCall) => Promise<PreparedBotTool | undefined>;
-  log?: (message: string) => void;
-  draining?: () => boolean;
-  linkedTick?: () => Promise<void>;
-  answerThreadApproval?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.BotApproval | undefined>;
-  linkedThreadApprovals?: (botId: string) => Promise<bots.BotApproval[]>;
-}
+export type { BotRuntimeOptions } from "./runtime-options.ts";
 
-/** PostgreSQL is the queue and event source; this object only owns cancellable inference. */
+/** The gateway database is the queue and event source; this object only owns cancellable inference. */
 export class BotsRuntime {
   readonly #options: BotRuntimeOptions;
   readonly #model: BotModel;
@@ -52,7 +33,8 @@ export class BotsRuntime {
   #timer: ReturnType<typeof setInterval> | undefined;
   #ticking = false;
   #tickDone: Promise<void> = Promise.resolve();
-  #stopped = false;
+  #shutdown = new AbortController();
+  readonly #generations = new Set<Promise<string>>();
   #pollAt = 0;
   #wakeAgain = false;
   constructor(options: BotRuntimeOptions) {
@@ -74,13 +56,19 @@ export class BotsRuntime {
     return botModelReply(this, this.#model, botId, input, instanceLabel);
   }
   run<A, E>(use: (store: BotStore["Service"]) => Effect.Effect<A, E>): Promise<A> {
-    return this.#options.runtime.runPromise(BotStore.use(use));
+    return runDatabase(this.#options.runtime, BotStore.use(use));
   }
   get idle(): boolean {
-    return !this.#ticking && this.#active.size === 0;
+    return !this.#ticking && !this.#active.size && !this.#generations.size;
   }
   get stopping(): boolean {
-    return this.#stopped;
+    return this.#shutdown.signal.aborted;
+  }
+  runGeneration(run: (shutdown: AbortSignal) => Promise<string>) {
+    const job = run(this.#shutdown.signal);
+    this.#generations.add(job);
+
+    return job.finally(() => this.#generations.delete(job));
   }
   /** Durable waiting turns retain their lease without consuming an inference slot. */
   waiting(turnId: string, waiting: boolean): void {
@@ -88,27 +76,28 @@ export class BotsRuntime {
     else this.#waiting.delete(turnId);
   }
   start(intervalMs = 250): void {
-    this.#stopped = false;
+    if (this.stopping) this.#shutdown = new AbortController();
     this.#pollAt = 0;
     this.#timer ??= setInterval(() => {
       if (this.#ticking) return;
-      void this.tick(false).catch(() => this.#options.log?.("bots: queue tick failed"));
+      void detachDatabaseScope(() => this.tick(false)).catch(() => this.#options.log?.("bots: queue tick failed"));
     }, intervalMs);
     this.#timer.unref();
   }
   async stop(): Promise<void> {
-    this.#stopped = true;
+    this.#shutdown.abort();
 
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
     await this.#tickDone;
+    await this.#options.finishChecks?.drain();
     const active = [...this.#active.values()];
 
     for (const task of active) task.abort.abort();
-    await Promise.all(active.map((a) => a.done));
+    await Promise.all([...active.map((a) => a.done), Promise.allSettled(this.#generations)]);
   }
   async tick(wake = true): Promise<void> {
-    if (this.#stopped) return;
+    if (this.stopping) return;
 
     if (this.#ticking) {
       this.#wakeAgain = true;
@@ -122,24 +111,27 @@ export class BotsRuntime {
     this.#tickDone = tickDone.promise;
 
     try {
+      if (!this.#options.draining?.()) this.#options.finishChecks?.tick(this.#shutdown.signal);
       await this.#options.linkedTick?.();
 
       if (!wake && started < this.#pollAt) return;
       const state = await this.run((s) => s.poll(this.#options.userId, this.now()));
       this.#pollAt = state.configured || this.#active.size ? 0 : started + 5000;
 
+      await this.#options.roomsTick?.();
+
       if (!state.ready) return;
       await this.run((s) => s.deliver(this.#options.userId));
       await this.run((s) => s.deliverRoutines(this.#options.userId, this.now()));
 
-      while (this.#active.size - this.#waiting.size < 4 && !this.#stopped && !this.#options.draining?.()) {
+      while (this.#active.size - this.#waiting.size < 4 && !this.stopping && !this.#options.draining?.()) {
         const turn = await this.run((s) => s.claim(this.#options.userId, this.now()));
 
         if (!turn) break;
         const lease = turn.lease_token!;
         const abort = new AbortController();
 
-        const done = this.#execute(turn, abort)
+        const done = detachDatabaseScope(() => this.#execute(turn, abort))
           .catch(() => this.#options.log?.("bots: turn could not be settled; lease recovery will resume it"))
           .finally(() => {
             this.#active.delete(lease);
@@ -155,7 +147,9 @@ export class BotsRuntime {
       if (this.#wakeAgain) {
         this.#wakeAgain = false;
         this.#pollAt = 0;
-        void this.tick().catch(() => this.#options.log?.("bots: queue wake failed"));
+        afterDatabaseCommit(this.#options.runtime, () => {
+          void this.tick().catch(() => this.#options.log?.("bots: queue wake failed"));
+        });
       }
     }
   }
@@ -181,13 +175,12 @@ export class BotsRuntime {
         return;
       }
 
-      const { config, tools, isolatedInput, slackContextKey, memory, guidance, messages } = await botModelContext(
-        this,
-        this.#options,
-        turn,
-        abort,
-      );
+      const { input, guidance, messages } = await botModelContext(this, this.#options, turn, abort);
 
+      if (this.#options.model && input.ownerAccess && (turn.hops || turn.conversation_id))
+        await this.run((s) => s.admitModelContext(turn));
+
+      const config = input.configuration;
       const step = { options: this.#options, run: this.run.bind(this) };
 
       for (;;) {
@@ -205,7 +198,7 @@ export class BotsRuntime {
 
             if (turn.conversation_id && !(await this.run((s) => s.originEnabled(turn))))
               throw new Invalid("External conversation is unavailable");
-            const result = await runToolCall(step, turn, abort, tools, requested);
+            const result = await runToolCall(step, turn, abort, input.tools, requested);
 
             if (result === WAITING) return;
 
@@ -224,20 +217,18 @@ export class BotsRuntime {
           throw new Error("Bot tool-round limit reached");
         await this.run((s) => s.status(turn, "Typing…"));
 
+        const conversation = turn.conversation_id ? await this.run((s) => s.conversationContext(turn)) : undefined;
+
         const reply = await this.#reply(turn.bot_id, {
-          configuration: config,
-          turn,
-          isolatedInput,
-          memoryContext: memory,
-          slackContextKey,
+          ...input,
+          ...(conversation && { conversation }),
           // A snapshot: model implementations may keep their input, and the loop appends to its own list.
           messages: [...messages],
-          tools,
-          signal: abort.signal,
           instructions: [
             turn.conversation_id
-              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(await this.run((s) => s.conversationContext(turn)))}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
-              : await turnInstructions(step, turn, config, () => this.now(), isolatedInput),
+              ? `You are ${config.name}.\n${config.instructions}\n\n${externalInstructions(conversation, input.ownerAccess === true)}\n\n${botApprovalContext(config)} Current time: ${this.now().toISOString()}. Web access is ${config.webAccess === false ? "disabled" : "enabled"}. Conversation files are ${config.files === false ? "disabled" : "enabled"}.`
+              : await turnInstructions(step, turn, config, () => this.now(), input.isolatedInput),
+            botToolGuidance(input.tools, input.sharedConversation, conversation),
             guidance,
           ]
             .filter(Boolean)
@@ -258,7 +249,8 @@ export class BotsRuntime {
         await this.run((s) => s.checkpoint(turn, messages));
       }
     } catch (error) {
-      if (abort.signal.aborted && this.#stopped) await this.run((s) => s.release(turn));
+      if (abort.signal.aborted && this.stopping) await this.run((s) => s.release(turn));
+      else if (error instanceof BotHistoryChanged) await this.run((s) => s.refreshBotHistory(turn));
       else if (error instanceof TriggerSuperseded) await endSupersededTrigger(this, turn, error);
       else if (turn.handoff_configuration) throw error;
       else {
@@ -281,7 +273,7 @@ export class BotsRuntime {
             errorCode,
             errorSource,
           ),
-        ).catch(() => undefined);
+        ).catch(backgroundFailure("Could not record the bot turn outcome", this.#options.log));
       }
     } finally {
       clearInterval(heartbeat);
@@ -300,7 +292,7 @@ export class BotsRuntime {
 
     const result = await this.run((s) => s.save(this.#options.userId, configuration, { id: botId, projectScope }));
 
-    if (this.#timer) void this.tick().catch(() => undefined);
+    if (this.#timer) this.dispatchInput();
 
     return result;
   }
@@ -319,15 +311,15 @@ export class BotsRuntime {
   }
   async remove(id: string) {
     const { workers, settings } = await this.run((s) => s.remove(this.#options.userId, id));
-    this.#stopBot(id, workers);
+    afterDatabaseCommit(this.#options.runtime, () => this.#stopBot(id, workers));
 
     if (settings) this.#options.settingsChanged?.(settings);
   }
   async archive(id: string, archived: boolean) {
     const { bot, workers, settings } = await this.run((s) => s.archive(this.#options.userId, id, archived));
 
-    if (archived) this.#stopBot(id, workers);
-    else if (this.#timer) void this.tick().catch(() => undefined);
+    if (archived) afterDatabaseCommit(this.#options.runtime, () => this.#stopBot(id, workers));
+    else if (this.#timer) this.dispatchInput();
 
     if (settings) this.#options.settingsChanged?.(settings);
 
@@ -352,15 +344,17 @@ export class BotsRuntime {
     return input.id;
   }
   dispatchInput(steer?: BotSteerDelivery) {
-    const deliver = this.#options.deliverSteer;
+    afterDatabaseCommit(this.#options.runtime, () => {
+      const deliver = this.#options.deliverSteer;
 
-    if (deliver && steer)
-      void deliver(steer)
-        .then(async (accepted) => {
-          if (!accepted) await this.run((s) => s.rejectChatSteer(steer));
-        })
-        .catch(() => this.#options.log?.("bots: live update delivery is unconfirmed"));
-    void this.tick().catch(() => undefined);
+      if (deliver && steer)
+        void deliver(steer)
+          .then(async (accepted) => {
+            if (!accepted) await this.run((s) => s.rejectChatSteer(steer));
+          })
+          .catch(() => this.#options.log?.("bots: live update delivery is unconfirmed"));
+      void this.tick().catch(backgroundFailure("Could not wake the bot queue", this.#options.log));
+    });
   }
   async abortInterrupted() {
     const active = [...this.#active.values()];
@@ -401,7 +395,7 @@ export class BotsRuntime {
   }
   async retry(id: string) {
     await this.run((s) => s.retry(this.#options.userId, id));
-    void this.tick().catch(() => undefined);
+    this.dispatchInput();
   }
   exchangeView(request: bots.ReadBotExchangeRequest) {
     return this.run((s) => s.exchangeView(this.#options.userId, request));
@@ -417,7 +411,7 @@ export class BotsRuntime {
       s.updateRoutine(this.#options.userId, request.botId, request.routineId, { enabled: request.enabled }, this.now()),
     );
 
-    if (this.#timer) void this.tick().catch(() => undefined);
+    if (this.#timer) this.dispatchInput();
 
     return result;
   }
@@ -432,7 +426,7 @@ export class BotsRuntime {
       const approval = await this.run((s) => s.answer(this.#options.userId, request));
 
       if (approval) {
-        if (this.#timer) void this.tick().catch(() => undefined);
+        if (this.#timer) this.dispatchInput();
 
         return approval;
       }

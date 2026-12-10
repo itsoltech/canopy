@@ -4,6 +4,10 @@ export const PROJECT_SECRET_LEASES = "project_secret_leases_v1";
 export const PROJECT_SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 export const PROJECT_SECRET_MAX_BYTES = 32768;
 
+export const PROJECT_SECRET_OUTPUT_UNPROTECTED =
+  "This thread can’t safely give commands a project secret file. Use a worker and agent profile that support project secret files. " +
+  "If Agent Browser is available, use it to sign in with a project login.";
+
 export const ListProjectSecrets = Schema.Struct({});
 
 export const RequestSecret = Schema.Struct({

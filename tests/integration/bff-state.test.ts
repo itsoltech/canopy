@@ -2,13 +2,17 @@ import { expect, test } from "bun:test";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { startGrpcServer } from "@canopy/transport";
-import { create } from "@bufbuild/protobuf";
-import { Provider, ui } from "@canopy/contracts";
+import { create, fromJson } from "@bufbuild/protobuf";
+import { github, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { onBffTargetChange, setBffTarget } from "@canopy/domain/bff-target";
 import { QueryCacheDisposed } from "@canopy/domain/shared-query";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { BffSession, type BffEvent } from "../../apps/web/src/lib/server/bff-state.ts";
+import { threadPullRequestsKey } from "../../apps/web/src/lib/shared/bff-reads.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 /** Reads a renderer stream until the selected heads arrive; also reports the revisions of snapshots on the way. */
 async function selectedHeads(stream: AsyncGenerator<BffEvent>, ids: readonly string[]) {
@@ -76,6 +80,91 @@ test("thread navigation uses GetThread during overview recovery and the shared s
     await server.close();
   }
 });
+
+test("another computer's snapshot leaves a local panel loaded and PR revisions reuse the same projection", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  const session = new BffSession(gateway.api);
+  const abort = new AbortController();
+  const stream = session.subscribe([], "", AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]));
+
+  try {
+    const project = (await gateway.api.createProject({ name: "Panel reads" })).project!;
+
+    const workspace = (
+      await gateway.api.createWorkspace({ projectId: project.id, workerId: gateway.workerId, rootPath: "/repo/panel" })
+    ).workspace!;
+
+    const threadId = (
+      await gateway.api.createThread({ projectId: project.id, workspaceId: workspace.id, provider: Provider.CODEX })
+    ).thread!.id;
+
+    for (;;) {
+      const { value: event } = await stream.next();
+
+      if (!event) throw new Error("Missing initial overview");
+
+      if (event.kind === "overview" && event.update.change.case === "mobileSnapshot") break;
+    }
+
+    const panelKey = `GetThreadPanel:${threadId}`;
+    const prKey = threadPullRequestsKey(threadId, 0);
+    let panelReads = 0;
+
+    const readPanel = () =>
+      session.reads.read(panelKey, ui.ThreadPanelSchema, () => {
+        panelReads++;
+
+        return gateway.api.getThreadPanel({ threadId });
+      });
+
+    await readPanel();
+    await session.reads.read(prKey, github.ThreadPullRequestsResponseSchema, () =>
+      gateway.api.listThreadPullRequests({ threadId }),
+    );
+
+    await gateway.runtime.runPromise(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) =>
+          sql`UPDATE threads SET pull_request_revision=1 WHERE id=${threadId} AND owner_user_id=${gateway.userId}`,
+      ),
+    );
+    const thread = (await gateway.api.getThread({ threadId })).thread!;
+    gateway.core.hub.publishOverview(
+      create(ui.OverviewUpdateSchema, {
+        change: { case: "computerSnapshot", value: { nodeId: "1234567890abcdef0000000000000000" } },
+      }),
+    );
+    gateway.core.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "thread", value: thread } }));
+
+    let refreshed = false;
+
+    for await (const event of stream) {
+      if (event.kind !== "read-model") continue;
+      const { projection } = event;
+
+      if (projection.key === panelKey || projection.key === prKey) expect("reset" in projection).toBe(false);
+
+      if (
+        projection.key === prKey &&
+        "value" in projection &&
+        fromJson(github.ThreadPullRequestsResponseSchema, projection.value).revision === 1n
+      ) {
+        refreshed = true;
+        break;
+      }
+    }
+
+    expect(refreshed).toBe(true);
+    await readPanel();
+    expect(panelReads).toBe(1);
+  } finally {
+    abort.abort();
+    await stream.return(undefined);
+    session.close();
+    await gateway.close();
+  }
+}, 20_000);
 
 test.skipIf(!dockerAvailable)(
   "a renderer selection change keeps its stream and overview watch, while an upstream gap still resyncs",

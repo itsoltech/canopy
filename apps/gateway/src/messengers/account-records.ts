@@ -1,5 +1,6 @@
+import type { SqlClient } from "effect/sql";
 import { Schema } from "effect";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import type { MessengerProvider } from "./provider.ts";
 import type { MessengerAccount } from "./types.ts";
 
@@ -17,7 +18,7 @@ export interface AccountRow {
   credentials: Uint8Array;
   revision: string | bigint;
   refresh_attempt: string | null;
-  refresh_started_at: Date | null;
+  refresh_started_at: Date | string | null;
 }
 
 const decode = Schema.decodeUnknownSync(
@@ -43,6 +44,11 @@ export const accountView = (row: AccountRow): MessengerAccount => ({
   externalId: row.external_id,
   connectorAccountId: row.connector_account_id ?? "",
   requiresSlackUser: row.connector_client_id !== null,
-  enabled: row.enabled,
+  enabled: Boolean(row.enabled),
   status: row.status,
 });
+
+export function accountColumns(sql: SqlClient.SqlClient) {
+  return sql`id,owner_user_id,name,provider,external_id,connector_account_id,connector_client_id,
+    connector_team_id,enabled,status,credentials,CAST(revision AS TEXT) AS revision,refresh_attempt,refresh_started_at`;
+}

@@ -26,11 +26,19 @@
 </script>
 
 <div class={["composer-context @container/context min-w-0", className]} data-composer-context>
-  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))] items-start gap-x-2">
+  <div
+    class={[
+      "grid items-start gap-x-2",
+      stackPlacement
+        ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
+        : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]",
+    ]}
+  >
     <div class="grid min-w-0 items-center gap-x-1 gap-y-1 @min-[44rem]/context:flex pointer-coarse:gap-y-4">
       <div
         class={[
           "grid min-w-0 items-center gap-1 @min-[44rem]/context:flex",
+          stackPlacement && "@min-[44rem]/context:max-w-[50%]",
           projectControl && (stackPlacement ? "grid-cols-1 @min-[34rem]/context:grid-cols-2" : "grid-cols-2"),
         ]}
       >
@@ -39,12 +47,19 @@
       </div>
       {#if hasWorkspace && workspaceControl}
         <div
-          class="grid min-h-(--control-chrome) min-w-0 grid-cols-[min(7rem,50%)_minmax(0,1fr)] items-center gap-1 max-sm:min-h-(--control-touch) @min-[34rem]/context:grid-cols-2 @min-[44rem]/context:flex pointer-coarse:min-h-(--control-touch)"
+          class={[
+            "grid min-h-(--control-chrome) min-w-0 items-center gap-1 max-sm:min-h-(--control-touch) pointer-coarse:min-h-(--control-touch)",
+            stackPlacement
+              ? "grid-cols-[min(7rem,45%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-[min(11rem,45%)_minmax(0,1fr)] @min-[44rem]/context:flex-1 @min-[44rem]/context:grid-cols-[min(10rem,45%)_minmax(0,1fr)]"
+              : "grid-cols-[min(7rem,50%)_minmax(0,1fr)] @min-[34rem]/context:grid-cols-2 @min-[44rem]/context:flex",
+          ]}
         >
           <div class="min-w-0 @max-[34rem]/context:max-w-28 @min-[44rem]/context:max-w-40">
             {@render workspaceControl()}
           </div>
-          <div class="min-w-0 @min-[44rem]/context:max-w-56">{@render branchControl?.()}</div>
+          <div class={["min-w-0", stackPlacement ? "@min-[44rem]/context:max-w-64" : "@min-[44rem]/context:max-w-56"]}>
+            {@render branchControl?.()}
+          </div>
         </div>
       {/if}
     </div>

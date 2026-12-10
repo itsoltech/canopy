@@ -3,16 +3,18 @@ import { create } from "@bufbuild/protobuf";
 import { useGlobalSearchParams, usePathname } from "expo-router";
 import { ui } from "@canopy/contracts";
 import { expandProjectIds } from "@canopy/domain/projects";
-import { sidebarThreads } from "@canopy/domain/sidebar-threads";
+import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
 import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
+import { useVisibleOverviewThreads } from "../../state/overview-threads";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useDevicePreferences } from "../settings/device-preferences";
 
 export function useSidebarThreads(query: string) {
-  const { threads, projectChoices: choices, workers, computers, setWarmQuery } = useOverview();
+  const threads = useVisibleOverviewThreads();
+  const { projectChoices: choices, workers, computers, setWarmQuery } = useOverview();
   const { sidebar, updateSidebar } = useAppearance();
   const { client } = useSession();
 
@@ -80,15 +82,29 @@ export function useSidebarThreads(query: string) {
     };
   }, [client, missingId]);
 
-  return {
-    query,
-    current,
-    choices,
-    projectAway: (project: ui.Project) => projectAwayReason(project, workers, computers),
-    settings,
-    sortMode,
-    filtered,
-    projectName,
-    setProjectId: (id: string) => updateSidebar({ projectIds: id ? [id] : [] }),
-  };
+  const projectAway = useCallback(
+    (project: ui.Project) => projectAwayReason(project, workers, computers),
+    [workers, computers],
+  );
+
+  const setProjectId = useCallback(
+    (projectId: string) => updateSidebar({ projectIds: projectId ? [projectId] : [] }),
+    [updateSidebar],
+  );
+
+  return useMemo(
+    () => ({
+      query,
+      activeThreadId: id,
+      current,
+      choices,
+      projectAway,
+      settings,
+      sortMode,
+      filtered,
+      projectName,
+      setProjectId,
+    }),
+    [query, id, current, choices, projectAway, settings, sortMode, filtered, projectName, setProjectId],
+  );
 }

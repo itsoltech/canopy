@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { ui } from "@canopy/contracts";
   import ProxyDialog from "#lib/features/proxies/ProxyDialog.svelte";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
@@ -49,7 +48,6 @@
   const saved = (proxy: ui.Proxy) => replaceProxy(read, proxy);
 </script>
 
-<svelte:head><title>Proxies · {applicationName}</title></svelte:head>
 <div class="settings-stack">
   <SettingsHeading
     title="Proxies"

@@ -3,9 +3,9 @@ import type { ui } from "@canopy/contracts";
 import { formatDateTime } from "#lib/shared/format.ts";
 import { humanizeEnum } from "@canopy/domain/humanize";
 import type { Tone } from "#lib/shared/ui/tone.ts";
-import { describeCron } from "@canopy/domain/schedule-display";
+import { describeCron } from "@canopy/client-state/schedule-display";
 
-export { describeCron } from "@canopy/domain/schedule-display";
+export { describeCron } from "@canopy/client-state/schedule-display";
 
 /** A schedule that will not run again (it ran out or was cancelled). */
 export const isFinished = (schedule: ui.Schedule): boolean =>

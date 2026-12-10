@@ -1,6 +1,11 @@
 import type { Token } from "marked";
 import { isToken, lexMarkdown } from "./lex.ts";
-import { isAbsoluteFilePath, joinThreadPath } from "../thread-files.ts";
+import {
+  isAbsoluteFilePath,
+  isExactThreadFilePath,
+  joinThreadPath,
+  validExactThreadFilePath,
+} from "../thread-files.ts";
 
 export interface LocalMarkdownImage {
   readonly href: string;
@@ -45,6 +50,14 @@ export function localImagePath(href: string): string | undefined {
 /** Resolve an explicit image source against the Markdown file, on either worker OS. */
 export function workspaceImagePath(documentPath: string, href: string): string | undefined {
   const image = localImagePath(href);
+
+  if (image && isExactThreadFilePath(documentPath)) {
+    if (isAbsoluteFilePath(image)) return;
+    const directory = documentPath.slice(0, documentPath.lastIndexOf("/") + 1);
+    const path = joinThreadPath(directory, image);
+
+    return validExactThreadFilePath(path) ? path : undefined;
+  }
 
   if (!image || isAbsoluteFilePath(image)) return image;
   const directory = /^(.*[/\\])[^/\\]+$/.exec(documentPath)?.[1];

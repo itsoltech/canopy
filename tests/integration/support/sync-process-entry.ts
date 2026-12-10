@@ -60,7 +60,7 @@ async function main() {
 
         return "";
       case "mobile":
-        unmount = mountMobileNetwork(computer!.gateway.core, computer!.links.options.network, SERVICE_TOKEN);
+        unmount = mountMobileNetwork(computer!.gateway.core, computer!.links.options.network);
 
         return JSON.stringify(computer!.gateway.core.mobile.networkRoutes());
       case "stream":

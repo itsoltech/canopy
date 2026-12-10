@@ -1,11 +1,12 @@
 import { Schema } from "effect";
 import {
+  type capacitySchema,
   cutoverDigest,
   cutoverRoutesSchema,
   cutoverRunId,
   decodeTargetState,
   type CutoverRequest,
-} from "../../../gateway/src/migration/cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import { bundleSizes, migrationSsh } from "./migration-ssh.ts";
 import { joinReview, type MigrationJournal } from "./migration-state.ts";
 
@@ -41,8 +42,7 @@ export function desktopMigrationTarget(journal: MigrationJournal, env: NodeJS.Pr
   return {
     status: () => receive({ action: journal.kind === "join" ? "join-status" : "status" }),
     abort: () => receive({ action: journal.kind === "join" ? "join-abort" : "abort" }),
-    prepare: (capacity: { postgresMajor: number; databaseBytes: number }) =>
-      receive({ action: "prepare", ...capacity }),
+    prepare: (capacity: typeof capacitySchema.Type) => receive({ action: "prepare", ...capacity }),
     async upload(action: "trial" | "import" | "join-prepare", key: string, path: string) {
       const sizes = await bundleSizes(path);
 

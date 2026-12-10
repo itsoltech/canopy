@@ -140,7 +140,7 @@ describe("thread files", () => {
   test("a pinned file notices it was moved or replaced before the change", () => {
     const { root } = fixture();
     const path = join(root, "report.md");
-    const file = openFileMutation(path, true, [root]);
+    const file = openFileMutation(path, "write", [root]);
 
     try {
       file.verify();

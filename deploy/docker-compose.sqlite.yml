@@ -1,0 +1,65 @@
+# Installed automatically by canopy-server from the selected gateway image.
+# Read once by the launcher for installations which supplied only the owner DSN in .env.
+x-canopy-sqlite-source: "${CANOPY_DATABASE_URL:-}"
+services:
+  postgres:
+    image: ${CANOPY_SERVER_POSTGRES_IMAGE:-postgres:17}
+    profiles: [postgres-import]
+    restart: "no"
+    networks: !override [sqlite-import]
+    ports: !reset []
+    healthcheck:
+      disable: true
+    environment: !override
+      PGDATA: /var/lib/postgresql/data
+    # Never initialize an empty or accidentally replaced source volume.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        test -s "$$PGDATA/PG_VERSION" || { echo 'Missing legacy PostgreSQL cluster.' >&2; exit 1; }
+        exec docker-entrypoint.sh "$$@"
+      - --
+
+  migrate:
+    image: ${CANOPY_SERVER_GATEWAY_IMAGE}
+    restart: "no"
+    healthcheck:
+      disable: true
+    command: ["migrate", "--sqlite-status"]
+    depends_on: !reset {}
+    networks: !override [sqlite-import]
+    volumes:
+      - gateway-data:/home/canopy/.local/share/canopy/database
+    environment: !override
+      CANOPY_SQLITE_PATH: /home/canopy/.local/share/canopy/database/gateway.sqlite
+
+  external-import:
+    extends:
+      service: migrate
+    profiles: [postgres-import]
+    networks: !override [control] # previous gateway networks
+
+  gateway:
+    image: ${CANOPY_SERVER_GATEWAY_IMAGE}
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      CANOPY_SQLITE_PATH: /home/canopy/.local/share/canopy/database/gateway.sqlite
+      CANOPY_SQLITE_EXPECTED_ID: "@canopy-installation-id@"
+      CANOPY_MIGRATE: "0"
+      CANOPY_DATABASE_URL: !reset null
+      CANOPY_DATABASE_PASSWORD_FILE: !reset null
+      CANOPY_DATABASE_RUNTIME_URL: !reset null
+      CANOPY_DATABASE_RUNTIME_PASSWORD_FILE: !reset null
+    volumes:
+      - gateway-data:/home/canopy/.local/share/canopy/database:rw
+
+networks:
+  control: {}
+  sqlite-import:
+    internal: true
+
+volumes:
+  gateway-data:

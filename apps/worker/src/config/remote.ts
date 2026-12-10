@@ -33,7 +33,7 @@ import { shellEnvReady } from "../cli-tools/shell-env.ts";
 import { grokAuthPath } from "../providers/grok/home.ts";
 import { instanceShadowHome } from "./homes.ts";
 import { profileConfig } from "./profile-config.ts";
-import { inspectProfilePaths } from "./profile-paths.ts";
+import { expandClaudeLoginPath, inspectProfilePaths } from "./profile-paths.ts";
 import { directCodexHome } from "../providers/codex/home.ts";
 import { antigravityAuth } from "../providers/antigravity/auth.ts";
 import { supportsAntigravityVersion } from "../providers/antigravity/launch.ts";
@@ -108,6 +108,7 @@ export interface ProviderRuntime {
 export interface AppliedConfig extends Readonly<Record<Harness, ProviderRuntime>> {
   readonly version: bigint;
   readonly profiles: readonly ProfileStatus[];
+  readonly importClaudeConfigDirs?: readonly string[];
   readonly nativeTools: NativeToolPolicy;
   readonly limits: {
     readonly maxRunningTurns: number;
@@ -145,6 +146,7 @@ export interface DeviceHomes {
   readonly dataDir: string;
   /** The device owner's CLI homes (the login linked by default). */
   readonly claude: string;
+  readonly claudeSecureStorage?: string;
   readonly codex: string;
   readonly grok?: string;
   readonly grokAuthPath?: string;
@@ -282,6 +284,7 @@ export function applyWorkerConfig(
       version: config.version,
       ...runtimes,
       profiles,
+      importClaudeConfigDirs: config.importClaudeConfigDirs,
       nativeTools: {
         nativeSubagents: config.nativeTools?.subagents ?? false,
         nativeScheduling: config.nativeTools?.scheduling ?? false,
@@ -360,18 +363,16 @@ function providerInfo(provider: Provider, runtime: ProviderRuntime) {
  * any login make it unavailable (pickers leave it out); an endpoint authenticates with its key.
  */
 function inspectProfile(
-  status: ProfileStatus,
+  profile: ProfileStatus,
   runtimes: Record<Harness, ProviderRuntime>,
   probe: DeviceProbe,
   homes: DeviceHomes | undefined,
   providers: WorkerConfig,
 ): ProfileStatus {
+  if (profile.config.disabled || profile.config.settingsProblem) return profile;
+  const harness = providersOf(profile.config)[0]!;
+  const status = harness === "claude" ? expandClaudeLoginPath(profile) : profile;
   const { config } = status;
-
-  if (config.disabled) return status;
-
-  if (config.settingsProblem) return status;
-  const harness = providersOf(config)[0]!;
 
   if (harness === "acp") {
     const env = homes?.env ?? process.env;
@@ -450,11 +451,14 @@ function inspectProfile(
     return { ...versioned, auth: "xAI API key (environment)", authenticated: true };
   const ownLogin = config.runtime?.ownLogin === true;
 
-  const home = ownLogin
-    ? instanceShadowHome(homes.dataDir, harness, config.id, config.runtime)
-    : runtime.linkDeviceLogin
-      ? config.runtime?.homePath || homes[harness]
-      : undefined;
+  const home =
+    harness === "claude" && (ownLogin || runtime.linkDeviceLogin)
+      ? versioned.loginHomePath
+      : ownLogin
+        ? instanceShadowHome(homes.dataDir, harness, config.id, config.runtime)
+        : runtime.linkDeviceLogin
+          ? config.runtime?.homePath || homes[harness]
+          : undefined;
 
   const authPath =
     harness === "grok"

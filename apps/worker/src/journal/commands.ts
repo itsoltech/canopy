@@ -41,6 +41,19 @@ export function commandTracking(
                THEN json_insert(coalesce(command_ids,'[]'),'$[#]',json_extract(excluded.command_ids,'$[0]')) ELSE excluded.command_ids END`,
         ).run(threadId, bindingId, goalId, commandId);
       }),
+    // A crash after this insert leaves an unknown outcome. Replays return the receipt without starting the provider.
+    claimFinishGeneration: (commandId: string) =>
+      attempt("claimFinishGeneration", () => {
+        const marker = create(CommandResultSchema, { commandId, errorCode: "FINISH_CHECK_INTERRUPTED" });
+
+        return (
+          db
+            .query(
+              "INSERT INTO processed_commands(command_id,result,processed_at) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+            )
+            .run(commandId, toBinary(CommandResultSchema, marker), Date.now()).changes === 1
+        );
+      }),
     rememberCommand: Effect.fn("Journal.rememberCommand")((result: MessageInitShape<typeof CommandResultSchema>) =>
       attempt("rememberCommand", () => {
         writeCommandReceipt(db, result);

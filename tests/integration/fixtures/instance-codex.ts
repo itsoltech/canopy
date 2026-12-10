@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
+import { codexBotReply } from "./bot-reply.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
 import { decodeJsonObject, jsonObject } from "../../../apps/worker/src/providers/json.ts";
 import { HttpMcp, httpTools } from "./instance-mcp.ts";
@@ -14,6 +15,7 @@ import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/pro
 import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
 import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
+import { startUpdateBackgroundJobs } from "./instance-codex-update-background.ts";
 
 let usagePercent = 20;
 const quotaFixture = process.env["CODEX_QUOTA_FIXTURE"] === "1";
@@ -218,14 +220,7 @@ async function turn(
       return;
     }
 
-    const answer = await botTool(text, botServers.get(threadId), instructions.get(threadId));
-
-    if (!text.split("\n\nCurrent input:\n").at(-1)?.includes("FIXTURE_SILENT_AFTER_TOOL"))
-      notify("item/completed", {
-        threadId,
-        turnId,
-        item: { id: `answer-${turnId}`, type: "agentMessage", text: answer },
-      });
+    await codexBotReply(text, threadId, turnId, notify, () => botTool(text, server, instructions.get(threadId)));
   } else if (text.includes("TOOL:switch_worktree") || text.includes("REPORT_THREAD_CWD")) {
     const workspace = workspaces.get(threadId);
 
@@ -246,7 +241,9 @@ async function turn(
 
   recordProbe("codex", "finish", threadId, providers.get(threadId));
 
-  if (text.includes("BACKGROUND")) {
+  if (text === "FIXTURE_WORKER_UPDATE") {
+    await startUpdateBackgroundJobs(threadId, turnId, params.cwd ?? workspaces.get(threadId)!.cwd, notify);
+  } else if (text.includes("BACKGROUND")) {
     const command = {
       type: "commandExecution",
       id: `exec-${turnId}`,
@@ -323,8 +320,14 @@ for await (const line of createInterface({ input: process.stdin })) {
         rateLimitResetCredits: null,
       },
     });
-  } else if (request.method === "model/list") send({ id, result: { data: [], nextCursor: null } });
-  else if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
+  } else if (request.method === "model/list") {
+    const models =
+      process.env["PROFILE_PROBE"] === "mention-catalog"
+        ? [{ id: "fixture-model", displayName: "Fixture model", isDefault: true, supportedReasoningEfforts: [] }]
+        : [];
+
+    send({ id, result: { data: models, nextCursor: null } });
+  } else if (["thread/start", "thread/resume", "thread/fork"].includes(request.method)) {
     const session = request.method === "thread/resume" ? params.threadId : crypto.randomUUID();
     const file = join(home, "sessions", `${session}.json`);
 
@@ -383,6 +386,27 @@ for await (const line of createInterface({ input: process.stdin })) {
     catalogs.set(session, await httpTools(server));
     recordProbe("codex", request.method, session, params.modelProvider);
     send({ id, result: { thread: { id: session, path: null } } });
+  } else if (request.method === "skills/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
+    const cwd = params.cwds[0];
+    recordProbe("codex", "skills/list", cwd);
+
+    if (existsSync(join(cwd, "fail-skills"))) {
+      send({ id, error: { code: -32000, message: "Fixture could not list skills." } });
+      continue;
+    }
+
+    const skill = { name: "fixture-skill", path: join(home, "skills", "fixture-skill", "SKILL.md"), enabled: true };
+    send({
+      id,
+      result: { data: [{ cwd, skills: [{ ...skill, scope: "user", description: "Fixture skill" }], errors: [] }] },
+    });
+  } else if (request.method === "plugin/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
+    recordProbe("codex", "plugin/list", params.cwds[0]);
+    void releaseProbe("HOLD:mention-plugins").then(() => {
+      const plugin = { name: "fixture-plugin", id: "fixture-plugin@market", installed: true, enabled: true };
+      send({ id, result: { marketplaces: [{ name: "market", plugins: [plugin] }] } });
+      recordProbe("codex", "plugin/list completed");
+    });
   } else if (request.method === "mcpServerStatus/list") {
     const attachFailed =
       process.env["PROFILE_PROBE"] === "connector-failure" &&

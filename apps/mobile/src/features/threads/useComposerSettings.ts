@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
-import { composerChoices, composerMessagePermission } from "@canopy/domain/composer-choices";
+import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
+import { composerChoices, composerMessagePermission } from "@canopy/client-state/composer-choices";
 import { availablePermission } from "./permissions";
 import { findChoice, useModelCatalog, type ModelChoice } from "../models/catalog";
 import type { ComposerChoices } from "../composer/draft-snapshot";
@@ -80,7 +81,17 @@ export function useComposerSettings(
     });
   }
 
+  const canSteer = Boolean(
+    thread &&
+    supportsThreadSteer({
+      provider: thread.provider,
+      workerSupportsAcpSteer: worker?.acpSteer,
+      profileSupportsSteer: profileSteerSupport({ profiles: catalog }, thread.provider, thread.providerProfileId),
+    }),
+  );
+
   return {
+    instance,
     usage: worker?.providerInstances.find(
       (i) => instance && i.harness === instance.provider && i.id === (instance.profileId || "native"),
     )?.usage,
@@ -91,7 +102,8 @@ export function useComposerSettings(
     pickModel,
     current: unavailable ? undefined : selected.option,
     target: switching ? instance : undefined,
-    queueOnly: Boolean(switching || queued),
+    canSteer,
+    queueOnly: Boolean(switching || queued || !canSteer),
     unavailable,
     effort: selected.effort,
     defaultEffort,

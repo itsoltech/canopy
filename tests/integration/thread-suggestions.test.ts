@@ -173,7 +173,7 @@ describe.skipIf(!dockerAvailable)("new thread suggestions", () => {
 
   afterAll(async () => {
     await gw?.close();
-    github.close();
+    await github.close();
     await linear.close();
     await unrelated.close();
   });

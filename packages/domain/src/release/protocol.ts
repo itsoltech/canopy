@@ -1,11 +1,22 @@
 /** Increase only for a breaking WorkerLink contract; additive fields do not need a bump. */
 export const WORKER_LINK_PROTOCOL = 1;
 
+/**
+ * EventAck credit of one WorkerLink: unacknowledged transcript events the worker may have in flight. An event is
+ * charged its encoded length, at most the per-thread byte credit. Gateways size their inbox for the whole credit, so
+ * raise a value only after gateways that admit it; an older gateway falls back to backpressure.
+ */
+export const EVENT_CREDIT = { events: 1000, bytes: 16 * 1024 * 1024 } as const;
+export const THREAD_EVENT_CREDIT = { events: 250, bytes: 4 * 1024 * 1024 } as const;
+
 /** Native Antigravity ACP threads and skill destinations. */
 export const ANTIGRAVITY_ACP_CAPABILITY = "antigravity_acp_v1";
 
 /** Per-instance ACP commands and owner-operated registry installation. */
 export const ACP_THREADS_CAPABILITY = "generic_acp_v1";
+
+/** Mid-turn steering for Antigravity and steering-capable ACP agents. */
+export const ACP_STEER_CAPABILITY = "acp_steer_v1";
 
 /** Worker-scoped updates for configured ACP tools and the native Antigravity CLI. */
 export const ACP_CLI_UPDATES_CAPABILITY = "cli_acp_updates_v1";
@@ -49,6 +60,24 @@ export const ADVISOR_REVIEW_DELIVERY_CAPABILITY = "advisor_review_delivery_v1";
 
 /** Connector tool results can carry scoped attachment references. */
 export const AGENT_TOOL_ATTACHMENTS_CAPABILITY = "agent_tool_attachments_v1";
+
+/** Recover older bot context with source-scoped attachment reads and native session invalidation. */
+export const BOT_CONVERSATION_RECOVERY_CAPABILITY = "bot_conversation_recovery_v1";
+
+/** Run project room assignments with an isolated home, history and tool catalog. */
+export const BOT_PROJECT_ROOMS_CAPABILITY = "bot_project_rooms_v1";
+
+/** Run an isolated group assignment without a project binding. */
+export const BOT_ROOMS_CAPABILITY = "bot_rooms_v2";
+
+/** Accept the owner-directed add_group_members tool in an isolated group assignment. */
+export const BOT_ROOM_MEMBERS_CAPABILITY = "bot_room_members_v1";
+
+/** Accept the request_room_reply tool for bounded bot-to-bot replies in a group discussion. */
+export const BOT_ROOM_REPLIES_CAPABILITY = "bot_room_replies_v1";
+
+/** Invalidate native bot sessions after reading scoped operation receipts. */
+export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 
 /** Automatic Desktop Preview captures the window targeted by the thread. */
 export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
@@ -95,11 +124,16 @@ export const THREAD_FILES_CAPABILITY = "thread_files_v1";
 /** Project-checkout agent definitions and owner-scoped editing on an online computer. */
 export const PROJECT_AGENT_ROLES_CAPABILITY = "project_agent_roles_v1";
 
+/** Paged original Markdown for adopting pre-upgrade project roles. */
+export const PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY = "project_agent_role_documents_v1";
+
 /** Explicit local desktop action: select a thread file in the native file manager. */
 export const THREAD_FILE_REVEAL_CAPABILITY = "thread_file_reveal_v1";
 
 /** Home-workspace name resolution and bounded binary bytes for file previews. */
 export const THREAD_FILE_PREVIEW_CAPABILITY = "thread_file_preview_v1";
+
+export const THREAD_EXACT_FILE_PATH_CAPABILITY = "thread_exact_file_path_v1";
 
 export const THREAD_FILE_DOWNLOAD_CAPABILITY = "thread_file_download_v1";
 
@@ -144,3 +178,6 @@ export function workerLinkCompatible(min: number, max: number): boolean {
     min <= WORKER_LINK_PROTOCOL
   );
 }
+
+/** Tool-free, journaled finish checks under a source-specific visibility and time fence. */
+export const FINISH_CHECK_CAPABILITY = "finish_check_v1";

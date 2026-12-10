@@ -12,7 +12,7 @@ import { threadCreationMayCheckout, WORKTREE_PEER_TIMEOUT_MS } from "@canopy/dom
 import type { GatewayCore } from "../core/core.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
 import { nodesOf } from "../computers/remote.ts";
-import { refuseRemoteWorktree } from "../worktrees/remote.ts";
+import { refuseRemoteWorktree } from "../worktrees/index.ts";
 import { PEER_READ_TIMEOUT_MS, PEER_MUTATION_TIMEOUT_MS, PEER_LONG_CALL_TIMEOUTS } from "../computers/timing.ts";
 
 /**
@@ -50,6 +50,8 @@ export const READS = new Set([
   "GetGitHubAgentAccess",
   "ListThreadPullRequests",
   "ListRepositoryPullRequests",
+  "ListProjectPullRequests",
+  "ResolveProjectPullRequest",
   "GetPullRequest",
   "GetPullRequestAvatar",
   "GetPullRequestImage",
@@ -91,6 +93,7 @@ export const READS = new Set([
   "ListMentionCatalog",
   "SearchFiles",
   "SearchIssues",
+  "ListIssues",
   "ListGitRefs",
   "ListThreadBranches",
   "GetThreadGitStatus",

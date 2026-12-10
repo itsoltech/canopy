@@ -1,3 +1,4 @@
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Provider, type ui } from "@canopy/contracts";
 import type { ProjectChoice } from "@canopy/domain/projects";
 
@@ -9,16 +10,22 @@ import type { ProjectChoice } from "@canopy/domain/projects";
 export const modelFor = (defaults: ui.ThreadDefaults, provider: Provider) =>
   defaults.models.find((m) => m.provider === provider)?.model ?? "";
 
-const seconds = (t: ui.Thread) => Number(t.createdAt?.seconds ?? 0n);
-
 /** Main threads you started, newest first. */
 const recent = (threads: ui.Thread[]) =>
-  threads.filter((t) => !t.parentThreadId && !t.spawnedByAgent).sort((a, b) => seconds(b) - seconds(a));
+  threads
+    .filter((t) => !t.parentThreadId && !t.spawnedByAgent && !t.deletedAt)
+    .sort((a, b) => (b.createdAt ? timestampMs(b.createdAt) : 0) - (a.createdAt ? timestampMs(a.createdAt) : 0));
 
-/** Your default workspace's project, the project you last used, No project, the first that lives on a worker. */
-export function defaultProject(projects: ProjectChoice[], threads: ui.Thread[], defaultWorkspaceId: string) {
+/** The configured project, the remembered project or the one you last used, then a fallback. */
+export function defaultProject(
+  projects: ProjectChoice[],
+  threads: ui.Thread[],
+  defaultWorkspaceId: string,
+  lastProjectId?: string,
+) {
   return (
     (defaultWorkspaceId ? projects.find((p) => p.workspaces.some((w) => w.id === defaultWorkspaceId)) : undefined) ??
+    projects.find((p) => lastProjectId && p.projectIds.includes(lastProjectId)) ??
     recent(threads)
       .map((t) => projects.find((p) => p.projectIds.includes(t.projectId)))
       .find((p) => p !== undefined) ??

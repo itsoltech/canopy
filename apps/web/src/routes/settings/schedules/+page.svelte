@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -57,8 +56,6 @@
   let creating = $state(false);
   const threads = $derived([...overview.threads.values()].sort((a, b) => a.title.localeCompare(b.title)));
 </script>
-
-<svelte:head><title>Scheduled tasks · Settings · {applicationName}</title></svelte:head>
 
 <div class="grid grid-cols-1 gap-4">
   <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-1">

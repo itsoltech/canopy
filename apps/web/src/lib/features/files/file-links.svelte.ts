@@ -11,6 +11,7 @@ import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { openFile, readFile } from "./api.ts";
 import { startFileDownload } from "./file-downloads.svelte.ts";
 import { fileLocation } from "@canopy/domain/file-references";
+import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 import { useWorkspace, workspaceStore } from "#lib/features/workspace/workspace.svelte.ts";
 import { goto } from "$app/navigation";
 import type { Workspace } from "@canopy/domain/workspace";
@@ -62,7 +63,12 @@ class ThreadFileLinks implements FileLinkHandler {
     if (!threadId) return;
     const target = { threadId, ...fileLocation(path), local: this.local(threadId), itemId: this.itemId() };
 
-    if (target.local && /[\\/]/.test(path) && devicePreferences.values.fileLinks === "app")
+    if (
+      target.local &&
+      !isExactThreadFilePath(target.path) &&
+      /[\\/]/.test(path) &&
+      devicePreferences.values.fileLinks === "app"
+    )
       void openInApp(target, () => this.#preview(target));
     else this.#preview(target);
   }

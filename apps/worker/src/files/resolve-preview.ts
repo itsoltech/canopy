@@ -2,8 +2,10 @@ import { realpathSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { FileContentSchema, FileRequestSchema, FileResolution, type FileRequest } from "@canopy/contracts";
+import { isExactThreadFilePath, validExactThreadFilePath } from "@canopy/domain/thread-files";
 import { isWithin } from "../git/worktrees.ts";
 import { CommandError } from "../runtime/host-types.ts";
+import { exactLocation } from "./file-mutation.ts";
 import { exactFileMatches } from "./search.ts";
 import { expandFileHome, resolveReadableFile, resolveThreadFile } from "./thread-files.ts";
 
@@ -52,12 +54,21 @@ export async function resolvePreview(
   extraRoots: readonly string[],
   access: Access = "workspace",
 ): Promise<Resolution> {
-  const root = realpathSync(request.workspace);
   const raw = request.path.trim();
+  const exact = isExactThreadFilePath(raw);
+
+  if (exact) {
+    if (!validExactThreadFilePath(request.path))
+      throw new CommandError("FILE_PATH_INVALID", "This file path is invalid. Check the path, then reload.", true);
+    access = "workspace";
+    extraRoots = [];
+  }
+
+  const root = realpathSync(request.workspace);
   const absolute = checkedPath(root, raw, request.workspace, access);
   const displayPath = (path: string) => (isWithin(root, path) ? relative(root, path) : path);
   const searchedPaths = [displayPath(absolute) || "."];
-  const bare = !isAbsolute(raw) && !/[\\/]/.test(raw.replace(/^\.[\\/]/, ""));
+  const bare = !isAbsolute(raw) && !/[\\/]/.test(raw.replace(/^\.\\/, ""));
 
   const found = (path: string): Resolution => ({
     path,
@@ -98,6 +109,13 @@ export async function resolvePreview(
   }
 
   const direct = existing(request, absolute, extraRoots, access);
+
+  if (exact && direct && !exactLocation(direct, absolute))
+    throw new CommandError(
+      "FILE_PATH_INVALID",
+      "This link points to a different path. Check the file’s location, then retry.",
+      true,
+    );
 
   if (direct) return found(direct);
 

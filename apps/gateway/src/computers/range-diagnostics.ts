@@ -1,9 +1,11 @@
+import { runDatabase } from "../database-runner.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ComputerDatabaseRuntime } from "./ports.ts";
 import { sanitizedRangeReason } from "./range-failure.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 
@@ -30,7 +32,8 @@ type ComputerRow = {
   behind: number;
   syncing: number;
   paused: number;
-  remaining: string;
+  remaining_halves: string;
+  remaining_remainders: string;
   synced: string;
 };
 
@@ -39,8 +42,8 @@ const PROGRESS = `WITH progress AS (
   SELECT coalesce(s.origin_node_id,f.origin_node_id) AS node,coalesce(s.thread_id,f.thread_id) AS thread,
     coalesce(s.applied_seq,0) AS applied,coalesce(s.head_seq,0) AS head,
     f.reason,f.code,f.retryable,f.frame_bytes,f.failed_at,s.last_synced_at
-  FROM (SELECT * FROM thread_range_state WHERE owner_user_id=$1::uuid) s
-  FULL JOIN (SELECT * FROM thread_range_failures WHERE owner_user_id=$1::uuid) f
+  FROM (SELECT * FROM thread_range_state WHERE owner_user_id=$1) s
+  FULL JOIN (SELECT * FROM thread_range_failures WHERE owner_user_id=$1) f
     ON s.origin_node_id=f.origin_node_id AND s.thread_id=f.thread_id
 )`;
 
@@ -59,7 +62,7 @@ function diagnostic(row: DiagnosticRow) {
     caughtUp: applied === head && !row.reason,
     reason: row.reason ? sanitizedRangeReason(row.reason) : "",
     code: row.code ?? 0,
-    retryable: row.retryable ?? false,
+    retryable: Boolean(row.retryable),
     frameBytes: Number(row.bytes ?? 0),
     observedAtMs: BigInt(row.observed),
   });
@@ -67,7 +70,7 @@ function diagnostic(row: DiagnosticRow) {
 
 /** Local metadata only: summaries never decode threads or contact a linked computer. */
 export function readRangeDiagnostics(
-  runtime: CoreRuntime,
+  runtime: ComputerDatabaseRuntime,
   owner: string,
   request: ui.ThreadSyncDiagnosticsRequest,
   reachable: readonly string[],
@@ -75,21 +78,31 @@ export function readRangeDiagnostics(
   const after = request.after ? /^([a-f0-9]{64}):([a-f0-9-]{36})$/.exec(request.after) : undefined;
   const limit = Math.min(request.pageSize || 50, 100);
 
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+
+      const epochMillis = (column: string) =>
+        isSqlite(sql)
+          ? `CAST(coalesce(round(unixepoch(${column},'subsec')*1000),0) AS INTEGER)`
+          : `coalesce((extract(epoch FROM ${column})*1000)::bigint,0)`;
+
+      // Two signed counters cover the whole unsigned 64-bit total in the response.
+      const pending = "CASE WHEN p.head>p.applied THEN p.head-p.applied ELSE 0 END";
 
       const summaries = yield* sql.unsafe<ComputerRow>(
         `${PROGRESS}
         SELECT p.node,coalesce(nullif(c.display_name,''),c.name) AS name,c.name AS hostname,
-          count(*)::integer AS threads,
-          count(*) FILTER(WHERE p.applied=p.head AND p.reason IS NULL)::integer AS caught_up,
-          count(*) FILTER(WHERE p.head>p.applied)::integer AS behind,
-          count(*) FILTER(WHERE p.head>p.applied AND p.reason IS NULL)::integer AS syncing,
-          count(*) FILTER(WHERE p.reason IS NOT NULL)::integer AS paused,
-          sum(greatest(p.head-p.applied,0))::text AS remaining,
-          coalesce((extract(epoch FROM max(p.last_synced_at))*1000)::bigint,0)::text AS synced
-        FROM progress p JOIN computer_peers c ON c.owner_user_id=$1::uuid AND c.node_id=p.node
+          CAST(count(*) AS INTEGER) AS threads,
+          CAST(count(*) FILTER(WHERE p.applied=p.head AND p.reason IS NULL) AS INTEGER) AS caught_up,
+          CAST(count(*) FILTER(WHERE p.head>p.applied) AS INTEGER) AS behind,
+          CAST(count(*) FILTER(WHERE p.head>p.applied AND p.reason IS NULL) AS INTEGER) AS syncing,
+          CAST(count(*) FILTER(WHERE p.reason IS NOT NULL) AS INTEGER) AS paused,
+          CAST(sum((${pending}) / 2) AS TEXT) AS remaining_halves,
+          CAST(sum((${pending}) % 2) AS TEXT) AS remaining_remainders,
+          ${epochMillis("max(p.last_synced_at)")} AS synced
+        FROM progress p JOIN computer_peers c ON c.owner_user_id=$1 AND c.node_id=p.node
         GROUP BY p.node,c.display_name,c.name ORDER BY p.node`,
         [owner],
       );
@@ -104,7 +117,7 @@ export function readRangeDiagnostics(
           upToDateThreads: row.caught_up,
           syncingThreads: row.syncing,
           pausedThreads: row.paused,
-          remaining: BigInt(row.remaining),
+          remaining: BigInt(row.remaining_halves) * 2n + BigInt(row.remaining_remainders),
           lastSyncedAtMs: BigInt(row.synced),
         }),
       );
@@ -113,16 +126,16 @@ export function readRangeDiagnostics(
         ? []
         : yield* sql.unsafe<DiagnosticRow>(
             `${PROGRESS}
-        SELECT p.node,p.thread::text,coalesce(nullif(c.display_name,''),c.name) AS computer,
-          p.applied::text,p.head::text,p.reason,p.code,p.retryable,p.frame_bytes::text AS bytes,
-          coalesce((extract(epoch FROM coalesce(p.failed_at,p.last_synced_at))*1000)::bigint,0)::text AS observed,
+        SELECT p.node,CAST(p.thread AS TEXT) AS thread,coalesce(nullif(c.display_name,''),c.name) AS computer,
+          CAST(p.applied AS TEXT) AS applied,CAST(p.head AS TEXT) AS head,p.reason,p.code,p.retryable,CAST(p.frame_bytes AS TEXT) AS bytes,
+          ${epochMillis("coalesce(p.failed_at,p.last_synced_at)")} AS observed,
           t.thread_metadata AS metadata
-        FROM progress p JOIN computer_peers c ON c.owner_user_id=$1::uuid AND c.node_id=p.node
-        LEFT JOIN computer_mirror_state m ON m.owner_user_id=$1::uuid AND m.origin_node_id=p.node
-        LEFT JOIN computer_mirror_threads t ON t.owner_user_id=$1::uuid AND t.origin_node_id=p.node
+        FROM progress p JOIN computer_peers c ON c.owner_user_id=$1 AND c.node_id=p.node
+        LEFT JOIN computer_mirror_state m ON m.owner_user_id=$1 AND m.origin_node_id=p.node
+        LEFT JOIN computer_mirror_threads t ON t.owner_user_id=$1 AND t.origin_node_id=p.node
           AND t.generation=m.generation AND t.thread_id=p.thread
-        WHERE (p.node,p.thread::text)>($2,$3) AND ($4='' OR p.node=$4)
-          AND (NOT $5::boolean OR p.head>p.applied OR p.reason IS NOT NULL)
+        WHERE (p.node,CAST(p.thread AS TEXT))>($2,$3) AND ($4='' OR p.node=$4)
+          AND (NOT $5 OR p.head>p.applied OR p.reason IS NOT NULL)
         ORDER BY p.node,p.thread LIMIT $6`,
             [owner, after?.[1] ?? "", after?.[2] ?? "", request.computerNodeId, request.attentionOnly, limit + 1],
           );

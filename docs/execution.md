@@ -1,11 +1,13 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-04, kod źródłowy). Po aktualizacji binarnego workera wątek otrzymuje wpis systemowy z powodem zatrzymania jego zadań w tle.
+
 Status: **częściowo zaimplementowane** (2026-11-20). Gateway może raz wznowić rozmowę po potwierdzonym OOM usługi workera. Wyłączenie modułu Threads zatrzymuje wykonanie wątków właściciela. Na `dev` notatki zadań w tle
 pokazują status i jednoliniową, ucinaną nazwę otwierającą pełny output. Automatyczne
 łańcuchy mają wspólny limit 256 kroków; notatki zadań w tle zachowują pełny
 licznik przy kontynuacji. Dostępność kanałów według [release.md](release.md). Tury, interakcje, steer, widoczna granica `context_compaction` i **praca w tle** (sekcja 4: procesy Codexa, background Bash Claude, zatrzymanie z UI, notatki dla agenta o każdym końcu zadania, narzędzia agenta) działają. Archiwizacja zamyka zasoby wątku, a przywrócenie nie wznawia zatrzymanej pracy. Subagenci pierwszoplanowi, `BackgroundItem` (Ctrl+B) i limity zasobów (sekcja 7) jeszcze nie.
 
-Aktualizacja (2026-11-29). Gotowy automatyczny przegląd zmian może uruchomić turę,
+Aktualizacja (2026-12-01). Istotne ustalenie automatycznego przeglądu zmian lub odpowiedzi może uruchomić turę,
 w której agent weryfikuje ustalenia doradcy. Wynik czeka trwale w kolejce również
 podczas pracy nowszej tury.
 
@@ -75,7 +77,7 @@ Jeden status nie wystarczy, bo wątek może nie mieć tury, a mieć zadania w tl
 | `provider` | worker | dostawca sam zaczyna turę: Claude po `task_notification` zadania w tle, Codex przy aktywnym celu; nigdy nie jest `queued` |
 | `background_task` | gateway | notatka platformy o zakończonych zadaniach w tle wątku (sekcja 4, „Pobudka”); `hops` tury startowej zadania + 1 |
 | `pr_checks` | gateway | notatka platformy o checkach CI podlinkowanego PR (`watch_pr_checks`) — [agent-bus.md](agent-bus.md#checki-ci); `hops` watcha + liczba śledzonych commitów |
-| `advisor_review` | gateway | ocena uwag z automatycznego przeglądu zmian; `hops` tury źródłowej + 1, bez kolejnego automatycznego przeglądu |
+| `advisor_review` | gateway | ocena istotnych uwag z przeglądu zmian lub końcowej odpowiedzi; `hops` tury źródłowej + 1, bez kolejnego automatycznego przeglądu |
 | `recovery` | worker lub gateway | natywne wznowienie przez harness albo jedna kontynuacja rozmowy z kolejki po OOM usługi workera (`resumes_turn_id`, `resume_reason`) |
 
 Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, `RECOVERY`). Wyzwalacz platformy zapisuje gateway. Dla tur spontanicznych dostawcy gateway tworzy wiersz `turns` przy `turn_started` od workera. Kontynuacja z powodem `worker_oom` przechodzi przez zwykłe `StartTurn`, a gateway zapisuje jej związek z przerwaną turą przed wysłaniem komendy.
@@ -99,6 +101,9 @@ Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, 
 
 Zaimplementowane (2026-11-01). Decyzja użytkownika: długo żyjące procesy i zadania w tle harnessów są widoczne i da się je zatrzymać.
 
+Status (2026-12-04, kod źródłowy). Codex kończy zadanie w tle statusem `completed`,
+gdy proces zwróci dodatni kod wyjścia, i zapisuje ten kod przy wyniku.
+
 Cykl życia itemu `background_task` (`item_id = bg:<id>`): `in_progress` → `completed | failed | interrupted`. Pola: `task_id` (uchwyt do zatrzymania), `kind`, `command`, `description`, `output`, `started_in_turn_id`, `source_item_id` (item, który je uruchomił), `progress` (Claude: podsumowanie, zużycie), `started_at` / `ended_at` (worker stempluje je przy zdarzeniach zadania, gateway uzupełnia brakujące czasem zdarzenia; UI nie pokazuje już „Time unavailable” po przeładowaniu), `exit_code` (Codex).
 
 Lista w szczegółach wątku pokazuje ikonę stanu, skróconą nazwę i metadane przy prawej
@@ -115,8 +120,9 @@ wiersze nie rezerwują pustego miejsca na przycisk. Dotknięcie nazwy otwiera pe
 |---|---|---|---|
 | `stopped_by_user` | Stop w UI albo `stop_background_task` agenta | stopped by the user | Stopped by you |
 | `stopped` | harness sam zatrzymał zadanie | stopped by the harness | Stopped by the harness |
-| `error` | niezerowy kod wyjścia, błąd zadania (`failed`) | failed with exit code N | Failed · exit N |
+| `error` | błąd wykonania zadania (`failed`) | failed / failed with exit code N | Failed / Failed · exit N |
 | `worker_shutdown` | łagodne zatrzymanie workera (SIGTERM: restart, wdrożenie) | stopped because the worker was shut down for a restart or deploy | Stopped: worker restarted for a deploy |
+| `worker_update` | zatrzymanie przy aktualizacji binarnego workera | stopped for a worker update | Stopped for a worker update |
 | `worker_lost` | worker zginął bez zapisu zatrzymania (awaria, `kill -9`); zamknięte przy następnym starcie | lost: the worker process ended unexpectedly | Lost: the worker crashed |
 | `worker_restart` | runtime dostawcy uruchomiony od nowa (zmiana ustawień, proces app-servera się zakończył) | stopped because the provider runtime was restarted | Stopped: provider runtime restarted |
 | `drain`, `limit` | zarezerwowane (sekcje 7, 8) | | |
@@ -125,7 +131,7 @@ wiersze nie rezerwują pustego miejsca na przycisk. Dotknięcie nazwy otwiera pe
 |---|---|---|
 | Start | komenda (`commandExecution` z `processId`) jeszcze trwa, gdy kończy się jej tura: tuż przed `turn_finished` powstaje item tła (`kind = PROCESS`, `task_id = processId`) z dotychczasowym outputem | `task_started` z `is_backgrounded` (albo później `task_updated.is_backgrounded`): `Bash` z `run_in_background`; `kind = SHELL` (`AGENT`, `WORKFLOW` dla innych typów) |
 | Output | `item/commandExecution/outputDelta` z ID tury startowej trafiają już do itemu tła | worker czyta przyrostowo plik wyjścia (ścieżka z `tool_result`: „Output is being written to: …”, albo z `task_notification.output_file`), co sekundę |
-| Koniec | `item/completed` komendy (kod wyjścia; niezerowy = `failed`) | `task_notification` (`completed`, `failed`, `stopped`); przed nim worker doczytuje plik |
+| Koniec | `item/completed` komendy (kod wyjścia i status wykonania) | `task_notification` (`completed`, `failed`, `stopped`); przed nim worker doczytuje plik |
 | Zatrzymanie | `thread/backgroundTerminals/terminate { processId }` → `item/completed` ze statusem `failed` → item tła `interrupted`, `stopped_by_user` | `stopTask(task_id)` → `task_notification stopped` → `interrupted`, `stopped_by_user` |
 | Pobudka harnessu | nigdy | po zakończeniu zadania Claude sam zaczyna turę (`system init` po `result`): tura `PROVIDER`; po zatrzymaniu nie |
 
@@ -217,7 +223,10 @@ Uzupełnienie [durability.md](durability.md#33-zatrzymanie-łagodne-drain-sigter
 
 - **Drain workera:** czeka na koniec tur do `drain_timeout`. Zadania w tle, które skończą się w tym czasie, kończą się normalnie. Pozostałe są zatrzymywane (`stop_reason = drain`), a ich output jest zapisywany jako blob przed wyjściem. (Do zrobienia; dziś patrz niżej.)
 - **Łagodne zatrzymanie (SIGTERM: restart, wdrożenie)** — zaimplementowane: worker wysyła `DRAINING`, przed zatrzymaniem któregokolwiek runtime'u oznacza dziennik jako zamykany (`Journal.beginShutdown`), a następnie zatrzymuje runtime'y przy działającym łączu (`WorkerHost.shutdown`). Każdy końcowy raport zadania w tej fazie zapisuje się od razu jako `interrupted`, `stop_reason = worker_shutdown`, z `ended_at`: także Claude `task_notification stopped` i wyjście procesu Codexa. Dopiero po normalizacji zdarzenie trafia do gateway, więc reguła „pierwszy koniec wygrywa” nie utrwala już ogólnego `stopped`/`error`. Zadania bez raportu kończy przegląd otwartych zadań po zatrzymaniu runtime'ów. Worker wysyła zdarzenia i czeka do 3 s na potwierdzenie gateway (`flush`); dopiero potem zamyka łącze. Czego gateway nie potwierdził, idzie po następnym starcie z dziennika (trwałe). Agent dostaje notatkę (sekcja 4, „Pobudka”), a jego tura notatki czeka w outboxie, aż worker wróci; Codex wznawia wątek jak zwykle (`thread/resume`).
-- **„Update when idle”** liczy także zadania w tle i oczekujące interakcje.
+- **Aktualizacja binarnego workera** chroni działające tury, w tym tury oczekujące
+  na interakcję. Po weryfikacji binarki worker daje zadaniom w tle do 30 s
+  na zatrzymanie. Zdarzenia z powodem `worker_update` są odtwarzane po ponownym
+  połączeniu i tworzą zwykłe trwałe notatki wątków. [Przebieg aktualizacji](updates.md#wymiana-restart-i-rollback)
 - **Restart po awarii:** zadania w tle i subagenci zabitego procesu dostają `interrupted` (`worker_lost`: proces nie zapisał zatrzymania; czas końca = chwila, w której nowy proces to stwierdził). Zaimplementowane dla zadań w tle: dziennik workera śledzi otwarte zadania w tej samej transakcji co ich zdarzenia (tabela `background_tasks`); przy starcie (`WorkerHost.recover`) i po zatrzymaniu runtime'u dostawcy (zmiana konfiguracji) worker zamyka te, których już nikt nie prowadzi. Tury są rozliczane z transkryptu harnessu (tabela `open_turns` i `turn_harness`; bez zapisanego końca `turn_finished` z powodem `worker restarted mid-turn`, przerwanie przez system; [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu)), a gateway kończy też tury, których worker w `Hello.running_turns` nie zgłasza ([durability.md](durability.md#34-start-po-awarii)). Claude ma natywne automatyczne wznowienie przerwanej tury (`CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, `resume_reason`); jeśli działa z lokalnym SDK, worker raportuje ją jako turę `recovery`. Obsługa wznowienia zależy od wersji SDK.
 - Procesów w tle nie da się przenieść przez restart. Wznowiona tura dostaje informację, które zadania zostały przerwane.
 

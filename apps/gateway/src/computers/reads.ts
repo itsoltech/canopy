@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { fromBinary, toBinary, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { createHash } from "node:crypto";
 import {
@@ -247,8 +248,8 @@ export class PeerReads {
           for (const listener of this.listeners) {
             try {
               listener(method.name);
-            } catch {
-              /* subscribers own their errors */
+            } catch (cause) {
+              backgroundFailure("Linked read subscriber failed")(cause);
             }
           }
       }

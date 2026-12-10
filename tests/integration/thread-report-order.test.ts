@@ -13,7 +13,7 @@ import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turn
 import { coalesceDeltas } from "../../apps/web/src/lib/server/coalesce.ts";
 import { buildTimeline } from "../../apps/web/src/lib/features/threads/timeline.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { eventually, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { followThread } from "./support/thread-watch.ts";
 
 const webOrder = (state: ui.ThreadSnapshot) =>
@@ -58,7 +58,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
   async function connectPhone() {
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const connection = gw.core.mobile.networkRoutes();

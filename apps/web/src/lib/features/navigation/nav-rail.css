@@ -1,0 +1,96 @@
+/* The rail's views and tools scroll together in a short window; the bar stays hidden, as the column is too narrow
+   for one. Keyboard focus and the wheel still move it. */
+.nav-rail-scroll {
+  scrollbar-width: none;
+}
+.nav-rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * macOS desktop (non-fullscreen): native traffic lights span x ≈ 18..70 px (scaling inversely with zoom), so the
+ * 48 px rail edge sits directly behind the yellow button. Keep the top titlebar strip borderless and color-matched
+ * to the adjacent surface, and start the rail divider cleanly below `--window-titlebar-height`.
+ */
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not([data-drawer]) {
+  position: relative;
+  border-right-width: 0;
+}
+
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not([data-drawer]) .nav-rail-head {
+  display: block;
+}
+
+/* Keep constant inner geometry on the scroll region across sidebar states so rail icons never shift by 1 px. */
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]) .nav-rail:not([data-drawer]) .nav-rail-scroll {
+  border-top: 1px solid transparent;
+  border-right: 1px solid transparent;
+  padding-top: 0.25rem;
+}
+
+/* Sidebar shown: share the sidebar's channel tint across the top strip and fade the vertical divider in below it. */
+@media not (forced-colors: active) {
+  html[data-canopy-platform="darwin"]:not([data-window-fullscreen])
+    [data-sidebar="shown"]
+    .nav-rail:not([data-drawer]) {
+    background-image: var(--rail-channel-gradient, none);
+    background-size: 100% 5.5rem;
+    background-repeat: no-repeat;
+  }
+}
+
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen])
+  [data-sidebar="shown"]
+  .nav-rail:not([data-drawer])::after,
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]):has([data-workspace-header])
+  [data-sidebar="hidden"]
+  .nav-rail:not([data-drawer])::after {
+  content: "";
+  position: absolute;
+  top: var(--window-titlebar-height);
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--color-divider) 12px, var(--color-divider));
+}
+
+/* Sidebar hidden without a chrome workspace header (Connectors, collapsed non-workspace views): let the page canvas
+   run seamlessly behind all three traffic lights and start the rail surface below them. */
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]):not(:has([data-workspace-header]))
+  [data-sidebar="hidden"]
+  .nav-rail:not([data-drawer]) {
+  background-color: transparent;
+}
+
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]):not(:has([data-workspace-header]))
+  [data-sidebar="hidden"]
+  .nav-rail:not([data-drawer])
+  .nav-rail-scroll {
+  background-color: var(--color-panel);
+  border-top-color: var(--color-divider);
+  border-right-color: var(--color-divider);
+  border-top-right-radius: 0.5rem;
+}
+
+/* Thread/workspace header paints `--color-chrome`, so keep the top strip matched to it when the sidebar hides. */
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen]):has([data-workspace-header])
+  [data-sidebar="hidden"]
+  .nav-rail:not([data-drawer]) {
+  background-color: var(--color-chrome);
+}
+
+/* The rail's top strip, divider and rounded corner change with the sidebar's column, on its timing. */
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen])[data-motion="full"]
+  [data-sidebar-settling]
+  .nav-rail:not([data-drawer]) {
+  transition: background-color var(--duration-medium) var(--ease-layout);
+}
+html[data-canopy-platform="darwin"]:not([data-window-fullscreen])[data-motion="full"]
+  [data-sidebar-settling]
+  .nav-rail:not([data-drawer])
+  .nav-rail-scroll {
+  transition-property: background-color, border-color, border-top-right-radius;
+  transition-duration: var(--duration-medium);
+  transition-timing-function: var(--ease-layout);
+}

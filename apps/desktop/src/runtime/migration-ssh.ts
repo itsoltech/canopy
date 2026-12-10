@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Schema } from "effect";
-import type { CutoverRequest } from "../../../gateway/src/migration/cutover-protocol.ts";
+import type { CutoverRequest } from "@canopy/domain/cutover-protocol";
 import { targetHost } from "./migration-state.ts";
 
 const parseTarget = Schema.decodeUnknownSync(targetHost);

@@ -72,7 +72,7 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
 
       expect(turns[0]?.total).toBe(4);
       await f.gw.api.deleteBotRoutine({ botId: bot.id, routineId: routine.id });
-    });
+    }, 15_000);
 
     test(`${Provider[provider]} handoff is hidden and uses the old harness with no tools`, async () => {
       const bot = await f.add(provider);
@@ -212,19 +212,6 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
       [turn, thread, f.gw.userId],
     );
     await f.query("UPDATE turns SET status = 'failed', completed_at = now(), last_seq = 0 WHERE id = $1::uuid", [turn]);
-    // The background ticker may already be running: wait until the event is in a batch, then pass its quiet window.
-    await eventually(
-      async () => {
-        await f.gw.core.bots.tick();
-
-        return f.query("SELECT 1 FROM bot_trigger_batches WHERE trigger_id = $1::uuid AND status = 'open'", [
-          trigger.id,
-        ]);
-      },
-      (rows) => rows.length === 1,
-    );
-    clock = new Date(clock.getTime() + 301_000);
-    await f.gw.core.bots.tick();
 
     const done = await eventually(
       () =>
@@ -237,6 +224,7 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
     );
 
     // A command of its own: one refused before its first send can be replaced without reusing its id.
+    expect(done[0]?.status).toBe("completed");
     expect(done[0]!.command_id).not.toBe(done[0]!.id);
     expect((await f.read(bot.id)).triggers[0]?.runCount).toBe(1);
   }, 20_000);

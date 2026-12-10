@@ -18,27 +18,22 @@ import {
   ui,
   type SetGoal,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import {
-  eventually,
-  failure,
-  startTestGateway,
-  watchUntil,
-  type ScriptedWorker,
-  type TestGateway,
-} from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure, watchUntil, type ScriptedWorker, type ScriptedTestGateway } from "./support/gateway.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let api: Client<typeof ui.GatewayService>;
 
-describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)", () => {
+describe("harness goals and background work (gateway)", () => {
   let projectId = "";
   let codexWorkspace = "";
   let claudeWorkspace = "";
   let claudeWorker: ScriptedWorker;
 
   beforeAll(async () => {
-    gw = await startTestGateway({ worker: { claude: true, hello: { capabilities: ["thread_provider_switch_v1"] } } });
+    gw = await startScriptedSqliteTestGateway({
+      worker: { claude: true, hello: { capabilities: ["thread_provider_switch_v1"] } },
+    });
     api = gw.api;
     const studio = await gw.addWorker("studio", ["/studio"]);
     claudeWorker = await gw.connect(studio.workerId, studio.credential, undefined, { claude: true });
@@ -114,27 +109,33 @@ describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)",
       thread: { threadId },
     });
 
-    // Codex confirms, then continues the thread by itself.
-    worker.emit(threadId, "", {
-      case: "goalState",
-      value: { nativeStatus: "active", objective: "Ship the release", tokenBudget: 50_000n },
-    });
     const turnId = Bun.randomUUIDv7();
-    worker.emit(threadId, turnId, {
-      case: "turnStarted",
-      value: { providerTurnRef: "c1", origin: TurnOrigin.PROVIDER },
-    });
-    worker.emit(threadId, turnId, {
-      case: "goalState",
-      value: { nativeStatus: "active", objective: "Ship the release", tokensUsed: 1200n, timeUsedSeconds: 3n },
-    });
-    worker.emit(threadId, turnId, {
-      case: "turnFinished",
-      value: { outcome: TurnOutcome.COMPLETED, providerTurnRef: "c1" },
-    });
 
-    const live = await watchUntil(api, threadId, (u) =>
-      u.some((x) => x.change.case === "goal" && x.change.value.tokensUsed === 1200n),
+    const live = await watchUntil(
+      api,
+      threadId,
+      (updates) => updates.some((u) => u.change.case === "goal" && u.change.value.tokensUsed === 1200n),
+      (update) => {
+        if (update.change.case !== "snapshot") return;
+
+        // Codex confirms, then continues the thread by itself.
+        worker.emit(threadId, "", {
+          case: "goalState",
+          value: { nativeStatus: "active", objective: "Ship the release", tokenBudget: 50_000n },
+        });
+        worker.emit(threadId, turnId, {
+          case: "turnStarted",
+          value: { providerTurnRef: "c1", origin: TurnOrigin.PROVIDER },
+        });
+        worker.emit(threadId, turnId, {
+          case: "goalState",
+          value: { nativeStatus: "active", objective: "Ship the release", tokensUsed: 1200n, timeUsedSeconds: 3n },
+        });
+        worker.emit(threadId, turnId, {
+          case: "turnFinished",
+          value: { outcome: TurnOutcome.COMPLETED, providerTurnRef: "c1" },
+        });
+      },
     );
 
     expect(live.some((u) => u.change.case === "goal")).toBe(true);
@@ -384,7 +385,16 @@ describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)",
     const objective = "Verify the copper ledger.";
     const receipt = "The receipt is number 719.";
     const set = await api.setGoal({ threadId, action: "set", objective });
-    const sourceTurn = (await api.sendMessage({ threadId, text: receipt, clientRequestId: "goal-receipt" })).turn!;
+    const receiptRequest = { text: receipt, clientRequestId: "Goal-Receipt" };
+    const sourceTurn = (await api.sendMessage({ ...receiptRequest, threadId: threadId.toUpperCase() })).turn!;
+    expect((await api.sendMessage({ ...receiptRequest, threadId })).turn?.id).toBe(sourceTurn.id);
+    expect(
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`SELECT client_request_id FROM thread_message_receipts WHERE thread_id=${threadId}`,
+        ),
+      ),
+    ).toEqual([{ client_request_id: "Goal-Receipt" }]);
     gw.worker.emit(threadId, sourceTurn.id, {
       case: "goalState",
       value: { ...origin(source), objective, nativeStatus: "active", tokensUsed: 120n, timeUsedSeconds: 2n },
@@ -713,8 +723,8 @@ describe.skipIf(!dockerAvailable)("harness goals and background work (gateway)",
       expect((await goalWithTokens(source.id, 15n))?.status).toBe("active");
       await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
-        WHERE id=${held.id}::uuid`,
+          (sql) => sql`UPDATE worker_commands SET expires_at=${new Date(0)}
+        WHERE id=${held.id}`,
         ),
       );
       await gw.core.pump(source.id);

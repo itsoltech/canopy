@@ -1,15 +1,26 @@
 import type { ThreadSpec } from "@canopy/contracts";
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema } from "effect";
 import type { Journal } from "../../journal/index.ts";
-import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
+import {
+  bindProjectSecretFileMasks,
+  projectSecretGuard,
+  type ProjectSecretFileMasks,
+} from "../../runtime/project-secret-guard.ts";
 import { isString } from "../json.ts";
 import { codexThreadProvider, type CodexAppServerLaunch } from "./launch.ts";
 import {
   codexModelPath,
   codexResponsesHttpFallback,
+  proxyNativeModelsRequest,
   redactCodexJson,
   redactModelRequest,
 } from "./project-secret-transport.ts";
+import { projectSecretHookClient, projectSecretHooks } from "./project-secret-hooks.ts";
+import {
+  resolveNativeRouteFromAppServer,
+  resolveProxyProtectedRoute,
+  type ProtectedRoute,
+} from "./project-secret-route.ts";
 import type { CodexThreadContext } from "./thread-types.ts";
 
 const HookInput = Schema.Struct({
@@ -20,11 +31,16 @@ const HookInput = Schema.Struct({
 
 interface ProtectedThread {
   readonly path: string;
-  readonly guard: ReturnType<typeof projectSecretGuard>;
+  readonly route: ProtectedRoute;
+  routeKey: string;
+  guard: ReturnType<typeof projectSecretGuard>;
+  readonly fileMasks: ProjectSecretFileMasks;
   nativeId?: string;
   marked?: () => Promise<boolean>;
+  unbindFileMasks?: () => void;
   hookSeen: boolean;
   retired: boolean;
+  accountChanged: boolean;
 }
 
 async function respondToHook(request: Request, native: ReadonlyMap<string, ProtectedThread>) {
@@ -32,7 +48,7 @@ async function respondToHook(request: Request, native: ReadonlyMap<string, Prote
     const payload = Schema.decodeUnknownSync(HookInput)(await request.json());
     const thread = native.get(payload.session_id);
 
-    if (!thread || thread.retired) return Response.json({});
+    if (!thread || thread.retired || thread.accountChanged) return Response.json({});
 
     if (payload.hook_event_name === "SessionStart") {
       thread.hookSeen = true;
@@ -42,7 +58,7 @@ async function respondToHook(request: Request, native: ReadonlyMap<string, Prote
 
     if (payload.tool_response === undefined) return Response.json({});
     const original = JSON.stringify(payload.tool_response);
-    const safe = redactCodexJson(payload.tool_response, thread.guard.redact);
+    const safe = redactCodexJson(payload.tool_response, thread.guard.snapshotRedactor(thread.fileMasks.values));
     const encoded = JSON.stringify(safe);
 
     return Response.json(
@@ -58,96 +74,145 @@ async function respondToHook(request: Request, native: ReadonlyMap<string, Prote
   }
 }
 
-async function respondToInference(request: Request, baseUrl: URL, endpoint: string, thread: ProtectedThread) {
-  return redactModelRequest(request, baseUrl, endpoint, thread.guard.redact, async () => {
-    // Read the durable marker after receiving the whole request. The worker commits
-    // it before putting a value on disk, so a request with missing patterns fails closed.
-    const marked = await thread.marked?.();
+const FEDRAMP_API = new URL("https://gov.api.openai.com/v1/");
 
-    if (thread.retired || (marked && !thread.guard.hasValues())) return false;
+function admittedUpstream(thread: ProtectedThread, headers: Headers): URL | undefined {
+  if (thread.retired || thread.accountChanged) return;
 
-    if (endpoint === "responses" && thread.hookSeen) thread.guard.ready();
+  const route = thread.route;
 
-    return true;
-  });
+  if (route.mode === "cliproxyapi") return route.upstream;
+
+  const token = /^Bearer ([^\s,]+)$/i.exec(headers.get("authorization") ?? "")?.[1];
+
+  if (!token) return;
+  const account = headers.get("chatgpt-account-id");
+
+  if (route.authMethod === "chatgpt") return account && account === route.chatgptAccountId ? route.upstream : undefined;
+
+  if (route.authMethod !== "apikey" || account !== null) return;
+
+  return route.apiKeyDefault && (token.startsWith("sk-proj-fedramp-") || token.startsWith("sk-svcacct-fedramp-"))
+    ? FEDRAMP_API
+    : route.upstream;
 }
 
-// The hook runs before Codex accepts a completed tool result. The Responses
-// relay protects the intermediate and error results which never reach it.
-export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userAgent: string) {
-  const inference = launch.httpInference;
-  const curl = process.platform === "win32" ? null : Bun.which("curl", { PATH: launch.env["PATH"] ?? "" });
+async function respondToInference(request: Request, endpoint: string, thread: ProtectedThread) {
+  const { nativeId, marked } = thread;
 
-  if (
-    !inference ||
-    !curl ||
-    !verifiedVersion(userAgent) ||
-    egressProxyConfigured(launch.env) ||
-    egressProxyConfigured(process.env) ||
-    launch.command.some((argument) => /^hooks[.=]/.test(argument))
-  )
-    return undefined;
-  const { provider, baseUrl } = inference;
-  const threads = new Map<string, ProtectedThread>();
-  const paths = new Map<string, ProtectedThread>();
-  const native = new Map<string, ProtectedThread>();
+  return redactModelRequest(
+    request,
+    endpoint,
+    async () => {
+      // The worker commits the marker before putting a value on disk.
+      const fileHistory = await marked?.();
+
+      if (thread.nativeId !== nativeId || (fileHistory && !thread.fileMasks.values.size)) return;
+
+      return thread.guard.snapshotRedactor(thread.fileMasks.values);
+    },
+    (headers) => {
+      if (thread.nativeId !== nativeId) return;
+      const upstream = admittedUpstream(thread, headers);
+
+      if (upstream && endpoint === "responses" && thread.hookSeen) thread.guard.ready();
+
+      return upstream;
+    },
+  );
+}
+
+function startSecretRelay(paths: ReadonlyMap<string, ProtectedThread>, native: ReadonlyMap<string, ProtectedThread>) {
   const hookPath = `/${crypto.randomUUID()}/hook`;
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
-    fetch: (request) => {
-      const url = new URL(request.url);
+    fetch(request) {
+      const { pathname } = new URL(request.url);
 
-      if (url.pathname === hookPath && request.method === "POST") return respondToHook(request, native);
+      if (pathname === hookPath && request.method === "POST") return respondToHook(request, native);
 
-      const [, path, ...rest] = url.pathname.split("/");
+      const [, path, ...rest] = pathname.split("/");
       const thread = path ? paths.get(path) : undefined;
       const endpoint = rest.join("/");
 
-      if (!thread?.nativeId || !codexModelPath(endpoint)) return new Response(null, { status: 404 });
+      if (!thread?.nativeId) return new Response(null, { status: 404 });
 
-      return codexResponsesHttpFallback(request, endpoint) ?? respondToInference(request, baseUrl, endpoint, thread);
+      if (thread.route.mode === "native" && endpoint === "models")
+        return proxyNativeModelsRequest(request, (headers) => admittedUpstream(thread, headers));
+
+      if (!codexModelPath(endpoint)) return new Response(null, { status: 404 });
+
+      return codexResponsesHttpFallback(request, endpoint) ?? respondToInference(request, endpoint, thread);
     },
   });
 
-  const hookCommand = `${shellQuote(curl)} -q --noproxy '*' --silent --fail --data-binary @- ${shellQuote(new URL(hookPath, server.url).href)}`;
-  const hookConfig = threadHookConfig(hookCommand);
+  return { server, hookPath };
+}
+
+function secretRelayTransport(launch: CodexAppServerLaunch, userAgent: string) {
+  const inference = launch.httpInference;
+  const nativeInference = process.platform === "win32" && Boolean(launch.nativeInference);
+  const client = projectSecretHookClient(launch);
+
+  if (
+    (!inference && !nativeInference) ||
+    !client ||
+    !verifiedVersion(userAgent) ||
+    egressProxyConfigured(launch.env) ||
+    egressProxyConfigured(process.env) ||
+    launch.command.some((argument) => /^hooks[.=]/.test(argument))
+  )
+    return undefined;
+
+  return { inference, nativeInference, client };
+}
+
+function protectedSessions() {
+  const threads = new Map<string, ProtectedThread>();
+  const paths = new Map<string, ProtectedThread>();
+  const native = new Map<string, ProtectedThread>();
   let sawProjectSecret = false;
   let closed = false;
 
-  const wantsProtection = (ctx: CodexThreadContext, spec: ThreadSpec) => {
-    const profile = ctx.options.profile(spec.providerProfileId);
-
-    return (
-      !closed &&
-      spec.projectSecretsConfigured &&
-      spec.enableAgentBus &&
-      !spec.sandboxProfile &&
-      !spec.nativeSubagents &&
-      profile?.kind === "cliproxyapi" &&
-      codexThreadProvider(profile).modelProvider === provider
-    );
-  };
-
-  const release = (threadId: string) => {
-    const thread = threads.get(threadId);
-
+  const release = (threadId: string, thread = threads.get(threadId)) => {
     if (!thread) return;
     // An inference request may still be reading its body when the native session leaves this workspace.
     thread.retired = true;
-    thread.guard.reset();
-    threads.delete(threadId);
+
+    if (threads.get(threadId) === thread) {
+      thread.guard.reset();
+      threads.delete(threadId);
+    }
+
+    discardFileMasks(thread);
     paths.delete(thread.path);
 
     if (thread.nativeId) native.delete(thread.nativeId);
   };
 
+  function discardFileMasks(thread: ProtectedThread) {
+    sawProjectSecret ||= thread.fileMasks.values.size > 0;
+    thread.unbindFileMasks?.();
+    thread.fileMasks.values.clear();
+    thread.fileMasks.paths.clear();
+  }
+
   return {
+    paths,
+    native,
+    get: (threadId: string) => threads.get(threadId),
+    isClosed: () => closed,
     sawProjectSecret: () => sawProjectSecret,
-    matches(ctx: CodexThreadContext, spec: ThreadSpec, nativeId: string) {
-      return (threads.get(spec.threadId)?.nativeId === nativeId) === wantsProtection(ctx, spec);
+    accountChanged() {
+      for (const thread of paths.values()) {
+        if (thread.route.mode !== "native") continue;
+        thread.accountChanged = true;
+        thread.hookSeen = false;
+        thread.guard.reset();
+      }
     },
     bind(threadId: string, nativeId: string, journal: Journal["Service"]) {
       const thread = threads.get(threadId);
@@ -157,33 +222,31 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
       if (thread.nativeId) {
         native.delete(thread.nativeId);
         thread.guard.reset();
+        discardFileMasks(thread);
       }
 
       thread.hookSeen = false;
       thread.nativeId = nativeId;
-      thread.marked = () => Effect.runPromise(journal.hasProjectSecretHistory(threadId, nativeId));
+      thread.marked = () => Effect.runPromise(journal.hasProjectSecretFileHistory(threadId, nativeId));
+      thread.unbindFileMasks = bindProjectSecretFileMasks(threadId, thread.fileMasks);
       native.set(nativeId, thread);
     },
-    config(ctx: CodexThreadContext, spec: ThreadSpec) {
-      if (!wantsProtection(ctx, spec)) return undefined;
-
-      if (threads.get(spec.threadId)?.retired) release(spec.threadId);
-
-      const thread = threads.get(spec.threadId) ?? {
+    install(threadId: string, route: ProtectedRoute, routeKey: string) {
+      const thread: ProtectedThread = {
         path: crypto.randomUUID(),
-        guard: projectSecretGuard(spec.threadId),
+        route,
+        routeKey,
+        guard: projectSecretGuard(threadId),
+        fileMasks: { values: new Set<string>(), paths: new Set<string>() },
         hookSeen: false,
         retired: false,
+        accountChanged: false,
       };
 
-      threads.set(spec.threadId, thread);
+      threads.set(threadId, thread);
       paths.set(thread.path, thread);
 
-      return {
-        ...hookConfig,
-        [`model_providers.${provider}.base_url`]: new URL(thread.path, server.url).href,
-        [`model_providers.${provider}.model_catalog_url`]: new URL("models", baseUrl).href,
-      };
+      return thread;
     },
     reset(threadId: string) {
       const thread = threads.get(threadId);
@@ -192,56 +255,199 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
       thread.guard.reset();
       thread.hookSeen = false;
     },
-    retire(threadId: string, nativeId: string) {
-      const thread = threads.get(threadId);
+    replaceRoute<A, E, R>(threadId: string, run: Effect.Effect<A, E, R>) {
+      return Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const previous = threads.get(threadId);
 
-      if (thread?.nativeId === nativeId) {
-        sawProjectSecret = true;
-        thread.retired = true;
-        thread.guard.reset();
-      }
+          if (!previous?.fileMasks.values.size) return undefined;
+          // A replacement gets a distinct relay URL. Keep the old URL and masks until the replacement succeeds.
+          threads.delete(threadId);
+
+          return previous;
+        }),
+        () => run,
+        (previous, exit) =>
+          Effect.sync(() => {
+            if (!previous) return;
+
+            if (closed || Exit.isSuccess(exit)) release(threadId, previous);
+            else {
+              release(threadId);
+              previous.guard = projectSecretGuard(threadId);
+              threads.set(threadId, previous);
+            }
+          }),
+      );
     },
     release,
-    async close() {
-      if (closed) return;
+    close() {
       closed = true;
 
-      for (const thread of threads.values()) thread.guard.reset();
-      threads.clear();
-      paths.clear();
-      native.clear();
+      for (const threadId of threads.keys()) release(threadId);
+    },
+  };
+}
+
+type ProtectionContext = {
+  readonly codex: Pick<CodexThreadContext["codex"], "request">;
+  readonly options: Pick<CodexThreadContext["options"], "profile">;
+};
+
+type SecretTransport = NonNullable<ReturnType<typeof secretRelayTransport>>;
+
+function routeChoice(ctx: ProtectionContext, spec: ThreadSpec, transport: SecretTransport, retained: boolean) {
+  if (
+    (!spec.projectSecretsConfigured && !retained) ||
+    !spec.enableAgentBus ||
+    spec.sandboxProfile ||
+    spec.nativeSubagents
+  )
+    return undefined;
+  const profile = ctx.options.profile(spec.providerProfileId);
+  const inference = transport.inference;
+
+  if (profile?.kind === "cliproxyapi" && inference && codexThreadProvider(profile).modelProvider === inference.provider)
+    return { mode: "cliproxyapi" as const, inference };
+
+  if (profile?.kind === "native" && transport.nativeInference) return { mode: "native" as const };
+
+  return undefined;
+}
+
+function sameRoute(previous: ProtectedRoute, next: ProtectedRoute): boolean {
+  return (
+    previous.mode === next.mode &&
+    previous.upstream.href === next.upstream.href &&
+    previous.authMethod === next.authMethod &&
+    previous.apiKeyDefault === next.apiKeyDefault &&
+    previous.chatgptAccountId === next.chatgptAccountId
+  );
+}
+
+export const protectedHistoryUnavailable =
+  "Codex cannot resume this session because its project secret protection is unavailable. The conversation is still available in Canopy.";
+
+// The hook filters completed tool results. The relay filters intermediate output and replayed history.
+export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userAgent: string) {
+  const transport = secretRelayTransport(launch, userAgent);
+
+  if (!transport) return undefined;
+  const { client } = transport;
+  const sessions = protectedSessions();
+  const refused = new Map<string, string>();
+  const { server, hookPath } = startSecretRelay(sessions.paths, sessions.native);
+  const hookUrl = new URL(hookPath, server.url).href;
+  let accountGeneration = 0;
+
+  const choose = (ctx: ProtectionContext, spec: ThreadSpec) =>
+    routeChoice(ctx, spec, transport, Boolean(sessions.get(spec.threadId)?.fileMasks.values.size));
+
+  const keyOf = (spec: ThreadSpec, mode: ProtectedRoute["mode"]) =>
+    JSON.stringify([spec.providerProfileId, spec.cwd, mode, mode === "native" ? accountGeneration : 0]);
+
+  async function config(ctx: ProtectionContext, spec: ThreadSpec, signal: AbortSignal, creating = false) {
+    const choice = choose(ctx, spec);
+
+    if (!choice || sessions.isClosed()) {
+      refused.delete(spec.threadId);
+
+      return undefined;
+    }
+
+    const resolve = () =>
+      choice.mode === "native"
+        ? resolveNativeRouteFromAppServer(ctx.codex, spec.cwd, userAgent)
+        : resolveProxyProtectedRoute(ctx.codex, choice.inference);
+
+    let key = keyOf(spec, choice.mode);
+    let resolved = await resolve();
+
+    // The first OAuth discovery can itself trigger account/updated. Confirm the
+    // new generation before creating a thread, without reusing the stale result.
+    if (creating && !signal.aborted && !sessions.isClosed() && key !== keyOf(spec, choice.mode)) {
+      key = keyOf(spec, choice.mode);
+      resolved = await resolve();
+    }
+
+    const route = key === keyOf(spec, choice.mode) ? resolved : undefined;
+    const previous = sessions.get(spec.threadId);
+
+    if (signal.aborted || sessions.isClosed()) return undefined;
+
+    const keep =
+      previous && route && !previous.accountChanged && sameRoute(previous.route, route) ? previous : undefined;
+
+    if (!keep && previous?.fileMasks.values.size) throw new Error(protectedHistoryUnavailable);
+
+    if (!route) {
+      // Avoid retrying a refused route for every turn. Account changes invalidate the key.
+      if (key === keyOf(spec, choice.mode)) refused.set(spec.threadId, key);
+
+      return undefined;
+    }
+
+    if (!keep && previous) sessions.release(spec.threadId);
+    const thread = keep ?? sessions.install(spec.threadId, route, key);
+    thread.routeKey = key;
+    refused.delete(spec.threadId);
+    const relayUrl = new URL(thread.path, server.url).href;
+    const hooks = projectSecretHooks(client, hookUrl, spec.cwd);
+
+    return choice.mode === "native"
+      ? { ...hooks, openai_base_url: relayUrl }
+      : {
+          ...hooks,
+          [`model_providers.${choice.inference.provider}.base_url`]: relayUrl,
+          [`model_providers.${choice.inference.provider}.model_catalog_url`]: new URL("models", route.upstream).href,
+        };
+  }
+
+  return {
+    sawProjectSecret: sessions.sawProjectSecret,
+    canContinueFileHistory(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string) {
+      const thread = sessions.get(spec.threadId);
+
+      return (
+        thread?.nativeId === nativeId &&
+        !thread.accountChanged &&
+        thread.fileMasks.values.size > 0 &&
+        choose(ctx, spec)?.mode === thread.route.mode
+      );
+    },
+    matches(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string) {
+      const thread = sessions.get(spec.threadId);
+      const choice = choose(ctx, spec);
+
+      if (!choice) return !thread;
+      const key = keyOf(spec, choice.mode);
+
+      return thread
+        ? thread.nativeId === nativeId && !thread.accountChanged && key === thread.routeKey
+        : refused.get(spec.threadId) === key;
+    },
+    config,
+    bind: sessions.bind,
+    reset: sessions.reset,
+    replaceRoute: sessions.replaceRoute,
+    release: sessions.release,
+    accountChanged() {
+      accountGeneration++;
+      sessions.accountChanged();
+    },
+    async close() {
+      if (sessions.isClosed()) return;
+      sessions.close();
+      refused.clear();
       await server.stop(true);
     },
   };
 }
 
-// Both verified CLIs hash the normalized declaration as key-sorted JSON. Keep
-// the declarations and trust in this thread's overrides, leaving other hooks alone.
-function threadHookConfig(command: string) {
-  const hook = { async: false, command, timeout: 5, type: "command" };
-  const hooks = [{ hooks: [hook] }];
-
-  const hash = (event: string) =>
-    `sha256:${Bun.CryptoHasher.hash("sha256", JSON.stringify({ event_name: event, hooks: [hook] }), "hex")}`;
-
-  return {
-    "hooks.SessionStart": hooks,
-    "hooks.PostToolUse": hooks,
-    "hooks.state": {
-      "/<session-flags>/config.toml:session_start:0:0": { enabled: true, trusted_hash: hash("session_start") },
-      "/<session-flags>/config.toml:post_tool_use:0:0": { enabled: true, trusted_hash: hash("post_tool_use") },
-    },
-  };
-}
-
 function egressProxyConfigured(env: CodexAppServerLaunch["env"]) {
-  return ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].some((name) => env[name] || env[name.toLowerCase()]);
+  return Object.entries(env).some(([name, value]) => /^(?:http|https|all)_proxy$/i.test(name) && Boolean(value));
 }
 
 function verifiedVersion(agent: string) {
-  return /^\S+\/(?:0\.164\.0|0\.172\.0)(?:\s|$)/.test(agent);
-}
-
-function shellQuote(text: string) {
-  return `'${text.replaceAll("'", "'\\''")}'`;
+  return /^\S+\/(?:0\.164\.0|0\.172\.0|0\.174\.0)(?:\s|$)/.test(agent);
 }

@@ -1,3 +1,5 @@
+import type { SqlClient } from "effect/sql";
+import { jsonRows } from "../sql-values.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -52,12 +54,25 @@ export interface AccountRow {
   all_bots: boolean;
   revision: bigint | string;
   tools: JsonValue[];
-  last_used_at: Date | null;
+  last_used_at: Date | string | null;
   github_allow_writes?: boolean;
   github_account_revision?: bigint | string | null;
   slack_team_id?: string | null;
   slack_refresh_attempt?: string | null;
-  slack_refresh_started_at?: Date | null;
+  slack_refresh_started_at?: Date | string | null;
+}
+
+export function decodeAccountRows(sql: SqlClient.SqlClient) {
+  const decode = jsonRows(sql, "legacy_headers", "error", "tools");
+
+  return <R extends AccountRow>(rows: readonly R[]) =>
+    decode(rows).map((row) => ({
+      ...row,
+      all_projects: Boolean(row.all_projects),
+      no_project: Boolean(row.no_project),
+      all_bots: Boolean(row.all_bots),
+      github_allow_writes: Boolean(row.github_allow_writes),
+    }));
 }
 
 export interface ExecutionSource {

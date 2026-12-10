@@ -1,11 +1,18 @@
 import { ui } from "@canopy/contracts";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
-import { isJsonObject } from "#lib/shared/json.ts";
+import { isJsonObject, str } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
 
 export type PreviewWindowContext =
   | { state: "connecting" | "offline" | "unavailable" }
-  | { state: "ready"; thread: ui.Thread; worker?: ui.Worker; computer?: ui.LinkedComputer; sharedDevice: boolean };
+  | {
+      state: "ready";
+      thread: ui.Thread;
+      projectName: string;
+      worker?: ui.Worker;
+      computer?: ui.LinkedComputer;
+      sharedDevice: boolean;
+    };
 
 async function readContext(threadId: string, signal: AbortSignal): Promise<PreviewWindowContext> {
   try {
@@ -22,6 +29,7 @@ async function readContext(threadId: string, signal: AbortSignal): Promise<Previ
     return {
       state: "ready",
       thread: decode(ui.ThreadSchema, value["thread"]),
+      projectName: str(value["projectName"]),
       sharedDevice: value["sharedDevice"] === true,
       ...(value["worker"] && { worker: decode(ui.WorkerSchema, value["worker"]) }),
       ...(value["computer"] && { computer: decode(ui.LinkedComputerSchema, value["computer"]) }),
@@ -51,7 +59,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     if (lifetime.signal.aborted || document.hidden) return;
 
     if (signal.aborted) {
-      timer = setTimeout(refresh, 0);
+      timer = setTimeout(() => void refresh(), 0);
 
       return;
     }
@@ -60,7 +68,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     // Confirm the failure before tearing down a live panel and losing its focus.
     if (result.state === "offline" && state === "ready" && !retrying) {
       retrying = true;
-      timer = setTimeout(refresh, 1000);
+      timer = setTimeout(() => void refresh(), 1000);
 
       return;
     }
@@ -68,7 +76,7 @@ export function connectPreviewWindow(threadId: string, receive: (context: Previe
     state = result.state;
     retrying = false;
     receive(result);
-    timer = setTimeout(refresh, 5000);
+    timer = setTimeout(() => void refresh(), 5000);
   };
 
   const visibility = () => {

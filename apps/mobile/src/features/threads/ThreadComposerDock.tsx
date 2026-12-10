@@ -1,0 +1,190 @@
+import { useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { Text, View } from "react-native";
+import { create } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
+import { SkeletonScope } from "../../ui/Skeleton";
+import { styles, useColors } from "../../ui/theme";
+import { hasRoleMentions, useThreadRoleScope, type RoleScope } from "../agent-roles/roles";
+import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
+import { useComposerMotion } from "../composer/ComposerFold";
+import { FloatingComposer } from "../composer/FloatingComposer";
+import { MentionSuggestions } from "../composer/MentionSuggestions";
+import type { useFloatingComposer } from "../composer/useFloatingComposer";
+import type { MobileComposerState } from "../drafts/store";
+import { usePersistentMessage } from "../drafts/usePersistentMessage";
+import { useContextDraft } from "../github/useContextDraft";
+import { ImportedThreadComposer } from "../imports/ImportedThreadComposer";
+import { useQuoteDraft } from "../quotes/useQuoteDraft";
+import { ArchivedThreadState } from "./ArchivedThreadState";
+import { MessageComposer } from "./MessageComposer";
+import { RemovedWorktree } from "./RemovedWorktree";
+import { startsWithShellCommand } from "./sandbox";
+import type { ThreadState } from "./ThreadScreen";
+
+export interface ThreadComposerBridge {
+  readonly message: ReturnType<typeof usePersistentMessage>;
+  readonly quotes: ReturnType<typeof useQuoteDraft>;
+}
+
+type ComposerControl = ReturnType<typeof useFloatingComposer<ui.Turn>> & {
+  showLatest: () => void;
+};
+
+/**
+ * Owns keystroke-frequency draft/caret/trigger subscriptions so typing never re-renders the thread timeline,
+ * header, tray or sheets.
+ */
+export function ThreadComposerDock({
+  id,
+  draft,
+  visible,
+  state,
+  composer,
+  bridge,
+  accessory,
+  tray,
+}: {
+  id: string;
+  draft: MobileComposerState;
+  visible: boolean;
+  state: ThreadState;
+  composer: ComposerControl;
+  bridge: RefObject<ThreadComposerBridge | null>;
+  accessory: ReactNode;
+  tray: ReactNode;
+}) {
+  const message = usePersistentMessage(draft, visible);
+  const roles = useThreadRoleScope(state.thread);
+  const quotes = useQuoteDraft(undefined, {}, message);
+  useContextDraft(id, message, state.setError);
+
+  useLayoutEffect(() => {
+    bridge.current = { message, quotes };
+  }, [bridge, message, quotes]);
+
+  return (
+    <FloatingComposer
+      motion={composer.motion}
+      coverage={state.following.composerInset}
+      resizeInset
+      onLayout={composer.measure}
+      onExpand={composer.expand}
+      onLatest={state.following.atBottom ? undefined : composer.showLatest}
+      overlay={<ThreadComposerOverlay state={state} message={message} roles={roles} />}
+      shortcuts={
+        !state.archived &&
+        !state.worktreeRemoved &&
+        state.thread?.import?.mode !== "history" && (
+          <ComposerKeyboardTriggers
+            message={message}
+            roles={Boolean(roles)}
+            shell={!state.thread?.sandboxProfile}
+            disabled={
+              composer.compact ||
+              state.blocked ||
+              state.draftLocked ||
+              Boolean(message.files.blocker) ||
+              (!roles && hasRoleMentions(message.value.mentions))
+            }
+          />
+        )
+      }
+      accessory={accessory}
+      tray={tray}
+    >
+      <ThreadComposer state={state} composer={composer} message={message} roles={roles} quotes={quotes} />
+    </FloatingComposer>
+  );
+}
+
+function ThreadComposer({
+  state,
+  composer,
+  message,
+  roles,
+  quotes,
+}: {
+  state: ThreadState;
+  composer: ComposerControl;
+  message: ReturnType<typeof usePersistentMessage>;
+  roles: RoleScope | undefined;
+  quotes: ReturnType<typeof useQuoteDraft>;
+}) {
+  if (state.worktreeRemoved && state.thread) return <RemovedWorktree key={state.thread.id} thread={state.thread} />;
+
+  if (state.archived && state.thread) return <ArchivedThreadState key={state.thread.id} thread={state.thread} />;
+
+  return (
+    <ImportedThreadComposer thread={state.thread} disabled={state.blocked}>
+      <SkeletonScope loading={!state.thread}>
+        <MessageComposer
+          compact={composer.compact}
+          onExpand={composer.expand}
+          thread={state.thread}
+          state={state.settings}
+          worker={state.worker}
+          message={message}
+          roles={roles}
+          quotes={quotes}
+          send={(delivery, choices) => void state.send(delivery, choices)}
+          stop={() => void state.stop()}
+          stopDisabled={state.stopDisabled}
+          disabled={state.blocked}
+          busy={state.busy}
+          onDetails={() => state.setDetails(true)}
+        />
+      </SkeletonScope>
+    </ImportedThreadComposer>
+  );
+}
+
+function ThreadComposerOverlay({
+  state,
+  message,
+  roles,
+}: {
+  state: ThreadState;
+  message: ReturnType<typeof usePersistentMessage>;
+  roles: RoleScope | undefined;
+}) {
+  const { thread } = state;
+  const c = useColors();
+  const { focused } = useComposerMotion();
+
+  if (state.archived || state.worktreeRemoved || thread?.import?.mode === "history") return null;
+
+  if (state.busy && state.waiting)
+    return (
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          bottom: 4,
+          right: 0,
+          maxWidth: "100%",
+          borderRadius: 8,
+          backgroundColor: c.surface,
+        }}
+      >
+        <Text
+          accessibilityLiveRegion="polite"
+          numberOfLines={2}
+          style={[styles.meta, { color: c.muted, paddingHorizontal: 8, paddingVertical: 4 }]}
+        >
+          Still waiting for {state.home.name || "this computer"}…
+        </Text>
+      </View>
+    );
+
+  if (!focused || state.blocked || state.draftLocked || !message.trigger || startsWithShellCommand(message.value.text))
+    return null;
+
+  return (
+    <MentionSuggestions
+      scope={thread ? create(ui.MentionScopeSchema, { threadId: thread.id }) : undefined}
+      roles={roles}
+      trigger={message.trigger}
+      onPick={(option) => message.pickMention(option.mention)}
+    />
+  );
+}

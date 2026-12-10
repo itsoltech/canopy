@@ -1,7 +1,6 @@
 <script lang="ts">
   import AgentRolesSetting from "#lib/features/agent-roles/AgentRolesSetting.svelte";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { create } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -29,8 +28,6 @@
   const settings = useSettings();
   const workspaces = $derived(overview.ownProjects.map((project) => ({ project, workspaces: project.workspaces })));
 </script>
-
-<svelte:head><title>Threads · Settings · {applicationName}</title></svelte:head>
 
 <SettingsTopics
   label="Thread settings"

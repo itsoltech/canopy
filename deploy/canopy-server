@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Install or update the Canopy Compose server using the backend supported by its image."""
+
+import fcntl
+import hashlib
+import json
+import os
+import signal
+import re
+import secrets
+import subprocess
+import sys
+import time
+from tempfile import NamedTemporaryFile
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
+from uuid import UUID, uuid4
+
+
+class DeploymentError(Exception):
+    pass
+
+
+def output(*args):
+    # The resolved Compose configuration can include credentials. Keep it in memory.
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL)
+
+
+def model(*compose):
+    return json.loads(output(*compose, "config", "--format", "json"))
+
+
+def volume_name(config, service, path):
+    mounts = [v for v in config["services"][service]["volumes"] if v["target"] == path]
+    if len(mounts) != 1 or mounts[0]["type"] != "volume":
+        raise DeploymentError(f"Expected a named volume for {service} at {path}.")
+    return config["volumes"][mounts[0]["source"]]["name"]
+
+
+def publish(path, content):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+        name = Path(staged.name)
+        try:
+            staged.write(content)
+            staged.flush()
+            if path.exists():
+                metadata = path.stat()
+                os.fchown(staged.fileno(), metadata.st_uid, metadata.st_gid)
+                os.fchmod(staged.fileno(), metadata.st_mode & 0o777)
+            os.fsync(staged.fileno())
+            os.replace(name, path)
+        finally:
+            name.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def save_state(path, state):
+    publish(path, json.dumps(state).encode())
+
+
+def check_previous_source(compose, source):
+    # A renamed volume, alternate bind mount or project override must never select an empty cluster.
+    for container in output(*compose, "ps", "--all", "-q", "postgres").split():
+        settings = json.loads(output("docker", "inspect", "--format", "{{json .Config.Env}}", container))
+        if "PGDATA=/var/lib/postgresql/data" not in settings:
+            raise DeploymentError("Cannot verify the original PostgreSQL data directory in this volume.")
+        mounts = json.loads(output("docker", "inspect", "--format", "{{json .Mounts}}", container))
+        if not any(m.get("Name") == source and m["Destination"] == "/var/lib/postgresql/data" for m in mounts):
+            raise DeploymentError("The configured PostgreSQL volume differs from the previous container's mount.")
+
+
+def postgres_route(url, environment):
+    parsed = urlsplit(url or "")
+    if parsed.scheme not in ("postgres", "postgresql") or not parsed.hostname:
+        raise DeploymentError("Cannot verify the original PostgreSQL connection.")
+    role = unquote(parsed.username or environment.get("PGUSER", ""))
+    database = unquote(parsed.path[1:]) or environment.get("PGDATABASE") or role
+    port = parsed.port or int(environment.get("PGPORT") or 5432)
+    if not role or not database or any(environment.get(k) for k in ("PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR")):
+        raise DeploymentError("Cannot verify the PostgreSQL login and database from the deployment configuration.")
+    options = environment.get("PGOPTIONS", "")
+    # The importer targets Canopy in public. Routing overrides or arbitrary GUCs can
+    # select a different database, role, or schema despite an identical URI authority.
+    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+        if key == "options" and not options:
+            options = value
+        elif key == "search_path" and value == "public":
+            continue
+        elif not (key.startswith("ssl") or key in ("application_name", "connect_timeout", "channel_binding")):
+            raise DeploymentError("Cannot verify a PostgreSQL routing or search path option.")
+    if options and not re.fullmatch(r"(?:-c\s*search_path=|--search_path=)public", options.strip()):
+        raise DeploymentError("The legacy PostgreSQL search path must resolve the Canopy public schema.")
+    return parsed.hostname.lower(), port, database, role
+
+
+def check_routing(base, run, container, hostname, external):
+    # Compare DNS inside the actual old gateway. A shared alias or extra_hosts can
+    # route the same textual DSN to a different cluster on another Docker network.
+    actual = output("docker", "exec", container, "getent", "ahosts", hostname)
+    addresses = {line.split()[0] for line in actual.splitlines()}
+    if external:
+        selected = output(*run, "--entrypoint", "getent", "external-import", "ahosts", hostname)
+        expected = {line.split()[0] for line in selected.splitlines()}
+    else:
+        pg = output(*base, "ps", "-q", "postgres").split()
+        if len(pg) != 1:
+            raise DeploymentError("Cannot verify the PostgreSQL source used by the running gateway.")
+        networks = json.loads(output("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", pg[0]))
+        expected = {address for n in networks.values() for address in (n["IPAddress"], n["GlobalIPv6Address"]) if address}
+    if not addresses or (addresses != expected if external else not addresses <= expected):
+        raise DeploymentError("The previous gateway routes its PostgreSQL connection to a different source.")
+
+
+def source_role(base, old, run, source_url, owner_env, external):
+    owner = postgres_route(source_url, owner_env)
+    containers = output(*base, "ps", "--all", "-q", "gateway").split()
+    runtime = []
+    for container in containers:
+        settings = json.loads(output("docker", "inspect", "--format", "{{json .Config.Env}}", container))
+        env = dict(item.split("=", 1) for item in settings if "=" in item)
+        if not env.get("CANOPY_SQLITE_PATH"):
+            network, running = output("docker", "inspect", "--format", "{{.HostConfig.NetworkMode}} {{.State.Running}}", container).split()
+            runtime.append((env, network, container if running == "true" else None))
+    if not runtime:
+        gateway = old["services"]["gateway"]
+        runtime.append((gateway["environment"], gateway.get("network_mode"), None))
+    roles = set()
+    for env, network, running in runtime:
+        host, port, db, role = postgres_route(env.get("CANOPY_DATABASE_URL"), env)
+        if running and host == owner[0] and db == owner[2]:
+            check_routing(base, run, running, host, external)
+        if (host, port) != owner[:2] and host in ("localhost", "127.0.0.1", "::1") and network == "host" and owner[0] == "postgres":
+            pg = output(*base, "ps", "-q", "postgres").split()
+            if len(pg) == 1:
+                ports = json.loads(output("docker", "inspect", "--format", "{{json .NetworkSettings.Ports}}", pg[0])) or {}
+                bindings = ports.get(str(owner[1]) + "/tcp") or []
+                matched = {b["HostIp"] for b in bindings if int(b["HostPort"]) == port}
+                ipv4 = bool(matched & {"127.0.0.1", "0.0.0.0"})
+                ipv6 = bool(matched & {"::1", "::"})
+                if {"127.0.0.1": ipv4, "::1": ipv6, "localhost": ipv4 and ipv6}[host]:
+                    host, port = owner[:2]
+        if (host, port, db) != owner[:3]:
+            raise DeploymentError("The migration source and the previous gateway select different PostgreSQL databases.")
+        roles.add(role)
+    if len(roles) != 1:
+        raise DeploymentError("Previous gateways use different PostgreSQL runtime logins.")
+    return roles.pop()
+
+
+def sqlite_id(run):
+    result = subprocess.run([*run, "migrate"], stdout=subprocess.PIPE, text=True)
+    if result.returncode == 3:
+        return None
+    if result.returncode != 0:
+        raise DeploymentError("SQLite preflight failed. Check the image version, database and authority record.")
+    return str(UUID(result.stdout.strip()))
+
+
+def upgrade(base, compose, old, current, directory, files, overlay):
+    data = volume_name(current, "migrate", "/home/canopy/.local/share/canopy/database")
+    if data != volume_name(current, "gateway", "/home/canopy/.local/share/canopy/database"):
+        raise DeploymentError("Gateway and migrator must share their writable database volume.")
+    postgres = old["services"].get("postgres", {})
+    owner = old["services"].get("migrate", old["services"]["gateway"])
+    owner_env = owner["environment"]
+    source_url = current.get("x-canopy-sqlite-source") or owner_env.get("CANOPY_DATABASE_URL")
+    volumes = set(output("docker", "volume", "ls", "-q").splitlines())
+    marker = directory / "installation.json"
+    state = json.loads(marker.read_text()) if marker.exists() else None
+    legacy = not state or not state["active"]
+    hostname = urlsplit(source_url or "").hostname if legacy else None
+    external = bool(hostname and hostname != "postgres")
+    source = volume_name(old, "postgres", "/var/lib/postgresql/data") if legacy and postgres and not external else None
+    if state is not None and (
+        state["data"] != data or (legacy and state["provisioning"] and state["source"] != source) or (not legacy and data not in volumes)
+    ):
+        raise DeploymentError("SQLite storage does not match the recorded installation. Restore its database volume.")
+    if source:
+        check_previous_source(base, source)
+    if state is None or (not state["provisioning"] and (external or source in volumes)):
+        # Inspect the OLD model before a Compose run creates any new volumes. Existing
+        # runtime credentials, worker homes and cache volumes distinguish a lost legacy database.
+        exists = (
+            bool(output(*base, "ps", "--all", "-q").strip())
+            or bool(current.get("x-canopy-sqlite-source"))
+            or bool(postgres.get("environment", {}).get("POSTGRES_PASSWORD"))
+            or any(volume["name"] in volumes for volume in old.get("volumes", {}).values())
+        )
+        if external:
+            kind = "external"
+        elif source in volumes:
+            kind = "postgres"
+        else:
+            kind = "existing" if exists else "fresh"
+        state = {"source": source, "data": data, "kind": kind, "active": False, "provisioning": False}
+        save_state(marker, state)
+    run = [*compose, "run", "--rm", "--no-deps", "-T"]
+    identity = sqlite_id(run)
+    if identity and (not state["provisioning"] or state.get("id") != identity):
+        raise DeploymentError("The SQLite database belongs to another installation.")
+    if not identity and (state["active"] or state["kind"] == "existing"):
+        raise DeploymentError("The recorded installation has no ready SQLite database or PostgreSQL source.")
+    if not identity and state["kind"] == "fresh" and (source in volumes or current.get("x-canopy-sqlite-source")):
+        raise DeploymentError("A PostgreSQL source appeared during fresh installation. Check the selected volumes.")
+    if not identity and state["kind"] == "postgres" and source not in volumes:
+        raise DeploymentError("The PostgreSQL source volume is missing.")
+    source_kind = state["kind"] in ("postgres", "external")
+    if not identity and source_kind and (state["kind"] == "external") != external:
+        raise DeploymentError("The PostgreSQL source configuration changed during this installation.")
+
+    if not identity:
+        role = source_role(base, old, run, source_url, owner_env, external) if source_kind else None
+        if source_kind:
+            route = (*postgres_route(source_url, owner_env)[:3], role)
+            fingerprint = hashlib.sha256(json.dumps(route).encode()).hexdigest()
+            if state.get("route", fingerprint) != fingerprint:
+                raise DeploymentError("The PostgreSQL source changed since this installation started.")
+            state["route"] = fingerprint
+        state["provisioning"] = True
+        state.setdefault("id", str(uuid4()))
+        save_state(marker, state)
+        writers = [service for service in ("gateway", "migrate") if service in old["services"]]
+        if state["kind"] == "postgres":
+            writers.append("postgres")
+        subprocess.run([*base, "stop", *writers], check=True)
+        initialize = [*run, "-e", "CANOPY_SQLITE_BOOTSTRAP_ID=" + state["id"]]
+        if source_kind:
+            import_source([*compose, "--profile", "postgres-import"], initialize, source_url, old, owner, external, role)
+        else:
+            subprocess.run([*initialize, "migrate", "migrate"], check=True)
+        identity = sqlite_id(run)
+        if identity != state["id"]:
+            raise DeploymentError("SQLite migration did not publish an authoritative database.")
+    elif postgres and state["kind"] == "postgres" and output(*base, "ps", "-q", "postgres").strip():
+        subprocess.run([*base, "stop", "postgres"], check=True)
+
+    state["active"] = True
+    state["id"] = identity
+    save_state(marker, state)
+    publish(directory / "docker-compose.yml", overlay.replace("@canopy-installation-id@", identity).encode())
+    activate_compose(files)
+    # Start services selected by the operator's usual Compose profiles. The import
+    # source has no restart policy and is never part of normal gateway startup.
+    services = output(*compose, "config", "--services").splitlines()
+    services = [s for s in services if s not in ("postgres", "external-import")]
+    subprocess.run([*compose, "up", "-d", "--wait", *services], check=True)
+
+
+def password_file_mount(config, service, path, forward):
+    # The gateway-data volume replaces the legacy runtime volume at the same container path.
+    # Import can still read a file-backed owner credential from its original, read-only mount.
+    password = Path(path)
+    if not password.is_absolute() or ".." in password.parts:
+        raise DeploymentError("Use an absolute path for the PostgreSQL credential file.")
+    for mount in sorted(service.get("volumes", []), key=lambda v: -len(v["target"])):
+        try:
+            relative = password.relative_to(mount["target"])
+        except ValueError:
+            continue
+        if mount["type"] not in ("volume", "bind"):
+            raise DeploymentError("Cannot reopen the previous database credential mount.")
+        name = mount["source"]
+        source = config["volumes"][name]["name"] if mount["type"] == "volume" else name
+        forward.extend(["-v", source + ":/run/canopy-previous-credential:ro"])
+        return str(Path("/run/canopy-previous-credential") / relative)
+    return path
+
+
+def import_source(compose, run, url, config, owner, external, role):
+    if not url:
+        raise DeploymentError("The previous migration service has no PostgreSQL connection.")
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("postgres", "postgresql") or not parsed.hostname:
+        raise DeploymentError("Invalid PostgreSQL source configuration.")
+    if not external and (parsed.hostname != "postgres" or (parsed.port or 5432) != 5432):
+        raise DeploymentError("The isolated Compose importer requires the previous project's postgres service.")
+    env = {**os.environ, "CANOPY_DATABASE_URL": url, "CANOPY_SQLITE_LEGACY_RUNTIME_ROLE": role}
+    forward = ["-e", "CANOPY_DATABASE_URL", "-e", "CANOPY_SQLITE_LEGACY_RUNTIME_ROLE"]
+    password_file = owner["environment"].get("CANOPY_DATABASE_PASSWORD_FILE")
+    if password_file:
+        env["CANOPY_DATABASE_PASSWORD_FILE"] = password_file_mount(config, owner, password_file, forward)
+        forward.extend(["-e", "CANOPY_DATABASE_PASSWORD_FILE"])
+    if external:
+        subprocess.run([*run, *forward, "external-import", "migrate"], env=env, check=True)
+        return
+    env["CANOPY_SQLITE_ISOLATED_SOURCE"] = "1"
+    forward.extend(["-e", "CANOPY_SQLITE_ISOLATED_SOURCE"])
+    try:
+        subprocess.run([*compose, "up", "-d", "--no-deps", "postgres"], check=True)
+        deadline = time.monotonic() + 120
+        ready = [*compose, "exec", "-T", "postgres", "pg_isready", "-q", "-h", "127.0.0.1"]
+        while subprocess.run(ready, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            if not output(*compose, "ps", "-q", "postgres").strip() or time.monotonic() >= deadline:
+                raise DeploymentError("The isolated legacy PostgreSQL source did not become ready.")
+            time.sleep(0.5)
+        subprocess.run([*run, *forward, "migrate", "migrate"], env=env, check=True)
+    finally:
+        subprocess.run([*compose, "stop", "postgres"], check=True)
+
+
+def configure(key, value):
+    # Resolve a site-managed symlink and atomically append one setting. Preserve existing
+    # credentials and permissions even when an update is interrupted during publication.
+    if any(c in value for c in "\n\r'\\"):
+        raise DeploymentError("The Compose path contains a character unsupported in dotenv.")
+    path = Path(".env").resolve()
+    previous = path.read_bytes() if path.exists() else b""
+    publish(path, previous + f"\n{key}='{value}'\n".encode())
+
+
+def compose_files():
+    variables = dict(line.split("=", 1) for line in output("docker", "compose", "config", "--environment").splitlines()
+                     if "=" in line)
+    selected = variables.get("COMPOSE_FILE")
+    separator = variables.get("COMPOSE_PATH_SEPARATOR") or os.pathsep
+    if selected:
+        return selected.split(separator), separator
+    paths = ["docker-compose.yml"]
+    for override in ("docker-compose.override.yml", "docker-compose.override.yaml"):
+        if Path(override).is_file():
+            paths.append(override)
+            break
+    return paths, separator
+
+
+def activate_compose(selection):
+    files, separator = selection
+    existing, _ = compose_files()
+    if files != existing:
+        configure("COMPOSE_FILE", separator.join(files))
+
+
+def shipped_file(image, path):
+    return output("docker", "run", "--rm", "--read-only", "--network", "none", "--entrypoint", "cat", image, path)
+
+
+def deployment_overlay(pinned, old):
+    template = shipped_file(pinned, "/usr/share/canopy/docker-compose.sqlite.yml")
+    postgres = old["services"].get("postgres", {}).get("image", "postgres:17")
+    gateway = old["services"]["gateway"]
+    mode = gateway.get("network_mode")
+    networks = [] if mode else list(gateway.get("networks") or ["default"])
+    network = ["networks: !override " + json.dumps(networks)]
+    for key in ("network_mode", "extra_hosts", "dns", "dns_search", "dns_opt"):
+        if key in gateway:
+            network.append(key + ": " + json.dumps(gateway[key]).replace("$", "$$"))
+    return (template.replace("${CANOPY_SERVER_GATEWAY_IMAGE}", pinned)
+            .replace("${CANOPY_SERVER_POSTGRES_IMAGE:-postgres:17}", postgres)
+            .replace("networks: !override [control] # previous gateway networks", "\n    ".join(network)))
+
+
+def supports_sqlite(image):
+    # Published PostgreSQL-only images predate the side-effect-free status command.
+    labels = json.loads(output("docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image)) or {}
+    if labels.get("tech.itsol.canopy.database-preflight") != "1":
+        return False
+    probe = subprocess.run(["docker", "run", "--rm", "--read-only", "--network", "none", "--tmpfs", "/tmp",
+                            "-e", "CANOPY_SQLITE_PATH=/tmp/canopy.sqlite", "-e", "CANOPY_DATABASE_URL=postgres://127.0.0.1:1/canopy",
+                            image, "migrate", "--sqlite-status"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if probe.returncode == 78:
+        return False
+    if probe.returncode != 3:
+        raise DeploymentError("The gateway image failed its private database capability check.")
+    return True
+
+
+def launch(action):
+    selected, separator = compose_files()
+    base_files = [name for name in selected if not Path(name).match(".canopy-sqlite-*/docker-compose.yml")]
+    base = ["docker", "compose", *[arg for f in base_files for arg in ("-f", f)]]
+    old = model(*base)
+    if "worker" not in old["services"] and output("docker", "ps", "-q", "--filter",
+            "label=com.docker.compose.project=" + old["name"], "--filter", "label=com.docker.compose.service=worker").strip():
+        base.extend(["--profile", "worker"])
+        old = model(*base)
+    image = old["services"]["gateway"]["image"]
+    directory = Path(".canopy-sqlite-" + old["name"])
+    directory.mkdir(mode=0o700, exist_ok=True)
+    managed = str(directory / "docker-compose.yml")
+    if any(name not in base_files and name != managed for name in selected):
+        raise DeploymentError("The Compose override belongs to a different Canopy project.")
+    with (directory / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        local = subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pull = old["services"]["gateway"].get("pull_policy") != "never"
+        if local.returncode and not pull:
+            raise DeploymentError("Install the selected local gateway image before deploying.")
+        if pull and (local.returncode or action in ("install", "update")):
+            subprocess.run([*base, "pull", "gateway"], check=True)
+        if action == "update":
+            companions = [name for name, service in old["services"].items()
+                          if name not in ("postgres", "gateway", "migrate") and service.get("image") != image
+                          and service.get("pull_policy") != "never"]
+            if companions:
+                subprocess.run([*base, "pull", *companions], check=True)
+        if supports_sqlite(image):
+            digests = json.loads(output("docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image)) or []
+            repository = image.split("@")[0]
+            if ":" in repository.rsplit("/", 1)[-1]:
+                repository = repository.rsplit(":", 1)[0]
+            pinned = next((ref for ref in digests if ref.startswith(repository + "@")), image)
+            if os.environ.get("COMPOSE_FILE") and managed not in selected:
+                raise DeploymentError("Set the custom COMPOSE_FILE selection in the deployment .env so the SQLite override persists for ordinary Compose restarts.")
+            overlay = deployment_overlay(pinned, old)
+            destination = Path(managed)
+            marker = directory / "installation.json"
+            previous_id = json.loads(marker.read_text()).get("id") if marker.exists() else None
+            expected = str(UUID(previous_id)) if previous_id else "unprovisioned"
+            publish(destination, overlay.replace("@canopy-installation-id@", expected).encode())
+            files = [*base_files, managed]
+            compose = [*base, "-f", managed]
+            upgrade(base, compose, old, model(*compose), directory, (files, separator), overlay)
+            return
+        marker = directory / "installation.json"
+        sqlite_volumes = output("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + old["name"],
+                                "--filter", "label=com.docker.compose.volume=gateway-data").splitlines()
+        sqlite_started = json.loads(marker.read_text())["provisioning"] if marker.exists() else bool(sqlite_volumes)
+        if managed in selected or sqlite_started:
+            raise DeploymentError("This gateway image cannot start the recorded SQLite installation.")
+        owner = old["services"].get("migrate", old["services"]["gateway"])["environment"]
+        local_source = urlsplit(owner.get("CANOPY_DATABASE_URL", "")).hostname in (None, "postgres")
+        source_volume = volume_name(old, "postgres", "/var/lib/postgresql/data") if local_source else None
+        source_exists = source_volume in output("docker", "volume", "ls", "-q").splitlines()
+        if action != "install" and local_source and not source_exists:
+            raise DeploymentError("The previous PostgreSQL source volume is missing.")
+        if local_source and not old["services"]["postgres"]["environment"].get("POSTGRES_PASSWORD"):
+            if action != "install" or source_exists:
+                raise DeploymentError("Restore the original PostgreSQL owner credential before starting this image.")
+            configure("POSTGRES_PASSWORD", secrets.token_hex(32))
+        subprocess.run([*base, "up", "-d", "--wait"], check=True)
+
+
+def main():
+    if sys.argv[1:] not in ([], ["install"], ["update"], ["up"]):
+        raise DeploymentError("Usage: canopy-server [install|update|up]")
+    os.umask(0o077)
+    os.chdir(Path(__file__).resolve().parent)
+    launch(sys.argv[1] if len(sys.argv) > 1 else "up")
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, DeploymentError) as error:
+        # Subprocess arguments and the resolved configuration must never reach the log.
+        sys.exit(str(error) if isinstance(error, DeploymentError) else "Canopy server deployment could not complete.")

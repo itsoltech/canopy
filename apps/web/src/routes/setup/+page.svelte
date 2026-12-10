@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { applicationIcon, applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
+  import { applicationIcon } from "#lib/application-name.ts";
   import { goto } from "$app/navigation";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
@@ -46,9 +47,9 @@
     if (threads) devicePreferences.setView({ onboardingSkipped: true });
     void goto(threads ? "/threads/new" : "/bots");
   }
-</script>
 
-<svelte:head><title>Set up Canopy · {applicationName}</title></svelte:head>
+  usePageTitle(() => ["Setup"]);
+</script>
 
 <SetupFrame>
   <div><Button variant="ghost" icon="arrow-left" onclick={exitSetup}>Exit setup</Button></div>

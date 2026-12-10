@@ -15,3 +15,8 @@ message Attachment {
   // Container duration, when known. Zero means unknown.
   uint32 duration_ms = 10;
 }
+
+// An inert package offered to its owner to review on web or Desktop.
+message PluginProposal {
+  Attachment attachment = 1;
+}

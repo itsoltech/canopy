@@ -8,7 +8,7 @@ import { AsyncChannel } from "@canopy/transport";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { computersDial, computersTick } from "../../apps/gateway/src/computers/runtime-connection.ts";
 import { computersState } from "../../apps/gateway/src/computers/runtime-context.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { Routes } from "../../apps/gateway/src/computers/routes.ts";
 import { linkedUpdates } from "../../apps/gateway/src/updates/linked.ts";

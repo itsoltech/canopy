@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore, SettingsStore } from "@canopy/gateway/store";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and owner boundaries", () => {
-  let gw: TestGateway;
+describe("settings expansion persistence, checks and owner boundaries", () => {
+  let gw: ScriptedTestGateway;
   let other: GatewayCore;
   let otherId = "";
   let requests = 0;
@@ -28,12 +28,12 @@ describe.skipIf(!dockerAvailable)("settings expansion persistence, checks and ow
   const latest = { sources: { claude: url, codex: url, grok: url, antigravity: url }, allowHttpForTests: true };
 
   beforeAll(async () => {
-    gw = await startTestGateway({ cliLatest: latest });
+    gw = await startScriptedSqliteTestGateway({ cliLatest: latest });
     otherId = await gw.runtime.runPromise(GatewayStore.use((s) => s.ensureUser("other-settings@localhost", "Other")));
     other = new GatewayCore({ runtime: gw.runtime, userId: otherId, instanceId: "other-settings", cliLatest: latest });
   }, 60_000);
   afterAll(async () => {
-    registry.stop(true);
+    await registry.stop(true);
     other?.secrets.stop();
     await gw?.close();
   });

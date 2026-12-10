@@ -439,7 +439,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
 
     try {
       for (let index = 0; index < 300; index++)
-        gateway.worker.emit(thread, "", {
+        await gateway.worker.writeEvent(thread, "", {
           case: "activity",
           value: {},
         });

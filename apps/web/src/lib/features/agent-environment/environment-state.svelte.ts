@@ -3,15 +3,17 @@ import { ui, type EnvironmentFileStatus, type EnvironmentSkillStatus } from "@ca
 import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 import { revealEnvironmentItem } from "./environment-feedback.ts";
-import { sharedRead, type SharedRead } from "#lib/shared/queries.svelte.ts";
+import { sharedRead } from "#lib/shared/queries.svelte.ts";
 import { libraryWorkers } from "@canopy/domain/environment-library";
 
-/** The library and every worker's view of it, shared by the tab (Agent environment and Workers pages). */
+/** The library and every worker's view of it, shared by the tab (Skills and Workers pages). */
 export const sharedEnvironment = () =>
   sharedRead("GetAgentEnvironment", ui.AgentEnvironmentSnapshotSchema, "/api/agent-environment");
 
+const emptyEnvironment = create(ui.AgentEnvironmentSnapshotSchema);
+
 export class EnvironmentState {
-  #local = $state.raw<ui.AgentEnvironmentSnapshot>(create(ui.AgentEnvironmentSnapshotSchema));
+  readonly library = sharedEnvironment();
   draft = $state<ui.InstructionDocument | undefined>();
   workerId = $state("");
   error = $state("");
@@ -20,17 +22,10 @@ export class EnvironmentState {
   editConflict = $state(false);
   #editRevision = 0n;
 
-  constructor(
-    initial: ui.AgentEnvironmentSnapshot = create(ui.AgentEnvironmentSnapshotSchema),
-    private readonly shared: SharedRead<ui.AgentEnvironmentSnapshot> = sharedEnvironment(),
-    private readonly records: () => readonly ui.WorkerRecord[] = () => [],
-  ) {
-    this.#local = initial;
-    this.workerId = this.#local.workers[0]?.workerId ?? "";
-  }
+  constructor(private readonly records: () => readonly ui.WorkerRecord[] = () => []) {}
 
   get loaded(): boolean {
-    return this.shared.snapshot.loaded;
+    return this.library.snapshot.loaded;
   }
 
   get workers(): ui.EnvironmentWorker[] {
@@ -41,11 +36,8 @@ export class EnvironmentState {
     return this.records();
   }
 
-  /** The newest revision known: the shared read, or a route's initial value until it arrives. */
   get snapshot(): ui.AgentEnvironmentSnapshot {
-    const shared = this.shared.data;
-
-    return shared && shared.revision >= this.#local.revision ? shared : this.#local;
+    return this.library.data ?? emptyEnvironment;
   }
 
   edit(document?: ui.InstructionDocument): void {
@@ -66,8 +58,14 @@ export class EnvironmentState {
   }
 
   async refresh(): Promise<ui.AgentEnvironmentSnapshot | undefined> {
+    const previousError = this.library.snapshot.error;
+
     try {
-      return await this.shared.reload();
+      const snapshot = await this.library.reload();
+
+      if (this.error === previousError) this.error = "";
+
+      return snapshot;
     } catch (error) {
       this.error = error instanceof Error ? error.message : "Couldn't refresh the environment.";
     }
@@ -174,7 +172,7 @@ export class EnvironmentState {
       const response = await requestJson(method, `/api/agent-environment${path}`, body);
       const saved = decode(ui.AgentEnvironmentSnapshotSchema, response);
 
-      if (saved.revision >= this.snapshot.revision) this.shared.set(saved);
+      if (saved.revision >= this.snapshot.revision) this.library.set(saved);
       // A worker can acknowledge while the mutation response is still in flight. Fetch after it so
       // an older response cannot replace the report already delivered by the overview stream.
       await this.refresh();

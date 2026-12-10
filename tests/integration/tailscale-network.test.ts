@@ -14,7 +14,7 @@ import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts"
 import { Tailscale } from "../../apps/gateway/src/network/tailscale/tailscale.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually as poll, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually as poll, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { fakeTailscale, statusJson } from "./support/tailscale.ts";
 
@@ -101,7 +101,7 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
       pollMs: 60_000,
     });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
   }, 60_000);
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { plural } from "@canopy/domain/humanize";
+  import { parseGeneratedMascotShape } from "@canopy/domain/bot-mascot";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import { modelOption } from "#lib/features/models/catalog.ts";
@@ -16,17 +17,15 @@
 
   const instances: readonly BotProviderInstance[] = [
     {
-      id: "codex-personal",
-      name: "Codex · Personal",
-      provider: "CODEX",
+      id: "CODEX:codex-personal",
       models: [
         {
-          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6.1-sol", undefined),
+          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6.1-sol", undefined, "catalog"),
           name: "GPT-6.1 Sol",
           isDefault: true,
         },
         {
-          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6-luna", undefined),
+          ...modelOption("CODEX", "codex-personal", "Personal", "gpt-6-luna", undefined, "catalog"),
           name: "GPT-6 Luna",
           efforts: [],
           defaultEffort: undefined,
@@ -34,19 +33,29 @@
       ],
     },
     {
-      id: "claude-team",
-      name: "Claude · Team",
-      provider: "CLAUDE",
+      id: "CODEX:codex-team",
       models: [
         {
-          ...modelOption("CLAUDE", "claude-team", "Team", "claude-opus-5-5", undefined),
+          ...modelOption("CODEX", "codex-team", "Research and product design", "gpt-6.1-sol", undefined, "catalog"),
+          name: "GPT-6.1 Sol",
+          accent: "#8b5cf6",
+          favoriteIndex: 0,
+          serviceTiers: [{ id: "fast", name: "Fast", description: "" }],
+        },
+      ],
+    },
+    {
+      id: "CLAUDE:claude-team",
+      models: [
+        {
+          ...modelOption("CLAUDE", "claude-team", "Team", "claude-opus-5-5", undefined, "catalog"),
           name: "Opus 5.5",
           isDefault: true,
         },
-        modelOption("CLAUDE", "claude-team", "Team", "sonnet", undefined),
+        modelOption("CLAUDE", "claude-team", "Team", "sonnet", undefined, "catalog"),
       ],
     },
-    { id: "codex-lab", name: "Codex · Lab", provider: "CODEX", models: [] },
+    { id: "CODEX:codex-lab", models: [] },
   ];
 
   let open = $state(false);
@@ -56,6 +65,19 @@
   let appearance = $state<BotAppearanceDraft>({ name: "Orbit", shape: "spark", color: "#8b5cf6" });
   let saved = $state("No bot created yet.");
   const existingNames = $derived(["Canopy Bot", "Sync Bot", appearance.name, ...created.map((b) => b.name)]);
+
+  const generatedShape = parseGeneratedMascotShape(
+    JSON.stringify({
+      body: "M 6 22 C 6 17 7 11 8 6 Q 8 5 10 6 L 15 11 Q 20 9 25 11 L 30 6 Q 32 5 32 7 C 34 15 35 21 33 26 C 30 37 10 37 7 27 Q 6 24 6 22 Z",
+      eyeY: 22,
+    }),
+  );
+
+  async function generate() {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+
+    return generatedShape ?? "";
+  }
 
   async function create(draft: CreateBotDraft) {
     await new Promise((resolve) => setTimeout(resolve, 900));
@@ -68,7 +90,7 @@
 
 <GallerySection
   title="Create and edit bots"
-  description="Live appearance, custom colour and the existing model/effort pickers. Canopy Bot, Sync Bot and Orbit are already taken. Mock saves take 900 ms; nothing is sent to a gateway."
+  description="Try a name, shape and color. Canopy Bot, Sync Bot and Orbit are already taken. Saves use gallery data."
   class={className}
 >
   <div class="flex flex-wrap items-center gap-3">
@@ -113,11 +135,19 @@
         />{/each}
     </div>
   </div>
-  <CreateBotWizard bind:open instances={scenario === "empty" ? [] : instances} {existingNames} oncreate={create} />
+  <CreateBotWizard
+    bind:open
+    instances={scenario === "empty" ? [] : instances}
+    {existingNames}
+    oncreate={create}
+    ongeneratemascot={generate}
+    allowReferenceImage
+  />
   <EditBotAppearance
     bind:open={editOpen}
     value={appearance}
     {existingNames}
+    generation={{ run: generate, allowReferenceImage: true }}
     onsave={async (draft) => {
       await new Promise((resolve) => setTimeout(resolve, 600));
       appearance = draft;

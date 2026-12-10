@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { EmptySchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
@@ -35,7 +37,8 @@ function scopeFilter(scope: ui.MemoryNoteScope): MemoryScope["kind"] | undefined
 }
 
 function scopeLabels(runtime: CoreRuntime, ownerId: string, scopes: readonly MemoryScope[]) {
-  return runtime.runPromise(
+  return runDatabase(
+    runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const projects = new Set<string>();
@@ -55,19 +58,19 @@ function scopeLabels(runtime: CoreRuntime, ownerId: string, scopes: readonly Mem
 
       const rows = yield* sql<{ kind: string; id: string; label: string }>`
         SELECT 'project' AS kind,id,name AS label FROM projects
-          WHERE id=ANY(${[...projects]}::uuid[]) AND owner_user_id=${ownerId}::uuid
+          WHERE id IN (${uuidSet(sql, [...projects])}) AND owner_user_id=${ownerId}
         UNION ALL SELECT 'worker',w.id,w.name FROM workers w
-          WHERE w.id=ANY(${[...workers]}::uuid[]) AND (
-            w.owner_user_id=${ownerId}::uuid OR (w.owner_user_id IS NULL AND EXISTS (
+          WHERE w.id IN (${uuidSet(sql, [...workers])}) AND (
+            w.owner_user_id=${ownerId} OR (w.owner_user_id IS NULL AND EXISTS (
               SELECT 1 FROM project_workspaces ws JOIN projects p ON p.id=ws.project_id
-              WHERE ws.worker_id=w.id AND p.owner_user_id=${ownerId}::uuid
+              WHERE ws.worker_id=w.id AND p.owner_user_id=${ownerId}
             ))
           )
         UNION ALL SELECT 'bot',id,configuration->>'name' FROM bots
-          WHERE id=ANY(${[...bots]}::uuid[]) AND owner_user_id=${ownerId}::uuid
+          WHERE id IN (${uuidSet(sql, [...bots])}) AND owner_user_id=${ownerId}
         UNION ALL SELECT 'conversation',c.id,concat_ws(' · ','Slack',c.channel_id,nullif(c.thread_id,'')) FROM bot_channel_conversations c
           JOIN bot_channel_routes r ON r.id=c.route_id
-          WHERE c.id=ANY(${[...conversations]}::uuid[]) AND r.owner_user_id=${ownerId}::uuid`;
+          WHERE c.id IN (${uuidSet(sql, [...conversations])}) AND r.owner_user_id=${ownerId}`;
 
       return new Map(rows.map(({ kind, id, label }) => [`${kind}/${id}`, label]));
     }),

@@ -34,11 +34,13 @@ async function messageBody(request: Request): Promise<Record<string, Schema.Json
 }
 
 /** Local Discord REST and gateway boundary, including resumable sessions and recorded writes. */
-export function discordMessengerFixture(options: { closeOnIdentify?: number } = {}) {
+export function discordMessengerFixture(options: { closeOnIdentify?: number; heartbeatIntervalMs?: number } = {}) {
   const sockets = new Set<ServerWebSocket>();
   const dispatched: { s: number; t: string; d: Schema.Json }[] = [];
   const sent: { channel: string; body: Record<string, Schema.Json> }[] = [];
   const resumes: { session_id: string; seq: number | null }[] = [];
+  const heartbeats: (number | null)[] = [];
+  let nextSendResponse: Response | undefined;
   let identifies = 0;
   let nextMessage = 300_000_000_000_000_000n;
 
@@ -70,9 +72,22 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number } = 
 
       if (messages && request.method === "POST") {
         const channel = messages[1]!;
-        sent.push({ channel, body: await messageBody(request) });
+        const body = await messageBody(request);
+        sent.push({ channel, body });
 
-        return Response.json({ id: String(++nextMessage), channel_id: channel });
+        const files = Schema.decodeUnknownSync(Schema.Array(Schema.String))(body["files"] ?? []);
+
+        const result =
+          nextSendResponse ??
+          Response.json({
+            id: String(++nextMessage),
+            channel_id: channel,
+            attachments: files.map(() => ({ id: String(++nextMessage) })),
+          });
+
+        nextSendResponse = undefined;
+
+        return result;
       }
 
       return new Response(null, { status: 404 });
@@ -80,7 +95,7 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number } = 
     websocket: {
       open: (socket) => {
         sockets.add(socket);
-        frame(socket, { op: 10, d: { heartbeat_interval: 45_000 } });
+        frame(socket, { op: 10, d: { heartbeat_interval: options.heartbeatIntervalMs ?? 45_000 } });
       },
       message: (socket, message) => {
         const { op, d } = Schema.decodeSync(Frame)(message.toString());
@@ -104,7 +119,10 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number } = 
           resumes.push(resume);
           replay(socket, resume.seq);
           frame(socket, { op: 0, t: "RESUMED", d: {} });
-        } else if (op === 1) frame(socket, { op: 11 });
+        } else if (op === 1) {
+          heartbeats.push(Schema.decodeUnknownSync(Schema.NullOr(Schema.Number))(d));
+          frame(socket, { op: 11 });
+        }
       },
       close: (socket) => {
         sockets.delete(socket);
@@ -122,7 +140,12 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number } = 
     transport,
     sent,
     resumes,
+    /** Sequence numbers acknowledged by the client's heartbeats, in arrival order. */
+    heartbeats,
     identifies: () => identifies,
+    respondToNextSend: (response: Response) => {
+      nextSendResponse = response;
+    },
     /** Dispatches a message event with the next sequence number to every open connection. */
     dispatch(t: string, d: Schema.Json) {
       const event = { s: dispatched.length + 1, t, d };

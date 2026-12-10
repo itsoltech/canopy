@@ -63,7 +63,7 @@
 
 <div class={["density-chrome flex h-full min-h-0 min-w-0 flex-col", className]}>
   <span class="invisible absolute h-9 pointer-coarse:h-12" bind:clientHeight={rowHeight}></span>
-  <div class="flex h-12 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3" data-window-end>
+  <div class="flex h-12 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
     <p class="min-w-0 flex-1 truncate text-base font-medium sm:text-sm">Changed files</p>
     <span class="shrink-0 text-sm text-muted tabular-nums sm:text-xs">{diff.files.length.toLocaleString()}</span>
     <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">

@@ -86,6 +86,9 @@ test("channel presentation preserves Electron installation, crypto, data and upd
     expect(readFileSync(join(iconDirectory, "icon.svg"), "utf8")).toBe(
       readFileSync(join(root, `design/brand/app-icons/canopy-${master}.svg`), "utf8"),
     );
+    expect(readFileSync(join(root, "apps/mobile/assets/channels", `${channel}.png`))).toEqual(
+      readFileSync(join(iconDirectory, "icon-256.png")),
+    );
     const png = readFileSync(join(iconDirectory, "icon-512.png"));
     const metadata = await sharp(png).metadata();
     expect([metadata.width, metadata.height]).toEqual([512, 512]);

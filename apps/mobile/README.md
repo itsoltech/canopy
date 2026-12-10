@@ -3,6 +3,12 @@
 Natywna aplikacja iOS/Android: Expo SDK 58, TypeScript, Expo Router i development client.
 Expo web i Expo Go nie są wspierane. Bundle ID iOS: `tech.itsol.canopy-remote`; Android package: `tech.itsol.canopy_remote` (Android nie dopuszcza myślnika).
 
+Na gałęzi migracji po imporcie z PostgreSQL do SQLite aplikacja pokazuje komunikat
+z katalogiem bazy serwera przed otwarciem wątku, również z linku lub powiadomienia.
+**Accept and continue** zapisuje potwierdzenie na gatewayu. Telefon pokazuje
+wcześniej pobrany komunikat także po utracie połączenia. Lokalny gateway Desktop
+pomija ten krok.
+
 Z root wykonaj `bun install`, potem z tego katalogu:
 
 ```bash

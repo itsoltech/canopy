@@ -1,9 +1,8 @@
 import type { GatewayCore } from "../core/core.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { workerGuard } from "../core/worker-administration.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
 import { runSkillInstaller } from "../agent-environment/skill-installer.ts";
-import { serviceIdentity } from "./auth.ts";
+import { ownerActor } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { useLibrarySkillVersion } from "../agent-environment/skill-archive.ts";
 import { previewWorkerSkill } from "../agent-environment/local-skill-preview.ts";
@@ -56,9 +55,7 @@ export function agentEnvironmentHandlers(
     resolveEnvironmentDrift: (r) => workerGuard(() => core.environment.resolve(r)),
     saveLibrarySkill: (r) => workerGuard(() => core.environment.skills.save(r)),
     runSkillInstaller: (r, context) => {
-      const device = context.values.get(mobileIdentity);
-
-      if (!context.values.get(serviceIdentity) && device?.userId !== core.environment.options.userId)
+      if (!ownerActor(core, context))
         throw new ConnectError(
           "The installer terminal requires a paired device or web session.",
           Code.PermissionDenied,

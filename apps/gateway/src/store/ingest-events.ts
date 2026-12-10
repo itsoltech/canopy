@@ -1,6 +1,7 @@
 import { queueOomRecovery, WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { queueQuotaRecovery } from "./quota-recovery.ts";
 import { UNCONFIRMED_MODULE_STEER } from "./module-steers.ts";
-import { clone, create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { clone, create, fromJsonString, toJson } from "@bufbuild/protobuf";
 import {
   ContextUsageSchema,
   ItemSchema,
@@ -17,7 +18,6 @@ import {
 import {
   DEFAULT_BUS_LIMITS,
   eventItemId,
-  eventKind,
   itemStatus,
   itemType,
   previewRefs,
@@ -28,9 +28,12 @@ import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { applyGoalState } from "./goals.ts";
-import { compactEventRaw } from "./transcript-raw.ts";
+import { databaseNow, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
+import { recordStartedTurn, recordThreadMessage } from "./owner-activity.ts";
+
+export { insertEvent } from "./event-insert.ts";
 
 /** A worker's steer_dropped notice names the dropped steer as input_id. */
 const decodeSteerDropped = Schema.decodeUnknownOption(Schema.Struct({ input_id: Schema.optional(Schema.String) }));
@@ -42,16 +45,16 @@ interface TurnEnd {
   interruptSource: "user" | "system" | null;
 }
 
-export /** Turn states that end it. */
-const ENDED = ["completed", "interrupted", "failed", "cancelled"];
+/** Turn states that end it. */
+export const ENDED = ["completed", "interrupted", "failed", "cancelled"];
 
 // The provider runs one turn at a time per thread: when it starts another, a turn still marked running
 // here lost its turn_finished (e.g. a provider crash) and is over.
 export const supersede = (sql: SqlClient.SqlClient, threadId: string, turnId: string) =>
   sql`
     UPDATE turns SET status = 'interrupted', interrupt_source = 'system', interrupt_reason = 'superseded: the provider started another turn',
-                     completed_at = now()
-     WHERE thread_id = ${threadId}::uuid AND status = 'running' AND id <> ${turnId}::uuid
+                     completed_at = ${databaseNow(sql)}
+     WHERE thread_id = ${threadId} AND status = 'running' AND id <> ${turnId}
   `;
 
 export const ensureTurn = (
@@ -61,18 +64,22 @@ export const ensureTurn = (
   trigger: "provider" | "recovery",
 ) =>
   Effect.gen(function* () {
-    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${turnId}::uuid`;
+    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${turnId}`;
 
     if (exists.length > 0) return;
     yield* supersede(sql, threadId, turnId);
+
     // A turn the harness starts while a goal is active works for it (e.g. Codex goal continuation).
-    yield* sql`
+    const inserted = yield* sql`
       INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, started_at, goal_id)
-      SELECT ${turnId}::uuid, ${threadId}::uuid, coalesce(max(ordinal), 0) + 1, 'running', ${trigger}, '{}'::jsonb, now(),
-             (SELECT g.id FROM goals g WHERE g.thread_id = ${threadId}::uuid AND g.status = 'active' AND g.provider_resume_switch_id IS NULL)
-        FROM turns WHERE thread_id = ${threadId}::uuid
+      SELECT ${turnId}, ${threadId}, coalesce(max(ordinal), 0) + 1, 'running', ${trigger}, '{}', ${databaseNow(sql)},
+             (SELECT g.id FROM goals g WHERE g.thread_id = ${threadId} AND g.status = 'active' AND g.provider_resume_switch_id IS NULL)
+        FROM turns WHERE thread_id = ${threadId}
       ON CONFLICT (id) DO NOTHING
+      RETURNING id
     `;
+
+    if (inserted.length) yield* recordStartedTurn(sql, turnId);
   });
 
 /**
@@ -91,7 +98,7 @@ export const resolveTurn = (sql: SqlClient.SqlClient, threadId: string, event: T
       return event;
     }
 
-    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${event.turnId}::uuid AND thread_id = ${threadId}::uuid`;
+    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${event.turnId} AND thread_id = ${threadId}`;
 
     return exists.length > 0 ? event : create(ThreadEventSchema, { ...event, turnId: "" });
   });
@@ -108,11 +115,11 @@ export const applyItem = (
 
     if (!itemId) return;
 
-    const rows = yield* sql<{ content: JsonValue }>`
-      SELECT content FROM thread_items WHERE thread_id = ${threadId}::uuid AND item_id = ${itemId} FOR UPDATE
+    const rows = yield* sql<{ content: string }>`
+      SELECT CAST(content AS TEXT) AS content FROM thread_items WHERE thread_id = ${threadId} AND item_id = ${itemId} ${rowLock(sql)}
     `;
 
-    const current: Item | undefined = rows[0] ? fromJson(ItemSchema, rows[0].content) : undefined;
+    const current: Item | undefined = rows[0] ? fromJsonString(ItemSchema, rows[0].content) : undefined;
 
     // A background task's first end is its end (e.g. worker_shutdown with its time; a later close of the same
     // task by another process does not rewrite why it ended).
@@ -130,12 +137,21 @@ export const applyItem = (
     const turnId = event.turnId || null;
     yield* sql`
       INSERT INTO thread_items (thread_id, item_id, turn_id, parent_item_id, type, status, content, first_seq, last_seq)
-      VALUES (${threadId}::uuid, ${itemId}, ${turnId}::uuid, ${next.parentItemId || null}, ${itemType(next)}, ${itemStatus(next)},
-              ${content}::jsonb, ${seq}, ${seq})
+      VALUES (${threadId}, ${itemId}, ${turnId}, ${next.parentItemId || null}, ${itemType(next)}, ${itemStatus(next)},
+              ${content}, ${seq}, ${seq})
       ON CONFLICT (thread_id, item_id) DO UPDATE
         SET type = EXCLUDED.type, status = EXCLUDED.status, content = EXCLUDED.content,
             parent_item_id = EXCLUDED.parent_item_id, last_seq = EXCLUDED.last_seq
     `;
+
+    if (
+      source &&
+      !current &&
+      !next.parentItemId &&
+      turnId &&
+      (next.content.case === "userMessage" || next.content.case === "agentMessage")
+    )
+      yield* recordThreadMessage(sql, threadId, seq, turnId);
 
     if (
       next.content.case === "backgroundTask" &&
@@ -190,12 +206,12 @@ export const noteBackgroundEnd = (sql: SqlClient.SqlClient, threadId: string, it
     const endedAt = task.endedAt ? timestampDate(task.endedAt) : new Date();
     yield* sql`
       INSERT INTO background_task_notes (thread_id, item_id, wake, harness_wakes, ended_at, hops, status, reason)
-      SELECT ${threadId}::uuid, ${itemId}, ${!stoppedByUser(task.stopReason)} AND coalesce(u.hops, 0) + 1 <= ${DEFAULT_BUS_LIMITS.maxHops},
+      SELECT ${threadId}, ${itemId}, ${!stoppedByUser(task.stopReason)} AND coalesce(u.hops, 0) + 1 <= ${DEFAULT_BUS_LIMITS.maxHops},
              ${natural} AND t.provider = 'claude', ${endedAt}, coalesce(u.hops, 0) + 1,
              CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'cancelled' ELSE 'waiting' END,
              CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'the thread is closed or rewinding' END
         FROM threads t JOIN thread_items i ON i.thread_id = t.id AND i.item_id = ${itemId} LEFT JOIN turns u ON u.id = i.turn_id
-       WHERE t.id = ${threadId}::uuid
+       WHERE t.id = ${threadId}
       ON CONFLICT (thread_id, item_id) DO NOTHING`;
   });
 
@@ -215,30 +231,34 @@ export const applySideEffects = (
         yield* sql`
           UPDATE threads SET provider_thread_id = ${body.value.providerThreadId},
                              status = CASE WHEN status = 'creating' THEN 'idle' ELSE status END
-           WHERE id = ${threadId}::uuid
+           WHERE id = ${threadId}
              AND (provider_thread_id IS NULL OR provider_thread_id = ${body.value.replacesProviderThreadId || null})
         `;
 
         return;
       case "usageUpdated":
         if (body.value.contextUsage)
-          yield* sql`UPDATE threads SET context_usage = ${JSON.stringify(toJson(ContextUsageSchema, body.value.contextUsage))}::jsonb
-            WHERE id = ${threadId}::uuid`;
+          yield* sql`UPDATE threads SET context_usage = ${JSON.stringify(toJson(ContextUsageSchema, body.value.contextUsage))}
+            WHERE id = ${threadId}`;
 
         return;
       case "turnStarted": {
-        const active = yield* sql`SELECT id FROM turns WHERE id = ${event.turnId}::uuid
-          AND thread_id = ${threadId}::uuid AND status IN ('queued', 'running') AND rewind_id IS NULL`;
+        const [active] = yield* sql<{
+          started: string | null;
+        }>`SELECT CAST(started_at AS text) AS started FROM turns WHERE id = ${event.turnId}
+          AND thread_id = ${threadId} AND status IN ('queued', 'running') AND rewind_id IS NULL`;
 
-        if (!active.length) return;
+        if (!active) return;
         yield* supersede(sql, threadId, event.turnId);
         yield* sql`
-          UPDATE turns SET status = 'running', started_at = coalesce(started_at, now()),
+          UPDATE turns SET status = 'running', started_at = coalesce(started_at, ${databaseNow(sql)}),
                            provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
                            first_seq = coalesce(first_seq, ${seq})
-           WHERE id = ${event.turnId}::uuid AND thread_id = ${threadId}::uuid
+           WHERE id = ${event.turnId} AND thread_id = ${threadId}
         `;
-        yield* sql`UPDATE threads SET status = 'running' WHERE id = ${threadId}::uuid AND status <> 'archived'`;
+
+        if (active.started === null) yield* recordStartedTurn(sql, event.turnId);
+        yield* sql`UPDATE threads SET status = 'running' WHERE id = ${threadId} AND status <> 'archived'`;
 
         return;
       }
@@ -263,15 +283,15 @@ export const applySideEffects = (
           : sql``;
 
         const changed = yield* sql<{ trigger: string }>`
-          UPDATE turns SET status = ${end.status}, last_seq = ${seq}, completed_at = now(),
+          UPDATE turns SET status = ${end.status}, last_seq = ${seq}, completed_at = ${databaseNow(sql)},
                            provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
-                           usage = ${body.value.usage ? JSON.stringify(toJson(UsageSchema, body.value.usage)) : null}::jsonb,
+                           usage = ${body.value.usage ? JSON.stringify(toJson(UsageSchema, body.value.usage)) : null},
                            error = ${end.status === "failed" ? body.value.reason || null : null},
                            error_source = ${end.errorSource},
                            error_code = ${end.status === "failed" ? body.value.errorCode || null : null},
                            interrupt_reason = ${end.status === "interrupted" ? body.value.reason || null : null},
                            interrupt_source = ${end.interruptSource}
-           WHERE id = ${event.turnId}::uuid AND thread_id = ${threadId}::uuid ${eligibleEnd}
+           WHERE id = ${event.turnId} AND thread_id = ${threadId} ${eligibleEnd}
            RETURNING trigger
         `;
 
@@ -280,11 +300,16 @@ export const applySideEffects = (
         // already closed (e.g. worker restart) must not idle a newer running turn.
         yield* sql`
           UPDATE threads SET status = 'idle'
-           WHERE id = ${threadId}::uuid AND status NOT IN ('archived', 'creating')
-             AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = ${threadId}::uuid AND r.status = 'running' AND r.id <> ${event.turnId || null}::uuid)
+           WHERE id = ${threadId} AND status NOT IN ('archived', 'creating')
+             AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = ${threadId} AND r.status = 'running' AND r.id <> ${event.turnId || null})
         `;
 
-        return changed[0]?.trigger;
+        const quotaTurnIds =
+          source && changed.length && end.errorSource === "harness" && body.value.errorCode
+            ? yield* queueQuotaRecovery(sql, threadId, event.turnId, body.value.errorCode)
+            : undefined;
+
+        return { trigger: changed[0]?.trigger, quotaTurnIds };
       }
 
       case "turnPermissionsChanged": {
@@ -303,7 +328,7 @@ export const applySideEffects = (
         // The worker journals successful live changes before acknowledging the command. Replay must retain
         // the actual applied mode even when this turn has ended; it must never update a newer turn.
         yield* sql`UPDATE turns SET permission_mode = ${PermissionMode[mode]}
-          WHERE id = ${event.turnId || null}::uuid AND thread_id = ${threadId}::uuid`;
+          WHERE id = ${event.turnId || null} AND thread_id = ${threadId}`;
 
         return;
       }
@@ -315,9 +340,9 @@ export const applySideEffects = (
 
         if (status)
           yield* sql`UPDATE threads SET status = ${status}
-            WHERE id = ${threadId}::uuid AND status NOT IN ('archived', 'creating')
+            WHERE id = ${threadId} AND status NOT IN ('archived', 'creating')
               AND (${status} <> 'idle' OR NOT EXISTS (
-                SELECT 1 FROM turns r WHERE r.thread_id = ${threadId}::uuid AND r.status = 'running'
+                SELECT 1 FROM turns r WHERE r.thread_id = ${threadId} AND r.status = 'running'
               ))`;
 
         return;
@@ -347,25 +372,27 @@ export const applySteer = (sql: SqlClient.SqlClient, threadId: string, seq: bigi
       steerId = body.value.item.content.value.clientId;
 
       if (!steerId || !isUuid(steerId) || steerId === event.turnId) return;
-      yield* sql`
-        WITH s AS (
-          UPDATE turn_steers SET status = 'delivered', reason = NULL, delivered_seq = ${seq}, updated_at = now()
-           WHERE id = ${steerId}::uuid AND thread_id = ${threadId}::uuid
-           AND (status IN ('pending', 'accepted') OR (status = 'failed' AND reason = ${UNCONFIRMED_MODULE_STEER}))
-          RETURNING agent_call_id, turn_id)
-        UPDATE agent_bus_calls c SET target_turn_id = s.turn_id FROM s WHERE c.id = s.agent_call_id AND c.target_turn_id IS NULL
-      `;
+
+      const [delivery] = yield* sql<{ agent_call_id: string | null; turn_id: string }>`
+        UPDATE turn_steers SET status = 'delivered', reason = NULL, delivered_seq = ${seq}, updated_at = ${databaseNow(sql)}
+        WHERE id = ${steerId} AND thread_id = ${threadId}
+          AND (status IN ('pending', 'accepted') OR (status = 'failed' AND reason = ${UNCONFIRMED_MODULE_STEER}))
+        RETURNING agent_call_id, turn_id`;
+
+      if (delivery?.agent_call_id)
+        yield* sql`UPDATE agent_bus_calls SET target_turn_id = ${delivery.turn_id}
+          WHERE id = ${delivery.agent_call_id} AND target_turn_id IS NULL`;
       // A note about background tasks (a steer of the platform's) reached its agent.
       yield* sql`
-        UPDATE background_task_notes SET status = 'delivered', updated_at = now()
-         WHERE thread_id = ${threadId}::uuid AND steer_id = ${steerId}::uuid AND status = 'steering'
+        UPDATE background_task_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
+         WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
       `;
       yield* sql`
-        UPDATE pr_check_notes SET status = 'delivered', updated_at = now()
-         WHERE thread_id = ${threadId}::uuid AND steer_id = ${steerId}::uuid AND status = 'steering'
+        UPDATE pr_check_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
+         WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
       `;
-      yield* sql`UPDATE agent_bus_calls c SET notify_status = 'delivered'
-        FROM turn_steers s WHERE s.id = ${steerId}::uuid AND s.thread_id = ${threadId}::uuid
+      yield* sql`UPDATE agent_bus_calls AS c SET notify_status = 'delivered'
+        FROM turn_steers s WHERE s.id = ${steerId} AND s.thread_id = ${threadId}
           AND s.status = 'delivered' AND s.notification_call_id = c.id AND c.notify_status = 'steering'`;
     } else if (body.case === "notice" && body.value.code === "steer_dropped") {
       const data = decodeSteerDropped(JSON.parse(body.value.dataJson || "{}"));
@@ -374,35 +401,12 @@ export const applySteer = (sql: SqlClient.SqlClient, threadId: string, seq: bigi
       if (inputId === undefined || !isUuid(inputId)) return;
       steerId = inputId;
       yield* sql`
-        UPDATE turn_steers SET status = 'dropped', reason = 'the turn ended before the message could join it', updated_at = now()
-         WHERE id = ${steerId}::uuid AND thread_id = ${threadId}::uuid
+        UPDATE turn_steers SET status = 'dropped', reason = 'the turn ended before the message could join it', updated_at = ${databaseNow(sql)}
+         WHERE id = ${steerId} AND thread_id = ${threadId}
            AND (status IN ('pending', 'accepted') OR (status = 'failed' AND reason = ${UNCONFIRMED_MODULE_STEER}))
       `;
     }
   });
-
-export const insertEvent = (
-  sql: SqlClient.SqlClient,
-  threadId: string,
-  seq: bigint,
-  event: ThreadEvent,
-  origin: "worker" | "gateway",
-) => {
-  const payload = toJson(ThreadEventSchema, create(ThreadEventSchema, { ...event, rawJson: "" }));
-
-  const compact = origin === "worker" ? compactEventRaw(eventKind(event), payload, event.rawJson) : undefined;
-
-  return sql`
-    INSERT INTO thread_events (thread_id, seq, event_id, origin, turn_id, kind, item_id, payload, raw, raw_payload_refs, occurred_at)
-    SELECT ${threadId}::uuid, ${seq}, ${event.eventId}::uuid, ${origin}, ${event.turnId || null}::uuid, ${eventKind(event)},
-            ${eventItemId(event.body) ?? null}, input.payload,
-            compact.raw, compact.refs,
-            ${event.occurredAt ? new Date(Number(event.occurredAt.seconds) * 1000 + event.occurredAt.nanos / 1e6) : new Date()}
-    FROM (VALUES (${JSON.stringify(payload)}::jsonb)) input(payload)
-    CROSS JOIN LATERAL thread_event_apply_raw_refs(${event.rawJson || null}::jsonb,input.payload,
-      ${compact?.refs ?? null}::jsonb) compact
-  `;
-};
 
 /**
  * Status and source of a turn end. A worker without sources (UNSPECIFIED) reports interruptions it was asked for

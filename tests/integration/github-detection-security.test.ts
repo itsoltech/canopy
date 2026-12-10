@@ -1,11 +1,11 @@
+import { GitHubDetection, githubCleanupProof } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, ThreadEventSchema, type ui } from "@canopy/contracts";
-import { GitHubDetection } from "../../apps/gateway/src/github/detection.ts";
-import { githubCleanupProof } from "../../apps/gateway/src/github/cleanup-proof.ts";
+import { coreGitHubHost } from "../../apps/gateway/src/core/core-composition.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 import { connectGitHub } from "./support/github-pr.ts";
 import { eventually } from "./support/gateway.ts";
@@ -24,16 +24,16 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
 
   const request = async () => {
     await detection.tick();
-    await f.gw.core.github.run((s) => s.detectionRequest(f.gw.userId, thread.id));
+    await f.gw.core.github.accounts.run((s) => s.detectionRequest(f.gw.userId, thread.id));
     await detection.tick();
 
-    return f.gw.core.github.prs.list(thread.id);
+    return f.gw.core.github.accounts.prs.list(thread.id);
   };
 
   beforeAll(async () => {
     f = await worktreeFixture(dir, { github: fixture.options, capabilities: ["git_pr_context_v1"] });
-    await f.gw.core.githubDetection.stop();
-    detection = new GitHubDetection(f.gw.core);
+    await f.gw.core.github.detection.stop();
+    detection = new GitHubDetection(f.gw.core.github.accounts, coreGitHubHost(f.gw.core));
     git(f.repo, "config", `url.${f.origin}.insteadOf`, "https://github.com/itsoltech/canopy.git");
     git(f.repo, "remote", "set-url", "origin", "https://github.com/itsoltech/canopy.git");
     thread = await f.tree();
@@ -47,7 +47,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
   afterAll(async () => {
     await detection?.stop();
     await f?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("unlink wins while discovery is in flight, and another account cannot consume the old cache", async () => {
@@ -85,7 +85,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     expect((await request()).links).toHaveLength(0);
     expect(fixture.requests.length).toBeGreaterThan(calls);
     expect(
-      await githubCleanupProof(f.gw.core.github, f.gw.userId, f.project.id, "itsoltech/canopy", branch, head),
+      await githubCleanupProof(f.gw.core.github.accounts, f.gw.userId, f.project.id, "itsoltech/canopy", branch, head),
     ).toBe(false);
   });
 
@@ -125,7 +125,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
       (rows) => rows.length === 1,
     );
     await detection.stop();
-    detection = new GitHubDetection(f.gw.core);
+    detection = new GitHubDetection(f.gw.core.github.accounts, coreGitHubHost(f.gw.core));
     const list = await request();
     expect(list.links[0]).toMatchObject({ source: "auto", evidence: "tool_output" });
     await f.gw.api.unlinkThreadPullRequest({
@@ -134,7 +134,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
       expectedRevision: list.revision,
     });
     await detection.stop();
-    detection = new GitHubDetection(f.gw.core);
+    detection = new GitHubDetection(f.gw.core.github.accounts, coreGitHubHost(f.gw.core));
     f.send({ case: "threadEvent", value: event });
     expect((await request()).links).toHaveLength(0);
 
@@ -155,11 +155,11 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     fixture.pulls.set(202, detectionPull(202, branch, head));
     await f.sql((sql) => sql`DELETE FROM github_pr_cache WHERE cache_key LIKE 'discovery:%'`);
     await detection.stop();
-    detection = new GitHubDetection(f.gw.core);
+    detection = new GitHubDetection(f.gw.core.github.accounts, coreGitHubHost(f.gw.core));
     expect((await request()).links).toHaveLength(0);
-    expect((await f.gw.core.github.run((s) => s.detectionDetail(f.gw.userId, thread.id)))[0]?.detail).toContain(
-      "More results",
-    );
+    expect(
+      (await f.gw.core.github.accounts.run((s) => s.detectionDetail(f.gw.userId, thread.id)))[0]?.detail,
+    ).toContain("More results");
     expect((await request()).links.map((l) => l.summary?.ref?.number)).toEqual([202]);
   });
 
@@ -209,7 +209,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     const repo = { accountId: account, repositoryId: "777", repositoryName: "itsoltech/canopy" };
 
     const proof = () =>
-      githubCleanupProof(f.gw.core.github, f.gw.userId, f.project.id, repo.repositoryName, branch, head);
+      githubCleanupProof(f.gw.core.github.accounts, f.gw.userId, f.project.id, repo.repositoryName, branch, head);
 
     expect(await proof()).toBe(false);
     await f.sql(
@@ -264,7 +264,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     });
 
     const proof = (sha = head) =>
-      githubCleanupProof(f.gw.core.github, f.gw.userId, f.project.id, "itsoltech/canopy", branch, sha);
+      githubCleanupProof(f.gw.core.github.accounts, f.gw.userId, f.project.id, "itsoltech/canopy", branch, sha);
 
     const grant = async (projectId: string) => {
       connector = (

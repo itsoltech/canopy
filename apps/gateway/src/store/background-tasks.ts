@@ -1,5 +1,7 @@
+import { databaseNow, isSqlite, rowLock, textSet } from "./storage-sql.ts";
+import { insertTurn } from "./turn-record.ts";
 import { ownerModule, lockedOwnerModule } from "./module-access.ts";
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { fromJsonString } from "@bufbuild/protobuf";
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { ItemSchema, type BackgroundTask } from "@canopy/contracts";
 import {
@@ -60,7 +62,7 @@ interface TaskRow {
   item_id: string;
   turn_id: string | null;
   status: string;
-  content: JsonValue;
+  content: string;
   turn_ordinal: number | null;
 }
 
@@ -87,7 +89,7 @@ type Fx<A> = Effect.Effect<A, SqlError.SqlError>;
 const OUTPUT_WINDOW_BYTES = 256 * 1024;
 
 const taskOf = (row: TaskRow): BackgroundTask | undefined => {
-  const item = fromJson(ItemSchema, row.content);
+  const item = fromJsonString(ItemSchema, row.content);
 
   return item.content.case === "backgroundTask" ? item.content.value : undefined;
 };
@@ -98,7 +100,7 @@ const outputOf = (sql: SqlClient.SqlClient, threadId: string, task: BackgroundTa
     if (task.output || !task.outputBlob?.sha256) return task.output;
 
     const rows = yield* sql<{ tail: Uint8Array | null }>`
-      SELECT substring(data FROM greatest(1, octet_length(data) - ${OUTPUT_WINDOW_BYTES - 1})) AS tail
+      SELECT ${isSqlite(sql) ? sql`substr(data,max(1,length(data)-${OUTPUT_WINDOW_BYTES - 1}))` : sql`substring(data FROM greatest(1, octet_length(data) - ${OUTPUT_WINDOW_BYTES - 1}))`} AS tail
         FROM blobs WHERE sha256 = ${task.outputBlob.sha256}
           AND ${threadBlobAccess(sql, threadId, task.outputBlob.sha256)}`;
 
@@ -139,9 +141,9 @@ const view = (row: TaskRow): BackgroundTaskView | undefined => {
 };
 
 const byTask = (sql: SqlClient.SqlClient, threadId: string, taskId: string) => sql<TaskRow>`
-  SELECT i.item_id, i.turn_id, i.status, i.content, u.ordinal AS turn_ordinal
+  SELECT i.item_id, i.turn_id, i.status, CAST(i.content AS TEXT) AS content, u.ordinal AS turn_ordinal
     FROM thread_items i LEFT JOIN turns u ON u.id = i.turn_id
-   WHERE i.thread_id = ${threadId}::uuid AND i.type = 'background_task'
+   WHERE i.thread_id = ${threadId} AND i.type = 'background_task'
      AND (i.item_id = ${taskId} OR i.content->'backgroundTask'->>'taskId' = ${taskId} OR i.item_id = ${`bg:${taskId}`})
    ORDER BY (i.item_id = ${taskId}) DESC, i.first_seq DESC LIMIT 1`;
 
@@ -179,24 +181,24 @@ const deliver = (
 
       // Lifecycle changes take the thread lock first, then settle their pending deliveries.
       const thread = (yield* sql<{ closed: boolean; runtime: string; sandbox: boolean }>`
-        SELECT (archived_at IS NOT NULL OR deleted_at IS NOT NULL) AS closed, runtime, (settings->>'sandboxProfile' IS NOT NULL) AS sandbox FROM threads WHERE id = ${threadId}::uuid AND owner_user_id = ${owner}::uuid FOR UPDATE`)[0];
+        SELECT (archived_at IS NOT NULL OR deleted_at IS NOT NULL) AS closed, runtime, (settings->>'sandboxProfile' IS NOT NULL) AS sandbox FROM threads WHERE id = ${threadId} AND owner_user_id = ${owner} ${rowLock(sql)}`)[0];
 
       if (!thread) return { settled: 0 };
 
       const notes = yield* sql<NoteRow>`
-        SELECT n.item_id, n.wake, n.harness_wakes, n.ended_at, n.hops, i.turn_id, i.status, i.content, NULL::integer AS turn_ordinal
+        SELECT n.item_id, n.wake, n.harness_wakes, n.ended_at, n.hops, i.turn_id, i.status, CAST(i.content AS TEXT) AS content, NULL AS turn_ordinal
           FROM background_task_notes n JOIN thread_items i ON i.thread_id = n.thread_id AND i.item_id = n.item_id
-         WHERE n.thread_id = ${threadId}::uuid AND n.status = 'waiting'
+         WHERE n.thread_id = ${threadId} AND n.status = 'waiting'
          ORDER BY n.ended_at, n.item_id
-           FOR UPDATE OF n SKIP LOCKED`;
+           ${rowLock(sql, sql`FOR UPDATE OF n SKIP LOCKED`)}`;
 
       if (notes.length === 0) return { settled: 0 };
 
       const settle = (itemIds: string[], status: "harness" | "cancelled", reason: string) =>
         itemIds.length === 0
           ? Effect.void
-          : sql`UPDATE background_task_notes SET status = ${status}, reason = ${reason}, updated_at = now()
-                 WHERE thread_id = ${threadId}::uuid AND item_id = ANY(${itemIds}::text[])`;
+          : sql`UPDATE background_task_notes SET status = ${status}, reason = ${reason}, updated_at = ${databaseNow(sql)}
+                 WHERE thread_id = ${threadId} AND item_id IN (${textSet(sql, itemIds)})`;
 
       if (thread.closed) {
         yield* settle(
@@ -222,9 +224,9 @@ const deliver = (
 
           const woke = yield* sql<{ id: string }>`
             SELECT id FROM turns
-             WHERE thread_id = ${threadId}::uuid AND started_at IS NOT NULL
-               AND (completed_at IS NULL OR completed_at >= ${endedAt})
-               AND started_at <= ${new Date(endedAt.getTime() + graceMs)}
+             WHERE thread_id = ${threadId} AND started_at IS NOT NULL
+               AND (completed_at IS NULL OR completed_at >= ${note.ended_at})
+               AND started_at <= ${isSqlite(sql) ? sql`canopy_timestamp_add(${note.ended_at},${graceMs})` : sql`${new Date(endedAt.getTime() + graceMs)}`}
              LIMIT 1`;
 
           if (woke[0]) {
@@ -257,23 +259,25 @@ const deliver = (
         const steerId = Bun.randomUUIDv7();
         yield* sql`
           INSERT INTO turn_steers (id, thread_id, turn_id, input, hops, background_note)
-          VALUES (${steerId}::uuid, ${threadId}::uuid, ${running.id}::uuid, ${input}::jsonb, ${hops}, true)`;
+          VALUES (${steerId}, ${threadId}, ${running.id}, ${input}, ${hops}, true)`;
         yield* sql`
-          UPDATE background_task_notes SET status = 'steering', steer_id = ${steerId}::uuid, updated_at = now()
-           WHERE thread_id = ${threadId}::uuid AND item_id = ANY(${ids}::text[])`;
+          UPDATE background_task_notes SET status = 'steering', steer_id = ${steerId}, updated_at = ${databaseNow(sql)}
+           WHERE thread_id = ${threadId} AND item_id IN (${textSet(sql, ids)})`;
 
         return { steerId, settled: harness.length };
       }
 
-      const turn = (yield* sql<TurnRow>`
+      const turn = (yield* insertTurn(
+        sql,
+        sql`
         INSERT INTO turns (id, thread_id, ordinal, trigger, hops, input)
-        SELECT ${Bun.randomUUIDv7()}::uuid, ${threadId}::uuid, coalesce(max(ordinal), 0) + 1, 'background_task', ${hops}, ${input}::jsonb
-          FROM turns WHERE thread_id = ${threadId}::uuid
-        RETURNING *`)[0]!;
+        SELECT ${Bun.randomUUIDv7()}, ${threadId}, coalesce(max(ordinal), 0) + 1, 'background_task', ${hops}, ${input}
+          FROM turns WHERE thread_id = ${threadId}`,
+      ))[0]!;
 
       yield* sql`
-        UPDATE background_task_notes SET status = 'delivered', turn_id = ${turn.id}::uuid, updated_at = now()
-         WHERE thread_id = ${threadId}::uuid AND item_id = ANY(${ids}::text[])`;
+        UPDATE background_task_notes SET status = 'delivered', turn_id = ${turn.id}, updated_at = ${databaseNow(sql)}
+         WHERE thread_id = ${threadId} AND item_id IN (${textSet(sql, ids)})`;
 
       return { turn, settled: harness.length };
     }),
@@ -309,9 +313,9 @@ export class BackgroundTaskStore extends Context.Service<
       const store: BackgroundTaskStore["Service"] = {
         list: (threadId, filter, limit) =>
           sql<TaskRow>`
-            SELECT i.item_id, i.turn_id, i.status, i.content, u.ordinal AS turn_ordinal
+            SELECT i.item_id, i.turn_id, i.status, CAST(i.content AS TEXT) AS content, u.ordinal AS turn_ordinal
               FROM thread_items i LEFT JOIN turns u ON u.id = i.turn_id
-             WHERE i.thread_id = ${threadId}::uuid AND i.type = 'background_task'
+             WHERE i.thread_id = ${threadId} AND i.type = 'background_task'
                AND (${filter} = 'all' OR (${filter} = 'running') = (i.status = 'in_progress'))
              ORDER BY i.first_seq DESC LIMIT ${limit}`.pipe(
             Effect.map((rows) => rows.flatMap((row) => view(row) ?? [])),
@@ -342,11 +346,11 @@ export class BackgroundTaskStore extends Context.Service<
         pendingThreads: (owner) =>
           sql<{ thread_id: string }>`
             SELECT DISTINCT n.thread_id FROM background_task_notes n JOIN threads t ON t.id=n.thread_id
-             WHERE t.owner_user_id = ${owner}::uuid AND ${ownerModule(sql, owner, "threads")} AND n.status = 'waiting'
+             WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND n.status = 'waiting'
                AND (n.wake OR EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = n.thread_id AND r.status = 'running'))
             UNION
             SELECT u.thread_id FROM turns u JOIN threads t ON t.id = u.thread_id
-             WHERE t.owner_user_id = ${owner}::uuid AND ${ownerModule(sql, owner, "threads")} AND u.trigger = 'background_task' AND u.status = 'queued'
+             WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND u.trigger = 'background_task' AND u.status = 'queued'
                AND t.archived_at IS NULL AND t.deleted_at IS NULL AND NOT ${sql.literal(DISPATCHED)}`.pipe(
             Effect.map((rows) => rows.map((r) => r.thread_id)),
           ),
@@ -354,7 +358,7 @@ export class BackgroundTaskStore extends Context.Service<
         pendingSteers: (owner) =>
           sql<{ id: string }>`
           SELECT s.id FROM turn_steers s JOIN threads t ON t.id = s.thread_id
-          WHERE t.owner_user_id = ${owner}::uuid AND ${ownerModule(sql, owner, "threads")} AND s.background_note AND s.status = 'pending' AND t.archived_at IS NULL AND t.deleted_at IS NULL
+          WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND s.background_note AND s.status = 'pending' AND t.archived_at IS NULL AND t.deleted_at IS NULL
           ORDER BY s.created_at, s.id`.pipe(Effect.map((rows) => rows.map((r) => r.id))),
 
         deliver: (owner, threadId, options) => deliver(sql, owner, threadId, options),
@@ -362,24 +366,22 @@ export class BackgroundTaskStore extends Context.Service<
         stoppedByAgent: (threadId, itemId) =>
           sql`
             INSERT INTO background_task_notes (thread_id, item_id, status, wake, ended_at, hops, reason)
-            VALUES (${threadId}::uuid, ${itemId}, 'delivered', false, now(), 1, 'its agent stopped it (stop_background_task)')
+            VALUES (${threadId}, ${itemId}, 'delivered', false, ${databaseNow(sql)}, 1, 'its agent stopped it (stop_background_task)')
             ON CONFLICT (thread_id, item_id) DO NOTHING`.pipe(Effect.asVoid),
 
         release: (steerId, reason) =>
           sql.withTransaction(
             Effect.gen(function* () {
               const steer = yield* sql<{ id: string }>`
-                UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = now()
-                 WHERE id = ${steerId}::uuid AND background_note AND status IN ('pending', 'accepted', 'dropped')
+                UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = ${databaseNow(sql)}
+                 WHERE id = ${steerId} AND background_note AND status IN ('pending', 'accepted', 'dropped')
                 RETURNING id`;
 
               if (!steer[0])
-                return (
-                  (yield* sql`SELECT 1 FROM turn_steers WHERE id = ${steerId}::uuid AND background_note`).length > 0
-                );
+                return (yield* sql`SELECT 1 FROM turn_steers WHERE id = ${steerId} AND background_note`).length > 0;
               yield* sql`
-                UPDATE background_task_notes SET status = 'waiting', steer_id = NULL, updated_at = now()
-                 WHERE steer_id = ${steerId}::uuid AND status = 'steering'`;
+                UPDATE background_task_notes SET status = 'waiting', steer_id = NULL, updated_at = ${databaseNow(sql)}
+                 WHERE steer_id = ${steerId} AND status = 'steering'`;
 
               return true;
             }),

@@ -17,12 +17,12 @@ import type { ComputerMoves } from "./moves.ts";
 
 export async function movesEverything(hostContext: ComputerMoves) {
   const threads = await hostContext[movesState].store.query<{ id: string }>(
-    `SELECT id FROM threads WHERE owner_user_id=$1::uuid AND kind='main' AND deleted_at IS NULL AND moved_to IS NULL ORDER BY created_at`,
+    `SELECT id FROM threads WHERE owner_user_id=$1 AND kind='main' AND deleted_at IS NULL AND moved_to IS NULL ORDER BY created_at`,
     [hostContext[movesState].store.owner],
   );
 
   const bots = await hostContext[movesState].store.query<{ id: string }>(
-    `SELECT id FROM bots WHERE owner_user_id=$1::uuid AND deleted_at IS NULL AND moved_to IS NULL ORDER BY created_at`,
+    `SELECT id FROM bots WHERE owner_user_id=$1 AND deleted_at IS NULL AND moved_to IS NULL ORDER BY created_at`,
     [hostContext[movesState].store.owner],
   );
 
@@ -43,8 +43,8 @@ export async function movesInspect(
   const threadIds = refs.flatMap((ref) => (ref.kind !== "bot" ? [ref.id] : []));
 
   const bots = botIds.length
-    ? await store.query<{ provider: string; provider_instance: string }>(
-        `SELECT provider,provider_instance FROM bots WHERE id=ANY($1::uuid[]) AND owner_user_id=$2::uuid`,
+    ? await store.dialectQuery<{ provider: string; provider_instance: string }>(
+        (d) => `SELECT provider,provider_instance FROM bots WHERE id IN (${d.set(1)}) AND owner_user_id=$2`,
         [botIds, store.owner],
       )
     : [];
@@ -54,14 +54,14 @@ export async function movesInspect(
       instances.set(`${bot.provider}:${bot.provider_instance}`, `${bot.provider}:${bot.provider_instance}`);
 
   const rows = threadIds.length
-    ? await store.query<{
+    ? await store.dialectQuery<{
         provider: string;
         provider_profile_id: string | null;
         provider_binding_id: string | null;
         project_id: string;
       }>(
-        `SELECT provider, provider_profile_id, provider_binding_id, project_id FROM threads
-          WHERE owner_user_id=$2::uuid AND (id=ANY($1::uuid[]) OR parent_thread_id=ANY($1::uuid[])) AND deleted_at IS NULL`,
+        (d) => `SELECT provider, provider_profile_id, provider_binding_id, project_id FROM threads
+          WHERE owner_user_id=$2 AND (id IN (${d.set(1)}) OR parent_thread_id IN (${d.set(1)})) AND deleted_at IS NULL`,
         [threadIds, store.owner],
       )
     : [];
@@ -119,7 +119,7 @@ export async function movesPreviewThread(
 
   const project = (
     await hostContext[movesState].store.query<{ id: string; name: string }>(
-      `SELECT id, name FROM projects WHERE id=$1::uuid`,
+      `SELECT id, name FROM projects WHERE id=$1`,
       [facts.main.project_id],
     )
   )[0];
@@ -128,7 +128,7 @@ export async function movesPreviewThread(
   item.projectName = project?.name ?? "";
 
   const counts = (
-    await hostContext[movesState].store.query<{
+    await hostContext[movesState].store.dialectQuery<{
       sides: number;
       schedules: number;
       files: number;
@@ -137,15 +137,17 @@ export async function movesPreviewThread(
       parent: string | null;
       instances: string[];
     }>(
-      `SELECT
-      (SELECT count(*)::int FROM threads WHERE parent_thread_id=$1::uuid AND deleted_at IS NULL) AS sides,
-      (SELECT count(*)::int FROM schedules WHERE thread_id=ANY($2::uuid[]) AND status IN ('active','paused')) AS schedules,
-      (SELECT count(*)::int FROM attachments WHERE thread_id=ANY($2::uuid[])) AS files,
-      (SELECT count(*)::int FROM thread_secrets WHERE thread_id=ANY($2::uuid[]) AND status <> 'pending') AS secrets,
-      (SELECT objective FROM goals WHERE thread_id=$1::uuid AND status NOT IN ('achieved','cancelled') ORDER BY created_at DESC LIMIT 1) AS goal,
-      (SELECT remote_parent_ref FROM threads WHERE id=$1::uuid AND NOT remote_parent_detached) AS parent,
-      (SELECT coalesce(array_agg(DISTINCT provider || ':' || provider_profile_id), '{}') FROM threads WHERE id=ANY($2::uuid[]) AND provider_profile_id IS NOT NULL) AS instances`,
+      (d) => `SELECT
+      (SELECT CAST(count(*) AS integer) FROM threads WHERE parent_thread_id=$1 AND deleted_at IS NULL) AS sides,
+      (SELECT CAST(count(*) AS integer) FROM schedules WHERE thread_id IN (${d.set(2)}) AND status IN ('active','paused')) AS schedules,
+      (SELECT CAST(count(*) AS integer) FROM attachments WHERE thread_id IN (${d.set(2)})) AS files,
+      (SELECT CAST(count(*) AS integer) FROM thread_secrets WHERE thread_id IN (${d.set(2)}) AND status <> 'pending') AS secrets,
+      (SELECT objective FROM goals WHERE thread_id=$1 AND status NOT IN ('achieved','cancelled') ORDER BY created_at DESC LIMIT 1) AS goal,
+      (SELECT remote_parent_ref FROM threads WHERE id=$1 AND NOT remote_parent_detached) AS parent,
+      (SELECT ${d.sqlite ? "json_group_array(DISTINCT provider || ':' || provider_profile_id)" : "coalesce(array_agg(DISTINCT provider || ':' || provider_profile_id), '{}')"} FROM threads WHERE id IN (${d.set(2)}) AND provider_profile_id IS NOT NULL) AS instances`,
       [id, facts.family],
+      undefined,
+      { json: ["instances"] },
     )
   )[0]!;
 
@@ -158,6 +160,7 @@ export async function movesPreviewThread(
   if (counts.files) item.moves.push(counts.files === 1 ? "1 attachment" : `${counts.files} attachments`);
 
   // The same decision the move makes (docs/thread-transfers.md): said before the owner confirms.
+  // An unknown native family leaves native file transfer out of the preview.
   item.nativeFiles = Boolean(await nativeFamily(hostContext, facts.family, target).catch(() => undefined));
 
   if (item.nativeFiles) {
@@ -203,9 +206,9 @@ export async function movesPreviewBot(hostContext: ComputerMoves, id: string, in
     }>(
       `SELECT configuration ->> 'name' AS name, provider, provider_instance,
       archived_at IS NOT NULL AS archived,
-      (SELECT count(*)::int FROM bot_routines r WHERE r.bot_id = b.id AND r.deleted_at IS NULL) AS routines,
-      (SELECT count(*)::int FROM bot_wakeups w WHERE w.bot_id = b.id AND NOT w.cancelled AND NOT w.delivered) AS reminders
-      FROM bots b WHERE id=$1::uuid AND owner_user_id=$2::uuid AND deleted_at IS NULL`,
+      (SELECT CAST(count(*) AS integer) FROM bot_routines r WHERE r.bot_id = b.id AND r.deleted_at IS NULL) AS routines,
+      (SELECT CAST(count(*) AS integer) FROM bot_wakeups w WHERE w.bot_id = b.id AND NOT w.cancelled AND NOT w.delivered) AS reminders
+      FROM bots b WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL`,
       [id, owner],
     )
   )[0];
@@ -230,12 +233,12 @@ export async function movesPreviewBot(hostContext: ComputerMoves, id: string, in
     name: string;
     connector_type: string;
   }>(
-    `WITH owned AS (SELECT id FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid AND deleted_at IS NULL)
+    `WITH owned AS (SELECT id FROM bots WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)
     SELECT 'connector' AS kind,a.name,a.connector_type FROM connector_accounts a
-      WHERE a.owner_user_id=$2::uuid AND EXISTS(SELECT 1 FROM owned)
-      AND (a.all_bots OR EXISTS(SELECT 1 FROM connector_bot_grants g WHERE g.account_id=a.id AND g.bot_id=$1::uuid))
+      WHERE a.owner_user_id=$2 AND EXISTS(SELECT 1 FROM owned)
+      AND (a.all_bots OR EXISTS(SELECT 1 FROM connector_bot_grants g WHERE g.account_id=a.id AND g.bot_id=$1))
     UNION ALL SELECT 'mcp',s.name,'' FROM bot_mcp_connections c JOIN bot_mcp_servers s ON s.id=c.server_id
-      WHERE c.bot_id=$1::uuid AND s.owner_user_id=$2::uuid AND EXISTS(SELECT 1 FROM owned)
+      WHERE c.bot_id=$1 AND s.owner_user_id=$2 AND EXISTS(SELECT 1 FROM owned)
     ORDER BY kind,name`,
     [id, owner],
   );
@@ -267,27 +270,27 @@ export async function movesConfiguration(hostContext: ComputerMoves, target: str
     ? (
         await hostContext[movesState].store.query<{ kind: string; name: string }>(
           `SELECT kind,COALESCE(fields->'name'->>'value',fields->'label'->>'value','') AS name FROM config_items
-      WHERE owner_user_id=$1::uuid AND kind IN ('settings','instance','proxy','project')
-      AND deleted->>'value'='false' AND unsupported='' ORDER BY kind,global_id`,
+      WHERE owner_user_id=$1 AND kind IN ('settings','instance','proxy','project')
+      AND deleted->'value'='false' AND unsupported='' ORDER BY kind,global_id`,
           [hostContext[movesState].store.owner],
         )
       ).map((r) => (r.kind === "settings" ? "Account settings" : r.name))
     : [];
 
   const accounts = await hostContext[movesState].store.query<{ name: string; connector_type: string }>(
-    `SELECT name, connector_type FROM connector_accounts WHERE owner_user_id=$1::uuid ORDER BY name`,
+    `SELECT name, connector_type FROM connector_accounts WHERE owner_user_id=$1 ORDER BY name`,
     [hostContext[movesState].store.owner],
   );
 
   const servers = await hostContext[movesState].store.query<{ name: string }>(
-    `SELECT name FROM bot_mcp_servers WHERE owner_user_id=$1::uuid ORDER BY name`,
+    `SELECT name FROM bot_mcp_servers WHERE owner_user_id=$1 ORDER BY name`,
     [hostContext[movesState].store.owner],
   );
 
   const schedules =
     (
       await hostContext[movesState].store.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM schedules s JOIN projects p ON p.id = s.project_id WHERE p.owner_user_id=$1::uuid AND s.target='new_thread' AND s.status IN ('active','paused')`,
+        `SELECT CAST(count(*) AS integer) AS n FROM schedules s JOIN projects p ON p.id = s.project_id WHERE p.owner_user_id=$1 AND s.target='new_thread' AND s.status IN ('active','paused')`,
         [hostContext[movesState].store.owner],
       )
     )[0]?.n ?? 0;
@@ -327,6 +330,7 @@ export const movesPreviewMethods: MovesPreviewMethods = {
 
     if (request.items.some((i) => splitId(i.id).node))
       throw new ConnectError("Open it on its own computer to move it", Code.InvalidArgument);
+    // An unavailable target can still be shown with its known move constraints.
     const inspection = unavailable ? undefined : await movesInspect(this, target, refs).catch(() => undefined);
 
     for (const ref of refs)

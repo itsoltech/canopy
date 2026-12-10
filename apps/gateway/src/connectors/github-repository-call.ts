@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { githubFailure, GitHubHttpFailure } from "../github/http.ts";
 import { repositoryName } from "../github/repository-accounts.ts";
 import { Repository } from "../github/schemas.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { redactConnector } from "./oauth.ts";
 import type { AccountRow } from "./records.ts";
 import { githubRepositoryRequest, GitHubToolFailure } from "./github-repository-tools.ts";
@@ -39,7 +39,7 @@ export async function prepareGitHubCall(
     );
 
     if (String(repo.id) !== scope.repositoryId || repo.full_name.toLowerCase() !== name.toLowerCase())
-      throw new GitHubToolFailure("This repository changed. Check its agent access in Settings → GitHub.");
+      throw new GitHubToolFailure("This repository changed. Open GitHub in Canopy to check its agent access.");
 
     return token;
   });
@@ -88,7 +88,7 @@ export async function prepareGitHubCall(
 
       if (cause instanceof GitHubToolFailure) message = cause.message;
       else if (cause instanceof GitHubHttpFailure && cause.status === 401)
-        message = "GitHub rejected this account. Reconnect it in Settings → GitHub.";
+        message = "GitHub rejected this account. Open GitHub in Canopy to reconnect it.";
       else if (cause instanceof GitHubHttpFailure && cause.status === 422)
         message = "GitHub rejected the arguments. Check the issue or branch names and the requested change.";
       else if (cause instanceof GitHubHttpFailure && cause.status < 500) message = githubFailure(cause).rawMessage;

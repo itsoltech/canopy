@@ -1,3 +1,5 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui, type AgentToolSessionDefaults } from "@canopy/contracts";
 import { num, objectsOf, str, type JsonObject } from "@canopy/domain/json";
@@ -86,7 +88,7 @@ export class DeviceRoute {
         lease.scope.projectId !== this.scope.projectId ||
         lease.scope.moduleRevision !== this.scope.moduleRevision
       ) {
-        void this.leases.retire(lease);
+        this.leases.retireInBackground(lease);
         throw new DeviceRefusal("The previous Device reservation changed. Acquire a device again.");
       }
 
@@ -349,7 +351,7 @@ export class DeviceRoute {
       }
     };
 
-    const timer = setInterval(() => void check(), 1000);
+    const timer = setInterval(() => void detachDatabaseScope(() => check()), 1000);
     timer.unref();
 
     return () => {
@@ -423,7 +425,9 @@ export class DeviceRoute {
         stop();
       }
     } catch (error) {
-      await audit(error instanceof DeviceUncertain ? "uncertain" : "failed").catch(() => {});
+      await audit(error instanceof DeviceUncertain ? "uncertain" : "failed").catch(
+        coreBackgroundFailure(this.core, "Could not audit the failed remote device call"),
+      );
       throw error;
     }
   }

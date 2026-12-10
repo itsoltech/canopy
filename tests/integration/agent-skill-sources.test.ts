@@ -13,6 +13,7 @@ import { AgentEnvironment } from "../../apps/gateway/src/agent-environment/servi
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
 import { librarySkill, skillMachine } from "./support/agent-skills.ts";
 import { skillRegistry, sourceRepository, sourceGitHttp } from "./support/skill-sources.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 const root = tempDir("canopy-skill-sources-");
 const repo = sourceRepository(root, "collection");
@@ -60,8 +61,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  registry.stop();
-  gitHttp.stop();
+  await registry.stop();
+  await gitHttp.stop();
 
   if (machine) {
     machine.link.close();
@@ -228,8 +229,8 @@ describe("gateway skill source resolution and maintenance", () => {
     gitHttp.expect(`Basic ${Buffer.from(`x-access-token:${secret}`).toString("base64")}`);
 
     const account = await gateway.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.connectors.save(
+      ConnectorStore.use((s) =>
+        s.save(
           gateway.userId,
           create(connectors.SaveConnectorAccountRequestSchema, {
             name: "Source access",
@@ -288,8 +289,8 @@ describe("gateway skill source resolution and maintenance", () => {
     expect(stored.every((r) => !r.text.includes(secret))).toBe(true);
 
     const sameOrigin = await gateway.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.connectors.save(
+      ConnectorStore.use((s) =>
+        s.save(
           gateway.userId,
           create(connectors.SaveConnectorAccountRequestSchema, {
             name: "Same-origin access",
@@ -303,7 +304,7 @@ describe("gateway skill source resolution and maintenance", () => {
     );
 
     expect((await preview("fixture/collection/skills/review", sameOrigin.id)).source?.commit).not.toBe("");
-    await gateway.runtime.runPromise(GatewayStore.use((s) => s.connectors.disconnect(gateway.userId, account.id)));
+    await gateway.runtime.runPromise(ConnectorStore.use((s) => s.disconnect(gateway.userId, account.id)));
     expect(
       await failure(
         gateway.api.addSkillSource({
@@ -377,7 +378,7 @@ describe("gateway skill source resolution and maintenance", () => {
       expect(requests.every((path) => path.endsWith("/info/refs") || path.endsWith("/HEAD"))).toBe(true);
     } finally {
       await isolated.sources.stop();
-      dumb.stop(true);
+      await dumb.stop(true);
     }
 
     expect((await snapshot()).revision).toBe(before.revision);
@@ -422,7 +423,7 @@ describe("gateway skill source resolution and maintenance", () => {
       expect((await snapshot()).revision).toBe(before.revision);
     } finally {
       response.resolve(new Response("Stopped", { status: 503 }));
-      stalled.stop(true);
+      await stalled.stop(true);
       await environment.sources.stop();
     }
   });

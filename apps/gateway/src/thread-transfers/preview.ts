@@ -1,3 +1,4 @@
+import { uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { HARNESS_NAMES, isHarness, providerOf } from "@canopy/domain/harnesses";
@@ -177,10 +178,8 @@ async function redo(core: GatewayCore, family: readonly string[], target: string
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const rows = yield* sql.unsafe(
-        `SELECT 1 FROM thread_secrets WHERE thread_id = ANY($1::uuid[]) AND status IN ('pending','saved') LIMIT 1`,
-        [family],
-      );
+      const rows =
+        yield* sql`SELECT 1 FROM thread_secrets WHERE thread_id IN (${uuidSet(sql, family)}) AND status IN ('pending','saved') LIMIT 1`;
 
       return rows.length > 0;
     }),

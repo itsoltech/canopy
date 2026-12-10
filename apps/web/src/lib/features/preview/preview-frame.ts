@@ -13,6 +13,7 @@ export function paintPreviewFrame(
 
   image.onload = () => {
     animation = requestAnimationFrame(() => {
+      URL.revokeObjectURL(url);
       const context = canvas.getContext("2d");
 
       if (!context) {
@@ -27,8 +28,15 @@ export function paintPreviewFrame(
       if (canvas.width !== width) canvas.width = width;
 
       if (canvas.height !== height) canvas.height = height;
-      context.drawImage(image, 0, 0, width, height);
-      URL.revokeObjectURL(url);
+
+      try {
+        context.drawImage(image, 0, 0, width, height);
+      } catch {
+        onerror(frame);
+
+        return;
+      }
+
       onpaint(frame);
     });
   };

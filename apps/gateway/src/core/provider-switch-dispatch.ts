@@ -1,8 +1,8 @@
+import { journalAcknowledged } from "../store/provider-switch-admission.ts";
 import { CommandResultSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { GatewayStore, QueueStore, type ThreadRow, type TurnRow } from "../store/index.ts";
 import { completeProviderSwitch, prepareProviderSwitch } from "../store/provider-switch.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
@@ -101,11 +101,7 @@ export async function recordPrepared(
     if (
       through &&
       !(await actions.run(
-        SqlClient.SqlClient.use((sql) =>
-          sql`SELECT 1 FROM worker_journal_cursors
-      WHERE worker_id=${connection.workerId}::uuid AND journal_id=${connection.hello.journalId}
-      AND thread_id=${source.threadId}::uuid AND acked_seq>=${through}`.pipe(Effect.map((rows) => rows.length > 0)),
-        ),
+        journalAcknowledged(connection.workerId, connection.hello.journalId, source.threadId, through),
       ))
     )
       return command;

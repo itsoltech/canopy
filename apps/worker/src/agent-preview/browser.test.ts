@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +20,8 @@ import { browserPreview } from "./browser.ts";
 import { AgentPreviews } from "./index.ts";
 import { sendBrowserText } from "./browser-support.ts";
 import { PreviewRuntime } from "./runtime.ts";
-import type { PreviewContext, PreviewUpdate } from "./types.ts";
+import { FrameDemand } from "./frame-demand.ts";
+import type { PacedPreviewContext, PreviewUpdate } from "./types.ts";
 
 const temp = tempDirs();
 
@@ -33,18 +34,23 @@ async function until(check: () => boolean): Promise<void> {
   }
 }
 
-function fixture(enabled: boolean, connected = true, viewport = { width: 512, height: 256 }) {
+function fixture(enabled: boolean, connected = true, viewport = { width: 512, height: 256 }, initialTabs = true) {
   const root = temp("canopy-browser-preview-");
   const log = join(root, "calls.jsonl");
   const state = join(root, "state.json");
   const sockets = new Set<ServerWebSocket<undefined>>();
   const messages: string[] = [];
+  const connections: URL[] = [];
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
-      if (server.upgrade(request)) return;
+      if (server.upgrade(request)) {
+        connections.push(new URL(request.url));
+
+        return;
+      }
 
       return new Response("WebSocket required", { status: 400 });
     },
@@ -62,7 +68,7 @@ function fixture(enabled: boolean, connected = true, viewport = { width: 512, he
           }),
         );
 
-        if (!current.connected) return;
+        if (!current.connected || !initialTabs) return;
         socket.send(
           JSON.stringify({
             type: "tabs",
@@ -123,10 +129,13 @@ console.log(JSON.stringify({ success: true, data }));
 
   let active = true;
 
-  const context: PreviewContext = {
+  const demand = new FrameDemand();
+
+  const context: PacedPreviewContext = {
     runtime,
     signal: controller.signal,
     active: () => active,
+    waitForCapacity: (signal) => demand.wait(signal, () => (active ? 0 : Infinity)),
     emit(update) {
       updates.push(update);
 
@@ -139,7 +148,8 @@ console.log(JSON.stringify({ success: true, data }));
     runtime,
     updates,
     messages,
-    server,
+    connections,
+    [Symbol.asyncDispose]: () => server.stop(true),
     sockets,
     controller,
     tools: new AgentTools({
@@ -155,6 +165,7 @@ console.log(JSON.stringify({ success: true, data }));
     }),
     capacity: () => {
       active = true;
+      demand.changed();
     },
     send: (value: string) => {
       for (const socket of sockets) socket.send(value);
@@ -183,7 +194,7 @@ const input = (kind: string, init: Parameters<typeof create<typeof AgentPreviewI
   create(AgentPreviewInputSchema, { ...init, kind });
 
 test("stopThread waits for an already removed browser watch to release its native stream", async () => {
-  const f = fixture(false);
+  await using f = fixture(false);
   const manager = new AgentPreviews({ tools: f.tools, send: () => {} });
   const release = f.holdDisable();
 
@@ -219,12 +230,11 @@ test("stopThread waits for an already removed browser watch to release its nativ
   } finally {
     release();
     await manager.close();
-    f.server.stop(true);
   }
 });
 
 test("browser group replays one bounded frame to late viewers without a repaint and clears it on tab change and close", async () => {
-  const f = fixture(true);
+  await using f = fixture(true, true, undefined, false);
   const events: AgentPreviewEvent[] = [];
 
   const manager = new AgentPreviews({
@@ -252,7 +262,7 @@ test("browser group replays one bounded frame to late viewers without a repaint 
 
   try {
     start("one");
-    await until(() => events.some((update) => update.targetId === "t7" || update.state === "error"));
+    await until(() => events.some((update) => update.state === "ready" || update.state === "error"));
     expect(events.filter((update) => update.state === "error")).toEqual([]);
     f.send(
       JSON.stringify({
@@ -263,11 +273,16 @@ test("browser group replays one bounded frame to late viewers without a repaint 
       }),
     );
     await until(() => frames("one").length === 1);
+    expect(frames("one")[0]?.targetId).toBe("");
+    f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t7", title: "First", url: "about:blank", active: true }] }));
+    await until(() => events.some((update) => update.targetId === "t7"));
     start("two");
     await until(() => frames("two").length === 1);
     expect(frames("two")[0]).toMatchObject({ frameId: 1n, targetId: "t7", mimeType: "image/jpeg" });
     expect(frames("two")[0]?.data).toEqual(frames("one")[0]?.data);
     expect(f.sockets.size).toBe(1);
+    expect(f.connections[0]?.searchParams.get("pacing")).toBe("ack");
+    expect(f.connections[0]?.searchParams.get("maxFps")).toBe("20");
     expect(f.calls().filter((args) => args[0] === "eval")).toHaveLength(1);
     f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t8", title: "Next", url: "about:blank", active: true }] }));
     await until(() => events.some((update) => update.targetId === "t8"));
@@ -287,19 +302,18 @@ test("browser group replays one bounded frame to late viewers without a repaint 
       }),
     );
     await until(() => frames("three").length === 1);
-    manager.stopThread("thread");
+    await manager.stopThread("thread");
     await until(() => f.sockets.size === 0);
     start("fresh");
-    await until(() => events.some((update) => update.previewId === "fresh" && update.targetId === "t7"));
+    await until(() => events.some((update) => update.previewId === "fresh" && update.state === "ready"));
     expect(frames("fresh")).toHaveLength(0);
   } finally {
     await manager.close();
-    f.server.stop(true);
   }
 });
 
 test("native browser input shares a stream, maps CSS coordinates, paces frames and releases only its owner's holds", async () => {
-  const f = fixture(false);
+  await using f = fixture(false);
   const first = browserPreview(f.context);
   const second = browserPreview({ ...f.context, emit: () => {} });
 
@@ -375,13 +389,36 @@ test("native browser input shares a stream, maps CSS coordinates, paces frames a
   } finally {
     await first.close();
     await second.close();
-    f.server.stop(true);
   }
 });
 
 test("browser preview lists tabs and switches the selected tab through agent-browser", async () => {
-  const f = fixture(true);
+  await using f = fixture(true);
   const preview = browserPreview(f.context);
+  const measuring = Promise.withResolvers<void>();
+  const switched = Promise.withResolvers<void>();
+  const command = f.runtime.command.bind(f.runtime);
+
+  const probe = spyOn(f.runtime, "command").mockImplementation(async (args, options) => {
+    if (args[0] === "eval") {
+      measuring.resolve();
+      await switched.promise;
+    }
+
+    return command(args, options);
+  });
+
+  const jpeg = await sharp({ create: { width: 16, height: 16, channels: 3, background: "blue" } })
+    .jpeg()
+    .toBuffer();
+
+  const frame = (seq: number) =>
+    JSON.stringify({
+      type: "frame",
+      seq,
+      data: jpeg.toString("base64"),
+      metadata: { deviceWidth: 512, deviceHeight: 256 },
+    });
 
   try {
     await preview.start();
@@ -397,6 +434,8 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
     );
     await until(() => f.updates.some((update) => update.targets?.length === 2));
 
+    f.send(frame(1));
+    await measuring.promise;
     await preview.input([input("tab", { text: "t8" })], "one");
     expect(f.calls().at(-1)).toEqual(["tab", "t8"]);
     f.send(
@@ -409,14 +448,20 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
       }),
     );
     await until(() => f.updates.some((update) => update.targetId === "t8"));
+    switched.resolve();
+    await until(() => f.messages.some((message) => JSON.parse(message).seq === 1));
+    expect(f.updates.some((update) => update.state === "frame")).toBe(false);
+    f.send(frame(2));
+    await until(() => f.updates.some((update) => update.state === "frame" && update.targetId === "t8"));
   } finally {
+    switched.resolve();
+    probe.mockRestore();
     await preview.close();
-    f.server.stop(true);
   }
 });
 
 test("browser pointer geometry uses the page viewport when configured stream height includes window chrome", async () => {
-  const f = fixture(true, true, { width: 512, height: 253 });
+  await using f = fixture(true, true, { width: 512, height: 253 });
   const preview = browserPreview(f.context);
 
   const jpeg = await sharp({ create: { width: 1024, height: 506, channels: 3, background: "white" } })
@@ -464,7 +509,6 @@ test("browser pointer geometry uses the page viewport when configured stream hei
     expect(f.calls().filter((args) => args[0] === "eval")).toHaveLength(2);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });
 
@@ -492,7 +536,7 @@ test("browser paste drains its transport queue and cancels a blocked write", asy
 });
 
 test("browser preview preserves agent navigation after a disconnected status", async () => {
-  const f = fixture(false, false);
+  await using f = fixture(false, false);
   const preview = browserPreview(f.context);
   const url = "https://fixture.invalid/agent-target";
   f.openAfterStatus(url);
@@ -508,12 +552,11 @@ test("browser preview preserves agent navigation after a disconnected status", a
     expect(f.currentUrl()).toBe(url);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });
 
 test("disconnected browser previews allow explicit navigation and leave externally owned streams enabled", async () => {
-  const f = fixture(true, false);
+  await using f = fixture(true, false);
   const preview = browserPreview(f.context);
 
   try {
@@ -536,6 +579,5 @@ test("disconnected browser previews allow explicit navigation and leave external
     expect(f.updates.some((update) => update.state === "frame")).toBe(false);
   } finally {
     await preview.close();
-    f.server.stop(true);
   }
 });

@@ -11,6 +11,7 @@ import { eventually, startTestGateway, type TestGateway } from "./support/gatewa
 
 const reply = (text: string) => ({ text, calls: [] });
 const hidden = (i: ModelInput) => i.instructions.includes("Prepare a concise but complete handoff");
+const botClock = () => new Date("2026-11-30T12:00:00Z");
 
 describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configuration barrier", () => {
   let gw: TestGateway;
@@ -24,6 +25,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
       userId: gw.userId,
       instanceId: Bun.randomUUIDv7(),
       botModel: (i) => model(i),
+      botClock,
     });
 
   const query = <A extends object>(text: string, values: unknown[] = []) =>
@@ -69,7 +71,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ botClock });
 
     for (const provider of [Provider.CODEX, Provider.GROK])
       await gw.api.saveProviderInstance({
@@ -159,8 +161,9 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await send("Which model is answering, and what is my project called?");
     await idle();
     expect(seen[1]?.configuration).toMatchObject({ provider: Provider.GROK, model: "model-b" });
-    expect(seen[1]?.instructions).toContain("Handoff from your previous model (model-a)");
-    expect(seen[1]?.instructions).toContain("Next: review the release");
+    expect(seen[1]?.handoffContext).toContain('"model":"model-a"');
+    expect(seen[1]?.handoffContext).toContain("Next: review the release");
+    expect(seen[1]?.instructions).not.toContain("Next: review the release");
     expect(seen[1]?.instructions).toContain('Provider instance "Source GROK"');
     expect(seen[1]?.instructions).toContain("model id model-b");
     expect(seen[1]?.instructions).toContain("Earlier messages may have been written by other models");
@@ -194,7 +197,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     release.resolve();
     await idle();
     expect(seen.map((i) => i.configuration.model)).toEqual(["model-a", "model-c"]);
-    expect(seen[1]?.instructions).toContain("continue the open release review");
+    expect(seen[1]?.handoffContext).toContain("continue the open release review");
     expect(await notes()).toHaveLength(1);
   });
 
@@ -218,7 +221,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
         return reply("Friday rollout is agreed.");
       }
 
-      expect(i.instructions).toContain("Friday rollout is agreed");
+      expect(i.handoffContext).toContain("Friday rollout is agreed");
 
       return reply("Next message answered");
     };
@@ -253,7 +256,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
           cron: "*/15 * * * *",
           timezone: "UTC",
         },
-        new Date(),
+        botClock(),
       ),
     );
 
@@ -270,9 +273,9 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await idle();
     const baseline = (await read()).messages;
     model = async (i) => {
-      expect(i.instructions).toContain("ORCHID_RELEASE");
-      expect(i.instructions).toContain("deploy orchids only at dawn");
-      expect(i.instructions).toContain("Hidden release check");
+      expect(i.memoryContext).toContain("ORCHID_RELEASE");
+      expect(i.memoryContext).toContain("deploy orchids only at dawn");
+      expect(i.memoryContext).toContain("Hidden release check");
       expect(i.tools).toEqual([]);
 
       return reply("Deploy orchids at dawn; continue the release check.");
@@ -298,7 +301,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
           cron: "*/15 * * * *",
           timezone: "UTC",
         },
-        new Date(),
+        botClock(),
       ),
     );
     const callId = Bun.randomUUIDv7();
@@ -350,7 +353,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await idle();
     expect(seen.map((i) => i.configuration.model)).toEqual(["model-b"]);
     expect((await notes())[0]?.fallback_reason).toBe("deadline_exceeded");
-    expect(seen[0]?.instructions).toContain("Fern");
+    expect(seen[0]?.handoffContext).toContain("Fern");
   });
 
   test("an unresponsive source cannot hold user messages beyond the persisted deadline or publish a late note", async () => {
@@ -372,7 +375,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
         return reply("Too late");
       }
 
-      expect(i.instructions).toContain("Deterministic handoff");
+      expect(i.handoffContext).toContain("Deterministic handoff");
 
       return reply("User message proceeded");
     };
@@ -465,13 +468,13 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await change({ model: "model-c" });
     await idle();
     expect(second?.configuration.model).toBe("model-b");
-    expect(second?.instructions).toContain("promise: review the release");
+    expect(second?.handoffContext).toContain("promise: review the release");
     expect(await notes()).toHaveLength(2);
     await send("Continue");
     await idle();
-    expect(second?.instructions).toContain("Handoff from your previous model (model-b)");
-    expect(second?.instructions).toContain("also check rollout");
-    expect(second?.instructions).not.toContain("Handoff from your previous model (model-a)");
+    expect(second?.handoffContext).toContain('"model":"model-b"');
+    expect(second?.handoffContext).toContain("also check rollout");
+    expect(second?.handoffContext).not.toContain('"model":"model-a"');
   });
 
   test("approved update_self queues the old configuration; persona-only edits and empty bots do not", async () => {

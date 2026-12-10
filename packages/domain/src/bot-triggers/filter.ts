@@ -3,8 +3,7 @@ import type { JsonValue } from "../json.ts";
 import { eventType, SCOPE_LABELS, type EventType, type FieldSpec, type ScopeKind } from "./catalog.ts";
 
 export const MAX_SCOPE_IDS = 20;
-export const COALESCE_SECONDS = { min: 30, max: 3600, default: 300 } as const;
-export const TURNS_PER_HOUR = { min: 1, max: 12, default: 4 } as const;
+export const TRIGGER_BATCH_SECONDS = 0;
 
 export type FieldValue = string | number | boolean;
 
@@ -21,7 +20,6 @@ export interface TriggerFilter {
   where: Record<string, Condition>;
   exclude_own: boolean;
   coalesce_seconds: number;
-  max_turns_per_hour: number;
 }
 
 /** One event as the matcher sees it: its resources by kind and its field values. */
@@ -53,20 +51,9 @@ const Input = Schema.Struct({
     ),
   ),
   exclude_own: Schema.optionalKey(Schema.Boolean),
-  coalesce_seconds: Schema.optionalKey(Schema.Number),
-  max_turns_per_hour: Schema.optionalKey(Schema.Number),
 });
 
 const decode = Schema.decodeUnknownOption(Input);
-
-function integer(value: number | undefined, range: { min: number; max: number; default: number }, name: string) {
-  const v = value ?? range.default;
-
-  if (!Number.isInteger(v) || v < range.min || v > range.max)
-    throw new FilterProblem(`${name} must be a whole number from ${range.min} to ${range.max}`);
-
-  return v;
-}
 
 function checkScope(type: EventType, input: Readonly<Record<string, readonly string[]>>) {
   const scope: Partial<Record<ScopeKind, string[]>> = {};
@@ -169,8 +156,7 @@ export function parseTriggerFilter(event: string, input: JsonValue | TriggerFilt
     scope: checkScope(type, decoded.value.scope),
     where,
     exclude_own: decoded.value.exclude_own ?? true,
-    coalesce_seconds: integer(decoded.value.coalesce_seconds, COALESCE_SECONDS, "coalesce_seconds"),
-    max_turns_per_hour: integer(decoded.value.max_turns_per_hour, TURNS_PER_HOUR, "max_turns_per_hour"),
+    coalesce_seconds: TRIGGER_BATCH_SECONDS,
   };
 }
 
@@ -228,7 +214,14 @@ function describeCondition(spec: FieldSpec, condition: Condition) {
   return `${spec.label} ${parts.join(" and ")}`;
 }
 
-/** "When a thread turn finishes in project canopy, if status is failed; at most 4 runs an hour." */
+/** Only old filters and snapshots carry a generated hourly limit. Old snapshots lack the structured filter. */
+export function currentTriggerDescription(description: string, storedFilter?: JsonValue | TriggerFilter) {
+  if (storedFilter !== undefined && !Predicate.hasProperty(storedFilter, "max_turns_per_hour")) return description;
+
+  return description.replace(/; at most \d+ runs? an hour$/, "");
+}
+
+/** "When a thread turn finishes in project canopy, if status is failed" */
 export function describeTrigger(event: string, filter: TriggerFilter, names: Readonly<Record<string, string>> = {}) {
   const type = eventType(event);
 
@@ -244,7 +237,6 @@ export function describeTrigger(event: string, filter: TriggerFilter, names: Rea
   );
 
   const when = `When ${type.label}${scope.length ? ` in ${scope.join(" and ")}` : ""}`;
-  const runs = filter.max_turns_per_hour === 1 ? "1 run" : `${filter.max_turns_per_hour} runs`;
 
-  return `${when}${conditions.length ? `, if ${conditions.join(" and ")}` : ""}; at most ${runs} an hour`;
+  return `${when}${conditions.length ? `, if ${conditions.join(" and ")}` : ""}`;
 }

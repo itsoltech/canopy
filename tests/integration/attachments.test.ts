@@ -517,24 +517,23 @@ describe.skipIf(!dockerAvailable)("attachments", () => {
       expect(await failure(api.getThreadBlob({ threadId: thread.id, sha256: forged }))).toContain("not found");
     });
 
-    test("soft delete hides bound attachment ranges and restoration makes the same id readable", async () => {
-      const thread = await newThread("Restorable file");
-      const data = text("restorable attachment");
-      const { attachment } = await api.uploadAttachment({ name: "restorable.txt", data });
+    test("an archived attachment remains readable until deletion hides its ranges and metadata", async () => {
+      const thread = await newThread("Archived file");
+      const data = text("archived attachment");
+      const { attachment } = await api.uploadAttachment({ name: "archived.txt", data });
       const attachmentId = attachment!.id;
       await api.sendMessage({
         threadId: thread.id,
         text: "read",
-        clientRequestId: "restorable",
+        clientRequestId: "archived-file",
         attachmentIds: [attachmentId],
       });
       expect((await api.getAttachment({ attachmentId })).data).toEqual(data);
       await api.setThreadArchived({ threadId: thread.id, archived: true });
+      expect((await api.getAttachment({ attachmentId, offset: 1n, limit: 4 })).data).toEqual(data.slice(1, 5));
       await api.deleteThread({ threadId: thread.id });
       expect(await failure(api.getAttachment({ attachmentId, offset: 1n, limit: 4 }))).toContain("not found");
       expect(await failure(api.getAttachment({ attachmentId, metadataOnly: true }))).toContain("not found");
-      await api.restoreThread({ threadId: thread.id });
-      expect((await api.getAttachment({ attachmentId })).data).toEqual(data);
     });
   });
   describe('placed in the text (docs/ui-api.md, "Załączniki w tekście")', () => {

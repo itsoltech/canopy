@@ -17,7 +17,7 @@ const resultSchema = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schem
 export async function withMcp<A>(
   server: McpConnection,
   signal: AbortSignal,
-  use: (client: Client) => Promise<A>,
+  use: (client: Client, classify: (cause: unknown) => McpFailure) => Promise<A>,
   requestPhase: McpPhase = "tools/call",
   onResponseLimit?: () => void,
 ): Promise<A> {
@@ -76,6 +76,7 @@ export async function withMcp<A>(
   const client = new Client({ name: "Canopy", version: "1" }, { capabilities: {} });
 
   const abort = () => {
+    // Abort and finalization can both close this client.
     void client.close().catch(() => undefined);
   };
 
@@ -86,11 +87,17 @@ export async function withMcp<A>(
     await client.connect(transport);
     phase = requestPhase;
 
-    return await use(client);
+    return await use(client, (cause) => {
+      const error = protocolMcpFailure(failure ?? cause, phase, signal);
+      failure = undefined;
+
+      return error;
+    });
   } catch (cause) {
     throw protocolMcpFailure(failure ?? cause, phase, signal);
   } finally {
     signal.removeEventListener("abort", abort);
+    // Abort and finalization can both close this client.
     await client.close().catch(() => undefined);
   }
 }

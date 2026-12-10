@@ -15,5 +15,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
     request,
     (signal) => gateway().watchAgentPreview(input, { signal, timeoutMs: 0 }),
     (event) => encode(AgentPreviewEventSchema, event),
+    undefined,
+    // One 2 MiB frame expands to 2.67 MiB in JSON. Allow its following metadata to queue before paint/ACK.
+    3 * 1024 * 1024,
   );
 };

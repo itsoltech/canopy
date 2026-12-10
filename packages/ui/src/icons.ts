@@ -1,3 +1,5 @@
+import type { IconName } from "@canopy/domain/design/icon-names";
+
 /**
  * Tabler outline, MIT — @iconify-json/tabler 1.2.43 (24-unit geometry).
  * Source: https://github.com/tabler/tabler-icons; notice: ../THIRD_PARTY_NOTICES.md.
@@ -144,6 +146,7 @@ export const icons = {
     "M20 20l-5-5",
   ],
   "arrow-down-tray": ["M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2", "m7 11l5 5l5-5", "M12 4v12"],
+  share: ["M12 15V3m-4 4 4-4 4 4", "M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"],
   // arrow-left
   "arrow-left": ["M5 12h14M5 12l6 6m-6-6l6-6"],
   // player-stop
@@ -180,6 +183,8 @@ export const icons = {
   play: ["M7 4v16l13-8z"],
   // flag
   flag: ["M5 5a5 5 0 0 1 7 0a5 5 0 0 0 7 0v9a5 5 0 0 1-7 0a5 5 0 0 0-7 0zm0 16v-7"],
+  // circle-dot
+  "circle-dot": ["M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0"],
   // bell
   bell: ["M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3H4a4 4 0 0 0 2-3v-3a7 7 0 0 1 4-6M9 17v1a3 3 0 0 0 6 0v-1"],
   // clock
@@ -373,12 +378,12 @@ export const icons = {
     "M5 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0m10 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8v8",
     "M7 8a4 4 0 0 0 4 4h4",
   ],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<IconName, readonly string[]>;
 
 /** 2.25 SVG units = 1.5 CSS pixels at the default 16px size. */
 export const iconStyle = { viewBox: "0 0 24 24", strokeWidth: 2.25 } as const;
 
-export type IconName = keyof typeof icons;
+export type { IconName };
 
 /** Filled glyphs use their original geometry without an added stroke. */
 export const filledIcons: ReadonlySet<IconName> = new Set<IconName>(["bolt-double", "github"]);

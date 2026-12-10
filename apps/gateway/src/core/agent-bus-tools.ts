@@ -1,3 +1,4 @@
+import { agentProviderHistory } from "../store/agent-thread-history.ts";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { busScheduleTool } from "./agent-bus-schedules.ts";
@@ -17,12 +18,10 @@ import { Predicate, type Effect } from "effect";
 import { AgentBusStore, GatewayStore, type CallSource, type ThreadRow } from "../store/index.ts";
 import { BusRefusal, busState, scheduleIdOf, type BusHost } from "./agent-bus-context.ts";
 import { busWait } from "./agent-bus-waiting.ts";
-import { SqlClient } from "effect/sql";
-import { readProviderHistory } from "../store/provider-history.ts";
 import { busRead } from "./agent-bus-reads.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { QUESTION_TIMEOUT_MS } from "../store/questions.ts";
-import { findCanopySettings } from "./settings-guide.ts";
+import { findCanopySettings } from "../settings-guide.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
 /** A created schedule is announced to the UI before the agent hears back. */
@@ -37,7 +36,7 @@ export async function busAnnounced(hostContext: AgentBus, created: Promise<JsonV
 
 export async function busExecute(
   hostContext: AgentBus,
-  call: AgentBusCall,
+  call: Exclude<AgentBusCall, { tool: "propose_plugin" }>,
   source: CallSource,
   caller: ThreadRow,
   hops: number,
@@ -109,9 +108,7 @@ export async function busExecute(
       return busWait(hostContext, source, call.args);
 
     case "read_provider_history":
-      return hostContext[busState].host.run(
-        SqlClient.SqlClient.use((sql) => readProviderHistory(sql, caller.owner_user_id, source.threadId, call.args)),
-      );
+      return hostContext[busState].host.run(agentProviderHistory(caller.owner_user_id, source.threadId, call.args));
 
     case "get_thread":
     case "read_thread":
@@ -189,7 +186,7 @@ async function spawnSideThread(
 ) {
   if (threadSandbox(caller)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
   const placement = await host.prepareWorkspace?.(caller, args);
-  const selected = args.role ? await host.resolveSubagentRole?.(caller, args, target, placement) : undefined;
+  const selected = args.role ? await host.resolveSubagentRole?.(caller, args, target) : undefined;
 
   if (args.role && !selected) throw new BusRefusal("Project roles are unavailable for this thread.");
 

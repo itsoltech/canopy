@@ -6,7 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { update } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { startGrpcServer } from "@canopy/transport";
-import { generateIdentity } from "../../gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { createWorkerLink } from "../../gateway/src/worker-link/service.ts";
 import { remoteWorkerDirectory } from "../src/remote-client.ts";
 import { until } from "../src/runtime/process.ts";
@@ -128,7 +128,7 @@ test("a paired desktop worker keeps its healthy route and reconnects over a veri
       {
         bun: process.execPath,
         web,
-        worker: join(import.meta.dir, "../src/sidecars/worker.ts"),
+        worker: join(import.meta.dir, "../../worker/src/desktop-sidecar.ts"),
         gateway: "",
         postgres: "",
       },

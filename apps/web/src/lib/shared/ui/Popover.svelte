@@ -34,6 +34,7 @@
   import { exitDuration } from "./motion.ts";
   import OverlayScope from "./OverlayScope.svelte";
   import { openedByPress, popoverMorph } from "./popover-morph.ts";
+  import { trackHoverPolygon } from "./safe-polygon.ts";
   import SheetHandle from "./SheetHandle.svelte";
 
   /**
@@ -68,9 +69,12 @@
     scrollable = true,
     focusOnOpen = true,
     morph = true,
+    passive = false,
     initialFocus,
     triggerKeydown,
     panelKeydown,
+    onHoverExit,
+    hoverAnchor,
     onclose,
     class: className,
     trigger,
@@ -96,12 +100,21 @@
     focusOnOpen?: boolean;
     /** Morph the trigger into the panel when a press opens it (popover-morph.ts); false for hover-only surfaces. */
     morph?: boolean;
+    /**
+     * The panel only shows information (a validation message): app shortcuts keep working while it is open. Any
+     * other open panel (a menu, a picker, suggestions while typing) holds the shortcuts that change the view.
+     */
+    passive?: boolean;
     /** Custom first focus (menus focus their first item); return false to fall back to the default. */
     initialFocus?: ((panel: HTMLElement) => boolean | void) | undefined;
     /** Extra key handling on the trigger (menus open on ArrowDown). */
     triggerKeydown?: ((event: KeyboardEvent) => void) | undefined;
     /** Key handling inside the panel, before Escape closes it (menu navigation). */
     panelKeydown?: ((event: KeyboardEvent) => void) | undefined;
+    /** A mouse leaving both trigger and panel, accounting for travel between them. */
+    onHoverExit?: (() => void) | undefined;
+    /** Hit area when positioning the panel against a decorative marker. */
+    hoverAnchor?: HTMLElement | undefined;
     /** After the panel closed (its exit transition finished). */
     onclose?: (() => void) | undefined;
     class?: ClassValue;
@@ -237,7 +250,14 @@
 
     if (!open || !panel || narrow || !target) return;
 
-    return autoPosition(target, panel, positioning);
+    return autoPosition(target, panel, positioning, morpher.reposition);
+  });
+
+  $effect(() => {
+    if (!open || narrow || !onHoverExit || !panel) return;
+    const target = hoverAnchor ?? anchorElement ?? anchor;
+
+    if (target) return trackHoverPolygon(target, panel, onHoverExit);
   });
 
   // A sheet keeps its backdrop through the click so the tap cannot activate a control underneath.
@@ -349,6 +369,7 @@
     tabindex="-1"
     data-sheet={narrow || undefined}
     data-menu-panel={role === "menu" || undefined}
+    data-popover-panel={passive ? "passive" : "active"}
     inert={closing || undefined}
     style:max-height={!narrow ? maxHeight : undefined}
     {onkeydown}

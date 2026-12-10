@@ -6,8 +6,8 @@ import { Icon } from "../../../ui/Icon";
 import { motion, useTween } from "../../../ui/motion";
 import { useColors } from "../../../ui/theme";
 
-/** Rows of the tray have 40 dp; the hit slop takes their targets to 48 dp. */
-export const TRAY_ROW = 40;
+/** Tray rows keep their full touch area even against the card edge. */
+export const TRAY_ROW = 48;
 
 /**
  * One header rhythm for the tray's panels (web: ComposerPanelHeader): what the panel sums up, anything trailing
@@ -38,14 +38,13 @@ export function TrayHeader({
   const c = useColors();
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", minHeight: TRAY_ROW, paddingRight: trailing ? 4 : 0 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", minHeight: TRAY_ROW, paddingRight: trailing ? 2 : 0 }}>
       <Pressable
         ref={triggerRef}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded, disabled }}
         disabled={disabled}
-        hitSlop={{ top: 4, bottom: 4 }}
         onPress={onPress}
         style={({ pressed }) => ({
           flex: 1,
@@ -54,8 +53,8 @@ export function TrayHeader({
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
-          paddingLeft: 10,
-          paddingRight: trailing ? 4 : 10,
+          paddingLeft: 12,
+          paddingRight: trailing ? 4 : 12,
           opacity: disabled ? 0.5 : 1,
           backgroundColor: pressed ? c.pressed : undefined,
         })}

@@ -4,12 +4,23 @@
   import { goto, beforeNavigate } from "$app/navigation";
   import { startClientDiagnostics, navigationStarted } from "#lib/features/diagnostics/client.ts";
   import { isDesktopRoute, type DesktopWindowControl } from "@canopy/ui/desktop";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { applyDesktopFocusIndicators } from "#lib/features/desktop/focus-indicators.svelte.ts";
   import { applyMotionPreferences } from "#lib/features/settings/apply-motion.ts";
   import { applyDeviceAppearance } from "#lib/features/settings/device-appearance.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import AppShell from "#lib/features/navigation/AppShell.svelte";
+  import {
+    GatewayCapabilities,
+    provideGatewayCapabilities,
+  } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import GatewayCompatibility from "#lib/features/desktop/GatewayCompatibility.svelte";
+  import ServerMigrationNotice from "#lib/features/desktop/ServerMigrationNotice.svelte";
+  import GatewayUnavailable from "#lib/shared/ui/GatewayUnavailable.svelte";
+  import MigrationRecoveryLink from "#lib/features/desktop/migration/MigrationRecoveryLink.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import Spinner from "#lib/shared/ui/Spinner.svelte";
+  import { migrationRequired, requireMigrationReview } from "#lib/shared/server-sqlite-migration.ts";
   import QuitGuardOverlay from "#lib/features/desktop/QuitGuardOverlay.svelte";
   import WindowControls from "#lib/features/desktop/WindowControls.svelte";
   import { applyWindowState } from "#lib/features/desktop/window-chrome.ts";
@@ -17,19 +28,38 @@
   import { applyAppearance, applyDesktopAppearance } from "#lib/features/settings/appearance.ts";
   import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
   import type { LayoutProps } from "./$types";
+  import { providePageTitle } from "#lib/page-title.svelte.ts";
+  import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
+  import { movedSettingsHref } from "#lib/features/settings/settings-route.ts";
 
   let { children }: LayoutProps = $props();
+  const pageTitle = providePageTitle();
+  const capabilities = provideGatewayCapabilities(new GatewayCapabilities());
   let lastSettings = "/settings";
   const desktopStandalone = $derived(page.url.pathname === "/desktop" || page.url.pathname === "/desktop/migration");
   const previewWindow = $derived(page.route.id === "/threads/[threadId]/preview");
+
+  const management = $derived(desktopStandalone && Boolean(window.canopyDesktop));
+
+  const allowed = $derived(
+    management || (capabilities.verified && !capabilities.migration && (!previewWindow || !capabilities.incompatible)),
+  );
+
+  $effect(() => (!management ? capabilities.connect() : undefined));
+
+  $effect(() => {
+    if (page.status === 409 && page.error?.message === migrationRequired) untrack(requireMigrationReview);
+  });
 
   /** Windows and Linux: the window has no native buttons, the app draws them. */
   let windowControl = $state<(control: DesktopWindowControl) => Promise<void>>();
 
   $effect(() => {
-    const path = (page.shallow?.url ?? page.url).pathname;
+    const url = page.shallow?.url ?? page.url;
+    const path = url.pathname;
 
-    if (path.startsWith("/settings") && isDesktopRoute(path)) lastSettings = path;
+    // A former Settings page now opens its own view: the desktop's Settings command skips it.
+    if (path.startsWith("/settings") && isDesktopRoute(path) && !movedSettingsHref(url)) lastSettings = path;
   });
 
   // A file dropped outside a drop target never replaces the app (browser tab or desktop window).
@@ -61,7 +91,7 @@
     if (!bridge?.onOpenRoute) return;
 
     const unsubscribe = bridge.onOpenRoute((path, keyboard) => {
-      if (desktopStandalone || !isDesktopRoute(path)) return;
+      if (!allowed || desktopStandalone || !isDesktopRoute(path)) return;
 
       if (keyboard !== undefined) setKeyboardNavigation(keyboard);
       void goto(path === "/settings" ? lastSettings : path);
@@ -71,7 +101,7 @@
   });
 
   $effect(() => {
-    if (!desktopStandalone) void window.canopyDesktop?.readyForRoutes?.();
+    if (allowed && !desktopStandalone) void window.canopyDesktop?.readyForRoutes?.();
   });
 
   onMount(() => {
@@ -106,7 +136,44 @@
   });
 </script>
 
-{#if desktopStandalone || previewWindow}
+<svelte:head
+  ><title
+    >{allowed
+      ? (settingsOverlay.title ?? pageTitle())
+      : capabilities.migration
+        ? "Server database migration · Canopy"
+        : "Canopy"}</title
+  ></svelte:head
+>
+
+{#if !allowed}
+  <div class="flex h-dvh flex-col bg-canvas text-ink">
+    <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
+    {#if capabilities.state === "pairing"}
+      <GatewayCompatibility message={capabilities.message} appUpdates={false} />
+    {:else if capabilities.migration}
+      {#key capabilities.migration.installationId}<ServerMigrationNotice
+          migration={capabilities.migration}
+          refresh={() => capabilities.reload(true)}
+        />{/key}
+    {:else if capabilities.incompatible}
+      <GatewayCompatibility message={capabilities.message} />
+    {:else if capabilities.state === "unavailable"}
+      <GatewayUnavailable retry={() => capabilities.reload(true)}>
+        {#snippet actions()}
+          {#if window.canopyDesktop}<Button onclick={() => window.canopyDesktop?.openSettings()}
+              >Open desktop settings</Button
+            >{/if}
+          <MigrationRecoveryLink />
+        {/snippet}
+      </GatewayUnavailable>
+    {:else}
+      <div class="m-auto flex items-center gap-2 text-sm text-muted" role="status">
+        <Spinner />Connecting to the gateway…
+      </div>
+    {/if}
+  </div>
+{:else if desktopStandalone || previewWindow}
   {@render children()}
 {:else}
   <AppShell>{@render children()}</AppShell>

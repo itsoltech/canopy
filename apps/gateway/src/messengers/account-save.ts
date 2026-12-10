@@ -1,8 +1,9 @@
+import { rowLock } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { connectorSealing } from "../connectors/sealing.ts";
 import type { RegisteredApp } from "../connectors/records.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "../store/store.ts";
 import { connectorTransaction } from "../config-sync/connector-records.ts";
 import { accountView, openMessengerCredentials, type AccountRow } from "./account-records.ts";
@@ -20,13 +21,13 @@ export function saveMessengerAccount(
       key,
       Effect.gen(function* () {
         if (!input.name.trim() || input.name.length > 120) return yield* Effect.fail(new Invalid("A name is required"));
-        yield* sql`SELECT id FROM users WHERE id=${owner}::uuid FOR NO KEY UPDATE`;
+        yield* sql`SELECT id FROM users WHERE id=${owner} ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
         const initial = input.id ? yield* owned(owner, input.id) : undefined;
         const provider = initial?.provider ?? input.provider ?? "slack";
 
         if (input.provider && input.provider !== provider)
           return yield* Effect.fail(new Invalid("A messenger account keeps its provider"));
-        const connectorId = input.connectorAccountId || initial?.connector_account_id;
+        const connectorId = input.connectorAccountId?.toLowerCase() || initial?.connector_account_id;
 
         if (connectorId && provider !== "slack")
           return yield* Effect.fail(new Invalid("Only Slack accounts use a connector"));
@@ -37,7 +38,7 @@ export function saveMessengerAccount(
 
         if (connectorId) {
           const saved = (yield* sql<{ credentials: Uint8Array }>`SELECT credentials FROM connector_oauth_apps
-        WHERE owner_user_id=${owner}::uuid AND connector_type='slack' FOR UPDATE`)[0];
+        WHERE owner_user_id=${owner} AND connector_type='slack' ${rowLock(sql)}`)[0];
 
           app = saved ? connectorSealing(sql, key).opened<RegisteredApp>(saved.credentials) : undefined;
 
@@ -47,15 +48,15 @@ export function saveMessengerAccount(
           if (initial?.connector_account_id && initial.connector_account_id !== connectorId)
             return yield* Effect.fail(new Invalid("This messenger belongs to another Slack connection"));
           yield* sql`UPDATE connector_oauth_apps SET client_id=${app.client_id}
-        WHERE owner_user_id=${owner}::uuid AND connector_type='slack'`;
+        WHERE owner_user_id=${owner} AND connector_type='slack'`;
 
-          const connector = yield* sql`SELECT id FROM connector_accounts WHERE id=${connectorId}::uuid
-        AND owner_user_id=${owner}::uuid AND connector_type='slack' AND auth_kind='oauth' FOR UPDATE`;
+          const connector = yield* sql`SELECT id FROM connector_accounts WHERE id=${connectorId}
+        AND owner_user_id=${owner} AND connector_type='slack' AND auth_kind='oauth' ${rowLock(sql)}`;
 
           if (!connector.length) return yield* Effect.fail(new Invalid("Choose your Slack connection"));
 
-          const duplicate = yield* sql`SELECT id FROM messenger_accounts WHERE connector_account_id=${connectorId}::uuid
-        AND deleted_at IS NULL AND id<>${initial?.id ?? Bun.randomUUIDv7()}::uuid`;
+          const duplicate = yield* sql`SELECT id FROM messenger_accounts WHERE connector_account_id=${connectorId}
+        AND deleted_at IS NULL AND id<>${initial?.id ?? Bun.randomUUIDv7()}`;
 
           if (duplicate.length)
             return yield* Effect.fail(new Invalid("This Slack connection already has messaging enabled"));
@@ -65,7 +66,7 @@ export function saveMessengerAccount(
         let prior: AccountRow | undefined;
 
         if (initial) {
-          yield* sql`SELECT id FROM messenger_accounts WHERE id=${initial.id}::uuid AND owner_user_id=${owner}::uuid FOR UPDATE`;
+          yield* sql`SELECT id FROM messenger_accounts WHERE id=${initial.id} AND owner_user_id=${owner} ${rowLock(sql)}`;
           prior = yield* owned(owner, initial.id);
 
           if (
@@ -100,8 +101,8 @@ export function saveMessengerAccount(
         if (!externalId || externalId.length > 200 || (!connectorId && prior && prior.external_id !== externalId))
           return yield* Effect.fail(new Invalid(`Reconnect using the same ${identityName}.`));
 
-        const duplicate = yield* sql`SELECT id FROM messenger_accounts WHERE owner_user_id=${owner}::uuid
-      AND provider=${provider} AND external_id=${externalId} AND deleted_at IS NULL AND id<>${id}::uuid`;
+        const duplicate = yield* sql`SELECT id FROM messenger_accounts WHERE owner_user_id=${owner}
+      AND provider=${provider} AND external_id=${externalId} AND deleted_at IS NULL AND id<>${id}`;
 
         if (duplicate.length) return yield* Effect.fail(new Invalid(`This ${identityName} is already connected.`));
 
@@ -119,8 +120,8 @@ export function saveMessengerAccount(
 
         yield* sql`INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials,enabled,status,
       connector_account_id,connector_client_id)
-      VALUES(${id}::uuid,${owner}::uuid,${input.name.trim()},${provider},${externalId},${encryptSecret(key, JSON.stringify(credentials))},
-        ${input.enabled ?? prior?.enabled ?? true},${status},${connectorId ?? null}::uuid,${app?.client_id ?? null})
+      VALUES(${id},${owner.toLowerCase()},${input.name.trim()},${provider},${externalId},${encryptSecret(key, JSON.stringify(credentials))},
+        ${input.enabled ?? prior?.enabled ?? true},${status},${connectorId ?? null},${app?.client_id ?? null})
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,credentials=excluded.credentials,enabled=excluded.enabled,
         status=excluded.status,connector_account_id=excluded.connector_account_id,connector_client_id=excluded.connector_client_id,
         revision=messenger_accounts.revision+CASE WHEN ${!!changed} THEN 1 ELSE 0 END,

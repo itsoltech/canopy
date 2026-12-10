@@ -1,4 +1,4 @@
-import { advisorEnabled, ASK_ADVISOR } from "../advisor-tool.ts";
+import { ADVISOR_TOOL_TIMEOUT_MS, advisorEnabled, ASK_ADVISOR } from "../advisor-tool.ts";
 import type { ThreadSpec } from "@canopy/contracts";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { Effect } from "effect";
@@ -6,6 +6,7 @@ import { platformMcp, type PlatformMcp } from "../mcp-bus.ts";
 import type { CodexThreadContext } from "./thread-types.ts";
 import { CodexThreadError, fail, type Entry } from "./thread-types.ts";
 import { connectorSessionCatalog } from "@canopy/domain/connector-session";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import type { threadSessions } from "./thread-sessions.ts";
 import { automationMcp, automationMcpKey } from "../local-automation.ts";
 
@@ -17,6 +18,7 @@ const sessionTools = (spec?: ThreadSpec) =>
         ...(spec.depth === 0 ? (["start_thread"] as const) : []),
         ...(spec.hasDelegatingBot ? (["message_delegating_bot"] as const) : []),
         ...(spec.enableWorktreeSwitch ? (["switch_worktree"] as const) : []),
+        ...(spec.enablePluginProposal ? ([PLUGIN_PROPOSAL_TOOL] as const) : []),
       ]
     : [];
 
@@ -112,7 +114,10 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
           // The gateway authorizes connector and delegation calls.
           default_tools_approval_mode: "approve",
           required: true,
-          ...((spec.enableWorktreeSwitch || (spec.enableAgentBus && spec.depth === 0)) && { tool_timeout_sec: 360 }),
+          // Codex sets the timeout for the whole MCP server.
+          ...(advisorEnabled(spec)
+            ? { tool_timeout_sec: ADVISOR_TOOL_TIMEOUT_MS / 1000 }
+            : (spec.enableWorktreeSwitch || (spec.enableAgentBus && spec.depth === 0)) && { tool_timeout_sec: 360 }),
         },
         ...Object.fromEntries(
           (local.bridge?.servers ?? []).map((server) => [

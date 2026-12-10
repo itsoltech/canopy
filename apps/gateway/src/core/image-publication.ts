@@ -1,9 +1,8 @@
+import { saveThreadMedia } from "../store/thread-media-publication.ts";
 import { createHash } from "node:crypto";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { commitThreadMedia, type ThreadMediaRequest } from "../store/image-gallery.ts";
+import type { ThreadMediaRequest } from "../store/image-gallery.ts";
 import type { CallSource, ThreadRow } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -26,9 +25,7 @@ export function publishThreadMedia(
   return transferThreadFiles(core, source, caller, { media, paths, markdown, hash }, async (transfer) => {
     const { input, lease, files, chargedBytes } = transfer;
 
-    const committed = await core[coreState].actions.run(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => commitThreadMedia(sql, input, lease, request, files, chargedBytes)),
-    );
+    const committed = await core[coreState].actions.run(saveThreadMedia(input, lease, request, files, chargedBytes));
 
     core.hub.publishThread(
       caller.id,

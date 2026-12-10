@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /** Claude Code stream-json fixture; the real SDK reads these persisted sessions on resume. */
 import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
 import { Match, Schema } from "effect";
@@ -35,6 +35,7 @@ const inventory = sdkInventory(send);
 const permissions = sdkPermissions(session, send);
 const proxy = claudeProxyFixture();
 let configured = Promise.resolve();
+let rejectNextMcpStatus = false;
 
 recordProbe("claude", resume ? "resume" : "spawn", session);
 
@@ -99,6 +100,10 @@ async function turn(text: string): Promise<void> {
       is_backgrounded: true,
       task_type: "local_bash",
     });
+
+  if (text.includes("CONNECTOR_BACKGROUND_FAIL_ATTACHMENT")) inventory.failNextAttachment();
+
+  if (text.includes("REJECT_NEXT_CONNECTOR_STATUS")) rejectNextMcpStatus = true;
 
   if (text.split("\n\nCurrent input:\n").at(-1)?.includes("STOP_REPLY")) {
     const stream = (event: JsonObject) =>
@@ -175,7 +180,8 @@ async function turn(text: string): Promise<void> {
     return;
   }
 
-  const answer = await botTool(text, botMcp, instructions);
+  const finishAnswer = basename(dirname(process.cwd())) === "text-generation" && process.env["FIXTURE_FINISH_DECISION"];
+  const answer = finishAnswer || (await botTool(text, botMcp, instructions));
 
   const assistant = {
     type: "assistant",
@@ -241,7 +247,7 @@ async function turn(text: string): Promise<void> {
     duration_ms: 1,
     duration_api_ms: 1,
     num_turns: 1,
-    result: answer,
+    result: text.includes("PROBE_EMPTY_RESULT") ? "" : text.includes("PROBE_SDK_RESULT") ? "SDK final text" : answer,
     total_cost_usd: 0,
     usage: { input_tokens: 1, output_tokens: 1 },
     modelUsage: {},
@@ -257,6 +263,16 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (message.type === "control_request") {
     permissions.control(message.request);
+
+    if (message.request.subtype === "mcp_status" && rejectNextMcpStatus) {
+      rejectNextMcpStatus = false;
+      send({
+        type: "control_response",
+        response: { subtype: "error", request_id: message.request_id, error: "Fixture MCP status error" },
+      });
+
+      continue;
+    }
 
     if (message.request.subtype === "mcp_message") {
       send({
@@ -288,6 +304,17 @@ for await (const line of createInterface({ input: process.stdin })) {
             Match.when("initialize", async () => ({ commands: [], models: (await proxy?.models()) ?? [], agents: [] })),
             Match.when("mcp_status", () => ({ mcpServers: inventory.status() })),
             Match.when("mcp_set_servers", () => ({ added: [], removed: [], errors: {} })),
+            Match.when("get_usage", () => {
+              const utilization = process.env["CLAUDE_QUOTA_FIXTURE"];
+
+              if (!utilization) return { rate_limits_available: false };
+              recordProbe("claude", "usage", session);
+
+              return {
+                rate_limits_available: true,
+                rate_limits: { seven_day_sonnet: { utilization: Number(utilization), resets_at: null } },
+              };
+            }),
             Match.orElse(() => ({ commands: [], models: [], agents: [] })),
           ),
         },

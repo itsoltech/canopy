@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, ui } from "@canopy/contracts";
 import { LOG_LIMITS, LogZip, logFileChunks, logJsonChunks, logChecksum } from "@canopy/logs";
@@ -5,12 +6,12 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GatewayCore, GatewayCoreOptions } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import { HomeLogExport } from "./log-home.ts";
 import { LogArchive } from "./log-archive.ts";
 import { linkedMessage } from "../computers/remote.ts";
 import { DIAGNOSTICS_LOGS } from "../computers/capabilities.ts";
-import { actionQuery } from "./actions.ts";
+import { actionQuery } from "./action-query.ts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 
 type Job = {
@@ -35,14 +36,19 @@ export class DiagnosticsLogs {
   #starting = false;
 
   constructor(
-    readonly core: GatewayCore,
-    readonly options: GatewayCoreOptions,
+    private readonly host: DiagnosticsHost,
+    localSnapshot: () => ui.ComputerDiagnostics,
   ) {
-    this.enabled = options.logsDiagnosticsEnabled ?? true;
-    this.directory = options.diagnosticsLogDirectory
-      ? join(options.diagnosticsLogDirectory, "diagnostics-log-spool")
+    this.enabled = host.logsDiagnosticsEnabled ?? true;
+    this.directory = host.diagnosticsLogDirectory
+      ? join(host.diagnosticsLogDirectory, "diagnostics-log-spool")
       : join(tmpdir(), `canopy-diagnostics-logs-${crypto.randomUUID()}`);
-    this.home = new HomeLogExport(core, options, this.directory);
+    this.home = new HomeLogExport(
+      host,
+      localSnapshot,
+      (id, result, hours, bytes) => this.audit(id, result, hours, bytes),
+      this.directory,
+    );
   }
 
   async initialise() {
@@ -117,8 +123,8 @@ export class DiagnosticsLogs {
 
     this.#job = job;
 
-    if (device) job.release = this.core.mobile.track(device, abort);
-    this.#timer = setTimeout(() => void this.expire(), LOG_LIMITS.ttlMs);
+    if (device) job.release = this.host.trackDevice(device, abort);
+    this.#timer = setTimeout(() => void detachDatabaseScope(() => this.expire()), LOG_LIMITS.ttlMs);
     this.#timer.unref();
     job.task = this.#run(job).catch(async () => {
       job.value.status = abort.signal.aborted ? "cancelled" : "unavailable";
@@ -216,11 +222,14 @@ export class DiagnosticsLogs {
       await job.task;
       job.release();
       await rm(job.directory, { recursive: true, force: true });
-      await this.audit(job.request.actionId, reason, job.request.hours, Number(job.value.bytes)).catch(() => {});
+      await this.audit(job.request.actionId, reason, job.request.hours, Number(job.value.bytes)).catch(
+        this.host.backgroundFailure("Could not record the diagnostics log collection audit"),
+      );
     }
   }
 
   async close() {
+    // Startup observes the failure; shutdown only waits for initialization to settle.
     await this.#initialised?.catch(() => {});
     this.home.close();
     await this.expire();
@@ -229,10 +238,10 @@ export class DiagnosticsLogs {
 
   async audit(id: string, result: string, hours: number, bytes: number) {
     await actionQuery(
-      this.core,
+      this.host,
       `INSERT INTO audit_log(id,actor_user_id,action,target_type,details)
-      VALUES(gen_random_uuid(),$1::uuid,'diagnostics.logs','computer',jsonb_build_object('action',$2::text,'result',$3::text,'hours',$4::int,'bytes',$5::bigint))`,
-      [this.options.userId, id, result, String(hours), String(bytes)],
+      VALUES($1,$2,'diagnostics.logs','computer',$3)`,
+      [crypto.randomUUID(), this.host.userId, JSON.stringify({ action: id, result, hours, bytes })],
     );
   }
 
@@ -314,13 +323,13 @@ export class DiagnosticsLogs {
   }
 
   async *#stream(node: string, request: ui.DiagnosticsHomeLogsRequest, signal: AbortSignal) {
-    if (node === (this.core.computers?.hello().nodeId ?? "local")) {
+    if (node === (this.host.computers?.hello().nodeId ?? "local")) {
       yield* this.home.stream(request, "local", signal);
 
       return;
     }
 
-    const host = this.core.computers;
+    const host = this.host.computers;
     const peer = await host?.store.computer(node);
 
     if (!host || !peer || !host.canCall(node)) throw new ConnectError("Computer is offline", Code.Unavailable);

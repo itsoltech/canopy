@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { useSession } from "./session";
 import { plannedDeparture } from "../api/departure";
 import { useGatewayDeparture } from "./gateway-departure";
@@ -130,23 +130,27 @@ export function useStream<T>(
             ? "unavailable"
             : "connecting";
 
-  const diagnosticStart = useStreamDiagnostics(
-    connection,
-    online,
-    active,
-    epoch,
-    threadFailure ? "thread" : "subscription",
-    state.issue,
+  const diagnosticStart = useEffectEvent(
+    useStreamDiagnostics(connection, online, active, epoch, threadFailure ? "thread" : "subscription", state.issue),
   );
 
-  return {
-    connection,
-    issue: current ? state.issue : undefined,
-    detail: current && connection !== "live" ? state.detail : undefined,
-    retrying: current && state.retrying,
-    retryAt: current ? state.retryAt : undefined,
-    retry: () => setAttempt((n) => n + 1),
-  };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const issue = current ? state.issue : undefined;
+  const detail = current && connection !== "live" ? state.detail : undefined;
+  const retrying = current && state.retrying;
+  const retryAt = current ? state.retryAt : undefined;
+
+  return useMemo(
+    () => ({
+      connection,
+      issue,
+      detail,
+      retrying,
+      retryAt,
+      retry,
+    }),
+    [connection, issue, detail, retrying, retryAt, retry],
+  );
 }
 
 function streamFailure(

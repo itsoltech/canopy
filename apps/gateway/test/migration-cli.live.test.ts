@@ -8,9 +8,9 @@ import { tempDir } from "@canopy/testing";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
-import { generateIdentity } from "../src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { inspectDatabase, restoreDatabase } from "../src/migration/postgres.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 
 const ownerEmail = "move-gateway@example.test";
 const secret = randomBytes(32);
@@ -47,11 +47,21 @@ async function withDatabase<A, E>(db: TestPostgres, effect: (sql: SqlClient.SqlC
 }
 
 async function command(database: TestDatabase, args: string[], overrides: NodeJS.ProcessEnv = {}) {
-  const child = Bun.spawn([process.execPath, "apps/gateway/src/main.ts", "migration", ...args], {
-    env: { ...process.env, ...database.env, ...overrides },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--define",
+      "CANOPY_SQLITE_RUNTIME_READY=false",
+      "apps/gateway/src/main.ts",
+      "migration",
+      ...args,
+    ],
+    {
+      env: { ...process.env, ...database.env, ...overrides },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
 
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),

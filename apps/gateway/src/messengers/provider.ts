@@ -11,6 +11,9 @@ export function messengerProvider(value: string): MessengerProvider | undefined 
   return messengerProviders.find((provider) => provider === value);
 }
 
+/** The tool kept its original name across providers; durable tool calls refer to it. */
+export const SKIP_SLACK_REPLY = "skip_slack_reply";
+
 const labels: Record<MessengerProvider, string> = { slack: "Slack", telegram: "Telegram", discord: "Discord" };
 
 export const messengerLabel = (provider: MessengerProvider) => labels[provider];
@@ -128,6 +131,7 @@ export async function runWithReconnect(
     try {
       await (wait ? wait(milliseconds, signal) : delay(milliseconds, undefined, { signal }));
     } catch {
+      // Aborting the retry delay ends this session.
       return;
     }
   }

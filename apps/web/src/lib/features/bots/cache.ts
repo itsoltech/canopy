@@ -1,4 +1,4 @@
-import { BotViewCache } from "@canopy/domain/bot-cache";
+import { botHistoryDirectory, BotViewCache } from "@canopy/client-state/bot-cache";
 import { bots } from "@canopy/contracts";
 import { loadHistory, saveBotHistory, reconcileBotHistory } from "../desktop/history.ts";
 
@@ -14,11 +14,13 @@ class ClientBotCache extends BotViewCache {
   override set(view: bots.BotCachedView, bytes?: number) {
     super.set(view, bytes);
 
-    if (this.get(view.key)) saveBotHistory(view);
+    if (this.get(view.key) === view) saveBotHistory(view);
   }
   override reconcile(list: readonly bots.Bot[]) {
-    super.reconcile(list);
-    reconcileBotHistory(list.flatMap((bot) => (bot.archived ? [] : [bot.id])));
+    if (!super.reconcile(list)) return false;
+    void reconcileBotHistory(botHistoryDirectory(list));
+
+    return true;
   }
 }
 

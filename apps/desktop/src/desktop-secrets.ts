@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
-import type { Secrets } from "./runtime/config.ts";
+import { MissingDesktopVault, type Secrets } from "./runtime/config.ts";
+import { hasLocalGatewayIdentity, hasPostgresData, hasSqliteState } from "./runtime/database-profile.ts";
 import { writePrivateFile } from "./runtime/private-file.ts";
 
 const decode = Schema.decodeUnknownOption(
@@ -28,7 +29,13 @@ export async function readDesktopSecrets(
 ): Promise<Secrets> {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, "secrets.enc");
-  const decrypted = existsSync(path) ? await storage.decryptStringAsync(readFileSync(path)) : undefined;
+
+  const vault = lstatSync(path, { throwIfNoEntry: false });
+
+  if (!vault && (hasPostgresData(directory) || hasSqliteState(directory) || hasLocalGatewayIdentity(directory)))
+    throw new MissingDesktopVault();
+
+  const decrypted = vault ? await storage.decryptStringAsync(readFileSync(path)) : undefined;
 
   const stored = decrypted
     ? Option.getOrThrowWith(

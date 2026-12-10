@@ -30,7 +30,9 @@
   const headline = $derived(updatesHeadline(updates, app, checking));
 
   const error = $derived(
-    (updates.readable && (updates.error || (!updates.gatewayTransition && snapshot?.checkError))) || "",
+    (updates.readable &&
+      (updates.cancelError || updates.error || (!updates.gatewayTransition && snapshot?.checkError))) ||
+      "",
   );
 </script>
 

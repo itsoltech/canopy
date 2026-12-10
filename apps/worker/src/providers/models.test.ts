@@ -458,7 +458,7 @@ describe("model catalogs", () => {
         ).map((m) => m.value),
       ).toEqual(["opus", "claude-fable-5-dd-2-8-supo"]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 

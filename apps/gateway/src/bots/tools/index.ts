@@ -5,9 +5,10 @@ import { threadTools } from "./threads.ts";
 import { archiveThreads } from "./archive-threads.ts";
 import { scheduleTools } from "./schedules.ts";
 import { settingsTools } from "./settings.ts";
+import { createBotGroup } from "./create-bot-group.ts";
 import { createBotTool } from "./create-bot.ts";
 import { reactToMessage } from "./reactions.ts";
-import { skillTools } from "./skills.ts";
+import { createSkillTools } from "./skills.ts";
 import { routineTools } from "./routines.ts";
 import { triggerTools } from "./triggers.ts";
 import { attachmentTools } from "./attachments.ts";
@@ -18,9 +19,18 @@ import { canopyReleaseVersions } from "./release-notes.ts";
 import { accountPreferenceTools } from "./account-preferences.ts";
 import { canopySettingsGuide } from "./settings-guide.ts";
 import { proposeCanopyTheme } from "./theme-proposal.ts";
+import { proposePlugin } from "./plugin-proposal.ts";
+import { readConversationHistoryTool } from "./conversation-history.ts";
+
+import { readBotOperationTool } from "./read-operation.ts";
+
+const skills = createSkillTools();
+export const skillToolAvailable = skills.available;
 
 /** Grouped in the model's catalogue; a single allowlisted descriptor owns dispatch and status. */
 export const areaTools = [
+  readConversationHistoryTool,
+  readBotOperationTool,
   ...attachmentTools,
   ...workspaceTools,
   ...outgoingFileTools,
@@ -33,11 +43,13 @@ export const areaTools = [
   canopySettingsGuide,
   ...accountPreferenceTools,
   proposeCanopyTheme,
+  proposePlugin,
   ...scheduleTools,
   ...settingsTools,
   createBotTool,
+  createBotGroup,
   reactToMessage,
-  ...skillTools,
+  ...skills.tools,
   ...routineTools,
   ...triggerTools,
   ...messengerTools,

@@ -1,4 +1,4 @@
-import type { ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { settleAnchor, type FeedAnchor } from "./feed-anchor.ts";
 import type { FeedScrollMemory } from "./feed-scroll-memory.svelte.ts";
 

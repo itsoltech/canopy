@@ -15,7 +15,9 @@ import type { WorktreeRoots } from "../../../apps/worker/src/git/worktree-roots.
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { eventually, startTestGateway } from "./gateway.ts";
+import { databaseNow } from "../../../apps/gateway/src/store/storage-sql.ts";
+import { startScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
+import { eventually, startTestGateway, type ScriptedTestGateway } from "./gateway.ts";
 
 export function git(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(["git", ...args], {
@@ -42,22 +44,33 @@ export function commit(path: string, file = "README.md", text = Bun.randomUUIDv7
   return git(path, "rev-parse", "HEAD");
 }
 
-/** Real git + WorkerHost + gateway + PostgreSQL, without contacting any model provider. */
-export async function worktreeFixture(
+interface WorktreeFixtureOptions {
+  botModel?: BotModel;
+  /** Optional executable provider stand-in for observing harness creation. */
+  codexFixture?: URL;
+  role?: "desktop" | "server";
+  diagnostics?: boolean;
+  log?: (message: string) => void;
+  github?: import("../../../apps/gateway/src/github/index.ts").GitHubOptions;
+  originUrl?: string;
+  worktreeRoots?: WorktreeRoots;
+  /** Announced besides the worktree ones (e.g. git_heads). */
+  capabilities?: readonly string[];
+}
+
+export function worktreeFixture(dir: string, options: WorktreeFixtureOptions = {}) {
+  return createWorktreeFixture(dir, options, startTestGateway);
+}
+
+export function sqliteWorktreeFixture(dir: string, options: WorktreeFixtureOptions = {}) {
+  return createWorktreeFixture(dir, options, startScriptedSqliteTestGateway);
+}
+
+/** Real git, WorkerHost and gateway, without contacting any model provider. */
+async function createWorktreeFixture<G extends ScriptedTestGateway>(
   dir: string,
-  options: {
-    botModel?: BotModel;
-    /** Optional executable provider stand-in for observing harness creation. */
-    codexFixture?: URL;
-    role?: "desktop" | "server";
-    diagnostics?: boolean;
-    log?: (message: string) => void;
-    github?: import("../../../apps/gateway/src/github/http.ts").GitHubOptions;
-    originUrl?: string;
-    worktreeRoots?: WorktreeRoots;
-    /** Announced besides the worktree ones (e.g. git_heads). */
-    capabilities?: readonly string[];
-  } = {},
+  options: WorktreeFixtureOptions,
+  start: (options: WorktreeFixtureOptions) => Promise<G>,
 ) {
   const data = join(dir, "data");
   const repo = join(dir, "repo");
@@ -80,7 +93,7 @@ export async function worktreeFixture(
   git(repo, "remote", "set-head", "origin", "main");
 
   if (options.originUrl) git(repo, "remote", "set-url", "origin", options.originUrl);
-  const gw = await startTestGateway(options);
+  const gw = await start(options);
   const worker = await gw.addWorker("Worktree lifecycle");
   const workerId = worker.workerId;
   await gw.runtime.runPromise(
@@ -199,14 +212,15 @@ export async function worktreeFixture(
             (sql) => sql<{ status: string; busy: boolean }>`SELECT t.status,
             EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('queued','running')) OR
             EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.status IN ('pending','delivered')
-              AND c.kind IN ('createThread','startTurn','setGoal') AND c.expires_at>now()) AS busy
-            FROM threads t WHERE t.id=${thread.id}::uuid`,
+              AND c.kind IN ('createThread','startTurn','setGoal') AND c.expires_at>${databaseNow(sql)}) AS busy
+            FROM threads t WHERE t.id=${thread.id}`,
           ).pipe(Effect.map((rows) => rows[0])),
         ),
       (state) => state?.status === "idle" && !state.busy,
     );
 
-    expect(state).toMatchObject({ status: "idle", busy: false });
+    expect(state?.status).toBe("idle");
+    expect(Boolean(state?.busy)).toBe(false);
     // Checkout aliases have no worktree id; their own durable admission must still settle above.
     const worktree = thread.worktree;
 

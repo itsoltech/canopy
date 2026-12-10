@@ -5,18 +5,18 @@ import { PermissionMode, ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
-import { AgentBusStore, harnessOf, toUiSchedule, type NewSchedule } from "../store/index.ts";
-import { cronProblem, nextCronRun } from "./cron.ts";
+import { NotFound, AgentBusStore, harnessOf, toUiSchedule, type NewSchedule } from "../store/index.ts";
+import { cronProblem, nextCronRun } from "../store/cron.ts";
 import { scheduleConfiguration } from "./schedule-configuration.ts";
 import { PLACEMENTS } from "@canopy/domain";
 import { coreState, InvalidError, isTimeZone } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreCheckModel } from "./core-models.ts";
 import { coreInstances, coreWorkers } from "./core-providers.ts";
-import { coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreRun } from "./core-broadcast.ts";
 import { splitId } from "@canopy/domain/computers";
 import { scheduleSandboxSelection } from "./schedule-sandbox.ts";
-import { refuseRemoteAutomation } from "../worktrees/remote.ts";
+import { refuseRemoteAutomation } from "../worktrees/index.ts";
 
 type ScheduleAuthor = "owner" | "bot";
 
@@ -150,7 +150,10 @@ async function coreScheduleConfiguration(
 }
 
 export async function corePublishSchedule(hostContext: GatewayCore, scheduleId: string): Promise<void> {
-  const row = await coreBus(hostContext, (s) => s.schedule(scheduleId)).catch(() => undefined);
+  const row = await coreBus(hostContext, (s) => s.schedule(scheduleId)).catch((cause: unknown) => {
+    if (!(cause instanceof NotFound))
+      coreBackgroundFailure(hostContext, "Could not load a schedule for publication")(cause);
+  });
 
   if (row) coreAnnounceSchedule(hostContext, toUiSchedule(row));
 }

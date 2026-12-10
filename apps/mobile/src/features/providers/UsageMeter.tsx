@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import type { ProviderUsageWindow } from "@canopy/contracts";
-import { usagePace, usageReset, usageWindowName } from "@canopy/domain/provider-usage";
+import { usagePace, usageReset, usageWindowLabel } from "@canopy/domain/provider-usage";
 import { usageTone } from "@canopy/domain/sidebar-usage";
 import { styles, useColors } from "../../ui/theme";
 import { usageColor } from "../navigation/usage-color";
@@ -12,7 +12,7 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 export function UsageMeter({ window, now, showPace }: { window: ProviderUsageWindow; now: number; showPace: boolean }) {
   const c = useColors();
   const type = useUsageTypography();
-  const name = usageWindowName(window.key, window.windowMinutes);
+  const name = usageWindowLabel(window);
   const left = window.reached ? 0 : window.usedPercent !== undefined ? 100 - window.usedPercent : undefined;
   const pace = showPace ? usagePace(window, now) : undefined;
 

@@ -31,8 +31,9 @@ export async function agentToolVersion(
 ): Promise<{ line: string } | { error: string }> {
   const env = toolEnvironment(sourceEnv, platform);
   const { secrets } = installEnv(sourceEnv);
-  // The pinned Device npm launcher loads the Node CLI even for --version.
-  const timeoutMs = spec.tool === AgentTool.DEVICE ? 10_000 : 2_500;
+  // Allow for a cold Windows Desktop executable after installation and Device's Node CLI startup.
+  const slowStartup = spec.tool === AgentTool.DEVICE || (spec.tool === AgentTool.DESKTOP && platform === "win32");
+  const timeoutMs = slowStartup ? 10_000 : 2_500;
 
   try {
     const input = {

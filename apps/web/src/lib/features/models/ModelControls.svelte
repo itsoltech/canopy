@@ -79,13 +79,11 @@
   });
 
   function select(next: ModelOption) {
-    const nextServiceTier = supportedServiceTier(next, serviceTier);
-
     option = next;
 
     if (effort && !next.efforts.some((e) => e.id === effort)) effort = undefined;
 
-    if (showSpeed) serviceTier = nextServiceTier;
+    if (showSpeed) serviceTier = supportedServiceTier(next, serviceTier);
   }
 </script>
 

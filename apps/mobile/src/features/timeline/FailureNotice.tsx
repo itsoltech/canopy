@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { safeFailureDetail } from "@canopy/domain/failures";
-import { failurePresentation } from "@canopy/domain/failure-presentation";
+import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { usageFailureHeading } from "@canopy/domain/provider-usage";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
@@ -38,7 +38,7 @@ export function FailureNotice({
   const type = useTypography();
   const rose = useTone("rose").text;
   const [open, setOpen] = useState(false);
-  const failure = failurePresentation(message, classification || code, proxy);
+  const failure = failurePresentation(message, code, proxy, classification);
 
   const details = safeFailureDetail(
     [source && `Source: ${source}`, code && `Code: ${code}`, message].filter(Boolean).join("\n"),

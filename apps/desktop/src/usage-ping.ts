@@ -1,26 +1,54 @@
 import { app, ipcMain, net, screen, session, type IpcMainInvokeEvent } from "electron";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { usagePingBody, usagePingEndpoint, usagePingRetryMs, usagePingTimeoutMs } from "@canopy/domain/usage-ping";
+import {
+  usagePingBody,
+  usagePingEndpoint,
+  usagePingRetryMs,
+  usagePingTimeoutMs,
+  usagePingUserAgent,
+} from "@canopy/domain/usage-ping";
 import { writePrivateFile } from "./runtime/private-file.ts";
 
 const storedPing = Schema.Struct({
   enabled: Schema.Boolean,
   consentRecorded: Schema.optional(Schema.Literal(true)),
+  defaulted: Schema.optional(Schema.Literal(true)),
   lastPingDate: Schema.optional(Schema.String),
 });
 
 const decodeStoredPing = Schema.decodeUnknownSync(Schema.fromJsonString(storedPing));
 const decodeEnabled = Schema.decodeUnknownSync(Schema.Boolean);
 
+function isNewProfile(directory: string) {
+  try {
+    return readdirSync(directory).length === 0;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ENOENT";
+  }
+}
+
 export class DesktopUsagePing {
   private readonly path: string;
+  private readonly newProfile: boolean;
   private sending = false;
   private retryAfter = 0;
 
-  constructor(directory: string) {
+  constructor(private readonly directory: string) {
     this.path = join(directory, "usage-ping.json");
+    // Take the snapshot before Electron creates files for its single-instance lock.
+    this.newProfile = isNewProfile(directory);
+  }
+
+  initialize() {
+    if (!this.newProfile) return;
+
+    try {
+      this.read();
+    } catch {
+      // Keep startup available. The next preference read can retry initialization.
+    }
   }
 
   private read(): typeof storedPing.Type {
@@ -28,11 +56,19 @@ export class DesktopUsagePing {
       const state = decodeStoredPing(readFileSync(this.path, "utf8"));
 
       // Older builds also wrote enabled: true when reserving a day with the default setting.
-      return { ...state, enabled: state.consentRecorded === true && state.enabled };
+      return { ...state, enabled: state.enabled && (state.consentRecorded === true || state.defaulted === true) };
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return { enabled: false };
-      throw error;
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
+
+    if (!this.newProfile) return { enabled: false };
+
+    const state = { enabled: true, defaulted: true } satisfies typeof storedPing.Type;
+
+    mkdirSync(this.directory, { recursive: true });
+    this.write(state);
+
+    return state;
   }
 
   private write(state: typeof storedPing.Type) {
@@ -48,7 +84,7 @@ export class DesktopUsagePing {
     ipcMain.handle("canopy:set-usage-ping", (event, value: boolean) => {
       authorize(event);
       const enabled = decodeEnabled(value);
-      this.write({ ...this.read(), enabled, consentRecorded: true });
+      this.write({ enabled, consentRecorded: true, lastPingDate: this.read().lastPingDate });
 
       return enabled;
     });
@@ -95,7 +131,7 @@ async function deliverPing() {
       signal: AbortSignal.timeout(usagePingTimeoutMs),
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": session.defaultSession.getUserAgent(),
+        "User-Agent": usagePingUserAgent,
       },
       body: usagePingBody({
         version: app.getVersion(),

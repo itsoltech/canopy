@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { governBunSpawn } from "@canopy/process-governor";
 import { existsSync } from "node:fs";
-import { chmod, copyFile, lstat, open, readFile, rename, rm } from "node:fs/promises";
+import { chmod, copyFile, lstat, open, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isJsonObject, type JsonValue } from "@canopy/domain/json";
 import { releaseCatalog } from "@canopy/domain/release/catalog";
@@ -14,7 +14,18 @@ import {
   type ReleaseSource,
   type ReleaseSourceOptions,
 } from "./release.ts";
+import { acquireBinaryUpdateLock } from "./binary-lock.ts";
+import { removeAbandonedStaging } from "./binary-staging.ts";
 import { assertBinaryUpdateForward } from "./upgrade-policy.ts";
+import { awaitsStartup, readUpdateRecord, recordUpdate, type UpdateRecord } from "./binary-record.ts";
+
+export {
+  awaitsStartup,
+  beginGatewaySqliteUpgrade,
+  clearUpdateResult,
+  readUpdateRecord,
+  type UpdateRecord,
+} from "./binary-record.ts";
 
 /** The child requests a restart; the resident old supervisor remains the rollback watchdog. */
 export const UPDATE_RESTART_EXIT_CODE = 75;
@@ -23,14 +34,6 @@ export const UPDATE_RESTART_EXIT_CODE = 75;
 export const SUPERVISOR_HANDOVER_EXIT_CODE = 76;
 const STARTUP_CONFIRMED = "canopy:startup-confirmed";
 const SUPERVISOR_HANDOVER = "canopy:supervisor-handover";
-
-export interface UpdateRecord {
-  commandId: string;
-  previousVersion: string;
-  version: string;
-  state: "restarting" | "succeeded" | "failed";
-  reason: string;
-}
 
 export function isStandalone(): boolean {
   return /(?:\$bunfs|~BUN)[/\\]/i.test(Bun.main);
@@ -54,40 +57,6 @@ export function managedInstructions(kind: string): string {
   return kind === "docker"
     ? "Managed externally. Pull the new image tag and recreate this container."
     : "Managed externally. Update the Canopy checkout, run bun install, then restart the service.";
-}
-
-export async function readUpdateRecord(binaryPath = process.execPath): Promise<UpdateRecord | undefined> {
-  try {
-    // SAFETY: only recordUpdate writes this file (0600, atomic rename), always from an UpdateRecord.
-    return JSON.parse(await readFile(`${binaryPath}.update.json`, "utf8")) as UpdateRecord;
-  } catch (error) {
-    if (isMissingFile(error)) return undefined;
-    throw error;
-  }
-}
-
-function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-async function recordUpdate(binaryPath: string, record: UpdateRecord): Promise<void> {
-  const temp = `${binaryPath}.update.${crypto.randomUUID()}.tmp`;
-  const fd = await open(temp, "wx", 0o600);
-
-  try {
-    await fd.writeFile(JSON.stringify(record));
-    await fd.sync();
-  } finally {
-    await fd.close();
-  }
-
-  await rename(temp, `${binaryPath}.update.json`);
-}
-
-export async function clearUpdateResult(binaryPath = process.execPath): Promise<void> {
-  const record = await readUpdateRecord(binaryPath);
-
-  if (record && record.state !== "restarting") await rm(`${binaryPath}.update.json`, { force: true });
 }
 
 export async function* downloadAsset(
@@ -148,6 +117,7 @@ export async function writeVerified(
 }
 
 export interface StageUpdateOptions {
+  previousGatewayDatabase?: "sqlite";
   binaryPath: string;
   currentVersion: string;
   version: string;
@@ -158,6 +128,7 @@ export interface StageUpdateOptions {
   source?: ReleaseSource;
   allowDowngrade?: boolean;
   onDownloadProgress?: (percent: number) => void;
+  beforeInstall?: (() => Promise<void>) | undefined;
 }
 
 /** Verified next-file + preserved previous executable + a single atomic replacement on POSIX. */
@@ -175,12 +146,13 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
 
   await assertBinaryUpdateForward(options.source?.catalog ?? releaseCatalog, options.currentVersion, options);
 
+  using _lock = acquireBinaryUpdateLock(binaryPath);
+
   if (!(await lstat(binaryPath)).isFile()) throw new Error("Executable must be a regular file, not a symlink");
   const existing = await readUpdateRecord(binaryPath);
 
-  if (existing?.state === "restarting") throw new Error("An update is already awaiting a successful restart");
-  const lockPath = `${binaryPath}.update.lock`;
-  const lock = await open(lockPath, "wx", 0o600);
+  if (awaitsStartup(existing)) throw new Error("An update is already awaiting a successful restart");
+  await removeAbandonedStaging(binaryPath);
   const next = `${binaryPath}.${crypto.randomUUID()}.next`;
   const backup = `${binaryPath}.${crypto.randomUUID()}.backup`;
 
@@ -201,9 +173,11 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
       await backupFd.close();
     }
 
+    await options.beforeInstall?.();
     await rename(backup, `${binaryPath}.bak`);
     await recordUpdate(binaryPath, {
       commandId: options.commandId,
+      ...(options.previousGatewayDatabase && { previousGatewayDatabase: options.previousGatewayDatabase }),
       previousVersion: options.currentVersion,
       version: options.version,
       state: "restarting",
@@ -225,8 +199,6 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
       await directory.close();
     }
   } finally {
-    await lock.close();
-    await rm(lockPath, { force: true });
     await rm(next, { force: true });
     await rm(backup, { force: true });
   }
@@ -236,7 +208,7 @@ export async function stageBinaryUpdate(options: StageUpdateOptions): Promise<vo
 export async function confirmStartup(binaryPath = process.execPath, version = CANOPY_VERSION): Promise<void> {
   const record = await readUpdateRecord(binaryPath);
 
-  if (record?.state === "restarting" && record.version === version)
+  if (awaitsStartup(record) && record.version === version)
     await recordUpdate(binaryPath, { ...record, state: "succeeded" });
 
   // Unlike the result file, IPC cannot be consumed by the worker's progress reporter before the watchdog sees it.

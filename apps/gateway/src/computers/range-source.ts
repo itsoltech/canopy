@@ -1,3 +1,6 @@
+import { runDatabase } from "../database-runner.ts";
+import { seedRange } from "../store/range-seed.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -20,107 +23,110 @@ export type RangeSourceStore = Pick<ComputerStore, "owner" | "runtime" | "query"
  */
 export function readThreadRange(
   store: RangeSourceStore,
-  cursor: ui.ThreadSyncCursor,
+  requested: ui.ThreadSyncCursor,
   through = 0n,
   subscription = "",
   head?: RangeHead,
 ) {
-  return store.runtime
-    .runPromise(
-      Effect.exit(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+  const cursor = { ...requested, threadId: requested.threadId.toLowerCase() };
 
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const replay = yield* replaySealedRange(sql, store, cursor, through, subscription, head);
+  return runDatabase(
+    store.runtime,
+    Effect.exit(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
 
-              if (replay) return replay;
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const replay = yield* replaySealedRange(sql, store, cursor, through, subscription, head);
 
-              let clock = yield* prepareRangeClock(sql, store, cursor.threadId);
+            if (replay) return replay;
 
-              // The retained suffix is a separate contract from a missing row
-              // within it. Expired cursors rebuild through the normal epoch path.
-              if (
-                BigInt(clock.replay_floor_seq) > 0n &&
-                (cursor.epoch !== clock.epoch || cursor.appliedSeq < BigInt(clock.replay_floor_seq))
-              ) {
-                yield* sql`UPDATE thread_replication_clock SET epoch=gen_random_uuid(),head_seq=0,
-                  change_version=change_version+1 WHERE thread_id=${cursor.threadId}::uuid`;
-                yield* sql`SELECT thread_replication_seed(${cursor.threadId}::uuid)`;
-                clock = yield* prepareRangeClock(sql, store, cursor.threadId);
-              }
+            let clock = yield* prepareRangeClock(sql, store, cursor.threadId);
 
-              const applied = cursor.epoch === clock.epoch ? cursor.appliedSeq : 0n;
-              const headSeq = BigInt(clock.head_seq);
+            // The retained suffix is a separate contract from a missing row
+            // within it. Expired cursors rebuild through the normal epoch path.
+            if (
+              BigInt(clock.replay_floor_seq) > 0n &&
+              (cursor.epoch !== clock.epoch || cursor.appliedSeq < BigInt(clock.replay_floor_seq))
+            ) {
+              yield* sql`UPDATE thread_replication_clock SET epoch=${crypto.randomUUID()},head_seq=0,replay_floor_seq=0,checkpoint_seq=0,
+                  change_version=change_version+1 WHERE thread_id=${cursor.threadId}`;
+              yield* seedRange(sql, cursor.threadId);
+              clock = yield* prepareRangeClock(sql, store, cursor.threadId);
+            }
 
-              if (applied > headSeq)
-                return yield* Effect.fail(new ConnectError("Thread cursor is ahead of its home", Code.OutOfRange));
-              const limit = head?.epoch === clock.epoch && head.seq < headSeq ? head.seq : headSeq;
-              const end = through > 0n && through < limit ? through : limit;
+            const applied = cursor.epoch === clock.epoch ? cursor.appliedSeq : 0n;
+            const headSeq = BigInt(clock.head_seq);
 
-              const rows = yield* rangeRows(sql, store.owner, cursor.threadId, clock.epoch, applied, end);
+            if (applied > headSeq)
+              return yield* Effect.fail(new ConnectError("Thread cursor is ahead of its home", Code.OutOfRange));
+            const limit = head?.epoch === clock.epoch && head.seq < headSeq ? head.seq : headSeq;
+            const end = through > 0n && through < limit ? through : limit;
 
-              const pending = rows.filter((row) => !row.payload);
-              const projections = pending.length ? yield* projectRange(cursor.threadId, pending) : [];
-              const sealed = new Map<bigint, SealedRecord>();
-              const writes: { seq: string; payload: string; hash: string | null }[] = [];
+            const rows = yield* rangeRows(sql, store.owner, cursor.threadId, clock.epoch, applied, end);
 
-              for (const projection of projections) {
-                const compact = compactRangeRecord(projection);
+            const pending = rows.filter((row) => !row.payload);
+            const projections = pending.length ? yield* projectRange(cursor.threadId, pending) : [];
+            const sealed = new Map<bigint, SealedRecord>();
+            const writes: { seq: string; payload: Uint8Array; hash: string | null }[] = [];
 
-                if (compact.content)
-                  yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-          VALUES(${cursor.threadId}::uuid,${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
-                sealed.set(projection.seq, { record: compact.record, size: compact.data.length });
-                writes.push({
-                  seq: projection.seq.toString(),
-                  hash: contentHash(compact.record) ?? null,
-                  payload: Buffer.from(compact.data.buffer, compact.data.byteOffset, compact.data.byteLength).toString(
-                    "base64",
-                  ),
-                });
-              }
+            for (const projection of projections) {
+              const compact = compactRangeRecord(projection);
 
-              if (writes.length)
-                yield* sql`UPDATE thread_replication_journal j SET payload=decode(p.payload,'base64'),content_sha256=p.hash,content_indexed=true
-        FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb) AS p(seq bigint,payload text,hash text)
-        WHERE j.thread_id=${cursor.threadId}::uuid AND j.epoch=${clock.epoch}::uuid AND j.seq=p.seq AND j.payload IS NULL`;
+              if (compact.content)
+                yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
+          VALUES(${cursor.threadId},${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
+              sealed.set(projection.seq, { record: compact.record, size: compact.data.length });
+              writes.push({
+                seq: projection.seq.toString(),
+                hash: contentHash(compact.record) ?? null,
+                payload: compact.data,
+              });
+            }
 
-              const batch = rangeBatch(
-                create(ui.ThreadSyncCursorSchema, {
-                  threadId: cursor.threadId,
-                  epoch: clock.epoch,
-                  appliedSeq: applied,
-                }),
-                headSeq,
-                end,
-                rows,
-                subscription,
-                sealed,
-              );
+            if (isSqlite(sql)) {
+              for (const w of writes)
+                yield* sql`UPDATE thread_replication_journal SET payload=${w.payload},content_sha256=${w.hash},content_indexed=true
+                    WHERE thread_id=${cursor.threadId} AND epoch=${clock.epoch} AND seq=${w.seq} AND payload IS NULL`;
+            } else if (writes.length)
+              yield* sql`UPDATE thread_replication_journal j SET payload=decode(p.payload,'base64'),content_sha256=p.hash,content_indexed=true
+        FROM jsonb_to_recordset(${JSON.stringify(writes.map((w) => ({ ...w, payload: Buffer.from(w.payload).toString("base64") })))}::jsonb) AS p(seq bigint,payload text,hash text)
+        WHERE j.thread_id=${cursor.threadId} AND j.epoch=${clock.epoch} AND j.seq=p.seq AND j.payload IS NULL`;
 
-              yield* retainCurrentContent(
-                sql,
-                cursor.threadId,
-                batch.records.filter((record) => sealed.has(record.seq)),
-              );
+            const batch = rangeBatch(
+              create(ui.ThreadSyncCursorSchema, {
+                threadId: cursor.threadId,
+                epoch: clock.epoch,
+                appliedSeq: applied,
+              }),
+              headSeq,
+              end,
+              rows,
+              subscription,
+              sealed,
+            );
 
-              yield* leaseRangeRecords(
-                sql,
-                cursor.threadId,
-                clock.epoch,
-                headSeq,
-                applied,
-                batch.records,
-                subscription || crypto.randomUUID(),
-              );
+            yield* retainCurrentContent(
+              sql,
+              cursor.threadId,
+              batch.records.filter((record) => sealed.has(record.seq)),
+            );
 
-              return batch;
-            }),
-          );
-        }),
-      ).pipe(queryFamily("mirrors.read"), queryRpc),
-    )
-    .then(rangeResult);
+            yield* leaseRangeRecords(
+              sql,
+              cursor.threadId,
+              clock.epoch,
+              headSeq,
+              applied,
+              batch.records,
+              subscription || crypto.randomUUID(),
+            );
+
+            return batch;
+          }),
+        );
+      }),
+    ).pipe(queryFamily("mirrors.read"), queryRpc),
+  ).then(rangeResult);
 }

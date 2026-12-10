@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { TextInput } from "./TextInput";
 import type { IconName } from "@canopy/ui/icons";
@@ -177,15 +177,17 @@ function toneColor(c: Colors, tone: PickerOption<unknown>["tone"]) {
   return tone === "danger" ? c.danger : tone === "warning" ? c.warning : undefined;
 }
 
-function PickerRow<T>({
+export function PickerRow<T>({
   option,
   selected,
   checkable,
+  buttonRef,
   onPress,
 }: {
   option: PickerOption<T>;
   selected: boolean;
   checkable: "radio" | "checkbox" | false;
+  buttonRef?: RefObject<ComponentRef<typeof View> | null>;
   onPress: () => void;
 }) {
   const c = useColors();
@@ -195,6 +197,7 @@ function PickerRow<T>({
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <Pressable
+        ref={buttonRef}
         accessibilityRole={checkable || "menuitem"}
         accessibilityState={{ selected, checked: checkable ? selected : undefined, disabled: option.disabled }}
         accessibilityLabel={[option.accessibilityLabel ?? option.label, option.suffix, option.badge, option.description]

@@ -4,8 +4,9 @@ import { bots, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
-import { applyBotConversation, answerLiveBotApproval } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotConversation, answerLiveBotApproval } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
+import { BotDirectory } from "../../apps/mobile/src/state/bot-directory.ts";
 import { PersistentBotCache, clearPairedHistory } from "../../apps/mobile/src/storage/bot-cache.ts";
 import { PersistentThreadCache } from "../../apps/mobile/src/storage/thread-cache.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
@@ -15,7 +16,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { DiskThreadStorage } from "./support/thread-cache.ts";
 import { botsSuite, reply, tool } from "./support/bots.ts";
-import { eventually, SERVICE_TOKEN } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
 
 const directory = tempDirs();
 
@@ -34,6 +35,8 @@ describe("durable bot chat and exchange cache", () => {
     await cache.save(first);
     await cache.save(view("second"));
     cache = new PersistentBotCache(storage, limits);
+    // A create response before the first full list cannot evict other bots from disk.
+    new BotDirectory(cache).created(create(bots.BotSchema, { id: "created" }));
     expect(await cache.load(first.key)).toEqual(first);
     await cache.save(view("third"));
     cache = new PersistentBotCache(storage, limits);
@@ -81,6 +84,31 @@ describe("durable bot chat and exchange cache", () => {
     expect(await new PersistentBotCache(storage).load(exchange.key)).toBeUndefined();
   });
 
+  test("a reset retires the disk chat and legacy exchanges and fences pre-reset saves", async () => {
+    const disk = new DiskThreadStorage(directory("canopy-bot-history-reset-"));
+    const cache = new PersistentBotCache(disk);
+    const previous = view("bot", "retired history");
+
+    const exchange = create(bots.BotCachedViewSchema, {
+      key: botViewKey("exchange", "first"),
+      exchange: { messages: [{ id: "old", botId: "bot", text: "retired exchange" }] },
+    });
+
+    await cache.save(previous);
+    await cache.save(exchange);
+    const updated = view("bot", "new session");
+    updated.conversation!.bot!.historyGeneration = crypto.randomUUID();
+    await cache.reconcile([updated.conversation!.bot!]);
+    expect(await disk.list()).toHaveLength(0);
+    expect(cache.peek(previous.key)).toBeUndefined();
+    await cache.save(updated);
+    await cache.save(previous);
+    await cache.save(exchange);
+    const reopened = new PersistentBotCache(disk);
+    expect(await reopened.load(updated.key)).toEqual(updated);
+    expect(await reopened.load(exchange.key)).toBeUndefined();
+  });
+
   test("unpair fences both caches before waiting for an in-flight disk write", async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -126,7 +154,7 @@ describe.skipIf(!dockerAvailable)("paired device bot history and approval safety
       host: "127.0.0.1",
     });
     suite.gw.core.network = network;
-    unmount = mountMobileNetwork(suite.gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(suite.gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   });
@@ -157,7 +185,7 @@ describe.skipIf(!dockerAvailable)("paired device bot history and approval safety
     });
     const bot = await add("Approval cache");
     suite.model = async (input) =>
-      input.messages.at(-1)?.role === "tool"
+      input.turn?.input.startsWith("Continuation of a parked question") || input.messages.at(-1)?.role === "tool"
         ? reply("Done")
         : tool("ask_user", { question: "Continue?", options: ["Yes", "No"] });
     await send(bot.id, "Ask before continuing");

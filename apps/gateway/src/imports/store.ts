@@ -1,9 +1,10 @@
+import { isSqlite, databaseNow } from "../store/storage-sql.ts";
+import { messageTimestamp, jsonRows } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui, type ImportSnapshot } from "@canopy/contracts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { Effect, Schema } from "effect";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 import { InvalidError } from "../core/core-context.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { appendBase } from "./append.ts";
@@ -19,9 +20,17 @@ import { insertLibraryItems, toUiLibrary, type LibraryRow, type NewLibraryItem }
 export const ImportTargetJson = Schema.Struct({
   projectId: Schema.String,
   workspaceId: Schema.String,
+  worktreeId: Schema.optional(Schema.String),
   cwd: Schema.String,
   mode: Schema.Literals(["native", "history"]),
   cliVersion: Schema.optional(Schema.String),
+  sourceAgent: Schema.optional(Schema.String),
+  sourceModel: Schema.optional(Schema.String),
+  sourceInstance: Schema.optional(Schema.String),
+  sourceBranch: Schema.optional(Schema.String),
+  archivedAt: Schema.optional(Schema.String),
+  sourceCreatedAt: Schema.optional(Schema.String),
+  snoozedUntil: Schema.optional(Schema.String),
 });
 
 export type ImportTargetJson = typeof ImportTargetJson.Type;
@@ -99,7 +108,7 @@ export interface RunRow {
 /** Runner admission does not need progress aggregates for every imported item. */
 export const runnerRun = (sql: SqlClient.SqlClient, owner: string, id: string) =>
   sql<Pick<RunRow, "id" | "status" | "worker_name">>`SELECT r.id,r.status,w.name AS worker_name
-    FROM import_runs r JOIN workers w ON w.id=r.worker_id WHERE r.id=${id}::uuid AND r.owner_user_id=${owner}::uuid
+    FROM import_runs r JOIN workers w ON w.id=r.worker_id WHERE r.id=${id} AND r.owner_user_id=${owner}
       AND ${ownerModule(sql, owner, "threads")}`;
 
 export interface NewItem {
@@ -137,7 +146,7 @@ export const createRun = (
   importTransaction(sql, { threads: run.items.flatMap((i) => (i.continues ? [i.continues.threadId] : [])) }, () =>
     Effect.gen(function* () {
       yield* sql`INSERT INTO import_runs (id, owner_user_id, worker_id, status, mode, already_imported)
-                 VALUES (${run.id}::uuid, ${run.ownerId}::uuid, ${run.workerId}::uuid, 'running', ${run.mode}, ${run.alreadyImported})`;
+                 VALUES (${run.id}, ${run.ownerId}, ${run.workerId}, 'running', ${run.mode}, ${run.alreadyImported})`;
       yield* insertLibraryItems(sql, run, run.library ?? []);
 
       if (!run.items.some((item) => item.continues)) {
@@ -153,13 +162,13 @@ export const createRun = (
           // With the thread locked, a message sent meanwhile either landed first (the append is refused) or waits.
           const own = yield* sql<{ own: boolean }>`
             SELECT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.trigger <> 'import') AS own
-              FROM threads t WHERE t.id = ${continues.threadId}::uuid`;
+              FROM threads t WHERE t.id = ${continues.threadId}`;
 
           const superseded = yield* sql`
-            UPDATE import_items SET status = 'superseded', updated_at = now()
-             WHERE id = ${continues.itemId}::uuid AND status = 'done' RETURNING id`;
+            UPDATE import_items SET status = 'superseded', updated_at = ${databaseNow(sql)}
+             WHERE id = ${continues.itemId} AND status = 'done' RETURNING id`;
 
-          if (own[0]?.own !== false || superseded.length === 0)
+          if (!own[0] || Boolean(own[0].own) || superseded.length === 0)
             return yield* Effect.fail(new InvalidError("Some of these threads continued in Canopy. Scan again."));
         }
 
@@ -168,37 +177,47 @@ export const createRun = (
         yield* sql`
           INSERT INTO import_items (id, run_id, owner_user_id, worker_id, position, agent_cli, root_id, native_id, source_key,
                                     title, cwd, snapshot, target, status, bytes_total, thread_id, cursor, bytes_done, base)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${run.id}::uuid, ${run.ownerId}::uuid, ${run.workerId}::uuid, ${position},
+          VALUES (${Bun.randomUUIDv7()}, ${run.id}, ${run.ownerId}, ${run.workerId}, ${position},
                   ${item.agentCli}, ${item.rootId}, ${item.nativeId}, ${item.sourceKey}, ${item.title}, ${item.cwd},
-                  ${JSON.stringify(item.snapshot)}::jsonb, ${JSON.stringify(item.target)}::jsonb,
-                  ${continues ? "importing" : "pending"}, ${item.bytes}, ${continues?.threadId ?? null}::uuid,
+                  ${JSON.stringify(item.snapshot)}, ${JSON.stringify(item.target)},
+                  ${continues ? "importing" : "pending"}, ${item.bytes}, ${continues?.threadId ?? null},
                   ${continues?.cursor ?? ""}, ${continues?.bytesDone ?? "0"},
-                  ${base === null ? null : JSON.stringify(base)}::jsonb)`;
+                  ${base === null ? null : JSON.stringify(base)})`;
       }
     }),
   ).pipe(admitImport(sql, run.ownerId));
 
+// Summing int64 byte counts directly in SQLite can overflow a signed result even for a valid uint64 total.
+function byteSum(sql: SqlClient.SqlClient, column: Statement.Fragment) {
+  if (!isSqlite(sql)) return sql`CAST(sum(${column}) AS text)`;
+
+  return sql`coalesce(nullif(ltrim(printf('%lld%09lld',sum((${column})/1000000000)+sum((${column})%1000000000)/1000000000,
+    sum((${column})%1000000000)%1000000000),'0'),''),'0')`;
+}
+
 export const runs = (sql: SqlClient.SqlClient, ownerId: string, runId?: string) =>
   sql<RunRow>`WITH selected AS MATERIALIZED (
     SELECT r.*, w.name AS worker_name FROM import_runs r JOIN workers w ON w.id = r.worker_id
-    WHERE r.owner_user_id = ${ownerId}::uuid AND (${runId ?? null}::uuid IS NULL OR r.id = ${runId ?? null}::uuid)
+    WHERE r.owner_user_id = ${ownerId} AND (CAST(${runId ?? null} AS text) IS NULL OR r.id = ${runId ?? null})
     ORDER BY r.created_at DESC LIMIT 50
   )
-  SELECT r.*, i.*, l.*,
+  SELECT r.*, coalesce(i.total,0) AS total,coalesce(i.done,0) AS done,coalesce(i.failed,0) AS failed,
+    coalesce(i.cancelled,0) AS cancelled,coalesce(i.bytes_total,'0') AS bytes_total,coalesce(i.bytes_done,'0') AS bytes_done,
+    coalesce(l.library_done,0) AS library_done,coalesce(l.library_failed,0) AS library_failed,
     (SELECT title FROM import_items WHERE run_id = r.id AND status = 'importing' ORDER BY position LIMIT 1) AS current
-  FROM selected r CROSS JOIN LATERAL (
-    SELECT count(*)::int AS total,
-      count(*) FILTER (WHERE status = 'done')::int AS done,
-      count(*) FILTER (WHERE status = 'failed')::int AS failed,
-      count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
-      coalesce(sum(bytes_total) FILTER (WHERE status <> 'cancelled'), 0)::text AS bytes_total,
-      coalesce(sum(CASE WHEN status = 'done' THEN bytes_total ELSE bytes_done END), 0)::text AS bytes_done
-    FROM import_items WHERE run_id = r.id
-  ) i CROSS JOIN LATERAL (
-    SELECT count(*) FILTER (WHERE status = 'done')::int AS library_done,
-      count(*) FILTER (WHERE status = 'failed')::int AS library_failed
-    FROM import_library_items WHERE run_id = r.id
-  ) l ORDER BY r.created_at DESC`;
+  FROM selected r LEFT JOIN (
+    SELECT run_id,CAST(count(*) AS integer) AS total,
+      CAST(count(*) FILTER (WHERE status='done') AS integer) AS done,
+      CAST(count(*) FILTER (WHERE status='failed') AS integer) AS failed,
+      CAST(count(*) FILTER (WHERE status='cancelled') AS integer) AS cancelled,
+      ${byteSum(sql, sql`CASE WHEN status='cancelled' THEN 0 ELSE bytes_total END`)} AS bytes_total,
+      ${byteSum(sql, sql`CASE WHEN status='done' THEN bytes_total ELSE bytes_done END`)} AS bytes_done
+    FROM import_items WHERE run_id IN (SELECT id FROM selected) GROUP BY run_id
+  ) i ON i.run_id=r.id LEFT JOIN (
+    SELECT run_id,CAST(count(*) FILTER (WHERE status='done') AS integer) AS library_done,
+      CAST(count(*) FILTER (WHERE status='failed') AS integer) AS library_failed
+    FROM import_library_items WHERE run_id IN (SELECT id FROM selected) GROUP BY run_id
+  ) l ON l.run_id=r.id ORDER BY r.created_at DESC`;
 
 export type UiItemRow = Pick<
   ItemRow,
@@ -217,20 +236,31 @@ export type UiItemRow = Pick<
 
 /** UI polling never decodes snapshots, append bases or resumable source cursors. */
 export const itemSummaries = (sql: SqlClient.SqlClient, runId: string) =>
-  sql<UiItemRow>`SELECT id, agent_cli, title, status, thread_id, error, turns, bytes_total, bytes_done, warnings, cwd,
-    jsonb_build_object('mode', target->'mode') AS target FROM import_items WHERE run_id = ${runId}::uuid ORDER BY position`;
+  sql<UiItemRow>`SELECT id, agent_cli, title, status, thread_id, error, turns, CAST(bytes_total AS text) AS bytes_total, CAST(bytes_done AS text) AS bytes_done, warnings, cwd,
+    ${isSqlite(sql) ? sql`json_object('mode',target->>'mode')` : sql`jsonb_build_object('mode', target->'mode')`} AS target FROM import_items WHERE run_id = ${runId} ORDER BY position`.pipe(
+    Effect.map(jsonRows(sql, "warnings", "target")),
+  );
+
+const itemColumns = (
+  sql: SqlClient.SqlClient,
+) => sql`id,run_id,owner_user_id,worker_id,position,agent_cli,root_id,native_id,source_key,title,cwd,snapshot,target,status,cursor,
+  thread_id,turns,CAST(bytes_total AS text) AS bytes_total,CAST(bytes_done AS text) AS bytes_done,attempts,error,warnings,base`;
 
 export const items = (sql: SqlClient.SqlClient, runId: string) =>
-  sql<ItemRow>`SELECT * FROM import_items WHERE run_id = ${runId}::uuid ORDER BY position`;
+  sql<ItemRow>`SELECT ${itemColumns(sql)} FROM import_items WHERE run_id = ${runId} ORDER BY position`.pipe(
+    Effect.map(jsonRows(sql, "snapshot", "target", "warnings", "base")),
+  );
 
 export const nextItem = (sql: SqlClient.SqlClient, runId: string) =>
-  sql<ItemRow>`SELECT * FROM import_items WHERE run_id = ${runId}::uuid AND status IN ('importing', 'pending')
-               ORDER BY status = 'importing' DESC, position LIMIT 1`;
+  sql<ItemRow>`SELECT ${itemColumns(sql)} FROM import_items WHERE run_id = ${runId} AND status IN ('importing', 'pending')
+               ORDER BY status = 'importing' DESC, position LIMIT 1`.pipe(
+    Effect.map(jsonRows(sql, "snapshot", "target", "warnings", "base")),
+  );
 
 export const setRunStatus = (sql: SqlClient.SqlClient, runId: string, status: string, error: string | null = null) =>
-  sql`UPDATE import_runs SET status = ${status}, error = ${error}, updated_at = now(),
-             finished_at = CASE WHEN ${status} IN ('completed', 'failed', 'cancelled', 'undone') THEN now() END
-       WHERE id = ${runId}::uuid`;
+  sql`UPDATE import_runs SET status = ${status}, error = ${error}, updated_at = ${databaseNow(sql)},
+             finished_at = CASE WHEN ${status} IN ('completed', 'failed', 'cancelled', 'undone') THEN ${databaseNow(sql)} END
+       WHERE id = ${runId}`;
 
 /** Live imports of this owner on a worker, by `${agent_cli}:${native_id}` (a deleted thread frees its source). */
 export interface KnownSourceRow {
@@ -249,12 +279,14 @@ export interface KnownSourceRow {
 
 export const knownSources = (sql: SqlClient.SqlClient, ownerId: string, workerId: string) =>
   sql<KnownSourceRow>`
-    SELECT i.id, i.agent_cli, i.native_id, i.root_id, i.thread_id, i.status, i.bytes_done, i.cursor, i.target,
+    SELECT i.id, i.agent_cli, i.native_id, i.root_id, i.thread_id, i.status, CAST(i.bytes_done AS text) AS bytes_done, i.cursor, i.target,
            EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = i.thread_id AND u.trigger <> 'import') AS own_turns
       FROM import_items i
       LEFT JOIN threads t ON t.id = i.thread_id
-     WHERE i.owner_user_id = ${ownerId}::uuid AND i.worker_id = ${workerId}::uuid
-       AND i.status IN ('pending', 'importing', 'done', 'failed') AND (t.id IS NULL OR t.deleted_at IS NULL)`;
+     WHERE i.owner_user_id = ${ownerId} AND i.worker_id = ${workerId}
+       AND i.status IN ('pending', 'importing', 'done', 'failed') AND (t.id IS NULL OR t.deleted_at IS NULL)`.pipe(
+    Effect.map(jsonRows(sql, "target")),
+  );
 
 export function toUiRun(
   row: RunRow,
@@ -267,8 +299,8 @@ export function toUiRun(
     workerName: row.worker_name,
     status: row.status,
     mode: row.mode,
-    createdAt: timestampFromDate(new Date(row.created_at)),
-    ...(row.finished_at && { finishedAt: timestampFromDate(new Date(row.finished_at)) }),
+    createdAt: messageTimestamp(row.created_at),
+    ...(row.finished_at && { finishedAt: messageTimestamp(row.finished_at) }),
     total: row.total,
     done: row.done,
     failed: row.failed,

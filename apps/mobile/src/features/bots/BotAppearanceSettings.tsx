@@ -1,83 +1,82 @@
 import { useState } from "react";
 import type { bots } from "@canopy/contracts";
-import { mascotShapes, mascotColors, normalizeColor } from "@canopy/ui/mascot";
-import { PickerSheet, SelectField } from "../../ui/Picker";
-import { View } from "react-native";
+import { normalizeColor } from "@canopy/ui/mascot";
+import { BotAppearancePalette } from "./BotAppearancePalette";
+import { BotMascotGenerator, type MascotGeneration } from "./BotMascotGenerator";
+import { Pressable, View } from "react-native";
 import { MascotAvatar } from "./BotAvatar";
-import { Field } from "../../ui/components";
-
-const customOption = "custom";
+import { Field, Notice } from "../../ui/components";
 
 export function BotAppearanceSettings({
+  id,
   config,
   onChange,
   disabled,
-  creating,
+  nameIssue,
+  generation,
 }: {
   config: bots.BotConfiguration;
-  onChange: (c: bots.BotConfiguration) => void;
+  id: string;
+  onChange: (config: bots.BotConfiguration) => void;
   disabled: boolean;
-  creating: boolean;
+  nameIssue?: string | undefined;
+  generation?: MascotGeneration | undefined;
 }) {
-  const [picker, setPicker] = useState("");
-  const [editingColor, setEditingColor] = useState(false);
-  const normalized = normalizeColor(config.color);
-  const preset = mascotColors.find((color) => color.value === normalized);
-  const custom = editingColor || !preset;
-  const selectedColor = creating ? (custom ? customOption : preset.value) : config.color;
+  const [play, setPlay] = useState(0);
+  const [selectedAt, setSelectedAt] = useState<number>();
+
+  function pickShape(shape: string) {
+    onChange({ ...config, shape });
+    setSelectedAt(Date.now());
+  }
 
   return (
-    <View style={{ gap: 12 }}>
-      {!creating && (
-        <MascotAvatar id="preview" shape={config.shape} color={config.color} name={config.name} size={64} />
-      )}
-      <SelectField
-        label="Shape"
-        value={mascotShapes.find((s) => s.id === config.shape)?.label || "Round"}
-        disabled={disabled}
-        onPress={() => setPicker("shape")}
-      />
-      <SelectField
-        label="Color"
-        value={creating ? (custom ? "Custom" : preset.label) : config.color}
-        disabled={disabled}
-        onPress={() => setPicker("color")}
-      />
-      {(!creating || custom) && (
+    <>
+      <View style={{ alignItems: "center" }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Play with ${config.name.trim() || "your bot"}`}
+          onPress={() => setPlay((count) => count + 1)}
+        >
+          <MascotAvatar
+            id={id}
+            shape={config.shape}
+            color={config.color}
+            event={play}
+            selectedAt={selectedAt}
+            reaction={config.name}
+            size={136}
+            morphShape
+            playful
+          />
+        </Pressable>
+      </View>
+      <View style={{ gap: 8, maxWidth: 360, alignSelf: "center", width: "100%" }}>
         <Field
-          label="Custom color"
-          value={config.color}
+          label="Bot name"
+          hideLabel
+          placeholder="Name your bot"
+          value={config.name}
           editable={!disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          maxLength={7}
-          onChangeText={(color) => onChange({ ...config, color })}
-          placeholder="#8b5cf6"
+          style={{ textAlign: "center" }}
+          maxLength={80}
+          onChangeText={(name) => onChange({ ...config, name })}
         />
-      )}
-      <PickerSheet
-        title={picker === "shape" ? "Shape" : "Color"}
-        visible={!!picker}
-        onClose={() => setPicker("")}
-        value={picker === "shape" ? config.shape : selectedColor}
-        sections={[
-          {
-            options:
-              picker === "shape"
-                ? mascotShapes.map((s) => ({ value: s.id, label: s.label }))
-                : [...mascotColors, ...(creating ? [{ value: customOption, label: "Enter a custom color" }] : [])],
-          },
-        ]}
-        onSelect={(value) => {
-          if (picker === "shape") {
-            onChange({ ...config, shape: value });
-          } else {
-            setEditingColor(value === customOption);
-
-            if (value !== customOption) onChange({ ...config, color: value });
-          }
-        }}
+        {nameIssue ? <Notice error>{nameIssue}</Notice> : null}
+      </View>
+      <BotAppearancePalette
+        config={config}
+        onChange={onChange}
+        selectedAt={selectedAt}
+        onPickShape={pickShape}
+        disabled={disabled}
+        shapeAction={
+          generation && (
+            <BotMascotGenerator current={config} generation={generation} disabled={disabled} onPick={pickShape} />
+          )
+        }
       />
-    </View>
+      {!normalizeColor(config.color) && <Notice error>Enter a color as #RGB or #RRGGBB.</Notice>}
+    </>
   );
 }

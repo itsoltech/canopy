@@ -1,20 +1,17 @@
-import { createHash } from "node:crypto";
 import { Option, Schema } from "effect";
 import { DiscordChannels, DiscordUser, discordFileReference } from "./discord-events.ts";
 import { discordGateway, type DiscordState } from "./discord-gateway.ts";
+import { discordMessageTarget, sendDiscordPart } from "./discord-text.ts";
 import { discordError, discordRequest } from "./discord-http.ts";
-import { discordForm, discordMessages, downloadDiscordFile } from "./discord-files.ts";
+import { discordMessages, downloadDiscordFile, MAX_DISCORD_FILE_BYTES } from "./discord-files.ts";
 import { runWithReconnect, sendInOrder, type MessengerAdapter, type MessengerTransport } from "./provider.ts";
-import type { MessengerCredentials, OutboundMessage } from "./types.ts";
+import type { MessengerCredentials } from "./types.ts";
 
 const partLength = 1900;
 
-/** Discord's upload limit for bots in servers without boosts, per message. */
-const maxFileBytes = 10 * 1024 ** 2;
 const snowflake = /^\d{17,20}$/;
 
 const GatewayBot = Schema.Struct({ url: Schema.String.check(Schema.isPattern(/^wss:\/\/[^\s/]+$/)) });
-const SentMessage = Schema.Struct({ id: Schema.String, channel_id: Schema.String });
 
 async function botUser(
   credentials: MessengerCredentials,
@@ -42,26 +39,12 @@ async function gatewayUrl(credentials: MessengerCredentials, signal: AbortSignal
   return gateway.url;
 }
 
-/** A nonce lets Discord reject a duplicate of a part it already accepted within a few minutes. */
-const nonce = (id: string, part: number) =>
-  createHash("sha256").update(`canopy:discord:${id}:${part}`).digest("hex").slice(0, 25);
-
-function target(message: OutboundMessage) {
-  const thread = message.threadId.startsWith("thread:") ? message.threadId.slice("thread:".length) : "";
-  const reply = thread ? "" : message.threadId;
-
-  if (!snowflake.test(message.channelId) || (thread && !snowflake.test(thread)) || (reply && !snowflake.test(reply)))
-    throw discordError("configuration", "invalid_message_target");
-
-  return { channel: thread || message.channelId, reply };
-}
-
 export const discordAdapter: MessengerAdapter = {
   provider: "discord",
   channelId: snowflake,
   userId: snowflake,
   channelContext: false,
-  maxFileBytes,
+  maxFileBytes: MAX_DISCORD_FILE_BYTES,
   fileReference: discordFileReference,
   download: (_credentials, url, maxBytes, signal, transport) => downloadDiscordFile(url, maxBytes, signal, transport),
   async validate(credentials, signal, transport) {
@@ -102,37 +85,27 @@ export const discordAdapter: MessengerAdapter = {
     });
   },
   async send(credentials, message, signal, transport) {
-    const { channel, reply } = target(message);
-    const messages = discordMessages(message, partLength, maxFileBytes);
+    const { channel, reply } = discordMessageTarget(message);
+
+    if (!snowflake.test(message.channelId) || !snowflake.test(channel) || (reply && !snowflake.test(reply)))
+      throw discordError("configuration", "invalid_message_target");
+    const messages = discordMessages(message, partLength, MAX_DISCORD_FILE_BYTES);
 
     if (!messages.length) throw discordError("configuration", "message_size_limit");
 
     const messageId = await sendInOrder(
-      messages.map((entry, index) => async () => {
-        const fields = {
-          ...(entry.content && { content: entry.content }),
-          nonce: nonce(message.id, index),
-          enforce_nonce: true,
-          allowed_mentions: { parse: ["users"], replied_user: true },
-          ...(reply && index === 0 && { message_reference: { message_id: reply, fail_if_not_exists: false } }),
-        };
-
-        const body = entry.files.length ? discordForm(fields, entry.files) : fields;
-
-        const sent = Option.getOrUndefined(
-          Schema.decodeUnknownOption(SentMessage)(
-            await discordRequest(`channels/${channel}/messages`, credentials.botToken, signal, transport, {
-              method: "POST",
-              write: true,
-              body,
-            }),
+      messages.map(
+        (entry, index) => () =>
+          sendDiscordPart(
+            credentials,
+            entry,
+            { channel, reply, requireReply: false },
+            message.id,
+            index,
+            signal,
+            transport,
           ),
-        );
-
-        if (!sent || sent.channel_id !== channel) throw discordError("unknown_write", "invalid_send_response");
-
-        return sent.id;
-      }),
+      ),
       () => discordError("unknown_write", "partial_send"),
     );
 

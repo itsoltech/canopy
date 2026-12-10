@@ -125,7 +125,7 @@ export async function preflightAgentTool(
 ): Promise<ToolReadiness> {
   const args =
     spec.tool === AgentTool.DESKTOP
-      ? ["status"]
+      ? desktopStatusArgs(scope, platform)
       : spec.tool === AgentTool.BROWSER
         ? ["doctor", "--offline", "--json"]
         : ["doctor", "--json", ...agentToolScopeArgs(spec.tool, scope)];
@@ -166,4 +166,11 @@ export async function preflightAgentTool(
           : "Runtime check did not return a valid response",
     };
   }
+}
+
+function desktopStatusArgs(scope: AgentToolScope, platform: NodeJS.Platform): string[] {
+  // Windows can deny access to the CLI's default session while the worker's named sessions are healthy.
+  if (platform !== "win32") return ["status"];
+
+  return [...agentToolScopeArgs(AgentTool.DESKTOP, { session: scope.session || "canopy-readiness" }), "status"];
 }

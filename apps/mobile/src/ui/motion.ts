@@ -148,6 +148,8 @@ function presets(reduced: boolean) {
       entering: reduced ? undefined : fadeIn(motion.slow, inOut),
       exiting: reduced ? undefined : fadeOut(motion.slow, inOut),
     } satisfies Preset,
+    /** Newly streamed Markdown resolves in place without moving already visible content. */
+    stream: reduced ? undefined : fadeIn(motion.medium),
     /** Neighbours glide to their new place when rows arrive, leave or reorder (web `reorder`). */
     layout: (reduced
       ? undefined

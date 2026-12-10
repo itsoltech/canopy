@@ -3,7 +3,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { discoverCertificate } from "../../apps/gateway/src/computers/transport.ts";
-import { certificateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";

@@ -105,7 +105,7 @@ export function MemoryReflectionModelFields({
         visible={picker === "effort" && !!selected}
         onClose={() => setPicker(undefined)}
         choice={selected}
-        automatic
+        defaultOption="Auto"
         value={draft.effort}
         onSelect={(effort) => onChange({ effort })}
       />

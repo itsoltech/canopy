@@ -1,3 +1,5 @@
+import { rowLock, isSqlite, secondsFromNow } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { loginAllowsOrigin, type ProjectLoginMetadata } from "@canopy/domain/project-logins";
 import { Effect } from "effect";
@@ -6,7 +8,7 @@ import { isUuid } from "./agent-bus-queries.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { Invalid, NotFound } from "./errors.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "./module-access.ts";
-import { leaseForCall, lockWorker, type ProjectSecretWorker } from "./project-secret-leases.ts";
+import { leaseForCall, lockWorker, type ProjectSecretWorker } from "./project-lease-queries.ts";
 import { loginMetadata } from "./project-logins.ts";
 
 export type LoginAccess = "browser" | "file";
@@ -34,14 +36,15 @@ export function lockedLogin(
   name: string,
 ) {
   return sql<{ project_id: string; login: JsonValue }>`SELECT p.id AS project_id,s.login FROM threads t
-      JOIN turns u ON u.thread_id=t.id AND u.id=${source.turnId}::uuid
+      JOIN turns u ON u.thread_id=t.id AND u.id=${source.turnId}
       JOIN projects p ON p.id=t.project_id
       JOIN project_logins s ON s.project_id=p.id AND s.name=${name}
-      WHERE t.id=${source.threadId}::uuid AND t.worker_id=${worker.workerId}::uuid
-        AND t.owner_user_id=${owner}::uuid AND p.owner_user_id=t.owner_user_id AND p.kind='project'
+      WHERE t.id=${source.threadId} AND t.worker_id=${worker.workerId}
+        AND t.owner_user_id=${owner} AND p.owner_user_id=t.owner_user_id AND p.kind='project'
         AND t.runtime='worker' AND t.provider<>'acp' AND t.deleted_at IS NULL AND t.archived_at IS NULL
         AND p.archived_at IS NULL AND t.moved_to IS NULL AND t.rewind_pending_id IS NULL
-        AND u.status='running' AND u.rewind_id IS NULL FOR SHARE OF t,u,p,s`.pipe(
+        AND u.status='running' AND u.rewind_id IS NULL ${rowLock(sql, sql`FOR SHARE OF t,u,p,s`)}`.pipe(
+    Effect.map(jsonRows(sql, "login")),
     Effect.map(([row]) => row && { projectId: row.project_id, metadata: loginMetadata(row.login) }),
   );
 }
@@ -59,13 +62,13 @@ export function decideLogin(
 
   return Effect.gen(function* () {
     yield* sql`INSERT INTO project_login_decisions(id,owner_user_id,project_id,thread_id,turn_id,name,access,origin,status)
-      VALUES (${Bun.randomUUIDv7()}::uuid,${owner}::uuid,${login.projectId}::uuid,${source.threadId}::uuid,
-        ${source.turnId}::uuid,${login.name},${access},${origin},${status})
+      VALUES (${Bun.randomUUIDv7()},${owner},${login.projectId},${source.threadId.toLowerCase()},
+        ${source.turnId.toLowerCase()},${login.name},${access},${origin},${status})
       ON CONFLICT(turn_id,name,access) DO NOTHING`;
 
     const [decision] = yield* sql<LoginDecision>`SELECT ${sql.literal(DECISION_COLUMNS)}
-      FROM project_login_decisions WHERE turn_id=${source.turnId}::uuid AND name=${login.name} AND access=${access}
-      FOR SHARE`;
+      FROM project_login_decisions WHERE turn_id=${source.turnId} AND name=${login.name} AND access=${access}
+      ${rowLock(sql, sql`FOR SHARE`)}`;
 
     return decision!;
   });
@@ -115,26 +118,27 @@ function openLoginLease(
 
       // Later fills in the turn reuse the lease while this connection holds it.
       const [reused] = yield* sql<{ id: string }>`SELECT id FROM project_secret_leases
-        WHERE owner_user_id=${owner}::uuid AND thread_id=${source.threadId}::uuid
-          AND turn_id=${source.turnId}::uuid AND worker_id=${worker.workerId}::uuid AND worker_epoch=${worker.epoch}
+        WHERE owner_user_id=${owner} AND thread_id=${source.threadId}
+          AND turn_id=${source.turnId} AND worker_id=${worker.workerId} AND worker_epoch=${worker.epoch}
           AND name=${name} AND login AND memory_only AND status='saved'
-          AND expires_at>clock_timestamp()+interval '30 seconds'
+          AND expires_at>${isSqlite(sql) ? secondsFromNow(sql, 30) : sql`clock_timestamp()+interval '30 seconds'`}
         ORDER BY created_at DESC LIMIT 1`;
 
       if (reused) {
         // A lease not delivered yet now belongs to this action.
-        yield* sql`UPDATE project_secret_leases SET admission=${authorization} WHERE id=${reused.id}::uuid`;
+        yield* sql`UPDATE project_secret_leases SET admission=${authorization} WHERE id=${reused.id}`;
 
         return { lease: reused.id } satisfies LoginLeaseOpened;
       }
 
+      const id = source.callId.toLowerCase();
       yield* sql`INSERT INTO project_secret_leases(id,owner_user_id,project_id,thread_id,turn_id,worker_id,worker_epoch,
           name,login,memory_only,origin,admission)
-        VALUES (${source.callId}::uuid,${owner}::uuid,${login.projectId}::uuid,${source.threadId}::uuid,
-          ${source.turnId}::uuid,${worker.workerId}::uuid,${worker.epoch},${name},true,true,${origin},${authorization})
+        VALUES (${id},${owner},${login.projectId},${source.threadId.toLowerCase()},
+          ${source.turnId.toLowerCase()},${worker.workerId.toLowerCase()},${worker.epoch},${name},true,true,${origin},${authorization})
         ON CONFLICT(id) DO NOTHING`;
 
-      return { lease: source.callId } satisfies LoginLeaseOpened;
+      return { lease: id } satisfies LoginLeaseOpened;
     }),
   );
 }
@@ -188,30 +192,28 @@ export function projectLoginLeasesStore(sql: SqlClient.SqlClient) {
     ) => loginLeaseResult(sql, owner, worker, source, id, name),
     projectLoginDecision: (owner: string, threadId: string, id: string) =>
       sql<LoginDecision>`SELECT ${sql.literal(DECISION_COLUMNS)} FROM project_login_decisions
-        WHERE id=${id}::uuid AND owner_user_id=${owner}::uuid AND thread_id=${threadId}::uuid`.pipe(
-        Effect.map((rows) => rows[0]),
-      ),
+        WHERE id=${id} AND owner_user_id=${owner} AND thread_id=${threadId}`.pipe(Effect.map((rows) => rows[0])),
     /** The owner allows or declines a login that asks each time. */
     answerProjectLoginDecision: (owner: string, id: string, decline: boolean) =>
-      sql<LoginDecision>`UPDATE project_login_decisions d
+      sql<LoginDecision>`UPDATE project_login_decisions AS d
           SET status=CASE WHEN ${decline} THEN 'declined' ELSE 'allowed' END, revision=d.revision+1
-        FROM threads t WHERE t.id=d.thread_id AND t.owner_user_id=d.owner_user_id AND t.deleted_at IS NULL
-          AND d.owner_user_id=${owner}::uuid AND d.id=${id}::uuid AND d.status='pending'
-        RETURNING d.id,d.thread_id,d.name,d.access,d.origin,d.status`.pipe(Effect.map((rows) => rows[0])),
+        WHERE EXISTS (SELECT 1 FROM threads t WHERE t.id=d.thread_id AND t.owner_user_id=d.owner_user_id AND t.deleted_at IS NULL)
+          AND d.owner_user_id=${owner} AND d.id=${id} AND d.status='pending'
+        RETURNING id,thread_id,name,access,origin,status`.pipe(Effect.map((rows) => rows[0])),
     /** Revoking a login for the turn also removes the values the worker holds for it. */
     revokeProjectLoginDecision: (owner: string, id: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          const [decision] = yield* sql<LoginDecision & { turn_id: string }>`UPDATE project_login_decisions d
+          const [decision] = yield* sql<LoginDecision & { turn_id: string }>`UPDATE project_login_decisions AS d
               SET status=CASE WHEN d.status IN ('pending','allowed') THEN 'revoked' ELSE d.status END,
                 revision=CASE WHEN d.status IN ('pending','allowed') THEN d.revision+1 ELSE d.revision END
-            FROM threads t WHERE t.id=d.thread_id AND t.owner_user_id=d.owner_user_id AND t.deleted_at IS NULL
-              AND d.owner_user_id=${owner}::uuid AND d.id=${id}::uuid
-            RETURNING d.id,d.thread_id,d.turn_id,d.name,d.access,d.origin,d.status`;
+            WHERE EXISTS (SELECT 1 FROM threads t WHERE t.id=d.thread_id AND t.owner_user_id=d.owner_user_id AND t.deleted_at IS NULL)
+              AND d.owner_user_id=${owner} AND d.id=${id}
+            RETURNING id,thread_id,turn_id,name,access,origin,status`;
 
           if (!decision) return;
           yield* sql`UPDATE project_secret_leases SET status='revoked',revision=revision+1,file_path=NULL
-            WHERE owner_user_id=${owner}::uuid AND turn_id=${decision.turn_id}::uuid AND name=${decision.name}
+            WHERE owner_user_id=${owner} AND turn_id=${decision.turn_id} AND name=${decision.name}
               AND login AND memory_only=${decision.access === "browser"} AND status='saved'`;
 
           return decision;
@@ -219,7 +221,7 @@ export function projectLoginLeasesStore(sql: SqlClient.SqlClient) {
       ),
     projectLoginDecisionUpdates: (owner: string) =>
       sql<LoginDecision>`UPDATE project_login_decisions SET published_revision=revision WHERE id IN (
-        SELECT id FROM project_login_decisions WHERE owner_user_id=${owner}::uuid AND published_revision<revision
-          ORDER BY id LIMIT 256 FOR UPDATE SKIP LOCKED) RETURNING ${sql.literal(DECISION_COLUMNS)}`,
+        SELECT id FROM project_login_decisions WHERE owner_user_id=${owner} AND published_revision<revision
+          ORDER BY id LIMIT 256 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}) RETURNING ${sql.literal(DECISION_COLUMNS)}`,
   };
 }

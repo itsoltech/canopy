@@ -1,6 +1,8 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
+import { rowLock, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
+import { messageTimestamp, jsonRows, wallTime, arrayParam } from "../sql-values.ts";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Provider, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
@@ -39,7 +41,7 @@ function settingsMessage(row: SettingsRow | undefined): ui.MemoryReflectionSetti
   if (!row) return create(ui.MemoryReflectionSettingsSchema, { intervalMinutes: DEFAULT_INTERVAL_MINUTES });
 
   return create(ui.MemoryReflectionSettingsSchema, {
-    enabled: row.enabled,
+    enabled: Boolean(row.enabled),
     intervalMinutes: row.interval_minutes,
     projectIds: row.project_ids,
     workerId: row.worker_id ?? "",
@@ -48,20 +50,20 @@ function settingsMessage(row: SettingsRow | undefined): ui.MemoryReflectionSetti
     model: row.model,
     effort: row.effort,
     revision: row.revision,
-    ...(row.next_run_at && { nextRunAt: timestampFromDate(new Date(row.next_run_at)) }),
-    ...(row.last_run_at && { lastRunAt: timestampFromDate(new Date(row.last_run_at)) }),
+    ...(row.next_run_at && { nextRunAt: messageTimestamp(row.next_run_at) }),
+    ...(row.last_run_at && { lastRunAt: messageTimestamp(row.last_run_at) }),
     lastRunState: row.last_run_state,
   });
 }
 
 function settingsRows(sql: SqlClient.SqlClient, owner: string, lock = false) {
-  return sql<SettingsRow>`SELECT * FROM memory_reflection_settings WHERE owner_user_id=${owner}::uuid
-    ${lock ? sql`FOR UPDATE` : sql``}`;
+  return sql<SettingsRow>`SELECT * FROM memory_reflection_settings WHERE owner_user_id=${owner}
+    ${lock ? rowLock(sql, sql`FOR UPDATE`) : sql``}`.pipe(Effect.map(jsonRows(sql, "project_ids")));
 }
 
 function projectsFor(sql: SqlClient.SqlClient, owner: string) {
   return sql<{ id: string; name: string }>`SELECT id,name FROM projects
-    WHERE owner_user_id=${owner}::uuid AND kind='project' AND archived_at IS NULL AND NOT config_deleted
+    WHERE owner_user_id=${owner} AND kind='project' AND archived_at IS NULL AND NOT config_deleted
     ORDER BY name,id`;
 }
 
@@ -184,24 +186,26 @@ function writeSettings(sql: SqlClient.SqlClient, owner: string, input: SettingsI
       const workerHint = yield* validateSelection(sql, owner, input, old);
       const { enabled, intervalMinutes, projectIds, provider, profileId, model, effort, revision } = input;
 
-      const [row] = yield* sql<SettingsRow>`
+      const [row] = yield* sql<{ owner_user_id: string }>`
         INSERT INTO memory_reflection_settings AS s
           (owner_user_id,enabled,interval_minutes,project_ids,worker_id,provider,profile_id,model,effort,revision,next_run_at)
-        VALUES (${owner}::uuid,${enabled},${intervalMinutes},${projectIds}::uuid[],${workerHint}::uuid,
-          ${provider},${profileId},${model},${effort},1,CASE WHEN ${enabled} THEN clock_timestamp() END)
+        VALUES (${owner},${enabled},${intervalMinutes},${arrayParam(sql, projectIds, "uuid")},${workerHint},
+          ${provider},${profileId},${model},${effort},1,CASE WHEN ${enabled} THEN ${wallTime(sql)} END)
         ON CONFLICT (owner_user_id) DO UPDATE SET enabled=excluded.enabled,interval_minutes=excluded.interval_minutes,
           project_ids=excluded.project_ids,worker_id=excluded.worker_id,provider=excluded.provider,
           profile_id=excluded.profile_id,model=excluded.model,effort=excluded.effort,revision=s.revision+1,
           next_run_at=CASE
             WHEN NOT excluded.enabled THEN NULL
-            WHEN NOT s.enabled THEN clock_timestamp()
-            WHEN excluded.interval_minutes<>s.interval_minutes THEN clock_timestamp()+make_interval(mins=>excluded.interval_minutes)
+            WHEN NOT s.enabled THEN ${wallTime(sql)}
+            WHEN excluded.interval_minutes<>s.interval_minutes THEN ${isSqlite(sql) ? sql`canopy_timestamp_add(${wallTime(sql)}, excluded.interval_minutes*60000)` : sql`clock_timestamp()+make_interval(mins=>excluded.interval_minutes)`}
             ELSE s.next_run_at
           END
         WHERE s.revision=${revision}
-        RETURNING s.*`;
+        RETURNING owner_user_id`;
 
-      return row ? settingsMessage(row) : yield* Effect.fail(conflict);
+      if (!row) return yield* Effect.fail(conflict);
+
+      return settingsMessage((yield* settingsRows(sql, owner))[0]);
     }),
   );
 }
@@ -213,15 +217,15 @@ function reflectionUsage(sql: SqlClient.SqlClient, owner: string) {
     output_tokens: bigint;
     reported_cost: number | null;
   }>`
-    SELECT count(DISTINCT r.id)::int AS attempts,
-      coalesce(sum((c.totals->>'inputTokens')::bigint),0)::bigint AS input_tokens,
-      coalesce(sum((c.totals->>'outputTokens')::bigint),0)::bigint AS output_tokens,
-      sum(coalesce((c.totals->>'reportedCostUsd')::double precision,0)) FILTER (
-        WHERE (c.totals->>'reports')::bigint > coalesce((c.totals->>'unknownCostReports')::bigint,0)
+    SELECT CAST(count(DISTINCT r.id) AS integer) AS attempts,
+      CAST(coalesce(sum(CAST(c.totals->>'inputTokens' AS bigint)),0) AS text) AS input_tokens,
+      CAST(coalesce(sum(CAST(c.totals->>'outputTokens' AS bigint)),0) AS text) AS output_tokens,
+      sum(coalesce(CAST(c.totals->>'reportedCostUsd' AS double precision),0)) FILTER (
+        WHERE CAST(c.totals->>'reports' AS bigint) > coalesce(CAST(c.totals->>'unknownCostReports' AS bigint),0)
       ) AS reported_cost
     FROM memory_reflection_runs r LEFT JOIN usage_counters c
-      ON c.owner_user_id=r.owner_user_id AND c.subject_id='generation:' || r.id::text
-    WHERE r.owner_user_id=${owner}::uuid AND r.created_at>=now()-interval '30 days'`.pipe(
+      ON c.owner_user_id=r.owner_user_id AND c.subject_id='generation:' || CAST(r.id AS text)
+    WHERE r.owner_user_id=${owner} AND r.created_at>=${secondsFromNow(sql, -2592000)}`.pipe(
     Effect.map(([row]) =>
       create(ui.MemoryReflectionUsageSchema, {
         attempts: row?.attempts ?? 0,
@@ -286,7 +290,9 @@ export function reflectionHandlers(
 
         const cancel = () => {
           // The saved revision fences stale results even if the worker misses cancellation.
-          void cancelReflection(core).catch(() => undefined);
+          void cancelReflection(core).catch(
+            coreBackgroundFailure(core, "Could not check cancellation of memory reflection"),
+          );
         };
 
         if (!actions.defer(cancel)) cancel();

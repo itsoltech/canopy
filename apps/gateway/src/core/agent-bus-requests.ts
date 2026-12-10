@@ -1,5 +1,7 @@
+import { pluginProposalsAvailable } from "../store/plugin-proposal.ts";
+import { backgroundFailure } from "../background-failure.ts";
 import { THREADS_DISABLED_REASON } from "../store/module-worker-commands.ts";
-import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
+import { ACP_SECRETS_UNAVAILABLE, NotFound } from "../store/errors.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -13,9 +15,17 @@ import {
   type SpawnResolution,
 } from "@canopy/domain";
 import { Result } from "effect";
-import { AgentBusStore, GatewayStore, type BusCallRow, type CallSource, type ThreadRow } from "../store/index.ts";
+import {
+  AgentBusStore,
+  GatewayStore,
+  type BusCallRow,
+  type CallSource,
+  type ThreadRow,
+  type TurnRow,
+} from "../store/index.ts";
 import {
   busState,
+  canonicalBusCall,
   callerTarget,
   callerWithServiceTier,
   failure,
@@ -30,6 +40,8 @@ import { busExecute } from "./agent-bus-tools.ts";
 import { busCancel } from "./agent-bus-cancellation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { sourceToolRefusal } from "./source-tool-refusal.ts";
+import { isUuid } from "../store/agent-bus-queries.ts";
+import { pluginProposalThread, PLUGIN_PROPOSAL_TURN_REQUIRED } from "../store/plugin-proposal-source.ts";
 
 export interface BusRequestsMethods {
   handle(request: AgentToolCall, workerId?: string, connection?: WorkerConnection): Promise<AgentToolResult>;
@@ -46,8 +58,11 @@ export const busRequestsMethods: BusRequestsMethods = {
     const supplied = toolSource(request);
 
     const calling = await this[busState].host
-      .run(GatewayStore.use((s) => s.thread(request.threadId)))
-      .catch(() => undefined);
+      .run(GatewayStore.use((s) => s.thread(supplied.threadId)))
+      // Fail closed if the calling thread cannot be verified.
+      .catch((cause: unknown) => {
+        if (!(cause instanceof NotFound)) backgroundFailure("Could not verify the calling agent thread")(cause);
+      });
 
     if (
       !calling ||
@@ -57,6 +72,21 @@ export const busRequestsMethods: BusRequestsMethods = {
       return failure(request.callId, "Thread not found");
 
     if (request.cancelled) return busCancel(this, request, supplied, workerId);
+
+    const proposal = request.toolName === "propose_plugin";
+
+    if (
+      proposal &&
+      (!connection?.isOpen ||
+        connection.workerId !== calling.worker_id ||
+        !isUuid(supplied.callId) ||
+        !isUuid(supplied.turnId) ||
+        !pluginProposalThread(calling))
+    )
+      return failure(request.callId, PLUGIN_PROPOSAL_TURN_REQUIRED);
+
+    if (proposal && !(await this[busState].host.run(pluginProposalsAvailable())))
+      return failure(request.callId, "Plugin proposals are unavailable on this gateway.");
 
     if (
       calling.provider === "acp" &&
@@ -71,9 +101,13 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     const stored = await this[busState].host.run(AgentBusStore.use((s) => s.storedCall(request.callId)));
 
-    if (stored && stored.source_thread_id !== calling.id) return failure(request.callId, "Call not found");
-
-    if (stored && stored.tool !== request.toolName) return failure(request.callId, "Call not found");
+    if (
+      stored &&
+      (stored.source_thread_id !== calling.id ||
+        stored.tool !== request.toolName ||
+        (proposal && stored.source_turn_id !== supplied.turnId))
+    )
+      return failure(request.callId, "Call not found");
     const replay = await previousCallResult(this[busState].host, calling.id, request.callId, stored);
 
     if (replay) return replay;
@@ -86,13 +120,20 @@ export const busRequestsMethods: BusRequestsMethods = {
     if (!context.ok) return failure(request.callId, context.reason);
     const { source, sourceTurn } = context;
 
+    const refuse = (reason: string, args?: JsonValue | AgentBusCall["args"]) =>
+      recordRefusal(this[busState].host, source, request.toolName, reason, proposal ? {} : args);
+
+    if (
+      proposal &&
+      (sourceTurn?.status !== "running" || sourceTurn.trigger !== "user" || sourceTurn.input.humanAuthored !== true)
+    )
+      return refuse(PLUGIN_PROPOSAL_TURN_REQUIRED);
+
     const decoded = decodeAgentBusCall(request.toolName, request.argumentsJson);
 
-    const refuse = (reason: string, args?: JsonValue | AgentBusCall["args"]) =>
-      recordRefusal(this[busState].host, source, request.toolName, reason, args);
-
-    if (Result.isFailure(decoded)) return refuse(decoded.failure, safeJson(request.argumentsJson));
-    const call = decoded.success;
+    if (Result.isFailure(decoded))
+      return refuse(decoded.failure, proposal ? undefined : safeJson(request.argumentsJson));
+    const call = canonicalBusCall(decoded.success);
     const sourceProblem = sourceToolRefusal(calling, sourceTurn, call);
 
     if (sourceProblem) return refuse(sourceProblem, call.args);
@@ -102,102 +143,129 @@ export const busRequestsMethods: BusRequestsMethods = {
     if (projectLease && (!supplied.turnId || supplied.turnId !== source.turnId))
       return refuse("A project secret requires the calling thread's current turn.", call.args);
 
-    const linked = await runLinkedTool(
-      this[busState].host,
-      request,
-      call,
-      source,
-      callerWithServiceTier(calling, sourceTurn),
-    );
-
-    if (linked) return linked.ok ? ok(request.callId, linked.result) : refuse(linked.reason, call.args);
-
-    // Where a subagent runs: resolved first, so the fork rule can judge it; a problem is reported after the
-    // bus rules (a side thread hears that it cannot spawn at all, not that the model is wrong).
-    let spawn: SpawnResolution | undefined;
-
-    if (call.tool === "spawn_thread" && !call.args.role)
-      spawn = resolveSpawnTarget(
-        call.args,
-        callerTarget(calling, sourceTurn),
-        await this[busState].host.spawnInstances(calling),
-      );
-
-    const { caller, facts } = await this[busState].host.run(
-      AgentBusStore.use((s) =>
-        s.facts({
-          source,
-          targetIds: targetsOf(call),
-          matchAudience: ["send_message", "schedule_wakeup", "schedule_recurring"].includes(call.tool),
-          ...(spawn?.ok && { spawnTarget: spawn.target }),
-          ...(call.tool === "answer_interaction" && { interactionId: call.args.request_id }),
-          ...(call.tool === "cancel_schedule" && { scheduleId: call.args.schedule_id }),
-          ...((call.tool === "schedule_wakeup" || call.tool === "schedule_recurring") && {
-            scheduleThreadId: call.args.thread_id ?? source.threadId,
-          }),
-        }),
-      ),
-    );
-
-    if (workerId !== undefined && caller.worker_id !== workerId) return failure(request.callId, "Thread not found");
-
-    const decision = authorizeBusCall(call, facts);
-
-    if (!decision.allowed) return refuse(decision.reason, call.args);
-
-    if (spawn && !spawn.ok) return refuse(spawn.reason, call.args);
-    const hops = decision.hops ?? facts.callerHops + 1;
-
-    try {
-      let result = await busExecute(
-        this,
+    if (!proposal) {
+      const linked = await runLinkedTool(
+        this[busState].host,
+        request,
         call,
         source,
-        caller,
-        hops,
-        spawn?.ok ? spawn.target : callerTarget(caller, sourceTurn),
-        connection,
+        callerWithServiceTier(calling, sourceTurn),
       );
 
-      if (this[busState].host.extend && !(caller.memory_audience && call.tool === "list_threads"))
-        result = await this[busState].host.extend(call, caller, result);
-
-      if (!STORES_ITS_CALL.has(call.tool)) {
-        const recorded = projectLease || call.tool === "read_provider_history" ? {} : result;
-        await this[busState].host.run(
-          AgentBusStore.use((s) =>
-            s.recordCall({ source, tool: call.tool, args: call.args, ok: true, result: recorded }),
-          ),
-        );
-      }
-
-      if (["get_thread", "read_thread", "wait_threads", "interrupt_thread", "close_thread"].includes(call.tool))
-        await this[busState].host.inputsChanged(source.threadId);
-
-      return ok(request.callId, result);
-    } catch (error) {
-      // A concurrent duplicate of a spawn/send may have stored it first.
-      const again = await this[busState].host.run(AgentBusStore.use((s) => s.storedCall(request.callId)));
-
-      if (
-        !projectLease &&
-        call.tool !== "read_provider_history" &&
-        again?.status === "completed" &&
-        again.source_thread_id === calling.id
-      )
-        return ok(request.callId, again.result ?? {});
-
-      const reason =
-        error instanceof Error && (error.name === "Invalid" || error.name === "NotFound")
-          ? error.message
-          : "the call failed on the gateway";
-
-      if (reason === "the call failed on the gateway") console.error("agent bus", call.tool, error);
-
-      return refuse(reason, call.args);
+      if (linked) return linked.ok ? ok(request.callId, linked.result) : refuse(linked.reason, call.args);
     }
+
+    return executeCall(this, {
+      call,
+      source,
+      sourceTurn,
+      calling,
+      callId: request.callId,
+      workerId,
+      connection,
+      refuse,
+    });
   },
 };
+
+interface AuthorizedSource {
+  call: AgentBusCall;
+  source: CallSource;
+  sourceTurn: TurnRow | undefined;
+  calling: ThreadRow;
+  callId: string;
+  workerId: string | undefined;
+  connection: WorkerConnection | undefined;
+  refuse(reason: string, args?: JsonValue | AgentBusCall["args"]): Promise<AgentToolResult>;
+}
+
+async function executeCall(
+  bus: AgentBus,
+  { call, source, sourceTurn, calling, callId, workerId, connection, refuse }: AuthorizedSource,
+): Promise<AgentToolResult> {
+  const host = bus[busState].host;
+  const projectLease = call.tool === "request_secret" && !!call.args.project_secret;
+
+  // Where a subagent runs: resolved first, so the fork rule can judge it; a problem is reported after the
+  // bus rules (a side thread hears that it cannot spawn at all, not that the model is wrong).
+  let spawn: SpawnResolution | undefined;
+
+  if (call.tool === "spawn_thread" && !call.args.role)
+    spawn = resolveSpawnTarget(call.args, callerTarget(calling, sourceTurn), await host.spawnInstances(calling));
+
+  const { caller, facts } = await host.run(
+    AgentBusStore.use((s) =>
+      s.facts({
+        source,
+        targetIds: targetsOf(call),
+        matchAudience: ["send_message", "schedule_wakeup", "schedule_recurring"].includes(call.tool),
+        ...(spawn?.ok && { spawnTarget: spawn.target }),
+        ...(call.tool === "answer_interaction" && { interactionId: call.args.request_id }),
+        ...(call.tool === "cancel_schedule" && { scheduleId: call.args.schedule_id }),
+        ...((call.tool === "schedule_wakeup" || call.tool === "schedule_recurring") && {
+          scheduleThreadId: call.args.thread_id ?? source.threadId,
+        }),
+      }),
+    ),
+  );
+
+  if (workerId !== undefined && caller.worker_id !== workerId) return failure(callId, "Thread not found");
+
+  const decision = authorizeBusCall(call, facts);
+
+  if (!decision.allowed) return refuse(decision.reason, call.args);
+
+  if (spawn && !spawn.ok) return refuse(spawn.reason, call.args);
+  const hops = decision.hops ?? facts.callerHops + 1;
+
+  try {
+    const target = spawn?.ok ? spawn.target : callerTarget(caller, sourceTurn);
+
+    let result =
+      call.tool === "propose_plugin"
+        ? await host.proposePlugin(source, caller, call.args, connection)
+        : await busExecute(bus, call, source, caller, hops, target, connection);
+
+    if (host.extend && !(caller.memory_audience && call.tool === "list_threads"))
+      result = await host.extend(call, caller, result);
+
+    if (!STORES_ITS_CALL.has(call.tool)) {
+      const recorded = projectLease || call.tool === "read_provider_history" ? {} : result;
+      await host.run(
+        AgentBusStore.use((s) =>
+          s.recordCall({ source, tool: call.tool, args: call.args, ok: true, result: recorded }),
+        ),
+      );
+    }
+
+    if (["get_thread", "read_thread", "wait_threads", "interrupt_thread", "close_thread"].includes(call.tool))
+      await host.inputsChanged(source.threadId);
+
+    return ok(callId, result);
+  } catch (error) {
+    // A concurrent duplicate of a spawn/send may have stored it first.
+    const again = await host.run(AgentBusStore.use((s) => s.storedCall(callId)));
+
+    if (
+      !projectLease &&
+      call.tool !== "read_provider_history" &&
+      again?.status === "completed" &&
+      again.source_thread_id === calling.id &&
+      (call.tool !== "propose_plugin" || again.source_turn_id === source.turnId) &&
+      again.tool === call.tool
+    )
+      return ok(callId, again.result ?? {});
+
+    const reason =
+      error instanceof Error && (error.name === "Invalid" || error.name === "NotFound")
+        ? error.message
+        : "the call failed on the gateway";
+
+    if (reason === "the call failed on the gateway") console.error("agent bus", call.tool, error);
+
+    return refuse(reason, call.args);
+  }
+}
 
 async function previousCallResult(host: BusHost, threadId: string, callId: string, stored?: BusCallRow) {
   if (!stored) return;
@@ -278,9 +346,9 @@ async function bindToolSource(host: BusHost, supplied: CallSource, stored: BusCa
 
 function toolSource(request: AgentToolCall): CallSource {
   return {
-    callId: request.callId,
-    threadId: request.threadId,
-    turnId: request.turnId,
+    callId: request.callId.toLowerCase(),
+    threadId: request.threadId.toLowerCase(),
+    turnId: request.turnId.toLowerCase(),
     itemId: request.itemId,
     ...(request.expiresAt && { expiresAt: timestampDate(request.expiresAt) }),
   };

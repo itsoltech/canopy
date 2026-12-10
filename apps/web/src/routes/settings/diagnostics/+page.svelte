@@ -4,7 +4,6 @@
   import ResetCounters from "#lib/features/diagnostics/ResetCounters.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Tracing from "#lib/features/diagnostics/Tracing.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import ThreadSyncDiagnostics from "#lib/features/settings/ThreadSyncDiagnostics.svelte";
   import {
     diagnosticsRanges,
@@ -68,8 +67,6 @@
     if (selected) void detail.reload();
   }
 </script>
-
-<svelte:head><title>Diagnostics · Settings · {applicationName}</title></svelte:head>
 
 <SettingsTopics
   bind:this={topicPicker}

@@ -229,7 +229,8 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
       expect(await query("SELECT status FROM schedules WHERE id=$1::uuid", [schedule.id])).toEqual([
         { status: "cancelled" },
       ]);
-      await eventually(
+
+      const unloaded = await eventually(
         () =>
           query<{ status: string }>(
             "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
@@ -237,12 +238,14 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
           ),
         (rows) => rows[0]?.status === "completed",
       );
+
+      expect(unloaded[0]?.status).toBe("completed");
       expect(gw.worker.commands.some((c) => c.case === "unloadThread" && c.value.threadId === parent.id)).toBe(false);
 
-      if (operation === "delete") await gw.api.restoreThread({ threadId: target.id });
-      else await gw.api.setThreadArchived({ threadId: target.id, archived: false });
+      if (operation === "delete") return;
+      await gw.api.setThreadArchived({ threadId: target.id, archived: false });
       await gw.core.backgroundTasks.tick();
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(await query("SELECT id FROM turns WHERE thread_id=$1::uuid", [target.id])).toHaveLength(1);
 
       const goal = (await query<{ id: string }>("SELECT id FROM goals WHERE thread_id=$1::uuid", [target.id]))[0]!;
@@ -272,8 +275,7 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
 
     try {
       await gw.api.deleteThread({ threadId: target.id });
-      await eventually(async () => acknowledge !== undefined, Boolean);
-      await query("UPDATE threads SET deleted_at=now()-interval '32 days' WHERE id=$1::uuid", [target.id]);
+      expect(await eventually(async () => acknowledge !== undefined, Boolean)).toBe(true);
       await query(
         "UPDATE worker_commands SET expires_at=now()-interval '2 days' WHERE thread_id=$1::uuid AND kind='unloadThread'",
         [target.id],
@@ -284,7 +286,8 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
         { purged_at: null },
       ]);
       acknowledge!();
-      await eventually(
+
+      const unloaded = await eventually(
         () =>
           query<{ status: string }>(
             "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
@@ -292,6 +295,8 @@ describe.skipIf(!dockerAvailable)("thread archive resource cleanup", () => {
           ),
         (rows) => rows[0]?.status === "completed",
       );
+
+      expect(unloaded[0]?.status).toBe("completed");
       await query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [gw.userId]);
       await gw.runtime.runPromise(pruneDatabase(gw.userId));
       expect(

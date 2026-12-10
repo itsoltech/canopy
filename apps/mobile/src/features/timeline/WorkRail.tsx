@@ -6,12 +6,12 @@ import { sameItems } from "@canopy/domain/same-items";
 import type { WorkGroupChoices } from "@canopy/domain/work-group-choices";
 import { useColors } from "../../ui/theme";
 import { WorkGroup } from "./WorkFold";
-import { ActivityGroup, activityHeader, activitySurface } from "./activity-header";
+import { ActivityGroup } from "./activity-header";
+import { ActivitySurface } from "./ActivitySurface";
 import { workRows, type BodyRow, type WorkRow } from "./turn-plan";
 import { BodyRowView } from "./TimelineBodyRow";
 import { TimelineDisclosure } from "./TimelineDisclosure";
 import { useThreadScrollTarget } from "../../ui/thread-scroll-items";
-import { useTimelineDirectory } from "./directory";
 
 type GroupRow = Extract<WorkRow, { kind: "group" }>;
 
@@ -29,7 +29,6 @@ const ToolGroup = memo(function ToolGroup({
   ended: boolean;
   choices: WorkGroupChoices;
 }) {
-  const c = useColors();
   const target = useThreadScrollTarget();
 
   const [, setOpen] = useState(() => {
@@ -41,8 +40,7 @@ const ToolGroup = memo(function ToolGroup({
   const open = choices.open(row.key, !ended, expanded);
 
   return (
-    <View style={activityHeader.group}>
-      <View pointerEvents="none" style={[activityHeader.groupSurface, activityHeader.shell, activitySurface(c)]} />
+    <ActivitySurface>
       <WorkGroup
         label={row.label}
         open={open}
@@ -65,19 +63,21 @@ const ToolGroup = memo(function ToolGroup({
           </View>
         </ActivityGroup>
       </TimelineDisclosure>
-    </View>
+    </ActivitySurface>
   );
 });
 
 /** Stable work rows survive closing; no entrance or cell layout animation competes with the accordion. */
 export const WorkRail = memo(
   function WorkRail({
+    threadTitle,
     work,
     steers,
     ended,
     expanded,
     choices,
   }: {
+    threadTitle: (id: string) => string | undefined;
     work: readonly BodyRow[];
     steers: readonly ui.Steer[];
     ended: boolean;
@@ -85,8 +85,7 @@ export const WorkRail = memo(
     choices: WorkGroupChoices;
   }) {
     const c = useColors();
-    const { thread } = useTimelineDirectory();
-    const rows = useMemo(() => workRows(work, (id) => thread(id)?.title), [work, thread]);
+    const rows = useMemo(() => workRows(work, threadTitle), [work, threadTitle]);
 
     return (
       <View style={{ paddingTop: 4, marginLeft: 8, paddingLeft: 16, borderLeftWidth: 1, borderColor: c.rule, gap: 4 }}>
@@ -103,6 +102,7 @@ export const WorkRail = memo(
     );
   },
   (before, after) =>
+    before.threadTitle === after.threadTitle &&
     sameItems(before.work, after.work) &&
     before.steers === after.steers &&
     before.ended === after.ended &&

@@ -11,7 +11,7 @@ export function executionLists(
   core: GatewayCore,
   local: UiHandlers,
   routed: Record<string, Handler>,
-): Partial<UiHandlers> {
+): Pick<UiHandlers, "listWorktrees" | "listBots" | "listSchedules"> {
   return {
     listWorktrees: async (request, context) => {
       if (target(methodNamed("ListWorktrees")!, request))

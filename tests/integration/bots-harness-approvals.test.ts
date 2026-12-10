@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, PermissionMode } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { BOT_APPROVAL_OPTIONS } from "@canopy/domain/bot-chat";
-import { failurePresentation } from "@canopy/domain/failure-presentation";
+import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { join } from "node:path";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
@@ -24,6 +24,26 @@ describe.skipIf(!dockerAvailable)("platform tools delegate approval to the gatew
 
   for (const provider of [Provider.CODEX, Provider.CLAUDE, Provider.GROK]) {
     for (const policy of BOT_APPROVAL_OPTIONS) {
+      if (policy.value === "full_access") {
+        test(`${Provider[provider]} full_access runs a protected action directly without an approval card`, async () => {
+          const bot = await f.add(provider, f.workerId, policy.value);
+          const name = `Direct ${crypto.randomUUID().slice(0, 8)}`;
+          await f.send(bot.id, `PROBE_CONTEXT\nTOOL:create_bot\nARGS:${JSON.stringify({ name })}`);
+
+          const completed = await f.settled(bot.id);
+          expect(completed.approvals).toHaveLength(0);
+          expect(completed.messages.at(-1)).toMatchObject({ failed: false });
+          expect(completed.messages.at(-1)?.text).toContain(name);
+          expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.instructions).toContain(
+            `Canopy Permissions → Ask for approval: ${policy.label}`,
+          );
+          const created = (await f.gw.api.listBots({})).bots.find((b) => b.configuration?.name === name);
+          expect(created?.ownerUserId).toBe(f.gw.userId);
+          expect(created?.configuration?.approvalPolicy).toBe("safe");
+        }, 15_000);
+        continue;
+      }
+
       test(`${Provider[provider]} ${policy.value} creates a protected approval card and executes only after approval`, async () => {
         const bot = await f.add(provider, f.workerId, policy.value);
         const name = `Approved ${crypto.randomUUID().slice(0, 8)}`;

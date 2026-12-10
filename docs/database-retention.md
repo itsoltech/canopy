@@ -1,10 +1,17 @@
 # Retencja danych bazy
 
-Status (2026-11-28): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
-usuwanie historii zarchiwizowanych wątków i 31-dniowe okno odtworzenia ręcznie
-usuniętych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
+Status (2026-12-01): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
+usuwanie historii zarchiwizowanych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
+Na gałęzi rozwojowej (2026-12-01) SQLite współdzieli identyczne definicje narzędzi między poleceniami bota. Właściciel może również zastąpić prywatną historię wybranego bota podsumowaniem.
 Migracja `0235` pozwala sprzątać osobno sesje każdego dostawcy i profilu użytego w wątku.
+Zmiana na gałęzi rozwojowej (2026-12-01). Ręczne **Delete** od razu trwale odbiera dostęp do wątku.
+Gateway usuwa historię partiami. Sprzątanie obejmuje również wątki usunięte przed aktualizacją.
+Poprawka na gałęzi rozwojowej (2026-12-01). Kwalifikacja do kompakcji w SQLite
+odczytuje najwyżej pierwsze zdarzenie za kursorem każdego sprawdzanego wątku.
+Sprzątanie payloadów komend zaczyna się od indeksu czasu zakończenia, a sprzątanie
+starych epok dziennika replikacji omija cały zakres bieżącej epoki. SQLite wyszukuje
+w indeksie częściowym seedy wymagające indeksacji.
 Replikacja notice obejmuje wyłącznie
 zdarzenia tego rodzaju. Purge czeka na potwierdzenie zamknięcia zasobów workera,
 również gdy termin polecenia sprzątania już minął. Migracja `0180` dodaje czasowy bufor podglądów, retencję kwarantanny i ochronę bajtów wcześniejszej historii. Migracja `0184` zachowuje uprawnienia do obrazów dostępnych w tej historii.
@@ -12,14 +19,15 @@ Dostępność nightly/beta/stable według
 [release.md](release.md).
 
 Gateway uruchamia trwałe sprzątanie dla swojego właściciela. `database_maintenance`
-przechowuje termin następnej partii. Instancje konkurują przez `FOR UPDATE SKIP LOCKED`;
-wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
+przechowuje termin następnej partii. W PostgreSQL instancje konkurują przez `FOR UPDATE SKIP LOCKED`.
+W SQLite gateway sprawdza termin ponownie po uzyskaniu blokady zapisu przez `BEGIN IMMEDIATE`.
+Wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
 Po partii z pracą termin przesuwa się o sekundę, po pustej o minutę. Stop gatewaya
 czeka na trwającą partię przed zamknięciem puli.
 
 Każda tabela ma limit 256 usuwanych albo kompaktowanych rekordów na transakcję.
 Job obsługuje najwyżej jeden zakończony harness i jedną generację lustra naraz.
-Lokalny `lock_timeout=100ms` i `statement_timeout=1000ms` ograniczają zajęcie puli;
+W PostgreSQL lokalny `lock_timeout=100ms` i `statement_timeout=1000ms` ograniczają zajęcie puli;
 błąd wycofuje całą partię, a następne wybudzenie ją ponawia. Nie ma zewnętrznego I/O
 w transakcji. Usunięte wersje MVCC i TOAST odzyskuje zwykły autovacuum; job nie
 wykonuje `VACUUM FULL` ani nie obiecuje natychmiastowego zmniejszenia pliku bazy.
@@ -27,7 +35,7 @@ wykonuje `VACUUM FULL` ani nie obiecuje natychmiastowego zmniejszenia pliku bazy
 | Dane | Warunek i zachowany kontrakt |
 |---|---|
 | `computer_thread_changes` | Zachowujemy ostatnie 10 000 rewizji właściciela. Starsze usuwamy partiami poza triggerem commit. Nie zmieniamy epoki ani numerów rewizji. Brak ciągłości zakresu wymusza pełny snapshot lub konserwatywną rewalidację. |
-| `worker_commands` | Po 7 dniach od zakończenia kompaktujemy wyłącznie payload komend wątku w stanie `completed`/`failed`, bez referencji harnessu. Id, status, wynik, czasy, thread/turn/worker i indeksy deduplikacji zostają. Komendy `pending`/`delivered`, także przeterminowane, i komendy bez wątku pozostają w całości. |
+| `worker_commands` | Po 7 dniach od zakończenia kompaktujemy wyłącznie payload komend wątku w stanie `completed`/`failed`, bez referencji harnessu. SQLite czyta kandydatów według czasu zakończenia i ID, a właściciela sprawdza przed limitem partii. Id, status, wynik, czasy, thread/turn/worker i indeksy deduplikacji zostają. Komendy `pending`/`delivered`, także przeterminowane, i komendy bez wątku pozostają w całości. |
 | `bot_harness_events` | Surowe rekordy terminalnego harnessu po 7 dniach, wyłącznie do trwale zapisanego ACK `(worker,journal,bot)`. Watermark, tekst, wynik, itemy projekcji i historia rozmowy pozostają. Terminalny replay przesuwa ACK bez odtworzenia surowych rekordów i bez zmiany wyniku. |
 | `computer_mirror_threads` | Tylko nieaktywna generacja po wygaśnięciu dzierżawy albo zmianie `subscription_id`. Aktywna generacja nigdy nie jest kandydatem. Rejestracja poprzedza pierwszy zapis, checkpoint i sprzątanie blokują ten sam stan; wygasły producent musi rozpocząć nową subskrypcję. |
 | `thread_mirror_recent_ranges` | Zapis każdej partii przycina sufiks do 256 rekordów / 256 KiB na epokę i wątek. Podczas odbudowy zachowuje również poprzednią widoczną epokę; inne epoki usuwa. Brak sufiksu resetuje wyłącznie ograniczone okno cache klienta. Unlink usuwa wszystko przez FK. |
@@ -53,6 +61,21 @@ Job nie usuwa też szkiców `bot_composer_drafts` ani załączników rozmów bot
 Rejestr ACK również pozostaje trwały po usunięciu surowych eventów. Komendy harnessów
 i konfiguracji zachowują payload, ponieważ ścieżki odtworzenia nadal go odczytują.
 
+## Historia i polecenia botów w SQLite
+
+Polecenia `runBotTurn` przechowują uporządkowane odwołania do pełnych definicji
+narzędzi konektorów. Zmiana treści definicji tworzy odrębną wersję. Przy wysyłce
+lub ponowieniu gateway odtwarza wersje i kolejność przypisane do danej komendy.
+Gateway stopniowo przepisuje także wcześniejsze polecenia. Po usunięciu ostatniego
+odwołania usuwa definicję. Wolne strony pliku SQLite służą kolejnym zapisom.
+
+Wiek wiadomości bota nie uruchamia ich usuwania. Właściciel może zlecić modelowi
+podsumowanie prywatnej rozmowy. Zatwierdzenie wyniku zastępuje wiadomości z wybranego
+zakresu i zachowuje techniczne potwierdzenie operacji potrzebne do bezpiecznego
+ponowienia. Gateway zachowuje też dostawcę, model i wybrany poziom usługi każdej
+rozliczanej tury. Dzięki temu raport zużycia odebrany od workera po wyczyszczeniu
+rozmowy nadal trafia do właściwego licznika. [Podsumowanie i nowa sesja](bots.md#podsumowanie-i-nowa-sesja)
+
 ## Retencja archiwum wątków
 
 Regułę retencji ustawia właściciel w **Settings → Threads**, w grupie **Archived threads**. W web/desktop grupa jest w zakładce **Archiving**.
@@ -63,13 +86,14 @@ Przywrócenie przed kwalifikacją zatrzymuje usunięcie; kolejna archiwizacja za
 nowy okres. Ustawienie jest wersjonowaną sekcją konta, z istniejącą synchronizacją
 konfiguracji. Każdy dom sprząta tylko własne dane właściciela, bez zdalnego I/O.
 
-Ręczne **Delete** daje osobne okno odtworzenia: 31 pełnych dni od `deleted_at`,
-niezależnie od opcjonalnego okresu archiwum. Po nim ten sam job kwalifikuje wątek
-do trwałego czyszczenia. Stare `archived_at` nie skraca tego okna. Restore przed
-kwalifikacją zatrzymuje usunięcie; kolejne Delete zaczyna nowe 31 dni. Wyłączenie
-retencji archiwum nie wyłącza sprzątania ręcznie usuniętych wątków.
+Po ręcznym **Delete** zapis `deleted_at` jest nieodwracalny. Gateway może od
+razu zakwalifikować wątek do czyszczenia, także przy wyłączonej retencji archiwum.
+Ta sama zasada obejmuje wątki usunięte ręcznie przed aktualizacją. Wpis dawnego
+domu po przeniesieniu wątku na inny komputer zachowuje jego nowy adres.
+Jeśli zależności na to pozwalają, transakcja Delete usuwa pierwszą partię danych jednego wątku. Kolejne partie przetwarza zadanie w tle.
 
-Kwalifikacja bierze blokadę `SHARE` ustawień i `FOR UPDATE SKIP LOCKED` wątku.
+W SQLite gateway sprawdza termin archiwum i zależności w transakcji zapisu.
+W PostgreSQL kwalifikacja zarchiwizowanego wątku bierze blokadę `SHARE` ustawień i `FOR UPDATE SKIP LOCKED` wątku.
 Zapis treści bierze współdzieloną blokadę advisory wątku; maintenance próbuje
 uzyskać najpierw globalną blokadę dziennika replikacji, potem wyłączną stronę
 blokady treści — obie bez oczekiwania. Zajęty wątek odracza przez rollback
@@ -77,13 +101,12 @@ savepointu, zwalniając także blokadę rekordu. Zwykły zapis treści nie bloku
 rekordu wątku w triggerze, co zachowuje kolejność blokad archiwizacji i usuwania.
 Kwalifikacja ponownie sprawdza termin i zależności po uzyskaniu blokad. Trwające tury,
 zadania w tle, niedokończone importy, przeniesienia i wykonania connectorów
-odraczają usunięcie. Zachowany fork, również przywracalny po ręcznym Delete,
-chroni rekurencyjnie źródła swojej historii. Zachowane dzieci chronią rodzica.
+odraczają czyszczenie. Zachowany fork chroni źródło swojej historii i wcześniejsze
+źródła w łańcuchu forków. Zachowane dzieci chronią rodzica.
 Przetwarzanie liści pozwala później zwolnić całą wygasłą rodzinę.
 
-Migracja `0157_deleted_thread_retention` dodaje indeks kwalifikacji kosza.
-Po 31 dniach od ręcznego Delete pozostała projekcja `background_task` w stanie
-`in_progress` nie blokuje już purge: zdarzenia usuniętego wątku są ACK-owane bez
+Po ręcznym Delete sama projekcja `background_task` w stanie
+`in_progress` nie blokuje czyszczenia historii: zdarzenia usuniętego wątku są ACK-owane bez
 aktualizacji projekcji, więc taki znacznik mógłby pozostać na zawsze. Pozostałe
 blokady pracy i zależności nadal obowiązują. Sprzątanie plików workera sprawdza
 osobno rzeczywisty stan procesów i nie usuwa plików w trakcie ich używania.
@@ -93,10 +116,9 @@ Migracja `0158_thread_cleanup_retention` chroni również oczekujące
 przejść do purge przed potwierdzeniem sprzątania zasobów przez worker.
 
 Migracja `0150_thread_retention` dodaje `threads.purged_at` (nieodwracalny start)
-i `purge_completed_at` (koniec). Zapis `deleted_at` publikuje zwykłe usunięcie do
-klientów i workera; `RestoreThread` odrzuca wątek po przekroczeniu tej granicy.
-Od tego momentu sprzątanie kończy się również po wyłączeniu retencji. Każda
-transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
+i `purge_completed_at` (koniec). Przy automatycznym usuwaniu archiwum gateway
+ustawia również `deleted_at` i publikuje zwykłe usunięcie. Rozpoczęte czyszczenie
+kończy się również po wyłączeniu retencji archiwum. Każda transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
 rollback cofa partię, restart kontynuuje według trwałych znaczników i pozostałych
 danych. Nie resetuje numerów sekwencji, ACK ani zegarów replikacji.
 Partie pomijają zajęte rekordy przez `SKIP LOCKED`, ale przed przejściem do
@@ -110,7 +132,7 @@ są opróżniane z zachowaniem identyfikatorów, stanów i relacji wymaganych pr
 oraz deduplikację. Małe szkielety wątków i kursory workera pozostają: późne
 zdarzenia są ACK-owane bez odtwarzania historii. Nie jest to globalny limit
 wielkości bazy: aktywne wątki, chronione źródła, boty i techniczne znaczniki
-nadal zajmują miejsce. Autovacuum udostępnia usuniętą przestrzeń do ponownego użycia.
+nadal zajmują miejsce. SQLite może ponownie wykorzystać zwolnione strony w tym samym pliku bazy.
 
 Usunięcie `thread_events` obejmuje całe `payload` i `raw`, w tym historyczne obrazy
 zapisane jako base64 wewnątrz JSON. Znikają także wersje w
@@ -122,9 +144,9 @@ rekordów ze środka dziennika: retencja przycina wyłącznie ciągły prefiks.
 Załączniki i `thread_blobs` są odpinane partiami, a ich bajty usuwane tylko bez
 referencji z innych załączników lub wątków. Załącznik używany przez inny szkic
 zachowuje bajty i staje się niezależny od usuniętej tury. Wstawienie bloba lub
-referencji i GC serializują się po hashach przez blokadę transakcyjną. Po miękkim usunięciu
+referencji i GC serializują się po hashach przez blokadę transakcyjną. Po usunięciu
 wątku odczyt podglądu i bezpośredni odczyt załącznika po ID (także metadanych
-i zakresów bajtów) stają się niedostępne. Przywrócenie wątku odtwarza dostęp.
+i zakresów bajtów) stają się niedostępne.
 Purge usuwa też uploady oczekujące na zdarzenie przypisane do tego wątku.
 Pliki projektu, worktree i scratch nie są usuwane przez retencję historii.
 Cache paczek aktualizacji ma osobną politykę opisaną w [updates.md](updates.md).
@@ -145,6 +167,12 @@ z mniejszym JSON-em zajmują mniej miejsca. Metadane providera pozostają;
 Nie usuwamy delt, nie zmieniamy `payload`, sekwencji ani treści projekcji.
 Obrazy, notice i niezmapowane zdarzenia nie podlegają tej kompakcji.
 Historyczny skan działa partiami z trwałym watermarkiem i omija pracujące wątki.
+SQLite wybiera najpierw wątek właściciela bez zapisanego kursora, w kolejności po ID.
+Po przejściu tych wątków wznawia najdawniej sprawdzony kursor. Pierwsze zapytanie
+korzysta z indeksu właściciela i ID, więc po znalezieniu kandydata kończy odczyt historii.
+Oba zapytania sprawdzają wiek pierwszego zdarzenia po kursorze przez indeks
+`(thread_id, seq)`. Gdy to zdarzenie jest jeszcze świeże, kompakcja czeka na
+upływ godziny od jego zapisu, również gdy późniejszy wpis ma starszą datę.
 
 ## Nieużywane uploady i bloby
 
@@ -159,7 +187,7 @@ wskazane przez zachowany item, wcześniejszą wersję itemu albo migawkę przeni
 wątku pozostają chronione również po tym terminie. Migracja `0184` zachowuje dostęp
 do podglądu, jeśli w chwili przejścia do `0180` istniały zarówno obraz w magazynie,
 jak i odwołanie do niego w zachowanej historii wątku. Obejmuje również wątki
-zarchiwizowane. Przy ręcznie usuniętym wątku dostęp wraca po jego przywróceniu.
+zarchiwizowane.
 Jeżeli obrazu brakowało w magazynie, przypisany worker może później przesłać bajty
 zwykłą drogą. Szczegóły w [modelu danych](data-model.md).
 GC pod blokadą SHA ponownie sprawdza załączniki, miniatury
@@ -225,12 +253,19 @@ zatrzymuje sprzątanie prefiksu.
 Spóźniony połączony komputer odbudowuje pełne lustro przez zmianę epoki i seed
 identyfikatorów z zachowanej historii, bez tworzenia monolitycznego snapshotu.
 Klient UI odtwarza swoje ograniczone okno istniejącą ścieżką snapshotu.
-Nieaktywne epoki są usuwane partiami; nieużywane `thread_replication_content`
+SQLite wyszukuje wpisy nieaktywnych epok w dwóch zakresach indeksu po obu stronach
+identyfikatora bieżącej epoki. Oba zakresy mają wspólny limit 256 wpisów na partię.
+Nieużywane `thread_replication_content`
 można usunąć dopiero bez referencji zachowanego journalu, seedów, bieżących encji
 i żywych dzierżaw. Bieżąca encja ma najwyżej jeden trwały wskaźnik do treści;
 zmiana encji unieważnia go w transakcji zapisu. Dzięki temu nieodwinięty wynik
 narzędzia pozostaje dostępny także w długo otwartym, bezczynnym kliencie.
-Historyczne zapieczętowane rekordy są indeksowane przed GC ich treści.
+Sprzątanie indeksuje najwyżej 64 historyczne rekordy z zapieczętowaną treścią na partię.
+Indeks częściowy `thread_replication_seed_unindexed` zawiera identyfikatory wątków
+tylko dla seedów czekających na indeksację. SQLite sprawdza ich obecność bez
+odczytywania bajtów zapieczętowanej treści.
+Przed usunięciem treści sprawdza raz dla danego wątku, czy zapieczętowane rekordy
+czekają na indeksację lub zawierają nieczytelne dane. Każdy z nich wstrzymuje usuwanie treści tego wątku.
 Szczegóły protokołu opisuje [linked-computers.md](linked-computers.md).
 
 ## Pomiar i oddanie miejsca systemowi

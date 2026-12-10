@@ -3,16 +3,15 @@ import { isUtf8 } from "node:buffer";
 import { create } from "@bufbuild/protobuf";
 import { SkillArtifactSchema, SkillFileSchema, type SkillFile } from "@canopy/contracts";
 import { Schema } from "effect";
-import { checkSkillPath } from "./skill-path.ts";
+import { checkSkillPath, skillName } from "./skill-path.ts";
 
-export { checkSkillPath } from "./skill-path.ts";
+export { checkSkillPath, skillName } from "./skill-path.ts";
 
 export const SKILL_ARCHIVE_BYTES = 10 * 1024 * 1024;
 export const SKILL_TOTAL_BYTES = 25 * 1024 * 1024;
 export const SKILL_FILE_BYTES = 1024 * 1024;
 export const SKILL_FILE_COUNT = 1000;
 export const skillDigest = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-export const skillName = (name: string): boolean => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64;
 
 /** Canonical manifest includes content digests and executable bits, independent of archive ordering. */
 export function skillManifestDigest(files: readonly Pick<SkillFile, "path" | "checksum" | "executable">[]): string {

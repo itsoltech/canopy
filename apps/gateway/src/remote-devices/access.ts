@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import type { AgentToolCall } from "@canopy/contracts";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { isRoutableDevice, validDeviceId } from "@canopy/domain/device-inventory";
@@ -9,7 +10,12 @@ import { AGENT_WORKER_ID } from "../core/agent-tools-validation.ts";
 import { coreState } from "../core/core-context.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { corePublishInteraction } from "../core/core-interactions.ts";
-import { deviceGrantKey, deviceSharingProjectAccess, initialDeviceRevision } from "../core/device-sharing-store.ts";
+import {
+  deviceGrantKey,
+  toolEnabled,
+  deviceSharingProjectAccess,
+  initialDeviceRevision,
+} from "../store/device-sharing.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
 import { waitForAutomationApproval } from "../core/automation-permissions.ts";
 import type { GatewayCore } from "../core/core.ts";
@@ -53,15 +59,20 @@ function targetGrant(sql: SqlClient.SqlClient, target: TargetGrant, instanceId: 
 
   return sql`AND EXISTS (
     SELECT 1 FROM workers d JOIN worker_connections dl ON dl.worker_id=d.id
-    WHERE d.id=${host.workerId}::uuid AND d.owner_user_id=t.owner_user_id
+    WHERE d.id=${host.workerId} AND d.owner_user_id=t.owner_user_id
       AND d.archived_at IS NULL AND d.revoked_at IS NULL
-      AND dl.instance_id=${instanceId} AND dl.epoch=${target.epoch}::bigint
-      AND d.capabilities->'remoteDevice'='true'::jsonb
-      AND d.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
+      AND dl.instance_id=${instanceId} AND dl.epoch=${target.epoch}
+      AND CAST(d.capabilities->'remoteDevice' AS TEXT)='true'
+      AND ${toolEnabled(sql, sql`d.capabilities`, deviceGrantKey)}
       AND coalesce(d.capabilities->>'deviceGrantRevision', ${initialDeviceRevision})=${host.revision}
       AND (d.id=w.id OR (
         ${deviceSharingProjectAccess(sql, sql`d.capabilities->'deviceSharing'`)}
-        AND (${device.kind !== "device"} OR d.capabilities->'deviceSharing'->'physicalDeviceIds' ? ${device.id}::text)
+        AND (${device.kind !== "device"} OR ${
+          isSqlite(sql)
+            ? sql`EXISTS (SELECT 1 FROM json_each(d.capabilities,'$.deviceSharing.physicalDeviceIds') physical
+          WHERE physical.type='text' AND physical.value=${device.id})`
+            : sql`d.capabilities->'deviceSharing'->'physicalDeviceIds' ? ${device.id}::text`
+        })
       )))`;
 }
 
@@ -85,20 +96,20 @@ async function readDeviceScope(
     actions.run(
       SqlClient.SqlClient.use(
         (sql) => sql<ScopeRow>`
-    SELECT t.worker_id, l.epoch::text, CASE WHEN p.kind='project' THEN p.id END AS project_id,
+    SELECT t.worker_id, CAST(l.epoch AS TEXT) AS epoch, CASE WHEN p.kind='project' THEN p.id END AS project_id,
       coalesce((SELECT settings->>'threadsDisabledVersion' FROM user_settings WHERE user_id=t.owner_user_id),'0') AS revision,
       CASE WHEN ${advisorReportOnlyWhere(sql)} THEN 'READ_ONLY'
            ELSE coalesce(nullif(u.permission_mode,''),nullif(t.settings->>'permissionMode',''),'ASK') END AS mode
     FROM threads t JOIN projects p ON p.id=t.project_id AND p.owner_user_id=t.owner_user_id
     JOIN workers w ON w.id=t.worker_id AND w.owner_user_id=t.owner_user_id
     JOIN worker_connections l ON l.worker_id=w.id AND l.instance_id=${options.instanceId}
-    LEFT JOIN turns u ON u.thread_id=t.id AND u.id=${turnId || null}::uuid AND u.status='running' AND u.rewind_id IS NULL
-    WHERE t.id=${threadId}::uuid AND t.owner_user_id=${options.userId}::uuid AND t.runtime='worker'
+    LEFT JOIN turns u ON u.thread_id=t.id AND u.id=${turnId || null} AND u.status='running' AND u.rewind_id IS NULL
+    WHERE t.id=${threadId} AND t.owner_user_id=${options.userId} AND t.runtime='worker'
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
       AND t.transfer_pending_id IS NULL AND t.moved_to IS NULL AND p.archived_at IS NULL AND NOT p.config_deleted
       AND w.revoked_at IS NULL AND w.archived_at IS NULL AND (${!turnId} OR u.id IS NOT NULL)
       AND ${ownerModule(sql, options.userId, "threads")}
-      ${expected && sourceEpoch !== undefined ? sql`AND w.id=${expected.workerId}::uuid AND l.epoch=${sourceEpoch}::bigint` : sql``}
+      ${expected && sourceEpoch !== undefined ? sql`AND w.id=${expected.workerId} AND l.epoch=${sourceEpoch}` : sql``}
       ${target ? targetGrant(sql, target, options.instanceId) : sql``}`,
       ),
     );
@@ -248,7 +259,7 @@ export async function auditDevice(
   await actions.run(
     SqlClient.SqlClient.use(
       (sql) => sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-    VALUES (${Bun.randomUUIDv7()}::uuid,${options.userId}::uuid,'device.route','thread',${scope.threadId}::uuid,${details}::jsonb)`,
+    VALUES (${Bun.randomUUIDv7()},${options.userId},'device.route','thread',${scope.threadId},${details})`,
     ),
   );
 }

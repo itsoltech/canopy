@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ui } from "@canopy/contracts";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Provider, type ui } from "@canopy/contracts";
 import type { MobileComposerState } from "../drafts/store";
 import type { ModelChoice, ModelSection } from "../models/catalog";
 import { mainRoles, ROLE_CHOICE_OFF, useProjectAgentRoles } from "./roles";
@@ -8,14 +8,11 @@ import { roleAgent } from "./role-agent";
 /**
  * The role a new thread starts as (docs/ui-api.md, "Role agentów"). Choosing one sets the model and effort it names
  * in the draft; changing them afterwards applies to this thread only, and resetting goes back to the role's. A role
- * whose model this worker cannot settle asks you to choose one. Roles come from the checkout or the earlier
- * worktree the thread will use; an older gateway offers none.
+ * whose model this worker cannot settle asks you to choose one. A project owns the roles for all its workspaces.
  */
 export function useNewThreadRole({
   enabled,
-  workspace,
-  worktreeId,
-  online,
+  projectId,
   persistent,
   sections,
   selected,
@@ -24,17 +21,15 @@ export function useNewThreadRole({
 }: {
   /** Project agent roles are on for this project (Settings); off, nothing is read or offered. */
   enabled: boolean;
-  workspace: { readonly id: string } | undefined;
-  worktreeId: string;
-  online: boolean;
+  projectId: string | undefined;
   persistent: MobileComposerState | undefined;
   sections: readonly ModelSection[];
   selected: ModelChoice | undefined;
   effort: string;
   serviceTier: string;
 }) {
-  const scope = enabled && workspace ? { workspaceId: workspace.id, worktreeId } : undefined;
-  const read = useProjectAgentRoles(scope, online);
+  const scope = enabled && projectId ? { projectId } : undefined;
+  const read = useProjectAgentRoles(scope);
   // A model or effort you chose after the role settles its preset's warning (on this screen).
   const [chosen, setChosen] = useState("");
   const roles = mainRoles(read.data?.roles ?? []);
@@ -86,9 +81,9 @@ export function useNewThreadRole({
       ? ROLE_CHOICE_OFF
       : undefined
     : role
-      ? role.launchError || noEffort || (preset && !confirmed ? preset : undefined)
+      ? role.launchError || noEffort || (selected && preset && !confirmed ? preset : undefined)
       : value
-        ? (unchecked(read) ?? `This workspace has no “${value}” role. Choose another role.`)
+        ? (unchecked(read) ?? `This project has no “${value}” role. Choose another role.`)
         : undefined;
 
   /** Picks a role; true when its model needs your choice. */
@@ -106,9 +101,17 @@ export function useNewThreadRole({
     const picked = roleAgent(next, sections, selected);
 
     if (picked.kind !== "option") {
-      persistent.setChoices({ agentRole: next.slug });
+      persistent.setChoices({
+        agentRole: next.slug,
+        ...(!selected && {
+          model: undefined,
+          provider: Provider.UNSPECIFIED,
+          providerProfileId: "",
+          effort: next.effort || undefined,
+        }),
+      });
 
-      return picked.kind === "missing" || picked.kind === "choose";
+      return Boolean(selected) && (picked.kind === "missing" || picked.kind === "choose");
     }
 
     const { choice } = picked;
@@ -127,14 +130,16 @@ export function useNewThreadRole({
     return false;
   }
 
+  usePlacementPreset(role, agent, selected, persistent?.choices, choose);
+
   return {
     /** Roles are on for this project. */
     enabled,
-    /** Where the roles are read from: the workspace, or the earlier worktree the thread will use. */
+    /** The project that owns the roles. */
     scope,
-    /** Roles of the checkout that can start a thread (none on an older gateway). */
+    /** Roles of the project that can start a thread (none on an older gateway). */
     roles,
-    /** The chosen slug ("" = no role); it may name a role the checkout no longer has. */
+    /** The chosen slug ("" = no role); it may name a role the project no longer has. */
     value,
     role,
     /** What CreateThread gets: an older gateway, which lists no roles, gets none. */
@@ -161,6 +166,32 @@ export function useNewThreadRole({
     /** A model or effort you chose for this thread. */
     confirm: (key: string) => setChosen(`${value}|${key}`),
   };
+}
+
+/** Apply a fixed role once the selected worker offers it and the draft has no model available there. */
+function usePlacementPreset(
+  role: ui.ProjectAgentRole | undefined,
+  agent: ReturnType<typeof roleAgent> | undefined,
+  selected: ModelChoice | undefined,
+  draft: MobileComposerState["choices"] | undefined,
+  choose: (next: ui.ProjectAgentRole) => boolean,
+) {
+  const reapply = useEffectEvent(() => {
+    if (role) choose(role);
+  });
+
+  const modelMissing =
+    draft?.provider !== selected?.provider ||
+    draft?.providerProfileId !== selected?.profileId ||
+    draft?.model !== selected?.model;
+
+  const applyPreset = Boolean(
+    role && (role.model || role.provider) && selected && modelMissing && agent?.kind === "option",
+  );
+
+  useEffect(() => {
+    if (applyPreset) reapply();
+  }, [applyPreset, role?.slug, selected?.key]);
 }
 
 export type NewThreadRole = ReturnType<typeof useNewThreadRole>;

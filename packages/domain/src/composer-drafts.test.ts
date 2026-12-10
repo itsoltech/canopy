@@ -59,7 +59,7 @@ test("take-over notice input comparison ignores sync metadata and detects text, 
   ).toBe(false);
 });
 
-test("move receipt requests stay bounded and newest first before persistence or cross-tab pruning", () => {
+test("move receipt requests stay bounded and newest first before persistence or cross-tab pruning", async () => {
   const store = new ComposerLocalStore(
     () => {},
     () => crypto.randomUUID(),
@@ -90,10 +90,10 @@ test("move receipt requests stay bounded and newest first before persistence or 
   expect(store.sourceDraftIds()).toEqual(expected);
   expect(store.sourceDraftIds()).toHaveLength(100);
   expect(store.sourceDraftIds()).not.toContain(ids[0]);
-  store.dispose();
+  await store.dispose();
 });
 
-test("drafts survive storage reload with citations, notes, uploads and explicit choices isolated by target", () => {
+test("drafts survive storage reload with citations, notes, uploads and explicit choices isolated by target", async () => {
   const disk = new Map<string, string>();
 
   const store = new ComposerLocalStore(
@@ -131,7 +131,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   entry.mutationId = "durable-mutation";
   entry.publishedContent = "published";
   store.put(entry);
-  store.flush();
+  await store.flush();
   const touched = store.get(target)?.touchedAtMs;
   store.put(entry);
   expect(store.get(target)?.touchedAtMs).toBe(touched);
@@ -151,7 +151,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   const pending = store.make(other, "phone", "iPhone");
   pending.pendingCreate = new Uint8Array([4, 5]);
   store.put(pending);
-  store.flush();
+  await store.flush();
 
   for (const [key, raw] of disk) restored.receive(key, raw);
   expect(restored.get(other)?.pendingCreate).toEqual(pending.pendingCreate);
@@ -159,7 +159,7 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   const switched = store.make(switchTarget, "phone", "iPhone");
   switched.pendingSwitch = new Uint8Array([6, 7]);
   store.put(switched);
-  store.flush();
+  await store.flush();
 
   for (const [key, raw] of disk) restored.receive(key, raw);
   expect(restored.get(switchTarget)?.pendingSwitch).toEqual(switched.pendingSwitch);
@@ -167,13 +167,13 @@ test("drafts survive storage reload with citations, notes, uploads and explicit 
   restored.remove(switchTarget);
   restored.remove(other);
   restored.remove(target);
-  restored.flush();
+  await restored.flush();
   expect(restored.list()).toEqual([]);
-  store.dispose();
-  restored.dispose();
+  await store.dispose();
+  await restored.dispose();
 });
 
-test("two tabs persist independent targets and notify only the changed target", () => {
+test("two tabs persist independent targets and notify only the changed target", async () => {
   const disk = new Map<string, string>();
 
   const persist = (key: string, raw: string | null) => {
@@ -202,8 +202,8 @@ test("two tabs persist independent targets and notify only the changed target", 
   if (!incoming.draft?.content) throw new Error("Missing content");
   incoming.draft.content.text = "B";
   b.put(incoming);
-  b.flush();
-  a.flush();
+  await b.flush();
+  await a.flush();
   expect(disk.size).toBe(2);
   expect(membership).toBe(1);
   expect(other).toBe(0);
@@ -212,10 +212,10 @@ test("two tabs persist independent targets and notify only the changed target", 
   expect(a.get(second)?.draft?.content?.text).toBe("B");
   expect(other).toBe(1);
   b.remove(second);
-  b.flush();
+  await b.flush();
   expect(disk.size).toBe(1);
-  a.dispose();
-  b.dispose();
+  await a.dispose();
+  await b.dispose();
 });
 
 test("append preserves both prompts and ranges; incoming explicit choices fill unset local choices", () => {
@@ -262,7 +262,7 @@ test("append preserves both prompts and ranges; incoming explicit choices fill u
   expect(nativeMerge.serviceTier).toBeUndefined();
 });
 
-test("scope disposal fences delayed writes and expiry/count bound the durable store", () => {
+test("scope disposal fences delayed writes and expiry/count bound the durable store", async () => {
   let writes = 0;
 
   const store = new ComposerLocalStore(
@@ -279,10 +279,112 @@ test("scope disposal fences delayed writes and expiry/count bound the durable st
     store.put(entry);
   }
 
-  store.flush();
+  await store.flush();
   expect(store.list()).toHaveLength(100);
-  store.dispose();
+  await store.dispose();
   const previous = writes;
-  store.flush();
+  await store.flush();
   expect(writes).toBe(previous);
+});
+
+function legacyDraft(threadId: string, text: string) {
+  return create(ui.LocalComposerDraftSchema, {
+    touchedAtMs: BigInt(Date.now() - 86_400_000),
+    draft: { target: { threadId }, content: { text } },
+  });
+}
+
+test("a partially copied snapshot survives a failed flush and retries only missing writes", () => {
+  const first = legacyDraft("a", "first");
+  const second = legacyDraft("b", "second");
+  const firstKey = composerTargetKey(create(ui.ComposerDraftTargetSchema, { threadId: "a" }));
+  const secondKey = composerTargetKey(create(ui.ComposerDraftTargetSchema, { threadId: "b" }));
+
+  const legacy = toJsonString(
+    ui.LocalComposerDraftsSchema,
+    create(ui.LocalComposerDraftsSchema, { entries: [first, second] }),
+  );
+
+  const disk = new Map([["legacy", legacy]]);
+  let full = true;
+  const writes: string[] = [];
+
+  const local = new ComposerLocalStore((key, raw) => {
+    if (full && key === firstKey) throw new DOMException("Full", "QuotaExceededError");
+
+    if (raw !== null) disk.set(key, raw);
+    writes.push(key);
+  }, crypto.randomUUID);
+
+  expect(
+    local.migrate(legacy, {
+      removeSource: () => {
+        disk.delete("legacy");
+      },
+    }),
+  ).toBe(false);
+  expect(local.flush()).toBe(false);
+  expect(disk.get("legacy")).toBe(legacy);
+  expect(disk.has(firstKey)).toBe(false);
+  expect(disk.get(secondKey)).toBe(toJsonString(ui.LocalComposerDraftSchema, second));
+  expect(local.list()).toEqual([first, second]);
+  full = false;
+  expect(local.flush()).toBe(true);
+  expect(disk.has("legacy")).toBe(false);
+  expect(writes).toEqual([secondKey, firstKey]);
+  expect(disk.get(firstKey)).toBe(toJsonString(ui.LocalComposerDraftSchema, first));
+});
+
+test("checkpoint waits for file replacement, retains the source on rejection and commits subsequent edits in order", async () => {
+  const entry = legacyDraft("a", "copied");
+  const legacy = toJsonString(ui.LocalComposerDraftsSchema, create(ui.LocalComposerDraftsSchema, { entries: [entry] }));
+  let source: string | null = legacy;
+  let durable: string | null = null;
+  const durableAtRemoval: (string | null)[] = [];
+  let replacement = Promise.withResolvers<void>();
+
+  const local = new ComposerLocalStore(async (_key, raw) => {
+    await replacement.promise;
+    durable = raw;
+  }, crypto.randomUUID);
+
+  const migration = local.migrate(legacy, {
+    removeSource: () => {
+      durableAtRemoval.push(durable);
+      source = null;
+    },
+  });
+
+  const first = local.checkpoint();
+  expect(source).toBe(legacy);
+  replacement.reject(new Error("File move failed"));
+  expect(await first).toBe(false);
+  expect(await migration).toBe(false);
+  expect(source).toBe(legacy);
+  expect(durable).toBeNull();
+
+  replacement = Promise.withResolvers<void>();
+  const retry = local.checkpoint();
+  expect(source).toBe(legacy);
+  const target = create(ui.ComposerDraftTargetSchema, { threadId: "a" });
+  local.remove(target);
+  const cleared = local.checkpoint();
+  replacement.resolve();
+  expect(await retry).toBe(true);
+  expect(await cleared).toBe(true);
+  expect(source).toBeNull();
+  expect(durableAtRemoval).toEqual([toJsonString(ui.LocalComposerDraftSchema, entry)]);
+  expect(durable).toBeNull();
+  expect(local.get(target)).toBeUndefined();
+});
+
+test("receive identifies an expired record only when it belongs to the storage key", () => {
+  const entry = legacyDraft("a", "expired");
+  entry.touchedAtMs = BigInt(Date.now() - 31 * 86_400_000);
+  const key = composerTargetKey(create(ui.ComposerDraftTargetSchema, { threadId: "a" }));
+  const raw = toJsonString(ui.LocalComposerDraftSchema, entry);
+  const local = new ComposerLocalStore(() => {}, crypto.randomUUID);
+  expect(local.receive("another key", raw)).toBe("invalid");
+  expect(local.receive(key, raw)).toBe("expired");
+  expect(local.list()).toEqual([]);
 });

@@ -1,3 +1,7 @@
+import { runDatabase } from "../database-runner.ts";
+import { moveTime } from "./move-records.ts";
+import { rowLock, isSqlite } from "../store/storage-sql.ts";
+import { computerQuery } from "./storage.ts";
 import { create, isMessage, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { computerLink as link, MentionKind, MentionSchema, ui } from "@canopy/contracts";
 import { nodeRef, splitId } from "@canopy/domain/computers";
@@ -17,6 +21,7 @@ import type { ComputerStore } from "./store.ts";
 export {
   botRowsJson,
   MOVE_COLUMNS,
+  moveColumnTypes,
   MoveRefused,
   payloadOf,
   qualifiedNew,
@@ -43,7 +48,8 @@ export {
 export { applyBot, decideTarget, discard, discardTarget, moveRow, stage } from "./move-target.ts";
 
 export function transaction<A, E>(store: ComputerStore, body: (sql: Sql) => Effect.Effect<A, E>): Promise<A> {
-  return store.runtime.runPromise(
+  return runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -127,24 +133,32 @@ function insertMovedVisuals(
     if (!rows.length) return;
     const versions = rows.map(movedVisual);
     const ids = [...new Set(versions.map((v) => v.visual_id))].sort();
-    // A visual ID names the whole version history, even when two concurrent moves carry different versions.
-    yield* sql.unsafe(
-      "SELECT pg_advisory_xact_lock(hashtextextended(id, 0)) FROM unnest($1::text[]) v(id) ORDER BY id",
-      [ids],
-    );
 
-    if ((yield* sql.unsafe("SELECT 1 FROM thread_visuals WHERE visual_id=ANY($1::uuid[]) LIMIT 1", [ids])).length)
+    // A visual ID names the whole version history, even when two concurrent moves carry different versions.
+    if (!isSqlite(sql))
+      yield* sql.unsafe(
+        "SELECT pg_advisory_xact_lock(hashtextextended(id, 0)) FROM unnest($1::text[]) v(id) ORDER BY id",
+        [ids],
+      );
+
+    if (
+      (yield* computerQuery(sql, (d) => `SELECT 1 FROM thread_visuals WHERE visual_id IN (${d.set(1)}) LIMIT 1`, [ids]))
+        .length
+    )
       return yield* Effect.fail(new MoveRefused("A visual in the move already exists on this computer."));
 
-    for (const visual of versions)
-      yield* sql.unsafe(
-        `INSERT INTO thread_visuals (visual_id, version, thread_id, owner_user_id, turn_id, call_id, item_id, title, description,
-        height, schema_version, kit_version, spec, sha256, created_at, html_document)
-      SELECT visual_id, version, $2::uuid, $3::uuid, $4::uuid, call_id, item_id, title, description, height, schema_version,
-        kit_version, spec, sha256, created_at, coalesce(html_document, false)
-      FROM json_populate_record(NULL::thread_visuals, $1::json)`,
-        [JSON.stringify(visual), threadId, owner, turnId],
-      );
+    yield* insertRows(
+      sql,
+      "thread_visuals",
+      versions.map((visual) => ({
+        ...visual,
+        thread_id: threadId,
+        owner_user_id: owner,
+        turn_id: turnId,
+        html_document: visual["html_document"] ?? false,
+      })),
+      { strict: true },
+    );
   });
 }
 
@@ -165,8 +179,8 @@ function importThreadFiles(
       const thumbnail = file.thumbnail.length ? (row.thumb_sha256 ?? null) : null;
 
       if (replay) {
-        yield* sql`UPDATE attachments SET thumb_sha256=${thumbnail} WHERE id=${row.id}::uuid
-          AND owner_user_id=${owner}::uuid AND thread_id=${thread}::uuid AND sha256=${row.sha256}
+        yield* sql`UPDATE attachments SET thumb_sha256=${thumbnail} WHERE id=${row.id}
+          AND owner_user_id=${owner} AND thread_id=${thread} AND sha256=${row.sha256}
           AND thumb_sha256 IS DISTINCT FROM ${thumbnail}`;
         continue;
       }
@@ -218,24 +232,24 @@ export function applyThreadRows(
       const owner = store.owner;
 
       // Admit before any blob lock: replay cannot allocate bytes after retention fenced this thread.
-      const admitted = yield* sql`SELECT t.id FROM threads t WHERE t.id=${input.threadId}::uuid
-        AND t.owner_user_id=${owner}::uuid AND t.purged_at IS NULL AND (
+      const admitted = yield* sql`SELECT t.id FROM threads t WHERE t.id=${input.threadId}
+        AND t.owner_user_id=${owner} AND t.purged_at IS NULL AND (
           t.creation_request_id=${`move:${move.id}:${input.threadId}`} OR
           (t.creation_request_id IS NULL AND EXISTS (SELECT 1 FROM computer_moved_threads h
-            WHERE h.thread_id=t.id AND h.from_node_id=${move.peer_node_id}))) FOR UPDATE`;
+            WHERE h.thread_id=t.id AND h.from_node_id=${move.peer_node_id}))) ${rowLock(sql)}`;
 
       if (!admitted.length) return yield* Effect.fail(new MoveRefused("The thread has been permanently deleted."));
 
       const known = (yield* sql<{
         from_node_id: string;
-      }>`SELECT from_node_id FROM computer_moved_threads WHERE thread_id=${input.threadId}::uuid`)[0];
+      }>`SELECT from_node_id FROM computer_moved_threads WHERE thread_id=${input.threadId}`)[0];
 
       if (known && known.from_node_id !== move.peer_node_id)
         return yield* Effect.fail(new MoveRefused("The thread belongs to a different move."));
 
       for (const blob of input.blobs) {
         yield* insertMovedBlob(sql, blob.sha256, blob.data, blob.mimeType);
-        yield* sql`INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES(${input.threadId}::uuid,${blob.sha256},true)
+        yield* sql`INSERT INTO thread_blobs(thread_id,sha256,verified) VALUES(${input.threadId},${blob.sha256},true)
           ON CONFLICT (thread_id,sha256) DO UPDATE SET verified=true WHERE NOT thread_blobs.verified`;
       }
 
@@ -245,49 +259,55 @@ export function applyThreadRows(
 
       // A cancelled placeholder holds the history's turn numbers; it is never shown or run.
       if (ordinal > 0)
-        yield* sql.unsafe(
-          `INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, completed_at) VALUES ($1::uuid, $2::uuid, $3, 'cancelled', 'provider', '{}'::jsonb, now())`,
+        yield* computerQuery(
+          sql,
+          (d) =>
+            `INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, completed_at) VALUES ($1, $2, $3, 'cancelled', 'provider', '{}', ${d.now})`,
           [input.ordinalTurn, input.threadId, ordinal],
         );
       const lastSeq = BigInt(history.lastSeq) + 1n;
-      yield* sql.unsafe(
-        `INSERT INTO thread_events (thread_id, seq, event_id, origin, kind, payload, occurred_at) VALUES ($1::uuid, $2, $3::uuid, 'gateway', 'notice', $4::jsonb, now())`,
+      yield* computerQuery(
+        sql,
+        (d) =>
+          `INSERT INTO thread_events (thread_id, seq, event_id, origin, kind, payload, occurred_at) VALUES ($1, $2, $3, 'gateway', 'notice', $4, ${d.now})`,
         [input.threadId, String(lastSeq), input.notice.eventId, JSON.stringify(input.notice.payload)],
       );
-      yield* sql.unsafe(
-        `UPDATE threads SET last_seq = greatest(last_seq, $2), created_at = $3, title = $4, title_source = $5, settings = settings || $6::jsonb, archived_at = $7, auto_archive_on_merge = $8,
-      permission_mode_selected = permission_mode_selected OR $9,
-      snoozed = $10, snoozed_until = $11,
-      status = CASE WHEN $7::timestamptz IS NULL THEN status ELSE 'archived' END, archived_by = CASE WHEN $7::timestamptz IS NULL THEN NULL ELSE 'user' END
-      WHERE id = $1::uuid`,
+      yield* computerQuery(
+        sql,
+        (
+          d,
+        ) => `UPDATE threads SET last_seq = ${d.sqlite ? "max(last_seq, CAST($2 AS INTEGER))" : "greatest(last_seq, $2)"}, created_at = $3, title = $4, title_source = $5, settings = ${d.sqlite ? "json_patch(settings,$6)" : "settings || $6::jsonb"}, archived_at = NULL, archived_by = NULL, auto_archive_on_merge = $7,
+      permission_mode_selected = permission_mode_selected OR $8,
+      snoozed = $9, snoozed_until = $10
+      WHERE id = $1`,
         [
           input.threadId,
           String(lastSeq),
-          row.created_at,
+          moveTime(row.created_at),
           row.title,
           row.title_source === "provisional" ? "user" : row.title_source,
           JSON.stringify(input.native ? { branchNote: input.native.note } : { handoff: input.handoff }),
-          // The main thread is archived after its side threads exist (movesApplyThread).
-          null,
           row.auto_archive_on_merge ?? null,
           history.thread?.permissionModeSelected ?? false,
           row.snoozed ?? false,
-          row.snoozed ? (row.snoozed_until ?? null) : null,
+          row.snoozed && row.snoozed_until ? moveTime(row.snoozed_until) : null,
         ],
       );
 
       if (input.native)
         yield* sql.unsafe(
           `UPDATE threads SET provider_thread_id = $2, status = CASE WHEN status = 'creating' THEN 'idle' ELSE status END
-          WHERE id = $1::uuid AND (provider_thread_id IS NULL OR provider_thread_id = $2)`,
+          WHERE id = $1 AND (provider_thread_id IS NULL OR provider_thread_id = $2)`,
           [input.threadId, input.native.sessionId],
         );
-      yield* sql.unsafe(
-        `INSERT INTO thread_reads (user_id, thread_id, seen_seq) VALUES ($1::uuid, $2::uuid, $3) ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = greatest(thread_reads.seen_seq, EXCLUDED.seen_seq)`,
+      yield* computerQuery(
+        sql,
+        (d) =>
+          `INSERT INTO thread_reads (user_id, thread_id, seen_seq) VALUES ($1, $2, $3) ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = ${d.sqlite ? "max" : "greatest"}(thread_reads.seen_seq, EXCLUDED.seen_seq)`,
         [owner, input.threadId, String(lastSeq)],
       );
       yield* sql.unsafe(
-        `INSERT INTO computer_moved_threads (thread_id, from_node_id, history, ordinal_turn_id) VALUES ($1::uuid, $2, $3, $4::uuid)`,
+        `INSERT INTO computer_moved_threads (thread_id, from_node_id, history, ordinal_turn_id) VALUES ($1, $2, $3, $4)`,
         [input.threadId, move.peer_node_id, toBinary(ui.ThreadSnapshotSchema, history), input.ordinalTurn],
       );
 
@@ -343,8 +363,10 @@ export function finishThread(
           homeName: self.name,
           fromNodeId: move.peer_node_id,
         });
-      yield* sql.unsafe(
-        `UPDATE computer_moves SET state = 'done', payload = NULL, error = '', updated_at = now() WHERE owner_user_id = $1::uuid AND id = $2::uuid AND state = 'committed'`,
+      yield* computerQuery(
+        sql,
+        (d) =>
+          `UPDATE computer_moves SET state = 'done', payload = NULL, error = '', updated_at = ${d.now} WHERE owner_user_id = $1 AND id = $2 AND state = 'committed'`,
         [owner, move.id],
       );
       yield* audit(sql, owner, "computer.move.thread.received", move.item_id, {
@@ -362,9 +384,12 @@ export function redirect(
   owner: string,
   item: { itemId: string; kind: string; homeNodeId: string; homeName: string; fromNodeId: string },
 ) {
-  return sql.unsafe(
-    `INSERT INTO computer_redirects (owner_user_id, item_id, kind, home_node_id, home_name, from_node_id, moved_at,basis)
-    VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,now(),'local_move')
+  return computerQuery(
+    sql,
+    (
+      d,
+    ) => `INSERT INTO computer_redirects (owner_user_id, item_id, kind, home_node_id, home_name, from_node_id, moved_at,basis)
+    VALUES ($1,$2,$3,$4,$5,$6,${d.now},'local_move')
     ON CONFLICT (owner_user_id,kind,item_id,from_node_id) DO UPDATE SET home_node_id=EXCLUDED.home_node_id,
     home_name=EXCLUDED.home_name,moved_at=EXCLUDED.moved_at,basis='local_move'`,
     [owner, item.itemId, item.kind, item.homeNodeId, item.homeName, item.fromNodeId],
@@ -374,7 +399,7 @@ export function redirect(
 /** Both sides of a move write an audit entry: what moved, which move and the other computer. */
 export function audit(sql: Sql, owner: string, action: string, target: string, details: Record<string, string>) {
   return sql.unsafe(
-    `INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details) VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::jsonb)`,
+    `INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details) VALUES ($1, $2, $3, $4, $5, $6)`,
     [Bun.randomUUIDv7(), owner, action, action.split(".")[2] ?? "thread", target, JSON.stringify(details)],
   );
 }
@@ -405,18 +430,28 @@ export async function restoreArchived(
       // Only reasons this database knows (a partner's value is not trusted); anything else counts as the owner's.
       const by = cascade ? "cascade" : (ARCHIVE_REASONS.find((reason) => reason === r.archived_by) ?? "user");
 
-      return [{ id: r.id, at: new Date(r.archived_at), by, parent: cascade ? r.parent_thread_id : null }];
+      return [
+        {
+          id: r.id,
+          at: moveTime(r.archived_at instanceof Date ? r.archived_at.toISOString() : r.archived_at),
+          by,
+          parent: cascade ? r.parent_thread_id : null,
+        },
+      ];
     })
     .toReversed();
 
   if (!archived.length) return;
   await transaction(store, (sql) =>
     Effect.forEach(archived, (row) =>
-      sql.unsafe(
-        `UPDATE threads SET archived_at = $2::timestamptz, status = 'archived', archived_by = $3,
-          archived_by_thread_id = $4::uuid
-        WHERE id = $1::uuid AND (archived_at IS DISTINCT FROM $2::timestamptz OR archived_by IS DISTINCT FROM $3)`,
-        [row.id, row.at.toISOString(), row.by, row.parent],
+      computerQuery(
+        sql,
+        (
+          d,
+        ) => `UPDATE threads SET archived_at = ${d.sqlite ? "$2" : "$2::timestamptz"}, status = 'archived', archived_by = $3,
+          archived_by_thread_id = $4
+        WHERE id = $1 AND (archived_at IS DISTINCT FROM ${d.sqlite ? "$2" : "$2::timestamptz"} OR archived_by IS DISTINCT FROM $3)`,
+        [row.id, row.at, row.by, row.parent],
       ),
     ),
   );

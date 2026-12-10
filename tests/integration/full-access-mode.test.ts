@@ -197,8 +197,8 @@ describe.skipIf(!dockerAvailable)("full access mode (gateway + scripted workers)
 
   test("a worker without full_access gets a readable refusal, never another mode", async () => {
     const asked = {
-      projectId,
-      workspaceId: oldWorkspace,
+      projectId: projectId.toUpperCase(),
+      workspaceId: oldWorkspace.toUpperCase(),
       title: "Old worker",
       provider: Provider.CODEX,
     };

@@ -23,14 +23,8 @@ import {
 import { requireLinkedModules } from "./agents-module-access.ts";
 import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 import type { LinkedAgents } from "./agents.ts";
-import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
-import {
-  botThreadAudience,
-  botThreadAudiences,
-  triggerListableThreads,
-  triggerThreadReads,
-} from "../core/bot-thread-audience.ts";
+import { answerLinkedInteraction, canDecideLinkedPermission } from "./bot-permission.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -38,10 +32,12 @@ import { SettingsStore } from "../store/settings.ts";
 import { projectInBotScope } from "../bots/project-scope.ts";
 
 export interface AgentsBotToolsMethods {
+  canDecidePermission(turn: BotTurn, call: StoredCall): Promise<boolean>;
   botTool(turn: BotTurn, call: StoredCall, projectScope?: readonly string[]): Promise<ToolResult>;
 }
 
 export const agentsBotToolsMethods: AgentsBotToolsMethods = {
+  canDecidePermission: canDecideLinkedPermission,
   async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall, projectScope?: readonly string[]) {
     // The batch is local. Never redirect its saved targets to another home.
     if (call.tool.name === "archive_threads") return undefined;
@@ -54,8 +50,9 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
       return await listBotThreads(
         this,
         args,
-        await botThreadAudiences(this.core, turn, true),
-        await triggerThreadReads(this.core, turn),
+        turn,
+        await this.gateway.botThreadAudiences(turn, true),
+        await this.gateway.triggerThreadReads(turn),
         projectScope,
       );
     }
@@ -71,7 +68,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
     if (!Predicate.isString(ref)) return undefined;
     const node = await this.peer(ref);
     const projectId = await this.sameHome(node, args);
-    const ownBot = await this.core.bots.get(turn.bot_id);
+    const ownBot = await this.gateway.bots.get(turn.bot_id);
 
     const actor: Actor = {
       id: turn.bot_id,
@@ -150,31 +147,7 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
           ),
         );
       case "answer_interaction":
-        return action(async () => {
-          // The bot's own home already applied its approval policy before this dispatch.
-          let answerJson = "";
-
-          if (args["answers"]) answerJson = JSON.stringify({ answers: args["answers"] });
-
-          return toJson(
-            ui.InteractionSchema,
-            (
-              await this.ui(
-                "AnswerInteraction",
-                create(ui.AnswerInteractionRequestSchema, {
-                  requestId: text(args, "request_id"),
-                  botThreadAccess: true,
-                  allow: args["allow"] === true,
-                  allowForSession: args["allow_for_session"] === true,
-                  cancelled: args["cancelled"] === true,
-                  message: text(args, "message", true),
-                  answerJson,
-                }),
-                ui.AnswerInteractionResponseSchema,
-              )
-            ).interaction!,
-          );
-        });
+        return answerLinkedInteraction(this, node, actor, turn, call, projectScope);
       default:
         return fail("This bot tool is unavailable on a linked computer");
     }
@@ -191,7 +164,7 @@ async function sendLinkedBotMessage(
 ) {
   const target = text(args, "bot_id");
 
-  const requiresIsolatedBot = Boolean(await botThreadAudience(host.core, turn));
+  const requiresIsolatedBot = Boolean(await host.gateway.botThreadAudience(turn));
 
   const result = await host.send(node, "send", { ...actor, requiresIsolatedBot }, callId, {
     target: splitId(target).id,
@@ -203,10 +176,10 @@ async function sendLinkedBotMessage(
   if (!turn.routine_id)
     await host.query(
       `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text,exchange_id)
-  VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$2,$5,'event',$6,$7::uuid) ON CONFLICT(turn_id,message_key) DO NOTHING`,
-      [crypto.randomUUID(), turn.bot_id, turn.id, `linked:${callId}`, target, text(args, "text"), callId],
+  VALUES ($1,$2,$3,$4,$8,$5,'event',$6,$7) ON CONFLICT(turn_id,message_key) DO NOTHING`,
+      [crypto.randomUUID(), turn.bot_id, turn.id, `linked:${callId}`, target, text(args, "text"), callId, turn.bot_id],
     );
-  await host.query("UPDATE bots SET revision=revision+1,updated_at=now() WHERE id=$1::uuid", [turn.bot_id]);
+  await host.query((d) => `UPDATE bots SET revision=revision+1,updated_at=${d.now} WHERE id=$1`, [turn.bot_id]);
 
   return { ...record(result), bot_id: target, exchange_id: callId };
 }
@@ -281,6 +254,7 @@ async function readBotThread(hostContext: LinkedAgents, args: Arguments) {
 async function listBotThreads(
   hostContext: LinkedAgents,
   args: Arguments,
+  turn: BotTurn,
   audiences: readonly string[],
   triggerRun = false,
   projectScope?: readonly string[],
@@ -298,18 +272,21 @@ async function listBotThreads(
 
   let threads = splitId(project).node
     ? (await hostContext.ui("ListThreads", request, ui.ListThreadsResponseSchema)).threads
-    : await hostContext.core.listThreads(project, request.includeArchived, false, audiences);
+    : await hostContext.gateway.listThreads(
+        project,
+        request.includeArchived,
+        false,
+        audiences,
+        audiences.length ? await hostContext.gateway.sharedDelegatedThreads(turn) : [],
+      );
 
   if (triggerRun) {
-    const listable = await triggerListableThreads(
-      hostContext.core,
-      threads.map((t) => t.id),
-    );
+    const listable = await hostContext.gateway.triggerListableThreads(threads.map((t) => t.id));
 
     threads = threads.filter((t) => listable.has(t.id));
   } else if (!project && !audiences.length) {
     // Offline UI mirrors cannot attest the home's current module preference.
-    const computers = hostContext.core.computers;
+    const computers = hostContext.gateway.computers;
     const nodes = computers?.reachable().filter((node) => computers.capabilities(node).includes(AGENT_BUS)) ?? [];
 
     const others = await Promise.allSettled(
@@ -342,15 +319,14 @@ async function listBotThreads(
 
 async function listLinkedBots(hostContext: LinkedAgents) {
   const own: { id: string; name: string | undefined; machine: string | undefined }[] = (
-    await hostContext.core.bots.list()
+    await hostContext.gateway.bots.list()
   ).map((b) => ({
     id: b.id,
     name: b.configuration?.name,
     machine: "This computer",
   }));
 
-  const others = await gather<bots.ListBotsResponse>(
-    hostContext.core,
+  const others = await hostContext.gateway.gather<bots.ListBotsResponse>(
     "ListBots",
     create(bots.ListBotsRequestSchema),
     AbortSignal.timeout(PEER_READ_TIMEOUT_MS),
@@ -358,8 +334,8 @@ async function listLinkedBots(hostContext: LinkedAgents) {
 
   for (const response of others)
     for (const bot of response.bots) {
-      if (!hostContext.core.computers?.capabilities(bot.nodeId).includes(REMOTE_BOTS)) continue;
-      const peer = await hostContext.core.computers.computer(bot.nodeId);
+      if (!hostContext.gateway.computers?.capabilities(bot.nodeId).includes(REMOTE_BOTS)) continue;
+      const peer = await hostContext.gateway.computers.computer(bot.nodeId);
       own.push({ id: bot.id, name: bot.configuration?.name, machine: peer?.displayName || peer?.name });
     }
 

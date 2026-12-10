@@ -1,61 +1,60 @@
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { requestJson } from "#lib/shared/http.ts";
-import { queries } from "#lib/shared/queries.svelte.ts";
+import { queries, SharedRead } from "#lib/shared/queries.svelte.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 
-/**
- * Project agent roles over the BFF (docs/ui-api.md, "Role agentów"). The worker reads and writes the checkout's
- * `.agents/agents` files, so every call names the checkout: a workspace, a worktree of it, or a thread's folder.
- */
+/** A linked thread identifies its home project through its qualified thread ID. */
+export type RoleScope = { readonly projectId: string } | { readonly threadId: string };
 
-export type RoleScope = Omit<MessageInitShape<typeof ui.GetProjectAgentRolesRequestSchema>, "$typeName">;
-
-/** Reading the files waits on the worker. */
-const WORKER_TIMEOUT_MS = 30_000;
-
-/** Composers and settings of one checkout share a listing; saving a role refreshes it at once. */
 const CATALOG_MAX_AGE_MS = 30_000;
 
-export const roleScopeKey = (scope: RoleScope): string =>
-  `${scope.workspaceId ?? ""}|${scope.worktreeId ?? ""}|${scope.threadId ?? ""}`;
+const roleScopeKey = (scope: RoleScope): string =>
+  "projectId" in scope ? `project:${scope.projectId}` : `thread:${scope.threadId}`;
 
 const catalogKey = (scope: RoleScope) => `ProjectAgentRoles:${roleScopeKey(scope)}`;
 
-async function fetchAgentRoles(scope: RoleScope): Promise<ui.GetProjectAgentRolesResponse> {
-  const body = encode(ui.GetProjectAgentRolesRequestSchema, create(ui.GetProjectAgentRolesRequestSchema, scope));
-
-  return decode(
-    ui.GetProjectAgentRolesResponseSchema,
-    await requestJson("POST", "/api/agent-roles", body, WORKER_TIMEOUT_MS),
+async function fetchAgentRoles(scope: RoleScope, slug = ""): Promise<ui.GetProjectAgentRolesResponse> {
+  const body = encode(
+    ui.GetProjectAgentRolesRequestSchema,
+    create(ui.GetProjectAgentRolesRequestSchema, { ...scope, metadataOnly: !slug, slug }),
   );
+
+  return decode(ui.GetProjectAgentRolesResponseSchema, await requestJson("POST", "/api/agent-roles", body));
 }
 
-/** The roles of a checkout, shared by the tab's composers for a short while (`refresh`: read again now). */
-export function listAgentRoles(scope: RoleScope, refresh = false): Promise<ui.GetProjectAgentRolesResponse> {
-  const key = catalogKey(scope);
-
-  if (refresh) queries.invalidate(key);
-
-  return queries.read(key, () => fetchAgentRoles(scope), CATALOG_MAX_AGE_MS);
+export function roleCatalogRead(scope: RoleScope) {
+  return new SharedRead(queries, catalogKey(scope), () => fetchAgentRoles(scope), CATALOG_MAX_AGE_MS);
 }
 
-/** Roles changed in this checkout: every listing of the project reads again. */
+/** Mention searches join the same cached metadata read as the picker and settings. */
+export function listAgentRoles(scope: RoleScope) {
+  return queries.read(catalogKey(scope), () => fetchAgentRoles(scope), CATALOG_MAX_AGE_MS);
+}
+
+/** Read the current definition and revision only when opening the role editor. */
+export async function readAgentRole(projectId: string, slug: string) {
+  const result = await fetchAgentRoles({ projectId }, slug);
+  const role = result.roles.find((item) => item.slug === slug);
+
+  if (!role && result.issues.length) throw new Error(result.issues[0]!.message);
+
+  return role;
+}
+
+/** Also invalidate listings read via a linked thread. */
 function forgetListings(): void {
   queries.invalidate((key) => key.startsWith("ProjectAgentRoles:"));
 }
 
 /** Creates a role (empty `revision`) or edits the one read at `revision`. */
-export async function saveAgentRole(scope: RoleScope, role: ui.ProjectAgentRole): Promise<ui.ProjectAgentRole> {
+export async function saveAgentRole(projectId: string, role: ui.ProjectAgentRole): Promise<ui.ProjectAgentRole> {
   const body = encode(
     ui.SaveProjectAgentRoleRequestSchema,
-    create(ui.SaveProjectAgentRoleRequestSchema, { ...scope, role }),
+    create(ui.SaveProjectAgentRoleRequestSchema, { projectId, role }),
   );
 
-  const saved = decode(
-    ui.ProjectAgentRoleSchema,
-    await requestJson("PUT", "/api/agent-roles", body, WORKER_TIMEOUT_MS),
-  );
+  const saved = decode(ui.ProjectAgentRoleSchema, await requestJson("PUT", "/api/agent-roles", body));
 
   forgetListings();
 
@@ -63,18 +62,26 @@ export async function saveAgentRole(scope: RoleScope, role: ui.ProjectAgentRole)
 }
 
 /** Copies one Markdown definition (for example a plugin's `agents/<name>.md`) into the project's roles. */
-export async function importAgentRole(scope: RoleScope, markdown: string, slug = ""): Promise<ui.ProjectAgentRole> {
+export async function importAgentRole(projectId: string, markdown: string, slug = ""): Promise<ui.ProjectAgentRole> {
   const body = encode(
     ui.ImportProjectAgentRoleRequestSchema,
-    create(ui.ImportProjectAgentRoleRequestSchema, { ...scope, markdown, slug }),
+    create(ui.ImportProjectAgentRoleRequestSchema, { projectId, markdown, slug }),
   );
 
-  const imported = decode(
-    ui.ProjectAgentRoleSchema,
-    await requestJson("POST", "/api/agent-roles/import", body, WORKER_TIMEOUT_MS),
-  );
+  const imported = decode(ui.ProjectAgentRoleSchema, await requestJson("POST", "/api/agent-roles/import", body));
 
   forgetListings();
 
   return imported;
+}
+
+/** Delete the definition only if it still matches the one in the editor. */
+export async function deleteAgentRole(projectId: string, role: ui.ProjectAgentRole) {
+  const body = encode(
+    ui.DeleteProjectAgentRoleRequestSchema,
+    create(ui.DeleteProjectAgentRoleRequestSchema, { projectId, slug: role.slug, revision: role.revision }),
+  );
+
+  await requestJson("DELETE", "/api/agent-roles", body);
+  forgetListings();
 }

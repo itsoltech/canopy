@@ -2,8 +2,8 @@ import { error, json } from "@sveltejs/kit";
 import type { DescMessage, Message } from "@bufbuild/protobuf";
 import type { CallOptions } from "@connectrpc/connect";
 import { readMessage } from "#lib/server/body.ts";
-import { call } from "#lib/server/gateway.ts";
-import { providerActions, type ProviderAction } from "#lib/features/providers/provider-calls.ts";
+import { call, clientPreferencesScope } from "#lib/server/gateway.ts";
+import { providerActions, providerGatewayHeader, type ProviderAction } from "#lib/features/providers/provider-calls.ts";
 import { encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
 
@@ -42,6 +42,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
   const [requestSchema, responseSchema]: readonly [DescMessage, DescMessage] = providerActions[action];
   const body = await readMessage(request, requestSchema);
   const method = methods[action];
+  const expected = request.headers.get(providerGatewayHeader);
+
+  if (expected !== null && expected !== clientPreferencesScope())
+    error(409, "The gateway changed. Reopen provider settings.");
 
   const options: CallOptions = { signal: request.signal, timeoutMs: operationTimeout[action] };
 

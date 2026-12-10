@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { CliInstallMethod, Provider, ui, type CliTool } from "@canopy/contracts";
@@ -7,6 +6,7 @@ import { compareVersions } from "@canopy/updater";
 import { keyOf, type CliKey } from "./cli-latest.ts";
 import { runningTurns, type WorkerRow } from "./cli-report-rows.ts";
 import type { CliUpdateChecks } from "./cli-update-checks.ts";
+import { publicCliResource } from "../cli-resource.ts";
 
 export const LABELS: Record<CliKey, string> = {
   claude: "Claude Code",
@@ -19,6 +19,7 @@ export const newer = (latest: string, current: string): boolean => {
   try {
     return compareVersions(latest, current) > 0;
   } catch {
+    // Versions that cannot be compared provide no evidence of an upgrade.
     return false;
   }
 };
@@ -48,15 +49,6 @@ export function canInstallCli(tool: CliTool) {
   if (tool.provider === Provider.ACP) return !!tool.updateSource && validAcpToolVersion(tool, tool.version);
 
   return !!keyOf(tool.provider);
-}
-
-/** Old workers used the literal package prefix for resource arbitration. A digest preserves group equality. */
-export function publicCliResource(resource: string) {
-  const match = /^(prefix|file|uv):(.+)$/.exec(resource);
-
-  if (!match?.[2] || /^[a-f0-9]{64}$/.test(match[2])) return resource;
-
-  return `${match[1]}:${createHash("sha256").update(match[2]).digest("hex")}`;
 }
 
 /** A cached running report may include a launcher that was still being verified. */

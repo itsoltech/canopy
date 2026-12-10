@@ -1,18 +1,11 @@
-import { create, type JsonValue } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { DeviceInventorySchema, type DeviceInventory } from "@canopy/contracts";
 import { isRoutableDevice } from "@canopy/domain/device-inventory";
 import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
-import { SqlClient } from "effect/sql";
-import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import {
-  deviceGrantKey,
-  deviceSharingProjectAccess,
-  initialDeviceRevision,
-  readDeviceSharing,
-} from "./device-sharing-store.ts";
+import { deviceHostRows, readDeviceSharing, type DeviceHostRow } from "../store/device-sharing.ts";
 
 export interface DeviceHost {
   workerId: string;
@@ -23,21 +16,12 @@ export interface DeviceHost {
   physicalDeviceIds: readonly string[];
 }
 
-interface Row {
-  id: string;
-  name: string;
-  revision: string;
-  policy: JsonValue | null;
-  epoch: string | null;
-  instance: string | null;
-}
-
 async function eligible(
   core: GatewayCore,
   sourceWorkerId: string,
   projectId: string | null,
   remoteOnly: boolean,
-): Promise<readonly Row[]> {
+): Promise<readonly DeviceHostRow[]> {
   if (!AGENT_WORKER_ID.test(sourceWorkerId) || (projectId !== null && !AGENT_WORKER_ID.test(projectId))) return [];
   const source = core.link.connections.get(sourceWorkerId);
 
@@ -47,27 +31,11 @@ async function eligible(
     !source.hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY)
   )
     return [];
-  const { instanceId, userId, runtime } = core[coreState].options;
+  const { instanceId, userId } = core[coreState].options;
   const epoch = source.registrationEpoch;
 
-  const rows = await runtime.runPromise(
-    SqlClient.SqlClient.use(
-      (sql) => sql<Row>`
-      SELECT w.id, w.name, COALESCE(w.capabilities->>'deviceGrantRevision', ${initialDeviceRevision}) AS revision,
-        w.capabilities->'deviceSharing' AS policy, dest.epoch::text AS epoch, dest.instance_id AS instance
-      FROM workers origin JOIN worker_connections src ON src.worker_id=origin.id
-      JOIN workers w ON w.owner_user_id=origin.owner_user_id
-      LEFT JOIN worker_connections dest ON dest.worker_id=w.id
-      LEFT JOIN projects p ON p.id=${projectId}::uuid AND p.owner_user_id=origin.owner_user_id
-        AND p.archived_at IS NULL AND NOT p.config_deleted
-      WHERE origin.id=${sourceWorkerId}::uuid AND origin.owner_user_id=${userId}::uuid
-        AND origin.archived_at IS NULL AND origin.revoked_at IS NULL AND src.epoch=${epoch}::bigint AND src.instance_id=${instanceId}
-        AND (${projectId === null} OR p.id IS NOT NULL) AND w.archived_at IS NULL AND w.revoked_at IS NULL
-        AND w.capabilities->'remoteDevice'='true'::jsonb AND w.capabilities->'agentToolsEnabled'->${deviceGrantKey}::text='true'::jsonb
-        AND ((w.id=origin.id AND NOT ${remoteOnly}) OR (w.id<>origin.id
-          AND ${deviceSharingProjectAccess(sql, sql`w.capabilities->'deviceSharing'`, projectId === null)}))
-        ${remoteOnly ? sql`LIMIT 1` : sql`ORDER BY w.id`}`,
-    ).pipe(queryFamily("workers.store"), queryRpc),
+  const rows = await core[coreState].actions.run(
+    deviceHostRows({ owner: userId, instanceId, sourceWorkerId, epoch, projectId, remoteOnly }),
   );
 
   return core.link.connections.get(sourceWorkerId) === source && source.isOpen ? rows : [];

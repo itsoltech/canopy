@@ -1,12 +1,11 @@
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { databaseUrl } from "../database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 
 type Tool = "psql" | "pg_dump" | "pg_restore";
-
-export class DatabaseMigrationError extends Error {}
 
 export interface PostgresConnection {
   readonly argument: string;

@@ -1,3 +1,4 @@
+import { bindClaudeNativeHome, hasClaudeSessionHistory, rememberClaudeSession } from "./session-state.ts";
 import { mkdirSync, realpathSync } from "node:fs";
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AsyncChannel } from "@canopy/transport";
@@ -49,7 +50,7 @@ export function prepareClaudeProvider(
 
       if (
         candidate &&
-        (await Effect.runPromise(journal.hasClaudeSessionHistory(spec.threadId, candidate))) &&
+        (await Effect.runPromise(hasClaudeSessionHistory(journal, spec.threadId, candidate))) &&
         !(await Effect.runPromise(journal.hasProjectSecretHistory(spec.threadId, candidate)))
       ) {
         const bound = await runtime.homes.lookup(spec.threadId, candidate);
@@ -97,16 +98,16 @@ export function prepareClaudeProvider(
         })().catch(() => undefined);
 
         if (reusable && (await runtime.sessionExists(reusable, home))) {
-          await Effect.runPromise(journal.bindClaudeNativeHome(spec.threadId, reusable, home));
-          await Effect.runPromise(journal.rememberClaudeSession(spec.threadId, reusable));
+          await Effect.runPromise(bindClaudeNativeHome(journal, spec.threadId, reusable, home));
+          await Effect.runPromise(rememberClaudeSession(journal, spec.threadId, reusable));
 
           return { providerThreadId: reusable, resumed: true };
         }
       }
 
       const id = Bun.randomUUIDv7();
-      await Effect.runPromise(journal.bindClaudeNativeHome(spec.threadId, id, home));
-      await Effect.runPromise(journal.rememberClaudeSession(spec.threadId, id, true));
+      await Effect.runPromise(bindClaudeNativeHome(journal, spec.threadId, id, home));
+      await Effect.runPromise(rememberClaudeSession(journal, spec.threadId, id, true));
 
       return { providerThreadId: id, resumed: false };
     },

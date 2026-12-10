@@ -30,7 +30,7 @@ function context(r: BenchRuntime) {
   cores.push(core);
 
   return new ComputerMoves(store, {
-    core,
+    gateway: core.computersHost,
     redirects: new Redirects(store, () => "a".repeat(64)),
     self: () => ({ nodeId: "a".repeat(64), name: "Synthetic" }),
     name: async () => "Synthetic peer",

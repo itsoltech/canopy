@@ -296,7 +296,7 @@ export class WorkspaceDirectory {
       );
 
       if (controller.signal.aborted || this.nodes.get(path) !== node) {
-        this.release(path, page.nextPageToken, includeIgnored);
+        await this.release(path, page.nextPageToken, includeIgnored);
 
         return;
       }
@@ -316,8 +316,8 @@ export class WorkspaceDirectory {
       const bytes = (restart ? 0 : node.bytes) + toBinary(ThreadDirectoryPageSchema, page).byteLength;
 
       if (!this.cache.reserve(node, bytes)) {
-        this.release(path, page.nextPageToken);
         node.token = "";
+        await this.release(path, page.nextPageToken, includeIgnored);
         throw new Error(
           "The file tree reached its memory limit. Collapse unused directories or reload this directory from the start.",
         );
@@ -402,7 +402,7 @@ export class WorkspaceDirectory {
   private cancel(node: Directory): void {
     node.read?.abort();
     node.read = undefined;
-    this.release(node.path, node.token);
+    void this.release(node.path, node.token);
     node.token = "";
   }
 

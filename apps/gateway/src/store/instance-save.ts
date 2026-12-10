@@ -1,9 +1,11 @@
+import { databaseNow, rowLock } from "./storage-sql.ts";
+import { assignmentRows } from "./instance-rows.ts";
 import { protectAcpCommand } from "./acp-command-bindings.ts";
 import { HARNESS_NAMES, type Harness } from "@canopy/domain/harnesses";
 import { ProviderProfileKind, type ui } from "@canopy/contracts";
 import { storedUserConfiguration } from "./instance-user-configuration.ts";
 import { settingsFrom } from "./instance-settings.ts";
-import { configTransaction } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -31,6 +33,7 @@ import { proxySupports, proxyRecords } from "./proxies.ts";
 /** Creating or changing an instance. */
 export function instanceSave(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
   secretsKey: Buffer,
 ): Pick<InstanceApi, "save"> {
@@ -38,7 +41,7 @@ export function instanceSave(
 
   return {
     save: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -159,27 +162,33 @@ export function instanceSave(
             yield* protectAcpCommand(sql, secretsKey, existing, { runtime, env });
             yield* sql`
                     UPDATE provider_instances
-                       SET label = ${values.label}, kind = ${values.kind}, base_url = ${values.baseUrl}, api_key = ${values.apiKey}::jsonb, env = ${values.env}::jsonb,
-                           runtime = ${values.runtime}::jsonb, accent_color = ${values.accent}, revision = revision + 1, updated_at = now(), created_by = coalesce(created_by, ${userId}::uuid)
-                           , proxy_id = ${proxy?.id ?? null}::uuid
+                       SET label = ${values.label}, kind = ${values.kind}, base_url = ${values.baseUrl}, api_key = ${values.apiKey}, env = ${values.env},
+                           runtime = ${values.runtime}, accent_color = ${values.accent}, revision = revision + 1, updated_at = ${databaseNow(sql)}, created_by = coalesce(created_by, ${userId})
+                           , proxy_id = ${proxy?.id ?? null}
                      WHERE harness = ${harness} AND id = ${id}`;
           } else {
             yield* sql`
                     INSERT INTO provider_instances (harness, id, label, kind, base_url, api_key, env, runtime, accent_color, created_by, proxy_id)
-                    VALUES (${harness}, ${id}, ${values.label}, ${values.kind}, ${values.baseUrl}, ${values.apiKey}::jsonb, ${values.env}::jsonb, ${values.runtime}::jsonb, ${values.accent}, ${userId}::uuid, ${proxy?.id ?? null}::uuid)`;
+                    VALUES (${harness}, ${id}, ${values.label}, ${values.kind}, ${values.baseUrl}, ${values.apiKey}, ${values.env}, ${values.runtime}, ${values.accent}, ${userId}, ${proxy?.id ?? null})`;
             yield* assign(userId, harness, id, request.allWorkers, request.workerIds);
           }
 
           if (existing && existing.kind !== kind) {
             yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, details)
-              VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'provider.connection_changed', 'provider_instance',
-                ${JSON.stringify({ harness, id, from: existing.kind, to: kind })}::jsonb)`;
+              VALUES (${Bun.randomUUIDv7()}, ${userId}, 'provider.connection_changed', 'provider_instance',
+                ${JSON.stringify({ harness, id, from: existing.kind, to: kind })})`;
           }
 
           return { harness, id, changed: yield* sync(userId) };
         }),
       ),
   };
+}
+
+function lockedAssignment(sql: SqlClient.SqlClient, harness: Harness, instanceId: string, workerId: string) {
+  return sql<AssignmentRow>`
+    SELECT * FROM provider_instance_workers WHERE harness=${harness}
+    AND instance_id=${instanceId} AND worker_id=${workerId} ${rowLock(sql)}`.pipe(Effect.map(assignmentRows(sql)));
 }
 
 function workerRuntimeOverrides(harness: Harness, input: ui.InstanceOverridesInput, settings: string | undefined) {
@@ -205,6 +214,7 @@ function workerRuntimeOverrides(harness: Harness, input: ui.InstanceOverridesInp
 /** Deleting an instance and enabling it on workers. */
 export function instanceMutations(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
   secretsKey: Buffer,
 ): Pick<InstanceApi, "remove" | "setWorkers" | "setWorker"> {
@@ -212,7 +222,7 @@ export function instanceMutations(
 
   return {
     remove: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -257,7 +267,7 @@ export function instanceMutations(
         }),
       ),
     setWorkers: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -269,18 +279,19 @@ export function instanceMutations(
         }),
       ),
     setWorker: ({ userId, request }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
           const row = yield* lockInstance(harness, request.id);
           const instance = yield* core.get(harness, row.id, userId);
 
-          if (!instance.workers.some((worker) => worker.workerId === request.workerId))
+          const workerId = request.workerId.toLowerCase();
+
+          if (!instance.workers.some((worker) => worker.workerId === workerId))
             return yield* Effect.fail(new NotFound(`worker ${request.workerId} not found`));
 
-          const current = (yield* sql<AssignmentRow>`
-                  SELECT * FROM provider_instance_workers WHERE harness = ${harness} AND instance_id = ${row.id} AND worker_id = ${request.workerId}::uuid FOR UPDATE`)[0];
+          const [current] = yield* lockedAssignment(sql, harness, row.id, workerId);
 
           let overrides: StoredOverrides = current?.overrides ?? {};
           let proxyId = current?.proxy_id ?? null;
@@ -329,7 +340,7 @@ export function instanceMutations(
             }
 
             yield* protectAcpCommand(sql, secretsKey, row, row, {
-              id: request.workerId,
+              id: workerId,
               before: overrides,
               after: next,
             });
@@ -339,10 +350,10 @@ export function instanceMutations(
           const enabled = request.enabled ?? current?.enabled ?? null;
           yield* sql`
                     INSERT INTO provider_instance_workers (harness, instance_id, worker_id, enabled, overrides, proxy_id)
-                    VALUES (${harness}, ${row.id}, ${request.workerId}::uuid, ${enabled}, ${JSON.stringify(overrides)}::jsonb, ${proxyId}::uuid)
-                    ON CONFLICT (harness, instance_id, worker_id) DO UPDATE SET enabled = EXCLUDED.enabled, overrides = EXCLUDED.overrides, proxy_id = EXCLUDED.proxy_id, updated_at = now()`;
+                    VALUES (${harness}, ${row.id}, ${workerId}, ${enabled}, ${JSON.stringify(overrides)}, ${proxyId})
+                    ON CONFLICT (harness, instance_id, worker_id) DO UPDATE SET enabled = EXCLUDED.enabled, overrides = EXCLUDED.overrides, proxy_id = EXCLUDED.proxy_id, updated_at = ${databaseNow(sql)}`;
 
-          return yield* sync(userId, [request.workerId]);
+          return yield* sync(userId, [workerId]);
         }),
       ),
   };

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ImportSnapshotSchema } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -6,6 +7,7 @@ import { coreLog } from "../core/core-broadcast.ts";
 import { coreState, describeError, UnavailableError } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import { ownerModule } from "../store/module-access.ts";
+import { prepareImportFiles } from "./attachments.ts";
 import { ensureThread, ingestPage } from "./ingest.ts";
 import { LibraryApply } from "./library-apply.ts";
 import { failLibraryItem, nextLibraryItem, type LibraryRow } from "./library-store.ts";
@@ -63,8 +65,8 @@ export class ImportRunner {
   }
 
   start(): void {
-    this.#timer ??= setInterval(() => void this.tick(), CHECK_MS);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), CHECK_MS);
+    void detachDatabaseScope(() => this.tick());
   }
 
   async stop(): Promise<void> {
@@ -83,7 +85,7 @@ export class ImportRunner {
 
       // Only from paused: a run cancelled or undone since the list was read stays so.
       if (run.status === "paused" && !(await this.#sql((sql) => resumePaused(sql, owner, run.id)))) continue;
-      void this.drive(run.id);
+      void detachDatabaseScope(() => this.drive(run.id));
     }
   }
 
@@ -164,7 +166,7 @@ export class ImportRunner {
 
     for (;;) {
       const active = await this.#sql(
-        (sql) => sql`SELECT 1 FROM import_runs WHERE id = ${item.run_id}::uuid AND status = 'running'
+        (sql) => sql`SELECT 1 FROM import_runs WHERE id = ${item.run_id} AND status = 'running'
           AND ${ownerModule(sql, item.owner_user_id, "threads")}`,
       );
 
@@ -183,6 +185,7 @@ export class ImportRunner {
             cursor,
             threadId,
             maxBytes: this.pageBytes,
+            includeAttachments: item.agent_cli === "t3",
           },
         },
         PAGE_TIMEOUT_MS,
@@ -191,7 +194,13 @@ export class ImportRunner {
       const page = result.importPage;
 
       if (!page) throw new Error("the worker did not return a page");
-      await this.#sql((sql) => ingestPage(sql, item, threadId, page));
+
+      const files =
+        item.agent_cli === "t3" && page.turns.some((turn) => turn.attachments.length)
+          ? await prepareImportFiles(page, await this.#core.attachmentLimits)
+          : undefined;
+
+      await this.#sql((sql) => ingestPage(sql, item, threadId, page, files));
       cursor = page.nextCursor;
 
       if (page.done) {

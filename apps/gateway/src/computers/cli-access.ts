@@ -3,7 +3,7 @@ import { Provider, ui } from "@canopy/contracts";
 import { ACP_CLI_UPDATES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { REMOTE_CLI_UPGRADE_ONLY } from "@canopy/domain/computers";
 import { computersState, type Connection } from "./runtime-context.ts";
-import { publicCliResource } from "../core/cli-view.ts";
+import { publicCliResource } from "../cli-resource.ts";
 import { configAllowed } from "./runtime-config.ts";
 import { linkedMessage } from "./remote-policy.ts";
 import type { LinkedComputers } from "./runtime.ts";

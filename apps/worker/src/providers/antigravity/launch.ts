@@ -33,6 +33,19 @@ export function supportsAntigravityVersion(version: string | undefined): boolean
   return Boolean(match && (Number(match[1]) > 5 || (Number(match[1]) === 5 && Number(match[2]) >= 16)));
 }
 
+export function antigravityEnvironment(instance: AntigravityInstance): NodeJS.ProcessEnv {
+  const env = { ...(instance.baseEnv ?? process.env), ...instance.profile.env };
+
+  // Keep the OS keyring environment and clear the CLI's alternate auth and storage routes.
+  for (const key of Object.keys(env)) {
+    if (/^(?:AGY_|ANTIGRAVITY_|GEMINI_API_KEY$|GOOGLE_GEMINI_BASE_URL$|GOOGLE_API_KEY$)/i.test(key)) delete env[key];
+  }
+
+  env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+
+  return env;
+}
+
 /** Preserve the thread shell's HOME and XDG. The CLI receives a private --gemini-dir. */
 export function antigravityLaunch(options: LaunchOptions) {
   const { profile, cwd, permissionMode } = options;
@@ -47,19 +60,10 @@ export function antigravityLaunch(options: LaunchOptions) {
 
   if (options.scratch) checkAntigravityScratch(cwd);
   const device = options.baseEnv ?? process.env;
-  const env: NodeJS.ProcessEnv = { ...device, ...profile.env };
   const auth = antigravityAuth(profile.env, device, options.linkDeviceLogin);
 
   if (auth.kind === "unavailable") throw new Error(auth.problem);
-
-  // The CLI has environment overrides for storage, injected agents, gateways
-  // and credentials. Native OAuth and explicit Gemini API auth are the only
-  // supported routes, alongside the unmodified OS keyring environment.
-  for (const key of Object.keys(env)) {
-    if (/^(?:AGY_|ANTIGRAVITY_|GEMINI_API_KEY$|GOOGLE_GEMINI_BASE_URL$|GOOGLE_API_KEY$)/i.test(key)) delete env[key];
-  }
-
-  env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+  const env = antigravityEnvironment(options);
 
   const home = antigravityProcessHome({
     dataDir: options.dataDir,
@@ -98,6 +102,7 @@ export function antigravityLaunch(options: LaunchOptions) {
 
     const launch: AcpOptions = {
       agentName: "Antigravity",
+      concurrentPromptSteer: true,
       executable: profile.runtime.executablePath || options.executable || "agy",
       args: [
         "acp",
@@ -120,7 +125,8 @@ export function antigravityLaunch(options: LaunchOptions) {
 
     return {
       options: launch,
-      allowSkillRead: (tool: ToolCall) => antigravitySkillRead(home.skills, join(home.app, "skills"), tool),
+      allowSkillRead: (tool: ToolCall) =>
+        antigravitySkillRead(home.skills, [join(home.app, "skills"), join(home.gemini, "config", "skills")], tool),
       cleanup,
     };
   } catch (error) {

@@ -1,7 +1,7 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import type { ThreadSecretRow } from "../../apps/gateway/src/store/thread-secrets.ts";
 
 /** Frozen pre-batching behavior, for alternating paired samples on the same synthetic database. */

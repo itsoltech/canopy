@@ -45,6 +45,7 @@ function Screens() {
         headerTintColor: c.text,
         contentStyle: { backgroundColor: c.background },
         headerShadowVisible: false,
+        statusBarStyle: c.dark ? "light" : "dark",
       }}
     >
       <Stack.Screen name="index" />
@@ -63,6 +64,7 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={botsEnabled}>
         <Stack.Screen name="bot/[id]" />
+        <Stack.Screen name="bot-room/[id]" />
         <Stack.Screen name="bot-exchange/[id]" />
       </Stack.Protected>
     </Stack>

@@ -8,6 +8,7 @@ export function applyDeviceAppearance(device: DevicePreferences): void {
   root.style.setProperty("--font-mono", fontStack(values.monoFont, "mono"));
   root.style.setProperty("font-size", `${(16 * Number(values.interfaceSize)) / 14}px`);
   root.style.setProperty("--canopy-mono-size", `${values.monoSize}px`);
+  root.dataset.interfaceDensity = values.interfaceDensity;
   root.dataset.contrast = values.contrast;
   root.dataset.wrapCode = values.wrapCode;
   root.dataset.wrapDiffs = values.wrapDiffs;

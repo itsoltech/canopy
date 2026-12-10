@@ -1,6 +1,15 @@
 import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { instructionDirectory } from "../agent-environment/files.ts";
+
+export function expandHomePath(path: string, userHome = homedir()): string | undefined {
+  if (path === "~") return resolve(userHome);
+
+  if (path.startsWith("~/") || path.startsWith("~\\")) return resolve(userHome, ...path.slice(2).split(/[\\/]/));
+
+  return undefined;
+}
 
 /** Resolve symbolic links while retaining the name of the final directory entry. */
 export function resolveLoginPath(path: string): string {
@@ -79,7 +88,12 @@ export const codexHomeOverlapProblem = (privateHome: string, protectedHomes: rea
   homeOverlapProblem(privateHome, protectedHomes, "Codex");
 
 export function antigravityHomeProblem(privateHome: string, deviceCliHome: string): string | undefined {
-  const overlap = homeOverlapProblem(privateHome, [deviceCliHome], "Antigravity");
+  const protectedHomes =
+    basename(deviceCliHome) === "antigravity-cli"
+      ? [deviceCliHome, join(dirname(deviceCliHome), "config")]
+      : [deviceCliHome];
+
+  const overlap = homeOverlapProblem(privateHome, protectedHomes, "Antigravity");
 
   if (overlap) return overlap;
 

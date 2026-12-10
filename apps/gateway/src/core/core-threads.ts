@@ -1,3 +1,5 @@
+import { lockThreadRow } from "../store/thread-lock.ts";
+import { readForkPoint } from "../store/thread-creation-admission.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -5,7 +7,6 @@ import { coreCreateThread } from "./create-thread.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { CreationProgress } from "./thread-progress.ts";
 import { ForkSpecSchema, Provider, ui } from "@canopy/contracts";
-import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { GatewayStore, NotFound, type ThreadRow } from "../store/index.ts";
 import { coreDeliver, coreDispatch } from "./core-commands.ts";
@@ -17,7 +18,6 @@ import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
 import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { forkPoint } from "../store/thread-create.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
@@ -32,7 +32,7 @@ export async function coreCheckProvider(
   automated = false,
 ): Promise<void> {
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
-  const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === request.workspaceId);
+  const workspace = projects.flatMap((p) => p.workspaces).find((w) => w.id === request.workspaceId.toLowerCase());
 
   if (!workspace) return; // the store reports the missing workspace
 
@@ -105,9 +105,7 @@ export async function coreForkRequest(
   if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
   const source = coreUiThread(hostContext, from);
 
-  const point = await hostContext[coreState].actions.run(
-    SqlClient.SqlClient.use((sql) => forkPoint(sql, from.owner_user_id, request)),
-  );
+  const point = await hostContext[coreState].actions.run(readForkPoint(from.owner_user_id, request));
 
   const permissionMode = automated ? request.permissionMode : source.permissionMode;
 
@@ -156,8 +154,7 @@ export async function coreStartThread(hostContext: GatewayCore, row: ThreadRow):
 
     const spec = await hostContext[coreState].actions.run(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`SELECT id FROM threads WHERE id=${row.id}::uuid FOR UPDATE`;
+        yield* lockThreadRow(row.id);
 
         return yield* GatewayStore.use((s) => s.thread(row.id).pipe(Effect.map(s.threadSpec)));
       }),
@@ -212,6 +209,7 @@ export interface CoreThreadsMethods {
     includeArchived?: boolean,
     sidebarOnly?: boolean,
     memoryAudiences?: readonly string[],
+    delegatedThreads?: readonly string[],
   ): Promise<ui.Thread[]>;
   listArchivedThreads(request: ui.ListArchivedThreadsRequest): Promise<ui.ListArchivedThreadsResponse>;
   getThread(threadId: string): Promise<ui.Thread>;
@@ -248,10 +246,18 @@ export const coreThreadsMethods: CoreThreadsMethods = {
     includeArchived = false,
     sidebarOnly = false,
     memoryAudiences: readonly string[] = [],
+    delegatedThreads: readonly string[] = [],
   ): Promise<ui.Thread[]> {
     return (
       await coreRun(this, (s) =>
-        s.listThreads(this[coreState].options.userId, projectId, includeArchived, sidebarOnly, memoryAudiences),
+        s.listThreads(
+          this[coreState].options.userId,
+          projectId,
+          includeArchived,
+          sidebarOnly,
+          memoryAudiences,
+          delegatedThreads,
+        ),
       )
     ).map((row) => coreUiThread(this, row));
   },

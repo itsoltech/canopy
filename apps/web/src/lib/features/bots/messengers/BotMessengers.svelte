@@ -93,7 +93,7 @@
   {/if}
   {#if !loading && loaded}
     <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <a href="/settings/connectors#topic-messaging" class="font-medium underline underline-offset-4"
+      <a href="/connectors#topic-messaging" class="font-medium underline underline-offset-4"
         >Manage messenger accounts</a
       >
       <Button size="sm" disabled={busy || !!editRoute} onclick={reload}>Refresh status</Button>
@@ -114,7 +114,7 @@
               · {messengerStatus(account)}{/if}
           </p>
           <p class="text-sm break-words text-zinc-500 select-text dark:text-zinc-400">
-            Allowed users: {route.userIds.join(", ")}
+            Allowed authors: {route.userIds.join(", ")}
           </p>
           <div class="flex flex-wrap gap-2">
             <Button
@@ -149,7 +149,7 @@
         </div>
       {:else if !routes.length}
         <p class="text-zinc-500 dark:text-zinc-400">
-          Connect a Slack, Telegram or Discord bot in Settings to add a message route.
+          Connect a Slack, Telegram or Discord bot in Connectors → Messaging to add a message route.
         </p>
       {/if}
     </div>

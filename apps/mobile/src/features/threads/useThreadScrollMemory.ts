@@ -8,7 +8,7 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { ui } from "@canopy/contracts";
-import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { useDevicePreferences } from "../settings/device-preferences";
 import type { useFollowingList } from "../../ui/useFollowingList";
 import type { ScrollItem } from "../../ui/thread-scroll-items";
@@ -23,6 +23,37 @@ function useBackgroundCapture(capture: () => void) {
 
     return () => subscription.remove();
   }, [capture]);
+}
+
+function measureVisibleAnchor(
+  items: ReadonlyMap<string, ScrollItem>,
+  visible: ReadonlySet<string>,
+  edge: number,
+  height: number,
+  isCurrent: () => boolean,
+  onAnchor: (position: ThreadScrollPosition) => void,
+) {
+  const targets: [string, ScrollItem][] = [];
+
+  for (const entry of items) {
+    if (visible.size === 0 || visible.has(entry[1].parent)) targets.push(entry);
+  }
+
+  const measured = targets.length > 0 ? targets : [...items];
+  const candidates: { key: string; parent: string; top: number; height: number }[] = [];
+  let pending = measured.length;
+
+  for (const [key, item] of measured) {
+    item.node.measureInWindow((_x, top, _w, itemHeight) => {
+      if (itemHeight > 0 && top + itemHeight > edge + 1 && top < edge + height)
+        candidates.push({ key, parent: item.parent, top, height: itemHeight });
+
+      if (--pending !== 0 || !candidates.length || !isCurrent()) return;
+      const first = candidates.sort((a, b) => a.top - b.top)[0];
+
+      if (first) onAnchor({ mode: "anchor", key: first.key, parent: first.parent, offset: edge - first.top });
+    });
+  }
 }
 
 /** Restore only the already loaded window. Native list measurement retries are bounded, never history reads. */
@@ -41,13 +72,14 @@ export function useThreadScrollMemory(
     latest.current = { preferences, turns, loaded, following, readHistory, preparingReader };
   });
   const [items] = useState(() => new Map<string, ScrollItem>());
-  const [initial] = useState(() => preferences.view.threadScroll.find((entry) => entry.threadId === id)?.position);
+  const [initial] = useState(() => preferences.readThreadScroll(id));
   const [positioned, setPositioned] = useState(false);
   const done = useRef(false);
   const retries = useRef(0);
   const frame = useRef(0);
   const active = useRef(true);
   const captureVersion = useRef(0);
+  const viewableTurns = useRef<ReadonlySet<string>>(new Set());
 
   const save = useCallback(
     (position: ThreadScrollPosition) => {
@@ -65,21 +97,16 @@ export function useThreadScrollMemory(
     if (following.isFollowing()) return save({ mode: "following" });
     following.list.current
       ?.getNativeScrollRef()
-      ?.measureInWindow((_x: number, edge: number, _w: number, height: number) => {
-        const candidates: { key: string; parent: string; top: number; height: number }[] = [];
-        let pending = items.size;
-
-        for (const [key, item] of items)
-          item.node.measureInWindow((_x, top, _w, itemHeight) => {
-            if (itemHeight > 0 && top + itemHeight > edge + 1 && top < edge + height)
-              candidates.push({ key, parent: item.parent, top, height: itemHeight });
-
-            if (--pending !== 0 || !candidates.length || captureVersion.current !== version) return;
-            const first = candidates.sort((a, b) => a.top - b.top)[0];
-
-            if (first) save({ mode: "anchor", key: first.key, parent: first.parent, offset: edge - first.top });
-          });
-      });
+      ?.measureInWindow((_x: number, edge: number, _w: number, height: number) =>
+        measureVisibleAnchor(
+          items,
+          viewableTurns.current,
+          edge,
+          height,
+          () => captureVersion.current === version,
+          save,
+        ),
+      );
   }, [items, save]);
 
   const finish = useCallback((followingEnd: boolean) => {
@@ -147,9 +174,17 @@ export function useThreadScrollMemory(
     onMomentumEnd: () => scheduleOnRN(capture),
   });
 
-  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<ui.Turn>["onViewableItemsChanged"]>>(() => {
-    if (done.current) capture();
-  }, [capture]);
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<ui.Turn>["onViewableItemsChanged"]>>(
+    (info) => {
+      const next = new Set<string>();
+
+      for (const entry of info.viewableItems) if (entry.key) next.add(entry.key);
+      viewableTurns.current = next;
+
+      if (done.current) capture();
+    },
+    [capture],
+  );
 
   const onScrollToIndexFailed: FlatListProps<ui.Turn>["onScrollToIndexFailed"] = (info) => {
     if (done.current) return;

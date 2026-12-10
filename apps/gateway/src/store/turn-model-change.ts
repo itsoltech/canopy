@@ -6,6 +6,8 @@ import { eventItemId } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { applyItem, insertEvent } from "./ingest-events.ts";
+import { forkChain } from "./range-seed.ts";
+import { turnVisible } from "./thread-history-sql.ts";
 import { findModel } from "./models.ts";
 
 interface Selection {
@@ -42,28 +44,28 @@ export function recordTurnModelChange(threadId: string, turnId: string, selectio
       through_seq: string;
     }>`SELECT u.provider,u.provider_profile_id AS profile,coalesce(target.label,'') AS name,
         s.source_provider,coalesce(nullif(s.source_profile_id,''),'native') AS source_profile,
-        coalesce(source.label,'') AS source_name,s.native,s.through_seq
+        coalesce(source.label,'') AS source_name,s.native,CAST(s.through_seq AS TEXT) AS through_seq
       FROM turns u JOIN threads t ON t.id=u.thread_id
       LEFT JOIN thread_provider_switches s ON s.id=u.id AND s.state='completed'
       LEFT JOIN provider_instances target ON target.harness=u.provider AND target.id=u.provider_profile_id
         AND (target.created_by IS NULL OR target.created_by=t.owner_user_id)
       LEFT JOIN provider_instances source ON source.harness=s.source_provider
         AND source.id=coalesce(nullif(s.source_profile_id,''),'native') AND (source.created_by IS NULL OR source.created_by=t.owner_user_id)
-      WHERE u.id=${turnId}::uuid AND u.thread_id=${threadId}::uuid`;
+      WHERE u.id=${turnId} AND u.thread_id=${threadId}`;
 
     if (!current) return;
 
     const [previous] = yield* sql<Selection & { provider: string; profile: string; name: string }>`
-      SELECT p.* FROM thread_fork_chain(${threadId}::uuid) c CROSS JOIN LATERAL (
-        SELECT u.model,u.effort,u.provider,u.provider_profile_id AS profile,coalesce(i.label,'') AS name
-        FROM worker_commands cmd JOIN turns u ON u.id=cmd.turn_id JOIN threads t ON t.id=u.thread_id
-        LEFT JOIN provider_instances i ON i.harness=u.provider AND i.id=u.provider_profile_id
-          AND (i.created_by IS NULL OR i.created_by=t.owner_user_id)
-        WHERE cmd.thread_id=c.thread_id AND cmd.kind='startTurn' AND u.id<>${turnId}::uuid
-          AND u.withdrawn IS NULL AND (CASE WHEN c.level=0 THEN u.rewind_id IS NULL
-            ELSE u.last_seq<=c.upto_seq AND thread_turn_visible_at(u.id,c.upto_seq) END)
+      SELECT u.model,u.effort,u.provider,u.provider_profile_id AS profile,coalesce(i.label,'') AS name
+      FROM (${forkChain(sql, threadId)}) c JOIN turns u ON u.id=(
+        SELECT prior.id FROM worker_commands cmd JOIN turns prior ON prior.id=cmd.turn_id
+        WHERE cmd.thread_id=c.thread_id AND cmd.kind='startTurn' AND prior.id<>${turnId}
+          AND prior.withdrawn IS NULL AND (CASE WHEN c.level=0 THEN prior.rewind_id IS NULL
+            ELSE prior.last_seq<=c.upto_seq AND ${turnVisible(sql, sql`prior.id`, sql`c.upto_seq`)} END)
         ORDER BY cmd.created_at DESC,cmd.id DESC LIMIT 1
-      ) p ORDER BY c.level LIMIT 1`;
+      ) JOIN threads t ON t.id=u.thread_id LEFT JOIN provider_instances i ON i.harness=u.provider
+        AND i.id=u.provider_profile_id AND (i.created_by IS NULL OR i.created_by=t.owner_user_id)
+      ORDER BY c.level LIMIT 1`;
 
     if (!previous && !current.source_provider) return;
     const previousProvider = current.source_provider ?? previous?.provider ?? current.provider;
@@ -124,9 +126,9 @@ export function recordTurnModelChange(threadId: string, turnId: string, selectio
       },
     });
 
-    const [row] = yield* sql<{ last_seq: string }>`UPDATE threads SET last_seq=last_seq+1 WHERE id=${threadId}::uuid
-      AND NOT EXISTS (SELECT 1 FROM thread_items WHERE thread_id=${threadId}::uuid AND item_id=${itemId})
-      RETURNING last_seq`;
+    const [row] = yield* sql<{ last_seq: string }>`UPDATE threads SET last_seq=last_seq+1 WHERE id=${threadId}
+      AND NOT EXISTS (SELECT 1 FROM thread_items WHERE thread_id=${threadId} AND item_id=${itemId})
+      RETURNING CAST(last_seq AS TEXT) AS last_seq`;
 
     if (!row) return;
     const seq = BigInt(row.last_seq);

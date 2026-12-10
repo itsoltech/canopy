@@ -82,8 +82,10 @@ export function sessionTurns(ctx: ClaudeThreadContext, record: ReturnType<typeof
 
   const suppressWake = async (session: Session, message: SDKMessage) => {
     if (session.turn || !startsTurn(message)) return false;
+    const updating = options.updateDraining?.() === true;
 
-    if (!suppressed.has(session) && options.allowProviderTurn?.(session.threadId, session.cwd) !== false) return false;
+    if (!suppressed.has(session) && !updating && options.allowProviderTurn?.(session.threadId, session.cwd) !== false)
+      return false;
 
     if (!suppressed.has(session)) {
       suppressed.add(session);
@@ -94,7 +96,9 @@ export function sessionTurns(ctx: ClaudeThreadContext, record: ReturnType<typeof
           value: {
             level: NoticeLevel.INFO,
             code: "continuation_suppressed",
-            message: "Automatic follow-up skipped because this session is no longer active in this workspace.",
+            message: updating
+              ? "The worker skipped an automatic follow-up while preparing to update."
+              : "Automatic follow-up skipped because this session is no longer active in this workspace.",
           },
         },
       });
@@ -106,5 +110,11 @@ export function sessionTurns(ctx: ClaudeThreadContext, record: ReturnType<typeof
     return true;
   };
 
-  return { beginTurn, closeWhenIdle, dropSteers, suppressWake };
+  return {
+    beginTurn,
+    closeWhenIdle,
+    dropSteers,
+    suppressWake,
+    wakePending: (session: Session) => suppressed.has(session),
+  };
 }

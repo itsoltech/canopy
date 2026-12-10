@@ -1,3 +1,7 @@
+import { checkCheckoutAvailable } from "../store/checkout-commands.ts";
+import { withSqliteContext } from "@canopy/db/sqlite-client";
+import { transferRows } from "./rows.ts";
+import { databaseNow, isSqlite, rowLock, uuidSet } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { NoticeLevel, ThreadEventSchema } from "@canopy/contracts";
@@ -53,7 +57,7 @@ export interface TransferRow {
 /** The main thread and its side threads, all in the main thread's folder; or why they can't move together. */
 export function familyOf(sql: Sql, owner: string, threadId: string) {
   return Effect.gen(function* () {
-    const rows = yield* sql.unsafe<{
+    const rows = yield* sql<{
       id: string;
       kind: string;
       cwd: string | null;
@@ -65,14 +69,11 @@ export function familyOf(sql: Sql, owner: string, threadId: string) {
       provider_profile_id: string | null;
       provider_thread_id: string | null;
       provider_binding_id: string | null;
-    }>(
-      `SELECT t.id, t.kind, t.cwd, t.worktree_id, t.root_thread_id, t.worker_id, t.workspace_id, t.provider,
+    }>`SELECT t.id, t.kind, t.cwd, t.worktree_id, t.root_thread_id, t.worker_id, t.workspace_id, t.provider,
         t.provider_profile_id, t.provider_thread_id,t.provider_binding_id
-      FROM threads t JOIN threads main ON main.id = $1::uuid AND t.root_thread_id = main.root_thread_id
-      WHERE main.owner_user_id = $2::uuid AND t.owner_user_id = $2::uuid AND t.deleted_at IS NULL
-      ORDER BY t.depth, t.id`,
-      [threadId, owner],
-    );
+      FROM threads t JOIN threads main ON main.id = ${threadId} AND t.root_thread_id = main.root_thread_id
+      WHERE main.owner_user_id = ${owner} AND t.owner_user_id = ${owner} AND t.deleted_at IS NULL
+      ORDER BY t.depth, t.id`;
 
     const main = rows.find((r) => r.id === threadId);
 
@@ -111,11 +112,9 @@ export function freezeTransfer(
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         // The main thread first: a side thread joins under its parent's lock, so after this the family is fixed.
-        yield* sql.unsafe(`SELECT id FROM threads WHERE id = $1::uuid FOR UPDATE`, [input.thread_id]);
-        yield* sql.unsafe(
-          `SELECT id FROM threads WHERE root_thread_id = $1::uuid AND deleted_at IS NULL ORDER BY id FOR UPDATE`,
-          [input.thread_id],
-        );
+        yield* sql`SELECT id FROM threads WHERE id = ${input.thread_id} ${rowLock(sql)}`;
+        yield* sql`SELECT id FROM threads WHERE root_thread_id = ${input.thread_id} AND deleted_at IS NULL ORDER BY id ${rowLock(sql)}`;
+        yield* checkCheckoutAvailable(sql, input.source_worker_id, input.source_cwd);
         const blocked = yield* familyBlocker(sql, input.owner_user_id, input.family);
 
         if (blocked) return yield* Effect.fail(new Invalid(blocked));
@@ -123,45 +122,24 @@ export function freezeTransfer(
         if (!(yield* samePlan(sql, input)))
           return yield* Effect.fail(new Invalid("The thread changed. Review the move again."));
 
-        const schedules = yield* sql.unsafe<{ id: string; status: string; next_run_at: string | null }>(
-          `SELECT id, status, next_run_at FROM schedules WHERE thread_id = ANY($1::uuid[]) AND status IN ('active','paused')
-          ORDER BY id FOR UPDATE`,
-          [input.family],
-        );
+        const schedules = yield* sql<{
+          id: string;
+          status: string;
+          next_run_at: string | null;
+        }>`SELECT id, status, next_run_at FROM schedules WHERE thread_id IN (${uuidSet(sql, input.family)}) AND status IN ('active','paused')
+          ORDER BY id ${rowLock(sql)}`;
 
-        yield* sql.unsafe(
-          `UPDATE schedules SET status = 'paused', next_run_at = NULL, lease_owner = NULL, lease_until = NULL,
-          updated_at = now() WHERE id = ANY($1::uuid[])`,
-          [schedules.map((s) => s.id)],
-        );
-        yield* sql.unsafe(
-          `INSERT INTO thread_transfers(owner_user_id,id,thread_id,family,source_worker_id,target_worker_id,
+        yield* sql`UPDATE schedules SET status = 'paused', next_run_at = NULL, lease_owner = NULL, lease_until = NULL,
+          updated_at = ${databaseNow(sql)} WHERE id IN (${uuidSet(
+            sql,
+            schedules.map((s) => s.id),
+          )})`;
+        yield* sql`INSERT INTO thread_transfers(owner_user_id,id,thread_id,family,source_worker_id,target_worker_id,
             source_workspace_id,target_workspace_id,source_cwd,source_worktree_id,sessions,local_files,expected_head,
             branch,state,phase,frozen_schedules)
-          VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid[],$5::uuid,$6::uuid,$7::uuid,$8::uuid,$9,$10::uuid,$11::jsonb,
-            $12::jsonb,$13,$14,'preparing','freezing',$15::jsonb)`,
-          [
-            input.owner_user_id,
-            input.id,
-            input.thread_id,
-            input.family,
-            input.source_worker_id,
-            input.target_worker_id,
-            input.source_workspace_id,
-            input.target_workspace_id,
-            input.source_cwd,
-            input.source_worktree_id,
-            JSON.stringify(input.sessions),
-            JSON.stringify(input.local_files),
-            input.expected_head,
-            input.branch,
-            JSON.stringify(schedules),
-          ],
-        );
-        yield* sql.unsafe(`UPDATE threads SET transfer_pending_id = $2::uuid WHERE id = ANY($1::uuid[])`, [
-          input.family,
-          input.id,
-        ]);
+          VALUES (${input.owner_user_id},${input.id},${input.thread_id},${isSqlite(sql) ? JSON.stringify(input.family) : sql`${input.family}::uuid[]`},${input.source_worker_id},${input.target_worker_id},${input.source_workspace_id},${input.target_workspace_id},${input.source_cwd},${input.source_worktree_id},${JSON.stringify(input.sessions)},
+            ${JSON.stringify(input.local_files)},${input.expected_head},${input.branch},'preparing','freezing',${JSON.stringify(schedules)})`;
+        yield* sql`UPDATE threads SET transfer_pending_id = ${input.id} WHERE id IN (${uuidSet(sql, input.family)})`;
       }),
     );
   });
@@ -176,7 +154,7 @@ function samePlan(
   >,
 ) {
   return Effect.gen(function* () {
-    const rows = yield* sql.unsafe<{
+    const rows = yield* sql<{
       id: string;
       worker_id: string | null;
       cwd: string | null;
@@ -185,11 +163,8 @@ function samePlan(
       provider_profile_id: string | null;
       provider_thread_id: string | null;
       provider_binding_id: string | null;
-    }>(
-      `SELECT id, worker_id, cwd, worktree_id, provider, provider_profile_id, provider_thread_id,provider_binding_id FROM threads
-      WHERE root_thread_id = $1::uuid AND owner_user_id = $2::uuid AND deleted_at IS NULL`,
-      [input.thread_id, input.owner_user_id],
-    );
+    }>`SELECT id, worker_id, cwd, worktree_id, provider, provider_profile_id, provider_thread_id,provider_binding_id FROM threads
+      WHERE root_thread_id = ${input.thread_id} AND owner_user_id = ${input.owner_user_id} AND deleted_at IS NULL`;
 
     return (
       rows.some((r) => r.id === input.thread_id) &&
@@ -212,19 +187,11 @@ function samePlan(
   });
 }
 
-const COLUMNS = `owner_user_id, id, thread_id, family, source_worker_id, target_worker_id, source_workspace_id,
-  target_workspace_id, source_cwd, source_worktree_id, target_cwd, target_worktree_id, worktree_attempts,
-  sessions, local_files, expected_head, branch, state, phase, bytes::text, total_bytes::text, error, frozen_schedules,
-  cleanup_pending, created_at`;
-
 export function loadTransfer(owner: string, id: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const [row] = yield* sql.unsafe<TransferRow>(
-      `SELECT ${COLUMNS} FROM thread_transfers WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
-      [owner, id],
-    );
+    const [row] = yield* transferRows(sql, sql` owner_user_id = ${owner} AND id = ${id}`);
 
     return row;
   });
@@ -235,10 +202,10 @@ export function unfinishedTransfers(owner: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    return yield* sql.unsafe<TransferRow>(
-      `SELECT ${COLUMNS} FROM thread_transfers WHERE owner_user_id = $1::uuid
+    return yield* transferRows(
+      sql,
+      sql` owner_user_id = ${owner}
         AND (state IN ('preparing','prepared','committed') OR (state = 'aborted' AND cleanup_pending))`,
-      [owner],
     );
   });
 }
@@ -247,31 +214,23 @@ export function unfinishedTransfers(owner: string) {
 export function reserveTargetWorktree(id: string, attempt: WorktreeAttempt) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.unsafe(
-      `UPDATE thread_transfers SET worktree_attempts = worktree_attempts || $2::jsonb, updated_at = now()
-      WHERE id = $1::uuid AND state = 'preparing'`,
-      [id, JSON.stringify([attempt])],
-    );
+    yield* sql`UPDATE thread_transfers SET worktree_attempts = ${isSqlite(sql) ? sql`json_insert(worktree_attempts,'$[#]',json(${JSON.stringify(attempt)}))` : sql`worktree_attempts || ${JSON.stringify([attempt])}::jsonb`}, updated_at = ${databaseNow(sql)}
+      WHERE id = ${id} AND state = 'preparing'`;
   });
 }
 
 export function cleanedUp(id: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.unsafe(`UPDATE thread_transfers SET cleanup_pending = false, updated_at = now() WHERE id = $1::uuid`, [
-      id,
-    ]);
+    yield* sql`UPDATE thread_transfers SET cleanup_pending = false, updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
   });
 }
 
 export function transferProgress(id: string, progress: { phase?: string; bytes?: bigint; totalBytes?: bigint }) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.unsafe(
-      `UPDATE thread_transfers SET phase = coalesce($2, phase), bytes = coalesce($3::bigint, bytes),
-        total_bytes = coalesce($4::bigint, total_bytes), updated_at = now() WHERE id = $1::uuid AND state = 'preparing'`,
-      [id, progress.phase ?? null, progress.bytes?.toString() ?? null, progress.totalBytes?.toString() ?? null],
-    );
+    yield* sql`UPDATE thread_transfers SET phase = coalesce(${progress.phase ?? null}, phase), bytes = coalesce(${progress.bytes?.toString() ?? null}, bytes),
+        total_bytes = coalesce(${progress.totalBytes?.toString() ?? null}, total_bytes), updated_at = ${databaseNow(sql)} WHERE id = ${id} AND state = 'preparing'`;
   });
 }
 
@@ -279,11 +238,9 @@ export function preparedTransfer(id: string, target: { cwd: string; worktreeId: 
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql.unsafe(
-      `UPDATE thread_transfers SET state = 'prepared', phase = 'switching', target_cwd = $2, target_worktree_id = $3::uuid,
-        updated_at = now() WHERE id = $1::uuid AND state = 'preparing' RETURNING id`,
-      [id, target.cwd, target.worktreeId],
-    );
+    const rows =
+      yield* sql`UPDATE thread_transfers SET state = 'prepared', phase = 'switching', target_cwd = ${target.cwd}, target_worktree_id = ${target.worktreeId},
+        updated_at = ${databaseNow(sql)} WHERE id = ${id} AND state = 'preparing' RETURNING id`;
 
     if (!rows.length) return yield* Effect.fail(new Invalid("The move was cancelled."));
   });
@@ -292,20 +249,16 @@ export function preparedTransfer(id: string, target: { cwd: string; worktreeId: 
 export function recordTargetWorktree(id: string, cwd: string, worktreeId: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.unsafe(
-      `UPDATE thread_transfers SET target_cwd = $2, target_worktree_id = $3::uuid, updated_at = now()
-      WHERE id = $1::uuid AND state = 'preparing'`,
-      [id, cwd, worktreeId],
-    );
+    yield* sql`UPDATE thread_transfers SET target_cwd = ${cwd}, target_worktree_id = ${worktreeId}, updated_at = ${databaseNow(sql)}
+      WHERE id = ${id} AND state = 'preparing'`;
   });
 }
 
 function restoreSchedules(sql: Sql, row: TransferRow) {
-  return Effect.forEach(row.frozen_schedules, (s) =>
-    sql.unsafe(
-      `UPDATE schedules SET status = $2, next_run_at = $3, updated_at = now() WHERE id = $1::uuid AND status = 'paused'`,
-      [s.id, s.status, s.next_run_at],
-    ),
+  return Effect.forEach(
+    row.frozen_schedules,
+    (s) =>
+      sql`UPDATE schedules SET status = ${s.status}, next_run_at = ${s.next_run_at}, updated_at = ${databaseNow(sql)} WHERE id = ${s.id} AND status = 'paused'`,
   );
 }
 
@@ -316,22 +269,15 @@ export function abortTransfer(row: TransferRow, error: string) {
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const [locked] = yield* sql.unsafe<{ state: string }>(
-          `SELECT state FROM thread_transfers WHERE id = $1::uuid FOR UPDATE`,
-          [row.id],
-        );
+        const [locked] = yield* sql<{
+          state: string;
+        }>`SELECT state FROM thread_transfers WHERE id = ${row.id} ${rowLock(sql)}`;
 
         if (locked?.state !== "preparing" && locked?.state !== "prepared") return false;
-        yield* sql.unsafe(
-          `UPDATE threads SET transfer_pending_id = NULL WHERE id = ANY($1::uuid[]) AND transfer_pending_id = $2::uuid`,
-          [row.family, row.id],
-        );
+        yield* sql`UPDATE threads SET transfer_pending_id = NULL WHERE id IN (${uuidSet(sql, row.family)}) AND transfer_pending_id = ${row.id}`;
         yield* restoreSchedules(sql, row);
-        yield* sql.unsafe(
-          `UPDATE thread_transfers SET state = 'aborted', error = $2, cleanup_pending = true, updated_at = now()
-          WHERE id = $1::uuid`,
-          [row.id, error.slice(0, 500)],
-        );
+        yield* sql`UPDATE thread_transfers SET state = 'aborted', error = ${error.slice(0, 500)}, cleanup_pending = true, updated_at = ${databaseNow(sql)}
+          WHERE id = ${row.id}`;
 
         return true;
       }),
@@ -349,57 +295,39 @@ export function commitTransfer(row: TransferRow, names: { from: string; to: stri
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const [locked] = yield* sql.unsafe<{ state: string }>(
-          `SELECT state FROM thread_transfers WHERE id = $1::uuid FOR UPDATE`,
-          [row.id],
-        );
+        const [locked] = yield* sql<{
+          state: string;
+        }>`SELECT state FROM thread_transfers WHERE id = ${row.id} ${rowLock(sql)}`;
 
         if (locked?.state !== "prepared") return yield* Effect.fail(new Invalid("The move was cancelled."));
-        yield* sql.unsafe(`SELECT set_config('canopy.thread_transfer', $1, true)`, [row.id]);
+
+        if (!isSqlite(sql)) yield* sql`SELECT set_config('canopy.thread_transfer', ${row.id}, true)`;
         const note = `[canopy] This thread moved from ${names.from} (${row.source_cwd}) to ${names.to} (${row.target_cwd}). Paths in earlier messages refer to the old folder; use the new one.`;
 
         for (const plan of row.sessions) {
-          const changed = yield* sql.unsafe(
-            `UPDATE threads SET worker_id = $2::uuid, workspace_id = $3::uuid, cwd = $4, worktree_id = $5::uuid,
-              provider_profile_id = nullif($6, ''), provider_binding_id=CASE WHEN $9 THEN $8::uuid ELSE provider_binding_id END, transfer_pending_id = NULL, last_seq = last_seq + 1,
+          const update = sql`UPDATE threads SET worker_id = ${row.target_worker_id}, workspace_id = ${row.target_workspace_id}, cwd = ${row.target_cwd}, worktree_id = ${row.target_worktree_id},
+              provider_profile_id = nullif(${plan.targetProfileId}, ''), provider_binding_id=CASE WHEN ${plan.bindOnTarget ?? false} THEN ${row.id} ELSE provider_binding_id END, transfer_pending_id = NULL, last_seq = last_seq + 1,
               pull_request_revision = pull_request_revision + 1,
-              settings = jsonb_set(settings, '{branchNote}', to_jsonb($7::text))
-            WHERE id = $1::uuid AND transfer_pending_id = $8::uuid RETURNING id`,
-            [
-              plan.threadId,
-              row.target_worker_id,
-              row.target_workspace_id,
-              row.target_cwd,
-              row.target_worktree_id,
-              plan.targetProfileId,
-              note,
-              row.id,
-              plan.bindOnTarget ?? false,
-            ],
-          );
+              settings = ${isSqlite(sql) ? sql`json_set(settings,'$.branchNote',${note})` : sql`jsonb_set(settings,'{branchNote}',to_jsonb(${note}::text))`}
+            WHERE id = ${plan.threadId} AND transfer_pending_id = ${row.id} RETURNING id`;
+
+          const changed = yield* isSqlite(sql)
+            ? withSqliteContext(sql, "canopy.thread_transfer", row.id, update)
+            : update;
 
           if (!changed.length) return yield* Effect.fail(new Invalid("The thread changed. Review the move again."));
         }
 
         yield* restoreSchedules(sql, row);
         // Thread secrets are files on the old worker: the agent asks for them again there.
-        yield* sql.unsafe(
-          `UPDATE thread_secrets SET status = 'expired', ciphertext = NULL, key_id = NULL, file_path = NULL,
-            revision = revision + 1 WHERE thread_id = ANY($1::uuid[]) AND status IN ('pending','saved')`,
-          [row.family],
-        );
+        yield* sql`UPDATE thread_secrets SET status = 'expired', ciphertext = NULL, key_id = NULL, file_path = NULL,
+            revision = revision + 1 WHERE thread_id IN (${uuidSet(sql, row.family)}) AND status IN ('pending','saved')`;
 
         for (const id of row.family) {
-          yield* sql.unsafe(
-            `INSERT INTO github_git_contexts(owner_user_id,thread_id,context) VALUES($1::uuid,$2::uuid,'{}')`,
-            [row.owner_user_id, id],
-          );
+          yield* sql`INSERT INTO github_git_contexts(owner_user_id,thread_id,context) VALUES(${row.owner_user_id},${id},'{}')`;
         }
 
-        yield* sql.unsafe(
-          `UPDATE thread_transfers SET state = 'committed', phase = 'releasing', updated_at = now() WHERE id = $1::uuid`,
-          [row.id],
-        );
+        yield* sql`UPDATE thread_transfers SET state = 'committed', phase = 'releasing', updated_at = ${databaseNow(sql)} WHERE id = ${row.id}`;
 
         return yield* notices(sql, row, names);
       }),
@@ -411,10 +339,10 @@ function notices(sql: Sql, row: TransferRow, names: { from: string; to: string }
   return Effect.gen(function* () {
     const stored = [];
 
-    const seqs = yield* sql.unsafe<{ id: string; last_seq: string }>(
-      `SELECT id, last_seq::text FROM threads WHERE id = ANY($1::uuid[])`,
-      [row.family],
-    );
+    const seqs = yield* sql<{
+      id: string;
+      last_seq: string;
+    }>`SELECT id, CAST(last_seq AS TEXT) AS last_seq FROM threads WHERE id IN (${uuidSet(sql, row.family)})`;
 
     for (const thread of seqs) {
       const event = create(ThreadEventSchema, {
@@ -444,9 +372,6 @@ function notices(sql: Sql, row: TransferRow, names: { from: string; to: string }
 export function finishTransfer(id: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.unsafe(
-      `UPDATE thread_transfers SET state = 'done', phase = '', updated_at = now() WHERE id = $1::uuid AND state = 'committed'`,
-      [id],
-    );
+    yield* sql`UPDATE thread_transfers SET state = 'done', phase = '', updated_at = ${databaseNow(sql)} WHERE id = ${id} AND state = 'committed'`;
   });
 }

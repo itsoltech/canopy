@@ -1,8 +1,14 @@
+import { userScheduleProject, agentScheduleProject, cancelTarget } from "./schedule-targets.ts";
+import { withSqliteContext } from "@canopy/db/sqlite-client";
+import { wallTime } from "../sql-values.ts";
+import { leaseColumns, scheduleSelect, scheduleRows } from "./schedule-record.ts";
+import { insertTurn } from "./turn-record.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { GatewayStore, Invalid, NotFound, type ThreadRow, type TurnRow } from "./store.ts";
+import { GatewayStore, Invalid, NotFound, type ThreadRow } from "./store.ts";
 
 import {
   ScheduleConflict,
@@ -14,7 +20,7 @@ import {
   type ScheduleRow,
   type TurnInput,
 } from "./agent-bus-types.ts";
-import { insertCall, scheduleSelect, thread } from "./agent-bus-queries.ts";
+import { insertCall, thread } from "./agent-bus-queries.ts";
 import { lockedOwnerModule, moduleDisabledMessage, ownerModule } from "./module-access.ts";
 import { placementAvailable, prepareSchedule, scheduleBusy, scheduledThread } from "./schedule-workspace.ts";
 
@@ -28,7 +34,7 @@ export interface BusScheduleStore {
   createSchedule(input: { source: CallSource; tool: string; args: unknown; schedule: NewSchedule }): Fx<JsonValue>;
   /** Active and paused schedules of the caller and of the threads it spawned. */
   listSchedules(callerId: string): Fx<ReadonlyArray<ScheduleRow>>;
-  cancelSchedule(scheduleId: string): Fx<void>;
+  cancelSchedule(scheduleId: string, callerId: string): Fx<void>;
   /** Schedules for the UI: of a thread, a project or all of the user's, with project and creator. */
   schedulesFor(input: {
     ownerUserId: string;
@@ -92,24 +98,19 @@ export const fireSchedule = (sql: SqlClient.SqlClient, args: Parameters<BusSched
       Effect.gen(function* () {
         const project = (yield* sql<{
           owner_user_id: string;
-        }>`SELECT owner_user_id FROM projects WHERE id = ${claimed.project_id}::uuid`)[0];
+        }>`SELECT owner_user_id FROM projects WHERE id = ${claimed.project_id}`)[0];
 
         if (!project || !(yield* lockedOwnerModule(sql, project.owner_user_id, "threads"))) return { threadId: "" };
 
         // Fence stale leases and already handled occurrences, including ticks racing a pause or restart.
-        const schedule =
-          (yield* sql<ScheduleRow>`SELECT * FROM schedules WHERE id = ${claimed.id}::uuid FOR UPDATE`)[0];
+        const schedule = (yield* sql<ScheduleRow>`SELECT ${leaseColumns(sql)} FROM schedules WHERE id = ${claimed.id}
+          AND status='active' AND version=${claimed.version} AND lease_owner=${claimed.lease_owner}
+          AND lease_until=${claimed.lease_until} AND next_run_at=${claimed.next_run_at} ${rowLock(sql)}`.pipe(
+          scheduleRows(sql),
+        ))[0];
 
-        if (
-          !schedule ||
-          schedule.status !== "active" ||
-          schedule.version !== claimed.version ||
-          schedule.lease_owner !== claimed.lease_owner ||
-          new Date(schedule.lease_until!).getTime() !== new Date(claimed.lease_until!).getTime() ||
-          new Date(schedule.next_run_at!).getTime() !== new Date(claimed.next_run_at!).getTime()
-        )
-          return { threadId: "" };
-        const occurrence = new Date(schedule.occurrence_at ?? schedule.next_run_at!);
+        if (!schedule) return { threadId: "" };
+        const occurrence = schedule.occurrence_at ?? schedule.next_run_at!;
         const spec = schedule.new_thread ? fromJson(ui.NewThreadScheduleSchema, schedule.new_thread) : undefined;
         let run = shouldRun;
         let outcome = run ? "started" : "missed";
@@ -131,7 +132,7 @@ export const fireSchedule = (sql: SqlClient.SqlClient, args: Parameters<BusSched
 
         if (spec?.parentThreadId && run) {
           const source = (yield* sql<{ sandbox: boolean }>`SELECT settings->>'sandboxProfile' IS NOT NULL AS sandbox
-            FROM threads WHERE id=${spec.parentThreadId}::uuid AND owner_user_id=${project.owner_user_id}::uuid FOR SHARE`)[0];
+            FROM threads WHERE id=${spec.parentThreadId} AND owner_user_id=${project.owner_user_id} ${rowLock(sql, sql`FOR SHARE`)}`)[0];
 
           if (source?.sandbox) {
             run = false;
@@ -146,7 +147,7 @@ export const fireSchedule = (sql: SqlClient.SqlClient, args: Parameters<BusSched
 
         if (spec && run && !placement) {
           // Keep the occurrence key. The lease bounds retry frequency without changing its due time.
-          yield* sql`UPDATE schedules SET lease_until = ${new Date(now.getTime() + 4_000)} WHERE id = ${schedule.id}::uuid`;
+          yield* sql`UPDATE schedules SET lease_until = ${new Date(now.getTime() + 4_000)} WHERE id = ${schedule.id}`;
 
           return { threadId: "" };
         }
@@ -161,27 +162,29 @@ export const fireSchedule = (sql: SqlClient.SqlClient, args: Parameters<BusSched
 
         if (owner && (owner.archived_at != null || owner.deleted_at != null)) {
           yield* sql`
-              UPDATE schedules SET status = 'cancelled', next_run_at = NULL, lease_owner = NULL, lease_until = NULL, updated_at = now()
-               WHERE id = ${schedule.id}::uuid`;
+              UPDATE schedules SET status = 'cancelled', next_run_at = NULL, lease_owner = NULL, lease_until = NULL, updated_at = ${databaseNow(sql)}
+               WHERE id = ${schedule.id}`;
 
           return { threadId: owner.id };
         }
 
-        if (owner) yield* sql`SELECT id FROM threads WHERE id = ${owner.id}::uuid FOR UPDATE`;
+        if (owner) yield* sql`SELECT id FROM threads WHERE id = ${owner.id} ${rowLock(sql)}`;
 
         const turn =
           run && owner
-            ? yield* sql<TurnRow>`
+            ? yield* insertTurn(
+                sql,
+                sql`
                 INSERT INTO turns (id, thread_id, ordinal, trigger, schedule_id, hops, input)
-                SELECT ${Bun.randomUUIDv7()}::uuid, ${owner.id}::uuid, coalesce(max(ordinal), 0) + 1, 'schedule', ${schedule.id}::uuid,
-                       ${spec ? 0 : schedule.hops}, ${inputJson(input)}::jsonb
-                  FROM turns WHERE thread_id = ${owner.id}::uuid
-                RETURNING *`.pipe(Effect.map((rows) => rows[0]))
+                SELECT ${Bun.randomUUIDv7()}, ${owner.id}, coalesce(max(ordinal), 0) + 1, 'schedule', ${schedule.id},
+                       ${spec ? 0 : schedule.hops}, ${inputJson(input)}
+                  FROM turns WHERE thread_id = ${owner.id}`,
+              ).pipe(Effect.map((rows) => rows[0]))
             : undefined;
 
         yield* sql`INSERT INTO schedule_runs (schedule_id, scheduled_for, number, thread_id, turn_id, worker_id, workspace_id, outcome)
-            VALUES (${schedule.id}::uuid, ${occurrence}, ${turn ? schedule.runs + 1 : 0}, ${turn ? owner!.id : null}::uuid,
-              ${turn?.id ?? null}::uuid, ${turn ? owner!.worker_id : null}::uuid, ${turn ? owner!.workspace_id : null}::uuid, ${outcome})`;
+            VALUES (${schedule.id}, ${occurrence}, ${turn ? schedule.runs + 1 : 0}, ${turn ? owner!.id : null},
+              ${turn?.id ?? null}, ${turn ? owner!.worker_id : null}, ${turn ? owner!.workspace_id : null}, ${outcome})`;
         const runs = schedule.runs + (turn ? 1 : 0);
 
         const finished =
@@ -190,11 +193,11 @@ export const fireSchedule = (sql: SqlClient.SqlClient, args: Parameters<BusSched
           (schedule.until !== null && nextRunAt.getTime() > new Date(schedule.until).getTime());
 
         yield* sql`
-            UPDATE schedules SET runs = ${runs}, last_turn_id = coalesce(${turn?.id ?? null}::uuid, last_turn_id),
-                   placement_cursor = coalesce(${placement?.id ?? null}::uuid, placement_cursor),
+            UPDATE schedules SET runs = ${runs}, last_turn_id = coalesce(${turn?.id ?? null}, last_turn_id),
+                   placement_cursor = coalesce(${placement?.id ?? null}, placement_cursor),
                    next_run_at = ${finished ? null : nextRunAt}, status = ${finished ? "completed" : "active"},
-                   lease_owner = NULL, lease_until = NULL, occurrence_at = NULL, updated_at = now()
-             WHERE id = ${schedule.id}::uuid`;
+                   lease_owner = NULL, lease_until = NULL, occurrence_at = NULL, updated_at = ${databaseNow(sql)}
+             WHERE id = ${schedule.id}`;
 
         return { threadId: owner?.id ?? "", ...(turn && { turn }), ...(created && { created }) };
       }),
@@ -217,7 +220,7 @@ const updateSchedule = (
       yield* requireScheduleModule(sql, userId);
 
       const current = (yield* sql<ScheduleRow>`SELECT s.* FROM schedules s JOIN projects p ON p.id = s.project_id
-          WHERE s.id = ${scheduleId}::uuid AND p.owner_user_id = ${userId}::uuid FOR UPDATE OF s`)[0];
+          WHERE s.id = ${scheduleId} AND p.owner_user_id = ${userId} ${rowLock(sql, sql`FOR UPDATE OF s`)}`)[0];
 
       if (!current) return yield* Effect.fail(new NotFound("schedule not found"));
 
@@ -242,32 +245,33 @@ const updateSchedule = (
 
       if (!current.occurrence_at) {
         const handled =
-          yield* sql`SELECT 1 FROM schedule_runs WHERE schedule_id = ${scheduleId}::uuid AND scheduled_for = ${schedule.nextRunAt}`;
+          yield* sql`SELECT 1 FROM schedule_runs WHERE schedule_id = ${scheduleId} AND scheduled_for = ${schedule.nextRunAt}`;
 
         if (handled.length)
           return yield* Effect.fail(new Invalid("this occurrence has already been handled; choose a later run time"));
       }
 
-      const projectId = schedule.newThread?.projectId ?? current.project_id;
+      const projectId = yield* userScheduleProject(sql, userId, schedule, true);
 
-      const project =
-        yield* sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND owner_user_id = ${userId}::uuid AND archived_at IS NULL FOR SHARE`;
+      if (ownerSandboxWrite && !isSqlite(sql))
+        yield* sql`SELECT set_config('canopy.sandbox_profile_schedule_write', '1', true)`;
 
-      if (!project.length) return yield* Effect.fail(new Invalid("project not found"));
-
-      if (ownerSandboxWrite) yield* sql`SELECT set_config('canopy.sandbox_profile_schedule_write', '1', true)`;
-      yield* sql`UPDATE schedules SET thread_id = ${schedule.threadId || null}::uuid,
-          project_id = coalesce(${schedule.newThread?.projectId ?? null}::uuid, (SELECT project_id FROM threads WHERE id = ${schedule.threadId || null}::uuid)),
+      const update = sql`UPDATE schedules SET thread_id = ${schedule.threadId || null},
+          project_id = ${projectId},
           target = ${schedule.newThread ? "new_thread" : "thread"},
-          new_thread = ${schedule.newThread ? JSON.stringify(toJson(ui.NewThreadScheduleSchema, schedule.newThread)) : null}::jsonb,
+          new_thread = ${schedule.newThread ? JSON.stringify(toJson(ui.NewThreadScheduleSchema, schedule.newThread)) : null},
           concurrency = ${schedule.concurrency ?? "skip_if_running"}, name = ${schedule.name ?? ""},
           kind = ${schedule.kind}, prompt = ${schedule.prompt}, run_at = ${schedule.runAt ?? null}, cron = ${schedule.cron ?? null},
           timezone = ${schedule.timezone}, until = ${schedule.until ?? null}, max_runs = ${schedule.maxRuns ?? null},
           next_run_at = ${current.status === "active" ? schedule.nextRunAt : null}, missed_policy = ${schedule.missedPolicy ?? "run_once"},
-          last_edited_by_user_id = ${userId}::uuid, last_edited_at = clock_timestamp(),
-          placement_cursor = CASE WHEN project_id = ${projectId}::uuid THEN placement_cursor ELSE NULL END,
-          lease_owner = NULL, lease_until = NULL, updated_at = now()
-          WHERE id = ${scheduleId}::uuid`;
+          last_edited_by_user_id = ${userId}, last_edited_at = ${wallTime(sql)},
+          placement_cursor = CASE WHEN project_id = ${projectId} THEN placement_cursor ELSE NULL END,
+          lease_owner = NULL, lease_until = NULL, updated_at = ${databaseNow(sql)}
+          WHERE id = ${scheduleId}`;
+
+      yield* ownerSandboxWrite && isSqlite(sql)
+        ? withSqliteContext(sql, "canopy.sandbox_profile_schedule_write", "1", update)
+        : update;
 
       return yield* store.schedule(scheduleId);
     }),
@@ -280,6 +284,7 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
         Effect.gen(function* () {
           const caller = yield* thread(sql, source.threadId);
           yield* requireScheduleModule(sql, caller.owner_user_id);
+          const projectId = yield* agentScheduleProject(sql, caller.id, schedule.threadId);
           const id = Bun.randomUUIDv7();
 
           const result = {
@@ -292,9 +297,9 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
           yield* insertCall(sql, { source, tool, args, status: "completed", result });
           yield* sql`
                 INSERT INTO schedules (id, thread_id, project_id, kind, prompt, run_at, cron, timezone, until, max_runs, next_run_at, created_by_call_id, hops)
-                VALUES (${id}::uuid, ${schedule.threadId}::uuid, (SELECT project_id FROM threads WHERE id = ${schedule.threadId}::uuid), ${schedule.kind}, ${schedule.prompt}, ${schedule.runAt ?? null},
+                VALUES (${id}, ${schedule.threadId}, ${projectId}, ${schedule.kind}, ${schedule.prompt}, ${schedule.runAt ?? null},
                         ${schedule.cron ?? null}, ${schedule.timezone}, ${schedule.until ?? null}, ${schedule.maxRuns ?? null},
-                        ${schedule.nextRunAt}, ${source.callId}::uuid, ${schedule.hops})`;
+                        ${schedule.nextRunAt}, ${source.callId}, ${schedule.hops})`;
 
           return result;
         }),
@@ -303,48 +308,46 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
     listSchedules: (callerId) =>
       sql<ScheduleRow>`
             SELECT s.* FROM schedules s JOIN threads t ON t.id = s.thread_id
-              JOIN threads c ON c.id=${callerId}::uuid AND (c.memory_audience='' OR c.memory_audience=t.memory_audience)
+              JOIN threads c ON c.id=${callerId} AND (c.memory_audience='' OR c.memory_audience=t.memory_audience)
              WHERE (t.id = c.id OR t.parent_thread_id = c.id) AND s.status IN ('active', 'paused')
-             ORDER BY s.next_run_at NULLS LAST`,
+             ORDER BY s.next_run_at NULLS LAST`.pipe(scheduleRows(sql)),
 
-    cancelSchedule: (scheduleId) =>
+    cancelSchedule: (scheduleId, callerId) =>
       sql`
-            UPDATE schedules SET status = 'cancelled', next_run_at = NULL, lease_owner = NULL, lease_until = NULL, updated_at = now()
-             WHERE id = ${scheduleId}::uuid AND status IN ('active', 'paused')`.pipe(Effect.asVoid),
-
-    schedulesFor: ({ ownerUserId, projectId, threadId, includeFinished }) =>
-      sql.unsafe<ScheduleRow>(
-        `${scheduleSelect}
-              WHERE p.owner_user_id = $1::uuid AND (s.thread_id IS NULL OR t.deleted_at IS NULL)
-                AND ($2::uuid IS NULL OR s.project_id = $2::uuid)
-                AND ($3::uuid IS NULL OR s.thread_id = $3::uuid)
-                AND ($4::boolean OR s.status IN ('active', 'paused'))
-              ORDER BY s.next_run_at NULLS LAST, s.created_at, s.id`,
-        [ownerUserId, projectId || null, threadId || null, includeFinished],
+            UPDATE schedules SET status = 'cancelled', next_run_at = NULL, lease_owner = NULL, lease_until = NULL, updated_at = ${databaseNow(sql)}
+             WHERE id = ${scheduleId} AND status IN ('active', 'paused')
+               AND ${cancelTarget(sql, callerId)} RETURNING id`.pipe(
+        Effect.flatMap((rows) => (rows.length ? Effect.void : Effect.fail(new NotFound("schedule not found")))),
       ),
 
+    schedulesFor: ({ ownerUserId, projectId, threadId, includeFinished }) =>
+      sql<ScheduleRow>`${scheduleSelect(sql)} WHERE p.owner_user_id=${ownerUserId}
+        AND (s.thread_id IS NULL OR t.deleted_at IS NULL)
+        ${projectId ? sql`AND s.project_id=${projectId}` : sql``}
+        ${threadId ? sql`AND s.thread_id=${threadId}` : sql``}
+        ${includeFinished ? sql`` : sql`AND s.status IN ('active','paused')`}
+        ORDER BY s.next_run_at NULLS LAST,s.created_at,s.id`.pipe(scheduleRows(sql)),
+
     schedule: (scheduleId) =>
-      sql
-        .unsafe<ScheduleRow>(`${scheduleSelect} WHERE s.id = $1::uuid`, [scheduleId])
-        .pipe(
-          Effect.flatMap((rows) =>
-            rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("schedule not found")),
-          ),
-        ),
+      sql<ScheduleRow>`${scheduleSelect(sql)} WHERE s.id=${scheduleId}`.pipe(
+        scheduleRows(sql),
+        Effect.flatMap((rows) => (rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("schedule not found")))),
+      ),
 
     createUserSchedule: ({ userId, schedule }) =>
       sql.withTransaction(
         Effect.gen(function* () {
           yield* requireScheduleModule(sql, userId);
+          const projectId = yield* userScheduleProject(sql, userId, schedule, !!schedule.newThread);
           const id = Bun.randomUUIDv7();
           yield* sql`
               INSERT INTO schedules (id, thread_id, project_id, target, new_thread, concurrency, name, kind, prompt, run_at, cron, timezone, until, max_runs, next_run_at, missed_policy, created_by_user_id, hops)
-              VALUES (${id}::uuid, ${schedule.threadId || null}::uuid,
-                      coalesce(${schedule.newThread?.projectId ?? null}::uuid, (SELECT project_id FROM threads WHERE id = ${schedule.threadId || null}::uuid)),
-                      ${schedule.newThread ? "new_thread" : "thread"}, ${schedule.newThread ? JSON.stringify(toJson(ui.NewThreadScheduleSchema, schedule.newThread)) : null}::jsonb,
+              VALUES (${id}, ${schedule.threadId || null},
+                      ${projectId},
+                      ${schedule.newThread ? "new_thread" : "thread"}, ${schedule.newThread ? JSON.stringify(toJson(ui.NewThreadScheduleSchema, schedule.newThread)) : null},
                       ${schedule.concurrency ?? "skip_if_running"}, ${schedule.name ?? ""}, ${schedule.kind}, ${schedule.prompt}, ${schedule.runAt ?? null},
                       ${schedule.cron ?? null}, ${schedule.timezone}, ${schedule.until ?? null}, ${schedule.maxRuns ?? null},
-                      ${schedule.nextRunAt}, ${schedule.missedPolicy ?? "run_once"}, ${userId}::uuid, 0)`;
+                      ${schedule.nextRunAt}, ${schedule.missedPolicy ?? "run_once"}, ${userId}, 0)`;
 
           return yield* store.schedule(id);
         }),
@@ -356,8 +359,10 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* requireScheduleModule(sql, userId);
-          yield* sql`SELECT id FROM schedules WHERE id = ${scheduleId}::uuid FOR UPDATE`;
+          yield* sql`SELECT id FROM schedules WHERE id = ${scheduleId} ${rowLock(sql)}`;
           const current = yield* store.schedule(scheduleId);
+
+          if (current.owner_user_id !== userId) return yield* Effect.fail(new NotFound("schedule not found"));
 
           if (current.status === "completed" || current.status === "cancelled") {
             return yield* Effect.fail(new Invalid(`the schedule is already ${current.status}`));
@@ -367,23 +372,30 @@ export function busScheduleStore(sql: SqlClient.SqlClient): BusScheduleStore {
             return yield* Effect.fail(new ScheduleConflict("the schedule changed meanwhile; try again"));
           yield* sql`
               UPDATE schedules SET status = ${status}, next_run_at = ${status === "active" ? (nextRunAt ?? null) : null},
-                     lease_owner = NULL, lease_until = NULL, updated_at = now()
-               WHERE id = ${scheduleId}::uuid`;
+                     lease_owner = NULL, lease_until = NULL, updated_at = ${databaseNow(sql)}
+               WHERE id = ${scheduleId}`;
 
           return yield* store.schedule(scheduleId);
         }),
       ),
 
     claimDueSchedules: (owner, now, leaseSeconds, limit = 50, ownerUserId) =>
-      sql<ScheduleRow>`
-            UPDATE schedules SET lease_owner = ${owner}, lease_until = ${new Date(now.getTime() + leaseSeconds * 1000)},
-              occurrence_at = coalesce(occurrence_at, next_run_at)
-             WHERE id IN (SELECT s.id FROM schedules s JOIN projects p ON p.id = s.project_id
-                           WHERE ${ownerModule(sql, sql`p.owner_user_id`, "threads")}
-                             ${ownerUserId ? sql`AND p.owner_user_id = ${ownerUserId}::uuid` : sql``}
-                             AND s.status = 'active' AND next_run_at <= ${now} AND (lease_until IS NULL OR lease_until < ${now})
-                           ORDER BY next_run_at, s.id LIMIT ${Math.max(1, Math.min(50, limit))} FOR UPDATE OF s SKIP LOCKED)
-            RETURNING *`,
+      Effect.gen(function* () {
+        const eligible = sql`FROM schedules s JOIN projects p ON p.id = s.project_id
+          WHERE s.status = 'active' AND s.next_run_at <= ${now} AND (s.lease_until IS NULL OR s.lease_until < ${now})
+            ${ownerUserId ? sql`AND p.owner_user_id = ${ownerUserId}` : sql``}
+            AND ${ownerModule(sql, ownerUserId || sql`p.owner_user_id`, "threads")}`;
+
+        // An empty SQLite poll can finish while another connection holds the writer lock.
+        if (isSqlite(sql) && !(yield* sql`SELECT 1 ${eligible} LIMIT 1`).length) return [];
+
+        return yield* sql<ScheduleRow>`
+          UPDATE schedules SET lease_owner = ${owner}, lease_until = ${new Date(now.getTime() + leaseSeconds * 1000)},
+            occurrence_at = coalesce(occurrence_at, next_run_at)
+          WHERE id IN (SELECT s.id ${eligible} ORDER BY s.next_run_at, s.id LIMIT ${Math.max(1, Math.min(50, limit))}
+            ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)})
+          RETURNING ${leaseColumns(sql)}`.pipe(scheduleRows(sql));
+      }),
 
     fireSchedule: (input) => fireSchedule(sql, input),
   };

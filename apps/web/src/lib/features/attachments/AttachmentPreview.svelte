@@ -5,6 +5,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
   import Popover from "#lib/shared/ui/Popover.svelte";
+  import { runHoverIntent } from "#lib/shared/ui/safe-polygon.ts";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
@@ -57,15 +58,16 @@
     hover = false;
   }
 
-  function leave() {
+  function leave(event: PointerEvent) {
     clearTimeout(timer);
-    timer = setTimeout(() => (hover = false), 180);
+
+    if (event.pointerType !== "mouse") timer = setTimeout(() => (hover = false), 180);
   }
 
   function enter() {
     clearTimeout(timer);
 
-    if (!untrack(() => open)) timer = setTimeout(() => (hover = true), 300);
+    if (!untrack(() => open || hover)) timer = setTimeout(() => (hover = true), 300);
   }
 
   function imageLoaded(width: number, height: number) {
@@ -78,7 +80,7 @@
     if (!node) return;
 
     const pointer = (event: PointerEvent) => {
-      if (event.pointerType === "mouse") enter();
+      if (event.pointerType === "mouse") runHoverIntent(event, node, enter);
     };
 
     const focus = () => {
@@ -157,6 +159,7 @@
   label={file.name}
   placement="top-start"
   focusOnOpen={false}
+  onHoverExit={close}
   scrollable={!isImage}
   class={isImage ? "has-[[role=alert]]:overflow-auto has-[[role=alert]]:overscroll-contain" : undefined}
 >

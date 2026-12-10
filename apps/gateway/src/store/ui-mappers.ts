@@ -8,7 +8,7 @@ import { Match, Predicate } from "effect";
 import { classifyFailure, safeFailureDetail } from "@canopy/domain";
 import { toUiAttachment } from "./attachments.ts";
 import { toUiQuote } from "./quotes.ts";
-import { mentionsFromJson } from "../core/mentions.ts";
+import { mentionsFromJson } from "./mentions.ts";
 import { providerOf } from "./instance-config.ts";
 import { threadSandbox } from "./thread-sandbox.ts";
 import { threadNotice } from "./thread-notice.ts";
@@ -182,6 +182,8 @@ export function toUiThread(row: ThreadRow): ui.Thread {
         agentCli: row.imported.agent_cli,
         mode: row.imported.mode,
         importedAt: timestampFromDate(new Date(row.imported.imported_at)),
+        sourceAgent: row.imported.source_agent ?? "",
+        sourceBranch: row.imported.source_branch ?? "",
       },
     }),
     ...(row.checkout_head && {
@@ -228,7 +230,18 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
       ? toUiSender(row)
       : undefined;
 
+  const selected = row.provider_switch ?? row.input?.providerSelection;
+
   return create(ui.TurnSchema, {
+    ...(selected && {
+      providerSelection: {
+        provider: providerOf(selected.provider),
+        providerProfileId: selected.profileId,
+        model: row.model ?? "",
+        effort: row.effort ?? "",
+        serviceTier: row.service_tier ?? "",
+      },
+    }),
     rewindId: row.inherited ? "" : (row.rewind_id ?? ""),
     id: row.id,
     ordinal: row.ordinal,

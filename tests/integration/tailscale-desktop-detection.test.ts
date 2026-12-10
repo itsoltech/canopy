@@ -5,7 +5,7 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { startGrpcServer } from "@canopy/transport";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { tailscaleMessage } from "../../apps/gateway/src/network/tailscale/addresses.ts";
 import { locateTailscale, runCli } from "../../apps/gateway/src/network/tailscale/cli.ts";
 import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts";
@@ -38,22 +38,28 @@ async function bundleCli(script: string, run: (cli: string) => Promise<void>) {
 
 const macOS = { platform: "darwin" as const, path: "" };
 
-test.skipIf(process.platform === "win32")("macOS forces CLI mode for the app bundle with no shell PATH", async () => {
-  // `status` is the shell's script, so the CLI's second argument is the script's only one.
-  const script = `[ "$TAILSCALE_BE_CLI" = 1 ] || exit 1
+// The success case checks the CLI environment and arguments. Allow for a cold launch on hosted macOS.
+const launchTimeoutMs = 30_000;
+
+test.skipIf(process.platform === "win32")(
+  "macOS forces CLI mode for the app bundle with no shell PATH",
+  async () => {
+    // `status` is the shell's script, so the CLI's second argument is the script's only one.
+    const script = `[ "$TAILSCALE_BE_CLI" = 1 ] || exit 1
 [ "$#" = 1 ] && [ "$1" = --json ] || exit 2
 [ -z "$PATH" ] || exit 3
 printf '%s\\n' '{"BackendState":"Running"}'
 `;
 
-  await bundleCli(script, async (cli) => {
-    expect(locateTailscale({ ...macOS, macApp: cli })?.cli).toBe(cli);
-    // Below the test timeout, so a failure shows the command's own result.
-    const status = await runCli(cli, ["status", "--json"], { ...macOS, timeoutMs: 3000 });
-    expect(status).toMatchObject({ ok: true });
-    expect(parseStatus(status.stdout).state).toBe("connected");
-  });
-});
+    await bundleCli(script, async (cli) => {
+      expect(locateTailscale({ ...macOS, macApp: cli })?.cli).toBe(cli);
+      const status = await runCli(cli, ["status", "--json"], { ...macOS, timeoutMs: launchTimeoutMs });
+      expect(status).toMatchObject({ ok: true });
+      expect(parseStatus(status.stdout).state).toBe("connected");
+    });
+  },
+  launchTimeoutMs + 5000,
+);
 
 test.skipIf(process.platform === "win32")("a CLI that ignores termination fails at its deadline", async () => {
   // The shell outlives SIGTERM, and its background child keeps the output open after the shell is gone.

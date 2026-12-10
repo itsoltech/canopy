@@ -1,3 +1,4 @@
+import { jsonRows } from "../sql-values.ts";
 import { clone, create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { AgentEnvironmentDesiredSchema, EnvironmentSkillSchema, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -131,7 +132,7 @@ export class EnvironmentPlugins {
         });
 
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${owner}::uuid, 'environment.plugin.confirm', 'agent_environment', ${assignment.id}::uuid, ${details}::jsonb)`;
+        VALUES (${Bun.randomUUIDv7()}, ${owner}, 'environment.plugin.confirm', 'agent_environment', ${assignment.id}, ${details})`;
       }),
     );
 
@@ -144,7 +145,7 @@ export class EnvironmentPlugins {
       Effect.gen(function* () {
         if (!(yield* plugins(sql, owner)).some((p) => p.assignment?.id === request.id))
           return yield* Effect.fail(new ConnectError("Plugin not found.", Code.NotFound));
-        yield* sql`DELETE FROM agent_plugins WHERE id = ${request.id}::uuid AND owner_user_id = ${owner}::uuid`;
+        yield* sql`DELETE FROM agent_plugins WHERE id = ${request.id} AND owner_user_id = ${owner}`;
         yield* audit(sql, owner, "environment.plugin.delete", request.id);
       }),
     );
@@ -173,7 +174,9 @@ export class EnvironmentPlugins {
 
         const rows = yield* sql<{
           resolutions: JsonValue;
-        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}::uuid`;
+        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${machine.workerId}`.pipe(
+          Effect.map(jsonRows(sql, "resolutions")),
+        );
 
         const pending = fromJson(AgentEnvironmentDesiredSchema, rows[0]?.resolutions ?? {});
         pending.pluginResolutions = [
@@ -190,7 +193,7 @@ export class EnvironmentPlugins {
           }).pluginResolutions[0]!,
         ];
         const json = JSON.stringify(toJson(AgentEnvironmentDesiredSchema, pending));
-        yield* sql`UPDATE worker_environments SET resolutions = ${json}::jsonb WHERE worker_id = ${machine.workerId}::uuid`;
+        yield* sql`UPDATE worker_environments SET resolutions = ${json} WHERE worker_id = ${machine.workerId}`;
         yield* audit(sql, owner, `environment.plugin.${request.action}`, machine.workerId);
       }),
     );

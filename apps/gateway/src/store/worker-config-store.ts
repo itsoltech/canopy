@@ -1,10 +1,12 @@
+import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { isCredentialEnv } from "./credential-env.ts";
 import { create, fromJsonString, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 import { ConfigAppliedSchema, WorkerConfigSchema, type ConfigApplied, type WorkerConfig } from "@canopy/contracts";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, one, type Fx } from "./errors.ts";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { acpAssignments } from "./acp-instances.ts";
 import {
   scopedWorkerConfig,
@@ -29,14 +31,18 @@ export interface WorkerConfigStore {
   configApplied(workerId: string, report: ConfigApplied): Fx<void>;
 }
 
+function reference(value: Schema.Json) {
+  return Predicate.hasProperty(value, "secretRef") && Predicate.isString(value.secretRef) ? value.secretRef : undefined;
+}
+
 export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer): WorkerConfigStore {
   return {
     setWorkerConfig: (workerId, config, updatedBy, secretRefs = {}) =>
       sql.withTransaction(
         Effect.gen(function* () {
           const rows = yield* sql<{
-            version: bigint;
-          }>`SELECT version FROM worker_configs WHERE worker_id = ${workerId}::uuid FOR UPDATE`;
+            version: string;
+          }>`SELECT CAST(version AS TEXT) AS version FROM worker_configs WHERE worker_id = ${workerId} ${rowLock(sql)}`;
 
           const version = (rows[0] ? BigInt(rows[0].version) : 0n) + 1n;
 
@@ -69,15 +75,15 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
             : document;
 
           yield* sql`
-                  INSERT INTO worker_configs (worker_id, version, config, updated_by) VALUES (${workerId}::uuid, ${version}, ${JSON.stringify(stored)}::jsonb, ${updatedBy}::uuid)
-                  ON CONFLICT (worker_id) DO UPDATE SET version = EXCLUDED.version, config = EXCLUDED.config, updated_by = EXCLUDED.updated_by, updated_at = now()`;
-          yield* sql`DELETE FROM worker_config_secrets WHERE worker_id = ${workerId}::uuid`;
+                  INSERT INTO worker_configs (worker_id, version, config, updated_by) VALUES (${workerId}, ${version}, ${JSON.stringify(stored)}, ${updatedBy})
+                  ON CONFLICT (worker_id) DO UPDATE SET version = EXCLUDED.version, config = EXCLUDED.config, updated_by = EXCLUDED.updated_by, updated_at = ${databaseNow(sql)}`;
+          yield* sql`DELETE FROM worker_config_secrets WHERE worker_id = ${workerId}`;
 
           const refs = [...new Set(Object.values(secretRefs))];
 
           if (refs.length)
             yield* sql`INSERT INTO worker_config_secrets(worker_id,secret_id)
-            SELECT ${workerId}::uuid,id FROM unnest(${refs}::uuid[]) id ON CONFLICT DO NOTHING`;
+            SELECT ${workerId},refs.* FROM (${uuidSet(sql, refs)}) refs WHERE true ON CONFLICT DO NOTHING`;
 
           return version;
         }),
@@ -87,8 +93,8 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
       Effect.gen(function* () {
         const rows = yield* sql<{ id: string }>`
                 INSERT INTO secrets (id, owner_user_id, name, ciphertext, key_id, created_by)
-                VALUES (${Bun.randomUUIDv7()}::uuid, ${ownerUserId}::uuid, ${name}, ${encryptSecret(secretsKey, plaintext)}, ${SECRETS_KEY_ID}, ${createdBy}::uuid)
-                ON CONFLICT (owner_user_id, name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, key_id = EXCLUDED.key_id, rotated_at = now()
+                VALUES (${Bun.randomUUIDv7()}, ${ownerUserId}, ${name}, ${encryptSecret(secretsKey, plaintext)}, ${SECRETS_KEY_ID}, ${createdBy})
+                ON CONFLICT (${isSqlite(sql) ? sql`coalesce(owner_user_id,'')` : sql`owner_user_id`}, name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, key_id = EXCLUDED.key_id, rotated_at = ${databaseNow(sql)}
                 RETURNING id`;
 
         return (yield* one(rows, "secret")).id;
@@ -98,14 +104,16 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
       Effect.gen(function* () {
         const rows = yield* sql<{
           config: JsonValue | null;
-          version: bigint;
+          version: string;
           check_minutes: number;
           acp_assignments: Record<string, boolean>;
         }>`
-                SELECT c.config, c.version, ${acpAssignments(sql)} AS acp_assignments, COALESCE((c.config->>'cliUpdateCheckMinutes')::int,
-                  (s.settings#>>'{cliUpdates,intervalMinutes}')::int, 360) AS check_minutes
+                SELECT c.config, CAST(c.version AS TEXT) AS version, ${acpAssignments(sql)} AS acp_assignments, COALESCE(CAST(c.config->>'cliUpdateCheckMinutes' AS INTEGER),
+                  CAST(s.settings->'cliUpdates'->>'intervalMinutes' AS INTEGER), 360) AS check_minutes
                 FROM worker_configs c JOIN workers w ON w.id = c.worker_id
-                LEFT JOIN user_settings s ON s.user_id = w.owner_user_id WHERE c.worker_id = ${workerId}::uuid`;
+                LEFT JOIN user_settings s ON s.user_id = w.owner_user_id WHERE c.worker_id = ${workerId}`.pipe(
+          Effect.map(jsonRows(sql, "config", "acp_assignments")),
+        );
 
         const [row] = rows;
 
@@ -113,11 +121,6 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
         const config = scopedWorkerConfig(Option.getOrThrow(storedWorkerConfig(row.config)), row.acp_assignments);
 
         // Resolve {"secretRef": id} placeholders right before sending; plaintext never touches the table.
-        const reference = (value: Schema.Json) =>
-          Predicate.hasProperty(value, "secretRef") && Predicate.isString(value.secretRef)
-            ? value.secretRef
-            : undefined;
-
         const refs = [
           ...new Set(
             (config.profiles ?? [])
@@ -130,7 +133,7 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
           ? yield* sql<{
               id: string;
               ciphertext: Uint8Array;
-            }>`SELECT id,ciphertext FROM secrets WHERE id=ANY(${refs}::uuid[])`
+            }>`SELECT id,ciphertext FROM secrets WHERE id IN (${uuidSet(sql, refs)})`
           : [];
 
         const byId = new Map(secrets.map((row) => [row.id, row.ciphertext]));
@@ -177,8 +180,8 @@ export function workerConfigStore(sql: SqlClient.SqlClient, secretsKey: Buffer):
 
     configApplied: (workerId, report) =>
       sql`
-              UPDATE worker_configs SET applied_version = ${report.version}, applied_ok = ${report.applied}, applied_at = now(),
-                                        apply_report = ${JSON.stringify(toJson(ConfigAppliedSchema, report))}::jsonb
-               WHERE worker_id = ${workerId}::uuid AND version >= ${report.version}`.pipe(Effect.asVoid),
+              UPDATE worker_configs SET applied_version = ${report.version}, applied_ok = ${report.applied}, applied_at = ${databaseNow(sql)},
+                                        apply_report = ${JSON.stringify(toJson(ConfigAppliedSchema, report))}
+               WHERE worker_id = ${workerId} AND version >= ${report.version}`.pipe(Effect.asVoid),
   };
 }

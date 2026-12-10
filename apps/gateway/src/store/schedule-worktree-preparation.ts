@@ -1,9 +1,10 @@
+import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { selectScheduleWorkspace } from "@canopy/domain";
 import { ui } from "@canopy/contracts";
 import { GatewayStore } from "./store.ts";
-import { resolveScope } from "../worktrees/settings.ts";
+import { resolveScope } from "./worktree-settings.ts";
 import type { ScheduleRow } from "./agent-bus-types.ts";
 import { lockedOwnerModule } from "./module-access.ts";
 
@@ -26,9 +27,9 @@ export function reserveScheduleWorkspace(
 
       if (!(yield* lockedOwnerModule(sql, owner, "threads"))) return;
 
-      const claimed = yield* sql`SELECT id FROM schedules WHERE id=${schedule.id}::uuid
+      const claimed = yield* sql`SELECT id FROM schedules WHERE id=${schedule.id}
       AND status='active' AND version=${schedule.version} AND lease_owner=${schedule.lease_owner}
-      AND lease_until=${schedule.lease_until} AND next_run_at=${schedule.next_run_at} FOR UPDATE`;
+      AND lease_until=${schedule.lease_until} AND next_run_at=${schedule.next_run_at} ${rowLock(sql)}`;
 
       if (!claimed.length) return;
 
@@ -38,12 +39,12 @@ export function reserveScheduleWorkspace(
       const occurrence = schedule.occurrence_at ?? schedule.next_run_at;
 
       const saved = (yield* sql<{ workspace_id: string; worktree_id: string; path: string | null; ready: boolean }>`
-      SELECT p.workspace_id, p.worktree_id, w.path, p.retry_after<=now() AS ready
+      SELECT p.workspace_id, p.worktree_id, w.path, p.retry_after<=${databaseNow(sql)} AS ready
       FROM schedule_worktree_preparations p
       JOIN project_workspaces pw ON pw.id=p.workspace_id AND pw.archived_at IS NULL
       JOIN workers host ON host.id=pw.worker_id AND host.archived_at IS NULL AND host.revoked_at IS NULL
       LEFT JOIN worktrees w ON w.id=p.worktree_id
-      WHERE p.schedule_id=${schedule.id}::uuid AND p.schedule_version=${schedule.version}
+      WHERE p.schedule_id=${schedule.id} AND p.schedule_version=${schedule.version}
         AND p.occurrence_at=${occurrence} AND w.removed_at IS NULL`)[0];
 
       const placement = saved ? candidates.find((c) => c.id === saved.workspace_id) : preferred;
@@ -77,7 +78,7 @@ export function reserveScheduleWorkspace(
       const worktreeId = saved?.worktree_id ?? Bun.randomUUIDv7();
       yield* sql`INSERT INTO schedule_worktree_preparations
       (schedule_id,schedule_version,occurrence_at,workspace_id,worktree_id,retry_after)
-      VALUES(${schedule.id}::uuid,${schedule.version},${occurrence},${placement.id}::uuid,${worktreeId}::uuid,now()+interval '2 minutes')
+      VALUES(${schedule.id},${schedule.version},${occurrence},${placement.id},${worktreeId},${secondsFromNow(sql, 120)})
       ON CONFLICT(schedule_id) DO UPDATE SET schedule_version=excluded.schedule_version,occurrence_at=excluded.occurrence_at,
         workspace_id=excluded.workspace_id,worktree_id=excluded.worktree_id,retry_after=excluded.retry_after`;
 

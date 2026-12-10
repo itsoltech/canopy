@@ -4,7 +4,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import { timestampFromDate } from "@bufbuild/protobuf/wkt";
   import { formatTime } from "#lib/shared/format.ts";
-  import { configNotice } from "@canopy/domain/config-notice";
+  import { configNotice } from "@canopy/client-state/config-notice";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
 
   let {

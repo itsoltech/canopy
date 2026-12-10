@@ -1,6 +1,6 @@
 import type { BlobChunk } from "@canopy/contracts";
 import type { WorkerConnection } from "../worker-link/index.ts";
-import { THREAD_BLOB_BYTES } from "../attachments/preview-policy.ts";
+import { THREAD_BLOB_BYTES } from "../store/preview-policy.ts";
 
 const WORKER_FILES = 16;
 const WORKER_BYTES = 16 * 1024 * 1024;

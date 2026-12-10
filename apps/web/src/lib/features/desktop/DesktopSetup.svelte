@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { applicationIcon, applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
+  import { applicationIcon } from "#lib/application-name.ts";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import {
@@ -127,9 +128,10 @@
       busy = false;
     }
   }
+
+  usePageTitle(() => [startup ? "Starting" : "Setup"]);
 </script>
 
-<svelte:head><title>{startup ? `Starting ${applicationName}` : `Set up ${applicationName}`}</title></svelte:head>
 <svelte:window
   onkeydown={(event) => {
     if (event.key !== "Escape" || event.defaultPrevented || !canGoBack || busy) return;
@@ -192,8 +194,8 @@
               />
             {:else}
               <p class="text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-                Canopy downloads PostgreSQL once and sets it up for you. You need no account. To connect phones or other
-                workers later, open Settings → Network access.
+                You can start without an account. To connect phones or other workers later, open Settings → Network
+                access.
               </p>
             {/if}
             {#if settings || !status?.configuration}<UsagePingSettings bind:saving={pingSaving} />{/if}

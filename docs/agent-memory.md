@@ -1,5 +1,11 @@
 # Pamięć agentów i botów
 
+Status (2026-12-06, kod źródłowy). Prywatna rutyna, wyzwalacz, pobudka i kontynuacja pracy właściciela mogą odczytywać i zapisywać notatki w zakresie **Bot** po potwierdzeniu pochodzenia tury. [Trwałe notatki bota](bots.md#trwałe-notatki-bota)
+
+Status (2026-12-01). Wspólna rozmowa bota obejmuje wiadomości z Canopy,
+Slacka, Telegrama i Discorda. Gateway osobno ustala zakres odczytu i zapisu
+trwałych notatek dla bieżącej tury. [Trwałe notatki bota](bots.md#trwałe-notatki-bota)
+
 Status (2026-11-23): zaimplementowana pamięć gatewaya dla wątków i botów oraz
 Settings → Memory w webie, desktopie i aplikacji mobilnej. Wszystkie trzy aplikacje obsługują
 wyszukiwanie, filtry projektu i workera oraz daty utworzenia notatek. Dostępność
@@ -23,7 +29,7 @@ wyprowadza z aktywnej tury i danych właściciela.
 | --- | --- |
 | Project | Wątki jednego projektu Canopy na jego workerach i w worktree. |
 | Worker | Wątki projektu na przypisanym workerze. Notatka jest przechowywana w tej samej bazie gatewaya. |
-| Bot | Prywatna rozmowa właściciela z botem, potwierdzone wyniki lokalnych delegacji z tej rozmowy oraz uprawnione automatyzacje. Pamięć jest przypisana do bota i dostępna po zmianie modelu, dostawcy lub workera. |
+| Bot | Prywatna rozmowa właściciela z botem, potwierdzone wyniki lokalnych delegacji z tej rozmowy oraz uprawnione automatyzacje. Po włączeniu `trustedRunPermissions` także dopuszczone tury z komunikatorów i wymian między botami. Pamięć jest przypisana do bota i dostępna po zmianie modelu, dostawcy lub workera. |
 | Conversation | Jedna rozmowa zewnętrzna danego bota, identyfikowana przez jej UUID. |
 
 Wątki **No project** mają niezależne katalogi scratch. Wspólne systemowe ID
@@ -47,9 +53,11 @@ oraz instrukcjom użytkownika. Tryb Read only pozwala odczytywać notatki.
 Bot dostaje ograniczony blok przypiętych oraz trafnych notatek jako dane
 wejściowe bieżącej tury. Ten blok odświeża się przy kolejnej turze w tej samej
 sesji. Handoff zachowuje osobną funkcję przekazania stanu pracy przy zmianie
-modelu. Uprawnienia zapisu zależą także od pochodzenia wejścia. Bezpośrednia
-rozmowa właściciela i zaufany start rutyny mogą zapisywać pamięć bota,
-a zewnętrzne wiadomości mogą aktualizować pamięć własnej rozmowy.
+modelu. Uprawnienia zapisu zależą także od pochodzenia wejścia. Bot może zapisywać prywatne notatki również po otrzymaniu wyniku wątku,
+jeśli gateway potwierdzi delegację z prywatnego zadania właściciela.
+Wiadomość z komunikatora może aktualizować pamięć swojej rozmowy. Właściciel może przyznać
+dopuszczonym rozmówcom z komunikatorów i innych botów dostęp do odczytu i zapisu notatek
+**Bot** w konfiguracji danego bota. [Uprawnienia bota w różnych turach](bots.md#uprawnienia-bota-w-różnych-turach)
 W kanałach Slack, dla których włączono wspólny kontekst, oddzielna oś kanału
 zastępuje notatki Conversation, aby odświeżona tura korzystała z aktualnych
 źródeł. Wyłączenie funkcji przywraca notatki Conversation w nowym

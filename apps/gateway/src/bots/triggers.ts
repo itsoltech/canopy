@@ -1,17 +1,26 @@
+import { jsonRows, databaseNow, secondsFromNow } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
-import { describeTrigger, FilterProblem, parseTriggerFilter, type TriggerFilter } from "@canopy/domain/bot-triggers";
+import {
+  currentTriggerDescription,
+  describeTrigger,
+  FilterProblem,
+  parseTriggerFilter,
+  TRIGGER_BATCH_SECONDS,
+  type TriggerFilter,
+} from "@canopy/domain/bot-triggers";
 import type { JsonValue } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound } from "../store/store.ts";
 import { lockedOwnerModule, moduleDisabledMessage } from "../store/module-access.ts";
 import { nextHop } from "./policy.ts";
-import { stopRoutine } from "./routines.ts";
+import { stopRoutine } from "./routine-activity.ts";
 import { checkTriggerScope, writeTriggerScopes } from "./trigger-scopes.ts";
 import type { BotRow, BotTurn } from "./types.ts";
 import { readBotProjectIds } from "./project-scope.ts";
+import { removeTrigger } from "./trigger-removal.ts";
 
 export const TRIGGER_LIMIT = 20;
 
@@ -53,6 +62,10 @@ interface Hooks {
 
 const at = (date: Date | null) => (date ? timestampFromDate(new Date(date)) : undefined);
 
+function currentFilter({ scope, where, exclude_own }: TriggerFilter): TriggerFilter {
+  return { scope, where, exclude_own, coalesce_seconds: TRIGGER_BATCH_SECONDS };
+}
+
 export const triggerView = (r: TriggerRow) =>
   create(bots.BotTriggerSchema, {
     id: r.id,
@@ -60,11 +73,11 @@ export const triggerView = (r: TriggerRow) =>
     title: r.title,
     instructions: r.instructions,
     event: r.event,
-    filterJson: JSON.stringify(r.filter),
-    description: r.schedule_text,
+    filterJson: JSON.stringify(currentFilter(r.filter)),
+    description: currentTriggerDescription(r.schedule_text, r.filter),
     revision: r.revision,
-    enabled: r.enabled,
-    autoPaused: r.auto_paused,
+    enabled: Boolean(r.enabled),
+    autoPaused: Boolean(r.auto_paused),
     createdAt: at(r.created_at),
     updatedAt: at(r.updated_at),
     lastRunAt: at(r.last_run_at),
@@ -109,26 +122,54 @@ function checked(
   });
 }
 
-const SELECT = `r.*, (SELECT coalesce(sum(matched), 0)::int FROM bot_trigger_batches x
-    WHERE x.trigger_id = r.id AND (x.status = 'open' OR x.closed_at > now() - interval '7 days')) AS matched_week,
-  (SELECT count(*)::int FROM bot_turns t WHERE t.routine_id = r.id AND t.created_at > now() - interval '7 days') AS runs_week`;
+const triggerFields = (
+  sql: SqlClient.SqlClient,
+) => sql`r.*, (SELECT CAST(coalesce(sum(matched), 0) AS INTEGER) FROM bot_trigger_batches x
+    WHERE x.trigger_id = r.id AND (x.status = 'open' OR x.closed_at > ${secondsFromNow(sql, -7 * 86400)})) AS matched_week,
+  (SELECT CAST(count(*) AS INTEGER) FROM bot_turns t WHERE t.routine_id = r.id AND t.created_at > ${secondsFromNow(sql, -7 * 86400)}) AS runs_week`;
+
+function authorizeTriggerFilterChange(
+  sql: SqlClient.SqlClient,
+  id: string,
+  old: TriggerRow,
+  next: { event: string; filter: TriggerFilter },
+) {
+  if (
+    next.event === old.event &&
+    JSON.stringify(currentFilter(next.filter)) === JSON.stringify(currentFilter(old.filter))
+  )
+    return Effect.void;
+
+  return sql`SELECT 1 FROM bot_tool_calls WHERE id=${id} AND tool->>'source'='platform'
+    AND tool->>'name'='subscribe_thread'`.pipe(
+    Effect.flatMap((rows) =>
+      rows.length
+        ? Effect.fail(
+            new Invalid("A thread subscription follows one thread. Start a new subscription to follow another thread."),
+          )
+        : Effect.void,
+    ),
+  );
+}
 
 /** Bot-owned event triggers: `bot_routines` rows of kind 'trigger'. Lock order: bot -> trigger -> turn. */
 export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
   const rows = (botId: string) =>
-    sql<TriggerRow>`SELECT ${sql.literal(SELECT)} FROM bot_routines r
-      WHERE r.bot_id = ${botId}::uuid AND r.kind = 'trigger' AND r.deleted_at IS NULL ORDER BY r.created_at, r.id`;
+    sql<TriggerRow>`SELECT ${triggerFields(sql)} FROM bot_routines r
+      WHERE r.bot_id = ${botId} AND r.kind = 'trigger' AND r.deleted_at IS NULL ORDER BY r.created_at, r.id`.pipe(
+      jsonRows(sql, "filter"),
+    );
 
   const get = (botId: string, id: string) =>
-    sql<TriggerRow>`SELECT ${sql.literal(SELECT)} FROM bot_routines r WHERE r.id = ${id}::uuid
-      AND r.bot_id = ${botId}::uuid AND r.kind = 'trigger' AND r.deleted_at IS NULL`.pipe(
-      Effect.flatMap((r) => (r[0] ? Effect.succeed(r[0]) : Effect.fail(new NotFound("trigger not found")))),
-    );
+    sql<TriggerRow>`SELECT ${triggerFields(sql)} FROM bot_routines r WHERE r.id = ${id}
+      AND r.bot_id = ${botId} AND r.kind = 'trigger' AND r.deleted_at IS NULL`
+      .pipe(jsonRows(sql, "filter"))
+      .pipe(Effect.flatMap((r) => (r[0] ? Effect.succeed(r[0]) : Effect.fail(new NotFound("trigger not found")))));
 
   // Batches of an earlier revision never mix an old filter with new instructions.
   const dropBatches = (id: string, reason: string) =>
-    sql`UPDATE bot_trigger_batches SET status = 'dropped', reason = ${reason}, closed_at = now()
-      WHERE trigger_id = ${id}::uuid AND status = 'open'`;
+    sql`UPDATE bot_trigger_batches SET status = 'dropped', reason = ${reason}, closed_at = ${databaseNow(sql)}
+      WHERE trigger_id = ${id} AND status = 'open'`;
 
   const update = (user: string, botId: string, id: string, patch: TriggerInput, revision?: number) =>
     sql.withTransaction(
@@ -159,19 +200,21 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
                   title: text(input.title, "title", 120),
                   instructions: text(input.instructions, "instructions", 32_000),
                   event: input.event,
-                  filter: old.filter,
-                  description: old.schedule_text,
+                  filter: currentFilter(old.filter),
+                  description: currentTriggerDescription(old.schedule_text, old.filter),
                 }),
                 catch: (e) => (e instanceof Invalid ? e : new Invalid("invalid trigger")),
               });
+
+        yield* authorizeTriggerFilterChange(sql, id, old, c);
 
         // Only an explicit request resumes a trigger, also after an automatic pause; other edits keep it paused.
         const resumed = patch.enabled === true && (!old.enabled || old.auto_paused);
 
         yield* sql`UPDATE bot_routines SET title = ${c.title}, instructions = ${c.instructions}, event = ${c.event},
-          filter = ${JSON.stringify(c.filter)}::jsonb, schedule_text = ${c.description}, enabled = ${enabled},
-          auto_paused = auto_paused AND NOT ${resumed}, limit_hits = CASE WHEN ${resumed} THEN 0 ELSE limit_hits END,
-          revision = revision + 1, updated_at = now() WHERE id = ${id}::uuid`;
+          filter = ${JSON.stringify(c.filter)}, schedule_text = ${c.description}, enabled = ${enabled},
+          auto_paused = auto_paused AND NOT ${resumed},
+          revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${id}`;
         yield* dropBatches(id, "Trigger changed");
         yield* writeTriggerScopes(sql, user, {
           id,
@@ -189,7 +232,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
 
   return {
     routineKind: (id: string) =>
-      sql<{ kind: string }>`SELECT kind FROM bot_routines WHERE id = ${id}::uuid`.pipe(
+      sql<{ kind: string }>`SELECT kind FROM bot_routines WHERE id = ${id}`.pipe(
         Effect.map((rows) => rows[0]?.kind ?? "routine"),
       ),
     triggers: (user: string, botId: string) =>
@@ -225,8 +268,8 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
 
         yield* sql`INSERT INTO bot_routines(id, bot_id, kind, title, instructions, cron, timezone, schedule_text,
             next_run_at, hops, event, filter)
-          VALUES (${id}::uuid, ${turn.bot_id}::uuid, 'trigger', ${c.title}, ${c.instructions}, NULL, 'UTC',
-            ${c.description}, NULL, ${hops}, ${c.event}, ${JSON.stringify(c.filter)}::jsonb)`;
+          VALUES (${id}, ${turn.bot_id}, 'trigger', ${c.title}, ${c.instructions}, NULL, 'UTC',
+            ${c.description}, NULL, ${hops}, ${c.event}, ${JSON.stringify(c.filter)})`;
         yield* writeTriggerScopes(sql, user, { id, event: c.event, filter: c.filter, live: true });
         yield* hooks.changed(turn.bot_id);
 
@@ -238,11 +281,7 @@ export function triggerStore(sql: SqlClient.SqlClient, hooks: Hooks) {
         Effect.gen(function* () {
           yield* hooks.owned(user, botId, true);
           yield* get(botId, id);
-          yield* sql`UPDATE bot_routines SET deleted_at = now(), updated_at = now(), enabled = false,
-            revision = revision + 1 WHERE id = ${id}::uuid`;
-          yield* sql`DELETE FROM bot_trigger_scopes WHERE trigger_id = ${id}::uuid`;
-          yield* dropBatches(id, "Trigger deleted");
-          yield* stopRoutine(sql, id);
+          yield* removeTrigger(sql, id, "Trigger deleted");
           yield* hooks.changed(botId);
 
           return { deleted: true };

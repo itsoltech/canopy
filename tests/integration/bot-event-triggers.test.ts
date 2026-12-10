@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, CommandSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -38,7 +38,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
   const read = (id: string) => core.bots.run((s) => s.conversation(gw.userId, id));
 
   const idle = async (id: string) => {
-    await eventually(
+    const pending = await eventually(
       async () => {
         await core.bots.tick();
 
@@ -47,6 +47,8 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       (r) => r.length === 0,
       10_000,
     );
+
+    expect(pending).toHaveLength(0);
 
     return read(id);
   };
@@ -160,12 +162,22 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       [triggerId],
     );
 
-  /** Matching happens on a tick; the batch closes once its quiet window passed. */
-  const settle = async (id: string, seconds = 301) => {
-    await idle(id);
-    clock = new Date(clock.getTime() + seconds * 1000);
+  const deliver = () => core.bots.run((s) => s.deliverRoutines(gw.userId, clock));
 
-    return idle(id);
+  const openBatch = (trigger: string) =>
+    query<{ matched: number }>("SELECT matched FROM bot_trigger_batches WHERE trigger_id = $1 AND status = 'open'", [
+      trigger,
+    ]);
+
+  /** Queue an owner message and control exactly when the bot becomes available again. */
+  const occupy = async (id: string) => {
+    const ownerTurn = await core.bots.run((s) => s.enqueue(gw.userId, id, "Owner message", crypto.randomUUID()));
+
+    return async () => {
+      const turn = await core.bots.run((s) => s.claim(gw.userId, clock));
+      expect(turn?.id).toBe(ownerTurn);
+      await core.bots.run((s) => s.finish(turn!, "completed", "Done"));
+    };
   };
 
   beforeAll(async () => {
@@ -240,22 +252,13 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const trigger = await watchFailures(id, { scope: { project: [project, other] } });
     const watched = await thread(project, "Allowed build");
     const excluded = await thread(other, "Excluded build");
+    const release = await occupy(id);
     await finish(watched, "failed");
     await finish(excluded, "failed");
 
-    const [open] = await eventually(
-      async () => {
-        await core.bots.tick();
-
-        return query<{ matched: number }>(
-          "SELECT matched FROM bot_trigger_batches WHERE trigger_id = $1 AND status = 'open'",
-          [trigger.id],
-        );
-      },
-      ([batch]) => batch?.matched === 2,
-    );
-
-    expect(open?.matched).toBe(2);
+    await deliver();
+    expect(await openBatch(trigger.id)).toEqual([{ matched: 2 }]);
+    expect(await runs(trigger.id)).toHaveLength(0);
 
     const bot = await core.bots.get(id);
     await gw.api.updateBot({
@@ -264,15 +267,8 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       projectScope: { allProjects: false, projectIds: [project] },
     });
 
-    const preview = await ask(id, "preview_trigger", {
-      event: "thread.turn_finished",
-      filter: { scope: { thread: [excluded] } },
-    });
-
-    expect(preview.result).toContain("Unknown or unavailable thread ids");
-
     model = async () => reply("Reported");
-    clock = new Date(clock.getTime() + 301_000);
+    await release();
 
     const [run] = await eventually(
       async () => {
@@ -288,9 +284,48 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     expect(run?.input).toContain("Matched events: 1");
     expect(run?.input).not.toContain("Excluded build");
     expect(run?.input).not.toContain("Other project");
+
+    const preview = await ask(id, "preview_trigger", {
+      event: "thread.turn_finished",
+      filter: { scope: { thread: [excluded] } },
+    });
+
+    expect(preview.result).toContain("Unknown or unavailable thread ids");
   });
 
-  test("matching failed turns in the scope coalesce into one isolated background run", async () => {
+  test("two bots receive the same thread completion even when one is busy", async () => {
+    const watched = await thread(project);
+    const filter = { scope: { thread: [watched] }, where: { status: { eq: "completed" } } };
+    const busy = await add();
+    const free = await add();
+    const delayed = await watchFailures(busy, filter);
+    const immediate = await watchFailures(free, filter);
+
+    const workId = await core.bots.run((s) => s.enqueue(gw.userId, busy, "Other work", crypto.randomUUID()));
+    const work = await core.bots.run((s) => s.claim(gw.userId, clock));
+    expect(work?.id).toBe(workId);
+    const occurrence = await finish(watched, "completed");
+    await deliver();
+    const first = await core.bots.run((s) => s.claim(gw.userId, clock));
+    expect(first?.bot_id).toBe(free);
+    expect(first?.routine_id).toBe(immediate.id);
+    expect(first?.input).toContain(occurrence);
+    expect(await runs(delayed.id)).toHaveLength(0);
+    await core.bots.run((s) => s.finish(first!, "completed", ""));
+    await core.bots.run((s) => s.finish(work!, "completed", ""));
+
+    await deliver();
+    const second = await core.bots.run((s) => s.claim(gw.userId, clock));
+    expect(second?.bot_id).toBe(busy);
+    expect(second?.routine_id).toBe(delayed.id);
+    expect(second?.input).toContain(occurrence);
+    await core.bots.run((s) => s.finish(second!, "completed", ""));
+    await deliver();
+    expect(await runs(immediate.id)).toHaveLength(1);
+    expect(await runs(delayed.id)).toHaveLength(1);
+  });
+
+  test("the first match dispatches immediately and later matches accumulate while its run is pending", async () => {
     const id = await add();
     await send(id, "My private note: the release is on Friday");
     const procedure = "Check the first failed job before summarizing.";
@@ -311,20 +346,58 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     await finish(elsewhere, "failed");
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(0);
     await finish(watched, "completed", 1);
-    await finish(watched, "failed", 2);
-    await finish(watched, "failed", 3);
+    const first = await finish(watched, "failed", 2);
+    const second = await finish(watched, "failed", 3);
+    await deliver();
+    const [queued, ...extra] = await runs(trigger.id);
+    expect(extra).toHaveLength(0);
+    expect(queued?.status).toBe("queued");
+    expect(queued?.input).toContain(first);
+    expect(queued?.input).not.toContain(second);
+    expect(queued?.input).toContain("Matched events: 1");
 
     const seen: ModelInput[] = [];
+    const gate = Promise.withResolvers<void>();
     model = async (i) => {
       seen.push(i);
+      await gate.promise;
 
       return lastTool(i) === undefined
         ? tool("read_skill", { name: "failure-report" })
-        : reply("Internal: two failures");
+        : reply("Internal: failures reported");
     };
 
-    const after = await settle(id);
-    const [run, ...rest] = await runs(trigger.id);
+    let third: string;
+    let fourth: string;
+
+    try {
+      await core.bots.tick();
+      expect((await runs(trigger.id)).map((r) => r.status)).toEqual(["running"]);
+      third = await finish(watched, "failed", 4);
+      fourth = await finish(watched, "failed", 5);
+      await deliver();
+      expect(await runs(trigger.id)).toHaveLength(1);
+    } finally {
+      gate.resolve();
+    }
+
+    const [initial, next, run, ...rest] = await eventually(
+      async () => {
+        await core.bots.tick();
+
+        return runs(trigger.id);
+      },
+      (rows) => rows.length === 3 && rows.every((r) => r.status === "completed"),
+    );
+
+    const after = await read(id);
+    expect(initial?.status).toBe("completed");
+    expect(next?.status).toBe("completed");
+    expect(next?.input).toContain("Matched events: 1");
+    expect(next?.input).toContain(second);
+    expect(run?.input).not.toContain(second);
+    expect(run?.input).toContain(third);
+    expect(run?.input).toContain(fourth);
 
     expect(rest).toHaveLength(0);
     expect(run!.client_request_id).toStartWith(`trigger:${trigger.id}:`);
@@ -337,12 +410,12 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     // Event data only: the owner's private conversation stays out of a trigger run.
     expect(seen[0]!.messages.some((m) => m.text.includes("release is on Friday"))).toBe(false);
     const available = seen[0]!.tools.map((t) => t.name);
-    expect(available).not.toContain("create_trigger");
-    expect(available).not.toContain("save_skill");
-    expect(available).not.toContain("delete_skill");
+    expect(available).toContain("create_trigger");
+    expect(available).toContain("save_skill");
+    expect(available).toContain("delete_skill");
     expect(lastTool(seen.at(-1)!)).toContain(procedure);
-    expect(after.triggers[0]!.runCount).toBe(1);
-    expect(after.triggers[0]!.matchedWeek).toBe(2);
+    expect(after.triggers[0]!.runCount).toBe(3);
+    expect(after.triggers[0]!.matchedWeek).toBe(4);
   });
 
   test("a trigger changed after an event was recorded never receives it, and its own threads never wake it", async () => {
@@ -353,7 +426,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     await finish(watched, "failed");
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(1);
     await core.bots.run((s) => s.updateTrigger(gw.userId, id, trigger.id, { instructions: "New instructions" }));
-    await settle(id);
+    await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
 
     // A thread this bot started is its own work.
@@ -366,7 +439,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     );
     await query("INSERT INTO bot_started_threads(thread_id, bot_id) VALUES ($1::uuid, $2::uuid)", [own, id]);
     await finish(own, "failed");
-    await settle(id);
+    await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
 
     // A turn it watches reaches it as the watch's report, even after that report was delivered.
@@ -376,47 +449,53 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, true)`,
       [call, id, watched, reported],
     );
-    await settle(id);
+    await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
   });
 
-  test("turning a trigger off stops recording; the hourly limit holds batches and pauses a noisy trigger", async () => {
+  test("a manually resumed trigger dispatches five consecutive matches in the same hour", async () => {
     const id = await add();
-    clock = new Date("2030-01-07T08:01:00Z");
-    const trigger = await watchFailures(id, { max_turns_per_hour: 1, coalesce_seconds: 30 });
+    const trigger = await watchFailures(id);
     const watched = await thread(project);
 
-    await gw.api.setBotTriggerEnabled({ botId: id, triggerId: trigger.id, enabled: false });
-    await finish(watched, "failed", 1);
+    const paused = await gw.api.setBotTriggerEnabled({ botId: id, triggerId: trigger.id, enabled: false });
+    expect(paused.trigger?.enabled).toBe(false);
+    await finish(watched, "failed");
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(0);
 
-    await gw.api.setBotTriggerEnabled({ botId: id, triggerId: trigger.id, enabled: true });
-    await finish(watched, "failed", 2);
-    await settle(id);
-    expect(await runs(trigger.id)).toHaveLength(1);
+    const resumed = await gw.api.setBotTriggerEnabled({ botId: id, triggerId: trigger.id, enabled: true });
+    expect(resumed.trigger?.enabled).toBe(true);
 
-    // A steady flood: each hour runs once and then holds the next batch at the limit. A run in between does not
-    // reset the count; the third consecutive held hour pauses the trigger.
-    let paused = await read(id);
-
-    for (let ordinal = 3; ordinal <= 5; ordinal += 1) {
-      await finish(watched, "failed", ordinal);
-      paused = await settle(id, 31);
-      expect(await runs(trigger.id)).toHaveLength(ordinal - 2);
-      await finish(watched, "failed", ordinal + 10);
-      paused = await settle(id, 31);
-
-      if (ordinal < 5) clock = new Date(clock.getTime() + 3_600_000);
+    for (let ordinal = 2; ordinal <= 6; ordinal += 1) {
+      const occurrence = await finish(watched, "failed", ordinal);
+      await deliver();
+      const turn = await core.bots.run((s) => s.claim(gw.userId, clock));
+      expect(turn?.routine_id).toBe(trigger.id);
+      expect(turn?.input).toContain(occurrence);
+      await core.bots.run((s) => s.finish(turn!, "completed", ""));
     }
 
-    expect(await runs(trigger.id)).toHaveLength(3);
-    expect(paused.triggers[0]!.autoPaused).toBe(true);
-    expect(paused.messages.some((m) => m.text.includes("it fired too often"))).toBe(true);
-    expect(await query("SELECT * FROM bot_trigger_scopes WHERE trigger_id = $1", [trigger.id])).toHaveLength(0);
+    expect((await read(id)).triggers[0]).toMatchObject({ enabled: true, autoPaused: false, runCount: 5 });
+  });
 
-    // The owner resumes it explicitly.
+  test("a trigger paused by an older gateway only starts receiving events after the owner resumes it", async () => {
+    const id = await add();
+    const trigger = await watchFailures(id);
+    const watched = await thread(project);
+    await query("UPDATE bot_routines SET auto_paused = true WHERE id = $1", [trigger.id]);
+    await query("DELETE FROM bot_trigger_scopes WHERE trigger_id = $1", [trigger.id]);
+
+    const edited = await core.bots.run((s) => s.updateTrigger(gw.userId, id, trigger.id, { instructions: "Review" }));
+    expect(edited.autoPaused).toBe(true);
+    await finish(watched, "failed");
+    expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(0);
+
     const resumed = await gw.api.setBotTriggerEnabled({ botId: id, triggerId: trigger.id, enabled: true });
     expect(resumed.trigger?.autoPaused).toBe(false);
+    const occurrence = await finish(watched, "failed", 2);
+    await deliver();
+    const [run] = await runs(trigger.id);
+    expect(run?.input).toContain(occurrence);
   });
 
   test("a trigger without history needs the owner's card, even in full auto; delete stops its runs", async () => {
@@ -467,8 +546,11 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const id = await add();
     const trigger = await watchFailures(id);
     const watched = await thread(project);
+    const release = await occupy(id);
     await finish(watched, "failed", 1);
-    await idle(id);
+    await deliver();
+    expect(await openBatch(trigger.id)).toEqual([{ matched: 1 }]);
+    await release();
 
     const gate = Promise.withResolvers<void>();
     const holding = Promise.withResolvers<void>();
@@ -491,15 +573,21 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     );
 
     await holding.promise;
-    clock = new Date(clock.getTime() + 301_000);
-    const ticking = core.bots.tick();
-    await eventually(
-      () => query("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"),
-      (rows) => rows.length > 0,
-    );
-    gate.resolve();
-    await matcher;
-    await ticking;
+    const ticking = deliver();
+
+    try {
+      const blocked = await eventually(
+        () => query("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"),
+        (rows) => rows.length > 0,
+      );
+
+      expect(blocked.length).toBeGreaterThan(0);
+    } finally {
+      gate.resolve();
+      await matcher;
+      await ticking;
+    }
+
     await idle(id);
 
     const [run] = await runs(trigger.id);
@@ -510,30 +598,8 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const id = await add("always");
     const trigger = await watchFailures(id);
     const watched = await thread(project);
-    const runAt = new Date(Date.now() + 3600_000).toISOString();
-
-    // The owner's own turn waits on a card, so the trigger run queues behind it.
-    model = async (i) =>
-      lastTool(i) === undefined ? tool("schedule_wakeup", { prompt: "Later", run_at: runAt }) : reply("Set");
-    await core.bots.send(
-      create(bots.SendBotMessageRequestSchema, { botId: id, text: "Remind me", clientRequestId: Bun.randomUUIDv7() }),
-    );
-
-    const card = (
-      await eventually(
-        async () => {
-          await core.bots.tick();
-
-          return read(id);
-        },
-        (x) => x.approvals.some((a) => a.status === "pending"),
-      )
-    ).approvals.find((a) => a.status === "pending")!;
-
     await finish(watched, "failed");
-    await core.bots.tick();
-    clock = new Date(clock.getTime() + 301_000);
-    await core.bots.tick();
+    await deliver();
     expect((await runs(trigger.id)).map((r) => r.status)).toEqual(["queued"]);
 
     await query("UPDATE threads SET archived_at = now() WHERE id = $1::uuid", [watched]);
@@ -541,14 +607,13 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     model = async (i) => {
       seen.push(i);
 
-      return lastTool(i) === undefined ? tool("schedule_wakeup", { prompt: "Later", run_at: runAt }) : reply("Set");
+      return reply("Reported");
     };
 
-    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
     const after = await idle(id);
 
     expect((await runs(trigger.id)).map((r) => r.status)).toEqual(["completed"]);
-    expect(seen.some((i) => i.instructions.includes("event trigger"))).toBe(false);
+    expect(seen).toHaveLength(0);
     expect(after.triggers[0]!.lastOutcome).toBe("Nothing left to report");
   });
 
@@ -556,28 +621,15 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const id = await add("always");
     const trigger = await watchFailures(id);
     const watched = await thread(project);
-    const runAt = new Date(Date.now() + 3600_000).toISOString();
-
-    // The owner's own turn waits on a card, so the trigger run stays queued.
-    model = async (i) =>
-      lastTool(i) === undefined ? tool("schedule_wakeup", { prompt: "Later", run_at: runAt }) : reply("Set");
-    await core.bots.send(
-      create(bots.SendBotMessageRequestSchema, { botId: id, text: "Remind me", clientRequestId: Bun.randomUUIDv7() }),
-    );
-    await eventually(
-      async () => {
-        await core.bots.tick();
-
-        return read(id);
-      },
-      (x) => x.approvals.some((a) => a.status === "pending"),
-    );
     const second = await thread(project, "Nightly build");
+    const release = await occupy(id);
     await finish(watched, "failed");
     await finish(second, "failed");
-    await core.bots.tick();
-    clock = new Date(clock.getTime() + 301_000);
-    await core.bots.tick();
+    await deliver();
+    expect(await runs(trigger.id)).toHaveLength(0);
+    expect(await openBatch(trigger.id)).toEqual([{ matched: 2 }]);
+    await release();
+    await deliver();
 
     // As if this gateway had claimed it and written its command for a worker that is offline.
     const lease = crypto.randomUUID();
@@ -588,13 +640,16 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       [trigger.id, lease],
     );
 
+    const frame = (commandId: string, botId: string) =>
+      create(CommandSchema, { commandId, kind: { case: "runBotTurn", value: { turnId: turn!.id, botId } } });
+
     const write = async () => {
       const command = crypto.randomUUID();
       await query(
         `WITH c AS (INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
-           VALUES ($4::uuid, $3::uuid, 'runBotTurn', '\\x00'::bytea, now() + interval '1 day'))
+           VALUES ($4::uuid, $3::uuid, 'runBotTurn', $5::bytea, now() + interval '1 day'))
          INSERT INTO bot_harness_turns(turn_id, bot_id, worker_id, command_id) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
-        [turn!.id, id, gw.workerId, command],
+        [turn!.id, id, gw.workerId, command, toBinary(CommandSchema, frame(command, id))],
       );
 
       return command;
@@ -725,24 +780,20 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
       return status(command);
     };
 
-    const pending = crypto.randomUUID();
-    await query(
-      `INSERT INTO worker_commands(id, worker_id, kind, payload, expires_at)
-       VALUES ($1::uuid, $2::uuid, 'runBotTurn', '\\x00'::bytea, now() + interval '1 day')`,
-      [pending, gw.workerId],
-    );
+    const pending = await write();
     expect(await refuse(pending, String(BigInt(epoch) - 1n))).toBe("pending");
 
-    // Any bot command handed to the link counts as attempted, even while its ACK is still outstanding.
-    const command = create(CommandSchema, {
-      commandId: pending,
-      kind: { case: "runBotTurn", value: { turnId: crypto.randomUUID() } },
-    });
+    const send = (botId: string) =>
+      gw.runtime.runPromise(GatewayStore.use((s) => s.sendPending(frame(pending, botId), () => true)));
 
-    await gw.runtime.runPromise(GatewayStore.use((s) => s.sendPending(command, () => undefined)));
+    expect(await send("")).toBeUndefined();
+    expect(await status(pending)).toBe("pending");
+    // A matching command handed to the link counts as attempted, even while its ACK is outstanding.
+    expect(await send(id)).toBe(true);
     expect(await refuse(pending, epoch)).toBe("delivered");
     await query("UPDATE worker_commands SET status = 'pending', delivered_epoch = NULL WHERE id = $1::uuid", [pending]);
     expect(await refuse(pending, epoch)).toBe("failed");
+    await query("DELETE FROM bot_harness_turns WHERE turn_id = $1::uuid", [turn!.id]);
     await query("DELETE FROM worker_commands WHERE id = $1::uuid", [pending]);
 
     if (saved) await link(saved.journal, saved.presence);
@@ -753,8 +804,11 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     const id = await add();
     const trigger = await watchFailures(id);
     const watched = await thread(project);
+    const release = await occupy(id);
     await finish(watched, "failed");
-    await idle(id);
+    await deliver();
+    expect(await openBatch(trigger.id)).toEqual([{ matched: 1 }]);
+    await release();
 
     const settings = async (...enabled: string[]) => {
       const { user } = await gw.api.getSettings({});
@@ -788,7 +842,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     gate.resolve();
     await source;
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(1);
-    await settle(id);
+    await idle(id);
     expect(await runs(trigger.id)).toHaveLength(0);
     expect(await query("SELECT id FROM bot_trigger_events WHERE owner_user_id = $1", [gw.userId])).toHaveLength(0);
     expect(
@@ -796,7 +850,7 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     ).toHaveLength(0);
   });
 
-  test("a trigger run cannot read a thread delegated from an external conversation", async () => {
+  test("an owner trigger can inspect a delegated thread in its project", async () => {
     const id = await add();
     const trigger = await watchFailures(id);
     const watched = await thread(project);
@@ -807,15 +861,15 @@ describe.skipIf(!dockerAvailable)("bot event triggers: scoped thread events beco
     model = async (i) => {
       const done = lastTool(i);
 
-      if (done === undefined) return tool("read_thread", { thread_id: delegated });
+      if (done === undefined) return tool("get_thread", { thread_id: delegated });
       results.push(done);
 
       return reply("Internal: done");
     };
 
     await finish(watched, "failed");
-    await settle(id);
+    await idle(id);
     expect(await runs(trigger.id)).toHaveLength(1);
-    expect(results[0]).toContain("not delegated from a conversation");
+    expect(JSON.parse(results[0]!)).toMatchObject({ id: delegated, title: "Delegated work" });
   });
 });

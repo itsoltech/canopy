@@ -1,13 +1,17 @@
 import { app } from "electron";
 import { resolve } from "node:path";
 import type { desktopIdentity } from "./identity.ts";
+import { registerHtmlViewerScheme } from "./html-viewer-session.ts";
 import { registerSecondInstance } from "./relaunch.ts";
+import { DesktopUsagePing } from "./usage-ping.ts";
 
 /** Configure the shell before taking the instance lock, which depends on userData. */
 export function configureDesktopApplication(identity: ReturnType<typeof desktopIdentity>) {
+  registerHtmlViewerScheme();
   const userData = process.env["CANOPY_USER_DATA"];
 
   if (userData) app.setPath("userData", resolve(userData));
+  const usagePing = new DesktopUsagePing(app.getPath("userData"));
   app.setAboutPanelOptions({ applicationName: identity.displayName });
 
   if (process.platform === "win32") app.setAppUserModelId(identity.appId);
@@ -24,9 +28,10 @@ export function configureDesktopApplication(identity: ReturnType<typeof desktopI
   app.commandLine.appendSwitch("disk-cache-size", String(64 * 1024 * 1024));
   const ownsInstance = app.requestSingleInstanceLock();
 
-  if (!ownsInstance) app.quit();
+  if (ownsInstance) usagePing.initialize();
+  else app.quit();
 
-  return ownsInstance;
+  return { ownsInstance, usagePing };
 }
 
 /** Closing the last window quits on Windows/Linux; macOS keeps services running until Quit. */

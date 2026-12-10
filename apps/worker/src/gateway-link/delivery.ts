@@ -2,6 +2,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { EventAck, HelloSchema, ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import { Journal } from "../journal/index.ts";
+import { JournalWindow } from "./journal-window.ts";
 import type { GatewayLink } from "./link.ts";
 
 /**
@@ -21,37 +22,64 @@ export const journalHello = Effect.fn("delivery.journalHello")(function* () {
   } satisfies Pick<MessageInitShape<typeof HelloSchema>, "journalId" | "threads">;
 });
 
-/**
- * After Welcome: drop what the gateway already has, resend the rest in order. Returns how many were sent.
- * `before` sends what an event needs first (its image previews, WorkerHost.sendPreviews).
- */
+const active = new WeakMap<Journal["Service"], JournalWindow>();
+
+export function journalWindow(
+  journal: Journal["Service"],
+  link: GatewayLink,
+  before?: (event: ThreadEvent) => void | Promise<void>,
+  canSend?: (event: ThreadEvent) => boolean,
+  now?: () => number,
+) {
+  const previous = active.get(journal);
+
+  if (previous?.link === link) return previous;
+  void previous?.close()?.catch(() => {});
+  const window = new JournalWindow(journal, link, before, canSend, now);
+  active.set(journal, window);
+
+  return window;
+}
+
+export function closeJournalWindow(window: JournalWindow) {
+  if (active.get(window.journal) === window) active.delete(window.journal);
+
+  return window.close();
+}
+
+/** Send the portion admitted by current credits. Subsequent ACKs continue the same session. */
 export const resendPending = Effect.fn("delivery.resendPending")(function* (
   link: GatewayLink,
-  before?: (event: ThreadEvent) => void,
+  before?: (event: ThreadEvent) => void | Promise<void>,
   canSend?: (event: ThreadEvent) => boolean,
 ) {
-  const journal = yield* Journal;
+  const window = journalWindow(yield* Journal, link, before, canSend);
 
-  if (link.welcome.isolatedEventIngest) yield* journal.resumeDelivery();
-  const persisted = new Map(link.welcome.persisted.map((c) => [c.threadId, c.lastSeq] as const));
-  const events = yield* journal.pending(persisted);
-
-  let sent = 0;
-
-  for (const event of events) {
-    if (link.heldThreads?.has(event.threadId)) continue;
-
-    if (canSend && !canSend(event)) continue;
-    before?.(event);
-    link.send({ case: "threadEvent", value: event }, true);
-    sent++;
-  }
-
-  return sent;
+  return yield* Effect.promise(() => window.fill());
 });
 
-export const applyAck = Effect.fn("delivery.applyAck")(function* (ack: EventAck) {
+export const applyAck = Effect.fn("delivery.applyAck")(function* (ack: EventAck, buffered?: readonly EventAck[]) {
   const journal = yield* Journal;
+  const window = active.get(journal);
 
-  return yield* journal.ack(ack.threadId, ack.ackSeq);
+  if (!buffered?.length) {
+    const removed = yield* journal.ack(ack.threadId, ack.ackSeq);
+    window?.ack(ack);
+
+    return removed;
+  }
+
+  const confirmed = new Map([[ack.threadId, ack.ackSeq]]);
+
+  for (const next of buffered) {
+    const previous = confirmed.get(next.threadId);
+
+    if (previous === undefined || next.ackSeq > previous) confirmed.set(next.threadId, next.ackSeq);
+  }
+
+  const removed = yield* journal.ackBatch(confirmed);
+
+  for (const [threadId, ackSeq] of confirmed) window?.ack({ threadId, ackSeq });
+
+  return removed;
 });

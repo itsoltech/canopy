@@ -1,45 +1,51 @@
-import { useMemo, useState } from "react";
+import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
+import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { ArrivingCell, useArrivals } from "../../ui/MotionViews";
-import { Skeleton } from "../../ui/Skeleton";
+import { useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
-import { ScreenFrame } from "../../ui/ScreenFrame";
-import { TimelineList } from "../composer/TimelineList";
-import type { bots } from "@canopy/contracts";
+import { bots } from "@canopy/contracts";
+import { botChatStep } from "@canopy/client-state/bot-chat-activity";
+import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
 import { useComputerHome } from "../computers/presence";
-import { botParticipant, learnFromConversation, type BotTimelineRow } from "@canopy/domain/bot-chat";
+import {
+  botParticipant,
+  learnFromConversation,
+  type ChatEntry,
+  type ChatMessageView,
+  type BotTimelineRow,
+} from "@canopy/domain/bot-chat";
 import { useAppearance } from "../../state/appearance";
 import { useOverviewStream } from "../../state/overview-bus";
 import { useSession } from "../../state/session";
-import { useBotList } from "../../state/bot-list";
+import { useBotList, useKnownBots } from "../../state/bot-list";
 import { useBotSnapshot } from "../../state/bot";
-import { HistoryFooter } from "../../ui/HistoryFooter";
+import { MessageSwipeScope } from "../../ui/MessageSwipe";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
-import { IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { styles } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
-import { ChatRowView, useChatRows } from "./ChatTimeline";
-import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
-import { FeedAnchorCell, FeedAnchorProvider, useFeedAnchor } from "../../ui/feed-anchor";
-import { BotStatusRow } from "./ChatRows";
+import { useChatRows } from "./ChatTimeline";
+import { BotQuestionDraftProvider } from "./BotQuestionWizard";
+import { OpenMessengerMessages } from "./MessengerMessage";
 import { BotDetailsPanel } from "./BotDetailsPanel";
-import { BotAvatar } from "./BotAvatar";
+import { BotChatHeader } from "./BotChatHeader";
+import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
+import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { useFollowingList } from "../../ui/useFollowingList";
-import { useLayout } from "../../state/layout";
-import { SidebarToggle } from "../navigation/SidebarToggle";
-import { FloatingComposer } from "../composer/FloatingComposer";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
-import { useBotMessage } from "./useBotMessage";
 import { useBotHistoryViewport, useBotRead, useBotViewport } from "./useBotRead";
-import { BotComposer } from "./BotComposer";
-import { BotMentionSuggestions } from "./BotMentionSuggestions";
 import { DropZone } from "../attachments/FileIntake";
+import { botComposerState } from "./composer-state";
+import { BotComposerDock, type BotComposerBridge } from "./BotComposerDock";
+import { BotChatFeed } from "./BotChatFeed";
+
+export type BotConversationState = ReturnType<typeof useBotConversation>;
 
 const chatRowId = (row: BotTimelineRow) => row.id;
 
 function useBotChat(id: string) {
-  const { session, client, online, bots: cachedBots } = useSession();
+  const { session, client, online } = useSession();
   const history = useBotSnapshot(id);
   const { snapshot: conversation, stream } = history;
   const [details, setDetails] = useState(false);
@@ -59,6 +65,7 @@ function useBotChat(id: string) {
 
   // Your other bots name the counterparts of bot ⇄ bot exchanges: the shared list keeps them current.
   const botList = useBotList();
+  const known = useKnownBots(botList.data?.bots);
 
   return {
     session,
@@ -73,14 +80,49 @@ function useBotChat(id: string) {
     stream,
     seen: history.seen,
     history: history.history,
-    known: botList.data?.bots ?? cachedBots,
+    known,
     botListCurrent: botList.loaded && !botList.stale && !botList.error,
     answer: history.answer,
   };
 }
 
 export function BotChatScreen({ id, rule = "" }: { id: string; rule?: string }) {
-  return <BotConversation key={id} id={id} rule={rule} />;
+  const { session } = useSession();
+
+  return <BotConversation key={JSON.stringify([session?.fingerprint, session?.deviceId, id])} id={id} rule={rule} />;
+}
+
+function conversationMascotState(
+  last: ChatEntry | undefined,
+  id: string,
+  sending: boolean,
+  waiting: boolean,
+  activityState: MascotState | undefined,
+): MascotState {
+  if (waiting) return "waiting";
+
+  if (activityState) return activityState;
+
+  if (last?.kind === "error") return "error";
+
+  if (sending) return "working";
+
+  return last?.kind === "message" && last.message.senderId === id ? "done" : "idle";
+}
+
+function currentActivity(conversation: bots.BotConversation | undefined, waiting: boolean) {
+  if (!conversation) return;
+
+  const activity = conversation.chatActivity;
+
+  if (activity != null && activity !== bots.BotChatActivity.UNSPECIFIED) return botChatStep(activity);
+
+  // Older gateways only send the working flag and a status line.
+  if (!conversation.working && !conversation.statusLine) return;
+  const label = conversation.statusLine || (waiting ? "Waiting for you" : "Typing…");
+  const state = waiting ? "waiting" : stateForStatus(label);
+
+  return { label, state, active: state === "working" || state === "typing" };
 }
 
 function useBotConversation(id: string, rule: string) {
@@ -101,7 +143,14 @@ function useBotConversation(id: string, rule: string) {
   const { visible, onViewableItemsChanged } = useBotViewport();
   const reading = connected && !chat.details && !rule;
   useBotRead(conversation, reading && following.atBottom, visible);
-  const message = useBotMessage(id, live, following.resumeFollowing, bot?.configuration?.name);
+
+  const composerState = useMemo(() => botComposerState(chat.client, id), [chat.client, id]);
+  const screenDraftKey = useSyncExternalStore(composerState.subscribe, composerState.screenStateKey);
+  const [sendingFlag, loadedFlag, hasDraftFlag] = screenDraftKey.split(":");
+  const busy = sendingFlag === "1";
+  const draftLoaded = loadedFlag === "1";
+  const hasDraft = hasDraftFlag === "1";
+  const composerBridge = useRef<BotComposerBridge | null>(null);
 
   const approvals = useMemo(
     () =>
@@ -114,12 +163,74 @@ function useBotConversation(id: string, rule: string) {
   );
 
   const rows = useChatRows(conversation, approvals, known);
+  const finishAccess = useFinishAccess();
+
+  const findings = useFinishFindings(
+    "bot",
+    id,
+    finishAccess.findings && reading && live && !!bot && !bot.nodeId && !splitId(id).node,
+  );
+
+  const findingNav = useFindingNavigation(
+    rows.latestFirst,
+    conversation,
+    following,
+    chat.history,
+    home.away || bot?.archived ? "unavailable" : stream.connection,
+    visible,
+  );
+
   useBotHistoryViewport(rows.latestFirst, visible, conversation, reading, chat.history);
   const waiting = approvals.some((a) => a.status === "pending");
 
-  const arrival = useArrivals(rows.latestFirst.map(chatRowId), Boolean(conversation), { newestFirst: true });
+  const step = live ? currentActivity(conversation, waiting) : undefined;
+  const mascotState = conversationMascotState(rows.last, id, busy, waiting, step?.state);
 
-  const composer = useFloatingComposer(following, Boolean(message.draft.value.text.length || message.quotes.length));
+  const rowIds = useMemo(() => rows.latestFirst.map(chatRowId), [rows.latestFirst]);
+  const arrival = useArrivals(rowIds, Boolean(conversation), { newestFirst: true });
+
+  const composer = useFloatingComposer(following, hasDraft);
+
+  const setReaction = useMemo(
+    () =>
+      chat.client && chat.online && live
+        ? async (messageId: string, emoji: string, active: boolean) => {
+            await chat.client!.api.setBotMessageReaction(
+              { botId: id, messageId, emoji, active },
+              { timeoutMs: 20_000 },
+            );
+          }
+        : undefined,
+    [chat.client, chat.online, live, id],
+  );
+
+  const reply = useCallback(
+    (value: ChatMessageView) => {
+      composer.expand();
+      composerBridge.current?.reply(value);
+    },
+    [composer.expand],
+  );
+
+  const dropDraft = useMemo(
+    () => ({
+      get maxFileBytes() {
+        return composerBridge.current?.maxFileBytes ?? 0;
+      },
+      addIntake(files: Parameters<BotComposerBridge["addIntake"]>[0]) {
+        composerBridge.current?.addIntake(files);
+      },
+    }),
+    [],
+  );
+
+  const activity = useMemo(
+    () =>
+      step && conversation?.bot
+        ? { bot: botParticipant(conversation.bot), text: step.label, state: step.state, active: step.active }
+        : undefined,
+    [step?.label, step?.state, step?.active, conversation?.bot],
+  );
 
   return {
     chat,
@@ -127,9 +238,18 @@ function useBotConversation(id: string, rule: string) {
     bot,
     delegatedThreads,
     live,
-    message,
+    composerState,
+    composerBridge,
+    dropDraft,
+    busy,
+    draftLoaded,
+    setReaction,
+    reply,
     approvals,
-    waiting,
+    findings: findings.items,
+    findingNav,
+    activity,
+    mascotState,
     rows,
     arrival,
     composer,
@@ -139,194 +259,101 @@ function useBotConversation(id: string, rule: string) {
 
 function BotConversation({ id, rule }: { id: string; rule: string }) {
   const state = useBotConversation(id, rule);
-  const { chat, home, bot, live, message, composer } = state;
-  const { draft, busy, error, setError } = message;
+  const [openMessages] = useState(() => new Set<string>());
+  const { chat, home, bot, live, busy, draftLoaded, composer } = state;
   const { conversation, following, setDetails } = chat;
+  const detailsVisible = chat.details || !!rule;
+  const detailsOpened = useRef(detailsVisible);
+
+  if (detailsVisible) detailsOpened.current = true;
 
   if (!chat.session) return <Redirect href="/pair" />;
 
   return (
-    <ScreenFrame
+    <ChatScreenFrame
+      blurContent={false}
       header={
         <>
-          <BotChatHeader bot={bot} syncing={Boolean(conversation && !live)} onDetails={() => setDetails(true)} />
-          <ConnectionBanner stream={home.away ? undefined : chat.stream} />
+          <BotChatHeader
+            bot={bot}
+            state={state.mascotState}
+            event={state.rows.messageEvent}
+            alive={live && Boolean(conversation)}
+            onDetails={() => setDetails(true)}
+          />
+          <ConnectionBanner stream={home.away ? undefined : chat.stream} showSyncing={Boolean(conversation)} />
         </>
       }
     >
       <ChatKeyboard composerHeight={composer.height}>
-        <DropZone draft={draft.files} disabled={!live || busy || !message.loaded}>
+        <DropZone draft={state.dropDraft} disabled={!live || busy || !draftLoaded}>
           <View style={styles.fill}>
-            <BotChatFeed state={state} />
-            <FloatingComposer
-              overlay={
-                <BotMentionSuggestions
-                  id={id}
-                  trigger={draft.trigger}
-                  disabled={!live || busy}
-                  onPick={(option) => draft.pickMention(option.mention)}
-                />
-              }
-              motion={composer.motion}
-              onLayout={composer.measure}
-              onExpand={composer.expand}
-              onLatest={following.atBottom ? undefined : composer.showLatest}
-            >
-              {error ? <Notice error>{error}</Notice> : null}
-              {home.away && (
-                <Notice>
-                  {home.name} · {home.status}. Read only until it reconnects.
-                </Notice>
-              )}
-              <BotComposer
-                name={bot?.configuration?.name ?? ""}
-                message={message}
-                compact={composer.compact}
-                onExpand={composer.expand}
-                running={conversation?.working ?? false}
-                stopping={chat.stopping}
-                onStop={() => {
-                  if (live)
-                    void chat.stop().catch(() => setError("Could not stop the reply. Check the connection and retry."));
-                }}
-                disabled={!live || !chat.online || !conversation}
-              />
-            </FloatingComposer>
+            <ChatBlurTarget>
+              <OpenMessengerMessages.Provider value={openMessages}>
+                <BotQuestionDraftProvider approvals={state.approvals}>
+                  <MessageSwipeScope>
+                    <BotChatFeed state={state} />
+                  </MessageSwipeScope>
+                </BotQuestionDraftProvider>
+              </OpenMessengerMessages.Provider>
+            </ChatBlurTarget>
+            <BotComposerDock
+              id={id}
+              composerState={state.composerState}
+              botName={bot?.configuration?.name ?? ""}
+              live={live}
+              online={chat.online}
+              hasConversation={Boolean(conversation)}
+              running={conversation?.working ?? false}
+              stopping={chat.stopping}
+              onStop={chat.stop}
+              onSend={following.resumeFollowing}
+              composer={composer}
+              atBottom={following.atBottom}
+              findingError={state.findingNav.error}
+              homeAway={home.away}
+              homeName={home.name}
+              homeStatus={home.status}
+              bridge={state.composerBridge}
+            />
           </View>
         </DropZone>
       </ChatKeyboard>
-      <BotDetailsPanel
-        bot={bot}
-        conversation={conversation}
-        delegatedThreads={state.delegatedThreads}
-        readOnly={!live}
-        visible={chat.details || !!rule}
-        selectedRule={rule}
-        onLearn={
-          live && chat.online && message.loaded && !busy
-            ? () => {
-                if (!draft.value.text.endsWith(learnFromConversation.prompt))
-                  draft.appendText(learnFromConversation.prompt);
-                setDetails(false);
-                composer.expand();
-              }
-            : undefined
-        }
-        onReveal={(approvalId) => {
-          setDetails(false);
-          const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
-
-          if (index >= 0) following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
-        }}
-        onClose={() => {
-          setDetails(false);
-
-          if (rule) router.setParams({ rule: "" });
-        }}
-      />
-    </ScreenFrame>
-  );
-}
-
-function BotChatFeed({ state }: { state: ReturnType<typeof useBotConversation> }) {
-  const { chat, live, message, approvals, waiting, rows, arrival, composer, onViewableItemsChanged } = state;
-  const { following, history, conversation } = chat;
-  const anchor = useFeedAnchor(following);
-
-  return (
-    <FeedAnchorProvider value={anchor}>
-      <TimelineList
-        disclosureAddsRows
-        CellRendererComponent={FeedAnchorCell}
-        {...composer.listProps}
-        onViewableItemsChanged={onViewableItemsChanged}
-        style={styles.fill}
-        data={rows.latestFirst}
-        keyExtractor={chatRowId}
-        contentContainerStyle={[styles.page, { gap: 0, flexGrow: 1 }]}
-        keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <ArrivingCell entering={arrival(item.id)}>
-            {item.kind === "event-group" ? (
-              <ChatEventGroupHeader
-                count={item.events.length}
-                open={rows.open.has(item.id)}
-                onToggle={() => rows.toggle(item.id)}
-              />
-            ) : (
-              <ChatRowView
-                row={item}
-                approvals={approvals}
-                readOnly={!live}
-                onAnswer={chat.answer}
-                onSetReaction={message.setReaction}
-                onReply={
-                  message.busy
-                    ? undefined
-                    : (value) => {
-                        composer.expand();
-                        message.reply(value);
-                      }
+      {detailsOpened.current && (
+        <BotDetailsPanel
+          bot={bot}
+          conversation={conversation}
+          mascotState={state.mascotState}
+          delegatedThreads={state.delegatedThreads}
+          readOnly={!live}
+          visible={detailsVisible}
+          selectedRule={rule}
+          onLearn={
+            live && chat.online && draftLoaded && !busy
+              ? () => {
+                  state.composerBridge.current?.appendLearnPrompt(learnFromConversation.prompt);
+                  setDetails(false);
+                  composer.expand();
                 }
-              />
-            )}
-          </ArrivingCell>
-        )}
-        // Inverted: the footer is the top of the chat, the header sits under the latest message.
-        ListFooterComponent={
-          <HistoryFooter
-            hasMore={conversation?.historyHasMore}
-            history={history}
-            skeleton={!conversation}
-            empty={!!conversation && !conversation.historyHasMore && !rows.latestFirst.length}
-          />
-        }
-        ListHeaderComponent={
-          <>
-            <BotActivity conversation={conversation} waiting={waiting} />
-            <View style={{ height: composer.height }} />
-          </>
-        }
-      />
-    </FeedAnchorProvider>
-  );
-}
+              : undefined
+          }
+          onFinding={(entryId) => {
+            setDetails(false);
+            state.findingNav.open(entryId);
+          }}
+          onReveal={(approvalId) => {
+            setDetails(false);
+            const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
 
-function BotActivity({ conversation, waiting }: { conversation?: bots.BotConversation; waiting: boolean }) {
-  return conversation?.bot && (conversation.working || conversation.statusLine) ? (
-    <View style={{ paddingTop: 12 }}>
-      <BotStatusRow
-        bot={botParticipant(conversation.bot)}
-        text={conversation.statusLine || (waiting ? "Waiting for you" : "Typing…")}
-        waiting={waiting}
-      />
-    </View>
-  ) : null;
-}
+            if (index >= 0) following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+          }}
+          onClose={() => {
+            setDetails(false);
 
-function BotChatHeader({
-  bot,
-  syncing,
-  onDetails,
-}: {
-  bot: bots.Bot | undefined;
-  syncing: boolean;
-  onDetails: () => void;
-}) {
-  const { wide } = useLayout();
-
-  return (
-    <ScreenHeader
-      title={bot?.configuration?.name ?? ""}
-      loading={!bot}
-      subtitle={syncing ? "Syncing…" : undefined}
-      left={wide ? <SidebarToggle /> : undefined}
-      right={
-        <View style={styles.row}>
-          {bot ? <BotAvatar bot={bot} size={32} /> : <Skeleton style={{ width: 32, height: 32, borderRadius: 16 }} />}
-          <IconButton icon="ellipsis-horizontal" label="Bot details" onPress={onDetails} />
-        </View>
-      }
-    />
+            if (rule) router.setParams({ rule: "" });
+          }}
+        />
+      )}
+    </ChatScreenFrame>
   );
 }

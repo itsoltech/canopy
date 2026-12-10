@@ -1,3 +1,4 @@
+import { computerQuery, type ComputerQuery, type ComputerColumns } from "./storage.ts";
 import { clone, create, type DescMessage, type JsonValue, type Message, type MessageShape } from "@bufbuild/protobuf";
 
 import { bots, computerLink as link, ui } from "@canopy/contracts";
@@ -47,7 +48,11 @@ export async function agentsRemoteSnapshot(
 }
 
 export interface AgentsTransportMethods {
-  query<A extends object>(statement: string, parameters?: unknown[]): Promise<readonly A[]>;
+  query<A extends object>(
+    statement: ComputerQuery,
+    parameters?: unknown[],
+    columns?: ComputerColumns,
+  ): Promise<readonly A[]>;
   machine(node: string): Promise<string>;
   call(
     node: string,
@@ -76,18 +81,23 @@ export interface AgentsTransportMethods {
 }
 
 export const agentsTransportMethods: AgentsTransportMethods = {
-  query<A extends object>(this: LinkedAgents, statement: string, parameters: unknown[] = []): Promise<readonly A[]> {
+  query<A extends object>(
+    this: LinkedAgents,
+    statement: ComputerQuery,
+    parameters: unknown[] = [],
+    columns?: ComputerColumns,
+  ): Promise<readonly A[]> {
     return this.scope.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql.unsafe<A>(statement, parameters);
+        return yield* computerQuery<A>(sql, statement, parameters, columns);
       }).pipe(queryFamily("agents.store"), queryRpc),
     );
   },
 
   async machine(this: LinkedAgents, node: string): Promise<string> {
-    const peer = node && (await this.core.computers?.computer(node));
+    const peer = node && (await this.gateway.computers?.computer(node));
 
     return peer ? peer.displayName || peer.name : "This computer";
   },
@@ -102,7 +112,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
     followed = false,
     onRedirect?: (home: string) => void,
   ): Promise<JsonValue> {
-    const computers = this.core.computers;
+    const computers = this.gateway.computers;
 
     if (!computers) return fail("That computer is no longer linked");
 
@@ -157,9 +167,9 @@ export const agentsTransportMethods: AgentsTransportMethods = {
 
       if (operation === "send") {
         const pending = await this.query(
-          `UPDATE computer_agent_calls SET peer_node_id=$3 WHERE owner_user_id=$1::uuid AND peer_node_id=$2
-          AND call_id=$4::uuid AND direction='outgoing' AND operation='send' AND result IS NULL AND NOT detached
-          AND actor_id=$5::uuid AND actor_kind=$6 AND target_id=$7::uuid AND target_kind=$8 RETURNING call_id`,
+          `UPDATE computer_agent_calls SET peer_node_id=$3 WHERE owner_user_id=$1 AND peer_node_id=$2
+          AND call_id=$4 AND direction='outgoing' AND operation='send' AND result IS NULL AND NOT detached
+          AND actor_id=$5 AND actor_kind=$6 AND target_id=$7 AND target_kind=$8 RETURNING call_id`,
           [this.owner, node, home, callId, actor.id, actor.kind, target.id, target.kind],
         );
 
@@ -175,7 +185,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
 
   /** Old ids of moved threads and bots in a tool's arguments name their new home (stage 8). */
   redirect(this: LinkedAgents, args: Arguments): void {
-    const redirects = this.core.computers?.redirects;
+    const redirects = this.gateway.computers?.redirects;
 
     if (!redirects?.size) return;
 
@@ -192,13 +202,13 @@ export const agentsTransportMethods: AgentsTransportMethods = {
   async peer(this: LinkedAgents, ref: string): Promise<string> {
     const node = splitId(ref).node;
 
-    if (!node || !this.core.computers) return fail("Choose a target on a linked computer");
+    if (!node || !this.gateway.computers) return fail("Choose a target on a linked computer");
 
-    return (await this.core.computers.resolve(node)).node_id;
+    return (await this.gateway.computers.resolve(node)).node_id;
   },
 
   async sameHome(this: LinkedAgents, node: string, args: Arguments): Promise<string> {
-    const projects = await (await ConfigIds.for(this.core, node)).projects();
+    const projects = await (await ConfigIds.for(this.gateway, node)).projects();
 
     for (const key of ["workspace_id", "project_id", "thread_id", "bot_id", "worker_id", "request_id"]) {
       const value = args[key];
@@ -233,11 +243,11 @@ export const agentsTransportMethods: AgentsTransportMethods = {
       (await this.peer(String(Object.values(request).find((v) => Predicate.isString(v) && splitId(v).node) ?? "")));
 
     const outbound = clone(method.input, request);
-    const ids = await ConfigIds.for(this.core, node);
+    const ids = await ConfigIds.for(this.gateway, node);
     unqualify(method.input, outbound, node, (await ids.projects()).known);
     await ids.map(method.input, outbound, "toGlobal");
 
-    for await (const result of this.core.computers!.remote(
+    for await (const result of this.gateway.computers!.remote(
       node,
       method,
       outbound,
@@ -257,7 +267,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
       const abort = new AbortController();
 
       try {
-        for await (const update of this.core.watchThread(id, abort.signal))
+        for await (const update of this.gateway.watchThread(id, abort.signal))
           if (update.change.case === "snapshot") return update.change.value;
       } finally {
         abort.abort();
@@ -278,7 +288,7 @@ export const agentsTransportMethods: AgentsTransportMethods = {
             ui.GetThreadResponseSchema,
           )
         ).thread!
-      : this.core.getThread(id);
+      : this.gateway.getThread(id);
   },
 
   async exchange(this: LinkedAgents, id: string): Promise<bots.BotMessage[]> {
@@ -294,16 +304,16 @@ export const agentsTransportMethods: AgentsTransportMethods = {
       node =
         (
           await this.query<{ peer_node_id: string }>(
-            "SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND call_id=$2::uuid AND direction='outgoing' AND actor_kind='bot' AND target_kind='bot' AND NOT detached",
+            "SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1 AND call_id=$2 AND direction='outgoing' AND actor_kind='bot' AND target_kind='bot' AND NOT detached",
             [this.owner, id],
           )
         )[0]?.peer_node_id ?? "";
 
-    if (!node) return this.core.bots.exchangeView(request);
+    if (!node) return this.gateway.bots.exchangeView(request);
 
-    if (!this.core.computers!.reachable().includes(node))
+    if (!this.gateway.computers!.reachable().includes(node))
       return create(bots.ReadBotExchangeResponseSchema, {
-        messages: (await this.core.computers!.botMirror.conversations(node)).flatMap((c) =>
+        messages: (await this.gateway.computers!.botMirror.conversations(node)).flatMap((c) =>
           c.messages.filter((m) => m.exchangeId === qualifyId(ref.id, node)),
         ),
       });

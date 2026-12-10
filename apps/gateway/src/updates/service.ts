@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import { update } from "@canopy/contracts";
@@ -105,13 +107,15 @@ export class GatewayUpdateService {
     this.options.changed?.();
     channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
     // Release lookup may need the internet; the compatibility verdict never waits for it.
-    void this.options
-      .command(hello.workerId, hello)
-      .then((command) => {
-        if (command && this.connections.get(hello.workerId) === connection && epoch === this.#epoch)
-          this.push(hello.workerId, command);
-      })
-      .catch(() => {});
+    void detachDatabaseScope(() =>
+      this.options
+        .command(hello.workerId, hello)
+        .then((command) => {
+          if (command && this.connections.get(hello.workerId) === connection && epoch === this.#epoch)
+            this.push(hello.workerId, command);
+        })
+        .catch(backgroundFailure("Could not look up the worker update command")),
+    );
     const abort = () => channel.close();
     ctx.signal.addEventListener("abort", abort, { once: true });
     let checking = false;
@@ -119,7 +123,7 @@ export class GatewayUpdateService {
     const heartbeat = setInterval(() => {
       if (checking) return;
       checking = true;
-      void (async () => {
+      void detachDatabaseScope(async () => {
         if ((await this.options.authenticate(credential)) !== hello.workerId) {
           channel.close(new ConnectError("Worker credential revoked", Code.Unauthenticated));
 
@@ -127,7 +131,7 @@ export class GatewayUpdateService {
         }
 
         channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
-      })()
+      })
         .catch(() => channel.close(new ConnectError("Update channel unavailable", Code.Unavailable)))
         .finally(() => (checking = false));
     }, this.options.authIntervalMs ?? 15_000);

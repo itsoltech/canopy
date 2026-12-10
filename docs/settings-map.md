@@ -1,5 +1,21 @@
 # Mapa ustawień Canopy
 
+Status gałęzi rozwojowej (2026-12-09). Web i Desktop zapisują wybór **Interface density**
+lokalnie w profilu klienta. [Skala interfejsu](ui-scale.md)
+
+Status gałęzi rozwojowej (2026-12-07). Przewodnik ustawień w czacie rozpoznaje osobne
+widoki Projects, Connectors i Skills (dawniej Agent environment) w webie i Desktopie.
+[Odpowiedzi czatu](#odpowiedzi-czatu-o-ustawieniach)
+
+Status (2026-12-06, kod źródłowy). W webie i Desktopie zmiany plików w transkrypcie
+korzystają z układu wybranego w **Appearance → Typography** lub **Diffs → Diff viewer**.
+
+Status (2026-12-02, kod źródłowy). Na macOS i Windows sekcja **Notch** znajduje się pod **Notifications** w ustawieniach Desktop.
+
+Status (2026-12-02, kod źródłowy). **Preferences → Plugins** w web i Desktop zarządza paczkami frontendu, ich aktywacją oraz trybem awaryjnym. Użytkownik może zaimportować ZIP lub podać publiczne repozytorium GitHub albo GitLab.com i później sprawdzić w nim aktualizację. **Plugin settings** w lewym pasku zawiera osobną sekcję dla każdego aktywnego pluginu z deklaracją ustawień lub widgetu. Wartości należą do profilu klienta, połączenia z gatewayem i konkretnego SHA-256 paczki. [Instalacja z Git](plugins.md#instalacja-i-aktualizacje-z-git) · [Kontrakt ustawień](plugins.md#ustawienia-pluginu)
+
+Status (2026-12-01, kod źródłowy). Na telefonie **Appearance → Interface** zawiera przełącznik **Animated mascots** przy włączonym module Bots.
+
 Status (2026-11-28): Context display w Appearance pozwala wybrać Percentage na webie, desktopie i telefonie.
 
 Status (2026-11-28): ustawienia GitHub obejmują dostęp do repozytorium dla agentów i botów.
@@ -49,15 +65,31 @@ fokusu, kontrastu, rozmiaru interfejsu, kolorów diffów i animacji maskotek.
 
 Grupy porządkują nawigację, a wybór nazwy sekcji otwiera jej ustawienia.
 
+Web i Desktop:
+
 | Grupa | Sekcje w kolejności widocznej w menu |
 | --- | --- |
-| Preferences | General, Appearance, Accessibility, Notifications, Keybindings |
+| Preferences | General, Appearance, Accessibility, Notifications, Notch (Desktop na macOS i Windows), Keybindings, Plugins |
+| Workspace | Threads, Worktrees, Diffs, Scheduled tasks, Import |
+| Agents | Providers, Agent tools, Memory, Text generation |
+| Connections | Proxies, Network access, Devices, Linked computers |
+| System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
+| Plugin settings | Osobne sekcje aktywnych pluginów, nazwane według paczek |
+
+Projects, Connectors (ze stronami GitHub i MCP server) i Skills (dawniej Agent
+environment) są w webie i Desktopie widokami szyny nawigacji, poza Settings.
+
+iOS i Android:
+
+| Grupa | Sekcje w kolejności widocznej w menu |
+| --- | --- |
+| Preferences | General, Appearance, Notifications, Keybindings |
 | Workspace | Threads, Projects, Worktrees, Diffs, Scheduled tasks, Import |
 | Agents | Providers, Agent environment, Agent tools, Memory, Text generation |
 | Connections | Connectors, GitHub, Proxies, Network access, Devices, Linked computers |
-| System | App updates, Desktop, Workers, Diagnostics, Open-source licenses |
+| System | App updates, Workers, Diagnostics, Open-source licenses |
 
-Accessibility i Desktop są widoczne tylko w powłoce desktopowej. Klient pokazuje
+Accessibility, Notch i Desktop są widoczne tylko w powłoce desktopowej. Klient pokazuje
 sekcje dostępne dla aktywnych modułów i możliwości gatewaya.
 W **Threads → Thread list** można ustawić kolejność i grupowanie listy oraz potwierdzenia
 jej akcji. W aplikacji mobilnej przy włączonym wyłącznie module Bots potwierdzenia
@@ -116,7 +148,15 @@ Przy nieznanej, rozbieżnej albo deweloperskiej wersji takiej jak `0.0.0-dev`
 narzędzie zwraca brak potwierdzenia. Dla sekcji zależnej od modułu lub funkcji
 gatewaya wynik jest warunkowy. Czat przekazuje warunki razem ze ścieżką.
 
+Dla zgodnej, opublikowanej wersji webu lub Desktopu zapytanie o **Projects**,
+**Connectors**, **GitHub**, **MCP server**, **Skills** lub **Agent environment**
+zwraca `moved_destination`. Wynik podaje ścieżkę i adres poza Settings, zakres
+widoku i warunki jego widoczności. Na iOS i Androidzie Projects, Connectors,
+GitHub i Agent environment pozostają w Settings.
+
 Dopasowanie słowa kluczowego służy wyłącznie jako sugestia wyszukiwania.
+`search_suggestions` podaje sekcje Settings. `destination_suggestions` w webie
+i Desktopie podaje osobno nazwy widoków poza Settings do sprawdzenia kolejnym zapytaniem.
 Potwierdzenie sekcji dotyczy jej nazwy. Przed podaniem ścieżki czat sprawdza też,
 czy zakres sekcji pasuje do pytania. Brakujące informacje nazywa wprost i wtedy
 pozostawia ścieżkę niepotwierdzoną. Dla zapytania o Network access narzędzie
@@ -152,7 +192,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 
 | Strona / sekcja | Ustawienie | Zakres | Domyślnie | Skutek |
 | --- | --- | --- | --- | --- |
-| General / Modules | First tab; Threads; Bots | konto | Threads, następnie Bots | Pierwszy moduł otwiera się przy starcie. Wyłączenie modułu zatrzymuje jego pracę, ukrywa widoki i rozłącza boty z wątkami. Ponowne włączenie przywraca historię i obsługę wcześniej aktywnych automatyzacji. |
+| General / Modules | Threads; Bots | konto | oba włączone | Moduły zawsze występują w kolejności Threads, Bots; przy starcie otwiera się pierwszy włączony. Wyłączenie modułu zatrzymuje jego pracę, ukrywa widoki i rozłącza boty z wątkami. Ponowne włączenie przywraca historię i obsługę wcześniej aktywnych automatyzacji. |
 | Keybindings | Skróty komend, kompozytora, cytowania i modeli | urządzenie | przypisania rejestru | Wyszukiwanie, edycja, nagrywanie i dodatkowe przypisania z kontrolą konfliktów kontekstu |
 | Notifications | Thread notifications | urządzenie | Off | Alert systemowy, gdy wątek kończy turę, ma błąd, zatrzymuje go system albo czeka na zgodę/odpowiedź; tytuł wątku, projekt/komputer i krótki podgląd; tylko gdy otwarte jest okno Canopy (na macOS zamknięte okno nie wysyła alertów); z dźwiękiem oglądany wątek gra tylko dźwięk; web wymaga zgody Notification API i pokazuje odmowę lub zamknięty monit, desktop używa natywnego `Notification` przez IPC ([notifications.md](notifications.md)) |
 | Notifications | Bot notifications | urządzenie | Off | Alert systemowy o wiadomości bota do użytkownika, karcie zgody lub pytaniu; nazwa bota i krótki podgląd; te same zasady zgody, fokusu, dźwięku i duplikatów co dla wątków |
@@ -160,6 +200,8 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Notifications | Codex usage limit resets | urządzenie | Off | Cichy alert w web/desktop o potwierdzonym odnowieniu wyczerpanego limitu konta Codex z pełnym odczytem app-servera lub z datowanymi pomiarami CLIProxyAPI |
 | Notifications | Grok usage limit resets | web/desktop | Niedostępne | Informacja o braku odczytu pozwalającego potwierdzić odnowienie limitu Groka |
 | Notifications | In-app notifications | urządzenie | On | Toast o innym wątku lub rozmowie bota albo resecie limitu dostawcy przy fokusie aplikacji |
+| Notch | Activity notch | profil Desktop | Off | Nakładka aktywności wątków i botów na macOS i Windows ([desktop.md](desktop.md#activity-notch)) |
+| Notch | Position | komputer | Notch na macOS, Edge na Windows | Położenie nakładki, a w trybie Edge lub Floating także wybór podłączonego ekranu |
 | Sidebar | Project filter | urządzenie/gateway | All projects | Filtr listy aktywnej i archiwum, niezależny od pozostałych urządzeń |
 | Threads / Thread list / Sidebar | Group by | urządzenie/gateway | None | None / Project / Project & worktree; zwijane nagłówki z ikonami projektów i liczbą wątków w web/desktop oraz mobile. Zachowuje przypięcia i priorytet pytań; reset wyłącza oba poziomy |
 | Threads / Thread list / Sidebar | Project order | urządzenie/gateway | Latest activity | Kolejność grup według aktywności, nazwy lub utworzenia projektu; bez obietnicy ostatniej wiadomości użytkownika, której indeks nie udostępnia |
@@ -173,6 +215,7 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Threads / Conversation / Turn activity | While working | urządzenie | Expanded | Rozwinięta lub zwinięta praca podczas tury; Expanded pokazuje postęp, podsumowania rozumowania i narzędzia. Ręczny wybór foldu ma pierwszeństwo; osobny reset |
 | Threads / Conversation / Turn activity | After the turn | urządzenie | Collapse | Collapse zamyka pracę przy niepustej odpowiedzi oznaczonej final_answer, a bez wiarygodnej fazy przy końcu tury; Keep open zostawia ją rozwiniętą. Czytana praca i ręczny wybór pozostają zachowane; osobny reset |
 | Appearance / Themes | Color scheme; Light theme; Dark theme | urządzenie | System; Birch; Birch | Pełne palety, w tym Ash, niezależne dla obu trybów |
+| Appearance / Interface | Interface density | urządzenie | Standard | Compact zagęszcza odstępy i zmniejsza tekst, ikony, górne paski, szynę oraz domyślną szerokość sidebara w układzie desktopowym. Reset pola lub całej strony przywraca Standard |
 | Appearance / Interface | Contrast | urządzenie | Standard | Wzmocnienie kontrastu tekstu pomocniczego i obrysów w obu schematach |
 | Appearance / Interface | Thread width | urządzenie | Comfortable | Szerokość wątku i kompozytora |
 | Appearance / Interface | Effort display | urządzenie | Name | Nazwa lub paski w kontrolkach wysiłku modelu, z dostępną nazwą |
@@ -182,12 +225,13 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Appearance / Motion (web i desktop) | Animation speed | urządzenie | Standard | Fast, Standard lub Slow |
 | Appearance / Motion (web i desktop) | Reduce motion | urządzenie | System | System ogranicza ruch zgodnie z ustawieniem urządzenia, Always ogranicza go stale |
 | Appearance / Motion (web i desktop) | Animated mascots | urządzenie | On | Wymaga włączonego modułu Bots. Maskotki respektują Animations i Reduce motion |
+| Appearance / Interface (iOS i Android) | Animated mascots | urządzenie | On | Wymaga modułu Bots. Systemowe ograniczenie ruchu zatrzymuje animacje |
 | Appearance / Typography | Interface font; Interface size | urządzenie | Inter; 14 px | Rodzina i skala typografii interfejsu web/desktop |
 | Appearance / Typography | Monospace font; Monospace size | urządzenie | System mono; 13 px | Kod, diffy, wyjście terminala; podgląd wiadomości, diffu i terminala |
 | Appearance / Typography | Wrap code blocks; Wrap diffs | urządzenie | Off; Off | Zawijanie długich linii na odpowiednich powierzchniach |
 | Accessibility (Desktop) | Focus indicators | urządzenie | Keyboard only | Obrys aktywnej kontrolki podczas nawigacji klawiaturą. Always pokazuje go także po kliknięciu. W trybie Off obrys pozostaje widoczny wyłącznie przy systemowych wymuszonych kolorach. |
 | Accessibility (Desktop) | Contrast, Interface size, Reduce motion, Diff colors, Animated mascots | urządzenie | Standard, 14 px, System, Red & green, On | Te same preferencje co w Appearance i Diffs. Diff colors wymaga włączonego modułu Threads, a Animated mascots modułu Bots. |
-| Diffs / Viewer | Layout | urządzenie | Stacked | Stacked albo side by side; zmiana również na pasku diffu |
+| Diffs / Diff viewer | Diff layout | urządzenie | Stacked | Stacked albo Side by side. Tę samą wartość można zmienić w podglądzie w Appearance → Typography. |
 | Diffs / Viewer | Hide whitespace changes | urządzenie | Off | Ukrycie wyłącznie zmian różniących się białymi znakami |
 | Diffs / Viewer | Default file state | urządzenie | Expanded | Początkowy stan pliku; ręczny wybór obowiązuje w zamontowanym widoku |
 | Diffs / Viewer | Diff colors | urządzenie | Red & green | Także Blue & orange; znaki +/− pozostają |
@@ -200,6 +244,9 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 
 Poniższe zasoby administracyjne nie są preferencjami urządzenia. Reset nie usuwa
 projektów, poświadczeń, zaproszeń ani zasobów. Domyślne „brak” oznacza brak konfiguracji.
+W webie i Desktopie strony Projects, Connectors, GitHub i Agent environment z tej
+tabeli są w widokach **Projects**, **Connectors** i **Skills** poza Settings; na
+iOS i Androidzie są w Settings.
 
 | Strona / sekcja | Istniejące pola | Zakres i domyślne | Co zmieniają |
 | --- | --- | --- | --- |
@@ -233,7 +280,7 @@ Stan widoku jest lokalny dla urządzenia i gatewaya: filtr projektów, grupowani
 zwinięcie projektów i worktree,
 kolejność grup, sekcja Working, rozwinięcie archiwum wątków i botów,
 zwinięcie sidebara i panelu szczegółów wątku oraz szerokość sidebara i panelu PR.
-Wspólny `@canopy/domain/device-view` definiuje typowane pola, wartości domyślne,
+Wspólny `@canopy/client-state/device-view` definiuje typowane pola, wartości domyślne,
 klucze `canopy.client-view.v2.<scope>` i migrację. Web/desktop zapisuje localStorage,
 mobile plik JSON w katalogu dokumentów przez istniejący `expo-file-system` (bez zmian natywnych).
 Stare lokalne klucze `canopy:preferences:view` i `canopy.settings.view.v1` służą tylko

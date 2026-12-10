@@ -1,3 +1,10 @@
+import { forkChain } from "./range-seed.ts";
+import { jsonRows } from "../sql-values.ts";
+import { turnVisible } from "./thread-history-sql.ts";
+import { snapshotItems } from "./thread-snapshot-items.ts";
+import { isSqlite } from "./storage-sql.ts";
+import { selectedTurns } from "./turn-select.ts";
+import { turnRows } from "./turn-record.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ItemSchema, ThreadEventSchema, ui, type Item } from "@canopy/contracts";
@@ -13,6 +20,7 @@ import { threadWindow, type ThreadHistoryQuery } from "./thread-window.ts";
 import { composerTurnChoices } from "./composer-turn-choices.ts";
 import { decodeSnapshotRows } from "./snapshot-decode.ts";
 import { decodeTimelineItem } from "./timeline-item.ts";
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { queryFamily } from "../diagnostics/query-context.ts";
 
 export interface ThreadSnapshotStore {
@@ -65,14 +73,14 @@ export function threadSnapshot(
         const lastUserTurnChoices = yield* composerTurnChoices(sql, threadId, thread.owner_user_id);
 
         const history = (yield* sql<{ version: string }>`SELECT md5(
-          coalesce((SELECT string_agg(c.thread_id::text || ':' || coalesce(c.upto_seq::text,''), ',' ORDER BY c.level)
-            FROM thread_fork_chain(${threadId}::uuid) c),'') || ':' ||
-          coalesce((SELECT history_hash FROM computer_moved_threads WHERE thread_id=${threadId}::uuid),'')
+          coalesce((SELECT string_agg(CAST(c.thread_id AS TEXT) || ':' || coalesce(CAST(c.upto_seq AS TEXT),''), ',' ORDER BY c.level)
+            FROM (${forkChain(sql, threadId)}) c),'') || ':' ||
+          coalesce((SELECT history_hash FROM computer_moved_threads WHERE thread_id=${threadId}),'')
         ) AS version`)[0]!;
 
         const clock = includeCursor
-          ? (yield* sql<{ cursor: string }>`SELECT epoch::text || ':' || revision::text AS cursor
-                FROM computer_thread_clock WHERE owner_user_id=${thread.owner_user_id}::uuid`)[0]
+          ? (yield* sql<{ cursor: string }>`SELECT CAST(epoch AS TEXT) || ':' || CAST(revision AS TEXT) AS cursor
+                FROM computer_thread_clock WHERE owner_user_id=${thread.owner_user_id}`)[0]
           : undefined;
 
         const selection =
@@ -81,43 +89,28 @@ export function threadSnapshot(
 
         const window = selection ? undefined : yield* threadWindow(sql, threadId, history.version, historyQuery);
 
-        // A fork shows the history it inherits (thread_items_view / thread_fork_chain), marked as inherited.
+        // Drive inherited turn lookups from the fork chain so SQLite skips unrelated threads.
         const inheritedTurns =
           selection && !projection
             ? []
             : yield* sql<TurnRow>`
-                SELECT u.*, s.*, (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id = bc.turn_id WHERE bc.id = u.bot_call_id) AS bot_id FROM thread_fork_chain(${threadId}::uuid) c
-                  JOIN turns u ON u.thread_id = c.thread_id LEFT JOIN turn_sources s ON s.turn_id = u.id
-                 WHERE c.level > 0 AND u.status <> 'queued' AND (c.upto_seq IS NULL OR u.last_seq <= c.upto_seq)
-                   AND thread_turn_visible_at(u.id,c.upto_seq)
-                   AND (${!selection && !window} OR u.id=ANY(${selection?.turnIds ?? window?.ids ?? []}::uuid[]))
-                 ORDER BY c.level DESC, u.ordinal`;
+                SELECT u.*, s.*, (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id = bc.turn_id WHERE bc.id = u.bot_call_id) AS bot_id FROM (${forkChain(sql, threadId)}) c
+                  CROSS JOIN turns u JOIN turn_sources s ON s.turn_id = u.id
+                 WHERE c.level > 0 AND u.thread_id = c.thread_id AND u.status <> 'queued' AND (c.upto_seq IS NULL OR u.last_seq <= c.upto_seq)
+                   AND ${turnVisible(sql, sql`u.id`, sql`c.upto_seq`)}
+                   AND ${selectedTurns(sql, selection?.turnIds ?? window?.ids)}
+                 ORDER BY c.level DESC, u.ordinal`.pipe(turnRows(sql));
 
         const turns = yield* self().turnsOf(threadId, selection?.turnIds ?? window?.ids);
 
-        const itemRows =
-          selection && !projection
-            ? yield* sql<ItemRow>`SELECT v.thread_id,v.item_id,v.content,v.turn_id,v.first_seq,v.last_seq,false AS inherited,
-                  e.occurred_at AS completed_at
-                FROM thread_items v LEFT JOIN thread_events e ON v.type='agent_message' AND v.status='completed'
-                  AND e.thread_id=v.thread_id AND e.seq=v.last_seq
-                WHERE v.thread_id=${threadId}::uuid AND v.item_id=ANY(${selection.itemIds}::text[])
-                ORDER BY v.first_seq`
-            : yield* sql<ItemRow>`SELECT v.thread_id,v.item_id,p.public->'value' AS content,p.public->>'sha256' AS content_sha,
-                  p.public->>'size' AS content_size,v.turn_id,v.first_seq,v.last_seq,c.level>0 AS inherited,
-                  e.occurred_at AS completed_at
-                FROM thread_fork_chain(${threadId}::uuid) c JOIN thread_items v ON v.thread_id=c.thread_id
-                CROSS JOIN LATERAL (SELECT CASE WHEN ${!!projection || !!historyQuery?.bounded}
-                  THEN thread_replication_item_preview(${threadId}::uuid,v.content)
-                  ELSE jsonb_build_object('value',v.content) END AS public OFFSET 0) p
-                LEFT JOIN thread_events e ON v.type='agent_message' AND v.status='completed'
-                  AND e.thread_id=v.thread_id AND e.seq=v.last_seq
-                WHERE (c.upto_seq IS NULL OR v.first_seq<=c.upto_seq)
-                  AND thread_turn_visible_at(v.turn_id,c.upto_seq)
-                  AND (${!projection} OR v.item_id=ANY(${projection?.itemIds ?? []}::text[]))
-                  AND (${!window} OR v.turn_id IS NULL OR v.type='background_task'
-                    OR v.turn_id=ANY(${window?.ids ?? []}::uuid[]))
-                ORDER BY c.level DESC,v.first_seq`;
+        const itemRows = yield* snapshotItems(
+          sql,
+          threadId,
+          projection?.itemIds ?? selection?.itemIds,
+          window?.ids,
+          !!selection && !projection,
+          !!projection || !!historyQuery?.bounded,
+        );
 
         const noticeRows = yield* sql<{
           seq: bigint;
@@ -125,12 +118,12 @@ export function threadSnapshot(
           payload: JsonValue;
           occurred_at: Date;
         }>`
-                SELECT seq, turn_id, payload, occurred_at FROM (
+                SELECT CAST(n.seq AS TEXT) AS seq, turn_id, payload, occurred_at FROM (
                   SELECT seq, turn_id, payload, occurred_at FROM thread_events
-                   WHERE thread_id = ${threadId}::uuid AND kind = 'notice'
-                     AND (${selection === undefined} OR seq=ANY(${selection?.noticeSeqs ?? []}::bigint[]))
-                   ORDER BY seq DESC LIMIT ${selection ? null : 200}) n
-                 ORDER BY seq`;
+                   WHERE thread_id = ${threadId} AND kind = 'notice'
+                     ${selection ? sql`AND seq IN (${isSqlite(sql) ? sql`SELECT CAST(value AS BIGINT) FROM json_each(${JSON.stringify(selection.noticeSeqs)})` : sql`SELECT unnest(${selection.noticeSeqs}::bigint[])`})` : sql``}
+                   ORDER BY seq DESC ${selection ? sql`` : sql`LIMIT 200`}) n
+                 ORDER BY n.seq`.pipe(Effect.map(jsonRows(sql, "payload")));
 
         const interactions = yield* self().pendingInteractions(threadId, projection?.interactionIds);
 
@@ -149,17 +142,19 @@ export function threadSnapshot(
         };
       });
 
-      // Ordinary snapshots also run inside writable bot actions; preserve their transaction.
+      // Bounded and projected snapshots publish content references and must use the writer.
       const snapshot =
-        mirrorCursor || includeCursor
-          ? sql.withTransaction(
-              Effect.gen(function* () {
-                yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+        isSqlite(sql) && !projection && !historyQuery?.bounded
+          ? withReadSnapshot(sql, read)
+          : mirrorCursor || includeCursor || isSqlite(sql)
+            ? sql.withTransaction(
+                Effect.gen(function* () {
+                  if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
 
-                return yield* read;
-              }),
-            )
-          : read;
+                  return yield* read;
+                }),
+              )
+            : read;
 
       // Materialize the consistent SQL snapshot first. Decoding yields without extending its read transaction.
       return snapshot.pipe(
@@ -196,7 +191,8 @@ export function threadSnapshot(
 function readItem(sql: SqlClient.SqlClient, threadId: string, itemId: string) {
   return sql<{
     content: JsonValue;
-  }>`SELECT content FROM thread_items WHERE thread_id = ${threadId}::uuid AND item_id = ${itemId}`.pipe(
+  }>`SELECT content FROM thread_items WHERE thread_id = ${threadId} AND item_id = ${itemId}`.pipe(
+    Effect.map(jsonRows(sql, "content")),
     Effect.map((rows) => (rows[0] ? fromJson(ItemSchema, rows[0].content) : undefined)),
   );
 }

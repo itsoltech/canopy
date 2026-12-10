@@ -1,0 +1,41 @@
+import { firstLine } from "../first-line.ts";
+import type { ChatMessageView } from "./model.ts";
+
+const providers = ["Slack", "Telegram", "Discord"];
+const authorId = / \(-?[A-Za-z0-9]+\)$/;
+
+function findProvider(parts: string[], sent: boolean) {
+  if (sent) return providers.includes(parts[0] ?? "") ? 0 : -1;
+
+  // A display name can contain a separator or provider name. New labels put the ID after the name.
+  const afterAuthor = parts.findIndex(
+    (part, index) => providers.includes(part) && authorId.test(parts[index - 1] ?? ""),
+  );
+
+  return afterAuthor >= 0 ? afterAuthor : parts.findIndex((part) => providers.includes(part));
+}
+
+export function messengerHeader(direction: NonNullable<ChatMessageView["messengerDirection"]>, label?: string) {
+  const sent = direction === "sent";
+  const parts = label?.split(" · ") ?? [];
+  const providerIndex = findProvider(parts, sent);
+  const provider = parts[providerIndex];
+  const context = parts.filter((_, index) => index !== providerIndex).join(" · ");
+  const title = sent ? `Sent to ${provider ?? "a channel"}` : `From ${provider ?? "a channel"}`;
+
+  const author =
+    !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ").replace(authorId, "") : undefined;
+
+  return { provider, context, title, author };
+}
+
+export function messengerPreview(message: ChatMessageView) {
+  const files = message.attachments?.length ?? 0;
+  const links = message.links?.length ?? 0;
+
+  if (message.text.trim()) return firstLine(message.text).text;
+
+  if (files) return files === 1 ? "1 attachment" : `${files} attachments`;
+
+  return links === 1 ? "1 link" : links ? `${links} links` : "";
+}

@@ -5,6 +5,7 @@ import type { PromptEvent, SessionUpdate, ToolCall, ToolCallContent } from "@can
 import type { ThreadEventInit } from "../../journal/index.ts";
 import { Match, Option, Schema } from "effect";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import { commandStatus } from "@canopy/domain/items";
 import { decodeJson, isString, isNumber } from "../json.ts";
 import { inlineImages } from "../../images/previews.ts";
 import { AcpMessages } from "./messages.ts";
@@ -29,8 +30,20 @@ export class AcpEventMapper {
     this.#messages = new AcpMessages(turnId, provider);
   }
 
+  get lastAgentMessage() {
+    return this.#messages.lastAgentMessage;
+  }
+
+  async handoff(event: Extract<PromptEvent, { type: "handoff" }>): Promise<ThreadEventInit[]> {
+    return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
+  }
+
   async complete(event: Extract<PromptEvent, { type: "complete" }>): Promise<ThreadEventInit[]> {
     return [{ turnId: this.turnId, rawJson: JSON.stringify(event) }];
+  }
+
+  flush(status = ItemStatus.COMPLETED): ThreadEventInit[] {
+    return this.#messages.flush(status);
   }
 
   protected platformTool(_tool: ToolCall): boolean {
@@ -120,8 +133,8 @@ export class AcpEventMapper {
 
     return out;
   }
-  finish(status = ItemStatus.COMPLETED): ThreadEventInit[] {
-    const result = this.#messages.finish(status);
+  finish(status = ItemStatus.COMPLETED, markReply = false): ThreadEventInit[] {
+    const result = this.#messages.finish(status, markReply);
 
     for (const item of this.#items.values())
       if (item.status === ItemStatus.IN_PROGRESS) {
@@ -183,16 +196,18 @@ function toolItem(itemId: string, tool: ToolCall, cwd: string, command: boolean)
 
   if (command) {
     const raw: JsonObject = Option.getOrElse(decodeObject(tool.rawOutput), () => ({}));
+    const exitCode = isNumber(raw["exit_code"]) ? raw["exit_code"] : undefined;
 
     return create(ItemSchema, {
       ...base,
+      status: commandStatus(status, exitCode),
       content: {
         case: "commandExecution",
         value: {
           command: text(input["command"] ?? input["cmd"] ?? input["CommandLine"] ?? name),
           cwd: text(input["cwd"]) || cwd,
           output,
-          ...(isNumber(raw["exit_code"]) && { exitCode: raw["exit_code"] }),
+          ...(exitCode !== undefined && { exitCode }),
         },
       },
     });

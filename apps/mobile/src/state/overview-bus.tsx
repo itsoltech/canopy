@@ -1,5 +1,18 @@
-import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ui } from "@canopy/contracts";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { create } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
+import { ThreadHeadSelectionProvider } from "./thread-head-selection";
+import { OverviewBootstrap } from "./overview-bootstrap";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
@@ -9,26 +22,41 @@ type Listener = (update: ui.OverviewUpdate) => void;
 
 /**
  * The pairing's only `WatchOverview` subscription. Overview, settings and shared reads all listen here,
- * so one phone opens one stream (and one remote subscription per linked computer at the gateway).
+ * so the gateway opens only one remote overview subscription per linked computer for this phone.
  */
 function useOverviewBusState() {
   const { client, session, queries, modelCatalog, drafts } = useSession();
   const listeners = useRef(new Set<Listener>());
   const snapshots = useRef(0);
+  const [bootstrap] = useState(() => new OverviewBootstrap());
   const heads = useRef<readonly ui.ThreadSyncCursor[]>([]);
-  const [headIds, setHeadIds] = useState("");
+  const [overviewHeadIds, setOverviewHeadIds] = useState("");
   const invalidation = useMemo(() => new OverviewInvalidation(queries), [queries]);
 
   const stream = useStream(
     client
-      ? (signal) =>
-          client.api.watchOverview(
-            { includeSnapshot: true, threadHeadIds: headIds ? headIds.split(",") : [], watchMemoryHabits: true },
-            { signal },
-          )
+      ? async function* (signal) {
+          const close = bootstrap.opening(signal);
+
+          try {
+            yield* client.api.watchOverview(
+              {
+                includeSnapshot: true,
+                threadHeadIds: overviewHeadIds ? overviewHeadIds.split(",") : [],
+                watchMemoryHabits: true,
+              },
+              { signal },
+            );
+          } finally {
+            close();
+          }
+        }
       : null,
     (update: ui.OverviewUpdate) => {
       const change = update.change;
+      bootstrap.observe(update);
+
+      if (change.case === "mobileRoutes") client?.update(change.value);
 
       if (change.case === "threadHeads") heads.current = change.value.heads;
 
@@ -56,23 +84,35 @@ function useOverviewBusState() {
         if (gap) modelCatalog.invalidate();
       } else invalidation.apply(update);
     },
-    `overview:${session?.deviceId}:${headIds}`,
+    `overview:${session?.deviceId}:${overviewHeadIds}`,
   );
 
   const subscribe = useMemo(
     () => (listener: Listener) => {
       listeners.current.add(listener);
 
+      if (bootstrap.feeds) listener(bootstrap.feeds);
+
       return () => {
         listeners.current.delete(listener);
       };
     },
-    [],
+    [bootstrap],
   );
 
   const threadHead = useMemo(() => (id: string) => heads.current.find((head) => head.threadId === id), []);
 
-  return { stream, subscribe, setHeadIds, threadHead };
+  const receiveHeads = useCallback((value: ui.ThreadHeads) => {
+    heads.current = value.heads;
+    const update = create(ui.OverviewUpdateSchema, { change: { case: "threadHeads", value } });
+
+    for (const listener of listeners.current) listener(update);
+  }, []);
+
+  return useMemo(
+    () => ({ stream, subscribe, threadHead, bootstrap, receiveHeads, setOverviewHeadIds }),
+    [stream, subscribe, threadHead, bootstrap, receiveHeads],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useOverviewBusState> | null>(null);
@@ -84,7 +124,15 @@ export function OverviewBusProvider({ children }: { children: ReactNode }) {
 }
 
 function OverviewBusSession({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useOverviewBusState()}>{children}</Context.Provider>;
+  const bus = useOverviewBusState();
+
+  return (
+    <Context.Provider value={bus}>
+      <ThreadHeadSelectionProvider receive={bus.receiveHeads} fallback={bus.setOverviewHeadIds}>
+        {children}
+      </ThreadHeadSelectionProvider>
+    </Context.Provider>
+  );
 }
 
 function useOverviewBus() {
@@ -97,10 +145,12 @@ function useOverviewBus() {
 
 /** The connection of the shared overview stream. */
 export const useOverviewStream = () => useOverviewBus().stream;
-export const useOverviewHeadSelection = () => useOverviewBus().setHeadIds;
 export const useOverviewThreadHead = () => useOverviewBus().threadHead;
+export const useOverviewBootstrap = () => useOverviewBus().bootstrap;
 
-/** Receives every overview update while mounted. Children subscribe before the stream starts. */
+export { useOverviewHeadSelection } from "./thread-head-selection";
+
+/** Late subscribers receive this connection’s advertised feeds before subsequent live updates. */
 export function useOverviewEvents(listener: Listener) {
   const { subscribe } = useOverviewBus();
   const receive = useEffectEvent(listener);

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import { AdvisorTrigger, ItemSchema, ItemStatus, type Item } from "@canopy/contracts";
+import { type AdvisorConsultation, AdvisorTrigger, ItemSchema, ItemStatus, type Item } from "@canopy/contracts";
+import { actionableAdvisorReview, finalAdvisorReview } from "@canopy/domain/advisor-review";
 import type { Effect } from "effect";
 import type { JournalError, ThreadEventInit } from "./journal.ts";
 import type { ThreadEvent } from "@canopy/contracts";
@@ -23,6 +24,31 @@ function decodeAdvisorItem(bytes: Uint8Array): Item | undefined {
   } catch {
     return;
   }
+}
+
+function pendingLocalReview(review: AdvisorConsultation): boolean {
+  return (
+    !(finalAdvisorReview(review.trigger) && review.gatewayFollowup) &&
+    actionableAdvisorReview(review.trigger, review.severity) &&
+    Boolean(review.advice.trim())
+  );
+}
+
+function storeCompletedReview(db: Database, row: ConsultationRow, item: Item) {
+  const { thread_id: thread, turn_id: turn, consultation_key: key } = row;
+  const review = item.content.case === "advisorConsultation" ? item.content.value : undefined;
+  const finalReview = review && finalAdvisorReview(review.trigger);
+
+  // Older workers consult delivery_turn without decoding severity or recognizing a final answer review.
+  // The source turn already started, so recording it here also retires its superseded plan notes after a downgrade.
+  if (finalReview && item.status === ItemStatus.COMPLETED)
+    db.query(
+      "UPDATE advisor_consultations SET delivery_turn=turn_id WHERE thread_id=? AND turn_id=? AND automatic=1 AND completed=1",
+    ).run(thread, turn);
+
+  db.query(
+    "UPDATE advisor_consultations SET item=?, completed=1, delivery_turn=? WHERE thread_id=? AND consultation_key=?",
+  ).run(encodeItem(item), review && pendingLocalReview(review) ? "" : turn, thread, key);
 }
 
 export function advisorJournal(
@@ -67,16 +93,12 @@ export function advisorJournal(
   });
 
   const settle = (row: ConsultationRow, item: Item, usage?: ThreadEventInit) => {
-    const { thread_id: thread, turn_id: turn, consultation_key: key } = row;
+    const { thread_id: thread, turn_id: turn } = row;
 
     const event = append(thread, { turnId: turn, body: { case: "itemCompleted", value: { item } } });
     const safe = event.body.case === "itemCompleted" ? (event.body.value.item ?? item) : item;
 
-    db.query("UPDATE advisor_consultations SET item=?, completed=1 WHERE thread_id=? AND consultation_key=?").run(
-      encodeItem(safe),
-      thread,
-      key,
-    );
+    storeCompletedReview(db, row, safe);
 
     return usage ? [event, append(thread, usage)] : [event];
   };
@@ -114,9 +136,10 @@ export function advisorJournal(
         item.content.case !== "advisorConsultation"
       )
         continue;
-      const { trigger, question, advice } = item.content.value;
+      const { trigger, severity, question, advice } = item.content.value;
 
-      if (trigger === AdvisorTrigger.DIFF_REVIEW && advice.trim()) return { question, advice };
+      if (finalAdvisorReview(trigger) && actionableAdvisorReview(trigger, severity) && advice.trim())
+        return { question, advice };
     }
 
     return undefined;
@@ -136,30 +159,31 @@ export function advisorJournal(
       "UPDATE advisor_consultations SET delivery_turn=? WHERE thread_id=? AND consultation_key=?",
     );
 
-    const reviewedChanges = new Set<string>();
+    const reviewedTurns = new Set<string>();
 
     for (const row of rows) {
       const item = decodeAdvisorItem(row.item);
 
       if (item?.status !== ItemStatus.COMPLETED || item.content.case !== "advisorConsultation") continue;
-      const { trigger, gatewayFollowup } = item.content.value;
+      const { trigger } = item.content.value;
+      const finalReview = finalAdvisorReview(trigger);
 
-      if (trigger === AdvisorTrigger.DIFF_REVIEW && gatewayFollowup) {
-        reviewedChanges.add(row.turn_id);
+      if (!pendingLocalReview(item.content.value)) {
+        if (finalReview) reviewedTurns.add(row.turn_id);
         assign.run(turnId, threadId, row.consultation_key);
         continue;
       }
 
       if (!matches(item)) continue;
 
-      if (trigger === AdvisorTrigger.PLAN_REVIEW && reviewedChanges.has(row.turn_id)) {
+      if (trigger === AdvisorTrigger.PLAN_REVIEW && reviewedTurns.has(row.turn_id)) {
         assign.run(turnId, threadId, row.consultation_key);
         continue;
       }
 
       if (items.length >= 2) break;
 
-      if (trigger === AdvisorTrigger.DIFF_REVIEW) reviewedChanges.add(row.turn_id);
+      if (finalReview) reviewedTurns.add(row.turn_id);
       assign.run(turnId, threadId, row.consultation_key);
       items.unshift(item);
     }

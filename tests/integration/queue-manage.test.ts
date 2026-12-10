@@ -1,19 +1,23 @@
 /**
- * Managing the queue on PostgreSQL (docs/ui-api.md, "Kolejka"): queued messages behind a running turn are
+ * Managing the queue on SQLite (docs/ui-api.md, "Kolejka"): queued messages behind a running turn are
  * reordered, edited, deleted (and restored) and steered into the running turn; the new order is the order they
  * run in. The scheduler starting the head races with every one of them: a started turn cannot be changed and
  * the scheduler starts only the head it read, with the input it read.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { MentionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { MentionKind, PermissionMode, ProfileModelsSchema, Provider, ServiceTierSchema, ui } from "@canopy/contracts";
 import { quotesNote } from "@canopy/domain";
-import { dockerAvailable } from "@canopy/db/testing";
+import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
+import { sqliteTimestamp } from "@canopy/db/sqlite-client";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { QueueStore } from "@canopy/gateway/store";
-import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { GatewayStore, QueueStore } from "@canopy/gateway/store";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { SCRIPTED_MODELS } from "./support/scripted-worker.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let projectId = "";
 let workspaceId = "";
 
@@ -37,7 +41,7 @@ const turns = (threadId: string) =>
     effort: string;
     permission_mode: string;
   }>(
-    "SELECT id, ordinal, status, input->>'text' AS text, withdrawn, revision, effort, permission_mode FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, input->>'text' AS text, withdrawn, revision, effort, permission_mode FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
@@ -46,12 +50,12 @@ const queuedTexts = async (threadId: string) =>
 
 const steers = (threadId: string) =>
   query<{ id: string; status: string; queued_turn_id: string | null; from_turn_id: string | null }>(
-    "SELECT id, status, queued_turn_id, from_turn_id FROM turn_steers WHERE thread_id = $1::uuid ORDER BY created_at",
+    "SELECT id, status, queued_turn_id, from_turn_id FROM turn_steers WHERE thread_id = $1 ORDER BY created_at",
     threadId,
   );
 
 /** A thread with a held (running) first turn and the given messages queued behind it. */
-async function busyThread(title: string, messages: string[]) {
+async function busyThread(title: string, messages: string[], serviceTier = "") {
   gw.worker.holdTurns = true;
 
   const thread = (
@@ -63,6 +67,7 @@ async function busyThread(title: string, messages: string[]) {
       permissionMode: PermissionMode.ASK,
       clientRequestId: `create-${title}`,
       initialMessage: "long task",
+      serviceTier,
     })
   ).thread!;
 
@@ -93,9 +98,21 @@ async function drain(threadId: string, runningId: string, count: number): Promis
   return (gw.worker.inputs.get(threadId) ?? []).slice(1);
 }
 
-describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker)", () => {
+describe("managing the queue (gateway + scripted worker)", () => {
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway({
+      worker: {
+        hello: { capabilities: [SERVICE_TIERS_CAPABILITY] },
+        models: SCRIPTED_MODELS.map((source) => {
+          const profile = create(ProfileModelsSchema, source);
+
+          for (const model of profile.models)
+            model.serviceTiers.push(create(ServiceTierSchema, { id: "fast", name: "Fast" }));
+
+          return profile;
+        }),
+      },
+    });
     projectId = (await gw.api.createProject({ name: "Queue" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/app", label: "" }))
       .workspace!.id;
@@ -184,6 +201,132 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
     expect(await failure(gw.api.editQueuedTurn({ turnId: sent.id, text: "late", expectedRevision: 1 }))).toContain(
       "no longer queued",
     );
+  });
+
+  test("a full edit binds only owner uploads and dispatches the saved model, effort and files", async () => {
+    const { thread, runningId } = await busyThread("edit-prompt", []);
+
+    const upload = async (name: string) =>
+      (await gw.api.uploadAttachment({ name, data: new TextEncoder().encode(name) })).attachment!;
+
+    const kept = await upload("original.txt");
+    const added = await upload("new.txt");
+    const other = await upload("other.txt");
+
+    const foreign = await gw.runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("queue-edit@localhost", "Other")),
+    );
+
+    await query("UPDATE attachments SET owner_user_id=$1 WHERE id=$2", foreign, other.id);
+
+    const original = {
+      threadId: thread.id,
+      clientRequestId: "edit-files",
+      text: "original",
+      attachmentIds: [kept.id],
+    };
+
+    const sent = (await gw.api.sendMessage(original)).turn!;
+
+    const edit = {
+      turnId: sent.id.toUpperCase(),
+      expectedRevision: sent.revision,
+      text: "[new.txt] with original",
+      model: "gpt-5.5",
+      effort: "high",
+      serviceTier: "default",
+      permissionMode: PermissionMode.READ_ONLY,
+      attachmentsComplete: true,
+      attachmentIds: [kept.id.toUpperCase(), added.id.toUpperCase()],
+      mentionsComplete: true,
+      mentions: [{ kind: MentionKind.ATTACHMENT, start: 0, end: 9, name: added.id.toUpperCase(), label: "new.txt" }],
+    };
+
+    expect(
+      await failure(gw.api.editQueuedTurn({ ...edit, attachmentIds: [...edit.attachmentIds, other.id] })),
+    ).toContain("unknown attachment");
+    expect(await failure(gw.api.editQueuedTurn({ ...edit, effort: "unsupported!" }))).toContain(
+      "invalid reasoning effort",
+    );
+    const saved = (await gw.api.editQueuedTurn(edit)).turn!;
+    expect([saved.id, saved.ordinal, saved.revision, saved.messageText]).toEqual([
+      sent.id,
+      sent.ordinal,
+      sent.revision + 1,
+      edit.text,
+    ]);
+    expect(saved.attachments.map((file) => file.id)).toEqual([added.id, kept.id]);
+    expect((await gw.api.sendMessage(original)).turn?.id).toBe(sent.id);
+    expect(await queuedTexts(thread.id)).toHaveLength(1);
+    expect(
+      await failure(
+        gw.runtime.runPromise(
+          QueueStore.use((store) =>
+            store.edit({
+              turnId: sent.id,
+              ownerUserId: foreign,
+              expectedRevision: saved.revision,
+              input: { text: "foreign" },
+            }),
+          ),
+        ),
+      ),
+    ).toContain("turn not found");
+    expect(
+      await failure(gw.api.editQueuedTurn({ ...edit, text: "stale", attachmentIds: [], mentions: [], model: "" })),
+    ).toContain("changed elsewhere");
+    expect(
+      await failure(gw.api.sendMessage({ threadId: thread.id, clientRequestId: "claimed", attachmentIds: [added.id] })),
+    ).toContain("already sent");
+    await drain(thread.id, runningId, 1);
+    expect(gw.worker.inputs.get(thread.id)?.at(-1)).toEndWith("[Attachment 1: new.txt] with original");
+    expect(gw.worker.attachments.get(sent.id)?.map((file) => file.attachmentId)).toEqual([added.id, kept.id]);
+    expect(new TextDecoder().decode((await gw.worker.fetchBlob(thread.id, added.sha256)).data)).toBe("new.txt");
+    expect(gw.worker.turnSettings.get(sent.id)).toEqual({ model: "gpt-5.5", effort: "high" });
+    expect(gw.worker.turnModes.get(sent.id)?.turn).toBe(PermissionMode.READ_ONLY);
+    expect(gw.worker.turnServiceTiers.get(sent.id)).toBe("default");
+  });
+
+  test("an explicit empty file list and empty overrides restore a plain inherited turn", async () => {
+    const { thread, runningId } = await busyThread("edit-inherit", []);
+
+    const file = (await gw.api.uploadAttachment({ name: "unplaced.txt", data: new TextEncoder().encode("unplaced") }))
+      .attachment!;
+
+    const sent = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        clientRequestId: "edit-inherit",
+        text: "original",
+        attachmentIds: [file.id],
+        model: "gpt-5.5",
+        effort: "high",
+        serviceTier: "default",
+        permissionMode: PermissionMode.READ_ONLY,
+      })
+    ).turn!;
+
+    const cleared = await gw.api.editQueuedTurn({
+      turnId: sent.id,
+      text: "plain text",
+      expectedRevision: sent.revision,
+      attachmentsComplete: true,
+      model: "",
+      effort: "",
+      serviceTier: "",
+      permissionMode: PermissionMode.UNSPECIFIED,
+    });
+
+    expect(cleared.turn).toMatchObject({
+      attachments: [],
+      model: "",
+      effort: "",
+      serviceTier: "",
+      permissionMode: PermissionMode.UNSPECIFIED,
+    });
+    expect(await drain(thread.id, runningId, 1)).toEqual(["plain text"]);
+    expect(gw.worker.turnModes.get(sent.id)?.turn).toBe(PermissionMode.ASK);
+    expect(gw.worker.turnServiceTiers.get(sent.id)).toBe("");
   });
 
   test("edit keeps the message's quotes and composes its mentions again; steer now carries them", async () => {
@@ -329,6 +472,107 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
     gw.worker.finish(thread.id, e.id);
   });
 
+  test("steering from the composer and queue inherits the active turn's speed", async () => {
+    const { thread, runningId } = await busyThread("steer-inherit-speed", ["A"], "fast");
+
+    const direct = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Steer from composer",
+        clientRequestId: "steer-inherit-speed-composer",
+        delivery: ui.MessageDelivery.STEER,
+        serviceTier: "default",
+      })
+    ).steer!;
+
+    const queued = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Steer from queue",
+        clientRequestId: "steer-inherit-speed-queue",
+        serviceTier: "default",
+      })
+    ).turn!;
+
+    const fromQueue = (await gw.api.steerQueuedTurn({ turnId: queued.id })).steer!;
+
+    await eventually(
+      () => steers(thread.id),
+      (rows) => rows.length === 2 && rows.every((row) => row.status === "delivered"),
+    );
+
+    const commands = gw.worker.commands.flatMap(({ case: kind, value }) =>
+      kind === "steerTurn" && value.threadId === thread.id ? [value] : [],
+    );
+
+    expect(commands).toHaveLength(2);
+
+    for (const inputId of [direct.id, fromQueue.id])
+      expect(commands.find((command) => command.inputId === inputId)).toMatchObject({
+        turnId: runningId,
+        serviceTier: "",
+      });
+
+    expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
+    expect(gw.worker.steered.get(direct.id)).toBe("Steer from composer");
+    expect(gw.worker.steered.get(fromQueue.id)).toBe("Steer from queue");
+    expect(await drain(thread.id, runningId, 1)).toEqual(["A"]);
+  });
+
+  test("a late steer returns the same queued turn with its speed and publishes the reason", async () => {
+    const { thread, runningId, queued } = await busyThread("steer-speed", ["A"], "fast");
+
+    const standard = (
+      await gw.api.sendMessage({
+        threadId: thread.id,
+        text: "Standard follow-up",
+        clientRequestId: "steer-speed-standard",
+        serviceTier: "default",
+      })
+    ).turn!;
+
+    const ready = Promise.withResolvers<void>();
+
+    const watched = watchUntil(
+      gw.api,
+      thread.id,
+      (updates) =>
+        updates.some(
+          ({ change }) => change.case === "turn" && change.value.id === standard.id && change.value.status === "queued",
+        ),
+      ({ change }) => {
+        if (change.case === "snapshot") ready.resolve();
+      },
+    );
+
+    await Promise.race([ready.promise, watched]);
+    gw.worker.steerMode = "not_running";
+
+    try {
+      const admission = await gw.api.steerQueuedTurn({ turnId: standard.id });
+      const updates = await watched;
+      const results = updates.flatMap(({ change }) => (change.case === "steer" ? [change.value] : []));
+      expect(results.find((steer) => steer.status === "queued")).toMatchObject({
+        id: admission.steer!.id,
+        turnId: runningId,
+        fromTurnId: standard.id,
+        queuedTurnId: standard.id,
+        reason: "the turn ended before the message could join it",
+      });
+      expect(updates.at(-1)?.change).toMatchObject({
+        case: "turn",
+        value: { id: standard.id, ordinal: standard.ordinal, status: "queued", serviceTier: "default" },
+      });
+      expect(gw.worker.turnServiceTiers.get(runningId)).toBe("fast");
+      expect(await queuedTexts(thread.id)).toEqual([queued[0]!.inputText, standard.inputText]);
+      expect(await drain(thread.id, runningId, 2)).toEqual(["A", "Standard follow-up"]);
+      expect(gw.worker.turnServiceTiers.get(standard.id)).toBe("default");
+    } finally {
+      gw.worker.steerMode = "accept";
+      await watched;
+    }
+  });
+
   test("a StartTurn on its way (not yet running) already counts as started", async () => {
     const { thread, runningId, queued } = await busyThread("dispatched", ["A", "B"]);
     const [a, b] = queued.map((t) => t.id) as [string, string];
@@ -400,8 +644,9 @@ describe.skipIf(!dockerAvailable)("managing the queue (gateway + scripted worker
     expect(await start(a, 0)).toBeUndefined(); // a provider turn may have won since nextTurn read the head
     // Apply the end without pumping: exercise the admission check separately from dispatch.
     await query(
-      "UPDATE turns SET status = 'completed', last_seq = first_seq, completed_at = now() WHERE id = $1::uuid",
+      "UPDATE turns SET status = 'completed', last_seq = first_seq, completed_at = $2 WHERE id = $1",
       runningId,
+      sqliteTimestamp(new Date()),
     );
     expect(await start(a, 0)).toBe("started");
     expect(await start(b, 0)).toBeUndefined(); // not the head

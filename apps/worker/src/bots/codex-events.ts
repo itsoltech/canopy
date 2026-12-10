@@ -68,7 +68,7 @@ export function codexBotEvents(
             catch: () => new BotHarnessFailure("tool_approval"),
           }).pipe(Effect.catch((error) => Deferred.fail(done, error)));
 
-        if (event.method === "item/agentMessage/delta")
+        if (owned && event.method === "item/agentMessage/delta")
           return Effect.promise(() =>
             ctx.record({
               body: {
@@ -78,18 +78,23 @@ export function codexBotEvents(
             }),
           );
 
-        if (event.method === "item/completed" && event.params.item.type === "agentMessage") {
+        if (
+          owned &&
+          (event.method === "item/started" || event.method === "item/completed") &&
+          event.params.item.type === "agentMessage"
+        ) {
           const item = event.params.item;
+          const started = event.method === "item/started";
 
           return Effect.promise(() =>
             ctx.record({
               body: {
-                case: "itemCompleted",
+                case: started ? "itemStarted" : "itemCompleted",
                 value: {
                   item: {
                     itemId: item.id,
-                    status: ItemStatus.COMPLETED,
-                    content: { case: "agentMessage", value: { text: item.text } },
+                    status: started ? ItemStatus.IN_PROGRESS : ItemStatus.COMPLETED,
+                    content: { case: "agentMessage", value: { text: item.text, phase: item.phase ?? "" } },
                   },
                 },
               },

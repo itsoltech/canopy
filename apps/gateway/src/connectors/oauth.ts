@@ -126,6 +126,7 @@ export async function authorizeOAuth(
             .clone()
             .json()
             .then(Schema.decodeUnknownSync(Schema.JsonObject))
+            // Identity metadata is optional; the original token response still goes to the OAuth client.
             .catch(() => undefined);
 
           if (metadata && Predicate.isString(metadata["access_token"]))

@@ -4,6 +4,7 @@ import { prependBotPage } from "@canopy/domain/history-pages";
 
 interface PageSource<T> {
   current: { current: T | undefined };
+  replacement?: { current: number };
   read: (base: T, signal: AbortSignal) => Promise<T>;
 }
 
@@ -21,6 +22,7 @@ export function useHistoryPage<T extends { historyHasMore: boolean; historyItems
     error,
     async load() {
       const base = options.current.current;
+      const version = options.replacement?.current;
 
       if ((!base?.historyHasMore && !base?.historyItemsHasMore) || !base || request.current) return;
       const abort = new AbortController();
@@ -32,7 +34,7 @@ export function useHistoryPage<T extends { historyHasMore: boolean; historyItems
         const page = await options.read(base, abort.signal);
         const current = options.current.current;
 
-        if (abort.signal.aborted || !current) return;
+        if (abort.signal.aborted || !current || version !== options.replacement?.current) return;
         options.apply(base, current, page);
       } catch {
         if (!abort.signal.aborted) setError("Could not load earlier messages. Try again.");
@@ -56,7 +58,7 @@ export function useBotHistoryPage<T extends bots.BotConversation | bots.ReadBotE
       let next: T;
 
       try {
-        next = prependBotPage(current, page, base.cursor);
+        next = page.historyReset ? page : prependBotPage(current, page, base.cursor);
       } catch {
         next = { ...current, cursor: "" };
       }

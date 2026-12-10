@@ -17,14 +17,13 @@ export function connectorSessionState(
 ) {
   return Effect.gen(function* () {
     const reports = yield* sql<{ code: string; catalog: string; seq: string }>`
-      SELECT DISTINCT ON (code) code, catalog, seq FROM (
+      SELECT code, catalog, seq FROM (SELECT reports.*, row_number() OVER (PARTITION BY code ORDER BY position DESC) AS priority FROM (
         SELECT CASE payload->'notice'->>'code' WHEN 'connectors_failed' THEN 'connectors_failed'
             ELSE 'connectors_applied' END AS code,
-          payload->'notice'->>'dataJson' AS catalog, seq::text AS seq, seq AS position
-        FROM thread_events WHERE thread_id=${threadId}::uuid AND kind='notice'
+          payload->'notice'->>'dataJson' AS catalog, CAST(seq AS TEXT) AS seq, seq AS position
+        FROM thread_events WHERE thread_id=${threadId} AND kind='notice'
           AND payload->'notice'->>'code' IN ('connectors_baseline','connectors_applied','connectors_failed')
-      ) reports
-      ORDER BY code, position DESC`;
+      ) reports) ranked WHERE priority=1 ORDER BY code`;
 
     const applied = reports.find((r) => r.code === "connectors_applied");
     const failed = reports.find((r) => r.code === "connectors_failed");

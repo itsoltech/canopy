@@ -1,7 +1,8 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, type ConnectError } from "@connectrpc/connect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import type { AccountRow } from "./records.ts";
 
@@ -31,6 +32,10 @@ export async function refreshLinked(prs: GitHubPullRequests, ref: github.PullReq
   // load() records the reason when the read fails. Wait for the refresh before projecting.
   await prs
     .load(ref.repositoryName, ref.number, false, true, true)
-    .then(() => prs.pullRequestChanged(ref.id))
-    .catch(() => {});
+    .then(
+      () => prs.pullRequestChanged(ref.id),
+      // load records the refresh failure against the pull request.
+      () => undefined,
+    )
+    .catch(backgroundFailure("Could not publish the refreshed pull request"));
 }

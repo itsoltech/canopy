@@ -10,13 +10,13 @@ import { routedPinnedTransport } from "@canopy/transport";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { pairDesktop } from "../../apps/desktop/src/remote-client.ts";
 import { configuration } from "../../apps/desktop/src/runtime/config.ts";
-import { SERVICE_TOKEN, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinned UI gRPC", () => {
   let gw: TestGateway;
@@ -46,7 +46,7 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
   async function openNetwork() {
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
   }
 
@@ -200,6 +200,8 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
     expect((await desktop.getOverview({})).projects.some((p) => p.id === project)).toBe(false);
     expect(await failure(desktop.renameProject({ projectId: project, name: "Stolen" }))).toContain("not found");
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [foreign, client.deviceId]);
+    // Edits outside revoke() must reset cached device authentication.
+    gw.core.mobile.reset();
     expect(await failure(desktop.getOverview({}))).toContain("revoked");
     expect(await failure(gw.api.revokeMobileDevice({ id: client.deviceId }))).toContain("not found");
     await query("UPDATE mobile_devices SET owner_user_id = $1 WHERE id = $2", [gw.userId, client.deviceId]);

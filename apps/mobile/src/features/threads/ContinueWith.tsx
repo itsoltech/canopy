@@ -1,10 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import * as Crypto from "expo-crypto";
 import { View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ThreadState } from "./ThreadScreen";
 import { ReplySendContext } from "../timeline/ReplySuggestions";
+import { MessageSwipeScope } from "../../ui/MessageSwipe";
 import { Button } from "../../ui/Button";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
 import { speedLabel, SpeedPickerSheet } from "../models/SpeedPicker";
@@ -20,12 +21,15 @@ const ContinueWithContext = createContext<{
 }>({ sections: [] });
 
 export function TimelineSendProvider({ state, children }: { state: ThreadState; children: ReactNode }) {
+  const continueValue = useMemo(
+    () => ({ thread: state.thread, sections: state.settings.sections, send: state.replies.continueTurn }),
+    [state.thread, state.settings.sections, state.replies.continueTurn],
+  );
+
   return (
     <ReplySendContext.Provider value={state.replies}>
-      <ContinueWithContext.Provider
-        value={{ thread: state.thread, sections: state.settings.sections, send: state.replies.continueTurn }}
-      >
-        {children}
+      <ContinueWithContext.Provider value={continueValue}>
+        <MessageSwipeScope>{children}</MessageSwipeScope>
       </ContinueWithContext.Provider>
     </ReplySendContext.Provider>
   );

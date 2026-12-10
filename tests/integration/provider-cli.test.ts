@@ -248,7 +248,7 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
 
     if (process.env["CANOPY_TEST_LOG"] === "1") console.error(await output);
     await gw?.close();
-    registry.stop(true);
+    await registry.stop(true);
   });
 
   test("discovery is reported over the link: path, version and install method per CLI", async () => {

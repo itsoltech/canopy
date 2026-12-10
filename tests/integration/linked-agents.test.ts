@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonValue } from "@canopy/domain";
-import { create, toJsonString } from "@bufbuild/protobuf";
-import { bots, InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
+import { toJsonString } from "@bufbuild/protobuf";
+import { InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -11,6 +11,8 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { BotModel, ModelInput } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { expectLinkedBotFailure, disconnectedBotModel } from "./support/agent-report.ts";
+import { checkLinkedPermissionDecision } from "./support/linked-permission-decision.ts";
+import { createLinkedBot, checkLinkedWatchRevocation } from "./support/linked-bot-watches.ts";
 import { checkLinkedChildQuestion } from "./support/linked-child-question.ts";
 import { checkLinkedDelegatingBot } from "./support/delegating-bot-linked.ts";
 import { answerWithoutWaitingForPeer, checkLinkedBotApproval } from "./support/bot-approval-linked.ts";
@@ -100,19 +102,8 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
       gw.core.bots.start(10);
     }
 
-    const config = (name: string) =>
-      create(bots.BotConfigurationSchema, {
-        name,
-        shape: "round",
-        color: "#22aaff",
-        provider: Provider.CODEX,
-        providerInstance: "bot-fixture",
-        model: "gpt-6.1-sol",
-        approvalPolicy: "safe",
-      });
-
-    botA = (await a.api.createBot({ configuration: config("Bot A"), clientRequestId: id() })).bot!.id;
-    botB = (await b.api.createBot({ configuration: config("Bot B"), clientRequestId: id() })).bot!.id;
+    botA = (await createLinkedBot(a, "Bot A")).id;
+    botB = (await createLinkedBot(b, "Bot B")).id;
     project = (await b.api.createProject({ name: "B project" })).project!.id;
     workspace = (
       await b.api.createWorkspace({ projectId: project, workerId: b.workerId, rootPath: "/repo", label: "B workspace" })
@@ -220,14 +211,16 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
 
   test("a question card on B can be answered from A", async () => {
     modelB = async (i) =>
-      i.messages.at(-1)?.role === "tool"
-        ? reply("Thank you")
-        : {
-            text: "",
-            calls: [
-              { id: "question", name: "ask_user", arguments: { question: "Which choice?", options: ["One", "Two"] } },
-            ],
-          };
+      i.turn?.input.startsWith("Continuation of a parked question")
+        ? reply(i.turn.input.includes("The owner answered: Two") ? "Thank you" : "Missing answer")
+        : i.messages.at(-1)?.role === "tool"
+          ? reply("Waiting for your answer")
+          : {
+              text: "",
+              calls: [
+                { id: "question", name: "ask_user", arguments: { question: "Which choice?", options: ["One", "Two"] } },
+              ],
+            };
     await a.api.sendBotMessage({ botId: q(botB), text: "question please", clientRequestId: id() });
 
     const c = await eventually(
@@ -236,7 +229,6 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     );
 
     const card = c.approvals.find((x) => x.status === "pending")!;
-    expect(card).toBeDefined();
     await a.api.answerBotApproval({ approvalId: q(card.id), approve: true, answer: "Two" });
     expect((await settle(b, botB)).messages.at(-1)?.text).toBe("Thank you");
     modelB = async (i) => reply(`B: ${input(i)}`);
@@ -327,9 +319,11 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     await checkLinkedChildQuestion(a, parent, b, child, bNode);
   }, 15000);
 
-  test("a bot's cross-computer spawn waits for its home policy approval and reports there", async () => {
+  test("a bot starts a linked scratch thread after approval on its home and reports there", async () => {
     const original = (await a.api.getBot({ botId: botA })).bot!.configuration!;
     await a.api.updateBot({ botId: botA, configuration: { ...original, approvalPolicy: "always" } });
+    const scratch = (await b.core.overview()).projects.find((entry) => entry.kind === "scratch")!;
+    const scratchWorkspace = scratch.workspaces.find((entry) => entry.workerId === b.workerId)!;
     const before = b.worker.created.length;
     modelA = async (i) =>
       input(i) === "spawn on B" && i.messages.at(-1)?.role !== "tool"
@@ -340,8 +334,8 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
                 id: "spawn-b",
                 name: "start_thread",
                 arguments: {
-                  project_id: q(project),
-                  workspace_id: q(workspace),
+                  project_id: "scratch",
+                  workspace_id: q(scratchWorkspace.id),
                   provider: "codex",
                   provider_instance: "native",
                   title: "Bot child B",
@@ -350,7 +344,10 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
               },
             ],
           }
-        : reply("Bot task accepted");
+        : i.turn?.client_request_id.startsWith("report:") &&
+            i.tools.some((tool) => tool.name === "read_telegram_channel_history")
+          ? reply("Ready to relay the result")
+          : reply("Bot task accepted");
     await a.api.sendBotMessage({ botId: botA, text: "spawn on B", clientRequestId: id() });
 
     const card = (
@@ -363,16 +360,20 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     expect(card).toBeDefined();
     expect(b.worker.created.length).toBe(before);
     expect(card.prompt).toContain("Laptop B");
-    expect(card.ruleOptions[0]?.targetId).toBe(q(project));
+    expect(card.ruleOptions[0]?.targetId).toBe(q(scratch.id));
     await answerWithoutWaitingForPeer(a, card);
     expect(await eventually(async () => b.worker.created.length > before, Boolean)).toBe(true);
     expect(
       await eventually(
-        async () => (await read(a, botA)).messages.some((m) => m.text === "“Bot child B” on Laptop B finished"),
+        async () =>
+          (await read(a, botA)).messages.some(
+            (m) => m.text === "“Bot child B” on Laptop B finished" && m.threadReplyExcerpt === "Echo: bot remote task",
+          ),
         Boolean,
       ),
     ).toBe(true);
     const spawned = b.worker.created.at(-1)!.threadId;
+    expect((await b.core.getThread(spawned)).workspaceId).toBe(scratchWorkspace.id);
     expect(
       (
         await b.core.linkedAgents.query<{ remote_parent_ref: string }>(
@@ -381,11 +382,28 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
         )
       )[0]?.remote_parent_ref,
     ).toBe(qualifyId(botA, aNode));
-    await settle(a, botA);
+    expect(
+      await eventually(
+        async () => (await read(a, botA)).messages.at(-1)?.text,
+        (text) => text === "Ready to relay the result",
+      ),
+    ).toBe("Ready to relay the result");
     await checkLinkedBotApproval(a, b, botA, project, bNode);
     await a.api.updateBot({ botId: botA, configuration: original });
     modelA = async (i) => reply(`A: ${input(i)}`);
   }, 20000);
+
+  test("revoking outside permissions closes a linked thread's return route on the bot home", async () => {
+    await checkLinkedWatchRevocation(a, b, botB, project, workspace, modelA, (model) => {
+      modelA = model;
+    });
+  }, 30_000);
+
+  test("a linked bot decides permissions only on its own turn and can propose an answer on the owner's turn", async () => {
+    await checkLinkedPermissionDecision(a, b, botA, project, workspace, modelA, (model) => {
+      modelA = model;
+    });
+  }, 30_000);
 
   test.each([
     ["routine", "completed"],

@@ -318,11 +318,16 @@ export class UpdateController {
             break;
           }
 
-          this.options.failed?.(this.state.phase, error instanceof Error ? error : undefined);
-          this.settle(
-            "",
-            attempt.signal.aborted && error instanceof Error ? error.message : "Update failed. Check again to retry.",
-          );
+          const phase = this.state.phase;
+          const failure = error instanceof Error ? error : undefined;
+          let message = "Update failed. Check again to retry.";
+
+          if (attempt.signal.aborted && failure) message = failure.message;
+          else if (phase === "downloading" && failure && "code" in failure && failure.code === "ENOSPC")
+            message =
+              "Canopy could not write the update. Check available space where Canopy stores updates, then retry.";
+          this.options.failed?.(phase, failure);
+          this.settle("", message);
           break;
         } finally {
           attempt.close();

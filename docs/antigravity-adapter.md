@@ -1,5 +1,29 @@
 # Antigravity CLI przez ACP
 
+Aktualizacja (2026-12-07, kod źródłowy). Synchronizacja skilli CLI urządzenia
+rozpoznaje migrację Antigravity CLI 1.5+ do `~/.gemini/config/skills` (zarówno po
+symlinku `~/.gemini/antigravity-cli/skills -> ~/.gemini/config/skills`, jak i po
+znaczniku `~/.gemini/config/.migrated` przy braku starej ścieżki) i przenosi
+niezmienione wpisy własności w dzienniku `skills.json` bez fałszywego konfliktu.
+Obce symlinki oraz edytowane lokalnie kopie nadal są odrzucane lub zgłaszane jako
+konflikt. Ochrona nakładania katalogów obejmuje również `~/.gemini/config`, a zgoda
+na odczyt skilla w trybie Read only akceptuje ścieżkę przez `config/skills` procesu.
+
+Aktualizacja (2026-12-07, kod źródłowy). Antigravity obsługuje steer w trakcie
+trwającej tury (capability `acp_steer_v1`): worker przekazuje kolejny `session/prompt`
+do aktywnej sesji ACP, zapisuje wiadomość użytkownika na osi czasu tury i sumuje
+rozdzielone zużycie tokenów z przekazanej i końcowej odpowiedzi CLI. Podczas
+oczekującej karty zgody CLI odrzuca steer, więc kompozytor i kolejka kierują
+wiadomość na następną turę.
+
+Aktualizacja (2026-12-05, kod źródłowy). Picker `$` w kompozytorze Antigravity
+pokazuje skille z prywatnego katalogu instancji i bieżącego projektu.
+[Konfiguracja i skille](#konfiguracja-i-skille)
+
+Aktualizacja (2026-12-05, kod źródłowy). Canopy pokazuje pule limitów konta
+Antigravity od CLI 1.5.22. Podgląd w sidebarze pokazuje wszystkie aktywne pule
+procentowe zgłoszone przez CLI. [Limity planu](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
+
 Status (2026-11-29). W **Settings → Workers → Agent CLIs** właściciel może
 zainstalować Antigravity i aktualizować natywne CLI na wybranym workerze.
 Dostępność w kanałach wynika z [promocji wydań](release.md).
@@ -33,6 +57,11 @@ Jeśli terminal jest już zalogowany, odśwież konto przy instancji Antigravity
 Gdy lista modeli była niedostępna przed logowaniem, worker pobierze ją ponownie
 po potwierdzeniu dostępu. [Status kont dostawców](provider-accounts.md)
 
+**Settings → Providers → Antigravity** pokazuje pozostały procent dla każdej
+puli i termin resetu, jeśli CLI go podaje. Wskaźnik **Provider limits** w pasku
+bocznym pokazuje najniższy pozostały procent. Po rozwinięciu pokazuje odczyty
+według puli z dostępnych workerów. Dane dotyczą logowania urządzenia.
+
 ## Sesje i narzędzia
 
 Worker uruchamia osobny proces `agy acp --process-per-session` dla wątku.
@@ -56,7 +85,10 @@ Worker raportuje zużycie tokenów zwrócone przez CLI.
 Worker wycenia sumy tokenów z odpowiedzi ACP `session/prompt` dla modelu
 skonfigurowanego w sesji. Dopasowuje identyfikatory CLI do katalogów Google
 i Anthropic w [models.dev](https://models.dev), np. `gemini-3.1-pro` do
-`gemini-3.1-pro-preview`. Ceny korzystają z trwałego cache workera.
+`gemini-3.1-pro-preview`. Orkiestratory wycenia według modelu Gemini 4 z ich
+nazwy: `gemini-pro-orchestrator` („Orchestrator (Carbon)”) jako `gemini-4-carbon`,
+a `gemini-pro-orchestrator-<wariant>` jako `gemini-4-<wariant>`.
+Ceny korzystają z trwałego cache workera.
 
 Szacunek używa podstawowych stawek tekstowych Standard, osobnej ceny odczytu
 cache i ceny całego wyjścia z rozumowaniem. Dla zapisów cache Claude przyjmuje
@@ -82,16 +114,25 @@ z API Gemini można wskazać przez `GOOGLE_GEMINI_BASE_URL` razem z jego
 obejmują też ścieżkę do binarki i osobny katalog skilli platformy. Połączenia
 CLIProxyAPI, osobne logowanie instancji i własne argumenty startowe są niedostępne.
 
-W Settings → Agent environment przypisanie skilla do sesji Canopy z Antigravity
-instaluje go pod `<data_dir>/antigravity-home/skills` oraz w `skills/` każdej
-instancji z własnym shadow home. Worker dołącza katalog skilli wybranej
-instancji do prywatnej konfiguracji procesu. Osobny wybór
-instalacji dla CLI urządzenia zapisuje skille w `~/.gemini/antigravity-cli/skills`.
-Po wznowieniu sesji agent może odczytać zaktualizowaną treść przypisanego skilla
-także w trybie Read only. Worker sprawdza rzeczywistą ścieżkę pliku w katalogu
-skilli instancji przed udzieleniem zgody na jego odczyt.
+W widoku **Skills** (oraz **Settings → Agent environment** na mobile) przypisanie
+skilla do sesji Canopy z Antigravity instaluje go pod `<data_dir>/antigravity-home/skills`
+oraz w `skills/` każdej instancji z własnym shadow home. Worker dołącza katalog
+skilli wybranej instancji do prywatnej konfiguracji procesu. Osobny wybór
+instalacji dla CLI urządzenia zapisuje skille w `~/.gemini/antigravity-cli/skills`,
+a po migracji CLI 1.5+ bezpośrednio w `~/.gemini/config/skills` (przenosząc wpisy
+własności niezmienionych skilli z dawnej ścieżki). Po wznowieniu sesji agent może
+odczytać zaktualizowaną treść przypisanego skilla także w trybie Read only. Worker
+sprawdza rzeczywistą ścieżkę pliku w katalogu skilli instancji przed udzieleniem
+zgody na jego odczyt.
 Przypisania dla kilku harnessów zachowują swoje pozostałe cele na starszych
 workerach. [Synchronizacja skilli](agent-environment.md)
+
+Picker `$` odczytuje definicje skilli z tego samego katalogu instancji oraz
+z `.agent/skills` i `.agents/skills` projektu, od folderu wątku do korzenia
+repozytorium. Przed utworzeniem wątku **No project** pokazuje tylko skille
+instancji. Katalogi CLI urządzenia pozostają osobne. Zaznaczenie skilla
+przekazuje do sesji jego nazwę z poleceniem odczytania `SKILL.md` z listy
+dostępnych skilli na zasadach danej sesji.
 
 Projekt może przekazać agentowi instrukcje z `AGENTS.md`, `GEMINI.md` i katalogów
 reguł. Worker wyłącza dziedziczenie projektowych hooków i serwerów MCP.
@@ -114,7 +155,9 @@ Worker dopuszcza to narzędzie wyłącznie w trybie Full access.
 
 Tryb Sandbox (`FULL_AUTO`) i własne profile sandboxa wymagają gwarancji
 izolacji terminala, których ten adapter nie zgłasza. Nowe wejście podczas
-aktywnej tury trafia do kolejki Canopy. Dostępne są zwykłe wątki boczne
+aktywnej tury może wejść bezpośrednio do trwającej tury przez równoległy
+`session/prompt` (na workerze z `acp_steer_v1`; podczas otwartej prośby o zgodę
+lub na starszym workerze trafia do kolejki Canopy). Dostępne są zwykłe wątki boczne
 z delegowaniem przez platformę. Fork historii, Edit from here, cele i zmiana
 worktree aktywnego wątku są niedostępne. Worker odrzuca prośby o zapisane
 sekrety projektu, ponieważ adapter nie potwierdza filtrowania wyników natywnych

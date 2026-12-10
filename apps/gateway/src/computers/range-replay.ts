@@ -1,3 +1,4 @@
+import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -19,12 +20,16 @@ export function replaySealedRange(
   return Effect.gen(function* () {
     if (!head || head.epoch !== cursor.epoch || head.seq <= cursor.appliedSeq) return undefined;
 
-    const authorized = yield* sql`SELECT id FROM threads WHERE id=${cursor.threadId}::uuid
-      AND owner_user_id=${store.owner}::uuid AND deleted_at IS NULL FOR KEY SHARE`;
+    const authorized = yield* sql`SELECT id FROM threads WHERE id=${cursor.threadId}
+      AND owner_user_id=${store.owner} AND deleted_at IS NULL ${rowLock(sql, sql`FOR KEY SHARE`)}`;
 
     if (!authorized.length) return undefined;
-    yield* sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('canopy.thread_content.'||${cursor.threadId},0))`;
-    yield* sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('canopy.thread_ranges:'||${cursor.threadId},0))`;
+
+    if (!isSqlite(sql)) {
+      yield* sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('canopy.thread_content.'||${cursor.threadId},0))`;
+      yield* sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('canopy.thread_ranges:'||${cursor.threadId},0))`;
+    }
+
     const end = through > 0n && through < head.seq ? through : head.seq;
     const rows = yield* rangeRows(sql, store.owner, cursor.threadId, head.epoch, cursor.appliedSeq, end);
 

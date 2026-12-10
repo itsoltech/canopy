@@ -14,14 +14,16 @@
   let {
     conversations,
     hrefOf,
-    currentId,
+    currentHref,
+    groupHandlers,
     query = "",
     class: className,
     ...handlers
   }: {
     conversations: readonly ConversationView[];
     hrefOf: (conversation: ConversationView) => string;
-    currentId?: string | undefined;
+    currentHref?: string | undefined;
+    groupHandlers?: ConversationHandlers;
     query?: string;
     class?: ClassValue;
   } & ConversationHandlers = $props();
@@ -45,25 +47,25 @@
   ]}
 >
   {#if arranged.pinned.length > 0}
-    <PinnedConversations conversations={arranged.pinned} {hrefOf} {currentId} {...handlers} />
+    <PinnedConversations conversations={arranged.pinned} {hrefOf} {currentHref} {...handlers} />
   {/if}
   {#if arranged.others.length > 0}
     <ul role="list" aria-label={q ? "Matching chats" : "Chats"} class="grid gap-0.5">
-      {#each arranged.others as conversation (conversation.id)}
+      {#each arranged.others as conversation (hrefOf(conversation))}
         <li>
           {#if conversation.kind === "direct"}
             <BotListItem
               {conversation}
               href={hrefOf(conversation)}
-              current={conversation.id === currentId}
+              current={hrefOf(conversation) === currentHref}
               {...handlers}
             />
           {:else}
             <GroupListItem
               {conversation}
               href={hrefOf(conversation)}
-              current={conversation.id === currentId}
-              {...handlers}
+              current={hrefOf(conversation) === currentHref}
+              {...groupHandlers ?? handlers}
             />
           {/if}
         </li>

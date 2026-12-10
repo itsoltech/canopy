@@ -2,17 +2,19 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { ImportScanSchema, type ImportRootSchema, type ImportScan } from "@canopy/contracts";
+import { ImportScanSchema, type ImportRootSchema, type ImportProject, type ImportScan } from "@canopy/contracts";
 import { importAgentClis } from "@canopy/domain/import-look";
 import type { AppliedConfig } from "../config/remote.ts";
 import { providerConfigurationPath } from "../providers/claude/configuration-homes.ts";
 import { collectLibrary } from "./library-collect.ts";
+import { librarySkillDirectories, type LibraryRoot } from "./skill-directories.ts";
 import type { LibraryItemInit } from "./library-scan.ts";
 import { loadMasker, type Masker } from "./masking.ts";
 import { scanClaude } from "./scan-claude.ts";
 import { scanCodex } from "./scan-codex.ts";
 import { scanAntigravity } from "./scan-antigravity.ts";
 import { scanPi } from "./scan-pi.ts";
+import { scanT3 } from "./scan-t3.ts";
 import { scanGrok } from "./scan-grok.ts";
 import type { ScanContext, SummaryInit } from "./scan-types.ts";
 import { importKey, rootId, type AgentCli, type ImportRootPath } from "./source-key.ts";
@@ -31,9 +33,12 @@ const SCANNERS = {
 
 export interface ImportHomes {
   readonly claude: string;
+  /** Also scan the standard ~/.claude when the worker detects a custom CLAUDE_CONFIG_DIR. */
+  readonly claudeDefault?: string;
   readonly codex: string;
   readonly grok: string;
   readonly antigravity?: string;
+  readonly t3?: string;
   /** agy's global configuration and rules, beside its CLI home. */
   readonly gemini?: string;
   readonly pi?: string;
@@ -125,7 +130,7 @@ export class WorkerImport {
     for (const cli of importAgentClis) {
       if (only.length > 0 && !only.includes(cli)) continue;
 
-      const cliVersion = cli === "pi" || cli === "oh-my-pi" ? "" : (config?.[cli].version ?? "");
+      const cliVersion = cli === "t3" || cli === "pi" || cli === "oh-my-pi" ? "" : (config?.[cli].version ?? "");
 
       for (const candidate of this.#sourcePaths(cli, purpose)) {
         let path = candidate.path;
@@ -149,7 +154,15 @@ export class WorkerImport {
 
         if (!real) {
           if (!seen.has(`${cli}\0${path}`))
-            listed.push({ id: "", agentCli: cli, path, cliVersion, problem: "Directory not found" });
+            listed.push({
+              id: "",
+              agentCli: cli,
+              path,
+              cliVersion,
+              problem: candidate.expand
+                ? "Cannot read this directory. Check its path and permissions."
+                : "Directory not found",
+            });
           seen.add(`${cli}\0${path}`);
           continue;
         }
@@ -169,6 +182,8 @@ export class WorkerImport {
     const homes = this.#homes();
     const home = homes[cli];
 
+    if (cli === "t3") return home ? [{ path: home, expand: false }] : [];
+
     if (cli === "pi" || cli === "oh-my-pi") {
       const sessions = cli === "pi" ? homes.piSessions : homes.ompSessions;
       const path = purpose === "library" ? home : (sessions ?? (home && join(home, "sessions")));
@@ -178,7 +193,15 @@ export class WorkerImport {
 
     const paths: SourcePath[] = home ? [{ path: home, expand: false }] : [];
 
-    for (const { config } of this.#config()?.profiles ?? []) {
+    const applied = this.#config();
+
+    if (cli === "claude") {
+      if (homes.claudeDefault && homes.claudeDefault !== home) paths.push({ path: homes.claudeDefault, expand: false });
+
+      for (const path of applied?.importClaudeConfigDirs ?? []) paths.push({ path, expand: true });
+    }
+
+    for (const { config } of applied?.profiles ?? []) {
       if (!(config.providers ?? ["claude", "codex"]).includes(cli)) continue;
       const runtime = config.runtime;
 
@@ -218,17 +241,17 @@ export class WorkerImport {
   }
 
   /** Trusted roots where the library scan can issue keys. */
-  libraryRoots(): ImportRootPath[] {
+  libraryRoots(): LibraryRoot[] {
     const shared = this.agentsRoot();
     const account = this.accountRoot();
 
     const gemini = this.geminiRoot();
 
     return [
-      ...this.roots([], "library").roots,
-      ...(shared ? [shared] : []),
-      ...(account ? [account] : []),
-      ...(gemini ? [gemini] : []),
+      ...this.roots([], "library").roots.map((root) => ({ ...root, kind: "home" as const })),
+      ...(shared ? [{ ...shared, kind: "agents" as const }] : []),
+      ...(account ? [{ ...account, kind: "account" as const }] : []),
+      ...(gemini ? [{ ...gemini, kind: "gemini" as const }] : []),
     ];
   }
 
@@ -252,24 +275,26 @@ export class WorkerImport {
     const items: LibraryItemInit[] = [];
     const listedIds = new Set(listed.map((root) => root.id));
 
-    const collect = (root: ImportRootPath | undefined, kind: "home" | "agents" | "account" | "gemini") => {
-      if (!root) return;
-      const found = collectLibrary(root, this.key, masker, kind);
+    const roots = this.libraryRoots();
+    const directories = librarySkillDirectories(roots);
+    const sharedRoot = roots.find((root) => root.kind === "agents");
+    const sharedDirectory = sharedRoot && directories.get(join(sharedRoot.path, "skills"))?.path;
+
+    for (const root of roots) {
+      if (!includes(root.agentCli)) continue;
+      const found = collectLibrary(root, this.key, masker, directories, sharedDirectory);
       items.push(...found);
 
-      if (found.length && !listedIds.has(root.id)) {
+      if ((found.length || root.kind === "agents") && !listedIds.has(root.id)) {
         listed.push({ id: root.id, agentCli: root.agentCli, path: root.path });
         listedIds.add(root.id);
       }
-    };
+    }
 
-    for (const root of this.roots(agentClis, "library").roots) collect(root, "home");
+    const shared = this.#homes().agents;
 
-    if (includes("codex")) collect(this.agentsRoot(), "agents");
-
-    if (includes("claude")) collect(this.accountRoot(), "account");
-
-    if (includes("antigravity")) collect(this.geminiRoot(), "gemini");
+    if (includes("codex") && shared && !roots.some((root) => root.kind === "agents"))
+      listed.push({ id: "", agentCli: "codex", path: shared, problem: "Directory not found" });
 
     return items;
   }
@@ -281,6 +306,7 @@ export class WorkerImport {
     // Secrets of every CLI home count: a Codex token may appear in a Claude session.
     const masker = this.masker(this.roots().roots);
     const threads: SummaryInit[] = [];
+    const projects: ImportProject[] = [];
     const library = this.#scanLibrary(agentClis, masker, listed);
 
     let truncated = false;
@@ -308,8 +334,8 @@ export class WorkerImport {
         masker,
         exists,
         skipped: 0,
-        full: () => {
-          const full = threads.length >= SCAN_LIMITS.maxThreads || now() > deadline;
+        full: (sourceLimitReached = false) => {
+          const full = sourceLimitReached || threads.length >= SCAN_LIMITS.maxThreads || now() > deadline;
           truncated ||= full;
 
           return full;
@@ -319,7 +345,9 @@ export class WorkerImport {
       const found =
         root.agentCli === "pi" || root.agentCli === "oh-my-pi"
           ? scanPi(root, context, samePiSessions)
-          : SCANNERS[root.agentCli](root, context);
+          : root.agentCli === "t3"
+            ? scanT3(root, context, projects)
+            : SCANNERS[root.agentCli](root, context);
 
       for (const thread of found) {
         threads.push(thread);
@@ -331,7 +359,7 @@ export class WorkerImport {
       skipped += context.skipped;
     }
 
-    return create(ImportScanSchema, { roots: listed, threads, truncated, skipped, library });
+    return create(ImportScanSchema, { roots: listed, threads, truncated, skipped, library, projects });
   }
 }
 

@@ -1,9 +1,16 @@
 import { toJsonString } from "@bufbuild/protobuf";
-import { ThreadEventSchema, type ThreadEvent } from "@canopy/contracts";
+import { ThreadEventSchema, type ThreadEvent, type Usage } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { accountThreadUsage } from "../usage/accounting.ts";
 import { storageEvent } from "./event-text.ts";
+import type { UsageLedger } from "./hooks.ts";
+
+/** The usage an event reports, if any. */
+export function eventUsage(event: ThreadEvent): Usage | undefined {
+  const body = event.body;
+
+  return body.case === "usageUpdated" || body.case === "turnFinished" ? body.value.usage : undefined;
+}
 
 /** A delayed usage correction can count toward its turn without replacing the current session's context meter on replay. */
 export function visibleUsageEvent(event: ThreadEvent, suppressed: boolean): ThreadEvent {
@@ -44,8 +51,8 @@ export const acknowledgeEvents = (
     const ack = events.reduce((max, e) => (e.journalSeq > max ? e.journalSeq : max), 0n);
     yield* sql`
       INSERT INTO worker_journal_cursors (worker_id, journal_id, thread_id, acked_seq)
-      VALUES (${workerId}::uuid, ${journalId}, ${threadId}::uuid, ${ack})
-      ON CONFLICT (worker_id, journal_id, thread_id) DO UPDATE SET acked_seq = greatest(worker_journal_cursors.acked_seq, EXCLUDED.acked_seq)
+      VALUES (${workerId}, ${journalId}, ${threadId}, ${ack})
+      ON CONFLICT (worker_id, journal_id, thread_id) DO UPDATE SET acked_seq = excluded.acked_seq WHERE worker_journal_cursors.acked_seq < excluded.acked_seq
     `;
 
     return ack;
@@ -53,6 +60,7 @@ export const acknowledgeEvents = (
 
 export function acknowledgeDeleted(
   sql: SqlClient.SqlClient,
+  usage: UsageLedger,
   workerId: string,
   journalId: string,
   threadId: string,
@@ -61,11 +69,13 @@ export function acknowledgeDeleted(
 ) {
   return Effect.gen(function* () {
     if (origin === "worker") {
-      for (const event of events) yield* accountThreadUsage(sql, threadId, storageEvent(event));
+      for (const event of events) yield* usage.account(sql, threadId, storageEvent(event));
     }
 
-    const previous = yield* sql<{ acked_seq: string }>`SELECT acked_seq FROM worker_journal_cursors
-      WHERE worker_id=${workerId}::uuid AND journal_id=${journalId} AND thread_id=${threadId}::uuid`;
+    const previous = yield* sql<{
+      acked_seq: string;
+    }>`SELECT CAST(acked_seq AS TEXT) AS acked_seq FROM worker_journal_cursors
+      WHERE worker_id=${workerId} AND journal_id=${journalId} AND thread_id=${threadId}`;
 
     const count = events.filter((event) => event.journalSeq > BigInt(previous[0]?.acked_seq ?? 0)).length;
     const ack = yield* acknowledgeEvents(sql, workerId, journalId, threadId, events);
@@ -80,7 +90,7 @@ export const archivedEventAllowed = (sql: SqlClient.SqlClient, event: ThreadEven
   Effect.gen(function* () {
     if (!event.turnId) return event.body.case !== "turnStarted";
 
-    const turns = yield* sql`SELECT 1 FROM turns WHERE id=${event.turnId}::uuid AND thread_id=${event.threadId}::uuid`;
+    const turns = yield* sql`SELECT 1 FROM turns WHERE id=${event.turnId} AND thread_id=${event.threadId}`;
 
     return turns.length > 0;
   });

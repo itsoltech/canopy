@@ -1,3 +1,4 @@
+import { advisorTurnPolicy } from "./advisor-permissions.ts";
 import { adjustCodexGoalBudget, restoreCodexGoal } from "./goal-switch.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import { workerDiagnostics } from "../../diagnostics/worker.ts";
@@ -80,6 +81,14 @@ export function threadTurns(
       workerDiagnostics.turns.begin(spec.threadId, turnId, "codex", enteredAt);
       const chosen = yield* turnSettings(spec, settings);
 
+      const advisorScope = yield* advisorTurnPolicy(
+        ctx,
+        entry,
+        spec,
+        turnId,
+        settings?.permissionMode || spec.permissionMode,
+      );
+
       if (byPlatform.get(spec.threadId) !== entry || settings?.canSubmit?.() === false) return "";
 
       if (entry.sandboxProfileInvalid)
@@ -115,6 +124,8 @@ export function threadTurns(
           Effect.tapError(() => Effect.sync(() => workerDiagnostics.turns.finish(spec.threadId, turnId, true))),
           Effect.tap((response) =>
             Effect.sync(() => {
+              if (advisorScope && entry.builtinReadScope && "sandboxPolicy" in chosen && response.turn.id)
+                entry.advisorReadTurn = { ...advisorScope, nativeId: response.turn.id };
               entry.serviceTier = chosen.serviceTier;
               const codexTurn = response.turn.id;
               entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);
@@ -183,7 +194,7 @@ function threadSteering(ctx: CodexThreadContext) {
           message: "This input cannot run under the loaded Codex sandbox profile.",
         });
 
-      if (settings?.serviceTier && settings.serviceTier !== (entry.serviceTier || "default"))
+      if (settings?.serviceTier && settings.serviceTier !== entry.serviceTier)
         return yield* new SteerError({
           code: "STEER_REJECTED",
           message: "A speed change starts a new turn; queue this message.",

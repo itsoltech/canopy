@@ -1,3 +1,6 @@
+import { checkCheckoutAvailable } from "./checkout-commands.ts";
+import { databaseNow, rowLock, uuidSet, isSqlite } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { requireAcpInstance } from "./acp-instances.ts";
 import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { permissionModeOf } from "./ui-mappers.ts";
@@ -11,7 +14,7 @@ import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.
 import { Invalid, type ThreadRow, type TurnRow } from "./store.ts";
 import { finishedTurn } from "./notification-observation.ts";
 import { pendingMessages, waitingForMessage, type BusMessage } from "./bus-messages.ts";
-import { isJsonObject } from "../bots/json.ts";
+import { isJsonObject } from "@canopy/domain/json";
 
 import {
   busPermissionMode,
@@ -24,8 +27,9 @@ import {
 } from "./agent-bus-types.ts";
 import { insertCall, node, queueTurn, summary, thread } from "./agent-bus-queries.ts";
 import { stopThreadResources } from "./thread-cleanup.ts";
-import { outboxStore } from "./outbox.ts";
+import { commandEnqueue } from "./outbox.ts";
 import { subagentPermission } from "./automated-permissions.ts";
+import { recordCreatedThread } from "./owner-activity.ts";
 import {
   canDelegateWithAgentRole,
   preservedThreadAgentRole,
@@ -95,7 +99,9 @@ const spawn = (
         return yield* Effect.fail(new Invalid(moduleDisabledMessage("threads")));
 
       const parent = (yield* sql<Pick<ThreadRow, "settings" | "cwd" | "worktree_id">>`
-        SELECT settings,cwd,worktree_id FROM threads WHERE id=${caller.id}::uuid AND owner_user_id=${caller.owner_user_id}::uuid FOR UPDATE`)[0];
+        SELECT settings,cwd,worktree_id FROM threads WHERE id=${caller.id} AND owner_user_id=${caller.owner_user_id} ${rowLock(sql)}`.pipe(
+        Effect.map(jsonRows(sql, "settings")),
+      ))[0];
 
       if (!parent) return yield* Effect.fail(new Invalid("Parent thread not found."));
 
@@ -104,10 +110,6 @@ const spawn = (
       if (!canDelegateWithAgentRole(parent.settings))
         return yield* Effect.fail(new Invalid("This role's tool restrictions disable delegation."));
 
-      if (role && (parent.cwd !== caller.cwd || parent.worktree_id !== caller.worktree_id))
-        return yield* Effect.fail(
-          new Invalid("The parent switched worktrees. Retry delegation from its current checkout."),
-        );
       const notify = args.notify ?? true;
       yield* insertCall(sql, { source, tool: "spawn_thread", args, status: "completed", hops, notify });
       const id = Bun.randomUUIDv7();
@@ -119,7 +121,7 @@ const spawn = (
         : placement?.cwd ||
           (yield* sql<{
             root_path: string;
-          }>`SELECT root_path FROM project_workspaces WHERE id = ${caller.workspace_id}::uuid`)[0]!.root_path;
+          }>`SELECT root_path FROM project_workspaces WHERE id = ${caller.workspace_id}`)[0]!.root_path;
 
       // Resolve access inside this transaction, after locking and re-reading the parent.
       const access = yield* subagentPermission(sql, source, caller, args.permission_mode);
@@ -153,13 +155,16 @@ const spawn = (
             INSERT INTO threads (id, project_id, owner_user_id, kind, parent_thread_id, root_thread_id, depth, origin, spawned_by_call_id,
                                  interaction_route, runtime, provider, provider_profile_id, worker_id, workspace_id, cwd,
                                  fork_source_thread_id, settings, status, title, worktree_id, memory_audience)
-            VALUES (${id}::uuid, ${caller.project_id}::uuid, ${caller.owner_user_id}::uuid, 'side', ${caller.id}::uuid,
-                    ${caller.root_thread_id}::uuid, ${caller.depth + 1}, 'agent', ${source.callId}::uuid,
+            VALUES (${id}, ${caller.project_id}, ${caller.owner_user_id}, 'side', ${caller.id},
+                    ${caller.root_thread_id}, ${caller.depth + 1}, 'agent', ${source.callId},
                     ${args.interactions ?? "parent"}, 'worker', ${target.harness},
                     ${target.instance && target.instance !== "native" ? target.instance : null},
-                    ${caller.worker_id}::uuid, ${caller.workspace_id}::uuid, ${cwd},
-                    ${args.fork ? caller.id : null}::uuid, ${JSON.stringify(settings)}::jsonb, 'creating', ${args.title.trim()},
-                    ${worktreeId}::uuid, ${caller.memory_audience ?? ""})`;
+                    ${caller.worker_id}, ${caller.workspace_id}, ${cwd},
+                    ${args.fork ? caller.id : null}, ${JSON.stringify(settings)}, 'creating', ${args.title.trim()},
+                    ${worktreeId}, ${caller.memory_audience ?? ""})`;
+
+      if (caller.worker_id && cwd) yield* checkCheckoutAvailable(sql, caller.worker_id, cwd);
+      yield* recordCreatedThread(sql, id, true);
 
       const input: TurnInput = {
         note: `[canopy] Task from the thread "${caller.title}" (thread_id: ${caller.id}). ` + SUBAGENT_REPORTING_RULES,
@@ -190,8 +195,8 @@ const spawn = (
       };
 
       yield* sql`
-            UPDATE agent_bus_calls SET target_thread_id = ${id}::uuid, target_turn_id = ${turn.id}::uuid, result = ${JSON.stringify(result)}::jsonb
-             WHERE id = ${source.callId}::uuid`;
+            UPDATE agent_bus_calls SET target_thread_id = ${id}, target_turn_id = ${turn.id}, result = ${JSON.stringify(result)}
+             WHERE id = ${source.callId}`;
 
       return { thread: yield* thread(sql, id), turn, result };
     }),
@@ -202,7 +207,7 @@ const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Paramete
     Effect.gen(function* () {
       if (!(yield* lockedOwnerModule(sql, caller.owner_user_id, "threads")))
         return yield* Effect.fail(new Invalid(moduleDisabledMessage("threads")));
-      yield* sql`SELECT id FROM threads WHERE id = ${args.thread_id}::uuid FOR UPDATE`;
+      yield* sql`SELECT id FROM threads WHERE id = ${args.thread_id} ${rowLock(sql)}`;
       const notify = args.notify ?? true;
       yield* insertCall(sql, { source, tool: "send_message", args, status: "completed", hops, notify });
       // From another tree (any thread of the same owner, like the user writing there): the target learns who wrote.
@@ -212,7 +217,7 @@ const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Paramete
       const descendant = node(target).ancestorIds.includes(caller.id);
 
       const running = (yield* sql<{ id: string }>`SELECT id FROM turns
-        WHERE thread_id = ${target.id}::uuid AND status = 'running' LIMIT 1`)[0];
+        WHERE thread_id = ${target.id} AND status = 'running' LIMIT 1`)[0];
 
       const waiting = running && (yield* waitingForMessage(sql, target.id, running.id, caller.id));
 
@@ -238,24 +243,24 @@ const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Paramete
         const steerId = Bun.randomUUIDv7();
         yield* sql`
               INSERT INTO turn_steers (id, thread_id, turn_id, input, agent_call_id, hops)
-              VALUES (${steerId}::uuid, ${args.thread_id}::uuid, ${running.id}::uuid, ${inputJson(input)}::jsonb, ${source.callId}::uuid, ${hops})`;
+              VALUES (${steerId}, ${target.id}, ${running.id}, ${inputJson(input)}, ${source.callId}, ${hops})`;
 
         const result = {
-          thread_id: args.thread_id,
+          thread_id: target.id,
           turn_id: running.id,
           delivery: "steer",
           note: "The message joins the turn that is running now. If that turn ends first, it runs as the next turn instead.",
         };
 
         yield* sql`
-              UPDATE agent_bus_calls SET target_thread_id = ${args.thread_id}::uuid, result = ${JSON.stringify(result)}::jsonb
-               WHERE id = ${source.callId}::uuid`;
+              UPDATE agent_bus_calls SET target_thread_id = ${target.id}, result = ${JSON.stringify(result)}
+               WHERE id = ${source.callId}`;
 
         return { steerId, result };
       }
 
       const turn = yield* queueTurn(sql, {
-        threadId: args.thread_id,
+        threadId: target.id,
         input,
         trigger: "agent_bus",
         callId: source.callId,
@@ -263,7 +268,7 @@ const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Paramete
       });
 
       const result = {
-        thread_id: args.thread_id,
+        thread_id: target.id,
         turn_id: turn.id,
         ...(waiting
           ? {
@@ -279,8 +284,8 @@ const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Paramete
       };
 
       yield* sql`
-            UPDATE agent_bus_calls SET target_thread_id = ${args.thread_id}::uuid, target_turn_id = ${turn.id}::uuid, result = ${JSON.stringify(result)}::jsonb
-             WHERE id = ${source.callId}::uuid`;
+            UPDATE agent_bus_calls SET target_thread_id = ${target.id}, target_turn_id = ${turn.id}, result = ${JSON.stringify(result)}
+             WHERE id = ${source.callId}`;
 
       return { turn, result };
     }),
@@ -303,8 +308,8 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
           const owned = yield* sql<{ id: string; title: string }>`
                 SELECT t.id, t.title FROM threads t
                  WHERE (${caller.memory_audience ?? ""}='' OR t.memory_audience=${caller.memory_audience ?? ""})
-                   AND t.owner_user_id = ${caller.owner_user_id}::uuid AND t.id <> ${caller.id}::uuid AND t.archived_at IS NULL AND t.deleted_at IS NULL
-                 ORDER BY greatest(t.created_at, (SELECT max(coalesce(u.completed_at, u.started_at, u.queued_at)) FROM turns u WHERE u.thread_id = t.id)) DESC
+                   AND t.owner_user_id = ${caller.owner_user_id} AND t.id <> ${caller.id} AND t.archived_at IS NULL AND t.deleted_at IS NULL
+                 ORDER BY ${isSqlite(sql) ? sql`max` : sql`greatest`}(t.created_at, coalesce((SELECT max(coalesce(u.completed_at, u.started_at, u.queued_at)) FROM turns u WHERE u.thread_id = t.id),t.created_at)) DESC
                  LIMIT 500`;
 
           const limit = options?.limit ?? 20;
@@ -321,9 +326,9 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
           scope === "children"
             ? yield* sql<{
                 id: string;
-              }>`SELECT id FROM threads WHERE parent_thread_id = ${caller.id}::uuid AND (${caller.memory_audience ?? ""}='' OR memory_audience=${caller.memory_audience ?? ""}) AND archived_at IS NULL AND deleted_at IS NULL ORDER BY created_at`
+              }>`SELECT id FROM threads WHERE parent_thread_id = ${caller.id} AND (${caller.memory_audience ?? ""}='' OR memory_audience=${caller.memory_audience ?? ""}) AND archived_at IS NULL AND deleted_at IS NULL ORDER BY created_at`
             : yield* sql<{ id: string }>`
-                    SELECT id FROM threads WHERE root_thread_id = ${caller.root_thread_id}::uuid AND (${caller.memory_audience ?? ""}='' OR memory_audience=${caller.memory_audience ?? ""}) AND id <> ${caller.id}::uuid AND archived_at IS NULL AND deleted_at IS NULL
+                    SELECT id FROM threads WHERE root_thread_id = ${caller.root_thread_id} AND (${caller.memory_audience ?? ""}='' OR memory_audience=${caller.memory_audience ?? ""}) AND id <> ${caller.id} AND archived_at IS NULL AND deleted_at IS NULL
                      ORDER BY depth, created_at`;
 
         return yield* Effect.forEach(rows, (r) => summary(sql, r.id));
@@ -331,6 +336,7 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
 
     readThread: ({ recipient, threadId, afterSeq, limit, view }) =>
       Effect.gen(function* () {
+        // A streamed item may finish after a later item. Page in the same sequence domain as afterSeq.
         const rows = yield* sql<{
           type: string;
           content: Record<string, JsonValue>;
@@ -345,10 +351,10 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
                        SELECT 1 FROM thread_items later WHERE later.thread_id = i.thread_id AND later.turn_id = i.turn_id
                          AND later.type = 'agent_message' AND later.first_seq > i.first_seq) AS final
                 FROM thread_items i LEFT JOIN turns u ON u.id = i.turn_id
-               WHERE i.thread_id = ${threadId}::uuid AND i.last_seq > ${afterSeq}
+               WHERE i.thread_id = ${threadId} AND i.last_seq > ${afterSeq}
                  AND u.rewind_id IS NULL
                  AND (${view} = 'items' OR i.type IN ('user_message', 'agent_message'))
-               ORDER BY i.first_seq LIMIT ${limit}`;
+               ORDER BY i.last_seq LIMIT ${limit}`.pipe(Effect.map(jsonRows(sql, "content")));
 
         const entries = rows.map((r): JsonValue => {
           const { itemId: _id, status: _status, ...content } = r.content;
@@ -359,7 +365,10 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
         const messages = recipient ? yield* pendingMessages(sql, recipient, [threadId]) : [];
 
         const covered = yield* sql<{ id: string; source_item_id: string | null }>`SELECT id, source_item_id
-          FROM agent_bus_calls WHERE id = ANY(${messages.map((message) => message.call_id)}::uuid[])`;
+          FROM agent_bus_calls WHERE id IN (${uuidSet(
+            sql,
+            messages.map((message) => message.call_id),
+          )})`;
 
         const observed = messages.filter((message) =>
           rows.some(
@@ -387,19 +396,19 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
 
     failQueuedTurns: (threadId, reason) =>
       sql<{ id: string }>`
-            UPDATE turns SET status = 'failed', error = ${reason}, error_source = 'platform', completed_at = now()
-             WHERE thread_id = ${threadId}::uuid AND status = 'queued' RETURNING id`.pipe(
+            UPDATE turns SET status = 'failed', error = ${reason}, error_source = 'platform', completed_at = ${databaseNow(sql)}
+             WHERE thread_id = ${threadId} AND status = 'queued' RETURNING id`.pipe(
         Effect.map((rows) => rows.map((r) => r.id)),
       ),
 
     close: (threadId, callerId) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SELECT id FROM threads WHERE id = ${threadId}::uuid FOR UPDATE`;
-          const commands = yield* stopThreadResources(sql, outboxStore(sql).enqueueCommand, [threadId]);
-          yield* sql`UPDATE threads SET status = 'archived', archived_at = coalesce(archived_at, now()),
-            archived_by = 'agent', archived_by_thread_id = ${callerId ?? null}::uuid
-            WHERE id = ${threadId}::uuid AND archived_at IS NULL AND deleted_at IS NULL`;
+          yield* sql`SELECT id FROM threads WHERE id = ${threadId} ${rowLock(sql)}`;
+          const commands = yield* stopThreadResources(sql, commandEnqueue(sql), [threadId]);
+          yield* sql`UPDATE threads SET status = 'archived', archived_at = coalesce(archived_at, ${databaseNow(sql)}),
+            archived_by = 'agent', archived_by_thread_id = ${callerId ?? null}
+            WHERE id = ${threadId} AND archived_at IS NULL AND deleted_at IS NULL`;
 
           return commands;
         }),

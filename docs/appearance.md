@@ -3,9 +3,12 @@
 Status (2026-11-23): web, desktop i mobile używają zróżnicowanej palety
 oznaczeń nowych i zapisanych projektów. Appearance jest lokalne dla profilu
 przeglądarki, instalacji desktopowej i instalacji mobilnej, również po ponownym uruchomieniu.
+Aktualizacja (2026-12-01, kod źródłowy). Na iOS i Androidzie przy włączonym module Bots
+przełącznik **Animated mascots** w **Appearance → Interface** steruje mimiką i ruchem
+botów na tym urządzeniu. Domyślnie jest włączony i respektuje systemowe ograniczenie ruchu.
 Aktualizacja (2026-11-24): Desktop ma sekcję Accessibility z lokalnym wyborem obrysu fokusu.
-Aktualizacja (2026-11-25): w panelu bocznym webu i desktopu warstwa śniegu ma
-jeden ciągły brzeg na całej koronie drzewa.
+Aktualizacja (2026-12-02, kod źródłowy). Sezonowym akcentem w webie i desktopie jest
+statyczna warstwa śniegu na koronie drzewa kanału wydania w panelu bocznym.
 Domyślny font interfejsu web i desktop ma etykietę Inter.
 Oba pickery typografii współdzielą automatycznie wczytywaną listę rodzin, gdy klient ma do niej dostęp.
 W web i desktopie Thread width obejmuje także widok PR i podgląd `Rendered` plików Markdown.
@@ -127,7 +130,7 @@ zawsze pokazuje i pozwala edytować to, czego używa aplikacja.
 
 ## Palety i tokeny
 
-Źródłem jest `packages/ui/src/themes.ts`. Każdy motyw ma osobną skalę neutralną
+Źródłem jest `packages/domain/src/design/themes.ts` (reeksport w `@canopy/ui/themes`). Każdy motyw ma osobną skalę neutralną
 Light / Dark, akcent i semantyczne tokeny: canvas, surface, panel, hover, ink,
 muted, border, accent, action, action-hover, on-accent, on-control. Kolory statusów zachowują
 znaczenie (zielony sukces, różowy błąd itd.), z domieszką palety i mocniejszym
@@ -248,7 +251,7 @@ Gdy odczyt listy jest niedostępny, nadal można wpisać nazwę rodziny i obejrz
 w panelu bocznym. Ustawienie jest domyślnie włączone i zapisuje się w
 profilu klienta. **Reset appearance** przywraca wartość domyślną.
 
-Śnieg na koronie drzewa pojawia się co roku od 1 grudnia o 00:00 do 7 stycznia
+Śnieg ma jeden ciągły brzeg na koronie drzewa i pojawia się co roku od 1 grudnia o 00:00 do 7 stycznia
 o 00:00 (koniec wyłączny), według czasu lokalnego urządzenia. Widoczny panel
 sprawdza datę o północy oraz po odzyskaniu fokusu okna. Poza okresem i po
 wyłączeniu preferencji korona wygląda jak zwykle. Statyczna dekoracja korzysta

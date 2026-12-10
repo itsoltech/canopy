@@ -32,7 +32,7 @@ describe.skipIf(!dockerAvailable)("authenticated release lookup after the static
   };
 
   const releaseHttp = () => {
-    const wrapped = githubReleaseFetch(gw.core.github, async () => true, publicFetch);
+    const wrapped = githubReleaseFetch(gw.core.github.accounts, async () => true, publicFetch);
 
     return new ReleaseHttp({ fetch: wrapped, cacheScope: wrapped.cacheScope });
   };
@@ -42,7 +42,7 @@ describe.skipIf(!dockerAvailable)("authenticated release lookup after the static
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("uses the CDN's empty result without a second lookup, including when there is no account", async () => {
@@ -72,12 +72,12 @@ describe.skipIf(!dockerAvailable)("authenticated release lookup after the static
 
   test("never sends a token to CDN/assets/redirects or uses a non-admin owner's account", async () => {
     const before = fixture.counts.get("/repos/itsoltech/canopy/releases") ?? 0;
-    const wrapped = githubReleaseFetch(gw.core.github, async () => true, publicFetch);
+    const wrapped = githubReleaseFetch(gw.core.github.accounts, async () => true, publicFetch);
     await wrapped.cacheScope(api);
     await wrapped(api, { headers: { authorization: "fixture-caller-value", cookie: "fixture-cookie" } }, true);
     await wrapped("https://cdn.example.test/manifest.json", { headers: { authorization: "fixture-caller-value" } });
     expect(fixture.counts.get("/repos/itsoltech/canopy/releases") ?? 0).toBe(before);
-    const nonAdmin = githubReleaseFetch(gw.core.github, async () => false, publicFetch);
+    const nonAdmin = githubReleaseFetch(gw.core.github.accounts, async () => false, publicFetch);
     const http = new ReleaseHttp({ fetch: nonAdmin, cacheScope: nonAdmin.cacheScope });
     expect(await http.text(api)).toContain("v1.0.0");
     expect(fixture.counts.get("/repos/itsoltech/canopy/releases") ?? 0).toBe(before);

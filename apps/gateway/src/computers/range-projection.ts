@@ -1,3 +1,4 @@
+import { forkChain } from "../store/range-seed.ts";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -30,13 +31,13 @@ export function projectRange(thread: string, keys: readonly RangeKey[]) {
     const chain = yield* sql<{
       thread_id: string;
       level: number;
-    }>`SELECT thread_id,level FROM thread_fork_chain(${thread}::uuid)`;
+    }>`SELECT thread_id,level FROM (${forkChain(sql, thread)}) AS chain`;
 
     const depths = new Map(chain.map((row) => [row.thread_id, BigInt(row.level)]));
 
     const legacy = yield* sql<{ kind: string; entity_id: string; payload: Uint8Array }>`SELECT kind,entity_id,payload
-      FROM thread_replication_seed_entities WHERE thread_id=${thread}::uuid
-        AND (kind || ':' || entity_id)=ANY(${keys.flatMap((key) => (key.kind.startsWith("legacy_") ? [`${key.kind}:${key.entity_id}`] : []))}::text[])`;
+      FROM thread_replication_seed_entities WHERE thread_id=${thread}
+        AND (kind || ':' || entity_id) IN ${sql.in(keys.flatMap((key) => (key.kind.startsWith("legacy_") ? [`${key.kind}:${key.entity_id}`] : [])))}`;
 
     const inherited = new Map(
       legacy.map((row) => [`${row.kind}:${row.entity_id}`, fromBinary(ui.ThreadSyncRecordSchema, row.payload)]),

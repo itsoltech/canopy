@@ -1,7 +1,8 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { GatewayCore } from "../core/core.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import type { PeerRow } from "../computers/store.ts";
 import { linkedMessage } from "../computers/remote.ts";
 import { sanitizeSnapshot } from "./sanitize.ts";
@@ -32,12 +33,12 @@ export class DiagnosticsPeers {
   #closed = false;
   #cursor = 0;
 
-  constructor(readonly core: GatewayCore) {}
+  constructor(private readonly host: DiagnosticsHost) {}
 
   catalog() {
     if (Date.now() - this.#catalogAt < 30_000) return Promise.resolve();
     this.#catalog ??= (async () => {
-      this.peers = (await this.core.computers?.store.computers()) ?? [];
+      this.peers = (await this.host.computers?.store.computers()) ?? [];
       this.#catalogAt = Date.now();
       const known = new Set(this.peers.map((peer) => peer.node_id));
 
@@ -84,12 +85,12 @@ export class DiagnosticsPeers {
       create(ui.ComputerDiagnosticsSchema, { computerId: node, status: "not_permitted" }),
       256,
     );
-    const store = this.core.computers?.store;
+    const store = this.host.computers?.store;
 
-    await store?.query(
-      `INSERT INTO diagnostics_peer_cache(owner_user_id,computer_id,payload,received_at,invalidated_at)
-      SELECT $1::uuid,$2,''::bytea,now(),now() WHERE EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2)
-      ON CONFLICT(owner_user_id,computer_id) DO UPDATE SET payload=''::bytea,invalidated_at=now()`,
+    await store?.dialectQuery(
+      (d) => `INSERT INTO diagnostics_peer_cache(owner_user_id,computer_id,payload,received_at,invalidated_at)
+      SELECT $1,$2,${d.sqlite ? "X''" : "''::bytea"},${d.now},${d.now} WHERE EXISTS(SELECT 1 FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2)
+      ON CONFLICT(owner_user_id,computer_id) DO UPDATE SET payload=${d.sqlite ? "X''" : "''::bytea"},invalidated_at=${d.now}`,
       [store.owner, node],
     );
   }
@@ -115,7 +116,7 @@ export class DiagnosticsPeers {
     }
 
     if (active) read.activeUntil = Date.now() + 45_000;
-    void this.tick();
+    void detachDatabaseScope(() => this.tick());
 
     return this.cache.get(key);
   }
@@ -136,16 +137,18 @@ export class DiagnosticsPeers {
       const reserve = read.request.overviewOnly ? 16 * 1024 : 64 * 1024;
 
       if (this.#budgetBytes + reserve > 64 * 1024) continue;
-      const computers = this.core.computers;
+      const computers = this.host.computers;
 
       if (!computers?.canCall(read.node) || !computers.capabilities(read.node).includes("diagnostics_v1")) continue;
       read.due = now + 300_000;
       this.#running++;
       // Reserve a full response before starting, including relayed traffic.
       this.#budgetBytes += reserve;
-      void this.#refresh(read).finally(() => {
-        this.#running--;
-      });
+      void detachDatabaseScope(() =>
+        this.#refresh(read).finally(() => {
+          this.#running--;
+        }),
+      );
     }
   }
 
@@ -159,7 +162,7 @@ export class DiagnosticsPeers {
         revision: old?.value.revision ?? "",
       });
 
-      for await (const result of this.core.computers!.remote(
+      for await (const result of this.host.computers!.remote(
         read.node,
         link.DiagnosticsService.method.readDiagnosticsSnapshot,
         request,
@@ -240,7 +243,7 @@ export class DiagnosticsPeers {
   }
 
   view(peer: PeerRow, request = create(ui.ComputerDiagnosticsRequestSchema, { overviewOnly: true })) {
-    const computers = this.core.computers;
+    const computers = this.host.computers;
     const cached = this.request(peer.node_id, request);
 
     const overview =

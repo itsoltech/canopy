@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ImportScanSchema, ReadImportLibraryItemSchema, ReadImportSecretSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
+import { CommandError } from "../runtime/host-types.ts";
 import { installFixtureHome, installLibraryFixture, treeFingerprint } from "./fixtures/install.ts";
 import { URL_BOUNDARIES } from "./fixtures/url-boundaries.ts";
 import { readImportLibraryItem } from "./library-read.ts";
@@ -302,6 +312,120 @@ test("a skill reads only its own regular files: a link is not followed, secrets 
   expect(text).not.toContain("OUTSIDE_CANARY");
   expect(text).not.toContain(secret);
   expect(library.find((i) => i.kind === "skill" && i.name === "broken")?.reason).toContain("frontmatter");
+});
+
+test("a filtered scan reads linked shared skills, verifies their checksum and confines each later read", async () => {
+  const { service, home } = setup();
+  const dir = join(home, ".agents", "skills", "shared-notes");
+  const parent = join(home, ".claude", "skills");
+  const alias = join(parent, "linked");
+  const secret = "linked-skill-fixture-canary";
+  writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ token: secret }));
+  appendFileSync(join(dir, "SKILL.md"), secret);
+  symlinkSync(relative(parent, dir), alias, "dir");
+  const { library } = await service.scan(["claude"]);
+  const skill = library.find((item) => item.name === "shared-notes")!;
+  expect(skill).toMatchObject({ agentCli: "claude", reason: "", files: 1 });
+  const content = Buffer.from(read(service, skill.sourceKey, skill.digest).files[0]!.content).toString();
+  expect(content).toContain("[redacted]");
+  expect(content).not.toContain(secret);
+  appendFileSync(join(dir, "SKILL.md"), "changed");
+  expect(() => read(service, skill.sourceKey, skill.digest)).toThrow("changed since the scan");
+
+  // The Claude account home is an MCP source only. Its skills/ directory is outside every admitted skill root.
+  const outside = join(home, "skills", "external");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "SKILL.md"), "---\nname: outside\ndescription: Outside.\n---\nPrivate\n");
+  rmSync(alias);
+  symlinkSync(relative(parent, outside), alias, "dir");
+  expect(() => read(service, skill.sourceKey)).toThrow("inside a known device skill directory");
+  const refused = (await service.scan(["claude"])).library.find((i) => i.name === "linked");
+  expect(refused).toMatchObject({ digest: "", files: 0 });
+  expect(refused?.reason).toContain("inside a known device skill directory");
+
+  // The first link stays inside known roots, but its target is itself a link.
+  const chained = join(home, ".agents", "skills", "chained");
+  symlinkSync(relative(join(home, ".agents", "skills"), outside), chained, "dir");
+  rmSync(alias);
+  symlinkSync(relative(parent, chained), alias, "dir");
+  expect(() => read(service, skill.sourceKey)).toThrow("inside a known device skill directory");
+});
+
+function linkDotfileSkills(home: string) {
+  const agents = join(home, ".agents");
+  const shared = join(agents, "skills");
+  const dotfiles = join(home, "dotfiles");
+  const target = join(dotfiles, "skills");
+  mkdirSync(dotfiles);
+  renameSync(shared, target);
+  symlinkSync(relative(agents, target), shared, "dir");
+
+  return { shared, target };
+}
+
+test("linked dotfiles skills keep their shared source and refuse the old key after retargeting", async () => {
+  const { service, home } = setup();
+  const { shared, target } = linkDotfileSkills(home);
+  const invalid = join(target, "linked-manifest");
+  mkdirSync(invalid);
+  symlinkSync(join(target, "shared-notes", "SKILL.md"), join(invalid, "SKILL.md"));
+  const { library } = await service.scan([]);
+  const skill = library.find((item) => item.sharedSkills && item.name === "shared-notes")!;
+  expect(skill).toMatchObject({ kind: "skill", source: "https://github.com/fixture/skills.git", files: 1, reason: "" });
+  expect(skill.digest).toBeTruthy();
+  const [file] = read(service, skill.sourceKey, skill.digest).files;
+  expect(file?.path).toBe("SKILL.md");
+  expect(Buffer.from(file!.content).toString()).toContain("Shared fixture skill.");
+  const broken = library.find((item) => item.sharedSkills && item.name === "linked-manifest")!;
+  expect(broken).toMatchObject({ files: 0, digest: "" });
+  expect(broken.reason).toBeTruthy();
+  expect(() => read(service, broken.sourceKey)).toThrow(CommandError);
+
+  const replacement = join(home, "other-skills");
+  cpSync(target, replacement, { recursive: true });
+  expect(read(service, skill.sourceKey).digest).toBe(skill.digest);
+  rmSync(shared);
+  symlinkSync(replacement, shared, "dir");
+  expect(() => read(service, skill.sourceKey, skill.digest)).toThrow("changed since the scan");
+  expect(() => read(service, skill.sourceKey)).toThrow("changed since the scan");
+  const rescanned = (await service.scan([])).library.find((item) => item.sharedSkills && item.name === "shared-notes")!;
+  expect(read(service, rescanned.sourceKey, rescanned.digest).digest).toBe(skill.digest);
+});
+
+test.each(["entry", "directory"])(
+  "a filtered Claude scan reads linked dotfiles skills through the %s link",
+  async (via) => {
+    const { service, home } = setup();
+    const { shared } = linkDotfileSkills(home);
+    const claude = join(home, ".claude");
+    const skills = join(claude, "skills");
+
+    if (via === "entry") {
+      symlinkSync(relative(skills, join(shared, "shared-notes")), join(skills, "linked"), "dir");
+    } else {
+      rmSync(skills, { recursive: true });
+      symlinkSync(relative(claude, shared), skills, "dir");
+    }
+
+    const { library } = await service.scan(["claude"]);
+    const skill = library.find((item) => item.agentCli === "claude" && item.name === "shared-notes")!;
+    expect(skill).toMatchObject({ kind: "skill", reason: "", files: 1, sharedSkills: true });
+    expect(skill.digest).toBeTruthy();
+    const [file] = read(service, skill.sourceKey, skill.digest).files;
+    expect(file?.path).toBe("SKILL.md");
+    expect(Buffer.from(file!.content).toString()).toContain("Shared fixture skill.");
+  },
+);
+
+test("source directories report the shared skills home when empty or missing", async () => {
+  const { service, home } = setup();
+  const shared = join(home, ".agents");
+  rmSync(join(shared, "skills"), { recursive: true });
+  const empty = await service.scan([]);
+  expect(empty.roots.find((root) => root.path === shared)).toMatchObject({ problem: "" });
+  rmSync(shared, { recursive: true });
+  const absent = await service.scan([]);
+  expect(absent.roots.find((root) => root.path === shared)).toMatchObject({ problem: "Directory not found" });
 });
 
 test("a skill with a file Canopy can't mask is not imported, and no part of it leaves the worker", async () => {

@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { waitForProcessStopped } from "@canopy/testing";
 import {
   AcpClient,
   sessionSelect,
@@ -8,15 +9,16 @@ import {
   type PromptEvent,
 } from "./index.ts";
 
-const fixture = (options?: Partial<AcpOptions>) =>
+const unboundedFixture = (options?: Partial<AcpOptions>) =>
   new AcpClient({
     executable: process.execPath,
     args: [import.meta.dir + "/fixtures/v2-agent.ts"],
     preferV2: true,
     requestTimeoutMs: 3000,
-    promptTimeoutMs: 3000,
     ...options,
   });
+
+const fixture = (options?: Partial<AcpOptions>) => unboundedFixture({ promptTimeoutMs: 3000, ...options });
 
 const submit = (client: AcpClient, input: string) => client.prompt("created", [{ type: "text", text: input }]);
 
@@ -232,6 +234,59 @@ test("the deadline covers missing idle after acceptance", async () => {
   await expect(turn.next()).rejects.toThrow("timed out waiting for idle");
 });
 
+test("omitting promptTimeoutMs does not arm a deadline across acceptance or idle", async () => {
+  await using client = unboundedFixture();
+  await client.initialize();
+  await client.newSession(import.meta.dir);
+
+  const timers = spyOn(globalThis, "setTimeout");
+
+  try {
+    for (const input of ["normal", "late-ack"]) {
+      const events = await collect(submit(client, input));
+      expect(events.at(-1)).toEqual({
+        type: "complete",
+        stopReason: input === "normal" ? "end_turn" : "max_tokens",
+        usage: { outputTokens: 7 },
+      });
+    }
+
+    expect(timers).not.toHaveBeenCalled();
+  } finally {
+    timers.mockRestore();
+  }
+
+  const cancelled = collect(submit(client, "before-accept"));
+  await client.cancel("created");
+  expect(await cancelled).toEqual([{ type: "complete", stopReason: "cancelled" }]);
+  expect((await collect(submit(client, "normal"))).at(-1)).toEqual({
+    type: "complete",
+    stopReason: "end_turn",
+    usage: { outputTokens: 7 },
+  });
+});
+
+test("cancelling an unbounded v2 prompt with a missing acknowledgement terminates the stuck process", async () => {
+  const client = unboundedFixture({ cancelTimeoutMs: 30 });
+  const pid = client.pid!;
+
+  try {
+    await client.initialize();
+    const turn = submit(client, "missing-ack");
+    expect((await turn.next()).value).toMatchObject({
+      type: "update",
+      update: { content: { type: "text", text: "Done" } },
+    });
+    const waiting = turn.next();
+    await client.cancel("created");
+    await expect(waiting).rejects.toThrow("cancellation");
+  } finally {
+    await client.dispose();
+  }
+
+  await waitForProcessStopped(pid);
+});
+
 test("a post-acceptance error reports the agent's redacted cause", async () => {
   await using client = fixture();
   await client.initialize();
@@ -254,4 +309,62 @@ test("a v2 peer cannot invoke v1 client filesystem callbacks", async () => {
   await client.initialize();
   expect(await collect(submit(client, "v1-callback"))).toEqual([{ type: "complete", stopReason: "end_turn" }]);
   expect(reads).toBe(0);
+});
+
+test("v2 concurrent session/prompt steers mid-turn, survives held idle transitions and maps -32800", async () => {
+  await using client = fixture();
+  await client.initialize();
+  expect(client.steerMode).toBe("v2");
+  expect(client.canSteer).toBe(true);
+  await client.newSession(import.meta.dir);
+
+  // Mid-turn steer accepted with a messageId.
+  const turn = submit(client, "hang-after-ack");
+  expect((await turn.next()).value).toMatchObject({
+    type: "update",
+    update: { content: { type: "text", text: "Accepted" } },
+  });
+  const rest = collect(turn);
+  expect(await client.steer("created", [{ type: "text", text: "steer-mid" }], "v2-s1")).toEqual({
+    outcome: "accepted",
+    messageId: "steer-msg-1",
+  });
+  expect(await rest).toEqual([
+    { type: "steered", steerId: "v2-s1", messageId: "steer-msg-1" },
+    {
+      type: "update",
+      update: { sessionUpdate: "agent_message_chunk", messageId: "s1", content: { type: "text", text: "Steered v2" } },
+    },
+    { type: "complete", stopReason: "end_turn" },
+  ]);
+
+  // Held steer accepted after an intermediate idle waits for the steered work to settle.
+  const heldTurn = submit(client, "hang-after-ack");
+  await heldTurn.next();
+  const heldRest = collect(heldTurn);
+  expect(await client.steer("created", [{ type: "text", text: "steer-after-idle" }], "v2-s2")).toEqual({
+    outcome: "accepted",
+    messageId: "held-msg",
+  });
+  expect(await heldRest).toEqual([
+    { type: "steered", steerId: "v2-s2", messageId: "held-msg" },
+    {
+      type: "update",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        messageId: "s2",
+        content: { type: "text", text: "After idle steer" },
+      },
+    },
+    { type: "complete", stopReason: "end_turn" },
+  ]);
+
+  // Steer cancelled before insertion (-32800) maps to not_running and lets the turn finish.
+  const cancelTurn = submit(client, "hang-after-ack");
+  await cancelTurn.next();
+  const cancelRest = collect(cancelTurn);
+  expect(await client.steer("created", [{ type: "text", text: "steer-cancel" }], "v2-s3")).toMatchObject({
+    outcome: "not_running",
+  });
+  expect(await cancelRest).toEqual([{ type: "complete", stopReason: "end_turn" }]);
 });

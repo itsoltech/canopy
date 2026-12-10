@@ -116,16 +116,18 @@ const ORCHESTRATOR_ONLY: ReadonlySet<AgentBusToolName> = new Set([
   "answer_interaction",
 ]);
 
-/** Model-facing catalog. A gateway that supports worktree switching opts the thread in. */
+/** Model-facing catalog. Gateways opt threads in to capabilities that require gateway support. */
 export function agentBusToolsFor(
   depth: number,
   hasDelegatingBot = false,
   enableWorktreeSwitch = false,
+  enablePluginProposal = false,
 ): AgentBusToolName[] {
   return AGENT_BUS_TOOL_NAMES.filter(
     (name) =>
       (name !== "message_delegating_bot" || hasDelegatingBot) &&
       (name !== "switch_worktree" || enableWorktreeSwitch) &&
+      (name !== "propose_plugin" || enablePluginProposal) &&
       (depth === 0 || !ORCHESTRATOR_ONLY.has(name)),
   );
 }
@@ -145,6 +147,10 @@ export function authorizeBusCall(
   }
 
   switch (call.tool) {
+    case "propose_plugin":
+      return caller.archived || caller.hasDelegatingBot || facts.callerRestricted
+        ? deny("Plugin proposals require a private thread.")
+        : allow;
     case "switch_worktree":
       if (caller.archived) return deny("This thread is archived. Unarchive it to switch worktrees.");
 

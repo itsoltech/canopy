@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { Match, Schema } from "effect";
 import { parse } from "graphql";
 import { githubFixture } from "./github.ts";
-import type { TestGateway } from "./gateway.ts";
+import type { ScriptedTestGateway } from "./gateway.ts";
 
 export const githubBrowser = () => ({ headers: { "canopy-github-client": randomBytes(32).toString("base64url") } });
 
@@ -219,20 +219,20 @@ export function githubPrFixture() {
   };
 }
 
-export async function connectGitHub(gw: TestGateway, fixture: ReturnType<typeof githubPrFixture>, user = 101) {
+export async function connectGitHub(gw: ScriptedTestGateway, fixture: ReturnType<typeof githubPrFixture>, user = 101) {
   fixture.user(user);
   fixture.mode("success");
   const browser = githubBrowser();
   const attempt = (await gw.api.beginGitHubDeviceAuth({ clientRequestId: crypto.randomUUID() }, browser)).attempt!;
   fixture.advance(5000);
-  await gw.core.github.device.tick();
+  await gw.core.github.accounts.device.tick();
   const id = (await gw.api.getGitHubDeviceAuth({ attemptId: attempt.id }, browser)).attempt!.accountId;
   await gw.api.listGitHubInstallations({ accountId: id });
 
   return id;
 }
 
-export async function githubThread(gw: TestGateway) {
+export async function githubThread(gw: ScriptedTestGateway) {
   const project = (await gw.api.createProject({ name: "GitHub fixture" })).project!.id;
 
   const workspace = (

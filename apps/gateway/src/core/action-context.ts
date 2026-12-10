@@ -1,30 +1,35 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { withSqlTransaction } from "../store/transaction.ts";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { queryRpc } from "../diagnostics/query-context.ts";
+import { activeAction, detachDatabaseScope, runDatabase, withActionScope } from "../database-runner.ts";
 import { BotStore } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import type { CoreRuntime, CoreServices } from "./core.ts";
+import { assertWorkerRpcAllowed, inActionTransaction, runActionTransaction } from "../action-transaction.ts";
 
-interface Scope {
-  run: <A, E>(effect: Effect.Effect<A, E, CoreServices>) => Promise<A>;
-  after: (() => void | Promise<void>)[];
+type AfterCommit = () => void | Promise<void>;
+
+/** The transaction connection is in the Effect context. Pass it to async gateway methods. */
+function performAction<A>(runtime: CoreRuntime, after: AfterCommit[], perform: () => Promise<A>) {
+  return Effect.flatMap(Effect.context<CoreServices>(), (context) =>
+    Effect.tryPromise({
+      try: () => withActionScope(runtime, { run: Effect.runPromiseWith(context), after, open: true }, perform),
+      catch: (error) => error,
+    }),
+  );
 }
 
-/** Preserve the SQL transaction across the UI core's async methods. Nothing leaves
- * the gateway until both the mutation and the tool result have committed. */
 export class ActionContext {
-  readonly #scope = new AsyncLocalStorage<Scope>();
+  private readonly workerCalls = new Map<string, Promise<void>>();
+
   constructor(readonly runtime: CoreRuntime) {}
 
-  run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
-    const observed = queryRpc(effect);
-
-    return this.#scope.getStore()?.run(observed) ?? this.runtime.runPromise(observed);
+  run<A, E>(effect: Effect.Effect<A, E, CoreServices>, options?: Effect.RunOptions): Promise<A> {
+    return runDatabase(this.runtime, queryRpc(effect), options);
   }
 
-  defer(action: () => void | Promise<void>): boolean {
-    const scope = this.#scope.getStore();
+  defer(action: AfterCommit): boolean {
+    const scope = activeAction(this.runtime);
 
     if (!scope) return false;
     scope.after.push(action);
@@ -32,58 +37,69 @@ export class ActionContext {
     return true;
   }
 
-  async action<A>(turn: BotTurn, call: StoredCall, perform: () => Promise<A>): Promise<A> {
-    const after: Scope["after"] = [];
-    const scope = this.#scope;
+  async action<A>(turn: BotTurn, call: StoredCall, perform: () => Promise<A>, owner?: string): Promise<A> {
+    const after: AfterCommit[] = [];
+    const parent = activeAction(this.runtime);
 
-    const result = await this.runtime.runPromise(
-      BotStore.use((bots) =>
-        bots.action(
-          turn,
-          call,
-          Effect.gen(function* () {
-            // SqlClient's transaction connection lives in the Effect context too.
-            const context = yield* Effect.context<CoreServices>();
-
-            return yield* Effect.tryPromise({
-              try: () => scope.run({ run: Effect.runPromiseWith(context), after }, perform),
-              catch: (error) => error,
-            });
-          }),
-        ),
+    const result = await runActionTransaction(() =>
+      runDatabase(
+        this.runtime,
+        BotStore.use((bots) => bots.action(turn, call, performAction(this.runtime, after, perform), owner)),
       ),
     );
 
-    // A failure here cannot undo the durable result. Worker commands remain in
-    // the existing outbox and recover on reconnect; inference reads the result.
-    for (const notify of after) await notify();
+    // A replay skips perform and queues nothing. A savepoint publishes only when its parent commits.
+    if (parent) parent.after.push(...after);
+    else for (const notify of after) await detachDatabaseScope(notify);
 
     return result;
   }
 
+  /** The worker receives only admitted calls. A concurrent delivery waits, then checks its own lease and receipt. */
+  async workerAction<P, A>(
+    owner: string,
+    turn: BotTurn,
+    call: StoredCall,
+    admit: () => Promise<P>,
+    perform: (plan: P, commit: (write: () => Promise<A>) => Promise<A>) => Promise<A>,
+  ): Promise<A> {
+    assertWorkerRpcAllowed(call.tool.name);
+
+    while (this.workerCalls.has(call.id)) await this.workerCalls.get(call.id);
+    const flight = Promise.withResolvers<void>();
+    this.workerCalls.set(call.id, flight.promise);
+
+    try {
+      const admission = await this.transaction(async () => {
+        const saved = await this.run(BotStore.use((bots) => bots.admitWorkerAction<A>(turn, call, owner)));
+
+        if (saved) return saved;
+
+        return { plan: await admit() };
+      });
+
+      if ("result" in admission) return admission.result;
+
+      return await perform(admission.plan, (write) => this.action(turn, call, write, owner));
+    } finally {
+      this.workerCalls.delete(call.id);
+      flight.resolve();
+    }
+  }
+
+  inTransaction(): boolean {
+    return inActionTransaction();
+  }
+
   async transaction<A>(perform: () => Promise<A>): Promise<A> {
-    if (this.#scope.getStore()) return perform();
-    const after: Scope["after"] = [];
-    const scope = this.#scope;
+    if (activeAction(this.runtime)) return this.inTransaction() ? perform() : runActionTransaction(perform);
+    const after: AfterCommit[] = [];
 
-    const result = await this.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const context = yield* Effect.context<CoreServices>();
-
-            return yield* Effect.tryPromise({
-              try: () => scope.run({ run: Effect.runPromiseWith(context), after }, perform),
-              catch: (error) => error,
-            });
-          }),
-        );
-      }),
+    const result = await runActionTransaction(() =>
+      this.runtime.runPromise(withSqlTransaction(performAction(this.runtime, after, perform))),
     );
 
-    for (const notify of after) await notify();
+    for (const notify of after) await detachDatabaseScope(notify);
 
     return result;
   }

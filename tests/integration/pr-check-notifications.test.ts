@@ -67,7 +67,7 @@ interface Clock {
 
 async function tick(gw: TestGateway, clock: Clock, ms: number) {
   clock.advance(ms);
-  await gw.core.checkWatches.tick();
+  await gw.core.github.checkWatches.tick();
 }
 
 /** Both the shared GitHub producer and the durable watch judge run on this fixture's clock. */
@@ -81,7 +81,7 @@ async function pollUntil(gw: TestGateway, clock: Clock, ready: () => Promise<boo
   throw new Error("GitHub fixture did not reach the expected check or notification state");
 }
 
-const cached = (gw: TestGateway) => gw.core.github.prs.cached(repo, 42);
+const cached = (gw: TestGateway) => gw.core.github.accounts.prs.cached(repo, 42);
 
 const observedChecks = (gw: TestGateway, fixture: ReturnType<typeof pollingFixture>, state: string, count: number) =>
   pollUntil(gw, fixture, async () => {
@@ -122,7 +122,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
     try {
       const { thread } = await linkedRead(gw, fixture);
       await idle(gw, thread);
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
 
       expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]?.watchedUntil).toBeUndefined();
       expect(await deliveries(gw, thread)).toEqual([]);
@@ -201,7 +201,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(bothNotes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -212,7 +212,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
     try {
       const { thread } = await linkedRead(gw, fixture);
       await idle(gw, thread);
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(await deliveries(gw, thread)).toEqual([]);
 
       fixture.state.pr = "MERGED";
@@ -231,7 +231,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(notes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -266,7 +266,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, thread)).toEqual(notes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -295,7 +295,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(await deliveries(gw, inherited)).toEqual(inheritedNotes);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -306,7 +306,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
     try {
       const { thread } = await linkedRead(gw, fixture);
       await idle(gw, thread);
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
 
       const watch = await gw.worker.callTool({
         threadId: thread,
@@ -337,7 +337,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -356,7 +356,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
         await gw.api.setGitHubRepositoryAccount({ repositoryName: repo, accountId });
 
         if (source === "agent tool") {
-          await gw.core.githubDetection.stop();
+          await gw.core.github.detection.stop();
         } else {
           const branch = fixture.discoverBranch();
           gw.worker.handlers.set("readGitPrContext", (_value, reply) =>
@@ -390,8 +390,8 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
 
           expect(link.isError, link.content).toBe(false);
         } else {
-          await gw.core.github.run((s) => s.detectionRequest(gw.userId, thread.id));
-          await gw.core.githubDetection.tick();
+          await gw.core.github.accounts.run((s) => s.detectionRequest(gw.userId, thread.id));
+          await gw.core.github.detection.tick();
         }
 
         expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
@@ -404,7 +404,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
         ]);
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
       }
     }, 90_000);
   }
@@ -420,7 +420,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
     });
 
     try {
-      await gw.core.githubDetection.stop();
+      await gw.core.github.detection.stop();
       gw.worker.handlers.set("readGitPrContext", (_value, reply) =>
         reply(true, {
           gitPrContext: {
@@ -453,7 +453,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 });

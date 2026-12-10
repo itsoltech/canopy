@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
 import type { ui } from "@canopy/contracts";
-import { agentCliName } from "@canopy/domain/import-look";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { agentCliName, continueImportLabel } from "@canopy/domain/import-look";
 import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { styles, useColors } from "../../ui/theme";
@@ -40,8 +41,14 @@ function ImportHistory({ thread, disabled }: { thread: ui.Thread; disabled: bool
 
       if (!next.thread) throw new Error("Missing continued thread");
       router.push({ pathname: "/thread/[id]", params: { id: next.thread.id } });
-    } catch {
-      setError("Could not start a new thread. Check the worker and try again.");
+    } catch (cause) {
+      const error = ConnectError.from(cause);
+
+      setError(
+        error.code === Code.InvalidArgument || error.code === Code.FailedPrecondition
+          ? error.rawMessage
+          : "Could not start a new thread. Check the worker and try again.",
+      );
     } finally {
       starting.current = false;
       setBusy(false);
@@ -53,9 +60,12 @@ function ImportHistory({ thread, disabled }: { thread: ui.Thread; disabled: bool
       <Text accessibilityRole="header" style={[styles.label, { color: c.text }]}>
         Imported from {agentCliName(thread.import?.agentCli ?? "")} as history
       </Text>
-      <Notice>A new thread continues this work with a summary of its history.</Notice>
+      <Notice>The new thread starts with an excerpt of this conversation.</Notice>
+      {thread.import?.sourceBranch ? (
+        <Text style={{ color: c.text }}>Branch at import: {thread.import.sourceBranch}</Text>
+      ) : null}
       <Button
-        title="Continue in a new thread"
+        title={continueImportLabel(thread.import)}
         variant="primary"
         busy={busy}
         disabled={disabled || !online}

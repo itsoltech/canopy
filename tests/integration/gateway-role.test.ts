@@ -6,8 +6,8 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { computerLink as link } from "@canopy/contracts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { startComputerLinks } from "../../apps/gateway/src/computers/start.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { startComputerLinks } from "../../apps/gateway/src/core/computer-links.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
@@ -16,7 +16,7 @@ import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { pairDesktop } from "../../apps/desktop/src/remote-client.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { DESKTOP_LINKS_ONLY, gatewayRole } from "../../apps/gateway/src/role.ts";
-import { SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 // Bun's async rejects matcher can stall Connect calls; settle the RPC before asserting.
 const rejected = (call: Promise<unknown>) => call.catch((cause: unknown) => ConnectError.from(cause));
@@ -32,7 +32,7 @@ describe.skipIf(!dockerAvailable)("server gateways exclude computer links", () =
     store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
     network = new NetworkAccess({ store, role: gw.core.role, host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await startComputerLinks(gw.core, store, network, undefined);
     await network.start();
     await gw.api.updateNetworkAccess({ action: "set_enabled", enabled: true });

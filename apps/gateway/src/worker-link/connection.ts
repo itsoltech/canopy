@@ -1,3 +1,4 @@
+import { assertWorkerRpcAllowed } from "../action-transaction.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
@@ -20,9 +21,10 @@ import {
   type ThreadFilesUpdate,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import type { AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
-import { enqueueAuthorizedResult, type GuardedToolResult } from "./authorized-result.ts";
+import { turnNotRunning, workerIngress } from "./ingress.ts";
+import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
@@ -30,7 +32,13 @@ import { harnessCommandProblem } from "./harness-commands.ts";
 import { WorkerConfigurationCompatibility } from "./configuration-compatibility.ts";
 
 const MAX_BATCH_EVENTS = 32;
-const MAX_BATCH_TEXT_BYTES = 256 * 1024;
+const MAX_BATCH_DELTA_BYTES = 256 * 1024;
+
+function batchableDelta(event: ThreadEvent) {
+  const delta = event.body.case === "itemDelta" ? event.body.value : undefined;
+
+  return delta?.field === ItemDeltaField.TEXT || delta?.field === ItemDeltaField.OUTPUT ? delta : undefined;
+}
 
 type KindInit = NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>;
 
@@ -45,6 +53,10 @@ interface PendingCommand {
   progress?: (progress: CloneProgress) => void;
   queryProgress?: (progress: QueryProgress) => void;
   observation: RpcObservation | undefined;
+  /** InterruptTurn: the thread whose earlier events must be persisted before TURN_NOT_RUNNING settles. */
+  fence?: string;
+  /** The result waits for ingest through the thread's watermark observed when it arrived. */
+  held?: { threadId: string; through: bigint; result: CommandResult };
 }
 
 /** One live WorkerLinkService.Connect stream, seen from the gateway. */
@@ -62,6 +74,7 @@ export class WorkerConnection {
   readonly storageCleanupDeferred = new Set<string>();
   storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
+  memoryPressure: boolean;
   sandboxConfigReport: ConfigApplied | undefined;
   /** A manual probe ACK may arrive before the core has persisted its preceding report. */
   latestCliTools: CliToolsReport | undefined;
@@ -72,11 +85,11 @@ export class WorkerConnection {
   readonly logSource: LogPullClient;
   readonly tracing: TraceWorkerClient;
 
-  readonly #outbound: AsyncChannel<GatewayMessage>;
+  readonly #outbound: Pick<AsyncChannel<GatewayMessage>, "push" | "write" | "close" | "closed">;
   // Some control frames are handled inside deliver() and never reach the core's inbox.
-  readonly #firstText = new WeakSet<ThreadEvent>();
-  #previousTextThread = "";
-  readonly #inbound = new AsyncChannel<WorkerMessage>();
+  readonly #firstDelta = new WeakSet<ThreadEvent>();
+  #previousDelta: { threadId: string; turnId: string; itemId: string; field: ItemDeltaField } | undefined;
+  readonly #inbound = workerIngress();
   readonly #pending = new Map<string, PendingCommand>();
   readonly #unpersisted = new Map<string, bigint>();
   readonly #acpProfiles = new Map<string, boolean>();
@@ -86,13 +99,14 @@ export class WorkerConnection {
   constructor(
     workerId: string,
     hello: Hello,
-    outbound: AsyncChannel<GatewayMessage>,
+    outbound: Pick<AsyncChannel<GatewayMessage>, "push" | "write" | "close" | "closed">,
     readonly observeCommand?: (kind: string) => RpcObservation | undefined,
   ) {
     this.workerId = workerId;
     this.hello = hello;
     this.#configuration = new WorkerConfigurationCompatibility(hello.capabilities);
     this.networkRouteStatus = hello.networkRouteStatus;
+    this.memoryPressure = hello.memoryPressure ?? false;
     this.tracing = new TraceWorkerClient((command) => this.send({ case: "diagnosticsTraceCommand", value: command }));
     this.logSource = new LogPullClient(crypto.randomUUID(), (command) =>
       this.send({ case: "diagnosticsLogCommand", value: command }),
@@ -119,6 +133,14 @@ export class WorkerConnection {
     const last = this.#unpersisted.get(threadId);
 
     if (last !== undefined && through >= last) this.#unpersisted.delete(threadId);
+
+    for (const [commandId, { held, timer, resolve, observation }] of this.#pending) {
+      if (held?.threadId !== threadId || through < held.through) continue;
+      clearTimeout(timer);
+      this.#pending.delete(commandId);
+      observation?.finish(Code.Unknown);
+      resolve(held.result);
+    }
   }
 
   send(payload: GatewayPayloadInit): void {
@@ -130,8 +152,24 @@ export class WorkerConnection {
     }
   }
 
-  sendAuthorizedResult(callId: string, signal: AbortSignal, result: GuardedToolResult) {
-    return enqueueAuthorizedResult(this.#outbound, callId, signal, result);
+  async write(payload: GatewayPayloadInit, signal = this.#lifetime.signal) {
+    const accepted = await this.#outbound.write(gatewayMessage(payload), signal);
+
+    if (accepted && payload.case === "eventAck" && payload.value.threadId)
+      this.finishedIngest(payload.value.threadId, BigInt(payload.value.ackSeq ?? 0));
+
+    return accepted;
+  }
+
+  readonly #lifetime = new AbortController();
+
+  sendAuthorizedResult(callId: string, signal: AbortSignal | undefined, result: GuardedToolResult) {
+    return enqueueAuthorizedResult(
+      this.#outbound,
+      callId,
+      signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal,
+      result,
+    );
   }
 
   acceptsAcpCli(profile: string): boolean {
@@ -164,6 +202,47 @@ export class WorkerConnection {
     queryProgress?: (progress: QueryProgress) => void,
     signal?: AbortSignal,
   ): Promise<CommandResult> {
+    assertWorkerRpcAllowed(command.case);
+
+    return this.#dispatchCommand(command, timeoutMs, commandId, progress, queryProgress, signal);
+  }
+
+  sendAdmittedCommand(
+    command: Extract<CommandInit, { case: "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" }>,
+    timeout: number,
+    id: string,
+    admit: () => Promise<void>,
+  ) {
+    assertWorkerRpcAllowed(command.case);
+
+    return this.#dispatchCommand(command, timeout, id, undefined, undefined, this.#lifetime.signal, admit);
+  }
+
+  /** Publish generation under module admission. Its acknowledgement can only be awaited after commit. */
+  handoffGeneration(
+    command: Extract<CommandInit, { case: "generateText" | "renameWorktreeBranch" }>,
+    timeout: number,
+    id = Bun.randomUUIDv7(),
+  ) {
+    // A missing ACK represents an unknown outcome after the handoff commits.
+    const ack = this.#dispatchCommand(command, timeout, id).catch(() => undefined);
+
+    return () => {
+      assertWorkerRpcAllowed(command.case);
+
+      return ack;
+    };
+  }
+
+  #dispatchCommand(
+    command: CommandInit,
+    timeoutMs = 10_000,
+    commandId = Bun.randomUUIDv7(),
+    progress?: (progress: CloneProgress) => void,
+    queryProgress?: (progress: QueryProgress) => void,
+    signal?: AbortSignal,
+    admit?: () => Promise<void>,
+  ): Promise<CommandResult> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const problem = harnessCommandProblem(command, this.hello.capabilities, this.#acpProfiles);
 
@@ -182,7 +261,10 @@ export class WorkerConnection {
     const observation = this.observeCommand?.(command.case);
     const { promise, resolve, reject } = Promise.withResolvers<CommandResult>();
 
+    const admission = new AbortController();
+
     const timer = setTimeout(() => {
+      admission.abort();
       this.#pending.delete(commandId);
       observation?.finish(Code.DeadlineExceeded);
       reject(new ConnectError(`command ${commandId} timed out`, Code.DeadlineExceeded));
@@ -196,16 +278,29 @@ export class WorkerConnection {
       observation,
       ...(progress && { progress }),
       ...(queryProgress && { queryProgress }),
+      ...(command.case === "interruptTurn" && command.value.threadId && { fence: command.value.threadId }),
     });
 
-    try {
-      this.send({ case: "command", value: create(CommandSchema, { commandId, kind: command }) });
-    } catch (error) {
-      clearTimeout(timer);
-      this.#pending.delete(commandId);
-      observation?.finish(ConnectError.from(error).code);
-      reject(error);
-    }
+    const value = create(CommandSchema, { commandId, kind: command });
+    const admissionSignal = signal ? AbortSignal.any([signal, admission.signal]) : admission.signal;
+
+    const sending = admit
+      ? enqueueGuardedFrame(this.#outbound, gatewayMessage({ case: "command", value }), admissionSignal, admit).then(
+          () => true,
+        )
+      : this.write({ case: "command", value }, admissionSignal);
+
+    void sending
+      .then((accepted) => {
+        if (!accepted) throw new ConnectError("WorkerLink closed", Code.Unavailable);
+      })
+      .catch((error: Error) => {
+        if (this.#pending.get(commandId)?.promise !== promise) return;
+        clearTimeout(timer);
+        this.#pending.delete(commandId);
+        observation?.finish(ConnectError.from(error).code);
+        reject(error);
+      });
 
     if (!signal) return promise;
 
@@ -229,16 +324,17 @@ export class WorkerConnection {
     this.#finish(undefined);
   }
 
-  /** Drain only adjacent text deltas already waiting behind this event. */
+  /** Drain only adjacent deltas already waiting behind this event. */
   eventBatch(first: ThreadEvent): [ThreadEvent, ...ThreadEvent[]] {
     const events: [ThreadEvent, ...ThreadEvent[]] = [first];
+    const delta = batchableDelta(first);
 
-    if (first.body.case !== "itemDelta" || first.body.value.field !== ItemDeltaField.TEXT || this.#firstText.has(first))
-      return events;
-    let textBytes = Buffer.byteLength(first.body.value.chunk) + Buffer.byteLength(first.rawJson);
+    if (!delta || this.#firstDelta.has(first)) return events;
+
+    let deltaBytes = Buffer.byteLength(delta.chunk) + Buffer.byteLength(first.rawJson);
     let nextSeq = first.journalSeq + 1n;
 
-    while (events.length < MAX_BATCH_EVENTS && textBytes < MAX_BATCH_TEXT_BYTES) {
+    while (events.length < MAX_BATCH_EVENTS && deltaBytes < MAX_BATCH_DELTA_BYTES) {
       const next = this.#inbound.takeIf(({ payload }) => {
         if (payload.case !== "threadEvent") return false;
         const event = payload.value;
@@ -248,13 +344,14 @@ export class WorkerConnection {
           event.turnId !== first.turnId ||
           event.journalSeq !== nextSeq ||
           event.body.case !== "itemDelta" ||
-          event.body.value.field !== ItemDeltaField.TEXT ||
-          this.#firstText.has(event)
+          event.body.value.field !== delta.field ||
+          (delta.field === ItemDeltaField.OUTPUT && event.body.value.itemId !== delta.itemId) ||
+          this.#firstDelta.has(event)
         )
           return false;
-        textBytes += Buffer.byteLength(event.body.value.chunk) + Buffer.byteLength(event.rawJson);
+        deltaBytes += Buffer.byteLength(event.body.value.chunk) + Buffer.byteLength(event.rawJson);
 
-        return textBytes <= MAX_BATCH_TEXT_BYTES;
+        return deltaBytes <= MAX_BATCH_DELTA_BYTES;
       });
 
       if (next?.payload.case !== "threadEvent") break;
@@ -266,30 +363,37 @@ export class WorkerConnection {
   }
 
   /** @internal Called by the service for every inbound message. */
-  deliver(message: WorkerMessage): void {
+  deliver(message: WorkerMessage) {
     if (message.payload.case === "threadEvent") {
       const event = message.payload.value;
       // A command ACK can otherwise overtake earlier events queued for ingest.
       const { threadId, journalSeq } = event;
 
       if (journalSeq > (this.#unpersisted.get(threadId) ?? 0n)) this.#unpersisted.set(threadId, journalSeq);
-      const text = event.body.case === "itemDelta" && event.body.value.field === ItemDeltaField.TEXT;
+      const delta = batchableDelta(event);
+      const previous = this.#previousDelta;
 
-      if (text && event.threadId !== this.#previousTextThread) this.#firstText.add(event);
-      this.#previousTextThread = text ? event.threadId : "";
-    } else this.#previousTextThread = "";
+      if (
+        delta &&
+        (previous?.threadId !== threadId ||
+          previous.field !== delta.field ||
+          (delta.field === ItemDeltaField.OUTPUT &&
+            (previous.turnId !== event.turnId || previous.itemId !== delta.itemId)))
+      )
+        this.#firstDelta.add(event);
+      this.#previousDelta = delta && { threadId, turnId: event.turnId, itemId: delta.itemId, field: delta.field };
+    } else this.#previousDelta = undefined;
 
     if (message.payload.case === "cliTools") this.latestCliTools = message.payload.value;
 
     if (message.payload.case === "configApplied") {
       const report = this.#configuration.report(message.payload.value);
       this.sandboxConfigReport = report;
-      this.#inbound.push({
+
+      return this.#inbound.write({
         ...message,
         payload: { case: "configApplied", value: report },
       });
-
-      return;
     }
 
     if (message.payload.case === "agentPreview") {
@@ -329,19 +433,33 @@ export class WorkerConnection {
     }
 
     if (message.payload.case === "commandResult") {
-      const pending = this.#pending.get(message.payload.value.commandId);
+      const result = message.payload.value;
+      const pending = this.#pending.get(result.commandId);
+
+      if (pending?.held) return;
 
       if (pending) {
+        const threadId = pending.fence && turnNotRunning(result) ? pending.fence : undefined;
+        const through = threadId && this.#unpersisted.get(threadId);
+
+        // Ending the turn before its already received events would replace their outcome. Only the watermark seen
+        // now counts; later turns of the thread may keep streaming. The command deadline and disconnect still apply.
+        if (threadId && through) {
+          pending.held = { threadId, through, result };
+
+          return;
+        }
+
         clearTimeout(pending.timer);
-        this.#pending.delete(message.payload.value.commandId);
-        pending.observation?.finish(message.payload.value.ok ? 0 : Code.Unknown);
-        pending.resolve(message.payload.value);
+        this.#pending.delete(result.commandId);
+        pending.observation?.finish(result.ok ? 0 : Code.Unknown);
+        pending.resolve(result);
 
         return;
       }
     }
 
-    this.#inbound.push(message);
+    return this.#inbound.write(message);
   }
 
   /** @internal Called by the service when the inbound side ends. */
@@ -351,6 +469,7 @@ export class WorkerConnection {
   }
 
   #finish(cause: unknown): void {
+    this.#lifetime.abort();
     this.tracing.close();
     this.logSource.close();
     this.#inbound.close(cause);

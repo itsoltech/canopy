@@ -24,6 +24,7 @@ export interface InitializeResult {
     sessionCapabilities?: { resume?: WireObject };
     promptCapabilities?: { image?: boolean; audio?: boolean; embeddedContext?: boolean };
     mcpCapabilities?: { stdio?: boolean; http?: boolean; sse?: boolean };
+    steering?: boolean;
   };
   authMethods?: { id: string; name: string; type?: string }[];
 }
@@ -130,8 +131,17 @@ export interface ClientCallbacks {
   terminal?(method: string, params: WireValue | undefined, signal: AbortSignal): Promise<WireValue>;
 }
 
+export type SteerMode = "v2" | "extension" | "concurrent_prompt";
+
+export type SteerResult =
+  | { outcome: "accepted"; messageId?: string }
+  | { outcome: "not_running"; reason: string }
+  | { outcome: "rejected"; reason: string };
+
 export type PromptEvent =
   | { type: "update"; update: SessionUpdate }
+  | { type: "handoff"; stopReason: string; usage?: unknown }
+  | { type: "steered"; steerId: string; messageId?: string }
   | { type: "complete"; stopReason: string; usage?: unknown };
 
 export interface AcpOptions {
@@ -141,12 +151,15 @@ export interface AcpOptions {
   agentName?: string;
   /** Offer ACP v2 Preview; legacy CLI adapters default to v1. */
   preferV2?: boolean;
+  /** Provider accepts a concurrent v1 session/prompt to steer an active turn (e.g. Antigravity). */
+  concurrentPromptSteer?: boolean;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   callbacks?: ClientCallbacks;
   /** Observe a live tool call in wire order, before an independent MCP request can reach the client. */
   onToolCall?(sessionId: string, call: ToolCall): void;
   requestTimeoutMs?: number;
+  /** Optional hard deadline for a single prompt turn. Omit to run until completion or cancellation. */
   promptTimeoutMs?: number;
   cancelTimeoutMs?: number;
   /** Additional values to redact in stderr and remote errors (endpoint and credentials). */

@@ -44,11 +44,14 @@ describe("shared session reads", () => {
     expect(reader.calls).toHaveLength(1);
     await clock.advance(1);
     expect(reader.calls).toHaveLength(2);
+    // A window polling during the feed's refresh joins it, even when the previous result is very recent.
+    const poll = cache.read("ListWorkerRecords", reader.fetch, 1000);
 
     for (let n = 0; n < 8; n++) cache.invalidate("ListWorkerRecords");
     await clock.advance(10);
     expect(reader.calls).toHaveLength(2);
     reader.calls[1]!.resolve(2);
+    expect(await poll).toBe(2);
     await settle();
     expect(reader.calls).toHaveLength(3);
     reader.calls[2]!.resolve(3);

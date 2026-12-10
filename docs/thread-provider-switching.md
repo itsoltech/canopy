@@ -4,6 +4,8 @@ Status (2026-11-28). Web, desktop i mobile umożliwiają zmianę wykonawcy w ist
 
 W selektorze modelu można wybrać inny profil tego samego dostawcy albo innego dostawcę dostępnego na workerze. Wybór zapisuje się w szkicu. Wysłanie wiadomości zatwierdza go i tworzy turę w tym samym wątku Canopy. Katalog roboczy, niezacommitowane pliki, kolejka i widoczny transkrypt pozostają do dyspozycji użytkownika. Nazwa profilu rozróżnia także dwie instancje z identycznym modelem. W czynnym wątku zmiana czeka na swoją kolej.
 
+Aktualizacja (2026-12-01). W web i desktop **Retry** pod ostatnią nieudaną turą wysyła „Continue” z profilem i modelem wybranym w edytorze wiadomości. Wybór innej instancji zatwierdza zmianę dostawcy w tej samej operacji co wysłanie wiadomości. Tekst, załączniki i cytaty szkicu pozostają w edytorze.
+
 ## Drugi profil tego samego dostawcy
 
 Worker próbuje wykorzystać historię natywną, gdy potrafi potwierdzić jej pochodzenie i stan. Poświadczenia do dalszej pracy pochodzą z wybranego profilu. Na wspólnym magazynie można wznowić istniejącą sesję. Przy osobnych katalogach adapter może przygotować prywatną kopię lub fork sesji na koncie docelowym.

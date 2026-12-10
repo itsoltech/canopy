@@ -8,6 +8,12 @@ export * from "./governor.ts";
 
 export { configureWorkloadMemory, startWorkload } from "./workload-memory.ts";
 
+export { createWindowsMemoryPressure, type WorkerMemoryPressure } from "./windows-memory-pressure.ts";
+
+export { createWindowsJob, WindowsJobError, type WindowsJob } from "./windows-job.ts";
+
+export type { BackgroundProcessScope, BackgroundProcessScopeSource } from "./workload-scope.ts";
+
 export { windowsCommand } from "./windows-command.ts";
 
 export function governBunSpawn<T extends { exited: Promise<number> }>(kind: ProcessKind, start: () => T): T {

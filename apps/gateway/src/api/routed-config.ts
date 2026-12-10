@@ -1,13 +1,22 @@
+import {
+  mapInstanceIds,
+  type InstanceIds,
+  ownerInstanceIds,
+  ownerProjectIds,
+  ownerProxyIds,
+  mapProjectIds,
+  type ProjectIds,
+  mapProxyIds,
+} from "../config-sync/index.ts";
 import type { DescMessage, Message } from "@bufbuild/protobuf";
 import { CONFIG_SYNC } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { instanceIds, mapInstanceIds, type InstanceIds } from "../config-sync/aliases.ts";
-import type { ComputerStore } from "../computers/store.ts";
+import type { Effect } from "effect";
+import type { ComputerStore, LinkedComputers } from "../computers/index.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { mapProjectIds, projectIds, type ProjectIds } from "../config-sync/project-aliases.ts";
-import { mapProxyIds, proxyIds } from "../config-sync/proxy-aliases.ts";
+
+/** The gateway's links, attached once linked computers started. */
+type ConfigLinks = { readonly computers?: Pick<LinkedComputers, "config" | "store"> | undefined };
 
 /**
  * Instance ids across a link that carries configuration: this computer's ids become global on the way out and
@@ -16,17 +25,17 @@ import { mapProxyIds, proxyIds } from "../config-sync/proxy-aliases.ts";
 export class ConfigIds {
   #ids: Promise<InstanceIds> | undefined;
   #projects: Promise<ProjectIds> | undefined;
-  #proxies: Promise<Effect.Success<ReturnType<typeof proxyIds>>> | undefined;
+  #proxies: Promise<Effect.Success<ReturnType<typeof ownerProxyIds>>> | undefined;
 
   private constructor(private readonly store: ComputerStore | undefined) {}
 
-  static async for(core: GatewayCore, node: string) {
-    return new ConfigIds((await ConfigIds.carries(core, node)) ? core.computers?.store : undefined);
+  static async for(links: ConfigLinks, node: string) {
+    return new ConfigIds((await ConfigIds.carries(links, node)) ? links.computers?.store : undefined);
   }
 
   /** A direct link with Share configuration on both sides and both computers able to sync it. */
-  static async carries(core: GatewayCore, node: string) {
-    const computers = core.computers;
+  static async carries(links: ConfigLinks, node: string) {
+    const computers = links.computers;
     const peer = computers?.config ? await computers.store.peer(node) : undefined;
 
     return (
@@ -54,7 +63,7 @@ export class ConfigIds {
   }
 
   private instances(store: ComputerStore) {
-    this.#ids ??= store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+    this.#ids ??= store.run(ownerInstanceIds(store.owner));
 
     return this.#ids;
   }
@@ -73,9 +82,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         toGlobal: (id: string) => id,
       };
-    this.#proxies ??= store.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => proxyIds(sql, store.owner)),
-    );
+    this.#proxies ??= store.run(ownerProxyIds(store.owner));
 
     return this.#proxies;
   }
@@ -91,9 +98,7 @@ export class ConfigIds {
         toLocal: (id: string) => id,
         canonical: (id: string) => id,
       };
-    this.#projects ??= store.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner)),
-    );
+    this.#projects ??= store.run(ownerProjectIds(store.owner));
 
     return this.#projects;
   }
@@ -105,8 +110,7 @@ export async function localProjectIds(core: GatewayCore) {
 
   if (!store) return new Set<string>();
 
-  return (await store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => projectIds(sql, store.owner))))
-    .local;
+  return (await store.run(ownerProjectIds(store.owner))).local;
 }
 
 /** A thread from another computer must name an instance this computer has. */
@@ -114,7 +118,7 @@ export async function refuseMissingInstance(core: GatewayCore, harness: string, 
   if (!id || id === "native" || !core.computers) return;
 
   const found = await core.computers.store.query(
-    "SELECT 1 FROM provider_instances WHERE harness=$1 AND id=$2 AND (created_by=$3::uuid OR built_in)",
+    "SELECT 1 FROM provider_instances WHERE harness=$1 AND id=$2 AND (created_by=$3 OR built_in)",
     [harness, id, core.computers.store.owner],
   );
 

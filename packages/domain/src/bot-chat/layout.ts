@@ -102,21 +102,30 @@ export function layoutChat({ entries, participants, me, kind, endSideId, firstUn
       const continues =
         before?.kind === "message" &&
         before.message.senderId === message.senderId &&
+        before.message.messengerLabel === message.messengerLabel &&
         at !== undefined &&
         previousAt !== undefined &&
         at.getTime() - previousAt.getTime() < RUN_GAP_MS;
+
+      const participant = participants.get(message.senderId);
+
+      const sender = message.messengerLabel
+        ? participant
+          ? { ...participant, name: `${participant.name} → ${message.messengerLabel}` }
+          : { id: message.senderId, kind: "user" as const, name: message.messengerLabel }
+        : participant;
 
       if (continues) before.last = false;
       rows.push({
         kind: "message",
         id,
         message,
-        sender: participants.get(message.senderId),
+        sender,
         side: mine || (kind === "watch" && message.senderId === endSideId) ? "end" : "start",
         mine,
         first: !continues,
         last: true,
-        showName: !continues && !mine && kind !== "direct",
+        showName: !continues && !mine && (kind !== "direct" || !!message.messengerLabel),
       });
     }
 

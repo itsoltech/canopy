@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { AgentBusCall } from "@canopy/domain";
 import type { Effect } from "effect";
@@ -26,6 +27,8 @@ export interface BackgroundTasksHost {
   /** The user's Stop for a background item (StopTask to the worker). */
   stop(threadId: string, itemId: string): Promise<void>;
   log(message: string): void;
+  /** Runs `start` once the enclosing database action committed (immediately outside one), detached from it. */
+  afterCommit(start: () => void): void;
 }
 
 export interface BackgroundTasksOptions {
@@ -45,6 +48,8 @@ export class BackgroundTasks {
   readonly #host: BackgroundTasksHost;
   readonly #graceMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
+  #ticking: Promise<void> | undefined;
+  #stopped = false;
   /** Threads being delivered: a second call waits for the first one, then runs again. */
   readonly #running = new Map<string, Promise<void>>();
 
@@ -109,18 +114,25 @@ export class BackgroundTasks {
 
   /** Hands the thread's waiting notes to its agent (idempotent; one pass per thread at a time). */
   async deliver(threadId: string): Promise<void> {
+    await this.attempt(threadId).catch((cause: unknown) =>
+      this.#host.log(`background notes of thread ${threadId} not delivered: ${describe(cause)}`),
+    );
+  }
+
+  /** deliver() whose failure reaches the caller (post-ingest effects and their thread repair retry it). */
+  async attempt(threadId: string): Promise<void> {
+    // After stop() nothing new starts: the notes are durable and the next start delivers them.
+    if (this.#stopped) return;
     const previous = this.#running.get(threadId);
-
-    const next = (previous ?? Promise.resolve())
-      .then(() => this.#deliver(threadId))
-      .catch((cause: unknown) =>
-        this.#host.log(`background notes of thread ${threadId} not delivered: ${describe(cause)}`),
-      );
-
+    // A failed previous delivery was observed by its caller; it must not block this delivery.
+    const next = (previous ?? Promise.resolve()).catch(() => undefined).then(() => this.#deliver(threadId));
     this.#running.set(threadId, next);
-    await next;
 
-    if (this.#running.get(threadId) === next) this.#running.delete(threadId);
+    try {
+      await next;
+    } finally {
+      if (this.#running.get(threadId) === next) this.#running.delete(threadId);
+    }
   }
 
   async #deliver(threadId: string): Promise<void> {
@@ -141,12 +153,17 @@ export class BackgroundTasks {
 
   /**
    * A steer that did not join its turn: when it is a note's, its notes wait again and are delivered anew (a turn of
-   * their own, the next turn). Returns false for other steers.
+   * their own, the next turn) once the release committed. Returns false for other steers.
    */
   async release(threadId: string, steerId: string, reason: string): Promise<boolean> {
     const mine = await this.#host.run(BackgroundTaskStore.use((s) => s.release(steerId, reason)));
 
-    if (mine) await this.deliver(threadId);
+    // A delivery pumps the queue, and the pump releases the thread's next dropped steer. Waiting here would wait
+    // for the delivery that is waiting for this release.
+    if (mine && !this.#stopped)
+      this.#host.afterCommit(() => {
+        void this.deliver(threadId);
+      });
 
     return mine;
   }
@@ -155,11 +172,15 @@ export class BackgroundTasks {
   async tick(): Promise<void> {
     const steers = await this.#host.run(BackgroundTaskStore.use((s) => s.pendingSteers(this.#host.owner)));
 
-    for (const steerId of steers) await this.#host.steered(steerId);
+    for (const steerId of steers) {
+      if (this.#stopped) return;
+      await this.#host.steered(steerId);
+    }
 
     const threads = await this.#host.run(BackgroundTaskStore.use((s) => s.pendingThreads(this.#host.owner)));
 
     for (const threadId of threads) {
+      if (this.#stopped) return;
       await this.deliver(threadId);
       await this.#host.pump(threadId);
     }
@@ -167,16 +188,37 @@ export class BackgroundTasks {
 
   /** Delivers now and then every few seconds (main.ts; tests call tick() or start a short interval). */
   start(intervalMs = TICK_MS): void {
-    const run = () =>
-      void this.tick().catch((cause: unknown) => this.#host.log(`background notes: ${describe(cause)}`));
+    this.#stopped = false;
+
+    // One tick at a time; stop() waits for the one in flight.
+    const run = () => {
+      this.#ticking ??= detachDatabaseScope(() =>
+        this.tick()
+          .catch((cause: unknown) => this.#host.log(`background notes: ${describe(cause)}`))
+          .finally(() => {
+            this.#ticking = undefined;
+          }),
+      );
+    };
 
     run();
     this.#timer ??= setInterval(run, intervalMs);
   }
 
-  stop(): void {
+  /**
+   * Gateway shutdown, before the database runtime closes: no further tick, the running one ends, then no delivery is
+   * in flight, including deliveries a finishing one started. A wake-up still waiting for its commit is left to the
+   * next start: its notes are durable.
+   */
+  async stop(): Promise<void> {
+    this.#stopped = true;
+
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
+    // The tick's caller reports failures; shutdown waits for settlement.
+    await this.#ticking?.catch(() => undefined);
+
+    while (this.#running.size) await Promise.allSettled(this.#running.values());
   }
 }
 

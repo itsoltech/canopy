@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { modelDisplayName } from "@canopy/domain/model-name";
-import { queuePreview } from "@canopy/domain/queue";
+import { queuedSteerStatus, queuePreview } from "@canopy/domain/queue";
 import { Button, IconButton } from "../../../ui/components";
-import { Icon } from "../../../ui/Icon";
 import { useMotion } from "../../../ui/motion";
 import { styles, useColors } from "../../../ui/theme";
 import { effortLabel } from "../../models/catalog";
@@ -31,7 +30,7 @@ export function overrides(turn: ui.Turn): string[] {
  * with Steer (into the running turn now), Delete and "…" (edit, move, the composer's default while a turn runs).
  * Rows rise in, leave and glide to a new place (`layout`).
  */
-export function QueuePanel({
+export function useQueuePanel({
   queue,
   disabled,
   delivery,
@@ -52,26 +51,34 @@ export function QueuePanel({
   const label = `${rows.length} queued`;
   const selected = rows.find((t) => t.id === menu);
 
-  if (!rows.length) return null;
+  const hasRows = rows.length > 0;
 
-  return (
-    <TrayPanel>
-      <TrayHeader label={label} opens="sheet" onPress={() => setOpen(true)}>
-        <TrayIcon name="queue-list" />
-        <Text
-          numberOfLines={1}
-          style={[styles.meta, { flex: 1, minWidth: 0, color: c.soft, fontVariant: ["tabular-nums"] }]}
-        >
-          {label}
-        </Text>
-      </TrayHeader>
-      <TraySheet visible={open} onClose={() => setOpen(false)} title="Queued messages">
+  useEffect(() => {
+    if (!hasRows) setOpen(false);
+  }, [hasRows]);
+
+  return {
+    panel: hasRows && (
+      <TrayPanel>
+        <TrayHeader label={label} opens="sheet" onPress={() => setOpen(true)}>
+          <TrayIcon name="queue-list" />
+          <Text
+            numberOfLines={1}
+            style={[styles.meta, { flex: 1, minWidth: 0, color: c.soft, fontVariant: ["tabular-nums"] }]}
+          >
+            {label}
+          </Text>
+        </TrayHeader>
+      </TrayPanel>
+    ),
+    sheet: (
+      <TraySheet visible={open && hasRows} onClose={() => setOpen(false)} title="Queued messages">
         <View style={{ paddingBottom: 4 }}>
           {rows.map((turn) => (
             <Animated.View key={turn.id} entering={rise.entering} exiting={rise.exiting} layout={layout}>
               <QueueRow
                 turn={turn}
-                fallback={Boolean(queue.fallback(turn.id))}
+                fallback={queue.fallback(turn.id)}
                 disabled={disabled}
                 onSteer={queue.steer ? () => void queue.steer?.(turn) : undefined}
                 onDelete={() => void queue.remove(turn)}
@@ -96,8 +103,8 @@ export function QueuePanel({
           onDelivery={onDelivery}
         />
       </TraySheet>
-    </TrayPanel>
-  );
+    ),
+  };
 }
 
 function QueueRow({
@@ -109,7 +116,7 @@ function QueueRow({
   onMore,
 }: {
   turn: ui.Turn;
-  fallback: boolean;
+  fallback: ui.Steer | undefined;
   disabled: boolean;
   onSteer?: () => void;
   onDelete: () => void;
@@ -129,10 +136,12 @@ function QueueRow({
         ) : preview.summary ? (
           <QueueSummary preview={preview} />
         ) : null}
-        {fallback ? (
-          <Icon name="exclamation-circle" size={16} color={c.warning} label="Could not join the running turn" />
-        ) : null}
       </View>
+      {fallback ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.warning }]}>
+          {queuedSteerStatus(fallback.reason)}
+        </Text>
+      ) : null}
       <View style={[styles.row, { justifyContent: "flex-end", gap: 8 }]}>
         {preview.text && preview.summary ? <QueueSummary preview={preview} /> : null}
         <View style={{ flex: 1 }} />

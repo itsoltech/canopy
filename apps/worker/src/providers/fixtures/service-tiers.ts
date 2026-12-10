@@ -16,7 +16,22 @@ const tiers = [
   { id: "ultrafast", name: "Ultra fast", description: "Ultra tier" },
 ];
 
+const codexModel = {
+  id: "fixture",
+  model: "fixture",
+  displayName: "Fixture",
+  description: "",
+  hidden: false,
+  isDefault: true,
+  supportedReasoningEfforts: [],
+  defaultReasoningEffort: "medium",
+  additionalSpeedTiers: ["invented"],
+  serviceTiers: process.env["TIER_DISABLED"] ? [] : tiers,
+};
+
 async function codex() {
+  const inspection = Boolean(process.env["TIER_ADVISOR_INSPECT"]);
+
   for await (const line of createInterface({ input: process.stdin })) {
     const request = decodeJsonObject(JSON.parse(line));
     const id = request["id"];
@@ -28,39 +43,67 @@ async function codex() {
 
     if (method === "initialize") {
       send({ id, result: { userAgent: "tier-fixture" } });
-    } else if (method === "model/list") {
+    } else if (inspection && method === "config/read") {
       send({
         id,
         result: {
-          data: [
-            {
-              id: "fixture",
-              model: "fixture",
-              displayName: "Fixture",
-              description: "",
-              hidden: false,
-              isDefault: true,
-              supportedReasoningEfforts: [],
-              defaultReasoningEffort: "medium",
-              additionalSpeedTiers: ["invented"],
-              serviceTiers: process.env["TIER_DISABLED"] ? [] : tiers,
-            },
+          config: {},
+          layers: [
+            { name: { type: "user", file: join(process.env["CODEX_HOME"]!, "config.toml") }, version: "1", config: {} },
           ],
-          nextCursor: null,
         },
       });
+    } else if (inspection && method === "configRequirements/read") {
+      send({ id, result: { requirements: null } });
+    } else if (inspection && method === "hooks/list") {
+      send({
+        id,
+        result: {
+          data: (Array.isArray(params["cwds"]) ? params["cwds"] : []).map((cwd) => ({
+            cwd,
+            hooks: [],
+            warnings: [],
+            errors: [],
+          })),
+        },
+      });
+    } else if (method === "model/list") {
+      send({ id, result: { data: [codexModel], nextCursor: null } });
     } else if (["thread/start", "thread/fork", "thread/resume"].includes(method)) {
       send({
         id,
         result: {
-          thread: { id: method === "thread/resume" ? (params["threadId"] ?? "") : crypto.randomUUID(), path: null },
+          ...(inspection && {
+            cwd: params["cwd"] ?? "",
+            approvalPolicy: params["approvalPolicy"] ?? "on-request",
+            activePermissionProfile: null,
+            sandbox: { type: "readOnly", networkAccess: false },
+          }),
+          thread: {
+            id: method === "thread/resume" ? (params["threadId"] ?? "") : crypto.randomUUID(),
+            path: null,
+            ...(inspection && {
+              environments: [
+                { environmentId: "local", cwd: params["cwd"] ?? "", runtimeWorkspaceRoots: [params["cwd"] ?? ""] },
+              ],
+            }),
+          },
         },
       });
     } else if (method === "mcpServerStatus/list") {
       send({
         id,
-        result: { data: [{ name: "canopy_connectors", runtimeStatus: "connected", tools: {} }], nextCursor: null },
+        result: {
+          data: [
+            { name: "canopy_connectors", runtimeStatus: "connected", tools: inspection ? { ask_advisor: {} } : {} },
+          ],
+          nextCursor: null,
+        },
       });
+    } else if (method === "thread/goal/set") {
+      const turn = { id: crypto.randomUUID(), status: "inProgress", items: [], error: null };
+      send({ id, result: {} });
+      send({ method: "turn/started", params: { threadId: params["threadId"] ?? "", turn } });
     } else if (method === "turn/start") {
       const turn = { id: crypto.randomUUID(), status: "inProgress", items: [], error: null };
       send({ method: "turn/started", params: { threadId: params["threadId"] ?? "", turn } });
@@ -101,6 +144,22 @@ function argument(name: string) {
   return index >= 0
     ? process.argv[index + 1]
     : process.argv.find((v) => v.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+function claudeResult(message: JsonObject): string {
+  const prompt = JSON.stringify(message["message"]);
+
+  if (!prompt?.includes("Give the main agent a concise, evidence-based second opinion.")) return "Done";
+
+  if (process.env["TIER_ADVISOR_INSPECT"]) {
+    if (!prompt.includes("Inspection evidence")) return JSON.stringify({ inspect: { read: "src/file.ts" } });
+
+    if (prompt.includes("verifiedSourceSentinel")) return JSON.stringify({ severity: "none", advice: "" });
+
+    return JSON.stringify({ severity: "blocker", advice: "The requested source evidence is missing." });
+  }
+
+  return JSON.stringify({ severity: "concern", advice: "Done" });
 }
 
 async function claude() {
@@ -157,6 +216,7 @@ async function claude() {
         method: "prompt",
         fast,
         session,
+        effort: argument("--effort") ?? "",
         ...(process.env["TIER_TRACE_PROMPT"] && { input: message["message"] }),
       });
 
@@ -201,7 +261,7 @@ async function claude() {
         duration_ms: 1,
         duration_api_ms: 1,
         num_turns: 1,
-        result: "Done",
+        result: claudeResult(message),
         total_cost_usd: 0,
         usage: { input_tokens: 1, output_tokens: 1 },
         modelUsage: {},

@@ -7,14 +7,14 @@
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import Kbd from "#lib/shared/ui/Kbd.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import Popover, { type PopoverTriggerProps } from "#lib/shared/ui/Popover.svelte";
   import type { Snippet } from "svelte";
   import { instanceKeyOf, modelOption, providerName, searchText, type ModelOption } from "./catalog.ts";
   import { useFavoriteModels } from "./favorites.ts";
   import { instanceTitle, pickerInstances } from "./picker-instances.ts";
+  import ModelPickerFooter from "./ModelPickerFooter.svelte";
+  import ModelPickerPages from "./ModelPickerPages.svelte";
   import ModelPickerRail from "./ModelPickerRail.svelte";
   import ModelRow from "./ModelRow.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";
@@ -29,7 +29,7 @@
    * offers it as a custom model of the instance in view. Keys in the search field: arrows + Enter choose,
    * Alt+Up/Down switch tabs, Mod+1…9 pick a favorite, Mod+Shift+F stars the highlighted model.
    * `choices` are rows above every list that are not a model ("Off", "Use my default"); `trigger` replaces the pill
-   * and `extra` adds settings under the list (the advisor's automatic review).
+   * while `settings` gives the composer's advisor a separate page within the same popover.
    */
   let {
     options,
@@ -50,6 +50,8 @@
     onchoice,
     trigger: customTrigger,
     extra,
+    settings,
+    feedback,
     closeOnSelect = true,
     closeOnChoice = true,
     selectionDisabled = false,
@@ -81,6 +83,8 @@
     onchoice?: ((key: string) => void) | undefined;
     trigger?: Snippet<[PopoverTriggerProps]> | undefined;
     extra?: Snippet | undefined;
+    settings?: Snippet | undefined;
+    feedback?: Snippet | undefined;
     /** False keeps the panel open after a model is chosen (settings in `extra` follow the choice). */
     closeOnSelect?: boolean;
     /** False keeps the panel open after a non-model choice, such as turning off the advisor. */
@@ -105,12 +109,21 @@
   const FAVORITE_HOTKEY = $derived(keybindings.get("model:favorite")[0] ?? "");
 
   let query = $state("");
+  let showSettings = $state(false);
+  const panelHeight = "h-[min(24rem,var(--float-available-height,24rem))] overflow-clip in-data-sheet:h-[70dvh]";
 
   /** "favorites" or the key of an instance (`instanceKeyOf`). */
   let section = $state<string>();
   let expandedLegacy = $state<ReadonlyMap<string, boolean>>(new Map());
   const selected = $derived(options.find((o) => o.key === value));
   const pillName = $derived(selected ? (adaptive ? compactModelName(selected.name) : selected.name) : "Choose a model");
+
+  const modelLabel = $derived(
+    selected
+      ? `Model: ${selected.name} · ${selected.profileName} · ${selected.model}${effort ? `, ${effort} effort` : ""}`
+      : pillName,
+  );
+
   const instances = $derived(pickerInstances(options));
   const favoriteOptions = $derived(favorites.among(options));
   const instanceOf = (o: ModelOption) => instances.find((i) => i.key === instanceKeyOf(o));
@@ -288,6 +301,7 @@
   placement="top-start"
   sheet
   onclose={() => {
+    showSettings = false;
     query = "";
     section = undefined;
     expandedLegacy = new Map();
@@ -299,9 +313,8 @@
         {...props}
         class={["pl-1.5", className]}
         chevronClass={adaptive ? "@max-[16rem]/model-effort:hidden" : undefined}
-        aria-label="Model: {selected?.name ?? 'none'}{selected
-          ? ` · ${selected.profileName} · ${selected.model}`
-          : ''}{effort ? `, ${effort} effort` : ''}"
+        aria-label={modelLabel}
+        title={selected ? modelLabel : undefined}
       >
         {#if selected}<span
             class={["relative shrink-0", adaptive && "@min-[7rem]/model-effort:@max-[16rem]/model-effort:hidden"]}
@@ -333,100 +346,81 @@
       </PillButton>{/if}
   {/snippet}
 
-  <!-- Fixed height: clip, so the bottom buttons' touch targets don't make the panel scroll by a few pixels. -->
-  <div class="flex h-[min(24rem,var(--float-available-height,24rem))] overflow-clip in-data-sheet:h-[70dvh]">
-    <ModelPickerRail {instances} {current} {searching} onpick={pickTab} />
-
-    <div class="flex min-w-0 flex-1 flex-col">
-      <Combobox
-        inline
-        autofocus
-        disabled={selectionDisabled ? () => true : undefined}
-        items={listed}
-        key={(o) => o.key}
-        text={rowText}
-        {groupOf}
-        {groupExpanded}
-        ontogglegroup={(group) => {
-          expandedLegacy = new Map(expandedLegacy).set(`${current}|${group}`, !groupExpanded(group));
-        }}
-        bind:query
-        value={choice !== undefined ? CHOICE + choice : value}
-        label="Search models"
-        placeholder="Search models…"
-        onselect={choose}
-        {onkeydown}
-        class="min-h-0 flex-1"
-      >
-        {#snippet option(o, state)}
-          {#if o.key.startsWith(CHOICE)}
-            <span class="flex items-center gap-2">
-              <span class="flex min-w-0 flex-1 flex-col"
-                ><span class="truncate font-medium">{o.name}</span>{#if o.description}<span
-                    class="truncate text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{o.description}</span
-                  >{/if}</span
-              >
-              <Icon name="check" class={["text-brand-600 dark:text-brand-400", !state.selected && "invisible"]} />
-            </span>
-          {:else}<ModelRow
-              option={o}
-              active={state.active}
-              selected={state.selected}
-              starred={favorites.has(o)}
-              shortcut={shortcutOf(o.key)}
-              instance={rowInstance(o)}
-              onstar={() => favorites.toggle(o)}
-            />{/if}
-        {/snippet}
-        {#snippet empty(q)}
-          {#if q}
-            No models match “{q}”.
-          {:else if current === "favorites"}
-            <span class="grid justify-items-center gap-1">
-              <Icon name="star" class="fill-zinc-300 dark:fill-zinc-600" />
-              Star a model to keep it here.
-            </span>
-          {:else}
-            No models.
-          {/if}
-        {/snippet}
-      </Combobox>
-      {#if extra}<div class="shrink-0 border-t border-zinc-950/5 px-2.5 py-2 dark:border-white/8">
-          {@render extra()}
-        </div>{/if}
-      <div
-        class="flex shrink-0 items-center gap-2 border-t border-zinc-950/5 py-1 pr-1 pl-2.5 text-sm/5 text-zinc-500 sm:text-xs/4 dark:border-white/8 dark:text-zinc-400"
-      >
-        {#if notice}
-          <p class="min-w-0 flex-1 text-pretty" role="status">{notice}</p>
-        {:else if details.length > 0}
-          <p class="flex min-w-0 flex-1 items-center gap-1.5" title={details.join("\n")}>
-            <Icon name="information-circle" class="size-3.5 fill-zinc-400 dark:fill-zinc-500" />
-            <span class="truncate"
-              >{details.length === 1
-                ? `Incomplete list. ${details[0]}`
-                : `${details.length} lists are incomplete.`}</span
-            >
-          </p>
-        {:else}
-          <p class="min-w-0 flex-1 truncate">
-            {favoriteOptions.length > 0 ? "Favorites have shortcuts" : "Star models you use often"}
-          </p>
-        {/if}
-        <span class="flex shrink-0 items-center gap-1.5 pointer-coarse:hidden"
-          ><Kbd hotkey={FAVORITE_HOTKEY} />star</span
-        >
-        {#if onrefresh}
-          <IconButton
-            icon="arrow-path"
-            size="sm"
-            label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
-            disabled={refreshing}
-            iconClass={refreshing ? "motion-safe:animate-spin" : undefined}
-            onclick={onrefresh}
-          />
-        {/if}
-      </div>
-    </div>
-  </div>
+  {#if settings}
+    <ModelPickerPages {browse} {settings} {feedback} bind:showSettings class={panelHeight} />
+  {:else}
+    <div class={["flex", panelHeight]}>{@render browse()}</div>
+  {/if}
 </Popover>
+
+{#snippet browse(configure?: Snippet)}
+  <ModelPickerRail {instances} {current} {searching} onpick={pickTab} />
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <Combobox
+      inline
+      autofocus
+      disabled={selectionDisabled ? () => true : undefined}
+      items={listed}
+      key={(o) => o.key}
+      text={rowText}
+      {groupOf}
+      {groupExpanded}
+      ontogglegroup={(group) => {
+        expandedLegacy = new Map(expandedLegacy).set(`${current}|${group}`, !groupExpanded(group));
+      }}
+      bind:query
+      value={choice !== undefined ? CHOICE + choice : value}
+      label="Search models"
+      placeholder="Search models…"
+      onselect={choose}
+      {onkeydown}
+      class="min-h-0 flex-1"
+    >
+      {#snippet option(o, state)}
+        {#if o.key.startsWith(CHOICE)}
+          <span class="flex items-center gap-2">
+            <span class="flex min-w-0 flex-1 flex-col"
+              ><span class="truncate font-medium">{o.name}</span>{#if o.description}<span
+                  class="truncate text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{o.description}</span
+                >{/if}</span
+            >
+            <Icon name="check" class={["text-brand-600 dark:text-brand-400", !state.selected && "invisible"]} />
+          </span>
+        {:else}<ModelRow
+            option={o}
+            active={state.active}
+            selected={state.selected}
+            starred={favorites.has(o)}
+            shortcut={shortcutOf(o.key)}
+            instance={rowInstance(o)}
+            onstar={() => favorites.toggle(o)}
+          />{/if}
+      {/snippet}
+      {#snippet empty(q)}
+        {#if q}
+          No models match “{q}”.
+        {:else if current === "favorites"}
+          <span class="grid justify-items-center gap-1">
+            <Icon name="star" class="fill-zinc-300 dark:fill-zinc-600" />
+            Star a model to keep it here.
+          </span>
+        {:else}
+          No models.
+        {/if}
+      {/snippet}
+    </Combobox>
+    {#if extra}<div class="shrink-0 border-t border-zinc-950/5 px-2.5 py-2 dark:border-white/8">
+        {@render extra()}
+      </div>{/if}
+    <ModelPickerFooter
+      {configure}
+      {notice}
+      {details}
+      hasFavorites={favoriteOptions.length > 0}
+      hotkey={FAVORITE_HOTKEY}
+      {refreshing}
+      {onrefresh}
+    />
+  </div>
+{/snippet}

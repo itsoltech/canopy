@@ -69,6 +69,10 @@ export interface LinkView {
 }
 
 export interface ChatMessageView {
+  /** Actor and source of a messenger input, or destination of a confirmed bot post. */
+  messengerLabel?: string | undefined;
+  /** Direction of an external message. A private notification may carry a label for its source. */
+  messengerDirection?: "received" | "sent" | undefined;
   id: string;
   senderId: string;
   /** The recorded send time, if available. */
@@ -101,8 +105,12 @@ export interface ChatEventView {
   detail?: string | undefined;
   /** Who did it (a bot id), for the colour of the line. */
   actorId?: string | undefined;
+  /** Source of a thread event, including its linked-computer suffix when present. */
+  threadId?: string | undefined;
+  threadReplyExcerpt?: string | undefined;
   changes?: readonly { field: string; before: string; after: string }[] | undefined;
   themeBuilderPatch?: string | undefined;
+  pluginProposal?: ui.PluginProposal | undefined;
 }
 
 export interface QuestionOptionView {
@@ -111,13 +119,21 @@ export interface QuestionOptionView {
   description?: string | undefined;
 }
 
-/** A bot asks you to pick one of a few options. */
+export interface BotQuestionStep {
+  question: string;
+  options: readonly string[];
+  multiple?: boolean;
+}
+
+/** A bot can collect several answers in one card. */
 export interface QuestionView {
   expiresAt?: Date | undefined;
   id: string;
   askedBy: string;
   at: Date;
   prompt: string;
+  questions?: readonly BotQuestionStep[] | undefined;
+  sourceContext?: string | undefined;
   routineTitle?: string | undefined;
   /** What started the asking run: a routine or an event trigger. */
   routineKind?: "routine" | "trigger" | undefined;
@@ -190,21 +206,14 @@ export interface ChatExchangeView {
   direction: "sent" | "received";
 }
 
-/** What a bot is doing right now ("Typing…", "Checking Notion"); `waiting` while a card needs you. */
-export interface BotStatusView {
-  bot: ParticipantView;
-  text: string;
-  waiting: boolean;
-}
-
-export type ChatEntry =
-  // A streaming reply can be positioned against the saved history before it has its own send time.
-  | { kind: "message"; message: ChatMessageView; positionAt?: Date | undefined }
+export type ChatEntry = (
+  | { kind: "message"; message: ChatMessageView }
   | { kind: "event"; event: ChatEventView }
   | { kind: "question"; question: QuestionView }
   | { kind: "approval"; approval: ApprovalView }
   | { kind: "error"; error: ChatErrorView }
-  | { kind: "exchange"; exchange: ChatExchangeView };
+  | { kind: "exchange"; exchange: ChatExchangeView }
+) & { positionAt?: Date | undefined };
 
 const entryValue = (entry: ChatEntry): { id: string; at: Date | undefined } => {
   switch (entry.kind) {
@@ -225,8 +234,7 @@ const entryValue = (entry: ChatEntry): { id: string; at: Date | undefined } => {
 
 export const entryId = (entry: ChatEntry): string => entryValue(entry).id;
 
-export const entryAt = (entry: ChatEntry): Date | undefined =>
-  entry.kind === "message" ? (entry.message.at ?? entry.positionAt) : entryValue(entry).at;
+export const entryAt = (entry: ChatEntry): Date | undefined => entry.positionAt ?? entryValue(entry).at;
 
 export const compareEntryTime = (a: ChatEntry, b: ChatEntry): number =>
   (entryAt(a)?.getTime() ?? 0) - (entryAt(b)?.getTime() ?? 0);

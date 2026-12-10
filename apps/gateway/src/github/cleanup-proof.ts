@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { DiscoveredPull } from "./discovery.ts";
 import { repositoryName } from "./repository-accounts.ts";
 import { cleanupAccess } from "./cleanup-access.ts";

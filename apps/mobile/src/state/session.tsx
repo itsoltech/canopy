@@ -1,7 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AppState } from "react-native";
-import { addNetworkStateListener, useNetworkState } from "expo-network";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { useNetworkState } from "expo-network";
 import { routedMobileClient } from "../api/routes";
 import { pinnedTransport } from "../api/pinned";
 import { SessionPersistence, type DeviceSession } from "../storage/session";
@@ -13,17 +22,18 @@ import { prepareBotCache } from "../storage/bot-cache-native";
 import { clearPairedHistory, type PersistentBotCache } from "../storage/bot-cache";
 import { prepareImageCache } from "../storage/image-cache-native";
 import type { ImmutableImageCache } from "../storage/image-cache";
-import { bots as botContract } from "@canopy/contracts";
+import { BotDirectory } from "./bot-directory";
 import { ModelCatalogCache } from "../features/models/catalog-cache";
+import { pairedQueries } from "../features/bot-rooms/read-room-list";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { startMobileDiagnostics } from "../features/settings/client-diagnostics";
 import { clearDiagnosticLogs } from "../features/settings/diagnostics-log-file";
-import { useWorkspaceStore, forgetWorkspace } from "../features/workspace/store";
+import { useWorkspaceStore, forgetWorkspace, prepareWorkspaceMetadata } from "../features/workspace/store";
 import { prepareMobileDrafts } from "../features/drafts/storage";
 import { clearVisualCaches } from "../features/visuals/visual-source";
 import type { MobileDrafts } from "../features/drafts/store";
 import { useThreadCreations } from "../features/new-thread/useThreadCreations";
-import { withdrawMobilePushLocally } from "../features/notifications/native-push";
+import { useSessionConnections, useSessionRemoval } from "./session-lifecycle";
 
 const SHARED_READ_FAILED = "Could not load settings. Check the connection and retry.";
 
@@ -32,7 +42,7 @@ const unpaired = new QueryCache();
 
 unpaired.dispose();
 
-function useSessionState() {
+function useSessionCaches(persistence: SessionPersistence) {
   const [{ session, drafts }, setPairing] = useState<{ session: DeviceSession | null; drafts: MobileDrafts | null }>({
     session: null,
     drafts: null,
@@ -43,30 +53,27 @@ function useSessionState() {
   const [archivedCache, setArchivedCache] = useState<PersistentArchivedCache | null>(null);
   const [botCache, setBotCache] = useState<PersistentBotCache | null>(null);
   const [imageCache, setImageCache] = useState<ImmutableImageCache | null>(null);
-  const [bots, setBots] = useState<botContract.Bot[]>([]);
+  const [workspaceMetadata, setWorkspaceMetadata] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [persistence] = useState(() => new SessionPersistence());
-  const [active, setActive] = useState(AppState.currentState !== "background");
-  const [epoch, setEpoch] = useState(0);
-  const network = useNetworkState();
-
-  const updateBots = useCallback(
-    (list: botContract.Bot[]) => {
-      setBots(list);
-      void botCache?.reconcile(list).catch(() => {});
-    },
-    [botCache],
-  );
 
   useEffect(() => {
     void persistence
       .load()
       .then(async (value) => {
-        const loadedDrafts = await prepareMobileDrafts(value);
-        setThreadCache(await prepareThreadCache(value));
-        setArchivedCache(await prepareArchivedCache(value));
-        setBotCache(await prepareBotCache(value));
-        setImageCache(await prepareImageCache(value));
+        const [loadedDrafts, threads, archived, bots, images, workspace] = await Promise.all([
+          prepareMobileDrafts(value),
+          prepareThreadCache(value),
+          prepareArchivedCache(value),
+          prepareBotCache(value),
+          prepareImageCache(value),
+          prepareWorkspaceMetadata(value),
+        ]);
+
+        setThreadCache(threads);
+        setArchivedCache(archived);
+        setBotCache(bots);
+        setImageCache(images);
+        setWorkspaceMetadata(workspace);
         setPairing({ session: value, drafts: loadedDrafts });
       })
       .catch((cause) =>
@@ -75,195 +82,251 @@ function useSessionState() {
       .finally(() => setReady(true));
   }, [persistence]);
 
-  const client = usePairedClient(session, persistence, setError);
-  const threadCreations = useThreadCreations(client?.api, drafts, active, epoch);
-  const workspace = useWorkspaceStore(client, session);
-  useEffect(() => (client ? startMobileDiagnostics(client.api) : undefined), [client]);
-  useDraftWatch(client, drafts, active, epoch);
+  const applyPairing = useCallback(
+    async (value: DeviceSession, disposeCreations: () => void) => {
+      disposeCreations();
+      await Promise.all([
+        clearVisualCaches(),
+        drafts?.close(),
+        threadCache?.close(),
+        archivedCache?.close(),
+        botCache?.close(),
+        imageCache?.close(),
+      ]);
 
-  const modelCatalog = useMemo(() => new ModelCatalogCache(client?.api), [client]);
-  // Reads shared by every screen of this pairing; a new pairing or unpair fences the old one's requests.
-  const { queries, searches } = useSessionQueries(client);
+      const [nextDrafts, cache, archive, botHistory, images, workspace] = await Promise.all([
+        prepareMobileDrafts(value),
+        prepareThreadCache(value),
+        prepareArchivedCache(value),
+        prepareBotCache(value),
+        prepareImageCache(value),
+        prepareWorkspaceMetadata(value),
+      ]);
 
-  useSessionConnections(client, setActive, setEpoch);
-
-  async function clearHistory(revoked: boolean, pushKeyCleared: boolean) {
-    threadCreations?.dispose();
-    workspace.clear();
-    await clearVisualCaches();
-    forgetWorkspace(session);
-    await drafts?.close();
-    await prepareMobileDrafts(null);
-    setPairing({ session: null, drafts: null });
-    clearDiagnosticLogs();
-
-    const cleared = await clearPairedHistory([threadCache, botCache, archivedCache, imageCache], () =>
-      persistence.forget(),
-    );
-
-    setThreadCache(null);
-    setArchivedCache(null);
-    setBotCache(null);
-    setImageCache(null);
-    setBots([]);
-    setError(historyMessage(cleared && pushKeyCleared, revoked));
-  }
-
-  const removal = useSessionRemoval(client, session?.deviceId, clearHistory);
-
-  return {
-    rememberModules: useCallback((id: string, order: string) => persistence.rememberModules(id, order), [persistence]),
-    rememberMobilePush: persistence.rememberMobilePush,
-    threadCreations,
-    drafts,
-    session,
-    client,
-    modelCatalog,
-    queries,
-    searches,
-    workspace,
-    threadCache,
-    archivedCache,
-    botCache,
-    imageCache,
-    bots,
-    updateBots,
-    ready,
-    error,
-    active,
-    /** Changes when the network does; live streams subscribe again. */
-    epoch,
-    reconnect: () => resetSession(client, () => setEpoch((n) => n + 1)),
-    // A private tailnet gateway may be reachable even when public internet probes fail.
-    online: network.isConnected !== false,
-    internetReachable: network.isInternetReachable === true,
-    async pair(value: DeviceSession) {
-      threadCreations?.dispose();
-      await clearVisualCaches();
-      await drafts?.close();
-      const nextDrafts = await prepareMobileDrafts(value);
-      await threadCache?.close();
-      await archivedCache?.close();
-      await botCache?.close();
-      await imageCache?.close();
-      const cache = await prepareThreadCache(value);
-      const archive = await prepareArchivedCache(value);
-      const botHistory = await prepareBotCache(value);
-      const images = await prepareImageCache(value);
       await persistence.save(value);
       setThreadCache(cache);
       setArchivedCache(archive);
       setBotCache(botHistory);
       setImageCache(images);
-      setBots([]);
+      setWorkspaceMetadata(workspace);
       setPairing({ session: value, drafts: nextDrafts });
       setError("");
     },
-    ...removal,
-  };
-}
+    [drafts, threadCache, archivedCache, botCache, imageCache, persistence],
+  );
 
-/** One removal per pairing; expected stream failures wait for the unpair RPC's outcome. */
-type ClearPairing = (revoked: boolean, pushKeyCleared: boolean) => Promise<void>;
+  const resetPairing = useCallback(
+    async (revoked: boolean, pushKeyCleared: boolean, cleanup: () => void) => {
+      cleanup();
+      await clearVisualCaches();
+      forgetWorkspace(session);
+      await drafts?.close();
+      await prepareMobileDrafts(null);
+      setPairing({ session: null, drafts: null });
+      setWorkspaceMetadata(null);
+      clearDiagnosticLogs();
 
-class SessionRemoval {
-  readonly lifetime = new AbortController();
-  #unpairing = false;
-  #unauthenticated = false;
-  #clearing: Promise<void> | undefined;
+      const cleared = await clearPairedHistory([threadCache, botCache, archivedCache, imageCache], () =>
+        persistence.forget(),
+      );
 
-  constructor(readonly client: ReturnType<typeof routedMobileClient> | null) {}
-
-  forget(clearHistory: ClearPairing) {
-    return this.#clear(clearHistory);
-  }
-
-  async unpair(revoke: () => Promise<void>, clearHistory: ClearPairing) {
-    if (this.#unpairing || this.#clearing) return;
-    // Set intent synchronously, before revocation can end any of this pairing's streams.
-    this.#unpairing = true;
-
-    try {
-      await revoke();
-    } catch (error) {
-      this.#unpairing = false;
-
-      // Failed unpairing does not suppress evidence of an actual revoked token.
-      if (this.#unauthenticated || ConnectError.from(error).code === Code.Unauthenticated)
-        await this.#clear(clearHistory, true);
-
-      throw error;
-    }
-
-    await this.#clear(clearHistory);
-  }
-
-  expired(clearHistory: ClearPairing) {
-    if (this.#clearing) return this.#clearing;
-
-    if (this.#unpairing) {
-      this.#unauthenticated = true;
-
-      return Promise.resolve();
-    }
-
-    return this.#clear(clearHistory, true);
-  }
-
-  #clear(clearHistory: ClearPairing, revoked = false) {
-    this.lifetime.abort();
-
-    return (this.#clearing ??= withdrawMobilePushLocally().then((cleared) => clearHistory(revoked, cleared)));
-  }
-}
-
-function useSessionRemoval(
-  client: ReturnType<typeof routedMobileClient> | null,
-  deviceId: string | undefined,
-  clearHistory: ClearPairing,
-) {
-  const removal = useMemo(() => new SessionRemoval(client), [client]);
+      setThreadCache(null);
+      setArchivedCache(null);
+      setBotCache(null);
+      setImageCache(null);
+      setError(historyMessage(cleared && pushKeyCleared, revoked));
+    },
+    [session, drafts, threadCache, botCache, archivedCache, imageCache, persistence],
+  );
 
   return {
-    pairingSignal: removal.lifetime.signal,
-    forget: () => removal.forget(clearHistory),
-    unpair: () =>
-      client && deviceId
-        ? removal.unpair(async () => {
-            await client.api.revokeMobileDevice({ id: deviceId });
-          }, clearHistory)
-        : Promise.resolve(),
-    expired(source: ReturnType<typeof routedMobileClient> | null = client) {
-      if (!client || source !== removal.client) return Promise.resolve();
-
-      return removal.expired(clearHistory);
-    },
+    session,
+    drafts,
+    ready,
+    threadCache,
+    archivedCache,
+    botCache,
+    imageCache,
+    workspaceMetadata,
+    error,
+    setError,
+    applyPairing,
+    resetPairing,
   };
 }
 
-function useSessionQueries(client: ReturnType<typeof routedMobileClient> | null) {
-  const queries = useMemo(() => (client ? new QueryCache({ failure: () => SHARED_READ_FAILED }) : unpaired), [client]);
-  // Recent mention searches never push shared reads out of the LRU.
+function useSessionState() {
+  const [persistence] = useState(() => new SessionPersistence());
+
+  const {
+    session,
+    drafts,
+    ready,
+    threadCache,
+    archivedCache,
+    botCache,
+    imageCache,
+    workspaceMetadata,
+    error,
+    setError,
+    applyPairing,
+    resetPairing,
+  } = useSessionCaches(persistence);
+
+  const botDirectory = useMemo(() => new BotDirectory(botCache), [botCache]);
+  const [active, setActive] = useState(AppState.currentState !== "background");
+  const network = useNetworkState();
+
+  const client = usePairedClient(session, persistence, setError);
+  const networkChanges = useSessionConnections(client, setActive);
+  const { epoch } = networkChanges;
+  // A private tailnet gateway may be reachable even when public internet probes fail.
+  const online = network.isConnected !== false;
+  const internetReachable = network.isInternetReachable === true;
+  const threadCreations = useThreadCreations(client?.api, drafts, active, epoch);
+  const workspace = useWorkspaceStore(client, session, workspaceMetadata);
+  useEffect(() => (client ? startMobileDiagnostics(client.api) : undefined), [client]);
+  useDraftWatch(client, drafts, active, online, epoch);
+
+  const modelCatalog = useMemo(() => new ModelCatalogCache(client?.api), [client]);
+  const threadPlacement = useRememberedThreadProject(session, persistence);
+
+  const clearHistory = useCallback(
+    (revoked: boolean, pushKeyCleared: boolean) =>
+      resetPairing(revoked, pushKeyCleared, () => {
+        threadCreations?.dispose();
+        workspace.clear();
+      }),
+    [resetPairing, threadCreations, workspace],
+  );
+
+  const removal = useSessionRemoval(client, session?.deviceId, clearHistory);
+  const { queries, searches, mediaQueries } = useSessionQueries(client, removal.expired);
+
+  const rememberModules = useCallback(
+    (id: string, order: string) => persistence.rememberModules(id, order),
+    [persistence],
+  );
+
+  const pair = useCallback(
+    (value: DeviceSession) => applyPairing(value, () => threadCreations?.dispose()),
+    [applyPairing, threadCreations],
+  );
+
+  return useMemo(
+    () => ({
+      rememberModules,
+      rememberMobilePush: persistence.rememberMobilePush,
+      rememberServerMigration: persistence.rememberServerMigration,
+      threadCreations,
+      ...threadPlacement,
+      drafts,
+      session,
+      client,
+      modelCatalog,
+      queries,
+      searches,
+      mediaQueries,
+      workspace,
+      threadCache,
+      archivedCache,
+      botCache,
+      imageCache,
+      botDirectory,
+      ready,
+      error,
+      active,
+      ...networkChanges,
+      online,
+      internetReachable,
+      pair,
+      ...removal,
+    }),
+    [
+      rememberModules,
+      persistence,
+      threadCreations,
+      threadPlacement,
+      drafts,
+      session,
+      client,
+      modelCatalog,
+      queries,
+      searches,
+      mediaQueries,
+      workspace,
+      threadCache,
+      archivedCache,
+      botCache,
+      imageCache,
+      botDirectory,
+      ready,
+      error,
+      active,
+      networkChanges,
+      online,
+      internetReachable,
+      pair,
+      removal,
+    ],
+  );
+}
+
+function useRememberedThreadProject(session: DeviceSession | null, persistence: SessionPersistence) {
+  const [choice, setChoice] = useState<{ deviceId: string; projectId: string }>();
+  const deviceId = session?.deviceId;
+  const lastThreadProjectId = choice?.deviceId === deviceId ? choice?.projectId : session?.lastThreadProjectId;
+
+  const rememberThreadProject = useCallback(
+    (projectId: string) => {
+      if (!deviceId) return;
+      setChoice({ deviceId, projectId });
+      void persistence.rememberThreadProject(deviceId, projectId).catch(() => {});
+    },
+    [deviceId, persistence],
+  );
+
+  return useMemo(() => ({ lastThreadProjectId, rememberThreadProject }), [lastThreadProjectId, rememberThreadProject]);
+}
+
+function useSessionQueries(
+  client: ReturnType<typeof routedMobileClient> | null,
+  expired: ReturnType<typeof useSessionRemoval>["expired"],
+) {
+  const expire = useRef(expired);
+  useLayoutEffect(() => {
+    expire.current = expired;
+  }, [expired]);
+
+  const queries = useMemo(
+    () => (client ? pairedQueries(client, (source) => void expire.current(source), SHARED_READ_FAILED) : unpaired),
+    [client],
+  );
+
+  // Recent mention searches and PR media never push shared settings/capabilities out of the main LRU.
   const searches = useMemo(() => (client ? new QueryCache({ idle: 64 }) : unpaired), [client]);
+  const mediaQueries = useMemo(() => (client ? new QueryCache({ idle: 64 }) : unpaired), [client]);
   useEffect(() => () => queries.dispose(), [queries]);
   useEffect(() => () => searches.dispose(), [searches]);
+  useEffect(() => () => mediaQueries.dispose(), [mediaQueries]);
 
-  return { queries, searches };
+  return { queries, searches, mediaQueries };
 }
 
 function useDraftWatch(
   client: ReturnType<typeof routedMobileClient> | null,
   drafts: MobileDrafts | null,
   active: boolean,
+  online: boolean,
   epoch: number,
 ) {
   useEffect(() => {
-    if (!client || !drafts || !active) return;
+    if (!client || !drafts || !active || !online) return;
     const controller = new AbortController();
     void drafts.watch(client.api, controller.signal);
 
     return () => controller.abort();
-  }, [client, drafts, active, epoch]);
+  }, [client, drafts, active, online, epoch]);
 }
 
 function historyMessage(cleared: boolean, revoked: boolean) {
@@ -273,46 +336,6 @@ function historyMessage(cleared: boolean, revoked: boolean) {
       : "Could not clear local storage. Clear Canopy’s app data before pairing again.";
 
   return revoked ? "This device was revoked. Create a new code in Settings → Devices on a paired device." : "";
-}
-
-/** Reset pooled connections inside the event, before React restarts foreground streams. */
-function useSessionConnections(
-  client: ReturnType<typeof routedMobileClient> | null,
-  setActive: (active: boolean) => void,
-  setEpoch: (update: (n: number) => number) => void,
-) {
-  useEffect(() => {
-    let suspended = AppState.currentState === "background";
-    let path = "";
-
-    const app = AppState.addEventListener("change", (next) => {
-      if (next === "background") suspended = true;
-
-      if (next === "active" && suspended) {
-        suspended = false;
-        client?.reset();
-      }
-
-      setActive(next === "active");
-    });
-
-    const network = addNetworkStateListener((event) => {
-      // Reachability also catches Android VPN changes with identical Wi-Fi/cellular state.
-      const next = `${event.type}:${event.isConnected}:${event.isInternetReachable}`;
-
-      if (path && path !== next) {
-        client?.reset();
-        setEpoch((n) => n + 1);
-      }
-
-      path = next;
-    });
-
-    return () => {
-      app.remove();
-      network.remove();
-    };
-  }, [client, setActive, setEpoch]);
 }
 
 function usePairedClient(
@@ -336,11 +359,6 @@ function usePairedClient(
         : null,
     [session, persistence, setError],
   );
-}
-
-function resetSession(client: ReturnType<typeof routedMobileClient> | null, advance: () => void) {
-  client?.reset();
-  advance();
 }
 
 const Context = createContext<ReturnType<typeof useSessionState> | null>(null);

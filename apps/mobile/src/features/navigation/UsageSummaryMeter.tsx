@@ -21,7 +21,7 @@ export function UsageSummaryMeter({
   now,
 }: {
   segments: readonly SummarySegment[];
-  window?: SummaryWindow;
+  window?: SummaryWindow | undefined;
   now: number;
 }) {
   const c = useColors();
@@ -54,8 +54,8 @@ export function UsageSummaryMeter({
         {segments.map((segment, index) => (
           <View
             key={index}
-            accessible
-            accessibilityRole="text"
+            accessible={!segment.summary}
+            accessibilityRole={segment.summary ? undefined : "text"}
             accessibilityLabel={segmentUsageLabel(segment, index, name)}
             style={{ flex: segment.units, minWidth: 0, gap: 2 }}
           >

@@ -223,6 +223,7 @@ async function readBounded(response: Response, max: number): Promise<{ bytes: Bu
 
     if (size + value.byteLength > max) {
       chunks.push(value.subarray(0, max - size));
+      // The byte limit or HTTP status is already known; the body may have closed.
       await reader.cancel().catch(() => {});
 
       return { bytes: Buffer.concat(chunks), overflow: true };
@@ -242,6 +243,7 @@ async function boundedListing(response: Response) {
   try {
     return decodeListing(JSON.parse(body.bytes.toString("utf8")));
   } catch {
+    // A malformed account listing is unavailable to the proxy status view.
     return Option.none();
   }
 }
@@ -274,6 +276,7 @@ export async function readProxyAccounts(
     if (!response.ok) {
       // Only a short prefix of an error body is read; the rest is never buffered.
       const forbidden = response.status === 403 ? (await readBounded(response, 512)).bytes.toString("utf8") : "";
+      // The byte limit or HTTP status is already known; the body may have closed.
       await response.body?.cancel().catch(() => {});
 
       if (response.status === 401) return result("unauthorized");

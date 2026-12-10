@@ -1,16 +1,47 @@
 import { create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { actorUserId, deviceOf } from "./actor.ts";
 import { connectorGuard } from "./ui-errors.ts";
+import { OwnerIssueList, type OwnerIssueListOptions } from "../connectors/issue-list.ts";
+import { ownerIssueScope } from "../connectors/owner-issue-sources.ts";
+import { coreState } from "../core/core-context.ts";
+import { moduleListAudience } from "../module-lists/audience.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { ConnectorTestFailure } from "../connectors/test-error.ts";
-import { connectorOAuthError } from "../connectors/oauth-error.ts";
+import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.ts";
+
+/** One coordinator per gateway, so the domain service and GatewayService share cache and refreshes. */
+const issueLists = new WeakMap<GatewayCore, OwnerIssueList>();
+
+/** A separate coordinator with its own cache and timing. The handlers use the shared one below. */
+export function createOwnerIssueList(core: GatewayCore, options?: OwnerIssueListOptions) {
+  return new OwnerIssueList(
+    {
+      scope: (owner, project, source) => core[coreState].actions.run(ownerIssueScope(owner, project, source)),
+      connect: (owner, id) => core.connectors.connectReadAccount(owner, id),
+      audit: async (userId, accountId, tool, outcome) => {
+        await core.connectors.run((store) => store.audit({ userId, accountId }, tool, outcome));
+      },
+    },
+    core.github.accounts,
+    options,
+  );
+}
+
+function ownerIssueList(core: GatewayCore) {
+  const issues = issueLists.get(core) ?? createOwnerIssueList(core);
+
+  issueLists.set(core, issues);
+
+  return issues;
+}
 
 export function connectorsHandlers(
   core: GatewayCore,
 ): Pick<
   UiHandlers,
+  | "listIssues"
   | "listConnectors"
   | "saveConnectorAccount"
   | "setConnectorAccess"
@@ -21,7 +52,18 @@ export function connectorsHandlers(
   | "beginConnectorOAuth"
   | "completeConnectorOAuth"
 > {
+  const github = core.github.accounts;
+  const issues = ownerIssueList(core);
+
   return {
+    listIssues: (request, context) => {
+      const owner = actorUserId(core, context);
+
+      if (owner !== github.owner) throw new ConnectError("Issue list not found.", Code.NotFound);
+
+      return issues.list(owner, () => moduleListAudience(core.computers?.store, context), request, context.signal);
+    },
+
     listConnectors: (r) => connectorGuard(() => core.connectors.list(r)),
 
     saveConnectorAccount: (r) =>
@@ -66,7 +108,7 @@ export function connectorsHandlers(
       }),
 
     beginConnectorOAuth: (r, context) =>
-      connectorGuard(() => core.connectors.begin(r, context.values.get(mobileIdentity)?.clientKind === "mobile")),
+      connectorGuard(() => core.connectors.begin(r, deviceOf(context)?.clientKind === "mobile")),
 
     completeConnectorOAuth: async (r) => {
       try {

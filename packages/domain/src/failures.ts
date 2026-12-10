@@ -12,6 +12,7 @@ export const FAILURE_CODES = [
   "configuration",
   "connection_changed",
   "tool_approval",
+  "provider_disabled",
   "provider_unavailable",
   "internal",
 ] as const;
@@ -23,6 +24,9 @@ export function classifyFailure(message: string, code = ""): FailureCode {
   const explicit = FAILURE_CODES.find((value) => value === code);
 
   if (explicit) return explicit;
+
+  if (code === "PROVIDER_UNAVAILABLE" && (message === "disabled" || message === "disabled in configuration"))
+    return "provider_disabled";
 
   if (codexLoginProblem(message)) return "configuration";
   const text = `${code.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)} ${message}`;

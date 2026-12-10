@@ -2,6 +2,7 @@
   import { runningAnimation } from "#lib/shared/activity.ts";
   import type { ClassValue } from "svelte/elements";
   import Popover from "#lib/shared/ui/Popover.svelte";
+  import { runHoverIntent } from "#lib/shared/ui/safe-polygon.ts";
   import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import { currentTurns, railTicks, type RailTurn } from "./turn-rail.ts";
   import TurnPreview from "./TurnPreview.svelte";
@@ -20,6 +21,7 @@
 
   let track = $state<HTMLElement>();
   let anchor = $state<HTMLElement>();
+  let hoverAnchor = $state<HTMLButtonElement>();
   let height = $state(0);
   let selected = $state(0);
   let tab = $state(0);
@@ -52,7 +54,8 @@
     else if (hasOpened) lastClosed = Date.now();
   });
 
-  function show(index: number, immediate = false) {
+  function show(index: number, button: HTMLButtonElement, immediate = false) {
+    hoverAnchor = button;
     selected = index;
     clearTimeout(timer);
 
@@ -70,6 +73,12 @@
     timer = setTimeout(() => {
       open = false;
     }, 200);
+  }
+
+  function hoverExit() {
+    clearTimeout(timer);
+    lastClosed = Date.now();
+    open = false;
   }
 
   function jump(index: number) {
@@ -139,12 +148,16 @@
             data-turn-id={turn.id}
             data-turn-index={index}
             onpointerenter={(event) => {
-              if (event.pointerType === "mouse") show(index);
+              const button = event.currentTarget;
+              if (event.pointerType === "mouse") runHoverIntent(event, button, () => show(index, button));
             }}
-            onpointerleave={leave}
-            onfocus={() => {
+            onpointerleave={(event) => {
+              if (event.pointerType !== "mouse") leave();
+              else if (!open) clearTimeout(timer);
+            }}
+            onfocus={(event) => {
               tab = index;
-              show(index, true);
+              show(index, event.currentTarget, true);
             }}
             onblur={leave}
             onkeydown={(event) => keydown(event, index)}
@@ -163,8 +176,24 @@
       ></span>
     {/key}
   </div>
-  <Popover bind:open {anchor} label="Turn preview" placement="right-start" focusOnOpen={false} class="t-rail-preview">
-    <div id={previewId} role="presentation" onpointerenter={() => clearTimeout(timer)} onpointerleave={leave}>
+  <Popover
+    bind:open
+    {anchor}
+    {hoverAnchor}
+    onHoverExit={hoverExit}
+    label="Turn preview"
+    placement="right-start"
+    focusOnOpen={false}
+    class="t-rail-preview"
+  >
+    <div
+      id={previewId}
+      role="presentation"
+      onpointerenter={() => clearTimeout(timer)}
+      onpointerleave={(event) => {
+        if (event.pointerType !== "mouse") leave();
+      }}
+    >
       {#if preview}<TurnPreview turn={preview} />{/if}
     </div>
   </Popover>

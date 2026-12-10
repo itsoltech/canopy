@@ -73,7 +73,12 @@ export function workspaceMetadata(store: WorkspaceStore): string {
     ),
   }));
 
-  while (views.length && new TextEncoder().encode(JSON.stringify({ views })).length > METADATA_BYTES) views.shift();
+  let serialized = JSON.stringify({ views });
 
-  return JSON.stringify({ views });
+  while (views.length && new TextEncoder().encode(serialized).length > METADATA_BYTES) {
+    views.shift();
+    serialized = JSON.stringify({ views });
+  }
+
+  return serialized;
 }

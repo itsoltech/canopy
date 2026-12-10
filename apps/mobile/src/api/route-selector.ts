@@ -1,5 +1,5 @@
 import { gatewayOrigin } from "./client";
-import { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { RouteDiagnostics, routeKind, type RouteOutcome } from "./route-diagnostics";
 import { FAILED_FOR, raceRoutes } from "./route-race";
 import { probeRoute } from "./route-probe";

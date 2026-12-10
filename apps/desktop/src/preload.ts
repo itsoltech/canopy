@@ -17,6 +17,7 @@ import { quitFallback } from "./quit-fallback.ts";
 import { desktopVersionArgument } from "./startup-version.ts";
 import { isDesktopRoute } from "@canopy/ui/desktop";
 import { trackComposerContext } from "./composer-context-preload.ts";
+import { pluginWidgetChannels, pluginWidgetsSupported } from "./plugin-widget-channels.ts";
 
 declare const CANOPY_DESKTOP_CHANNEL: AppChannel | undefined;
 
@@ -62,16 +63,18 @@ const bridge: DesktopBridge = {
   openPreviewWindow: (path) => ipcRenderer.invoke("canopy:open-preview-window", path),
   onFileDownload: (listener) => subscribe<DesktopFileDownload>("canopy:file-download", listener),
   openAgentHtml: (specJson, title) => ipcRenderer.invoke("canopy:agent-html-open", specJson, title),
-  startAgentHtml: (input) => ipcRenderer.invoke("canopy:agent-html-start", input),
+  mountAgentHtml: (input) => ipcRenderer.invoke("canopy:agent-html-mount", input),
   commandAgentHtml: (id, command) => ipcRenderer.invoke("canopy:agent-html-command", id, command),
   stopAgentHtml: (id) => ipcRenderer.invoke("canopy:agent-html-stop", id),
   onAgentHtml: (listener) => subscribe<DesktopHtmlEvent>("canopy:agent-html-event", listener),
   listFonts: () => ipcRenderer.invoke("canopy:fonts"),
   history: {
+    generation: () => ipcRenderer.invoke("canopy:history-generation"),
     read: (key) => ipcRenderer.invoke("canopy:history-read", key),
     write: (generation, key, bytes) => ipcRenderer.invoke("canopy:history-write", generation, key, bytes),
     remove: (key) => ipcRenderer.invoke("canopy:history-remove", key),
-    reconcileBots: (generation, ids) => ipcRenderer.invoke("canopy:history-reconcile-bots", generation, ids),
+    reconcileBots: (generation, ids, histories) =>
+      ipcRenderer.invoke("canopy:history-reconcile-bots", generation, ids, histories),
     clear: () => ipcRenderer.invoke("canopy:history-clear"),
   },
   platform: process.platform,
@@ -86,6 +89,13 @@ const bridge: DesktopBridge = {
     activityNotchDisplays: () => ipcRenderer.invoke("canopy:activity-notch-displays"),
     onActivityNotchDisplays: (listener) =>
       subscribe<ActivityNotchDisplay[]>("canopy:activity-notch-displays", listener),
+  }),
+  ...(pluginWidgetsSupported && {
+    pluginWidgets: {
+      setFrames: (frames) => ipcRenderer.invoke(pluginWidgetChannels.setFrames, frames),
+      displays: () => ipcRenderer.invoke(pluginWidgetChannels.displays),
+      onDisplays: (listener) => subscribe<ActivityNotchDisplay[]>(pluginWidgetChannels.displaysChanged, listener),
+    },
   }),
   ...(process.platform === "darwin" && {
     notificationPermission: {

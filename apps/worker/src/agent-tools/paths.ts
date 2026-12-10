@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { AgentTool } from "@canopy/contracts";
 import { searchDirectories, withNodeOnPath } from "../cli-tools/locations.ts";
 import { installEnv } from "../cli-tools/installer.ts";
 import { readHead } from "../cli-tools/managers.ts";
@@ -58,10 +59,27 @@ export function resolveLauncher(path: string, name: string): string {
     const entry = bin[name];
     const target = entry ? resolve(root, entry) : "";
 
-    return target.startsWith(`${resolve(root)}${sep}`) && existsSync(target) ? target : "";
+    if (!target.startsWith(`${resolve(root)}${sep}`) || !existsSync(target)) return "";
+
+    return (name === "agent-browser" && windowsBrowserExecutable(root)) || target;
   } catch {
     return "";
   }
+}
+
+function windowsBrowserExecutable(root: string): string | undefined {
+  const bin = join(root, "bin");
+  const distribution = join("@agent-browser", "cli-win32-x64-msvc", "bin", "agent-browser.exe");
+
+  const candidates = [
+    ...(process.arch === "arm64" ? [join(bin, "agent-browser-win32-arm64.exe")] : []),
+    join(bin, "agent-browser-win32-x64.exe"),
+    join(root, "node_modules", distribution),
+    join(dirname(root), distribution),
+  ];
+
+  // Keep the MCP stdio pipes on the native child. The npm launcher otherwise spawns a second process.
+  return candidates.find((candidate) => executableFile(candidate, "win32"));
 }
 
 export function toolCandidates(
@@ -71,13 +89,8 @@ export function toolCandidates(
   dataDir?: string,
   which?: Which,
 ): string[] {
-  const managed = dataDir
-    ? join(
-        managedPrefix(dataDir, spec),
-        platform === "win32" ? "" : "bin",
-        `${spec.executable}${platform === "win32" ? ".cmd" : ""}`,
-      )
-    : "";
+  const prefix = dataDir && managedPrefix(dataDir, spec);
+  const managed = prefix && managedExecutable(prefix, spec, platform);
 
   return [
     ...new Set(
@@ -91,6 +104,19 @@ export function toolCandidates(
       }),
     ),
   ];
+}
+
+function managedExecutable(prefix: string, spec: AgentToolSpec, platform: NodeJS.Platform): string {
+  if (platform !== "win32") return join(prefix, "bin", spec.executable);
+
+  if (spec.tool === AgentTool.DESKTOP) {
+    // The pinned npm launcher spawns this binary for every Windows command, including MCP.
+    const native = join(prefix, "node_modules", spec.packageName, "bin", `agent-desktop-win32-${process.arch}.exe`);
+
+    if (executableFile(native, platform)) return native;
+  }
+
+  return join(prefix, `${spec.executable}.cmd`);
 }
 
 export function toolEnvironment(source: ToolEnv, platform: NodeJS.Platform = process.platform) {

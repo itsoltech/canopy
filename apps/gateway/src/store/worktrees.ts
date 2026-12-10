@@ -1,9 +1,12 @@
+import { worktreeRows } from "./worktree-record.ts";
+import { jsonRows } from "../sql-values.ts";
+import { isSqlite, databaseNow, uuidSet } from "./storage-sql.ts";
 import { ownerModule } from "./module-access.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
-import { projectTransaction } from "../config-sync/project-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 
 /**
  * Git worktrees (docs/worktrees.md): the owner's settings in four scopes and the worktrees threads work in.
@@ -122,16 +125,19 @@ export interface FailedWorktreeReference {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
+export function worktreeStore(sql: SqlClient.SqlClient, config: ConfigJournal): WorktreeStore {
   return {
     ...branchStore(sql),
     worktreeScopes: (ownerUserId, projectId, workerId) =>
-      sql<WorktreeScopeRow>`
-            SELECT project_id, worker_id, settings, version FROM worktree_settings
-             WHERE owner_user_id = ${ownerUserId}::uuid
-               AND (project_id IS NULL OR project_id = ${projectId}::uuid)
-               AND (worker_id IS NULL OR worker_id = ${workerId}::uuid)
-             ORDER BY (project_id IS NOT NULL), (worker_id IS NOT NULL)`,
+      sql<Omit<WorktreeScopeRow, "version"> & { version: string }>`
+            SELECT project_id, worker_id, settings, CAST(version AS TEXT) AS version FROM worktree_settings
+             WHERE owner_user_id = ${ownerUserId}
+               AND (project_id IS NULL OR project_id = ${projectId})
+               AND (worker_id IS NULL OR worker_id = ${workerId})
+             ORDER BY (project_id IS NOT NULL), (worker_id IS NOT NULL)`.pipe(
+        Effect.map(jsonRows(sql, "settings")),
+        Effect.map((rows) => rows.map((row) => ({ ...row, version: BigInt(row.version) }))),
+      ),
 
     saveWorktreeScope: ({ ownerUserId, projectId, workerId, settings, expectedVersion }) =>
       Effect.gen(function* () {
@@ -141,34 +147,37 @@ export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
 
         const rows =
           expectedVersion === 0n
-            ? yield* sql<{ version: bigint }>`
+            ? yield* sql<{ version: string }>`
                   INSERT INTO worktree_settings (owner_user_id, project_id, worker_id, settings)
-                  VALUES (${ownerUserId}::uuid, ${projectId}::uuid, ${workerId}::uuid, ${json}::jsonb)
-                  ON CONFLICT DO NOTHING RETURNING version`
-            : yield* sql<{ version: bigint }>`
-                  UPDATE worktree_settings SET settings = ${json}::jsonb, version = version + 1, updated_at = now()
-                   WHERE owner_user_id = ${ownerUserId}::uuid AND version = ${expectedVersion}
-                     AND project_id IS NOT DISTINCT FROM ${projectId}::uuid
-                     AND worker_id IS NOT DISTINCT FROM ${workerId}::uuid
-                  RETURNING version`;
+                  VALUES (${ownerUserId.toLowerCase()}, ${projectId?.toLowerCase() ?? null}, ${workerId?.toLowerCase() ?? null}, ${json})
+                  ON CONFLICT DO NOTHING RETURNING CAST(version AS TEXT) AS version`
+            : yield* sql<{ version: string }>`
+                  UPDATE worktree_settings SET settings = ${json}, version = version + 1, updated_at = ${databaseNow(sql)}
+                   WHERE owner_user_id = ${ownerUserId} AND version = ${expectedVersion}
+                     AND project_id IS NOT DISTINCT FROM ${projectId}
+                     AND worker_id IS NOT DISTINCT FROM ${workerId}
+                  RETURNING CAST(version AS TEXT) AS version`;
 
         if (!rows[0]) return yield* Effect.fail(new WorktreeSettingsConflict("worktree settings changed elsewhere"));
 
         return BigInt(rows[0].version);
-      }).pipe((fx) => projectTransaction(sql, fx)),
+      }).pipe((fx) => config.projectTransaction(sql, fx)),
 
     insertWorktree: (row) =>
       sql<WorktreeRow>`
             INSERT INTO worktrees (id, owner_user_id, project_id, workspace_id, worker_id, repo_root, path, branch, base_ref,
                                    base_commit, location, branch_source, provisional_branch, external, detached_commit)
-            VALUES (${row.id}::uuid, ${row.owner_user_id}::uuid, ${row.project_id}::uuid, ${row.workspace_id}::uuid,
-                    ${row.worker_id}::uuid, ${row.repo_root}, ${row.path}, ${row.branch}, ${row.base_ref}, ${row.base_commit},
+            VALUES (${row.id.toLowerCase()}, ${row.owner_user_id.toLowerCase()}, ${row.project_id.toLowerCase()}, ${row.workspace_id.toLowerCase()},
+                    ${row.worker_id.toLowerCase()}, ${row.repo_root}, ${row.path}, ${row.branch}, ${row.base_ref}, ${row.base_commit},
                     ${row.location ?? ""}, ${row.provisional && !row.external ? "provisional" : "fixed"}, ${row.provisional ? row.branch : ""},
                     ${row.external ?? false}, ${row.detachedCommit ?? ""})
-            ON CONFLICT (worker_id, path) WHERE removed_at IS NULL DO UPDATE SET last_used_at = now()
+            ON CONFLICT (worker_id, path) WHERE removed_at IS NULL DO UPDATE SET last_used_at = ${databaseNow(sql)}
               WHERE worktrees.owner_user_id = EXCLUDED.owner_user_id
                 AND worktrees.project_id = EXCLUDED.project_id AND worktrees.workspace_id = EXCLUDED.workspace_id
-            RETURNING *`.pipe(Effect.flatMap((rows) => one(rows, "worktree"))),
+            RETURNING *`.pipe(
+        worktreeRows(sql),
+        Effect.flatMap((rows) => one(rows, "worktree")),
+      ),
 
     ownWorktree: (ownerUserId, id, projectId, workspaceId) =>
       Effect.gen(function* () {
@@ -176,10 +185,10 @@ export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
 
         return yield* one(
           yield* sql<WorktreeRow>`
-                UPDATE worktrees SET last_used_at = now()
-                 WHERE id = ${id}::uuid AND owner_user_id = ${ownerUserId}::uuid AND project_id = ${projectId}::uuid
-                   AND workspace_id = ${workspaceId}::uuid AND removed_at IS NULL
-                RETURNING *`,
+                UPDATE worktrees SET last_used_at = ${databaseNow(sql)}
+                 WHERE id = ${id} AND owner_user_id = ${ownerUserId} AND project_id = ${projectId}
+                   AND workspace_id = ${workspaceId} AND removed_at IS NULL
+                RETURNING *`.pipe(worktreeRows(sql)),
           "worktree",
         );
       }),
@@ -187,28 +196,28 @@ export function worktreeStore(sql: SqlClient.SqlClient): WorktreeStore {
     listWorktrees: (ownerUserId, projectId, workerId, workspaceId) =>
       sql<WorktreeRow>`
             SELECT * FROM worktrees
-             WHERE owner_user_id = ${ownerUserId}::uuid AND project_id = ${projectId}::uuid
-               AND worker_id = ${workerId}::uuid AND removed_at IS NULL
-               AND workspace_id = ${workspaceId}::uuid
-             ORDER BY last_used_at DESC`,
+             WHERE owner_user_id = ${ownerUserId} AND project_id = ${projectId}
+               AND worker_id = ${workerId} AND removed_at IS NULL
+               AND workspace_id = ${workspaceId}
+             ORDER BY last_used_at DESC`.pipe(worktreeRows(sql)),
 
     failedWorktreeReferences: (workerId) =>
       sql<FailedWorktreeReference>`
-        SELECT id::text, path, 'worktree' AS kind FROM worktrees WHERE worker_id = ${workerId}::uuid
+        SELECT CAST(id AS TEXT) AS id, path, 'worktree' AS kind FROM worktrees WHERE worker_id = ${workerId}
         UNION ALL
-        SELECT '', root_path, 'workspace' FROM project_workspaces WHERE worker_id = ${workerId}::uuid
+        SELECT '', root_path, 'workspace' FROM project_workspaces WHERE worker_id = ${workerId}
         UNION ALL
         SELECT '', coalesce(t.cwd, ws.root_path), 'thread'
           FROM threads t LEFT JOIN project_workspaces ws ON ws.id = t.workspace_id
-         WHERE t.worker_id = ${workerId}::uuid AND t.archived_at IS NULL AND t.deleted_at IS NULL
+         WHERE t.worker_id = ${workerId} AND t.archived_at IS NULL AND t.deleted_at IS NULL
            AND coalesce(t.cwd, ws.root_path) <> ''`,
 
     renameWorktree: (id, from, to) =>
       Effect.gen(function* () {
         // The worker's GitHeads may report the new name before the command result arrives.
         yield* sql`UPDATE worktrees SET branch = ${to}, branch_source = 'generated'
-                    WHERE id = ${id}::uuid AND branch IN (${from}, ${to}) AND branch_source = 'provisional'`;
-        const rows = yield* sql<{ id: string }>`SELECT id FROM threads WHERE worktree_id = ${id}::uuid`;
+                    WHERE id = ${id} AND branch IN (${from}, ${to}) AND branch_source = 'provisional'`;
+        const rows = yield* sql<{ id: string }>`SELECT id FROM threads WHERE worktree_id = ${id}`;
 
         return rows.map((row) => row.id);
       }),
@@ -224,19 +233,19 @@ function branchStore(
       Effect.gen(function* () {
         if (!UUID.test(id)) return undefined;
         yield* sql`UPDATE worktrees SET branch_source = 'kept'
-                    WHERE id = ${id}::uuid AND branch_source = 'provisional'
+                    WHERE id = ${id} AND branch_source = 'provisional'
                       AND (branch <> provisional_branch OR detached_commit <> '')`;
 
         const rows = yield* sql<WorktreeRow>`
               UPDATE worktrees SET branch_attempts = branch_attempts + 1
-               WHERE id = ${id}::uuid AND ${ownerModule(sql, sql`worktrees.owner_user_id`, "threads")} AND NOT external AND branch_source = 'provisional' AND removed_at IS NULL AND branch_attempts < ${max}
-              RETURNING *`;
+               WHERE id = ${id} AND ${ownerModule(sql, sql`worktrees.owner_user_id`, "threads")} AND NOT external AND branch_source = 'provisional' AND removed_at IS NULL AND branch_attempts < ${max}
+              RETURNING *`.pipe(worktreeRows(sql));
 
         return rows[0];
       }),
 
     keepBranch: (id) =>
-      sql`UPDATE worktrees SET branch_source = 'kept' WHERE id = ${id}::uuid AND branch_source = 'provisional'`.pipe(
+      sql`UPDATE worktrees SET branch_source = 'kept' WHERE id = ${id} AND branch_source = 'provisional'`.pipe(
         Effect.asVoid,
       ),
 
@@ -244,18 +253,18 @@ function branchStore(
       Effect.gen(function* () {
         const requests = yield* sql<{ text: string }>`
               WITH first AS (
-                SELECT ordinal,left(COALESCE(input->>'message',input->>'text',''),600) AS text FROM turns
-                WHERE thread_id=${threadId}::uuid AND trigger IN ('user','goal','agent_bus')
+                SELECT ordinal,substr(COALESCE(input->>'message',input->>'text',''),1,600) AS text FROM turns
+                WHERE thread_id=${threadId} AND trigger IN ('user','goal','agent_bus')
                   AND COALESCE(input->>'message',input->>'text','')<>'' ORDER BY ordinal LIMIT 1
               ), latest AS (
-                SELECT ordinal,left(COALESCE(input->>'message',input->>'text',''),600) AS text FROM turns
-                WHERE thread_id=${threadId}::uuid AND trigger IN ('user','goal','agent_bus')
+                SELECT ordinal,substr(COALESCE(input->>'message',input->>'text',''),1,600) AS text FROM turns
+                WHERE thread_id=${threadId} AND trigger IN ('user','goal','agent_bus')
                   AND COALESCE(input->>'message',input->>'text','')<>'' ORDER BY ordinal DESC LIMIT 3
               ) SELECT text FROM (SELECT * FROM first UNION SELECT * FROM latest) chosen ORDER BY ordinal`;
 
         const answer = yield* sql<{ text: string | null }>`
-              SELECT left(m.content->'agentMessage'->>'text', 800) AS text FROM thread_items m
-               WHERE m.thread_id = ${threadId}::uuid AND m.type = 'agent_message' ORDER BY m.first_seq DESC LIMIT 1`;
+              SELECT substr(m.content->'agentMessage'->>'text',1,800) AS text FROM thread_items m
+               WHERE m.thread_id = ${threadId} AND m.type = 'agent_message' ORDER BY m.first_seq DESC LIMIT 1`;
 
         const texts = requests.map((r) => r.text);
 
@@ -263,38 +272,58 @@ function branchStore(
       }),
 
     saveGitHead: (workerId, threadIds, { branch, detachedCommit }, cwd) =>
-      Effect.gen(function* () {
-        const ids = threadIds.filter((id) => UUID.test(id));
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const ids = threadIds.filter((id) => UUID.test(id));
 
-        if (ids.length === 0) return [];
+          if (ids.length === 0) return [];
 
-        // A thread in a subfolder may be in another repository: only threads at the workspace root report its checkout.
-        const rows = yield* sql<{ id: string }>`
-              WITH reported AS (
+          // A thread in a subfolder may be in another repository: only threads at the workspace root report its checkout.
+          const reported = sql`WITH reported AS (
                 SELECT t.worktree_id, t.workspace_id, (t.cwd IS NULL OR t.cwd = ws.root_path) AS at_root
                   FROM threads t JOIN project_workspaces ws ON ws.id = t.workspace_id
-                 WHERE t.id = ANY(${ids}::uuid[]) AND t.worker_id = ${workerId}::uuid AND ws.worker_id = t.worker_id
+                 WHERE t.id IN (${uuidSet(sql, ids)}) AND t.worker_id = ${workerId} AND ws.worker_id = t.worker_id
                    ${cwd === "" ? sql`AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.worktree_switch_source_cwd IS NOT NULL)` : cwd ? sql`AND t.cwd = ${cwd}` : sql``}
-              ), worktree AS (
-                UPDATE worktrees w SET branch = coalesce(nullif(${branch}, ''), w.branch), detached_commit = ${detachedCommit}
-                 WHERE w.id IN (SELECT worktree_id FROM reported) AND w.worker_id = ${workerId}::uuid
+ )`;
+
+          const updateTree = sql`UPDATE worktrees AS w SET branch = coalesce(nullif(${branch}, ''), w.branch), detached_commit = ${detachedCommit}
+                 WHERE w.id IN (SELECT worktree_id FROM reported) AND w.worker_id = ${workerId}
                    AND w.removed_at IS NULL
                    AND (w.branch, w.detached_commit) IS DISTINCT FROM (coalesce(nullif(${branch}, ''), w.branch), ${detachedCommit})
-                RETURNING w.id
-              ), checkout AS (
-                INSERT INTO checkout_heads (workspace_id, branch, detached_commit)
+                RETURNING id`;
+
+          const updateCheckout = sql`INSERT INTO checkout_heads (workspace_id, branch, detached_commit)
                 SELECT DISTINCT workspace_id, ${branch}, ${detachedCommit} FROM reported WHERE worktree_id IS NULL AND at_root
                 ON CONFLICT (workspace_id) DO UPDATE SET branch = EXCLUDED.branch,
-                       detached_commit = EXCLUDED.detached_commit, updated_at = now()
+                       detached_commit = EXCLUDED.detached_commit, updated_at = ${databaseNow(sql)}
                  WHERE (checkout_heads.branch, checkout_heads.detached_commit)
                        IS DISTINCT FROM (EXCLUDED.branch, EXCLUDED.detached_commit)
-                RETURNING workspace_id
-              )
-              SELECT t.id FROM threads t
-               WHERE t.worktree_id IN (SELECT id FROM worktree)
-                  OR (t.worktree_id IS NULL AND t.workspace_id IN (SELECT workspace_id FROM checkout))`;
+                RETURNING workspace_id`;
 
-        return rows.map((row) => row.id);
-      }),
+          if (!isSqlite(sql)) {
+            const rows = yield* sql<{
+              id: string;
+            }>`${reported}, worktree AS (${updateTree}), checkout AS (${updateCheckout})
+            SELECT id FROM threads WHERE worktree_id IN (SELECT id FROM worktree)
+             OR (worktree_id IS NULL AND workspace_id IN (SELECT workspace_id FROM checkout))`;
+
+            return rows.map((row) => row.id);
+          }
+
+          const trees = yield* sql<{ id: string }>`${reported} ${updateTree}`;
+          const checkouts = yield* sql<{ workspace_id: string }>`${reported} ${updateCheckout}`;
+
+          const rows = yield* sql<{ id: string }>`SELECT id FROM threads WHERE worktree_id IN (${uuidSet(
+            sql,
+            trees.map((row) => row.id),
+          )})
+          OR (worktree_id IS NULL AND workspace_id IN (${uuidSet(
+            sql,
+            checkouts.map((row) => row.workspace_id),
+          )}))`;
+
+          return rows.map((row) => row.id);
+        }),
+      ),
   };
 }

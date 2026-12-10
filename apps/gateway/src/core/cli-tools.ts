@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "@canopy/domain/acp-agent-versions";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -12,7 +14,8 @@ import {
 import { ACP_CLI_UPDATES_CAPABILITY, CLI_INSTALL_UPGRADE_ONLY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import type { CoreServices } from "./core-context.ts";
+import { auditCliInstall, ownedActiveWorkers, saveCliToolsReport } from "../store/worker-cli.ts";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { CLI_CACHE_MS, CliLatestSource, KEYS, SEMVER, keyOf, type CliLatestOptions } from "./cli-latest.ts";
@@ -36,7 +39,7 @@ import { cliReportRows, configuredTools, runningTurns } from "./cli-report-rows.
 const LOG_LINES = 200;
 
 export interface CliToolsOptions {
-  readonly runtime: CoreRuntime;
+  readonly runtime: Pick<CoreRuntime, "runPromise">;
   readonly userId: string;
   readonly link: WorkerLink;
   readonly latest?: CliLatestOptions;
@@ -63,13 +66,15 @@ export class CliTools {
   /** Polls each worker's durable schedule; registry requests never hold up the worker link. */
   start(): Promise<void> {
     const run = () =>
-      this.checks
-        .tick()
-        .then(() => this.#options.changed())
-        .catch(() => undefined);
+      detachDatabaseScope(() =>
+        this.checks
+          .tick()
+          .then(() => this.#options.changed())
+          .catch(backgroundFailure("Could not refresh CLI tool status", this.#options.log)),
+      );
 
     const first = run();
-    this.#timer ??= setInterval(run, Math.min(this.#options.latest?.cacheMs ?? CLI_CACHE_MS, 60_000));
+    this.#timer ??= setInterval(() => void run(), Math.min(this.#options.latest?.cacheMs ?? CLI_CACHE_MS, 60_000));
     this.#timer.unref?.();
 
     return first;
@@ -80,8 +85,8 @@ export class CliTools {
     this.#timer = undefined;
   }
 
-  #run<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
-    return this.#options.runtime.runPromise(effect.pipe(queryFamily("workers.store"), queryRpc));
+  #run<A, E>(effect: Effect.Effect<A, E, CoreServices>): Promise<A> {
+    return runDatabase(this.#options.runtime, effect.pipe(queryFamily("workers.store"), queryRpc));
   }
 
   /** A worker's report (CliToolsReport) replaces the previous one. */
@@ -98,22 +103,16 @@ export class CliTools {
       ),
     };
     const json = JSON.stringify(toJson(CliToolsReportSchema, report));
-    await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities = capabilities || jsonb_build_object('cliTools', ${json}::jsonb)
-          WHERE id = ${workerId}::uuid AND EXISTS (
-            SELECT 1 FROM worker_connections WHERE worker_id = ${workerId}::uuid AND epoch = ${registrationEpoch}::bigint
-          )`;
-      }),
-    );
+    await this.#run(saveCliToolsReport(workerId, registrationEpoch, json));
     this.#liveReports.set(connection, report);
 
     // A registry may take 15 seconds to time out. The same link carries turns, approvals and command replies.
-    void this.checks
-      .tick(workerId)
-      .then(() => this.#options.changed(workerId))
-      .catch(() => undefined);
+    void detachDatabaseScope(() =>
+      this.checks
+        .tick(workerId)
+        .then(() => this.#options.changed(workerId))
+        .catch(backgroundFailure("Could not refresh CLI tool status", this.#options.log)),
+    );
     await this.#options.changed(workerId);
   }
 
@@ -214,17 +213,7 @@ export class CliTools {
       return create(ui.InstallCliResponseSchema, { started: started ? [request.workerId] : [] });
     }
 
-    const userId = this.#options.userId;
-
-    const owned = await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<{
-          id: string;
-        }>`SELECT id FROM workers WHERE owner_user_id = ${userId}::uuid AND archived_at IS NULL AND revoked_at IS NULL ORDER BY name`;
-      }),
-    );
+    const owned = await this.#run(ownedActiveWorkers(this.#options.userId));
 
     const rows = await this.#rows(owned.map((w) => w.id));
     const started: string[] = [];
@@ -370,14 +359,20 @@ export class CliTools {
       );
     }
 
-    const userId = this.#options.userId;
     await this.#run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.cli.install', 'worker', ${workerId}::uuid,
-                ${JSON.stringify({ installId, provider: keyOf(provider) ?? "acp", ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }), version, from: tool.version, method: CliInstallMethod[tool.method]?.toLowerCase(), bulk })}::jsonb)`;
-      }),
+      auditCliInstall(
+        this.#options.userId,
+        workerId,
+        JSON.stringify({
+          installId,
+          provider: keyOf(provider) ?? "acp",
+          ...(tool.toolId && { toolId: tool.toolId, agentId: tool.agentId }),
+          version,
+          from: tool.version,
+          method: CliInstallMethod[tool.method]?.toLowerCase(),
+          bulk,
+        }),
+      ),
     );
     this.#options.log(
       `worker ${workerId}: installing ${keyOf(provider) ?? `acp/${tool.toolId}`} ${version} (was ${tool.version || "not installed"})`,

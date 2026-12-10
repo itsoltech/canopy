@@ -1,6 +1,6 @@
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import type { ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { ui } from "@canopy/contracts";
 import { DEFAULT_ATTACHMENT_LIMITS } from "@canopy/domain";
 import { Schema } from "effect";
@@ -172,7 +172,7 @@ export class ThreadCreation {
     this.snapshot = undefined;
   }
 
-  async submit(form: FormData) {
+  async submit(form: FormData, onsending?: (requestId: string) => void) {
     const draft = this.#matchingDraft();
 
     if (!draft || !this.current) return;
@@ -195,6 +195,7 @@ export class ThreadCreation {
       await prepareDraftForm(draft, form);
 
       if (!this.current || this.#matchingDraft() !== draft) return;
+      onsending?.(this.requestId);
 
       const response = await fetch("/api/thread-creations", {
         method: "POST",
@@ -368,7 +369,7 @@ class ThreadCreations {
     return job;
   }
 
-  async start(draft: WebComposerDraft, form: FormData) {
+  async start(draft: WebComposerDraft, form: FormData, onsending?: (requestId: string) => void) {
     this.#scoped();
     // Editing a pending draft rotates its key before hidden form fields update.
     let requestId = new URLSearchParams(draft.pendingForm).get("clientRequestId") || draft.requestId;
@@ -389,7 +390,7 @@ class ThreadCreations {
     const opening = goto(startingPath(job.requestId));
 
     if (submit) {
-      await Promise.all([opening, job.submit(form)]);
+      await Promise.all([opening, job.submit(form, onsending)]);
     } else {
       void job.refresh();
       await opening;

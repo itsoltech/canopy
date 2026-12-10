@@ -1,11 +1,5 @@
 import { isJsonArray, isJsonObject, type JsonValue, type JsonObject } from "@canopy/domain/json";
-import {
-  promotionCommitLinks,
-  type PromotionCommit,
-  type PromotionInput,
-  type ReleaseAttempt,
-} from "./promotion-policy.ts";
-import { attributePromotionFix } from "./promotion-attribution.ts";
+import type { PromotionCommit, PromotionInput, ReleaseAttempt } from "./promotion-policy.ts";
 import { promotionReleaseState } from "./promotion-release-state.ts";
 import { firstNightlyAfterRelease, publishedReleaseTags } from "./release-version-policy.mjs";
 import { compareTags } from "./version.ts";
@@ -278,31 +272,13 @@ function readCommit(
   adapters: PromotionAdapters,
   previous?: PromotionCommit,
 ): PromotionCommit {
-  const parent = previous?.parent ?? adapters.git("rev-parse", `${sha}^1`);
-
-  const commit: PromotionCommit = {
+  return {
     sha,
-    parent,
     landedAt: previous?.landedAt ?? Number(adapters.git("show", "-s", "--format=%ct", sha)) * 1000,
     message: previous?.message ?? adapters.git("show", "-s", "--format=%B", sha),
-    files:
-      previous?.files ??
-      adapters
-        .git("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", parent, sha)
-        .split("\n")
-        .filter(Boolean),
-    attributions: [],
     prs,
     green: false,
   };
-
-  // Git objects are immutable, but PR bodies can change their explicit links between selection and push.
-  commit.attributions =
-    previous && JSON.stringify(promotionCommitLinks(previous)) === JSON.stringify(promotionCommitLinks(commit))
-      ? previous.attributions
-      : attributePromotionFix(commit, adapters.git);
-
-  return commit;
 }
 
 function pendingDevFixes(

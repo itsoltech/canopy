@@ -1,5 +1,6 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { ui } from "@canopy/contracts";
-import type { Hub } from "../core/hub.ts";
+import type { ComputerOverviewHub } from "./ports.ts";
 import type { ConfigSync } from "../config-sync/engine.ts";
 
 /** Changes that may touch a worker record: the worker, its instances, tags and workspaces. */
@@ -16,7 +17,11 @@ const WATCHED = new Set<ui.OverviewUpdate["change"]["case"]>([
  * zdalna"): after a change the UI sees and every 30 s for changes without a live update.
  * Returns the stop function.
  */
-export function followWorkerRecords(config: ConfigSync, hub: Hub, intervalMs = 30_000): () => void {
+export function followWorkerRecords(
+  config: ConfigSync,
+  hub: Pick<ComputerOverviewHub, "subscribeOverview">,
+  intervalMs = 30_000,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let again = false;
@@ -31,20 +36,22 @@ export function followWorkerRecords(config: ConfigSync, hub: Hub, intervalMs = 3
       return;
     }
 
-    running = config
-      .publishWorkers()
-      .then(
-        () => {},
-        () => {},
-      )
-      .finally(() => {
-        running = undefined;
+    running = detachDatabaseScope(() =>
+      config
+        .publishWorkers()
+        .then(
+          () => {},
+          () => {},
+        )
+        .finally(() => {
+          running = undefined;
 
-        if (again) {
-          again = false;
-          schedule();
-        }
-      });
+          if (again) {
+            again = false;
+            schedule();
+          }
+        }),
+    );
   };
 
   const schedule = () => {

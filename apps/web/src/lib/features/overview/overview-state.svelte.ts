@@ -4,7 +4,7 @@ import { decode } from "#lib/shared/wire.ts";
 import { ComputerAway, liveSource } from "#lib/shared/live-source.ts";
 import { bodyJson, isJsonObject, isNumber, isString } from "#lib/shared/json.ts";
 import { computerName } from "@canopy/domain/computer-presence";
-import type { RecoverySnapshot, RecoveryStatus } from "@canopy/domain/connection-recovery";
+import type { RecoverySnapshot, RecoveryStatus } from "@canopy/client-state/connection-recovery";
 import {
   retainProjects,
   retainLinkedRows,
@@ -13,7 +13,7 @@ import {
   replaceComputerRows,
   workersWithAvailability,
   projectAwayReason,
-} from "@canopy/domain/linked-snapshot";
+} from "@canopy/client-state/linked-snapshot";
 import { projectChoices } from "@canopy/domain/projects";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
@@ -318,7 +318,7 @@ export class OverviewState {
         this.#stream = undefined;
         opening = selectionKey(this.#selection);
 
-        return `/api/overview/events?${new URLSearchParams(this.#selection)}`;
+        return `/api/overview/events?${new URLSearchParams({ ...this.#selection, readRefresh: "1" })}`;
       },
       onstatus: (state) => {
         this.recovery = state;

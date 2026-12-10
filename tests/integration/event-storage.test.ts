@@ -172,6 +172,75 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
     }
   }, 20_000);
 
+  test("command output deltas commit in bounded batches and preserve each item's output", async () => {
+    const firstItem = Bun.randomUUIDv7();
+    const secondItem = Bun.randomUUIDv7();
+    const firstChunks = Array.from({ length: 64 }, (_, n) => `first ${n}\n`);
+    const secondChunks = Array.from({ length: 64 }, (_, n) => `second ${n}\n`);
+
+    const start = (itemId: string): ThreadEventInit => ({
+      body: {
+        case: "itemStarted",
+        value: {
+          item: {
+            itemId,
+            status: ItemStatus.IN_PROGRESS,
+            content: { case: "commandExecution", value: { command: "fixture" } },
+          },
+        },
+      },
+    });
+
+    const deltas = (itemId: string, chunks: string[]): ThreadEventInit[] =>
+      chunks.map((chunk) => ({ body: { case: "itemDelta", value: { field: ItemDeltaField.OUTPUT, itemId, chunk } } }));
+
+    const session = await replay([]);
+    const published: string[] = [];
+
+    const stop = gw.core.hub.observeThread(threadId, ({ change }) => {
+      if (change.case === "event" && change.value.event) published.push(change.value.event.eventId);
+    });
+
+    try {
+      const burst = [
+        start(firstItem),
+        start(secondItem),
+        ...deltas(firstItem, firstChunks),
+        ...deltas(secondItem, secondChunks),
+      ];
+
+      const events = await session.runtime.runPromise(
+        Journal.use((journal) => Effect.all(burst.map((event) => journal.append(threadId, event)))),
+      );
+
+      for (const event of events) session.link.send({ case: "threadEvent", value: event });
+      await session.empty();
+      expect(published).toEqual(events.map((event) => event.eventId));
+      expect(session.acks.at(-1)).toBe(BigInt(burst.length));
+      expect(session.acks).toContain(66n);
+      expect(session.acks).toContain(67n);
+      expect(session.acks.length).toBeLessThan(burst.length);
+
+      for (const [index, ack] of session.acks.entries())
+        expect(ack - (session.acks[index - 1] ?? 0n)).toBeLessThanOrEqual(32n);
+
+      const projections = await query<{ item_id: string; output: string }>(
+        "SELECT item_id, content->'commandExecution'->>'output' AS output FROM thread_items WHERE thread_id=$1::uuid AND item_id IN ($2,$3)",
+        [threadId, firstItem, secondItem],
+      );
+
+      expect(new Map(projections.map(({ item_id, output }) => [item_id, output]))).toEqual(
+        new Map([
+          [firstItem, firstChunks.join("")],
+          [secondItem, secondChunks.join("")],
+        ]),
+      );
+    } finally {
+      stop();
+      await session.close();
+    }
+  }, 20_000);
+
   test("a restarted journal with NUL in raw JSON, item ids, tool I/O and text drains and accepts later output", async () => {
     const raw = { "key\0": ["value\0", "\ud800", "\udc00", "😀", "literal \\u0000"] };
 
@@ -485,8 +554,17 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
         [turn],
       );
 
+      const [first] = await query<{ payload: Uint8Array }>("SELECT payload FROM bot_harness_events WHERE event_id=$1", [
+        session.originals[0]!.eventId,
+      ]);
+
+      expect(fromBinary(ThreadEventSchema, first!.payload).body).toMatchObject({
+        case: "itemCompleted",
+        value: { item: { content: { case: "agentMessage", value: { text: "bot�output" } } } },
+      });
+
       expect(stored!.text.split("\n").sort()).toEqual(
-        ["bot�output", "Some output could not be saved. Later output will still appear.", "later bot output"].sort(),
+        ["Some output could not be saved. Later output will still appear.", "later bot output"].sort(),
       );
       expect(stored!.reason).toBe("done�reason");
       expect(stored!.outcome).toBe(TurnOutcome.COMPLETED);

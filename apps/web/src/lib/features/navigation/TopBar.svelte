@@ -1,10 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { usePalette } from "#lib/features/commands/commands.svelte.ts";
-  import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import { useShell } from "./shell.ts";
-  import SidebarToggle from "./SidebarToggle.svelte";
+  import SearchCommandsButton from "./SearchCommandsButton.svelte";
+  import HeaderNavigation from "./HeaderNavigation.svelte";
 
   /**
    * Page top bar: menu button on small screens (sidebar toggle on desktop), breadcrumb, actions on the right
@@ -20,17 +18,18 @@
   }: { children: Snippet; actions?: Snippet; description?: string; workspace?: Snippet } = $props();
 
   const descriptionId = $props.id();
-  const shell = useShell();
   const palette = usePalette();
 </script>
 
 <div
-  class={["flex h-12 shrink-0 items-center gap-2 px-2 [anchor-name:--toast-header] sm:px-4", workspace && "bg-chrome"]}
+  class={[
+    "app-topbar flex h-(--app-bar-height) shrink-0 items-center gap-(--app-bar-gap) px-2 [anchor-name:--toast-header] sm:px-(--app-bar-padding)",
+    workspace && "bg-chrome",
+  ]}
   data-window-titlebar
   data-workspace-header={workspace ? "" : undefined}
 >
-  <IconButton icon="bars-3" label="Open menu" class="lg:hidden" onclick={() => shell.openMenu()} />
-  <SidebarToggle />
+  <HeaderNavigation />
   <nav
     aria-label="Breadcrumb"
     aria-describedby={description ? descriptionId : undefined}
@@ -38,7 +37,7 @@
   >
     <ol
       role="list"
-      class="flex min-w-0 items-center gap-2 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400 [&_[aria-current=page]]:text-zinc-950 dark:[&_[aria-current=page]]:text-white"
+      class="flex min-w-0 items-center gap-(--app-bar-gap) text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400 [&_[aria-current=page]]:text-zinc-950 dark:[&_[aria-current=page]]:text-white"
     >
       {@render children()}
     </ol>
@@ -46,19 +45,14 @@
   </nav>
   {#if workspace}
     <span aria-hidden="true" class="shrink-0 text-zinc-300 dark:text-zinc-700">/</span>
-    <div class="min-w-0 flex-1 self-stretch pt-1.5">{@render workspace()}</div>
+    <div class="h-full max-h-[var(--workspace-tabs-limit,none)] min-w-0 flex-1 self-end pt-(--workspace-tab-inset)">
+      {@render workspace()}
+    </div>
   {/if}
   {#if palette || actions}
     <div class="flex shrink-0 items-center gap-1">
       {#if palette && !workspace}
-        <IconButton
-          icon="magnifying-glass"
-          label="Search and commands"
-          aria-haspopup="dialog"
-          tooltipOptions={{ hotkey: keybindings.get("command-palette")[0] }}
-          class="lg:pointer-fine:hidden"
-          onclick={() => palette.show()}
-        />
+        <SearchCommandsButton />
       {/if}
       {@render actions?.()}
     </div>

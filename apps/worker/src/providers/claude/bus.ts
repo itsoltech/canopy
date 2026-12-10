@@ -1,4 +1,4 @@
-import { advisorTool } from "../advisor-tool.ts";
+import { ADVISOR_TOOL_TIMEOUT_MS, ASK_ADVISOR, advisorTool } from "../advisor-tool.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -44,6 +44,7 @@ export interface ClaudeBusOptions {
   readonly enableMemory?: boolean;
   readonly enableAdvisor?: boolean;
   readonly enableWorktreeSwitch?: boolean;
+  readonly enablePluginProposal?: boolean;
   readonly hasDelegatingBot?: boolean;
   /** Agent bus tools (ThreadSpec.enable_agent_bus); view_image is there either way when viewImage is set. */
   readonly agentBus: boolean;
@@ -67,6 +68,7 @@ function timedCall(options: ClaudeBusOptions, call: AgentToolCall): Promise<Agen
 
   if (!call.connectorAccountId) {
     if (call.toolName === "show_images") timeout = IMAGE_PUBLICATION_TIMEOUT_MS;
+    else if (call.toolName === ASK_ADVISOR) timeout = ADVISOR_TOOL_TIMEOUT_MS;
     else if (call.toolName === "start_thread") timeout = WORKTREE_CLIENT_TIMEOUT_MS + 10_000;
   }
 
@@ -76,8 +78,15 @@ function timedCall(options: ClaudeBusOptions, call: AgentToolCall): Promise<Agen
   return options.callTool(call, AbortSignal.timeout(Math.max(0, deadline - Date.now())));
 }
 
-export function claudeBusToolNames(depth: number, hasDelegatingBot = false, enableWorktreeSwitch = false): string[] {
-  return agentBusToolsFor(depth, hasDelegatingBot, enableWorktreeSwitch).map((name) => `mcp__${BUS_SERVER}__${name}`);
+export function claudeBusToolNames(
+  depth: number,
+  hasDelegatingBot = false,
+  enableWorktreeSwitch = false,
+  enablePluginProposal = false,
+): string[] {
+  return agentBusToolsFor(depth, hasDelegatingBot, enableWorktreeSwitch, enablePluginProposal).map(
+    (name) => `mcp__${BUS_SERVER}__${name}`,
+  );
 }
 
 export const CLAUDE_VIEW_IMAGE_TOOL = `mcp__${BUS_SERVER}__${VIEW_IMAGE_TOOL}`;
@@ -149,7 +158,14 @@ function viewImageTool(view: (path: string) => Promise<ViewImageResult>, redact:
 function busTools(options: ClaudeBusOptions): BusTool[] {
   return [
     ...(options.agentBus
-      ? agentBusToolSpecs(agentBusToolsFor(options.depth, options.hasDelegatingBot, options.enableWorktreeSwitch))
+      ? agentBusToolSpecs(
+          agentBusToolsFor(
+            options.depth,
+            options.hasDelegatingBot,
+            options.enableWorktreeSwitch,
+            options.enablePluginProposal,
+          ),
+        )
       : []),
     ...threadMemoryTools(options.enableMemory),
     ...(options.enableAdvisor ? [advisorTool] : []),

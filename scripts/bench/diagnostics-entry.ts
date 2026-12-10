@@ -1,10 +1,11 @@
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Schema, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { startGrpcServer } from "@canopy/transport";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
 import { serviceTokenAuth, uiRoutes } from "../../apps/gateway/src/api/index.ts";
-import { workerRoutes } from "../../apps/gateway/src/worker-link/routes.ts";
+import { workerRoutes } from "../../apps/gateway/src/api/worker-routes.ts";
 import { gatewayRuntime, ensureDevUser } from "../../apps/gateway/src/runtime.ts";
 import { DatabaseMaintenance } from "../../apps/gateway/src/maintenance/job.ts";
 import { BenchCommand } from "./diagnostics-protocol.ts";
@@ -43,7 +44,7 @@ const core = new GatewayCore({
 const governorWorkload = new DiagnosticsGovernorWorkload();
 
 const mirrorWorkload = ["3", "4", "5", "6"].includes(process.env["CANOPY_BENCH_STAGE"] ?? "")
-  ? new DiagnosticsMirrorWorkload(core)
+  ? new DiagnosticsMirrorWorkload(core, new ComputerStore(runtime, owner, Buffer.alloc(32)))
   : undefined;
 
 await mirrorWorkload?.start();
@@ -66,7 +67,7 @@ const server = await startGrpcServer({
     workerRoutes(core, router);
     uiRoutes(core)(router);
   },
-  interceptors: [core.diagnostics.interceptor, serviceTokenAuth(token, core.mobile)],
+  interceptors: [core.diagnostics.interceptor, serviceTokenAuth(token, owner)],
 });
 
 const restoredAt = performance.now();

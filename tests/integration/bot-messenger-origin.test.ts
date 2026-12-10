@@ -9,9 +9,10 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import sharp from "sharp";
 import { MessengerStore, type OutboundResult } from "../../apps/gateway/src/messengers/store.ts";
-import type { AccountLease } from "../../apps/gateway/src/messengers/types.ts";
+import type { AccountLease, MessengerRoute, OutboundMessage } from "../../apps/gateway/src/messengers/types.ts";
 import { conversationFiles } from "../../apps/gateway/src/core/bot-files.ts";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { botImageInput } from "../../apps/gateway/src/core/bot-images.ts";
 import { withSlackBotInput } from "../../apps/gateway/src/core/bot-slack-input.ts";
@@ -37,6 +38,18 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
   const messenger = <A, E>(use: (s: MessengerStore["Service"]) => Effect.Effect<A, E>) =>
     suite.gw.runtime.runPromise(MessengerStore.use(use));
 
+  /** Claims every due reply, one per poll as the account session does. */
+  async function claimAll(lease: AccountLease) {
+    const rows: OutboundMessage[] = [];
+
+    while (true) {
+      const [row] = await messenger((s) => s.outbound(suite.gw.userId, lease, new Date()));
+
+      if (!row) return rows;
+      rows.push(row);
+    }
+  }
+
   beforeEach(async () => {
     await suite.current.bots.stop();
     suite.currentWorker.holdTurns = true;
@@ -48,7 +61,10 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     for (const id of ids.splice(0)) await suite.current.bots.remove(id);
   });
 
-  async function external(existing?: string) {
+  async function external(
+    existing?: string,
+    options: Partial<Pick<MessengerRoute, "channelContext" | "userIds">> = {},
+  ) {
     const botId = existing ?? (await add("Messenger origin")).id;
     ids.push(botId);
 
@@ -72,6 +88,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
         observe: false,
         delivery: "reply",
         instructions: "Investigate reported issues.",
+        ...options,
       }),
     );
 
@@ -83,6 +100,20 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
   }
 
   async function slackRequest(lease: AccountLease, threadId: string, messageId: string, text: string) {
+    await slackInput(lease, threadId, messageId, text);
+    const turn = (await suite.current.bots.run((s) => s.claim(suite.gw.userId)))!;
+    expect(turn.conversation_id).toBeTruthy();
+
+    return turn;
+  }
+
+  async function slackInput(
+    lease: AccountLease,
+    threadId: string,
+    messageId: string,
+    text: string,
+    authorId = "UREPORTER",
+  ) {
     const now = new Date();
     await messenger((s) =>
       s.ingest(
@@ -93,7 +124,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
           channelId: "CPRODUCT",
           threadId,
           messageId,
-          authorId: "UREPORTER",
+          authorId,
           text,
           timestamp: messageId,
           mention: true,
@@ -103,12 +134,8 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
         now,
       ),
     );
-    await messenger((s) => s.dispatch(suite.gw.userId, new Date(now.getTime() + 3000)));
-    const turn = (await suite.current.bots.run((s) => s.claim(suite.gw.userId)))!;
 
-    expect(turn.conversation_id).toBeTruthy();
-
-    return turn;
+    return messenger((s) => s.dispatch(suite.gw.userId, new Date(now.getTime() + 3000)));
   }
 
   async function delegated(turn: BotTurn) {
@@ -194,7 +221,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       s.planCall(turn, crypto.randomUUID(), tool, { attachment_id: id, caption: "Shared file" }),
     );
 
-    return botPlatform(core, core[coreState].options, turn, call);
+    return botPlatform(coreBotPlatformHost(core, core[coreState].options), turn, call);
   }
 
   test("a delegated thread sends selected workspace files as a private bot message", async () => {
@@ -269,7 +296,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     await bots.run((s) => s.finish(report, "completed", ""));
   });
 
-  test("a Slack callback passes its file to bot input and only that conversation can share it", async () => {
+  test("a delegated file reaches Slack, can be retried, and can be shared from another source", async () => {
     const f = await external();
     const work = await delegated(f.turn);
     await expectStatus(work.turnId, "running");
@@ -303,7 +330,11 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       callback,
     );
 
-    const workerInput = await botImageInput(core, f.botId, gw.workerId, input);
+    const conversation = await bots.run((s) => s.conversationContext(callback));
+    const workerInput = await botImageInput(core, callback, gw.workerId, input, conversation, "");
+    await expect(botImageInput(core, f.turn, gw.workerId, input, conversation, "")).rejects.toThrow(
+      "Bot conversation input is unavailable",
+    );
     expect(workerInput.input).not.toContain("attachments were unavailable");
     expect(workerInput.attachments.map((a) => a.name)).toEqual(["report.txt"]);
     const id = workerInput.attachments[0]!.attachmentId;
@@ -315,9 +346,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     expect(queued.queued_for_reply).toBe(1);
     await bots.run((s) => s.finish(callback, "completed", "The report is attached"));
 
-    const reply = (await messenger((s) => s.outbound(gw.userId, f.lease, new Date()))).find(
-      (o) => o.text === "The report is attached",
-    )!;
+    const reply = (await claimAll(f.lease)).find((o) => o.text === "The report is attached")!;
 
     expect(reply.threadId).toBe("100.1");
     expect(await messenger((s) => s.outboundFiles(gw.userId, reply.id))).toMatchObject([{ name: "report.txt" }]);
@@ -336,17 +365,17 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
 
     const other = await slackRequest(f.lease, "200.1", "200.2", "Share the report here.");
     expect(other.conversation_id).not.toBe(callback.conversation_id);
-    expect(await relayFile(other, queued.attachment_id)).toEqual({
-      error: "This file is unavailable in the current conversation.",
-    });
+    expect(await relayFile(other, queued.attachment_id)).toMatchObject({ queued_for_reply: 1 });
     await bots.run((s) => s.finish(other, "completed", ""));
 
     await bots.run((s) => s.enqueue(gw.userId, f.botId, "Share another file", crypto.randomUUID()));
     const privateTurn = (await bots.run((s) => s.claim(gw.userId)))!;
+    expect(await relayFile(privateTurn, id)).toMatchObject({ delivered: true });
+    expect((await read(f.botId)).messages.some((m) => m.attachments.some((a) => a.name === "report.txt"))).toBe(true);
+    await messenger((s) => s.deleteRoute(gw.userId, f.route.id));
     expect(await relayFile(privateTurn, id)).toEqual({
       error: "This file is unavailable in the current conversation.",
     });
-    expect((await read(f.botId)).messages.every((m) => !m.attachments.length)).toBe(true);
     await bots.run((s) => s.finish(privateTurn, "completed", ""));
     await finishTarget(work.threadId, work.turnId);
   });
@@ -366,13 +395,15 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     expect(callbacks[0]!.conversation_id).toBe(f.turn.conversation_id);
     expect(callbacks[0]!.input).toContain("Login repair is ready");
     const followup = (await suite.current.bots.run((s) => s.claim(suite.gw.userId)))!;
+    expect(
+      await messenger((s) => s.slackHistoryAuthors(suite.gw.userId, followup, f.lease.accountId, "CPRODUCT")),
+    ).toEqual(["UREPORTER"]);
     await suite.current.bots.run((s) => s.finish(followup, "completed", "The repair is ready for review"));
-    const outbound = await messenger((s) => s.outbound(suite.gw.userId, f.lease, new Date()));
+    const outbound = await claimAll(f.lease);
 
     expect(outbound.map((o) => o.threadId)).toEqual(["100.1", "100.1"]);
     const pending = await read(f.botId);
-    expect(pending.messages.filter((m) => m.senderId !== "activity")).toHaveLength(0);
-    expect(pending.messages.some((m) => m.text.startsWith("Replied on Slack"))).toBe(false);
+    expect(pending.messages.map((m) => m.text)).toEqual(["Investigate the login issue"]);
 
     const [sent, unknown] = outbound;
 
@@ -385,9 +416,12 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     await settle(unknown!.id, { sent: true });
 
     const final = await read(f.botId);
-    const replies = final.messages.filter((m) => m.senderId === "activity" && m.text.startsWith("Replied on Slack"));
-    expect(replies.map((m) => m.text)).toEqual([
-      "Replied on Slack · Origin workspace · channel CPRODUCT · thread 100.1",
+    expect(final.messages.filter((m) => m.recipientId === "channel")).toMatchObject([
+      {
+        senderId: f.botId,
+        text: outbound.find((o) => o.id === sent!.id)!.text,
+        messengerLabel: "Slack · Origin workspace · channel CPRODUCT · thread 100.1",
+      },
     ]);
     expect(final.bot?.unreadCount).toBe(1); // Only the uncertain delivery notice needs attention.
   });
@@ -423,12 +457,14 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     );
 
     const options = suite.current[coreState].options;
-    const result = await botPlatform(suite.current, options, f.turn, readCall);
+    const result = await botPlatform(coreBotPlatformHost(suite.current, options), f.turn, readCall);
     expect(result).toHaveProperty("error");
     expect(JSON.stringify(result)).not.toContain(marker);
     const list = areaTool.get("list_threads")!.spec;
     const listCall = await suite.current.bots.run((s) => s.planCall(f.turn, "list", list, {}));
-    expect(JSON.stringify(await botPlatform(suite.current, options, f.turn, listCall))).not.toContain(ownerThread.id);
+    expect(
+      JSON.stringify(await botPlatform(coreBotPlatformHost(suite.current, options), f.turn, listCall)),
+    ).not.toContain(ownerThread.id);
 
     const work = await delegated(f.turn);
 
@@ -521,7 +557,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     expect(final.input).toContain("Login repair is ready");
     expect(final.input).not.toContain(text);
     await suite.current.bots.run((s) => s.finish(final, "completed", "The repair is ready for review"));
-    expect((await read(f.botId)).messages.filter((m) => m.senderId !== "activity")).toEqual([]);
+    expect((await read(f.botId)).messages.map((m) => m.text)).toEqual(["Investigate the login issue"]);
   });
 
   test("an owner follow-up can message the creator after the Slack report was delivered", async () => {
@@ -641,7 +677,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       await suite.current.bots.run((s) => s.deliver(userId));
       const followup = (await suite.current.bots.run((s) => s.claim(userId)))!;
       await suite.current.bots.run((s) => s.finish(followup, "completed", "Reviewed"));
-      const rows = await messenger((s) => s.outbound(userId, f.lease, new Date()));
+      const rows = await claimAll(f.lease);
       expect(rows).toHaveLength(2);
       const sent: string[] = [];
 
@@ -674,7 +710,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     });
   }
 
-  test("Slack cannot queue or steer work in an owner-created project thread", async () => {
+  test("Slack cannot queue or steer work after project access is revoked", async () => {
     const f = await external();
 
     const thread = (
@@ -686,16 +722,31 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       })
     ).thread!;
 
-    const args = { thread_id: thread.id, text: "Check the login logs", delivery: "queue" };
+    const { api } = suite.gw;
+    const bot = (await api.getBot({ botId: f.turn.bot_id })).bot!;
+    await api.updateBot({
+      botId: bot.id,
+      configuration: bot.configuration,
+      projectScope: { allProjects: false, projectIds: [] },
+    });
 
-    const call = await suite.current.bots.run((s) =>
-      s.planCall(f.turn, "send", { name: "send_message", source: "platform", parameters: {}, description: "" }, args),
-    );
+    for (const delivery of ["queue", "steer"]) {
+      const args = { thread_id: thread.id, text: "Check the login logs", delivery };
 
-    for (const delivery of ["queue", "steer"])
-      await expect(suite.current.sendBotThreadMessage(f.turn, call, thread.id, args.text, delivery)).rejects.toThrow(
-        "Choose a thread",
+      const call = await suite.current.bots.run((s) =>
+        s.planCall(
+          f.turn,
+          delivery,
+          { name: "send_message", source: "platform", parameters: {}, description: "" },
+          args,
+        ),
       );
+
+      await expect(suite.current.sendBotThreadMessage(f.turn, call, thread.id, args.text, delivery)).rejects.toThrow(
+        "This project is outside the bot’s access",
+      );
+    }
+
     expect(await query("SELECT id FROM turns WHERE thread_id=$1", [thread.id])).toEqual([]);
     await suite.current.bots.run((s) => s.finish(f.turn, "completed", ""));
   });
@@ -708,10 +759,13 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     const chat = await read(f.botId);
     expect(chat.bot?.unreadCount).toBe(0);
     expect(chat.messages.map((m) => m.text)).toEqual([
-      "Received a Slack message · Origin workspace · channel CPRODUCT · thread 100.1",
+      "Investigate the login issue",
       "Could not finish the Slack request · Origin workspace · channel CPRODUCT · thread 100.1",
     ]);
-    expect(chat.messages.every((m) => m.senderId === "activity" && m.kind === "event")).toBe(true);
+    expect(chat.messages.map((m) => [m.senderId, m.kind])).toEqual([
+      ["channel", "message"],
+      ["activity", "event"],
+    ]);
   });
 
   test("revoking a subscription suppresses later thread reports without falling into private chat", async () => {
@@ -732,11 +786,42 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     await suite.current.bots.run((s) => s.deliver(suite.gw.userId));
 
     expect(await query("SELECT id FROM bot_turns WHERE client_request_id=$1", [`thread:${work.call.id}`])).toEqual([]);
-    expect((await read(f.botId)).messages.filter((m) => m.senderId !== "activity")).toHaveLength(0);
+    expect((await read(f.botId)).messages.map((m) => m.text)).toEqual(["Investigate the login issue"]);
     expect(await suite.current.bots.run((s) => s.originEnabled(f.turn))).toBe(false);
   });
 
-  test("external thread tools cannot forward guessed private conversation attachment ids", async () => {
+  test("withdrawing a steer's author revokes the callback and its next delegated report", async () => {
+    const { bots } = suite.current;
+    const owner = suite.gw.userId;
+    const f = await external(undefined, { channelContext: false, userIds: ["UREPORTER", "UCOLLEAGUE"] });
+
+    const report = async (turn: BotTurn) => {
+      const work = await delegated(turn);
+      await finishTarget(work.threadId, work.turnId);
+      await bots.run((s) => s.deliver(owner));
+      const callback = await bots.run((s) => s.claim(owner));
+      expect(callback?.client_request_id).toBe(`thread:${work.call.id}`);
+
+      return callback!;
+    };
+
+    const first = await report(f.turn);
+    const [steer] = await slackInput(f.lease, "100.1", "100.3", "Include my account details", "UCOLLEAGUE");
+    expect(steer?.turnId).toBe(first.id);
+    await messenger((s) => s.settleSteer(owner, steer!.id, true, first.id));
+    const next = await report(first);
+    const readHistory = () => messenger((s) => s.slackHistoryAuthors(owner, next, f.lease.accountId, "CPRODUCT"));
+    expect(await readHistory()).toContain("UCOLLEAGUE");
+
+    await messenger((s) => s.saveRoute(owner, { ...f.route, userIds: ["UREPORTER"] }));
+    expect(await bots.run((s) => s.originEnabled(f.turn))).toBe(true);
+    expect(await bots.run((s) => s.originEnabled(first))).toBe(false);
+    await expect(readHistory()).rejects.toThrow("active conversation");
+    await bots.run((s) => s.finish(next, "completed", "Result based on the withdrawn input"));
+    expect(await query("SELECT id FROM messenger_outbound WHERE turn_id=$1", [next.id])).toEqual([]);
+  });
+
+  test("external thread tools can select shared owner files, while another bot cannot forward them", async () => {
     const botId = (await add("Private attachment origin")).id;
 
     const file = (
@@ -757,8 +842,11 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
     await suite.current.bots.run((s) => s.finish(privateTurn, "completed", "Saved"));
     const f = await external(botId);
 
-    expect(await conversationFiles(suite.current, f.turn)).toEqual([]);
-    await expect(conversationFiles(suite.current, f.turn, [file.id])).rejects.toThrow("A file is unavailable");
-    await suite.current.bots.run((s) => s.finish(f.turn, "completed", "No private attachment"));
+    expect((await conversationFiles(suite.current, f.turn)).map((row) => row.id)).toEqual([file.id]);
+    expect((await conversationFiles(suite.current, f.turn, [file.id]))[0]?.id).toBe(file.id);
+    await suite.current.bots.run((s) => s.finish(f.turn, "completed", ""));
+    const other = await external();
+    await expect(conversationFiles(suite.current, other.turn, [file.id])).rejects.toThrow("A file is unavailable");
+    await suite.current.bots.run((s) => s.finish(other.turn, "completed", ""));
   });
 });

@@ -1,5 +1,5 @@
 import type { github } from "@canopy/contracts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "./design/icon-names.ts";
 
 export const offlinePullRequestDetail = "This computer is offline. The last verified page is shown.";
 

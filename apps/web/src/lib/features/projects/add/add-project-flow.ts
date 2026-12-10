@@ -6,7 +6,7 @@ import type { DirectoryListing } from "./directory-listing.svelte.ts";
 export type SourceKind = "directory" | "init" | "url" | "github" | "copy";
 
 export interface SourceChoice {
-  readonly kind: SourceKind;
+  readonly kind: SourceKind | "find-git";
   readonly title: string;
   readonly detail: string;
   readonly icon?: IconName;
@@ -24,6 +24,13 @@ export const SOURCES: readonly SourceChoice[] = [
     title: "Existing directory",
     detail: "Browse a directory on this computer",
     icon: "folder-open",
+    creates: false,
+  },
+  {
+    kind: "find-git",
+    title: "Find Git repositories",
+    detail: "Add repositories from a directory",
+    icon: "magnifying-glass",
     creates: false,
   },
   { kind: "url", title: "Git URL", detail: "Clone from a remote URL", icon: "link", creates: true },

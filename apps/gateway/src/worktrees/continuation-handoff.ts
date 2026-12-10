@@ -1,31 +1,30 @@
-import { Effect } from "effect";
+import { forkChain } from "../store/range-seed.ts";
 import { SqlClient } from "effect/sql";
-import { coreState } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
 import type { ThreadRow } from "../store/rows.ts";
+import type { WorktreeHost } from "./ports.ts";
 
 const BUDGET = 24_000;
 const PER_MESSAGE = 2000;
 
-/** Platform-visible messages only, with the same fork/rewind visibility as the conversation reader.
- * Never read provider payloads, tools, interactions, attachments or thread secrets. */
-export async function removedWorktreeHandoff(core: GatewayCore, source: ThreadRow): Promise<string> {
-  const turns = await core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      return yield* sql<{ prompt: string | null; answer: string | null }>`
-        SELECT left(u.input->>'text',${PER_MESSAGE}) AS prompt,
-          (SELECT left(i.content->'agentMessage'->>'text',${PER_MESSAGE}) FROM thread_items i
+export function handoffTurns(sql: SqlClient.SqlClient, source: Pick<ThreadRow, "id" | "last_seq">) {
+  return sql<{ prompt: string | null; answer: string | null }>`
+        SELECT substr(u.input->>'text',1,${PER_MESSAGE}) AS prompt,
+          (SELECT substr(i.content->'agentMessage'->>'text',1,${PER_MESSAGE}) FROM thread_items i
             WHERE i.thread_id=u.thread_id AND i.turn_id=u.id AND i.type='agent_message'
               AND i.parent_item_id IS NULL AND (c.upto_seq IS NULL OR i.first_seq<=c.upto_seq)
             ORDER BY i.last_seq DESC LIMIT 1) AS answer
-        FROM thread_fork_chain(${source.id}::uuid) c JOIN turns u ON u.thread_id=c.thread_id
+        FROM (${forkChain(sql, source.id)}) c JOIN turns u ON u.thread_id=c.thread_id
         WHERE u.status<>'queued' AND u.withdrawn IS NULL AND (c.upto_seq IS NULL OR u.last_seq<=c.upto_seq)
-          AND thread_turn_visible_at(u.id,coalesce(c.upto_seq,${source.last_seq}))
+          AND NOT EXISTS (SELECT 1 FROM thread_rewind_turns m JOIN thread_rewinds r ON r.id=m.rewind_id
+            WHERE m.turn_id=u.id AND r.completed_seq<=coalesce(c.upto_seq,${source.last_seq})
+            AND (r.restored_seq IS NULL OR r.restored_seq>coalesce(c.upto_seq,${source.last_seq})))
         ORDER BY c.level ASC,u.ordinal DESC LIMIT 40`;
-    }),
-  );
+}
+
+/** Platform-visible messages only, with the same fork/rewind visibility as the conversation reader.
+ * Never read provider payloads, tools, interactions, attachments or thread secrets. */
+export async function removedWorktreeHandoff(host: WorktreeHost, source: ThreadRow): Promise<string> {
+  const turns = await host.actions.run(SqlClient.SqlClient.use((sql) => handoffTurns(sql, source)));
 
   const excerpts: string[] = [];
   let size = 0;

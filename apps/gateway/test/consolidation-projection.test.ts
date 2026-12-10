@@ -4,21 +4,22 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dockerAvailable, startPostgres } from "@canopy/db/testing";
+import { migrations } from "@canopy/db";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, ManagedRuntime } from "effect";
-import { SqlClient } from "effect/sql";
-import { generateIdentity } from "../src/computers/identity.ts";
-import { databaseUrl } from "../src/database-credentials.ts";
-import { databaseLayer } from "../src/migration/consolidation-catalog.ts";
+import { Migrator, SqlClient } from "effect/sql";
+import { generateIdentity } from "@canopy/transport/computer-identity";
+import { databaseUrl } from "@canopy/db/database-credentials";
+import { consolidationCatalog, databaseLayer } from "@canopy/consolidation/catalog";
 import {
   exportConsolidationProjection,
   loadApprovedConsolidationSecrets,
-  materializeConsolidationProjection,
   verifyConsolidationProjection,
-} from "../src/migration/consolidation-projection.ts";
-import { consolidationSecretId } from "../src/migration/consolidation-types.ts";
+} from "@canopy/consolidation/projection";
+import { materializeConsolidationProjection } from "../src/migration/consolidation-projection-materialize.ts";
+import { consolidationSecretId } from "@canopy/consolidation/types";
 import { withTrialDatabase } from "../src/migration/postgres.ts";
-import { encryptSecret } from "../src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 
 const operationId = randomUUID();
 const owner = randomUUID();
@@ -34,6 +35,22 @@ const secretKey = randomBytes(32);
 const ownCiphertext = encryptSecret(secretKey, "approved fixture");
 const unapprovedCiphertext = encryptSecret(secretKey, "unapproved fixture");
 const foreignCiphertext = encryptSecret(secretKey, "foreign fixture");
+
+function seedTelegramHistory(sql: SqlClient.SqlClient, botId: string) {
+  const account = randomUUID();
+  const route = randomUUID();
+
+  return Effect.gen(function* () {
+    yield* sql`INSERT INTO public.messenger_accounts(id,owner_user_id,provider,name,external_id,credentials)
+      VALUES(${account}::uuid,${owner}::uuid,'telegram','News','telegram:777',${ownCiphertext})`;
+    yield* sql`INSERT INTO public.bot_channel_routes(id,owner_user_id,bot_id,account_id,channel_ids,user_ids)
+      VALUES(${route}::uuid,${owner}::uuid,${botId}::uuid,${account}::uuid,'{-100123}','{42}')`;
+    yield* sql`INSERT INTO public.telegram_channel_history(route_id,channel_id,message_id,author_id,text,provider_timestamp)
+      VALUES(${route}::uuid,'-100123',1,'42','Allowed Telegram report','100'),
+            (${route}::uuid,'-100123',2,'43','Out-of-scope Telegram author','101'),
+            (${route}::uuid,'-100999',3,'42','Out-of-scope Telegram channel','102')`;
+  });
+}
 
 function seed(sql: SqlClient.SqlClient) {
   return Effect.gen(function* () {
@@ -85,6 +102,7 @@ function seed(sql: SqlClient.SqlClient) {
     yield* sql`INSERT INTO public.bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance,moved_to) VALUES
       (${movedBot}::uuid,${owner}::uuid,'moved bot fixture','{}','codex','native',${peer}),
       (${localBot}::uuid,${owner}::uuid,'home bot fixture','{}','codex','native',NULL)`;
+    yield* seedTelegramHistory(sql, localBot);
     yield* sql`INSERT INTO public.computer_redirects(owner_user_id,kind,item_id,from_node_id,home_node_id,basis,home_name,moved_at) VALUES
       (${owner}::uuid,'bot',${movedBot}::uuid,${identity.nodeId},${peer},'local_move','Preserve departure route',now()),
       (${owner}::uuid,'bot',gen_random_uuid(),${peer},${relay},'former_home','Ignore relayed route',now())`;
@@ -152,6 +170,9 @@ test.skipIf(!dockerAvailable || !Bun.which("psql"))(
 
       const artifact = archive + manifestFile;
       expect(archive).toContain("Home project fixture");
+      expect(archive).toContain("Allowed Telegram report");
+      expect(archive).not.toContain("Out-of-scope Telegram author");
+      expect(archive).not.toContain("Out-of-scope Telegram channel");
       expect(archive).toContain("Preserve departure route");
       expect(archive).toContain("/home-workspace-fixture");
       expect(archive).toContain("Show one screenshot after UI changes.");
@@ -260,4 +281,44 @@ test.skipIf(!dockerAvailable || !Bun.which("psql"))(
     }
   },
   60_000,
+);
+
+test.skipIf(!dockerAvailable)(
+  "PostgreSQL consolidation recognizes each historical messenger schema and rejects a newer ledger",
+  async () => {
+    const pg = await startPostgres();
+    const runtime = ManagedRuntime.make(pg.layer);
+
+    try {
+      const catalog = SqlClient.SqlClient.use(consolidationCatalog);
+
+      for (const version of [243, 244, 245, 246]) {
+        await runtime.runPromise(
+          Migrator.make({})({
+            loader: migrations.pipe(Effect.map((list) => list.filter(([id]) => id <= version))),
+            table: "schema_migrations",
+          }),
+        );
+        const { selected } = await runtime.runPromise(catalog);
+        const routes = selected.findIndex((t) => t.name === "bot_channel_routes");
+        const history = selected.findIndex((t) => t.name === "telegram_channel_history");
+        expect(routes).toBeGreaterThanOrEqual(0);
+
+        if (version < 245) expect(history).toBe(-1);
+        else expect(history).toBeGreaterThan(routes);
+        expect(selected.find((t) => t.name === "bot_messages")?.columns.includes("messenger_body")).toBe(
+          version >= 246,
+        );
+      }
+
+      await runtime.runPromise(
+        SqlClient.SqlClient.use((sql) => sql`INSERT INTO schema_migrations(migration_id,name) VALUES(247,'future')`),
+      );
+      await expect(runtime.runPromise(catalog)).rejects.toThrow("newer migration than this release");
+    } finally {
+      await runtime.dispose();
+      await pg.stop();
+    }
+  },
+  30_000,
 );

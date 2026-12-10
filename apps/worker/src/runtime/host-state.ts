@@ -1,3 +1,4 @@
+import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { providersOf } from "../providers/profiles.ts";
 import { AcpRegistry } from "../acp-registry/registry.ts";
 import { ThreadSecretFiles } from "./thread-secrets.ts";
@@ -14,6 +15,7 @@ import {
 } from "@canopy/contracts";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
+import { t3ImportHome } from "../import/scan-t3.ts";
 import { piImportHomes } from "../import/pi-homes.ts";
 import { defaultAntigravityHome } from "../config/homes.ts";
 import { deviceClaudeHome } from "../providers/claude/home.ts";
@@ -39,10 +41,18 @@ import { ThreadAdmissions } from "./thread-admissions.ts";
 import { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
 import { AntigravityPricing } from "../providers/antigravity/pricing.ts";
 
-import type { ProviderRuntimeHandle, ProfileModelsInit, WorkerHostOptions } from "./host-types.ts";
+import { createWindowsMemoryPressure, type WorkerMemoryPressure } from "@canopy/process-governor";
+import { WORKER_MEMORY_PRESSURE } from "@canopy/domain";
+import {
+  CommandError,
+  type ProviderRuntimeHandle,
+  type ProfileModelsInit,
+  type WorkerHostOptions,
+} from "./host-types.ts";
 import type { UsageObserver } from "./usage-limits.ts";
 
 export class HostState {
+  readonly #memoryPressure: WorkerMemoryPressure | undefined;
   readonly acpRegistry: AcpRegistry;
   readonly pricing: OpenAiPricingCatalog;
   readonly xaiPricing: XaiPricingCatalog;
@@ -84,11 +94,15 @@ export class HostState {
   readonly loginOutcomes = new Map<string, { loginId: string; outcome: "pending" | "signed_in" | "failed" }>();
   /** Finished sign-ins per instance id: a new one restarts the instance's Codex process once it is idle. */
   readonly loginGenerations = new Map<string, number>();
+  delivery: JournalWindow | undefined;
   link: GatewayLink | undefined;
   /** Runtime snapshots per instance; configuration changes drain only the affected instance. */
   readonly codex = new Map<string, ProviderRuntimeHandle<CodexThreads>>();
   readonly claude = new Map<string, ProviderRuntimeHandle<ClaudeThreads>>();
-  readonly acp = new Map<string, { key: string; runtime: AcpThreads }>();
+  readonly acp = new Map<
+    string,
+    { key: string; runtime: AcpThreads; close: () => Promise<void>; refreshUsage?: (force?: boolean) => Promise<void> }
+  >();
   readonly threadInstances = new Map<string, string>();
   readonly runtimeUsers = new Map<string, number>();
   readonly staleRuntimes = new Set<string>();
@@ -104,6 +118,7 @@ export class HostState {
   readonly rewindingThreads = new Set<string>();
   readonly turnAdmissions = new ThreadAdmissions();
   updateDraining = false;
+  updateNativeTurnFence = false;
   admitting = 0;
 
   readonly interactions = new Map<string, { request: InteractionRequest; resolve: (r: InteractionResponse) => void }>();
@@ -173,6 +188,7 @@ export class HostState {
   >();
 
   constructor(options: WorkerHostOptions) {
+    this.#memoryPressure = options.memoryPressure ?? createWindowsMemoryPressure(options.log ?? console.warn);
     this.acpRegistry = options.acpRegistry ?? new AcpRegistry();
     this.options = options;
     this.pricing = new OpenAiPricingCatalog(options.dataDir);
@@ -188,11 +204,12 @@ export class HostState {
       antigravity: defaultAntigravityHome(),
       gemini: dirname(defaultAntigravityHome()),
       ...piImportHomes(homedir(), process.env),
+      t3: t3ImportHome(homedir(), process.env),
       grok: process.env["GROK_HOME"] || join(homedir(), ".grok"),
       ...(process.env["GROK_AUTH_PATH"] && { grokAuthPath: process.env["GROK_AUTH_PATH"] }),
       agents: join(homedir(), ".agents", "skills"),
       // Claude keeps `.claude.json` beside its default home (`~`); with CLAUDE_CONFIG_DIR it is inside that.
-      ...(claude === join(homedir(), ".claude") && { claudeAccount: homedir() }),
+      claudeAccount: homedir(),
     };
     this.worktreeRoots = options.worktreeRoots ?? resolveWorktreeRoots({ dataDir: options.dataDir, home: "" });
     this.files = new AttachmentFiles(options.dataDir);
@@ -211,9 +228,22 @@ export class HostState {
         grok: this.deviceHomes.grok ?? join(homedir(), ".grok"),
         // `~/.agents` of the device (its `skills/` is deviceHomes.agents); none when the homes are given (tests).
         ...(this.deviceHomes.agents && { agents: dirname(this.deviceHomes.agents) }),
-        ...(this.deviceHomes.claudeAccount && { claudeAccount: this.deviceHomes.claudeAccount }),
+        ...(!options.deviceHomes && { claudeDefault: join(homedir(), ".claude") }),
       }),
       config: () => this.config,
     });
+  }
+
+  get memoryPressure(): boolean {
+    return this.#memoryPressure?.blocked() ?? false;
+  }
+
+  requireMemoryForNewWork(): void {
+    if (this.memoryPressure)
+      throw new CommandError(
+        WORKER_MEMORY_PRESSURE,
+        "The worker is low on available memory. Try again when more memory is available.",
+        false,
+      );
   }
 }

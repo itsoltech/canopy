@@ -1,5 +1,6 @@
+import { runDatabase } from "../database-runner.ts";
 import type { CoreRuntime } from "../core/core-context.ts";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { readMobilePushBadge } from "./badge.ts";
 import {
   claimPushDismissals,
@@ -31,12 +32,12 @@ type Context = {
 export async function dispatchPushDismissals(context: Context, relay: DismissalRelay) {
   const { runtime, owner } = context;
   const managedOrigin = relay.kind === "managed" ? relay.options.origin : undefined;
-  const leases = await runtime.runPromise(claimPushDismissals(owner, managedOrigin));
+  const leases = await runDatabase(runtime, claimPushDismissals(owner, managedOrigin));
 
   if (!leases.length) return;
 
   const badge = leases.some((lease) => lease.platform === "ios")
-    ? await runtime.runPromise(readMobilePushBadge(owner)).catch(() => {
+    ? await runDatabase(runtime, readMobilePushBadge(owner)).catch(() => {
         context.log?.("Mobile push badge unavailable");
 
         return undefined;
@@ -56,12 +57,15 @@ async function dismiss(context: Context, relay: DismissalRelay, lease: Dismissal
   const options = deliveryOptions(context, relay, lease, token);
 
   if (!options) {
-    await runtime.runPromise(settlePushDismissal(owner, lease, "done"));
+    await runDatabase(runtime, settlePushDismissal(owner, lease, "done"));
 
     return;
   }
 
-  const earlier = await runtime.runPromise(recentPushDismissals(owner, lease, maxDismissedReceipts - lease.ids.length));
+  const earlier = await runDatabase(
+    runtime,
+    recentPushDismissals(owner, lease, maxDismissedReceipts - lease.ids.length),
+  );
 
   const dismissId = crypto.randomUUID();
   const previewKey = Buffer.from(decryptSecret(secretsKey, lease.encrypted_preview_key), "base64url");
@@ -82,9 +86,9 @@ async function dismiss(context: Context, relay: DismissalRelay, lease: Dismissal
     if (signal.aborted) return;
 
     if (outcome === "unauthorized" && lease.grant_id && lease.grant_expires_at)
-      await runtime.runPromise(invalidatePushGrant(owner, lease.device_id, lease.grant_id, lease.grant_expires_at));
+      await runDatabase(runtime, invalidatePushGrant(owner, lease.device_id, lease.grant_id, lease.grant_expires_at));
 
-    await runtime.runPromise(settlePushDismissal(owner, lease, outcome === "unauthorized" ? "retry" : outcome));
+    await runDatabase(runtime, settlePushDismissal(owner, lease, outcome === "unauthorized" ? "retry" : outcome));
   });
 }
 

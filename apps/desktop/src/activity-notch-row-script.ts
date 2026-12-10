@@ -64,7 +64,23 @@ export const activityNotchRowScript = `
       const layer = document.createElement("span");
       layer.className = "status state-layer";
       layer.dataset.state = state;
-      layer.textContent = label;
+      if (state === "working") {
+        const text = document.createElement("span");
+        text.className = "status-text";
+        const base = document.createElement("span");
+        base.textContent = label;
+        const sweep = document.createElement("span");
+        sweep.className = "status-sweep";
+        sweep.setAttribute("aria-hidden", "true");
+        const ink = document.createElement("span");
+        ink.className = "status-ink";
+        ink.textContent = label;
+        sweep.append(ink);
+        text.append(base, sweep);
+        layer.append(text);
+      } else {
+        layer.textContent = label;
+      }
       status.append(layer);
     }
     button.append(badge, project, status, label, place);

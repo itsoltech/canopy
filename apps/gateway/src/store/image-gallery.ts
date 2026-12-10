@@ -3,7 +3,7 @@ import { GalleryImageSchema, ItemSchema, ItemStatus, type GalleryImage } from "@
 import type { AgentBusArgs } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { PreparedAttachment } from "../attachments/prepare.ts";
+import type { PreparedAttachment } from "./prepared-attachment.ts";
 import { AttachmentStore, toUiAttachment } from "./attachments.ts";
 import { insertCall } from "./agent-bus-queries.ts";
 import {
@@ -63,8 +63,8 @@ export function commitThreadMedia(
         result,
       });
       yield* sql`INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details)
-        VALUES (${input.source.callId}::uuid,${input.ownerId}::uuid,${`thread.${request.tool}`},'thread',
-          ${input.source.threadId}::uuid,${JSON.stringify({ count: files.length, size_bytes: chargedBytes, item_id: itemId })}::jsonb)`;
+        VALUES (${input.source.callId},${input.ownerId},${`thread.${request.tool}`},'thread',
+          ${input.source.threadId},${JSON.stringify({ count: files.length, size_bytes: chargedBytes, item_id: itemId })})`;
 
       return { result, seq, event };
     }),
@@ -74,8 +74,8 @@ export function commitThreadMedia(
 function bindAttachment(sql: SqlClient.SqlClient, input: ImagePublication, file: PreparedAttachment) {
   return Effect.gen(function* () {
     const attachment = yield* AttachmentStore.use((store) => store.create({ ownerUserId: input.ownerId, ...file }));
-    yield* sql`UPDATE attachments SET thread_id=${input.source.threadId}::uuid,turn_id=${input.source.turnId}::uuid
-      WHERE id=${attachment.id}::uuid AND owner_user_id=${input.ownerId}::uuid`;
+    yield* sql`UPDATE attachments SET thread_id=${input.source.threadId},turn_id=${input.source.turnId}
+      WHERE id=${attachment.id} AND owner_user_id=${input.ownerId}`;
 
     return toUiAttachment(attachment);
   });

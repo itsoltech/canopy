@@ -1,3 +1,5 @@
+import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.ts";
+import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
 import { Context, Effect, Layer, Stream } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
@@ -12,6 +14,7 @@ import { CodexThreadError, type CodexThreadsOptions, type CodexThreadContext, ty
 import { serverRequestHandler } from "./dynamic-tools.ts";
 import { threadEvents, threadExit } from "./thread-events.ts";
 import { threadCatalog, threadTurnSettings } from "./thread-catalog.ts";
+import { codexMentionCatalog } from "./mention-catalog.ts";
 import { prepareCodexProvider } from "./provider-switch.ts";
 import { threadSessions } from "./thread-sessions.ts";
 import { codexConnectorMcp } from "./connector-mcp.ts";
@@ -92,9 +95,12 @@ export class CodexThreads extends Context.Service<
     unload(threadId: string): Effect.Effect<void, CodexThreadError>;
     /** Terminates a background process (task id = Codex process id). */
     stopTask(threadId: string, taskId: string): Effect.Effect<void, CodexThreadError>;
+    permitsAdvisorInspection(spec: ThreadSpec, turnId: string): boolean;
     running(threadId: string): boolean;
     /** Background processes still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
+    /** One scope for every thread in this app-server. Capture only after active work has drained. */
+    backgroundProcessScope(): BackgroundProcessScope | undefined;
     /** Includes turns admitted before their first notification reaches the host. */
     hasActiveTurns(): boolean;
     /** Why this runtime cannot serve any more (its app-server process exited), else undefined. */
@@ -124,18 +130,27 @@ export class CodexThreads extends Context.Service<
   };
 }
 
+function openProjectSecretProtection(launch: CodexThreadsOptions["launch"], codex: CodexAppServer["Service"]) {
+  return Effect.acquireRelease(
+    Effect.try(() => {
+      const protection = codexProjectSecretProtection(launch, codex.userAgent);
+
+      return protection ? { protection, unsubscribe: codex.onAccountUpdated(protection.accountChanged) } : undefined;
+    }).pipe(Effect.orElseSucceed(() => undefined)),
+    (resource) =>
+      Effect.promise(async () => {
+        resource?.unsubscribe();
+        await resource?.protection.close();
+      }),
+  ).pipe(Effect.map((resource) => resource?.protection));
+}
+
 const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHandler) => void) =>
   Effect.gen(function* () {
     const codex = yield* CodexAppServer;
     const journal = yield* Journal;
     const botLogin = yield* profileBotLogin(options);
-
-    const projectSecrets = yield* Effect.acquireRelease(
-      Effect.try(() => codexProjectSecretProtection(options.launch, codex.userAgent)).pipe(
-        Effect.orElseSucceed(() => undefined),
-      ),
-      (resource) => Effect.promise(() => resource?.close() ?? Promise.resolve()),
-    );
+    const projectSecrets = yield* openProjectSecretProtection(options.launch, codex);
 
     const ctx: CodexThreadContext = {
       options,
@@ -154,6 +169,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     ctx.connectorMcp = codexConnectorMcp(ctx);
     yield* Effect.addFinalizer(() =>
       Effect.promise(async () => {
+        for (const entry of ctx.byPlatform.values()) entry.turnStartPublication.close();
         await ctx.connectorMcp?.close();
       }),
     );
@@ -172,10 +188,11 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     yield* Effect.forkScoped(
       codex.notifications.pipe(
         Stream.runForEach((notification) => {
-          if (notification.method === "account/updated")
+          if (notification.method === "account/updated") {
             return Effect.sync(usage.accountChanged).pipe(
               Effect.andThen(options.readQuota ? Effect.forkIn(usage.read, scope) : Effect.void),
             );
+          }
 
           if (notification.method === "account/rateLimits/updated")
             return Effect.sync(() => usage.update(notification.params.rateLimits)).pipe(
@@ -187,8 +204,11 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
           const threadId = jsonString(jsonObject(decodeJson(notification.params ?? null))?.["threadId"]);
           const entry = threadId ? ctx.byCodex.get(threadId) : undefined;
 
+          if (entry) observeAdvisorScope(entry, notification);
+
           if (notification.method === "thread/closed" && entry) {
             ctx.projectSecrets?.reset(entry.platformId);
+            entry.turnStartPublication.cancelPending();
             entry.onClosed?.();
           }
 
@@ -238,8 +258,10 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       prepareProvider: (spec, candidate) => prepareCodexProvider(ctx, spec, candidate),
       ...codexThreadCommands(ctx, sessions, turnSettings),
       listModels: catalog.listModels,
-      listMentionCatalog: catalog.listMentionCatalog,
+      listMentionCatalog: codexMentionCatalog(ctx, scope),
+      permitsAdvisorInspection: (spec, turnId) => acceptsAdvisorTurn(ctx, spec, turnId),
       running: (id) => runningTurn(ctx.byPlatform.get(id)),
+      backgroundProcessScope: codex.backgroundProcessScope,
       backgroundTasks: () =>
         new Map(
           [...ctx.byPlatform.values()].flatMap((entry) =>
@@ -248,7 +270,9 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
         ),
       hasActiveTurns: () =>
         processing > 0 ||
-        [...ctx.byPlatform.values()].some((entry) => entry.recordingNotifications || runningTurn(entry)),
+        [...ctx.byPlatform.values()].some(
+          (entry) => entry.recordingNotifications || runningTurn(entry) || (entry.suppressedNativeTurns?.size ?? 0) > 0,
+        ),
       failure: () => ctx.failure,
       has: (threadId) => ctx.byPlatform.has(threadId),
     });

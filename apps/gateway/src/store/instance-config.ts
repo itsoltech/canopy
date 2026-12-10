@@ -3,7 +3,7 @@ import { ModelInfoSchema, ProfileModelsSchema, ui, type ProfileModels } from "@c
 import type { JsonValue } from "@canopy/domain";
 import { Predicate } from "effect";
 import { harnessOf, type Harness } from "@canopy/domain/harnesses";
-import { isJsonObject } from "../bots/json.ts";
+import { isJsonObject } from "@canopy/domain/json";
 import type { ProxyOptions } from "./proxy-records.ts";
 import {
   storedUserConfiguration,

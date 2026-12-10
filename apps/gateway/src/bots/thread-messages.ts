@@ -1,3 +1,5 @@
+import { watchReturnsAllowed } from "./watch-return-access.ts";
+import { rowLock } from "./storage.ts";
 import { DEFAULT_BUS_LIMITS, type AgentBusArgs, type AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -6,11 +8,11 @@ import type { CallSource } from "../store/agent-bus-types.ts";
 import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
 import { DISPATCHED } from "../store/turn-select.ts";
-import { canReportBotTurn } from "./report-origin.ts";
+import { canReportBotTurn, hasSendOnlyBotInput } from "./report-origin.ts";
 import { originOf } from "./routines.ts";
 import type { BotCore } from "./store-queue.ts";
 import { botThreadNoticeTitle } from "./thread-notice.ts";
-import type { ThreadFileTransfer } from "../core/thread-file-transfer.ts";
+import type { ThreadFileTransfer } from "./types.ts";
 import { admitChannelContinuation } from "../messengers/conversation-access.ts";
 import { AttachmentStore } from "../store/attachments.ts";
 import { commitThreadFileTransfer, lockImageSource } from "../store/image-publications.ts";
@@ -23,25 +25,27 @@ type Origin = Pick<
 >;
 
 /** A steer belongs to its running turn only once the worker confirms entry. A fallback owns its queued turn. */
-function delegationOrigins(sql: SqlClient.SqlClient, source: CallSource) {
-  return sql<Origin>`SELECT bt.bot_id, bt.conversation_id, bt.slack_context_epoch, bt.routine_id, max(bt.routine_title) AS routine_title,
-      max(w.hops) AS hops
+function latestDelegationOrigin(sql: SqlClient.SqlClient, source: CallSource) {
+  return sql<
+    Origin & { call_id: string }
+  >`SELECT w.call_id,bt.bot_id, bt.conversation_id, CAST(bt.slack_context_epoch AS TEXT) AS slack_context_epoch, bt.routine_id, bt.routine_title,
+      max(w.hops) OVER () AS hops
     FROM bot_thread_watches w JOIN bot_tool_calls c ON c.id=w.call_id
     JOIN bot_turns bt ON bt.id=c.turn_id AND bt.bot_id=w.bot_id
     LEFT JOIN turn_steers s ON s.id=w.target_steer_id AND s.thread_id=w.target_thread_id
-    WHERE w.target_thread_id=${source.threadId}::uuid
+    WHERE w.target_thread_id=${source.threadId}
       AND (CASE WHEN w.target_steer_id IS NULL THEN w.target_turn_id
-            WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END)=${source.turnId}::uuid
-    GROUP BY bt.bot_id, bt.conversation_id, bt.slack_context_epoch, bt.routine_id LIMIT 2`;
+            WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END)=${source.turnId.toLowerCase()}
+    ORDER BY w.call_id DESC LIMIT 1`;
 }
 
 function linkedBotInput(sql: SqlClient.SqlClient, owner: string, source: CallSource) {
   return sql`SELECT 1 FROM computer_agent_calls c
     LEFT JOIN turn_steers s ON s.id=c.target_steer_id AND s.thread_id=c.target_id
-    WHERE c.owner_user_id=${owner}::uuid AND c.direction='incoming' AND c.actor_kind='bot'
-      AND c.target_kind='thread' AND c.target_id=${source.threadId}::uuid
+    WHERE c.owner_user_id=${owner} AND c.direction='incoming' AND c.actor_kind='bot'
+      AND c.target_kind='thread' AND c.target_id=${source.threadId}
       AND (CASE WHEN c.target_steer_id IS NULL THEN c.target_turn_id
-           WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END)=${source.turnId}::uuid
+           WHEN s.status='delivered' THEN s.turn_id WHEN s.status='queued' THEN s.queued_turn_id END)=${source.turnId.toLowerCase()}
     LIMIT 1`;
 }
 
@@ -52,10 +56,10 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
 
     // Lock bot first, as bot actions do. Lifecycle and module changes cannot race admission.
     const creator = (yield* sql<{ bot_id: string; files: boolean }>`SELECT b.id AS bot_id,
-      b.configuration->>'files' IS DISTINCT FROM 'false' AS files
+      coalesce(CAST(b.configuration->'files' AS TEXT),'') NOT IN ('false','"false"') AS files
       FROM bot_started_threads d JOIN bots b ON b.id=d.bot_id
-      WHERE d.thread_id=${source.threadId}::uuid AND b.owner_user_id=${owner}::uuid
-        AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL FOR UPDATE OF b`)[0];
+      WHERE d.thread_id=${source.threadId} AND b.owner_user_id=${owner}
+        AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL ${rowLock(sql, sql`FOR UPDATE OF b`)}`)[0];
 
     if (!creator) return yield* Effect.fail(new Invalid("This thread has no active delegating bot."));
 
@@ -63,30 +67,36 @@ function delegatingBotTarget(sql: SqlClient.SqlClient, owner: string, source: Ca
       hops: number;
       title: string;
       project_id: string;
-    }>`SELECT u.hops, t.title, t.project_id FROM threads t JOIN turns u ON u.thread_id=t.id
-      WHERE t.id=${source.threadId}::uuid AND t.owner_user_id=${owner}::uuid AND u.id=${turnRef(sql, source)}
+      send_only: boolean;
+    }>`SELECT u.hops, t.title, t.project_id, ${hasSendOnlyBotInput(sql, sql`t.id`, sql`u.id`)} AS send_only
+      FROM threads t JOIN turns u ON u.thread_id=t.id
+      WHERE t.id=${source.threadId} AND t.owner_user_id=${owner} AND u.id=${turnRef(sql, source)}
       AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
       AND u.rewind_id IS NULL AND (u.status='running' OR (u.status='queued' AND ${sql.literal(DISPATCHED)}))
-      FOR UPDATE OF t, u`)[0];
+      ${rowLock(sql, sql`FOR UPDATE OF t, u`)}`)[0];
 
     if (!turn) return yield* Effect.fail(new Invalid("Only the current turn can message its delegating bot."));
+
+    if (turn.send_only) return yield* Effect.fail(new Invalid("This turn includes a message with no return route."));
     const scope = yield* readBotProjectIds(sql, owner, creator.bot_id);
 
     if (!projectInBotScope(scope, turn.project_id)) return yield* Effect.fail(new Invalid(BOT_PROJECT_UNAVAILABLE));
 
     // A delivered watch can still identify the source of input to this turn.
-    const origins = yield* delegationOrigins(sql, source);
-    const origin = origins[0];
+    const [origin] = yield* latestDelegationOrigin(sql, source);
 
-    if (origins.length > 1 || (yield* linkedBotInput(sql, owner, source)).length)
+    if ((yield* linkedBotInput(sql, owner, source)).length)
       return yield* Effect.fail(new Invalid("This turn has multiple bot message origins."));
 
-    if (origin?.conversation_id || withFiles) {
+    if (origin || withFiles) {
       const safe =
-        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}::uuid`, sql`${source.turnId}::uuid`, withFiles)}`;
+        yield* sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${source.threadId}`, sql`${source.turnId.toLowerCase()}`, { requireSingleOrigin: true })}`;
 
       if (!safe.length) return yield* Effect.fail(new Invalid("This turn has multiple message origins."));
     }
+
+    if (origin && !(yield* watchReturnsAllowed(sql, [origin.call_id])))
+      return yield* Effect.fail(new Invalid("This delegation no longer has a return route."));
 
     if (origin && origin.bot_id !== creator.bot_id)
       return yield* Effect.fail(new Invalid("This turn was delegated by a different bot."));

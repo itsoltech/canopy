@@ -1,21 +1,21 @@
+import type { DiagnosticsService } from "./service.ts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
 import { linkedMessage } from "../computers/remote.ts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import type { GatewayCore } from "../core/core.ts";
-import { coreState } from "../core/core-context.ts";
+import type { DiagnosticsHost } from "./ports.ts";
 import { diagnosticReport, REPORT_BYTES } from "./report.ts";
 import { investigate } from "./investigate.ts";
-import { queryFamily } from "./query-context.ts";
 import { isEntityId } from "@canopy/domain/computers";
 
 export class DiagnosticsActions {
   readonly #key = randomBytes(32);
   #busy = 0;
-  constructor(readonly core: GatewayCore) {}
+  constructor(
+    private readonly host: DiagnosticsHost,
+    private readonly diagnostics: DiagnosticsService,
+  ) {}
 
   async report(request: ui.DiagnosticsReportRequest) {
     if (
@@ -34,7 +34,7 @@ export class DiagnosticsActions {
 
       for (const computerId of request.computerIds)
         computers.push(
-          await this.core.diagnostics.computer(
+          await this.diagnostics.computer(
             create(ui.ComputerDiagnosticsRequestSchema, {
               computerId,
               windowMinutes: request.windowMinutes,
@@ -74,7 +74,7 @@ export class DiagnosticsActions {
     this.#busy++;
 
     try {
-      return await investigate(this.core, request, digest, () => {
+      return await investigate(this.host, this.diagnostics.logs, request, digest, () => {
         if (
           !/^[a-f0-9]{64}$/.test(report.proof) ||
           !timingSafeEqual(Buffer.from(report.proof, "hex"), Buffer.from(this.#proof(report), "hex"))
@@ -87,11 +87,11 @@ export class DiagnosticsActions {
   }
 
   async reset(request: ui.ResetDiagnosticsRequest) {
-    const diagnostics = this.core.diagnostics;
-    const own = this.core.computers?.hello().nodeId ?? "local";
+    const diagnostics = this.diagnostics;
+    const own = this.host.computers?.hello().nodeId ?? "local";
 
     if (request.computerId !== own) {
-      const host = this.core.computers;
+      const host = this.host.computers;
       const peer = await host?.store.peer(request.computerId);
 
       if (
@@ -111,7 +111,7 @@ export class DiagnosticsActions {
       );
 
       for await (const value of stream) {
-        this.core.diagnostics.peers.remove(peer.node_id);
+        this.diagnostics.peers.remove(peer.node_id);
 
         return linkedMessage(ui.DiagnosticsReceiptSchema, value);
       }
@@ -121,7 +121,7 @@ export class DiagnosticsActions {
 
     const worker = request.processId.startsWith("worker:") ? diagnostics.links.get(request.processId) : undefined;
 
-    if (request.processId !== "gateway" && (!worker || !this.core.link.connections.has(worker.target)))
+    if (request.processId !== "gateway" && (!worker || !this.host.connections.has(worker.target)))
       throw new ConnectError("Choose a connected process on this computer", Code.InvalidArgument);
 
     if (!isEntityId(request.actionId) || request.epoch !== diagnostics.persistence?.epoch)
@@ -157,18 +157,4 @@ export class DiagnosticsActions {
       .update(JSON.stringify([report.text, report.format, report.omittedSections, report.expiresAtMs.toString()]))
       .digest("hex");
   }
-}
-
-export function actionQuery<A extends object>(
-  core: GatewayCore,
-  text: string,
-  parameters: readonly (string | Uint8Array)[],
-) {
-  return core[coreState].actions.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      return yield* sql.unsafe<A>(text, parameters).pipe(queryFamily("diagnostics.write"));
-    }),
-  );
 }

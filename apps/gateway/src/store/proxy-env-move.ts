@@ -1,6 +1,7 @@
+import { databaseNow } from "./storage-sql.ts";
 import { HARNESS_NAMES } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
-import { configTransaction } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import type { SqlClient } from "effect/sql";
 import { ProviderProfileKind, ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
@@ -15,13 +16,14 @@ import type { ProxyApi } from "./proxies.ts";
 export function proxyEnvMove(
   sql: SqlClient.SqlClient,
   key: Buffer,
+  config: ConfigJournal,
   core: InstanceCore,
   api: Pick<InstanceApi, "save"> & ProxyApi,
 ) {
   const records = proxyRecords(sql, key);
 
   return (userId: string, request: ui.MoveInstanceToProxyRequest) =>
-    configTransaction(
+    config.transaction(
       sql,
       Effect.gen(function* () {
         const harness = yield* harnessOrFail(request.harness);
@@ -78,7 +80,7 @@ export function proxyEnvMove(
         const id = createInstance ? request.newInstanceId : row.id;
 
         if (createInstance) {
-          yield* sql`UPDATE provider_instances SET env = ${JSON.stringify(env)}::jsonb, revision = revision + 1, updated_at = now()
+          yield* sql`UPDATE provider_instances SET env = ${JSON.stringify(env)}, revision = revision + 1, updated_at = ${databaseNow(sql)}
         WHERE harness = ${harness} AND id = ${row.id}`;
         }
 

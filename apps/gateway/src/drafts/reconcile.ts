@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { secondsFromNow, databaseNow } from "../store/storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
@@ -22,12 +24,16 @@ export async function reconcileDraftDelivery(
     throw new ConnectError("Delivery unavailable", Code.InvalidArgument);
 
   const receipt = request.id
-    ? await runtime.runPromise(
+    ? await runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return (yield* sql<{ sent: boolean; active: boolean }>`SELECT sent,send_active_until>now() AS active
-      FROM composer_drafts WHERE id=${request.id}::uuid AND owner_user_id=${userId}::uuid
+          return (yield* sql<{
+            sent: boolean;
+            active: boolean;
+          }>`SELECT sent,send_active_until>${databaseNow(sql)} AS active
+      FROM composer_drafts WHERE id=${request.id.toLowerCase()} AND owner_user_id=${userId}
       AND delivery_request_id=${request.clientRequestId} AND (${request.threadId}='' OR target_thread_ref=${request.threadId})`)[0];
         }),
       )
@@ -58,7 +64,8 @@ export async function reconcileDraftDelivery(
 
     if (threadId && response.inFlight) preparing = true;
   } else if (!request.threadId) {
-    const creation = await runtime.runPromise(
+    const creation = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -67,7 +74,7 @@ export async function reconcileDraftDelivery(
             t.status='creating' AND t.archived_at IS NULL END AS preparing,
           EXISTS (SELECT 1 FROM turns r WHERE r.thread_id=t.id
             AND r.client_request_id=${request.clientRequestId}) AS admitted
-          FROM threads t WHERE t.owner_user_id=${userId}::uuid AND t.deleted_at IS NULL
+          FROM threads t WHERE t.owner_user_id=${userId} AND t.deleted_at IS NULL
             AND t.creation_request_id=${request.clientRequestId} LIMIT 1`)[0];
       }),
     );
@@ -76,22 +83,23 @@ export async function reconcileDraftDelivery(
     // A linked caller can hold the sent receipt while this home holds a /goal
     // thread with no initial turn. Identity alone never confirms that creation.
     threadId = creation?.id ?? "";
-    preparing = creation?.preparing ?? undefined;
+    preparing = creation?.preparing == null ? undefined : Boolean(creation.preparing);
   } else if (uuid.test(request.threadId)) {
-    confirmed = await runtime.runPromise(
+    confirmed = await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         const thread =
-          (yield* sql`SELECT id FROM threads WHERE id=${request.threadId}::uuid AND owner_user_id=${userId}::uuid`)[0];
+          (yield* sql`SELECT id FROM threads WHERE id=${request.threadId.toLowerCase()} AND owner_user_id=${userId}`)[0];
 
         if (!thread) throw new ConnectError("Thread not found", Code.NotFound);
 
         return (
           (yield* sql`SELECT thread_id AS id FROM thread_message_receipts
-        WHERE thread_id=${request.threadId}::uuid AND client_request_id=${request.clientRequestId}
-        UNION ALL SELECT id FROM turns WHERE thread_id=${request.threadId}::uuid AND client_request_id=${request.clientRequestId}
-        UNION ALL SELECT id FROM turn_steers WHERE thread_id=${request.threadId}::uuid AND client_request_id=${request.clientRequestId} LIMIT 1`)
+        WHERE thread_id=${request.threadId.toLowerCase()} AND client_request_id=${request.clientRequestId}
+        UNION ALL SELECT id FROM turns WHERE thread_id=${request.threadId.toLowerCase()} AND client_request_id=${request.clientRequestId}
+        UNION ALL SELECT id FROM turn_steers WHERE thread_id=${request.threadId.toLowerCase()} AND client_request_id=${request.clientRequestId} LIMIT 1`)
             .length > 0
         );
       }),
@@ -101,17 +109,19 @@ export async function reconcileDraftDelivery(
   }
 
   if (confirmed && receipt && !receipt.sent)
-    await runtime.runPromise(
+    await runDatabase(
+      runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {
             const updated =
               yield* sql`UPDATE composer_drafts SET sent=true,sending_request_id=NULL,send_active_until=NULL,
-        payload=${new Uint8Array()},expires_at=now()+interval '30 days' WHERE id=${request.id}::uuid
-        AND owner_user_id=${userId}::uuid AND delivery_request_id=${request.clientRequestId} AND NOT sent RETURNING id`;
+        payload=${new Uint8Array()},expires_at=${secondsFromNow(sql, 2592000)} WHERE id=${request.id.toLowerCase()}
+        AND owner_user_id=${userId} AND delivery_request_id=${request.clientRequestId} AND NOT sent RETURNING id`;
 
-            if (updated.length) yield* sql`DELETE FROM composer_draft_attachments WHERE draft_id=${request.id}::uuid`;
+            if (updated.length)
+              yield* sql`DELETE FROM composer_draft_attachments WHERE draft_id=${request.id.toLowerCase()}`;
           }),
         );
       }),

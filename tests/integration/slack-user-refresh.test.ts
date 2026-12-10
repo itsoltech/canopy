@@ -4,7 +4,6 @@ import { bots, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GatewayStore } from "@canopy/gateway/store";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { slackUserCredentials } from "../../apps/gateway/src/connectors/slack-user-refresh.ts";
@@ -12,6 +11,7 @@ import { digest } from "../../apps/gateway/src/connectors/records.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { slackOAuthFixture } from "./support/slack-oauth.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 const binding = "u".repeat(43);
 const redirectUri = "http://127.0.0.1:19123/api/connectors/oauth/callback";
@@ -24,8 +24,8 @@ describe.skipIf(!dockerAvailable)("durable Slack MCP user refresh", () => {
   let started: (() => void) | undefined;
   let slackUser = "U12345";
 
-  const connector = <A, E>(use: (store: GatewayStore["Service"]["connectors"]) => Effect.Effect<A, E>) =>
-    gw.runtime.runPromise(GatewayStore.use((s) => use(s.connectors)));
+  const connector = <A, E>(use: (store: ConnectorStore["Service"]) => Effect.Effect<A, E>) =>
+    gw.runtime.runPromise(ConnectorStore.use(use));
 
   const messenger = <A, E>(use: (store: MessengerStore["Service"]) => Effect.Effect<A, E>) =>
     gw.runtime.runPromise(MessengerStore.use(use));

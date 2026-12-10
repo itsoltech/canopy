@@ -2,12 +2,13 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui, type CommandResult } from "@canopy/contracts";
 import {
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   THREAD_FILES_CAPABILITY,
   THREAD_FILE_DOWNLOAD_CAPABILITY,
   THREAD_FILE_PREVIEW_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import { joinThreadPath } from "@canopy/domain/thread-files";
+import { isExactThreadFilePath, joinThreadPath, validExactThreadFilePath } from "@canopy/domain/thread-files";
 import type { GatewayCore } from "../core/core.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
@@ -75,11 +76,21 @@ export class ThreadFiles {
 
     if (!path.trim() || path.length > 4096 || path.includes("\0") || path.split(/[\\/]/).includes(".."))
       throw new InvalidError("This file path is invalid. Check the path, then reload.");
+    const exact = isExactThreadFilePath(path.trim());
+
+    if (exact) {
+      if (!validExactThreadFilePath(path))
+        throw new InvalidError("This file path is invalid. Check the path, then reload.");
+
+      if (!connection.hello.capabilities.includes(THREAD_EXACT_FILE_PATH_CAPABILITY))
+        throw new ConnectError("Update Canopy on the computer that holds this file, then retry.", Code.Unimplemented);
+    }
 
     return {
       workerId: thread.worker_id,
       cwd: thread.cwd,
       preview: connection.hello.capabilities.includes(THREAD_FILE_PREVIEW_CAPABILITY),
+      exact,
       download: connection.hello.capabilities.includes(THREAD_FILE_DOWNLOAD_CAPABILITY),
       rootCheckpoint: connection.hello.capabilities.includes("thread_files_watch_v1"),
       fileReveal: connection.hello.capabilities.includes(THREAD_FILE_REVEAL_CAPABILITY),
@@ -92,8 +103,18 @@ export class ThreadFiles {
     };
   }
 
-  async #query(workerId: string, kind: Parameters<typeof coreWorkerQuery>[2]): Promise<CommandResult> {
-    return coreWorkerQuery(this.core, workerId, kind, TIMEOUT_MS);
+  async #query(
+    workerId: string,
+    kind: Parameters<typeof coreWorkerQuery>[2],
+    requiredCapability?: string,
+  ): Promise<CommandResult> {
+    return coreWorkerQuery(
+      this.core,
+      workerId,
+      kind,
+      TIMEOUT_MS,
+      requiredCapability ? { requiredCapability } : undefined,
+    );
   }
 
   async read(request: ui.ThreadFileRequest): Promise<ui.ThreadFile> {
@@ -113,16 +134,25 @@ export class ThreadFiles {
         ? await referencePaths(this.core, request.threadId, request.itemId, request.path)
         : [];
 
-    const result = await this.#query(target.workerId, {
-      case: "readFile",
-      value: {
-        ...target.request,
-        ...(target.preview && { path: request.path, workspace: target.cwd, preferredPaths, includeBinary: true }),
-        ...(download && { downloadRange: download }),
-        omitVideoContent: request.omitVideoContent,
-        expectedSha256: request.expectedSha256,
+    const result = await this.#query(
+      target.workerId,
+      {
+        case: "readFile",
+        value: {
+          ...target.request,
+          ...((target.preview || target.exact) && {
+            path: request.path,
+            workspace: target.cwd,
+            preferredPaths,
+            includeBinary: true,
+          }),
+          ...(download && { downloadRange: download }),
+          omitVideoContent: request.omitVideoContent,
+          expectedSha256: request.expectedSha256,
+        },
       },
-    });
+      target.exact ? THREAD_EXACT_FILE_PATH_CAPABILITY : undefined,
+    );
 
     const file = threadFile(result);
 
@@ -189,10 +219,14 @@ export class ThreadFiles {
     if (!target.fileReveal) throw new InvalidError("Update Canopy on this computer to reveal files.");
 
     const preferredPaths = await referencePaths(this.core, request.threadId, request.itemId, request.path);
-    await this.#query(target.workerId, {
-      case: "revealFile",
-      value: { ...target.request, path: request.path, workspace: target.cwd, preferredPaths },
-    });
+    await this.#query(
+      target.workerId,
+      {
+        case: "revealFile",
+        value: { ...target.request, path: request.path, workspace: target.cwd, preferredPaths },
+      },
+      target.exact ? THREAD_EXACT_FILE_PATH_CAPABILITY : undefined,
+    );
   }
 
   #checkpoint(identity: string, supported: boolean) {

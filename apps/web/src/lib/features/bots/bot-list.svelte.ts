@@ -193,6 +193,8 @@ class BotList {
         : { ...bot, delegatedThreads: undefined };
     next = this.#keepEdit(next);
     this.list = previous ? this.list.map((b) => (b.id === bot.id ? next : b)) : [...this.list, next];
+
+    if (this.loaded && previous?.historyGeneration !== next.historyGeneration) botCache.reconcile(this.list);
   }
 
   #setExecuting(botId: string, executing: boolean): void {
@@ -219,7 +221,11 @@ class BotList {
     if (!read) return;
     const previous = this.list.find((b) => b.id === botId);
 
-    if (!previous || (previous.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)) {
+    if (
+      !previous ||
+      previous.historyGeneration !== read.historyGeneration ||
+      (previous.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)
+    ) {
       await this.refresh();
 
       return;
@@ -232,7 +238,11 @@ class BotList {
     );
   }
 
-  async save(bot: bots.Bot, configuration: bots.BotConfiguration, projectScope?: bots.BotProjectScope): Promise<void> {
+  async save(
+    bot: bots.Bot,
+    configuration: bots.BotConfiguration,
+    { projectScope, trustedRunPermissions }: Pick<bots.BotConfiguration, "projectScope" | "trustedRunPermissions"> = {},
+  ): Promise<void> {
     if (this.#saving.has(bot.id)) throw new Error("This bot is already being saved. Try again after it finishes.");
     this.#saving.set(bot.id, configuration);
     this.list = this.list.map((b) => (b.id === bot.id ? create(bots.BotSchema, { ...b, configuration }) : b));
@@ -247,7 +257,7 @@ class BotList {
             bots.UpdateBotRequestSchema,
             create(bots.UpdateBotRequestSchema, {
               botId: bot.id,
-              configuration: { ...configuration, projectScope: undefined },
+              configuration: { ...configuration, projectScope: undefined, trustedRunPermissions },
               projectScope,
             }),
           ),
@@ -255,6 +265,9 @@ class BotList {
       );
 
       const saved = response.bot;
+
+      if (trustedRunPermissions !== undefined && saved?.configuration?.trustedRunPermissions !== trustedRunPermissions)
+        throw new Error("Could not confirm outside request permissions. Reopen bot settings and try again.");
 
       if (projectScope && !sameBotProjectScope(projectScope, saved?.configuration?.projectScope))
         throw new Error("Could not confirm project access. Reopen bot settings and try again.");

@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { ItemStatus } from "@canopy/contracts";
 import { taskListOf } from "@canopy/domain/task-list";
 import { ItemContent, useLazyItem } from "./item-content";
 import { LazyItemContent } from "./LazyItemContent";
 import type { ItemNode } from "./item-nodes";
-import { useColors } from "../../ui/theme";
+import { styles, useColors } from "../../ui/theme";
 import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
 import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
@@ -30,6 +30,10 @@ export { itemNodes, type ItemNode } from "./item-nodes";
 
 const INLINE = new Set(["userMessage", "agentMessage", "reasoning", "contextCompaction", "modelChange"]);
 
+function NestedItems({ nodes, turnEnded }: { nodes: readonly ItemNode[]; turnEnded: boolean }) {
+  return nodes.map((node) => <ItemView key={node.item.itemId} node={node} turnEnded={turnEnded} />);
+}
+
 /**
  * One transcript item; every type has a view (web: ItemView). `turnEnded`: its turn is over, so an item still
  * marked in progress stops streaming.
@@ -40,13 +44,7 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
   const content = item.content;
   const streaming = item.status === ItemStatus.IN_PROGRESS && !turnEnded;
 
-  const nested: ReactNode = node.children.length ? (
-    <>
-      {node.children.map((child) => (
-        <ItemView key={child.item.itemId} node={child} turnEnded={turnEnded} />
-      ))}
-    </>
-  ) : undefined;
+  const nested = node.children.length ? <NestedItems nodes={node.children} turnEnded={turnEnded} /> : undefined;
 
   const inline = INLINE.has(content.case ?? "");
   // A subagent shows its work itself, between its prompt and result.
@@ -63,9 +61,13 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
         />
       );
       break;
-    case "agentMessage":
-      view = <AgentMessageView message={content.value} streaming={streaming} itemId={item.itemId} />;
+    case "agentMessage": {
+      const completedAt = node.item.status === ItemStatus.COMPLETED ? node.completedAt : undefined;
+
+      view = <AgentMessageView message={content.value} itemId={item.itemId} {...{ streaming, completedAt }} />;
       break;
+    }
+
     case "reasoning":
       view = <ReasoningView reasoning={content.value} streaming={streaming} />;
       break;
@@ -119,6 +121,9 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       break;
     case "publishedVideo":
       view = <PublishedVideoView video={content.value} />;
+      break;
+    case "pluginProposal":
+      view = <Text style={[styles.meta, { color: c.muted }]}>Review this plugin in Canopy web or Desktop.</Text>;
       break;
     case "visual":
       view = <VisualView visual={content.value} />;

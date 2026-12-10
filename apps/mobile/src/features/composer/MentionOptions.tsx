@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useDerivedValue } from "react-native-reanimated";
 import { MentionKind } from "@canopy/contracts";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
 import { Skeleton } from "../../ui/Skeleton";
 import { Icon } from "../../ui/Icon";
 import { Button, IconButton } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
+import { ComposerLayoutMotion } from "./ComposerCoverage";
+import { useComposerMotion } from "./ComposerFold";
 import type { MentionOption } from "./useMentionSuggestions";
 
 function iconOf(option: MentionOption) {
@@ -63,6 +66,10 @@ export function MentionOptions({
 }) {
   const c = useColors();
   const [dismissedQuery, setDismissedQuery] = useState<string>();
+  const { progress, writing } = useComposerMotion();
+  const anchorMotion = useDerivedValue(() => progress.get() + writing.get());
+  const visible = dismissedQuery !== queryKey;
+  useReportSuggestionsOpen(!inline && visible);
 
   const rows = (
     <>
@@ -117,7 +124,7 @@ export function MentionOptions({
   );
 
   if (inline) {
-    if (dismissedQuery === queryKey) return null;
+    if (!visible) return null;
 
     return (
       <View style={{ borderRadius: 10, backgroundColor: c.inset }}>
@@ -141,7 +148,8 @@ export function MentionOptions({
 
   return (
     <AnchoredOverlay
-      visible={dismissedQuery !== queryKey}
+      visible={visible}
+      anchorMotion={anchorMotion}
       onClose={() => setDismissedQuery(queryKey)}
       label={label}
       modal={false}
@@ -150,6 +158,17 @@ export function MentionOptions({
       {rows}
     </AnchoredOverlay>
   );
+}
+
+function useReportSuggestionsOpen(visible: boolean) {
+  const { setSuggestionsOpen } = useContext(ComposerLayoutMotion) ?? {};
+
+  useLayoutEffect(() => {
+    if (!visible || !setSuggestionsOpen) return;
+    setSuggestionsOpen(true);
+
+    return () => setSuggestionsOpen(false);
+  }, [visible, setSuggestionsOpen]);
 }
 
 function OptionRow({

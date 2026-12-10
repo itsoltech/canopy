@@ -1,10 +1,8 @@
 <script lang="ts">
   import { create } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
-  import { modelOptions, type ModelOption } from "#lib/features/models/catalog.ts";
-  import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
+  import type { ModelOption } from "#lib/features/models/catalog.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
-  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
   import { HttpError } from "#lib/shared/http.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -17,31 +15,26 @@
   import Input from "#lib/shared/ui/Input.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
-  import { saveAgentRole, type RoleScope } from "./api.ts";
+  import DeleteRoleButton from "./DeleteRoleButton.svelte";
+  import { saveAgentRole } from "./api.ts";
   import { PROJECT_AGENT_ROLE_SLUG } from "@canopy/domain/project-agent-role-slug";
-  import { roleAgent, roleAgentSummary, roleProviderValue, slugFrom } from "./roles.ts";
-  import { effortDisplayName } from "@canopy/domain/model-name";
+  import { roleAgent, roleProviderValue, slugFrom } from "./roles.ts";
+  import { rolePresetSummary } from "./role-models.ts";
 
-  /**
-   * Creates or edits one project role (docs/ui-api.md, "Role agentów"). The worker writes the Markdown file in the
-   * checkout; an edit names the revision it read, so a file changed meanwhile is not overwritten.
-   */
   let {
-    scope,
-    workerId,
+    projectId,
+    options,
     taken,
-    onsaved,
+    onchange,
   }: {
-    scope: RoleScope;
-    workerId: string;
-    /** Slugs already used in this checkout. */
+    projectId: string;
+    options: readonly ModelOption[];
+    /** Slugs already used in the project. */
     taken: readonly string[];
-    onsaved: (role: ui.ProjectAgentRole) => void;
+    onchange: () => void;
   } = $props();
 
   const formId = $props.id();
-  const overview = useOverview();
-  const models = useModelCatalog();
 
   let open = $state(false);
   let busy = $state(false);
@@ -64,33 +57,15 @@
 
   $effect(() => registerUnsentWork(() => open && (dirty || busy)));
 
-  const worker = $derived(overview.worker(workerId));
-
-  const options = $derived(modelOptions({ worker, catalog: models.of(workerId), threads: overview.threads.values() }));
-
-  // Untouched, a role keeps what its file says (a plugin's `model: sonnet` without a provider stays so); choosing a
-  // model here writes the instance too.
+  // Keep an imported preset exactly as written until the user chooses another one.
   let agentTouched = $state(false);
-  const saved = $derived(editing && roleAgent(editing, options));
+  let modelId = $state("");
 
   const savedSummary = $derived(
-    editing && saved && !agentTouched && (editing.provider || editing.model || editing.effort)
-      ? roleAgentSummary(editing, saved, effortDisplayName)
+    editing && !agentTouched && (editing.provider || editing.model || editing.effort)
+      ? rolePresetSummary(editing, options)
       : undefined,
   );
-
-  // The file names a model without an instance, or one this worker lacks: say how it resolves here.
-  const resolution = $derived.by(() => {
-    if (!editing || !saved || agentTouched) return undefined;
-
-    if (saved.kind === "missing" || saved.kind === "choose") return saved.detail;
-
-    if (saved.kind === "option" && saved.effortProblem) return saved.effortProblem;
-
-    return saved.kind === "option" && !editing.provider && editing.model
-      ? `On ${worker?.name ?? "this worker"}, ${editing.model} runs as ${saved.option.name} (${saved.option.profileName}) unless the thread uses another agent that offers it.`
-      : undefined;
-  });
 
   const policyLines = $derived.by(() => {
     const policy = editing?.agentToolPolicy;
@@ -116,6 +91,7 @@
     agentMode = role?.provider || role?.model ? "fixed" : "inherit";
     const agent = role ? roleAgent(role, options) : undefined;
     option = agent?.kind === "option" && role?.model ? agent.option : undefined;
+    modelId = role?.model ?? "";
     effort = agent?.kind === "option" ? agent.effort : undefined;
     agentTouched = false;
     nameError = slugError = descriptionError = failure = undefined;
@@ -130,14 +106,21 @@
     slugError = editing
       ? undefined
       : !slug
-        ? "Enter a file name."
+        ? "Enter a role ID."
         : !PROJECT_AGENT_ROLE_SLUG.test(slug)
           ? "Use lower-case letters, digits and single hyphens."
           : taken.includes(slug)
-            ? "This project already has a role with this file name."
+            ? "This project already has a role with this ID."
             : undefined;
 
-    if (!nameError && !slugError && !descriptionError && agentMode === "fixed" && !option && agentTouched)
+    if (
+      !nameError &&
+      !slugError &&
+      !descriptionError &&
+      agentMode === "fixed" &&
+      agentTouched &&
+      !(options.length ? option : modelId.trim())
+    )
       failure = "Choose a model, or use the thread's model.";
     else failure = undefined;
 
@@ -148,6 +131,9 @@
     if (editing && !agentTouched) return { provider: editing.provider, model: editing.model, effort: editing.effort };
 
     if (agentMode === "inherit") return { provider: "", model: "", effort: "" };
+
+    if (!options.length)
+      return { provider: editing?.provider ?? "", model: modelId.trim(), effort: editing?.effort ?? "" };
 
     return option
       ? { provider: roleProviderValue(option), model: option.model, effort: effort ?? "" }
@@ -161,8 +147,8 @@
     busy = true;
 
     try {
-      const role = await saveAgentRole(
-        scope,
+      await saveAgentRole(
+        projectId,
         create(ui.ProjectAgentRoleSchema, {
           slug: editing?.slug ?? slug,
           name: name.trim(),
@@ -178,14 +164,17 @@
 
       dirty = false;
       open = false;
-      onsaved(role);
+      onchange();
     } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 409) onchange();
       failure =
         cause instanceof HttpError && cause.status === 409
-          ? "This role's file changed since you opened it. Close and open the role again, then reapply your changes."
+          ? editing
+            ? "This role changed since you opened it. Reopen it and apply your changes again."
+            : "This project already has a role with this ID. Choose another ID."
           : cause instanceof HttpError && cause.status < 500
             ? cause.message
-            : "Could not save the role. Check that the worker is online, then retry.";
+            : "Could not save the role. Check your connection and try again.";
     } finally {
       busy = false;
     }
@@ -210,11 +199,7 @@
         />
       </Field>
       {#if !editing}
-        <Field
-          label="File name"
-          description={`Saved as .agents/agents/${slug || "file-name"}.md. Agents and @ mentions use this name.`}
-          error={slugError}
-        >
+        <Field label="Role ID" description="Agents and @ mentions use this ID." error={slugError}>
           <Input
             name="agent-role-slug"
             bind:value={slug}
@@ -252,7 +237,6 @@
           {#each policyLines as line (line)}<p class="text-base/6 wrap-anywhere text-muted sm:text-sm/6">
               {line}
             </p>{/each}
-          <p class="text-sm/5 text-muted sm:text-xs/5">From the role's file. Edit the file to change them.</p>
         </div>
       {/if}
       <Field label="Model">
@@ -294,17 +278,22 @@
                     dirty = true;
                   }
                 }
-                {workerId}
                 allowCustom={false}
               />
             {:else}
-              <p class="text-base/6 text-muted sm:text-sm/6">
-                {worker?.name ?? "This worker"} reports no models. Start it to choose one.
-              </p>
+              <Field label="Model ID" description="Enter the model ID your provider uses.">
+                <Input
+                  name="agent-role-model"
+                  bind:value={modelId}
+                  oninput={() => {
+                    agentTouched = true;
+                    failure = undefined;
+                  }}
+                />
+              </Field>
             {/if}
             {#if savedSummary && !option}<p class="text-base/6 sm:text-sm/6">{savedSummary}</p>{/if}
           {:else if savedSummary}<p class="text-base/6 text-muted sm:text-sm/6">{savedSummary}</p>{/if}
-          {#if resolution}<p class="text-base/6 text-amber-700 sm:text-sm/6 dark:text-amber-400">{resolution}</p>{/if}
         </div>
       </Field>
       <Fieldset legend="Use in">
@@ -326,6 +315,19 @@
   </form>
   {#snippet footer()}
     <DialogActions>
+      {#if editing}
+        <DeleteRoleButton
+          {projectId}
+          role={editing}
+          disabled={busy}
+          onconflict={onchange}
+          ondeleted={() => {
+            open = false;
+            dirty = false;
+            onchange();
+          }}
+        />
+      {/if}
       <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
       <Button form={formId} type="submit" variant="primary" loading={busy}>
         {editing ? "Save role" : "Add role"}

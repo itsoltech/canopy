@@ -181,10 +181,20 @@ function transformOrigin(position: Position, anchor: DOMRect, floating: HTMLElem
  * Keep `floating` attached to `anchor` while either moves or resizes (scroll in any container, window
  * resize, content changes). Returns the cleanup.
  */
-export function autoPosition(anchor: Element, floating: HTMLElement, options?: PositionOptions): () => void {
+export function autoPosition(
+  anchor: Element,
+  floating: HTMLElement,
+  options?: PositionOptions,
+  onPosition?: () => void,
+): () => void {
   let frame = 0;
   let motionFrame = 0;
   let previous = anchor.getBoundingClientRect();
+
+  const place = () => {
+    positionNow(anchor, floating, options);
+    onPosition?.();
+  };
 
   const follow = () => {
     const rect = anchor.getBoundingClientRect();
@@ -195,17 +205,17 @@ export function autoPosition(anchor: Element, floating: HTMLElement, options?: P
       rect.width !== previous.width ||
       rect.height !== previous.height
     )
-      positionNow(anchor, floating, options);
+      place();
     previous = rect;
     motionFrame = requestAnimationFrame(follow);
   };
 
   const update = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => positionNow(anchor, floating, options));
+    frame = requestAnimationFrame(place);
   };
 
-  positionNow(anchor, floating, options);
+  place();
 
   if (options?.followMotion) motionFrame = requestAnimationFrame(follow);
 

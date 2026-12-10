@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { toJsonString } from "@bufbuild/protobuf";
@@ -18,6 +19,9 @@ describe.skipIf(!dockerAvailable)("provider accounts through authenticated gatew
   const dir = tempDir("canopy-provider-accounts-");
   const executable = join(dir, "claude");
   const countFile = join(dir, "count");
+  const defaultLoginHome = join(homedir(), ".claude");
+  const fixtureCredentials = join(dir, "device-claude", ".credentials.json");
+  const shadowHome = join(dir, "different-home");
   let gw: TestGateway;
   let runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   let host: WorkerHost;
@@ -31,6 +35,17 @@ describe.skipIf(!dockerAvailable)("provider accounts through authenticated gatew
       .find((i) => i.harness === Provider.CLAUDE && i.id === "native")
       ?.workers.find((w) => w.workerId === workerId)?.account;
 
+  async function useShadowHome() {
+    await gw.api.setInstanceWorker({
+      harness: Provider.CLAUDE,
+      id: "native",
+      workerId,
+      enabled: true,
+      overrides: { shadowHomePath: shadowHome },
+    });
+    await eventually(account, (a) => a?.configDir === shadowHome);
+  }
+
   beforeAll(async () => {
     mkdirSync(join(dir, "data"));
     mkdirSync(join(dir, "device-claude"));
@@ -38,6 +53,7 @@ describe.skipIf(!dockerAvailable)("provider accounts through authenticated gatew
       executable,
       `#!/usr/bin/env bun
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 if (process.argv.includes("--version")) { console.log("1.0.0"); process.exit(0); }
 if (process.argv.slice(2).join(" ") !== "auth status --json") {
@@ -50,9 +66,9 @@ const modeFile = ${JSON.stringify(join(dir, "login-mode"))};
 if (existsSync(modeFile)) {
   const mode = readFileSync(modeFile, "utf8");
   const storage = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
-  const home = storage === "" ? ${JSON.stringify(join(dir, "device-claude"))} : storage ?? process.env.CLAUDE_CONFIG_DIR;
-  const loggedIn = home === ${JSON.stringify(join(dir, "device-claude"))} &&
-    (mode === "keychain" || (mode !== "out" && existsSync(join(home, ".credentials.json"))));
+  const home = storage === "" ? join(homedir(), ".claude") : storage ?? process.env.CLAUDE_CONFIG_DIR;
+  const loggedIn = storage === "" &&
+    (mode === "keychain" || (mode !== "out" && existsSync(${JSON.stringify(fixtureCredentials)})));
   console.log(JSON.stringify(mode === "older"
     ? { loggedIn, authMethod: "claude.ai", email: "qa@example.test", subscriptionType: "max" }
     : { loggedIn, authMethod: "claude.ai", apiProvider: "firstParty", configDirectory: home,
@@ -133,7 +149,7 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "qa
       organization: "Example team",
       plan: "team",
       configDir: "",
-      loginDir: join(dir, "device-claude"),
+      loginDir: defaultLoginHome,
       loginExecutable: executable,
     });
     const initial = count();
@@ -148,16 +164,8 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "qa
     );
     expect(count()).toBe(initial + 1);
     expect((await account())?.plan).toBe("max");
-    const shadow = join(dir, "different-home");
-    await gw.api.setInstanceWorker({
-      harness: Provider.CLAUDE,
-      id: "native",
-      workerId,
-      enabled: true,
-      overrides: { shadowHomePath: shadow },
-    });
-    await eventually(account, (a) => a?.configDir === shadow);
-    expect((await account())?.loginDir).toBe(join(dir, "device-claude"));
+    await useShadowHome();
+    expect((await account())?.loginDir).toBe(defaultLoginHome);
     const overview = await gw.api.getOverview({});
     const payload = toJsonString(ui.GetOverviewResponseSchema, overview);
     expect(payload).not.toContain("sk-fake-never-send");
@@ -178,25 +186,25 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "qa
 
   test("device login checks the source home for keychain, file, signed-out and older CLI responses", async () => {
     const modeFile = join(dir, "login-mode");
-    const credentials = join(dir, "device-claude", ".credentials.json");
+    await useShadowHome();
 
     try {
-      expect(existsSync(credentials)).toBe(false);
+      expect(existsSync(fixtureCredentials)).toBe(false);
 
       for (const mode of ["keychain", "file", "out", "older"]) {
-        if (mode === "file") writeFileSync(credentials, "{}", { mode: 0o600 });
+        if (mode === "file") writeFileSync(fixtureCredentials, "{}", { mode: 0o600 });
         writeFileSync(modeFile, mode);
         await gw.api.refreshProviders({ workerId, harness: Provider.CLAUDE, id: "native", accountOnly: true });
         expect(await account()).toMatchObject({
           state: mode === "out" ? "signed_out" : "signed_in",
           plan: "max",
           email: mode === "older" ? "qa@example.test" : "",
-          loginDir: join(dir, "device-claude"),
-          configDir: join(dir, "different-home"),
+          loginDir: defaultLoginHome,
+          configDir: shadowHome,
         });
       }
 
-      rmSync(credentials);
+      rmSync(fixtureCredentials);
       writeFileSync(modeFile, "keychain");
       const projectId = (await gw.api.createProject({ name: "Keychain login" })).project!.id;
       const repo = join(dir, "repo");
@@ -221,7 +229,7 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "qa
       expect(turns(updates).at(-1)?.status).toBe("completed");
     } finally {
       rmSync(modeFile, { force: true });
-      rmSync(credentials, { force: true });
+      rmSync(fixtureCredentials, { force: true });
     }
   }, 30_000);
 

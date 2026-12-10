@@ -6,7 +6,7 @@ import { isContinuationInput } from "@canopy/domain";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
-import type { SteerError } from "../providers/turn-input.ts";
+import { SteerError } from "../providers/turn-input.ts";
 
 import { acpHarness, CommandError, type CommandOutput } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
@@ -35,6 +35,8 @@ export class ThreadCommands {
     return this.ctx.state.turnAdmissions.start(threadId, async (current) => {
       if (!current() || this.ctx.state.closedThreads.has(threadId) || this.ctx.state.unloadingThreads.has(threadId))
         return {};
+
+      this.ctx.state.requireMemoryForNewWork();
 
       return this.#createThread(kind);
     });
@@ -106,6 +108,8 @@ export class ThreadCommands {
         throw new CommandError("WORKER_DRAINING", "worker is stopping", false);
 
       if (!current()) return {};
+
+      this.ctx.state.requireMemoryForNewWork();
 
       return this.#startTurn(kind, commandId, current);
     });
@@ -190,7 +194,7 @@ export class ThreadCommands {
       !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(spec.threadId, turnId)));
 
     const advisorNote = await this.ctx.advisors.prepare(
-      spec,
+      { ...spec, permissionMode: mode },
       turnId,
       request.shellCommand === undefined ? request.text : "",
       delivery,
@@ -288,11 +292,19 @@ export class ThreadCommands {
     );
   }
 
+  #runningAcp(threadId: string) {
+    return [...this.ctx.state.acp].find(([, handle]) => handle.runtime.running(threadId));
+  }
+
   #checkSteerProvider(threadId: string): void {
-    for (const { runtime } of this.ctx.state.acp.values()) {
-      if (runtime.running(threadId))
-        throw new CommandError("STEER_REJECTED", `${runtime.provider.name} accepts new input on the next turn`, true);
-    }
+    const acp = this.#runningAcp(threadId);
+
+    if (acp && !acp[1].runtime.canSteer(threadId))
+      throw new CommandError(
+        "STEER_REJECTED",
+        `${acp[1].runtime.provider.name} accepts new input on the next turn`,
+        true,
+      );
   }
 
   async steerTurn(kind: Extract<Command["kind"], { case: "steerTurn" }>, commandId: string): Promise<CommandOutput> {
@@ -315,6 +327,8 @@ export class ThreadCommands {
     this.#checkSteerProvider(threadId);
 
     // Like InterruptTurn: the runtime with the running turn takes it.
+    const acp = this.#runningAcp(threadId);
+
     const claude = [...this.ctx.state.claude].find(([, handle]) =>
       Context.get(handle.context, ClaudeThreads).running(threadId),
     );
@@ -324,7 +338,18 @@ export class ThreadCommands {
         Effect.catchTag("SteerError", (error) => Effect.die(new CommandError(error.code, error.message, true))),
       );
 
-    if (claude) {
+    if (acp) {
+      try {
+        await this.ctx.ops.runAcp(
+          acp[0],
+          (threads) => threads.steer(threadId, turnId, inputId, input, { serviceTier }),
+          true,
+        );
+      } catch (error) {
+        if (error instanceof SteerError) throw new CommandError(error.code, error.message, true);
+        throw error;
+      }
+    } else if (claude) {
       await this.ctx.ops.runClaude(
         (threads) => steer(threads.steer(threadId, turnId, inputId, input, { serviceTier })),
         claude[0],

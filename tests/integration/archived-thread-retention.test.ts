@@ -412,7 +412,7 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
     ).toBe(0);
   });
 
-  test("protects a fork source while its manually deleted dependent remains restorable", async () => {
+  test("retains an expired archive for its live fork and releases the source after the fork is deleted", async () => {
     await setRetention(1);
     const source = await createThread("fork source", "source history");
     await eventually(
@@ -436,29 +436,25 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
       () => gateway.api.getThread({ threadId: dependent.id }),
       (result) => result.thread?.status === "idle",
     );
-    await gateway.api.deleteThread({ threadId: dependent.id });
     await archiveAndAge(source.id);
+
+    const unloaded = await eventually(
+      () =>
+        query<{ status: string }>(
+          "SELECT status FROM worker_commands WHERE thread_id=$1::uuid AND kind='unloadThread'",
+          [source.id],
+        ),
+      (rows) => rows[0]?.status === "completed",
+    );
+
+    expect(unloaded[0]?.status).toBe("completed");
     await prune();
     expect((await retentionRow(source.id))?.purged_at).toBeNull();
-    expect((await retentionRow(dependent.id))?.purged_at).toBeNull();
-    expect((await retentionRow(dependent.id))?.deleted_at).toBeTruthy();
     expect(
       (await query<{ input: { text: string } }>("SELECT input FROM turns WHERE id=$1::uuid", [sourceTurn]))[0]?.input
         .text,
     ).toContain("source history");
-    const restored = await gateway.api.restoreThread({ threadId: dependent.id });
-    expect(restored.threads.map((thread) => thread.id)).toContain(dependent.id);
-    expect((await retentionRow(dependent.id))?.deleted_at).toBeNull();
-    await gateway.api.setThreadArchived({ threadId: dependent.id, archived: true });
-    await query("UPDATE threads SET archived_at=now()-interval '2 days' WHERE id=ANY($1::uuid[])", [
-      `{${source.id},${dependent.id}}`,
-    ]);
-
-    await prune();
-    expect((await retentionRow(dependent.id))?.purged_at).toBeTruthy();
-    expect((await retentionRow(source.id))?.purged_at).toBeNull();
-    await prune();
-    expect((await retentionRow(source.id))?.purged_at).toBeTruthy();
+    await gateway.api.deleteThread({ threadId: dependent.id });
     await purgeUntilComplete(dependent.id);
     await purgeUntilComplete(source.id);
     expect(await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1::uuid", [source.id])).toHaveLength(0);
@@ -679,13 +675,16 @@ describe.skipIf(!dockerAvailable)("archived thread retention", () => {
 
       await writer.done;
       expect(await closing).toBe("");
-      expect(
-        (
-          await query<{ status: string; prompt: string }>("SELECT status,prompt FROM schedules WHERE id=$1::uuid", [
-            schedule,
-          ])
-        )[0],
-      ).toEqual({ status: "cancelled", prompt: "writer committed" });
+
+      if (operation === "delete") await purgeUntilComplete(thread.id);
+
+      const [closedSchedule] = await query<{ status: string; prompt: string }>(
+        "SELECT status,prompt FROM schedules WHERE id=$1::uuid",
+        [schedule],
+      );
+
+      expect(closedSchedule?.status).toBe("cancelled");
+      expect(closedSchedule?.prompt).toBe(operation === "archive" ? "writer committed" : "");
     }
   }, 15_000);
 

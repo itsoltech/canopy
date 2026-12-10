@@ -11,6 +11,7 @@ import {
   ui,
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { uiRoutes } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -153,6 +154,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     expect(await eventually(async () => worker.started.has(turn.id), Boolean)).toBe(true);
     await stream.expectDelegated(1, 0, beforeStart);
     const beforeWait = stream.updates.length;
+    const seen = botSeen(undefined, (await listed(botId))!);
     const requestId = crypto.randomUUID();
     worker.ask({
       requestId,
@@ -163,12 +165,13 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       requestJson: "{}",
     });
 
-    expect(
-      await eventually(
-        () => listed(botId),
-        (bot) => bot?.pendingApproval?.id === requestId,
-      ),
-    ).toMatchObject({ executing: true, pendingApproval: { id: requestId, threadId: thread.id } });
+    const summary = await eventually(
+      () => listed(botId),
+      (bot) => bot?.pendingApproval?.id === requestId,
+    );
+
+    expect(summary).toMatchObject({ executing: true, pendingApproval: { id: requestId, threadId: thread.id } });
+    expect(botEvent(seen, summary!, Date.now())).toMatchObject({ kind: "approval", approval: { id: requestId } });
     await stream.expectDelegated(0, 0, beforeWait);
     await gw.api.answerInteraction({ requestId, allow: false });
     const beforeFinish = stream.updates.length;
@@ -217,31 +220,31 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       expect((await gw.api.getBot({ botId: id })).bot?.executing).toBeUndefined();
       await requestDelegatedApproval(id, stream);
 
-      const beforeQuestion = stream.updates.length;
+      const beforeApproval = stream.updates.length;
       tool = gw.core.bots.harnessTools.handle(
         create(AgentToolCallSchema, {
           botId: id,
           threadId: id,
           turnId,
           callId,
-          toolName: "ask_user",
-          argumentsJson: JSON.stringify({ question: "Which task should I handle next?" }),
+          toolName: "create_bot",
+          argumentsJson: JSON.stringify({ name: "Unapproved helper" }),
         }),
         gw.workerId,
       );
 
-      const question = await eventually(
+      const approval = await eventually(
         () => listed(id),
-        (bot) => bot?.pendingApproval?.kind === "question",
+        (bot) => bot?.pendingApproval?.kind === "approval" && bot.pendingApproval.turnId === turnId,
       );
 
-      expect(question).toMatchObject({ executing: false, pendingApproval: { turnId, kind: "question" } });
+      expect(approval).toMatchObject({ executing: false, pendingApproval: { turnId, kind: "approval" } });
       expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "running" }]);
-      await stream.expectSummary(false, beforeQuestion);
+      await stream.expectSummary(false, beforeApproval);
 
       const beforeAnswer = stream.updates.length;
-      await gw.api.answerBotApproval({ approvalId: question!.pendingApproval!.id, approve: true, answer: "Proceed" });
-      expect(await tool).toMatchObject({ isError: false });
+      await gw.api.answerBotApproval({ approvalId: approval!.pendingApproval!.id, approve: false });
+      expect(await tool).toMatchObject({ isError: true });
       await stream.expectSummary(true, beforeAnswer);
       const other = await gw.runtime.runPromise(GatewayStore.use((s) => s.ensureUser("other@localhost", "Other")));
       expect(await gw.core.bots.run((s) => s.executions(other))).toEqual([]);

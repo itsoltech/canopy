@@ -19,6 +19,7 @@ import { isMarkdownFile, WorkspaceMarkdown } from "./WorkspaceMarkdown";
 import { useAppActive } from "../../ui/active";
 import { WorkspaceConflict } from "./WorkspaceConflict";
 import { useOverview } from "../../state/overview";
+import { useOverviewThread } from "../../state/overview-threads";
 
 interface WorkspaceFileProps {
   view: Workspace;
@@ -36,7 +37,7 @@ const FILE_MODES: readonly { value: FileMode; label: string }[] = [
 
 function useFileAvailability(document: FileDocument, removed: boolean) {
   const overview = useOverview();
-  const thread = overview.threads.find((item) => item.id === document.target.threadId);
+  const thread = useOverviewThread(document.target.threadId);
   const worker = overview.workers.find((item) => item.id === thread?.workerId);
   useEffect(() => {
     document.availability(

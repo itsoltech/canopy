@@ -1,13 +1,13 @@
 import { ItemStatus, type AdvisorConsultation } from "@canopy/contracts";
-import { advisorConsultationCopy } from "@canopy/ui/advisor";
+import { advisorConsultationCopy, advisorReviewOutcome, consultationKind } from "@canopy/ui/advisor";
 import { Markdown } from "../../../ui/markdown";
-import { advisorName, consultationKind } from "../../advisor/advisor";
+import { advisorName } from "../../advisor/advisor";
 import { ItemFrame } from "../ItemFrame";
-import { EmptyNote, ErrorText, RowTitle, Section } from "./parts";
+import { Aside, EmptyNote, ErrorText, RowTitle, Section } from "./parts";
 
 /**
  * A consultation of the thread's advisor (web: AdvisorConsultationView): one the main model asked for, or a review
- * the advisor ran on a ready plan or diff. Inside: what it got and its advice.
+ * the advisor ran on a plan, diff or final answer. Inside: what it got and its advice.
  */
 export function AdvisorConsultationView({
   consultation,
@@ -22,12 +22,15 @@ export function AdvisorConsultationView({
   const lead = running ? copy.running : copy.lead;
   const failed = status === ItemStatus.FAILED || !!consultation.error;
 
+  const outcome = status === ItemStatus.COMPLETED && !failed ? advisorReviewOutcome(consultation) : undefined;
+
   return (
     <ItemFrame
       icon="chat-bubble-left-right"
       status={status}
       tone={failed ? "rose" : "neutral"}
-      label={`${lead} ${name}`}
+      label={[`${lead} ${name}`, outcome].filter(Boolean).join(", ")}
+      aside={outcome && <Aside>{outcome}</Aside>}
       title={<RowTitle lead={lead} subject={name} />}
     >
       {consultation.question ? (
@@ -42,7 +45,7 @@ export function AdvisorConsultationView({
       ) : null}
       {consultation.error ? (
         <ErrorText text={consultation.error} />
-      ) : !consultation.advice && !running ? (
+      ) : !consultation.advice && !running && !outcome ? (
         <EmptyNote>No advice recorded.</EmptyNote>
       ) : null}
     </ItemFrame>

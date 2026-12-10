@@ -1,10 +1,11 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ConnectorTool } from "@canopy/contracts";
-import type { AttachmentLimits, JsonObject } from "@canopy/domain";
-import { withTurnPermissionMutation } from "../core/turn-permission-state.ts";
+import type { JsonObject } from "@canopy/domain";
+import { SqlClient } from "effect/sql";
+import { runDatabase } from "../database-runner.ts";
+import { requireOwnerBotTurn } from "../messengers/owner-turn.ts";
 import { mcpCall } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
-import type { SlackTransport } from "../messengers/slack-http.ts";
 import { connectorPermission, failed, type PermissionContext } from "./calls.ts";
 import { redactConnector } from "./oauth.ts";
 import {
@@ -15,7 +16,6 @@ import {
   slackPostTool,
 } from "./slack-post-tool.ts";
 import { ConnectorFailure, type AccountRow, type Credentials, type ExecutionSource } from "./store.ts";
-import type { GitHubAccounts } from "../github/service.ts";
 import { prepareGitHubCall, type GitHubToolScope } from "./github-repository-call.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 import { checkConnectorTurn } from "./turn-permissions.ts";
@@ -30,11 +30,9 @@ import {
 } from "./slack-download-tool.ts";
 
 interface ExecutionContext extends PermissionContext {
-  github: GitHubAccounts;
   githubScope: GitHubToolScope | undefined;
   replayOnly: boolean;
-  messengerTransport: SlackTransport | undefined;
-  attachmentLimits(): Promise<AttachmentLimits>;
+  checkBotAccess?: () => Promise<void>;
   catalog(user: string, account: string): Promise<ConnectorTool[]>;
   connection(user: string, account: string): Promise<{ row: AccountRow; value: Credentials; server: McpConnection }>;
 }
@@ -54,7 +52,7 @@ export async function executeConnector(
   legacyFingerprint: string,
   signal: AbortSignal,
 ): Promise<JsonValue> {
-  const { runtime, run } = context;
+  const { host, run } = context;
   const nativeDownload = supportsSlackDownload(account) && toolName === slackDownloadName(account);
 
   if (!nativeDownload && toolName.endsWith(SLACK_DOWNLOAD_SUFFIX))
@@ -73,8 +71,14 @@ export async function executeConnector(
 
       if (!tool) throw new ConnectorFailure("GitHub tool access changed");
 
-      const prepared = await prepareGitHubCall(context.github, context.githubScope, account, tool, args, signal, () =>
-        authorizeGitHubSource(context, source),
+      const prepared = await prepareGitHubCall(
+        context.host.github,
+        context.githubScope,
+        account,
+        tool,
+        args,
+        signal,
+        () => authorizeGitHubSource(context, source),
       );
 
       await prepared.checkAccess();
@@ -88,14 +92,16 @@ export async function executeConnector(
     }
 
     if (fileId) {
-      if (source.threadId) await checkConnectorTurn(runtime, source, true);
-      await slackDownloadScope(runtime, source, account, fileId);
+      if (source.threadId) await checkConnectorTurn(host, source, true);
+      await slackDownloadScope(host.runtime, source, account, fileId);
     }
+
+    await context.checkBotAccess?.();
 
     return old.result ?? failure("Outcome unknown after disconnect. Do not repeat a write without user confirmation.");
   }
 
-  if (context.replayOnly) throw new ConnectorFailure("The GitHub execution receipt is unavailable");
+  if (context.replayOnly) throw new ConnectorFailure("The connector execution receipt is unavailable");
 
   // Fresh annotations are authoritative for remote tools, never the worker's descriptor.
   const nativePost = account.connector_type === "slack" && toolName === slackPostName(account);
@@ -133,7 +139,7 @@ export async function executeConnector(
     : undefined;
 
   const dispatch = async () => {
-    if (source.threadId) await checkConnectorTurn(runtime, source, tool.readOnly, !!binding);
+    if (source.threadId) await checkConnectorTurn(host, source, tool.readOnly, !!binding);
     const current = await run((s) => s.authorize(source));
 
     if (context.githubScope && BigInt(current.revision) !== BigInt(account.revision))
@@ -145,15 +151,14 @@ export async function executeConnector(
 
     if (prepared.checkAccess) await prepared.checkAccess();
 
-    if (source.threadId) await checkConnectorTurn(runtime, source, tool.readOnly, !!binding);
+    if (source.threadId) await checkConnectorTurn(host, source, tool.readOnly, !!binding);
+    await context.checkBotAccess?.();
     signal.throwIfAborted();
 
     return { completion: prepared.send() };
   };
 
-  const started = source.threadId
-    ? await withTurnPermissionMutation(runtime, source.threadId, dispatch)
-    : await dispatch();
+  const started = source.threadId ? await host.withTurnPermissionMutation(source.threadId, dispatch) : await dispatch();
 
   let result: JsonValue;
 
@@ -181,7 +186,7 @@ async function prepareCall(
   fileId: string | undefined,
 ): Promise<{ send(): Promise<JsonValue>; checkAccess?(): Promise<void> }> {
   if (context.githubScope)
-    return prepareGitHubCall(context.github, context.githubScope, current, tool, args, signal, () =>
+    return prepareGitHubCall(context.host.github, context.githubScope, current, tool, args, signal, () =>
       authorizeGitHubSource(context, source),
     );
 
@@ -189,17 +194,17 @@ async function prepareCall(
     const sender = await context.run((s) => s.slackMessagingSender(current));
 
     if (!sender)
-      return { send: async () => failure("Slack messaging is disconnected. Connect it in Settings → Connectors.") };
+      return { send: async () => failure("Slack messaging is disconnected. Open Connectors in Canopy to connect it.") };
 
     const send = await prepareSlackPost(
-      context.runtime,
+      context.host.runtime,
       source,
       sender.id,
       args,
       callId,
-      context.attachmentLimits,
+      () => context.host.attachmentLimits(),
       signal,
-      context.messengerTransport,
+      context.host.messengerTransport,
     );
 
     return {
@@ -207,6 +212,15 @@ async function prepareCall(
       checkAccess: async () => {
         const authorized = await context.run((s) => s.authorize(source));
         const active = await context.run((s) => s.slackMessagingSender(authorized));
+
+        if (source.botId && !context.checkBotAccess) {
+          if (!source.turnId || !source.botLease) throw new ConnectorFailure("Posting requires an active bot turn.");
+          const turn = { id: source.turnId, bot_id: source.botId, lease_token: source.botLease };
+          await runDatabase(
+            context.host.runtime,
+            SqlClient.SqlClient.use((sql) => requireOwnerBotTurn(sql, source.userId, turn)),
+          );
+        }
 
         if (active?.id !== sender.id || BigInt(active.revision) !== BigInt(sender.revision))
           throw new ConnectorFailure("Slack messaging changed. Check the connected account and send again.");
@@ -227,14 +241,14 @@ async function prepareCall(
     return {
       send: async () =>
         downloadConnectorSlackFile({
-          runtime: context.runtime,
+          runtime: context.host.runtime,
           source,
           account: current,
           fileId,
-          limits: await context.attachmentLimits(),
+          limits: await context.host.attachmentLimits(),
           token,
           signal,
-          transport: context.messengerTransport,
+          transport: context.host.messengerTransport,
         }),
     };
   }
@@ -252,7 +266,7 @@ async function prepareCall(
 }
 
 async function authorizeGitHubSource(context: ExecutionContext, source: ExecutionSource) {
-  if (source.threadId) await checkConnectorTurn(context.runtime, source, true);
+  if (source.threadId) await checkConnectorTurn(context.host, source, true);
 
   return context.run((store) => store.authorize(source));
 }

@@ -1,4 +1,5 @@
-import type { ui } from "@canopy/contracts";
+import { Provider, type ui } from "@canopy/contracts";
+import { untrack } from "svelte";
 import type { DraftChoices } from "#lib/features/drafts/draft-content.ts";
 import type { ModelOption } from "#lib/features/models/catalog.ts";
 import type { RoleScope } from "./api.ts";
@@ -10,6 +11,7 @@ import { ROLE_CHOICE_OFF } from "./enabled.ts";
 export interface NewThreadRoleHost {
   /** Agent roles are on for the project (agentRolesEnabled). Off: no catalogue read, no roles offered. */
   readonly enabled: () => boolean;
+  readonly locked: () => boolean;
   readonly scope: () => RoleScope | undefined;
   readonly choices: () => DraftChoices;
   readonly setChoices: (next: DraftChoices) => void;
@@ -40,6 +42,23 @@ export class NewThreadRole {
   constructor(host: NewThreadRoleHost) {
     this.#host = host;
     this.#catalog = useAgentRoles(() => (host.enabled() ? host.scope() : undefined));
+
+    $effect(() => {
+      const role = this.role;
+      const current = host.selected();
+      const draft = host.choices();
+
+      // If placement had no models, or the previous worker's choice is gone, apply the role on this worker.
+      if (host.locked() || !role || !(role.model || role.provider) || !current || this.agent?.kind !== "option") return;
+
+      if (
+        draft.provider === Provider[current.provider] &&
+        draft.providerProfileId === current.profileId &&
+        draft.model === current.model
+      )
+        return;
+      untrack(() => this.select(role));
+    });
   }
 
   get catalog() {
@@ -68,7 +87,7 @@ export class NewThreadRole {
 
   /** The user picked the model or effort after choosing the role. */
   get deliberate(): boolean {
-    return Boolean(this.slug) && this.#changedFor === this.slug;
+    return Boolean(this.slug) && this.#changedFor === `${this.slug}|${this.#host.selected()?.key ?? ""}`;
   }
 
   /** The thread does not run the role's model or effort as written. */
@@ -99,7 +118,7 @@ export class NewThreadRole {
 
     const agent = this.agent;
 
-    if (!agent || this.deliberate) return undefined;
+    if (!agent || !this.#host.selected() || this.deliberate) return undefined;
 
     if (agent.kind === "missing") return { text: `${agent.detail} Choose a model for this thread.`, chooseModel: true };
 
@@ -113,11 +132,11 @@ export class NewThreadRole {
   }
 
   /**
-   * A chosen role (also one restored from a draft) sends only once this checkout's roles are read and it can start
+   * A chosen role (also one restored from a draft) sends only once this project's roles are read and it can start
    * here: until then its model and effort are unknown. "No role" always sends.
    */
   #unverified(): string | undefined {
-    if (!this.#host.scope()) return "Agent roles are unavailable for this workspace. Choose No role to send.";
+    if (!this.#host.scope()) return "Agent roles are unavailable for this project. Choose No role to send.";
 
     if (!this.catalog.loaded)
       return this.catalog.error
@@ -126,7 +145,7 @@ export class NewThreadRole {
 
     const role = this.role;
 
-    if (!role) return `This workspace has no “${this.slug}” role. Choose another role.`;
+    if (!role) return `This project has no “${this.slug}” role. Choose another role.`;
 
     if (role.launchError) return `${roleName(role)} cannot start: ${role.launchError} Choose another role.`;
 
@@ -135,11 +154,12 @@ export class NewThreadRole {
 
   /** A model or effort the user picked in the composer. */
   changed(): void {
-    if (this.slug) this.#changedFor = this.slug;
+    if (this.slug) this.#changedFor = `${this.slug}|${this.#host.selected()?.key ?? ""}`;
   }
 
   /** "No role" clears only the role: the model and effort chosen here stay. */
   select(role: ui.ProjectAgentRole | undefined): void {
+    if (this.#host.locked()) return;
     this.#changedFor = "";
 
     if (!role) {
@@ -155,6 +175,12 @@ export class NewThreadRole {
     this.#host.setChoices({
       ...this.#host.choices(),
       agentRole: role.slug,
+      ...(!this.#host.selected() && {
+        model: undefined,
+        provider: Provider.UNSPECIFIED,
+        providerProfileId: "",
+        effort: role.effort || undefined,
+      }),
       ...(sets && agent.effort !== undefined && { effort: agent.effort }),
     });
   }

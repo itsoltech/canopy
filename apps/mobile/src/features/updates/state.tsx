@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { updatesRunning, type UpdateRequest } from "./model";
-import { useOverview } from "../../state/overview";
+import { useOverviewThreadStore } from "../../state/overview-threads";
 import { confirmAppUpdate } from "./confirmation";
 import { useUpdateNotices } from "./use-update-notices";
 import { bulkUpdatesAvailable, plannedUpdateRun } from "@canopy/domain/release/update-plan";
@@ -50,21 +50,25 @@ function useRunRows(snapshot: ui.UpdatesSnapshot | undefined, optimistic: Optimi
   // The run rows follow: the gateway's while it runs, otherwise the one just requested.
   const run = snapshot?.run?.state === "running" ? snapshot.run : (optimistic?.run ?? snapshot?.run);
   const statuses = useMemo(() => runStatuses(run), [run]);
+  const active = !!pending || run?.state === "running" || gatewayUpdateLifecycle(snapshot?.gatewayState);
 
-  return {
-    run,
-    active: !!pending || run?.state === "running" || gatewayUpdateLifecycle(snapshot?.gatewayState),
-    /** A row's badge: the further of its own state, its run step and what the user just started. */
-    rowStatus: (key: string, own: UpdateStatus | string) =>
+  const rowStatus = useCallback(
+    (key: string, own: UpdateStatus | string) =>
       furthestStatus(furthestStatus(own, statuses.get(key)), optimistic?.rows.get(key)),
-    /** A row's failed step in the stopped run, for its Retry; -1 without one. */
-    failedStep: (key: string) =>
+    [statuses, optimistic],
+  );
+
+  const failedStep = useCallback(
+    (key: string) =>
       snapshot?.run && ["failed", "blocked"].includes(snapshot.run.state)
         ? snapshot.run.steps.findIndex(
             (step) => ["failed", "blocked"].includes(step.state) && updateTargetKey(step) === key,
           )
         : -1,
-  };
+    [snapshot?.run],
+  );
+
+  return useMemo(() => ({ run, active, rowStatus, failedStep }), [run, active, rowStatus, failedStep]);
 }
 
 function useUpdateGeneration() {
@@ -89,42 +93,191 @@ function useUpdatePolling({
   busy: boolean;
 }) {
   const { client, active, online } = useSession();
-  // Entering App updates refreshes the snapshot even on gateways that push change notices.
-  const viewingUpdates = usePathname() === "/settings/app-updates";
   const { pushed, nudge } = useUpdateNotices(active, online);
+  const scheduleRef = useRef({ busy, pushed });
+  const reschedule = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => {
+    scheduleRef.current = { busy, pushed };
+    reschedule.current?.();
+  }, [busy, pushed]);
 
   useEffect(() => {
     if (!client || !active || !online) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const delay = busy ? 2500 : pushed ? undefined : 60_000;
+    let inFlight = false;
 
-    const tick = async () => {
-      await reload(controller.signal);
+    const scheduleNext = () => {
+      if (controller.signal.aborted || inFlight) return;
+      clearTimeout(timer);
+      timer = undefined;
+      const { busy: isBusy, pushed: isPushed } = scheduleRef.current;
+      const delay = isBusy ? 2500 : isPushed ? undefined : 60_000;
 
-      if (!controller.signal.aborted && delay !== undefined) timer = setTimeout(() => void tick(), delay);
+      if (delay !== undefined) timer = setTimeout(() => void tick(), delay);
     };
 
+    const tick = async () => {
+      timer = undefined;
+      inFlight = true;
+
+      try {
+        await reload(controller.signal);
+      } finally {
+        inFlight = false;
+      }
+
+      scheduleNext();
+    };
+
+    reschedule.current = scheduleNext;
     // A change notice is merged with others arriving in the same moment.
     timer = setTimeout(() => void tick(), nudge ? 150 : 0);
 
     return () => {
+      reschedule.current = undefined;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, active, online, reload, viewingUpdates, busy, pushed, nudge]);
+  }, [client, active, online, reload, nudge]);
 }
 
-function useUpdatesState() {
+/** Observes route changes outside UpdatesProvider so navigation never cascades to every useUpdates() consumer. */
+function UpdateRouteObserver({
+  onEnter,
+}: {
+  onEnter: (signal?: AbortSignal) => Promise<ui.UpdatesSnapshot | undefined>;
+}) {
+  const viewing = usePathname() === "/settings/app-updates";
+  const wasViewing = useRef(false);
+
+  useEffect(() => {
+    const entered = viewing && !wasViewing.current;
+    wasViewing.current = viewing;
+
+    if (!entered) return;
+    const controller = new AbortController();
+    void onEnter(controller.signal);
+
+    return () => controller.abort();
+  }, [viewing, onEnter]);
+
+  return null;
+}
+
+function useManageUpdates({
+  snapshot,
+  setSnapshot,
+  snapshotRevision,
+  generation,
+  reload,
+}: {
+  snapshot: ui.UpdatesSnapshot | undefined;
+  setSnapshot: (value: ui.UpdatesSnapshot | undefined) => void;
+  snapshotRevision: React.RefObject<number>;
+  generation: React.RefObject<number>;
+  reload: (signal?: AbortSignal) => Promise<ui.UpdatesSnapshot | undefined>;
+}) {
   const { client } = useSession();
-  const overview = useOverview();
-  const [snapshot, setSnapshot] = useState<ui.UpdatesSnapshot>();
+  const threads = useOverviewThreadStore();
   const [pending, setPending] = useState("");
   const [optimistic, setOptimistic] = useState<Optimistic>();
   const [error, setError] = useState("");
   const [details, setDetails] = useState("");
-  const [loadError, setLoadError] = useState("");
   const running = useRef(false);
+
+  const manage = useCallback(
+    async (request: UpdateRequest, target = "") => {
+      if (!client || running.current || gatewayUpdateLifecycle(snapshot?.gatewayState)) return;
+      const current = generation.current;
+
+      if (
+        confirmAppUpdate(
+          request,
+          snapshot,
+          threads.snapshot(),
+          (confirmed) => {
+            if (current === generation.current) void manage(confirmed, target);
+          },
+          (message) => {
+            setError(message);
+            setDetails("");
+          },
+        )
+      )
+        return;
+      running.current = true;
+      snapshotRevision.current++;
+      setPending(request.action || "update");
+      setOptimistic(expected(request, snapshot, target));
+      setError("");
+      setDetails("");
+      const action = canopyUpdateAction(request.action);
+
+      try {
+        const value =
+          request.action === "check" && !snapshot?.admin && !snapshot?.gatewayBundled
+            ? undefined
+            : await client.api.manageUpdates({ ...request, action }, { timeoutMs: 150_000 });
+
+        if (value && current === generation.current) {
+          snapshotRevision.current++;
+          setSnapshot(canopyUpdateSnapshot(value));
+        }
+
+        await reload();
+      } catch (cause) {
+        const failure = ConnectError.from(cause);
+        const controlMessage = failure.code === Code.Unavailable ? updateControlMessage(failure.rawMessage) : "";
+
+        // Older gateways report an empty plan with these same words.
+        const emptyPlan =
+          request.action === "update_all" &&
+          failure.code === Code.FailedPrecondition &&
+          failure.rawMessage.startsWith("No updates Canopy can install");
+
+        if ((emptyPlan || controlMessage) && current === generation.current) {
+          snapshotRevision.current++;
+          const refreshed = await reload();
+
+          if (refreshed && gatewayUpdateLifecycle(refreshed.gatewayState)) return;
+
+          if (emptyPlan && refreshed && !bulkUpdatesAvailable(refreshed)) return;
+        }
+
+        if (current === generation.current) {
+          setError(
+            emptyPlan
+              ? failure.rawMessage
+              : updateGatewayMessage(action, failure.rawMessage) ||
+                  "Canopy could not finish this update action. Check the connection and retry.",
+          );
+          setDetails(emptyPlan || controlMessage ? "" : failure.rawMessage);
+        }
+      } finally {
+        if (current === generation.current) {
+          running.current = false;
+          setPending("");
+          setOptimistic(undefined);
+        }
+      }
+    },
+    [client, generation, reload, snapshot, setSnapshot, snapshotRevision, threads],
+  );
+
+  const dismissError = useCallback(() => {
+    setError("");
+    setDetails("");
+  }, []);
+
+  return { pending, optimistic, error, details, manage, dismissError };
+}
+
+function useUpdatesState() {
+  const { client } = useSession();
+  const [snapshot, setSnapshot] = useState<ui.UpdatesSnapshot>();
+  const [loadError, setLoadError] = useState("");
   const snapshotRevision = useRef(0);
   const generation = useUpdateGeneration();
 
@@ -151,111 +304,51 @@ function useUpdatesState() {
           setLoadError("Could not load updates. Check the connection and retry.");
       }
     },
-    [client],
+    [client, generation],
   );
+
+  const { pending, optimistic, error, details, manage, dismissError } = useManageUpdates({
+    snapshot,
+    setSnapshot,
+    snapshotRevision,
+    generation,
+    reload,
+  });
 
   const rows = useRunRows(snapshot, optimistic, pending);
   // While an action is pending, reads keep going so its progress shows as soon as it starts.
   const busy = !!pending || (!!snapshot && updatesRunning(snapshot));
   useUpdatePolling({ reload, busy });
 
-  /** `target`: the row the action belongs to (`updateTargetKey`), shown as Starting until the answer arrives. */
-  async function manage(request: UpdateRequest, target = "") {
-    if (!client || running.current || gatewayUpdateLifecycle(snapshot?.gatewayState)) return;
-    const current = generation.current;
+  const displayedError = error || (!snapshot ? loadError : "");
 
-    if (
-      confirmAppUpdate(
-        request,
-        snapshot,
-        overview.threads,
-        (confirmed) => {
-          if (current === generation.current) void manage(confirmed, target);
-        },
-        (message) => {
-          setError(message);
-          setDetails("");
-        },
-      )
-    )
-      return;
-    running.current = true;
-    snapshotRevision.current++;
-    setPending(request.action || "update");
-    setOptimistic(expected(request, snapshot, target));
-    setError("");
-    setDetails("");
-    const action = canopyUpdateAction(request.action);
-
-    try {
-      const value =
-        request.action === "check" && !snapshot?.admin && !snapshot?.gatewayBundled
-          ? undefined
-          : await client.api.manageUpdates({ ...request, action }, { timeoutMs: 150_000 });
-
-      if (value && current === generation.current) {
-        snapshotRevision.current++;
-        setSnapshot(canopyUpdateSnapshot(value));
-      }
-
-      await reload();
-    } catch (cause) {
-      const failure = ConnectError.from(cause);
-      const controlMessage = failure.code === Code.Unavailable ? updateControlMessage(failure.rawMessage) : "";
-
-      // Older gateways report an empty plan with these same words.
-      const emptyPlan =
-        request.action === "update_all" &&
-        failure.code === Code.FailedPrecondition &&
-        failure.rawMessage.startsWith("No updates Canopy can install");
-
-      if ((emptyPlan || controlMessage) && current === generation.current) {
-        snapshotRevision.current++;
-        const refreshed = await reload();
-
-        if (refreshed && gatewayUpdateLifecycle(refreshed.gatewayState)) return;
-
-        if (emptyPlan && refreshed && !bulkUpdatesAvailable(refreshed)) return;
-      }
-
-      if (current === generation.current) {
-        setError(
-          emptyPlan
-            ? failure.rawMessage
-            : updateGatewayMessage(action, failure.rawMessage) ||
-                "Canopy could not finish this update action. Check the connection and retry.",
-        );
-        setDetails(emptyPlan || controlMessage ? "" : failure.rawMessage);
-      }
-    } finally {
-      if (current === generation.current) {
-        running.current = false;
-        setPending("");
-        setOptimistic(undefined);
-      }
-    }
-  }
-
-  return {
-    snapshot,
-    pending,
-    error: error || (!snapshot ? loadError : ""),
-    details,
-    reload,
-    manage,
-    optimistic,
-    ...rows,
-    dismissError: () => {
-      setError("");
-      setDetails("");
-    },
-  };
+  return useMemo(
+    () => ({
+      snapshot,
+      pending,
+      error: displayedError,
+      details,
+      reload,
+      manage,
+      optimistic,
+      ...rows,
+      dismissError,
+    }),
+    [snapshot, pending, displayedError, details, reload, manage, optimistic, rows, dismissError],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useUpdatesState> | null>(null);
 
 export function UpdatesProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useUpdatesState()}>{children}</Context.Provider>;
+  const value = useUpdatesState();
+
+  return (
+    <Context.Provider value={value}>
+      <UpdateRouteObserver onEnter={value.reload} />
+      {children}
+    </Context.Provider>
+  );
 }
 
 export function useUpdates() {

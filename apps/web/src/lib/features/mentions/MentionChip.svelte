@@ -8,14 +8,18 @@
 
   /** A mention in a sent message: the composer's chip (kinds.ts), its whole name on hover. */
   let { mention, class: className }: { mention: Mention; class?: ClassValue } = $props();
-  const href = $derived(mention.kind === MentionKind.ISSUE ? parseIssueUrl(mention.path)?.href : undefined);
+  const issueHref = $derived(mention.kind === MentionKind.ISSUE ? parseIssueUrl(mention.path)?.href : undefined);
+
+  const href = $derived(
+    mention.kind === MentionKind.THREAD && mention.name ? `/threads/${encodeURIComponent(mention.name)}` : issueHref,
+  );
 </script>
 
 <svelte:element
   this={href ? "a" : "span"}
   {href}
-  target={href ? "_blank" : undefined}
-  rel={href ? "noopener noreferrer" : undefined}
+  target={issueHref ? "_blank" : undefined}
+  rel={issueHref ? "noopener noreferrer" : undefined}
   title={chipTitle(mention)}
   class={[CHIP_CLASS, href && "focus-ring hover:underline", className]}
 >

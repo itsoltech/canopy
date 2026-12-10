@@ -95,3 +95,52 @@ test("a catalogless agent can use its own defaults and rejects explicit unsuppor
     await threads.close();
   }
 });
+
+test("configured ACP reports steering support from negotiation and journals accepted v2 steers in order", async () => {
+  const plain = withPeer("agent.ts", ["v1-downgrade"]);
+  const ext = withPeer("agent.ts", ["steering-ext"]);
+  const v2 = withPeer("v2-agent.ts", ["static-config"]);
+
+  try {
+    expect((await plain.threads.listModels("test")).supportsSteer).toBe(false);
+    expect((await ext.threads.listModels("test")).supportsSteer).toBe(true);
+    expect((await v2.threads.listModels("test")).supportsSteer).toBe(true);
+
+    let onAccepted: (() => void) | undefined;
+    const accepted = new Promise<void>((resolve) => (onAccepted = resolve));
+    const originalRecord = v2.threads.options.record;
+
+    v2.threads.options.record = async (threadId, init) => {
+      const event = await originalRecord(threadId, init);
+
+      if (init.body?.case === "itemDelta") onAccepted?.();
+
+      return event;
+    };
+
+    const running = v2.threads.startTurn(v2.spec, "turn-1", create(UserInputSchema, { text: "hang-after-ack" }));
+    await accepted;
+    expect(v2.threads.canSteer(v2.spec.threadId)).toBe(true);
+    await v2.threads.steer(v2.spec.threadId, "turn-1", "steer-1", create(UserInputSchema, { text: "steer-mid" }));
+    await running;
+
+    const completed = v2.events.flatMap(({ body }) =>
+      body.case === "itemCompleted" && body.value.item ? [body.value.item] : [],
+    );
+
+    const steerIndex = completed.findIndex(
+      (item) => item.content.case === "userMessage" && item.content.value.clientId === "steer-1",
+    );
+
+    const replyIndex = completed.findIndex(
+      (item) => item.content.case === "agentMessage" && item.content.value.text === "Steered v2",
+    );
+
+    expect(steerIndex).toBeGreaterThan(-1);
+    expect(replyIndex).toBeGreaterThan(steerIndex);
+  } finally {
+    await plain.threads.close();
+    await ext.threads.close();
+    await v2.threads.close();
+  }
+});

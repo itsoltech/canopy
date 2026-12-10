@@ -45,6 +45,16 @@ jobs:
           done
           # Native image-export calls (bun:ffi) on this OS/arch: show_images depends on them.
           "./canopy-worker-${{ matrix.target }}${{ matrix.suffix }}" self-check
+      - name: Prepare and reopen the gateway SQLite database
+        shell: bash
+        env:
+          CANOPY_SQLITE_PATH: ${{ runner.temp }}/database-smoke/gateway.sqlite
+        run: |
+          binary="./canopy-gateway-${{ matrix.target }}${{ matrix.suffix }}"
+          "$binary" migrate
+          first="$("$binary" migrate --sqlite-status | tr -d '\r')"
+          "$binary" migrate
+          test -n "$first" && test "$("$binary" migrate --sqlite-status | tr -d '\r')" = "$first"
       - name: Embedded web answers with the compiled version
         shell: bash
         env:
@@ -68,7 +78,7 @@ jobs:
           echo "$health"
           kill "$web" || true
           grep -Fq "\"version\":\"$EXPECTED\"" <<<"$health"
-      # The installed shape on a Linux server: supervisor, gateway and web from one binary, PostgreSQL alongside.
+      # The installed shape on a Linux server: supervisor, gateway, web and SQLite from one binary.
       - name: Binary gateway serves its web
         if: matrix.target == 'linux-x64'
         shell: bash
@@ -80,11 +90,8 @@ jobs:
           CANOPY_HOST: 127.0.0.1
           CANOPY_PORT: "7443"
         run: |
-          docker run -d --name canopy-smoke-pg -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=canopy \
-            -p 127.0.0.1:5432:5432 postgres:17
-          until docker exec canopy-smoke-pg pg_isready -h 127.0.0.1 -U postgres -d canopy; do sleep 1; done
           install -m 0755 canopy-gateway-linux-x64 "$RUNNER_TEMP/canopy-gateway"
-          export CANOPY_DATABASE_URL=postgres://postgres:smoke@127.0.0.1:5432/canopy
+          export STATE_DIRECTORY="$RUNNER_TEMP/canopy-server"
           CANOPY_UI_SERVICE_TOKEN="$(openssl rand -hex 32)"
           CANOPY_SECRETS_KEY="$(openssl rand -base64 32)"
           export CANOPY_UI_SERVICE_TOKEN CANOPY_SECRETS_KEY
@@ -104,5 +111,5 @@ jobs:
           kill -TERM "$gateway" || ok=false
           wait "$gateway" || ok=false
           grep -v '^\s' gateway.log | tail -n 20
-          docker rm -f canopy-smoke-pg >/dev/null
+          "$RUNNER_TEMP/canopy-gateway" migrate --sqlite-status || ok=false
           "$ok"

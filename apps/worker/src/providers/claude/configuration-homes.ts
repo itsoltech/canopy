@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { ProviderConfigurationMode } from "@canopy/contracts";
 import { instanceShadowHome } from "../../config/homes.ts";
-import { providerHomeProblem } from "../home-paths.ts";
+import { expandHomePath, providerHomeProblem } from "../home-paths.ts";
 import type { ProfileRuntimeConfig, ProfileUserConfiguration } from "../profiles.ts";
 
 const ISOLATED: ProfileUserConfiguration = {
@@ -32,10 +32,9 @@ export function providerConfigurationPath(path: string, userHome = homedir()): s
   if (!trimmed || trimmed.length > 1024 || /[\0\r\n]/.test(trimmed))
     throw new Error("Choose a valid provider configuration directory.");
 
-  if (trimmed === "~") return resolve(userHome);
+  const expanded = expandHomePath(trimmed, userHome);
 
-  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\"))
-    return resolve(userHome, ...trimmed.slice(2).split(/[\\/]/));
+  if (expanded) return expanded;
 
   if (!isAbsolute(trimmed)) throw new Error("Choose an absolute provider directory or a path starting with ~/.");
 

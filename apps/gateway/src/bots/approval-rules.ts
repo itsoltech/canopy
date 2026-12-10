@@ -5,41 +5,11 @@ import { Predicate } from "effect";
 import type { ToolSpec } from "./types.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
+import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
+import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
+import { ALWAYS_ASK_TOOLS, alwaysAsk } from "./protected-tools.ts";
 
-/** Explicit owner decisions only. These tools cannot be covered by a standing rule or full auto. */
-export const ALWAYS_ASK_TOOLS = new Set([
-  "create_bot",
-  "set_canopy_preference",
-  "archive_project",
-  "add_workspace",
-  "update_workspace",
-  "remove_workspace",
-  "set_project_defaults",
-  "set_instance_worker",
-  "set_instance_models",
-  "set_thread_model",
-  "archive_thread",
-  "archive_threads",
-  "delete_thread",
-  "fork_thread",
-  "set_thread_permission",
-  "answer_interaction",
-  "stop_background_task",
-  "cancel_schedule",
-]);
-
-export function alwaysAsk(tool: ToolSpec, args: JsonObject): boolean {
-  if (tool.source !== "platform") return false;
-
-  if (ALWAYS_ASK_TOOLS.has(tool.name) || tool.name === "ask_user") return true;
-
-  if (tool.name === "update_self")
-    return ["model", "effort", "provider", "provider_instance", "approval_policy", "thread_permission", "rules"].some(
-      (key) => Object.hasOwn(args, key),
-    );
-
-  return tool.name === "update_settings" && args["thread_defaults"] !== undefined;
-}
+export { ALWAYS_ASK_TOOLS, alwaysAsk };
 
 /** The entire allowlist. No arbitrary model tool name becomes a grant. */
 const ACTION_LABELS = {
@@ -86,13 +56,20 @@ export function ruleOptions(tool: ToolSpec, args: JsonObject, phrase: string): b
 
   if (tool.source !== "platform") return [];
 
-  if (tool.name === SLACK_SUBSCRIPTION_POST_TOOL) {
+  if (
+    [SLACK_SUBSCRIPTION_POST_TOOL, TELEGRAM_SUBSCRIPTION_POST_TOOL, DISCORD_SUBSCRIPTION_POST_TOOL].includes(tool.name)
+  ) {
     const account = text("account_id").toLowerCase();
     const channel = text("channel");
 
-    return account && channel
+    if (!account || !channel) return [];
+
+    if (tool.name === DISCORD_SUBSCRIPTION_POST_TOOL)
+      return [choice("discord_post", `posting to Discord channel ${channel}`, account, channel)];
+
+    return tool.name === SLACK_SUBSCRIPTION_POST_TOOL
       ? [choice("slack_post", `posting as Canopy in Slack (${channel})`, account, channel)]
-      : [];
+      : [choice("telegram_post", `posting to Telegram chat ${channel}`, account, channel)];
   }
 
   if (tool.name === "start_thread" && text("project_id"))

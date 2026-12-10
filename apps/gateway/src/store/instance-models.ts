@@ -1,3 +1,6 @@
+import { arrayParam } from "../sql-values.ts";
+import { rowLock, databaseNow } from "./storage-sql.ts";
+import { instanceRows } from "./instance-rows.ts";
 import { create } from "@bufbuild/protobuf";
 import { ProviderProfileKind, ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -14,18 +17,19 @@ import { Invalid, NotFound } from "./store.ts";
 import { MAX_MODELS, checkBaseUrl, harnessOrFail, report, toUi, type InstanceApi } from "./instance-checks.ts";
 import type { InstanceCore } from "./instance-queries.ts";
 import { workerAgentId } from "./instance-branding.ts";
-import { configTransaction, recordProviders } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 
 /** Model choices, the per-worker view and endpoints registered by the CLI. */
 export function instanceModels(
   sql: SqlClient.SqlClient,
+  config: ConfigJournal,
   core: InstanceCore,
 ): Pick<InstanceApi, "setModels" | "sync" | "workerInstances" | "modelRules" | "registerEndpoint"> {
   const { instances, assignments, workers, sync } = core;
 
   return {
     setModels: (userId, request) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const harness = yield* harnessOrFail(request.harness);
@@ -44,7 +48,7 @@ export function instanceModels(
 
           if (request.favoritesOnly) {
             const updated =
-              yield* sql`UPDATE provider_instances SET favorites = ${favorites}::text[], updated_at = now() WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}::uuid) RETURNING id`;
+              yield* sql`UPDATE provider_instances SET favorites = ${arrayParam(sql, favorites, "text")}, updated_at = ${databaseNow(sql)} WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}) RETURNING id`;
 
             if (updated.length === 0)
               return yield* Effect.fail(new NotFound(`provider instance ${harness}/${request.id} not found`));
@@ -54,14 +58,14 @@ export function instanceModels(
 
           const rows = yield* sql`
                 UPDATE provider_instances
-                   SET favorites = ${favorites}::text[], hidden_models = ${hidden}::text[], shown_models = ${shown}::text[], custom_models = ${custom}::text[], updated_at = now()
-                 WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}::uuid) RETURNING id`;
+                   SET favorites = ${arrayParam(sql, favorites, "text")}, hidden_models = ${arrayParam(sql, hidden, "text")}, shown_models = ${arrayParam(sql, shown, "text")}, custom_models = ${arrayParam(sql, custom, "text")}, updated_at = ${databaseNow(sql)}
+                 WHERE harness = ${harness} AND id = ${request.id} AND (created_by IS NULL OR created_by=${userId}) RETURNING id`;
 
           if (rows.length === 0)
             return yield* Effect.fail(new NotFound(`provider instance ${harness}/${request.id} not found`));
-        }).pipe(Effect.tap(() => recordProviders(sql))),
+        }).pipe(Effect.tap(() => config.recordProviders(sql))),
       ),
-    sync: (userId, workerIds) => configTransaction(sql, sync(userId, workerIds)),
+    sync: (userId, workerIds) => config.transaction(sql, sync(userId, workerIds)),
     workerInstances: (userId) =>
       Effect.gen(function* () {
         const [all, rows, workerRows] = [yield* instances(userId), yield* assignments(userId), yield* workers(userId)];
@@ -106,7 +110,7 @@ export function instanceModels(
       }),
     modelRules: (userId) => instances(userId).pipe(Effect.map((rows) => rows.map(modelsRule))),
     registerEndpoint: ({ userId, workerId, baseUrl, apiKey }) =>
-      configTransaction(
+      config.transaction(
         sql,
         Effect.gen(function* () {
           const problem = checkBaseUrl(baseUrl);
@@ -115,14 +119,16 @@ export function instanceModels(
 
           for (const harness of ["claude", "codex", "grok"] as const) {
             const found =
-              (yield* sql<InstanceRow>`SELECT * FROM provider_instances WHERE harness = ${harness} AND id = 'cliproxyapi' FOR UPDATE`)[0];
+              (yield* sql<InstanceRow>`SELECT * FROM provider_instances WHERE harness = ${harness} AND id = 'cliproxyapi' ${rowLock(sql)}`.pipe(
+                Effect.map(instanceRows(sql)),
+              ))[0];
 
             let overrides: StoredOverrides = {};
 
             if (!found) {
               yield* sql`
                       INSERT INTO provider_instances (harness, id, label, kind, base_url, api_key, created_by)
-                      VALUES (${harness}, 'cliproxyapi', 'CLIProxyAPI', 'endpoint', ${baseUrl}, ${JSON.stringify(apiKey)}::jsonb, ${userId}::uuid)`;
+                      VALUES (${harness}, 'cliproxyapi', 'CLIProxyAPI', 'endpoint', ${baseUrl}, ${JSON.stringify(apiKey)}, ${userId})`;
             } else if (found.kind !== "endpoint") {
               return yield* Effect.fail(new Invalid(`${harness}/cliproxyapi exists and is not an endpoint`));
             } else {
@@ -133,12 +139,12 @@ export function instanceModels(
 
             yield* sql`
                     INSERT INTO provider_instance_workers (harness, instance_id, worker_id, enabled, overrides)
-                    VALUES (${harness}, 'cliproxyapi', ${workerId}::uuid, true, ${JSON.stringify(overrides)}::jsonb)
-                    ON CONFLICT (harness, instance_id, worker_id) DO UPDATE SET enabled = true, overrides = EXCLUDED.overrides, updated_at = now()`;
+                    VALUES (${harness}, 'cliproxyapi', ${workerId}, true, ${JSON.stringify(overrides)})
+                    ON CONFLICT (harness, instance_id, worker_id) DO UPDATE SET enabled = true, overrides = EXCLUDED.overrides, updated_at = ${databaseNow(sql)}`;
             overrides = {};
           }
 
-          yield* recordProviders(sql);
+          yield* config.recordProviders(sql);
         }),
       ),
   };

@@ -19,6 +19,12 @@ import acpAgents from "./0237_acp_agents.sql" with { type: "text" };
 import cliImportAgents from "./0238_cli_import_agents.sql" with { type: "text" };
 import threadInactivityArchive from "./0239_thread_inactivity_archive.sql" with { type: "text" };
 import advisorReviewFollowup from "./0240_advisor_review_followup.sql" with { type: "text" };
+import projectAgentRoles from "./0241_project_agent_roles.sql" with { type: "text" };
+import t3HistoryImport from "./0242_t3_history_import.sql" with { type: "text" };
+import t3ImportMetadata from "./0243_t3_import_metadata.sql" with { type: "text" };
+import atlassianMcpV2 from "./0244_atlassian_mcp_v2.sql" with { type: "text" };
+import telegramChannelHistory from "./0245_telegram_channel_history.sql" with { type: "text" };
+import sharedBotChat from "./0246_shared_bot_chat.sql" with { type: "text" };
 import { sqlFile } from "./run.ts";
 
 /** Applied after 0219, in migration order; kept apart so the main map stays within its size limit. */
@@ -44,4 +50,10 @@ export const recentMigrations = {
   "0238_cli_import_agents": sqlFile(cliImportAgents),
   "0239_thread_inactivity_archive": sqlFile(threadInactivityArchive),
   "0240_advisor_review_followup": sqlFile(advisorReviewFollowup),
+  "0241_project_agent_roles": sqlFile(projectAgentRoles),
+  "0242_t3_history_import": sqlFile(t3HistoryImport),
+  "0243_t3_import_metadata": sqlFile(t3ImportMetadata),
+  "0244_atlassian_mcp_v2": sqlFile(atlassianMcpV2),
+  "0245_telegram_channel_history": sqlFile(telegramChannelHistory),
+  "0246_shared_bot_chat": sqlFile(sharedBotChat),
 };

@@ -1,6 +1,26 @@
 # Aktualizacje Canopy
 
-Status (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
+Status (2026-12-04, kod źródłowy). Worker binarny aktualizuje się po zakończeniu bieżących tur, operacji w toku przyjmowania i generacji. Po weryfikacji binarki daje pozostałym zadaniom w tle 30 s na zakończenie. Wątek dostaje informację o zatrzymaniu po restarcie. [App updates](#app-updates) pokazuje bieżący powód oczekiwania.
+
+Status (2026-12-03, kod źródłowy). Etap 1 dodaje opcjonalną weryfikację podpisu Ed25519 przy pobieraniu manifestu przez `ReleaseSource`. Uruchomienie jej w wydanych binarkach wymaga przypięcia klucza wydawcy. [Podpis manifestu](#podpis-manifestu)
+
+Status (2026-12-03, kod źródłowy). Gateway usuwa nieaktualne błędy zbiorczej aktualizacji binarek po potwierdzeniu nowszej wersji. [Historia przebiegu](#wskaźnik-w-pasku-bocznym)
+
+Status (2026-12-03, kod źródłowy). Samodzielny gateway i worker na Linux i macOS mogą ponowić pobieranie po nagłym zakończeniu procesu aktualizacji. [Wymiana, restart i rollback](#wymiana-restart-i-rollback)
+
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Przy zdalnie zleconym pobieraniu aplikacja desktopowa wysyła sam postęp najwyżej raz na sekundę. Zmianę etapu wysyła od razu. Okna web i Electron korzystające z tego samego BFF współdzielą odczyt postępu wykonany w ostatniej sekundzie. [Wskaźnik w pasku bocznym](#wskaźnik-w-pasku-bocznym)
+
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anulować
+przebieg **Update all**, gdy jego gateway czeka na zakończenie pracy.
+[Anulowanie aktualizacji](#anulowanie-aktualizacji)
+
+Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
+Aktualizacja na gałęzi rozwojowej (2026-12-01). Panel Updates nadal otrzymuje każdy przyjęty raport postępu workera. Gateway z SQLite zapisuje go bez budzenia luster wątków. [Schemat gatewaya](migracja-sqlite.md)
+
+Status (2026-12-01). W popoverze Updates przewija się tylko lista aktualizacji. Nagłówek i dolne akcje pozostają widoczne.
+
+Aktualizacja (2026-11-29). W web i Electronie ikona Updates sygnalizuje również wykryte aktualizacje skilli. Popover i zakładka Status w App updates pokazują nazwę skilla i bieżącą wersję w bibliotece. Każdy wiersz ma stałe miejsce na małą ikonę akcji po prawej. Po uruchomieniu aktualizacji CLI strzałka przechodzi we wskaźnik postępu w tym samym miejscu. Wiersz skilla otwiera porównanie plików. Podpowiedź pojawia się po najechaniu lub uzyskaniu fokusu z klawiatury. Po zatwierdzeniu aktualizacji skilla lista płynnie się skraca. Przy ograniczonym ruchu od razu przyjmuje nową wysokość. [Aktualizacje skilli](agent-environment.md)
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie właściciel może sprawdzić aktualizacje agentów i wybrać wydanie zgłoszone przez konkretnego workera. Wiersz pokazuje nazwę agenta oraz wersję CLI. Przycisk **Update all CLIs** uruchamia dostępne aktualizacje narzędzi. Harmonogram automatycznej aktualizacji Canopy dotyczy aplikacji, gatewaya i workerów. [Aktualizacje agentów](provider-cli.md)
 
@@ -120,6 +140,9 @@ snapshot tutaj, a zakończony odczyt (`linked_read_completed` GetComputerUpdates
 Klient czyta GetUpdates po takim zdarzeniu, `desktop_update`, `gateway_departure`, zmianie obecności
 komputera lub wersji/CLI workera; co 2–2,5 s tylko w trakcie aktualizacji. Gateway bez `updates`
 w `feeds` (starszy) dostaje jeden odczyt na minutę na pierwszym planie; ukryta karta nic nie czyta.
+Przy automatycznym odpytywaniu BFF może zwrócić aktualny wynik z ostatniej sekundy, również gdy właśnie
+odświeżył go po zdarzeniu. Po unieważnieniu wyniku pobiera nowy stan niezależnie od jego wieku.
+Ręczne odświeżenie i sprawdzenie stanu po błędzie sterowania wymuszają odczyt z gatewaya.
 Ostatni wynik pozostaje widoczny w czasie restartu. Błędy mają szczegóły z kopiowaniem.
 Niepowodzenie zdalnego żądania przestaje być bieżącym błędem, gdy aplikacja zgłosi
 wersję SemVer co najmniej równą celowi albo zakończone sprawdzenie „Up to date”.
@@ -140,15 +163,21 @@ Dla własnej aplikacji potwierdzenie jest zapisane w prywatnym
 `user_settings.settings.appUpdateDismissal` przed przekazaniem do journala;
 dla sparowanego zdalnego desktopu przechowuje je `desktop_updates.command`.
 Zatrzymany przebieg ponownie porównuje cele ze snapshotem, także po restarcie
-gatewaya. Po usunięciu nieaktualnego błędu ma `succeeded`, jeśli wszystkie kroki
-są wykonane, albo `superseded`, jeśli późniejsze kroki nadal czekają. Odrzucony
+gatewaya i bezpośrednio przed ponowieniem. Wersja gatewaya albo podłączonego
+workera ze zgodnym protokołem potwierdza cel binarny, jeśli jest mu równa lub
+nowsza. Jeśli gateway przeszedł na nowszą wersję, krok workera zablokowany przed
+uruchomieniem przez ten gateway znika z listy ponowień. Aktualizację do nowej
+wersji można zlecić z aktualnego planu. Błąd rozpoczętej instalacji workera
+pozostaje widoczny, dopóki worker nie potwierdzi swojego celu lub właściciel
+nie odrzuci błędu. Po usunięciu nieaktualnego błędu przebieg ma `succeeded`, jeśli
+wszystkie kroki są wykonane, albo `superseded`, jeśli późniejsze kroki nadal czekają. Odrzucony
 przebieg ma `dismissed`; jego akcja odrzuca także błąd tego samego żądania aplikacji,
 jeśli nadal jest bieżący. Żadna z tych zmian nie uruchamia kolejnych instalacji.
 Klienci ignorują odczyt rozpoczęty przed nowszą akcją, aby stary cache nie
 przywracał odrzuconego błędu.
 Zmiana telefonu dotyczy wyłącznie JS/TS i nie wymaga nowego runtime ani builda EAS.
 
-W web i Electronie ikona Updates w stopce wskazuje dostępność, postęp pobierania,
+W web i Electronie ikona Updates na dole szyny nawigacji wskazuje dostępność, postęp pobierania,
 gotowość do restartu lub błąd. Kliknięcie otwiera Status w **App updates**, a najechanie
 myszą w szerszym oknie otwiera popover. W nagłówku **Check now** sprawdza te same instalacje co przycisk
 w ustawieniach, także samą aplikację przy niezgodnym gatewayu. Przewijana lista
@@ -160,9 +189,9 @@ można rozwinąć pod listą instalacji. Stopka popovera udostępnia
 **Update all**, **Retry failed** albo **Restart to update** dla pobranej lokalnej
 aplikacji. Akcje korzystają z tych samych warunków i potwierdzeń co ustawienia.
 **What's new** pokazuje nieobejrzane notatki.
-Pozostałe panele stopki (Usage, Workers i Provider limits) współdzielą z popoverem
+Pozostałe panele narzędzi szyny (Usage, Workers i Provider limits) współdzielą z popoverem
 obsługę najechania i zamknięcia. Przy otwartym podglądzie Usage lub App updates
-ikona w stopce ukrywa własny tooltip.
+ikona w szynie ukrywa własny tooltip.
 
 Telefon, web i zdalny tryb Electron pokazują nazwę podłączonego komputera oraz te same
 akcje i stany aplikacji co dla partnerów. `UpdatesSnapshot.app_update_supported`
@@ -240,10 +269,13 @@ Galeria `/dev/updates` pokazuje podsumowanie i przykładowe stany komputerów.
 Długie nazwy i wersje mają pełną treść w podpowiedzi.
 
 Aktualizacja binarnego workera przechodzi przez Queued, Preparing (sprawdzenie
-wydania), opcjonalnie Waiting (kończenie aktywnych tur i pracy w tle), Downloading
+wydania), opcjonalnie Waiting (kończenie aktywnych tur i generacji), Downloading
 (pobieranie i weryfikacja), Restarting i Reconnecting. Restarting jest widoczne
 również w trakcie przerwy w połączeniu. Reconnecting oznacza, że worker zgłosił
 wersję docelową, a gateway czeka jeszcze na potwierdzenie gotowości workera.
+Przy Waiting pełny panel i telefon pokazują bieżący powód, a popover udostępnia
+go pod ikoną informacji. Wiersz informuje też, ile zadań w tle worker zatrzyma
+przed restartem.
 Poza oczekiwanym restartem rozłączenie kanału aktualizacji pokazuje Offline.
 Cel workera pochodzi z aktualnego polecenia, także gdy zmieniła się wersja gatewaya.
 Podczas Downloading pasek w popoverze i ustawieniach wypełnia się proporcjonalnie
@@ -411,6 +443,25 @@ Aktualizuje całą aplikację: Electron, dołączony runtime i worker. Desktop w
 zdalnym musi być sparowany z gatewayem i obsługiwać kanał sterowania z
 [etapu 2 lokalnego frontendu](desktop-remote-frontend.md#wynik-etapu-2).
 Workery binarne zachowują niezależny mechanizm opisany poniżej.
+
+### Anulowanie aktualizacji
+
+W popoverze **App updates** i w **Settings → App updates** administrator może
+użyć **Cancel updates**, gdy binarny gateway ma stan **Waiting** w bieżącym
+przebiegu **Update all**. Przycisk znika w chwili rozpoczęcia pobierania. Gateway
+odrzuca także spóźnione żądanie wysłane ze starszego widoku.
+
+Gateway zapisuje anulowanie własnego kroku i wszystkich kroków w stanie **Queued**
+razem z wycofaniem zapowiedzi restartu. Od razu odblokowuje przyjmowanie nowych
+tur i wznawia tury, które czekały na uruchomienie. Już rozpoczęte aktualizacje
+na innych komputerach mogą się zakończyć. W szczegółach anulowane kroki mają
+stan **Cancelled**. Aktualizację można ponownie zlecić ręcznie. Harmonogram
+automatyczny wstrzymuje ponowną próbę tego wydania gatewaya do nowszego wydania
+lub ręcznego uruchomienia.
+
+Klient pokazuje akcję, gdy `GetUpdates` zwróci `can_cancel_update_run`. Wysyła
+`canopy_cancel_update_run` przez `ManageUpdates` z id przebiegu w `desktop_request_id`.
+Starszy gateway nie udostępnia tej akcji.
 
 ### Automatyczne aktualizacje
 
@@ -933,6 +984,26 @@ Nie obejmuje pozostałości częściowych pobrań po awarii. Koordynacja działa
 procesie gatewaya: osobne procesy muszą mieć osobne katalogi cache. Nie sprząta
 executable ani jego `.bak`, `.next` lub rekordu aktualizacji obok binarki.
 
+### Podpis manifestu
+
+W Etapie 1 `ReleaseSource` przyjmuje starsze wydania bez podpisu. Jeśli katalog wymienia
+`manifest.json.sig` i updater ma przypięte klucze, pobiera podpis i weryfikuje dokładne bajty
+manifestu przed odczytem adresów i SHA-256 binariów. Błędny format, nieznany identyfikator klucza,
+niezgodny podpis lub błąd pobrania podpisu przerywa aktualizację. Dla oficjalnego źródła oba pliki
+muszą pochodzić spod tego samego tagu. Rejestr produkcyjny jest początkowo pusty. W tej konfiguracji
+domyślny resolver pomija podpis, także gdy katalog go wymienia. [Format pliku i konfiguracja kluczy](release.md#podpis-wydawcy)
+
+Gateway stosuje tę samą weryfikację przy pobieraniu manifestu dla mirrora workerów.
+Prywatny cache dyskowy zachowuje dotychczasowy format i pozwala domyślnie obsłużyć
+zachowane wydanie offline. Przy trafieniu w ten cache mirror ufa zapisanej kopii i pomija odczyt
+katalogu wydań. Worker nadal sprawdza rozmiar i SHA-256 pobranej binarki.
+
+Opcja biblioteki `requireSignature: true` wymaga obecności podpisu i co najmniej jednego
+zaufanego klucza. W tym trybie mirror po restarcie wymaga ponownego pobrania i weryfikacji,
+ponieważ lokalny plik zawiera tylko przetworzony manifest. Planowany Etap 2 włączy wymaganie podpisu
+po wdrożeniu kluczy i podpisanych wydań. Do tego czasu usunięcie wpisu podpisu z katalogu
+pozwala przedstawić wydanie jako niepodpisane.
+
 ## Wymiana, restart i rollback
 
 1. Administrator aktualizuje gateway w **Settings → App updates**.
@@ -952,10 +1023,14 @@ executable ani jego `.bak`, `.next` lub rekordu aktualizacji obok binarki.
    Offline worker odbierze je przy następnym połączeniu. Ręczne **Update worker**
    i **Update all** pozwalają ponowić próbę. Nie ponawia automatycznie błędu lub
    rollbacku i nie wykonuje automatycznego downgrade.
-4. Worker zamyka przyjmowanie nowej pracy i zgłasza `waiting_idle`; czeka również
-   na generacje i zadania w tle. Limit domyślny to 30 minut. Przekroczenie limitu
+4. Worker zamyka przyjmowanie nowych tur i czeka na zakończenie rozpoczętych
+   tur, generacji i operacji w toku przyjmowania. Przy zmianie stanu odświeża
+   opis `waiting_idle` w istniejącym polu `reason`, łącznie z liczbą zadań w tle,
+   które zatrzyma przed restartem. Raport nie zawiera treści poleceń.
+   Opóźniony raport oczekiwania nie cofa zapisanego etapu pobierania lub restartu.
+   Limit domyślny to 30 minut. Przekroczenie limitu
    odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Tylko jawne `force`
-   w administracyjnym `ManageUpdates` może przerwać aktywną pracę. Po błędzie
+   w administracyjnym `ManageUpdates` omija oczekiwanie na aktywne tury. Po błędzie
    worker odtwarza niepotwierdzone polecenia przez ponowne połączenie WorkerLink.
    Jeśli gateway był niedostępny podczas wysyłania raportu o błędzie aktualizacji,
    worker ponawia sam raport na kanale aktualizacji, z identyfikatorem tej samej próby.
@@ -967,6 +1042,38 @@ executable ani jego `.bak`, `.next` lub rekordu aktualizacji obok binarki.
    `allow_downgrade` administratora oraz dozwolonego przejścia między wydaniami opisanego
    powyżej. Stan i identyfikator polecenia zapisuje
    prywatny plik `.update.json` obok binarki.
+6. Po zweryfikowaniu binarki i ponownym sprawdzeniu bezczynności worker utrwala powód
+   `worker_update` w dzienniku i zamyka stare łącze. Wysyła `SIGTERM` do zweryfikowanych
+   procesów należących do harnessów z zadaniami w tle. Zadania wykonywane wewnątrz
+   harnessu dostają jego polecenie zatrzymania. Po 30 s worker wysyła `SIGKILL`
+   do nadal działających procesów z tego zakresu i zamyka harnessy. Jeśli praca
+   skończy się wcześniej, restart może nastąpić od razu. Nowy worker odtwarza
+   zdarzenia końca z dziennika, a gateway zapisuje informację w każdym dotkniętym
+   wątku i wznawia kolejkę. Dotyczy samodzielnych workerów aktualizowanych przez
+   kanał aktualizacji.
+
+Zatrzymywanie procesów z weryfikacją tożsamości działa na Linuksie z `pidfd`
+i macOS 14.2 lub nowszym. Na Linuksie worker korzysta z delegowanej grupy cgroup,
+jeśli jest dostępna, a poza nią z własnej sesji procesów i potwierdzonych potomków.
+Gdy worker nie może przypisać konkretnego procesu do harnessu, prosi harness
+o zakończenie zadania. Dotyczy to też procesów, które przed sprawdzeniem odłączyły
+się od drzewa i sesji.
+
+Przed odczytem `.update.json` aktualizator zakłada wyłączną blokadę `flock` na
+katalogu `.update.lock` obok binarki. Trzyma otwarty deskryptor aż do zakończenia
+wymiany i sprzątania. Po `SIGKILL`, awarii procesu lub restarcie hosta jądro
+zwalnia blokadę. Kolejna próba może zająć pozostawiony katalog. Jeżeli rekord
+oczekuje na start, aktualizator pozostawia pliki kandydata i rollbacku.
+W przeciwnym razie usuwa pozostałe po przerwanym pobieraniu lub kopiowaniu zwykłe
+pliki `<binarka>.<UUID>.next` i `<binarka>.<UUID>.backup`.
+
+W starszej wersji `.update.lock` jest pustym plikiem utworzonym na wyłączność.
+Przy pierwszym napotkaniu takiego pliku aktualizator tworzy do niego dowiązanie
+twarde z identyfikatorem bieżącego uruchomienia systemu w nazwie i odmawia
+wymiany. Jeśli starszy proces wciąż pracuje, usunie plik po zakończeniu.
+Jeśli zginął, należy ponownie uruchomić host po pierwszej odmowie. Następna
+próba sprawdzi dowiązanie i rozpozna, że ten sam plik istniał przed restartem.
+Identyfikator uruchomienia pozostaje wiarygodny również po korekcie zegara.
 
 Zapis rekordu używa osobnego pliku tymczasowego z prawami `0600`, `fsync`
 i atomowego `rename` w tym samym katalogu. Czytelnik widzi poprzedni albo cały
@@ -991,7 +1098,7 @@ przekazania nadzoru po potwierdzeniu nowej wersji. Trwałe rezerwacje czekają n
 ponowienie sprzątania po starcie. Zasady własności opisuje sekcja
 [Rezerwacje urządzeń i emulatory](automation-tools.md#rezerwacje-urządzeń-i-emulatory).
 
-Nowy gateway potwierdza start po uruchomieniu DB, listenerów i aktualizatora,
+Przy aktualizacji samej binarki nowy gateway potwierdza start po uruchomieniu DB, listenerów i aktualizatora,
 a binarka z wbudowanym web także po odpowiedzi web (w tym samym procesie, przez jego listener)
 na `/api/health` tą samą wersją; web jest częścią tej samej binarki, więc
 jedna wymiana i jeden rollback obejmują oba. Kandydat, którego web nie wstaje, sam przywraca `.bak`
@@ -1001,6 +1108,8 @@ worker po otrzymaniu WorkerLink Welcome. Jeśli proces wcześniej wyjdzie albo
 nie potwierdzi startu w **90 sekund**, supervisor przywraca `.bak` i uruchamia
 poprzednią wersję. Potwierdzenie trafia też przez lokalne IPC do supervisora;
 raportowanie i usunięcie `.update.json` nie mogą zgubić tego sygnału.
+
+Gdy aktualizacja gatewaya obejmuje również pierwsze przejście z PostgreSQL do SQLite, nowa binarka przed importem utrwala fazę `migrating_database`. Kopiowanie i weryfikacja mogą zająć ponad 90 s. Przerwany proces startuje ponownie z wersji zdolnej dokończyć import. Po zatwierdzeniu blokady źródła wcześniejsza binarka PostgreSQL nie może już go obsługiwać. Sukces aktualizacji wymaga uruchomienia gatewaya z docelową bazą i przejścia zwykłej kontroli gotowości web, jeśli jest włączony. W instalacji z `CANOPY_MIGRATE=0` migrację wykonuje skonfigurowany krok przed startem usługi z poświadczeniami właściciela. [Konfiguracja serwera](deploy.md#sqlite-w-compose-i-systemd)
 
 Jeżeli wersja potwierdzonego dziecka różni się od wersji supervisora, supervisor
 prosi je przez IPC o przekazanie nadzoru. Pierwszy proces zaktualizowanego gatewaya
@@ -1051,8 +1160,7 @@ Jeśli raport sukcesu zaginie, zgodny handshake WorkerLink na dokładnej wersji
 zapisanego polecenia i celu kończy utrwalone `restarting` jako `succeeded`.
 Sam reconnect UpdateService nie dowodzi zdrowego startu; inna wersja,
 niezgodny protokół i zapisany błąd/rollback nie są w ten sposób kasowane.
-Metadane UI i polecenia pozostają w istniejącym JSONB `workers.capabilities`
-(`update`, `updateCommand`); migracja schematu nie jest potrzebna.
+Gateway przechowuje stan aktualizacji i polecenie w polach `update` i `updateCommand` w `workers.capabilities`. W SQLite zmiana samych tych pól nie zwiększa rewizji wątków. Zmiana wersji binarki lub możliwości workera widocznych w lustrze nadal zwiększa rewizję.
 
 ## Instalacja i konfiguracja
 
@@ -1077,9 +1185,7 @@ Skrypt zawsze weryfikuje checksum przed wykonaniem binarki; przekierowania GitHu
 | `CANOPY_INSTALL_KIND=docker` | Jawnie oznacza kontener; runtime rozpoznaje też `/.dockerenv` i `/run/.containerenv`, a poza kontenerem standalone Bun albo checkout źródeł. |
 
 Samoczynna wymiana obsługuje binarki **Linux/macOS** z zapisywalnym katalogiem
-instalacji i zwykłym executable (bez symlinków). Kontener pokazuje „Pull the new
-image tag and recreate this container”; source — aktualizację checkoutu,
-`bun install` i restart. Nie podmieniają plików uruchomieniowych.
+instalacji i zwykłym executable (bez symlinków). Gateway w Canopy Compose podaje polecenie `./canopy-server update`. Przy samodzielnym kontenerze przypomina o sprawdzeniu trwałego montowania bazy przed odtworzeniem kontenera z nowym obrazem. Instalacja ze źródeł wymaga aktualizacji checkoutu, `bun install` i restartu.
 **Windows wymaga na razie zewnętrznego instalatora/usługi** ze względu na blokadę
 uruchomionego `.exe`; worker zgłasza `managed_externally`.
 
@@ -1091,8 +1197,7 @@ instalacje i aktualizacje na kliknięcie, źródła najnowszych wersji i przepis
 ## Granice i dalsze prace
 
 - SHA-256 zabezpiecza integralność względem manifestu dostarczonego z zaufanego
-  HTTPS/gatewaya. Niezależny podpis manifestu wymaga zaufanego klucza wydawcy
-  i wdrożenia w kolejnych wydaniach; obecny pipeline nie publikuje takiego podpisu.
+  HTTPS/gatewaya. Opcjonalny podpis wydawcy wymaga przypięcia zaufanego klucza. [Podpis manifestu](#podpis-manifestu)
 - Samoczynna wymiana Windows wymaga osobnego instalatora, który przeżywa zatrzymanie
   procesu i potrafi uruchomić usługę oraz rollback.
 - Rollback obejmuje executable, nie migracje bazy. Release wymagający nieodwracalnej

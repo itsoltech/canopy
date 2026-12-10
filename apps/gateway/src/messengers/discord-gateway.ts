@@ -16,6 +16,9 @@ import type { SlackWebSocket } from "./slack-http.ts";
 const intents = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
+/** Dispatch events received but not yet ingested on one connection. */
+const MAX_PENDING_EVENTS = 1000;
+
 const Frame = Schema.fromJsonString(
   Schema.Struct({
     op: Schema.Number,
@@ -141,6 +144,38 @@ async function dispatch(options: DiscordGatewayOptions, type: string, data: Sche
   }
 }
 
+/** Frames are parsed before queueing so a malformed one closes the connection at once. */
+function parseFrame(message: MessageEvent) {
+  const text = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(message.data));
+
+  if (text === undefined || Buffer.byteLength(text) > MAX_FRAME_BYTES) return undefined;
+
+  return Option.getOrUndefined(Schema.decodeUnknownOption(Frame)(text));
+}
+
+/** Liveness of one socket. Acknowledgements are recorded on arrival, never behind event ingest. */
+function heartbeats(send: () => void, timedOut: () => void) {
+  let acknowledged = true;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  return {
+    start(interval: number) {
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (!acknowledged) return timedOut();
+        acknowledged = false;
+        send();
+      }, interval);
+    },
+    acknowledge() {
+      acknowledged = true;
+    },
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}
+
 /** One gateway connection. Completes or rejects on disconnect; the session is kept for a resume. */
 export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
   options.signal.throwIfAborted();
@@ -159,19 +194,28 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
     }
 
     let settled = false;
-    let acknowledged = true;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    // Dispatch events run one at a time, in order; control frames bypass this queue.
     let queue = Promise.resolve();
+    let pending = 0;
     // Last sequence the gateway durably handled; heartbeats and resumes never claim more.
     let handled = state.session?.seq ?? null;
     const handshake = setTimeout(() => finish(discordError("retryable", "gateway_hello_timeout")), 20_000);
     const aborted = () => finish();
 
+    const send = (op: number, d: Schema.Json) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op, d }));
+    };
+
+    const heartbeat = heartbeats(
+      () => send(1, handled),
+      () => finish(discordError("retryable", "gateway_heartbeat_timeout")),
+    );
+
     function finish(error?: MessengerError) {
       if (settled) return;
       settled = true;
       clearTimeout(handshake);
-      clearInterval(heartbeat);
+      heartbeat.stop();
       options.signal.removeEventListener("abort", aborted);
       socket.onmessage = null;
       socket.onclose = null;
@@ -179,19 +223,18 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       socket.close(error?.kind === "configuration" ? 1000 : 4000);
       options.log?.(`connection=disconnected reason=${error?.code ?? "closed"}`);
 
-      if (error) reject(error);
-      else resolve();
+      if (!error) return resolve();
+
+      if (options.signal.aborted) return reject(error);
+      // Before a reconnect, an event already in ingest completes: the next connection resumes after it and never
+      // overlaps it. Queued events are skipped; the resume replays them. Shutdown does not wait for the ingest.
+      const stop = () => reject(error);
+      options.signal.addEventListener("abort", stop, { once: true });
+      void queue.then(() => {
+        options.signal.removeEventListener("abort", stop);
+        reject(error);
+      });
     }
-
-    const send = (op: number, d: Schema.Json) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op, d }));
-    };
-
-    const beat = () => {
-      if (!acknowledged) return finish(discordError("retryable", "gateway_heartbeat_timeout"));
-      acknowledged = false;
-      send(1, handled);
-    };
 
     async function connected() {
       clearTimeout(handshake);
@@ -201,28 +244,40 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       if (options.probe) finish();
     }
 
-    async function receive(frame: typeof Frame.Type) {
-      if (frame.op === 10) {
-        const hello = decodeHello(frame.d);
+    function hello(data: Schema.Json | undefined) {
+      const interval = decodeHello(data)?.heartbeat_interval;
 
-        if (!hello) throw discordError("retryable", "invalid_hello");
-        heartbeat = setInterval(beat, hello.heartbeat_interval);
-        const token = options.credentials.botToken;
+      if (interval === undefined) return finish(discordError("retryable", "invalid_hello"));
+      heartbeat.start(interval);
+      const token = options.credentials.botToken;
 
-        if (state.session) send(6, { token, session_id: state.session.id, seq: state.session.seq });
-        else send(2, { token, intents, properties: { os: "linux", browser: "canopy", device: "canopy" } });
+      if (state.session) send(6, { token, session_id: state.session.id, seq: state.session.seq });
+      else send(2, { token, intents, properties: { os: "linux", browser: "canopy", device: "canopy" } });
+    }
 
-        return;
-      }
-
-      if (frame.op === 11) acknowledged = true;
+    function receive(frame: typeof Frame.Type) {
+      if (frame.op === 10) hello(frame.d);
+      else if (frame.op === 11) heartbeat.acknowledge();
       else if (frame.op === 1) send(1, handled);
-      else if (frame.op === 7) throw discordError("retryable", "reconnect_requested");
+      else if (frame.op === 7) finish(discordError("retryable", "reconnect_requested"));
       else if (frame.op === 9) {
         if (frame.d !== true) state.session = undefined;
+        finish(discordError("retryable", "invalid_session", 2000));
+      } else if (frame.op === 0 && frame.t) enqueue(frame.t, frame.d, frame.s ?? null);
+    }
 
-        throw discordError("retryable", "invalid_session", 2000);
-      } else if (frame.op === 0 && frame.t) await event(frame.t, frame.d, frame.s ?? null);
+    function enqueue(type: string, data: Schema.Json | undefined, seq: number | null) {
+      // A slow ingest must not buffer without bound; Discord replays the dropped tail after a resume.
+      if (pending >= MAX_PENDING_EVENTS) return finish(discordError("retryable", "gateway_event_backlog"));
+      pending++;
+      queue = queue
+        .then(() => (settled ? undefined : event(type, data, seq)))
+        .catch((error: Error) => {
+          finish(error instanceof MessengerError ? error : discordError("retryable", "gateway_failed"));
+        })
+        .finally(() => {
+          pending--;
+        });
     }
 
     async function event(type: string, data: Schema.Json | undefined, seq: number | null) {
@@ -245,18 +300,10 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
     }
 
     socket.onmessage = (message) => {
-      const text = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(message.data));
-
-      if (text === undefined || Buffer.byteLength(text) > MAX_FRAME_BYTES)
-        return finish(discordError("retryable", "invalid_gateway_frame"));
-      const frame = Option.getOrUndefined(Schema.decodeUnknownOption(Frame)(text));
+      const frame = parseFrame(message);
 
       if (!frame) return finish(discordError("retryable", "invalid_gateway_frame"));
-      queue = queue
-        .then(() => (settled ? undefined : receive(frame)))
-        .catch((error: Error) => {
-          finish(error instanceof MessengerError ? error : discordError("retryable", "gateway_failed"));
-        });
+      receive(frame);
     };
 
     socket.onclose = (close) => finish(closeError(close.code, state));

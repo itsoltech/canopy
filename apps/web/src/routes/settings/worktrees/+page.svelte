@@ -1,7 +1,6 @@
 <script lang="ts">
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { ui } from "@canopy/contracts";
   import { setContext, untrack } from "svelte";
   import WorktreeChoiceSetting from "#lib/features/worktrees/WorktreeChoiceSetting.svelte";
@@ -73,8 +72,6 @@
   const is = (field: WorktreeField) => overrides(own, field);
   const reset = (field: WorktreeField) => settingsState.update({ [field]: undefined });
 </script>
-
-<svelte:head><title>Worktrees · Settings · {applicationName}</title></svelte:head>
 
 <div class="settings-stack">
   <SettingsHeading title="Worktrees" />

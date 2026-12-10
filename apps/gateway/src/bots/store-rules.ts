@@ -1,3 +1,4 @@
+import { databaseNow } from "./storage.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
@@ -40,7 +41,7 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
       yield* core.owned(user, botId);
 
       const rows = yield* sql<RuleRow>`SELECT * FROM bot_approval_rules
-      WHERE owner_user_id = ${user}::uuid AND bot_id = ${botId}::uuid AND revoked_at IS NULL ORDER BY created_at, id`;
+      WHERE owner_user_id = ${user} AND bot_id = ${botId} AND revoked_at IS NULL ORDER BY created_at, id`;
 
       return rows.map(ruleView);
     });
@@ -54,8 +55,9 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
             return yield* Effect.fail(new Invalid("Choose a valid bot and approval rule."));
           yield* core.owned(user, botId, true);
 
-          const changed = yield* sql`UPDATE bot_approval_rules SET revoked_at = coalesce(revoked_at, now())
-        WHERE id = ${ruleId}::uuid AND bot_id = ${botId}::uuid AND owner_user_id = ${user}::uuid RETURNING id`;
+          const changed =
+            yield* sql`UPDATE bot_approval_rules SET revoked_at = coalesce(revoked_at, ${databaseNow(sql)})
+        WHERE id = ${ruleId} AND bot_id = ${botId} AND owner_user_id = ${user} RETURNING id`;
 
           if (!changed.length) return yield* Effect.fail(new NotFound("approval rule not found"));
           yield* core.changed(botId);
@@ -77,7 +79,7 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
 
         if (!option) return yield* Effect.fail(new Invalid("Choose an allowed action shown on this request."));
         yield* sql`INSERT INTO bot_approval_rules(id, owner_user_id, bot_id, kind, target_id, tool_name, label, source)
-        VALUES (${option.id}::uuid, ${user}::uuid, ${botId}::uuid, ${option.kind}, ${option.targetId}, ${option.toolName}, ${option.label}, 'approval_card')
+        VALUES (${option.id}, ${user}, ${botId}, ${option.kind}, ${option.targetId}, ${option.toolName}, ${option.label}, 'approval_card')
         ON CONFLICT(bot_id, kind, target_id, tool_name) WHERE revoked_at IS NULL DO NOTHING`;
         const saved = (yield* list(user, botId)).find((r) => matchesRule(r, option));
 

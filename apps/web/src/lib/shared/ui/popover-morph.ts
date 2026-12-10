@@ -99,6 +99,10 @@ function frame({ left, top, width, height, radius }: Box): Keyframe {
   };
 }
 
+function sameBox(a: Box, b: Box): boolean {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && a.radius === b.radius;
+}
+
 function paint(panel: HTMLElement): Paint {
   const style = getComputedStyle(panel);
 
@@ -117,6 +121,46 @@ function blurred(): string {
 /** The surface: the panel's `::before`. */
 const SURFACE = { pseudoElement: "::before" } as const;
 
+function drawnSurface(panel: HTMLElement): Keyframe {
+  const { left, top, width, height, borderRadius } = getComputedStyle(panel, SURFACE.pseudoElement);
+
+  return { left, top, width, height, borderRadius };
+}
+
+function openSurface(panel: HTMLElement, trigger: Element, ms: number, origin?: DOMRect) {
+  const look = paint(panel);
+  // Ease the segment so the effect's progress remains a linear offset on the original timeline.
+  const start = { ...frame(box(trigger, origin)), ...look, easing: easing("spring") };
+  let destination = box(panel, origin);
+  const surface = panel.animate([start, { ...frame(destination), ...look }], { ...SURFACE, duration: ms });
+  const effect = surface.effect;
+
+  if (!(effect instanceof KeyframeEffect)) return { surface };
+
+  return {
+    surface,
+    reposition: () => {
+      if (surface.playState === "finished") return;
+      const next = box(panel, origin);
+
+      if (sameBox(destination, next)) return;
+      destination = next;
+      const end = { ...frame(destination), ...look };
+      const progress = effect.getComputedTiming().progress;
+
+      if (!progress) {
+        effect.setKeyframes([start, end]);
+
+        return;
+      }
+
+      // Continue from the drawn bounds to keep the surface continuous at this point on the timeline.
+      const current = { ...drawnSurface(panel), ...look, offset: progress, easing: easing("smooth-out") };
+      effect.setKeyframes([start, current, end]);
+    },
+  };
+}
+
 /** Without a trigger to morph from, the panel still fades (it keeps full opacity in motion.css). */
 function fade(panel: HTMLElement, show: boolean, ms: number): Animation {
   return panel.animate([{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }], {
@@ -130,8 +174,11 @@ function fade(panel: HTMLElement, show: boolean, ms: number): Animation {
 export function popoverMorph(containingBlock?: () => HTMLElement) {
   listenForPresses();
   let running: Animation[] = [];
+  let updateDestination: (() => void) | undefined;
 
   const stop = () => {
+    updateDestination = undefined;
+
     for (const animation of running) animation.cancel();
     running = [];
   };
@@ -155,18 +202,12 @@ export function popoverMorph(containingBlock?: () => HTMLElement) {
         return;
       }
 
-      const look = paint(panel);
       const origin = containingBlock?.().getBoundingClientRect();
-      const from = box(trigger, origin);
-      const to = box(panel, origin);
+      const { surface, reposition } = openSurface(panel, trigger, ms, origin);
+      updateDestination = reposition;
+
       running.push(
-        panel.animate(
-          [
-            { ...frame(from), ...look },
-            { ...frame(to), ...look },
-          ],
-          { ...SURFACE, duration: ms, easing: easing("spring") },
-        ),
+        surface,
         panel.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1 }], { ...SURFACE, duration: ms }),
         panel.animate([{ filter: blurred() }, { filter: "blur(0)" }], {
           ...SURFACE,
@@ -250,6 +291,7 @@ export function popoverMorph(containingBlock?: () => HTMLElement) {
       }
     },
 
+    reposition: () => updateDestination?.(),
     cancel: stop,
   };
 }

@@ -63,7 +63,10 @@
         prompts.
       </p>
       {#if kind === "move"}
-        <p>Ask your server administrator to configure Canopy’s migration receiver and an empty PostgreSQL database.</p>
+        <p>
+          Ask your server administrator to enable Canopy’s migration receiver. Use an empty destination for the
+          database.
+        </p>
       {:else}
         <p>Ask the shared server’s administrator to enable Canopy’s migration receiver for imports.</p>
       {/if}

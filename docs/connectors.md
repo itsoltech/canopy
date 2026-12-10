@@ -1,5 +1,42 @@
 # Konektory Canopy
 
+Status gałęzi rozwojowej (2026-12-07). Gateway udostępnia modułowi Issues odczyt
+kont właściciela z adapterami Linear, Jira i GitHub. Widok Issues w webie i
+Desktopie pokazuje te zgłoszenia i stan każdego konta. Kontrakt listy w wersji 2
+dodaje filtry autora, trackera i repozytorium, odświeżanie wybranych źródeł,
+cache stale-while-revalidate i ustrukturyzowane diagnozy. Odczyty MCP jednego
+przebiegu listy współdzielą sesję konektora. [Lista zgłoszeń](#lista-zgłoszeń-właściciela)
+
+Status gałęzi rozwojowej (2026-12-07). Lista pull requestów projektów może odczytywać GitHub MCP z grantem danego projektu i narzędziem oznaczonym jako tylko do odczytu. [Źródła listy pull requestów](github.md#lista-pull-requestów-projektów)
+
+Zewnętrzne aplikacje łączą się z Canopy przez [serwer MCP gatewaya](external-mcp.md).
+Widok Connectors dotyczy kont usług, do których łączy się Canopy.
+
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konta konektorów,
+GitHub i MCP server są w osobnym widoku szyny: **Connectors** (`/connectors`),
+**Connectors → GitHub** i **Connectors → MCP server**. Stare adresy
+`/settings/connectors`, `/settings/github` i `/settings/mcp-server` prowadzą
+do nowych stron z zachowaniem zapytania i kotwicy. Powrót OAuth w Desktopie
+otwiera `/connectors` także wtedy, gdy strona jest już otwarta albo aplikacja
+dopiero się uruchamia. Na iOS i Androidzie Connectors i GitHub pozostają w Settings;
+mobile nie ma strony MCP server. [Stały redirect OAuth](#stały-redirect-oauth)
+
+Status (2026-12-08, kod źródłowy). Prywatny raport z pracy rozpoczętej na Slacku może uruchomić kartę zatwierdzenia odpowiedzi w oryginalnym wątku. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
+
+Status (2026-12-06, kod źródłowy). Bot może zarządzać swoimi subskrypcjami również podczas prywatnego zadania właściciela w tle. [Zarządzanie nasłuchiwaniem](bots.md#konfiguracja-nasłuchiwania-przez-prywatną-rozmowę)
+
+Status (2026-12-04, kod źródłowy). Gateway obsługuje konektory w usłudze [ConnectorsRuntime](../apps/gateway/src/connectors/runtime.ts). Operacje gatewaya, w tym blokadę uprawnień tury, dostaje przez port `ConnectorHost` ([ports.ts](../apps/gateway/src/connectors/ports.ts)), bez importów z `core/` ([usługi domenowe](architecture.md#zasady-zależności)).
+
+Status (2026-12-04, kod źródłowy). Po przejściowym błędzie Claude ponawia dołączenie
+katalogu konektorów raz w tym samym procesie przed wysłaniem wiadomości do modelu.
+Osobny błąd rejestracji serwera automatyzacji nie blokuje potwierdzenia konektorów.
+
+Status (2026-12-01). Wbudowany konektor Atlassian korzysta z MCP v2. Po aktualizacji gatewaya istniejące konta Atlassian z domyślnym adresem v1 zachowują przypisania i wymagają ponownego logowania.
+
+Status (2026-12-01). Bot może wysłać tekst i załączniki z Canopy lub komunikatora na Slack,
+Telegram i Discord przez aktywną subskrypcję. Właściciel zatwierdza wysyłkę
+dla konta i rozmowy docelowej. [Wspólna rozmowa i adres odpowiedzi](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
 Status (2026-11-29). Konto Slack Bot z Messages obsługuje wysyłkę tekstu
 na polecenie z prywatnego czatu. [Bezpośrednia wysyłka w Slacku](#bezpośrednia-wysyłka-w-slacku)
 
@@ -11,7 +48,7 @@ Status (2026-11-29). Bezpośredni post bota do wybranej rozmowy Slack może zawi
 
 Aktualizacja (2026-11-29). Lista dostępu do projektów w przeglądarce i aplikacji desktopowej pokazuje ich ikony i kolory.
 
-Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do Settings → GitHub.
+Status (2026-11-28): GitHub w formularzu dodawania konta prowadzi do strony GitHub (dziś Connectors → GitHub).
 Tam właściciel łączy konto i przydziela dostęp przy repozytorium. Opcje zaawansowane
 udostępniają również serwer GitHub MCP z PAT lub własną aplikacją OAuth.
 Istniejące konta MCP można nadal edytować w Connectors. [Zakres narzędzi GitHub](github.md#dostęp-projektu-i-bota-do-repozytorium)
@@ -49,7 +86,7 @@ Aktualizacja (2026-11-23): transport OAuth przechodzi na kolejny zweryfikowany
 adres po błędzie zestawiania TCP. Log i eksport diagnostyczny opisują błędy sieci OAuth.
 Aktualizacja (2026-11-23): logowanie MCP obsługuje publiczny dokument metadanych
 klienta OAuth (CIMD), używany m.in. przez ElevenLabs.
-Settings → Connectors rozróżnia **Slack User** (narzędzia MCP działające jako
+Widok Connectors rozróżnia **Slack User** (narzędzia MCP działające jako
 użytkownik) i **Slack Bot** (wiadomości przez Socket Mode). Bot settings → Messengers
 wybiera konto Slack Bot i jego trasy. Dotychczasowe połączenia i trasy zachowują
 identyfikatory, a gateway nadal odnawia rotowane tokeny współdzielonych aplikacji.
@@ -75,9 +112,9 @@ Dostępność kanałów według [release.md](release.md).
 
 ## Zgłoszenia w kompozytorze wątku
 
-Jeśli repozytorium workspace’u jest dostępne przez Settings → GitHub, jego
+Jeśli repozytorium workspace’u jest dostępne przez Connectors → GitHub, jego
 zgłoszenia i pull requesty pojawiają się w kompozytorze bez dodatkowego konektora.
-W Settings → Connectors możesz podłączyć Atlassian lub Linear albo przyznać projektowi
+W widoku Connectors możesz podłączyć Atlassian lub Linear albo przyznać projektowi
 dostęp do istniejącego konta MCP. Dla wątku poza projektem włącz No project. Wpisz `#` w kompozytorze,
 a następnie klucz, numer lub fragment tytułu. Wyniki są pogrupowane jako
 **Issues**, **Pull requests** i **Threads**. Możesz wybrać kilka pozycji
@@ -241,8 +278,8 @@ Sekrety aplikacji wprowadza się raz na typ konektora w ustawieniach właścicie
 Wynik to mała strona z ustalonym komunikatem; parametry dostawcy nie trafiają do
 HTML ani logów, a skrypt usuwa je z bieżącego adresu. W desktopie strona próbuje
 otworzyć `canopy://connectors` i ma przycisk „Open Canopy”, gdy przeglądarka
-wymaga kliknięcia. Link pokazuje ustawienia konektorów; powrót fokusu także
-odświeża stan kont. W Electronie wynik wraca bezpośrednio do ustawień.
+wymaga kliknięcia. Link pokazuje widok Connectors; powrót fokusu także
+odświeża stan kont. W Electronie wynik wraca bezpośrednio do widoku Connectors.
 Zakończony OAuth, zmiana kont i grantów oraz błąd odświeżenia tokenu docierają do każdego
 otwartego klienta jako `OverviewUpdate.connectors_changed` (bez stałego odpytywania strony;
 [ui-api.md](ui-api.md#współdzielone-odczyty)). Granty sprawdza zawsze gateway przy wykonaniu.
@@ -314,8 +351,8 @@ Trzy drogi powrotu:
    `desktopLink()` co `canopy://enroll` i `canopy://connectors`). Proces główny przyjmuje
    tylko `oauth/callback`, wyłącznie klucze `code`, `state`, `error`, `error_description`,
    `iss` (każdy raz) i state desktopu; zachowuje wynik, pokazuje okno i ładuje
-   Settings → Connectors, które odbiera kod mostem desktopu (`takeConnectorOAuth`) i kończy
-   logowanie przez `POST /api/connectors/oauth/code`. Przeglądarka nie łączy się z
+   `/connectors`, które po każdej nawigacji, także na już otwartą stronę, odbiera kod
+   mostem desktopu (`takeConnectorOAuth`) i kończy logowanie przez `POST /api/connectors/oauth/code`. Przeglądarka nie łączy się z
    `http://127.0.0.1`.
 3. **Ręcznie, zawsze dostępne** — przy automatycznym powrocie „Use a sign-in code” rozwija
    instrukcję i kod. Przycisk „Copy code” znajduje się pod przewijanym polem z kodem.
@@ -451,34 +488,47 @@ pobranych bajtów. Odczyt z konektora wymaga capability `agent_tool_attachments_
 
 ### Bezpośrednia wysyłka w Slacku
 
-W prywatnym czacie właściciel może polecić botowi wysłanie tekstu przez konto
-Slack Bot przypisane temu botowi w Messages. `post_slack_message` przyjmuje konto
-i kanał z aktywnej subskrypcji bota, także w trybie `notify`. Ta ścieżka działa
+W Canopy, na Slacku, Telegramie i Discordzie można polecić botowi wysłanie
+wiadomości z tekstem lub plikami przez konto Slack Bot przypisane mu w Messages. Bot odczytuje dostępne
+cele przez `list_messenger_destinations`, a w `post_slack_message` podaje konto
+i wybraną rozmowę. Cel może korzystać także z trasy `notify`. Ta ścieżka działa
 z samodzielnym kontem Slack Bot bez Slack User i Slack MCP. Gateway sprawdza
-subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki. Po
-utracie potwierdzenia wysyłki sprawdź rozmowę w Slacku przed ponowieniem.
+subskrypcję i stan konta przed kartą zgody oraz przy rozpoczęciu wysyłki.
+W przypadku plików sprawdza uprawnienia ponownie po przesłaniu ich bajtów do
+Slacka, tuż przed udostępnieniem w rozmowie. Po utracie potwierdzenia wysyłki
+sprawdź rozmowę w Slacku przed ponowieniem.
+
+Gdy bot otrzyma w Canopy prywatny raport z lokalnego wątku, który założył na
+zlecenie ze Slacka, gateway może udostępnić tekstową odpowiedź ograniczoną
+do zweryfikowanego konta, kanału i wątku źródłowego. Karta wymaga
+jednorazowej zgody na treść, także przy Full access i zapisanej regule
+**Always allow** dla kanału. Po zatwierdzeniu gateway sprawdza aktualny dostęp
+do projektu, źródłowej rozmowy i konta Slack Bot.
 
 Konto Slack Bot powiązane z aplikacją Slack User udostępnia też narzędzie
 `canopy_post_slack` botom i wątkom objętym grantem konta Slack User. Ta ścieżka
 działa w kanałach dostępnych dla aplikacji także bez subskrypcji.
 
-W obu ścieżkach gateway wywołuje `chat.postMessage` z tokenem bota. Aplikacja
+W obu ścieżkach gateway wysyła sam tekst przez `chat.postMessage` z tokenem bota. Aplikacja
 Slack potrzebuje dostępu do rozmowy i zakresu `chat:write`. Narzędzia przyjmują
 tekst w Markdownie do 4000 znaków. Opcjonalne `reply_to` przyjmuje znacznik czasu
 pierwszej wiadomości w istniejącym wątku.
 
-W `canopy_post_slack` bot z włączonym **Files** może podać `attachment_ids` z bieżącej rozmowy i pominąć tekst,
-gdy wysyła same pliki. Dotyczy to również plików dołączonych do wiadomości od delegowanego
+Z włączonym **Files** bot może użyć `attachment_ids` w `post_slack_message`
+oraz `canopy_post_slack` i pominąć tekst, gdy wysyła same pliki. Dotyczy to
+również plików dołączonych do wiadomości od delegowanego
 wątku. Karta zgody pokazuje nazwy plików i miejsce wysyłki. Obowiązują limity właściciela
 oraz limit 10 plików i 50 MiB łącznie. Gateway przesyła pliki z uprawnieniem bota
-`files:write` i udostępnia je razem w podanym kanale lub wątku. Wysyłkę samych plików
-potwierdza po udostępnieniu ich przez Slacka.
+`files:write` i udostępnia je razem w podanym kanale lub wątku. Przy jawnej
+wysyłce z tekstem dołącza jego sformatowane bloki do tego samego wywołania
+`files.completeUploadExternal`. Narzędzie potwierdza wysyłkę po otrzymaniu
+od Slacka identyfikatorów wszystkich wskazanych plików.
 
 Gateway zamienia pogrubienia, kursywę, linki, listy i kod na elementy Slack rich text.
 Jawne `<@USER_ID>` w treści tworzy wzmiankę o konkretnej osobie. W kodzie, cytatach
 i etykietach linków pozostaje tekstem. Wzmianki grupowe i ogólnokanałowe pozostają
 tekstem, a automatyczne podglądy linków są wyłączone.
-Link do wysłanej wiadomości pojawia się po potwierdzeniu przez Slacka.
+Po potwierdzonej wysyłce samego tekstu bot otrzymuje link do wiadomości.
 Narzędzia Slack MCP do szkiców i wysyłki jako użytkownik zachowują własny proces
 przeglądu treści.
 
@@ -487,7 +537,8 @@ danego konta i rozmowy Slack. Reguła obejmuje kolejne posty i odpowiedzi tego
 bota w tej rozmowie. Dla `canopy_post_slack` obejmuje również rutyny i wysyłkę
 po zakończeniu pracy zleconej agentowi. Gdy brakuje pasującej zgody, gateway
 pokazuje kartę także w trybie Full auto. Regułę można usunąć w **Allowed actions**.
-Narzędzie nie jest dostępne w turach z komunikatorów ani w wymianach między botami.
+Ścieżka konektora `canopy_post_slack` wymaga grantu Slack User i odpowiedniego
+pochodzenia tury. Do wysyłki z komunikatora służy `post_slack_message`.
 Zwykłe wątki agentów stosują swój tryb uprawnień do zapisu w connectorze.
 Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuje nowe wysyłki.
 
@@ -501,7 +552,7 @@ Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuj
 | GitHub | `https://api.githubcopilot.com/mcp/` | PAT Bearer lub OAuth, S256, refresh; protected resource metadata; AS nie ogłasza DCR | PAT albo zarejestrowana aplikacja GitHub z client ID/secret | [Oficjalny serwer](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md), HTTP 401 z `resource_metadata`; [metadata AS](https://github.com/.well-known/oauth-authorization-server/login/oauth) odczytane, issuer `https://github.com/login/oauth`; bez live |
 | Notion | `https://mcp.notion.com/mcp` | OAuth 2.1, DCR, S256, refresh; także MCP token na Business/Enterprise | Zgoda konta; token MCP opcjonalnie | [Dokumentacja](https://developers.notion.com/guides/mcp/get-started-with-mcp), metadata AS odczytane; zwykły integration token nie jest tokenem MCP |
 | Linear | `https://mcp.linear.app/mcp` | OAuth 2.1, DCR, S256, refresh; API key/Bearer | Zgoda albo API key | [Dokumentacja](https://linear.app/docs/mcp), metadata AS odczytane; bez live |
-| Atlassian | `https://mcp.atlassian.com/v1/mcp` | OAuth, DCR, S256, refresh | Zgoda i dostęp do Jira/Confluence; ograniczenia administratora | [Dokumentacja](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/), metadata AS odczytane; endpoint i polityka tenantów wymagają live |
+| Atlassian | `https://mcp.atlassian.com/v2/mcp` | OAuth, DCR, S256, refresh | Zgoda i dostęp do Jira/Confluence; ograniczenia administratora | [Dokumentacja](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/), metadata AS odczytane; endpoint i polityka tenantów wymagają live |
 | Slack | `https://mcp.slack.com/mcp` | Confidential OAuth, S256, refresh; brak DCR w metadata | Aplikacja Slack z manifestu Canopy (wewnętrzna, we własnym workspace), client ID/secret | [Dokumentacja](https://docs.slack.dev/ai/slack-mcp-server/), metadata wskazują user OAuth `slack.com/oauth/v2_user/authorize` i `oauth.v2.user.access`; bez live |
 | Microsoft 365 / Outlook | Do ustalenia dla tenantu (Work IQ MCP / Tools registry) | Entra ID, wymagania tenantu; brak założenia o publicznym DCR | Endpoint, aplikacja Entra, zgody administratora | [Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview); preset wymaga URL tenantu, alternatywnie Custom MCP; bez zgadywanego globalnego URL |
 | Google Workspace | Brak potwierdzonego ogólnego oficjalnego zdalnego MCP dla Gmail/Calendar | Zależnie od wybranego serwera | Własny zdalny MCP i jego OAuth app/token | Preset wymaga URL; nie utożsamiamy Google Cloud MCP z Workspace |
@@ -517,11 +568,11 @@ Jego DTO zawiera wyłącznie nazwy, statusy i metadane grantów; nie zawiera URL
 nazw nagłówków, błędów konta ani poświadczeń. „Manage connector access” zmienia
 przez `SetThreadConnectorGrant` dostęp projektu w domu wątku, z kontrolą właściciela
 i rewizji. Zmiana obejmuje wszystkie wątki projektu. All projects, pełną listę
-grantów i No project edytuje się w Settings → Connectors. Wątek w No project
+grantów i No project edytuje się w widoku Connectors. Wątek w No project
 pokazuje dostęp wynikający z ustawień konta. Cache zdalnego panelu jest tylko do odczytu
 i nigdy nie udziela grantu. Szczegóły: [połączone komputery](linked-computers.md#panel-wątku-i-archiwum).
 
-Settings → Connectors pokazuje katalog, nazwane konta, stan, ostatnie użycie,
+Widok Connectors pokazuje katalog, nazwane konta, stan, ostatnie użycie,
 test z listą narzędzi, rename, reconnect, disconnect oraz dostęp Projects, No project i Bots.
 Konta są zwartymi wierszami jednej listy z separatorami. Menu wiersza zawiera Test,
 Reconnect, Rename…, Edit access, Disconnect i Delete…. Kliknięcie wiersza rozwija
@@ -554,7 +605,7 @@ ze stałym redirect URL (`redirect_url`), dopóki aplikacja nie zostanie zapisan
 typach scopes i zarejestrowana aplikacja oraz własne nagłówki są opcjami Advanced.
 
 **Slack User.** Slack nie ma DCR, więc właściciel zapisuje client ID i secret
-swojej aplikacji w Settings → Connectors i loguje się na konto użytkownika.
+swojej aplikacji w widoku Connectors i loguje się na konto użytkownika.
 Gateway buduje wspólny manifest (`apps/gateway/src/connectors/slack-app.ts`, pola `app_manifest`
 i `app_create_url`): nazwa „Canopy”, stały redirect URL, user scopes narzędzi MCP,
 bot scopes wiadomości, bot user, App Home, subskrypcje zdarzeń,
@@ -637,9 +688,14 @@ dostęp natychmiast, także gdy harness pamięta wcześniejsze nazwy narzędzi.
   Pusta sesja bez zapisanego rollout może dostać nowe ID; nie ma jeszcze historii.
   Worker sprawdza `mcpServerStatus/list` dla tego wątku przed potwierdzeniem katalogu.
 - Claude dostaje `mcpServers` przy query/resume. Query utrzymywane przez zadania
-  w tle usuwa i ponownie rejestruje serwer przez `setMcpServers` pomiędzy turami,
+  w tle usuwa i ponownie rejestruje serwer `canopy` przez `setMcpServers` pomiędzy turami,
   bez kończenia query. SDK 0.3.316 ignoruje podmianę instancji o tej samej nazwie,
-  dlatego potrzebne są osobne usunięcie i dodanie. `mcpServerStatus` potwierdza narzędzia.
+  dlatego potrzebne są osobne usunięcie i dodanie. Serwery automatyzacji nadal są
+  rejestrowane według bieżących grantów. `mcpServerStatus` potwierdza obecność
+  oczekiwanych i usunięcie odebranych narzędzi. Po błędzie żądania SDK, błędzie
+  rejestracji `canopy`, statusie `failed` lub braku potwierdzenia w ciągu 15 sekund
+  worker ponawia podpięcie `canopy` raz w tym samym query, także przy starcie i
+  wznowieniu procesu.
 - Grok przy zmianie katalogu zamyka bezczynny proces ACP i ładuje tę samą sesję
   przez `session/load` z aktualnym `mcpServers`; historia pozostaje w katalogu sesji.
 
@@ -658,7 +714,9 @@ i permission mode gateway; READ_ONLY odmawia zapisów. Starsze sesje Codexa mog�
 pamiętać nazwy dawnych dynamic tools; wywołanie odebranego narzędzia jest odrzucane
 przez worker/gateway, a nowe narzędzia udostępnia aktualny serwer MCP.
 
-Regresje: `connector-sessions.test.ts` sprawdza trzy adaptery przez gateway i worker,
+`connector-session-errors.test.ts` sprawdza ponowienie dołączenia w
+sesji Claude z zadaniem w tle po nieudanej rejestracji i po błędzie odczytu statusu.
+`connector-sessions.test.ts` sprawdza trzy adaptery przez gateway i worker,
 dodanie/usunięcie podczas pracy, brak przerwania, identyfikator sesji, panel i notatki
 po restarcie. Codex `connector-refresh.test.ts` używa prawdziwego app-servera i sztucznego
 modelu, sprawdzając natywny katalog oraz pełną historię. Claude `connector-refresh.test.ts`
@@ -674,7 +732,7 @@ w odpowiedziach. Aplikacja utworzona ze starszego manifestu wymaga dodania zakre
 i ponownej instalacji w workspace; do tego czasu odpowiedź z plikami nie jest wysyłana,
 a właściciel dostaje powiadomienie.
 
-W web/desktop w **Settings → Connectors → Messaging** właściciel może utworzyć aplikację z manifestu
+W web/desktop w **Connectors → Messaging** właściciel może utworzyć aplikację z manifestu
 dla bota i zainstalować ją w workspace. Przy wyłączonej rotacji zapisuje app-level
 token `xapp-…` z `connections:write` oraz Bot User OAuth Token `xoxb-…` z tej samej
 aplikacji. Połączenie działa bez konta Slack User.
@@ -730,7 +788,7 @@ Odczyt wiadomości na żądanie korzysta z `conversations.history` dla kanału
 i `conversations.replies` dla wątku. Gateway używa tokenu konta Slack Bot
 i zakresu `channels:history` (kanał publiczny) lub `groups:history` (prywatny).
 Oba zakresy zawiera manifest bota. Wystarcza instalacja Slack Bot z dostępem do
-kanału. [Zakres odczytu w prywatnym czacie](bots.md#odczyt-kanału-slack)
+kanału. [Odczyt kanału Slack](bots.md#odczyt-kanału-slack)
 
 Trasa wybiera konto, dozwolone identyfikatory użytkowników i kanałów, wiadomości
 prywatne, wzmianki oraz opcjonalne monitorowanie kanałów. Lista użytkowników
@@ -741,11 +799,12 @@ instrukcji właściciela, czy tura wymaga wiadomości. Tryb dostarczenia kieruje
 wybraną odpowiedź do Slacka (Reply in Slack) albo jako powiadomienie do właściciela
 w Canopy (Notify me in Canopy).
 Odpowiedzi wysyłane do Slacka mają to samo formatowanie co bezpośrednia wysyłka.
-Zewnętrzna rozmowa nie otrzymuje automatycznie prywatnej historii właściciela.
+Rozmowa w Canopy i tury z komunikatorów mają wspólną historię wypowiedzi.
 Bot wybiera działania zgodnie z instrukcjami, korzystając ze swoich zwykłych
 przyznanych narzędzi i obowiązujących zasad zatwierdzania. Kanał nie otrzymuje
-osobnego przypisania narzędzi. Zarządzanie kontami i nasłuchiwaniem wymaga
-prywatnej wiadomości właściciela.
+osobnego przypisania narzędzi. Narzędzia zarządzania nasłuchiwaniem wymagają potwierdzenia,
+że tura ma uprawnienia prywatnego czatu właściciela. W komunikatorze wymaga to włączenia
+przez właściciela `trustedRunPermissions` w konfiguracji danego bota. [Uprawnienia bota w różnych turach](bots.md#uprawnienia-bota-w-różnych-turach)
 
 ### Diagnoza brakującej odpowiedzi na Slacku
 
@@ -774,3 +833,105 @@ Brak odebranej ramki nie wskazuje sam w sobie, dlaczego Slack jej nie dostarczy�
 
 Opis dotyczy implementacji; dostępność wydań wskazuje [release.md](release.md).
 Testy z atrapą transportu nie potwierdzają poprawnej instalacji na żywym Slacku.
+
+## Lista zgłoszeń właściciela
+
+`ListIssues` czyta konta właściciela także poza projektami i przy wyłączonych
+Threads. Katalog deklaruje `issues.list` dla Linear, Atlassian i GitHub. GitHub App
+czyta zweryfikowane repozytoria z aktywnych instalacji. Natywny GitHub PAT czyta
+jawnie przypisane repozytoria przez powiązane konto. Konektor będący zapleczem PAT
+jest widoczny jako jedno natywne źródło.
+
+Konektory używają tylko oznaczonych narzędzi odczytu, walidują argumenty według
+katalogu i ograniczają wielkość odpowiedzi. Audyt odczytu właściciela przypisuje
+konto i operację. Dla Jira każde zweryfikowane `cloudId` ma osobny wynik i status.
+GitHub MCP stosuje jawny zakres repozytoriów albo właściciela, którego tożsamość
+potwierdza konto. GitHub odrzuca pull requesty. W ramach jednego domu udany odczyt
+natywny ma pierwszeństwo, a lista zachowuje pozostałe źródła i ich dopasowania.
+
+Dopasowanie GitHub wykorzystuje repozytorium workspace'u, Linear korzysta z
+wyboru konta i projektu w `threadSuggestions`, a Jira z grantu konta dla projektu.
+Wybór zgłoszenia i workspace'u przekazuje identyfikator konta źródła do wzmianki.
+Przy tworzeniu wątku gateway sprawdza aktualny dostęp przez `checkIssueAccess`.
+[Wzmianki](ui-api.md#wzmianki)
+
+Widok Issues pokazuje stan źródeł w pasku stanu pod listą, pogrupowany według
+przyczyny i działania. Konto do ponownego
+połączenia prowadzi do Connectors albo, dla natywnego GitHub, do strony
+GitHub. Konto na połączonym komputerze trzeba połączyć ponownie w Canopy
+na tamtym komputerze. [Widok Issues](ui-api.md#widok-issues)
+
+Jeden dom ma osiem sekund na odczyt. Obsługuje maksymalnie 24 źródła, do 32
+repozytoriów GitHub na źródło, 12 witryn Jira na konto i do ośmiu powiązanych
+projektów Linear na konto przy filtrowaniu po projekcie. Repozytoria aktywnych
+workspace'ów są sprawdzane przed pozostałymi repozytoriami instalacji. Migawka
+zawiera do 1500 wierszy. Odczyt przerwany przez limit zwraca dostępne dane i
+status `partial`. Natywne wyszukiwanie tekstowe grupuje repozytoria w zapytania
+konta i korzysta z osobnego minutowego budżetu REST search w pamięci gatewaya.
+
+### Filtry i odświeżanie listy zgłoszeń
+
+Kontrakt `ListIssues` w wersji 2 (`list_contract_version = 2`) przyjmuje oprócz
+stanu, przypisania i zapytania:
+
+- `author`: `me` albo `user:<key>` (tylko z `source_id`), czyli twórcę zgłoszenia.
+  Jira filtruje JQL `creator`, a nie `reporter`, bo zgłaszający może być inną osobą.
+  Linear używa argumentu twórcy, gdy narzędzie odczytu go deklaruje; inaczej
+  porównuje ujawnione identyfikatory twórców, a wiersze bez twórcy pomija
+  z diagnozą `metadata_unavailable`. GitHub używa loginu twórcy.
+- `provider`: `github`, `linear` albo `atlassian` (w UI **Tracker**).
+- `repository`: jedno repozytorium GitHub `owner/name` z bieżącego zakresu;
+  ogranicza listę do GitHub. `available_repositories` podaje autoryzowane
+  repozytoria przed tym filtrem.
+- `refresh` albo `refresh_source_ids` (do 64): wymuszone odświeżenie wszystkich
+  albo wskazanych źródeł; oba wykluczają `cursor`.
+
+Źródło podaje `supported_filters` oraz `viewer_key`/`viewer_label`, a wiersz
+`author_key`, `author_label`, `repository_name`, `repository_key` i
+`viewer_is_author`. Filtr, którego źródło nie potrafi zastosować, daje diagnozę
+`filter_unsupported` z nazwą filtra zamiast cichego pustego wyniku.
+
+Natywny GitHub przegląda zgłoszenia jednym zapytaniem GraphQL na cztery
+repozytoria (`module-repository-batch.ts`, strony po 50, wszystkie pierwsze
+strony przed kontynuacjami, do czterech stron). Stan, przypisanie i twórca są
+stosowane po stronie GitHub przed stronicowaniem. Repozytorium z
+`hasIssuesEnabled=false` daje pusty wynik bez stanu `partial` i bez ostrzeżenia.
+Błąd późniejszej strony zachowuje wiersze wcześniejszych, chyba że dostęp do
+repozytorium został utracony. **Unassigned** korzysta z REST `assignee=none`,
+bo GraphQL nie wyraża braku przypisania. Odpowiedź 410 oznacza pusty wynik tylko
+po potwierdzeniu, że to samo repozytorium ma wyłączone Issues; pierwsze trafienie
+weryfikuje tożsamość repozytorium. Wyszukiwanie tekstowe pozostaje przy
+ograniczonym do repozytoriów REST Search; `incomplete_results` daje diagnozę
+`search_incomplete`.
+
+Witryny Jira i strumienie Linear (projekty i stany workflow) są czytane
+równolegle, najwyżej dwa odczyty naraz na źródło, więc błąd jednej witryny nie
+wstrzymuje pozostałych. Każdy strumień ma najwyżej cztery strony po 60 pozycji.
+Każda przyczyna niepełnego wyniku ma własną diagnozę: `page_limit`,
+`site_limit`, `project_limit`, `repository_limit`, `source_limit`, `row_limit`,
+`search_incomplete`, limit z `retry_at`, brak narzędzia, błąd dostępu albo
+weryfikowany jeszcze katalog GitHub (`catalogue_refreshing`/`catalogue_unverified`).
+
+Gateway zbiera najwyżej cztery źródła naraz, każde do 20 s. Wynik źródła trafia
+do pamięciowego cache stale-while-revalidate kluczowanego właścicielem, kontem
+i zakresem filtrów oraz związanego z rewizją konta: świeży przez 30 s, używalny
+przez 5 min. Nieświeży wynik wraca od razu z `stale` i `refreshing`, a jedno
+odświeżenie na zakres działa w tle. Przejściowy błąd zachowuje poprzednie dane
+z diagnozą. Utrata dostępu usuwa wszystkie widoki konta, a inny błąd tylko ten
+zakres. Źródło bez cache, którego odczyt nie zmieści się w budżecie domu,
+wraca jako `partial` z `refreshing`; klient czyta wtedy listę ponownie.
+
+### Sesje odczytu MCP list modułów
+
+Lista zgłoszeń i źródła MCP listy pull requestów używają puli sesji
+(`module-read-session.ts`). Odczyty jednego przebiegu listy dla tego samego
+właściciela, konta, rewizji i zakresu dzielą jedno połączenie oraz jedno
+`tools/list`. Sesja wykonuje najwyżej dwa wywołania narzędzi naraz, żyje do
+30 s, zamyka się po 1 s bezczynności, a pula ma do 64 sesji. Powiadomienie
+`tools/list_changed`, błąd `MethodNotFound`/`InvalidParams` lub nieznanego narzędzia
+unieważnia katalog sesji; zmiana rewizji konta, transportu albo zamknięcie
+połączenia kończy sesję.
+Pula nie omija kontroli: każde wywołanie nadal sprawdza bieżące uprawnienie
+i argumenty według katalogu, zapisuje audyt i redaguje wynik, a odpowiedź
+ponad 1 MB daje diagnozę `response_too_large`. Wyszukiwanie zgłoszeń i
+wzmianki zachowują osobne połączenie na odczyt.

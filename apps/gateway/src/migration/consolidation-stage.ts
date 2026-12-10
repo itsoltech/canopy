@@ -1,9 +1,11 @@
 import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
+import { isSqlite } from "../store/storage-sql.ts";
+import { stageSqliteConsolidation } from "./consolidation-sqlite-stage.ts";
 import { Effect } from "effect";
-import { decryptSecret } from "../store/secrets.ts";
-import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "./consolidation-catalog.ts";
-import { certificateIdentity } from "../computers/identity.ts";
-import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "./consolidation-types.ts";
+import { decryptSecret } from "@canopy/db/secrets";
+import { ident, keySql, publicTable, staged, type Database, type SelectedTable } from "@canopy/consolidation/catalog";
+import { certificateIdentity } from "@canopy/transport/computer-identity";
+import { consolidationError, type ConsolidationBlocker, type ConsolidationInput } from "@canopy/consolidation/types";
 
 interface TransferRow {
   payload: string;
@@ -17,6 +19,8 @@ export function stageConsolidation(
   input: ConsolidationInput,
   tables: readonly SelectedTable[],
 ) {
+  if (isSqlite(target)) return stageSqliteConsolidation(source, target, input, tables);
+
   return Effect.gen(function* () {
     const counts: Record<string, number> = {};
 
@@ -200,10 +204,10 @@ export function verifyProjectionIdentity(source: Database, input: ConsolidationI
     const { ownerUserId, nodeId } = input.source;
 
     const [identity] = yield* source<{ node_id: string; certificate: string }>`
-      SELECT i.node_id,i.certificate FROM public.computer_identity i
-      JOIN public.users u ON u.id=i.owner_user_id AND u.disabled_at IS NULL
-      WHERE i.owner_user_id=${ownerUserId}::uuid AND i.node_id=${nodeId}
-        AND (SELECT count(*) FROM public.computer_identity)=1 AND to_jsonb(i)->>'private_key' IS NULL`;
+      SELECT i.node_id,i.certificate FROM computer_identity i
+      JOIN users u ON u.id=i.owner_user_id AND u.disabled_at IS NULL
+      WHERE i.owner_user_id=${ownerUserId} AND i.node_id=${nodeId}
+        AND (SELECT count(*) FROM computer_identity)=1 AND ${isSqlite(source) ? source`true` : source`to_jsonb(i)->>'private_key' IS NULL`}`;
 
     yield* Effect.try({
       try: () => {
@@ -214,7 +218,7 @@ export function verifyProjectionIdentity(source: Database, input: ConsolidationI
 
     if (apply) {
       const [fence] = yield* source<{ drained: boolean }>`SELECT EXISTS (
-        SELECT FROM public.gateway_relocation_fence WHERE singleton AND operation_id=${input.operationId}::uuid
+        SELECT 1 FROM gateway_relocation_fence WHERE singleton AND operation_id=${input.operationId}
           AND state='drained') AS drained`;
 
       if (!fence?.drained)
@@ -228,8 +232,8 @@ export function verifyProjectionIdentity(source: Database, input: ConsolidationI
 export function inspectIdentity(sql: Database, owner: string, key: Buffer) {
   return Effect.gen(function* () {
     const [identity] = yield* sql<{ node_id: string; name: string; certificate: string; private_key: Uint8Array }>`
-      SELECT i.node_id,i.name,i.certificate,i.private_key FROM public.computer_identity i
-      JOIN public.users u ON u.id=i.owner_user_id AND u.disabled_at IS NULL WHERE i.owner_user_id=${owner}::uuid`;
+      SELECT i.node_id,i.name,i.certificate,i.private_key FROM computer_identity i
+      JOIN users u ON u.id=i.owner_user_id AND u.disabled_at IS NULL WHERE i.owner_user_id=${owner}`;
 
     return yield* Effect.try({
       try: () => {

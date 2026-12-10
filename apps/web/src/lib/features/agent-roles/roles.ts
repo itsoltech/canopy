@@ -143,8 +143,9 @@ export function slugFrom(name: string): string {
     .replaceAll(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 64);
+    .replace(/^-+/, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
 }
 
 /** The agent a role runs on, in a few words ("Opus 5.5 · High"), or why it cannot run here. */

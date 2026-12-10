@@ -3,7 +3,7 @@ import type { SpawnPermissionMode } from "@canopy/domain";
 import type { PrChecksNote } from "@canopy/domain";
 import type { StoredAttachment } from "./attachments.ts";
 import type { StoredQuote } from "./quotes.ts";
-import type { StoredMentions } from "../core/mentions.ts";
+import type { StoredMentions } from "./mentions.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
 
 export function hasDelegatingBot(
@@ -118,7 +118,8 @@ export interface ThreadRow {
   /** Joined: the latest ended turn the owner has not seen, with its last answer and error. */
   unseen_turn?: UnseenTurnColumns | null;
   /** Joined: the newest pending request routed to a person. */
-  notice_interaction?: NoticeInteractionColumns | null;
+  notice_waiting_input?: boolean | null;
+  notice_interaction?: (NoticeInteractionColumns & { id: string; count: number }) | null;
   /** Joined: how the latest ended turn ended. */
   last_turn_status?: string | null;
   /** The git worktree the thread works in (docs/worktrees.md); NULL = the workspace's checkout. */
@@ -128,10 +129,17 @@ export interface ThreadRow {
   /** Joined for a thread without a worktree: the workspace checkout's live HEAD (checkout_heads). */
   checkout_head?: { branch: string; detached_commit: string } | null;
   /** Joined: the thread came from a CLI import (thread_imports, docs/import.md). */
-  imported?: { agent_cli: string; mode: string; imported_at: string } | null;
+  imported?: {
+    agent_cli: string;
+    mode: string;
+    imported_at: string;
+    source_agent?: string | null;
+    source_branch?: string | null;
+  } | null;
 }
 
 export interface UnseenTurnColumns {
+  notice_seq: string;
   status: string;
   interrupt_source: string | null;
   error: string | null;
@@ -162,6 +170,8 @@ export interface ThreadWorktreeColumns {
 export interface TurnRow {
   provider_switch?: import("./provider-switch-intent.ts").ProviderSwitchIntent | null;
   resumes_turn_id?: string | null;
+  resume_reason?: string | null;
+  quota_wait_until?: string | null;
   rewind_id?: string | null;
   provider?: string | null;
   provider_profile_id?: string | null;
@@ -185,6 +195,7 @@ export interface TurnRow {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    roomDelegatingBotId?: string;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;
@@ -263,6 +274,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  answeredByBotId?: string;
   allow?: boolean;
   allowForSession?: boolean;
   message?: string;
@@ -285,6 +297,7 @@ export interface InteractionRow {
   created_at: Date;
   answered_by?: string | null;
   answered_by_thread_id?: string | null;
+  answered_by_bot_id?: string | null;
   question_call_id?: string | null;
   question_wait?: boolean | null;
   answer_delivery?: string | null;

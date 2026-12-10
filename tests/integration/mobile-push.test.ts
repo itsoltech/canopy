@@ -103,7 +103,7 @@ describe.skipIf(!dockerAvailable)("mobile push from durable gateway events", () 
     gw = await startTestGateway({ mobilePush: input.options });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }, 60_000);
@@ -155,7 +155,7 @@ describe.skipIf(!dockerAvailable)("mobile push from durable gateway events", () 
     expect(await connectCode(subscriber.getPushRelaySettings({}))).toBe(Code.PermissionDenied);
     expect(await connectCode(subscriber.updatePushRelaySettings({ remove: true }))).toBe(Code.PermissionDenied);
     expect(await connectCode(phone(SERVICE_TOKEN).api.updatePushRelaySettings({ remove: true }))).toBe(
-      Code.PermissionDenied,
+      Code.Unauthenticated,
     );
   });
 
@@ -328,7 +328,7 @@ async function desktopNetwork(gateway: TestGateway) {
   });
 
   gateway.core.network = network;
-  const unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+  const unmount = mountMobileNetwork(gateway.core, network);
   await network.start();
   await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
 
@@ -369,7 +369,7 @@ describe.skipIf(!dockerAvailable)("local Desktop relay configuration", () => {
       expect((await subscriber.getClientCapabilities({})).localPushRelaySettings).toBe(false);
       expect(await connectCode(subscriber.getPushRelaySettings({}))).toBe(Code.PermissionDenied);
       expect(await connectCode(serviceOnNetwork.updatePushRelaySettings({ origin, bearer }))).toBe(
-        Code.PermissionDenied,
+        Code.Unauthenticated,
       );
       expect(
         await connectCode(gateway.api.updatePushRelaySettings({ origin: origin.replace("https:", "http:"), bearer })),

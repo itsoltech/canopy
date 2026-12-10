@@ -1,28 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useColorScheme } from "react-native";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Appearance, Platform, useColorScheme } from "react-native";
 import { ui } from "@canopy/contracts";
 import { enabledModules } from "@canopy/domain";
 import { useSession } from "./session";
 import { useOverviewEvents } from "./overview-bus";
 import { useDevicePreferences } from "../features/settings/device-preferences";
-import { deviceSidebarSettings, legacyDeviceView, type DeviceSidebarValues } from "@canopy/domain/device-view";
+import { deviceSidebarSettings, legacyDeviceView, type DeviceSidebarValues } from "@canopy/client-state/device-view";
 
 /** Settings versions only grow: an older read or event never replaces a newer value. */
 function newer(current: ui.UserSettings | undefined, next: ui.UserSettings | undefined) {
   return current && next && next.version < current.version ? current : next;
 }
 
-function useAppearanceState() {
-  const { client, session, rememberModules, online } = useSession();
-  const system = useColorScheme();
+function useUserSettingsSync() {
+  const { client } = useSession();
   const [user, setUser] = useState<ui.UserSettings>();
   const [projects, setProjects] = useState<ui.ProjectSettings[]>([]);
   const [limits, setLimits] = useState<ui.AttachmentLimits>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const requests = useRef(0);
+  const hydrated = useRef(false);
+  const fallbackAbort = useRef<AbortController | undefined>(undefined);
 
   const loaded = useCallback((r: ui.GetSettingsResponse) => {
+    hydrated.current = true;
+    fallbackAbort.current?.abort();
+    fallbackAbort.current = undefined;
     requests.current++;
     setUser((current) => newer(current, r.user));
     setProjects(r.projects);
@@ -30,38 +34,43 @@ function useAppearanceState() {
     setError("");
   }, []);
 
-  const reload = useCallback(async () => {
-    if (!client) return;
-    const version = requests.current;
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!client) return;
+      const version = requests.current;
 
-    try {
-      const response = await client.api.getSettings({});
+      try {
+        const response = await client.api.getSettings({}, { ...(signal && { signal }) });
 
-      if (requests.current === version) loaded(response);
-    } catch {
-      if (requests.current === version) setError("Could not load settings. Check the connection and retry.");
-    }
-  }, [client, loaded]);
+        if (!signal?.aborted && requests.current === version) loaded(response);
+      } catch {
+        if (!signal?.aborted && requests.current === version)
+          setError("Could not load settings. Check the connection and retry.");
+      }
+    },
+    [client, loaded],
+  );
 
   useEffect(() => {
-    let active = true;
-    const version = requests.current;
+    hydrated.current = false;
 
-    if (client)
-      void client.api
-        .getSettings({})
-        .then((r) => {
-          if (active && requests.current === version) loaded(r);
-        })
-        .catch(() => {
-          if (active && requests.current === version)
-            setError("Could not load settings. Check the connection and retry.");
-        });
+    if (!client) return;
+    const controller = new AbortController();
+    fallbackAbort.current = controller;
+
+    // WatchOverview delivers mobileSnapshot.settings immediately on modern gateways; fall back only if delayed.
+    const timer = setTimeout(() => {
+      if (!hydrated.current && !controller.signal.aborted) void reload(controller.signal);
+    }, 500);
 
     return () => {
-      active = false;
+      clearTimeout(timer);
+      controller.abort();
+
+      if (fallbackAbort.current === controller) fallbackAbort.current = undefined;
     };
-  }, [client, loaded]);
+  }, [client, reload]);
+
   useOverviewEvents((update: ui.OverviewUpdate) => {
     const change = update.change;
 
@@ -80,47 +89,9 @@ function useAppearanceState() {
     if (change.value.settings) loaded(change.value.settings);
     else void reload();
   });
-  const modules = enabledModules(user ? user.modules : { enabled: session?.moduleOrder?.split(",") ?? [] });
-  const moduleOrder = modules.join(",");
-  const deviceId = session?.deviceId;
 
-  useEffect(() => {
-    if (user && deviceId) void rememberModules(deviceId, moduleOrder).catch(() => {});
-  }, [deviceId, moduleOrder, rememberModules, user]);
-
-  const device = useDevicePreferences();
-  const { initialize: initializeAppearance, values: appearance } = device.appearance;
-
-  useEffect(() => {
-    if (user) initializeAppearance(user.appearance);
-  }, [initializeAppearance, user]);
-
-  useEffect(() => {
-    if (!user || !device.viewLoaded) return;
-    device.initializeView(legacyDeviceView(user));
-  }, [user, device]);
-
-  const dark =
-    appearance.colorScheme === ui.ColorScheme.DARK ||
-    (appearance.colorScheme === ui.ColorScheme.SYSTEM && system === "dark");
-
-  return {
-    user,
-    modules,
-    modulesReady: Boolean(user || session?.moduleOrder || error || !online),
-    threadsEnabled: modules.includes("threads"),
-    botsEnabled: modules.includes("bots"),
-    sidebar: deviceSidebarSettings(user?.sidebar, device.view),
-    updateSidebar: (change: Partial<DeviceSidebarValues>) => device.setView(change),
-    limits,
-    /** A project's thread defaults (Settings → Projects), if it has its own. */
-    projectDefaults: (projectId: string) => projects.find((p) => p.projectId === projectId)?.threadDefaults,
-    appearance,
-    dark,
-    error,
-    saving,
-    reload,
-    async update(patch: Partial<ui.UpdateUserSettingsRequest>) {
+  const update = useCallback(
+    async (patch: Partial<ui.UpdateUserSettingsRequest>) => {
       if (!client || !user || saving) return false;
       requests.current++;
       setSaving(true);
@@ -148,7 +119,119 @@ function useAppearanceState() {
         setSaving(false);
       }
     },
-  };
+    [client, user, saving],
+  );
+
+  return { user, projects, limits, error, saving, reload, update };
+}
+
+function useAppearanceState() {
+  const { session, rememberModules, online } = useSession();
+  const system = useColorScheme();
+  const { user, projects, limits, error, saving, reload, update } = useUserSettingsSync();
+
+  const savedModuleOrder = session?.moduleOrder;
+
+  const modules = useMemo(
+    () => enabledModules(user ? user.modules : { enabled: savedModuleOrder?.split(",") ?? [] }),
+    [user, savedModuleOrder],
+  );
+
+  const moduleOrder = modules.join(",");
+  const deviceId = session?.deviceId;
+
+  useEffect(() => {
+    if (user && deviceId) void rememberModules(deviceId, moduleOrder).catch(() => {});
+  }, [deviceId, moduleOrder, rememberModules, user]);
+
+  const { appearance: deviceAppearance, view, viewLoaded, initializeView, setView } = useDevicePreferences();
+
+  const { loading: appearanceLoading, initialize: initializeAppearance, values: appearance } = deviceAppearance;
+
+  useEffect(() => {
+    if (Platform.OS !== "ios" || appearanceLoading) return;
+    Appearance.setColorScheme(
+      appearance.colorScheme === ui.ColorScheme.DARK
+        ? "dark"
+        : appearance.colorScheme === ui.ColorScheme.LIGHT
+          ? "light"
+          : "unspecified",
+    );
+  }, [appearanceLoading, appearance.colorScheme]);
+
+  useEffect(() => {
+    if (user) initializeAppearance(user.appearance);
+  }, [initializeAppearance, user]);
+
+  useEffect(() => {
+    if (!user || !viewLoaded) return;
+    initializeView(legacyDeviceView(user));
+  }, [user, viewLoaded, initializeView]);
+
+  const dark =
+    appearance.colorScheme === ui.ColorScheme.DARK ||
+    (appearance.colorScheme === ui.ColorScheme.SYSTEM && system === "dark");
+
+  const { projectIds, groupByProject, projectOrder, workingSection } = view;
+  const userSidebar = user?.sidebar;
+
+  const sidebar = useMemo(
+    () =>
+      deviceSidebarSettings(userSidebar, {
+        ...view,
+        projectIds,
+        groupByProject,
+        projectOrder,
+        workingSection,
+      }),
+    // Only sidebar fields enter deviceSidebarSettings; unrelated view toggles must keep this identity stable.
+    [userSidebar, projectIds, groupByProject, projectOrder, workingSection],
+  );
+
+  const updateSidebar = useCallback((change: Partial<DeviceSidebarValues>) => setView(change), [setView]);
+
+  const projectDefaults = useCallback(
+    (projectId: string) => projects.find((p) => p.projectId === projectId)?.threadDefaults,
+    [projects],
+  );
+
+  const modulesReady = Boolean(user || savedModuleOrder || error || !online);
+
+  return useMemo(
+    () => ({
+      user,
+      modules,
+      modulesReady,
+      threadsEnabled: modules.includes("threads"),
+      botsEnabled: modules.includes("bots"),
+      sidebar,
+      updateSidebar,
+      limits,
+      /** A project's thread defaults (Settings → Projects), if it has its own. */
+      projectDefaults,
+      appearance,
+      dark,
+      error,
+      saving,
+      reload,
+      update,
+    }),
+    [
+      user,
+      modules,
+      modulesReady,
+      sidebar,
+      updateSidebar,
+      limits,
+      projectDefaults,
+      appearance,
+      dark,
+      error,
+      saving,
+      reload,
+      update,
+    ],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useAppearanceState> | null>(null);

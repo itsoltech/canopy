@@ -2,7 +2,7 @@
 
 Status: zaimplementowane (2026-11-19), w tym wstrzymanie i wznowienie kopii w tle przy zmianie dostępności modułu Threads.
 
-Settings → Projects → Workspaces → **Add workspace** udostępnia źródło
+Projects → projekt → Workspaces → **Add workspace** (mobile: Settings → Projects) udostępnia źródło
 **Copy from …** obok istniejącego katalogu i klonu. Źródłem jest workspace tego
 projektu na dostępnym workerze, także połączonego komputera. Cel to worker bez
 workspace'u projektu, katalog nadrzędny i nazwa nowego katalogu. Web/desktop
@@ -115,7 +115,14 @@ Na Windows pustą rezerwację celu usuwa tuż przed rename, ponieważ system nie
 pozwala zastąpić istniejącego katalogu; ukończony checkout nadal publikuje atomowo.
 Receipt zapisuje wyłącznie identyfikator transferu, ścieżki i tożsamości
 (device/inode) katalogów, stan i czas ostatniego prepare. Anulowanie albo błąd
-sumy całości usuwa tylko katalogi o zapisanej tożsamości. Przerwany transfer
+sumy całości usuwa tylko katalogi o zapisanej tożsamości. Prywatny `.canopy-copy-*`
+znika razem z zawartością, a rezerwacja celu wyłącznie nierekurencyjnym `rmdir`,
+gdy jest pusta. Pliki dodane do niej po prepare zostają razem z katalogiem, a receipt
+i tak jest usuwany, więc odzyskiwanie nie wraca do niego przy kolejnych startach.
+Publikacja odrzuca niepusty cel komunikatem **The destination is no longer empty.**
+Katalogu, którego nie da się teraz usunąć (zajęty, brak uprawnień), odzyskiwanie
+nie przerywa: jego receipt zostaje do następnej próby i nie blokuje innych
+transferów. Przerwany transfer
 w stanie `writing` (restart workera, bezczynność, wyłączenie) zostaje na
 `COPY_RESUME_MS` (24 h): `WorkspaceCopyPrepare.resume` z tym samym tokenem
 podejmuje go, cel usuwa pliki spoza nowego wyboru, innego typu i rozmiaru,
@@ -137,6 +144,16 @@ nazwę workera celu, liczniki i stan (`queued`, `copying`, `finishing`, `waiting
 ścieżek wybranych plików ignorowanych i potwierdzonych sekretów, bez nazw;
 bieżąca ścieżka nie jest zapisywana.
 
+`transfer_key` jest identyfikatorem zadania. Ponowne i równoległe
+`StartWorkspaceCopy` z tym samym kluczem nie zakładają drugiego zadania:
+wiersz zakłada tylko wywołanie, którego `INSERT` go utworzył, a pozostałe
+czekają na pierwsze kroki tego samego przebiegu i dostają tę samą odpowiedź
+albo ten sam błąd. Zadanie ma w gatewayu najwyżej jeden przebieg. Start
+z RPC i wznowienie z harmonogramu przejmują go tą samą ścieżką, a harmonogram
+pomija zadanie, którego start klienta jeszcze trwa. Wpis przebiegu usuwa tylko
+przebieg, który go założył, więc **Cancel copy** zawsze trafia w działający
+transfer.
+
 Zamknięcie dialogu, przeładowanie strony i restart gatewaya nie przerywają
 kopii. Runner (`WorkspaceCopyJobs`) prowadzi do trzech kopii naraz, kolejne
 czekają jako `queued`. Każda próba czyta świeżą listę plików, wybiera pliki
@@ -152,7 +169,7 @@ Wyłączenie **Threads** na komputerze prowadzącym kopię wstrzymuje przesyłan
 Postęp idzie `OverviewUpdate.workspace_copy_job` najwyżej cztery razy na
 sekundę, do bazy co 2 s; `workspace_copy_job_removed` po **Dismiss**. Klienci
 czytają `ListWorkspaceCopyJobs` raz po synchronizacji strumienia. Sidebar web
-i mobile pokazuje nad stopką wiersz na kopię („Copying web-app → nix-pc · 42%”)
+(u dołu) i mobile (nad stopką) pokazuje wiersz na kopię („Copying web-app → nix-pc · 42%”)
 z cienkim paskiem; wiersz otwiera szczegóły z postępem, bieżącym plikiem,
 **Cancel copy** albo **Retry** i **Dismiss** po błędzie. Ukończenie kopii,
 którą klient widział w trakcie, daje cichy toast; workspace jest już dodany

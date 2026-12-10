@@ -1,4 +1,6 @@
+import { projectHref } from "#lib/features/projects/project-list.ts";
 import { create } from "@bufbuild/protobuf";
+import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { goto } from "$app/navigation";
 import { getContext, setContext, tick } from "svelte";
@@ -138,7 +140,7 @@ export class ThreadActions {
           await goto(
             this.overview.project(thread.projectId)?.kind === "scratch"
               ? "/settings/threads"
-              : `/settings/projects/${thread.projectId}`,
+              : projectHref(thread.projectId),
           );
           break;
         case "archive":
@@ -199,34 +201,11 @@ export class ThreadActions {
       } else if (dialog.kind === "archive") {
         await this.archive(dialog.thread);
       } else {
-        const id = dialog.thread.id;
+        const ids = await this.delete(dialog.thread.id);
         const currentId = this.currentId();
-        const result = decode(ui.DeleteThreadResponseSchema, await this.post(id, "delete"));
-        const reopenId = currentId && result.threadIds.includes(currentId) ? currentId : undefined;
 
-        for (const deletedId of result.threadIds) {
-          const thread = this.overview.threads.get(deletedId);
-
-          if (thread)
-            this.publish({
-              ...thread,
-              deletedAt: {
-                $typeName: "google.protobuf.Timestamp",
-                seconds: BigInt(Math.floor(Date.now() / 1000)),
-                nanos: 0,
-              },
-            });
-        }
-
-        if (reopenId) await goto("/threads/new");
-        toast("Thread deleted", {
-          action: {
-            label: "Undo",
-            run: () => {
-              void this.restore(id, reopenId).catch((cause) => this.error(cause));
-            },
-          },
-        });
+        if (currentId && ids.includes(currentId)) await goto("/threads/new");
+        toast("Thread deleted");
       }
 
       this.dialog = undefined;
@@ -239,7 +218,7 @@ export class ThreadActions {
     }
   }
 
-  post(id: string, action: string) {
+  private post(id: string, action: string) {
     return requestJson("POST", `/api/threads/${encodeURIComponent(id)}/lifecycle`, { action });
   }
   private async archive(thread: ui.Thread) {
@@ -270,12 +249,17 @@ export class ThreadActions {
 
     if (result.thread) this.publish(result.thread);
   }
-  private async restore(id: string, reopenId?: string) {
-    const result = decode(ui.ListThreadsResponseSchema, await this.post(id, "restore"));
+  async delete(id: string): Promise<string[]> {
+    const { threadIds } = decode(ui.DeleteThreadResponseSchema, await this.post(id, "delete"));
+    const deletedAt = timestampNow();
 
-    for (const thread of result.threads) this.publish(thread);
+    for (const deletedId of threadIds) {
+      const thread = this.overview.threads.get(deletedId);
 
-    if (reopenId) await goto(`/threads/${reopenId}`);
+      if (thread) this.publish({ ...thread, deletedAt });
+    }
+
+    return threadIds;
   }
   error(cause: unknown) {
     toast(cause instanceof Error ? cause.message : "Could not change the thread", { tone: "error" });

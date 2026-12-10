@@ -1,8 +1,11 @@
+import {
+  completedSandboxUnload,
+  settledSandboxThread,
+  lockActiveSandboxThread,
+} from "../store/thread-sandbox-admission.ts";
 import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { PermissionMode, SandboxProfileBindingSchema, type ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { providerOf } from "../store/instance-config.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { coreRun } from "./core-broadcast.ts";
@@ -16,42 +19,15 @@ const UNSETTLED = "Finish this thread's active and queued work before changing i
 const CLEANUP_PENDING = "Wait for the worker to finish unloading this thread, then try again.";
 
 function lockThread(core: GatewayCore, threadId: string) {
-  return core[coreState].actions
-    .run(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`SELECT id FROM threads WHERE id=${threadId}::uuid AND owner_user_id=${core[coreState].options.userId}::uuid
-        AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE`,
-      ),
-    )
-    .then((rows) => {
-      if (!rows.length) throw new InvalidError("thread not found");
-    });
+  return core[coreState].actions.run(lockActiveSandboxThread(threadId, core[coreState].options.userId)).then((rows) => {
+    if (!rows.length) throw new InvalidError("thread not found");
+  });
 }
 
 function requireSettled(core: GatewayCore, threadId: string) {
-  return core[coreState].actions
-    .run(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`SELECT t.id FROM threads t WHERE t.id=${threadId}::uuid AND t.runtime='worker' AND t.worker_id IS NOT NULL
-        AND t.status NOT IN ('creating','running') AND t.preparation_fingerprint IS NULL AND t.rewind_pending_id IS NULL
-        AND t.moved_to IS NULL
-        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status IN ('queued','running'))
-        AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.status IN ('pending','delivered'))
-        AND NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.thread_id=t.id AND s.status IN ('pending','accepted','dropped'))
-        AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.thread_id=t.id AND
-          (g.status NOT IN ('achieved','cancelled') OR g.native_status='active'))
-        AND NOT EXISTS (SELECT 1 FROM thread_items i WHERE i.thread_id=t.id AND i.status='in_progress')
-        AND NOT EXISTS (SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.status='pending')
-        AND NOT EXISTS (SELECT 1 FROM import_items i WHERE i.thread_id=t.id AND i.status IN ('pending','importing'))`,
-      ),
-    )
-    .then((rows) => {
-      if (!rows.length) throw new InvalidError(UNSETTLED);
-    });
+  return core[coreState].actions.run(settledSandboxThread(threadId)).then((rows) => {
+    if (!rows.length) throw new InvalidError(UNSETTLED);
+  });
 }
 
 export async function withSandboxUpdate<A>(
@@ -146,16 +122,7 @@ export async function withSandboxUpdate<A>(
     )
       throw new InvalidError(CLEANUP_PENDING);
 
-    const unloaded = await actions.run(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`SELECT c.id FROM worker_commands c WHERE c.id=${command.commandId}::uuid AND c.status='completed'
-          AND NOT EXISTS (SELECT 1 FROM worker_commands newer WHERE newer.thread_id=c.thread_id
-            AND newer.kind IN ('createThread','startTurn','setGoal','rewindThread','steerTurn')
-            AND (newer.created_at,newer.id) > (c.created_at,c.id))`,
-      ),
-    );
+    const unloaded = await actions.run(completedSandboxUnload(command.commandId));
 
     if (!unloaded.length) throw new InvalidError(CLEANUP_PENDING);
     await requireSettled(core, threadId);

@@ -1,11 +1,7 @@
 import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
-import {
-  cutoverDigest,
-  cutoverRoutesSchema,
-  desktopDeviceSchema,
-} from "../../../gateway/src/migration/cutover-protocol.ts";
+import { cutoverDigest, cutoverRoutesSchema, desktopDeviceSchema } from "@canopy/domain/cutover-protocol";
 import { syncDirectory, writePrivateFile } from "./private-file.ts";
 
 const digest = cutoverDigest;

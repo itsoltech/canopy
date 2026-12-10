@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { clone, create, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
@@ -47,7 +48,7 @@ export async function* draftCreationProgress(
 
   if (context.signal.aborted) stop();
 
-  void (async () => {
+  void detachDatabaseScope(async () => {
     try {
       const thread = await draftGuard(() =>
         deliverDraft(
@@ -100,7 +101,7 @@ export async function* draftCreationProgress(
     } finally {
       events.close();
     }
-  })();
+  });
 
   try {
     yield* events;

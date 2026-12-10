@@ -1,8 +1,12 @@
+import { currentOwnerAccess, lostContext, markOwnerContext } from "../messengers/run-context-grant.ts";
+import { operationRecoveryText } from "./store-operations.ts";
+import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { StoreHooks, type ConfigJournal } from "../store/hooks.ts";
 import type { bots } from "@canopy/contracts";
 import type { AgentBusArgs, AttachmentLimits } from "@canopy/domain";
-import type { ThreadFileTransfer } from "../core/thread-file-transfer.ts";
+import type { BotTurn, StoredCall, ThreadFileTransfer } from "./types.ts";
 import { setUserBotMessageReaction } from "./store-reactions.ts";
 import { botMemoryAccess } from "./memory.ts";
 import { botAccess } from "./store-access.ts";
@@ -27,10 +31,12 @@ import type { CallSource } from "../store/agent-bus-types.ts";
 import { botExecutions } from "./bot-execution.ts";
 import { botParked } from "./parked.ts";
 import { refuseBotCommand, settleRemovedWorker } from "./store-harness.ts";
+import { refreshBotHistory } from "./harness-admission.ts";
 import { recheckTrigger, triggerDispatchable, workerBotLink } from "./trigger-current.ts";
 import { triggerStore } from "./triggers.ts";
 import { matchTriggerEvents } from "./trigger-matcher.ts";
 import { flushTriggerBatches } from "./trigger-flush.ts";
+import { changeThreadSubscription } from "./thread-subscriptions.ts";
 
 export {
   botConfiguration,
@@ -41,19 +47,32 @@ export {
   type WakeupRow,
 } from "./store-views.ts";
 
-function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
+function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal) {
   const access = botAccess(sql, key);
-  const config = botConfig(sql, access);
   const { routines, ...methods } = botQueue(sql, access);
+  const config = botConfig(sql, access, methods.enqueue);
   const queue = { ...queryMethods("bots.queue", methods), routines: queryMethods("bots.queue", routines) };
   const core = { ...access, ...config, ...queue };
+  const triggers = queryMethods("bots.queue", triggerStore(sql, core));
+  const turns = botTurns(sql, core);
 
   return {
     setUserMessageReaction: (owner: string, request: bots.SetBotMessageReactionRequest) =>
       setUserBotMessageReaction(sql, access, owner, request),
+    admitModelContext: (turn: import("./types.ts").BotTurn) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* access.fenced(turn);
+
+          if (!(yield* currentOwnerAccess(sql, turn.id))) return yield* Effect.fail(lostContext());
+          yield* markOwnerContext(sql, turn.id);
+        }),
+      ),
     memoryAccess: (owner: string, turn: import("./types.ts").BotTurn) => botMemoryAccess(sql, owner, turn),
     slackTurnContext: (owner: string, turn: import("./types.ts").BotTurn, includeBackground = true) =>
       slackTurnContext(sql, owner, turn, includeBackground),
+    operationRecoveryText: (owner: string, turn: import("./types.ts").BotTurn) =>
+      operationRecoveryText(sql, owner, turn),
     conversationContext: (turn: import("./types.ts").BotTurn) => conversationContext(sql, turn),
     originEnabled: core.originEnabled,
     checkThreadFileRecipient: (owner: string, source: CallSource) => checkThreadFileRecipient(sql, owner, source),
@@ -66,7 +85,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     ) => messageDelegatingBot(sql, core, owner, source, args, limits, transfer),
     interruptedTurns: (owner: string, ids: string[]) =>
       sql<{ id: string }>`SELECT t.id FROM bot_turns t JOIN bots b ON b.id=t.bot_id
-      WHERE b.owner_user_id=${owner}::uuid AND t.id=ANY(${ids}::uuid[]) AND t.status='interrupted'`.pipe(
+      WHERE b.owner_user_id=${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.status='interrupted'`.pipe(
         Effect.map((rows) => new Set(rows.map((t) => t.id))),
       ),
     poll: (owner: string, now: Date) => botPoll(sql, owner, now),
@@ -87,22 +106,25 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
     servers: core.servers,
     resolvedServer: core.resolvedServer,
     ...queue.routines,
-    ...botMethods(sql, core),
+    ...botMethods(sql, journal, core),
     ...botSelfUpdate(sql, core),
     ...botConversation(sql, core),
     ...botExchange(sql, core),
     ...botDrafts(sql, core),
     ...botMcp(sql, core),
-    ...botTurns(sql, core),
+    ...turns,
     ...botApprovals(sql, core),
     ...botParked(sql, core),
+    refreshBotHistory: (turn: import("./types.ts").BotTurn) => refreshBotHistory(sql, access, turn),
     recheckTrigger: (owner: string, turn: import("./types.ts").BotTurn, now: Date) =>
       recheckTrigger(sql, owner, turn, now),
     triggerDispatchable: (commandId: string, now: Date) => triggerDispatchable(sql, commandId, now),
     workerBotLink: (workerId: string) => workerBotLink(sql, workerId),
     refuseBotCommand: (id: string, workerId: string, epoch: bigint) => refuseBotCommand(sql, id, workerId, epoch),
     settleRemovedWorker: (turnId: string, workerId: string) => settleRemovedWorker(sql, turnId, workerId),
-    ...queryMethods("bots.queue", triggerStore(sql, core)),
+    ...triggers,
+    changeThreadSubscription: (owner: string, turn: BotTurn, call: StoredCall, threadId: string, subscribe: boolean) =>
+      turns.action(turn, call, changeThreadSubscription(sql, triggers, owner, turn, call, threadId, subscribe), owner),
     // Scheduled background work: due routines, then parked cards whose decision window closed.
     deliverRoutines: (user: string, now: Date) =>
       queue.routines
@@ -125,7 +147,9 @@ export class BotStore extends Context.Service<BotStore, ReturnType<typeof makeSt
     Layer.effect(
       BotStore,
       Effect.gen(function* () {
-        return queryMethods("bots.store", makeStore(yield* SqlClient.SqlClient, key));
+        const hooks = yield* StoreHooks;
+
+        return queryMethods("bots.store", makeStore(yield* SqlClient.SqlClient, key, hooks.config));
       }),
     );
 }

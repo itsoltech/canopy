@@ -11,7 +11,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { eventually, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("paired phone port changes", () => {
   let gw: TestGateway;
@@ -23,7 +23,7 @@ describe.skipIf(!dockerAvailable)("paired phone port changes", () => {
     gw = await startTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await gw.api.updateNetworkAccess({ action: "set_enabled", enabled: true });
   }, 60_000);

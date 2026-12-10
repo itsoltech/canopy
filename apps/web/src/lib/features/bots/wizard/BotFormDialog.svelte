@@ -6,19 +6,22 @@
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
+  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import { focusables } from "#lib/shared/ui/floating.ts";
-  import { defaultAppearance, normalizeColor, type MascotShapeId } from "../mascot.ts";
+  import { defaultAppearance, normalizeColor } from "../mascot.ts";
   import AppearanceFields from "./AppearanceFields.svelte";
   import ProviderModelFields from "./ProviderModelFields.svelte";
   import BotWorkerField from "./BotWorkerField.svelte";
-  import { botInstancesOnWorker } from "../live.ts";
+  import { botInstancesOnWorker, defaultBotWorker } from "../live.ts";
   import {
     appearanceError,
     selectionError,
     type BotAppearanceDraft,
+    type BotModelDraft,
     type BotProviderInstance,
     type CreateBotDraft,
+    type GenerateDraftMascot,
+    type MascotGeneration,
   } from "./draft.ts";
 
   /** Internal shared dialog: public create/edit components keep their callback contracts separate. */
@@ -29,6 +32,9 @@
     initial,
     oncreate,
     onsave,
+    ongeneratemascot,
+    allowReferenceImage = false,
+    generation,
     loading = false,
     loadError = "",
     onreload,
@@ -40,6 +46,9 @@
     initial?: BotAppearanceDraft;
     oncreate?: (draft: CreateBotDraft) => Promise<void>;
     onsave?: (draft: BotAppearanceDraft) => Promise<void>;
+    ongeneratemascot?: GenerateDraftMascot | undefined;
+    allowReferenceImage?: boolean;
+    generation?: MascotGeneration | undefined;
     loading?: boolean;
     loadError?: string;
     onreload?: () => void;
@@ -48,17 +57,78 @@
 
   const editing = $derived(initial !== undefined);
   let name = $state("");
-  let shape = $state<MascotShapeId>("round");
+  let shape = $state("round");
   let color = $state(defaultAppearance.color);
   let instanceId = $state("");
-  let workerId = $state("");
+  let chosenWorkerId = $state<string>();
+  const workerId = $derived(chosenWorkerId ?? defaultBotWorker(instances));
   const workerInstances = $derived(botInstancesOnWorker(instances, workerId));
   let option = $state.raw<ModelOption>();
   let effort = $state<string>();
   let serviceTier = $state<string>();
   let busy = $state(false);
+  let generating = $state(false);
   let submitted = $state(false);
-  let appearanceOpen = $state(false);
+  let customized = $state(false);
+
+  const readyModels = $derived(
+    workerInstances.flatMap((i) =>
+      workerId
+        ? i.readyModelsByWorker
+          ? (i.readyModelsByWorker.get(workerId) ?? [])
+          : i.models
+        : (i.readyAutomaticModels ?? i.models),
+    ),
+  );
+
+  const models = $derived(workerInstances.flatMap((i) => i.models));
+  const defaults = $derived(readyModels.length ? readyModels : models);
+
+  const preferred = $derived(
+    customized && models.some((m) => m.key === option?.key)
+      ? undefined
+      : (defaults.find((m) => m.isDefault) ?? defaults[0]),
+  );
+
+  const canChooseWorker = $derived(!!workerId || instances.some((i) => i.models.length));
+  const waitingForWorker = $derived(option && !readyModels.some((m) => m.key === option?.key));
+
+  const needsPinnedWorker = $derived(
+    !workerId &&
+      waitingForWorker &&
+      instances.some((i) =>
+        [...(i.readyModelsByWorker?.values() ?? [])].some((choices) => choices.some((m) => m.key === option?.key)),
+      ),
+  );
+
+  const model = $derived(option?.model);
+
+  const shapeGeneration = $derived.by((): MascotGeneration | undefined => {
+    if (!open || editing) return open ? generation : undefined;
+    const generate = ongeneratemascot;
+
+    if (!generate) return undefined;
+
+    if (loading) return { unavailable: "Loading models…" };
+
+    if (loadError) return { unavailable: "Reload providers and models to generate a shape." };
+
+    if (model === undefined || !instanceId)
+      return {
+        unavailable: canChooseWorker
+          ? "Choose a worker with a model under Advanced options."
+          : "Configure a provider to generate a shape.",
+      };
+
+    if (needsPinnedWorker) return { unavailable: "Choose a worker under Advanced options." };
+
+    if (waitingForWorker) return { unavailable: "Start a worker with this bot’s model." };
+    const draft: BotModelDraft = { providerInstanceId: instanceId, workerId, model, effort };
+
+    return { run: (input, signal) => generate(draft, input, signal), allowReferenceImage };
+  });
+
+  let advanced = $state(false);
   let error = $state<string>();
   let form = $state<HTMLFormElement>();
   let session = $state(0);
@@ -71,15 +141,16 @@
         shape = initial?.shape ?? defaultAppearance.shape;
         color = initial?.color ?? defaultAppearance.color;
         instanceId = "";
-        workerId = "";
+        chosenWorkerId = undefined;
         option = undefined;
         effort = undefined;
         serviceTier = undefined;
         error = undefined;
         submitted = false;
-        appearanceOpen = false;
+        advanced = false;
+        customized = false;
         session += 1;
-        // Focus the fresh readiness section on create, or the name input on appearance-only edit.
+        // The keyed fields mount after the draft has been reset.
         void tick().then(() => {
           if (open) form?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
         });
@@ -90,12 +161,11 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
 
-    if (busy || (!editing && (loading || loadError))) return;
+    if (busy || generating || (!editing && (loading || loadError || needsPinnedWorker))) return;
     submitted = true;
-    error = appearanceError({ name, color }, existingNames, initial?.name);
+    error = undefined;
 
-    if (error) {
-      if (!normalizeColor(color)) appearanceOpen = true;
+    if (appearanceError({ name, color }, existingNames, initial?.name)) {
       await tick();
       form?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
 
@@ -136,21 +206,6 @@
 
     if (!(target instanceof Element) || target.closest("[popover]")) return;
 
-    if (event.key === "Tab" && form) {
-      const controls = focusables(form).filter((el) => el.tabIndex >= 0);
-
-      const first = controls[0],
-        last = controls.at(-1);
-
-      if (event.shiftKey && target === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && target === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    }
-
     if (event.key === "Enter" && target.matches("input, [role=radio]")) {
       event.preventDefault();
       form?.requestSubmit();
@@ -175,23 +230,6 @@
     </div>
     <div class="grid gap-5 px-5 pb-5 sm:px-6">
       {#key session}
-        {#if !editing}
-          <div tabindex="-1" data-autofocus class="grid min-w-0 gap-5 outline-none">
-            {#if loading}<p role="status" class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-                Loading providers and models…
-              </p>
-            {:else if loadError}<Alert tone="error">{loadError}</Alert><Button onclick={onreload}>Try again</Button>
-            {:else}<BotWorkerField bind:value={workerId} {instanceId} disabled={busy} />
-              <ProviderModelFields
-                instances={workerInstances}
-                bind:instanceId
-                bind:option
-                bind:effort
-                bind:serviceTier
-                disabled={busy}
-              />{/if}
-          </div>
-        {/if}
         <AppearanceFields
           bind:name
           bind:shape
@@ -199,15 +237,73 @@
           {existingNames}
           originalName={initial?.name}
           {submitted}
-          collapsible={!editing}
-          bind:expanded={appearanceOpen}
+          creating={!editing}
           disabled={busy}
+          generation={shapeGeneration}
+          bind:generating
         />
+        {#if !editing}
+          {#if loading}
+            <p role="status" class="text-sm/6 text-muted">Loading providers and models…</p>
+          {:else if loadError}
+            <Alert tone="error">{loadError}</Alert>
+            {#if onreload}<Button onclick={onreload}>Try again</Button>{/if}
+          {:else}
+            <ProviderModelFields
+              instances={workerInstances}
+              bind:instanceId
+              bind:option
+              bind:effort
+              bind:serviceTier
+              {preferred}
+              onchange={() => {
+                chosenWorkerId = workerId;
+                customized = true;
+              }}
+              disabled={busy}
+            >
+              {#snippet layout(controls)}
+                {#if !option}
+                  <Alert title="No models available">
+                    {#if canChooseWorker}Choose another worker under Advanced options or{/if}
+                    <a href="/settings/providers" class="rounded-md underline focus-ring"
+                      >{canChooseWorker ? "configure a provider" : "Configure a provider"}</a
+                    >.
+                  </Alert>
+                {:else if needsPinnedWorker}
+                  <Alert title="Choose a worker"
+                    >This model is available on specific workers. Choose one under Advanced options.</Alert
+                  >
+                {:else if waitingForWorker}
+                  <Alert title="Waiting for a worker"
+                    >You can create your bot now. Start a worker with this provider to get replies.</Alert
+                  >
+                {/if}
+                <Disclosure bind:open={advanced} align="center" summaryClass="min-h-11">
+                  {#snippet summary()}
+                    <span class="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span class="text-base/6 font-medium sm:text-sm/6">Advanced options</span>
+                      {#if option}<span class="min-w-0 truncate text-sm/6 text-muted">{option.name}</span>{/if}
+                    </span>
+                  {/snippet}
+                  <div class="grid gap-4 pt-3">
+                    <BotWorkerField
+                      bind:value={() => workerId, (value) => (chosenWorkerId = value)}
+                      {instanceId}
+                      disabled={busy}
+                    />
+                    {#if option}{@render controls()}{/if}
+                  </div>
+                </Disclosure>
+              {/snippet}
+            </ProviderModelFields>
+          {/if}
+        {/if}
       {/key}
       {#if error}<Alert tone="error">{error}</Alert>{/if}
     </div>
     <div
-      class="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-950/10 bg-white px-5 pt-3 pb-[max(--spacing(4),env(safe-area-inset-bottom))] sm:px-6 dark:border-white/10 dark:bg-zinc-950"
+      class="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-950/10 bg-surface px-5 pt-3 pb-[max(--spacing(4),env(safe-area-inset-bottom))] sm:px-6 dark:border-white/10"
     >
       {#if busy}<p
           class="mr-auto min-w-0 basis-full text-base/6 text-zinc-500 sm:text-sm/5 dark:text-zinc-400"
@@ -215,8 +311,13 @@
         >
           {editing ? "Saving appearance…" : "Creating your bot…"}
         </p>{/if}
-      <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-      <Button type="submit" variant="primary" loading={busy} disabled={!editing && (loading || !!loadError || !option)}
+      {#if editing}<Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>{/if}
+      <Button
+        type="submit"
+        variant="primary"
+        class={editing ? undefined : "w-full"}
+        loading={busy}
+        disabled={generating || (!editing && (loading || !!loadError || !option || !name.trim() || needsPinnedWorker))}
         >{editing ? "Save changes" : "Create bot"}</Button
       >
     </div>

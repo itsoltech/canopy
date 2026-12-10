@@ -1,10 +1,9 @@
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { diagnosticsGrants, setDiagnosticsGrant } from "../diagnostics/grants.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
 import { createHash } from "node:crypto";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { credentialGuard } from "./ui-errors.ts";
+import { deviceOf, localService } from "./actor.ts";
 
 export function diagnosticsHandlers(
   core: GatewayCore,
@@ -24,15 +23,16 @@ export function diagnosticsHandlers(
   return {
     getDiagnostics: (request) => core.diagnostics.overview(request),
     getComputerDiagnostics: (request) => core.diagnostics.computer(request),
-    getDiagnosticsGrants: () => diagnosticsGrants(core),
-    setDiagnosticsGrant: (request) => setDiagnosticsGrant(core, request),
+    getDiagnosticsGrants: () => core.diagnostics.grants(),
+    setDiagnosticsGrant: (request) => core.diagnostics.setGrant(request),
     submitDiagnostics: async (request, context) => {
       if (context.protocolName === "canopy.link")
         throw new ConnectError("Client diagnostics stay on their authenticated home", Code.PermissionDenied);
-      const device = context.values.get(mobileIdentity);
+      const device = deviceOf(context);
       const binding = context.requestHeader.get("canopy-diagnostics-client") ?? "";
 
-      if (!device && !/^[A-Za-z0-9_-]{43}$/.test(binding))
+      // Without a paired device only the local BFF may submit, and only it may send BFF diagnostics.
+      if (!device && (!localService(context) || !/^[A-Za-z0-9_-]{43}$/.test(binding)))
         throw new ConnectError("Diagnostics sender is unavailable", Code.Unauthenticated);
 
       if (device && device.clientKind !== "desktop" && request.source !== "mobile")
@@ -52,11 +52,7 @@ export function diagnosticsHandlers(
         if (context.protocolName === "canopy.link")
           throw new ConnectError("Use the explicit home tracing action", Code.PermissionDenied);
 
-        const value = await core.diagnostics.tracing.action(
-          request,
-          false,
-          context.values.get(mobileIdentity)?.deviceId,
-        );
+        const value = await core.diagnostics.tracing.action(request, false, deviceOf(context)?.deviceId);
 
         return value.state!;
       }),
@@ -65,7 +61,7 @@ export function diagnosticsHandlers(
         if (context.protocolName === "canopy.link")
           throw new ConnectError("Use the explicit home tracing export", Code.PermissionDenied);
 
-        return core.diagnostics.tracing.action(request, true, context.values.get(mobileIdentity)?.deviceId);
+        return core.diagnostics.tracing.action(request, true, deviceOf(context)?.deviceId);
       }),
   };
 }

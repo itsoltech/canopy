@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -59,13 +60,15 @@ export async function coreBroadcastTurn(
 /** Registration and configuration reconcile placements. Status reports can be local or fleet-wide. */
 export async function coreBroadcastWorkers(
   hostContext: GatewayCore,
-  scope: "placements" | "status" = "placements",
+  scope: "placements" | "status" | "workers" = "placements",
   workerId?: string,
 ): Promise<void> {
   for (const worker of await coreWorkers(hostContext)) {
     if (workerId && worker.id !== workerId) continue;
     hostContext.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } }));
   }
+
+  if (scope === "workers") return;
 
   const state = hostContext[coreState];
   const placements = scope === "placements";
@@ -75,15 +78,16 @@ export async function coreBroadcastWorkers(
     state.nextStatusOriginCheck = Infinity;
   }
 
-  const changed = state.pendingOriginProjects;
-  state.pendingOriginProjects = new Set();
+  const publishAll = placements || state.replayOriginProjects;
+  state.replayOriginProjects = false;
+  const changed = new Set<string>();
 
   try {
     const projects = await coreRun(hostContext, (s) => s.listProjects(state.options.userId));
-    await decorateOrigins(hostContext, projects, (id) => changed?.add(id));
+    await decorateOrigins(hostContext, projects, (id) => changed.add(id));
 
     for (const project of projects)
-      if (placements || !changed || changed.has(project.id))
+      if (publishAll || changed.has(project.id))
         hostContext.hub.publishOverview(
           create(ui.OverviewUpdateSchema, { change: { case: "project", value: project } }),
         );
@@ -91,7 +95,7 @@ export async function coreBroadcastWorkers(
     if (!placements) state.nextStatusOriginCheck = Date.now() + ORIGIN_CACHE_MS;
   } catch (cause) {
     // A partial refresh may already have persisted an origin. Replay on the next successful pass.
-    state.pendingOriginProjects = undefined;
+    state.replayOriginProjects = true;
 
     if (!placements) state.nextStatusOriginCheck = Date.now() + 1000;
     throw cause;
@@ -109,6 +113,10 @@ export function coreLog(hostContext: GatewayCore, message: string): void {
   hostContext[coreState].options.log?.(message);
 }
 
+export function coreBackgroundFailure(core: GatewayCore, operation: string) {
+  return backgroundFailure(operation, core[coreState].options.log);
+}
+
 export interface CoreBroadcastMethods {
   threadsChanged(ids: readonly string[]): Promise<void>;
   botAction<A>(turn: BotTurn, call: StoredCall, perform: () => Promise<A>): Promise<A>;
@@ -117,7 +125,8 @@ export interface CoreBroadcastMethods {
 export const coreBroadcastMethods: CoreBroadcastMethods = {
   /** Threads changed outside the core's own actions (a move to or from a linked computer). */
   async threadsChanged(this: GatewayCore, ids: readonly string[]): Promise<void> {
-    for (const id of ids) await coreBroadcastThread(this, id).catch(() => undefined);
+    for (const id of ids)
+      await coreBroadcastThread(this, id).catch(coreBackgroundFailure(this, "Could not broadcast a changed thread"));
   },
 
   /** Reuse UI validation/mutations inside the bot's fenced, idempotent SQL action. */

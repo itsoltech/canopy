@@ -10,7 +10,7 @@
 </script>
 
 <div
-  class="canopy-sidebar-header density-standard flex h-12 shrink-0 items-center pr-(--sidebar-row-inset) pl-(--sidebar-gutter)"
+  class="canopy-sidebar-header density-standard flex h-(--app-bar-height) shrink-0 items-center pr-(--sidebar-row-inset) pl-(--sidebar-gutter)"
   data-release-channel={channel}
   data-window-drag
   title={`Canopy ${CANOPY_VERSION}${channel === "stable" ? "" : ` · ${identity.label}`}`}

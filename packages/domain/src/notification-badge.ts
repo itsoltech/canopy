@@ -1,6 +1,6 @@
 import type { bots, ui } from "@canopy/contracts";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { needsYou, unseenResult } from "./thread-activity.ts";
+import { hasThreadNotice } from "./thread-notification.ts";
 import { isThreadSnoozed } from "./thread-snooze.ts";
 
 export const maxNotificationBadge = 9999;
@@ -15,7 +15,7 @@ export function threadBadgeCount(threads: ReadonlyMap<string, ui.Thread>, localO
       thread.deletedAt ||
       thread.spawnedByAgent ||
       (localOnly && thread.nodeId) ||
-      (!needsYou(thread) && (!unseenResult(thread) || thread.interruptedByUser)) ||
+      !hasThreadNotice(thread) ||
       isThreadSnoozed(thread, (id) => threads.get(id))
     )
       continue;

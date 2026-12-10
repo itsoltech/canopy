@@ -9,7 +9,7 @@ import { hasEffectiveCost, usageReport } from "@canopy/domain/usage-report";
 import { Code, ConnectError, type ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { Layer, ManagedRuntime } from "effect";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
@@ -190,7 +190,7 @@ test.skipIf(!dockerAvailable)(
       core = new GatewayCore({ runtime, userId, instanceId: "mobile-usage" });
       const network = new NetworkAccess({ store: new ComputerStore(runtime, userId, key), host: "127.0.0.1", port: 0 });
       core.network = network;
-      unmount = mountMobileNetwork(core, network, randomBytes(32).toString("hex"));
+      unmount = mountMobileNetwork(core, network);
       await network.start();
       await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
       const transport = nodePinnedTransport();

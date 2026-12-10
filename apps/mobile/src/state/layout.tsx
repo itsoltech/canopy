@@ -6,7 +6,7 @@ import { useAppearance } from "./appearance";
 import { useSession } from "./session";
 import { useDevicePreferences } from "../features/settings/device-preferences";
 import { useOverview } from "./overview";
-import { threadCacheCurrent } from "@canopy/domain/thread-warm-set";
+import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { mobileThreadTapped } from "../features/settings/client-diagnostics";
 
 /**
@@ -18,8 +18,8 @@ export const WIDE_LAYOUT = 600;
 
 function useLayoutState() {
   const { width } = useSafeAreaFrame();
-  const device = useDevicePreferences();
-  const sidebarOpen = !device.view.sidebarCollapsed;
+  const { view, setView } = useDevicePreferences();
+  const sidebarOpen = !view.sidebarCollapsed;
   const { threadCache } = useSession();
   const { warming } = useOverview();
   const pathname = usePathname();
@@ -40,7 +40,7 @@ function useLayoutState() {
       selectModule,
       sidebarOpen: wide && sidebarOpen,
       toggleSidebar() {
-        device.setView({ sidebarCollapsed: sidebarOpen });
+        setView({ sidebarCollapsed: sidebarOpen });
       },
       open,
       openThread(id: string) {
@@ -54,7 +54,7 @@ function useLayoutState() {
         open({ pathname: "/thread/[id]", params: { id } });
       },
     };
-  }, [wide, width, selectedModule, selectModule, sidebarOpen, device, warming, threadCache]);
+  }, [wide, width, selectedModule, selectModule, sidebarOpen, setView, warming, threadCache]);
 }
 
 function useModuleSelection(pathname: string) {
@@ -62,7 +62,7 @@ function useModuleSelection(pathname: string) {
   const order = modules.join(",");
   const screen = pathname.split("/")[1] ?? "";
 
-  const route: ModuleId | undefined = ["bot", "bot-exchange"].includes(screen)
+  const route: ModuleId | undefined = ["bot", "bot-room", "bot-exchange"].includes(screen)
     ? "bots"
     : ["thread", "thread-starting", "new-thread", "pull-request"].includes(screen)
       ? "threads"
@@ -71,13 +71,13 @@ function useModuleSelection(pathname: string) {
   const initial = route && modules.includes(route) ? route : modules[0];
   const [selection, setSelection] = useState({ order, route, value: initial });
 
-  // Follow an opened conversation. Returning to the list keeps its tab until the configured order changes.
+  // Follow an opened conversation. Returning to the list keeps its tab until a module is turned on or off.
   if (selection.order !== order || selection.route !== route) {
     const value = route || selection.order !== order ? initial : selection.value;
     setSelection({ order, route, value });
   }
 
-  const selectModule = useCallback((value: ModuleId) => setSelection({ order, route, value }), [order, route]);
+  const selectModule = useCallback((value: ModuleId) => setSelection((current) => ({ ...current, value })), []);
 
   return { selectedModule: selection.value, selectModule };
 }

@@ -1,16 +1,7 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Invalid } from "../../store/store.ts";
-import { botConfiguration } from "../store-views.ts";
-import { define, object, str, type ToolContext } from "./shared.ts";
-
-export const BOT_FILE_TOOLS = [
-  "list_files",
-  "read_file",
-  "write_file",
-  "delete_file",
-  "download_file",
-  "send_attachment",
-];
+import { botConfiguration, BotStore } from "../store.ts";
+import { define, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 
 export async function botFileCommand(ctx: ToolContext, operation: string) {
   const result = await botFileResponse(ctx, operation);
@@ -19,20 +10,33 @@ export async function botFileCommand(ctx: ToolContext, operation: string) {
 }
 
 export async function botFileResponse(ctx: ToolContext, operation: string, offset = 0n) {
-  const bot = await ctx.core.bots.run((s) => s.owned(ctx.options.userId, ctx.turn.bot_id));
+  return sendBotFile(ctx, operation, await botFileConnection(ctx, operation), offset);
+}
 
-  if (botConfiguration(bot).files === false || ctx.turn.handoff_configuration)
-    throw new Invalid("Files are disabled for this bot. Enable Files in bot settings.");
-  const job = await ctx.core.bots.run((s) => s.harnessTurn(ctx.turn.id));
+function botFileWorker(ctx: ToolContext) {
+  return ctx.host.actions.run(
+    BotStore.use((store) =>
+      Effect.gen(function* () {
+        const owner = ctx.host.userId;
+        const bot = yield* store.owned(owner, ctx.turn.bot_id);
 
-  if (
-    !job ||
-    !(await ctx.core.bots.run((s) =>
-      s.harnessAuthorized(ctx.options.userId, job.worker_id, ctx.turn.bot_id, ctx.turn.id),
-    ))
-  )
-    throw new Invalid("This bot turn is no longer active.");
-  const connection = ctx.core.link.connections.get(job.worker_id);
+        if (botConfiguration(bot).files === false || ctx.turn.handoff_configuration)
+          return yield* Effect.fail(new Invalid("Files are disabled for this bot. Enable Files in bot settings."));
+
+        const job = yield* store.harnessTurn(ctx.turn.id);
+
+        if (!job || !(yield* store.harnessAuthorized(owner, job.worker_id, ctx.turn.bot_id, ctx.turn.id)))
+          return yield* Effect.fail(new Invalid("This bot turn is no longer active."));
+
+        return job.worker_id;
+      }),
+    ),
+  );
+}
+
+async function botFileConnection(ctx: ToolContext, operation: string) {
+  const workerId = await botFileWorker(ctx);
+  const connection = ctx.host.connection(workerId);
 
   if (!connection?.isOpen || !connection.hello.capabilities.includes("bot_workspace_v1"))
     throw new Invalid("Update the bot's worker to use files, then retry.");
@@ -43,6 +47,15 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
   )
     throw new Invalid("Update the bot's worker to download and send files, then retry.");
 
+  return connection;
+}
+
+async function sendBotFile(
+  ctx: ToolContext,
+  operation: string,
+  connection: Awaited<ReturnType<typeof botFileConnection>>,
+  offset = 0n,
+) {
   const result = await connection.sendCommand({
     case: "botFile",
     value: {
@@ -63,7 +76,24 @@ export async function botFileResponse(ctx: ToolContext, operation: string, offse
   return result.botFile;
 }
 
-const execute = (operation: string) => (ctx: ToolContext) => ctx.action(() => botFileCommand(ctx, operation));
+const execute =
+  (operation: string) =>
+  (ctx: ToolContext): Promise<ToolResult> =>
+    ctx.host.actions.workerAction(
+      ctx.host.userId,
+      ctx.turn,
+      ctx.call,
+      () => botFileConnection(ctx, operation),
+      async (connection, commit) => {
+        const response = await sendBotFile(ctx, operation, connection);
+
+        return commit(async () => {
+          if ((await botFileWorker(ctx)) !== connection.workerId) throw new Invalid("This bot turn changed workers.");
+
+          return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(response.resultJson);
+        });
+      },
+    );
 
 export const workspaceTools = [
   define(

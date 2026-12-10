@@ -18,6 +18,43 @@ export type VideoWrite = (
 
 export type VideoApi = Pick<Client<typeof ui.GatewayService>, "getAttachment">;
 
+interface VideoMeta {
+  mimeType: string;
+  totalSize: bigint;
+}
+
+const META_CACHE_LIMIT = 32;
+const metaByApi = new WeakMap<VideoApi, Map<string, VideoMeta>>();
+
+function getCachedMeta(api: VideoApi, attachmentId: string): VideoMeta | undefined {
+  const map = metaByApi.get(api);
+  const entry = map?.get(attachmentId);
+
+  if (!map || !entry) return undefined;
+  map.delete(attachmentId);
+  map.set(attachmentId, entry);
+
+  return entry;
+}
+
+function setCachedMeta(api: VideoApi, attachmentId: string, meta: VideoMeta) {
+  let map = metaByApi.get(api);
+
+  if (!map) {
+    map = new Map();
+    metaByApi.set(api, map);
+  }
+
+  map.delete(attachmentId);
+  map.set(attachmentId, meta);
+
+  if (map.size > META_CACHE_LIMIT) {
+    const oldest = map.keys().next().value;
+
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
 /** Every seek uses owner-scoped reads over the existing pinned, routed client, including linked computers. */
 export async function readVideoRequest(
   api: VideoApi,
@@ -26,17 +63,25 @@ export async function readVideoRequest(
   write: VideoWrite,
   signal: AbortSignal,
 ) {
-  const meta = await api.getAttachment({ attachmentId, metadataOnly: true }, { signal });
-  const size = Number(meta.totalSize);
+  let meta = getCachedMeta(api, attachmentId);
 
-  if (
-    !/^video\/(mp4|webm|quicktime)$/.test(meta.mimeType) ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > MAX_ATTACHMENT_FILE_BYTES ||
-    meta.data.length
-  )
-    throw new Error("Update the computer to play this video, or save the file to open it in another app.");
+  if (!meta) {
+    const fetched = await api.getAttachment({ attachmentId, metadataOnly: true }, { signal });
+    const fetchedSize = Number(fetched.totalSize);
+
+    if (
+      !/^video\/(mp4|webm|quicktime)$/.test(fetched.mimeType) ||
+      !Number.isSafeInteger(fetchedSize) ||
+      fetchedSize < 1 ||
+      fetchedSize > MAX_ATTACHMENT_FILE_BYTES ||
+      fetched.data.length
+    )
+      throw new Error("Update the computer to play this video, or save the file to open it in another app.");
+    meta = { mimeType: fetched.mimeType, totalSize: fetched.totalSize };
+    setCachedMeta(api, attachmentId, meta);
+  }
+
+  const size = Number(meta.totalSize);
   const header = request.method === "GET" ? request.range : "";
   const range = header ? attachmentRange(header, size) : { start: 0, end: size - 1 };
 

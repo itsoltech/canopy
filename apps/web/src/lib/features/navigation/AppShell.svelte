@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
-  import { applicationName } from "#lib/application-name.ts";
-  import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
   import WorkspaceExit from "#lib/features/workspace/WorkspaceExit.svelte";
   import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
@@ -9,21 +6,24 @@
   import { threadCache } from "#lib/features/threads/thread-cache.ts";
   import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { botCache } from "#lib/features/bots/cache.ts";
-  import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-  import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
   import { MediaQuery } from "svelte/reactivity";
-  import AppSidebar from "#lib/features/navigation/AppSidebar.svelte";
+  import ShellNavigation from "#lib/features/navigation/ShellNavigation.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
+  import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
-  import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { isSettingsRoute } from "#lib/features/settings/settings-route.ts";
+  import { isSettingsRoute, movedSettingsHref } from "#lib/features/settings/settings-route.ts";
   import SettingsOverlay from "#lib/features/settings/SettingsOverlay.svelte";
   import { settingsOverlay } from "#lib/features/settings/settings-overlay.svelte.ts";
   import { followHabitSuggestions, supportsHabits } from "#lib/features/memory/habit-suggestions.svelte.ts";
-  import { moduleRedirect, sectionMemory } from "#lib/features/navigation/sections.svelte.ts";
+  import { moduleRedirect } from "#lib/features/navigation/sections.svelte.ts";
+  import { ShellView } from "#lib/features/navigation/shell-view.svelte.ts";
+  import {
+    connectClientPreferences,
+    connectPluginInstallations,
+    followOverview,
+  } from "#lib/features/navigation/shell-connections.svelte.ts";
   import { provideShell } from "#lib/features/navigation/shell.ts";
-  import SidebarColumn from "#lib/features/navigation/SidebarColumn.svelte";
   import { SidebarLayout } from "#lib/features/navigation/sidebar-layout.svelte.ts";
   import { appCommands } from "#lib/features/commands/app-commands.ts";
   import { PaletteState, providePalette } from "#lib/features/commands/commands.svelte.ts";
@@ -33,12 +33,9 @@
   import { CommandRegistry, provideCommands } from "#lib/features/commands/registry.ts";
   import { OverviewState, provideOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { ModelCatalogState, provideModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
-  import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
-  import { queries } from "#lib/shared/queries.svelte.ts";
-  import { bffReadKey } from "#lib/shared/bff-reads.ts";
-  import Alert from "#lib/shared/ui/Alert.svelte";
+  import { objectOf, str } from "#lib/shared/json.ts";
+  import GatewayConnectionBanner from "./GatewayConnectionBanner.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Drawer from "#lib/shared/ui/Drawer.svelte";
   import Toaster from "#lib/shared/ui/Toaster.svelte";
   import FileDownloads from "#lib/features/files/FileDownloads.svelte";
   import BotSettingsHost from "#lib/features/bots/settings/BotSettingsHost.svelte";
@@ -51,31 +48,39 @@
   import type { Snippet } from "svelte";
   import { ThreadActions, provideThreadActions } from "#lib/features/threads/thread-actions.svelte.ts";
   import ThreadActionDialogs from "#lib/features/threads/components/ThreadActionDialogs.svelte";
-  import {
-    GatewayCapabilities,
-    provideGatewayCapabilities,
-  } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import GatewayCompatibility from "#lib/features/desktop/GatewayCompatibility.svelte";
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
-  import { legacyDeviceView } from "@canopy/domain/device-view";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
   import { watchActivityNotch } from "#lib/features/desktop/activity-notch.svelte.ts";
   import WhatsNewHost from "#lib/features/updates/WhatsNewHost.svelte";
-  import { threadWarmSet } from "@canopy/domain/thread-warm-set";
-  import { sidebarThreads } from "@canopy/domain/sidebar-threads";
+  import { threadWarmSet } from "@canopy/client-state/thread-warm-set";
+  import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
   import { expandProjectIds } from "@canopy/domain/projects";
   import { receiveThreadHeads } from "#lib/features/threads/warming.ts";
   import FirstRunIntro from "#lib/features/onboarding/FirstRunIntro.svelte";
   import { firstRunView } from "#lib/features/onboarding/first-run.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
+  import PluginLayers from "#lib/features/plugins/host/PluginLayers.svelte";
+  import PluginInputHost from "#lib/features/plugins/host/PluginInputHost.svelte";
+  import DesktopPluginWidgets from "#lib/features/plugins/host/DesktopPluginWidgets.svelte";
+  import { pluginCommands } from "#lib/features/plugins/host/input.svelte.ts";
+  import { providePluginActivity } from "#lib/features/plugins/host/activity.svelte.ts";
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
+  let activityOpen = $state(false);
 
   function openUsage() {
     menuOpen = false;
     usageOpen = true;
+  }
+
+  function openActivity() {
+    menuOpen = false;
+    activityOpen = true;
   }
 
   onDestroy(() => {
@@ -94,12 +99,9 @@
     return () => window.removeEventListener("pagehide", clear);
   });
 
-  const capabilities = new GatewayCapabilities();
+  // SAFETY: the root layout provides gateway capabilities before mounting the shell.
+  const capabilities = useGatewayCapabilities()!;
   const desktop = useDesktopStatus();
-
-  provideGatewayCapabilities(capabilities);
-
-  $effect(() => capabilities.connect());
 
   // One overview per tab. Its first SSE connection fetches the current state, then follows changes.
   const overview = new OverviewState(undefined);
@@ -110,7 +112,13 @@
 
   provideSettings(settings);
 
-  const redirect = $derived(settings.loaded ? moduleRedirect(page.url, settings.enabledModules) : undefined);
+  providePluginActivity(overview, settings, capabilities);
+
+  // A former Settings page goes to its view first, before any module redirect (Projects needs no module).
+  const redirect = $derived(
+    movedSettingsHref(page.url) ?? (settings.loaded ? moduleRedirect(page.url, settings.enabledModules) : undefined),
+  );
+
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
   const firstRun = $derived(firstRunView(page.url, overview, capabilities));
@@ -126,6 +134,12 @@
   const focused = $derived(
     !page.error && (setupRoute || showIntroduction || (firstRun === "loading" && !initialGatewayUnavailable)),
   );
+
+  const pluginsVisible = $derived(
+    !focused && !page.error && !capabilities.incompatible && overview.connection === "live",
+  );
+
+  connectPluginInstallations(overview, capabilities);
 
   $effect(() => {
     // A settings overlay may have just disabled its background page. Keep it open until the user leaves it.
@@ -181,37 +195,20 @@
     initialGatewayUnavailable && !page.error && !capabilities.incompatible && capabilities.supports(page.url.pathname),
   );
 
-  $effect(() => {
-    const scope = capabilities.clientPreferencesScope;
+  const showBannerInConversation = $derived(
+    ready &&
+      firstRun !== "loading" &&
+      !page.error &&
+      !redirect &&
+      !showIntroduction &&
+      !capabilities.incompatible &&
+      capabilities.supports(page.url.pathname) &&
+      ["/threads/[threadId]", "/bots/[botId]", "/bots/[botId]/exchanges/[exchangeId]", "/bots/rooms/[roomId]"].includes(
+        page.route.id ?? "",
+      ),
+  );
 
-    if (scope)
-      return untrack(() => {
-        const offView = devicePreferences.connectView(scope);
-        const offWorkspace = connectWorkspace(scope);
-
-        return () => {
-          offView();
-          offWorkspace();
-        };
-      });
-  });
-
-  $effect(() => {
-    const scope = capabilities.clientPreferencesScope;
-
-    if (scope) untrack(() => webDrafts.connect(scope));
-  });
-
-  $effect(() => {
-    void capabilities.clientPreferencesScope;
-
-    if (settings.loaded && devicePreferences.viewLoaded)
-      untrack(() => devicePreferences.initializeView(legacyDeviceView(settings.user)));
-  });
-
-  $effect(() => {
-    if (settings.loaded && appearanceState.connected) appearanceState.initialize(settings.user.appearance);
-  });
+  connectClientPreferences(capabilities, settings);
 
   onMount(() => keybindings.connect());
 
@@ -223,38 +220,12 @@
 
   provideThreadActions(threadActions);
 
-  $effect(() => overview.subscribe((update) => settings.apply(update)));
-
   // Model catalogs: new ones arrive through the stream; after a gap they reload.
   const models = new ModelCatalogState(undefined);
 
   provideModelCatalog(models);
 
-  $effect(() => overview.subscribe((update) => models.apply(update)));
-
-  // The shared bot list and update center follow pushed changes instead of polling.
-  $effect(() => (botsEnabled ? botList.follow(overview) : undefined));
-
-  $effect(() => updateCenter.follow(overview, capabilities));
-
-  // connect() negotiates initially; genuine stream gaps renegotiate after recovery.
-  $effect(() => {
-    const resyncs = overview.resyncs;
-
-    if (resyncs > 1 || (resyncs > 0 && untrack(() => capabilities.state === "unavailable")))
-      untrack(() => void capabilities.reload());
-  });
-
-  // Shared reads (worker records, agent environment, …) follow the stream's events and its gaps.
-  const invalidation = new OverviewInvalidation(queries, bffReadKey);
-
-  $effect(() => overview.subscribe((update) => invalidation.apply(update)));
-
-  $effect(() => {
-    const resyncs = overview.resyncs;
-
-    if (resyncs > 0) untrack(() => invalidation.synced(overview.workers, overview.threads.values(), resyncs > 1));
-  });
+  followOverview({ overview, settings, models, capabilities, botsEnabled: () => botsEnabled });
 
   followHabitSuggestions(
     overview,
@@ -281,9 +252,18 @@
 
   let menuOpen = $state(false);
 
-  // One sidebar at a time: the column from `lg` (it is max-lg:hidden), the drawer below. Mounting both made every
-  // list in it (threads, archived pages, …) load twice.
+  // The rail and sidebar are columns from `lg`; below it they share the drawer.
   const wide = new MediaQuery("(min-width: 64rem)");
+
+  const shellView = new ShellView({
+    url: () => page.url,
+    error: () => Boolean(page.error),
+    redirecting: () => Boolean(redirect),
+    focused: () => focused,
+    wide: () => wide.current,
+    settings,
+    sidebar,
+  });
 
   $effect(() => {
     if (wide.current || focused) menuOpen = false;
@@ -293,12 +273,21 @@
     openMenu: () => (menuOpen = true),
     sidebar,
     get workspaceWidth() {
-      return (sidebar.viewport ?? 0) - (!focused && wide.current ? sidebar.target : 0);
+      return shellView.workspaceWidth;
+    },
+    get view() {
+      return shellView.view;
+    },
+    get hasSidebar() {
+      return shellView.hasSidebar;
     },
   });
 
   // Close the menu as a navigation starts: Settings then opens over the page (focus returns to the menu button).
-  beforeNavigate(() => (menuOpen = false));
+  // A drawer rail item that opens a view with a sidebar keeps it open to show that sidebar.
+  beforeNavigate((navigation) => {
+    if (!shellView.keepsDrawer(navigation)) menuOpen = false;
+  });
 
   onNavigate((navigation) => {
     const activation =
@@ -307,7 +296,7 @@
     newThreadComposerFocus.navigate(activation, navigation.complete);
 
     // A link clicked during an in-flight navigation can skip beforeNavigate.
-    if (newThreadComposerFocus.fromSidebar) menuOpen = false;
+    if (!shellView.keepsDrawer(navigation) || newThreadComposerFocus.fromSidebar) menuOpen = false;
   });
 
   // Command palette (Mod+K): the app's commands here, pages add their own (contributeCommands).
@@ -323,32 +312,41 @@
 
   provideAddProject(addProject);
 
+  const currentProjectId = $derived.by(() => {
+    const { threadId, projectId } = page.params;
+
+    if (!threadId) return projectId;
+
+    const thread = overview.threads.get(threadId);
+
+    if (thread) return thread.projectId;
+
+    // A directly opened archived thread may only be in the route data.
+    const loaded = objectOf(page.data.thread);
+
+    return loaded["id"] === threadId ? str(loaded["projectId"]) || undefined : undefined;
+  });
+
   commands.add(
     appCommands({
       overview,
       settings,
       sidebar,
+      shellView,
       threadActions,
       capabilities,
       addProject,
       openMenu: () => (menuOpen = true),
       currentThreadId: () => page.params.threadId,
       currentProjectId: () =>
-        (page.params.threadId ? overview.threads.get(page.params.threadId)?.projectId : undefined) ??
-        page.params.projectId ??
+        currentProjectId ??
         (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
         undefined,
     }),
   );
 
-  $effect(() => {
-    if (settings.loaded && !redirect) sectionMemory.visit(page.url);
-  });
+  commands.add(() => (pluginsVisible ? pluginCommands(overview, () => capabilities.clientPreferencesScope) : []));
 </script>
-
-<svelte:head>
-  <title>{applicationName}</title>
-</svelte:head>
 
 <svelte:window bind:innerWidth={sidebar.viewport} />
 {#if threadsEnabled}<ThreadActionDialogs />{/if}
@@ -356,47 +354,47 @@
 <!-- `data-sidebar`: whether the sidebar clears the page header from the native window controls. While the column
      eases (`data-sidebar-settling`), the header's clearance eases with it (layout.css), so the toggle never jumps.
      The collapse drives the column's live width, `--sidebar-extent` (layout.css, motion.css `t-sidebar`), which the
-     column and the thread's chat column ease in the same frame.
+     column and the thread's chat column ease in the same frame. A view without a sidebar counts as collapsed.
+     `--rail-width`: the navigation rail's column from `lg`, 0 below it and on focused pages; the chat column and the
+     macOS title bar clearance subtract it (layout.css).
      The shell fills the window and clips: only its own panes scroll, so nothing inside (a live region, an easing
      panel) can give the window a page scrollbar. -->
 <div
   class="t-sidebar-shell relative isolate flex h-[calc(100dvh-var(--settings-theme-preview-height,0px))] overflow-clip bg-canvas text-ink"
-  data-sidebar={!focused && wide.current && !sidebar.collapsed ? "shown" : "hidden"}
-  data-sidebar-collapsed={focused || sidebar.collapsed || undefined}
+  data-sidebar={shellView.sidebarShown ? "shown" : "hidden"}
+  data-sidebar-collapsed={shellView.sidebarCollapsed || undefined}
   data-sidebar-settling={sidebar.settling || undefined}
+  style:--rail-width={`${shellView.railWidth}px`}
 >
+  {#if pluginsVisible}<PluginLayers target="app.window" position="belowContent" />{/if}
   {#if !focused}
-    <SidebarColumn {sidebar}>
-      {#if wide.current}<AppSidebar currentThreadId={page.params.threadId} onOpenUsage={openUsage} />{/if}
-    </SidebarColumn>
-    <Drawer bind:open={menuOpen} label="Navigation">
-      {#if !wide.current}<AppSidebar currentThreadId={page.params.threadId} onOpenUsage={openUsage} />{/if}
-    </Drawer>
+    <ShellNavigation
+      shell={shellView}
+      {sidebar}
+      wide={wide.current}
+      bind:menuOpen
+      currentThreadId={page.params.threadId}
+      {currentProjectId}
+      onOpenUsage={openUsage}
+      onOpenActivity={openActivity}
+    />
   {/if}
 
   <div
-    class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+    class="app-content-pane relative flex min-h-0 min-w-0 flex-1 flex-col"
     data-window-offset={!ready || firstRun === "loading" || Boolean(page.error) || undefined}
   >
+    {#if pluginsVisible}<PluginLayers target="app.content" position="belowContent" />{/if}
     {#if !ready || firstRun === "loading" || page.error}
       <!-- Keep banners, loading and error content below a static native title strip. -->
-      <div class="hidden h-12 shrink-0 desktop:block" data-window-drag></div>
+      <div class="hidden h-(--app-bar-height) shrink-0 desktop:block" data-window-drag></div>
     {/if}
-    {#if overview.connection === "unavailable" && !showGatewayUnavailable}
-      <div class="absolute inset-x-0 top-12 z-10 bg-surface">
-        <Alert tone="warning" banner>
-          The gateway is not responding. {overview.resyncs > 0 ? "Showing the last known state. " : ""}Retrying
-          automatically.
-          {#if desktop.remoteAddress}
-            <div class="mt-2">
-              <Button size="sm" onclick={() => window.canopyDesktop?.openSettings()}>Edit gateway address</Button>
-            </div>
-          {/if}
-          <div class="mt-2 empty:hidden"><MigrationRecoveryLink /></div>
-        </Alert>
+    {#if overview.connection === "unavailable" && !showGatewayUnavailable && !showBannerInConversation}
+      <div class="absolute inset-x-0 top-[max(var(--app-bar-height),var(--window-titlebar-height,0px))] z-10">
+        <GatewayConnectionBanner />
       </div>
     {/if}
-    <main class="min-h-0 flex-1">
+    <main class="flex min-h-0 flex-1 flex-col">
       <!-- A settings page loaded on its own shows in the settings dialog, until it goes over the new thread. -->
       {#if capabilities.incompatible}
         <GatewayCompatibility message={capabilities.message} />
@@ -422,14 +420,28 @@
         </div>
       {:else if showIntroduction && !page.error}
         <FirstRunIntro />
-      {:else if !isSettingsRoute(page.route.id) || page.error}{@render children()}{/if}
+      {:else if !isSettingsRoute(page.route.id) || page.error}
+        <PluginPoint
+          target="app.content"
+          model={{ route: page.route.id ?? "" }}
+          instance={page.url.pathname}
+          enabled={pluginsVisible}
+          preserveOriginal
+        >
+          <div class="min-h-0 flex-1">{@render children()}</div>
+        </PluginPoint>
+      {/if}
     </main>
     {#if !focused}<WhatsNewHost />{/if}
+    {#if pluginsVisible}<PluginLayers target="app.content" position="aboveContent" />{/if}
   </div>
+  {#if pluginsVisible}<PluginLayers target="app.window" position="aboveContent" />{/if}
 </div>
+{#if pluginsVisible}<PluginInputHost />{/if}
+<DesktopPluginWidgets enabled={pluginsVisible} />
 <SettingsOverlay route={children} focused={focused && (setupRoute || showIntroduction)} />
 {#if settings.loaded}{#key threadsEnabled}<CommandPalette registry={commands} {palette} />{/key}{/if}
-{#if ready && threadsEnabled && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
+{#if ready && !capabilities.incompatible}<AddProjectDialog state={addProject} />{/if}
 <Toaster>
   <UpdateBanner />
   <WebVersionBanner />
@@ -440,3 +452,16 @@
 {/if}
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
+{#key capabilities.clientPreferencesScope}
+  <ActivityDialog bind:open={activityOpen} />
+{/key}
+
+<style>
+  .app-content-pane:has(> :global([data-plugin-layer-placement])) {
+    isolation: isolate;
+  }
+  .app-content-pane:has(> :global([data-plugin-layer-placement="belowContent"] canvas))
+    :global([data-plugin-content-background]) {
+    background-color: transparent;
+  }
+</style>

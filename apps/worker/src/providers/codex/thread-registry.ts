@@ -1,3 +1,5 @@
+import { localReadScope } from "./advisor-permissions.ts";
+import type { v2 } from "@canopy/codex-protocol";
 import type { Mention, ThreadSpec } from "@canopy/contracts";
 import { Semaphore } from "effect";
 import type { ThreadEventInit } from "../../journal/index.ts";
@@ -6,14 +8,16 @@ import { RolloutTail } from "./rollout.ts";
 
 import type { Entry, CodexThreadContext } from "./thread-types.ts";
 import type { SandboxEvidence } from "./sandbox-profile.ts";
+import { TurnStartPublication } from "./turn-start-publication.ts";
 
 export function registerThread(
   ctx: CodexThreadContext,
   spec: ThreadSpec,
-  codexId: string,
-  rolloutPath: string | null,
-  sandboxProfile?: SandboxEvidence,
+  response: v2.ThreadStartResponse | v2.ThreadResumeResponse | v2.ThreadForkResponse,
+  sandboxProfile: SandboxEvidence | undefined,
+  advisorPolicy: Entry["advisorPolicy"],
 ): Entry {
+  const { id: codexId, path: rolloutPath } = response.thread;
   const { byPlatform, byCodex } = ctx;
   const platformId = spec.threadId;
   const pendingTurns: string[] = [];
@@ -47,6 +51,10 @@ export function registerThread(
   const rollout = rolloutPath ? { tail: new RolloutTail(rolloutPath), ended: new Set<string>() } : undefined;
 
   const entry: Entry = {
+    advisorPolicy,
+    builtinReadScope: localReadScope(spec.cwd, response),
+    // A native goal can start a turn after loading the session, before any platform turn/start.
+    serviceTier: spec.serviceTier || "default",
     sandboxProfile,
     platformId,
     cwd: spec.cwd,
@@ -54,6 +62,7 @@ export function registerThread(
     mapper,
     pendingTurns,
     pendingNotifications: [],
+    turnStartPublication: new TurnStartPublication(),
     recording: Semaphore.makeUnsafe(1),
     recordingNotifications: false,
     warnedLateTurns: new Set(),

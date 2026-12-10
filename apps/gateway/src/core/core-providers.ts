@@ -1,4 +1,9 @@
-import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
+import {
+  ACP_STEER_CAPABILITY,
+  ACP_THREADS_CAPABILITY,
+  ANTIGRAVITY_ACP_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
@@ -8,7 +13,7 @@ import { coreState, describeError, InvalidError } from "./core-context.ts";
 import { providerAuthTarget } from "./provider-auth.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreModelCatalogs, corePublishModels } from "./core-models.ts";
-import { coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastWorkers, coreRun } from "./core-broadcast.ts";
 import { coreProxyMethods, type CoreProxyMethods } from "./core-proxies.ts";
 
 export async function coreInstance(
@@ -71,7 +76,13 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
         if (instance.harness === Provider.ANTIGRAVITY) instance.available = false;
     }
 
-    if (connection?.isOpen) worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
+    worker.customImportDirectories =
+      worker.owned && !!connection?.isOpen && connection.hello.capabilities.includes(IMPORT_DIRECTORIES_CAPABILITY);
+
+    if (connection?.isOpen) {
+      worker.acpAgents = connection.hello.capabilities.includes(ACP_THREADS_CAPABILITY);
+      worker.acpSteer = connection.hello.capabilities.includes(ACP_STEER_CAPABILITY);
+    }
 
     if (!worker.owned || !worker.acpAgents) {
       worker.providerInstances = worker.providerInstances.filter((i) => i.harness !== Provider.ACP);
@@ -105,6 +116,7 @@ export async function coreWorkers(hostContext: GatewayCore): Promise<ui.Worker[]
     }
 
     worker.networkRouteStatus = connection?.networkRouteStatus;
+    worker.memoryPressure = connection?.memoryPressure ?? false;
   }
 
   await hostContext.cli.decorate(workers);
@@ -256,7 +268,14 @@ export const coreProvidersMethods: CoreProvidersMethods = {
   async setWorkerCliUpdateSettings(this: GatewayCore, request: ui.SetWorkerCliUpdateSettingsRequest): Promise<void> {
     await this.cli.checks.setWorker(request);
     await coreConfigsChanged(this, [request.workerId]);
-    void this.cli.checks.tick(request.workerId).catch(() => undefined);
+
+    const check = () => {
+      void this.cli.checks
+        .tick(request.workerId)
+        .catch(coreBackgroundFailure(this, "Could not refresh CLI tool status"));
+    };
+
+    if (!this[coreState].actions.defer(check)) check();
   },
 
   /** Login of an instance through the harness's API (Codex: ChatGPT device code); the worker finishes it. */

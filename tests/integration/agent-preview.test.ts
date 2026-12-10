@@ -580,9 +580,11 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     const deliver = source.deliver.bind(source);
 
     const spy = spyOn(source, "deliver").mockImplementation((message) => {
-      deliver(message);
+      const delivery = deliver(message);
 
       if (message.payload.case === "agentPreview") received = message.payload.value.frameId;
+
+      return delivery;
     });
 
     try {
@@ -766,7 +768,9 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
     await live.done;
     expect(live.failure()).toBe(Code.Unavailable);
     expect(source.previewWatches.size).toBe(0);
-    source.deliver(create(WorkerMessageSchema, { payload: { case: "agentPreview", value: frame(live.previewId) } }));
+    await source.deliver(
+      create(WorkerMessageSchema, { payload: { case: "agentPreview", value: frame(live.previewId) } }),
+    );
     expect(live.events.map((event) => event.state)).toEqual(["ready"]);
     expect(replacement.previewCommands).toEqual([]);
     expect(

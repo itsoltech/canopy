@@ -134,6 +134,8 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
   const save = (patch: Partial<ui.ThreadDefaults>) =>
     settings.update({ threadDefaults: threadDefaultsWrite(defaults, patch) });
 
+  const change = (patch: Partial<ui.ThreadDefaults>) => void save(patch);
+
   const available = projects
     .filter((project) => !project.archivedAt && !project.nodeId)
     .map((project) => ({
@@ -148,7 +150,7 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <DefaultResets value={defaults} onChange={save} disabled={!settings.user || settings.saving}>
+      <DefaultResets value={defaults} onChange={change} disabled={!settings.user || settings.saving}>
         <SettingsGroup
           title="New threads"
           description="Defaults for new threads on all your computers and devices. Project defaults override them."
@@ -210,13 +212,13 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           value={defaults.advisor}
           sections={advisorSections}
           disabled={disabled}
-          onChange={(advisor) => void save({ advisor })}
+          onChange={(advisor) => change({ advisor })}
         />
         {advisorOn(defaults.advisor) && (
           <AdvisorScopeRows
             value={defaults.advisorProjects}
             disabled={disabled}
-            onChange={(advisorProjects) => void save({ advisorProjects })}
+            onChange={(advisorProjects) => change({ advisorProjects })}
           />
         )}
       </SettingsGroup>
@@ -225,15 +227,15 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
         visible={picker === "workspace"}
         onClose={close}
         value={defaults.workspaceId ?? ""}
-        onSelect={(workspaceId) => save({ workspaceId })}
+        onSelect={(workspaceId) => change({ workspaceId })}
       />
-      <DefaultAgentPicker visible={picker === "agent"} onClose={close} defaults={defaults} onChange={save} />
+      <DefaultAgentPicker visible={picker === "agent"} onClose={close} defaults={defaults} onChange={change} />
       <PermissionPickerSheet
         provider={defaults.useLastAgent ? undefined : defaults.provider}
         visible={picker === "permission"}
         onClose={close}
         value={defaults.permissionMode}
-        onSelect={(permissionMode) => save({ permissionMode })}
+        onSelect={(permissionMode) => change({ permissionMode })}
       />
     </>
   );

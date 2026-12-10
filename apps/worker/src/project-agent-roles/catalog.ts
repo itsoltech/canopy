@@ -1,14 +1,17 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import {
   ui,
+  ProjectAgentRoleDocumentPageSchema,
+  ProjectAgentRoleDocumentSchema,
   type ProjectAgentRoleImport,
   type ProjectAgentRolesOperation,
   type ProjectAgentRolesQuery,
 } from "@canopy/contracts";
+import { lstatSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { Buffer } from "node:buffer";
 import { withSkillDirectory, type SkillDirectory } from "../agent-environment/skill-directory.ts";
-import { CommandError } from "../runtime/host-types.ts";
+import { CommandError, type CommandOutput } from "../runtime/host-types.ts";
 import { checkRoleLocation, writeRoleFile } from "./atomic-write.ts";
 import {
   MAX_ROLE_BYTES,
@@ -17,7 +20,7 @@ import {
   parseRoleDocument,
   roleSlug,
   serializeRole,
-} from "./markdown.ts";
+} from "@canopy/domain/project-agent-role-markdown";
 
 const folder = ".agents/agents";
 const MAX_ENTRIES = 512;
@@ -88,7 +91,7 @@ function readRole(directory: SkillDirectory, slug: string) {
   return { content, document: parseRoleDocument(content, slug, path), flat: file !== undefined };
 }
 
-function addIssue(output: Catalog, path: string, message: string, slug = "") {
+function addIssue(output: Pick<Catalog, "issues">, path: string, message: string, slug = "") {
   output.issues.push(create(ui.ProjectAgentRoleIssueSchema, { path, message, slug }));
 }
 
@@ -116,6 +119,38 @@ function catalogEntries(directory: SkillDirectory) {
   checkRoleLocation(directory);
 
   return candidates;
+}
+
+// Sixteen definitions fit in one MiB even when each one reaches the per-file limit.
+const DOCUMENT_PAGE_SIZE = 16;
+
+function readDocuments(directory: SkillDirectory, cursor: string) {
+  const page = create(ProjectAgentRoleDocumentPageSchema);
+  const entries = catalogEntries(directory);
+  const candidates = [...entries.keys()].sort().filter((slug) => !cursor || slug > cursor);
+  const selected = candidates.slice(0, DOCUMENT_PAGE_SIZE);
+
+  for (const slug of selected) {
+    try {
+      const source = readRole(directory, slug);
+
+      if (source)
+        page.documents.push(
+          create(ProjectAgentRoleDocumentSchema, {
+            slug,
+            path: source.document.role.path,
+            markdown: source.content,
+          }),
+        );
+    } catch (cause) {
+      if (!(cause instanceof RoleDocumentError)) throw cause;
+      addIssue(page, `${folder}/${entries.get(slug)}`, cause.message, slug);
+    }
+  }
+
+  if (candidates.length > selected.length) page.nextCursor = selected.at(-1)!;
+
+  return page;
 }
 
 function listRoles(directory: SkillDirectory, query: ProjectAgentRolesQuery): Catalog {
@@ -212,14 +247,34 @@ function importRole(directory: SkillDirectory, { slug, content, document }: Retu
   return { roles: [document.role], issues: [] };
 }
 
-export function runProjectAgentRoles({ checkout, action }: ProjectAgentRolesOperation): Catalog {
+export function runProjectAgentRoles(
+  { checkout, action }: ProjectAgentRolesOperation,
+  checkCwd: (checkout: string) => void,
+): CommandOutput {
   if (!isAbsolute(checkout) || checkout.includes("\0"))
     throw new CommandError("ROLE_CHECKOUT_INVALID", "Choose a project checkout to access its agent roles.", true);
 
   try {
+    if (
+      action.case === "readDocuments" &&
+      action.value.skipMissingWorktree &&
+      !lstatSync(checkout, { throwIfNoEntry: false })
+    )
+      return { projectAgentRoleDocuments: create(ProjectAgentRoleDocumentPageSchema) };
+
+    checkCwd(checkout);
+
     switch (action.case) {
+      case "readDocuments":
+        return {
+          projectAgentRoleDocuments:
+            inRoleFolder(checkout, (directory) => readDocuments(directory, action.value.cursor)) ??
+            create(ProjectAgentRoleDocumentPageSchema),
+        };
       case "list":
-        return inRoleFolder(checkout, (directory) => listRoles(directory, action.value)) ?? empty();
+        return {
+          projectAgentRoles: inRoleFolder(checkout, (directory) => listRoles(directory, action.value)) ?? empty(),
+        };
       case "save": {
         const role = action.value;
         const slug = roleSlug(role.slug);
@@ -228,13 +283,15 @@ export function runProjectAgentRoles({ checkout, action }: ProjectAgentRolesOper
 
         if (!result) throw conflict("The role was removed. Refresh it before saving.");
 
-        return result;
+        return { projectAgentRoles: result };
       }
 
       case "importMarkdown": {
         const input = prepareImport(action.value);
 
-        return inRoleFolder(checkout, (directory) => importRole(directory, input), true) ?? empty();
+        return {
+          projectAgentRoles: inRoleFolder(checkout, (directory) => importRole(directory, input), true) ?? empty(),
+        };
       }
 
       default:
@@ -248,7 +305,7 @@ export function runProjectAgentRoles({ checkout, action }: ProjectAgentRolesOper
         const output = empty();
         addIssue(output, folder, cause.message, action.value.slug);
 
-        return output;
+        return { projectAgentRoles: output };
       }
 
       throw new CommandError("ROLE_INVALID", cause.message, true);
@@ -262,7 +319,7 @@ export function runProjectAgentRoles({ checkout, action }: ProjectAgentRolesOper
   }
 }
 
-function inRoleFolder(checkout: string, run: (directory: SkillDirectory) => Catalog, creating = false) {
+function inRoleFolder<T>(checkout: string, run: (directory: SkillDirectory) => T, creating = false) {
   const project = withSkillDirectory(checkout, (root) => ({
     result: withChild(root, ".agents", (agents) => withChild(agents, "agents", run, creating), creating),
   }));

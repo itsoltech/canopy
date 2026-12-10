@@ -4,7 +4,7 @@ import { WORKER_RESTARTED } from "./worker-oom-recovery.ts";
 /** Accept a native Claude result only for an earlier, naturally ended task of the same thread. */
 export function recordBackgroundFollowup(sql: SqlClient.SqlClient, threadId: string, turnId: string, runId: string) {
   return sql`
-    UPDATE turns result SET background_task_item_id = (
+    UPDATE turns AS result SET background_task_item_id = (
       SELECT min(i.item_id) FROM thread_items i
       JOIN background_task_notes n ON n.thread_id=i.thread_id AND n.item_id=i.item_id
       JOIN turns parent ON parent.id=i.turn_id AND parent.thread_id=i.thread_id
@@ -24,7 +24,7 @@ export function recordBackgroundFollowup(sql: SqlClient.SqlClient, threadId: str
           WHERE seen.thread_id=i.thread_id AND seen.background_task_item_id=i.item_id)
       HAVING count(*)=1
     )
-    WHERE result.thread_id=${threadId}::uuid AND result.id=${turnId}::uuid
+    WHERE result.thread_id=${threadId} AND result.id=${turnId}
       AND result.trigger='provider' AND result.rewind_id IS NULL
       AND (result.status='running' OR (result.status='interrupted' AND result.interrupt_source='system'
         AND result.interrupt_reason=${WORKER_RESTARTED} AND result.last_seq IS NULL))

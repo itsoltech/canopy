@@ -1,23 +1,21 @@
 <script lang="ts">
-  import type { Mention, ui } from "@canopy/contracts";
-  import { queuePreview } from "@canopy/domain/queue";
+  import type { ui } from "@canopy/contracts";
+  import { queuedSteerStatus, queuePreview } from "@canopy/domain/queue";
   import { tick } from "svelte";
   import type { DragPhase } from "./queue-drag.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
-  import { carriesMore, messageOf, overrides, ownMessage } from "./queue.ts";
-  import QueueEditor from "./QueueEditor.svelte";
+  import { overrides, ownMessage } from "./queue.ts";
   import QueueHandle from "./QueueHandle.svelte";
   import QueueRowMenu from "./QueueRowMenu.svelte";
   import QueueSummary from "./QueueSummary.svelte";
 
   /**
-   * One queued message: its handle (the queue icon; the grip on hover or focus, always on touch), the text on
-   * one line, what it overrides, and its actions — Steer (into the running turn now), delete, and "…". Drag the
-   * handle to reorder, or press Alt+↑/↓ anywhere in the row (↑/↓ on the handle). While dragged (`drag`) the row
+   * One queued message: the text on one line, what it overrides, and its actions — Steer (into the running turn
+   * now), delete, and "…". With multiple messages, drag the handle (the queue icon; the grip on hover or focus,
+   * always on touch), or press Alt+↑/↓ anywhere in the row (↑/↓ on the handle). While dragged (`drag`) the row
    * lifts, tilts and follows the pointer (`offset`), the rows it passes slide aside, and on release it settles
    * into its new slot (QueueDrag).
    */
@@ -31,14 +29,11 @@
     drag,
     offset,
     delivery,
-    shellUnavailable,
     onmove,
     ondragstart,
     onsteer,
     ondelete,
     onedit,
-    onsave,
-    oncancel,
     ondelivery,
     class: className,
   }: {
@@ -52,14 +47,11 @@
     drag: DragPhase | undefined;
     offset: number;
     delivery: "steer" | "queue" | undefined;
-    shellUnavailable?: string | undefined;
     onmove: (index: number) => void;
     ondragstart: (event: PointerEvent) => void;
     onsteer?: (() => void) | undefined;
     ondelete: () => void;
-    onedit: () => void;
-    onsave: (text: string, mentions: Mention[], quotes: ui.Quote[]) => Promise<string | undefined>;
-    oncancel: () => void;
+    onedit?: (() => void) | undefined;
     ondelivery: (delivery: "steer" | "queue") => void;
     class?: ClassValue;
   } = $props();
@@ -78,7 +70,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (editing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    if (count < 2 || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
 
     // ↑/↓ alone on the handle; Alt+↑/↓ anywhere in the row.
     if (!event.altKey && event.target !== handle) return;
@@ -101,51 +93,36 @@
   style:translate={drag ? `0 ${offset}px` : undefined}
   {onkeydown}
 >
-  {#if editing}
-    <QueueEditor
-      attachments={turn.attachments}
-      quotes={turn.quotes}
-      text={messageOf(turn)}
-      mentions={turn.messageText ? turn.mentions : []}
-      allowEmpty={carriesMore(turn)}
-      {shellUnavailable}
-      {onsave}
-      {oncancel}
-    />
-  {:else}
-    <div class="flex min-h-12 items-center gap-1 px-3 py-0.5 sm:min-h-8">
+  <div class="flex min-h-12 items-center gap-1 px-3 sm:min-h-7 sm:[&_.ui-button]:focus-visible:-outline-offset-2">
+    {#if count > 1}
       <QueueHandle label={text} bind:element={handle} {ondragstart} />
-      <div class="flex min-w-0 flex-1 items-center gap-1">
-        {#if preview.text}
-          <p
-            class="min-w-0 flex-1 truncate text-(length:--type-compact)/5 text-zinc-700 sm:text-xs/5 dark:text-zinc-300"
-            title={preview.text}
-          >
-            {preview.text}
-          </p>
-        {/if}
-        {#if preview.summary}
-          <QueueSummary {...preview} class={preview.text ? "max-w-1/2" : "max-w-full"} />
-        {/if}
-      </div>
-      {#if fallback}
-        <span
-          class="flex shrink-0"
-          {@attach tooltip(
-            `Could not join the running turn${fallback.reason ? ` (${fallback.reason})` : ""}; it runs at its place in the queue.`,
-          )}
-        >
-          <Icon name="exclamation-circle" class="text-amber-500" label="Could not join the running turn" />
-        </span>
-      {/if}
-      {#if hints.length > 0}
+    {:else}
+      <span class="size-4 shrink-0" aria-hidden="true"></span>
+    {/if}
+    <div class="flex min-w-0 flex-1 items-center gap-1">
+      {#if preview.text}
         <p
-          class="max-w-[25%] min-w-0 shrink truncate text-xs/5 text-zinc-500 max-sm:hidden dark:text-zinc-400"
-          title="Runs with {hints.join(', ')}"
+          class="min-w-0 flex-1 truncate text-(length:--type-compact)/5 text-zinc-700 sm:text-xs/5 dark:text-zinc-300"
+          title={preview.text}
         >
-          {hints.join(" · ")}
+          {preview.text}
         </p>
       {/if}
+      {#if preview.summary}
+        <QueueSummary {...preview} class={preview.text ? "max-w-1/2" : "max-w-full"} />
+      {/if}
+    </div>
+    {#if hints.length > 0}
+      <p
+        class="max-w-[25%] min-w-0 shrink truncate text-xs/5 text-zinc-500 max-sm:hidden dark:text-zinc-400"
+        title="Runs with {hints.join(', ')}"
+      >
+        {hints.join(" · ")}
+      </p>
+    {/if}
+    {#if editing}
+      <span class="shrink-0 text-xs/5 text-muted" role="status">Editing</span>
+    {:else}
       {#if own && running && onsteer}
         <span class="flex shrink-0" {@attach tooltip("Send it into the running turn now")}>
           <Button variant="text" size="sm" icon="arrow-turn-down-right" onclick={onsteer}
@@ -157,6 +134,15 @@
         <IconButton icon="trash" label="Delete" size="sm" onclick={ondelete} />
       {/if}
       <QueueRowMenu {index} {count} {hints} {delivery} onedit={own ? onedit : undefined} onmove={move} {ondelivery} />
-    </div>
+    {/if}
+  </div>
+  {#if fallback}
+    <p
+      class="px-8 pb-1 text-(length:--type-compact)/5 text-amber-700 sm:text-xs/5 dark:text-amber-400"
+      role="status"
+      title={fallback.reason || undefined}
+    >
+      {queuedSteerStatus(fallback.reason)}
+    </p>
   {/if}
 </div>

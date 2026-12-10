@@ -1,7 +1,8 @@
+import { uuidSet } from "./storage-sql.ts";
 import { TurnOutcome, UsageScope, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventUsage } from "../usage/accounting.ts";
+import { eventUsage } from "./ingest-outcomes.ts";
 import { providerHistoryContext } from "./provider-history.ts";
 
 import { visibleBinding } from "./provider-context-binding.ts";
@@ -15,8 +16,8 @@ export function sourceContextPending(sql: SqlClient.SqlClient, threadId: string)
 export function claimProviderContext(threadId: string, turnId: string, budget: number) {
   return SqlClient.SqlClient.use((sql) =>
     Effect.gen(function* () {
-      const [row] = yield* sql<{ id: string; through_seq: bigint; context_after_seq: bigint; native: boolean }>`
-      SELECT active.* FROM (${visibleBinding(sql, threadId)}) active WHERE NOT context_delivered`;
+      const [row] = yield* sql<{ id: string; through_seq: string; context_after_seq: string; native: boolean }>`
+      SELECT id, CAST(through_seq AS TEXT) AS through_seq, CAST(context_after_seq AS TEXT) AS context_after_seq,native FROM (${visibleBinding(sql, threadId)}) active WHERE NOT context_delivered`;
 
       if (!row || budget <= 0) return "";
 
@@ -28,8 +29,8 @@ export function claimProviderContext(threadId: string, turnId: string, budget: n
         budget,
       );
 
-      yield* sql`UPDATE thread_provider_switches SET context_turn_id=${turnId}::uuid,context_delivered=${!context}
-      WHERE id=${row.id}::uuid`;
+      yield* sql`UPDATE thread_provider_switches SET context_turn_id=${turnId},context_delivered=${!context}
+      WHERE id=${row.id}`;
 
       return context;
     }),
@@ -60,7 +61,7 @@ export function receivedProviderContext(event: ThreadEvent) {
 }
 
 export function confirmProviderContext(sql: SqlClient.SqlClient, threadId: string, ids: ReadonlySet<string>) {
-  return sql`UPDATE thread_provider_switches SET context_delivered=true WHERE thread_id=${threadId}::uuid
-    AND NOT context_delivered AND context_turn_id=ANY(${[...ids]}::uuid[])
+  return sql`UPDATE thread_provider_switches SET context_delivered=true WHERE thread_id=${threadId}
+    AND NOT context_delivered AND context_turn_id IN (${uuidSet(sql, [...ids])})
     AND id=(SELECT id FROM (${visibleBinding(sql, threadId)}) active)`.pipe(Effect.asVoid);
 }

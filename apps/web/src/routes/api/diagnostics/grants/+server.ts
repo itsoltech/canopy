@@ -1,17 +1,18 @@
-import { json } from "@sveltejs/kit";
 import { ui } from "@canopy/contracts";
-import { call } from "#lib/server/gateway.ts";
-import { readMessage } from "#lib/server/body.ts";
-import { encode } from "#lib/shared/wire.ts";
+import { messageBody, messageReply, rpcRoute } from "#lib/server/rpc-route.ts";
 import type { RequestHandler } from "./$types";
 
-const headers = { "cache-control": "no-store" };
+const reply = messageReply(ui.DiagnosticsGrantsSchema);
 
-export const GET: RequestHandler = async () =>
-  json(encode(ui.DiagnosticsGrantsSchema, await call((api) => api.getDiagnosticsGrants({}))), { headers });
+export const GET: RequestHandler = rpcRoute({
+  reply,
+  noStore: true,
+  call: (domains) => domains.diagnostics.getDiagnosticsGrants({}),
+});
 
-export const POST: RequestHandler = async ({ request }) => {
-  const message = await readMessage(request, ui.DiagnosticsGrantRequestSchema);
-
-  return json(encode(ui.DiagnosticsGrantsSchema, await call((api) => api.setDiagnosticsGrant(message))), { headers });
-};
+export const POST: RequestHandler = rpcRoute({
+  body: messageBody(ui.DiagnosticsGrantRequestSchema),
+  reply,
+  noStore: true,
+  call: (domains, { body }) => domains.diagnostics.setDiagnosticsGrant(body),
+});

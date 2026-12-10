@@ -6,6 +6,7 @@ import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/te
 import { Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "../src/store/index.ts";
+import { storeHooksLayer } from "../src/store-hooks.ts";
 
 let pg: TestPostgres;
 let runtime: ManagedRuntime.ManagedRuntime<GatewayStore | SqlClient.SqlClient, unknown>;
@@ -16,7 +17,9 @@ const store = <A>(use: (s: GatewayStore["Service"]) => import("effect").Effect.E
 describe.skipIf(!dockerAvailable)("GatewayStore on PostgreSQL", () => {
   beforeAll(async () => {
     pg = await startPostgres({ migrated: true });
-    runtime = ManagedRuntime.make(GatewayStore.layer(randomBytes(32)).pipe(Layer.provideMerge(pg.layer)));
+    runtime = ManagedRuntime.make(
+      GatewayStore.layer(randomBytes(32)).pipe(Layer.provide(storeHooksLayer), Layer.provideMerge(pg.layer)),
+    );
     await runtime.runPromise(migrate);
   }, 60_000);
   afterAll(async () => {

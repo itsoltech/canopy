@@ -12,11 +12,11 @@ import { ItemStatus } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ItemStatusIcon } from "./ItemStatusIcon";
-import { activityHeader } from "./activity-header";
+import { activityHeader, compactActivityIconSize } from "./activity-header";
 import { useLiveTime } from "../../ui/time";
 import { useViewportVisibility } from "../../ui/viewport";
 import { useSettled } from "../../ui/useSettled";
-import { WORK_HINT_SETTLE_MS } from "@canopy/domain/work-summary";
+import { WORK_HINT_SETTLE_MS } from "@canopy/client-state/work-summary";
 
 export type { WorkSummary } from "./turn-plan";
 
@@ -35,6 +35,7 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
       style={{ flexShrink: 0, maxWidth: "100%" }}
     >
       <LiveText
+        visible={viewport.visible}
         containerStyle={{ flexShrink: 0, maxWidth: "100%" }}
         style={[styles.body, { fontFamily: font.medium, fontVariant: ["tabular-nums"] }]}
       >
@@ -151,15 +152,13 @@ export function WorkGroup({
   const { header, toggle } = useAnchoredToggle();
 
   const state =
-    status === ItemStatus.FAILED
-      ? "failed"
-      : status === ItemStatus.DECLINED
-        ? "declined"
-        : status === ItemStatus.INTERRUPTED
-          ? "interrupted"
-          : status === ItemStatus.IN_PROGRESS
-            ? "running"
-            : "";
+    status === ItemStatus.DECLINED
+      ? "declined"
+      : status === ItemStatus.INTERRUPTED
+        ? "interrupted"
+        : status === ItemStatus.IN_PROGRESS
+          ? "running"
+          : "";
 
   return (
     <Pressable
@@ -167,7 +166,7 @@ export function WorkGroup({
       accessibilityLabel={`${state ? `${label}, ${statusCount} ${state}` : label}${running && !open ? `, ${hint}` : ""}`}
       accessibilityState={{ expanded: open }}
       onPress={() => toggle(onToggle)}
-      style={activityHeader.groupTarget}
+      style={activityHeader.compactTarget}
     >
       {({ pressed }) => (
         <Animated.View
@@ -175,24 +174,24 @@ export function WorkGroup({
           collapsable={false}
           style={[
             styles.row,
-            activityHeader.groupRow,
+            activityHeader.compactRow,
             open && activityHeader.open,
             pressed && { backgroundColor: c.pressed },
           ]}
         >
-          <Chevron open={open} size={14} color={c.faint} />
-          <Icon name={icon} size={14} color={c.icon} />
+          <Chevron open={open} size={compactActivityIconSize} color={c.faint} />
+          <Icon name={icon} size={compactActivityIconSize} color={c.icon} />
           {running ? (
-            <LiveText containerStyle={{ flex: 1, minWidth: 0 }} style={styles.workMeta}>
+            <LiveText containerStyle={{ flex: 1, minWidth: 0 }} style={activityHeader.title}>
               {label}
             </LiveText>
           ) : (
-            <Text numberOfLines={1} style={[styles.workMeta, { flex: 1, minWidth: 0, color: c.soft }]}>
+            <Text numberOfLines={1} style={[activityHeader.title, { flex: 1, minWidth: 0, color: c.soft }]}>
               {label}
             </Text>
           )}
           {running && !open && (
-            <Text numberOfLines={1} style={[styles.workMeta, { flex: 1, minWidth: 0, color: c.faint }]}>
+            <Text numberOfLines={1} style={[activityHeader.title, { flex: 1, minWidth: 0, color: c.faint }]}>
               {hint}
             </Text>
           )}

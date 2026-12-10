@@ -9,8 +9,10 @@
   "dependencies": {
     "@canopy/process-governor": "workspace:*",
     "@bufbuild/protobuf": "2.17.0",
+    "@canopy/consolidation": "workspace:*",
     "@canopy/contracts": "workspace:*",
     "@canopy/db": "workspace:*",
+    "@canopy/client-state": "workspace:*",
     "@canopy/domain": "workspace:*",
     "@canopy/logs": "workspace:*",
     "@canopy/gateway": "workspace:*",

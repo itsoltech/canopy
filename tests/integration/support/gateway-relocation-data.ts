@@ -4,7 +4,7 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { Provider, ui } from "@canopy/contracts";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { openGatewayLink } from "@canopy/worker/gateway-link";
-import { enrollWorker } from "../../../apps/worker/src/enroll.ts";
+import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { SCRIPTED_ATTACHMENTS_ROOT, ScriptedWorker, eventually, watchUntil } from "./gateway.ts";
 import type { RelocationHost } from "./gateway-relocation.ts";
 

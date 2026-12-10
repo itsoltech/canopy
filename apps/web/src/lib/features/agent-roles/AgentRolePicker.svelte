@@ -8,6 +8,7 @@
   import PickerRow from "#lib/shared/ui/PickerRow.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import SearchPicker from "#lib/shared/ui/SearchPicker.svelte";
+  import { rolePresetSummary } from "./role-models.ts";
   import { roleAgent, roleAgentSummary, roleName } from "./roles.ts";
 
   /**
@@ -31,7 +32,7 @@
     adaptive = false,
     class: className,
   }: {
-    /** Roles of the checkout that can start a thread. */
+    /** Roles of the project that can start a thread. */
     roles: readonly ui.ProjectAgentRole[];
     /** Chosen slug ("" = no role). */
     value: string;
@@ -62,7 +63,10 @@
   const label = $derived(selected ? roleName(selected) : value || "No role");
 
   const detailOf = (role: ui.ProjectAgentRole) =>
-    role.launchError || roleAgentSummary(role, roleAgent(role, options, current), effortDisplayName);
+    role.launchError ||
+    (current
+      ? roleAgentSummary(role, roleAgent(role, options, current), effortDisplayName)
+      : rolePresetSummary(role, options));
 </script>
 
 {#if roles.length > 0 || value}

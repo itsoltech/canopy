@@ -1,4 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ui } from "@canopy/contracts";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
@@ -9,13 +19,18 @@ import {
   replaceComputerRows,
   upsertLinkedRows,
   workersWithAvailability,
-} from "@canopy/domain/linked-snapshot";
+} from "@canopy/client-state/linked-snapshot";
 import { projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
-import { useOverviewEvents, useOverviewStream } from "./overview-bus";
-import { useThreadWarming } from "./thread-warming";
+import { changesOverview } from "./overview-bootstrap";
+import { useOverviewEvents, useOverviewBootstrap, useOverviewStream } from "./overview-bus";
+import { ThreadWarmingController, useThreadWarmerInstance } from "./thread-warming";
 import { useSettleThread } from "./settle-thread";
 import { useLastUsedAgent } from "./last-used-agent";
+import { OverviewThreads, OverviewThreadsContext } from "./overview-threads";
+
+const MAX_READ_CHANGES = 256;
+const unpairedThreads = new OverviewThreads();
 
 const upsertComputer = (rows: ui.LinkedComputer[], value: ui.LinkedComputer) => [
   ...rows.filter((r) => r.nodeId !== value.nodeId),
@@ -23,177 +38,312 @@ const upsertComputer = (rows: ui.LinkedComputer[], value: ui.LinkedComputer) => 
 ];
 
 /** Keep stream metadata intact, and only apply the response while the original snooze is current. */
-function applyThreadSnooze(rows: ui.Thread[], before: ui.Thread, saved: ui.Thread) {
-  const row = rows.find((thread) => thread.id === before.id);
+function applyThreadSnooze(threads: OverviewThreads, before: ui.Thread, saved: ui.Thread) {
+  const row = threads.thread(before.id);
 
-  if (!row || row.deletedAt || row.archivedAt || row.status === "archived" || row.snoozed !== before.snoozed)
-    return rows;
+  if (!row || row.deletedAt || row.archivedAt || row.status === "archived" || row.snoozed !== before.snoozed) return;
 
   const deadline = (thread: ui.Thread) => (thread.snoozedUntil ? timestampMs(thread.snoozedUntil) : undefined);
 
   if (deadline(row) !== deadline(before) || (row.snoozed === saved.snoozed && deadline(row) === deadline(saved)))
-    return rows;
+    return;
 
-  return upsertLinkedRows(rows, [{ ...row, snoozed: saved.snoozed, snoozedUntil: saved.snoozedUntil }]);
+  threads.upsert({ ...row, snoozed: saved.snoozed, snoozedUntil: saved.snoozedUntil });
 }
 
-function useOverviewState() {
-  const { client, archivedCache } = useSession();
-  const [threads, setThreads] = useState<ui.Thread[]>([]);
-  const { value: lastUsedAgent, receive: receiveLastUsedAgent } = useLastUsedAgent();
-  const [projects, setProjects] = useState<ui.Project[]>([]);
-  const [workers, setWorkers] = useState<ui.Worker[]>([]);
-  const [computers, setComputers] = useState<ui.LinkedComputer[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [warmQuery, setWarmQuery] = useState("");
-  const [linkedReads, setLinkedReads] = useState<Record<string, number>>({});
-  const generation = useRef(0);
-
-  const updateThread = useCallback((thread: ui.Thread) => {
-    setThreads((rows) => upsertLinkedRows(rows, [thread]));
-  }, []);
-
+function useInitialOverview(
+  waiting: boolean,
+  reload: (signal: AbortSignal) => Promise<void>,
+  apply: (snapshot: ui.MobileOverviewSnapshot) => void,
+) {
+  const receive = useEffectEvent(apply);
+  const bootstrap = useOverviewBootstrap();
   useEffect(() => {
-    if (loaded) void archivedCache?.rememberMetadata(projects, workers)?.catch(() => {});
-  }, [archivedCache, loaded, projects, workers]);
+    if (!waiting) return;
+    const snapshot = bootstrap.take();
 
-  useWarmModels(workers, computers);
-
-  const reload = useCallback(async () => {
-    if (!client) return;
-    const requested = ++generation.current;
-
-    const [overview, list] = await Promise.all([
-      client.api.getOverview({}),
-      client.api.listThreads({ sidebarOnly: true }),
-    ]);
-
-    if (requested !== generation.current) return;
-    setProjects((rows) => retainProjects(rows, overview.projects, overview.computers));
-    setWorkers((rows) => retainLinkedRows(rows, overview.workers, overview.computers));
-    setComputers(overview.computers);
-    receiveLastUsedAgent(overview.lastUsedAgent);
-    setThreads((rows) => retainLinkedRows(rows, list.threads, overview.computers));
-    setLoaded(true);
-  }, [client, receiveLastUsedAgent]);
-
-  useEffect(() => {
-    const requests = generation;
-    void reload().catch(() => undefined);
-
-    return () => {
-      requests.current++;
-    };
-  }, [reload]);
-
-  const forget = (nodeId: string) => {
-    setWorkers((rows) => rows.filter((r) => r.nodeId !== nodeId));
-    setProjects((rows) => forgetComputerProjects(rows, nodeId));
-    setThreads((rows) => rows.filter((r) => r.nodeId !== nodeId));
-  };
-
-  const stream = useOverviewStream();
-  const warming = useThreadWarming(threads, projects, stream.connection === "live", warmQuery);
-
-  useOverviewEvents((update: ui.OverviewUpdate) => {
-    const change = update.change;
-
-    if (change.case === "threadHeads" || change.case === "gatewayDeparture" || change.case === "memoryHabitsChanged")
-      return;
-
-    if (change.case === "mobileRoutes") {
-      client?.update(change.value);
+    if (snapshot) {
+      receive(snapshot);
 
       return;
     }
 
-    generation.current++;
+    const controller = new AbortController();
+    const read = () => void reload(controller.signal).catch(() => undefined);
+    // The migration gate can mount this reader after the initial snapshot has already passed.
+    // Otherwise let a prompt snapshot satisfy bootstrap, keeping unary reads for slow or older gateways.
+    const timer = bootstrap.seen ? undefined : setTimeout(read, 500);
+
+    if (timer === undefined) read();
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [waiting, bootstrap, reload]);
+
+  return bootstrap;
+}
+
+function useLinkedReload(reload: (signal?: AbortSignal) => Promise<void>) {
+  const linked = useRef<{ timer?: ReturnType<typeof setTimeout>; controller?: AbortController }>({});
+
+  useEffect(() => {
+    const current = linked.current;
+
+    return () => {
+      clearTimeout(current.timer);
+      current.timer = undefined;
+      current.controller?.abort();
+      current.controller = undefined;
+    };
+  }, [reload]);
+
+  return useCallback(() => {
+    clearTimeout(linked.current.timer);
+    linked.current.timer = setTimeout(() => {
+      linked.current.timer = undefined;
+      linked.current.controller?.abort();
+      const controller = new AbortController();
+      linked.current.controller = controller;
+      void reload(controller.signal).catch(() => undefined);
+    }, 50);
+  }, [reload]);
+}
+
+function useOverviewData() {
+  const { client, archivedCache } = useSession();
+  const [threadStore] = useState(() => new OverviewThreads());
+  const setThreads = threadStore.update;
+  const { value: lastUsedAgent, receive: receiveLastUsedAgent, startRead: readLastUsedAgent } = useLastUsedAgent();
+  const [projects, setProjects] = useState<ui.Project[]>([]);
+  const [workers, setWorkers] = useState<ui.Worker[]>([]);
+  const [computers, setComputers] = useState<ui.LinkedComputer[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [linkedReads, setLinkedReads] = useState<Record<string, number>>({});
+  const pending = useRef<ui.OverviewUpdate["change"][] | undefined>(undefined);
+
+  useEffect(() => {
+    if (!loaded || !archivedCache) return;
+
+    const timer = setTimeout(() => {
+      void archivedCache.rememberMetadata(projects, workers)?.catch(() => {});
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [archivedCache, loaded, projects, workers]);
+
+  useWarmModels(workers, computers);
+
+  const applyRowChange = useCallback(
+    (change: ui.OverviewUpdate["change"]) => {
+      if (change.case === "computer") setComputers((rows) => upsertComputer(rows, change.value));
+
+      // Unlinked: its workers, projects and threads leave the lists.
+      if (change.case === "computerRemoved") {
+        setComputers((rows) => rows.filter((c) => c.nodeId !== change.value));
+        setWorkers((rows) => rows.filter((r) => r.nodeId !== change.value));
+        setProjects((rows) => forgetComputerProjects(rows, change.value));
+        setThreads((rows) => rows.filter((r) => r.nodeId !== change.value));
+      }
+
+      // A linked computer reconnected: its rows replace the ones listed before.
+      if (change.case === "computerSnapshot") {
+        const { nodeId, overview, threads: listed } = change.value;
+
+        setWorkers((rows) => replaceComputerRows(rows, overview?.workers ?? [], nodeId));
+        setProjects((rows) => replaceComputerProjects(rows, overview?.projects ?? [], nodeId));
+        setThreads((rows) => replaceComputerRows(rows, listed, nodeId));
+      }
+
+      if (change.case === "thread") threadStore.upsert(change.value);
+
+      if (change.case === "project")
+        setProjects((rows) => retainProjects([], upsertLinkedRows(rows, [change.value]), []));
+
+      if (change.case === "worker") setWorkers((rows) => upsertLinkedRows(rows, [change.value]));
+
+      if (change.case === "workerRemoved") setWorkers((rows) => rows.filter((r) => r.id !== change.value));
+    },
+    [setThreads, threadStore],
+  );
+
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!client) return;
+      const changes: ui.OverviewUpdate["change"][] = [];
+      pending.current = changes;
+
+      try {
+        while (!signal?.aborted && pending.current === changes) {
+          changes.length = 0;
+          const seed = readLastUsedAgent();
+
+          const [overview, list] = await Promise.all([
+            client.api.getOverview({}, { signal }),
+            client.api.listThreads({ sidebarOnly: true }, { signal }),
+          ]);
+
+          if (signal?.aborted || pending.current !== changes) return;
+
+          // Bound replay memory if the gateway is busy while both reads are in flight.
+          if (changes.length > MAX_READ_CHANGES) continue;
+          setProjects((rows) => retainProjects(rows, overview.projects, overview.computers));
+          setWorkers((rows) => retainLinkedRows(rows, overview.workers, overview.computers));
+          setComputers(overview.computers);
+          setThreads((rows) => retainLinkedRows(rows, list.threads, overview.computers));
+
+          for (const change of changes) applyRowChange(change);
+          seed(overview.lastUsedAgent, changes);
+          setLoaded(true);
+
+          return;
+        }
+      } finally {
+        if (pending.current === changes) pending.current = undefined;
+      }
+    },
+    [client, readLastUsedAgent, applyRowChange, setThreads],
+  );
+
+  function applySnapshot(snapshot: ui.MobileOverviewSnapshot) {
+    pending.current = undefined;
+    void archivedCache?.reconcileMany(snapshot.threads)?.catch(() => {});
+    const next = snapshot.overview;
+    const peers = next?.computers ?? [];
+    setProjects((rows) => retainProjects(rows, next?.projects ?? [], peers));
+    setWorkers((rows) => retainLinkedRows(rows, next?.workers ?? [], peers));
+    setThreads((rows) => retainLinkedRows(rows, snapshot.threads, peers));
+    setComputers(peers);
+    setLoaded(true);
+    receiveLastUsedAgent(snapshot.overview?.lastUsedAgent);
+  }
+
+  const scheduleLinkedReload = useLinkedReload(reload);
+  const bootstrap = useInitialOverview(Boolean(client) && !loaded, reload, applySnapshot);
+  useEffect(() => {
+    const requests = pending;
+
+    return () => {
+      requests.current = undefined;
+    };
+  }, [reload]);
+
+  useOverviewEvents((update: ui.OverviewUpdate) => {
+    const change = update.change;
 
     if (change.case === "linkedReadCompleted")
       setLinkedReads((revisions) => ({ ...revisions, [change.value]: (revisions[change.value] ?? 0) + 1 }));
 
     if (change.case === "linkedReadCompleted" && ["GetOverview", "ListThreads"].includes(change.value))
-      void reload().catch(() => undefined);
+      scheduleLinkedReload();
 
     if (change.case === "mobileSnapshot") {
-      for (const thread of change.value.threads) void archivedCache?.reconcile(thread)?.catch(() => {});
-      const next = change.value.overview;
-      const peers = next?.computers ?? [];
-      setProjects((rows) => retainProjects(rows, next?.projects ?? [], peers));
-      setWorkers((rows) => retainLinkedRows(rows, next?.workers ?? [], peers));
-      setThreads((rows) => retainLinkedRows(rows, change.value.threads, peers));
-      setComputers(peers);
-      setLoaded(true);
+      bootstrap.take();
+      applySnapshot(change.value);
     }
 
-    if (change.case === "computer") setComputers((rows) => upsertComputer(rows, change.value));
+    if (!changesOverview(change) || change.case === "linkedReadCompleted") return;
 
-    // Unlinked: its workers, projects and threads leave the lists.
-    if (change.case === "computerRemoved") {
-      void archivedCache?.forgetComputer(change.value).catch(() => {});
-      setComputers((rows) => rows.filter((c) => c.nodeId !== change.value));
-      forget(change.value);
-    }
+    if (change.case === "computerRemoved") void archivedCache?.forgetComputer(change.value).catch(() => {});
 
-    // A linked computer reconnected: its rows replace the ones listed before.
-    if (change.case === "computerSnapshot") {
-      const { nodeId, overview, threads: listed } = change.value;
+    if (change.case === "thread") void archivedCache?.reconcile(change.value)?.catch(() => {});
 
-      for (const thread of listed) void archivedCache?.reconcile(thread)?.catch(() => {});
+    if (change.case === "computerSnapshot") void archivedCache?.reconcileMany(change.value.threads)?.catch(() => {});
 
-      setWorkers((rows) => replaceComputerRows(rows, overview?.workers ?? [], nodeId));
-      setProjects((rows) => replaceComputerProjects(rows, overview?.projects ?? [], nodeId));
-      setThreads((rows) => replaceComputerRows(rows, listed, nodeId));
-    }
+    const changes = pending.current;
 
-    if (change.case === "thread") {
-      void archivedCache?.reconcile(change.value)?.catch(() => {});
-      setThreads((rows) => upsertLinkedRows(rows, [change.value]));
-    }
-
-    if (change.case === "project")
-      setProjects((rows) => retainProjects([], upsertLinkedRows(rows, [change.value]), []));
-
-    if (change.case === "worker") setWorkers((rows) => upsertLinkedRows(rows, [change.value]));
-
-    if (change.case === "workerRemoved") setWorkers((rows) => rows.filter((r) => r.id !== change.value));
+    if (changes && changes.length <= MAX_READ_CHANGES) changes.push(change);
+    applyRowChange(change);
   });
 
-  // Thread events render every reader; derived lists keep their identity so memoized rows can skip them.
+  return { threadStore, lastUsedAgent, projects, workers, computers, loaded, linkedReads, reload };
+}
+
+function useOverviewState() {
+  const { client, archivedCache } = useSession();
+  const { threadStore, lastUsedAgent, projects, workers, computers, loaded, linkedReads, reload } = useOverviewData();
+  const [warmQuery, setWarmQuery] = useState("");
+  const stream = useOverviewStream();
+  const warming = useThreadWarmerInstance();
+
+  const updateThread = threadStore.upsert;
+
   const choices = useMemo(() => projectChoices(projects.filter((project) => !project.archivedAt)), [projects]);
+  const availableWorkers = useMemo(() => workersWithAvailability(workers, computers), [workers, computers]);
+  const settleThread = useSettleThread(threadStore, stream.connection === "live", archivedCache, updateThread);
+
+  const updateThreadSnooze = useCallback(
+    (before: ui.Thread, saved: ui.Thread) => applyThreadSnooze(threadStore, before, saved),
+    [threadStore],
+  );
+
+  const seed = client ? lastUsedAgent : undefined;
+
+  const overview = useMemo(
+    () => ({
+      lastUsedAgent: seed,
+      projects,
+      projectChoices: choices,
+      workers: availableWorkers,
+      computers,
+      loaded,
+      linkedReads,
+      stream,
+      warming,
+      setWarmQuery,
+      reload,
+      updateThread,
+      updateThreadSnooze,
+      settleThread,
+    }),
+    [
+      seed,
+      projects,
+      choices,
+      availableWorkers,
+      computers,
+      loaded,
+      linkedReads,
+      stream,
+      warming,
+      reload,
+      updateThread,
+      updateThreadSnooze,
+      settleThread,
+    ],
+  );
 
   return {
-    threads: client ? threads : [],
-    lastUsedAgent: client ? lastUsedAgent : undefined,
+    overview,
+    threads: client ? threadStore : unpairedThreads,
+    warmQuery,
     projects,
-    projectChoices: choices,
-    workers: useMemo(() => workersWithAvailability(workers, computers), [workers, computers]),
-    computers,
-    loaded,
-    linkedReads,
-    stream,
-    warming,
-    setWarmQuery,
-    reload,
-    updateThread,
-    updateThreadSnooze: (before: ui.Thread, saved: ui.Thread) =>
-      setThreads((rows) => applyThreadSnooze(rows, before, saved)),
-    settleThread: useSettleThread(threads, stream.connection === "live", archivedCache, updateThread),
+    live: stream.connection === "live",
   };
 }
 
-/** Warm model names and efforts before a composer mounts. */
+/** Warm model names and efforts before a composer mounts in one batched request. */
 function useWarmModels(workers: ui.Worker[], computers: ui.LinkedComputer[]) {
   const { client, modelCatalog } = useSession();
-  useEffect(() => {
-    if (!client) return;
 
-    for (const worker of workersWithAvailability(workers, computers))
-      if (worker.online) void modelCatalog.load(worker.id).catch(() => {});
-  }, [client, modelCatalog, workers, computers]);
+  const onlineIds = useMemo(
+    () =>
+      workersWithAvailability(workers, computers)
+        .filter((worker) => worker.online)
+        .map((worker) => worker.id)
+        .sort()
+        .join(","),
+    [workers, computers],
+  );
+
+  useEffect(() => {
+    if (!client || !onlineIds) return;
+    void modelCatalog.loadAll(onlineIds.split(",")).catch(() => {});
+  }, [client, modelCatalog, onlineIds]);
 }
 
-const Context = createContext<ReturnType<typeof useOverviewState> | null>(null);
+const Context = createContext<ReturnType<typeof useOverviewState>["overview"] | null>(null);
 
 export function OverviewProvider({ children }: { children: ReactNode }) {
   const { session } = useSession();
@@ -202,7 +352,16 @@ export function OverviewProvider({ children }: { children: ReactNode }) {
 }
 
 function OverviewSession({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useOverviewState()}>{children}</Context.Provider>;
+  const { overview, threads, warmQuery, projects, live } = useOverviewState();
+
+  return (
+    <Context.Provider value={overview}>
+      <OverviewThreadsContext.Provider value={threads}>
+        <ThreadWarmingController warming={overview.warming} projects={projects} live={live} query={warmQuery} />
+        {children}
+      </OverviewThreadsContext.Provider>
+    </Context.Provider>
+  );
 }
 
 export function useOverview() {

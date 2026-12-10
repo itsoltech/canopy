@@ -1,6 +1,13 @@
 import { Provider, type ProviderUsageWindow, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { activeUsageWindows, usageReset, usageWindowName } from "./provider-usage.ts";
+import {
+  activeUsageWindows,
+  generalWindowLimitKey,
+  resetMs,
+  usageReset,
+  usageWindowLabel,
+  usageWindowName,
+} from "./provider-usage.ts";
 import { proxyAccountMark } from "./proxy-accounts.ts";
 import {
   eligibleProxyAccount,
@@ -12,6 +19,7 @@ import { usageTone, type SidebarUsageAccount, type UsageGlance, type UsageTone }
 
 /** One limit window of a provider row: the lowest reading of all its accounts, weighted for proxies. */
 export interface SummaryWindow {
+  readonly limitKey: string;
   readonly name: string;
   readonly minutes: number;
   readonly percentLeft: number;
@@ -19,17 +27,19 @@ export interface SummaryWindow {
 }
 
 /**
- * One account's column in a row's bars: as wide as its plan units in the main window, in the same place in
- * every bar. When there is no reading, only a confirmed plan rule can set `noLimit`.
+ * A track in the meter. Account columns keep the same width and position in every bar.
+ * A summary track repeats the window heading. Only a confirmed plan rule can set `noLimit`.
  */
 export interface SummarySegment {
   readonly noLimit: boolean;
   readonly units: number;
   readonly percentLeft: number | undefined;
+  readonly summary?: true;
 }
 
-/** A shorter window of a row with one column per account, lined up with the main bar. */
+/** One detailed limit, with account columns where the readings identify accounts. */
 export interface SummaryMeter {
+  readonly key: string;
   readonly window: SummaryWindow;
   readonly segments: readonly SummarySegment[];
 }
@@ -38,13 +48,12 @@ export interface SummaryMeter {
 export interface UsageSummaryRow {
   readonly provider: Provider;
   readonly name: string;
-  /** The longest general window; absent only while extra usage is the sole reading. */
+  /** The longest general window, or the lowest scoped limit when no general window is available. */
   readonly window: SummaryWindow | undefined;
   /** A shorter window with less left than `window`: the limit that binds first. */
   readonly binding: SummaryWindow | undefined;
   /**
-   * One column per account in `window`, largest plan first. Proxy accounts weigh their plan's units; a direct
-   * sign-in has no known plan and counts as 1, like an unknown proxy plan.
+   * Main window tracks. Account columns are ordered by plan units, with unknown plans counting as 1.
    */
   readonly segments: readonly SummarySegment[];
   /**
@@ -52,8 +61,12 @@ export interface UsageSummaryRow {
    * accounts without a reading retain their columns.
    */
   readonly shorter: readonly SummaryMeter[];
+  /** Model or usage pools with their own limits. */
+  readonly scoped: readonly SummaryMeter[];
   /** Aligned columns when a plan has a five-hour cap but no account reports a current reading. */
   readonly fiveHourPlaceholder: readonly SummarySegment[];
+  /** Independent provider-level billing state: confirmed extra usage credits are active. */
+  readonly extra: boolean;
   readonly tone: UsageTone;
   readonly word: "Low" | "Extra usage" | undefined;
 }
@@ -74,7 +87,7 @@ const providers = [
 const fiveHours = 300;
 const oneWeek = 10080;
 
-/** Windows for the whole account. Model-specific and unknown-period limits stay in Settings. */
+/** Windows for the whole account. Scoped limits are keyed by their scope, independent of duration. */
 const general = new Map([
   ["five_hour", fiveHours],
   ["one_day", 1440],
@@ -84,6 +97,8 @@ const general = new Map([
 
 const minutesOf = (key: string, windowMinutes: number) =>
   general.get(key) ?? (key === "duration" && windowMinutes > 0 ? windowMinutes : undefined);
+
+const claudeScoped = new Set(["usage", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included"]);
 
 const earlier = (a: ProviderUsageWindow["resetsAt"], b: ProviderUsageWindow["resetsAt"]) =>
   !a ? b : !b ? a : timestampDate(a) <= timestampDate(b) ? a : b;
@@ -103,6 +118,7 @@ function add(
 
   if (previous && previous.percentLeft < percentLeft) return;
   windows.set(minutes, {
+    limitKey: generalWindowLimitKey(minutes),
     name: usageWindowName(key, windowMinutes),
     minutes,
     percentLeft,
@@ -114,7 +130,7 @@ type ColumnAccount = ui.ProxyAccount | SidebarUsageAccount;
 
 interface AccountColumn {
   readonly plan: ReturnType<typeof proxyPlanLimits>;
-  readonly readings: Map<number, { units: number; left: number }>;
+  readonly readings: Map<number | string, { units: number; left: number }>;
 }
 
 /** Account objects distinguish matching IDs behind different proxies. */
@@ -128,25 +144,25 @@ class Columns {
     });
   }
 
-  record(account: ColumnAccount, minutes: number, units: number, left: number) {
+  record(account: ColumnAccount, key: number | string, units: number, left: number) {
     const readings = this.list.get(account)?.readings;
 
     if (!readings) return;
-    const previous = readings.get(minutes);
-    readings.set(minutes, {
+    const previous = readings.get(key);
+    readings.set(key, {
       units: previous?.units ?? units,
       left: Math.min(previous?.left ?? 100, Math.max(0, left)),
     });
   }
 
-  bar(main: SummaryWindow, minutes: number): SummarySegment[] {
+  bar(main: number | string, key: number | string): SummarySegment[] {
     return [...this.list.values()]
       .map(({ plan, readings }) => {
-        const percentLeft = readings.get(minutes)?.left;
-        const mainUnits = readings.get(main.minutes)?.units ?? (main.minutes === oneWeek ? plan?.seven_day : undefined);
+        const percentLeft = readings.get(key)?.left;
+        const mainUnits = readings.get(main)?.units ?? (main === oneWeek ? plan?.seven_day : undefined);
 
         return {
-          noLimit: minutes === fiveHours && percentLeft === undefined && plan?.five_hour === null,
+          noLimit: key === fiveHours && percentLeft === undefined && plan?.five_hour === null,
           units: mainUnits ?? readings.values().next().value?.units ?? 1,
           percentLeft,
         };
@@ -158,12 +174,77 @@ class Columns {
     if (windows.has(fiveHours)) return [];
     const hasCappedPlan = [...this.list.values()].some(({ plan }) => plan?.five_hour != null);
 
-    return hasCappedPlan ? this.bar(main, fiveHours) : [];
+    return hasCappedPlan ? this.bar(main.minutes, fiveHours) : [];
   }
 }
 
 const proxyAccounts = (proxy: ui.Proxy) =>
   proxy.kind === "cliproxyapi" && proxy.usedBy.length && proxy.accounts?.state === "ok" ? proxy.accounts.accounts : [];
+
+function antigravitySummary(direct: readonly SidebarUsageAccount[], now: number): UsageSummaryRow[] {
+  // agy usage --json reports quotas without an account identifier.
+  const windows = new Map<string, SummaryWindow>();
+
+  for (const { provider, usage } of direct)
+    if (provider === Provider.ANTIGRAVITY)
+      for (const reading of activeUsageWindows(usage, now)) {
+        const left = percentRemaining(reading);
+
+        if (left !== undefined) addScoped(windows, reading, left);
+      }
+
+  const window = [...windows.values()].sort(
+    (a, b) => a.percentLeft - b.percentLeft || (resetMs(a) || Infinity) - (resetMs(b) || Infinity),
+  )[0];
+
+  if (!window) return [];
+
+  const segments = ({ percentLeft }: SummaryWindow): SummarySegment[] => [
+    { units: 1, noLimit: false, percentLeft, summary: true },
+  ];
+
+  return [
+    {
+      provider: Provider.ANTIGRAVITY,
+      name: "Antigravity",
+      window,
+      binding: undefined,
+      segments: segments(window),
+      shorter: [],
+      scoped: [...windows]
+        .sort(([, a], [, b]) => a.name.localeCompare(b.name))
+        .map(([key, window]) => ({ key, window, segments: segments(window) })),
+      fiveHourPlaceholder: [],
+      extra: false,
+      tone: usageTone(100 - window.percentLeft),
+      word: window.percentLeft <= 10 ? "Low" : undefined,
+    },
+  ];
+}
+
+function lowestRemaining(lowest: SummaryWindow | undefined, reading: SummaryWindow) {
+  if (!lowest || reading.percentLeft < lowest.percentLeft) return reading;
+
+  if (reading.percentLeft > lowest.percentLeft) return lowest;
+
+  return { ...lowest, resetsAt: earlier(lowest.resetsAt, reading.resetsAt) };
+}
+
+function addScoped(windows: Map<string, SummaryWindow>, reading: ProviderUsageWindow, percentLeft: number) {
+  windows.set(
+    reading.key,
+    lowestRemaining(windows.get(reading.key), {
+      limitKey: reading.key,
+      name: usageWindowLabel(reading),
+      minutes: reading.windowMinutes,
+      percentLeft,
+      resetsAt: reading.resetsAt,
+    }),
+  );
+}
+
+const percentRemaining = ({ reached, usedPercent }: ProviderUsageWindow) =>
+  reached ? 0 : usedPercent !== undefined && Number.isFinite(usedPercent) ? 100 - usedPercent : undefined;
 
 /** Current account readings on the Providers page, grouped by their source. */
 export function usageProxyLimits(proxies: readonly ui.Proxy[], now = Date.now()) {
@@ -188,12 +269,13 @@ export function usageSummary(
   const accounts = proxies.flatMap(proxyAccounts);
   const groups = proxyCapacityGroups(accounts, now);
 
-  return providers.flatMap(({ provider, mark, name }) => {
+  const rows = providers.flatMap(({ provider, mark, name }): UsageSummaryRow[] => {
     const own = direct.filter((account) => account.provider === provider);
     const group = groups.find((item) => item.mark === mark);
 
     if (!own.length && !group) return [];
     const windows = new Map<number, SummaryWindow>();
+    const scoped = new Map<string, SummaryWindow>();
     const columns = new Columns();
 
     for (const account of accounts)
@@ -213,17 +295,27 @@ export function usageSummary(
       columns.include(account);
 
       for (const window of activeUsageWindows(account.usage, now)) {
-        if (!window.reached && window.usedPercent === undefined) continue;
-        const left = window.reached ? 0 : 100 - window.usedPercent!;
-        const minutes = minutesOf(window.key, window.windowMinutes);
-        add(windows, window.key, window.windowMinutes, left, window.resetsAt);
+        const left = percentRemaining(window);
 
-        if (minutes !== undefined && Number.isFinite(left)) columns.record(account, minutes, 1, left);
+        if (left === undefined) continue;
+        const minutes = minutesOf(window.key, window.windowMinutes);
+
+        if (minutes !== undefined) {
+          add(windows, window.key, window.windowMinutes, left, window.resetsAt);
+          columns.record(account, minutes, 1, left);
+        } else if (provider === Provider.CLAUDE && claudeScoped.has(window.key)) {
+          addScoped(scoped, window, left);
+          columns.record(account, window.key, 1, left);
+        }
       }
     }
 
     const sorted = [...windows.values()].sort((a, b) => b.minutes - a.minutes);
-    const main = sorted[0];
+    const scopes = [...scoped].sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    // Hermes lacks toSorted. Sort a copy to keep the detailed limits in name order.
+    const [scopeKey, scopeWindow] = [...scopes].sort(([, a], [, b]) => a.percentLeft - b.percentLeft)[0] ?? [];
+    const main = sorted[0] ?? scopeWindow;
+    const mainKey = sorted[0]?.minutes ?? scopeKey;
     const lowest = sorted.slice(1).sort((a, b) => a.percentLeft - b.percentLeft)[0];
     const binding = main && lowest && lowest.percentLeft < main.percentLeft ? lowest : undefined;
     const left = binding?.percentLeft ?? main?.percentLeft;
@@ -239,19 +331,43 @@ export function usageSummary(
         name,
         window: main,
         binding,
-        segments: main ? columns.bar(main, main.minutes) : [],
-        fiveHourPlaceholder: main ? columns.fiveHourPlaceholder(main, windows) : [],
+        segments: mainKey === undefined ? [] : columns.bar(mainKey, mainKey),
+        fiveHourPlaceholder: sorted[0] ? columns.fiveHourPlaceholder(sorted[0], windows) : [],
         shorter: main
           ? sorted
               .slice(1)
               .reverse()
-              .map((window) => ({ window, segments: columns.bar(main, window.minutes) }))
+              .map((window) => ({
+                key: String(window.minutes),
+                window,
+                segments: columns.bar(main.minutes, window.minutes),
+              }))
           : [],
+        scoped: scopes.map(([key, window]) => ({ key, window, segments: columns.bar(mainKey ?? key, key) })),
+        extra,
         tone,
         word: extra ? "Extra usage" : left !== undefined && left <= 10 ? "Low" : undefined,
       },
     ];
   });
+
+  return [...rows, ...antigravitySummary(direct, now)];
+}
+
+export function usageSummaryMeters(row: UsageSummaryRow) {
+  const meters: { key: string; limitKey: string; window?: SummaryWindow; segments: readonly SummarySegment[] }[] = [];
+
+  if (row.fiveHourPlaceholder.length)
+    meters.push({ key: "five-hour", limitKey: "five_hour", segments: row.fiveHourPlaceholder });
+
+  for (const meter of row.shorter) meters.push({ ...meter, limitKey: meter.window.limitKey });
+
+  if (row.window && row.provider !== Provider.ANTIGRAVITY && !row.scoped.some(({ window }) => window === row.window))
+    meters.push({ key: "main", limitKey: row.window.limitKey, window: row.window, segments: row.segments });
+
+  for (const meter of row.scoped) meters.push({ ...meter, limitKey: meter.window.limitKey });
+
+  return meters;
 }
 
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -265,18 +381,15 @@ export const segmentValueText = (segment: SummarySegment): string =>
       : "No reading";
 
 export const segmentUsageLabel = (segment: SummarySegment, index: number, period: string) =>
-  `Account ${index + 1}, ${period}, ${segmentValueText(segment)}${segment.percentLeft === undefined ? "" : " left"}`;
+  segment.summary
+    ? undefined
+    : `Account ${index + 1}, ${period}, ${segmentValueText(segment)}${segment.percentLeft === undefined ? "" : " left"}`;
 
 export const percentLeftText = (window?: SummaryWindow) =>
   window ? `${whole.format(window.percentLeft)}% left` : "No reading";
 
-/** "Weekly · Resets in 2 d 6 h": the window the bar shows and its reset. */
-export const summaryWindowText = (window: SummaryWindow, now = Date.now()) =>
-  [window.name, usageReset(window, true, now)].filter(Boolean).join(" · ");
-
-/** "5-hour: 12% left · Resets in 2 h", for a shorter window in the accessible name. */
-const shorterText = (window: SummaryWindow, now: number) =>
-  [`${window.name}: ${percentLeftText(window)}`, usageReset(window, true, now)].filter(Boolean).join(" · ");
+const limitText = (window: SummaryWindow, now: number) =>
+  [window.name, percentLeftText(window), usageReset(window, true, now)].filter(Boolean).join(", ");
 
 /** "3 accounts" beside the name when the bar is split; a single account needs no count. */
 export const accountsText = (row: UsageSummaryRow) =>
@@ -285,11 +398,14 @@ export const accountsText = (row: UsageSummaryRow) =>
 /** Visible facts of a row in one sentence, for its accessible name and the trigger label. */
 export function usageSummaryLabel(row: UsageSummaryRow, now = Date.now()) {
   const parts = [
-    row.window ? `${row.name}: ${percentLeftText(row.window)}` : row.name,
+    row.name,
     accountsText(row),
-    row.window ? summaryWindowText(row.window, now) : "",
+    row.window ? limitText(row.window, now) : "",
     row.fiveHourPlaceholder.length ? "5-hour: No reading" : "",
-    ...row.shorter.map((meter) => shorterText(meter.window, now)),
+    ...row.shorter.map((meter) => limitText(meter.window, now)),
+    ...(row.provider === Provider.CLAUDE
+      ? row.scoped.flatMap(({ window }) => (window === row.window ? [] : [limitText(window, now)]))
+      : []),
     row.word ?? "",
   ];
 

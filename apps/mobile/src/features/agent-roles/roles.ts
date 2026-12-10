@@ -3,30 +3,22 @@ import { fuzzyRank } from "@canopy/domain/mentions";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useSharedQuery } from "../../state/queries";
 import { useSession } from "../../state/session";
+import { useOverview } from "../../state/overview";
 import { useAppearance } from "../../state/appearance";
 import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import type { MentionOption } from "../composer/useMentionSuggestions";
 
-/** Where roles are read from: a workspace (with an earlier worktree) or a thread's folder. */
-export interface RoleScope {
-  readonly workspaceId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly worktreeId?: string | undefined;
-}
+/** A linked thread routes its read to the home gateway that owns its project. */
+export type RoleScope = { readonly projectId: string } | { readonly threadId: string };
 
-/** Composers of one checkout share a listing for a minute; edits on another device show up after that. */
 const ROLES_MAX_AGE_MS = 60_000;
 
 export const rolesKey = (scope: RoleScope) =>
-  `GetProjectAgentRoles:${scope.workspaceId ?? ""}|${scope.threadId ?? ""}|${scope.worktreeId ?? ""}`;
+  `GetProjectAgentRoles:${"projectId" in scope ? `project:${scope.projectId}` : `thread:${scope.threadId}`}`;
 
-/**
- * The project's agent roles (`.agents/agents/*.md`) for a checkout. `data` is null when the gateway has no roles,
- * so older gateways show no role controls.
- */
+/** The project's agent roles. A gateway without this RPC offers no roles. */
 export function useProjectAgentRoles(scope: RoleScope | undefined, enabled = true) {
-  const { client, active, online } = useSession();
-  const located = Boolean(scope?.workspaceId || scope?.threadId);
+  const { client, active, online, queries } = useSession();
 
   return useSharedQuery(
     scope ? rolesKey(scope) : "GetProjectAgentRoles:",
@@ -34,16 +26,22 @@ export function useProjectAgentRoles(scope: RoleScope | undefined, enabled = tru
       if (!client || !scope) return null;
 
       try {
-        return await client.api.getProjectAgentRoles(
-          { workspaceId: scope.workspaceId ?? "", threadId: scope.threadId ?? "", worktreeId: scope.worktreeId ?? "" },
-          { signal, timeoutMs: 25_000 },
+        const capabilities = await queries.read(
+          "GetClientCapabilities",
+          (signal) => client.api.getClientCapabilities({}, { signal }),
+          ROLES_MAX_AGE_MS,
+          signal,
         );
+
+        if (!capabilities.methods.includes("DeleteProjectAgentRole")) return null;
+
+        return await client.api.getProjectAgentRoles({ ...scope, metadataOnly: true }, { signal, timeoutMs: 25_000 });
       } catch (cause) {
         if (ConnectError.from(cause).code === Code.Unimplemented) return null;
         throw cause;
       }
     },
-    Boolean(client) && active && online && enabled && located,
+    Boolean(client) && active && online && enabled && Boolean(scope),
     ROLES_MAX_AGE_MS,
   );
 }
@@ -85,8 +83,11 @@ export function slugName(slug: string): string {
 /** Project agent roles are on for a project: its setting, else yours (Settings → Threads); off by default. */
 export function useAgentRolesEnabled(projectId: string | undefined) {
   const settings = useAppearance();
+  const overview = useOverview();
 
   return (
+    Boolean(projectId) &&
+    overview.projects.find((project) => project.id === projectId)?.kind !== "scratch" &&
     effectiveThreadDefaults(settings.user?.threadDefaults, projectId ? settings.projectDefaults(projectId) : undefined)
       .agentRolesEnabled === true
   );
@@ -98,13 +99,15 @@ export function useAgentRolesEnabled(projectId: string | undefined) {
  */
 export function useThreadRoleScope(
   thread:
-    | Pick<ui.Thread, "id" | "projectId" | "runtime" | "workerId" | "parentThreadId" | "sandboxProfile">
+    | Pick<ui.Thread, "id" | "nodeId" | "projectId" | "runtime" | "workerId" | "parentThreadId" | "sandboxProfile">
     | undefined,
 ): RoleScope | undefined {
   const enabled = useAgentRolesEnabled(thread?.projectId);
 
   return enabled && thread?.runtime === "worker" && thread.workerId && !thread.parentThreadId && !thread.sandboxProfile
-    ? { threadId: thread.id }
+    ? thread.nodeId
+      ? { threadId: thread.id }
+      : { projectId: thread.projectId }
     : undefined;
 }
 

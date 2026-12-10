@@ -24,7 +24,9 @@ const Body = Schema.Struct({
       provider: Schema.optionalKey(Schema.Literals(["PROVIDER_CLAUDE", "PROVIDER_CODEX", "PROVIDER_GROK"])),
       providerProfileId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
       model: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+      effort: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
       automaticReview: Schema.optionalKey(Schema.Boolean),
+      reviewFinalAnswer: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 });

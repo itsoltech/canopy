@@ -1,10 +1,12 @@
+import { databaseNow } from "../store/storage-sql.ts";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { noticePreview, safeFailureDetail } from "@canopy/domain";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
-import type { NoticeInteractionColumns } from "../store/rows.ts";
 import { interactionNoticeText } from "../store/thread-notice.ts";
 import { livePushJob, type PushJob } from "./store.ts";
+
+const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.MutableJson));
 
 type Preview = { title: string; body: string };
 
@@ -24,8 +26,8 @@ const turnPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
       error: string | null;
       message: string | null;
     }>`
-      SELECT t.title, u.status, left(u.error, 2000) AS error,
-        (SELECT left(m.content->'agentMessage'->>'text', 2000)
+      SELECT t.title, u.status, substr(u.error, 1, 2000) AS error,
+        (SELECT substr(m.content->'agentMessage'->>'text', 1, 2000)
          FROM thread_items m WHERE m.thread_id = t.id AND m.turn_id = u.id AND m.type = 'agent_message'
          ORDER BY m.first_seq DESC LIMIT 1) AS message
       FROM ${job} JOIN threads t ON t.id = o.destination_id JOIN turns u ON u.id = o.event_id AND u.thread_id = t.id
@@ -41,18 +43,18 @@ const turnPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
 
 const interactionPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
   Effect.gen(function* () {
-    const [row] = yield* sql<NoticeInteractionColumns & { title: string }>`
-      SELECT t.title, i.kind, i.tool_name AS tool, i.request
+    const [row] = yield* sql<{ kind: string; tool: string; request: string; title: string }>`
+      SELECT t.title, i.kind, i.tool_name AS tool, CAST(i.request AS TEXT) AS request
       FROM ${job} JOIN threads t ON t.id = o.destination_id
       JOIN interaction_requests i ON i.id = o.event_id AND i.thread_id = t.id
-      WHERE i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > now())`;
+      WHERE i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > ${databaseNow(sql)})`;
 
     if (row)
       return preview(
         row.title,
         "Untitled thread",
         row.kind === "permission" ? "Needs your approval" : "Needs your answer",
-        interactionNoticeText(row).slice(0, 2000),
+        interactionNoticeText({ ...row, request: decodeRequest(row.request) }).slice(0, 2000),
       );
 
     return undefined;
@@ -61,7 +63,7 @@ const interactionPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =
 const botMessagePreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
   Effect.gen(function* () {
     const [row] = yield* sql<{ name: string | null; message: string }>`
-      SELECT b.configuration->>'name' AS name, left(m.text, 2000) AS message
+      SELECT b.configuration->>'name' AS name, substr(m.text, 1, 2000) AS message
       FROM ${job} JOIN bots b ON b.id = o.destination_id
       JOIN bot_messages m ON m.id = o.event_id AND m.bot_id = b.id WHERE m.seq > b.last_read_seq`;
 
@@ -71,16 +73,16 @@ const botMessagePreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
 const botApprovalPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
   Effect.gen(function* () {
     const [row] = yield* sql<{ name: string | null; kind: string; prompt: string }>`
-      SELECT b.configuration->>'name' AS name, a.kind, left(split_part(a.prompt, chr(10), 1), 2000) AS prompt
+      SELECT b.configuration->>'name' AS name, a.kind, substr(a.prompt, 1, 2000) AS prompt
       FROM ${job} JOIN bots b ON b.id = o.destination_id JOIN bot_approvals a ON a.id = o.event_id AND a.bot_id = b.id
-      WHERE a.status = 'pending' AND (a.expires_at IS NULL OR a.expires_at > now())`;
+      WHERE a.status = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ${databaseNow(sql)})`;
 
     if (row)
       return preview(
         row.name ?? "",
         "Bot",
         row.kind === "approval" ? "Needs your approval" : "Needs your answer",
-        row.prompt,
+        row.prompt.split("\n", 1)[0],
       );
 
     return undefined;

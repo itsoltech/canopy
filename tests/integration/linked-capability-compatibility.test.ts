@@ -16,7 +16,7 @@ import { PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol"
 import { USAGE_STATS } from "../../apps/gateway/src/computers/capabilities.ts";
 import { threadRowJson } from "../../apps/gateway/src/computers/move-payload.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { startComputerLinks } from "../../apps/gateway/src/computers/start.ts";
+import { startComputerLinks } from "../../apps/gateway/src/core/computer-links.ts";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";

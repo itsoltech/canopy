@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentToolResultSchema,
+  GoalDirective,
   InteractionResponseSchema,
   ForkSpecSchema,
   ThreadSpecSchema,
   UserInputSchema,
   type ThreadEvent,
+  TurnOrigin,
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
@@ -80,9 +82,7 @@ for (const disabled of [false, true])
 
         expect(rejected.code).toBe("STEER_REJECTED");
         await runtime.runPromise(
-          threads.steer(spec.threadId, turnId, crypto.randomUUID(), create(UserInputSchema, { text: "Same speed" }), {
-            serviceTier: "ultrafast",
-          }),
+          threads.steer(spec.threadId, turnId, crypto.randomUUID(), create(UserInputSchema, { text: "Keep speed" })),
         );
       }
 
@@ -177,6 +177,40 @@ for (const disabled of [false, true])
 
       expect(unavailable.message).toContain("unavailable");
       expect(wire.filter((row) => row["method"] === "turn/steer")).toHaveLength(disabled ? 0 : 1);
+
+      const resumed = create(ThreadSpecSchema, {
+        ...reset,
+        threadId: crypto.randomUUID(),
+        providerThreadId: "saved-goal",
+        serviceTier: disabled ? "" : "fast",
+      });
+
+      await runtime.runPromise(threads.setGoal(resumed, GoalDirective.RUN, "Continue this goal", 0n));
+
+      const started = await runtime.runPromise(
+        Effect.gen(function* () {
+          while (true) {
+            const event = events.find(
+              (event) => event.threadId === resumed.threadId && event.body.case === "turnStarted",
+            );
+
+            if (event?.body.case === "turnStarted") return { turnId: event.turnId, ...event.body.value };
+            yield* Effect.sleep("5 millis");
+          }
+        }).pipe(Effect.timeout("5 seconds")),
+      );
+
+      expect(started.origin).toBe(TurnOrigin.PROVIDER);
+      const steerId = crypto.randomUUID();
+      await runtime.runPromise(
+        threads.steer(resumed.threadId, started.turnId, steerId, create(UserInputSchema, { text: "Follow-up" }), {
+          serviceTier: disabled ? "default" : "fast",
+        }),
+      );
+      expect(records(trace).findLast((row) => row["method"] === "turn/steer")?.["params"]).toMatchObject({
+        expectedTurnId: started.providerTurnRef,
+        clientUserMessageId: steerId,
+      });
     } finally {
       await runtime.dispose();
     }

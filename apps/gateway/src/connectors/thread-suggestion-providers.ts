@@ -10,7 +10,7 @@ import type { McpConnection } from "../bots/types.ts";
 import { waitForRead } from "../github/client.ts";
 import { graphErrors } from "../github/read-scope.ts";
 import { repositoryName } from "../github/repository-accounts.ts";
-import type { GitHubAccounts } from "../github/service.ts";
+import type { GitHubAccounts } from "../github/index.ts";
 import { Invalid } from "../store/errors.ts";
 import type { IssueAccount } from "./issue-access.ts";
 import { issue, maybeText, payload, projectKey } from "./issue-providers/common.ts";

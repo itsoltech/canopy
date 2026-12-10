@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MentionKind, type bots, type connectors } from "@canopy/contracts";
 import { fuzzyRank } from "@canopy/domain/mentions";
 import { splitId } from "@canopy/domain/computers";
+import { useKnownBots } from "../../state/bot-list";
 import { useSession } from "../../state/session";
 import { MentionOptions } from "../composer/MentionOptions";
 import type { ActiveTrigger } from "../composer/mention-trigger";
@@ -18,7 +19,8 @@ export function BotMentionSuggestions({
   disabled: boolean;
   onPick: (option: MentionOption) => void;
 }) {
-  const { client, bots } = useSession();
+  const { client } = useSession();
+  const bots = useKnownBots();
   const [catalog, setCatalog] = useState<{ id: string; list?: connectors.ListConnectorsResponse; error?: string }>();
   const local = !splitId(id).node;
 

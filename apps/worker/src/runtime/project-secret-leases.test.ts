@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
@@ -13,6 +14,7 @@ import {
   ItemStatus,
   Provider,
   ThreadSpecSchema,
+  type ThreadEvent,
   ThreadEventSchema,
   ThreadSecretDeliverySchema,
   TurnOutcome,
@@ -23,6 +25,7 @@ import { ManagedRuntime } from "effect";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { Journal, type ThreadEventInit } from "../journal/index.ts";
+import { platformMcp } from "../providers/mcp-bus.ts";
 import { HostContext } from "./host-context.ts";
 import { HostState } from "./host-state.ts";
 import { WorkerHost } from "./host.ts";
@@ -190,6 +193,90 @@ test("thread output masking includes manual files independently of project filte
     expect(foreign.hasValues()).toBe(false);
   } finally {
     files.close();
+  }
+});
+
+test("project secret refusal without output protection reaches the transcript without private details", async () => {
+  const { dataDir, threadId, turnId } = setup();
+  const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
+  const state = new HostState({ runtime, dataDir, clientVersion: "test" });
+  state.heads = new HeadTracker(() => {});
+  const { ops } = new HostContext(state, { applyConfig: async () => ({}), sendPreviews: () => {} });
+  const forwarded: string[] = [];
+  const recorded: ThreadEvent[] = [];
+  const name = "SYNTHETIC_PROJECT_KEY";
+
+  state.link = mockLink((payload) => {
+    if (payload.case !== "agentToolCall") return;
+    const { callId, toolName } = create(AgentToolCallSchema, payload.value);
+
+    forwarded.push(toolName);
+    ops.toolResult(create(AgentToolResultSchema, { callId, content: "Unexpected gateway reply" }));
+  });
+
+  const mcp = platformMcp({
+    threadId,
+    depth: 0,
+    agentBus: ["request_secret"],
+    turnId: () => turnId,
+    callTool: (call, signal) => ops.callTool(call, signal),
+    record: async (event) => {
+      recorded.push(await runtime.runPromise(Journal.use((j) => j.append(threadId, event))));
+    },
+  });
+
+  try {
+    const started = await runtime.runPromise(
+      Journal.use((j) => j.append(threadId, { turnId, body: { case: "turnStarted", value: {} } })),
+    );
+
+    ops.publish(started);
+
+    const response = await fetch(mcp.server.url, {
+      method: "POST",
+      headers: {
+        ...Object.fromEntries(mcp.server.headers.map(({ name, value }) => [name, value])),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "request_secret", arguments: { project_secret: name } },
+      }),
+    });
+
+    expect(await response.json()).toMatchObject({ result: { isError: true } });
+    expect(forwarded).toEqual([]);
+    expect(existsSync(join(dataDir, "thread-secrets", threadId))).toBe(false);
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]).toMatchObject({
+      rawJson: "",
+      body: {
+        case: "itemCompleted",
+        value: {
+          item: {
+            status: ItemStatus.FAILED,
+            content: {
+              case: "agentBusCall",
+              value: {
+                argumentsJson: "{}",
+                isError: true,
+                resultJson:
+                  "This thread can’t safely give commands a project secret file. Use a worker and agent profile that support project secret files. " +
+                  "If Agent Browser is available, use it to sign in with a project login.",
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(recorded.some((event) => toJsonString(ThreadEventSchema, event).includes(name))).toBe(false);
+  } finally {
+    mcp.close();
+    state.heads.close();
+    state.secrets.close();
+    await runtime.dispose();
   }
 });
 
@@ -395,6 +482,20 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
   transcript(plainSession, "safe recovery output");
 
   const journalPath = join(dataDir, "journal.db");
+  const legacySession = crypto.randomUUID();
+
+  {
+    using oldJournal = new Database(journalPath, { create: true });
+
+    oldJournal.exec(`CREATE TABLE project_secret_turns (
+      thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, native_session_id TEXT NOT NULL,
+      PRIMARY KEY (thread_id, turn_id)
+    )`);
+    oldJournal
+      .query("INSERT INTO project_secret_turns VALUES (?, ?, ?)")
+      .run(threadId, crypto.randomUUID(), legacySession);
+  }
+
   const first = ManagedRuntime.make(Journal.layer(journalPath));
 
   const host = new WorkerHost({
@@ -450,11 +551,35 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
     }
 
     host.secrets.beginProjectTurn(threadId, turnId);
+
+    const login = {
+      ...delivery,
+      requestId: crypto.randomUUID(),
+      memoryOnly: true,
+      login: true,
+      value: JSON.stringify({
+        name: "PROJECT_LOGIN",
+        username: "fixture-user",
+        password: "fixture-password",
+        websites: ["https://example.test"],
+        hide_username: false,
+      }),
+    };
+
+    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      false,
+    );
+
     projectTool.ready();
     const receipt = host.applySecretDelivery(link, delivery);
     expect(receipt.applied).toBe(true);
     receiptFile = receipt.file;
-    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      true,
+    );
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, plainSession)))).toBe(false);
 
     const append = (event: ThreadEventInit) =>
@@ -485,30 +610,36 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
 
     const result = JSON.stringify({ name: "PROJECT_KEY", request_id: delivery.requestId, file: receipt.file });
 
-    const busItem = await append({
-      rawJson: result,
-      body: {
-        case: "itemCompleted",
-        value: {
-          item: {
-            itemId: "platform-tool",
-            content: {
-              case: "agentBusCall",
-              value: {
-                toolName: "request_secret",
-                argumentsJson: '{"project_secret":"PROJECT_KEY"}',
-                resultJson: result,
+    for (const isError of [false, true]) {
+      const privateReply = isError ? "Synthetic private reply" : result;
+
+      const busItem = await append({
+        rawJson: privateReply,
+        body: {
+          case: "itemCompleted",
+          value: {
+            item: {
+              itemId: `platform-tool-${isError}`,
+              status: isError ? ItemStatus.FAILED : ItemStatus.COMPLETED,
+              content: {
+                case: "agentBusCall",
+                value: {
+                  toolName: "request_secret",
+                  argumentsJson: '{"project_secret":"PROJECT_KEY"}',
+                  resultJson: privateReply,
+                  isError,
+                },
               },
             },
           },
         },
-      },
-    });
+      });
 
-    expect(busItem.rawJson).toBe("");
-    expect(busItem.body).toMatchObject({
-      value: { item: { content: { value: { argumentsJson: "{}", resultJson: "" } } } },
-    });
+      expect(busItem.rawJson).toBe("");
+      expect(busItem.body).toMatchObject({
+        value: { item: { content: { value: { argumentsJson: "{}", resultJson: "" } } } },
+      });
+    }
 
     const pathMention = await append({
       body: { case: "notice", value: { message: receipt.file } },
@@ -556,7 +687,12 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
     expect(backgroundDelta.rawJson).toBe("");
     expect(backgroundDelta.body).toMatchObject({ value: { chunk: "" } });
     expect(await restarted.recover()).toMatchObject({ turns: 2, fromTranscript: 2 });
-    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
+    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, legacySession)))).toBe(
+      true,
+    );
+    expect(await second.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
+      true,
+    );
 
     const late = await second.runPromise(
       Journal.use((j) =>

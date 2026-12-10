@@ -12,8 +12,8 @@ export function proxyIds(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     const ids = yield* globalIds(sql, owner, "proxy");
 
-    const rows = yield* sql<{ id: string }>`SELECT id::text FROM proxies
-      WHERE owner_user_id=${owner}::uuid AND NOT worker_scoped`;
+    const rows = yield* sql<{ id: string }>`SELECT id FROM proxies
+      WHERE owner_user_id=${owner} AND NOT worker_scoped`;
 
     const local = new Set(rows.map((r) => r.id));
     const known = new Set(rows.flatMap((r) => [r.id, ids.toGlobal(r.id)]));

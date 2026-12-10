@@ -2,6 +2,7 @@ syntax = "proto3";
 package canopy.ui.v1;
 import "google/protobuf/timestamp.proto";
 import "canopy/ui/v1/attachments.proto";
+import "canopy/ui/v1/module_lists.proto";
 
 // All credentials and the OAuth device_code remain encrypted at the home gateway.
 message GitHubAccount {
@@ -256,6 +257,30 @@ message PullRequestCreateContext {
   string viewer_login = 14;
   bool published = 15;
   string detail = 16;
+  // What the pull request would contain, for the form's preview. Unset when the head is unpublished
+  // or GitHub did not answer the comparison in time; never a stand-in for zero changes.
+  PullRequestCompare compare = 17;
+}
+// GitHub's comparison of the base and head branches.
+message PullRequestCompare {
+  uint32 total_commits = 1;
+  // Base commits missing from the head.
+  uint32 behind_by = 2;
+  uint32 changed_files = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  // GitHub lists at most 300 files, so the file and line counts are lower bounds.
+  bool files_truncated = 6;
+  // Newest first, bounded to 50.
+  repeated PullRequestCompareCommit commits = 7;
+}
+message PullRequestCompareCommit {
+  string sha = 1;
+  // The first line of the commit message.
+  string title = 2;
+  // The GitHub login when the author email maps to an account, else the git author name.
+  string author = 3;
+  google.protobuf.Timestamp authored_at = 4;
 }
 message PullRequestLink {
   PullRequestSummary summary = 1;
@@ -643,4 +668,84 @@ message PullRequestImageRequest {
 message PullRequestImage {
   // Bounded raster bytes. Credentials and signed upstream URLs stay in the gateway.
   string data_url = 1;
+}
+
+message ListProjectPullRequestsRequest {
+  string home_id = 1;
+  string project_id = 2;
+  // open (default), draft, closed, merged, or all.
+  string state = 3;
+  string query = 4;
+  uint32 limit = 5;
+  string cursor = 6;
+  string involvement = 7; // all, authored, assigned, review_requested, or any_mine
+  string review_status = 8; // all, approved, changes_requested, review_required, none, or unknown
+  string checks_status = 9; // all, success, failure, error, pending, expected, none, or unknown
+  bool linked_only = 10;
+  string repository = 11; // canonical owner/name
+  bool refresh = 12;
+  repeated string refresh_source_ids = 13;
+}
+
+message ProjectPullRequestRow {
+  string repository_name = 1;
+  uint32 number = 2;
+  string url = 3;
+  string title = 4;
+  // open, draft, closed, or merged.
+  string state = 5;
+  string author = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  string checks_state = 8;
+  string review_decision = 9;
+  repeated ModuleWorkspace workspaces = 10;
+  repeated string linked_thread_ids = 11;
+  string source_id = 12;
+  // native or mcp.
+  string access_kind = 13;
+  string repository_key = 14;
+  uint32 linked_thread_count = 15;
+  repeated string assignees = 16;
+  repeated ProjectRequestedReviewer requested_reviewers = 17;
+  repeated string viewer_relations = 18; // authored, assigned, review_requested
+  repeated string unknown_fields = 19; // viewer_authored, viewer_assigned, viewer_review_requested, assignees, requested_reviewers, review_decision, checks_state
+}
+
+message ProjectRequestedReviewer {
+  string kind = 1; // user, team, or other
+  string key = 2;
+  string label = 3;
+}
+
+message ProjectPullRequestSource {
+  string repository_name = 1;
+  ModuleSourceState status = 2;
+  // native or mcp.
+  string access_kind = 3;
+  string viewer_login = 4;
+  repeated string supported_filters = 5;
+}
+
+message ListProjectPullRequestsResponse {
+  repeated ProjectPullRequestRow items = 1;
+  repeated ProjectPullRequestSource sources = 2;
+  string next_cursor = 3;
+  string snapshot = 4;
+  uint32 list_contract_version = 5;
+  repeated string available_repositories = 6; // authorized repository names before applying the repository filter
+}
+
+message ResolveProjectPullRequestRequest {
+  string home_id = 1;
+  string repository_name = 2;
+  uint32 number = 3;
+  string source_id = 4;
+  string repository_key = 5;
+}
+
+message ResolveProjectPullRequestResponse {
+  oneof destination {
+    string pull_request_id = 1;
+    string external_url = 2;
+  }
 }

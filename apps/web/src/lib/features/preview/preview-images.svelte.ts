@@ -23,8 +23,13 @@ export class PreviewImages {
   }
 
   activity(id: string, settled: boolean): void {
-    if (this.#activity !== id && this.#observation) this.invalidate();
-    else if (this.#settled && !settled && this.#held) this.invalidate();
+    if (this.#activity !== id && this.#observation && this.frame !== this.#observation) {
+      // Only the old tool image expired. A visible live capture stays valid until the worker changes its source.
+      this.#observation = undefined;
+    } else if ((this.#activity !== id && this.#observation) || (this.#settled && !settled && this.#held)) {
+      // A held frame may have been captured long before this call started. ACK it for a fresh capture.
+      this.invalidate();
+    }
 
     this.#activity = id;
     this.#settled = settled;

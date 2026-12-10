@@ -1,3 +1,4 @@
+import { rowLock, uuidSet } from "../store/storage-sql.ts";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -5,12 +6,12 @@ import { applyInstanceModels, InstanceStore, ModelStore } from "../store/index.t
 import { NATIVE_ID } from "../store/instance-config.ts";
 
 function reflectionWorkers(sql: SqlClient.SqlClient, owner: string, ids?: readonly string[], lockVersion?: bigint) {
-  return sql<{ id: string; name: string; version: bigint }>`SELECT w.id,w.name,c.version
+  return sql<{ id: string; name: string; version: string }>`SELECT w.id,w.name,CAST(c.version AS text) AS version
     FROM workers w JOIN worker_configs c ON c.worker_id=w.id
-    WHERE w.owner_user_id=${owner}::uuid AND w.archived_at IS NULL AND w.revoked_at IS NULL
+    WHERE w.owner_user_id=${owner} AND w.archived_at IS NULL AND w.revoked_at IS NULL
       AND c.applied_ok AND c.applied_version=c.version
-      ${ids ? sql`AND w.id=ANY(${ids}::uuid[])` : sql``}
-      ${lockVersion === undefined ? sql`ORDER BY w.name,w.id` : sql`AND c.version=${lockVersion} FOR SHARE OF w,c`}`;
+      ${ids ? sql`AND w.id IN (${uuidSet(sql, ids)})` : sql``}
+      ${lockVersion === undefined ? sql`ORDER BY w.name,w.id` : sql`AND c.version=${lockVersion} ${rowLock(sql, sql`FOR SHARE OF w,c`)}`}`;
 }
 
 export function lockReflectionWorker(sql: SqlClient.SqlClient, owner: string, worker: { id: string; version: bigint }) {

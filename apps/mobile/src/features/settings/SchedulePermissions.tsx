@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PermissionMode, Provider, type ui } from "@canopy/contracts";
 import { acpScheduledFullAccessConfirmation } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
-import { scheduledFullAccessDescription } from "@canopy/domain/schedule-display";
+import { scheduledFullAccessDescription } from "@canopy/client-state/schedule-display";
 import { Button } from "../../ui/components";
 import { PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { SettingChoice } from "./SettingsGroup";

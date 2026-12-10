@@ -1,5 +1,6 @@
 import { Text } from "react-native";
 import { ItemStatus, type CommandExecution } from "@canopy/contracts";
+import { commandStatus } from "@canopy/domain/items";
 import { streamingText } from "@canopy/ui/streaming";
 import { formatDuration } from "@canopy/domain/format";
 import { previewLine } from "@canopy/domain/first-line";
@@ -22,19 +23,20 @@ export function CommandView({
   const c = useColors();
   const type = useTypography();
   const preview = previewLine(command.command);
+  const rowStatus = commandStatus(status, command.exitCode);
+  const exitCode = rowStatus === ItemStatus.FAILED ? undefined : command.exitCode;
+  const exitLabel = exitCode === undefined ? "" : `, exit code ${exitCode}`;
 
   return (
     <ItemFrame
       icon="command-line"
-      status={status}
-      label={`Command ${preview}`}
+      status={rowStatus}
+      label={`Command ${preview}${rowStatus === ItemStatus.FAILED ? ", Failed" : ""}${exitLabel}`}
       title={<RowTitle subject={preview} mono />}
       aside={
         <>
           {command.durationMs > 0n && <Aside>{formatDuration(command.durationMs)}</Aside>}
-          {command.exitCode !== undefined && (
-            <Badge tone={command.exitCode === 0 ? "emerald" : "rose"}>exit {command.exitCode}</Badge>
-          )}
+          {exitCode !== undefined && <Badge tone={exitCode === 0 ? "emerald" : "neutral"}>Exit {exitCode}</Badge>}
         </>
       }
     >

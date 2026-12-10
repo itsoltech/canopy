@@ -33,6 +33,7 @@
   let computers = $state<UsageData["computers"]>([]);
   let speeds = $state<UsageData["speeds"]>([]);
   let supportsActivityBreakdown = $state(false);
+  let hasAdvisorUsage = $state(false);
   let availableBots = $state.raw<{ scope: string; options: SelectOption[] }>();
   let selectedBot = $state.raw<SelectOption>();
   let loading = $state(false);
@@ -55,7 +56,8 @@
 
   const activityOptions = $derived.by(() => {
     const bots = availableBots?.scope === botScope ? availableBots.options : [];
-    const options = [{ value: "", label: "All activity" }, ...usageActivities, ...bots];
+    const activities = usageActivities.filter((option) => option.value !== "advisor" || hasAdvisorUsage);
+    const options = [{ value: "", label: "All activity" }, ...activities, ...bots];
 
     if (selectedBot && !bots.some((option) => option.value === selectedBot?.value)) options.push(selectedBot);
 
@@ -103,6 +105,7 @@
         report = { data: result, activityKind: filters.activityKind };
         failed = false;
         supportsActivityBreakdown = result.supportsActivityBreakdown;
+        hasAdvisorUsage ||= result.activities.some((row) => row.key === "advisor");
 
         if (!filters.computerId) computers = result.computers;
 
@@ -169,7 +172,7 @@
       <IconButton
         icon="arrow-path"
         label="Refresh usage"
-        iconClass={loading && report ? "motion-safe:animate-spin" : undefined}
+        spin={loading && Boolean(report)}
         aria-busy={loading}
         disabled={loading}
         onclick={() => refreshUsage?.()}

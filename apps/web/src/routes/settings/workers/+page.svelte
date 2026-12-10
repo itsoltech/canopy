@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { onMount } from "svelte";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -102,8 +101,6 @@
     }
   }
 </script>
-
-<svelte:head><title>Workers · Settings · {applicationName}</title></svelte:head>
 
 {#if remote && desktop.status}
   <SettingsGroup title="This computer">

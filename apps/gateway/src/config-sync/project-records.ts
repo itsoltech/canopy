@@ -1,6 +1,9 @@
+import { jsonRows } from "../sql-values.ts";
+import { rowLock } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { configLock, type ConfigRow } from "./persistence.ts";
+import { configLock } from "./persistence.ts";
 import { instanceIds } from "./aliases.ts";
 import { mapSettingsInstances, type SettingsJson } from "./settings.ts";
 import { ambiguousProjectOrigin, policyValues, projectSettingsValues } from "./project-values.ts";
@@ -26,7 +29,7 @@ type SettingsRow = { project_id: string | null; settings: SettingsJson; updated_
 export const projectTransaction = <A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) =>
   sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`SELECT 1 FROM config_clock ORDER BY owner_user_id FOR UPDATE`;
+      yield* sql`SELECT 1 FROM config_clock ORDER BY owner_user_id ${rowLock(sql)}`;
       const value = yield* effect;
       yield* recordProjects(sql);
 
@@ -36,7 +39,7 @@ export const projectTransaction = <A, E, R>(sql: SqlClient.SqlClient, effect: Ef
 
 export function recordProjects(sql: SqlClient.SqlClient) {
   return Effect.gen(function* () {
-    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id::text,node_id
+    const owners = yield* sql<{ owner_user_id: string; node_id: string }>`SELECT owner_user_id,node_id
       FROM computer_identity ORDER BY owner_user_id`;
 
     for (const owner of owners) yield* recordOwner(sql, owner.owner_user_id, owner.node_id);
@@ -48,24 +51,31 @@ function recordOwner(sql: SqlClient.SqlClient, owner: string, node: string) {
     const clock = yield* configLock(sql, owner);
 
     const records = [
-      ...(yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind IN ('project','project_settings','worktree_policy')`),
+      ...(yield* configRows(
+        sql,
+        sql`config_items WHERE owner_user_id=${owner}
+      AND kind IN ('project','project_settings','worktree_policy')`,
+      )),
     ];
 
     const projects =
-      yield* sql<ProjectRow>`SELECT p.id::text,p.name,p.kind,p.color,p.image_base64,p.archived_at,p.updated_at,p.config_deleted,
+      yield* sql<ProjectRow>`SELECT p.id,p.name,p.kind,p.color,p.image_base64,p.archived_at,p.updated_at,p.config_deleted,
       count(w.id)>0 AS has_workspace,
-      CASE WHEN count(w.id)>0 AND bool_and(w.git_origin<>'') AND count(DISTINCT w.git_origin)=1
+      CASE WHEN count(w.id)>0 AND count(CASE WHEN w.git_origin='' THEN 1 END)=0 AND count(DISTINCT w.git_origin)=1
         THEN min(w.git_origin) ELSE '' END AS origin FROM projects p
       LEFT JOIN project_workspaces w ON w.project_id=p.id AND w.archived_at IS NULL
-      WHERE p.owner_user_id=${owner}::uuid GROUP BY p.id ORDER BY p.id`;
+      WHERE p.owner_user_id=${owner} GROUP BY p.id ORDER BY p.id`;
 
-    const settings = yield* sql<SettingsRow>`SELECT s.project_id::text,s.settings,s.updated_at FROM project_settings s
-      JOIN projects p ON p.id=s.project_id WHERE p.owner_user_id=${owner}::uuid AND p.kind<>'scratch' AND NOT p.config_deleted`;
+    const settings = yield* sql<SettingsRow>`SELECT s.project_id,s.settings,s.updated_at FROM project_settings s
+      JOIN projects p ON p.id=s.project_id WHERE p.owner_user_id=${owner} AND p.kind<>'scratch' AND NOT p.config_deleted`.pipe(
+      Effect.map(jsonRows(sql, "settings")),
+    );
 
-    const policies = yield* sql<SettingsRow>`SELECT s.project_id::text,s.settings,s.updated_at FROM worktree_settings s
-      LEFT JOIN projects p ON p.id=s.project_id WHERE s.owner_user_id=${owner}::uuid AND s.worker_id IS NULL
-      AND (s.project_id IS NULL OR (p.owner_user_id=${owner}::uuid AND NOT p.config_deleted))`;
+    const policies = yield* sql<SettingsRow>`SELECT s.project_id,s.settings,s.updated_at FROM worktree_settings s
+      LEFT JOIN projects p ON p.id=s.project_id WHERE s.owner_user_id=${owner} AND s.worker_id IS NULL
+      AND (s.project_id IS NULL OR (p.owner_user_id=${owner} AND NOT p.config_deleted))`.pipe(
+      Effect.map(jsonRows(sql, "settings")),
+    );
 
     const ids = yield* instanceIds(sql, owner);
     const { recordFor, update, finish } = projectWriter(sql, owner, node, records, clock.hlc);

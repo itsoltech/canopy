@@ -1,3 +1,5 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { moveInsertColumns, moveBinding, type MoveTable } from "./move-records.ts";
 import { fromBinary, type JsonValue } from "@bufbuild/protobuf";
 
 import { Effect, Schema } from "effect";
@@ -99,10 +101,21 @@ export const BotRowsSchema = Schema.Struct({
       id: Schema.String,
       provider: Schema.String,
       provider_instance: Schema.String,
+      history_generation: Schema.optionalKey(Schema.String),
       last_read_seq: Schema.Union([Schema.Number, Schema.String]),
       configuration: Schema.StructWithRest(Schema.Struct({ name: Schema.optionalKey(Schema.String) }), [JsonRow]),
     }),
     [JsonRow],
+  ),
+  history_resets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        bot_id: Schema.String,
+        request_id: Schema.String,
+        cutoff_seq: Schema.String.check(Schema.isPattern(/^[0-9]{1,19}$/)),
+      }),
+    ),
   ),
   turns: Schema.Array(JsonRow),
   messages: Schema.Array(
@@ -156,18 +169,44 @@ export class MoveRefused extends Error {}
 export const MOVE_COLUMNS =
   "id, role, peer_node_id, kind, item_id, batch_id, title, state, placement, redo, frozen, error, created_at, updated_at";
 
+export const moveColumnTypes = { json: ["placement", "redo", "frozen"], dates: ["created_at", "updated_at"] };
+
 export const payloadOf = async (store: ComputerStore, move: MoveRow) =>
   fromBinary(link.MovePrepareSchema, await readMovePayload(store, move.id));
 
 /** Rows from another computer of the same schema: only the columns both have, defaults for the rest. */
 export function insertRows(
   sql: Sql,
-  table: string,
+  table: MoveTable,
   rows: readonly { [column: string]: JsonValue | undefined }[],
-  options: { omit?: string[]; order?: string; strict?: boolean } = {},
+  options: { omit?: string[]; order?: "seq"; strict?: boolean } = {},
 ) {
   return Effect.gen(function* () {
     if (!rows.length) return;
+
+    if (isSqlite(sql)) {
+      const columns = moveInsertColumns(table, rows, options.omit);
+
+      const data = rows.map((row) =>
+        Object.fromEntries(
+          columns
+            .map(({ name, kind }) => [name, moveBinding(kind, row[name])])
+            .concat(options.order ? [[options.order, row[options.order] ?? null]] : []),
+        ),
+      );
+
+      const names = columns.map(({ name }) => `"${name}"`).join(", ");
+      const values = columns.map(({ name }) => `json_extract(value,'$.${name}')`).join(", ");
+      // One statement permits forward references between turns in the same move.
+      yield* sql.unsafe(
+        `INSERT INTO ${table} (${names}) SELECT ${values} FROM json_each($1) WHERE true
+        ${options.order ? `ORDER BY CAST(json_extract(value,'$.${options.order}') AS INTEGER)` : ""}
+        ${options.strict ? "" : "ON CONFLICT DO NOTHING"}`,
+        [JSON.stringify(data)],
+      );
+
+      return;
+    }
 
     const columns = (yield* sql.unsafe<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1`,

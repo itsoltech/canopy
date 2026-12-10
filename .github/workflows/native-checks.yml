@@ -14,6 +14,40 @@ env:
   BUN_VERSION: 1.4.5
 
 jobs:
+  sqlite-macos-15:
+    name: Gateway SQLite on macOS 15
+    if: inputs.check-binaries
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+      - name: Install gateway test dependencies
+        run: bun install --frozen-lockfile --filter @canopy/gateway --filter @canopy/worker
+      - name: Bootstrap, reopen and upgrade the gateway SQLite database
+        shell: bash
+        run: |
+          bun scripts/prepare-sqlite-reads.ts
+          CANOPY_SQLITE_LIBRARY="$(bun scripts/macos-sqlite.ts)"
+          export CANOPY_SQLITE_LIBRARY
+          export BUN_OPTIONS="--preload=$GITHUB_WORKSPACE/apps/gateway/src/sqlite-native.ts"
+          bun test ./packages/db/test/sqlite-bootstrap.test.ts ./packages/db/test/sqlite-schema-upgrade.test.ts ./packages/db/test/sqlite-read-worker.test.ts
+      - name: Prepare and reopen SQLite with the standalone gateway
+        shell: bash
+        env:
+          CANOPY_SQLITE_PATH: ${{ runner.temp }}/database-smoke/gateway.sqlite
+        run: |
+          bun scripts/build-binaries.ts --app gateway --target darwin-arm64
+          binary=./dist/release/canopy-gateway-darwin-arm64
+          "$binary" migrate
+          first="$("$binary" migrate --sqlite-status)"
+          "$binary" migrate
+          test -n "$first" && test "$("$binary" migrate --sqlite-status)" = "$first"
+
   native:
     name: Native checks (${{ matrix.target }})
     strategy:
@@ -73,6 +107,11 @@ jobs:
         env:
           CANOPY_LIVE: "1"
         run: bun test ./apps/desktop/test/activity-notch.integration.test.ts
+      - name: Native worker pointer over a focused AppKit window
+        if: runner.os == 'macOS'
+        env:
+          CANOPY_LIVE: "1"
+        run: bun test ./apps/worker/src/agent-tools/desktop-pointer-macos.test.ts
       - name: Tailscale CLI detection on the native filesystem
         run: bun test ./tests/integration/tailscale-desktop-detection.test.ts
       - name: Remote Desktop worker recovers from losing its saved route on Windows
@@ -89,6 +128,9 @@ jobs:
         run: bun test ./tests/integration/connector-oauth-egress.test.ts
       - name: Inventory and archive device skills on the native filesystem
         run: bun test ./tests/integration/device-skill-inventory.test.ts
+      - name: Import linked skills and skill directories on macOS
+        if: runner.os == 'macOS'
+        run: bun test ./apps/worker/src/import/library.test.ts -t "a filtered scan reads linked shared skills|linked dotfiles skills"
       - name: Transfer Device builds and captures through native filesystem handles
         run: bun test ./tests/integration/device-artifacts.test.ts ./tests/integration/device-artifact-ipa.test.ts
       - name: Test a shared iOS simulator through two WorkerLinks
@@ -116,6 +158,20 @@ jobs:
       - name: Windows CLI launcher argument round-trip
         if: matrix.target == 'windows-x64'
         run: bun test ./packages/process-governor/src/windows-command.test.ts
+      - name: Protect Windows thread secret files on NTFS
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/runtime/windows-thread-secret-storage.test.ts
+      - name: Read system memory counters on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./packages/process-governor/src/windows-memory-pressure.test.ts
+      - name: Limit and clean up Windows shell process trees
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/runtime/windows-shell-job.test.ts
+      - name: Interrupt a SQLite worker read and release its WAL on Windows
+        if: matrix.target == 'windows-x64'
+        run: |
+          bun scripts/prepare-sqlite-reads.ts
+          bun test ./packages/db/test/sqlite-read-worker.test.ts
       - name: Install and run ACP Registry distributions on the native filesystem
         run: >-
           bun test ./apps/worker/src/acp-registry/registry.test.ts
@@ -123,17 +179,42 @@ jobs:
       - name: Codex profile login and isolated bot turns on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./tests/integration/codex-bot-profile-login.test.ts ./apps/worker/src/bots/codex-sqlite-home.test.ts
-      - name: Codex profile login with the released Windows CLI
+      - name: Codex project secret protection admission on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts -t 'Codex on Windows'
+      - name: Project secret refusal without output protection on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/worker/src/runtime/project-secret-leases.test.ts -t "project secret refusal without output protection"
+      - name: Project logins in Agent Browser for both Codex profiles on Windows
+        if: inputs.check-binaries && matrix.target == 'windows-x64'
+        shell: pwsh
+        env:
+          CANOPY_LIVE: "1"
+          CANOPY_LIVE_CODEX_BROWSER_LOGIN: "1"
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'canopy-browser-login'
+          npm install --global --prefix $directory --ignore-scripts --include=optional --no-audit --no-fund agent-browser@0.43.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CANOPY_LIVE_BROWSER = Join-Path $directory 'agent-browser.cmd'
+          bun test ./tests/integration/codex-browser-login.live.test.ts
+      - name: Codex text generation failure diagnostics on Windows
+        if: matrix.target == 'windows-x64'
+        run: >-
+          bun test ./apps/worker/src/providers/generate-text.test.ts
+          -t 'Codex text generation reports safe failure stages'
+      - name: Codex profile login and project secret files with the released Windows CLI
         if: matrix.target == 'windows-x64'
         shell: pwsh
         env:
           CANOPY_LIVE_CODEX_PROFILE_AUTH: "1"
           CANOPY_LIVE_CODEX_EXPECT_WINDOWS: "1"
+          CANOPY_TEST_REQUIRE_CODEX: "1"
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $checksums = [ordered]@{
             '0.164.0' = 'urWPhwh9YavuoAPIkmVYKBTtd5OtGVL4Ki0Fb28dhK/Mz6Pt4LSy+gbRrZFz5+RXrw9ubvXuXDCcd8beYcWhDg=='
             '0.172.0' = '48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA=='
+            '0.174.0' = 'mtEih+wFTZwiWqY+zpuf7PIknEDUUAob5s3Cr5uRu4YeNYUZr9kJrNEZGLmYLs23gUj4Xu4kja1MpKiEr7DlEQ=='
           }
           $failed = $false
           foreach ($version in $checksums.Keys) {
@@ -151,6 +232,8 @@ jobs:
             $env:CANOPY_LIVE_CODEX_EXPECT_VERSION = $version
             Write-Host "Testing Codex $version"
             bun test ./apps/worker/src/bots/codex-profile-auth.live.test.ts
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            bun test ./apps/worker/src/providers/codex/project-secret-protection.test.ts
             if ($LASTEXITCODE -ne 0) { $failed = $true }
           }
           if ($failed) { exit 1 }
@@ -188,6 +271,11 @@ jobs:
           echo "$binary: $actual"
           test "$actual" = "$expected"
           "$binary" self-check
+      - name: Launch a bounded shell with the compiled Windows worker
+        if: inputs.check-binaries && matrix.target == 'windows-x64'
+        env:
+          CANOPY_TEST_WINDOWS_SHELL_WORKER: ${{ runner.temp }}/canopy-binaries/canopy-worker-windows-x64.exe
+        run: bun test ./apps/worker/src/runtime/windows-shell-job.test.ts -t "the released worker binary hosts the launcher"
       # A reduced environment once prevented the embedded web from listening on Windows.
       - name: Embedded web answers with the build version
         if: inputs.check-binaries && matrix.target == 'windows-x64'

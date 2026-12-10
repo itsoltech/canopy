@@ -3,10 +3,12 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui, type github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { SqlClient } from "effect/sql";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { mutationRequest } from "@canopy/domain/github-mutations";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { githubBrowser } from "./support/github-pr.ts";
@@ -64,7 +66,7 @@ describe.skipIf(!dockerAvailable)("GitHub mutation security boundaries", () => {
     });
     server = await startGrpcServer({
       routes: uiRoutes(other),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(other))],
       host: "127.0.0.1",
       port: 0,
     });
@@ -73,7 +75,7 @@ describe.skipIf(!dockerAvailable)("GitHub mutation security boundaries", () => {
     await other?.stopSweep();
     await server?.close();
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("foreign owner, PR, review thread and comment IDs are refused before writes", async () => {
@@ -201,3 +203,58 @@ describe.skipIf(!dockerAvailable)("GitHub mutation security boundaries", () => {
     );
   }, 30_000);
 });
+
+test("SQLite resolves mixed-case receipt UUIDs and only claims the exact GitHub confirmation", async () => {
+  const fixture = mutationFixture();
+  const gateway = await startScriptedSqliteTestGateway({ github: fixture.options });
+  const browser = githubBrowser();
+  const proof = "abcdef01-2345-4678-9abc-0123456789ab";
+
+  try {
+    const { pr, account } = await linkedRead(gateway, fixture);
+    const snapshot = await gateway.api.getPullRequest({ pullRequestId: pr });
+
+    const request = mutationRequest(snapshot, "ABCDEF00-0000-4000-8000-0123456789AB", "delete_comment", {
+      pullRequestId: pr.toUpperCase(),
+      accountId: account.toUpperCase(),
+      resourceId: "OWN",
+      commentKind: "issue",
+    });
+
+    const receipt = await gateway.api.preparePullRequestMutation(request, browser);
+    expect(receipt.clientRequestId).toBe(request.clientRequestId.toLowerCase());
+
+    // Use a proof with known case-sensitive characters, independent of the random UUID.
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE github_mutation_receipts SET confirmation_id=${proof} WHERE request_id=${receipt.clientRequestId}`,
+      ),
+    );
+
+    const ref = { pullRequestId: request.pullRequestId, clientRequestId: request.clientRequestId };
+    expect((await gateway.api.getPullRequestMutation(ref, browser)).confirmationId).toBe(proof);
+
+    const otherCase = gateway.api.deletePullRequestComment(
+      { ...request, confirmationId: proof.toUpperCase() },
+      browser,
+    );
+
+    expect(
+      await otherCase.then(
+        () => 0,
+        (e) => ConnectError.from(e).code,
+      ),
+    ).toBe(Code.FailedPrecondition);
+    expect((await gateway.api.getPullRequestMutation(ref, browser)).state).toBe("prepared");
+    expect(fixture.writes).toBe(0);
+    expect((await gateway.api.deletePullRequestComment({ ...request, confirmationId: proof }, browser)).state).toBe(
+      "succeeded",
+    );
+    expect(fixture.writes).toBe(1);
+    expect(fixture.comments.has("OWN")).toBe(false);
+  } finally {
+    await gateway.close();
+    await fixture.close();
+  }
+}, 30_000);

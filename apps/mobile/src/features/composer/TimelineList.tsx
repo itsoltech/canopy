@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement, type Ref } from "react";
+import { useCallback, type ComponentType, type ReactElement, type Ref } from "react";
 import { Platform, FlatList, View, type FlatListProps, type ScrollViewProps } from "react-native";
 import {
   KeyboardChatScrollView,
@@ -6,17 +6,14 @@ import {
   type KeyboardChatScrollViewRef,
 } from "react-native-keyboard-controller";
 import Animated, {
-  useAnimatedScrollHandler,
   useAnimatedStyle,
-  useComposedEventHandler,
   useDerivedValue,
-  useSharedValue,
   type ScrollHandlerProcessed,
   type SharedValue,
   type AnimatedProps,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
-import { ImageViewport, ImageViewportContext } from "../attachments/image-viewport";
+import { useViewportScroll } from "../../ui/useViewportScroll";
+import { ImageViewportContext } from "../attachments/image-viewport";
 import { useContentInsets, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { styles } from "../../ui/theme";
 import { useManualFeedAnchor } from "../../ui/feed-anchor";
@@ -24,6 +21,15 @@ import { IOSChatScrollView } from "./IOSChatScrollView";
 import { keyboardLift, useKeyboardFrame } from "../../ui/KeyboardWindow";
 
 const android = Platform.OS === "android";
+
+// Reanimated's convenience FlatList replaces CellRendererComponent. Hoist the base wrapper to module scope so
+// threads can measure actual cells without creating a new component class on every timeline mount.
+const BaseAnimatedFlatList = Animated.createAnimatedComponent(FlatList);
+
+function animatedTimelineList<Item>() {
+  // SAFETY: Animated.createAnimatedComponent(FlatList) preserves FlatList's generic Item parameter at runtime.
+  return BaseAnimatedFlatList as ComponentType<AnimatedProps<FlatListProps<Item>> & { ref?: Ref<FlatList<Item>> }>;
+}
 
 /** Keep the newest row beside the composer throughout IME motion. Both use the current keyboard frame. */
 function AndroidThreadReserve({ bottom, composerInset }: { bottom: number; composerInset: SharedValue<number> }) {
@@ -54,6 +60,7 @@ export function TimelineList<Item>({
   onContentSizeChange,
   composerInset,
   followingEnd,
+  shouldFollow,
   disclosureAddsRows = false,
   ListHeaderComponent,
   ...props
@@ -65,6 +72,8 @@ export function TimelineList<Item>({
   composerInset?: SharedValue<number>;
   /** A following Android thread keeps offset zero as its keyboard reserve grows and shrinks. */
   followingEnd?: boolean;
+  /** Whether layout changes should keep the newest message in view. Read on the UI thread. */
+  shouldFollow: () => boolean;
   /** A bot disclosure inserts list rows; a thread disclosure resizes its existing cell. */
   disclosureAddsRows?: boolean;
   /** Under the latest row (inverted). */
@@ -73,9 +82,7 @@ export function TimelineList<Item>({
   const insets = useContentStyleInsets();
   // Android inverts the scroller on both axes. Cells flip back, but their container padding still swaps sides.
   const mirrorPadding = android && props.inverted;
-  // Reanimated's convenience FlatList replaces CellRendererComponent. Use its base wrapper so the
-  // thread can measure actual cells, while keeping the component identity stable for this list's lifetime.
-  const [AnimatedTimelineList] = useState(() => Animated.createAnimatedComponent(FlatList<Item>));
+  const AnimatedTimelineList = animatedTimelineList<Item>();
   const manualAnchor = useManualFeedAnchor();
   // Android also shifts its first visible row when an inverted list prepends entries. Let the tapped
   // header own that scroll until expansion settles; ordinary arrivals still use native anchoring.
@@ -84,46 +91,26 @@ export function TimelineList<Item>({
   // the growing reserve and leave the message behind the composer until the next scroll correction.
   const readingPosition = android && followingEnd ? undefined : props.maintainVisibleContentPosition;
 
-  const [viewport] = useState(() => new ImageViewport());
-  const lastCheck = useSharedValue(0);
+  const { viewport, scroll } = useViewportScroll(onScroll, manualAnchor);
   const refresh = viewport.refresh;
-
-  useEffect(() => {
-    if (!manualAnchor) refresh();
-  }, [manualAnchor, refresh]);
-
-  const imageScroll = useAnimatedScrollHandler({
-    onScroll() {
-      if (manualAnchor) return;
-      const now = Date.now();
-
-      if (now - lastCheck.get() < 100) return;
-      lastCheck.set(now);
-      scheduleOnRN(refresh);
-    },
-    onMomentumEnd() {
-      scheduleOnRN(refresh);
-    },
-    onEndDrag() {
-      scheduleOnRN(refresh);
-    },
-  });
-
-  const composedScroll = useComposedEventHandler([onScroll ?? null, imageScroll]);
 
   const renderChatScroll = useCallback(
     (scrollProps: ScrollViewProps) =>
       android ? (
         <AndroidBotScroll {...scrollProps} />
       ) : (
-        <IOSChatScrollView {...scrollProps} composerInset={composerInset} />
+        <IOSChatScrollView {...scrollProps} composerInset={composerInset} shouldFollow={shouldFollow} />
       ),
-    [composerInset],
+    [composerInset, shouldFollow],
   );
 
   return (
     <ImageViewportContext.Provider value={viewport}>
       <AnimatedTimelineList
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        updateCellsBatchingPeriod={32}
         {...props}
         ListHeaderComponent={
           android ? (
@@ -144,7 +131,7 @@ export function TimelineList<Item>({
         // FlatList still virtualizes/unmounts distant turns; this only disables native view detachment.
         removeClippedSubviews={false}
         maintainVisibleContentPosition={manualAnchor ? manualPosition : readingPosition}
-        onScroll={composedScroll}
+        onScroll={scroll}
         onLayout={(event) => {
           onLayout?.(event);
           refresh();

@@ -7,7 +7,7 @@ import { ui } from "@canopy/contracts";
 import { bffTarget } from "@canopy/domain/bff-target";
 import { startGrpcServer } from "@canopy/transport";
 import { tempDir } from "@canopy/testing";
-import { generateIdentity } from "../../gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { desktopGateway } from "../../web/src/lib/server/desktop-gateway.ts";
 import { pairDesktop, remoteWorkerDirectory } from "../src/remote-client.ts";
 import { DesktopRuntime } from "../src/runtime/runtime.ts";

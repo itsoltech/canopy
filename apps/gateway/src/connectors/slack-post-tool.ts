@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
 import type { AttachmentLimits, JsonObject } from "@canopy/domain";
@@ -6,7 +7,7 @@ import { MessengerStore } from "../messengers/store.ts";
 import type { SlackTransport } from "../messengers/slack.ts";
 import { MAX_DIRECT_SLACK_POST_LENGTH, sendDirectSlackPost } from "../messengers/direct-slack-post.ts";
 import type { OutboundFile } from "../messengers/types.ts";
-import type { CoreRuntime } from "../core/core-context.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import type { AccountRow, ExecutionSource } from "./store.ts";
 import {
   SLACK_DOWNLOAD_ACTION,
@@ -20,7 +21,9 @@ import { Invalid } from "../store/errors.ts";
 import { slackPostFiles } from "./slack-post-files.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
 
-export const SLACK_POST_ACTION = "canopy.slack.post_message";
+import { SLACK_POST_ACTION, slackPostName } from "./slack-post-action.ts";
+
+export { SLACK_POST_ACTION, slackPostName };
 
 type ToolAccount = Pick<
   AccountRow,
@@ -45,8 +48,6 @@ const SlackPost = Schema.Struct({
 
 const decode = Schema.decodeUnknownSync(SlackPost, { onExcessProperty: "error" });
 const decodeOption = Schema.decodeUnknownOption(SlackPost, { onExcessProperty: "error" });
-
-export const slackPostName = (row: ToolAccount) => `${row.namespace.slice(0, 39)}__canopy_post_slack`;
 
 export function slackPostTool(row: ToolAccount, filesEnabled = false) {
   return create(ConnectorToolSchema, {
@@ -114,7 +115,7 @@ export function slackPostChannel(args: JsonObject) {
 }
 
 export async function prepareSlackPost(
-  runtime: CoreRuntime,
+  runtime: ConnectorRuntime,
   source: ExecutionSource,
   senderId: string,
   args: JsonObject,
@@ -125,7 +126,8 @@ export async function prepareSlackPost(
 ) {
   const input = decode(args);
 
-  const credentials = await runtime.runPromise(
+  const credentials = await runDatabase(
+    runtime,
     MessengerStore.use((s) => s.credentials(source.userId, senderId, transport)),
   );
 
@@ -133,7 +135,7 @@ export async function prepareSlackPost(
 
   if (input.attachment_ids) {
     try {
-      files = await runtime.runPromise(slackPostFiles(source, input.attachment_ids, await attachmentLimits()));
+      files = await runDatabase(runtime, slackPostFiles(source, input.attachment_ids, await attachmentLimits()));
     } catch (error) {
       const text =
         error instanceof Invalid

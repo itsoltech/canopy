@@ -27,6 +27,11 @@ export function deviceClaudeHome(env: Readonly<Record<string, string | undefined
   return env["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
 }
 
+/** An empty selector uses Claude's default home even if CLAUDE_CONFIG_DIR points elsewhere. */
+export function claudeLoginHome(configDir: string, secureStorageDir: string | undefined): string {
+  return secureStorageDir === "" ? deviceClaudeHome({}) : (secureStorageDir ?? configDir);
+}
+
 export function prepareClaudeHome(options: ClaudeHomeOptions): ProviderHome & { secureStorageDir: string } {
   const path = options.path ?? join(options.dataDir, "claude-home");
   const deviceHome = options.deviceClaudeHome ?? deviceClaudeHome(process.env);
@@ -34,7 +39,7 @@ export function prepareClaudeHome(options: ClaudeHomeOptions): ProviderHome & { 
   const home = prepareProviderHome({
     path,
     loginFile: ".credentials.json",
-    deviceHome,
+    deviceHome: claudeLoginHome(deviceHome, options.deviceSecureStorage),
     protectedDeviceHome: options.protectedDeviceHome ?? deviceClaudeHome(process.env),
     // Secure storage selects the actual file too, not only macOS Keychain. Never copy a refresh token.
     linkDeviceLogin: false,

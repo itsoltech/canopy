@@ -43,13 +43,14 @@ export class DiagnosticsHistory {
     // A just-completed hour may still await its first write/maintenance after a crash.
     // Only that hour may fall back to minutes: never scan the old minute retention.
     const rows = await this.store.query<{ payload: Uint8Array }>(
-      `SELECT r.payload FROM diagnostics_rollups r WHERE owner_user_id=$1::uuid AND computer_id=$2
-       AND bucket_start>=to_timestamp($3/1000.0) AND bucket_start<to_timestamp($4/1000.0)
-       AND (resolution=3600 OR (resolution=60 AND bucket_start>=to_timestamp(($4-3600000)/1000.0)
+      `SELECT r.payload FROM diagnostics_rollups r WHERE owner_user_id=$1 AND computer_id=$2
+       AND bucket_start>=$3 AND bucket_start<$4
+       AND (resolution=3600 OR (resolution=60 AND bucket_start>=$5
          AND NOT EXISTS (SELECT 1 FROM diagnostics_rollups h WHERE h.owner_user_id=r.owner_user_id
-           AND h.computer_id=r.computer_id AND h.resolution=3600 AND h.bucket_start=date_trunc('hour',r.bucket_start))))
+           AND h.computer_id=r.computer_id AND h.resolution=3600 AND h.bucket_start=$5)))
        ORDER BY resolution DESC,bucket_start LIMIT 84`,
-      [this.store.owner, this.store.computer, start, hour],
+      [this.store.owner, this.store.computer, new Date(start), new Date(hour), new Date(hour - 3600000)],
+      5_000,
     );
 
     const budget = new BucketBudget(1024 * 1024);

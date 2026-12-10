@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { startGrpcServer } from "@canopy/transport";
 import { GatewayCore } from "../../apps/gateway/src/core/core.ts";
 import { serviceTokenAuth, uiRoutes } from "../../apps/gateway/src/api/index.ts";
-import { workerRoutes } from "../../apps/gateway/src/worker-link/routes.ts";
+import { workerRoutes } from "../../apps/gateway/src/api/worker-routes.ts";
 import { gatewayRuntime, ensureDevUser } from "../../apps/gateway/src/runtime.ts";
 import { BenchCommand, BenchStats } from "./diagnostics-protocol.ts";
 import { DiagnosticsForensics } from "./diagnostics-forensics.ts";
@@ -32,7 +32,7 @@ const server = await startGrpcServer({
     workerRoutes(core, router);
     uiRoutes(core)(router);
   },
-  interceptors: [serviceTokenAuth(token, core.mobile)],
+  interceptors: [serviceTokenAuth(token, owner)],
 });
 
 const lag = monitorEventLoopDelay({ resolution: 20 });
@@ -45,9 +45,7 @@ const stopped = new Promise<void>((resolve) => {
   done = resolve;
 });
 
-process.on("message", async (message: BenchCommand) => {
-  const command = Schema.decodeUnknownSync(BenchCommand)(message);
-
+async function handle(command: BenchCommand) {
   try {
     if (command.action === "begin") {
       cpu = process.cpuUsage();
@@ -84,6 +82,10 @@ process.on("message", async (message: BenchCommand) => {
   } catch {
     process.send?.({ id: command.id, error: true });
   }
+}
+
+process.on("message", (message: BenchCommand) => {
+  void handle(Schema.decodeUnknownSync(BenchCommand)(message));
 });
 
 process.send?.({ id: 0, error: false });

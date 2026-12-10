@@ -5,10 +5,15 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { DesktopHistoryCache } from "../../apps/desktop/src/history-cache.ts";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { stat } from "node:fs/promises";
-import { clearHistory, loadHistory, saveThreadHistory } from "../../apps/web/src/lib/features/desktop/history.ts";
+import {
+  clearHistory,
+  loadHistory,
+  reconcileBotHistory,
+  saveThreadHistory,
+} from "../../apps/web/src/lib/features/desktop/history.ts";
 
 describe.skipIf(!dockerAvailable)("desktop private history across restarts", () => {
   const directory = tempDir("desktop-history-");
@@ -146,6 +151,48 @@ test("desktop history rejects path traversal, corrupt entries and revoked late w
   await cache.write(generation, `thread_${first}`, bytes(first));
   await revoked;
   expect((await new DesktopHistoryCache(directory).read(`thread_${first}`)).bytes).toBeUndefined();
+});
+
+test("desktop history drops a reset chat and rejects a delayed write from another window", async () => {
+  const directory = tempDir("desktop-history-reset-");
+  const cache = new DesktopHistoryCache(directory);
+  const id = crypto.randomUUID();
+  const key = `chat_${id}`;
+  const { generation } = await cache.read(key);
+
+  const bytes = (historyGeneration: string, text: string) =>
+    toBinary(
+      bots.BotCachedViewSchema,
+      create(bots.BotCachedViewSchema, { key, conversation: { bot: { id, historyGeneration }, messages: [{ text }] } }),
+    );
+
+  const old = bytes("", "Old message");
+  await cache.write(generation, key, old);
+  const session = crypto.randomUUID();
+
+  const history = {
+    generation: async () => cache.generation,
+    reconcileBots: cache.reconcileBots.bind(cache),
+    clear: async () => {},
+  };
+
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { canopyDesktop: { history } } });
+
+  try {
+    await reconcileBotHistory(new Map([[id, session]]));
+  } finally {
+    clearHistory();
+
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+
+  expect((await cache.read(key)).bytes).toBeUndefined();
+  const current = bytes(session, "Summary");
+  await cache.write(generation, key, current);
+  await cache.write(generation, key, old);
+  expect((await new DesktopHistoryCache(directory).read(key)).bytes).toEqual(current);
 });
 
 test("live desktop history persists the latest bounded checkpoint of a burst for reopening", async () => {

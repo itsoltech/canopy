@@ -35,7 +35,7 @@ export const downsampleWrite = (sql: SqlClient.SqlClient, minutes: RollupRow[], 
         bucket_start: Date;
         payload: Uint8Array;
       }>`SELECT bucket_start,payload FROM diagnostics_rollups
-      WHERE owner_user_id=${first.owner_user_id}::uuid AND computer_id=${first.computer_id} AND resolution=60
+      WHERE owner_user_id=${first.owner_user_id} AND computer_id=${first.computer_id} AND resolution=60
       AND bucket_start>=${new Date(at)} AND bucket_start<${new Date(at + 3_600_000)} ORDER BY bucket_start LIMIT 60`;
 
       const values = new Map(rows.map((row) => [new Date(row.bucket_start).getTime(), row.payload]));
@@ -57,9 +57,9 @@ export const downsampleWrite = (sql: SqlClient.SqlClient, minutes: RollupRow[], 
     }
 
     if (result.length) {
-      const quota = yield* sql<{ n: number }>`SELECT count(*)::int n FROM diagnostics_rollups
-      WHERE owner_user_id=${first.owner_user_id}::uuid AND computer_id=${first.computer_id} AND resolution=3600
-      AND NOT (bucket_start=ANY(${result.map((row) => row.bucket_start)}::timestamptz[]))`;
+      const quota = yield* sql<{ n: number }>`SELECT CAST(count(*) AS integer) n FROM diagnostics_rollups
+      WHERE owner_user_id=${first.owner_user_id} AND computer_id=${first.computer_id} AND resolution=3600
+      AND bucket_start NOT IN ${sql.in(result.map((row) => row.bucket_start))}`;
 
       if ((quota[0]?.n ?? 0) + result.length > 720) throw new Error("Diagnostics hourly retention quota reached");
     }

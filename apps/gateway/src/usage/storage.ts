@@ -1,5 +1,6 @@
+import { rowLock, isSqlite, databaseNow } from "../store/storage-sql.ts";
+import { messageTimestamp } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -7,9 +8,9 @@ import type { UsageActivity } from "./activity.ts";
 
 export interface UsageState {
   computer_id: string;
-  tracking_since: Date;
-  updated_at: Date;
-  revision: bigint;
+  tracking_since: string;
+  updated_at: string;
+  revision: string;
 }
 
 export interface BucketRow {
@@ -48,11 +49,11 @@ export function counterWorker(observed: UsageWorker, original?: UsageWorker): Us
 export function ensureUsageState(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     yield* sql`INSERT INTO usage_state(owner_user_id,computer_id)
-      SELECT ${owner}::uuid,coalesce((SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}::uuid),'server:' || ${owner})
+      SELECT ${owner},coalesce((SELECT node_id FROM computer_identity WHERE owner_user_id=${owner}),'server:' || ${owner})
       ON CONFLICT DO NOTHING`;
 
     // SAFETY: the insert establishes this owner row or fails its user foreign key.
-    return (yield* sql<UsageState>`SELECT * FROM usage_state WHERE owner_user_id=${owner}::uuid`)[0]!;
+    return (yield* sql<UsageState>`SELECT computer_id, CAST(tracking_since AS text) AS tracking_since, CAST(updated_at AS text) AS updated_at, CAST(revision AS text) AS revision FROM usage_state WHERE owner_user_id=${owner}`)[0]!;
   });
 }
 
@@ -75,7 +76,7 @@ export function bucketMessage(row: BucketRow, computerId: string): ui.UsageBucke
   });
 
   return create(ui.UsageBucketSchema, {
-    bucketStart: timestampFromDate(row.bucket_start),
+    bucketStart: messageTimestamp(row.bucket_start),
     provider: row.provider,
     model: row.model,
     revision: BigInt(row.revision),
@@ -102,9 +103,13 @@ export function incrementBucket(
 ) {
   const { owner, hour, provider, model, activity, worker } = bucket;
 
+  const greatest = isSqlite(sql) ? sql`max` : sql`greatest`;
+
   return Effect.gen(function* () {
-    const state = yield* sql<{ revision: bigint }>`UPDATE usage_state SET revision=revision+1,updated_at=now()
-      WHERE owner_user_id=${owner}::uuid RETURNING revision`;
+    const state = yield* sql<{
+      revision: string;
+    }>`UPDATE usage_state SET revision=revision+1,updated_at=${databaseNow(sql)}
+      WHERE owner_user_id=${owner} RETURNING CAST(revision AS text) AS revision`;
 
     // SAFETY: the caller holds the existing owner state row lock until this transaction commits.
     yield* sql`INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,requested_service_tier,
@@ -112,8 +117,8 @@ export function incrementBucket(
       cached_input_tokens,cache_write_input_tokens,reasoning_output_tokens,reported_cost_usd,reports,unknown_cost_reports,
       estimated_cost_usd,unknown_estimated_cost_reports,effective_cost_usd,unknown_effective_cost_reports,
       effective_reported_cost_reports,effective_estimated_cost_reports,revision)
-      VALUES(${owner}::uuid,${hour},${provider},${model},${requestedServiceTier},${activity.key},${activity.botName ?? ""},
-        ${worker.id},left(${worker.name},200),${delta.inputTokens},${delta.outputTokens},
+      VALUES(${owner},${hour},${provider},${model},${requestedServiceTier},${activity.key},${activity.botName ?? ""},
+        ${worker.id},substr(CAST(${worker.name} AS text),1,200),${delta.inputTokens},${delta.outputTokens},
         ${delta.cachedInputTokens},${delta.cacheWriteInputTokens},${delta.reasoningOutputTokens},${delta.reportedCostUsd},
         ${delta.reports},${delta.unknownCostReports},${delta.estimatedCostUsd},${delta.unknownEstimatedCostReports},
         ${delta.effectiveCostUsd},${delta.unknownEffectiveCostReports},${delta.effectiveReportedCostReports},
@@ -127,11 +132,11 @@ export function incrementBucket(
         cache_write_input_tokens=usage_buckets.cache_write_input_tokens+excluded.cache_write_input_tokens,
         reasoning_output_tokens=usage_buckets.reasoning_output_tokens+excluded.reasoning_output_tokens,
         reported_cost_usd=CASE WHEN usage_buckets.reports+excluded.reports=0 THEN 0
-          ELSE greatest(0,usage_buckets.reported_cost_usd+excluded.reported_cost_usd) END,
+          ELSE ${greatest}(0,usage_buckets.reported_cost_usd+excluded.reported_cost_usd) END,
         estimated_cost_usd=CASE WHEN usage_buckets.reports+excluded.reports=0 THEN 0
-          ELSE greatest(0,usage_buckets.estimated_cost_usd+excluded.estimated_cost_usd) END,
+          ELSE ${greatest}(0,usage_buckets.estimated_cost_usd+excluded.estimated_cost_usd) END,
         effective_cost_usd=CASE WHEN usage_buckets.reports+excluded.reports=0 THEN 0
-          ELSE greatest(0,usage_buckets.effective_cost_usd+excluded.effective_cost_usd) END,
+          ELSE ${greatest}(0,usage_buckets.effective_cost_usd+excluded.effective_cost_usd) END,
         unknown_estimated_cost_reports=usage_buckets.unknown_estimated_cost_reports+excluded.unknown_estimated_cost_reports,
         unknown_effective_cost_reports=usage_buckets.unknown_effective_cost_reports+excluded.unknown_effective_cost_reports,
         effective_reported_cost_reports=usage_buckets.effective_reported_cost_reports+excluded.effective_reported_cost_reports,
@@ -146,6 +151,6 @@ export function incrementBucket(
 export function lockUsageOwner(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     yield* ensureUsageState(sql, owner);
-    yield* sql`SELECT revision FROM usage_state WHERE owner_user_id=${owner}::uuid FOR UPDATE`;
+    yield* sql`SELECT 1 FROM usage_state WHERE owner_user_id=${owner} ${rowLock(sql, sql`FOR UPDATE`)}`;
   });
 }

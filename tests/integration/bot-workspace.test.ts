@@ -1,3 +1,8 @@
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { coreState } from "../../apps/gateway/src/core/core-context.ts";
+import { create } from "@bufbuild/protobuf";
+import { CommandSchema } from "@canopy/contracts";
+import { claimedBotAction, heldBotReply } from "./support/bot-action.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Provider } from "@canopy/contracts";
@@ -71,3 +76,83 @@ describe.skipIf(!dockerAvailable)("isolated bot workspaces through gateway and w
     expect((await f.settled(bot.id)).messages.at(-1)?.text).not.toContain("Keep this note");
   }, 30_000);
 });
+
+test("SQLite admits a file write once, commits its receipt after the reply and fences a stale lease", async () => {
+  const gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: ["bot_workspace_v1"] } } });
+
+  try {
+    const action = await claimedBotAction(gw, "write_file", { path: "note.md", text: "once" });
+    await gw.core.bots.run((s) =>
+      s.harnessCommand(
+        action.turn,
+        gw.workerId,
+        create(CommandSchema, {
+          commandId: Bun.randomUUIDv7(),
+          kind: { case: "runBotTurn", value: { botId: action.turn.bot_id, turnId: action.turn.id } },
+        }),
+      ),
+    );
+    const held = heldBotReply();
+    let writes = 0;
+    gw.worker.handlers.set("botFile", (_cmd, reply) => {
+      writes++;
+      void held.wait().then(() => reply(true, { botFile: { resultJson: '{"bytes":4}' } }));
+    });
+    let duplicate: ReturnType<typeof action.invoke> | undefined;
+
+    const saved = await held.during(action.invoke(), async () => {
+      duplicate = action.invoke();
+      expect((await action.receipt()).status).toBe("running");
+      expect(await gw.core.bots.run((s) => s.heartbeat(action.turn))).toBe(true);
+    });
+
+    expect(saved).toEqual({ bytes: 4 });
+    expect(await duplicate).toEqual(saved);
+    expect(await action.invoke()).toEqual(saved);
+    expect((await action.receipt()).result).toEqual(saved);
+
+    const connection = gw.core.link.connections.get(gw.workerId)!;
+    const guard = await gw.core.bots.run((s) => s.planCall(action.turn, Bun.randomUUIDv7(), action.call.tool, {}));
+    await expect(
+      gw.core.botAction(action.turn, guard, () =>
+        connection.sendCommand({ case: "listDirectory", value: { path: "/repo" } }),
+      ),
+    ).rejects.toThrow("inside actions.transaction or actions.action");
+
+    await gw.core[coreState].actions.transaction(async () => {
+      const afterSavepoint = Promise.withResolvers<void>();
+      let deferred: Promise<void> | undefined;
+      await gw.core.botAction(action.turn, guard, async () => {
+        deferred = afterSavepoint.promise.then(async () => {
+          await connection.sendCommand({ case: "listDirectory", value: { path: "/repo" } });
+        });
+
+        return {};
+      });
+      afterSavepoint.resolve();
+      await expect(deferred!).rejects.toThrow("inside actions.transaction or actions.action");
+    });
+
+    const inFlight = heldBotReply();
+    gw.worker.handlers.set("botFile", (_cmd, reply) => {
+      writes++;
+      void inFlight.wait().then(() => reply(true, { botFile: { resultJson: '{"bytes":4}' } }));
+    });
+
+    const next = await gw.core.bots.run((s) =>
+      s.planCall(action.turn, Bun.randomUUIDv7(), action.call.tool, action.call.arguments),
+    );
+
+    const invoke = () => action.invoke(action.turn, next);
+    expect(await inFlight.during(invoke(), action.expire)).toHaveProperty("error", "bot lease lost");
+    expect(await invoke()).toHaveProperty("error", "bot lease lost");
+    const reclaimed = await gw.core.bots.run((s) => s.claim(gw.userId));
+    expect(reclaimed?.id).toBe(action.turn.id);
+    const interrupted = await gw.core.bots.run((s) => s.call(reclaimed!, next.id));
+    expect(interrupted.status).toBe("interrupted");
+    expect(interrupted.result).toHaveProperty("error", expect.stringContaining("outcome unknown"));
+    expect(writes).toBe(2);
+  } finally {
+    await gw.close();
+  }
+}, 20_000);

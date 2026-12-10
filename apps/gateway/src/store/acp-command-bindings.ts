@@ -1,8 +1,10 @@
+import { isSqlite, uuidSet } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { InstanceConflict } from "./instance-checks.ts";
 import { isRef, mergeEnv, type InstanceRow, type StoredOverrides, type StoredEnvVar } from "./instance-config.ts";
-import { decryptSecret } from "./secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 
 type Definition = Pick<InstanceRow, "runtime" | "env">;
 
@@ -64,7 +66,7 @@ function sameCommand(
       .map((v) => v.secretRef);
 
     const rows = yield* sql<{ id: string; ciphertext: Uint8Array }>`SELECT id,ciphertext FROM secrets
-      WHERE owner_user_id=${instance.created_by ?? null}::uuid AND id=ANY(${refs}::uuid[])`;
+      WHERE owner_user_id=${instance.created_by ?? null} AND id IN (${uuidSet(sql, refs)})`;
 
     const secrets = new Map(rows.map((row) => [row.id, decryptSecret(key, row.ciphertext)]));
     const resolve = (value: StoredEnvVar["value"]) => (isRef(value) ? secrets.get(value.secretRef) : value);
@@ -89,7 +91,7 @@ export function protectAcpCommand(
 
     // A transfer of a later Claude/Codex session leaves an old ACP session on its original worker.
     const retained = yield* sql<{ overrides: StoredOverrides }>`WITH bindings AS (
-      SELECT t.id AS thread_id,NULL::timestamptz AS at FROM threads t WHERE t.provider='acp' AND t.provider_profile_id=${id}
+      SELECT t.id AS thread_id,${isSqlite(sql) ? sql`NULL` : sql`NULL::timestamptz`} AS at FROM threads t WHERE t.provider='acp' AND t.provider_profile_id=${id}
       UNION ALL SELECT u.thread_id,coalesce(u.started_at,u.queued_at) FROM turns u
         WHERE u.provider='acp' AND u.provider_profile_id=${id}
         OR (u.status='queued' AND u.withdrawn IS NULL AND u.rewind_id IS NULL
@@ -100,13 +102,12 @@ export function protectAcpCommand(
         AND ((r.source_binding->>'provider'='acp' AND r.source_binding->>'profileId'=${id})
           OR (r.replacement_binding->>'provider'='acp' AND r.replacement_binding->>'profileId'=${id}))
     ), hosts AS (
-      SELECT DISTINCT coalesce(m.source_worker_id,t.worker_id) AS worker_id FROM bindings b JOIN threads t ON t.id=b.thread_id
-      LEFT JOIN LATERAL (SELECT x.source_worker_id FROM thread_transfers x WHERE x.family @> ARRAY[t.id]
-        AND x.state IN ('committed','done') AND x.created_at>b.at ORDER BY x.created_at LIMIT 1) m ON true
-      WHERE t.owner_user_id=${instance.created_by ?? null}::uuid AND t.purged_at IS NULL
-    ) SELECT coalesce(a.overrides,'{}'::jsonb) AS overrides FROM hosts h LEFT JOIN provider_instance_workers a
+      SELECT DISTINCT coalesce((SELECT x.source_worker_id FROM thread_transfers x WHERE ${isSqlite(sql) ? sql`EXISTS (SELECT 1 FROM json_each(x.family) WHERE value=t.id)` : sql`x.family @> ARRAY[t.id]`}
+        AND x.state IN ('committed','done') AND x.created_at>b.at ORDER BY x.created_at LIMIT 1),t.worker_id) AS worker_id FROM bindings b JOIN threads t ON t.id=b.thread_id
+      WHERE t.owner_user_id=${instance.created_by ?? null} AND t.purged_at IS NULL
+    ) SELECT coalesce(a.overrides,'{}') AS overrides FROM hosts h LEFT JOIN provider_instance_workers a
       ON a.worker_id=h.worker_id AND a.harness='acp' AND a.instance_id=${id}
-      WHERE ${worker?.id ?? null}::uuid IS NULL OR h.worker_id=${worker?.id ?? null}::uuid`;
+      ${worker ? sql`WHERE h.worker_id=${worker.id}` : sql``}`.pipe(Effect.map(jsonRows(sql, "overrides")));
 
     for (const row of retained) {
       if (next && !worker && (yield* sameCommand(sql, key, instance, next, row.overrides))) continue;

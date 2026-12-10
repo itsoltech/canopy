@@ -1,7 +1,9 @@
+import { bindClaudeSessionHome, bindClaudeImportedSessionHome } from "../providers/claude/session-state.ts";
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import {
   CommandSchema,
+  InterruptTurnSchema,
   Provider,
   ProviderConfigurationMode,
   ProviderProfileKind,
@@ -72,6 +74,33 @@ function request(storage: WorkerStorageCleanup, grant = scope) {
   return storage.settled();
 }
 
+test("an empty cleanup tick admits an interrupt while provider startup is pending", async () => {
+  const { storage, runtime, state, ctx } = fixture();
+  const startup = Promise.withResolvers<void>();
+  state.runtimeReconcile = startup.promise;
+  const turnId = crypto.randomUUID();
+  const deadline = AbortSignal.timeout(2_000);
+  const release = () => startup.resolve();
+  deadline.addEventListener("abort", release, { once: true });
+
+  try {
+    storage.tick();
+
+    const interrupted = storage.use(() =>
+      ctx.ops.interruptTurn({ case: "interruptTurn", value: create(InterruptTurnSchema, { threadId, turnId }) }),
+    );
+
+    await expect(interrupted).rejects.toMatchObject({ code: "TURN_NOT_RUNNING" });
+    expect(deadline.aborted).toBe(false);
+    expect(await runtime.runPromise(Journal.use((j) => j.wasInterrupted(threadId, turnId)))).toBe(true);
+  } finally {
+    deadline.removeEventListener("abort", release);
+    startup.resolve();
+    await storage.settled();
+    await runtime.dispose();
+  }
+});
+
 async function completed(f: ReturnType<typeof fixture>) {
   expect(await f.runtime.runPromise(Journal.use((j) => j.pendingStorageCleanup()))).toEqual([]);
   expect(await f.runtime.runPromise(Journal.use((j) => j.hasStorageCleanup(threadId)))).toBe(true);
@@ -104,7 +133,7 @@ test("shared history survives policy replacement and restart while platform clea
   );
 
   try {
-    await first.runtime.runPromise(Journal.use((j) => j.bindClaudeSessionHome(threadId, source)));
+    await first.runtime.runPromise(Journal.use((j) => bindClaudeSessionHome(j, threadId, source)));
     // Hold the grant before restart, exactly as a worker with an admitted command does.
     first.state.admitting = 1;
     await request(first.storage);
@@ -161,10 +190,10 @@ test("old cleanup grants revalidate thread and import bindings after restart and
       await first.runtime.runPromise(
         Journal.use((j) =>
           Effect.gen(function* () {
-            if (binding === "thread" || binding === "conflict") yield* j.bindClaudeSessionHome(threadId, original);
+            if (binding === "thread" || binding === "conflict") yield* bindClaudeSessionHome(j, threadId, original);
 
             if (binding === "import" || binding === "conflict")
-              yield* j.bindClaudeImportedSessionHome("selected", sessionId, binding === "conflict" ? wrong : original);
+              yield* bindClaudeImportedSessionHome(j, "selected", sessionId, binding === "conflict" ? wrong : original);
             yield* j.grantStorageCleanup(grant);
           }),
         ),

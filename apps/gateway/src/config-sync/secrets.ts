@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { type SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret } from "@canopy/db/secrets";
 import type { ConfigRow, Field } from "./persistence.ts";
 
 /**
@@ -20,7 +20,7 @@ export const versionKey = (kind: string, id: string, field: string, hlc: string)
 export function recordCiphers(sql: SqlClient.SqlClient, owner: string, kind: string, id: string) {
   return Effect.gen(function* () {
     const rows = yield* sql<SecretRow>`SELECT kind,global_id,field,hlc,ciphertext FROM config_secrets
-      WHERE owner_user_id=${owner}::uuid AND kind=${kind} AND global_id=${id}`;
+      WHERE owner_user_id=${owner} AND kind=${kind} AND global_id=${id}`;
 
     return new Map(rows.map((r) => [`${r.field}\x1f${r.hlc}`, r.ciphertext]));
   });
@@ -39,7 +39,7 @@ export function outgoingSecrets(sql: SqlClient.SqlClient, owner: string, key: Bu
     if (!ids.length) return new Map<string, string>();
 
     const found = yield* sql<SecretRow>`SELECT kind,global_id,field,hlc,ciphertext FROM config_secrets
-      WHERE owner_user_id=${owner}::uuid AND kind||chr(31)||global_id=ANY(${ids}::text[])`;
+      WHERE owner_user_id=${owner} AND (kind||${"\x1f"}||global_id) IN ${sql.in(ids)}`;
 
     const current = new Map(rows.map((r) => [`${r.kind}\x1f${r.global_id}`, r]));
 
@@ -63,7 +63,7 @@ export function storeSecret(
   secretId: string | null = null,
 ) {
   return sql`INSERT INTO config_secrets(owner_user_id,kind,global_id,field,hlc,ciphertext,secret_id)
-    VALUES(${owner}::uuid,${row.kind},${row.global_id},${field},${hlc},${ciphertext},${secretId}::uuid)
+    VALUES(${owner},${row.kind},${row.global_id},${field},${hlc},${ciphertext},${secretId})
     ON CONFLICT(owner_user_id,kind,global_id,field,hlc) DO UPDATE SET secret_id=COALESCE(excluded.secret_id,config_secrets.secret_id)`;
 }
 
@@ -84,8 +84,8 @@ export function encryptIncoming(key: Buffer, row: ConfigRow, plain: ReadonlyMap<
 export function pruneSecrets(sql: SqlClient.SqlClient, owner: string, row: ConfigRow) {
   const current = Object.entries(row.fields).map(([name, field]) => `${name}\x1f${field.hlc}`);
 
-  return sql`DELETE FROM config_secrets WHERE owner_user_id=${owner}::uuid AND kind=${row.kind} AND global_id=${row.global_id}
-    AND NOT (field||chr(31)||hlc=ANY(${current}::text[]))`;
+  return sql`DELETE FROM config_secrets WHERE owner_user_id=${owner} AND kind=${row.kind} AND global_id=${row.global_id}
+    ${current.length ? sql`AND (field||${"\x1f"}||hlc) NOT IN ${sql.in(current)}` : sql``}`;
 }
 
 /** The current version's plain value, for comparing identities and materializing domain secrets. */
@@ -95,8 +95,8 @@ export function currentSecret(sql: SqlClient.SqlClient, owner: string, key: Buff
 
     if (!field) return undefined;
 
-    const found = (yield* sql<{ ciphertext: Uint8Array; secret_id: string | null }>`SELECT ciphertext,secret_id::text
-      FROM config_secrets WHERE owner_user_id=${owner}::uuid AND kind=${row.kind} AND global_id=${row.global_id}
+    const found = (yield* sql<{ ciphertext: Uint8Array; secret_id: string | null }>`SELECT ciphertext,secret_id
+      FROM config_secrets WHERE owner_user_id=${owner} AND kind=${row.kind} AND global_id=${row.global_id}
       AND field=${name} AND hlc=${field.hlc}`)[0];
 
     return found && { plain: decryptSecret(key, found.ciphertext), ...found };

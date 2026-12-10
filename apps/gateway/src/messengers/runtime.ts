@@ -1,17 +1,15 @@
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled } from "../store/module-access.ts";
 import type { Effect } from "effect";
-import { BotStore } from "../bots/store.ts";
-import { deliverBotSteer } from "../core/bot-steer.ts";
-import type { GatewayCoreOptions } from "../core/core-context.ts";
-import type { GatewayCore } from "../core/core.ts";
+import type { MessengerHost } from "./ports.ts";
 import { analyzeSlackChannel } from "./channel-context-analysis.ts";
 import { MessengerStore } from "./store.ts";
 import { credentialKey, MessengerAccountSession } from "./account-session.ts";
-import type { SteerInput } from "./types.ts";
+import type { AccountLease, MessengerAccount, MessengerCredentials, SteerInput } from "./types.ts";
 
 /** Socket reception and durable buffers run independently of model inference. */
 export class MessengerRuntime {
-  readonly owner: string;
+  readonly #host: MessengerHost;
   readonly #accounts = new Map<string, MessengerAccountSession>();
   readonly #steers = new Set<Promise<void>>();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -22,23 +20,28 @@ export class MessengerRuntime {
   #stopped = true;
   #configured = false;
 
-  constructor(
-    readonly core: GatewayCore,
-    readonly options: GatewayCoreOptions,
-  ) {
-    this.owner = options.userId;
+  constructor(host: MessengerHost) {
+    this.#host = host;
+  }
+
+  get owner() {
+    return this.#host.userId;
+  }
+
+  openAccountSession(account: MessengerAccount, lease: AccountLease, credentials: MessengerCredentials) {
+    return new MessengerAccountSession(this, this.#host, account, lease, credentials);
   }
 
   run<A, E>(use: (store: MessengerStore["Service"]) => Effect.Effect<A, E>): Promise<A> {
-    return this.options.runtime.runPromise(MessengerStore.use(use));
+    return runDatabase(this.#host.runtime, MessengerStore.use(use));
   }
 
   enabled(): Promise<boolean> {
-    return this.options.runtime.runPromise(ownerModuleEnabled(this.owner, "bots"));
+    return runDatabase(this.#host.runtime, ownerModuleEnabled(this.owner, "bots"));
   }
 
   now(): Date {
-    return this.options.botClock?.() ?? new Date();
+    return this.#host.now();
   }
 
   start(): void {
@@ -53,9 +56,9 @@ export class MessengerRuntime {
     if (refresh) this.#refreshAt = 0;
 
     if (this.#stopped || this.#running) return;
-    this.#running = this.tick()
+    this.#running = detachDatabaseScope(() => this.tick())
       .catch(() => {
-        this.options.log?.("messengers: queue processing will retry");
+        this.#host.log?.("messengers: queue processing will retry");
       })
       .finally(() => {
         this.#running = undefined;
@@ -79,7 +82,7 @@ export class MessengerRuntime {
         .catch(() => {
           // A lost response is not evidence that a harness missed the input. Terminal reconciliation
           // retains unconfirmed text for a follow-up, without replaying this transient command.
-          this.options.log?.("messengers: live update delivery is unconfirmed");
+          this.#host.log?.("messengers: live update delivery is unconfirmed");
         })
         .finally(() => {
           this.#steers.delete(task);
@@ -90,14 +93,14 @@ export class MessengerRuntime {
 
     for (const session of this.#accounts.values()) session.pump();
     this.#analyze(now);
-    await this.core.bots.tick();
+    await this.#host.wakeBots();
   }
 
   #analyze(now: Date): void {
-    if (this.#analysis || now.getTime() < this.#analyzeAt || this.core.updates.draining) return;
+    if (this.#analysis || now.getTime() < this.#analyzeAt || this.#host.draining()) return;
     this.#analyzeAt = now.getTime() + 5000;
-    this.#analysis = analyzeSlackChannel(this.core, () => this.now())
-      .catch(() => this.options.log?.("messengers: channel analysis will retry"))
+    this.#analysis = analyzeSlackChannel(this.#host)
+      .catch(() => this.#host.log?.("messengers: channel analysis will retry"))
       .finally(() => {
         this.#analysis = undefined;
       });
@@ -130,36 +133,31 @@ export class MessengerRuntime {
       const credentials = await this.#credentials(account.id);
 
       if (!credentials) continue;
-      const lease = await this.run((s) => s.claimAccount(this.owner, account.id, this.options.instanceId, this.now()));
+      const lease = await this.run((s) => s.claimAccount(this.owner, account.id, this.#host.instanceId, this.now()));
 
       if (!lease) continue;
-      this.#accounts.set(account.id, new MessengerAccountSession(this, account, lease, credentials));
+      this.#accounts.set(account.id, this.openAccountSession(account, lease, credentials));
     }
   }
 
   async #credentials(id: string) {
     try {
-      return await this.run((s) => s.credentials(this.owner, id, this.options.messengerTransport));
+      return await this.run((s) => s.credentials(this.owner, id, this.#host.transport));
     } catch {
       // One revoked or unavailable connection must not block reception for other accounts.
-      this.options.log?.("messengers: account credentials unavailable");
+      this.#host.log?.("messengers: account credentials unavailable");
 
       return undefined;
     }
   }
 
   async #steer(input: SteerInput): Promise<void> {
-    const job = await this.options.runtime.runPromise(BotStore.use((s) => s.harnessTurn(input.turnId)));
-
-    const accepted =
-      job?.outcome === null &&
-      (await deliverBotSteer(this.core, {
-        workerId: job.worker_id,
-        botId: input.botId,
-        turnId: input.turnId,
-        inputId: input.id,
-        text: input.text,
-      }));
+    const accepted = await this.#host.deliverBotSteer({
+      botId: input.botId,
+      turnId: input.turnId,
+      inputId: input.id,
+      text: input.text,
+    });
 
     if (!accepted) await this.run((s) => s.settleSteer(this.owner, input.id, false));
   }

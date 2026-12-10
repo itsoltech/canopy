@@ -1,6 +1,10 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { forgetComputerProjects, replaceComputerProjects, replaceComputerRows } from "@canopy/domain/linked-snapshot";
+import {
+  forgetComputerProjects,
+  replaceComputerProjects,
+  replaceComputerRows,
+} from "@canopy/client-state/linked-snapshot";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 
 function upsert<T extends { id: string }>(items: readonly T[], value: T, key: (item: T) => string): T[] {

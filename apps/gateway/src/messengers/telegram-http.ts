@@ -22,6 +22,23 @@ export type TelegramBody = typeof Schema.JsonObject.Type;
 export const telegramError = (kind: MessengerError["kind"], code: string, retryAfterMs?: number) =>
   new MessengerError(kind, code, retryAfterMs, "Telegram");
 
+const MessageId = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_147_483_647 }));
+const SentMessage = Schema.Struct({ message_id: MessageId, chat: Schema.Struct({ id: Schema.Int }) });
+
+export const validTelegramMessageId = (id: string) => /^[1-9]\d{0,9}$/.test(id) && Schema.is(MessageId)(Number(id));
+
+export function confirmedTelegramMessageId(receipt: Schema.Json, channelId: string) {
+  const sent = Option.getOrUndefined(Schema.decodeUnknownOption(SentMessage)(receipt));
+
+  if (!sent || String(sent.chat.id) !== channelId) throw telegramError("unknown_write", "invalid_send_response");
+
+  return String(sent.message_id);
+}
+
+export function telegramReplyParameters(threadId: string, allowWithoutReply: boolean) {
+  return { message_id: Number(threadId), ...(allowWithoutReply && { allow_sending_without_reply: true }) };
+}
+
 interface RequestOptions {
   /** A write is never retried: an unknown outcome must stay distinguishable from a refusal. */
   write?: boolean;
@@ -82,13 +99,14 @@ export async function telegramRequest(
     throw write ? telegramError("unknown_write", "network") : telegramError("retryable", "network", 5000);
   }
 
+  // A missing provider response envelope follows the invalid-response path below.
   const parsed = decodeResponse(await response.json().catch(() => undefined));
 
   if (Option.isNone(parsed))
     throw write ? telegramError("unknown_write", "invalid_response") : telegramError("retryable", "invalid_response");
   const result = parsed.value;
 
-  if (result.ok && result.result !== undefined) return result.result;
+  if (response.ok && result.ok && result.result !== undefined) return result.result;
   const retryAfterMs = Math.min(3_600_000, Math.max(1000, (result.parameters?.retry_after ?? 5) * 1000));
 
   throw failure(result.error_code ?? response.status, result.description ?? "", retryAfterMs, write);

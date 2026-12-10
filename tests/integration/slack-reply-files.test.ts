@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { slackAdapter } from "../../apps/gateway/src/messengers/slack.ts";
+import { sendDirectSlackPost } from "../../apps/gateway/src/messengers/direct-slack-post.ts";
+import { slackAdapter, SlackMessengerError } from "../../apps/gateway/src/messengers/slack.ts";
 
 const credentials = { appToken: "xapp-fixture", botToken: "xoxb-fixture" };
 const servers: ReturnType<typeof Bun.serve>[] = [];
@@ -37,7 +38,7 @@ function slack(options: { missingScope?: boolean } = {}) {
               upload_url: `http://127.0.0.1:${server.port}/upload/${calls.length}`,
             });
 
-      if (method === "files.completeUploadExternal") return Response.json({ ok: true, files: [] });
+      if (method === "files.completeUploadExternal") return Response.json({ ok: true, files: [{ id: "F1" }] });
 
       return Response.json({ ok: true, ts: "10.000001", channel: fields.get("channel") });
     },
@@ -57,8 +58,8 @@ const message = {
   files: [{ name: "report.pdf", mimeType: "application/pdf", data: new Uint8Array(1024) }],
 };
 
-afterEach(() => {
-  for (const server of servers.splice(0)) server.stop(true);
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.stop(true);
 });
 
 test("files are uploaded before anything is visible, then shared in the reply thread after the text", async () => {
@@ -94,4 +95,16 @@ test("an app without files:write refuses the whole reply before posting its text
   // Refused before any visible write, so the owner is told the reply was not sent.
   expect(refused).toMatchObject({ kind: "configuration", code: "missing_scope" });
   expect(f.calls.map((call) => call.method)).toEqual(["files.getUploadURLExternal"]);
+});
+
+test("revoked authorization after staging a direct Slack upload withholds the text and file", async () => {
+  const f = slack();
+
+  const result = await sendDirectSlackPost(credentials, message, AbortSignal.timeout(2000), f.transport, async () => {
+    expect(f.calls.map((call) => call.method)).toEqual(["files.getUploadURLExternal", "upload"]);
+    throw new SlackMessengerError("configuration", "authorization_changed");
+  });
+
+  expect(result).toEqual({ error: "Slack access changed before the files were shared." });
+  expect(f.calls.map((call) => call.method)).toEqual(["files.getUploadURLExternal", "upload"]);
 });

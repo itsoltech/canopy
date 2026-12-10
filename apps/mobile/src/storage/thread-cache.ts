@@ -1,7 +1,7 @@
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { ThreadCache } from "@canopy/domain/thread-cache";
-import { RetainedThreads } from "@canopy/domain/retained-threads";
+import { RetainedThreads } from "@canopy/client-state/retained-threads";
 import { MobileThreadView } from "./thread-view";
 
 export interface CacheFile {
@@ -99,14 +99,10 @@ export class PersistentThreadCache {
     return this.#serial(async () => {
       if (this.#closed) return undefined;
       const cached = this.#peek(id);
+
+      if (cached) return cached;
       const entries = await this.#trim();
       const entry = entries.find((file) => file.id === id);
-
-      if (cached) {
-        if (entry) await this.storage.touch(entry.name, id);
-
-        return cached;
-      }
 
       if (!entry) return undefined;
 
@@ -146,13 +142,21 @@ export class PersistentThreadCache {
     const saving = this.#serial(async () => {
       if (this.#closed) return;
       const id = snapshot.thread!.id;
-      const previous = (await this.storage.list()).filter((file) => file.id === id);
 
-      if (!snapshot.thread!.deletedAt && bytes.byteLength <= this.limits.entry && bytes.byteLength <= this.limits.bytes)
-        await this.storage.write(id, bytes);
+      const canWrite =
+        !snapshot.thread!.deletedAt && bytes.byteLength <= this.limits.entry && bytes.byteLength <= this.limits.bytes;
+
+      const existing = await this.storage.list();
+      const previous = existing.filter((file) => file.id === id);
+
+      if (canWrite) await this.storage.write(id, bytes);
 
       for (const entry of previous) await this.storage.remove(entry.name);
-      await this.#trim();
+      await this.#trimEntries(
+        existing.filter((file) => file.id !== id),
+        canWrite ? bytes.byteLength : 0,
+        canWrite ? 1 : 0,
+      );
     }).catch((error) => {
       if (this.#saving?.snapshot === snapshot) this.#saving = undefined;
       throw error;
@@ -184,14 +188,18 @@ export class PersistentThreadCache {
   }
 
   async #trim() {
-    const entries = (await this.storage.list()).sort((a, b) => b.accessed - a.accessed);
+    return this.#trimEntries(await this.storage.list(), 0, 0);
+  }
+
+  async #trimEntries(listed: CacheFile[], incomingBytes: number, incomingCount: number) {
+    const entries = [...listed].sort((a, b) => b.accessed - a.accessed);
     const kept: CacheFile[] = [];
-    let bytes = 0;
+    let bytes = incomingBytes;
 
     for (const entry of entries) {
       if (
         entry.bytes > this.limits.entry ||
-        kept.length >= this.limits.count ||
+        kept.length + incomingCount >= this.limits.count ||
         bytes + entry.bytes > this.limits.bytes ||
         kept.some((file) => file.id === entry.id)
       )

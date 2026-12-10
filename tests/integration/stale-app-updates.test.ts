@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { LocalAppControl } from "../../apps/gateway/src/desktop-updates/local.ts";
@@ -11,7 +11,8 @@ import { AppUpdateDismissals } from "../../apps/gateway/src/desktop-updates/dism
 import { UpdateRunStore } from "../../apps/gateway/src/updates/run-store.ts";
 import { UpdateCenter } from "../../apps/gateway/src/updates/center.ts";
 import { LocalApp } from "./support/local-app.ts";
-import { eventually, failure, startTestGateway } from "./support/gateway.ts";
+import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually, failure } from "./support/gateway.ts";
 
 const makeTemp = tempDirs();
 const cleanups: (() => Promise<void>)[] = [];
@@ -27,14 +28,17 @@ afterEach(async () => {
 });
 
 async function fixture(phase: string, version = "1.0.0") {
-  let gateway = await startTestGateway({ role: "desktop", updates: updates(version) });
+  const directory = makeTemp("canopy-app-history-");
+  const file = join(directory, "gateway.sqlite");
+  const key = randomBytes(32);
+  let gateway = await openScriptedSqliteTestGateway(file, key, { role: "desktop", updates: updates(version) });
   let app: LocalApp | undefined;
   cleanups.push(async () => {
     await app?.stop();
     gateway.core.appControl.close();
     await gateway.close();
   });
-  const journal = join(makeTemp("canopy-app-history-"), "remote-update.json");
+  const journal = join(directory, "remote-update.json");
   const requestId = crypto.randomUUID();
   writeFileSync(
     journal,
@@ -78,21 +82,19 @@ async function fixture(phase: string, version = "1.0.0") {
     restart: async (nextVersion = version) => {
       await app?.stop();
 
-      const storage = {
-        pg: gateway.pg,
-        secretsKey: gateway.secretsKey,
-        workerId: gateway.workerId,
-        workerCredential: gateway.workerCredential,
-      };
-
-      await gateway.close(true);
-      gateway = await startTestGateway({ role: "desktop", storage, updates: updates(nextVersion) });
+      await gateway.close();
+      gateway = await openScriptedSqliteTestGateway(
+        file,
+        key,
+        { role: "desktop", updates: updates(nextVersion) },
+        gateway,
+      );
       await connect(nextVersion);
     },
   };
 }
 
-describe.skipIf(!dockerAvailable)("desktop request history through gateway gRPC", () => {
+describe("desktop request history through SQLite gateway gRPC", () => {
   for (const [phase, version] of [
     ["waiting_idle", "1.1.0"],
     ["restarting", "1.2.0"],

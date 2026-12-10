@@ -13,6 +13,9 @@ export const SIDEBAR_WIDTH = {
   viewportShare: 0.45,
 } as const;
 
+/** Width of the navigation rail beside the sidebar, px; the sidebar's window share is taken from the rest. */
+export const NAV_RAIL_WIDTH = 48;
+
 /** What the gateway stores: 0 stays "default", anything else is held within min…max (whole px). */
 export function storedSidebarWidth(width: number): number {
   if (!Number.isFinite(width) || width <= 0) return 0;

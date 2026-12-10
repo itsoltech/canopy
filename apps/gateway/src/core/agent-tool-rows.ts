@@ -1,8 +1,8 @@
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { workerToolReports } from "../store/agent-tool-reports.ts";
+import { fromJson } from "@bufbuild/protobuf";
 import { AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
-import { initialDeviceRevision, readDeviceSharing } from "./device-sharing-store.ts";
+import { initialDeviceRevision, readDeviceSharing } from "../store/device-sharing.ts";
 
 const enabledOf = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Boolean));
 
@@ -20,24 +20,7 @@ export interface AgentToolRow {
 export function agentToolRows(userId: string, ids?: readonly string[]) {
   return Effect.gen(function* () {
     if (ids?.length === 0) return new Map<string, AgentToolRow>();
-    const sql = yield* SqlClient.SqlClient;
-
-    const workers = yield* sql<{
-      id: string;
-      tools: JsonValue | null;
-      enabled: JsonValue | null;
-      policy: JsonValue | null;
-      revision: string;
-      supported: boolean;
-      epoch: string | null;
-      instance: string | null;
-    }>`
-          SELECT w.id, w.capabilities->'agentTools' AS tools, w.capabilities->'agentToolsEnabled' AS enabled,
-            w.capabilities->'deviceSharing' AS policy, COALESCE(w.capabilities->>'deviceGrantRevision', ${initialDeviceRevision}) AS revision,
-            (w.capabilities->'remoteDevice' = 'true'::jsonb) IS TRUE AS supported, c.epoch::text AS epoch, c.instance_id AS instance
-          FROM workers w LEFT JOIN worker_connections c ON c.worker_id=w.id
-          WHERE w.owner_user_id = ${userId}::uuid AND w.archived_at IS NULL AND w.revoked_at IS NULL
-          AND (${ids === undefined} OR w.id = ANY(${ids ?? []}::uuid[]))`;
+    const workers = yield* workerToolReports(userId, initialDeviceRevision, ids);
 
     return new Map<string, AgentToolRow>(
       workers.map((worker) => {
@@ -48,6 +31,7 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
             ? fromJson(AgentToolsReportSchema, worker.tools, { ignoreUnknownFields: true })
             : undefined;
         } catch {
+          // An unreadable stored report leaves this worker without reported tools.
           report = undefined;
         }
 
@@ -58,7 +42,7 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
           {
             id,
             revision,
-            supported,
+            supported: Boolean(supported),
             epoch,
             instance,
             report,

@@ -3,12 +3,29 @@ import { isMessage, type DescMessage, type Message, type MessageShape } from "@b
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { bots, github, computerLink as link, ui } from "@canopy/contracts";
-import { BOT_PROJECT_SCOPE, REMOTE_BOTS, REMOTE_BOT_COMPOSER, REMOTE_THREAD_PANEL } from "@canopy/domain/computers";
+import {
+  BOT_HISTORY_RESET,
+  BOT_PROJECT_SCOPE,
+  REMOTE_BOTS,
+  REMOTE_BOT_COMPOSER,
+  REMOTE_THREAD_PANEL,
+} from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROJECT_AGENT_ROLES_CAPABILITY } from "@canopy/domain/release/protocol";
-import { GITHUB_AGENT_ACCESS, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH } from "./capabilities.ts";
+import { BOT_MASCOT_REFERENCE_IMAGE } from "@canopy/domain/bot-mascot";
+import { gatewayRpcMethods } from "../api/gateway-rpc-policy.ts";
+import {
+  GITHUB_AGENT_ACCESS,
+  BOT_MASCOT_GENERATION,
+  PROJECT_CONNECTOR_ACCESS,
+  ISSUE_SEARCH,
+  PROJECT_ROLE_CATALOG,
+  moduleListV2Capability,
+} from "./capabilities.ts";
 import {
   GITHUB_ACCOUNTS,
   GITHUB_PR,
+  OWNER_ISSUE_LIST_CAPABILITY,
+  PROJECT_PR_LIST_CAPABILITY,
   GITHUB_COMMENTS,
   GITHUB_REVIEW,
   GITHUB_LIFECYCLE,
@@ -120,9 +137,25 @@ export function botFeature(method: { name: string }, request: Message): string |
 
   if (ACP_REGISTRY_METHODS.has(method.name)) return ACP_THREADS_CAPABILITY;
 
-  if (PROJECT_AGENT_ROLE_METHODS.has(method.name)) return PROJECT_AGENT_ROLES_CAPABILITY;
+  if (method.name === "DeleteProjectAgentRole") return PROJECT_ROLE_CATALOG;
+
+  if (PROJECT_AGENT_ROLE_METHODS.has(method.name)) {
+    if (isMessage(request, ui.GetProjectAgentRolesRequestSchema))
+      return request.projectId || request.slug || request.metadataOnly
+        ? PROJECT_ROLE_CATALOG
+        : PROJECT_AGENT_ROLES_CAPABILITY;
+
+    const projectScoped =
+      (isMessage(request, ui.SaveProjectAgentRoleRequestSchema) ||
+        isMessage(request, ui.ImportProjectAgentRoleRequestSchema)) &&
+      request.projectId;
+
+    return projectScoped ? PROJECT_ROLE_CATALOG : PROJECT_AGENT_ROLES_CAPABILITY;
+  }
 
   if (method.name === "GetThreadPanel") return REMOTE_THREAD_PANEL;
+
+  if (method.name === "ListIssues") return moduleListV2Capability(request) ?? OWNER_ISSUE_LIST_CAPABILITY;
 
   if (method.name === "SearchIssues") return ISSUE_SEARCH;
 
@@ -148,6 +181,9 @@ export function botFeature(method: { name: string }, request: Message): string |
 
   if (GITHUB_METHODS.has(method.name)) return GITHUB_ACCOUNTS;
 
+  if (method.name === "ListProjectPullRequests" || method.name === "ResolveProjectPullRequest")
+    return moduleListV2Capability(request) ?? PROJECT_PR_LIST_CAPABILITY;
+
   if (GITHUB_PR_METHODS.has(method.name)) return GITHUB_PR;
   const send = method.name === "SendBotMessage" ? linkedMessage(bots.SendBotMessageRequestSchema, request) : undefined;
 
@@ -159,167 +195,37 @@ export function botFeature(method: { name: string }, request: Message): string |
   )
     return REMOTE_BOT_COMPOSER;
 
+  if (method.name === "SummarizeBotConversation") return BOT_HISTORY_RESET;
+
+  if (method.name === "GenerateBotMascot")
+    return linkedMessage(bots.GenerateBotMascotRequestSchema, request).referenceImage !== undefined
+      ? BOT_MASCOT_REFERENCE_IMAGE
+      : BOT_MASCOT_GENERATION;
+
   return BOT_METHODS.has(method.name) ? REMOTE_BOTS : undefined;
 }
 
-/** Explicit home operations, plus capability-gated internal services.
- * GitHub account DTOs contain no credentials; generic credential and connector administration stays local. */
+/** GatewayService and the explicitly shared operations of the internal link services. */
 export const SERVED = new Set([
-  ...ACP_REGISTRY_METHODS,
-  ...PROJECT_AGENT_ROLE_METHODS,
-  "RerunPullRequestChecks",
-  "CancelPullRequestCheckRun",
-  ...GITHUB_METADATA_METHODS,
-  ...GITHUB_LIFECYCLE_METHODS,
-  ...GITHUB_METHODS,
-  ...GITHUB_PR_METHODS,
-  ...GITHUB_MUTATION_METHODS,
-  ...GITHUB_REVIEW_METHODS,
+  ...[...gatewayRpcMethods].flatMap(([method, policy]) => (policy.acceptLinked ? [method.name] : [])),
   "GetUsageBuckets",
   "ReadDiagnosticsSnapshot",
   "CollectHomeDiagnosticsLogs",
   "ResetDiagnosticsCounters",
   "ControlHomeDiagnosticsTrace",
   "ExportHomeDiagnosticsTrace",
-  "GetOverview",
-  "WatchOverview",
-  "ListThreads",
-  "GetThread",
-  "GetComposerDraftDelivery",
-  "GetThreadPanel",
-  "SetThreadConnectorGrant",
-  "WatchThread",
-  "CreateThread",
-  "CreateThreadWithProgress",
-  "ContinueThreadInWorktree",
-  "SendMessage",
-  "SwitchThreadProvider",
-  "PrepareThreadRewind",
-  "RewindThread",
-  "RestoreThreadRewind",
-  "GetThreadRewind",
-  "InterruptThread",
-  "AnswerInteraction",
-  "AnswerThreadSecret",
-  "RevokeThreadSecret",
-  "UpdateThread",
-  "UpdateTurnPermissions",
-  "RegenerateTitle",
-  "SetGoal",
-  "StopBackgroundTask",
-  "MarkThreadSeen",
-  "SetThreadRead",
-  "SetThreadArchived",
-  "SetThreadSnooze",
-  "DeleteThread",
-  "RestoreThread",
-  "ListModels",
-  "ListDirectory",
-  "AddProject",
-  "CloneProject",
-  "GetWorkspaceCloneSource",
-  "GetWorkspaceCopyManifest",
-  "WorkspaceCopySource",
-  "WorkspaceCopyTarget",
-  "UpdateWorkspace",
-  "RemoveWorkspace",
-  "GetAttachment",
-  "UploadAttachment",
-  "GetThreadBlob",
-  "ListThreadArtifacts",
-  "GetVisual",
-  "GetThreadSyncContent",
-  "ReorderQueuedTurns",
-  "EditQueuedTurn",
-  "DeleteQueuedTurn",
-  "RestoreQueuedTurn",
-  "SteerQueuedTurn",
-  "ListMentionCatalog",
-  "SearchFiles",
-  "SearchIssues",
-  "ListGitRefs",
-  "ListThreadBranches",
-  "GetThreadGitStatus",
-  "PullThreadOrigin",
-  "ListWorkspaceBranches",
-  "SwitchWorkspaceBranch",
-  "SwitchThreadBranch",
-  "ListWorktrees",
-  "CleanupWorktrees",
-  "RemoveWorktree",
-  "CleanUpFailedWorktree",
-  "RevealWorktree",
-  "ReadThreadFile",
-  "ListThreadDirectory",
-  "ListThreadDiff",
-  "ReadThreadDiff",
-  "GetThreadFileHighlight",
-  "WatchThreadFiles",
-  "WriteThreadFile",
-  "DeleteThreadFile",
   "WatchThreadMirror",
   "AckThreadRange",
   "GetThreadRange",
   "WatchConfig",
   "GetConfigBlob",
-  "ListBots",
-  "CreateBot",
-  "GetBot",
-  "GetBotDraft",
-  "SaveBotDraft",
-  "WatchBotConversation",
-  "SendBotMessage",
-  "SetBotMessageReaction",
-  "AnswerBotApproval",
-  "ListBotApprovalRules",
-  "ListThreadApprovals",
-  "DeleteBotApprovalRule",
-  "UpdateBot",
-  "InterruptBot",
-  "RetryBot",
-  "MarkBotRead",
-  "ArchiveBot",
-  "UnarchiveBot",
-  "DeleteBot",
-  "ReadBotExchange",
-  "SetBotRoutineEnabled",
-  "DeleteBotRoutine",
-  "SetBotTriggerEnabled",
-  "DeleteBotTrigger",
-  "CancelBotReminder",
   "WatchBotMirror",
   "CallAgentBus",
-  "GetBotProviderInstances",
   "PrepareMove",
   "DecideMove",
   "MoveOutcome",
   "InspectMove",
   "TransferMoveFiles",
-  "RenameWorker",
-  "SetInstanceWorker",
-  "SetWorkerCliUpdateSettings",
-  "SetEnvironmentTags",
-  "GetWorktreeSettings",
-  "UpdateWorktreeSettings",
-  "RefreshProviders",
-  "InstallCli",
-  "CheckCliUpdates",
-  "InstallAgentTool",
-  "RefreshAgentTools",
-  "RunAgentTool",
-  "SetAgentToolEnabled",
-  "WatchAgentPreview",
-  "AckAgentPreview",
-  "SendAgentPreviewInput",
-  "ListSchedules",
-  "CreateSchedule",
-  "UpdateSchedule",
-  "SetScheduleStatus",
-  "GetInstanceWorker",
-  "GetWorkerEnvironment",
-  "ArchiveWorkerSkill",
-  "PreviewWorkerSkill",
-  "SetWorkerEnvironmentOverride",
   "GetComputerUpdates",
   "RequestComputerUpdate",
 ]);
@@ -332,29 +238,9 @@ export const UPDATE_METHODS = new Set(["GetComputerUpdates", "RequestComputerUpd
  * configuration. Every worker and workspace id must be the home's; both computers audit the edit.
  * SetInstanceWorkers with workers of several computers is split by the caller.
  */
-// StartProviderLogin is deliberately absent here and from SERVED: a sign-in replaces the CLI login of that computer,
-// so only its own owner starts it on its own gateway, never a linked computer.
-export const WORKER_SETTINGS = new Set([
-  ...ACP_REGISTRY_METHODS,
-  "GetInstanceWorker",
-  "GetWorkerEnvironment",
-  "ArchiveWorkerSkill",
-  "PreviewWorkerSkill",
-  "SetWorkerEnvironmentOverride",
-  "RenameWorker",
-  "SetInstanceWorker",
-  "SetWorkerCliUpdateSettings",
-  "SetEnvironmentTags",
-  "GetWorktreeSettings",
-  "UpdateWorktreeSettings",
-  "RefreshProviders",
-  "InstallCli",
-  "CheckCliUpdates",
-  "InstallAgentTool",
-  "RefreshAgentTools",
-  "RunAgentTool",
-  "SetAgentToolEnabled",
-]);
+export const WORKER_SETTINGS = new Set(
+  [...gatewayRpcMethods].flatMap(([method, policy]) => (policy.routing === "workerSetting" ? [method.name] : [])),
+);
 
 /** Stage 8: the two sides of a move, direct partners only (never relayed). */
 export const MOVE_METHODS = new Set(["PrepareMove", "DecideMove", "MoveOutcome", "InspectMove", "TransferMoveFiles"]);
@@ -405,6 +291,7 @@ export const BOT_METHODS = new Set([
   "SaveBotDraft",
   "WatchBotConversation",
   "SendBotMessage",
+  "SummarizeBotConversation",
   "SetBotMessageReaction",
   "AnswerBotApproval",
   "ListBotApprovalRules",

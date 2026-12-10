@@ -59,8 +59,8 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
   }, 60_000);
   afterAll(async () => {
     await f?.close();
-    slack.close();
-    mcp.close();
+    await slack.close();
+    await mcp.close();
   });
 
   async function connectSlackBots() {
@@ -192,6 +192,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
       (view) => view.routines[0]?.lastOutcome === "Completed background actions",
     );
 
+    expect(second.routines[0]?.lastOutcome).toBe("Completed background actions");
     expect(second.approvals.at(-1)).toMatchObject({ routineTitle: routine.title, allowedByRule: { id: rule.id } });
     expect(posts).toHaveLength(2);
     expect(posts[1]?.fields.get("thread_ts")).toBe("1234.234567");
@@ -209,7 +210,13 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     expect(revoked.allowedByRule).toBeUndefined();
     expect(posts).toHaveLength(2);
     await api.answerBotApproval({ approvalId: revoked.id, approve: false });
-    await f.settled(bot.id);
+
+    const declined = await eventually(
+      () => f.read(bot.id),
+      (view) => view.routines[0]?.lastOutcome === "Action declined",
+    );
+
+    expect(declined.routines[0]?.lastOutcome).toBe("Action declined");
 
     const current = (await api.listConnectors({})).accounts.find((item) => item.id === account.id)!;
     await api.setConnectorAccess({
@@ -231,6 +238,13 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
         ?.sessionState;
 
     expect(await eventually(connectorState, (state) => state === "available", 15_000)).toBe("available");
+
+    const active = await eventually(
+      () => f.query("SELECT id FROM turns WHERE id=$1 AND status='running'", [turn.turn!.id]),
+      (rows) => rows.length === 1,
+    );
+
+    expect(active).toHaveLength(1);
     const callId = Bun.randomUUIDv7();
 
     const toolCall = create(AgentToolCallSchema, {
@@ -395,7 +409,7 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await api.answerBotApproval({ approvalId: second!.id, approve: true });
 
     const blocked = await f.settled(bot.id);
-    expect(blocked.messages.at(-1)?.text).toContain("Choose a channel from your active Slack subscriptions.");
+    expect(blocked.messages.at(-1)?.text).toContain("Choose a destination from your active Slack subscriptions.");
     expect(posts).toHaveLength(postsBefore + 2);
   }, 30_000);
 });

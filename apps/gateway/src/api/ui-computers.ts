@@ -1,11 +1,11 @@
-import { computerGuard } from "../computers/runtime.ts";
+import { manageConfigNotice } from "../config-sync/index.ts";
+import { computerGuard } from "../computers/index.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { computers, moves } from "./ui-computers-context.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { UiHandlers } from "./ui-service.ts";
-import { manageConfigNotice } from "../config-sync/notices.ts";
 import { listWorkerRecords } from "./worker-records.ts";
-import { mobileIdentity } from "../core/mobile-devices.ts";
+import { actorUserId, localService } from "./actor.ts";
 import { coreState } from "../core/core-context.ts";
 import { readRangeDiagnostics } from "../computers/range-diagnostics.ts";
 
@@ -29,12 +29,12 @@ export function computersHandlers(
   | "listWorkerRecords"
 > {
   return {
-    getThreadSyncDiagnostics: (request) =>
+    getThreadSyncDiagnostics: (request, context) =>
       computerGuard(
         () =>
           readRangeDiagnostics(
             core[coreState].options.runtime,
-            core[coreState].options.userId,
+            actorUserId(core, context),
             request,
             core.computers?.reachable() ?? [],
           ),
@@ -51,7 +51,7 @@ export function computersHandlers(
         const linked = computers(core);
 
         if (r.action === "presence") {
-          if (context.values.get(mobileIdentity))
+          if (!localService(context))
             throw new ConnectError("Only this computer can announce its departure", Code.PermissionDenied);
 
           if (r.name === "updating" || r.name === "restarting")

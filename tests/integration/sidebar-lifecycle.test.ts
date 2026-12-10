@@ -260,7 +260,7 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
     gw.worker.holdTurns = false;
   });
 
-  test("archive and delete cancel durable answers and background notes; restoring does not replay them", async () => {
+  test("archive and delete cancel pending deliveries and reopening an archive does not replay them", async () => {
     for (const operation of ["archive", "delete"] as const) {
       const thread = await createThread(`Pending deliveries: ${operation}`);
       gw.worker.holdTurns = true;
@@ -327,7 +327,6 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
       ).toEqual({ answers: [{ answer_delivery: "cancelled" }], notes: [{ status: "cancelled", steer_id: null }] });
 
       if (operation === "archive") await gw.api.setThreadArchived({ threadId: thread.id, archived: false });
-      else await gw.api.restoreThread({ threadId: thread.id });
       await gw.core.bus.deliverAnswers();
       await gw.core.backgroundTasks.tick();
       expect(await turns(thread.id)).toHaveLength(1);
@@ -335,7 +334,7 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
     }
   });
 
-  test("delete interrupts the tree, cancels its work, hides every discovery path, and Undo restores only its batch", async () => {
+  test("delete interrupts the tree, cancels its work and hides active and archived children from discovery", async () => {
     const caller = await createThread("Observer");
     const parent = await createThread("Delete unique parent");
     const child = await createThread("Delete unique helper", parent.id);
@@ -411,17 +410,21 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
 
     expect(listed.isError).toBe(false);
     expect(JSON.parse(listed.content).threads).toEqual([]);
-    expect(await failure(gw.api.restoreThread({ threadId: child.id }))).toContain("parent");
-    const restored = await gw.api.restoreThread({ threadId: parent.id });
-    expect(new Set(restored.threads.map((t) => t.id))).toEqual(new Set(deleted.threadIds));
-    expect(restored.threads.find((t) => t.id === archivedChild.id)?.status).toBe("archived");
-    expect(await failure(gw.api.getThread({ threadId: earlier.id }))).toContain("not found");
+
+    for (const id of [parent.id, child.id, archivedChild.id, earlier.id]) {
+      expect(await failure(gw.api.restoreThread({ threadId: id }))).toContain("permanently deleted");
+    }
+
     expect(
-      (await gw.api.listSchedules({ threadId: parent.id, includeFinished: true })).schedules.find(
-        (s) => s.id === schedule.id,
-      )?.status,
-    ).toBe("cancelled");
-    expect((await turns(parent.id)).map((u) => u.status)).toEqual(["interrupted", "cancelled"]);
+      (await gw.api.listArchivedThreads({ projectIds: [projectId], query: "Archived helper" })).threads.some(
+        (thread) => thread.id === archivedChild.id,
+      ),
+    ).toBe(false);
+    expect(
+      (await gw.api.listSchedules({ threadId: parent.id, includeFinished: true })).schedules.some(
+        (row) => row.id === schedule.id,
+      ),
+    ).toBe(false);
     gw.worker.holdTurns = false;
   }, 30_000);
 });

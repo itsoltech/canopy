@@ -1,9 +1,8 @@
-import { ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
 import { goto } from "$app/navigation";
 import { tick } from "svelte";
 import { awayReason } from "#lib/features/computers/computers.ts";
 import { formatCount } from "#lib/shared/format.ts";
-import { decode } from "#lib/shared/wire.ts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { focusOrigin, restoreSnoozeFocus, type ThreadActions } from "./thread-actions.svelte.ts";
 
@@ -22,7 +21,7 @@ const unread = (thread: ui.Thread) => thread.markedUnread || thread.unseenResult
 /**
  * Thread actions applied to several threads (the sidebar's selection). Each thread goes through the same
  * lifecycle requests as its row menu; threads of an unreachable computer are skipped. Archive and delete keep
- * the confirmations from Settings and offer one Undo for the whole group.
+ * the confirmations from Settings. Archive offers one Undo for the whole group.
  */
 export class ThreadBulkActions {
   dialog = $state.raw<{ kind: "archive" | "delete"; threads: ui.Thread[]; done?: () => void }>();
@@ -146,44 +145,17 @@ export class ThreadBulkActions {
       return;
     }
 
-    const currentId = this.actions.currentId();
-    const deletedIds: string[] = [];
+    const deletedIds = new Set<string>();
 
     const deleted = await this.each(threads, async (thread) => {
-      const result = decode(ui.DeleteThreadResponseSchema, await this.actions.post(thread.id, "delete"));
-      deletedIds.push(...result.threadIds);
+      for (const id of await this.actions.delete(thread.id)) deletedIds.add(id);
     });
 
-    const now = BigInt(Math.floor(Date.now() / 1000));
+    const currentId = this.actions.currentId();
 
-    for (const id of deletedIds) {
-      const thread = this.actions.overview.threads.get(id);
+    if (currentId && deletedIds.has(currentId)) await goto("/threads/new");
 
-      if (thread)
-        this.actions.publish({
-          ...thread,
-          deletedAt: { $typeName: "google.protobuf.Timestamp", seconds: now, nanos: 0 },
-        });
-    }
-
-    const reopenId = currentId && deletedIds.includes(currentId) ? currentId : undefined;
-
-    if (reopenId) await goto("/threads/new");
-
-    if (deleted.length)
-      toast(`${threadCount(deleted.length)} deleted`, {
-        action: { label: "Undo", run: () => void this.restore(deleted, reopenId) },
-      });
-  }
-
-  private async restore(threads: readonly ui.Thread[], reopenId?: string) {
-    await this.each(threads, async (thread) => {
-      const result = decode(ui.ListThreadsResponseSchema, await this.actions.post(thread.id, "restore"));
-
-      for (const restored of result.threads) this.actions.publish(restored);
-    });
-
-    if (reopenId) await goto(`/threads/${reopenId}`);
+    if (deleted.length) toast(`${threadCount(deleted.length)} deleted`);
   }
 
   /** Runs `change` for every item together; returns the ones that succeeded and reports the rest once. */

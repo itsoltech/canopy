@@ -17,6 +17,7 @@ export const idField = (name: string) =>
 
 /** Catalog profiles and installation attempts keep their original IDs across linked calls. */
 const opaqueId = (desc: DescMessage, message: Message, name: string) =>
+  (name === "request_id" && desc.typeName === "canopy.ui.v1.SummarizeBotConversationRequest") ||
   (name === "project_ids" && desc.typeName === "canopy.ui.v1.BotProjectScope") ||
   (name === "id" && desc.typeName === "canopy.worker.v1.RemoteDeviceTarget") ||
   (name === "physical_device_ids" && desc.typeName === "canopy.worker.v1.DeviceSharing") ||
@@ -159,11 +160,17 @@ export function mapIds(
 }
 
 /** Ids from the home become unambiguous here; threads, workers and projects say which computer they live on. */
-export function qualify(desc: DescMessage, message: Message, nodeId: string): void {
+export function qualify(
+  desc: DescMessage,
+  message: Message,
+  nodeId: string,
+  sharedProjects: ReadonlySet<string> = new Set(),
+): void {
   mapIds(
     desc,
     message,
-    (id, field) => (field === "proxy_id" ? id : qualifyId(id, nodeId)),
+    (id, field) =>
+      field === "proxy_id" || (field === "project_id" && sharedProjects.has(id)) ? id : qualifyId(id, nodeId),
     (d, message) => {
       if (STAMPED.has(d.typeName)) reflect(d, message).set(d.field["nodeId"]!, nodeId);
 

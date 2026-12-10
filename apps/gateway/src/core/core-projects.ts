@@ -1,3 +1,4 @@
+import { lockOwnerConfig } from "../store/config-lock.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -9,11 +10,9 @@ import { coreWorkerQuery } from "./core-mentions.ts";
 import { coreWorkers } from "./core-providers.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreUiThread } from "./core-titles.ts";
-import { decorateOrigins, rememberUnpublishedOrigin } from "./workspace-origins.ts";
+import { decorateOrigins } from "./workspace-origins.ts";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { configLock } from "../config-sync/persistence.ts";
-import { normalizeProjectImage } from "./project-image.ts";
+import { normalizeProjectImage } from "../project-image.ts";
 
 export async function coreValidateWorkspaceDirectory(
   hostContext: GatewayCore,
@@ -32,6 +31,7 @@ export async function coreValidateWorkspaceDirectory(
 
 /** The project with its current workspaces, to every overview stream. */
 export async function corePublishProject(hostContext: GatewayCore, projectId: string): Promise<void> {
+  if (hostContext[coreState].actions.defer(() => corePublishProject(hostContext, projectId))) return;
   const projects = await coreRun(hostContext, (s) => s.listProjects(hostContext[coreState].options.userId));
   const project = projects.find((p) => p.id === projectId);
 
@@ -60,6 +60,77 @@ async function saveProjectAppearance<E>(
   });
 }
 
+export async function planWorkspaceCreation(core: GatewayCore, request: ui.CreateWorkspaceRequest) {
+  const projectId = request.projectId.toLowerCase();
+  const workerId = request.workerId.toLowerCase();
+
+  const authorize = async () => {
+    const overview = await core.overview();
+    const project = overview.projects.find((item) => item.id === projectId);
+
+    if (!project) throw new NotFound("project not found");
+
+    if (!overview.workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
+
+    if (project.kind === "scratch") throw new InvalidError("scratch workspaces are managed automatically");
+  };
+
+  await authorize();
+
+  return {
+    workerId,
+    path: request.rootPath,
+    save: (rootPath: string) =>
+      core[coreState].actions.transaction(async () => {
+        await core[coreState].actions.run(lockOwnerConfig(core[coreState].options.userId));
+        await authorize();
+        await coreRun(core, (store) => store.lockProject(core[coreState].options.userId, projectId));
+
+        const workspace = await coreRun(core, (s) =>
+          s.createWorkspace({
+            projectId,
+            workerId,
+            rootPath,
+            label: request.label,
+          }),
+        );
+
+        await corePublishProject(core, workspace.projectId);
+
+        return workspace;
+      }),
+  };
+}
+
+async function saveWorkspaceUpdate(core: GatewayCore, request: ui.UpdateWorkspaceRequest, rootPath?: string) {
+  const workspace = await coreRun(core, (s) =>
+    s.updateWorkspace(core[coreState].options.userId, {
+      workspaceId: request.workspaceId,
+      rootPath,
+      label: request.label,
+    }),
+  );
+
+  await corePublishProject(core, workspace.projectId);
+
+  return workspace;
+}
+
+export async function planWorkspaceUpdate(core: GatewayCore, request: ui.UpdateWorkspaceRequest, path: string) {
+  const workspace = (await core.overview()).projects
+    .filter((p) => p.kind !== "scratch")
+    .flatMap((p) => p.workspaces)
+    .find((w) => w.id === request.workspaceId.toLowerCase());
+
+  if (!workspace) throw new NotFound("workspace not found");
+
+  return {
+    workerId: workspace.workerId,
+    path,
+    save: (rootPath: string) => saveWorkspaceUpdate(core, request, rootPath),
+  };
+}
+
 export interface CoreProjectsMethods {
   overview(): Promise<ui.GetOverviewResponse>;
   listDirectory(workerId: string, path: string): Promise<ui.ListDirectoryResponse>;
@@ -83,8 +154,6 @@ export const coreProjectsMethods: CoreProjectsMethods = {
       coreRun(this, (s) => s.lastUsedAgent(this[coreState].options.userId)),
     ]);
 
-    await decorateOrigins(this, projects, (id) => rememberUnpublishedOrigin(this, id));
-
     return create(ui.GetOverviewResponseSchema, {
       workers,
       projects,
@@ -93,7 +162,9 @@ export const coreProjectsMethods: CoreProjectsMethods = {
     });
   },
 
-  async listDirectory(this: GatewayCore, workerId: string, path: string): Promise<ui.ListDirectoryResponse> {
+  async listDirectory(this: GatewayCore, workerInput: string, path: string): Promise<ui.ListDirectoryResponse> {
+    const workerId = workerInput.toLowerCase();
+
     if (!(await this.overview()).workers.some((w) => w.id === workerId)) throw new NotFound("worker not found");
     const connection = this.link.connections.get(workerId);
 
@@ -112,7 +183,8 @@ export const coreProjectsMethods: CoreProjectsMethods = {
     return project;
   },
 
-  async renameProject(this: GatewayCore, projectId: string, name: string): Promise<ui.Project> {
+  async renameProject(this: GatewayCore, projectInput: string, name: string): Promise<ui.Project> {
+    const projectId = projectInput.toLowerCase();
     await coreRun(this, (s) => s.renameProject(this[coreState].options.userId, projectId, name));
     const project = (await this.overview()).projects.find((p) => p.id === projectId)!;
     this.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "project", value: project } }));
@@ -131,7 +203,8 @@ export const coreProjectsMethods: CoreProjectsMethods = {
   },
 
   /** Soft archive through the same thread lifecycle, retaining history and worker files. */
-  async archiveProject(this: GatewayCore, projectId: string): Promise<void> {
+  async archiveProject(this: GatewayCore, projectInput: string): Promise<void> {
+    const projectId = projectInput.toLowerCase();
     await this[coreState].actions.transaction(async () => {
       await coreRun(this, (s) => s.lockProject(this[coreState].options.userId, projectId));
       const project = (await this.overview()).projects.find((p) => p.id === projectId && p.kind !== "scratch");
@@ -150,60 +223,16 @@ export const coreProjectsMethods: CoreProjectsMethods = {
   },
 
   async createWorkspace(this: GatewayCore, request: ui.CreateWorkspaceRequest): Promise<ui.Workspace> {
-    return this[coreState].actions.transaction(async () => {
-      await this[coreState].actions.run(
-        Effect.flatMap(SqlClient.SqlClient, (sql) => configLock(sql, this[coreState].options.userId)),
-      );
-      const overview = await this.overview();
+    const plan = await planWorkspaceCreation(this, request);
 
-      if (!overview.projects.some((p) => p.id === request.projectId)) throw new NotFound("project not found");
-
-      if (!overview.workers.some((w) => w.id === request.workerId)) throw new NotFound("worker not found");
-
-      if (overview.projects.find((p) => p.id === request.projectId)?.kind === "scratch")
-        throw new InvalidError("scratch workspaces are managed automatically");
-      await coreRun(this, (store) => store.lockProject(this[coreState].options.userId, request.projectId));
-      const rootPath = await coreValidateWorkspaceDirectory(this, request.workerId, request.rootPath);
-
-      const workspace = await coreRun(this, (s) =>
-        s.createWorkspace({
-          projectId: request.projectId,
-          workerId: request.workerId,
-          rootPath,
-          label: request.label,
-        }),
-      );
-
-      await corePublishProject(this, workspace.projectId);
-
-      return workspace;
-    });
+    return plan.save(await coreValidateWorkspaceDirectory(this, plan.workerId, plan.path));
   },
 
   async updateWorkspace(this: GatewayCore, request: ui.UpdateWorkspaceRequest): Promise<ui.Workspace> {
-    let rootPath = request.rootPath;
+    if (request.rootPath === undefined) return saveWorkspaceUpdate(this, request);
+    const plan = await planWorkspaceUpdate(this, request, request.rootPath);
 
-    if (request.rootPath !== undefined) {
-      const workspace = (await this.overview()).projects
-        .filter((p) => p.kind !== "scratch")
-        .flatMap((p) => p.workspaces)
-        .find((w) => w.id === request.workspaceId);
-
-      if (!workspace) throw new NotFound("workspace not found");
-      rootPath = await coreValidateWorkspaceDirectory(this, workspace.workerId, request.rootPath);
-    }
-
-    const workspace = await coreRun(this, (s) =>
-      s.updateWorkspace(this[coreState].options.userId, {
-        workspaceId: request.workspaceId,
-        rootPath,
-        label: request.label,
-      }),
-    );
-
-    await corePublishProject(this, workspace.projectId);
-
-    return workspace;
+    return plan.save(await coreValidateWorkspaceDirectory(this, plan.workerId, plan.path));
   },
 
   async removeWorkspace(this: GatewayCore, workspaceId: string): Promise<void> {

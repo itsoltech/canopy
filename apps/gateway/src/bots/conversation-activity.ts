@@ -1,9 +1,10 @@
+import { jsonObjectFunction, jsonRows } from "./storage.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { activeConversationSource } from "../messengers/conversation-access.ts";
 import { messengerActivityContext } from "../messengers/activity-label.ts";
 import { messengerLabel, type MessengerProvider } from "../messengers/provider.ts";
-import { activityLabel } from "./activity-event.ts";
+import { activityLabel } from "../messengers/bot-activity.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { statusPhrase } from "./policy.ts";
 import type { BotRow, ToolSpec } from "./types.ts";
@@ -31,7 +32,7 @@ function sourceLabel(turn: ActivityRow) {
       turn.account ?? "",
       turn.channel_id,
       turn.thread_id ?? "",
-      turn.direct === true,
+      Boolean(turn.direct),
     );
 
     const provider = messengerLabel(turn.provider ?? "slack");
@@ -58,12 +59,12 @@ function backgroundPhase(sql: SqlClient.SqlClient, turn: ActivityRow, statusLine
     // Calls can run in parallel. A pending decision takes precedence over tool execution.
     // Only gateway catalogue metadata is eligible for the owner-facing label.
     const [call] = yield* sql<{ tool: ActivityTool; waiting: boolean }>`SELECT
-      jsonb_strip_nulls(jsonb_build_object('name', c.tool->>'name', 'source', c.tool->>'source',
-        'serverName', c.tool->>'serverName', 'remoteName', c.tool->>'remoteName')) AS tool,
+      ${jsonObjectFunction(sql)}('name', c.tool->>'name', 'source', c.tool->>'source',
+        'serverName', c.tool->>'serverName', 'remoteName', c.tool->>'remoteName') AS tool,
       a.id IS NOT NULL AS waiting
       FROM bot_tool_calls c LEFT JOIN bot_approvals a ON a.id=c.id AND a.status='pending'
-      WHERE c.turn_id=${turn.id}::uuid AND c.status IN ('pending','running')
-      ORDER BY (a.id IS NOT NULL) DESC,c.id DESC LIMIT 1`;
+      WHERE c.turn_id=${turn.id} AND c.status IN ('pending','running')
+      ORDER BY (a.id IS NOT NULL) DESC,c.id DESC LIMIT 1`.pipe(jsonRows(sql, "tool"));
 
     if (call?.waiting) return "Waiting for you";
 
@@ -76,14 +77,14 @@ export function conversationActivity(sql: SqlClient.SqlClient, bot: BotRow) {
   return Effect.gen(function* () {
     const [turn] = yield* sql<ActivityRow>`SELECT t.id,t.status,t.routine_id,t.routine_title,
       coalesce((SELECT r.kind='trigger' FROM bot_routines r WHERE r.id=t.routine_id),false) AS trigger,slack.account,slack.provider,slack.direct,slack.channel_id,slack.thread_id,
-      bool_or(t.conversation_id IS NULL AND (t.routine_id IS NULL OR t.status='waiting')) OVER () AS working,
+      max(CASE WHEN t.conversation_id IS NULL AND (t.routine_id IS NULL OR t.status='waiting') THEN 1 ELSE 0 END) OVER () AS working,
       coalesce(h.text,'') AS streaming_text
       FROM bot_turns t
-      LEFT JOIN LATERAL (SELECT a.name AS account,a.provider,c.direct,c.channel_id,c.thread_id
-        ${activeConversationSource(sql, bot.id, sql`t.conversation_id`)}) slack ON t.conversation_id IS NOT NULL
+      LEFT JOIN (SELECT c.id, a.name AS account,a.provider,c.direct,c.channel_id,c.thread_id
+        ${activeConversationSource(sql, bot.id, sql`c.id`)}) slack ON t.conversation_id=slack.id
       LEFT JOIN bot_harness_turns h ON h.turn_id=t.id AND h.bot_id=t.bot_id AND t.status='running'
         AND t.routine_id IS NULL AND t.conversation_id IS NULL
-      WHERE t.bot_id=${bot.id}::uuid AND t.handoff_configuration IS NULL AND NOT t.reaction_input AND t.status IN ('queued','running','waiting')
+      WHERE t.bot_id=${bot.id} AND t.handoff_configuration IS NULL AND NOT t.reaction_input AND t.status IN ('queued','running','waiting')
         AND (t.conversation_id IS NULL OR slack.channel_id IS NOT NULL)
         AND ${ownerModule(sql, bot.owner_user_id, "bots")}
       ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,t.created_at,t.id LIMIT 1`;
@@ -97,6 +98,6 @@ export function conversationActivity(sql: SqlClient.SqlClient, bot: BotRow) {
         ? ""
         : bot.status_line;
 
-    return { statusLine, streamingText: turn.streaming_text, working: turn.working };
+    return { statusLine, streamingText: turn.streaming_text, working: Boolean(turn.working) };
   });
 }

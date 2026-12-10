@@ -1,3 +1,4 @@
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -25,7 +26,8 @@ export async function* serveConfigBlob(
 
   if (!HASH.test(request.hash)) throw new ConnectError("Invalid content hash", Code.InvalidArgument);
 
-  const content = await host.store.runtime.runPromise(
+  const content = await runDatabase(
+    host.store.runtime,
     Effect.flatMap(SqlClient.SqlClient, (sql) => localBlob(sql, host.store.owner, request.hash)),
   );
 

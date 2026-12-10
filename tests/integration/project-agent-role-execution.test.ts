@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { MentionKind, ModelInfoSchema, PermissionMode, ProfileModelsSchema, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { PROJECT_AGENT_ROLES_CAPABILITY, PROJECT_AGENT_TOOL_POLICY_CAPABILITY } from "@canopy/domain/release/protocol";
+import { PROJECT_AGENT_TOOL_POLICY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
@@ -96,7 +96,7 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
     const gw = await startTestGateway({
       worker: {
         claude: true,
-        hello: { capabilities: [PROJECT_AGENT_ROLES_CAPABILITY, PROJECT_AGENT_TOOL_POLICY_CAPABILITY] },
+        hello: { capabilities: [PROJECT_AGENT_TOOL_POLICY_CAPABILITY] },
         models: [
           ...SCRIPTED_MODELS.map((catalogue) => {
             const configured = create(ProfileModelsSchema, catalogue);
@@ -122,82 +122,71 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
       },
     });
 
+    let activeGateway: TestGateway | undefined = gw;
+
     try {
       const projectId = (await gw.api.createProject({ name: "Roles" })).project!.id;
 
       const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/app" }))
         .workspace!.id;
 
-      const reviewer = {
-        slug: "reviewer",
-        name: "Code reviewer",
-        description: "Review code",
-        model: "sonnet",
-        effort: "high",
-        instructions: "Snapshot version A",
-        mainAgent: true,
-        subagent: true,
-      };
-
-      const other = { ...reviewer, slug: "tester", name: "Tester", instructions: "Unrelated instructions" };
-      const portable = { ...reviewer, slug: "portable", model: "shared-model" };
-      const effortOnly = { ...reviewer, slug: "effort-only", model: "", effort: "ultra" };
-
-      const restricted = {
-        ...reviewer,
-        slug: "restricted",
-        name: "Restricted reader",
-        provider: "CLAUDE:native",
-        subagent: false,
-        agentToolPolicy: { hasTools: true, tools: ["Read"] },
-      };
-
-      let available = true;
-      const loads: { slug: string; metadataOnly: boolean }[] = [];
-      gw.worker.handlers.set("projectAgentRoles", (value, reply) => {
-        if (value.$typeName !== "canopy.worker.v1.ProjectAgentRolesOperation" || value.action.case !== "list")
-          throw new Error("Expected a role query");
-        const { slug, metadataOnly } = value.action.value;
-        loads.push({ slug, metadataOnly });
-
-        const candidates = [other, restricted, portable, effortOnly];
-
-        const roles = (available ? [reviewer, ...candidates] : candidates).filter(
-          (item) => !slug || item.slug === slug,
-        );
-
-        reply(true, {
-          projectAgentRoles: {
-            roles: roles.map((item) => ({
-              ...item,
-              instructions: metadataOnly ? "" : item.instructions,
-            })),
-          },
-        });
-      });
-
-      await eventually(
-        () => gw.api.listModels({ workerId: gw.workerId }),
-        (result) => Boolean(result.workers[0]?.profiles.some((profile) => profile.provider === Provider.CLAUDE)),
-      );
-
       const parent = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!;
       await gw.worker.createdThread(parent.id);
       await expectRoleGatesOff(gw, parent);
-      expect(loads).toEqual([]);
       const enabled = (await roleOverride(gw, projectId, 0n, true)).settings!;
+
+      const reviewer = await gw.api.saveProjectAgentRole({
+        projectId,
+        role: {
+          slug: "reviewer",
+          name: "Code reviewer",
+          description: "Review code",
+          model: "sonnet",
+          effort: "high",
+          instructions: "Snapshot version A",
+          mainAgent: true,
+          subagent: true,
+        },
+      });
+
+      const defaultsForRole = { description: "Review code", mainAgent: true, subagent: true };
+
+      for (const role of [
+        { slug: "tester", name: "Tester", instructions: "Unrelated instructions" },
+        { slug: "portable", name: "Portable", model: "shared-model", effort: "high" },
+        { slug: "effort-only", name: "Effort only", effort: "ultra" },
+      ])
+        await gw.api.saveProjectAgentRole({ projectId, role: { ...defaultsForRole, ...role } });
+
+      await gw.api.importProjectAgentRole({
+        projectId,
+        slug: "restricted",
+        markdown: [
+          "---",
+          "name: Restricted reader",
+          "description: Read the proposed change",
+          "provider: CLAUDE:native",
+          "subagent: false",
+          "tools: Read",
+          "model: sonnet",
+          "effort: high",
+          "---",
+          "Review with read access.",
+        ].join("\n"),
+      });
 
       const catalogue = await gw.worker.callTool({ threadId: parent.id, tool: "list_agents", args: {} });
       expect(catalogue.isError, catalogue.content).toBe(false);
       expect(JSON.parse(catalogue.resultJson)).toMatchObject({
-        project_roles: [
-          { slug: "reviewer", description: "Review code" },
-          { slug: "tester" },
-          { slug: "portable" },
-          { slug: "effort-only" },
-        ],
+        project_roles: expect.arrayContaining([
+          expect.objectContaining({ slug: "reviewer", description: "Review code" }),
+          expect.objectContaining({ slug: "tester" }),
+          expect.objectContaining({ slug: "portable" }),
+          expect.objectContaining({ slug: "effort-only" }),
+        ]),
       });
       expect(catalogue.resultJson).not.toContain("Snapshot version A");
+      expect(catalogue.resultJson).not.toContain("restricted");
 
       const sent = await gw.api.sendMessage({
         threadId: parent.id,
@@ -237,7 +226,10 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
       expect(started?.instructions).not.toContain("Unrelated instructions");
       expect((await gw.api.getThread({ threadId: child.thread_id })).thread?.agentRole).toBe("reviewer");
 
-      reviewer.instructions = "Snapshot version B";
+      await gw.api.saveProjectAgentRole({
+        projectId,
+        role: { ...reviewer, instructions: "Snapshot version B", subagent: false },
+      });
       const defaults = (await gw.api.getSettings({})).user!;
       await gw.api.updateUserSettings({
         expectedVersion: defaults.version,
@@ -259,11 +251,6 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
       const spec = resumed?.case === "startTurn" ? resumed.value.thread : undefined;
       expect(spec?.instructions).toContain("Snapshot version A");
       expect(spec?.instructions).not.toContain("Snapshot version B");
-      expect(loads).toEqual([
-        { slug: "", metadataOnly: true },
-        { slug: "", metadataOnly: true },
-        { slug: "reviewer", metadataOnly: false },
-      ]);
       await roleOverride(gw, projectId, turnedOff.version, true);
 
       const sameProvider = await gw.worker.callTool({
@@ -303,8 +290,6 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
       expect(invalidDefault.isError).toBe(true);
       expect(invalidDefault.content).toContain('supports low, medium, high, xhigh effort, not "ultra"');
 
-      available = false;
-
       const stale = await failure(
         gw.api.sendMessage({
           threadId: parent.id,
@@ -313,7 +298,7 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         }),
       );
 
-      expect(stale).toContain('Project role "reviewer" is no longer available');
+      expect(stale).toContain('Project role "Code reviewer" is unavailable for this type of thread');
 
       const selection = { projectId, workspaceId, agentRole: "restricted", permissionMode: PermissionMode.READ_ONLY };
       const incompatible = await failure(gw.api.createThread({ ...selection, provider: Provider.CODEX }));
@@ -333,9 +318,10 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         (command) => command.case === "createThread" && command.value.thread?.threadId === reader.id,
       );
 
-      expect(created?.case === "createThread" && created.value.thread?.agentToolPolicy).toMatchObject(
-        restricted.agentToolPolicy,
-      );
+      expect(created?.case === "createThread" && created.value.thread?.agentToolPolicy).toMatchObject({
+        hasTools: true,
+        tools: ["Read"],
+      });
 
       const blocked = await gw.worker.callTool({
         threadId: reader.id,
@@ -345,15 +331,29 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
 
       expect(blocked.isError).toBe(true);
       expect(blocked.content).toContain("tool allowlist excludes platform tools");
+
+      await gw.close(true);
+      activeGateway = undefined;
+      activeGateway = await startTestGateway({ storage: gw, worker: { models: gw.worker.models, claude: true } });
+      const missingPolicySupport = await failure(activeGateway.api.createThread(selection));
+      expect(missingPolicySupport).toContain("Update this worker to apply the project role's tools or skills");
+      const catalogueAfterRestart = await activeGateway.api.getProjectAgentRoles({ projectId });
+      expect(catalogueAfterRestart.roles.find((role) => role.slug === "reviewer")).toMatchObject({
+        instructions: expect.stringContaining("Snapshot version B"),
+        subagent: false,
+      });
+      expect(catalogueAfterRestart.roles.find((role) => role.slug === "restricted")?.agentToolPolicy).toMatchObject({
+        hasTools: true,
+        tools: ["Read"],
+      });
     } finally {
-      await gw.close();
+      if (activeGateway) await activeGateway.close();
+      else await gw.pg.stop();
     }
   }, 45_000);
 
-  test("a new main thread captures the definition checked out at its selected base", async () => {
-    const fixture = await worktreeFixture(tempDir("canopy-role-worktree-"), {
-      capabilities: [PROJECT_AGENT_ROLES_CAPABILITY],
-    });
+  test("workers and worktrees launch the project definition even when the chosen branch has another copy", async () => {
+    const fixture = await worktreeFixture(tempDir("canopy-role-worktree-"));
 
     try {
       const settings = (await fixture.gw.api.getSettings({})).user!;
@@ -367,6 +367,29 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         expectedVersion: 0n,
         threadDefaults: { advisor },
       });
+
+      const otherWorkspace = (
+        await fixture.gw.api.createWorkspace({
+          projectId: fixture.project.id,
+          workerId: fixture.gw.workerId,
+          rootPath: "/repo/roles",
+        })
+      ).workspace!;
+
+      const saved = await fixture.gw.api.saveProjectAgentRole({
+        workspaceId: otherWorkspace.id,
+        role: {
+          slug: "reviewer",
+          name: "Code reviewer",
+          description: "Review the diff",
+          provider: "CODEX:native",
+          instructions: "Project instructions",
+          mainAgent: true,
+        },
+      });
+
+      expect((await fixture.gw.api.getProjectAgentRoles({ workspaceId: fixture.workspace.id })).roles).toEqual([saved]);
+
       const roleFile = ".agents/agents/reviewer.md";
       mkdirSync(join(fixture.repo, ".agents", "agents"), { recursive: true });
       git(fixture.repo, "checkout", "-qb", "role-target");
@@ -396,7 +419,8 @@ describe.skipIf(!dockerAvailable)("project agent role execution", () => {
         GatewayStore.use((store) => store.thread(created.id).pipe(Effect.map(store.threadSpec))),
       );
 
-      expect(spec.instructions).toContain("Target branch instructions");
+      expect(spec.instructions).toContain("Project instructions");
+      expect(spec.instructions).not.toContain("Target branch instructions");
       await fixture.settled(created);
     } finally {
       await fixture.close();

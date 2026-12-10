@@ -1,4 +1,4 @@
-import { agentCliName } from "@canopy/domain/import-look";
+import { agentCliName, exclusiveImportChoice } from "@canopy/domain/import-look";
 import { View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Checkbox } from "../../ui/Checkbox";
@@ -25,15 +25,11 @@ export function ImportLibraryChoices({
     if (selected) {
       next[item.key] = { action: item.status === "conflict" ? item.actions[0] || "replace" : "import", secrets: [] };
 
-      for (const other of items) {
-        if (other.key === item.key || other.name !== item.name) continue;
+      const group = exclusiveImportChoice(item);
 
-        if (
-          item.name === "Permissions of new threads" ||
-          (["skill", "command"].includes(item.kind) && ["skill", "command"].includes(other.kind))
-        )
-          delete next[other.key];
-      }
+      if (group)
+        for (const other of items)
+          if (other.key !== item.key && exclusiveImportChoice(other) === group) delete next[other.key];
     } else delete next[item.key];
     onChange(next);
   }
@@ -47,6 +43,7 @@ export function ImportLibraryChoices({
             label={item.name}
             description={[
               (item.agentClis.length ? item.agentClis : [item.agentCli]).map(agentCliName).join(", "),
+              item.sourceDirectory,
               item.sharedSkills && "~/.agents/skills",
               item.reason,
             ]
@@ -69,7 +66,7 @@ export function ImportLibraryChoices({
               disabled={disabled}
               options={item.actions.map((action) => ({
                 value: action,
-                label: action === "replace" ? "Replace existing" : "Keep both",
+                label: action === "replace" || action.startsWith("replace-") ? "Replace existing" : "Keep both",
               }))}
               onChange={(action) => onChange({ ...choices, [item.key]: { ...choices[item.key]!, action } })}
             />

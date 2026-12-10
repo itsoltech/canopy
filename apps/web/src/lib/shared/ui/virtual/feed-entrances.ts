@@ -1,5 +1,5 @@
 export interface Entrance {
-  readonly kind: "rise" | "reveal" | "unfold";
+  readonly kind: "rise" | "reveal" | "unfold" | "expand";
   readonly order: number;
 }
 
@@ -12,10 +12,20 @@ export class FeedEntrances {
   private known: Set<string> | undefined;
   private readonly entering = new Map<string, Entrance>();
   private frame = 0;
+  private disclosure: string | undefined;
 
-  /** Takes in the feed's keys; `inserted` gives the entrance of the row at a position between known ones. */
-  update(keys: readonly string[], inserted: (at: number) => "unfold" | "reveal" | undefined): void {
+  /** The next structural update can expand the newly exposed rows directly after this header. */
+  unfoldAfter(rowKey: string): void {
+    this.disclosure = rowKey;
+    this.clearNextFrame();
+  }
+
+  /** Classifies new keys and returns the header whose rows are expanding, if any. */
+  update(keys: readonly string[], inserted: (at: number) => "unfold" | "reveal" | undefined): string | undefined {
     if (keys.length === 0) return;
+    const disclosure = this.disclosure;
+    this.disclosure = undefined;
+    let expanded: string | undefined;
 
     if (this.known) {
       const known = this.known;
@@ -24,23 +34,39 @@ export class FeedEntrances {
         if (known.has(rowKey)) last = at;
       });
       let order = 0;
+      let unfolding = false;
+
       keys.forEach((rowKey, at) => {
-        if (known.has(rowKey)) return;
+        if (known.has(rowKey)) {
+          unfolding = rowKey === disclosure;
 
-        if (at > last) this.entering.set(rowKey, { kind: "rise", order: 0 });
-        else {
-          const kind = inserted(at);
-
-          if (kind) this.entering.set(rowKey, { kind, order: order++ });
+          return;
         }
+
+        const kind = unfolding || at <= last ? inserted(at) : undefined;
+
+        if (unfolding && kind === "unfold") {
+          this.entering.set(rowKey, { kind: "expand", order: 0 });
+          expanded = disclosure;
+        } else if (at > last) this.entering.set(rowKey, { kind: "rise", order: 0 });
+        else if (kind) this.entering.set(rowKey, { kind, order: order++ });
       });
     }
 
     // The first rows (a thread just opened) appear as they are: no entrance, they replace the placeholder at once.
     // What did not mount with this update (scrolled away) is not new any more.
-    cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(() => this.entering.clear());
+    this.clearNextFrame();
     this.known = new Set(keys);
+
+    return expanded;
+  }
+
+  private clearNextFrame(): void {
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => {
+      this.entering.clear();
+      this.disclosure = undefined;
+    });
   }
 
   /** How a row enters the first time it mounts (once), if it is new. */

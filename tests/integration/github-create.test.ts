@@ -75,14 +75,68 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
       github: fixture.options,
       worker: { hello: { capabilities: ["git_pr_context_v1"] } },
     });
-    await gw.core.githubDetection.stop();
+    await gw.core.github.detection.stop();
     installWorker();
     account = await connectGitHub(gw, fixture);
     thread = await githubThread(gw);
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
+  });
+
+  test("a failed comparison leaves only the preview out; the next load previews it", async () => {
+    // Nothing is cached yet, so the failing read is the one that answers.
+    state.compareFails = true;
+
+    try {
+      const failed = await context();
+      expect(failed.compare).toBeUndefined();
+      expect(failed).toMatchObject({ published: true, accountId: account, headSha: localHead });
+    } finally {
+      state.compareFails = false;
+    }
+
+    const value = await context();
+    expect(value.compare).toMatchObject({
+      totalCommits: 2,
+      behindBy: 3,
+      changedFiles: 2,
+      additions: 12,
+      deletions: 2,
+      filesTruncated: false,
+    });
+    // Newest first, titled by the first message line, credited to the GitHub login when there is one.
+    expect(value.compare?.commits.map((c) => [c.sha, c.title, c.author])).toEqual([
+      [state.head, "feat: improve branch lifecycle", "octocat"],
+      ["1".repeat(40), "fix: keep the base", "Local Author"],
+    ]);
+  });
+
+  test("a long comparison previews the newest commits, and a moved branch drops the preview", async () => {
+    // The checkout's base SHA differs per base branch, so each case below misses the cached comparison.
+    const base = state.base;
+    state.compareTotal = 101;
+
+    try {
+      state.base = "d".repeat(40);
+      const long = await context();
+      expect(long.compare?.totalCommits).toBe(101);
+      expect(long.compare?.commits.map((c) => c.title)).toEqual(
+        Array.from({ length: 50 }, (_, i) => `commit ${101 - i}`),
+      );
+      expect(long.compare?.commits[0]?.sha).toBe(localHead);
+
+      state.base = "e".repeat(40);
+      state.compareTip = "c".repeat(40);
+      const moved = await context();
+      expect(moved.compare).toBeUndefined();
+      expect(moved).toMatchObject({ published: true, headSha: localHead });
+    } finally {
+      state.compareTotal = 0;
+      state.compareTip = "";
+      state.base = base;
+    }
   });
 
   test("agent context only drafts; a reviewed create links once, without git push or a model turn", async () => {
@@ -99,7 +153,15 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
     expect(draft.prompt).toContain('"title" and "body"');
     expect(state.creates).toBe(0);
     expect(gw.worker.inputs.size).toBe(0);
-    const r = await prepare(await request());
+    const input = await request();
+
+    const r = await prepare({
+      ...input,
+      accountId: input.accountId.toUpperCase(),
+      threadId: input.threadId.toUpperCase(),
+      clientRequestId: input.clientRequestId.toUpperCase(),
+    });
+
     expect(state.creates).toBe(0);
     const result = await gw.api.createPullRequest(r, browser);
     expect(result.state).toBe("succeeded");
@@ -163,7 +225,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
       github: fixture.options,
       worker: { hello: { capabilities: ["git_pr_context_v1"] } },
     });
-    await gw.core.githubDetection.stop();
+    await gw.core.github.detection.stop();
     installWorker();
 
     const recovered = await gw.api.getPullRequestMutation(

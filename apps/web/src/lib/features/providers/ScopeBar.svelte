@@ -27,9 +27,7 @@
 <div
   class={["flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-950/5 pb-3 dark:border-white/8", className]}
 >
-  <label for="provider-scope" class="text-base/6 text-zinc-600 sm:text-sm/6 dark:text-zinc-400"
-    >Applying settings on</label
-  >
+  <label for="provider-scope" class="text-base/6 text-zinc-600 sm:text-sm/6 dark:text-zinc-400">Settings for</label>
   <Select
     id="provider-scope"
     name="provider-scope"

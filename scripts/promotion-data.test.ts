@@ -65,8 +65,6 @@ test("a 555-commit range keeps paginated exact-commit gates within the API budge
 
       if (args[0] === "rev-list") return history.join("\n");
 
-      if (args[0] === "diff-tree") return "feature.ts";
-
       if (args[0] === "rev-parse") {
         const release = tags.findIndex((tag) => args[1] === `${tag}^{commit}`);
 
@@ -203,8 +201,6 @@ function recoveryFixture(path: "dev-next" | "next-main" = "next-main", ci: "veri
       if (args[0] === "merge-base") return target;
 
       if (args[0] === "rev-list") return args[3] === `${sha}..${workflowSha}` ? "" : sha;
-
-      if (args[0] === "diff-tree") return "feature.ts";
 
       if (args[0] === "rev-parse") {
         if (args[1] === `origin/${source}` || args[1] === `${tag}^{commit}` || args[1] === `refs/tags/${tag}^{commit}`)

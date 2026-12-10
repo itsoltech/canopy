@@ -1,5 +1,63 @@
 # Połączone komputery
 
+Status (2026-12-09, kod źródłowy). Gateway przekazuje generowanie kształtu maskotki przez
+bezpośrednie połączenie do domu istniejącego bota albo na komputer jawnie wybranego workera.
+Generowanie z opisu używa `bot_mascot_generation_v1`, a żądanie z obrazem wymaga
+`bot_mascot_reference_image_v1` po obu stronach. [Generowanie kształtu](bots.md#generowanie-kształtu-maskotki)
+
+Status gałęzi rozwojowej (2026-12-07). Capability `owner_issue_list_v1` udostępnia
+`ListIssues` przez połączenie komputerów. BFF scala strony domu lokalnego i do
+czterech partnerów, a widok Issues w webie i Desktopie pokazuje je razem.
+[Lista Issues](ui-api.md#lista-issues)
+
+Status gałęzi rozwojowej (2026-12-07). Odczyt listy pull requestów projektów i
+rozwiązywanie pozycji obsługuje `project_pr_list_v1` na bezpośrednim łączu i
+przez jednego pośrednika z aktywną zgodą Share onward. BFF pobiera strony
+z domu lokalnego i maksymalnie czterech partnerów oraz raportuje niedostępne
+domy. [Kontrakt BFF](ui-api.md#lista-pull-requestów-projektów)
+Widok Pull requests w webie i Desktopie podaje nazwę komputera w nagłówku
+grupy, gdy to samo repozytorium wraca z kilku domów. Przy kilku domach
+ostrzeżenia o źródłach mają postać „repo on komputer”. Dom offline lub bez
+capability ma własne ostrzeżenie. Brak konta lub instalacji na połączonym
+komputerze wskazuje ten komputer jako miejsce zarządzania dostępem. Strona PR-u
+dopasowuje wiersz listy po komputerze z kwalifikowanego identyfikatora PR-u.
+**Review in thread** dla PR-u z połączonego komputera wybiera workspace na tym
+komputerze i wstawia adres PR-u zamiast wzmianki.
+[Widok Pull requests](github.md#widok-pull-requests)
+
+Status gałęzi rozwojowej (2026-12-07). Filtry list w wersji 2 wymagają
+`project_pr_list_v2` albo `owner_issue_list_v2` na każdym domu i pośredniku
+oraz `ClientCapabilities.module_list_contract_version = 2` lokalnego gatewaya.
+Starszy dom w liście z kilku domów dostaje stan `unsupported` z akcją
+`update_computer`. Wskazany wprost starszy dom odrzuca takie filtry.
+[Federacja list modułów](#federacja-list-modułów-w-wersji-2)
+
+Status (2026-12-06, kod źródłowy). Gdy oba bezpośrednio połączone gatewaye obsługują `bot_turn_permission_v1`, bot dostaje prośbę o uprawnienia z obserwowanej tury, którą uruchomił na drugim komputerze. Może jednorazowo zezwolić na działanie albo odmówić. Przy starszej wersji lub połączeniu przez pośrednika propozycję odpowiedzi bota zatwierdza właściciel. [Wywołania szyny](#wywołania-szyny-i-autoryzacja)
+
+Status (2026-12-05, kod źródłowy). Odczyt dokładnego linku do pliku `./`
+przez połączenie wymaga obsługi `thread_exact_file_path_v1` w domu wątku.
+[Podglądy plików workspace](#podglądy-plików-workspace)
+
+Status gałęzi rozwojowej (2026-12-04). Widoki grupujące projekty według git origin
+pokazują ikonę z projektu partnera, gdy lokalny projekt nie ma własnej.
+[Tożsamość projektu według git origin](#tożsamość-projektu-według-git-origin)
+
+Status (2026-12-03, kod źródłowy). Gateway zapisuje migawkę połączonego komputera jako jedną pozycję w kolejce `WatchOverview`. Starsze klienty nadal dostają poszczególne rekordy, wysyłane w miarę odbioru strumienia. [Zsumowany widok](#zsumowany-widok)
+
+Na gałęzi rozwojowej (2026-12-01) SQLite znajduje forki po indeksie wątku źródłowego podczas publikacji zmian. Po ponownym połączeniu workera zmiana jego metadanych odświeża każdy powiązany wątek z aktywnym zegarem replikacji raz, również gdy fork i jego źródło działają na tym samym workerze.
+
+Na gałęzi rozwojowej (2026-12-01) podsumowanie prywatnej rozmowy zdalnego bota wykonuje jego gateway. Przeniesienie bota po podsumowaniu wymaga obsługi `bot_history_reset_v1` po stronie celu. Przenoszone są nowa historia i potwierdzenia zakończonych operacji. W trakcie podsumowywania przeniesienie czeka na ponowienie przez właściciela.
+Po potwierdzeniu zdalnego podsumowania komputer, który je zlecił, usuwa poprzednią kopię czatu i pobiera nowe lustro. Inny odłączony komputer może pokazywać ostatnią odebraną historię do następnego połączenia. Jeśli klient ma już nowszy punkt synchronizacji, odczyt starego lustra czeka na powrót komputera bota.
+
+Status (2026-12-01). Lustro czatu bota obejmuje wiadomości z jego wspólnej
+rozmowy w Canopy, na Slacku, Telegramie i Discordzie. [Kanały komunikatorów botów](#kanały-komunikatorów-botów)
+
+Status (2026-12-01). Edycja plików lub ustawień wiadomości w kolejce zdalnego wątku wymaga `queued_prompt_edit_v1` na komputerze wątku. Nowe załączniki trafiają tam wraz z odpowiadającymi im wzmiankami. Starszy komputer nadal przyjmuje dotychczasową edycję tekstu.
+
+Status (2026-11-30). Komputery z włączonym **Share configuration** współdzielą role agentów projektu.
+Na każdym workerze wspólnego projektu nowy wątek korzysta z katalogu jego gatewaya.
+[Synchronizacja ról](#role-agentów-projektu)
+
 Status (2026-11-29): edycja zakresu projektów bota na połączonym komputerze wymaga
 obsługi `bot_project_scope_v1` przez jego dom. Przeniesienie bota z wybranymi
 projektami zachowuje wskazania do ich komputerów i wymaga tej samej obsługi na celu.
@@ -99,13 +157,13 @@ nowy dom. [Usypianie wątków](threads.md#usypianie)
 
 ## Kanały komunikatorów botów
 
-Konta i trasy komunikatorów botów są zarządzane wyłącznie na ich domu.
-Przenoszenie bota zachowuje prywatną rozmowę i celowo wysłane do niej
-powiadomienia, ale nie przenosi kont Slack, ich sekretów ani historii
-zewnętrznych rozmów. Ta historia pozostaje w źródłowym gatewayu; bot przeniesiony
-nie odbiera tam nowych zdarzeń. Na nowym domu właściciel osobno konfiguruje
-Messengers i przypisuje kanały. Mirror prywatnego czatu nie zawiera treści
-zewnętrznych rozmów poza świadomie wysłanym powiadomieniem.
+Dom bota zarządza jego kontami i trasami komunikatorów. Lustro rozmowy
+pokazuje właścicielowi ten sam widok wiadomości co dom, również z etykietami
+źródeł zewnętrznych. Przy przeniesieniu bota konta, sekrety, trasy i tury
+powiązane z komunikatorami pozostają w źródłowym gatewayu. Transfer obejmuje
+wiadomości tur bota bez przypisanej trasy, w tym rozmowę właściciela w Canopy.
+Aby wznowić odbiór na nowym komputerze, właściciel podłącza tam konta
+w Messengers i przypisuje kanały.
 
 Gdy bot uruchomił wątek na połączonym komputerze, `message_delegating_bot`
 przesyła wiadomość zwrotną przez łącze do domu bota. Dom wątku sprawdza,
@@ -359,6 +417,9 @@ Istniejące jawne współdzielenie tego samego globalnego id działa jak dotychc
 
 To scalenie **widoku**, bez zmiany id, ustawień, właściciela ani danych projektu w bazie.
 Nazwa lokalnego projektu ma pierwszeństwo; bez lokalnego rekordu wybór jest deterministyczny po id.
+Własna ikona wybranego rekordu ma pierwszeństwo. Jeśli jej brakuje, widok korzysta
+z pierwszej dostępnej ikony odrębnego projektu z tej grupy. Dla replik wspólnego
+projektu o tym samym globalnym id obowiązuje ikona zapisana w lokalnej kopii.
 Inne nazwy są aliasami widocznymi w szczegółach wiersza i przeszukiwanymi w pickerze.
 Filtr i grupy projektów w sidebarze oraz paleta poleceń korzystają z tej samej tożsamości.
 Ekrany ustawień, listy wątków pojedynczego projektu, harmonogramy i przenoszenie pozostają przy
@@ -374,10 +435,12 @@ lub zmiana worktree unieważnia wynik bez oczekiwania na TTL. Jawne zmienne zmie
 odkrywanie repozytorium lub konfigurację Git wyłączają cache plikowy. Zakres `--local`
 zachowuje dotychczasowe pomijanie include/includeIf.
 Zwraca wyłącznie znormalizowaną tożsamość, nigdy surowy URL z credentialami.
-Gateway pyta wyłącznie o workspace'y właściciela, cache'uje odpowiedź 30 s i zachowuje ją
-w `project_workspaces.git_origin` (migracja **0072_workspace_origin**).
+Gateway pyta o workspace’y właściciela i zachowuje wynik w `project_workspaces.git_origin`
+(migracja **0072_workspace_origin**).
 Zmiana ścieżki czyści poprzednią tożsamość; błąd odczytu zachowuje ostatnią znaną.
-Odczyt overview oraz aktualizacje projektów i workerów odświeżają metadane po wygaśnięciu cache.
+Overview zwraca zapisaną tożsamość. Nową ścieżkę gateway sprawdza przy zapisie workspace’u.
+Przy aktualizacjach projektów i workerów ponawia odczyt, jeśli od ostatniej próby minęło 5 minut
+lub wpisu nie ma już w cache (do 500 workspace’ów).
 `Workspace.git_origin` (**216**) przechodzi przez istniejący overview, aktualizacje i lustra offline.
 Starszy worker nie dostaje nowej komendy. Obie wersje protokołu (`WORKER_LINK_PROTOCOL`
 i `COMPUTER_LINK_PROTOCOL`) pozostają 1: pola są addytywne, a komenda jest negocjowana capability.
@@ -394,7 +457,7 @@ potwierdza, że jedyny zarejestrowany worker jest dostępny. Liczba obejmuje wor
 pełnej listy (np. dla połączonych komputerów) lub gdy jedyny worker jest offline, pozostaje dotychczasowy przepływ.
 
 Z komputera A można dodać projekt na workerze komputera B. Dialog „Add project” (polecenie palety
-i przycisk w Settings → Projects) prowadzi przez worker (wszystkie komputery, ten komputer pierwszy,
+i przycisk w widoku Projects) prowadzi przez worker (wszystkie komputery, ten komputer pierwszy,
 offline wyłączone z powodem), źródło i katalog. Źródła: **New project** (nowy katalog z `git init`),
 **Existing directory**, **Git URL** i **GitHub repository** (`owner/repo` →
 `https://github.com/owner/repo.git`). Przeglądarka katalogów ma pole ścieżki (`~/GIT/pin`): część do
@@ -454,7 +517,7 @@ dotychczasowego `AddProject`. Przepływ **Copy workspace** przenosi pliki i nie 
 
 Poświadczenia: URL z danymi logowania (`https://user:token@…`) jest odrzucany, zanim trafi do git,
 `.git/config` albo logów; błędy git zastępują URL-e znacznikiem `[remote URL]`. Klon używa własnego
-logowania git komputera workera (credential helper, klucze SSH). Konto GitHub z Settings → Connectors
+logowania git komputera workera (credential helper, klucze SSH). Konto GitHub z widoku Connectors
 **nie** jest używane do klonowania: poświadczenia zostają w gatewayu i nie trafiają na workery.
 Prywatne repozytorium wymaga więc dostępu git na komputerze workera; UI mówi to przy polu URL.
 
@@ -470,7 +533,7 @@ i anulowanie między dwoma gatewayami. Każdy plik uruchamiamy oddzielnie.
 
 ### Workspace istniejącego projektu na kolejnym workerze
 
-Settings → Projects → projekt → **Workspaces** pokazuje jedną zwartą listę: stan, nazwę workera,
+Projects → projekt → **Workspaces** (mobile: Settings → Projects) pokazuje jedną zwartą listę: stan, nazwę workera,
 komputer i system, ścieżkę z obciętym środkiem oraz menu **Edit path / Remove workspace**.
 Pełną ścieżkę można zaznaczyć lub skopiować; niedostępny worker pozostaje przygaszony z opisem stanu.
 Usunięcie wymaga potwierdzenia i nie usuwa plików ani katalogów istniejących wątków.
@@ -550,7 +613,7 @@ Do zapisu oba komputery wymagają capability `project_connector_access_v1`
 oraz żądania z `project_scope=true`. Dom sprawdza właściciela wątku, projektu
 i konta oraz rewizję konta, blokuje konto i zmienia grant projektu. Zmiana dotyczy
 jego wątków na wszystkich workerach. Zmiany All projects wykonuje się w
-Settings → Connectors. Wykonanie narzędzia sprawdza aktualny grant i politykę zgód
+widoku Connectors. Wykonanie narzędzia sprawdza aktualny grant i politykę zgód
 w gatewayu domu.
 
 Harmonogramy tworzymy, edytujemy i anulujemy istniejącymi RPC trasowanymi do domu.
@@ -712,7 +775,7 @@ etapy 7–8: trzy niezależne gatewaye i bazy); bez testów UI.
 
 ## Konkretny protokół etapu 1
 
-Implementacja: `apps/gateway/src/computers/{identity,store,transport,runtime}.ts`, migracja
+Implementacja: `apps/gateway/src/computers/{identity,store,transport,runtime}.ts` z portem hosta `computers/ports.ts` ([usługi domenowe](architecture.md#zasady-zależności)), migracja
 **0048_linked_computers**, kontrakty `proto/canopy/link/v1/link.proto` i
 `proto/canopy/ui/v1/computers.proto`. Każdy gateway zachowuje własną bazę i klucz sekretów.
 To nadal dodatek do lokalnego trybu desktopu. Nie dodaje agregacji, luster, zdalnych akcji ani kolejek.
@@ -1117,7 +1180,9 @@ nie zapisuje payloadu, nagłówków uwierzytelniania ani transportowego cause.
   projektem/workerem — tylko dom. `ListModels` z niekwalifikowanym (lokalnym) workerem czyta tylko
   ten komputer: żaden partner nie ma jego katalogu, więc nie powstaje odczyt partnera.
 - `WatchOverview`: lokalny strumień plus, dla każdego udostępniającego partnera, jego `WatchOverview`
-  z `include_snapshot` rozpakowanym do zmian `worker`/`project`/`thread`. Zmiana obecności, nazwy
+  z `include_snapshot`. `computer_snapshot` zajmuje jedną pozycję w kolejce i wlicza się do jej limitu bajtów.
+  Dla zgodności ze starszymi klientami gateway wysyła po nim zmiany `worker`/`project`/`thread`, po jednej
+  w miarę odbioru strumienia, przed kolejnymi zdarzeniami z kolejki. Zmiana obecności, nazwy
   albo capabilities partnera to `OverviewUpdate.computer` (800), Unlink — `computer_removed` (801).
   Ustawienia, harmonogramy i urządzenia partnera nie są przekazywane. Podsumowania botów partnera
   (`bot`, `bot_removed`) są przekazywane z kwalifikowanymi id; `feeds` partnera decyduje, czy lokalny
@@ -1141,8 +1206,8 @@ pozostaje w nagłówku i karcie podglądu wątku. Kompozytor scala projekty wed�
 a komputer wybiera się przez worker. Nowy wątek na workerze B używa rekordu projektu z B;
 B zostaje właścicielem. Ekrany konfiguracji per komputer (workery, dostawcy, connectory,
 domyślne ustawienia wątków, harmonogramy) pokazują wyłącznie własne rzeczy (`ownWorkers`/`ownProjects`),
-bo konfiguracja wspólna to etap 4. Wyjątek: lista Settings → Projects pokazuje sumę projektów wszystkich
-komputerów z komputerami ich workspace'ów, a stronę ustawień ma tylko projekt z rekordem na tym komputerze.
+bo konfiguracja wspólna to etap 4. Wyjątek: lista Projects pokazuje sumę projektów wszystkich
+komputerów z komputerami ich workspace'ów, a stronę projektu ma tylko projekt z rekordem na tym komputerze.
 Obecnie harmonogramy wątków partnera są dostępne przez dom, a panel zachowuje ich ostatni odczyt offline.
 
 ### Dowody
@@ -1279,6 +1344,12 @@ Numer protokołu łącza pozostaje bez zmian: nowe pola są addytywne, oba końc
 capability, a starszy dom lub partner nadal używa dotychczasowych snapshotów.
 
 ### Żywotność subskrypcji i odzyskiwanie
+
+Status (2026-12-01). Gateway na SQLite odtwarza pominięte aktualizacje
+`WatchThread` z dziennika właściciela, także po edycji historii odziedziczonej
+przez fork. Strony sekwencyjne porządkują elementy po 64-bitowej pozycji
+i identyfikatorze. Jeśli element wskazany jako początek poprzedniej strony
+zniknął, gateway zwraca najnowszą stronę.
 
 Lokalny `WatchThread` UI również co 5 s porównuje trwałą rewizję z
 checkpointem snapshotu. Nowsza rewizja, luka `event.seq` lub opóźnienie lokalnego
@@ -1920,6 +1991,11 @@ Operacje obejmują `spawn`, `send`, `get_thread`, `read_thread`, `answer`, `inte
 bez obsługi izolowanej operacji odrzuca takie wywołanie. Nie ma arbitralnego wywoływania
 handlerów ani routingu dalej.
 
+Przy `bot_turn_permission_v1` gateway bota wywołuje `check_bot_permission` przed
+wykonaniem narzędzia. Przy `decide_bot_permission` dom wątku ponownie sprawdza,
+czy prośba nadal oczekuje i czy turę uruchomił ten bot z tego komputera.
+Zapisuje decyzję razem z kwalifikowanym identyfikatorem bota.
+
 `list_agents` pokazuje nazwy komputerów, status/błąd, projekty/workspace'y, workery, boty i modele.
 Katalogi botów również oznaczają dom nazwą. Model przekazuje kwalifikowane id bez zmian:
 `spawn_thread(workspace_id, project_id?, ...)` tworzy dziecko na B, `send_message(thread_id, ...)`
@@ -2323,6 +2399,31 @@ się do opróżniania. Po cofnięciu blokady to samo łącze może znów przyjmo
 zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
+
+Status (2026-12-06, kod źródłowy). Przy konsolidacji SQLite pełna kopia źródłowego gatewaya zachowuje grupy botów, ich skład i historię, udostępnienia materiałów oraz zlecenia uczestników. Na serwerze docelowym właściciel może utworzyć nową grupę i wybrać jej uczestników. Zasady kontroli odpowiedzi, ustalenia, oczekujące reakcje i rozliczenia dziennego budżetu pozostają przy instalacji, która je zapisała. Osobno importowane pliki właściciela oraz wątki workspace zachowują własne reguły dostępu.
+
+Status (2026-12-01). Konsolidacja SQLite v4 zachowuje identyfikator generacji
+historii bota i potwierdzenia zakończonych żądań podsumowania. Ponowienie
+tego samego żądania na komputerze docelowym nie rozpoczyna kolejnego resetu.
+Podgląd konsolidacji zgłasza aktywne podsumowanie jako pracę w toku.
+Opróżnianie gatewaya czeka na zakończenie operacji lub wygaśnięcie jej dzierżawy.
+
+Status (2026-12-01). Od migracji `0245` konsolidacja przenosi również indeks
+wiadomości grup i kanałów Telegrama. Obejmuje wpisy wybranego właściciela
+z aktywnych tras dla subskrybowanych czatów i dozwolonych autorów.
+Od migracji `0246` zachowuje też etykiety źródła i celu wiadomości we wspólnej
+rozmowie bota.
+
+Status (2026-12-01). Dwa gatewaye z SQLite mogą połączyć dane przez podpisany
+eksport właściciela. Manifest identyfikuje wersję schematu SQLite i katalog
+kolumn. Cel sprawdza podpis i sumę archiwum podczas odtwarzania do osobnego
+pliku próbnego. Końcowy eksport i odczyt zatwierdzonych sekretów wymagają
+zatrzymanego gatewaya źródłowego. Cel zatwierdza dane, mapę identyfikatorów
+i potwierdzenie operacji w jednej transakcji po opróżnieniu własnego gatewaya.
+Przed dołączeniem dotychczasowej instalacji PostgreSQL do gatewaya SQLite
+trzeba ukończyć lokalną migrację do SQLite.
+
+Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
 
 Status (2026-11-29). Przy schemacie od migracji `0238` konsolidacja zachowuje źródło historii zaimportowanej z Pi lub Oh My Pi. Wątek pozostaje dostępny do odczytu również bez skonfigurowanej instancji ACP.
 
@@ -3024,10 +3125,37 @@ Archiwizacja jest polem wspólnym, a tombstone oznacza usunięcie konfiguracji. 
 i anulują jego lokalne harmonogramy. Lokalny wiersz oraz katalogi zostają do Restore i historii wątków;
 przywrócenie konfiguracji nie uruchamia ponownie anulowanych harmonogramów ani zarchiwizowanych wątków.
 Dodawanie katalogu korzysta również ze znanego origin wspólnego projektu bez lokalnego workspace'u.
-W Settings → Projects nie ma etykiet zakresu. „Workspaces” pokazuje workera i komputer; katalogi innych
+W widoku Projects nie ma etykiet zakresu. „Workspaces” pokazuje workera i komputer; katalogi innych
 komputerów pozostają przy domu; ustawienia workerów edytuje się zdalnie. Polityka konta i projektu jest wspólna bez `location`, a
 zakres z workerem pozostaje lokalny. Protokół i UI 0050 nie działają po migracji 0075; deklaracje proto
 pozostają zarezerwowane dla zgodności kontraktu.
+
+### Role agentów projektu
+
+Po włączeniu **Share configuration** po obu stronach każdy gateway zapisuje role przy swoim
+lokalnym projekcie. Rekord `project_role` ma klucz złożony z globalnego ID projektu i sluga.
+Scalenie projektów po origin przenosi również ich role. Projekty o tej samej nazwie bez wspólnej
+tożsamości zachowują odrębne katalogi. Wyłączenie współdzielenia zatrzymuje wymianę zmian.
+Następne połączenie z włączoną synchronizacją wznawia ją z zapisanego kursora.
+
+Utworzenie, import, edycja i usunięcie wersjonują cały dokument jednego sluga. Usunięcie
+zostawia znacznik, dzięki któremu późniejszy odczyt dawnych plików z workera nie przywróci roli.
+Jawna edycja ma pierwszeństwo przed automatycznym przejęciem dawnego pliku. Zmiany różnych
+ról zachowują się niezależnie. Równoczesne jawne edycje tej samej roli rozstrzyga zegar HLC,
+a pominiętą wersję można przywrócić z historii współdzielonej konfiguracji.
+
+Gateway przesyła oryginalny Markdown przez pole `secret` strumienia konfiguracji.
+Każdy dokument ma limit 64 KiB. Odbiorca sprawdza jego SHA-256 i frontmatter oraz zapisuje
+rolę i kursor w jednej transakcji. Treść wersji jest zaszyfrowana w `config_secrets` i w historii
+konfliktów lokalnym kluczem odbiorcy. Powiadomienia nie zawierają treści definicji.
+Starszy gateway obsługujący wspólną konfigurację może zachować i przekazać rekord
+jako nieznany. Po aktualizacji odtwarza katalog z zapisanych rekordów.
+
+Nadpisania w YAML, również nieobsługiwane, pozostają w źródłowym dokumencie.
+Przy odczycie roli gateway rozpoznaje lokalny profil dostawcy według współdzielonej tożsamości
+instancji. Własne polecenie ACP pozostaje przypisane do komputera, na którym wybrano profil.
+Próba uruchomienia roli bez odpowiedniej instancji zwraca błąd. Włączenie ról projektu nadal
+określa, czy można z nich skorzystać.
 
 ### Środowisko agentów
 
@@ -3066,7 +3194,7 @@ operacji widok odświeża raport. Archiwizacja zachowuje definicję i przypisani
 Zapis z kreatora dodaje przejrzane pliki do wspólnej biblioteki gatewaya klienta.
 Przy niedostępnym domu lista workera pozostaje widoczna, a zmiany są zablokowane z powodem obecności.
 
-**Konto źródła.** Dla konta z Settings → GitHub pole `source.credentialAccountId` zawiera
+**Konto źródła.** Dla konta z Connectors → GitHub (mobile: Settings → GitHub) pole `source.credentialAccountId` zawiera
 `github:<GitHub user ID>:<repository ID>`. Obie liczby przechodzą do innych komputerów
 bez tłumaczenia. Każdy dom pobiera aktualizacje przez własne połączenie tego samego konta
 z dostępem do tego repozytorium. Poświadczenia konta GitHub pozostają w domu.
@@ -3421,3 +3549,43 @@ Każdy etap dodaje testy integracyjne `tests/integration/config-sync-*.test.ts` 
 oraz oczekiwane migracje w `packages/db/test/schema.test.ts` (kaskady do `computer_peers`, unikalność
 aliasów, brak `computer_shared_*` po etapie 3). Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
 sekretów poza łączem i odrzucanie zapisów rekordów workera spoza domu.
+
+### Federacja Issues
+
+`ListIssues` wymaga `owner_issue_list_v1` na łączu. Każdy dom sięga do własnych kont
+i wiąże generację stron z właścicielem oraz bieżącym uprawnieniem połączenia.
+Identyfikator źródła kwalifikowany identyfikuje dokładnie jeden dom. Filtr
+wspólnego projektu jest tłumaczony na lokalną tożsamość na bezpośrednim
+połączeniu z aktywnym Share configuration po obu stronach. Projekt kwalifikowany
+wybiera konkretny dom. Zmiana dostępu lub utrata domu, który uczestniczył w
+migawce, wymaga odświeżenia listy. [Kontrakt BFF](ui-api.md#lista-issues)
+
+Widok Issues dopisuje nazwę komputera do grupy i konta, gdy ta sama etykieta
+występuje w kilku domach. Dom offline albo bez obsługi listy ma komunikat nad
+listą. Zgłoszenie z partnera otwiera nowy wątek z edytowalnym tekstem zamiast
+wzmianki, bo wzmianka sprawdza dostęp kontem lokalnego gatewaya.
+[Nowy wątek z issue](threads.md#nowy-wątek-z-issue)
+
+### Federacja list modułów w wersji 2
+
+Gateway z kontraktem list w wersji 2 ogłasza w `ClientCapabilities` pole
+`module_list_contract_version = 2`, a partnerom capability
+`project_pr_list_v2` i `owner_issue_list_v2` obok `project_pr_list_v1`
+i `owner_issue_list_v1`. Żądanie `ListProjectPullRequests` lub
+`ResolveProjectPullRequest` z filtrem `involvement`, `review_status`,
+`checks_status`, `linked_only`, `repository` albo z `refresh`/`refresh_source_ids`
+wymaga na łączu `project_pr_list_v2`. Żądanie `ListIssues` z `author`,
+`provider`, `repository` albo odświeżeniem wymaga `owner_issue_list_v2`.
+Bez takich pól obowiązują capability v1, więc starsze domy uczestniczą w
+liście jak dotąd. Pośrednik przekazuje capability v2 domu dalej tylko wtedy,
+gdy sam je obsługuje, bo musi rozumieć tę samą semantykę listy.
+
+BFF sprawdza wersję kontraktu przed odczytem. Gdy filtry wersji 2 są włączone,
+lista z kilku domów oznacza dom bez capability v2 (albo wymagający aktualizacji)
+stanem `unsupported` z diagnozą `filter_unsupported` i akcją `update_computer`
+(**Update Canopy on this computer to use these list filters.**). Gdy starszy jest
+lokalny gateway, tak samo oznacza wszystkie domy. Projekt lub źródło
+wskazujące jeden starszy dom kończy się `Unimplemented`, które BFF zwraca jako
+HTTP 426. Odpowiedź BFF ustawia `capabilities` na `false`, gdy lista działa
+w wersji 1, a klient ukrywa wtedy nieobsługiwane filtry i szybkie chipy.
+[Kontrakt BFF](ui-api.md#lista-pull-requestów-projektów)

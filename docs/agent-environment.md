@@ -1,5 +1,26 @@
 # Środowisko agentów
 
+Status gałęzi rozwojowej (2026-12-07). Worker rozpoznaje migrację skilli
+Antigravity CLI 1.5+ z `~/.gemini/antigravity-cli/skills` do `~/.gemini/config/skills`
+i przenosi niezmienione wpisy własności z `skills.json` na nowy katalog przy
+zachowaniu pełnej blokady obcych symlinków. [Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
+
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie konfiguracja środowiska
+agentów działa w osobnym widoku **Skills** (`/skills`, skrót Mod+7) z zakładkami
+**Skills**, **Instructions**, **Plugins** i **Computers**; dawny adres
+`/settings/agent-environment` przekierowuje na `/skills` z zachowaniem zapytania
+i kotwicy. Na iOS i Androidzie sekcja pozostaje w **Settings → Agent environment**.
+
+Aktualizacja (2026-12-07, kod źródłowy). Web i Desktop pokazują widok **Skills**
+i jego zakładki od razu po przejściu, a bibliotekę pobierają w tle. Jeśli karta ma
+już dane, pozostają widoczne podczas odświeżania. Po błędzie odczyt można ponowić
+w widoku.
+
+Aktualizacja (2026-12-05, kod źródłowy). Nowy import wspólnych skilli z
+`~/.agents/skills` obejmuje sesje Canopy z Antigravity. Po synchronizacji
+na danym komputerze skill jest dostępny w pickerze `$` tej instancji.
+[Import z CLI](import.md#skille-i-pluginy) · [Antigravity](antigravity-adapter.md#konfiguracja-i-skille)
+
 Status (2026-11-29). Import z CLI zachowuje w bibliotece instrukcje i skille bez obsługiwanego miejsca instalacji. W Settings → Agent environment mają oznaczenie **Unassigned**. Edytor pozwala wybrać dla instrukcji plik agenta, a dla skilla jednego lub kilku agentów, a następnie przypisać komputery. [Import z CLI](import.md)
 
 Status (2026-11-29). W web i Electronie wykryta zmiana źródła skilla pojawia się w App updates. Ikona oka z podpowiedzią **Review update to…** otwiera zakładkę Skills i przegląd zmian wybranego skilla. **Apply update and sync** zapisuje zatwierdzoną wersję i zleca synchronizację z przypisanymi komputerami.
@@ -10,7 +31,7 @@ Worker sprząta też puste katalogi po własnych plikach przy aktualizacji i wyc
 przypisania. Skill z podkatalogami można potem ponownie zainstalować.
 
 Aktualizacja (2026-11-28): prywatne skille i marketplace można importować przez konto
-z **Settings → GitHub** na webie, desktopie i telefonie.
+z **Connectors → GitHub** na webie i desktopie oraz z **Settings → GitHub** na telefonie.
 
 Status: zaimplementowane (2026-11-21), w tym import skilli z publicznych witryn HTTPS,
 diff zmian skilla przed aktualizacją w web/desktop i na mobile, dobór kont do źródła
@@ -40,7 +61,7 @@ Aktualizacja (2026-11-26): web/desktop pokazuje przy skillu przyczynę konfliktu
 i pozwala wybrać kopię z poziomu biblioteki.
 Aktualizacja (2026-11-27): podgląd skilla nie odrzuca kopii, gdy bieżące połączenie ponownie zgłasza ten sam raport.
 Dostępność w kanałach nightly/beta/stable wynika z wydań ([release.md](release.md)).
-Settings → **Agent environment** zarządza oczekiwanym stanem
+Widok **Skills** w webie i Desktopie (oraz **Settings → Agent environment** na iOS i Androidzie) zarządza oczekiwanym stanem
 instrukcji, umiejętności i pluginów na komputerach właściciela. Ustawienia należą
 do bazy gatewaya; użytkownik nie konfiguruje zmiennych środowiskowych ani plików
 usług. Etapy 1–4 obejmują instrukcje Claude/Codex, tagi, upload i synchronizację
@@ -605,7 +626,7 @@ Zapisany rodzaj źródła przechodzi do połączonych komputerów. Zamiast commi
 wersję skilla z witryny identyfikuje suma kontrolna jego plików.
 
 Przy imporcie skilli i marketplace pole **Source access** pozwala wybrać konto
-pasujące do źródła. Dla GitHuba lista pokazuje połączone konta z **Settings → GitHub**,
+pasujące do źródła. Dla GitHuba lista pokazuje połączone konta z **Connectors → GitHub** (mobile: **Settings → GitHub**),
 w tym wybrany tam PAT. Domyślny dostęp publiczny nie używa konta. Zmiana źródła
 usuwa wybór konta, które już do niego nie pasuje.
 
@@ -619,7 +640,7 @@ Gateway wysyła token do API GitHuba bezpośrednio z pamięci procesu.
 Preview i zapisane źródło wskazują parę `github:<GitHub user ID>:<repository ID>`.
 Zapis potwierdza też bieżący dostęp do zawartości przez odczyt metadanych zamrożonego
 commitu pod tym ID. Kolejne sprawdzenia weryfikują tę samą parę. Na połączonym komputerze
-aktualizacja wymaga lokalnego połączenia tego samego konta w **Settings → GitHub**.
+aktualizacja wymaga lokalnego połączenia tego samego konta w **Connectors → GitHub** (mobile: **Settings → GitHub**).
 Zatwierdzone pliki nadal synchronizują się jako część biblioteki.
 
 Na liście pozostają dotychczasowe konta connectorów z OAuth lub nagłówkiem

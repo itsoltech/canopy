@@ -9,8 +9,10 @@ import "google/protobuf/timestamp.proto";
 // ze swojej konfiguracji; gateway nigdy nie wysyła ścieżek, tylko podpisane source_key.
 
 message ScanImportSources {
-  // claude | codex | grok | antigravity | pi | oh-my-pi. Puste = trzy pierwsze (starsze gatewaye).
+  // claude | codex | grok | antigravity | pi | oh-my-pi | t3. Puste = trzy pierwsze (starsze gatewaye).
   repeated string agent_clis = 1;
+  // When specified, scan only with this applied worker configuration.
+  optional uint64 config_version = 2;
 }
 
 // Katalog CLI na workerze (urządzenie albo home_path instancji), po realpath i bez duplikatów.
@@ -58,7 +60,7 @@ message ImportThreadSummary {
   // cli | sdk | ide | exec | app | unknown
   string origin = 13;
   string cli_version = 14;
-  // supported | newer | unknown | empty
+  // supported | newer | unknown | empty | partial-fork (T3 Code)
   string format = 15;
   string parent_native_id = 16;
   bool subagent = 17;
@@ -67,6 +69,21 @@ message ImportThreadSummary {
   string git_branch = 19;
   ImportSnapshot snapshot = 20;
   bool archived = 21;
+  // T3's configured agent, mapped to a known harness or ACP agent identity. Never a Canopy profile id.
+  string source_agent = 30;
+  string source_model = 31;
+  google.protobuf.Timestamp archived_at = 32;
+  // Source-side identity for matching an explicitly imported T3 account receipt.
+  string source_instance = 33;
+  google.protobuf.Timestamp snoozed_until = 34;
+  // Project checkout from the T3 inventory; cwd may name a separate worktree.
+  string source_project_directory = 22;
+}
+
+message ImportProject {
+  string name = 1;
+  string directory = 2;
+  bool available = 3;
 }
 
 message ImportScan {
@@ -78,6 +95,7 @@ message ImportScan {
   uint32 skipped = 4;
   // Ustawienia i biblioteka CLI (cli_import_library_v1); starszy worker zostawia puste.
   repeated ImportLibraryItem library = 5;
+  repeated ImportProject projects = 6;
 }
 
 // ---------- Ustawienia i biblioteka (stos B, capability cli_import_library_v1) ----------

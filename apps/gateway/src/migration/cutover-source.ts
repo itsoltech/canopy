@@ -1,8 +1,9 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { loadSecretsKey } from "../store/secrets.ts";
+import { loadSecretsKeyRing, type SecretsKeyRing } from "../store/secrets-key-ring.ts";
 import { exportBundle, verifyBundle } from "./bundle.ts";
 import {
   CutoverError,
@@ -18,15 +19,15 @@ import {
   resolveCutoverHost,
   type CutoverHost,
 } from "./cutover-host.ts";
+import { bundleRequest } from "./cutover-protocol.ts";
 import {
-  bundleRequest,
   cutoverDigest,
   cutoverRunId,
   trialProofSchema,
   type CutoverTargetState,
-} from "./cutover-protocol.ts";
+} from "@canopy/domain/cutover-protocol";
 import { sshConfig, sshCutover, type SshConfig } from "./cutover-ssh.ts";
-import { inspectDatabaseCapacity, type DatabaseCapacity } from "./postgres.ts";
+import { inspectDatabaseCapacity, type DatabaseCapacity } from "./migration-database.ts";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "./relocation-fence.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(
@@ -123,11 +124,21 @@ class SourceCutover {
   }
 
   #key() {
+    let ring: SecretsKeyRing;
+
     try {
-      return loadSecretsKey(this.#host.env).toString("base64");
+      ring = loadSecretsKeyRing(this.#host.env);
     } catch {
       throw new CutoverError("Load the source gateway's existing CANOPY_SECRETS_KEY.");
     }
+
+    // The target gets CANOPY_SECRETS_KEY only, so rows sealed with CANOPY_SECRETS_KEYS would not open there.
+    if (ring.keyIds.length)
+      throw new CutoverError(
+        "Unset CANOPY_SECRETS_ACTIVE_KEY_ID, run `canopy-gateway secrets rotate`, then remove CANOPY_SECRETS_KEYS before moving.",
+      );
+
+    return ring.root.toString("base64");
   }
 
   async #request(state: SourceState, payload: SourceRequest) {
@@ -313,7 +324,9 @@ class SourceCutover {
     if (fence && fence.operationId !== state.runId)
       throw new CutoverError("The source database is fenced by a different operation.");
 
-    const target = await this.#request(state, { action: "status" }).catch(() => undefined);
+    const target = await this.#request(state, { action: "status" }).catch(
+      backgroundFailure("Could not confirm the remote cutover state before abort"),
+    );
 
     if (target?.phase === "activating" || target?.phase === "active")
       throw new CutoverError("The destination may have received writes. Keep the source fenced.");
@@ -335,6 +348,7 @@ class SourceCutover {
     if (state.phase !== "aborted") state = await this.#save({ ...state, phase: "aborted" });
 
     await this.#clean();
+    // A missing abort reply leaves target cleanup pending in the journal.
     const cleanup = await this.#request(state, { action: "abort" }).catch(() => undefined);
 
     return this.#save({ ...state, targetCleanupPending: cleanup?.phase !== "aborted" });
@@ -363,6 +377,7 @@ class SourceCutover {
 
     if (action === "status") {
       const fence = await readFence(this.#host.env);
+      // Status reports an unreachable destination alongside the local fence.
       const target = await this.#request(state, { action: "status" }).catch(() => undefined);
 
       return { ...state, fence: fence?.state, targetPhase: target?.phase ?? "unreachable" };

@@ -167,10 +167,26 @@ export class Supervisor {
       }, 10_000);
 
       this.timers.add(timer);
-      entry.closed.then(() => {
+      entry.child.once("close", () => {
         clearTimeout(timer);
         this.timers.delete(timer);
       });
+    }
+  }
+  async stopProcess(name: string) {
+    this.quiesced.add(name);
+    const entry = this.children.get(name);
+
+    if (!entry) return;
+    const { child, closed, spec } = entry;
+    const timeout = setTimeout(() => this.signal(child, "SIGKILL"), 10_000);
+
+    try {
+      if (spec.stop) await spec.stop().catch(() => this.signal(child, "SIGTERM"));
+      else this.signal(child, spec.stopSignal ?? "SIGTERM");
+      await closed;
+    } finally {
+      clearTimeout(timeout);
     }
   }
   async stop() {
@@ -179,14 +195,7 @@ export class Supervisor {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
 
-    for (const { child, closed, spec } of [...this.children.values()].reverse()) {
-      const timeout = setTimeout(() => this.signal(child, "SIGKILL"), 10_000);
-
-      if (spec.stop) await spec.stop().catch(() => this.signal(child, "SIGTERM"));
-      else this.signal(child, spec.stopSignal ?? "SIGTERM");
-      await closed;
-      clearTimeout(timeout);
-    }
+    for (const name of [...this.children.keys()].reverse()) await this.stopProcess(name);
 
     this.children.clear();
   }

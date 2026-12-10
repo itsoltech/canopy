@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import AppUpdatePreferences from "#lib/features/desktop/AppUpdatePreferences.svelte";
   import { DesktopUpdatesState } from "#lib/features/desktop/desktop-updates.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
@@ -35,7 +34,6 @@
   });
 </script>
 
-<svelte:head><title>App updates · Settings · {applicationName}</title></svelte:head>
 <SettingsTopics
   label="App update settings"
   topics={[

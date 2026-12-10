@@ -23,7 +23,7 @@ describe.skipIf(!dockerAvailable)("User-requested PR draft through the thread tr
       github: fixture.options,
       worker: { hello: { capabilities: ["git_pr_context_v1"] } },
     });
-    await gw.core.githubDetection.stop();
+    await gw.core.github.detection.stop();
     gw.worker.handlers.set("readGitPrContext", (_command, reply) =>
       reply(true, {
         gitPrContext: {
@@ -45,7 +45,7 @@ describe.skipIf(!dockerAvailable)("User-requested PR draft through the thread tr
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const context = () => gw.api.preparePullRequestDraftContext({ threadId: thread, headSha: fixture.state.head });

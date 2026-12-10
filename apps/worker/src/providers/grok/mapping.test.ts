@@ -1,10 +1,39 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ThreadEventSchema } from "@canopy/contracts";
+import { ItemStatus, ThreadEventSchema } from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
 import { xaiPriceFixture } from "../fixtures/xai-pricing.ts";
 import { XaiPricingCatalog } from "../pricing/model-catalog.ts";
 import { GrokEventMapper } from "./mapping.ts";
+
+test.each([
+  [1, ItemStatus.COMPLETED],
+  [undefined, ItemStatus.FAILED],
+])("ACP command reporting failure with exit code %s keeps the process result", (exitCode, status) => {
+  const mapper = new GrokEventMapper("turn", "/repo");
+  mapper.update({
+    sessionUpdate: "tool_call",
+    toolCallId: "lint",
+    kind: "execute",
+    title: "Run linter",
+    status: "in_progress",
+    rawInput: { command: "bun lint" },
+  });
+
+  const [completion] = mapper.update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "lint",
+    status: "failed",
+    ...(exitCode !== undefined && { rawOutput: { exit_code: exitCode } }),
+  });
+
+  expect(completion?.body).toMatchObject({
+    case: "itemCompleted",
+    value: { item: { status, content: { case: "commandExecution", value: { command: "bun lint" } } } },
+  });
+  const item = completion?.body?.case === "itemCompleted" ? completion.body.value.item : undefined;
+  expect(item?.content?.case === "commandExecution" && item.content.value?.exitCode).toBe(exitCode);
+});
 
 test("ACP context reports replace used/size independently of cumulative dollar cost", () => {
   const mapper = new GrokEventMapper("turn", "/repo");

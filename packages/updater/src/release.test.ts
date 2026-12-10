@@ -1,11 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 import { ReleaseSource, type ReleaseManifest } from "./release.ts";
-
-const servers: ReturnType<typeof Bun.serve>[] = [];
-
-afterEach(() => {
-  for (const server of servers.splice(0)) server.stop(true);
-});
 
 describe("release channels against GitHub fixtures", () => {
   test("selects stable/beta/nightly and stable pins by semver across pages; ignores drafts and unfinished releases", async () => {
@@ -85,7 +79,7 @@ describe("release channels against GitHub fixtures", () => {
       },
     });
 
-    servers.push(server);
+    onTestFinished(() => server.stop(true));
     const source = new ReleaseSource({ baseUrl: server.url.href, allowHttpForTests: true, cacheMs: 0 });
     expect((await source.resolve("stable")).version).toBe("2.0.0");
     expect((await source.resolve("latest")).version).toBe("2.0.0");

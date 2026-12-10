@@ -1,4 +1,4 @@
-import type { GitHubOptions } from "../../../apps/gateway/src/github/http.ts";
+import type { GitHubOptions } from "../../../apps/gateway/src/github/index.ts";
 
 function catalogueResponse(url: URL, user: number, count: number, long: boolean, echo = "") {
   const page = Number(url.searchParams.get("page") || 1);

@@ -1,3 +1,8 @@
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { tempDir } from "@canopy/testing";
+import { Effect } from "effect";
+import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
@@ -197,3 +202,125 @@ describe.skipIf(!dockerAvailable)("local thread durable liveness", () => {
     }
   }, 10_000);
 });
+
+const exactSteer = "abcd0000-0000-4000-8000-000000000001";
+
+function seedInheritedSteers(sql: SqlClient.SqlClient, source: string, turn: string, owner: string) {
+  const otherSteer = "abcd0000-0000-4000-8000-000000000002";
+
+  return Effect.gen(function* () {
+    yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,author_user_id)
+      VALUES(${exactSteer},${source},${turn},'{}','delivered',${owner}),(${otherSteer},${source},${turn},'{}','delivered',${owner})`;
+    const message = (itemId: string, clientId: string) => JSON.stringify({ itemId, userMessage: { clientId } });
+    yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+      VALUES(${source},'exact',${turn},'userMessage','completed',${message("exact", exactSteer)},4,4),
+            (${source},'different-case',${turn},'userMessage','completed',${message("different-case", otherSteer.toUpperCase())},5,5)`;
+  });
+}
+
+test("an open SQLite watch recovers an inherited edit across an exact journal revision without a Hub event", async () => {
+  const gw = await startSqliteTestGateway(join(tempDir("canopy-watch-fork-"), "gateway.sqlite"), randomBytes(32), {
+    watchProbeMs: 30,
+  });
+
+  const project = crypto.randomUUID(),
+    source = crypto.randomUUID(),
+    fork = crypto.randomUUID();
+
+  const turn = crypto.randomUUID(),
+    later = crypto.randomUUID(),
+    hidden = crypto.randomUUID(),
+    rewind = crypto.randomUUID();
+
+  const base = 9007199254740993n;
+  const item = (id: string, msg: string) => JSON.stringify({ itemId: id, agentMessage: { text: msg } });
+  const stop = new AbortController();
+
+  try {
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO projects(id,name,slug,owner_user_id) VALUES(${project},'Fork','fork',${gw.userId})`;
+            yield* sql`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,title,kind,runtime,provider,status)
+        VALUES(${source},${project},${source},${gw.userId},'Parent','main','gateway','openai','idle')`;
+            yield* sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
+        VALUES(${hidden},${source},1,'completed','user',${gw.userId},'{}',1,3),(${turn},${source},2,'completed','user',${gw.userId},'{}',4,5),(${later},${source},3,'completed','user',${gw.userId},'{}',6,10)`;
+            yield* sql`INSERT INTO thread_rewinds(id,thread_id,owner_user_id,turn_id,client_request_id,status,command_id,source_provider_thread_id,completed_seq,restored_seq)
+        VALUES(${rewind},${source},${gw.userId},${hidden},'rewind','restored',${crypto.randomUUID()},'session',4,9)`;
+            yield* sql`INSERT INTO thread_rewind_turns(rewind_id,turn_id) VALUES(${rewind},${hidden})`;
+            yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+        SELECT ${source},'hidden-'||value,${hidden},'agentMessage','completed',json_object('itemId','hidden-'||value,'agentMessage',json_object('text','Hidden at fork point')),3,3
+        FROM json_each('[1,2,3,4,5,6]')`;
+            yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+        VALUES(${source},'kept',${turn},'agentMessage','completed',${item("kept", "Before")},2,2),
+        (${source},'later',${later},'agentMessage','completed',${item("later", "Excluded")},7,7)`;
+            yield* sql`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,title,kind,runtime,provider,status,fork_source_thread_id,fork_after_turn_id)
+        VALUES(${fork},${project},${fork},${gw.userId},'Fork','main','gateway','openai','idle',${source},${turn})`;
+            yield* seedInheritedSteers(sql, source, turn, gw.userId);
+          }),
+        ),
+      ),
+    );
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE computer_thread_clock SET revision=${base} WHERE owner_user_id=${gw.userId}`,
+      ),
+    );
+    const sequenceStop = new AbortController();
+
+    try {
+      for await (const update of gw.api.watchThread(
+        { threadId: fork.toUpperCase(), sequence: true, pageSize: 1 },
+        { signal: sequenceStop.signal, timeoutMs: 4000 },
+      )) {
+        if (update.change.case !== "snapshot") continue;
+        expect(update.change.value.items.map((i) => i.item?.itemId)).toEqual(["kept", "exact", "different-case"]);
+        expect(update.change.value.steers.map((s) => s.id)).toEqual([exactSteer]);
+        expect(update.change.value.turns.map((t) => t.id)).toEqual([turn]);
+        expect(update.change.value.historyHasMore).toBe(false);
+        expect(update.change.value.historyItemsHasMore).toBe(false);
+        break;
+      }
+    } finally {
+      sequenceStop.abort();
+    }
+
+    let snapshots = 0,
+      syncing = 0;
+
+    for await (const update of gw.api.watchThread(
+      { threadId: fork.toUpperCase(), incremental: true, pageSize: 8 },
+      { signal: stop.signal, timeoutMs: 4000 },
+    )) {
+      if (update.syncing) syncing++;
+
+      if (update.change.case !== "snapshot") continue;
+      const snapshot = update.change.value;
+      expect(snapshot.items.map((i) => i.item?.itemId)).toEqual(["kept", "exact", "different-case"]);
+      snapshots++;
+      const content = snapshot.items[0]?.item?.content;
+
+      if (snapshots === 1) {
+        expect(content).toMatchObject({ case: "agentMessage", value: { text: "Before" } });
+        expect(snapshot.cursor.split(":")[1]).toBe(base.toString());
+        await gw.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) =>
+              sql`UPDATE thread_items SET content=${item("kept", "After")} WHERE thread_id=${source} AND item_id='kept'`,
+          ),
+        );
+      } else {
+        expect(content).toMatchObject({ case: "agentMessage", value: { text: "After" } });
+        expect(BigInt(snapshot.cursor.split(":")[1]!)).toBeGreaterThan(base);
+        break;
+      }
+    }
+
+    expect(snapshots).toBe(2);
+    expect(syncing).toBeGreaterThan(0);
+  } finally {
+    stop.abort();
+    await gw.close();
+  }
+}, 10000);

@@ -151,6 +151,7 @@ export async function copyAttempt(
   } finally {
     const cleanup = AbortSignal.timeout(15_000);
 
+    // Release both ends best effort. A closed link must preserve the copy outcome.
     if (prepared && !completed && !options.keepStaged)
       await target({ action: { case: "cancel", value: input.transferKey } }, cleanup).catch(() => {});
     await source({ release: true }, cleanup).catch(() => {});

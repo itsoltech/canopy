@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import type { ConversationHandlers } from "../actions.ts";
-  import type { ConversationView } from "@canopy/domain/bot-chat";
+  import type { ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import AvatarStack from "./AvatarStack.svelte";
   import ConversationRow from "./ConversationRow.svelte";
 
@@ -18,10 +18,17 @@
     current?: boolean;
     class?: ClassValue;
   } & ConversationHandlers = $props();
+
+  // A one-bot room still has two participants: its owner and the bot.
+  const owner: ParticipantView = { id: "me", kind: "user", name: "You" };
+
+  const participants = $derived(
+    conversation.kind === "group" && conversation.bots.length === 1 ? [...conversation.bots, owner] : conversation.bots,
+  );
 </script>
 
 <ConversationRow {conversation} {href} {current} class={className} {...handlers}>
   {#snippet avatar()}
-    <AvatarStack participants={conversation.bots} layout="square" />
+    <AvatarStack {participants} layout="square" />
   {/snippet}
 </ConversationRow>

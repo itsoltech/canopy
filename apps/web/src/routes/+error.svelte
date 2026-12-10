@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { page } from "$app/state";
   import { invalidateAll } from "$app/navigation";
   import GatewayUnavailable from "#lib/shared/ui/GatewayUnavailable.svelte";
@@ -51,9 +51,9 @@
 
     return () => clearInterval(timer);
   });
-</script>
 
-<svelte:head><title>{page.status} · {applicationName}</title></svelte:head>
+  usePageTitle(() => [String(page.status)]);
+</script>
 
 <div class="flex h-full flex-col">
   <TopBar><Crumb>{page.status === 404 ? "Not found" : "Error"}</Crumb></TopBar>

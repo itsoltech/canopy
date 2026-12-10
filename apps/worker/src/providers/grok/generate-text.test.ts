@@ -6,6 +6,18 @@ import { generateGrokText } from "./generate-text.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import { Schema } from "effect";
 
+const imageBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWP4WSxGU8QwakHxaBCJjaain6MZTWy0qPg5WpoWj1Y4P0erzOLRVoXYaMOreLTpKDaoW9cAPOoIWxQF3XkAAAAASUVORK5CYII=";
+
+const referenceImage = {
+  data: Buffer.from(imageBase64, "base64"),
+  mimeType: "image/png" as const,
+  width: 32,
+  height: 32,
+  originalWidth: 32,
+  originalHeight: 32,
+};
+
 interface Trace {
   event: string;
   pid: number;
@@ -24,6 +36,7 @@ interface Trace {
   config: string;
   args: string[];
   id: string;
+  image?: { type: string; mimeType: string; data: string };
   result: { outcome: { outcome: string; optionId?: string } };
 }
 
@@ -69,7 +82,7 @@ function cleaned(dir: string, trace: Trace[]) {
   }
 }
 
-test("Grok native requests use separate disposable ACP homes, no workspace, skills, MCP or client tools", async () => {
+test("Grok sends the reference image with a disposable ACP home, no workspace, skills, MCP or client tools", async () => {
   const f = fixture();
   const consumed: import("../token-usage.ts").ConsumedUsage[] = [];
 
@@ -82,13 +95,16 @@ test("Grok native requests use separate disposable ACP homes, no workspace, skil
 
   expect(
     await Promise.all([
-      generateGrokText(input, f.options, new AbortController().signal),
+      generateGrokText({ ...input, referenceImage }, f.options, new AbortController().signal),
       generateGrokText(input, f.options, new AbortController().signal),
     ]),
   ).toEqual(["Grok title", "Grok title"]);
   expect(consumed).toHaveLength(2);
   expect(consumed.every((usage) => usage.requestedServiceTier === "default" && usage.inputTokens === 3n)).toBe(true);
   const trace = f.trace();
+  expect(trace.flatMap((entry) => (entry.image ? [entry.image] : []))).toEqual([
+    { type: "image", data: imageBase64, mimeType: "image/png" },
+  ]);
   const sessions = trace.filter((t) => t.event === "session");
   expect(new Set(sessions.map((s) => s.home)).size).toBe(2);
 
@@ -125,13 +141,13 @@ test("Grok proxy generation configures only the CLI endpoint and keeps its key o
     apiKey: "fixture-secret",
   };
 
-  expect(
-    await generateGrokText(
-      { model: "grok-3-mini", effort: "", prompt: "Describe the task" },
-      { ...f.options, profile },
-      new AbortController().signal,
-    ),
-  ).toBe("Grok title");
+  const input = { model: "grok-3-mini", effort: "", prompt: "Describe the task" };
+
+  await expect(
+    generateGrokText({ ...input, referenceImage }, { ...f.options, profile }, new AbortController().signal),
+  ).rejects.toMatchObject({ code: "REFERENCE_IMAGE_PROXY_UNSUPPORTED" });
+  expect(f.trace()).toEqual([]);
+  expect(await generateGrokText(input, { ...f.options, profile }, new AbortController().signal)).toBe("Grok title");
   const trace = f.trace();
   const session = trace.find((t) => t.event === "session")!;
   expect(session.config).toContain('base_url = "https://proxy.invalid/v1"');

@@ -1,19 +1,20 @@
+import { runDatabase } from "../database-runner.ts";
+import { databaseNow } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { setTimeout as delay } from "node:timers/promises";
-import type { CoreRuntime } from "../core/core.ts";
-import { GatewayStore } from "../store/store.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import { oauthEgress } from "./oauth-egress.ts";
 import { OAuthNetworkFailure } from "./oauth-network.ts";
 import { authorizeOAuth } from "./oauth.ts";
 import { ConnectorFailure, oauthIdentityChanged, type AccountRow, type Credentials } from "./records.ts";
-import type { ConnectorStore } from "./store.ts";
+import { ConnectorStore } from "./store.ts";
 
 const failure = () => new ConnectorFailure("Connector needs reconnect");
 const usable = (row: AccountRow, testing: boolean) => row.status === "connected" || (testing && row.status === "error");
 
 /** Only Slack user OAuth uses this path. A committed claim fences every single-use refresh exchange. */
-export async function slackUserCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
+export async function slackUserCredentials(runtime: ConnectorRuntime, owner: string, id: string, testing: boolean) {
   try {
     return await refreshCredentials(runtime, owner, id, testing);
   } catch (error) {
@@ -23,14 +24,15 @@ export async function slackUserCredentials(runtime: CoreRuntime, owner: string, 
   }
 }
 
-async function refreshCredentials(runtime: CoreRuntime, owner: string, id: string, testing: boolean) {
-  const run = <A, E>(use: (store: ConnectorStore, sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
-    runtime.runPromise(
+async function refreshCredentials(runtime: ConnectorRuntime, owner: string, id: string, testing: boolean) {
+  const run = <A, E>(use: (store: ConnectorStore["Service"], sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+    runDatabase(
+      runtime,
       Effect.gen(function* () {
-        const gateway = yield* GatewayStore;
+        const connectors = yield* ConnectorStore;
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* use(gateway.connectors, sql);
+        return yield* use(connectors, sql);
       }),
     );
 
@@ -75,8 +77,8 @@ async function refreshCredentials(runtime: CoreRuntime, owner: string, id: strin
           const attempt = Bun.randomUUIDv7();
 
           const claimed = yield* sql`UPDATE connector_accounts
-            SET slack_refresh_attempt=${attempt}::uuid,slack_refresh_started_at=now()
-            WHERE id=${row.id}::uuid AND owner_user_id=${owner}::uuid RETURNING id`;
+            SET slack_refresh_attempt=${attempt},slack_refresh_started_at=${databaseNow(sql)}
+            WHERE id=${row.id} AND owner_user_id=${owner} RETURNING id`;
 
           if (!claimed.length) return yield* Effect.fail(failure());
 

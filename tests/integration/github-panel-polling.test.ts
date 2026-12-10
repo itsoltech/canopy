@@ -2,11 +2,58 @@ import { describe, expect, test, spyOn } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { SqlClient } from "effect/sql";
 import { followPullRequestAfterChecks, watchPullRequest } from "../../apps/gateway/src/github/watch.ts";
-import { startTestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 import { PollingClock, measurePolling } from "./support/github-polling-clock.ts";
+
+test("the thread PR list refreshes pending checks after merge and publishes their result", async () => {
+  const fixture = pollingFixture();
+  fixture.state.pr = "MERGED";
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    const list = () => gw.api.listThreadPullRequests({ threadId: thread });
+    const initial = await list();
+    expect(initial.links[0]?.summary?.state).toBe("merged");
+    expect(initial.links[0]?.summary?.checksState).toBe("pending");
+    expect(initial.links[0]?.stale).toBe(false);
+
+    fixture.state.running = false;
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE github_pr_cache SET expires_at='2000-01-01T00:00:00.000000Z'
+          WHERE owner_user_id=${gw.userId} AND cache_key='summary:777:42'`,
+      ),
+    );
+
+    const before = fixture.requests.length;
+    await list();
+
+    const updated = await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (value) => value.thread?.newestPullRequest?.checksState === "success",
+    );
+
+    const expectedRevision = initial.revision + 1n;
+    expect(updated.thread?.newestPullRequest?.checksState).toBe("success");
+    expect(updated.thread?.pullRequestRevision).toBe(expectedRevision);
+    const fresh = await list();
+    expect(fresh.links[0]?.summary?.state).toBe("merged");
+    expect(fresh.links[0]?.summary?.checksState).toBe("success");
+    expect(fresh.revision).toBe(expectedRevision);
+    expect(fixture.requests.slice(before).filter((request) => request.resource === "CanopyPullRequest")).toHaveLength(
+      1,
+    );
+  } finally {
+    await gw.close();
+    await fixture.close();
+  }
+}, 15_000);
 
 describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
   for (const state of ["running", "completed", "merged", "closed"])
@@ -20,8 +67,8 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
       try {
         const { pr } = await linkedRead(gw, fixture);
-        clock.onWait = () => gw.core.github.background.tick();
-        const result = await measurePolling(gw.core.github.prs, pr, clock);
+        clock.onWait = () => gw.core.github.accounts.background.tick();
+        const result = await measurePolling(gw.core.github.accounts.prs, pr, clock);
         console.info("PR polling measurement", state, JSON.stringify(result));
         expect(clock.elapsed).toBe(300_000);
         expect(result.second.total).toBe(0);
@@ -43,13 +90,13 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
         for (let minute = 0; minute < 5; minute++) {
           fixture.advance(60_000);
-          await gw.core.github.background.tick();
+          await gw.core.github.accounts.background.tick();
         }
 
         expect(fixture.requests).toHaveLength(hiddenAt);
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
         random.mockRestore();
       }
     }, 60_000);
@@ -64,7 +111,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const controller = new AbortController();
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -73,7 +120,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const initial = fixture.requests.length;
       fixture.state.version++;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const checks = (await stream.next()).value;
       expect(checks?.invalidated).toEqual(["checks"]);
       expect(checks?.snapshot?.summary?.checksState).toBe("pending");
@@ -82,7 +129,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect(fixture.requests.slice(initial).some((r) => r.resource === "CanopyPullRequest")).toBe(false);
       fixture.timelineVersion("changed");
       fixture.advance(60_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect((await stream.next()).value?.invalidated).toContain("timeline");
       const before = fixture.requests.length;
       await gw.api.getPullRequest({ pullRequestId: pr, refresh: true });
@@ -91,7 +138,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       await stream.return();
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -126,7 +173,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const { pr } = await linkedRead(gw, fixture);
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "panel" }),
         controller.signal,
       );
@@ -164,7 +211,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -180,7 +227,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       const { pr } = await linkedRead(gw, fixture);
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -188,34 +235,34 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       await stream.next();
       const start = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(start);
       fixture.advance(21_000);
-      await Promise.all([gw.core.github.background.tick(), gw.core.github.background.tick()]);
+      await Promise.all([gw.core.github.accounts.background.tick(), gw.core.github.accounts.background.tick()]);
       expect(fixture.requests.slice(start).map((r) => r.resource)).toEqual([
         `/repos/itsoltech/canopy/commits/${fixture.state.head}/status`,
       ]);
       fixture.state.legacyRunning = false;
       fixture.advance(41_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const completed = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(completed);
       fixture.state.pr = "MERGED";
       fixture.state.updatedAt = "2026-11-10T12:02:00Z";
       await gw.api.getPullRequest({ pullRequestId: pr, refresh: true });
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       const merged = fixture.requests.length;
       fixture.advance(600_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(merged);
       controller.abort();
       await stream.return();
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 
@@ -227,13 +274,13 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
 
     try {
       const { pr, thread } = await linkedRead(gw, fixture);
-      await followPullRequestAfterChecks(gw.core.github.prs, pr);
+      await followPullRequestAfterChecks(gw.core.github.accounts.prs, pr);
       const afterInitialFollowUp = fixture.requests.length;
 
       fixture.state.pr = "MERGED";
       fixture.state.updatedAt = "2026-11-10T12:03:00Z";
       fixture.advance(10_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
 
       expect(fixture.requests.slice(afterInitialFollowUp).map((request) => request.resource)).toEqual([
         `/repos/itsoltech/canopy/pulls/42`,
@@ -242,7 +289,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]!.summary?.state).toBe("merged");
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
       random.mockRestore();
     }
   }, 60_000);
@@ -271,7 +318,7 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       stopOnProbe = true;
 
       const stream = watchPullRequest(
-        gw.core.github.prs,
+        gw.core.github.accounts.prs,
         create(github.WatchPullRequestRequestSchema, { pullRequestId: pr, visibility: "view" }),
         controller.signal,
       );
@@ -279,14 +326,14 @@ describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
       expect((await stream.next()).done).toBe(true);
       const hidden = fixture.requests.length;
       fixture.advance(300_000);
-      await gw.core.github.background.tick();
+      await gw.core.github.accounts.background.tick();
       expect(fixture.requests).toHaveLength(hidden);
       expect(fixture.requests.some((r) => r.resource.endsWith("/status"))).toBe(false);
       await stream.return();
     } finally {
       controller.abort();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 });

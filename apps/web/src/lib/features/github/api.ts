@@ -1,7 +1,10 @@
 import { github } from "@canopy/contracts";
 import { toJson, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { requestJson, type JsonBody } from "#lib/shared/http.ts";
+import { isString, listOf, num, objectOf, objectsOf, str, type JsonValue } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
+import { trackedHome } from "#lib/features/tracked/homes.ts";
+import type { TrackedPage } from "#lib/features/tracked/tracked-feed.svelte.ts";
 import type { MutationApi } from "@canopy/domain/github-mutations";
 import { importPullRequestDraft } from "@canopy/domain/github-lifecycle";
 
@@ -170,3 +173,179 @@ export const pullRequest = async (pullRequestId: string, refresh = false) =>
 
 export const avatar = async (pullRequestId: string, url: string, accountId: string) =>
   decode(github.PullRequestAvatarSchema, await post("avatar", { pullRequestId, url, accountId }));
+
+/** A pull request of the project list, with the gateway that listed it (`""`: this one). */
+export type ProjectPullRequest = github.ProjectPullRequestRow & { homeId: string };
+
+export type ProjectPullRequestSource = github.ProjectPullRequestSource & { homeId: string };
+
+export type PullRequestState = "open" | "draft" | "merged" | "closed" | "all";
+
+/** Whose pull requests: the owner's relation to them as GitHub reports it. */
+export type PullRequestInvolvement = "all" | "assigned" | "review_requested" | "authored" | "any_mine";
+
+export type PullRequestReviewStatus = "all" | "review_required" | "changes_requested" | "approved";
+
+export type PullRequestChecksStatus = "all" | "failure" | "pending" | "success";
+
+export interface PullRequestQuery {
+  state: PullRequestState;
+  query: string;
+  projectId: string;
+  involvement?: PullRequestInvolvement | undefined;
+  reviewStatus?: PullRequestReviewStatus | undefined;
+  checksStatus?: PullRequestChecksStatus | undefined;
+  linkedOnly?: boolean | undefined;
+  /** A repository as `owner/name`; empty lists every repository. */
+  repository?: string | undefined;
+}
+
+/** What a read asks beyond the filters: a read past the gateway's cache, of these sources only (none: all). */
+export interface PullRequestRefresh {
+  refresh: boolean;
+  sourceIds: readonly string[];
+}
+
+/** The filters the gateways of a page can apply; an older gateway applies none of them. */
+export interface PullRequestCapabilities {
+  involvement: boolean;
+  reviewStatus: boolean;
+  checksStatus: boolean;
+  linkedOnly: boolean;
+  repository: boolean;
+  selectiveRefresh: boolean;
+}
+
+export interface ProjectPullRequestPage extends TrackedPage<ProjectPullRequest, ProjectPullRequestSource> {
+  /** 2 when every gateway read applies the filters above; 1 for an older one. */
+  listContractVersion: number;
+  /** Every repository the list can read, whatever the repository filter: its menu does not shrink. */
+  availableRepositories: readonly string[];
+  capabilities: PullRequestCapabilities;
+}
+
+const NO_CAPABILITIES: PullRequestCapabilities = {
+  involvement: false,
+  reviewStatus: false,
+  checksStatus: false,
+  linkedOnly: false,
+  repository: false,
+  selectiveRefresh: false,
+};
+
+function capabilitiesOf(value: JsonValue | undefined): PullRequestCapabilities {
+  const body = objectOf(value);
+  const flag = (key: keyof PullRequestCapabilities) => body[key] === true;
+
+  return {
+    involvement: flag("involvement"),
+    reviewStatus: flag("reviewStatus"),
+    checksStatus: flag("checksStatus"),
+    linkedOnly: flag("linkedOnly"),
+    repository: flag("repository"),
+    selectiveRefresh: flag("selectiveRefresh"),
+  };
+}
+
+function listQuery(filters: PullRequestQuery, cursor: string, request: PullRequestRefresh): URLSearchParams {
+  const query = new URLSearchParams({ state: filters.state, limit: "30" });
+  const text = filters.query.trim();
+
+  const optional: [string, string | undefined][] = [
+    ["projectId", filters.projectId],
+    ["query", text],
+    ["involvement", filters.involvement],
+    ["reviewStatus", filters.reviewStatus],
+    ["checksStatus", filters.checksStatus],
+    ["repository", filters.repository],
+    ["cursor", cursor],
+  ];
+
+  for (const [key, value] of optional) if (value && value !== "all") query.set(key, value);
+
+  if (filters.linkedOnly) query.set("linkedOnly", "1");
+
+  // A refresh starts a new list: the BFF refuses it with a cursor.
+  if (!cursor && request.refresh) query.set("refresh", "1");
+
+  if (!cursor) for (const id of request.sourceIds) query.append("refreshSourceId", id);
+
+  return query;
+}
+
+/** One page of the pull requests of the owner's projects, merged across linked computers. */
+export async function projectPullRequests(
+  filters: PullRequestQuery,
+  cursor: string,
+  signal: AbortSignal,
+  request: PullRequestRefresh = { refresh: false, sourceIds: [] },
+): Promise<ProjectPullRequestPage> {
+  const query = listQuery(filters, cursor, request);
+  const body = objectOf(await requestJson("GET", `/api/pull-requests?${query}`, undefined, 40_000, signal));
+  const version = num(body["listContractVersion"]);
+
+  return {
+    items: objectsOf(body["items"]).map((item) => ({
+      ...decode(github.ProjectPullRequestRowSchema, item),
+      homeId: str(item["homeId"]),
+    })),
+    sources: objectsOf(body["sources"]).map((source) => ({
+      ...decode(github.ProjectPullRequestSourceSchema, source),
+      homeId: str(source["homeId"]),
+    })),
+    homes: objectsOf(body["homes"]).flatMap(trackedHome),
+    nextCursor: str(body["nextCursor"]),
+    listContractVersion: version > 0 ? version : 1,
+    availableRepositories: listOf(body["availableRepositories"]).filter(isString),
+    capabilities: body["capabilities"] === undefined ? NO_CAPABILITIES : capabilitiesOf(body["capabilities"]),
+  };
+}
+
+/** What finds a listed pull request again: the gateway that listed it, its repository, number and source. */
+export type PullRequestAddress = Pick<
+  ProjectPullRequest,
+  "homeId" | "repositoryName" | "repositoryKey" | "number" | "sourceId"
+>;
+
+/** The address of a row as a link (`/pull-requests/open?…`): it resolves where the row opens, in any tab. */
+export function pullRequestOpenHref(row: PullRequestAddress): string {
+  const query = new URLSearchParams({ repo: row.repositoryName, number: String(row.number) });
+
+  if (row.homeId) query.set("home", row.homeId);
+
+  if (row.repositoryKey) query.set("key", row.repositoryKey);
+
+  if (row.sourceId) query.set("source", row.sourceId);
+
+  return `/pull-requests/open?${query}`;
+}
+
+const REPOSITORY = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const TOKEN = /^[A-Za-z0-9_~:.=-]{1,200}$/;
+
+/** A link's address read back; undefined when a part is missing or malformed. */
+export function pullRequestOpenAddress(params: Pick<URLSearchParams, "get">): PullRequestAddress | undefined {
+  const repositoryName = params.get("repo") ?? "";
+  const number = Number(params.get("number"));
+  const [homeId, repositoryKey, sourceId] = ["home", "key", "source"].map((name) => params.get(name) ?? "");
+  const optional = [homeId, repositoryKey, sourceId].every((value) => value === "" || TOKEN.test(value ?? ""));
+
+  if (!REPOSITORY.test(repositoryName) || !Number.isSafeInteger(number) || number < 1 || !optional) return undefined;
+
+  return { homeId: homeId ?? "", repositoryName, repositoryKey: repositoryKey ?? "", number, sourceId: sourceId ?? "" };
+}
+
+/** Where a listed pull request opens: its Canopy record, or its GitHub page for a connector-only row. */
+export async function resolveProjectPullRequest(row: PullRequestAddress, signal?: AbortSignal) {
+  const { homeId, repositoryName, repositoryKey, number, sourceId } = row;
+
+  const body = await requestJson(
+    "POST",
+    "/api/pull-requests/resolve",
+    { homeId, repositoryName, repositoryKey, number, sourceId },
+    40_000,
+    signal,
+  );
+
+  return decode(github.ResolveProjectPullRequestResponseSchema, body).destination;
+}

@@ -1,6 +1,7 @@
+import { isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { requireOwnerBotTurn } from "../bots/owner-turn.ts";
+import { requireOwnerBotTurn } from "./owner-turn.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { isUuid } from "../store/agent-bus-queries.ts";
 import { Invalid } from "../store/errors.ts";
@@ -21,8 +22,8 @@ export function readMessengerHistory(
 ) {
   return sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-      yield* requireOwnerBotTurn(sql, owner, turn, "Messenger history requires a private message from your owner");
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      yield* requireOwnerBotTurn(sql, owner, turn);
 
       if (selection.turnId && !isUuid(selection.turnId)) return yield* Effect.fail(new Invalid("Invalid turn ID"));
 
@@ -36,16 +37,21 @@ export function readMessengerHistory(
         delivery_status: string | null;
         error_code: string;
         error_source: string;
-      }>`SELECT t.id AS turn_id,source.account,source.channel_id,source.thread_id,t.created_at,t.status,
+      }>`SELECT t.id AS turn_id,a.name AS account,c.channel_id,c.thread_id,t.created_at,t.status,
         o.status AS delivery_status,coalesce(m.error_code,'') AS error_code,coalesce(m.error_source,'') AS error_source
-        FROM bot_turns t JOIN LATERAL (SELECT a.name AS account,c.channel_id,c.thread_id
-          ${activeConversationSource(sql, turn.bot_id, sql`t.conversation_id`)}) source ON true
-        LEFT JOIN bot_messages m ON m.turn_id=t.id AND m.message_key='answer'
-        LEFT JOIN messenger_outbound o ON o.turn_id=t.id
-        WHERE t.bot_id=${turn.bot_id}::uuid AND t.conversation_id IS NOT NULL
-          ${selection.turnId ? sql`AND t.id=${selection.turnId}::uuid` : sql``}
-          ${selection.channelId ? sql`AND source.channel_id=${selection.channelId}` : sql``}
-          ${selection.threadId ? sql`AND source.thread_id=${selection.threadId}` : sql``}
+        ${activeConversationSource(
+          sql,
+          turn.bot_id,
+          sql`t.conversation_id`,
+          sql`
+          JOIN bot_turns t ON t.conversation_id=c.id
+          LEFT JOIN bot_messages m ON m.turn_id=t.id AND m.message_key='answer'
+          LEFT JOIN messenger_outbound o ON o.turn_id=t.id`,
+        )}
+        AND t.bot_id=${turn.bot_id} AND t.conversation_id IS NOT NULL
+          ${selection.turnId ? sql`AND t.id=${selection.turnId}` : sql``}
+          ${selection.channelId ? sql`AND c.channel_id=${selection.channelId}` : sql``}
+          ${selection.threadId ? sql`AND c.thread_id=${selection.threadId}` : sql``}
         ORDER BY t.created_at DESC,t.id DESC LIMIT 10`;
 
       const turns = rows.map((row) => ({ ...row, created_at: new Date(row.created_at).toISOString() }));
@@ -54,13 +60,22 @@ export function readMessengerHistory(
       if (!selection.turnId || !selected) return { turns };
 
       const messages = yield* sql<{ sender_id: string; text: string; truncated: boolean }>`
-        SELECT sender_id,left(text,4096) AS text,length(text)>4096 AS truncated FROM bot_messages
-        WHERE turn_id=${selected.turn_id}::uuid AND bot_id=${turn.bot_id}::uuid
+        SELECT sender_id,substr(text,1,4096) AS text,length(text)>4096 AS truncated FROM bot_messages
+        WHERE turn_id=${selected.turn_id} AND bot_id=${turn.bot_id}
           AND (message_key IN ('input','answer') OR (sender_id='channel' AND message_key LIKE 'steer:%'))
         ORDER BY seq DESC LIMIT 9`;
 
       return {
-        turns: [{ ...selected, messages: messages.slice(0, 8).reverse(), older_messages_omitted: messages.length > 8 }],
+        turns: [
+          {
+            ...selected,
+            messages: messages
+              .slice(0, 8)
+              .reverse()
+              .map((row) => ({ ...row, truncated: Boolean(row.truncated) })),
+            older_messages_omitted: messages.length > 8,
+          },
+        ],
       };
     }),
   );

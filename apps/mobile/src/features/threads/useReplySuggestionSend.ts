@@ -3,7 +3,7 @@ import * as Crypto from "expo-crypto";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import type { ComposerConnection } from "@canopy/domain/composer-connection";
+import type { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { useSession } from "../../state/session";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
 import { withSentMessage } from "./sent-message";

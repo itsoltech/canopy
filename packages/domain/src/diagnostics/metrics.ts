@@ -60,6 +60,17 @@ const PROCESS_METRICS: MetricDefinition[] = [
   { id: 43, name: "Events quarantined", group: "queues", unit: "count", kind: "counter" },
   { id: 44, name: "Turn starts requeued", group: "queues", unit: "count", kind: "counter" },
   { id: 45, name: "Dropped measurements per second", group: "process", unit: "count", kind: "gauge" },
+  { id: 46, name: "Waiting for a SQLite reader", group: "database", unit: "count", kind: "gauge" },
+  { id: 47, name: "SQLite readers in use", group: "database", unit: "count", kind: "gauge" },
+  { id: 48, name: "SQLite reader capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 49, name: "Waiting for the SQLite writer", group: "database", unit: "count", kind: "gauge" },
+  { id: 50, name: "SQLite writer in use", group: "database", unit: "count", kind: "gauge" },
+  { id: 51, name: "SQLite writer capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 52, name: "Post-ingest effect failures", group: "queues", unit: "count", kind: "counter" },
+  { id: 53, name: "Queued SQLite read thread requests", group: "database", unit: "count", kind: "gauge" },
+  { id: 54, name: "Active SQLite read threads", group: "database", unit: "count", kind: "gauge" },
+  { id: 55, name: "SQLite read thread capacity", group: "database", unit: "count", kind: "gauge" },
+  { id: 56, name: "SQLite reads over budget", group: "database", unit: "count", kind: "counter" },
 ];
 
 export const DATABASE_FAMILIES = [

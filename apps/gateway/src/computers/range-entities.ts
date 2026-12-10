@@ -13,11 +13,11 @@ export function writeRangeEntities(sql: SqlClient.SqlClient, owner: string, node
     const removed = latest.flatMap((record) => (record.removed ? [record.key] : []));
 
     if (removed.length)
-      yield* sql`DELETE FROM thread_range_entities WHERE owner_user_id=${owner}::uuid
-      AND origin_node_id=${node} AND thread_id=${batch.threadId}::uuid AND epoch=${batch.epoch}::uuid
-      AND entity_key=ANY(${removed}::text[])`;
+      yield* sql`DELETE FROM thread_range_entities WHERE owner_user_id=${owner}
+      AND origin_node_id=${node} AND thread_id=${batch.threadId} AND epoch=${batch.epoch}
+      AND ${sql.in("entity_key", removed)}`;
 
-    const rows = latest.flatMap((record) => {
+    const [first, ...rest] = latest.flatMap((record) => {
       if (record.removed) return [];
       const value = record.value;
       let turnId = "";
@@ -32,22 +32,23 @@ export function writeRangeEntities(sql: SqlClient.SqlClient, owner: string, node
 
       return [
         {
-          key: record.key,
+          owner_user_id: owner,
+          origin_node_id: node,
+          thread_id: batch.threadId,
+          epoch: batch.epoch,
+          entity_key: record.key,
           seq: record.seq.toString(),
           kind: value.case ?? "unknown",
           turn_id: turnId,
           ordinal: record.position.toString(),
           state,
-          payload: Buffer.from(toBinary(ui.ThreadSyncRecordSchema, record)).toString("base64"),
+          payload: toBinary(ui.ThreadSyncRecordSchema, record),
         },
       ];
     });
 
-    if (rows.length)
-      yield* sql`INSERT INTO thread_range_entities
-      (owner_user_id,origin_node_id,thread_id,epoch,entity_key,seq,kind,turn_id,ordinal,state,payload)
-      SELECT ${owner}::uuid,${node},${batch.threadId}::uuid,${batch.epoch}::uuid,p.key,p.seq,p.kind,p.turn_id,p.ordinal,p.state,decode(p.payload,'base64')
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS p(key text,seq bigint,kind text,turn_id text,ordinal bigint,state text,payload text)
+    if (first)
+      yield* sql`INSERT INTO thread_range_entities ${sql.insert([first, ...rest])}
       ON CONFLICT(owner_user_id,origin_node_id,thread_id,epoch,entity_key) DO UPDATE SET seq=excluded.seq,
         kind=excluded.kind,turn_id=excluded.turn_id,ordinal=excluded.ordinal,state=excluded.state,payload=excluded.payload`;
   });
@@ -62,14 +63,14 @@ export function writeRangeHeader(
 ) {
   return Effect.gen(function* () {
     const header = (yield* sql<{ payload: Uint8Array }>`SELECT payload FROM thread_range_entities
-      WHERE owner_user_id=${owner}::uuid AND origin_node_id=${node} AND thread_id=${batch.threadId}::uuid
-        AND epoch=${batch.epoch}::uuid AND kind='thread' LIMIT 1`)[0];
+      WHERE owner_user_id=${owner} AND origin_node_id=${node} AND thread_id=${batch.threadId}
+        AND epoch=${batch.epoch} AND kind='thread' LIMIT 1`)[0];
 
     const value = header && fromBinary(ui.ThreadSyncRecordSchema, header.payload).value;
 
     if (value?.case !== "thread") return;
     yield* sql`INSERT INTO computer_mirror_threads(owner_user_id,origin_node_id,generation,thread_id,snapshot,thread_metadata)
-      VALUES(${owner}::uuid,${node},${generation}::uuid,${batch.threadId}::uuid,
+      VALUES(${owner},${node},${generation},${batch.threadId},
         ${toBinary(ui.ThreadSnapshotSchema, create(ui.ThreadSnapshotSchema, { thread: value.value }))},${toBinary(ui.ThreadSchema, value.value)})
       ON CONFLICT(owner_user_id,origin_node_id,generation,thread_id)
         DO UPDATE SET thread_metadata=excluded.thread_metadata,snapshot=excluded.snapshot`;

@@ -79,19 +79,23 @@ class ScreenshotPreview implements PreviewBackend {
 
         if (this.#selected && this.#context.active()) {
           await this.#capture();
-          failures = 0;
         }
+
+        failures = 0;
       } catch (error) {
         if (signal.aborted || this.#closed) break;
 
         failures++;
-        this.#context.emit({
-          state: "error",
-          mode: "screenshots",
-          detail: runtime.redact(error instanceof Error ? error.message : "Preview capture failed"),
-        });
+        this.#catalogAt = 0;
 
-        if (failures >= 3) break;
+        if (failures >= 3) {
+          this.#context.emit({
+            state: "error",
+            mode: "screenshots",
+            detail: runtime.redact(error instanceof Error ? error.message : "Preview capture failed"),
+          });
+          break;
+        }
       }
 
       await delay(500, signal);

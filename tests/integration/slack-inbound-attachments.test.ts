@@ -109,6 +109,10 @@ test.skipIf(!dockerAvailable)(
       expect(prompt).toContain("Summarize the Slack report");
       expect(prompt).toContain(bytes);
       expect(prompt).toContain("Some Slack attachments were unavailable.");
+      expect(prompt).toContain('"message_id":"100.1","status":"unavailable"');
+      expect(prompt).toContain('"reply_recipient":{"kind":"conversation","provider":"slack"');
+      expect(prompt).toContain('"author":"UOWNER"');
+      expect(prompt).toContain('"timestamp":"100.1"');
       expect(prompt).not.toContain("untrusted-event-field");
       expect(await f.query("SELECT slack_file_id, name FROM attachments WHERE bot_id=$1", [bot.id])).toEqual([
         { slack_file_id: "FREPORT", name: "report.txt" },
@@ -134,6 +138,7 @@ test.skipIf(!dockerAvailable)(
 
       expect(disabled).toContain("Files are disabled for this turn");
       expect(disabled).toContain("Some Slack attachments were unavailable.");
+      expect(disabled).toContain('"message_id":"100.2","status":"unavailable","reason":"files_disabled"');
       expect(lookedUp).toEqual(["FREPORT", "FMISSING", "FLARGE"]);
     } finally {
       await f.close();

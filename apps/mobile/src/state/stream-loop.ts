@@ -1,5 +1,26 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ConnectionRecovery } from "@canopy/domain/connection-recovery";
+import type { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
+
+export interface StreamClock {
+  now: () => number;
+  /** Resolves after `ms` or as soon as `signal` aborts. */
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+const systemClock: StreamClock = {
+  now: () => Date.now(),
+  sleep: (ms, signal) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+
+      const timer = setTimeout(done, ms);
+      signal.addEventListener("abort", done, { once: true });
+    }),
+};
 
 /** Pure transport loop: suspension cancels work without reporting a watch failure. */
 export async function runStream<T>(options: {
@@ -13,8 +34,9 @@ export async function runStream<T>(options: {
   retryAt: () => number;
   planned: () => boolean;
   publish: (phase?: "connecting" | "syncing") => void;
+  clock?: StreamClock;
 }) {
-  const { signal, recovery, publish } = options;
+  const { signal, recovery, publish, clock = systemClock } = options;
 
   while (!signal.aborted) {
     // A fresh thread subscription may be building its first history window. The native
@@ -22,12 +44,12 @@ export async function runStream<T>(options: {
     if (options.thread && recovery.unavailableAt === undefined) publish("connecting");
     else {
       const opening = recovery.snapshot.status === "reconnecting" && recovery.unavailableAt === undefined;
-      recovery.begin();
+      recovery.begin(clock.now());
       publish(opening ? "connecting" : undefined);
     }
 
     let received = false;
-    const started = Date.now();
+    const started = clock.now();
     options.started();
 
     try {
@@ -42,7 +64,7 @@ export async function runStream<T>(options: {
           recovery.receiving();
           publish("syncing");
         } else {
-          recovery.succeeded();
+          recovery.succeeded(clock.now());
           publish();
         }
       }
@@ -54,22 +76,14 @@ export async function runStream<T>(options: {
     }
 
     if (signal.aborted) return;
-    const { retryAt } = recovery.failed();
+    const now = clock.now();
+    const { retryAt } = recovery.failed(now);
 
     const delay = options.planned()
-      ? Math.max(0, 2500 - (Date.now() - started))
-      : Math.max(retryAt ?? 0, options.retryAt()) - Date.now();
+      ? Math.max(0, 2500 - (now - started))
+      : Math.max(retryAt ?? 0, options.retryAt()) - now;
 
     publish();
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", done);
-        resolve();
-      };
-
-      const timer = setTimeout(done, delay);
-      signal.addEventListener("abort", done, { once: true });
-    });
+    await clock.sleep(delay, signal);
   }
 }

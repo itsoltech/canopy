@@ -1,7 +1,9 @@
 import { headLabel } from "@canopy/domain/git-heads";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
+import { useSharedQuery } from "../../state/queries";
+import { useWorkspaceBranch } from "./useWorkspaceBranch";
 
 /** Where a new thread works (docs/worktrees.md): the checkout, a new worktree or an earlier one. */
 export type WorkspaceChoice =
@@ -10,68 +12,106 @@ export type WorkspaceChoice =
   | { readonly kind: "existing"; readonly worktree: ui.ThreadWorktree };
 
 interface Picks {
-  readonly workspaceId: string;
+  readonly workspaceKey: string;
   readonly choice?: WorkspaceChoice;
   readonly baseRef?: string;
 }
 
 /**
- * The new thread's workspace and base ref, as on the web: refs and earlier worktrees load for the workspace while its
- * worker is online and offers worktrees; picks reset when the workspace changes. Until you pick, the worktree
- * settings' default mode (project × computer) decides.
+ * Show the workspace's last Git read immediately. Reopening the composer or picker checks it again while the
+ * worker is online. Until you pick, the worktree settings' default mode (project × computer) decides.
  */
-export function useWorkspaceDraft(workspaceId: string | undefined, ready: boolean) {
-  const { client } = useSession();
-  const key = ready && workspaceId ? workspaceId : "";
-  const [loaded, setLoaded] = useState<{ workspaceId: string; refs: ui.ListGitRefsResponse }>();
-  const [picks, setPicks] = useState<Picks>({ workspaceId: "" });
-  const [refreshKey, setRefreshKey] = useState(0);
+export function useWorkspaceDraft(
+  workspace: ui.Workspace | undefined,
+  online: boolean,
+  supportsWorktrees: boolean,
+  checkoutHead: ui.GitHead | undefined,
+  holdPlacement: () => void,
+  locked: boolean,
+) {
+  const { client, online: connected } = useSession();
+  const workspaceKey = workspace ? JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]) : "";
+  const queryKey = `ListGitRefs:${workspaceKey}`;
+  const [picks, setPicks] = useState<Picks>();
+  const canRead = Boolean(client && workspace && online);
 
-  useEffect(() => {
-    let active = true;
+  const query = useSharedQuery(
+    queryKey,
+    (signal) => client!.api.listGitRefs({ workspaceId: workspace!.id }, { signal }),
+    canRead,
+    0,
+  );
 
-    if (client && key)
-      void client.api
-        .listGitRefs({ workspaceId: key })
-        .then((refs) => {
-          if (active) setLoaded({ workspaceId: key, refs });
-        })
-        // Without refs the thread works in the checkout, as before worktrees.
-        .catch(() => undefined);
-
-    return () => {
-      active = false;
-    };
-  }, [client, key, refreshKey]);
-
-  const refs = loaded?.workspaceId === key ? loaded.refs : undefined;
-  const available = Boolean(key && refs?.supported && refs.refs?.isRepo);
+  const refs = query.data;
+  const available = Boolean(refs?.supported && refs.refs?.isRepo);
   const gitRefs = available ? refs?.refs : undefined;
-  const own = picks.workspaceId === key ? picks : undefined;
+  const own = picks?.workspaceKey === workspaceKey ? picks : undefined;
 
-  const choice: WorkspaceChoice = !available
-    ? { kind: "checkout" }
-    : (own?.choice ??
-      (refs?.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE ? { kind: "new" } : { kind: "checkout" }));
+  const knownBranch =
+    checkoutHead && (!query.loaded || (available && checkoutHead.detachedCommit)) ? headLabel(checkoutHead) : "";
+
+  const picked = own?.choice;
+  const worktrees = available ? (refs?.worktrees ?? []) : [];
+
+  const selectedWorktree =
+    picked?.kind === "existing"
+      ? worktrees.find((w) => w.id === picked.worktree.id && !w.unavailableReason && !w.removedAt)
+      : undefined;
+
+  const worktreeUnavailable =
+    query.loaded &&
+    picked?.kind !== undefined &&
+    picked.kind !== "checkout" &&
+    (!available || (picked.kind === "existing" && !selectedWorktree));
+
+  const waiting = canRead && !query.loaded && (query.loading || !query.error);
+
+  const choice: WorkspaceChoice =
+    picked ??
+    (available && refs?.settings?.defaultMode === ui.WorkspaceMode.NEW_WORKTREE
+      ? { kind: "new" }
+      : { kind: "checkout" });
 
   const baseRef = own?.baseRef || gitRefs?.defaultBranch || "";
+  const worktreeId = choice.kind === "existing" ? choice.worktree.id : "";
+  const canPick = available && online && connected && !locked;
+  const canSwitch = canPick && choice.kind !== "new" && !worktreeUnavailable;
+  const branchSwitch = useWorkspaceBranch(workspace?.id ?? "", worktreeId, queryKey, canSwitch);
 
   return {
+    workspaceKey,
     available,
-    refresh: () => setRefreshKey((value) => value + 1),
+    canPick,
+    canSwitch,
+    branchSwitch,
+    loading: waiting && Boolean(supportsWorktrees || workspace?.gitOrigin || knownBranch),
+    unavailableReason: worktreeUnavailable
+      ? available
+        ? "This worktree is unavailable. Choose another workspace."
+        : "This worktree is unavailable. Choose another worker."
+      : undefined,
+    refresh() {
+      if (canRead && !query.loading) void query.reload().catch(() => {});
+    },
     gitRefs,
-    worktrees: available ? (refs?.worktrees ?? []) : [],
+    worktrees,
     choice,
     baseRef,
-    /** The branch shown next to the workspace pill (editable only for a new worktree). */
+    /** The selected checkout's branch, or the base of a new worktree. */
     branch:
       choice.kind === "existing"
-        ? headLabel(choice.worktree)
+        ? headLabel(selectedWorktree ?? choice.worktree)
         : choice.kind === "new"
           ? baseRef
-          : gitRefs?.currentBranch,
-    choose: (next: WorkspaceChoice) => setPicks({ ...own, workspaceId: key, choice: next }),
-    chooseBase: (ref: string) => setPicks({ ...own, workspaceId: key, baseRef: ref }),
+          : gitRefs?.currentBranch || knownBranch,
+    choose(next: WorkspaceChoice) {
+      holdPlacement();
+      setPicks({ ...own, workspaceKey, choice: next });
+    },
+    chooseBase(ref: string) {
+      holdPlacement();
+      setPicks({ ...own, workspaceKey, baseRef: ref });
+    },
     /** CreateThread's workspace fields. */
     form:
       choice.kind === "new"

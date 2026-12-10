@@ -16,7 +16,7 @@
   import Textarea from "#lib/shared/ui/Textarea.svelte";
   import { createSchedule, updateSchedule } from "./api.ts";
   import { describeCron } from "./schedules.ts";
-  import { duplicateSchedulePermission, duplicateScheduleTimes } from "@canopy/domain/schedule-display";
+  import { duplicateSchedulePermission, duplicateScheduleTimes } from "@canopy/client-state/schedule-display";
   import NewThreadScheduleFields from "./NewThreadScheduleFields.svelte";
   import SchedulePreview from "./SchedulePreview.svelte";
   import DialogActions from "#lib/shared/ui/DialogActions.svelte";

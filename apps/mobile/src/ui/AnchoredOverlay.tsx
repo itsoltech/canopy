@@ -15,13 +15,15 @@ import {
   type ComponentProps,
 } from "react";
 import { AccessibilityInfo, View } from "react-native";
-import Animated, { useAnimatedRef, type AnimatedRef } from "react-native-reanimated";
+import Animated, { useAnimatedRef, useSharedValue, type AnimatedRef, type SharedValue } from "react-native-reanimated";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import { AnchoredSurface } from "./AnchoredSurface";
 
 export interface AnchoredContent {
   id: string;
   anchor: AnimatedRef<ComponentRef<typeof View>>;
+  anchorLayout: SharedValue<number>;
+  anchorMotion?: SharedValue<number> | undefined;
   label: string;
   /** A surface retained for its exit may decline a second Back press. */
   onClose: () => void | boolean;
@@ -50,6 +52,7 @@ export function AnchoredOverlayHost({
   dismissRef?: RefObject<(() => boolean) | null>;
 }) {
   const host = useAnimatedRef<ComponentRef<typeof View>>();
+  const hostLayout = useSharedValue(0);
   const [content, setContent] = useState<AnchoredContent>();
   const active = useRef<AnchoredContent>(undefined);
   useImperativeHandle(
@@ -85,7 +88,12 @@ export function AnchoredOverlayHost({
 
   return (
     <Portal.Provider value={portal}>
-      <Animated.View ref={host} collapsable={false} style={{ flex: 1 }}>
+      <Animated.View
+        ref={host}
+        collapsable={false}
+        onLayout={content ? () => hostLayout.set(hostLayout.get() + 1) : undefined}
+        style={{ flex: 1 }}
+      >
         {/* Accessibility isolation must not reparent the focused input when this view becomes native. */}
         <View
           collapsable={false}
@@ -98,9 +106,9 @@ export function AnchoredOverlayHost({
         {content && (
           <Fragment key={content.id}>
             {content.renderSurface ? (
-              content.renderSurface({ content, host, insets })
+              content.renderSurface({ content, host, hostLayout, insets })
             ) : (
-              <AnchoredSurface content={content} host={host} insets={insets} />
+              <AnchoredSurface content={content} host={host} hostLayout={hostLayout} insets={insets} />
             )}
           </Fragment>
         )}
@@ -116,6 +124,8 @@ export function AnchoredOverlay({
   label,
   children,
   anchor,
+  anchorHitSlop,
+  anchorMotion,
   modal = true,
   maxHeight = 320,
   disclosure = false,
@@ -128,6 +138,9 @@ export function AnchoredOverlay({
   label: string;
   children: ReactNode;
   anchor?: ReactNode;
+  anchorHitSlop?: number;
+  /** Optional UI-thread signal when the anchor moves without a local layout event. */
+  anchorMotion?: SharedValue<number>;
   modal?: boolean;
   maxHeight?: number;
   /** Composer trays reveal their height upward without changing the feed reserve. */
@@ -139,6 +152,7 @@ export function AnchoredOverlay({
 }) {
   const portal = useContext(Portal);
   const ref = useAnimatedRef<ComponentRef<typeof View>>();
+  const anchorLayout = useSharedValue(0);
   const id = useId();
   const wasVisible = useRef(false);
   const published = useRef(false);
@@ -148,12 +162,40 @@ export function AnchoredOverlay({
   useLayoutEffect(() => {
     if (visible)
       portal.show(
-        { id, anchor: ref, label, onClose, children, modal, maxHeight, disclosure, attached, renderSurface },
+        {
+          id,
+          anchor: ref,
+          anchorLayout,
+          anchorMotion,
+          label,
+          onClose,
+          children,
+          modal,
+          maxHeight,
+          disclosure,
+          attached,
+          renderSurface,
+        },
         !published.current,
       );
     else portal.remove(id);
     published.current = visible;
-  }, [portal, visible, id, ref, label, onClose, children, modal, maxHeight, disclosure, attached, renderSurface]);
+  }, [
+    portal,
+    visible,
+    id,
+    ref,
+    anchorLayout,
+    anchorMotion,
+    label,
+    onClose,
+    children,
+    modal,
+    maxHeight,
+    disclosure,
+    attached,
+    renderSurface,
+  ]);
 
   useLayoutEffect(
     () => () => {
@@ -184,7 +226,12 @@ export function AnchoredOverlay({
   }, [visible, modal, triggerRef]);
 
   return (
-    <Animated.View ref={ref} collapsable={false}>
+    <Animated.View
+      ref={ref}
+      hitSlop={anchorHitSlop}
+      collapsable={false}
+      onLayout={visible ? () => anchorLayout.set(anchorLayout.get() + 1) : undefined}
+    >
       {anchor}
     </Animated.View>
   );

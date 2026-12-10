@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel } from "@canopy/domain";
-import { mentionPlaceholder } from "@canopy/domain/mentions";
+import { mentionPlaceholder, type ComposerTriggerChar } from "@canopy/domain/mentions";
 
 /**
  * A message as the composer holds it: the text and the mentions placed in it, each covering its placeholder
@@ -24,6 +24,7 @@ export interface Placed {
 
 /** A value after an edit, and the mentions the edit removed. */
 export interface Edited {
+  readonly caret: number;
   readonly value: MessageValue;
   readonly removed: Mention[];
 }
@@ -41,9 +42,9 @@ export function insertMention(
   return insertToken(value, selection, mentionPlaceholder(mention), mention);
 }
 
-/** The Attach menu starts the same query as a typed #. Keep the selected text and put the caret after #. */
-export function insertReferenceTrigger(value: MessageValue, caret: number): Placed {
-  return insertToken(value, { start: caret, end: caret }, "#");
+/** Insert a query at the caret, preserving selected text and nearby badges. */
+export function insertTrigger(value: MessageValue, caret: number, char: ComposerTriggerChar): Placed {
+  return insertToken(value, { start: caret, end: caret }, char);
 }
 
 function insertToken(
@@ -135,7 +136,11 @@ export function editText(value: MessageValue, next: string): Edited {
         : [],
   );
 
-  return { value: { text: before.slice(0, start) + inserted + before.slice(end), mentions, quotes }, removed };
+  return {
+    value: { text: before.slice(0, start) + inserted + before.slice(end), mentions, quotes },
+    caret: start + inserted.length,
+    removed,
+  };
 }
 
 /** The value without one mention's placeholder (its file was removed from the tray). */

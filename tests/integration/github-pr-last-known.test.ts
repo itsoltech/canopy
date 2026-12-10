@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -6,9 +7,9 @@ import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { GitHubStore } from "../../apps/gateway/src/github/store.ts";
 
 describe.skipIf(!dockerAvailable)("linked pull requests keep their last known summary", () => {
   let gw: TestGateway;
@@ -28,7 +29,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   const list = () => gw.api.listThreadPullRequests({ threadId: thread });
@@ -51,7 +52,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
 
     await loseCurrentReads();
 
-    const row = await gw.core.github.run((s) => s.owned(gw.userId, account));
+    const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, account));
     const key = `summary:${previous.ref!.repositoryId}:42`;
     const lease = crypto.randomUUID();
 
@@ -61,16 +62,16 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
           Effect.gen(function* () {
             // READ COMMITTED sees a later claim, but now() remains the reader's transaction start.
             yield* db`SELECT now()`;
-            yield* Effect.promise(() => gw.core.github.run((s) => s.cacheClaim(row, key, lease)));
-            const claimed = yield* GatewayStore.use((s) => s.github.prList(gw.userId, thread));
+            yield* Effect.promise(() => gw.core.github.accounts.run((s) => s.cacheClaim(row, key, lease)));
+            const claimed = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
             expect(claimed.links[0]!.summary!.title).toBe(previous.title);
             expect(claimed.links[0]!.stale).toBe(true);
 
             // The writer publishes the payload and expiry in one committed update.
             yield* Effect.promise(() =>
-              gw.core.github.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000)),
+              gw.core.github.accounts.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000)),
             );
-            const finished = yield* GatewayStore.use((s) => s.github.prList(gw.userId, thread));
+            const finished = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
             expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
             expect(finished.links[0]!.stale).toBe(false);
           }),
@@ -109,7 +110,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
     fixture.gate(Promise.resolve());
 
     const fresh = await eventually(
-      () => gw.core.github.prs.list(thread),
+      () => gw.core.github.accounts.prs.list(thread),
       (r) => r.links[0]?.stale === false && r.revision > first.revision,
     );
 

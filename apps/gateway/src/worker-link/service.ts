@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from "@connectrpc/connect";
 import {
@@ -6,12 +7,13 @@ import {
   WorkerLinkService,
   type BlobChunk,
   type GatewayMessage,
+  gatewayFrameBytes,
   type Hello,
   type WorkerMessage,
   type ProbeNetworkRouteRequest,
   type ThreadSecretDelivery,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import { WorkerLinkChannel } from "@canopy/transport";
 import {
   ACP_THREADS_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
@@ -21,8 +23,9 @@ import {
 } from "@canopy/domain/release/protocol";
 import { WorkerConnection } from "./connection.ts";
 import { gatewayMessage } from "./messages.ts";
-import { pendingWorkerResult } from "./authorized-result.ts";
+import { pendingWorkerFrame } from "./authorized-result.ts";
 import { needsConfigurationDelivery } from "./configuration-compatibility.ts";
+import { RevocationEpochs } from "../revocation-epochs.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 
 export interface WorkerLinkOptions {
@@ -109,49 +112,29 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
   const connections = new Map<string, WorkerConnection>();
   const sessions = new Set<Promise<void>>();
   const providerSupport = new Map<string, ProviderSupport>();
-  let credentialEpoch = 0;
+  // Per-worker: rotating or revoking one worker fails only that worker's in-flight handshakes.
+  const credentialEpochs = new RevocationEpochs();
   let shuttingDown = false;
   const helloTimeoutMs = options.helloTimeoutMs ?? 10_000;
 
   async function* connect(requests: AsyncIterable<WorkerMessage>, ctx: HandlerContext): AsyncIterable<GatewayMessage> {
     if (shuttingDown) throw new ConnectError("gateway shutting down", Code.Unavailable);
-    const epoch = credentialEpoch;
-    const credential = bearerToken(ctx.requestHeader.get("authorization"));
+    const check = credentialEpochs.begin();
+    let accepted: Handshake;
 
-    if (!credential) throw new ConnectError("missing worker credential", Code.Unauthenticated);
-    const workerId = await options.authenticate(credential);
+    try {
+      accepted = await handshake(options, requests, ctx, helloTimeoutMs);
 
-    if (!workerId) throw new ConnectError("invalid worker credential", Code.Unauthenticated);
-
-    const inbound = requests[Symbol.asyncIterator]();
-    const first = await withTimeout(inbound.next(), helloTimeoutMs, ctx.signal);
-
-    if (first.done || first.value.payload.case !== "hello") {
-      throw new ConnectError("first message must be Hello", Code.FailedPrecondition);
+      // No await between this check and registration: a rotation/revoke cannot leave a stale handshake live.
+      if (check.revoked(workerKey(accepted.connection.workerId)))
+        throw new ConnectError("worker credentials changed; reconnect", Code.Unauthenticated);
+    } finally {
+      check.end();
     }
 
-    const hello = first.value.payload.value;
-
-    if (hello.workerId !== workerId)
-      throw new ConnectError("Hello.worker_id does not match credential", Code.PermissionDenied);
-
-    if (!workerLinkCompatible(hello.minWorkerLinkProtocol, hello.workerLinkProtocol)) {
-      throw new ConnectError(
-        `WorkerLink protocol ${hello.minWorkerLinkProtocol}..${hello.workerLinkProtocol} is incompatible with gateway ${MIN_WORKER_LINK_PROTOCOL}..${WORKER_LINK_PROTOCOL}; use canopy.update.v1.UpdateService to update`,
-        Code.FailedPrecondition,
-      );
-    }
-
-    const outbound = new AsyncChannel<GatewayMessage>();
-    outbound.push(gatewayMessage({ case: "welcome", value: await welcomeMessage(options, workerId, hello) }));
-    const connection = new WorkerConnection(workerId, hello, outbound, options.observeCommand);
-    const config = await options.config?.(workerId);
-
+    const { connection, inbound, outbound, config } = accepted;
+    const { workerId, hello } = connection;
     const support = configureConnection(connection, config, providerSupport.get(workerId));
-
-    // No await between this check and registration: a rotation/revoke cannot leave a stale handshake live.
-    if (epoch !== credentialEpoch)
-      throw new ConnectError("worker credentials changed; reconnect", Code.Unauthenticated);
 
     if (shuttingDown) throw new ConnectError("gateway shutting down", Code.Unavailable);
     connections.get(workerId)?.close();
@@ -163,7 +146,7 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
     ctx.signal.addEventListener("abort", () => connection.finish(undefined), { once: true });
 
     // Inbound pump runs alongside the outbound generator below.
-    void (async () => {
+    void detachDatabaseScope(async () => {
       try {
         for (let next = await inbound.next(); !next.done; next = await inbound.next()) {
           if (!connection.isOpen) break;
@@ -186,14 +169,14 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
             continue;
           }
 
-          connection.deliver(next.value);
+          await connection.deliver(next.value);
         }
 
         connection.finish(undefined);
       } catch (error) {
         connection.finish(error);
       }
-    })();
+    });
 
     const serving = Promise.resolve()
       .then(() => options.onConnected?.(connection))
@@ -222,10 +205,16 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
       }),
     connections,
     disconnect: (workerId) => {
-      credentialEpoch++;
-      providerSupport.delete(workerId);
-      connections.get(workerId)?.close();
-      connections.delete(workerId);
+      const key = workerKey(workerId);
+      credentialEpochs.revoke(key);
+
+      // Ids compare case-insensitively in the database; a differently cased id must not miss the live link.
+      for (const id of [...connections.keys(), ...providerSupport.keys()]) {
+        if (workerKey(id) !== key) continue;
+        providerSupport.delete(id);
+        connections.get(id)?.close();
+        connections.delete(id);
+      }
     },
     pushConfig: (workerId, config) => {
       const connection = connections.get(workerId);
@@ -252,29 +241,74 @@ export function createWorkerLink(options: WorkerLinkOptions): WorkerLink {
   };
 }
 
+interface Handshake {
+  connection: WorkerConnection;
+  inbound: AsyncIterator<WorkerMessage>;
+  outbound: WorkerLinkChannel<GatewayMessage>;
+  config: MessageInitShape<typeof WorkerConfigSchema> | undefined;
+}
+
+/** Authenticates the credential, reads Hello and prepares Welcome and config. Registration is the caller's. */
+async function handshake(
+  options: WorkerLinkOptions,
+  requests: AsyncIterable<WorkerMessage>,
+  ctx: HandlerContext,
+  helloTimeoutMs: number,
+): Promise<Handshake> {
+  const credential = bearerToken(ctx.requestHeader.get("authorization"));
+
+  if (!credential) throw new ConnectError("missing worker credential", Code.Unauthenticated);
+  const workerId = await options.authenticate(credential);
+
+  if (!workerId) throw new ConnectError("invalid worker credential", Code.Unauthenticated);
+
+  const inbound = requests[Symbol.asyncIterator]();
+  const first = await withTimeout(inbound.next(), helloTimeoutMs, ctx.signal);
+
+  if (first.done || first.value.payload.case !== "hello") {
+    throw new ConnectError("first message must be Hello", Code.FailedPrecondition);
+  }
+
+  const hello = first.value.payload.value;
+
+  if (hello.workerId !== workerId)
+    throw new ConnectError("Hello.worker_id does not match credential", Code.PermissionDenied);
+
+  if (!workerLinkCompatible(hello.minWorkerLinkProtocol, hello.workerLinkProtocol)) {
+    throw new ConnectError(
+      `WorkerLink protocol ${hello.minWorkerLinkProtocol}..${hello.workerLinkProtocol} is incompatible with gateway ${MIN_WORKER_LINK_PROTOCOL}..${WORKER_LINK_PROTOCOL}; use canopy.update.v1.UpdateService to update`,
+      Code.FailedPrecondition,
+    );
+  }
+
+  const outbound = new WorkerLinkChannel(gatewayFrameBytes);
+  outbound.push(gatewayMessage({ case: "welcome", value: await welcomeMessage(options, workerId, hello) }));
+  const connection = new WorkerConnection(workerId, hello, outbound, options.observeCommand);
+
+  return { connection, inbound, outbound, config: await options.config?.(workerId) };
+}
+
 async function* workerMessages(
-  outbound: AsyncChannel<GatewayMessage>,
+  outbound: AsyncIterable<GatewayMessage>,
   connection: WorkerConnection,
   options: WorkerLinkOptions,
 ) {
   for await (const message of outbound) {
     const payload = message.payload;
 
-    if (payload.case === "agentToolResult") {
-      const pending = pendingWorkerResult(message);
+    const pending = pendingWorkerFrame(message);
 
-      if (pending === null) continue;
+    if (pending === null) continue;
 
-      if (pending) {
-        try {
-          await pending.authorize();
-          // No await between the live call/lease check and handing the actual result to Connect.
-          payload.value = pending.read();
-          pending.resolve();
-        } catch (error) {
-          pending.reject(error instanceof Error ? error : new Error("Worker result delivery failed."));
-          continue;
-        }
+    if (pending) {
+      try {
+        await pending.authorize();
+        // Keep the final in-memory validity check adjacent to yielding the frame to Connect.
+        pending.publish();
+        pending.resolve();
+      } catch (error) {
+        pending.reject(error instanceof Error ? error : new Error("Worker frame delivery failed."));
+        continue;
       }
     } else if (payload.case === "threadSecretDelivery" && payload.value.turnId && !payload.value.remove) {
       if (!connection.isOpen) continue;
@@ -307,6 +341,11 @@ function workerMetricsSupported(options: WorkerLinkOptions, hello: Hello) {
     hello.capabilities.includes("diagnostics_v1") &&
     hello.capabilities.includes("worker_diagnostics_v1")
   );
+}
+
+/** Worker ids are UUIDs that the database compares without case. */
+function workerKey(workerId: string) {
+  return workerId.toLowerCase();
 }
 
 function bearerToken(header: string | null): string | undefined {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { mergeBlocker } from "@canopy/domain/github-lifecycle-display";
+import { mergeBlocker } from "@canopy/client-state/github-lifecycle-display";
 import { Button, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { useColors, useTypography } from "../../ui/theme";

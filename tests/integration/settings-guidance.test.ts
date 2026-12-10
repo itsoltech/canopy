@@ -3,17 +3,19 @@ import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { SETTINGS_GUIDE_TOOL, type SettingsGuideArgs } from "@canopy/domain";
-import { findCanopySettings } from "../../apps/gateway/src/core/settings-guide.ts";
+import { rendererSettingsNavigation } from "@canopy/domain/design/settings";
+import { findCanopySettings } from "../../apps/gateway/src/settings-guide.ts";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { setModules } from "./support/module-settings.ts";
 
+const version = "0.90.0-nightly.5";
+
+function lookup(client: NonNullable<SettingsGuideArgs["client"]>, query: string, clientVersion = version) {
+  return findCanopySettings({ client, query, client_version: clientVersion }, version);
+}
+
 test("section evidence is scoped to a published client build and carries visibility requirements", () => {
-  const version = "0.90.0-nightly.5";
-
-  const lookup = (client: NonNullable<SettingsGuideArgs["client"]>, query: string, clientVersion = version) =>
-    findCanopySettings({ client, query, client_version: clientVersion }, version);
-
   expect(lookup("desktop", "Desktop")).toMatchObject({
     status: "confirmed_section",
     path: ["Settings", "Desktop"],
@@ -34,10 +36,6 @@ test("section evidence is scoped to a published client build and carries visibil
     path: ["Settings", "Linked computers"],
     conditions: ["The connected gateway must support linked computers."],
   });
-  expect(lookup("desktop", "Projects")).toMatchObject({
-    status: "conditional_section",
-    conditions: ["The Threads module must be enabled.", "The connected gateway must support Projects."],
-  });
   expect(lookup("web", "Appearance", "0.6.0-beta.1")).toMatchObject({
     status: "unconfirmed",
     reason: expect.stringContaining("different client build"),
@@ -52,8 +50,121 @@ test("section evidence is scoped to a published client build and carries visibil
   expect(lookup("web", "Fictional panel")).toMatchObject({ status: "unconfirmed", search_suggestions: [] });
 });
 
+test("current web and desktop builds report moved destinations and their visibility requirements", () => {
+  const destinations = [
+    ["Projects", ["Projects"], "/projects", "Manage projects"],
+    ["Connectors", ["Connectors"], "/connectors", "Manage connector accounts"],
+    ["GitHub", ["Connectors", "GitHub"], "/connectors/github", "Manage GitHub accounts"],
+    ["MCP server", ["Connectors", "MCP server"], "/connectors/mcp-server", "Configure the selected gateway"],
+    ["Skills", ["Skills"], "/skills", "Manage shared skills"],
+  ] as const;
+
+  for (const client of ["web", "desktop"] as const) {
+    for (const [label, path, href, scope] of destinations) {
+      expect(lookup(client, label)).toMatchObject({
+        status: "moved_destination",
+        client,
+        path: [...path],
+        href,
+        navigation_context: "This destination is outside Settings.",
+        reference: { version, channel: "nightly" },
+        conditions: [`The connected gateway must support ${label}.`],
+        scope: expect.stringContaining(scope),
+      });
+    }
+
+    expect(lookup(client, "Agent environment")).toMatchObject({
+      status: "moved_destination",
+      client,
+      path: ["Skills"],
+      href: "/skills",
+      navigation_context: "This destination is outside Settings.",
+      reference: { version, channel: "nightly" },
+      conditions: ["The connected gateway must support Skills."],
+      scope: expect.stringContaining("Manage shared skills"),
+    });
+  }
+
+  expect(lookup("desktop", "connectors → mcp SERVER")).toMatchObject({
+    status: "moved_destination",
+    path: ["Connectors", "MCP server"],
+  });
+});
+
+test("renderer Settings navigation omits the five moved sections", () => {
+  for (const client of ["web", "desktop"] as const) {
+    const paths = rendererSettingsNavigation(client, ["threads", "bots"]).map(({ href }) => href);
+
+    for (const href of [
+      "/settings/projects",
+      "/settings/connectors",
+      "/settings/github",
+      "/settings/mcp-server",
+      "/settings/agent-environment",
+    ])
+      expect(paths).not.toContain(href);
+  }
+});
+
+test("current mobile builds locate Projects, Connectors, GitHub and Agent environment in Settings", () => {
+  for (const client of ["ios", "android"] as const) {
+    for (const label of ["Projects", "Connectors", "GitHub", "Agent environment"]) {
+      const result = lookup(client, label);
+      expect(result).toMatchObject({
+        status: "conditional_section",
+        client,
+        path: ["Settings", label],
+        conditions: [
+          ...(label === "Projects" ? ["The Threads module must be enabled."] : []),
+          `The connected gateway must support ${label}.`,
+        ],
+      });
+      expect(result).not.toHaveProperty("href");
+    }
+
+    const keyword = lookup(client, "MCP server");
+    expect(keyword).toMatchObject({ status: "unconfirmed", search_suggestions: ["Connectors"] });
+    expect(keyword).not.toHaveProperty("destination_suggestions");
+
+    const skillsKeyword = lookup(client, "Skills");
+    expect(skillsKeyword).toMatchObject({ status: "unconfirmed", search_suggestions: ["Agent environment"] });
+    expect(skillsKeyword).not.toHaveProperty("destination_suggestions");
+  }
+});
+
+test("moved destinations require a known build and an exact destination name", () => {
+  for (const client_version of ["0.6.0-beta.1", "0.90.0-nightly.6", "0.0.0-dev", "unreleased", undefined]) {
+    const result = findCanopySettings(
+      { query: "MCP server", client: "web", ...(client_version && { client_version }) },
+      version,
+    );
+
+    expect(result).toHaveProperty("status", "unconfirmed");
+    expect(result).not.toHaveProperty("path");
+    expect(result).not.toHaveProperty("href");
+  }
+
+  const keyword = lookup("web", "listener origin");
+  expect(keyword).toMatchObject({
+    status: "unconfirmed",
+    search_suggestions: [],
+    destination_suggestions: ["MCP server"],
+  });
+  expect(keyword).not.toHaveProperty("path");
+  expect(keyword).not.toHaveProperty("href");
+
+  expect(lookup("web", "claude.md")).toMatchObject({
+    status: "unconfirmed",
+    search_suggestions: [],
+    destination_suggestions: ["Skills"],
+  });
+  expect(lookup("web", "Plugins")).toMatchObject({
+    status: "confirmed_section",
+    path: ["Settings", "Plugins"],
+  });
+});
+
 test("Network access purpose is available independently of verified navigation", () => {
-  const version = "0.90.0-nightly.5";
   const query = "Network access";
   const sectionPurpose = expect.stringContaining("It has no effect on outbound internet access from an agent process");
 

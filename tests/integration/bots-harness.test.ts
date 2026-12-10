@@ -65,20 +65,60 @@ describe("bots through official worker harnesses", () => {
   });
 
   for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} round trip and hidden session resume`, async () => {
+    test(`${Provider[provider]} reports the native session used and rebuilds after transcript loss`, async () => {
       const bot = await add(provider);
-      await send(bot.id, "Hello");
-      let result = await settled(bot.id);
-      expect(result.messages.at(-1)?.text).toBe("FIXTURE_OK");
-      await send(bot.id, "Second message");
-      result = await settled(bot.id);
-      expect(result.messages.filter((m) => m.senderId === bot.id)).toHaveLength(2);
-      const turns = f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`));
-      expect(turns).toHaveLength(2);
-      expect(turns[0]?.session).toBe(turns[1]?.session);
+      const harness = Provider[provider].toLowerCase();
+      const turns = () => f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`));
+
+      const prompt = () =>
+        f
+          .inputs()
+          .filter((input) => input.harness === harness)
+          .at(-1)
+          ?.parts.map((p) => p.text)
+          .join(" ");
+
+      const turn = async (text: string, mode: string, reason: string) => {
+        const id = await send(bot.id, text);
+        expect((await settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+
+        const rows = await f.query<{ payload: Uint8Array }>("SELECT payload FROM bot_harness_events WHERE turn_id=$1", [
+          id,
+        ]);
+
+        const notices = rows.flatMap(({ payload }) => {
+          const { body } = fromBinary(ThreadEventSchema, payload);
+
+          return body.case === "notice" && body.value.code === "bot_session" ? [JSON.parse(body.value.dataJson)] : [];
+        });
+
+        expect(notices).toEqual([{ provider: harness, mode, reason }]);
+      };
+
+      await turn("Original context marker", "new", "no_prior_context");
+      await turn("Second message", "resumed", "compatible");
+      const resumedPrompt = prompt();
+      expect(resumedPrompt).toContain("Second message");
+      expect(resumedPrompt).not.toContain("Original context marker");
+      const [first, second] = turns();
+      expect(second!.session).toBe(first!.session);
       const evidence = readFileSync(join(f.dir, "bots.jsonl"), "utf8");
-      expect(evidence).toContain(`"provider":"${Provider[provider].toLowerCase()}","isolated":true`);
-    });
+      expect(evidence).toContain(`"provider":"${harness}","isolated":true`);
+
+      if (provider === Provider.CLAUDE) {
+        const files = Array.from(new Bun.Glob(`projects/*/${first!.session}.jsonl`).scanSync(first!.home));
+        expect(files).toHaveLength(1);
+        rmSync(join(first!.home, files[0]!));
+      } else {
+        const dir = provider === Provider.CODEX ? join(first!.home, "sessions") : first!.home;
+        rmSync(join(dir, `${first!.session}.json`));
+      }
+
+      await turn("Continue after local session loss", "rebuilt", "transcript_missing");
+      expect(turns()).toHaveLength(3);
+      expect(turns().at(-1)!.session).not.toBe(first!.session);
+      expect(prompt()).toContain("Original context marker");
+    }, 20_000);
 
     test(`${Provider[provider]} Canopy tool waits for approval and runs in the gateway`, async () => {
       const bot = await add(provider, "always");
@@ -139,6 +179,30 @@ describe("bots through official worker harnesses", () => {
       expect(result.approvals[0]?.status).toBe("approved");
     }, 15_000);
   }
+
+  test("a denied send_message reaches the bot harness as an MCP tool error", async () => {
+    const bot = await add(Provider.CLAUDE, "full_auto");
+    const args = { thread_id: crypto.randomUUID(), text: "Send to the missing thread", delivery: "queue" };
+    await send(bot.id, `TOOL:send_message\nARGS:${JSON.stringify(args)}`);
+
+    const completed = await settled(bot.id);
+    const reply = completed.messages.at(-1)?.text ?? "";
+    expect(reply).toStartWith("TOOL_RESULT:");
+    expect(JSON.parse(reply.slice("TOOL_RESULT:".length))).toMatchObject({
+      result: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              error: "Choose a thread delegated from this conversation, or start a new thread here.",
+            }),
+          },
+        ],
+      },
+    });
+    expect(completed.approvals).toHaveLength(0);
+  }, 15_000);
 
   test("Grok with native id and Proxy connection runs through the pinned worker harness", async () => {
     await f.save(Provider.GROK, "bot-proxy", ProviderProfileKind.CLIPROXYAPI);
@@ -237,75 +301,65 @@ describe("bots through official worker harnesses", () => {
     }
   }, 15_000);
 
-  test("interrupting a waiting bot expires approvals and questions without recording an answer", async () => {
-    for (const tool of ["create_project", "ask_user"]) {
-      const bot = await add(Provider.CLAUDE, "always");
-      await send(
-        bot.id,
-        `TOOL:${tool} ARGS:${JSON.stringify(tool === "ask_user" ? { question: "Continue?" } : { name: "Interrupted project" })}`,
-      );
+  test("interrupting a waiting bot expires its approval without recording an answer", async () => {
+    const bot = await add(Provider.CLAUDE, "always");
+    await send(bot.id, 'TOOL:create_project ARGS:{"name":"Interrupted project"}');
+
+    const pending = await eventually(
+      () => read(bot.id),
+      (r) => r.approvals.some((a) => a.status === "pending"),
+    );
+
+    await f.gw.core.bots.interrupt(bot.id);
+    expect((await read(bot.id)).approvals[0]?.status).toBe("expired");
+    await expect(
+      f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true }),
+    ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+  }, 15_000);
+
+  test("a known harness deadline is persisted and expires an approval", async () => {
+    const bot = await add(Provider.CLAUDE, "always");
+    const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
+    let deadline: Date | undefined;
+
+    // This scripted transport supplies a known bound; ordinary HTTP MCP supplies none.
+    const spy = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation((call, workerId) => {
+      if (call.botId === bot.id && call.toolName === "create_project") {
+        deadline ??= new Date(Date.now() + 1500);
+        call.expiresAt = timestampFromDate(deadline);
+      }
+
+      return handle(call, workerId);
+    });
+
+    try {
+      await send(bot.id, 'TOOL:create_project ARGS:{"name":"Deadline project"}');
 
       const pending = await eventually(
         () => read(bot.id),
         (r) => r.approvals.some((a) => a.status === "pending"),
       );
 
-      await f.gw.core.bots.interrupt(bot.id);
-      expect((await read(bot.id)).approvals[0]?.status).toBe("expired");
+      expect(timestampDate(pending.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
+
+      const expired = await eventually(
+        () => read(bot.id),
+        (r) => r.approvals[0]?.status === "expired",
+      );
+
+      const observedAt = Date.now();
+      expect(observedAt - deadline!.getTime()).toBeGreaterThanOrEqual(0);
+      expect(observedAt - deadline!.getTime()).toBeLessThan(1000);
+      expect(timestampDate(expired.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
       await expect(
         f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true, answer: "Yes" }),
       ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      expect((await f.gw.api.getOverview({})).projects.some((p) => p.name === "Deadline project")).toBe(false);
+      await settled(bot.id);
+    } finally {
+      spy.mockRestore();
     }
-  }, 15_000);
-
-  test("a known harness deadline is persisted and enforced for approvals and questions", async () => {
-    for (const tool of ["create_project", "ask_user"]) {
-      const bot = await add(Provider.CLAUDE, "always");
-      const handle = f.gw.core.bots.harnessTools.handle.bind(f.gw.core.bots.harnessTools);
-      let deadline: Date | undefined;
-
-      // This scripted transport supplies a known bound; ordinary HTTP MCP supplies none.
-      const spy = spyOn(f.gw.core.bots.harnessTools, "handle").mockImplementation((call, workerId) => {
-        if (call.botId === bot.id) {
-          deadline ??= new Date(Date.now() + 1500);
-          call.expiresAt = timestampFromDate(deadline);
-        }
-
-        return handle(call, workerId);
-      });
-
-      try {
-        await send(
-          bot.id,
-          `TOOL:${tool} ARGS:${JSON.stringify(tool === "ask_user" ? { question: "Continue?" } : { name: "Deadline project" })}`,
-        );
-
-        const pending = await eventually(
-          () => read(bot.id),
-          (r) => r.approvals.some((a) => a.status === "pending"),
-        );
-
-        expect(timestampDate(pending.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
-
-        const expired = await eventually(
-          () => read(bot.id),
-          (r) => r.approvals[0]?.status === "expired",
-        );
-
-        const observedAt = Date.now();
-        expect(observedAt - deadline!.getTime()).toBeGreaterThanOrEqual(0);
-        expect(observedAt - deadline!.getTime()).toBeLessThan(1000);
-        expect(timestampDate(expired.approvals[0]!.expiresAt!).getTime()).toBe(deadline!.getTime());
-        await expect(
-          f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true, answer: "Yes" }),
-        ).rejects.toMatchObject({ code: Code.FailedPrecondition });
-        expect((await f.gw.api.getOverview({})).projects.some((p) => p.name === "Deadline project")).toBe(false);
-        await settled(bot.id);
-      } finally {
-        spy.mockRestore();
-      }
-    }
-  }, 15_000);
+  }, 20_000);
 
   test("an offline approval has no age limit and executes once after reconnect", async () => {
     const bot = await add(Provider.CLAUDE, "always");
@@ -602,19 +656,6 @@ describe("bots through official worker harnesses", () => {
 
     expect(result.messages.filter((m) => m.senderId === bot.id)).toHaveLength(1);
     expect(f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))).toHaveLength(2);
-  });
-
-  test("lost Codex session is rebuilt from gateway history", async () => {
-    const bot = await add(Provider.CODEX);
-    await send(bot.id, "Original context");
-    await settled(bot.id);
-    const before = f.records().find((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))!;
-    rmSync(join(before.home, "sessions", `${before.session}.json`));
-    await send(bot.id, "Continue after local session loss");
-    expect((await settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
-    const turns = f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`));
-    expect(turns).toHaveLength(2);
-    expect(turns[1]?.session).not.toBe(before.session);
   });
 
   test("four waiting approvals leave capacity for another bot", async () => {

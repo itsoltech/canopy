@@ -1,4 +1,4 @@
-import type { ThemeMode } from "@canopy/ui/themes";
+import type { ThemeMode } from "../design/themes.ts";
 
 /** Semantic tokens a host may pass into a visual. Nothing else reaches the frame's styles. */
 export const VISUAL_TOKEN_NAMES = [

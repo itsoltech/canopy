@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { storedAdvisor } from "../store/thread-advisor.ts";
 import { existingProfile, moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { dropMoveFiles, keepMoveFiles, moveKey, reservation, serialized } from "./move-native-files.ts";
@@ -33,7 +35,7 @@ import {
   type MoveRow,
 } from "./move-state.ts";
 import { handoffNote, movesState } from "./moves-context.ts";
-import { movesCore, movesRun } from "./moves-recovery.ts";
+import { movesGateway, movesRun } from "./moves-recovery.ts";
 import { movesChanged } from "./moves-source.ts";
 import type { ComputerMoves } from "./moves.ts";
 import { movedAttachment, movedVisual, validateMoveContent } from "./move-validation.ts";
@@ -50,14 +52,17 @@ export async function movesInspection(hostContext: ComputerMoves, request: link.
     return { key, local: profile === undefined ? "" : `${harness}:${profile}` };
   });
 
-  const instances = await hostContext[movesState].store.query<{ key: string }>(
-    `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness <> 'acp' AND harness || ':' || id = ANY($1::text[])
-     AND (created_by IS NULL OR created_by=$2::uuid)`,
+  const instances = await hostContext[movesState].store.dialectQuery<{ key: string }>(
+    (
+      d,
+    ) => `SELECT harness || ':' || id AS key FROM provider_instances WHERE harness <> 'acp' AND harness || ':' || id IN (${d.set(1, "text")})
+     AND (created_by IS NULL OR created_by=$2)`,
     [keys.map((k) => k.local), hostContext[movesState].store.owner],
   );
 
-  const projects = await hostContext[movesState].store.query<{ id: string }>(
-    `SELECT id::text FROM projects WHERE owner_user_id=$1::uuid AND id::text = ANY($2::text[]) AND archived_at IS NULL`,
+  const projects = await hostContext[movesState].store.dialectQuery<{ id: string }>(
+    (d) =>
+      `SELECT CAST(id AS text) AS id FROM projects WHERE owner_user_id=$1 AND CAST(id AS text) IN (${d.set(2, "text")}) AND archived_at IS NULL`,
     [hostContext[movesState].store.owner, request.projectIds.slice(0, 500)],
   );
 
@@ -110,7 +115,9 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
   if (files && files.peer_node_id !== peer) return reply("Invalid move");
 
   if (files && files.state !== "done" && !prepare.native) {
-    await dropMoveFiles(hostContext, prepare.moveId, peer).catch(() => {});
+    await dropMoveFiles(hostContext, prepare.moveId, peer).catch(
+      backgroundFailure("Could not discard staged computer move files"),
+    );
 
     if ((await reservation(hostContext, prepare.moveId))?.state !== "done")
       return reply("This computer is still removing the move's files. Try the move again in a moment.");
@@ -141,9 +148,10 @@ export async function movesPrepare(hostContext: ComputerMoves, peer: string, pre
       await hostContext[movesState].store
         .query<{ project_id: string; worker_id: string }>(
           `SELECT w.project_id, w.worker_id FROM project_workspaces w JOIN projects p ON p.id = w.project_id
-        WHERE w.id=$1::uuid AND p.owner_user_id=$2::uuid AND w.archived_at IS NULL AND p.archived_at IS NULL`,
+        WHERE w.id=$1 AND p.owner_user_id=$2 AND w.archived_at IS NULL AND p.archived_at IS NULL`,
           [prepare.workspaceId, hostContext[movesState].store.owner],
         )
+        // The move cannot use a destination workspace it cannot verify.
         .catch(() => [])
     )[0];
 
@@ -228,8 +236,8 @@ export async function movesApply(hostContext: ComputerMoves, moveId: string) {
       else ids = await movesApplyThread(hostContext, move, self, prepare.thread!, prepare.native);
     } catch (error) {
       // The decision is final: the staged state stays and the tick tries again.
-      await hostContext[movesState].store.query(
-        `UPDATE computer_moves SET error=$3, updated_at=now() WHERE owner_user_id=$1::uuid AND id=$2::uuid`,
+      await hostContext[movesState].store.dialectQuery(
+        (d) => `UPDATE computer_moves SET error=$3, updated_at=${d.now} WHERE owner_user_id=$1 AND id=$2`,
         [
           hostContext[movesState].store.owner,
           moveId,
@@ -265,7 +273,7 @@ export async function movesApplyThread(
 
   const workspace = (
     await hostContext[movesState].store.query<{ project_id: string; root_path: string }>(
-      `SELECT project_id, root_path FROM project_workspaces WHERE id=$1::uuid`,
+      `SELECT project_id, root_path FROM project_workspaces WHERE id=$1`,
       [move.placement.workspaceId],
     )
   )[0];
@@ -319,7 +327,7 @@ export async function movesApplyThread(
       },
     });
 
-    await movesCore(hostContext).createMovedThread(
+    await movesGateway(hostContext).createMovedThread(
       request,
       row.id,
       () =>
@@ -393,7 +401,10 @@ export const movesTargetMethods: MovesTargetMethods = {
         const decided = await decideTarget(this[movesState].store, peer, decision.moveId, decision.decision);
 
         // Durable first, and only this partner's move: its files go with an abort.
-        if (decided === "aborted") await dropMoveFiles(this, decision.moveId, peer).catch(() => {});
+        if (decided === "aborted")
+          await dropMoveFiles(this, decision.moveId, peer).catch(
+            backgroundFailure("Could not discard staged computer move files"),
+          );
 
         return decided;
       });
@@ -401,12 +412,14 @@ export const movesTargetMethods: MovesTargetMethods = {
       await this[movesState].host.hook?.("decided", { id: decision.moveId, role: "target" });
 
       if (state === "committed")
-        void movesRun(
-          this,
-          movesApply(this, decision.moveId)
-            .then(() => serialized(this, moveKey(decision.moveId), () => keepMoveFiles(this, decision.moveId)))
-            .catch(() => {}),
-        );
+        afterDatabaseCommit(this[movesState].store.runtime, () => {
+          void movesRun(
+            this,
+            movesApply(this, decision.moveId)
+              .then(() => serialized(this, moveKey(decision.moveId), () => keepMoveFiles(this, decision.moveId)))
+              .catch(backgroundFailure("Could not apply the committed computer move")),
+          );
+        });
 
       return create(link.MoveReplySchema, { state });
     }

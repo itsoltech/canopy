@@ -1,3 +1,4 @@
+import { rowLock, uuidSet } from "../store/storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
@@ -63,12 +64,14 @@ const scopeOf = (sql: SqlClient.SqlClient, seeds: LockSeeds) =>
 
     const first = yield* sql<{ id: string; run_id: string; thread_id: string | null }>`
       SELECT id, run_id, thread_id FROM import_items
-       WHERE id = ANY(${seedItems}::uuid[]) OR run_id = ANY(${seedRuns}::uuid[])
-          OR thread_id = ANY(${[...(seeds.threads ?? [])]}::uuid[])`;
+       WHERE id IN (${uuidSet(sql, seedItems)}) OR run_id IN (${uuidSet(sql, seedRuns)})
+          OR thread_id IN (${uuidSet(sql, [...(seeds.threads ?? [])])})`;
 
     const threads = sorted([...(seeds.threads ?? []), ...first.map((i) => i.thread_id)]);
 
-    const second = yield* sql<{ id: string }>`SELECT id FROM import_items WHERE thread_id = ANY(${threads}::uuid[])`;
+    const second = yield* sql<{
+      id: string;
+    }>`SELECT id FROM import_items WHERE thread_id IN (${uuidSet(sql, threads)})`;
 
     return {
       runs: sorted([...seedRuns, ...first.filter((i) => seedItems.includes(i.id)).map((i) => i.run_id)]),
@@ -80,15 +83,15 @@ const scopeOf = (sql: SqlClient.SqlClient, seeds: LockSeeds) =>
 const lockScope = (sql: SqlClient.SqlClient, scope: Scope) =>
   Effect.gen(function* () {
     const runs = yield* sql<LockedRun>`
-      SELECT id::text, status, owner_user_id::text FROM import_runs WHERE id = ANY(${scope.runs}::uuid[])
-       ORDER BY id FOR UPDATE`;
+      SELECT id, status, owner_user_id FROM import_runs WHERE id IN (${uuidSet(sql, scope.runs)})
+       ORDER BY id ${rowLock(sql, sql`FOR UPDATE`)}`;
 
     const items = yield* sql<LockedItem>`
-      SELECT id::text, run_id::text, status, thread_id::text FROM import_items WHERE id = ANY(${scope.items}::uuid[])
-       ORDER BY id FOR UPDATE`;
+      SELECT id, run_id, status, thread_id FROM import_items WHERE id IN (${uuidSet(sql, scope.items)})
+       ORDER BY id ${rowLock(sql, sql`FOR UPDATE`)}`;
 
     const threads = yield* sql<{ id: string }>`
-      SELECT id::text FROM threads WHERE id = ANY(${scope.threads}::uuid[]) ORDER BY id FOR UPDATE`;
+      SELECT id FROM threads WHERE id IN (${uuidSet(sql, scope.threads)}) ORDER BY id ${rowLock(sql, sql`FOR UPDATE`)}`;
 
     return {
       runs: new Map(runs.map((r) => [r.id, r])),

@@ -1,5 +1,50 @@
 # Skala typografii i gęstości UI
 
+Status gałęzi rozwojowej (2026-12-09). W webie i Desktopie **Settings → Appearance →
+Interface → Interface density** pozwala przełączać tryby Standard i Compact. Compact
+zmniejsza odstępy w ustawieniach, wierszach wątków, dymkach i treści wiadomości. Od
+40 rem bez wskaźnika dotykowego zmniejsza też tekst, ikony i paski aplikacji.
+Od `lg` szyna zwęża się z 48 do 40 px, a domyślna szerokość sidebara z 288 do
+240 px. Ręczna szerokość ma pierwszeństwo, a reset uchwytu wraca do domyślnej
+szerokości danego trybu. Szuflada zachowuje szerokość szyny i wymiary jej przycisków.
+
+Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią rozmiar
+lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
+krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
+
+Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie nawigację prowadzi
+szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
+Connectors, Issues, Pull requests, Projects, Skills, Mod+1…7), u dołu skróty narzędzi:
+stan połączenia, limity dostawców, Workers, Updates, Activity, Usage i Settings.
+Wskaźniki zależne od stanu (stan połączenia przy lokalnym gatewayu, limity dostawców
+bez aktywnych danych oraz Workers przy jednym workerze) nie zajmują miejsca, gdy są
+ukryte — leżą nad stałymi skrótami zakotwiczonymi do dołu szyny, więc pojawiając się
+rosną w górę bez przesuwania pozostałych skrótów.
+W układzie **Provider rings** każdy widoczny pierścień zajmuje osobne miejsce.
+Workers jest samą ikoną z bursztynową kropką, gdy część workerów jest offline;
+liczby są w nazwie skrótu i podpowiedzi. Popovery skrótów otwierają się w prawo,
+dolną krawędzią przy skrócie. W niskim oknie cała szyna przewija się bez
+widocznego paska, a narzędzia nie zasłaniają widoków. W szufladzie poniżej `lg`
+szyna stoi obok sidebara widoku; dla widoku bez sidebara wypełnia szufladę sama,
+z nazwami widoków w wierszach 40 / 36 px (48 px przy dotyku). Stopka z równymi odstępami
+ikon pozostaje w aplikacji mobilnej.
+
+Status gałęzi rozwojowej (2026-12-03). W webie i desktopie można przejechać myszą
+po skosie z wiersza do podmenu lub z kontrolki do karty podglądu, także przez sąsiednie
+pozycje. Dotyczy to również paneli w stopce paska bocznego, podglądów załączników,
+cytatów i tur oraz komunikatów walidacji przy polach.
+
+Status gałęzi rozwojowej (2026-12-03). W webie i desktopie najechanie na pozycję
+w rozwijanym menu, pickerze lub na liście podpowiedzi podświetla ją bez przewijania.
+Nawigacja klawiaturą przewija listę, gdy aktywna pozycja jest poza widokiem.
+
+Status (2026-12-02). Pozycje rozwiniętej kolejki wiadomości mają wysokość nagłówków paneli
+nad rozwiniętym composerem w web i desktopie (48 px w wąskim widoku, 28 px od `sm`).
+
+Status (2026-12-01). Jeśli podczas otwierania zakotwiczonego menu w web lub desktopie zmieni się
+położenie lub rozmiar panelu, animowane tło kończy ruch na jego aktualnych krawędziach.
+Dotyczy to m.in. menu **Thread actions** obok **Files** w nagłówku wątku.
+
 Status (2026-11-29): opis zaimplementowanej skali web/desktop i zwartego arkusza
 szczegółów wątku na natywnym mobile, w tym dwuliniowych
 kart sidebara, ich jednoliniowego wariantu w worktree, ikon projektów, wcięć i linii hierarchii
@@ -81,7 +126,8 @@ W kompozytorze model i wysiłek dzielą miejsce pozostałe po kontrolkach prędk
 i doradcy. Etykiety przycisków używają skróconych nazw, np. `6.2 Astra` i `XHigh`.
 Poniżej 16 rem znikają strzałki i dodatkowe ikony,
 poniżej 8 rem wysiłek przechodzi na paski, a poniżej 7 rem znak dostawcy zastępuje nazwę modelu.
-Pełne nazwy pozostają w aria-label i podpowiedziach. Poza composerem pickery
+Pełne nazwy są dostępne w aria-label i w otwartym pickerze. Podpowiedź modelu podaje
+też profil i identyfikator modelu, a podpowiedź pasków podaje nazwę wysiłku. Poza composerem pickery
 zachowują dotychczasowy wygląd. Poniżej 24 rem szerokości composera odstęp paska
 maleje do 4 px, Steer/Queue pokazuje ikonę i menu, Text składa licznik i limit w dwie
 linie, a Bar skraca pasek. Gdy dodatkowe kontrolki nadal nie mieszczą się obok
@@ -143,6 +189,8 @@ kontekstu (np. `sm` w nagłówku dialogu).
 - **Nakładki**: wszystko, co otwiera się nad stroną i znika po wyborze. Zawsze kompaktowe: mniejszy
   tekst, niższe wiersze, mniejsze odstępy, ikony i kontrolki.
 - **Tooltipy i podpisy**: krótkie podpowiedzi i etykiety pomocnicze, zawsze 12 px.
+  `PillButton` pokazuje podpowiedź tylko po przekazaniu `title`. Użyj go do podania
+  dodatkowej informacji lub objaśnienia ikony. Do uciętej etykiety użyj `TruncatedText`.
 
 Na telefonie nakładki z `sheet` otwierają się jako dolny arkusz. Zostają przy tekście nakładki
 (15 / 13), ale wiersze mają co najmniej 40 px (menu 44 px przy dotyku), a pola 16 px.
@@ -154,14 +202,23 @@ Zakotwiczony panel `Popover` (menu, pickery, selecty, comboboxy, submenu) otwart
 ring, cień i rogi panelu i przejeżdża z pudełka wyzwalacza do pudełka panelu w `--duration-fast`
 na `--ease-spring`, z lekkim przestrzeleniem, wyostrzając się z rozmycia `--blur-medium`. W tym
 czasie panel nie maluje własnej powierzchni, a treść wchodzi z tego samego rozmycia od 30% ruchu.
+Gdy panel zmienia wymiary lub położenie podczas otwierania, powierzchnia kontynuuje ruch
+od aktualnie widocznego prostokąta do nowych krawędzi na `--ease-smooth-out`.
+Wejście treści i tła kończy się w pierwotnie zaplanowanym momencie.
 Zamknięcie prowadzi powierzchnię z powrotem do wyzwalacza w `--duration-quick` na
 `--ease-smooth-out`, rozmywając ją; treść gaśnie i rozmywa się pierwsza. Cały stan morpha trzymają
 animacje Web Animations, więc ich koniec albo anulowanie przywraca panel. Panel otwarty
-najechaniem (popovery stopki sidebara, submenu), hover cardy (`morph={false}`), dolne arkusze
+najechaniem (popovery narzędzi szyny nawigacji, submenu), hover cardy (`morph={false}`), dolne arkusze
 i tryb ograniczonego ruchu zostają przy zanikaniu i skali z `t-dropdown` (`motion.css`), także
 przy zamknięciu.
 Ten sam morph prowadzi kartę Thread details z pigułki i z powrotem (`ThreadSummary.svelte`),
 gdy otwiera ją albo zamyka naciśnięcie; opis w `workspace.md`.
+
+W panelach obsługujących najechanie `Popover` z `onHoverExit` wyznacza obszar
+przejścia (safe polygon) od ostatniej pozycji myszy do czterech rogów docelowego
+elementu. Każdy ruch uwzględnia aktualny prostokąt panelu, również po zmianie
+strony przy krawędzi okna. Powrót do kontrolki działa analogicznie. Sąsiedni
+wiersz lub przycisk reaguje po skręcie poza ten obszar albo po 50 ms bezruchu.
 
 ## Zaznaczanie tekstu
 
@@ -202,6 +259,13 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   są zawsze nakładkowe.
 - W ustawieniach reguły kontrolek z `density.css` pomijają nakładki (`:not(.density-overlay *)`),
   dlatego select czy menu w Settings ma ten sam rozmiar co wszędzie.
+- Compact mnoży jednostkę odstępów motywu (`--theme-space`) przez 0,8. Od 40 rem
+  bez wskaźnika dotykowego główne stopnie tekstu zmieniają się z 14 na 13 px
+  i z 13 na 12 px, wysokość linii Markdown z 24 na 22 px, a kontrolki oparte
+  na `--control-chrome` z 32 na 28 px. Górny pasek aplikacji zmienia wysokość
+  z 48 na 40 px, zwykłe ikony nawigacji z 16 na 14 px, a znak Canopy w sidebarze
+  z 32 na 26 px. Wymiary w rem skaluje **Interface size**, a tekst kodu
+  **Monospace size**. [Rezerwa paska systemowego](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie)
 
 ## Zasady
 
@@ -347,8 +411,8 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   insetami wierszy; zewnętrzny popover nie dodaje guttera. Tło panelu obejmuje gutter,
   a lepkie nagłówki i stopki pozostają przy krawędzi przewijanego obszaru.
   Paski nakładkowe nie rezerwują miejsca.
-  Panele subagentów i kolejki nad composerem przewijają wyłącznie rozwinięte listy
-  (każda do 20 dvh). Wspólny `ComposerPanelBody` rezerwuje gutter wewnątrz listy;
+  Panele celu, zadań, subagentów i kolejki nad kompozytorem przewijają wyłącznie rozwiniętą treść
+  (do 20 dvh na panel). Wspólny `ComposerPanelBody` rezerwuje gutter wewnątrz treści;
   nagłówki accordionów i zewnętrzny kontener nie przewijają się ani nie rezerwują
   miejsca na pasek, więc tło nagłówka dochodzi do prawej krawędzi panelu.
   Panel szczegółów wątku używa `scroll-stable-both` (`stable both-edges`) do symetrycznych

@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
-import { AdvisorConfigSchema, AdvisorTrigger, Provider, type AdvisorConfig, type ui } from "@canopy/contracts";
-import type { AdvisorConsultationKind } from "@canopy/ui/advisor";
+import { AdvisorConfigSchema, Provider, type AdvisorConfig, type ui } from "@canopy/contracts";
 import {
   instanceLabel,
   instanceOf,
@@ -9,12 +8,11 @@ import {
   providerKeyOf,
   type ProviderKey,
 } from "#lib/features/threads/providers.ts";
-import { findOption, modelDisplayName, modelOption, type ModelOption } from "./catalog.ts";
+import { findOption, modelDisplayName, modelOption, type EffortLevel, type ModelOption } from "./catalog.ts";
 
 /**
- * The thread's advisor: a second model the main agent can ask, and that can review ready plans and diffs on its
- * own (`automaticReview`). An advisor needs a concrete model id: an empty model means off. Absent on a request or a
- * default = inherit (or untouched); present with an empty model = explicitly off.
+ * An advisor needs a concrete model id. An absent advisor inherits the default or leaves the setting untouched.
+ * An advisor with an empty model is explicitly off.
  */
 
 /** Providers whose models can advise (the worker runs the consultation through their harness). */
@@ -29,25 +27,49 @@ export function advisorOptions(options: readonly ModelOption[]): ModelOption[] {
 export function mergedAdvisorOptions(lists: Iterable<readonly ModelOption[]>): ModelOption[] {
   const seen = new Map<string, ModelOption>();
 
-  for (const list of lists)
-    for (const option of advisorOptions(list)) if (!seen.has(option.key)) seen.set(option.key, option);
+  for (const list of lists) {
+    for (const option of advisorOptions(list)) {
+      const current = seen.get(option.key);
+
+      if (!current || (current.origin !== "catalog" && option.origin === "catalog")) seen.set(option.key, option);
+    }
+  }
 
   return [...seen.values()];
 }
 
 export const advisorOn = (config: AdvisorConfig | undefined): config is AdvisorConfig => !!config?.model;
 
-export function advisorConfig(option: ModelOption | undefined, automaticReview: boolean): AdvisorConfig {
+export const advisorEfforts = (option: ModelOption | undefined): readonly EffortLevel[] =>
+  option?.origin === "catalog" ? option.efforts : [];
+
+export function advisorConfig(option?: ModelOption, previous?: AdvisorConfig): AdvisorConfig {
+  if (!option) return create(AdvisorConfigSchema);
+  const provider = Provider[option.provider];
+
+  const sameModel =
+    advisorOn(previous) &&
+    previous.provider === provider &&
+    profileIdValue(previous.providerProfileId) === option.profileId &&
+    findOption([option], option.provider, option.profileId, previous.model) !== undefined;
+
+  const effort =
+    sameModel && (option.origin !== "catalog" || advisorEfforts(option).some(({ id }) => id === previous.effort))
+      ? previous.effort
+      : "";
+
   return create(AdvisorConfigSchema, {
-    provider: option ? Provider[option.provider] : Provider.UNSPECIFIED,
-    providerProfileId: option?.profileId ?? "",
-    model: option?.model ?? "",
-    automaticReview: !!option && automaticReview,
+    provider,
+    providerProfileId: option.profileId,
+    model: option.model,
+    effort,
+    automaticReview: previous?.automaticReview,
+    reviewFinalAnswer: previous?.reviewFinalAnswer,
   });
 }
 
 /** Explicitly off. */
-export const advisorOff = (): AdvisorConfig => advisorConfig(undefined, false);
+export const advisorOff = (): AdvisorConfig => advisorConfig();
 
 /** The option of a saved advisor, listed or not (a model the worker no longer lists keeps its name). */
 export function advisorOptionOf(
@@ -89,15 +111,9 @@ export const sameAdvisor = (a: AdvisorConfig | undefined, b: AdvisorConfig | und
   (!a?.model ||
     (a.provider === b?.provider &&
       profileIdValue(a.providerProfileId) === profileIdValue(b.providerProfileId) &&
-      a.automaticReview === b.automaticReview));
-
-export function consultationKind(trigger: AdvisorTrigger): AdvisorConsultationKind {
-  return trigger === AdvisorTrigger.PLAN_REVIEW
-    ? "plan"
-    : trigger === AdvisorTrigger.DIFF_REVIEW
-      ? "diff"
-      : "requested";
-}
+      (a.effort ?? "") === (b.effort ?? "") &&
+      a.automaticReview === b.automaticReview &&
+      a.reviewFinalAnswer === b.reviewFinalAnswer));
 
 /**
  * Where a new thread will run, for your advisor's project scope: the workspace's home project (before linked

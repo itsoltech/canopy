@@ -8,7 +8,7 @@ import type { JsonValue } from "@canopy/domain";
 import type { DesktopStatus } from "@canopy/ui/desktop";
 import type { LocalBffTarget } from "@canopy/domain/bff-target";
 import type { DesktopClientCredential } from "../remote-client.ts";
-import { enrollWorker } from "../../../worker/src/enroll.ts";
+import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { isString, isWorkerConfiguration, isWorkerStatus } from "./config.ts";
 import type { Logs } from "./log.ts";
 import type { Supervisor } from "./process.ts";

@@ -7,19 +7,20 @@
   import { connectorLabel } from "#lib/features/connectors/api.ts";
   import { useConnectorAccounts } from "#lib/features/connectors/accounts.svelte.ts";
   import ConnectorIcon from "#lib/features/connectors/ConnectorIcon.svelte";
-  import MentionEditor from "#lib/features/mentions/MentionEditor.svelte";
-  import { trimValue, type EditorControls, type TriggerChar } from "#lib/features/mentions/editor.ts";
+  import { trimValue, type EditorControls } from "#lib/features/mentions/editor.ts";
   import { kindLook, safeIcon } from "#lib/features/mentions/kinds.ts";
   import { botList } from "../bot-list.svelte.ts";
-  import { BOT_MENTION_TRIGGERS, BotMentionSources } from "../mention-sources.svelte.ts";
+  import { BotMentionSources } from "../mention-sources.svelte.ts";
   import { iconSwap } from "#lib/shared/ui/motion.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import BotMessageComposer from "./BotMessageComposer.svelte";
   import RoundButton from "./RoundButton.svelte";
   import type { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
   import BotImageIntake from "./BotImageIntake.svelte";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
    * Message box of a bot chat with controls to attach files and send. Stop has its own slot during a reply
@@ -65,7 +66,6 @@
     class?: ClassValue;
   } = $props();
 
-  const id = $props.id();
   let box = $state<HTMLDivElement>();
   let editor = $state<EditorControls>();
   let intake = $state<ReturnType<typeof BotImageIntake>>();
@@ -110,22 +110,6 @@
     !disabled && !sending && !files?.blocker && (value.trim().length > 0 || quotes.length > 0 || files?.ready),
   );
 
-  let multiline = $state(false);
-
-  $effect(() => {
-    const field = box?.querySelector<HTMLElement>('[role="textbox"]');
-
-    if (!field) return;
-
-    const observer = new ResizeObserver(() => {
-      multiline = field.scrollHeight > 42;
-    });
-
-    observer.observe(field);
-
-    return () => observer.disconnect();
-  });
-
   export function focus() {
     editor?.focus();
   }
@@ -147,74 +131,51 @@
   }
 </script>
 
-<div
-  bind:this={box}
-  role="group"
-  aria-label="Message composer"
-  data-expanded={multiline || undefined}
-  class={[
-    "grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 transition-[border-radius] duration-(--duration-fast) ease-(--ease-smooth-out) has-focus-visible:ring-zinc-950/20 data-expanded:rounded-2xl motion-reduce:transition-none dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20",
-    disabled && "opacity-70",
-    className,
-  ]}
+<BotMessageComposer
+  bind:root={box}
+  bind:value
+  bind:mentions
+  bind:editor
+  {quoteKey}
+  disabled={disabled || sending}
+  onpaste={(event) => intake?.paste(event)}
+  acceptChip={(m) =>
+    m.kind !== MentionKind.ISSUE && (m.kind !== MentionKind.ATTACHMENT || Boolean(files?.file(m.name)))}
+  {sources}
+  placeholder={disabled && disabledReason ? disabledReason : placeholder}
+  class={[disabled && "opacity-70", className]}
+  status={files?.notice ?? files?.blocker}
+  plus={{
+    label: "Attach files",
+    tooltip: files || onattach ? "Attach files" : "Attachments are coming soon",
+    unavailable: disabled || sending || (!files && !onattach),
+    onclick: files ? () => intake?.pick() : onattach,
+  }}
+  send={{ label: "Send", unavailable: !ready, busy: sending, onclick: send }}
+  onkeydown={(event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
+      event.preventDefault();
+      send();
+    }
+  }}
 >
-  {#if files?.notice || files?.blocker}<p
-      role="status"
-      class="col-span-3 row-start-4 px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400"
-    >
-      {files.notice ?? files.blocker}
-    </p>{/if}
-  <div class="col-start-1 row-start-3 flex">
-    <RoundButton
-      icon="plus"
-      label="Attach files"
-      tooltip={files || onattach ? "Attach files" : "Attachments are coming soon"}
-      variant="secondary"
-      unavailable={disabled || sending || (!files && !onattach)}
-      onclick={files ? () => intake?.pick() : onattach}
-    />
-  </div>
-  <MentionEditor
-    id="{id}-message"
-    label="Message"
-    bind:value
-    bind:mentions
-    bind:editor
-    {quoteKey}
-    disabled={disabled || sending}
-    onpaste={(event) => intake?.paste(event)}
-    acceptChip={(m) =>
-      m.kind !== MentionKind.ISSUE && (m.kind !== MentionKind.ATTACHMENT || Boolean(files?.file(m.name)))}
-    {sources}
-    triggers={BOT_MENTION_TRIGGERS}
-    anchor={box}
-    containerClass="col-start-2 row-start-3 self-center"
-    suggestionsClass="col-span-3 row-start-2 min-w-0 overflow-hidden rounded-t-3xl"
-    placeholder={disabled && disabledReason ? disabledReason : placeholder}
-    class={[
-      "max-h-[min(40dvh,16rem)] min-h-9 scroll-stable overflow-y-auto overscroll-contain px-2 py-1.5 text-base/6 sm:min-h-8 sm:text-sm/6",
-      disabled && "cursor-not-allowed",
-    ]}
-    onkeydown={(event) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
-        event.preventDefault();
-        send();
-      }
-    }}
-  >
-    {#snippet optionIcon(option)}
-      {#if option.data.kind === MentionKind.BOT}
-        <BotAvatar participant={sources.participant(option.data.name, option.title)} size="xs" />
-      {:else if option.data.kind === MentionKind.CONNECTOR}
-        <ConnectorIcon type={option.data.source} />
-      {:else if safeIcon(option.data.icon)}
-        <img src={safeIcon(option.data.icon)} alt="" class="size-4 rounded-sm object-contain" />
-      {:else}
-        <Icon name={kindLook(option.data).icon} />
-      {/if}
-    {/snippet}
-  </MentionEditor>
-  <div class="col-start-3 row-start-3 flex items-center gap-1 pointer-coarse:gap-3 sm:pointer-coarse:gap-4">
+  {#snippet top()}
+    <PluginPoint target="bots.composerBody" model={{ disabled, running, sending }} instance={quoteKey} preserveOriginal>
+      {#snippet children()}{/snippet}
+    </PluginPoint>
+  {/snippet}
+  {#snippet optionIcon(option)}
+    {#if option.data.kind === MentionKind.BOT}
+      <BotAvatar participant={sources.participant(option.data.name, option.title)} size="xs" />
+    {:else if option.data.kind === MentionKind.CONNECTOR}
+      <ConnectorIcon type={option.data.source} />
+    {:else if safeIcon(option.data.icon)}
+      <img src={safeIcon(option.data.icon)} alt="" class="size-4 rounded-sm object-contain" />
+    {:else}
+      <Icon name={kindLook(option.data).icon} />
+    {/if}
+  {/snippet}
+  {#snippet beforeSend()}
     <div class="grid size-9 place-items-center sm:size-8">
       {#if running}
         <div in:iconSwap>
@@ -229,9 +190,8 @@
         </div>
       {/if}
     </div>
-    <RoundButton icon="arrow-up" label="Send" variant="primary" unavailable={!ready} busy={sending} onclick={send} />
-  </div>
-</div>
+  {/snippet}
+</BotMessageComposer>
 {#if files}<BotImageIntake
     bind:this={intake}
     draft={files}

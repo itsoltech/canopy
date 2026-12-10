@@ -31,23 +31,27 @@ export class Routes {
   constructor(readonly store: ComputerStore) {}
   list(nodeId?: string) {
     return this.store.query<RouteRow>(
-      `SELECT * FROM computer_routes WHERE owner_user_id=$1::uuid AND ($2::text IS NULL OR node_id=$2) ORDER BY node_id, ${ROUTE_ORDER}`,
+      `SELECT * FROM computer_routes WHERE owner_user_id=$1 AND (CAST($2 AS text) IS NULL OR node_id=$2) ORDER BY node_id, ${ROUTE_ORDER}`,
       [this.store.owner, nodeId ?? null],
+      undefined,
+      { dates: ["added_at", "last_success", "last_failure", "withdrawn_at"] },
     );
   }
   /** A manual route keeps its source when found again; any address entered by the user becomes manual. */
   async add(nodeId: string, addresses: string[], source: RouteSource) {
     if (!addresses.length) return;
-    await this.store.query(
-      `INSERT INTO computer_routes (owner_user_id,node_id,address,source)
-      SELECT $1::uuid,$2,address,$4 FROM unnest($3::text[]) AS address WHERE EXISTS (SELECT 1 FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2)
+    await this.store.dialectQuery(
+      (d) => `INSERT INTO computer_routes (owner_user_id,node_id,address,source)
+      SELECT $1,$2,value,$4 FROM (${d.set(3, "text")}) AS routes WHERE EXISTS (SELECT 1 FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2)
       ON CONFLICT (owner_user_id,node_id,address) DO UPDATE SET source=CASE WHEN excluded.source='manual' THEN 'manual' ELSE computer_routes.source END,
         withdrawn_at=CASE WHEN excluded.source IN ('manual','announced') THEN NULL ELSE computer_routes.withdrawn_at END`,
       [this.store.owner, nodeId, [...new Set(addresses)], source],
     );
-    await this.store.query(
-      `DELETE FROM computer_routes WHERE (owner_user_id,node_id,address) IN (SELECT owner_user_id,node_id,address FROM computer_routes
-      WHERE owner_user_id=$1::uuid AND node_id=$2 AND source=$3 ORDER BY ${ROUTE_ORDER} OFFSET $4)`,
+    await this.store.dialectQuery(
+      (
+        d,
+      ) => `DELETE FROM computer_routes WHERE (owner_user_id,node_id,address) IN (SELECT owner_user_id,node_id,address FROM computer_routes
+      WHERE owner_user_id=$1 AND node_id=$2 AND source=$3 ORDER BY ${ROUTE_ORDER} ${d.sqlite ? "LIMIT -1" : ""} OFFSET $4)`,
       [this.store.owner, nodeId, source, LIMIT[source]],
     );
   }
@@ -60,32 +64,37 @@ export class Routes {
     await this.add(nodeId, addresses, "announced");
 
     if (!addresses.length) return;
-    await this.store.query(
-      `UPDATE computer_routes SET withdrawn_at=now() WHERE owner_user_id=$1::uuid AND node_id=$2 AND source='announced'
-      AND withdrawn_at IS NULL AND NOT (address = ANY($3::text[]))`,
+    await this.store.dialectQuery(
+      (
+        d,
+      ) => `UPDATE computer_routes SET withdrawn_at=${d.now} WHERE owner_user_id=$1 AND node_id=$2 AND source='announced'
+      AND withdrawn_at IS NULL AND NOT (address IN (${d.set(3, "text")}))`,
       [this.store.owner, nodeId, [...new Set(addresses)]],
     );
     await this.prune(nodeId);
   }
   prune(nodeId: string) {
-    return this.store.query(
-      `DELETE FROM computer_routes old WHERE owner_user_id=$1::uuid AND node_id=$2 AND source='announced' AND withdrawn_at IS NOT NULL
-      AND (withdrawn_at < now() - make_interval(days => $3) OR EXISTS (SELECT 1 FROM computer_routes r
+    return this.store.dialectQuery(
+      (
+        d,
+      ) => `DELETE FROM computer_routes AS old WHERE owner_user_id=$1 AND node_id=$2 AND source='announced' AND withdrawn_at IS NOT NULL
+      AND (withdrawn_at < ${d.sqlite ? "strftime('%Y-%m-%dT%H:%M:%f000Z','now', '-' || $3 || ' days')" : "now() - make_interval(days => $3)"} OR EXISTS (SELECT 1 FROM computer_routes r
         WHERE r.owner_user_id=old.owner_user_id AND r.node_id=old.node_id AND r.withdrawn_at IS NULL AND r.last_success > old.withdrawn_at))`,
       [this.store.owner, nodeId, OLD_ADDRESS_DAYS],
     );
   }
   /** A route that works is not old, even when the partner stopped announcing it. */
   async success(nodeId: string, address: string, latencyMs: number) {
-    await this.store.query(
-      "UPDATE computer_routes SET last_success=now(),latency_ms=$4,withdrawn_at=NULL WHERE owner_user_id=$1::uuid AND node_id=$2 AND address=$3",
+    await this.store.dialectQuery(
+      (d) =>
+        `UPDATE computer_routes SET last_success=${d.now},latency_ms=$4,withdrawn_at=NULL WHERE owner_user_id=$1 AND node_id=$2 AND address=$3`,
       [this.store.owner, nodeId, address, Math.max(0, Math.round(latencyMs))],
     );
     await this.prune(nodeId);
   }
   failure(nodeId: string, address: string) {
-    return this.store.query(
-      "UPDATE computer_routes SET last_failure=now() WHERE owner_user_id=$1::uuid AND node_id=$2 AND address=$3",
+    return this.store.dialectQuery(
+      (d) => `UPDATE computer_routes SET last_failure=${d.now} WHERE owner_user_id=$1 AND node_id=$2 AND address=$3`,
       [this.store.owner, nodeId, address],
     );
   }
@@ -93,7 +102,7 @@ export class Routes {
     return (
       (
         await this.store.query(
-          "DELETE FROM computer_routes WHERE owner_user_id=$1::uuid AND node_id=$2 AND address=$3 RETURNING address",
+          "DELETE FROM computer_routes WHERE owner_user_id=$1 AND node_id=$2 AND address=$3 RETURNING address",
           [this.store.owner, nodeId, address],
         )
       ).length > 0
@@ -101,8 +110,6 @@ export class Routes {
   }
   /** Discovery turned off: paths found on a local network are not used any more. */
   forgetLan() {
-    return this.store.query("DELETE FROM computer_routes WHERE owner_user_id=$1::uuid AND source='lan'", [
-      this.store.owner,
-    ]);
+    return this.store.query("DELETE FROM computer_routes WHERE owner_user_id=$1 AND source='lan'", [this.store.owner]);
   }
 }

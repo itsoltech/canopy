@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { isSqlite } from "../store/storage-sql.ts";
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { ui, type Item } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -37,7 +39,8 @@ export async function* linkedArtifacts(
     }
   }
 
-  const items = await computers.store.runtime.runPromise(
+  const items = await runDatabase(
+    computers.store.runtime,
     mirrorArtifacts(computers.store.owner, node, splitId(request.threadId).id),
   );
 
@@ -53,7 +56,7 @@ function mirrorArtifacts(owner: string, node: string, thread: string) {
   return SqlClient.SqlClient.use((sql) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+        if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
 
         const header = (yield* sql<{ epoch: string | null; thread_metadata: Uint8Array }>`
           SELECT r.visible_epoch AS epoch,t.thread_metadata FROM computer_mirror_threads t
@@ -61,7 +64,7 @@ function mirrorArtifacts(owner: string, node: string, thread: string) {
           JOIN computer_peers p ON p.owner_user_id=t.owner_user_id AND p.node_id=t.origin_node_id
           LEFT JOIN thread_range_state r ON r.owner_user_id=t.owner_user_id
             AND r.origin_node_id=t.origin_node_id AND r.thread_id=t.thread_id
-          WHERE t.owner_user_id=${owner}::uuid AND t.origin_node_id=${node} AND t.thread_id=${thread}::uuid
+          WHERE t.owner_user_id=${owner} AND t.origin_node_id=${node} AND t.thread_id=${thread}
             AND (p.via_node_id IS NULL OR p.relay_role IN ('home','both'))`)[0];
 
         if (!header || fromBinary(ui.ThreadSchema, header.thread_metadata).deletedAt) return undefined;
@@ -77,8 +80,8 @@ function mirrorArtifacts(owner: string, node: string, thread: string) {
         const rows = sql<{ item: Uint8Array; turn: Uint8Array }>`
           SELECT i.payload AS item,u.payload AS turn FROM thread_range_entities i
           JOIN thread_range_entities u USING(owner_user_id,origin_node_id,thread_id,epoch,turn_id)
-          WHERE i.owner_user_id=${owner}::uuid AND i.origin_node_id=${node} AND i.thread_id=${thread}::uuid
-            AND i.epoch=${header.epoch}::uuid AND i.kind='item' AND i.state IN ('artifact','')
+          WHERE i.owner_user_id=${owner} AND i.origin_node_id=${node} AND i.thread_id=${thread}
+            AND i.epoch=${header.epoch} AND i.kind='item' AND i.state IN ('artifact','')
             AND u.kind='turn' AND u.state IN ('completed','failed','interrupted','cancelled')
           ORDER BY i.ordinal DESC,i.entity_key DESC`;
 

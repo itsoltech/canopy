@@ -1,8 +1,11 @@
+import { spyOn } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Command } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
+import { IMPORT_DIRECTORIES_CAPABILITY } from "@canopy/domain/import-look";
 import { ACP_THREADS_CAPABILITY, CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -33,6 +36,8 @@ export async function importFixture(
     grok?: boolean;
     /** Isolated Pi, OMP and Antigravity import homes, with ACP executables resolved inside dir. */
     historyAgents?: boolean;
+    /** T3 Code's userdata directory for history import. */
+    t3Home?: string;
     /** Settings and library files of the CLIs (fixtures/library). */
     library?: boolean;
   } = {},
@@ -91,6 +96,7 @@ export async function importFixture(
       claude: join(home, ".claude"),
       codex: join(home, ".codex"),
       grok: join(home, ".grok"),
+      ...(options.t3Home && { t3: options.t3Home }),
       ...((options.historyAgents || options.library) && {
         antigravity: join(home, ".gemini", "antigravity-cli"),
         pi: join(home, ".pi", "agent"),
@@ -136,7 +142,9 @@ export async function importFixture(
         capabilities: [
           "cli_import_v1",
           "cli_import_library_v1",
+          IMPORT_DIRECTORIES_CAPABILITY,
           CODEX_CLI_HOME_CAPABILITY,
+          ...(options.t3Home ? ["git_worktree_discovery"] : []),
           ...(options.historyAgents ? [ACP_THREADS_CAPABILITY] : []),
         ],
         scratchRoot: join(data, "scratch"),
@@ -180,6 +188,21 @@ export async function importFixture(
     },
     sql: <A, E>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
       gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, use)),
+    /** Awaits `before` whenever the worker gets a command of these kinds, before it handles it. Returns the undo. */
+    beforeCommands(
+      kinds: readonly Command["kind"]["case"][],
+      before: (kind: Command["kind"]["case"]) => Promise<void>,
+    ) {
+      const handle = host.handleCommand.bind(host);
+
+      const spy = spyOn(host, "handleCommand").mockImplementation(async (command, link) => {
+        if (kinds.includes(command.kind.case)) await before(command.kind.case);
+
+        return handle(command, link);
+      });
+
+      return () => spy.mockRestore();
+    },
     disconnect,
     /**
      * After each test (afterEach): the worker is online again and pages have their usual size, whatever the test did

@@ -3,6 +3,12 @@ import type { AddressInfo } from "node:net";
 import type { ConnectRouter, Interceptor } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 
+/**
+ * Default per-message read limit. Connect reads and buffers a message before any interceptor runs, so the limit
+ * bounds what an unauthenticated caller can make the server hold. Services that need more set their own.
+ */
+export const DEFAULT_READ_MAX_BYTES = 32 * 1024 ** 2;
+
 export interface TlsMaterial {
   readonly cert: string | Buffer;
   readonly key: string | Buffer;
@@ -16,6 +22,8 @@ export interface GrpcServerOptions {
   readonly port?: number;
   /** Without TLS the server speaks h2c (cleartext HTTP/2), e.g. behind a TLS-terminating proxy. */
   readonly tls?: TlsMaterial;
+  /** Largest message read on any route, enforced before authentication. Default DEFAULT_READ_MAX_BYTES. */
+  readonly readMaxBytes?: number;
   /** Minimal unauthenticated load-balancer probe; contains no worker or release asset information. */
   readonly health?: () => { healthy: boolean; version: string };
 }
@@ -36,6 +44,7 @@ export async function startGrpcServer(options: GrpcServerOptions): Promise<Runni
   const adapter = connectNodeAdapter({
     routes: options.routes,
     ...(options.interceptors && { interceptors: options.interceptors }),
+    readMaxBytes: options.readMaxBytes ?? DEFAULT_READ_MAX_BYTES,
   });
 
   const handler: typeof adapter = (request, response) => {

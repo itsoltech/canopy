@@ -78,7 +78,7 @@ if (name === "agent-desktop" && args.join(" ") === "permissions --guide") {
   if (state.failPermissionGuide) process.exit(1);
   console.log(JSON.stringify({ ok: true, data: { guide: "started" } })); process.exit(0);
 }
-if (args[0] === "doctor" || args[0] === "status") {
+if (args[0] === "doctor" || args.at(-1) === "status") {
   if (state.invalidJson) { console.log("not json"); process.exit(0); }
   const ready = state.ready !== false;
   const fail = state.failure ?? "Runtime is missing";

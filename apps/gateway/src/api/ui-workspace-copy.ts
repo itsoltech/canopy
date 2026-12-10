@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import type { GatewayCore } from "../core/core.ts";
@@ -25,7 +26,7 @@ export function workspaceCopyHandlers(
   | "dismissWorkspaceCopyJob"
 > {
   return {
-    startWorkspaceCopy: (request) => copyGuard(() => core.copyJobs.startCopy(request)),
+    startWorkspaceCopy: (request) => copyGuard(() => detachDatabaseScope(() => core.copyJobs.startCopy(request))),
     listWorkspaceCopyJobs: () => copyGuard(() => core.copyJobs.list()),
     cancelWorkspaceCopyJob: (request) => copyGuard(() => core.copyJobs.cancel(request.id)),
     retryWorkspaceCopyJob: (request) => copyGuard(() => core.copyJobs.retry(request.id)),

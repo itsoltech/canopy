@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
-import type { ProjectAgentRole } from "../../ui/v1/project_agent_roles_pb.ts";
+import type { ProjectAgentRole, ProjectAgentRoleIssue } from "../../ui/v1/project_agent_roles_pb.ts";
 import { file_canopy_ui_v1_project_agent_roles } from "../../ui/v1/project_agent_roles_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/worker/v1/project_agent_roles.proto.
  */
 export const file_canopy_worker_v1_project_agent_roles: GenFile = /*@__PURE__*/
-  fileDesc("CipjYW5vcHkvd29ya2VyL3YxL3Byb2plY3RfYWdlbnRfcm9sZXMucHJvdG8SEGNhbm9weS53b3JrZXIudjEi5wEKGlByb2plY3RBZ2VudFJvbGVzT3BlcmF0aW9uEhAKCGNoZWNrb3V0GAEgASgJEjgKBGxpc3QYAiABKAsyKC5jYW5vcHkud29ya2VyLnYxLlByb2plY3RBZ2VudFJvbGVzUXVlcnlIABIuCgRzYXZlGAMgASgLMh4uY2Fub3B5LnVpLnYxLlByb2plY3RBZ2VudFJvbGVIABJDCg9pbXBvcnRfbWFya2Rvd24YBCABKAsyKC5jYW5vcHkud29ya2VyLnYxLlByb2plY3RBZ2VudFJvbGVJbXBvcnRIAEIICgZhY3Rpb24iPQoWUHJvamVjdEFnZW50Um9sZXNRdWVyeRIVCg1tZXRhZGF0YV9vbmx5GAEgASgIEgwKBHNsdWcYAiABKAkiOAoWUHJvamVjdEFnZW50Um9sZUltcG9ydBIMCgRzbHVnGAEgASgJEhAKCG1hcmtkb3duGAIgASgJYgZwcm90bzM", [file_canopy_ui_v1_project_agent_roles]);
+  fileDesc("CipjYW5vcHkvd29ya2VyL3YxL3Byb2plY3RfYWdlbnRfcm9sZXMucHJvdG8SEGNhbm9weS53b3JrZXIudjEisgIKGlByb2plY3RBZ2VudFJvbGVzT3BlcmF0aW9uEhAKCGNoZWNrb3V0GAEgASgJEjgKBGxpc3QYAiABKAsyKC5jYW5vcHkud29ya2VyLnYxLlByb2plY3RBZ2VudFJvbGVzUXVlcnlIABIuCgRzYXZlGAMgASgLMh4uY2Fub3B5LnVpLnYxLlByb2plY3RBZ2VudFJvbGVIABJDCg9pbXBvcnRfbWFya2Rvd24YBCABKAsyKC5jYW5vcHkud29ya2VyLnYxLlByb2plY3RBZ2VudFJvbGVJbXBvcnRIABJJCg5yZWFkX2RvY3VtZW50cxgFIAEoCzIvLmNhbm9weS53b3JrZXIudjEuUHJvamVjdEFnZW50Um9sZURvY3VtZW50UXVlcnlIAEIICgZhY3Rpb24iPQoWUHJvamVjdEFnZW50Um9sZXNRdWVyeRIVCg1tZXRhZGF0YV9vbmx5GAEgASgIEgwKBHNsdWcYAiABKAkiOAoWUHJvamVjdEFnZW50Um9sZUltcG9ydBIMCgRzbHVnGAEgASgJEhAKCG1hcmtkb3duGAIgASgJIk4KHVByb2plY3RBZ2VudFJvbGVEb2N1bWVudFF1ZXJ5Eg4KBmN1cnNvchgBIAEoCRIdChVza2lwX21pc3Npbmdfd29ya3RyZWUYAiABKAgiSAoYUHJvamVjdEFnZW50Um9sZURvY3VtZW50EgwKBHNsdWcYASABKAkSDAoEcGF0aBgCIAEoCRIQCghtYXJrZG93bhgDIAEoDCKnAQocUHJvamVjdEFnZW50Um9sZURvY3VtZW50UGFnZRI9Cglkb2N1bWVudHMYASADKAsyKi5jYW5vcHkud29ya2VyLnYxLlByb2plY3RBZ2VudFJvbGVEb2N1bWVudBIzCgZpc3N1ZXMYAiADKAsyIy5jYW5vcHkudWkudjEuUHJvamVjdEFnZW50Um9sZUlzc3VlEhMKC25leHRfY3Vyc29yGAMgASgJYgZwcm90bzM", [file_canopy_ui_v1_project_agent_roles]);
 
 /**
  * @generated from message canopy.worker.v1.ProjectAgentRolesOperation
@@ -46,6 +46,14 @@ export type ProjectAgentRolesOperation = Message<"canopy.worker.v1.ProjectAgentR
      */
     value: ProjectAgentRoleImport;
     case: "importMarkdown";
+  } | {
+    /**
+     * One-time adoption by the gateway. Only workers with project_agent_role_documents_v1.
+     *
+     * @generated from field: canopy.worker.v1.ProjectAgentRoleDocumentQuery read_documents = 5;
+     */
+    value: ProjectAgentRoleDocumentQuery;
+    case: "readDocuments";
   } | { case: undefined; value?: undefined };
 };
 
@@ -101,4 +109,88 @@ export type ProjectAgentRoleImport = Message<"canopy.worker.v1.ProjectAgentRoleI
  */
 export const ProjectAgentRoleImportSchema: GenMessage<ProjectAgentRoleImport> = /*@__PURE__*/
   messageDesc(file_canopy_worker_v1_project_agent_roles, 2);
+
+/**
+ * @generated from message canopy.worker.v1.ProjectAgentRoleDocumentQuery
+ */
+export type ProjectAgentRoleDocumentQuery = Message<"canopy.worker.v1.ProjectAgentRoleDocumentQuery"> & {
+  /**
+   * Resume after the last inspected candidate. Empty starts at the beginning.
+   *
+   * @generated from field: string cursor = 1;
+   */
+  cursor: string;
+
+  /**
+   * An old worktree removed outside Canopy has no remaining role files to import.
+   *
+   * @generated from field: bool skip_missing_worktree = 2;
+   */
+  skipMissingWorktree: boolean;
+};
+
+/**
+ * Describes the message canopy.worker.v1.ProjectAgentRoleDocumentQuery.
+ * Use `create(ProjectAgentRoleDocumentQuerySchema)` to create a new message.
+ */
+export const ProjectAgentRoleDocumentQuerySchema: GenMessage<ProjectAgentRoleDocumentQuery> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_project_agent_roles, 3);
+
+/**
+ * @generated from message canopy.worker.v1.ProjectAgentRoleDocument
+ */
+export type ProjectAgentRoleDocument = Message<"canopy.worker.v1.ProjectAgentRoleDocument"> & {
+  /**
+   * @generated from field: string slug = 1;
+   */
+  slug: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * Original UTF-8 bytes, including YAML frontmatter.
+   *
+   * @generated from field: bytes markdown = 3;
+   */
+  markdown: Uint8Array;
+};
+
+/**
+ * Describes the message canopy.worker.v1.ProjectAgentRoleDocument.
+ * Use `create(ProjectAgentRoleDocumentSchema)` to create a new message.
+ */
+export const ProjectAgentRoleDocumentSchema: GenMessage<ProjectAgentRoleDocument> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_project_agent_roles, 4);
+
+/**
+ * @generated from message canopy.worker.v1.ProjectAgentRoleDocumentPage
+ */
+export type ProjectAgentRoleDocumentPage = Message<"canopy.worker.v1.ProjectAgentRoleDocumentPage"> & {
+  /**
+   * @generated from field: repeated canopy.worker.v1.ProjectAgentRoleDocument documents = 1;
+   */
+  documents: ProjectAgentRoleDocument[];
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.ProjectAgentRoleIssue issues = 2;
+   */
+  issues: ProjectAgentRoleIssue[];
+
+  /**
+   * Empty after the last page.
+   *
+   * @generated from field: string next_cursor = 3;
+   */
+  nextCursor: string;
+};
+
+/**
+ * Describes the message canopy.worker.v1.ProjectAgentRoleDocumentPage.
+ * Use `create(ProjectAgentRoleDocumentPageSchema)` to create a new message.
+ */
+export const ProjectAgentRoleDocumentPageSchema: GenMessage<ProjectAgentRoleDocumentPage> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_project_agent_roles, 5);
 

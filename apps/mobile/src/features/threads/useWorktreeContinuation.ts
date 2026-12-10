@@ -46,7 +46,7 @@ export function useWorktreeContinuation(thread: ui.Thread) {
           : !worker.worktrees
             ? "This worker cannot create worktrees. Update it to continue."
             : thread.deletedAt
-              ? "This thread is deleted. Restore it to continue."
+              ? "This thread was deleted. Open another thread to continue."
               : "";
 
   const [visible, setVisible] = useState(false);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots as botContract } from "@canopy/contracts";
 import type { QueryCache } from "@canopy/domain/shared-query";
@@ -24,9 +24,21 @@ export function useBotList() {
   );
 }
 
+export function useKnownBots(current?: botContract.Bot[]) {
+  const { botDirectory } = useSession();
+
+  return useSyncExternalStore(botDirectory.subscribe, () => current ?? botDirectory.snapshot());
+}
+
+export function useKnownBot(id: string) {
+  const { botDirectory } = useSession();
+
+  return useSyncExternalStore(botDirectory.subscribe, () => botDirectory.snapshot().find((bot) => bot.id === id));
+}
+
 /** A linked list or an overview update can still carry a read cursor from before the receipt. */
 function keepBotRead(bot: botContract.Bot, known: botContract.Bot | undefined): botContract.Bot {
-  return known && known.lastReadSeq > bot.lastReadSeq
+  return known && known.historyGeneration === bot.historyGeneration && known.lastReadSeq > bot.lastReadSeq
     ? { ...bot, lastReadSeq: known.lastReadSeq, unreadCount: known.unreadCount }
     : bot;
 }
@@ -79,7 +91,11 @@ export function updateBotRead(queries: QueryCache, read: botContract.Bot) {
   const list = queries.snapshot<botContract.ListBotsResponse>(BOT_LIST).data;
   const known = list?.bots.find((bot) => bot.id === read.id);
 
-  if (!known || (known.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)) {
+  if (
+    !known ||
+    known.historyGeneration !== read.historyGeneration ||
+    (known.lastMessage?.seq ?? 0n) > (read.lastMessage?.seq ?? 0n)
+  ) {
     queries.invalidate(BOT_LIST);
 
     return;
@@ -95,15 +111,11 @@ export function updateBotRead(queries: QueryCache, read: botContract.Bot) {
  * disconnected stays stale. An older gateway pushes nothing: one fallback read every 15 s in the foreground.
  */
 export function useBotListSync() {
-  const { client, active, online, epoch, queries, updateBots } = useSession();
+  const { client, active, online, epoch, queries, botDirectory } = useSession();
   const { botsEnabled, modulesReady } = useAppearance();
-  const list = useBotList();
   const [pushed, setPushed] = useState(false);
   const started = useRef(false);
-
-  useEffect(() => {
-    if (list.data) updateBots(list.data.bots);
-  }, [list.data, updateBots]);
+  const sawFeeds = useRef(false);
 
   useOverviewEvents((update) => {
     const change = update.change;
@@ -112,7 +124,14 @@ export function useBotListSync() {
       const next = change.value.pushed.includes("bots");
       setPushed(next);
 
-      if (next) queries.invalidate(BOT_LIST);
+      // Avoid invalidating the initial mount read that just started; always invalidate on subsequent resubscriptions.
+      if (next) {
+        const snapshot = queries.snapshot(BOT_LIST);
+
+        if (sawFeeds.current || (snapshot.loaded && !snapshot.loading)) queries.invalidate(BOT_LIST);
+      }
+
+      sawFeeds.current = true;
     }
 
     if (change.case === "bot" && queries.snapshot(BOT_LIST).loaded)
@@ -123,8 +142,19 @@ export function useBotListSync() {
     if (change.case === "botRemoved") removeBotFromList(queries, change.value);
   });
 
+  // A late mount receives the current feeds on subscription. Invalidate before starting its first list read.
+  const list = useBotList();
+
+  useEffect(() => {
+    if (list.data) botDirectory.replace(list.data.bots);
+  }, [list.data, botDirectory]);
+
   // The stream is down while in the background or offline: nothing is pushed then.
   if (pushed && (!active || !online)) setPushed(false);
+
+  useEffect(() => {
+    if (!active || !online) sawFeeds.current = false;
+  }, [active, online]);
 
   useEffect(() => {
     if (!client || !active || !online || !modulesReady || !botsEnabled) return;

@@ -60,30 +60,30 @@ html[data-canopy-platform="darwin"] {
 /* Custom Windows/Linux controls share the right chrome, including when Files owns that edge. */
 html:has([data-workspace-header]) .window-controls {
   background: var(--color-chrome);
-  height: max(3rem, var(--window-titlebar-height));
+  height: max(var(--app-bar-height), var(--window-titlebar-height));
 }
-html:has([data-workspace-header]) [data-window-end] {
+[data-workspace-panel-header] {
   background: var(--color-chrome);
 }
 html[data-canopy-platform][data-window-fullscreen] {
   --window-controls-inset: 0px;
   --window-safe-top: 0px;
-  --window-titlebar-height: var(--window-titlebar-size);
+  --window-titlebar-height: var(--custom-window-titlebar-size, var(--window-titlebar-size));
 }
 html[data-canopy-platform] :is([data-window-drag], [data-window-titlebar]) {
   min-height: var(--window-titlebar-height);
 }
-html[data-canopy-platform="darwin"] .canopy-sidebar-header {
-  padding-left: calc(var(--window-controls-inset) + 8px);
-}
+/* The navigation rail (`--rail-width`, 0 in the drawer) takes the first part of the clearance under the window
+ * controls; the column beside it keeps the rest, never less than 8px. */
+html[data-canopy-platform="darwin"] .canopy-sidebar-header,
 html[data-canopy-platform="darwin"] [data-sidebar="hidden"] [data-window-titlebar]:not([data-window-offset] *) {
-  padding-left: calc(var(--window-controls-inset) + 8px);
+  padding-left: calc(max(0px, var(--window-controls-inset) - var(--rail-width, 0px)) + 8px);
 }
 /* A toggled sidebar column eases its width (motion.css `t-sidebar`): the header's clearance eases on the same
  * duration and curve, so the header's left edge moves smoothly between the column edge and the clearance and
  * never comes closer to the window controls than the clearance. */
 html[data-canopy-platform="darwin"] [data-sidebar-settling] [data-window-titlebar]:not([data-window-offset] *) {
-  transition: padding-left var(--duration-medium) var(--ease-smooth-out);
+  transition: padding-left var(--duration-medium) var(--ease-layout);
 }
 html[data-canopy-platform="darwin"]
   [data-sidebar="shown"][data-sidebar-settling]
@@ -97,14 +97,42 @@ html[data-canopy-platform="darwin"]
  * to their right (`data-window-side-panel`), and the side panels' own top strips (`data-window-end`).
  */
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]) {
+  --window-titlebar-size: var(--custom-window-titlebar-size, 48px);
   --window-safe-top: var(--window-titlebar-size);
-  --window-controls-width: 7.5rem;
+  --window-controls-width: calc(3 * var(--window-control-size, 2rem) + 1.5rem);
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
   :is([data-window-titlebar], [data-window-end]):not(dialog *) {
   padding-right: var(--window-end-inset, var(--window-controls-width));
-  &:where([data-motion="full"] *) {
-    transition: padding-right var(--duration-medium) var(--ease-smooth-out);
+  &:where([data-motion="full"] *):not([data-workspace-panel-header], [data-panel-restoring] *) {
+    transition: padding-right var(--panel-duration, var(--duration-medium)) var(--ease-smooth-out);
+  }
+}
+html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
+  [data-workspace-panel-header] {
+  @container workspace-panel (17.875rem <= width < 22rem) {
+    padding-left: --spacing(2);
+    gap: --spacing(1);
+    .workspace-panel-modes > button {
+      padding-inline: --spacing(1);
+    }
+  }
+  @container workspace-panel (width >= 17.875rem) {
+    /* Keep the same tab positions when Preview takes more room on Windows. */
+    &:where(html[data-canopy-platform="win32"] *) {
+      --window-end-inset: calc(var(--window-controls-width) - --spacing(1));
+      justify-content: flex-end;
+      gap: --spacing(1);
+      .workspace-panel-modes > button {
+        padding-inline: --spacing(1);
+      }
+    }
+  }
+  /* At the minimum Files width, the title bar and the panel controls need separate rows. */
+  @container workspace-panel (width < 17.875rem) {
+    --window-end-inset: --spacing(3);
+    height: calc(var(--window-titlebar-size) * 2);
+    padding-top: var(--window-titlebar-size);
   }
 }
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
@@ -237,6 +265,7 @@ html[data-canopy-platform]:not(:has(:popover-open:not([data-window-keep-drag]), 
   --animate-spin: spin calc(var(--duration-very-slow) * 2) linear infinite;
   --animate-ping: ping calc(var(--duration-very-slow) * 2) cubic-bezier(0, 0, 0.2, 1) infinite;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); /* open + close of surfaces, position and size changes */
+  --ease-layout: cubic-bezier(0.2, 0, 0, 1); /* columns that move the page: the app sidebar */
   --ease-spring: cubic-bezier(0.34, 1.25, 0.64, 1); /* open of a trigger morphing into its panel, a slight overshoot */
   --ease-in-out: ease-in-out; /* text and icon swaps, skeleton reveal */
   --ease-out: ease-out; /* tooltips */
@@ -327,6 +356,12 @@ html[data-motion="off"] ::backdrop {
   .t-sidebar-shell:not([data-sidebar-collapsed]) :is(.t-sidebar, .chat-column) {
     --sidebar-extent: var(--sidebar-width);
   }
+  /* A view that brings the sidebar back mounts its column: it eases open from 0 like a toggle. */
+  @starting-style {
+    .t-sidebar-shell[data-sidebar-settling]:not([data-sidebar-collapsed]) .t-sidebar {
+      --sidebar-extent: 0px;
+    }
+  }
 }
 /* Space beside the chat column for the docked summary: the card or mini preview is 20rem wide, and the pill uses its
    measured width. Both sit 1rem from the area's edge and 1rem clear of the column. Eases on `data-chat-settling`. */
@@ -349,13 +384,16 @@ html[data-motion="off"] ::backdrop {
   margin-left: auto;
   margin-right: auto;
 }
+[data-chat-placement] {
+  --feed-footer-outset: var(--chat-area-start, 0px);
+}
 [data-chat-placement] .chat-column {
   --chat-room: calc(100% - var(--chat-card-space));
   --chat-span: min(var(--chat-width), var(--chat-room));
   max-width: var(--chat-span);
   margin-left: clamp(
     0px,
-    50vw - var(--chat-span) / 2 - var(--sidebar-extent) - var(--chat-area-start, 0px),
+    50vw - var(--chat-span) / 2 - var(--rail-width, 0px) - var(--sidebar-extent) - var(--chat-area-start, 0px),
     var(--chat-room) - var(--chat-span)
   );
 }

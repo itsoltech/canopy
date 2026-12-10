@@ -1,5 +1,54 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
+
+Status gałęzi rozwojowej (2026-12-07). **Review in thread** na stronie
+pull requestu w webie i Desktopie otwiera nowy wątek z gotową wiadomością
+i po jego utworzeniu linkuje do niego PR.
+[Nowy wątek z pull requestu](#nowy-wątek-z-pull-requestu)
+
+Status gałęzi rozwojowej (2026-12-07). **Start thread** na stronie
+zgłoszenia w widoku Issues w webie i Desktopie otwiera nowy wątek z
+`Work on` i zgłoszeniem w pasującym workspace'ie albo z wyborem projektu.
+[Nowy wątek z issue](#nowy-wątek-z-issue)
+
+Status gałęzi rozwojowej (2026-12-05). Nagłówek otwartego aktywnego wątku
+w webie i Desktopie ma bezpośrednią akcję **Archive**. W wąskim widoku ma
+postać przycisku ikonowego. Akcja respektuje ustawienie potwierdzenia
+archiwizacji i udostępnia **Undo**. [Menu i archiwum](#filtr-menu-i-archiwum)
+
+Status gałęzi rozwojowej (2026-12-04). Przycisk **New thread** w sidebarze web i desktop
+wstępnie wybiera projekt otwartego wątku lub strony projektu.
+[Wiersz wątku](#wiersz-wątku)
+
+Status gałęzi rozwojowej (2026-12-03). Worker rozpoznaje komunikat Antigravity
+o wyczerpaniu limitu także przy zwykłym zakończeniu tury przez ACP.
+[Wznowienie po resecie limitu](#wznowienie-po-resecie-limitu)
+
+Status gałęzi rozwojowej (2026-12-03). Doradca Codex zwraca gotową odpowiedź
+również wtedy, gdy worker nie zdoła usunąć katalogu tymczasowego.
+[Adapter Codexa](codex-adapter.md)
+
+Status gałęzi rozwojowej (2026-12-03). Kompozytor web i desktop pokazuje listę
+modeli doradcy po otwarciu pickera. **Configure advisor** otwiera ustawienia
+w tym samym panelu. [Doradca wątku](#doradca-wątku)
+
+Status gałęzi rozwojowej (2026-12-02). Dla modelu doradcy można wybrać poziom
+rozumowania w kompozytorze, ustawieniach i szczegółach wątku.
+[Doradca wątku](#doradca-wątku)
+
+Status gałęzi rozwojowej (2026-12-01). Co sekundę gateway sprawdza w indeksie SQLite terminy wybudzenia wątków właściciela. Otwiera transakcję zapisu po znalezieniu zaległego terminu i ponownie sprawdza go w transakcji. [Usypianie](#usypianie)
+
+Status (2026-12-01). Przy aktualizacji osi czasu, odczycie odziedziczonych tur
+forka, kolejki i historii dla dostawcy gateway odczytuje źródło każdej wybranej
+tury po jej identyfikatorze. SQLite korzysta przy tym z indeksu tur. Dla forka
+wyszukiwanie obejmuje wątki źródłowe do punktu dziedziczenia.
+
+Status (2026-11-30). Web i desktop zachowują projekt i worker otwartego formularza
+**New thread** podczas aktualizacji listy wątków, ustawień i dostępności komputerów.
+Klient zapamiętuje projekt wybrany w pickerze albo użyty przy lokalnym przygotowaniu
+wysłania pierwszej wiadomości, w profilu klienta dla danego gatewaya.
+
 Status (2026-11-29). W web i desktop akcja **New thread** przy wyszukiwarce wątków
 ustawia fokus w polu wiadomości, gdy formularz jest gotowy. [Wiersz wątku](#wiersz-wątku)
 
@@ -7,8 +56,13 @@ Status (2026-11-29). Web, desktop, iOS i Android pozwalają włączyć automatyc
 archiwizację bezczynnych wątków w Settings → Threads → Archiving.
 [Okres bezczynności](#automatyczna-archiwizacja-po-okresie-bezczynności)
 
-Status (2026-11-29). Doradca może odpowiadać na pytania agenta i przeglądać plan
-lub zmiany. Gotowy automatyczny przegląd zmian może wznowić agenta w tym samym wątku.
+Status gałęzi rozwojowej (2026-12-02). Konsultacja doradcy ma wspólny limit 8 minut
+na wszystkie rundy. Codex i Claude czekają na wynik `ask_advisor` do 8 minut i 30 sekund.
+[Doradca wątku](#doradca-wątku)
+
+Status (2026-12-01). Agent z dostępem do doradcy otrzymuje wskazówkę, kiedy
+wywołać `ask_advisor`. Doradca może sprawdzać kod oraz oceniać plan, zmiany i końcową odpowiedź.
+Istotne ustalenie przeglądu zmian lub odpowiedzi może wznowić agenta w tym samym wątku.
 Doradcę można wybrać dla wszystkich projektów, wskazanych projektów albo
 jednego wątku. Kompozytor web i desktop pozwala zmienić doradcę trwającego
 wątku i otworzyć jego konsultację. [Doradca wątku](#doradca-wątku)
@@ -70,8 +124,7 @@ Status (2026-11-24): `switch_worktree` przenosi kolejne tury Codexa i Claude do 
 Status (2026-11-24): w web/desktop ustawienia archiwizacji są w zakładce **Archiving** sekcji Threads.
 Fork użytkownika zachowuje zapisany tryb uprawnień wątku źródłowego, także Full access.
 
-Status (2026-11-23): w Settings → Projects można zmienić kolor istniejącego projektu
-w web, desktop, iOS i Androidzie. **Use automatic color** przywraca dobór z nazwy.
+Status (2026-11-23): na stronie projektu (web, desktop: Projects; iOS i Android: Settings → Projects) można zmienić kolor istniejącego projektu. **Use automatic color** przywraca dobór z nazwy.
 Zapisany kolor jest wspólny dla widoków projektu i urządzeń właściciela.
 
 Status (2026-11-23): widok Threads w web i desktop filtruje listę także po workerach.
@@ -104,7 +157,7 @@ podgrupy worktree, z ikonami projektów i wcięciami prowadzącymi do wątków.
 Ustawienie „Group by” łączy wybór obu poziomów w jednym polu.
 W grupowaniu „Project & worktree” hover pokazuje samo menu „…”, z archiwizacją w jego środku.
 Stan zwinięcia jest zapisany lokalnie dla urządzenia i gatewaya.
-Ręczne Delete uruchamia trwałe usuwanie historii po 31 dniach.
+Zmiana na gałęzi rozwojowej (2026-12-01). Ręczne **Delete** jest od razu nieodwracalne.
 Opis dotyczy kodu; dostępność nightly/beta/stable określają [wydania](release.md).
 
 Niewysłane szkice synchronizują się automatycznie, są przechowywane przez 30 dni i widoczne wyłącznie na urządzeniach właściciela.
@@ -133,14 +186,20 @@ pozostają widoczne przez znaczniki w sidebarze. Szczegóły i zabezpieczenia:
 **Advisor** określa model, do którego agent prowadzący wątek może skierować
 pytanie. Użytkownik może wybrać inny model i profil niż te, na których pracuje
 główny agent. Ustawienie **Off** wyłącza konsultacje. Wybór modelu pozwala
-agentowi zasięgać rady w razie potrzeby. Automatyczny przegląd planu i zmian
-włącza się osobno.
+agentowi zasięgać rady w razie potrzeby. Opcje automatycznego przeglądu planów i zmian oraz końcowych odpowiedzi
+włącza się niezależnie. Istniejące wątki domyślnie zachowują poprzedni zakres przeglądu.
+
+**Reasoning effort** pokazuje poziomy dostępne dla wybranego modelu doradcy.
+**Default** stosuje domyślny poziom dostawcy. Wybrany poziom dotyczy ręcznych
+konsultacji i automatycznych przeglądów. Wybór innego modelu lub profilu
+przywraca **Default**. Zmiana poziomu przy odziedziczonym doradcy zapisuje własne
+ustawienie doradcy dla wątku lub projektu.
 
 W **Settings → Threads → New threads** karta **Advisor** zawiera model doradcy,
-automatyczny przegląd i wybór projektów. **Restore defaults** na karcie **New threads**
+oba rodzaje przeglądu i wybór projektów. **Restore defaults** na karcie **New threads**
 przywraca ogólne ustawienia wątków i zachowuje wybór doradcy oraz jego zakres.
 **All projects** obejmuje także przyszłe projekty i wątki prowadzone w **No project**.
-Przy **Selected projects** oba ustawienia obowiązują
+Przy **Selected projects** ustawienia obowiązują
 w zaznaczonych projektach. **No project** można zaznaczyć osobno. Pusta lista
 oznacza, że żaden projekt nie dziedziczy doradcy użytkownika.
 
@@ -152,28 +211,52 @@ model i tryb przeglądu.
 
 Przy tworzeniu wątku gateway zapisuje obowiązujący wybór. W web i desktop
 przycisk doradcy pozostaje w kompozytorze obok wyboru modelu także podczas pracy
-agenta. Pokazuje wybrany model lub **Advisor off**. W menu można zmienić model,
-wyłączyć doradcę lub przełączyć automatyczny przegląd. Zmiany obowiązują od
-następnej tury. Menu pokazuje też stan ostatniej wczytanej konsultacji i pozwala
-przejść do jej wpisu w historii, również podczas zapisywania ustawień lub
-wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
+agenta. Pokazuje wybrany model lub **Advisor off**. Po otwarciu widać listę
+modeli, wyszukiwanie i opcję **Off**. **Configure advisor** otwiera poziom
+rozumowania i przełączniki przeglądów w osobnym widoku tego samego panelu.
+Powrót do modeli zachowuje wyszukiwanie i pozycję listy. Zmiany obowiązują od
+następnej tury. Ustawienia pokazują też stan ostatniej wczytanej konsultacji
+i pozwalają przejść do jej wpisu w historii, również podczas zapisywania ustawień
+lub wysyłania wiadomości. W natywnej aplikacji mobilnej ustawienia doradcy są
 dostępne w szczegółach wątku.
 Wątki boczne i forki dziedziczą zapisany wybór wątku źródłowego.
 Historia zachowuje model, który faktycznie uczestniczył w konsultacji.
 
 Narzędzie `ask_advisor` zwraca odpowiedź bezpośrednio agentowi, który zadał
-pytanie. Przegląd automatyczny dotyczy opublikowanego planu albo zmian
-w plikach zgłoszonych przez adapter w danej turze. Doradca dostaje cel zadania
-i odpowiedni fragment planu lub zmian. Zwykłe wiadomości i aktualizacje listy
-zadań same w sobie nie uruchamiają przeglądu. Konsultację wykonuje worker
-w osobnej sesji generowania tekstu, bez narzędzi. Jako doradcę można wybrać
-model dostępnego profilu Claude, Codex albo Grok.
+pytanie. W zwykłej turze worker podpowiada agentowi, żeby poprosił o ocenę, gdy
+wybiera między rozwiązaniami o istotnych zaletach i wadach, diagnoza pozostaje
+niepewna lub zmiana niesie znaczne ryzyko regresji. Wskazówka obowiązuje także
+przy wyłączonym automatycznym przeglądzie.
 
-W historii można rozwinąć konsultację, żeby przeczytać pytanie i odpowiedź.
-Przy przeglądzie automatycznym wpis pokazuje fragment planu albo nazwy plików
-objętych przeglądem. Worker współdzieli trwającą lub gotową konsultację
-dotyczącą tego samego materiału, zadania i pytania do tego samego doradcy.
-Udany automatyczny przegląd zmian z uwagą po zakończonej turze uruchamia
+Opcja **Review plans and changes automatically** uruchamia przegląd opublikowanego planu
+lub zmian w plikach zgłoszonych przez adapter. **Review final answers** uruchamia przegląd
+po końcowej odpowiedzi agenta, także w turze poświęconej tylko diagnozie. Worker przekazuje cel
+zadania, odpowiedź i ograniczony materiał z wykonania narzędzi. Gdy włączono obie opcje,
+końcowy przegląd może objąć odpowiedź i zmiany w jednej konsultacji. Aktualizacja listy zadań
+sama nie rozpoczyna przeglądu.
+
+Konsultację wykonuje worker przez wybrany profil Claude, Codex albo Grok.
+Worker stosuje jeden limit 8 minut na ręczną konsultację lub automatyczny przegląd,
+wliczając wszystkie rundy generowania i odczyty plików. Codex i Claude mają dodatkowe
+30 sekund na odebranie wyniku `ask_advisor`. Codex ustawia ten limit dla całego
+serwera `canopy_connectors` w wątku z doradcą.
+
+Doradca może poprosić workera najwyżej dwa razy na konsultację o odczyt pliku,
+listę ścieżek pasujących do wzorca lub wyszukanie dosłownego tekstu. Wynik zawiera
+ścieżki, a przy odczycie i wyszukiwaniu
+także numery linii. Worker sprawdza pliki źródłowe, dokumentację i konfigurację w katalogu
+roboczym Git wątku. Pomija m.in. pliki ignorowane i ukryte, dane poufne, pliki generowane
+i dowiązania. Gdy adapter Codexa potwierdzi uprawnienia bieżącej tury, doradca może
+sam wskazać plik. Na Windows taki dostęp wymaga trybu **Full access**, ponieważ sandbox może
+działać na osobnym koncie systemowym. W pozostałych przypadkach worker udostępnia tylko plik, którego treść
+nadal odpowiada pełnemu wynikowi wbudowanego narzędzia `Read` z tej samej tury.
+Własny profil sandboxa lub ograniczenia narzędzi roli wyłączają inspekcję.
+
+Rozwinięcie wpisu w historii pokazuje pytanie lub przedmiot przeglądu i odpowiedź.
+Worker współdzieli konsultację tego samego materiału w obrębie tury.
+**No findings** oznacza ukończony przegląd bez uwag, a **Minor issue** zapisuje
+drobną uwagę w historii. **Concern** i **Blocker** oznaczają ustalenia wymagające działania.
+Takie ustalenie z przeglądu zmian lub końcowej odpowiedzi może uruchomić
 **Advisor review follow-up** w tym samym wątku. Agent sprawdza ustalenia, może
 poprawić istotne problemy w granicach dotychczasowego zadania i zdaje sprawę
 z wyniku w rozmowie. Gateway zapisuje uwagi razem z turą kontynuacji. Tura
@@ -183,7 +266,7 @@ agent tylko podsumowuje uwagi w trybie **Read only**. Taka tura może odczytywa�
 dane, ale nie może zlecać dalszych zadań ani zapisywać danych przez konektory.
 Jeśli kontynuacja nie może wystartować albo zakończy się bez odpowiedzi agenta, Canopy pokazuje dostępne
 ustalenia w rozmowie, także przy zwiniętej sekcji **Worked for**. Kontynuacja sama nie uruchamia
-kolejnego automatycznego przeglądu. Przegląd planu trafia do następnej
+kolejnego automatycznego przeglądu. Istotna uwaga z przeglądu planu trafia do następnej
 zwykłej tury. Archiwizacja zatrzymuje oczekującą pracę wątku.
 
 ## Nowy wątek boczny w webie
@@ -238,7 +321,7 @@ Status (2026-11-29). Web i desktop pokazują jedną sugestię z GitHuba lub Line
 kompozytorem nowego wątku w lokalnym projekcie. Funkcja jest domyślnie wyłączona.
 Dostępność w kanałach opisuje [release.md](release.md).
 
-W **Settings → Projects → Threads → New thread suggestions** można włączyć GitHub dla
+W **Projects → projekt → Threads → New thread suggestions** (mobile: Settings → Projects) można włączyć GitHub dla
 repozytorium wybranego workspace’u oraz wskazać konto i identyfikator projektu Linear.
 Po błędzie weryfikacji projektu formularz pokazuje komunikat przy polu UUID i zachowuje
 wybrane konto oraz wpisany identyfikator.
@@ -251,6 +334,65 @@ Przy istniejącym szkicu i przy braku wyniku ekran pokazuje zwykły nagłówek. 
 z krótkim rozmyciem i zanikiem w obszarze o stałej wysokości. Przy ograniczonym ruchu
 zmiana następuje od razu.
 [Zakres odczytu](connectors.md#źródła-sugestii-nowego-wątku).
+
+## Nowy wątek z pull requestu
+
+**Review in thread** zapisuje jednorazowy zasiew (`newThreadSeed`) i
+otwiera `/threads/new` z projektem i workspace’em repozytorium na komputerze
+PR-u. Przy kilku workspace’ach akcja jest menu miejsc. Strona nowego wątku
+pobiera zasiew, gdy kompozytor i szkice są gotowe. PR z lokalnego gatewaya
+z wybranym kontem trafia do wiadomości jako `Review ` i wzmianka
+(`useIssueSuggestion(issue, lead)`, domyślnie `Work on `), bo gateway
+sprawdza dostęp do wzmianki tym kontem. PR z połączonego komputera albo bez
+konta dostaje edytowalny tekst `Review <adres PR-u>` (`useSeedText`). Gdy
+kompozytor ma już tekst lub wzmianki, prefiks jest pomijany.
+
+Zamiar linkowania (adres PR-u i workspace’y jego repozytorium) trafia do
+`sessionStorage` w zakresie szkiców i zostaje przy szkicu nowego wątku także
+po opuszczeniu strony. Tuż przed wysłaniem formularza (`onsending`, po
+przygotowaniu załączników, przed `POST /api/thread-creations`) web sprawdza,
+czy szkic nadal zawiera wzmiankę lub adres dokładnie tego PR-u (repozytorium
+i numer, bez dopasowania fragmentu, np. `#12` w `#123`) i czy wybrany workspace należy
+do tego repozytorium na komputerze PR-u. Jeśli nie, zamiar znika. W przeciwnym
+razie zostaje zapisany pod `clientRequestId` zgłoszenia, a szkic zachowuje
+swój zamiar do czasu utworzenia wątku. Odmowa BFF albo nieudane tworzenie
+usuwa tylko zamiar zgłoszenia, więc ponowne wysłanie szkicu nadal linkuje PR.
+Po gotowości szkiców danego zakresu gatewaya web wznawia zapisane zamiary na
+każdej stronie, także po przeładowaniu `/threads/[id]`. Gdy zgłoszenie poda
+identyfikator wątku, web zapisuje go przy zamiarze i wywołuje
+`LinkThreadPullRequest`. Zamiar znika dopiero po zakończeniu linkowania.
+Każdy krok linkowania sprawdza, czy zakres gatewaya jest nadal ten, w którym
+zamiar zapisano. Po zmianie zakresu linkowanie czeka na powrót tamtego
+gatewaya, a zamiar zostaje pod jego kluczem. Link już widoczny w wątku jest
+pomijany. Konflikt rewizji (409) daje jedną ponowną próbę. Błąd linkowania nie
+cofa wątku: komunikat **Couldn't link the pull request** wskazuje panel Pull
+requests wątku. Zapisane zamiary wygasają po dobie. Przy wyłączonym module
+Threads akcja jest nieaktywna.
+
+## Nowy wątek z issue
+
+**Start thread** w `IssueDetail` korzysta z tego samego zasiewu
+(`newThreadSeed`) co pull request i otwiera
+`/threads/new?project=&workspace=` workspace'u dopasowanego do zgłoszenia.
+Przy kilku dostępnych workspace'ach akcja jest menu **Start thread in**,
+a sekcja **Start a thread** ma przycisk w każdym wierszu. Zgłoszenie bez
+dopasowania ma **Choose project**, które otwiera `/threads/new` bez projektu.
+
+Zgłoszenie z lokalnego gatewaya trafia do wiadomości jako `Work on ` i
+wzmianka z `accountId` źródła, które dopasowało workspace (`source` albo
+`otherSources`), bo gateway sprawdza przy tworzeniu wątku dostęp tym kontem.
+Zgłoszenie z połączonego komputera, źródło bez konta oraz **Choose project**
+dają edytowalny tekst `Work on <klucz>: <tytuł> (<adres>)` (`useSeedText`).
+Worker offline, projekt nieznany temu gatewayowi, wyłączony moduł Threads
+albo konto lub komputer zgłoszenia, których ostatni odczyt listy nie objął,
+blokują start i podają powód.
+
+Zasiew zna zakres gatewaya (`clientPreferencesScope`) i docelowe `project`
+oraz `workspace` (dotyczy też **Review in thread**). Strona nowego wątku
+bierze go tylko przy tym samym zakresie i tych samych parametrach adresu.
+Zasiew znika przy zmianie lub utracie zakresu, parowaniu, nawigacji
+zakończonej poza `/threads/new` oraz po opuszczeniu tej strony przed jego
+użyciem.
 
 ## No project — rozmowy na maszynie
 
@@ -274,7 +416,7 @@ gdy żaden fork ani wątek boczny nie potrzebuje plików.
 
 Sidebar, filtr projektów, hover card i paleta poleceń pokazują „No project” oraz tę samą ikonę.
 W web/desktop Settings → Threads → New threads → „Project and worker” pozwala wybrać worker w grupie „No project”.
-Systemowy projekt nie występuje w Settings → Projects. Harmonogram nowego wątku pozwala
+Systemowy projekt nie występuje na liście Projects. Harmonogram nowego wątku pozwala
 wybrać „No project” i konkretny worker. Boty również mogą wskazać tę pozycję i workspace
 workera przez `list_projects` oraz `start_thread`.
 
@@ -288,6 +430,9 @@ workera; po utworzeniu wątku katalog i wyszukiwanie plików używają jego dok�
 iOS i Androidzie. Na telefonie i tablecie jest bezpośrednio obok filtra projektów.
 W web i desktop może je rozdzielać „Add project”. Akcja otwiera formularz nowego
 wątku, a filtr projektów ogranicza widoczną listę.
+W web i desktop formularz wybiera projekt otwartego wątku lub strony projektu,
+jeśli jest dostępny. Bez projektu w aktywnym widoku obowiązują zwykłe preferencje
+kompozytora, w tym wybór ostatnio używanego projektu.
 W web i desktop akcja ustawia fokus w polu wiadomości także wtedy, gdy formularz
 jest już otwarty. Jeśli w czasie oczekiwania użytkownik przeniesie fokus, pozostaje
 on w wybranym miejscu.
@@ -382,9 +527,19 @@ Natywne nagłówki i karty mają minimum 48 dp dla dotyku. W lokalnym wariancie 
 wiersz mieści tytuł, status oraz oznaczenia po prawej bez dodatkowej pustej linii.
 Szczegóły: [mobile.md](mobile.md).
 
-## Praca w zakładkach Threads i Bots
+## Praca w widokach Threads i Bots
 
-Przełącznik **Threads | Bots** nad listą pokazuje przy etykiecie spinner
+Status (2026-12-06, kod źródłowy, web i desktop). Szyna nawigacji zastąpiła przełącznik.
+Ikona widoku Threads i Bots ma w rogu kropkę: bursztynową, gdy coś wymaga użytkownika
+(w Threads wątki czekające na decyzję, poza uśpionymi; w Bots oczekująca zgoda),
+fioletową dla nieprzeczytanych wiadomości botów i pulsującą błękitną, gdy coś pracuje.
+Bots pokazuje najpierw nieprzeczytane, potem zgodę, potem pracę; Threads najpierw
+oczekujące wątki, potem pracę. Liczby są w dostępnej nazwie („Threads, 2 threads working”).
+Wyłączony moduł zostawia ikonę w szynie, przygaszoną, z odnośnikiem do Settings → General.
+Liczenie pracy jest takie samo jak niżej. Web i desktop nie mają przełącznika, spinnera
+ani liczby przy etykiecie; poniższy opis dotyczy aplikacji mobilnej.
+
+W aplikacji mobilnej przełącznik **Threads | Bots** nad listą pokazuje przy etykiecie spinner
 i liczbę elementów, które w tej chwili pracują. Oznaczenie jest widoczne na obu zakładkach,
 także na otwartej, i znika, gdy nic nie pracuje. Threads liczy drzewa wątków, w których
 trwa lub startuje tura wątku głównego albo bocznego (także subagenta); drzewo liczy się raz,
@@ -396,9 +551,8 @@ wykonaniem (`Bot.executing`); oczekująca zgoda wstrzymuje je tak samo jak w wie
 Spinner i liczba stoją przed etykietą, w kolorze pracy z wierszy wątków. Za etykietą
 nieaktywnej zakładki pojawia się liczba nieprzeczytanych wiadomości botów lub bursztynowa
 kropka „wymaga Ciebie”. Niezobaczone wyniki są oznaczone przy wątkach na liście. Żadne
-oznaczenie nie przesuwa etykiety. W sidebarze węższym niż 17 rem w web/desktop lub
-272 dp w aplikacji mobilnej zostaje sam spinner. Liczba pozostaje w tekście dla
-czytnika ekranu („Threads, 2 working”) oraz w podpowiedzi web/desktop.
+oznaczenie nie przesuwa etykiety. W sidebarze węższym niż 272 dp zostaje sam spinner.
+Liczba pozostaje w tekście dla czytnika ekranu („Threads, 2 working”).
 Oznaczenie pojawia się i znika animacją pop, z samą zmianą krycia przy ograniczonym ruchu.
 
 ## Usypianie
@@ -481,6 +635,18 @@ worktree wybiera także komputer i dokładny katalog grupy: bieżący checkout a
 istniejący worktree. Wysłanie pierwszej wiadomości tworzy wątek. Jeśli wskazany
 worktree przestanie być dostępny, kompozytor wymaga innego wyboru przed wysłaniem.
 
+Bez skrótu do konkretnego projektu kompozytor sprawdza kolejno ustawienie
+**Project and worker**, projekt ostatnio wybrany w pickerze i projekt ostatnio
+rozpoczętego wątku. Gdy żaden nie jest dostępny, używa zwykłego wyboru zastępczego
+z listy projektów. Początkowo brakujący domyślny workspace lub ostatnio wybrany
+projekt może pojawić się z opóźnieniem, dopóki użytkownik nie zmieni wyboru ani
+nie zacznie pisać. W wybranym projekcie kompozytor preferuje jego ustawienia,
+następnie ustawienia użytkownika albo ostatnio używany workspace. Samo otwarcie
+skrótu do projektu nie zapisuje tej preferencji. Gdy wybrany projekt lub workspace
+zniknie w czasie pisania, formularz czeka na jego powrót lub zmianę wyboru.
+Utrata połączenia z gatewayem lub workerem blokuje wysłanie do czasu powrotu
+połączenia. Formularz zachowuje wybrany projekt i worker.
+
 Pod aktywnymi wątkami znajduje się zwijana sekcja „Archived · N” z chevronem. Licznik obejmuje
 główne wiersze pasujące do filtra projektów i wyszukiwania. Stan rozwinięcia zapisuje się w gateway
 (`sidebar.archived_expanded`), także między urządzeniami. Zwinięta sekcja pobiera sam licznik, a
@@ -517,7 +683,7 @@ i pokazuje jej liczność. Akcje: przypięcie lub odpięcie, stan przeczytania, 
 wybudzenie uśpionych, archiwizacja aktywnych, przywrócenie archiwalnych i usunięcie. Etykiety
 podają, ilu wątków dotyczą. Wątki niedostępnego komputera są pomijane. Archiwizacja i usunięcie
 respektują potwierdzenia z ustawień; wątek boczny zaznaczony razem z rodzicem idzie z nim.
-Toast „N threads archived” lub „N threads deleted” ma jedno „Undo” dla całej grupy. Menu
+Po archiwizacji „Undo” przywraca całą grupę. Po usunięciu komunikat podaje liczbę usuniętych wątków. Menu
 otwarte na niezaznaczonym wierszu czyści zaznaczenie i pokazuje zwykłe akcje tego wątku.
 
 Na web/desktop najechanie na główny wiersz lub fokus wewnątrz niego zamienia znak dostawcy
@@ -530,6 +696,8 @@ respektuje te same potwierdzenia i ograniczenia dostępności co menu, a po powo
 fokus następnemu wierszowi (ostatni — poprzedniemu; pusta lista — wyszukiwaniu).
 Na ekranach bez hovera i z grubym wskaźnikiem skrót jest ukryty; menu pozostaje dostępne.
 W grupowaniu „Project & worktree” skrót „Archive” jest ukryty, aby nie nachodził na menu „…”.
+W tych widokach otwarty wątek można zarchiwizować też bezpośrednio z nagłówka,
+bez rozwijania menu, również gdy sidebar jest zwinięty.
 Archiwizacja z menu i skrótu oferuje toast „Thread archived” z „Undo” przez sześć sekund.
 Cofnięcie przywraca wątek i jego kaskadę przez istniejące API, bez wznawiania pracy.
 
@@ -559,11 +727,17 @@ o zmianie katalogu. Jest to skrót kontekstu, nie natywny fork ani pełna histor
 działa także dla Groka i bez plików starej sesji. Kliknięcie nie uruchamia inferencji.
 Nowy checkout zawiera pliki wybranej bazy; niezapisane pliki usuniętego worktree nie wracają.
 Ponowienia tego samego żądania nie tworzą kolejnych wątków ani worktree.
+Gateway nie trzyma transakcji bazy podczas zapytania Git na workerze. Krótka transakcja sprawdza
+źródło i wcześniejszy wynik żądania, potem worker tworzy worktree, które gateway od razu rejestruje.
+Druga krótka transakcja ponownie sprawdza źródło, wynik żądania i nowe worktree, a następnie zapisuje
+wątek razem z poleceniem dla workera. Id worktree wynika z id żądania: ponowienie po próbie przerwanej
+po rejestracji używa tego samego, nieużywanego worktree, a równoczesne ponowienia w gatewayu czekają
+na trwającą próbę.
 
 ### Automatyczna archiwizacja po merge
 
 W web/desktop Settings → Threads → Archiving → **Auto-archive after merge** ustawia domyślne
-zachowanie konta; początkowo jest wyłączone. Settings → Projects → wybrany projekt
+zachowanie konta; początkowo jest wyłączone. Projects → wybrany projekt
 udostępnia **Use my default (on/off)**, **On** i **Off**. W web/desktop sekcja
 Pull requests w podsumowaniu wątku ma kompaktowy przełącznik i ikonę informacji.
 Podpowiedź wskazuje, czy wartość pochodzi z konta, projektu czy samego wątku.
@@ -589,8 +763,7 @@ Szczegóły odczytu stanu PR i warunków ponowienia:
 W **Settings → Threads → Archiving → Inactivity** można włączyć
 **Auto-archive inactive threads** i zapisać od 1 do 36500 pełnych dni (po 24 godziny).
 Funkcja jest domyślnie wyłączona. Obejmuje istniejące i nowe wątki po co najmniej
-pełnym okresie od włączenia lub zmiany liczby dni. Przywrócenie wątku lub wyjęcie
-go z archiwum rozpoczyna dla niego nowy okres.
+pełnym okresie od włączenia lub zmiany liczby dni. Wyjęcie wątku z archiwum rozpoczyna dla niego nowy okres.
 
 Gateway liczy czas od najnowszej z zapisanych aktywności wątku głównego i jego
 otwartych wątków bocznych: utworzenia, kolejki, rozpoczęcia lub zakończenia tury
@@ -611,8 +784,6 @@ stosuje ustawienie konta do własnych danych. Wyłączenie modułu Threads wstrz
 archiwizację. Akcja przenosi rodzinę do **Archived** standardową ścieżką i
 oznacza wątek główny jako **Auto-archived for inactivity**. Jeśli właściciel
 włączył usuwanie archiwum, jego termin biegnie od tej archiwizacji.
-Przywrócenie aktywnego wątku bocznego z kosza wymaga wcześniejszego wyjęcia
-rodzica z archiwum.
 
 ### Automatyczne usuwanie archiwum
 
@@ -633,7 +804,8 @@ wątków, ale nie cofa rozpoczętego trwałego usunięcia.
 Usunięcie jest nieodwracalne: znika wątek, jego transkrypt i ciężkie dane historii.
 Gateway zachowuje niewielkie znaczniki, relacje i ACK potrzebne do deduplikacji
 oraz odrzucania spóźnionych zdarzeń workera. Nie można użyć `RestoreThread`, aby
-odtworzyć te dane. Retencja nie usuwa plików projektu, katalogów scratch ani sesji CLI.
+odtworzyć te dane. Retencja zachowuje pliki projektu i katalogi scratch. Worker może
+usunąć własne kopie załączników i sesje CLI przypisane wyłącznie do usuniętego wątku.
 Współdzielone bloby pozostają, dopóki inne rozmowy nadal ich używają.
 
 Usuwanie źródła historii czeka na zachowane forki, a usuwanie rodzica na jego
@@ -670,7 +842,7 @@ Samodzielna archiwizacja bocznego nie zmienia rodzica ani rodzeństwa. Najpierw 
 rodzica, aby niezależnie przywrócić jego dziecko. W Archived główny ma jeden wiersz, a boczne są
 pod nim w „Previous agents”; nie powielają się jako osobne wyniki ani na aktywnej liście.
 
-Archiwizacja, miękkie usuwanie i przywracanie blokują zmianę wierszy wątków przez
+Archiwizacja, wyjmowanie z archiwum i usuwanie blokują zmianę wierszy wątków przez
 inne transakcje. Równoległy zapis workera może sprawdzić klucz obcy wskazujący
 rodzica i zakończyć transakcję, gdy kaskada czeka na jego wątek boczny.
 
@@ -683,18 +855,16 @@ archiwizacja/usunięcie zwija wiersz; menu i grupy respektują wspólne tokeny o
 Wspólny `SidebarThreadChildren` utrzymuje ten sam układ dzieci w obu listach; kompaktowy
 `SidebarArchivedThread` korzysta ze wspólnego `SidebarThreadLink`, więc obsługa menu pozostaje jedna.
 
-Ręczne usunięcie początkowo jest miękkie (`deleted_at`): ukrywa wątek także w wyszukiwaniu, wzmiankach i `list_threads`.
-Razem z rodzicem usuwa dzieci, przerywa ich tury, anuluje harmonogramy i kolejkę. Potwierdzenie podaje
-liczbę dzieci. „Undo” działa przez sześć sekund, przywraca tę partię, zachowuje wcześniejsze archiwum
-i nie wznawia pracy. Nie ma listy usuniętych wątków ani interfejsu ich późniejszego przywracania.
-Po 31 dniach od `deleted_at` gateway kwalifikuje historię do trwałego usunięcia,
-niezależnie od ustawienia automatycznej retencji archiwum. Nadal obowiązują ochrony
-forków, zachowanych dzieci i niedokończonej pracy opisane wyżej. Po trwałym usunięciu
-historii `RestoreThread` jej nie odtwarza. Pliki workspace pozostają bez zmian.
-Potwierdzenia Delete w web/desktop i mobile podają termin 31 dni, zachowanie plików
-oraz krótkie okno Undo. Sekcja Archived threads informuje również
-o stałym terminie dla ręcznego Delete; nie dodaje osobnego ustawienia.
-Kontrakt: [ui-api.md](ui-api.md#pasek-boczny-i-cykl-życia-wątku).
+Ręczne **Delete** nieodwracalnie usuwa wątek wraz z jego wątkami bocznymi.
+Potwierdzenie podaje liczbę dzieci. Gateway przerywa ich tury, anuluje harmonogramy
+i kolejkę, a wątki od razu znikają z list, wyszukiwania, wzmianek i `list_threads`.
+W web/desktop i mobile po Delete nie ma akcji „Undo”. Aby zachować historię
+z możliwością powrotu do rozmowy, można wybrać **Archive**.
+
+Gateway czyści historię partiami w tle po zamknięciu zasobów workera i dopiero wtedy,
+gdy zachowane wątki boczne i forki zwolnią zależności. Dotyczy to również wątków usuniętych przed aktualizacją.
+Pliki workspace pozostają na dysku. [Retencja danych](database-retention.md) · [API cyklu życia wątku](ui-api.md#pasek-boczny-i-cykl-życia-wątku)
+
 Archiwizacja i usunięcie anulują również oczekujące dostarczenie odpowiedzi `ask_user` oraz notatek
 zadań w tle. Przywrócenie nie odtwarza tych powiadomień jako nowych tur.
 
@@ -918,6 +1088,37 @@ stateDiagram-v2
 - **Jedna tura w toku na wątek** (`turns_one_running`). Kolejne wejścia czekają jako `queued` i są wysyłane po zakończeniu bieżącej tury. `queued` z `Turn.dispatched = true` już startuje (komenda w outboxie), więc UI pokazuje ją na osi czasu i scheduler czeka na jej wynik przed kolejną turą. `running` potwierdza zdarzenie workera. Wiadomość może też wejść do tury w toku jako steer ([ui-api.md](ui-api.md#kolejka)).
 - `turn_id` generuje gateway przed wysłaniem, więc `StartTurn` jest idempotentne. `client_request_id` deduplikuje ponowione akcje z UI.
 - Każda komenda niesie pełny `ThreadSpec` (placement, ustawienia, `provider_thread_id`). Worker może więc wznowić wątek nawet po utracie lokalnego stanu. Baza jest źródłem prawdy, a SQLite workera to dziennik i cache.
+
+### Wznowienie po resecie limitu
+
+Status (2026-12-03, kod źródłowy). Gateway przechowuje wiadomości w kolejce, gdy
+natywna instancja Codexa, Claude lub Antigravity ma wyczerpany limit z terminem
+resetu. Ostrzeżenie o zbliżającym się limicie nie wstrzymuje wysyłki.
+
+Jeśli taki limit przerwie rozpoczętą turę użytkownika, Canopy kolejkuje jedno
+`Continue` w tej samej sesji przed zwykłymi wiadomościami. Kolejne prompty
+zachowują kolejność. Gateway zapisuje oczekiwanie w SQLite i sprawdza aktualny
+limit profilu przed wysyłką. Po resecie podejmuje próbę w ciągu 15 sekund,
+jeśli worker jest dostępny. Jeśli użytkownik odnowi limit u dostawcy wcześniej,
+świeży odczyt dostępnego limitu przyspiesza sprawdzenie kolejki, także gdy
+dostawca pozostawił pierwotną godzinę resetu. Wciąż wyczerpane okna mogą ją
+wstrzymać. Ręczne **Continue with…** dla tej samej tury
+zastępuje automatyczne wznowienie. Web i desktop pokazują zaplanowaną
+kontynuację jako zegar w wierszu ostrzeżenia o limicie. Wskazówka jest
+dostępna po najechaniu, uzyskaniu fokusu lub dotknięciu zegara. Gdy wiersz
+nie zawiera odczytu limitu, pokazuje etykietę stanu obok zegara. Dopóki
+kontynuacja czeka, pusty edytor ukrywa przycisk **Continue**.
+
+Limity o nieznanym terminie nie uruchamiają automatycznego wznowienia.
+Antigravity może raportować niezależne limity grup modeli. Gdy wyczerpała się
+tylko część grup, podstawą wstrzymania wątku jest błąd jego własnej tury.
+W natywnej instancji Antigravity worker rozpoznaje też samodzielny komunikat
+CLI o wyczerpaniu limitu w turze zakończonej przez ACP jako `end_turn`.
+Do wznowienia wymaga, by odczyt konta potwierdził wyczerpanie jednej pasującej
+puli z terminem resetu zgodnym z komunikatem. Gdy ostatni odczyt wskazuje
+zbliżające się wyczerpanie, worker odświeża go przed rozstrzygnięciem.
+Jednorazowy tryb uprawnień obowiązuje tylko w pierwotnej turze. Zadania z celem
+mają własny cykl życia. [Limity kont](provider-accounts.md#limity-planu-i-dodatkowe-użycie)
 
 ### Przyjęcie wiadomości
 

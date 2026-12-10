@@ -41,7 +41,7 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /** Text with the caller's elements drawn where their sentinels are. */
-function Plain({ text }: { text: string }) {
+export function Plain({ text }: { text: string }) {
   const { render } = useMarkdownScope();
   const files = useFileLinks();
   const c = useColors();

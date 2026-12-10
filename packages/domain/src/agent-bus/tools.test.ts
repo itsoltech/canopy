@@ -56,17 +56,31 @@ describe("agent bus tool specs", () => {
     expect(send.description).toContain("identify the concrete action the recipient must take before you finish");
     expect(send.description).toContain("Do not send progress reports");
   });
+
+  test("the settings guide describes moved destinations and preserves the verified client inputs", () => {
+    const spec = specs.find(({ name }) => name === "find_canopy_settings")!;
+    expect(spec.inputSchema["required"]).toEqual(["query"]);
+    expect(spec.inputSchema["properties"]).toMatchObject({
+      client: { enum: ["web", "desktop", "ios", "android"] },
+      client_version: { type: "string" },
+    });
+    expect(spec.description).toContain("A moved_destination gives the web or desktop path and href outside Settings");
+    expect(spec.description).toContain("search_suggestions for Settings sections and destination_suggestions");
+    expect(spec.description).toContain("exact published app version");
+  });
 });
 
 describe("tool sets per level", () => {
   test("main thread gets everything; side threads cannot spawn, control or answer for others", () => {
     expect(agentBusToolsFor(0)).not.toContain("message_delegating_bot");
     expect(agentBusToolsFor(1, true)).toContain("message_delegating_bot");
-    expect([...agentBusToolsFor(0, true, true)].sort() as string[]).toEqual(Object.keys(AGENT_BUS_TOOLS).sort());
+    expect([...agentBusToolsFor(0, true, true, true)].sort() as string[]).toEqual(Object.keys(AGENT_BUS_TOOLS).sort());
 
     for (const depth of [0, 1]) {
       expect(agentBusToolsFor(depth)).not.toContain("switch_worktree");
       expect(agentBusToolsFor(depth, false, true)).toContain("switch_worktree");
+      expect(agentBusToolsFor(depth, true, true)).not.toContain("propose_plugin");
+      expect(agentBusToolsFor(depth, false, false, true)).toContain("propose_plugin");
     }
 
     expect(agentBusToolsFor(1).sort()).toEqual([
@@ -179,6 +193,7 @@ describe("decodeAgentBusCall", () => {
     expect(failure("start_thread", { title: "t", prompt: "x", fork: true })).toContain("excess property");
     expect(failure("answer_interaction", { request_id: THREAD, response: "maybe" })).toContain("response");
     expect(failure("schedule_wakeup", { prompt: "x", delay_seconds: 10 })).toContain("delay_seconds");
+    expect(failure("find_canopy_settings", { query: "Projects", client: "windows" })).toContain("client");
     expect(failure("watch_pr_checks", { pull_request: "#1", notify_on: ["sometimes"] })).toContain("notify_on");
     expect(failure("watch_pr_checks", { pull_request: "#1", timeout_minutes: 2000 })).toContain("timeout_minutes");
     expect(failure("link_pull_request", { pull_request: "" })).toContain("pull_request");

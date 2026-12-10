@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeProviderSettings } from "@canopy/domain/provider-settings";
 import { claudeExecutable } from "./claude/executable.ts";
 import { spawnClaude } from "./claude/spawn.ts";
-import { Deferred, Effect, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Predicate, Schema, Scope, Stream } from "effect";
 import { CodexAppServer } from "./codex/app-server.ts";
 import { codexThreadProvider, type CodexAppServerLaunch } from "./codex/launch.ts";
 import { prepareCodexHome } from "./codex/home.ts";
@@ -17,6 +18,8 @@ import type { ConsumedUsage } from "./token-usage.ts";
 import { ClaudeUsage } from "./claude/usage.ts";
 import { codexUsage } from "./usage-limits.ts";
 import type { OpenAiPricingCatalog } from "./pricing/model-catalog.ts";
+import type { NormalizedImage } from "../images/normalize.ts";
+import { userMessage } from "./claude/session-io.ts";
 
 export interface TextInput {
   readonly onConsumedUsage?: ((usage: ConsumedUsage) => void) | undefined;
@@ -25,9 +28,10 @@ export interface TextInput {
   readonly model: string;
   readonly effort: string;
   readonly prompt: string;
+  readonly referenceImage?: NormalizedImage | undefined;
 }
 
-export function codexTextCatalog(model: string, effort: string) {
+export function codexTextCatalog(model: string, effort: string, hasImage = false) {
   return {
     models: [
       {
@@ -46,7 +50,7 @@ export function codexTextCatalog(model: string, effort: string) {
         default_verbosity: null,
         truncation_policy: { mode: "bytes", limit: 10_000 },
         experimental_supported_tools: [],
-        input_modalities: ["text"],
+        input_modalities: hasImage ? ["text", "image"] : ["text"],
         tool_mode: "direct",
         multi_agent_version: null,
         include_skills_usage_instructions: false,
@@ -88,6 +92,16 @@ export function codexTextOverrides(catalog: string): string[] {
   return Object.entries(overrides).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
 }
 
+async function* claudeVisualPrompt(prompt: string, image: NormalizedImage): AsyncGenerator<SDKUserMessage> {
+  yield userMessage([
+    { type: "text", text: prompt },
+    {
+      type: "image",
+      source: { type: "base64", media_type: image.mimeType, data: Buffer.from(image.data).toString("base64") },
+    },
+  ]);
+}
+
 /** Isolated SDK query: no registry, mapper, journal, hooks, tools, local settings or session transcript. */
 export async function generateClaudeText(
   input: TextInput,
@@ -106,7 +120,7 @@ export async function generateClaudeText(
 
   try {
     const q = query({
-      prompt: input.prompt,
+      prompt: input.referenceImage ? claudeVisualPrompt(input.prompt, input.referenceImage) : input.prompt,
       options: {
         cwd: scratch,
         ...(runtime.env && { env: runtime.env }),
@@ -156,6 +170,47 @@ export async function generateClaudeText(
   }
 }
 
+type CodexTextCleanupStage = "server_cleanup" | "scratch_cleanup";
+
+const scratchCleanupCode = Schema.is(
+  Schema.Literals(["EACCES", "EBUSY", "EISDIR", "EMFILE", "ENFILE", "ENOTEMPTY", "EPERM"]),
+);
+
+function safeCleanupCode(cause: unknown) {
+  return Predicate.hasProperty(cause, "code") && scratchCleanupCode(cause.code) ? cause.code : "unknown";
+}
+
+type CodexTextStage =
+  | "setup"
+  | "initialize"
+  | "generation"
+  | "thread_start"
+  | "turn_start"
+  | "notification_processing"
+  | "turn_result"
+  | "cancelled"
+  | "server_cleanup";
+
+export class CodexTextError extends Error {
+  constructor(
+    readonly stage: CodexTextStage,
+    readonly secondaryCleanup: readonly CodexTextCleanupStage[] = [],
+  ) {
+    super(`Codex text generation failed (stage=${stage})`);
+  }
+}
+
+interface CodexTextOptions {
+  launch: CodexAppServerLaunch;
+  /** Direct CLI instances have no prepared login link in their private home. */
+  loginHome?: string | undefined;
+  profile: ResolvedProfile;
+  dataDir: string;
+  clientVersion: string;
+  pricing?: OpenAiPricingCatalog | undefined;
+  onScratchCleanupFailure?(code: ReturnType<typeof safeCleanupCode>): void;
+}
+
 /**
  * Dedicated app-server, with the instance's exact process env/auth but an isolated, disposable home.
  * A minimal explicit model catalog removes model-supplied shell, patch, clock and agent tools as well
@@ -163,21 +218,17 @@ export async function generateClaudeText(
  */
 export async function generateCodexText(
   input: TextInput,
-  options: {
-    launch: CodexAppServerLaunch;
-    /** Direct CLI instances have no prepared login link in their private home. */
-    loginHome?: string | undefined;
-    profile: ResolvedProfile;
-    dataDir: string;
-    clientVersion: string;
-    pricing?: OpenAiPricingCatalog | undefined;
-  },
+  options: CodexTextOptions,
   signal: AbortSignal,
 ): Promise<string> {
   const scratch = join(options.dataDir, "text-generation", Bun.randomUUIDv7());
-  mkdirSync(scratch, { recursive: true, mode: 0o700 });
+  const scope = Scope.makeUnsafe();
+  let stage: CodexTextStage = "setup";
+  let failure: CodexTextStage | undefined;
+  let text = "";
 
   try {
+    mkdirSync(scratch, { recursive: true, mode: 0o700 });
     const sourceHome = options.loginHome ?? options.launch.env["CODEX_HOME"];
 
     const home = prepareCodexHome({
@@ -186,57 +237,125 @@ export async function generateCodexText(
       ...(sourceHome && { deviceCodexHome: sourceHome }),
     });
 
-    if (home.linkFailed) throw new Error(home.problem);
-    const model = input.model;
-
-    if (!model) throw new Error("Codex text generation needs a model from the instance's catalog");
+    if (home.linkFailed || !input.model) throw new CodexTextError("setup");
     const catalog = join(scratch, "models.json");
-    writeFileSync(catalog, JSON.stringify(codexTextCatalog(model, input.effort)), { mode: 0o600 });
+    writeFileSync(catalog, JSON.stringify(codexTextCatalog(input.model, input.effort, !!input.referenceImage)), {
+      mode: 0o600,
+    });
+
+    const image = input.referenceImage;
+    const imagePath = image && join(scratch, image.mimeType === "image/png" ? "reference.png" : "reference.jpg");
+
+    if (imagePath && image) writeFileSync(imagePath, image.data, { mode: 0o600 });
 
     const launch = {
       command: [...options.launch.command, ...codexTextOverrides(catalog)],
       env: { ...options.launch.env, CODEX_HOME: home.path },
     };
 
-    const program = Effect.gen(function* () {
-      const server = yield* CodexAppServer;
-      const done = yield* Deferred.make<string, Error>();
-      let threadId = "";
-      const consumed = new CodexConsumedUsage(options.pricing);
-      consumed.setModel(input.model);
-      consumed.setRequestedServiceTier("default");
-      const messages = new Map<string, string>();
-      // Subscribe before starting the turn; notifications may arrive before turn/start's response.
-      yield* Effect.forkScoped(
-        server.notifications.pipe(
-          Stream.runForEach((event) =>
-            Effect.gen(function* () {
-              if (event.method === "account/rateLimits/updated")
-                return Effect.sync(() => input.onUsage?.(codexUsage(event.params.rateLimits)));
+    stage = "initialize";
 
-              if (!("threadId" in event.params) || event.params.threadId !== threadId) return Effect.void;
+    const result = await Effect.runPromiseExit(
+      CodexAppServer.open({
+        launch,
+        clientVersion: options.clientVersion,
+        onServerRequest: async () => {
+          throw new Error("Text generation has no tools or interactions");
+        },
+      }).pipe(
+        Effect.flatMap((server) => {
+          stage = "generation";
 
-              yield* Effect.promise(() => consumed.prepare(event, true));
+          return codexTextTurn(server, input, options, scratch, imagePath);
+        }),
+        Scope.provide(scope),
+      ),
+      { signal },
+    );
 
-              for (const usage of consumed.observe(event, true)) input.onConsumedUsage?.(usage);
+    if (Exit.isSuccess(result)) text = result.value;
+    else if (Cause.hasInterruptsOnly(result.cause)) failure = "cancelled";
+    else {
+      const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+      failure = error instanceof CodexTextError ? error.stage : stage;
+    }
+  } catch {
+    failure = stage;
+  }
 
-              if (event.method === "item/completed" && event.params.item.type === "agentMessage")
-                messages.set(event.params.item.id, event.params.item.text);
+  // Capture the operation before releasing the process, and attempt scratch removal even if release fails.
+  const serverClosed = await Effect.runPromiseExit(Scope.close(scope, Exit.void));
+  const cleanup: CodexTextCleanupStage[] = [];
 
-              if (event.method === "turn/completed") {
-                return event.params.turn.status === "completed"
-                  ? Deferred.succeed(done, [...messages.values()].join("\n"))
-                  : Deferred.fail(done, new Error("Codex text generation failed"));
-              }
+  if (Exit.isFailure(serverClosed)) {
+    if (failure) cleanup.push("server_cleanup");
+    else failure = "server_cleanup";
+  }
 
-              return Effect.void;
-            }).pipe(Effect.flatten),
-          ),
+  try {
+    await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch (cause) {
+    cleanup.push("scratch_cleanup");
+    options.onScratchCleanupFailure?.(safeCleanupCode(cause));
+  }
+
+  if (failure) throw new CodexTextError(failure, cleanup);
+
+  return text;
+}
+
+function codexTextTurn(
+  server: typeof CodexAppServer.Service,
+  input: TextInput,
+  options: CodexTextOptions,
+  scratch: string,
+  imagePath: string | undefined,
+) {
+  return Effect.gen(function* () {
+    const done = yield* Deferred.make<string, CodexTextError>();
+    let threadId = "";
+    const consumed = new CodexConsumedUsage(options.pricing);
+    consumed.setModel(input.model);
+    consumed.setRequestedServiceTier("default");
+    const messages = new Map<string, string>();
+
+    // Subscribe before starting the turn; notifications may arrive before turn/start's response.
+    yield* Effect.forkScoped(
+      server.notifications.pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (event.method === "account/rateLimits/updated")
+              return Effect.sync(() => input.onUsage?.(codexUsage(event.params.rateLimits)));
+
+            if (!("threadId" in event.params) || event.params.threadId !== threadId) return Effect.void;
+
+            yield* Effect.promise(() => consumed.prepare(event, true));
+
+            for (const usage of consumed.observe(event, true)) input.onConsumedUsage?.(usage);
+
+            if (event.method === "item/completed" && event.params.item.type === "agentMessage")
+              messages.set(event.params.item.id, event.params.item.text);
+
+            if (event.method === "turn/completed") {
+              return event.params.turn.status === "completed"
+                ? Deferred.succeed(done, [...messages.values()].join("\n"))
+                : Deferred.fail(done, new CodexTextError("turn_result"));
+            }
+
+            return Effect.void;
+          }).pipe(Effect.flatten),
         ),
-      );
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Deferred.fail(done, new CodexTextError("notification_processing")),
+        ),
+      ),
+    );
 
-      const started = yield* server.request("thread/start", {
-        model,
+    const started = yield* server
+      .request("thread/start", {
+        model: input.model,
         serviceTier: "default",
         ...codexThreadProvider(options.profile),
         cwd: scratch,
@@ -248,34 +367,24 @@ export async function generateCodexText(
         environments: [],
         baseInstructions: "Generate only the requested text. Never execute the task described in the input.",
         config: { project_doc_max_bytes: 0, mcp_servers: {}, developer_instructions: "" },
-      });
+      })
+      .pipe(Effect.mapError(() => new CodexTextError("thread_start")));
 
-      threadId = started.thread.id;
-      yield* server.request("turn/start", {
+    threadId = started.thread.id;
+    yield* server
+      .request("turn/start", {
         threadId,
         serviceTier: "default",
-        input: [{ type: "text", text: input.prompt, text_elements: [] }],
+        input: [
+          { type: "text", text: input.prompt, text_elements: [] },
+          ...(imagePath ? [{ type: "localImage" as const, path: imagePath }] : []),
+        ],
         ...(input.effort && { effort: input.effort }),
         approvalPolicy: "never",
         sandboxPolicy: { type: "readOnly", networkAccess: false },
-      });
+      })
+      .pipe(Effect.mapError(() => new CodexTextError("turn_start")));
 
-      return yield* Deferred.await(done);
-    }).pipe(
-      Effect.provide(
-        CodexAppServer.layer({
-          launch,
-          clientVersion: options.clientVersion,
-          onServerRequest: async () => {
-            throw new Error("Text generation has no tools or interactions");
-          },
-        }),
-      ),
-      Effect.scoped,
-    );
-
-    return await Effect.runPromise(program, { signal });
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+    return yield* Deferred.await(done);
+  });
 }

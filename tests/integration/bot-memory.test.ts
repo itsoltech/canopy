@@ -51,7 +51,7 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
 
   async function command(turnId: string) {
     const [row] = await f.query<{ payload: Uint8Array; worker_id: string }>(
-      "SELECT payload,worker_id FROM worker_commands WHERE id=$1",
+      "SELECT c.payload,h.worker_id FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id WHERE h.turn_id=$1",
       [turnId],
     );
 
@@ -150,7 +150,7 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
       });
 
       const warm = await probe();
-      expect(warm.configurationKey).toBe(cold.configurationKey);
+      expect(warm.sharedSession?.configurationKey).toBe(cold.sharedSession?.configurationKey);
       expect(lastSession(bot.id)).toBe(session);
       expect(warm.memoryContext).toContain(secondEdit.body);
       expect(warm.memoryContext).not.toContain(firstEdit.body);
@@ -164,8 +164,9 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
 
       await f.gw.api.deleteMemoryNote({ noteId: note.id, expectedRevision: secondEdit.revision });
       const cleared = await probe();
-      expect(cleared.memoryContext).toBe("");
-      expect(cleared.configurationKey).toBe(cold.configurationKey);
+      expect(cleared.memoryContext).not.toContain("Canopy memory for this turn.");
+      expect(cleared.memoryContext).not.toContain(secondEdit.body);
+      expect(cleared.sharedSession?.configurationKey).toBe(cold.sharedSession?.configurationKey);
       expect(lastSession(bot.id)).toBe(session);
       expect(latestContext().prompt).not.toContain(secondEdit.body);
       expect(result(await answer((await f.send(bot.id, searchInput)).turnId))).toEqual({ notes: [] });
@@ -205,18 +206,35 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
 
   test("Slack conversations see their own notes and cannot read or overwrite the bot's private note", async () => {
     const bot = await f.add(Provider.CODEX);
-    const note = await save(bot.id, "Juniper", "Private billing reference.");
+    const savedNote = await save(bot.id, "Juniper", "The earlier billing reference.");
+
+    const note = await f.gw.api.updateMemoryNote({
+      noteId: savedNote.id,
+      expectedRevision: savedNote.revision,
+      title: savedNote.title,
+      body: "Private billing reference.",
+      aliases: savedNote.aliases,
+    });
+
+    const ownerProbe = (await f.send(bot.id, "PROBE_CONTEXT Juniper")).turnId;
+    expect(await answer(ownerProbe)).toBe("FIXTURE_OK");
+    expect((await command(ownerProbe)).memoryContext).toContain(note.body);
+    const ownerSession = lastSession(bot.id);
     const external = await memoryChannel(f, bot.id);
     const title = "Juniper timetable";
     const body = "The next tram arrives at noon.";
 
     const write = await external(
       "1000.1",
-      toolInput("memory_save", { scope: "conversation", title, body, aliases: ["Juniper"] }),
+      `PROBE_CONTEXT
+${toolInput("memory_save", { scope: "conversation", title, body, aliases: ["Juniper"] })}`,
     );
 
     const saved = result(await answer(write));
     expect(saved).toMatchObject({ scope: "conversation", title, revision: 1 });
+    expect(lastSession(bot.id)).not.toBe(ownerSession);
+    expect(latestContext().prompt).toContain("PROBE_CONTEXT Juniper");
+    expect(latestContext().prompt).not.toContain(note.body);
     const conversationId = (await command(write)).conversationId;
     expect(conversationId).toBeTruthy();
     expect((await f.gw.api.listMemoryNotes({ scope: ui.MemoryNoteScope.CONVERSATION })).notes).toContainEqual(

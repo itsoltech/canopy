@@ -1,12 +1,14 @@
 import { Text, View } from "react-native";
 import { ItemStatus, type AgentBusCall } from "@canopy/contracts";
+import { PROJECT_SECRET_OUTPUT_UNPROTECTED } from "@canopy/domain";
 import { isString, listOf, parseObject, str } from "@canopy/domain/json";
 import { plural } from "@canopy/domain/humanize";
 import { busError, busLook, summariesOf, transcriptOf } from "@canopy/domain/tools";
 import { styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
-import { useTimelineDirectory } from "../directory";
+import { useTimelineThread } from "../directory";
 import { ItemFrame } from "../ItemFrame";
+import { activityHeader } from "../activity-header";
 import { BusBody } from "./bus/BusBody";
 import { MessageDeliveryCard, SubagentCard } from "./bus/BusCards";
 import { ThreadLink } from "./bus/ThreadLink";
@@ -26,13 +28,16 @@ const TITLE_ONLY = new Set(["interrupt_thread", "close_thread", "cancel_schedule
 export function AgentBusCallView({ call, status }: { call: AgentBusCall; status: ItemStatus }) {
   const c = useColors();
   const violet = useTone("violet").text;
-  const directory = useTimelineDirectory();
   const roomy = useRoomyRows();
   const tool = call.toolName;
   const args = parseObject(call.argumentsJson);
   const result = parseObject(call.resultJson);
   const running = status === ItemStatus.IN_PROGRESS;
   const failed = call.isError || status === ItemStatus.FAILED;
+
+  const projectSecretRefused =
+    tool === "request_secret" && call.isError && call.resultJson === PROJECT_SECRET_OUTPUT_UNPROTECTED;
+
   const look = busLook(tool, args, running, call.isError, result);
   const target = call.targetThreadId || str(result["thread_id"]) || str(args["thread_id"]);
   const waitingFor = listOf(args["thread_ids"]).filter(isString);
@@ -41,7 +46,8 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
   // The thread it is about, by name (the pill in the title); a wait names its first thread and how many more.
   const about = TITLED.has(tool) && target ? target : tool === "wait_threads" ? (waitingFor[0] ?? "") : "";
   const more = tool === "wait_threads" && waitingFor.length > 1 ? `+${waitingFor.length - 1}` : "";
-  const aboutTitle = about ? directory.thread(about)?.title || (tool === "wait_threads" ? "Thread" : fallback) : "";
+  const aboutThread = useTimelineThread(about);
+  const aboutTitle = about ? aboutThread?.title || (tool === "wait_threads" ? "Thread" : fallback) : "";
 
   const detail =
     failed || running
@@ -78,10 +84,12 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
       label={[look.title, aboutTitle, more].filter(Boolean).join(" ")}
       title={
         <View style={[styles.row, { gap: 6, minWidth: 0 }]}>
-          <Text numberOfLines={1} style={[styles.work, { flexShrink: 0, maxWidth: "70%", color: violet }]}>
+          <Text numberOfLines={1} style={[activityHeader.title, { flexShrink: 0, maxWidth: "70%", color: violet }]}>
             {look.title}
           </Text>
-          {about ? <ThreadLink threadId={about} fallback={tool === "wait_threads" ? "Thread" : fallback} /> : null}
+          {about ? (
+            <ThreadLink threadId={about} fallback={tool === "wait_threads" ? "Thread" : fallback} compact />
+          ) : null}
           {more ? <Text style={[styles.workMeta, { color: c.muted }]}>{more}</Text> : null}
         </View>
       }
@@ -95,11 +103,13 @@ export function AgentBusCallView({ call, status }: { call: AgentBusCall; status:
       {body ? (
         <View style={{ gap: 8 }}>
           {call.isError && <ErrorText text={busError(call.resultJson, tool) || "The call was refused."} />}
-          <BusBody tool={tool} args={args} result={result} refused={call.isError} running={running} />
+          {!projectSecretRefused && (
+            <BusBody tool={tool} args={args} result={result} refused={call.isError} running={running} />
+          )}
           <RawToggle
             parts={[
               { label: "Arguments", text: call.argumentsJson === "{}" ? "" : call.argumentsJson },
-              { label: "Result", text: call.resultJson },
+              { label: "Result", text: projectSecretRefused ? "" : call.resultJson },
             ]}
           />
           {subagent && <SubagentCard threadId={target} title={str(args["title"]) || "Subagent"} spawned={spawned} />}

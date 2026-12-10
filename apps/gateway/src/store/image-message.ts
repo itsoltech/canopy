@@ -1,3 +1,5 @@
+import { databaseNow, rowLock } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { createHash } from "node:crypto";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
@@ -20,8 +22,10 @@ export const imageTextHash = (text: string) => createHash("sha256").update(text)
 export function readImageMessage(sql: SqlClient.SqlClient, source: CallSource, itemId: string, hash?: string) {
   return Effect.gen(function* () {
     const rows = yield* sql<{ content: JsonValue }>`SELECT content FROM thread_items
-      WHERE thread_id=${source.threadId}::uuid AND turn_id=${source.turnId}::uuid
-        AND item_id=${itemId} AND type='agent_message' AND status='completed' FOR UPDATE`;
+      WHERE thread_id=${source.threadId} AND turn_id=${source.turnId}
+        AND item_id=${itemId} AND type='agent_message' AND status='completed' ${rowLock(sql)}`.pipe(
+      Effect.map(jsonRows(sql, "content")),
+    );
 
     const item = rows[0] ? fromJson(ItemSchema, rows[0].content) : undefined;
 
@@ -53,7 +57,10 @@ export function imageMessageItem(
 /** Called while holding the thread row; update only this item, preserving its first sequence. */
 export function writeMediaItem(sql: SqlClient.SqlClient, source: CallSource, item: Item) {
   return Effect.gen(function* () {
-    const locked = yield* sql<{ last_seq: string }>`SELECT last_seq FROM threads WHERE id=${source.threadId}::uuid`;
+    const locked = yield* sql<{
+      last_seq: string;
+    }>`SELECT CAST(last_seq AS TEXT) AS last_seq FROM threads WHERE id=${source.threadId}`;
+
     const seq = BigInt(locked[0]!.last_seq) + 1n;
 
     const event = create(ThreadEventSchema, {
@@ -65,14 +72,14 @@ export function writeMediaItem(sql: SqlClient.SqlClient, source: CallSource, ite
     });
 
     yield* sql`INSERT INTO thread_events(thread_id,seq,event_id,origin,turn_id,kind,item_id,payload,occurred_at)
-      VALUES (${source.threadId}::uuid,${seq},${event.eventId}::uuid,'gateway',${source.turnId}::uuid,
-        'item_completed',${item.itemId},${JSON.stringify(toJson(ThreadEventSchema, event))}::jsonb,now())`;
+      VALUES (${source.threadId},${seq},${event.eventId},'gateway',${source.turnId},
+        'item_completed',${item.itemId},${JSON.stringify(toJson(ThreadEventSchema, event))},${databaseNow(sql)})`;
     yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      VALUES (${source.threadId}::uuid,${item.itemId},${source.turnId}::uuid,
+      VALUES (${source.threadId},${item.itemId},${source.turnId},
         ${itemType(item)},'completed',
-        ${JSON.stringify(toJson(ItemSchema, item))}::jsonb,${seq},${seq})
+        ${JSON.stringify(toJson(ItemSchema, item))},${seq},${seq})
       ON CONFLICT (thread_id,item_id) DO UPDATE SET content=excluded.content,last_seq=excluded.last_seq`;
-    yield* sql`UPDATE threads SET last_seq=${seq} WHERE id=${source.threadId}::uuid`;
+    yield* sql`UPDATE threads SET last_seq=${seq} WHERE id=${source.threadId}`;
 
     return { seq, event };
   });

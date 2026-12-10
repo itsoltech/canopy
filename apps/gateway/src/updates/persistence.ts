@@ -1,3 +1,6 @@
+import { runDatabase } from "../database-runner.ts";
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { update } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -34,10 +37,11 @@ export class UpdatePersistence {
   async admin(): Promise<boolean> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ role: string }>`SELECT role FROM users WHERE id = ${userId}::uuid`;
+        const rows = yield* sql<{ role: string }>`SELECT role FROM users WHERE id = ${userId}`;
 
         return rows[0]?.role === "admin";
       }).pipe(queryFamily("updates.store"), queryRpc),
@@ -46,13 +50,14 @@ export class UpdatePersistence {
   async channel(): Promise<string | undefined> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         const rows = yield* sql<{
           channel: string | null;
-        }>`SELECT settings->>'updateChannel' AS channel FROM user_settings WHERE user_id = ${userId}::uuid`;
+        }>`SELECT settings->>'updateChannel' AS channel FROM user_settings WHERE user_id = ${userId}`;
 
         return rows[0]?.channel ?? undefined;
       }).pipe(queryFamily("updates.store"), queryRpc),
@@ -60,18 +65,20 @@ export class UpdatePersistence {
   }
   async setChannel(channel: string): Promise<void> {
     const userId = this.userId;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${userId}::uuid, ${JSON.stringify({ updateChannel: channel })}::jsonb, 1)
-        ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, version = user_settings.version + 1, updated_at = now()`;
+        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${userId}, ${JSON.stringify({ updateChannel: channel })}, 1)
+        ON CONFLICT (user_id) DO UPDATE SET settings = ${isSqlite(sql) ? sql`json_set(user_settings.settings,'$.updateChannel',excluded.settings->>'updateChannel')` : sql`user_settings.settings || EXCLUDED.settings`}, version = user_settings.version + 1, updated_at = ${databaseNow(sql)}`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
   }
   async workers(includeCommands = true): Promise<WorkerUpdateRow[]> {
     const userId = this.userId;
 
-    return this.runtime.runPromise(
+    return runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -84,10 +91,12 @@ export class UpdatePersistence {
           capabilities: { update?: WorkerUpdateRow["status"]; updateCommand?: JsonValue; desktopBundled?: boolean };
         }>`
         SELECT id, name, version, os, arch,
-          jsonb_build_object('update',capabilities->'update','desktopBundled',capabilities->'desktopBundled',
+          ${isSqlite(sql) ? sql`json_object` : sql`jsonb_build_object`}('update',capabilities->'update','desktopBundled',capabilities->'desktopBundled',
             'updateCommand',CASE WHEN ${includeCommands} THEN capabilities->'updateCommand' END) AS capabilities
           FROM workers WHERE archived_at IS NULL AND revoked_at IS NULL
-          AND (owner_user_id = ${userId}::uuid OR owner_user_id IS NULL) ORDER BY name`;
+          AND (owner_user_id = ${userId} OR owner_user_id IS NULL) ORDER BY name`.pipe(
+          Effect.map(jsonRows(sql, "capabilities")),
+        );
 
         return rows.map((r) => ({
           id: r.id,
@@ -111,25 +120,39 @@ export class UpdatePersistence {
       workerLinkProtocol: hello.workerLinkProtocol,
     };
 
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE workers SET version = ${hello.version}, os = ${hello.os}, arch = ${hello.arch},
-        capabilities = jsonb_set(capabilities, '{update}', coalesce(capabilities->'update', '{}'::jsonb) || ${JSON.stringify(status)}::jsonb), last_seen_at = now()
-        WHERE id = ${workerId}::uuid AND revoked_at IS NULL AND archived_at IS NULL`;
+        capabilities = ${
+          isSqlite(sql)
+            ? sql`json_set(capabilities,'$.update',json_patch(coalesce(capabilities->'update','{}'),${JSON.stringify(status)}))`
+            : sql`jsonb_set(capabilities, '{update}', coalesce(capabilities->'update', '{}'::jsonb) || ${JSON.stringify(status)}::jsonb)`
+        }, last_seen_at = ${databaseNow(sql)}
+        WHERE id = ${workerId} AND revoked_at IS NULL AND archived_at IS NULL`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
   }
   async saveCommand(workerId: string, command: update.UpdateCommand): Promise<void> {
     const userId = this.userId;
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities = jsonb_set(capabilities || ${JSON.stringify({ updateCommand: toJson(update.UpdateCommandSchema, command) })}::jsonb,
-          '{update}', (coalesce(capabilities->'update', '{}'::jsonb) - 'downloadProgress') || ${JSON.stringify({ state: "queued", reason: "", targetVersion: command.version })}::jsonb)
-        WHERE id = ${workerId}::uuid AND revoked_at IS NULL AND archived_at IS NULL AND (owner_user_id = ${userId}::uuid OR owner_user_id IS NULL)`;
+        const nextCommand = JSON.stringify(toJson(update.UpdateCommandSchema, command));
+        const nextStatus = JSON.stringify({ state: "queued", reason: "", targetVersion: command.version });
+
+        const capabilities = isSqlite(sql)
+          ? sql`json_set(capabilities,'$.updateCommand',json(${nextCommand}),'$.update',
+              json_patch(json_remove(coalesce(capabilities->'update','{}'),'$.downloadProgress'),${nextStatus}))`
+          : sql`jsonb_set(jsonb_set(capabilities,'{updateCommand}',${nextCommand}::jsonb),'{update}',
+              (coalesce(capabilities->'update','{}'::jsonb)-'downloadProgress') || ${nextStatus}::jsonb)`;
+
+        yield* sql`UPDATE workers SET capabilities = ${capabilities}
+        WHERE id = ${workerId} AND revoked_at IS NULL AND archived_at IS NULL AND (owner_user_id = ${userId} OR owner_user_id IS NULL)`;
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id, details)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.update', 'worker', ${workerId}::uuid, ${JSON.stringify({ version: command.version, force: command.force, allowDowngrade: command.allowDowngrade })}::jsonb)`;
+        VALUES (${Bun.randomUUIDv7()}, ${userId}, 'worker.update', 'worker', ${workerId}, ${JSON.stringify({ version: command.version, force: command.force, allowDowngrade: command.allowDowngrade })})`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
   }
@@ -145,15 +168,22 @@ export class UpdatePersistence {
         : { downloadProgress: progress },
     );
 
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities = jsonb_set(capabilities, '{update}', (coalesce(capabilities->'update', '{}'::jsonb) - 'downloadProgress') || ${status}::jsonb)
-        WHERE id = ${workerId}::uuid AND revoked_at IS NULL AND archived_at IS NULL AND capabilities->'updateCommand'->>'id' = ${report.commandId}
-        AND (${progress ?? null}::integer IS NULL OR (
+        yield* sql`UPDATE workers SET capabilities = ${
+          isSqlite(sql)
+            ? sql`json_set(capabilities,'$.update',
+          json_patch(json_remove(coalesce(capabilities->'update','{}'),'$.downloadProgress'),${status}))`
+            : sql`jsonb_set(capabilities, '{update}', (coalesce(capabilities->'update', '{}'::jsonb) - 'downloadProgress') || ${status}::jsonb)`
+        }
+        WHERE id = ${workerId} AND revoked_at IS NULL AND archived_at IS NULL AND capabilities->'updateCommand'->>'id' = ${report.commandId}
+        AND (${report.state} <> 'waiting_idle' OR capabilities->'update'->>'state' IN ('queued', 'preparing', 'waiting_idle'))
+        AND (CAST(${progress ?? null} AS INTEGER) IS NULL OR (
           capabilities->'update'->>'state' = 'downloading'
           AND capabilities->'update'->>'targetVersion' = ${report.version}
-          AND coalesce(capabilities->'update'->'downloadProgress', '-1'::jsonb) < to_jsonb(${progress ?? null}::integer)
+          AND coalesce(CAST(capabilities->'update'->>'downloadProgress' AS INTEGER),-1) < ${progress ?? null}
         ))`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );

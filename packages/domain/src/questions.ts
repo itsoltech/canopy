@@ -26,6 +26,7 @@ export function parseQuestions(requestJson: string): Question[] {
 
   const input = outer["input"];
   const request = isJsonObject(input) ? input : outer;
+  const secret = outer["isSecret"] === true || request["isSecret"] === true;
 
   const questions = objectsOf(request["questions"]).map((q, index): Question => {
     const options = objectsOf(q["options"]).map((o) => ({
@@ -41,7 +42,7 @@ export function parseQuestions(requestJson: string): Question[] {
       kind: questionKind(q["kind"] === "multiple_choice" || q["multiSelect"] === true, options.length),
       recommended: str(q["recommended"]) || options.find((o) => /\(Recommended\)$/i.test(o.label))?.label || "",
       other: true,
-      secret: q["isSecret"] === true,
+      secret: secret || q["isSecret"] === true,
     };
   });
 
@@ -57,7 +58,7 @@ export function parseQuestions(requestJson: string): Question[] {
           kind: "text",
           recommended: "",
           other: true,
-          secret: false,
+          secret,
         },
       ];
 }

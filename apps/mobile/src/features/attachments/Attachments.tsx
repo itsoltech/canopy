@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
+import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
+import { AnchoredMorphSurface } from "../../ui/AnchoredMorphSurface";
 import { Icon } from "../../ui/Icon";
-import { PickerSheet } from "../../ui/Picker";
+import { PickerRow, type PickerOption } from "../../ui/Picker";
 import { useColors } from "../../ui/theme";
+import { useAnchoredMenu } from "../../ui/useAnchoredMenu";
 import type { useAttachmentDraft } from "./useAttachmentDraft";
 
 export { AttachmentChips } from "./AttachmentChips";
@@ -12,104 +15,143 @@ type Draft = ReturnType<typeof useAttachmentDraft>;
 
 type Source = "photos" | "files" | "paste" | "references";
 
-/**
- * The composer menu adds files, clipboard images and (in threads) references. Whether the clipboard holds
- * one is asked as the menu opens (no content is read, so no paste prompt); reading it waits for "Paste image".
- */
+function sources(imagesOnly: boolean, references: boolean, image: boolean) {
+  const options: PickerOption<Source>[] = [
+    { value: "photos", label: imagesOnly ? "Photos" : "Photos and videos", icon: "photo" },
+    { value: "files", label: "Files", icon: "document-text" },
+  ];
+
+  if (references)
+    options.push({
+      value: "references",
+      label: "Mention",
+      description: "Issues, pull requests and threads",
+      icon: "link",
+    });
+
+  if (image) options.push({ value: "paste", label: "Paste image", icon: "clipboard-document" });
+
+  return options;
+}
+
+/** A same-window menu leaves the focused text input and its keyboard in place. */
 export function AttachButton({
   draft,
   disabled,
   onFindReference,
+  hitSlop,
 }: {
   draft: Draft;
   disabled?: boolean;
+  hitSlop?: number;
   onFindReference?: (() => void) | undefined;
 }) {
   const c = useColors();
-  const [open, setOpen] = useState(false);
-  const [image, setImage] = useState(false);
   const [busy, setBusy] = useState(false);
-  const locked = useRef(false);
-  const pending = useRef<Source | undefined>(undefined);
+  const picking = useRef(false);
+  const menu = useAttachmentMenu(Boolean(disabled));
 
-  async function show() {
-    if (locked.current || disabled) return;
-    locked.current = true;
+  async function select(source: Source) {
+    if (disabled || picking.current || !menu.close()) return;
+    menu.setReturnFocus(false);
+    picking.current = true;
     setBusy(true);
-    setImage(await Clipboard.hasImageAsync().catch(() => false));
-    setOpen(true);
-  }
-
-  async function dismissed() {
-    const source = pending.current;
-    pending.current = undefined;
 
     try {
-      if (!source || disabled) return;
-
       if (source === "references") return onFindReference?.();
       await (source === "photos" ? draft.pickPhotos() : source === "files" ? draft.pickFiles() : draft.pasteImage());
     } finally {
-      locked.current = false;
+      picking.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          onFindReference ? "Attach files or add a reference" : draft.imagesOnly ? "Attach images" : "Attach files"
-        }
-        disabled={disabled || busy}
-        onPress={() => void show()}
-        style={({ pressed }) => ({
-          width: 36,
-          height: 36,
-          borderRadius: 18,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: pressed ? c.inset : "transparent",
-          opacity: disabled ? 0.4 : 1,
-        })}
-      >
-        <Icon name={onFindReference ? "plus" : "paper-clip"} />
-      </Pressable>
-      <PickerSheet
-        title="Attach"
-        visible={open}
-        onClose={() => setOpen(false)}
-        onSelect={(source) => {
-          pending.current = source;
-        }}
-        onDismiss={() => void dismissed()}
-        sections={[
-          {
-            options: [
-              {
-                value: "photos" as const,
-                label: draft.imagesOnly ? "Photos" : "Photos and videos",
-                icon: "photo" as const,
-              },
-              { value: "files" as const, label: "Files", icon: "document-text" as const },
-              ...(onFindReference
-                ? [
-                    {
-                      value: "references" as const,
-                      label: "Mention",
-                      description: "Issues, pull requests and threads",
-                      icon: "link" as const,
-                    },
-                  ]
-                : []),
-              ...(image
-                ? [{ value: "paste" as const, label: "Paste image", icon: "clipboard-document" as const }]
-                : []),
-            ],
-          },
-        ]}
-      />
-    </>
+    <AnchoredOverlay
+      visible={menu.present}
+      onClose={menu.close}
+      label="Attach"
+      triggerRef={menu.returnFocus ? menu.trigger : undefined}
+      anchorHitSlop={hitSlop}
+      renderSurface={(props) => (
+        <AnchoredMorphSurface
+          {...props}
+          open={menu.open}
+          progress={menu.progress}
+          didPosition={menu.didPosition}
+          width={220}
+          triggerRadius={18}
+          radius={20}
+          coverAnchor
+        />
+      )}
+      anchor={
+        <Pressable
+          ref={menu.trigger}
+          accessibilityRole="button"
+          accessibilityLabel={
+            onFindReference ? "Attach files or add a reference" : draft.imagesOnly ? "Attach images" : "Attach files"
+          }
+          disabled={disabled || busy}
+          accessibilityState={{ disabled: disabled || busy, expanded: menu.open, busy }}
+          hitSlop={hitSlop}
+          onPress={menu.show}
+          style={({ pressed }) => ({
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: pressed ? c.inset : "transparent",
+            opacity: disabled ? 0.4 : 1,
+          })}
+        >
+          <Icon name={onFindReference ? "plus" : "paper-clip"} />
+        </Pressable>
+      }
+    >
+      {menu.image !== undefined && (
+        <View style={{ padding: 6 }}>
+          {sources(Boolean(draft.imagesOnly), Boolean(onFindReference), menu.image).map((option, index) => (
+            <PickerRow
+              key={option.value}
+              option={{ ...option, wrapLabel: true }}
+              selected={false}
+              checkable={false}
+              buttonRef={index === 0 ? menu.firstRow : undefined}
+              onPress={() => void select(option.value)}
+            />
+          ))}
+        </View>
+      )}
+    </AnchoredOverlay>
   );
+}
+
+function useAttachmentMenu(disabled: boolean) {
+  const menu = useAnchoredMenu(disabled);
+  const { open } = menu;
+  const [image, setImage] = useState<boolean>();
+
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void Clipboard.hasImageAsync()
+      .catch(() => false)
+      .then((hasImage) => {
+        if (current) setImage(hasImage);
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [open]);
+
+  return {
+    ...menu,
+    image,
+    show() {
+      if (menu.show()) setImage(undefined);
+    },
+  };
 }

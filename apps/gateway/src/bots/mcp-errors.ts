@@ -13,6 +13,7 @@ export class McpFailure extends Error {
     readonly status = 0,
     readonly serverCode = "",
     readonly serverMessage = "",
+    readonly retryAfter = "",
   ) {
     super("MCP request failed");
   }
@@ -54,9 +55,10 @@ const errorBody = Schema.decodeUnknownOption(
 
 /** Read at most 16 KiB; HTML, headers and arbitrary JSON fields are never retained. */
 export async function httpMcpFailure(
-  response: Pick<Response, "body" | "status">,
+  response: Pick<Response, "body" | "status"> & { headers: Pick<Headers, "get"> },
   phase: McpPhase,
 ): Promise<McpFailure> {
+  const retry = response.headers.get("retry-after") ?? "";
   const reader = response.body?.getReader();
   let body = "";
   let bytes = 0;
@@ -77,6 +79,7 @@ export async function httpMcpFailure(
   } catch {
     // The HTTP status remains useful even if the response body is interrupted.
   } finally {
+    // The HTTP status already determines the failure if the response stream has closed.
     await reader?.cancel().catch(() => undefined);
   }
 
@@ -87,17 +90,17 @@ export async function httpMcpFailure(
       const { error, error_description, message } = parsed.value;
 
       if (Predicate.isString(error))
-        return new McpFailure("oauth", phase, response.status, error, error_description ?? message ?? "");
+        return new McpFailure("oauth", phase, response.status, error, error_description ?? message ?? "", retry);
 
-      if (error) return new McpFailure("http", phase, response.status, String(error.code), error.message);
+      if (error) return new McpFailure("http", phase, response.status, String(error.code), error.message, retry);
 
-      return new McpFailure("http", phase, response.status, "", message ?? "");
+      return new McpFailure("http", phase, response.status, "", message ?? "", retry);
     }
   } catch {
     // Not a supported JSON error envelope. Never retain a raw response body.
   }
 
-  return new McpFailure("http", phase, response.status);
+  return new McpFailure("http", phase, response.status, "", "", retry);
 }
 
 export function protocolMcpFailure(cause: unknown, phase: McpPhase, signal: AbortSignal): McpFailure {

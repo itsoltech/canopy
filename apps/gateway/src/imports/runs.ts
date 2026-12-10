@@ -1,10 +1,15 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
-import { ui, type ImportThreadSummary } from "@canopy/contracts";
-import { describeError, InvalidError, violates } from "../core/core-context.ts";
+import { ui, type ImportScan, type ImportThreadSummary } from "@canopy/contracts";
+import { requireThreadModule } from "../core/thread-module-runtime.ts";
+import { coreState, describeError, InvalidError, violates } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
 import type { CliImports } from "./index.ts";
 import { ThreadContinued } from "./append.ts";
 import { canAppend, candidateStatus, previousImport } from "./candidates.ts";
+import { releaseMissingT3Accounts } from "./t3-account-receipts.ts";
+import { libraryCandidates } from "./library.ts";
 import { planLibrary } from "./library-plan.ts";
 import { LibraryApply } from "./library-apply.ts";
 import { libraryItems, libraryItemsOf, setLibraryStatus } from "./library-store.ts";
@@ -12,6 +17,15 @@ import { directoryTargets, newItems, selected, type Scratch } from "./plan.ts";
 import type { ImportRunner } from "./runner.ts";
 import { createRun, itemSummaries, runs, storedSnapshot, toUiRun, type KnownSourceRow, type NewItem } from "./store.ts";
 import { cancelRun, releaseDeleted, resumeRun, undoRun } from "./transitions.ts";
+import { planWithWorkerAnswers, type WorkerAnswers } from "./worker-answers.ts";
+
+interface ThreadSelection {
+  readonly scan: ImportScan;
+  readonly chosen: readonly ImportThreadSummary[];
+  readonly request: ui.StartImportRequest;
+  readonly mode: "continue" | "history";
+  readonly answers: WorkerAnswers;
+}
 
 /**
  * Import runs on the gateway (docs/import.md, "Przebieg"): StartImport turns a scan selection into a run, the runner
@@ -39,48 +53,72 @@ export class ImportRuns {
     if (chosen.length === 0 && request.library.length === 0)
       throw new InvalidError("Choose at least one thread or setting to import.");
 
-    const library =
-      request.library.length > 0
-        ? planLibrary(
-            stored.scan.library,
-            await this.#imports
-              .listLibrary(create(ui.ListImportLibraryRequestSchema, { scanId: stored.id }))
-              .then((r) => r.items),
-            request.library,
-          )
-        : [];
+    const context = request.library.length ? await this.#imports.libraryContext(stored) : undefined;
+
+    const library = context
+      ? planLibrary(stored.scan.library, libraryCandidates(stored.scan.library, context), request.library, context)
+      : [];
 
     const mode = request.mode === "history" ? "history" : "continue";
 
-    const { planned, alreadyImported } = await this.#planThreads(worker, chosen, request, mode, library.length > 0);
-
     const id = Bun.randomUUIDv7();
+    const core = this.#imports.core;
+
+    if (chosen.length) await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, worker.id));
 
     try {
-      await this.#imports.sql((sql) =>
-        createRun(sql, {
-          id,
-          ownerId,
-          workerId: worker.id,
-          mode,
-          alreadyImported,
-          items: planned,
-          library,
-        }),
-      );
+      // Implicit project/worktree creation belongs to this admission. A rejected mapping or racing run
+      // must roll it back with the run. Module admission precedes config and import row locks.
+      // The worker is asked about directories and worktrees outside the transaction (worker-answers.ts).
+      await planWithWorkerAnswers(core, async (answers) => {
+        await requireThreadModule(core);
+
+        const { planned, alreadyImported } = await this.#planThreads(
+          worker,
+          { scan: stored.scan, chosen, request, mode, answers },
+          library.length > 0,
+        );
+
+        await this.#imports.sql((sql) => releaseMissingT3Accounts(sql, ownerId, worker.id, library));
+        await this.#imports.sql((sql) =>
+          createRun(sql, {
+            id,
+            ownerId,
+            workerId: worker.id,
+            mode,
+            alreadyImported,
+            items: planned,
+            library,
+          }),
+        );
+      });
     } catch (cause) {
-      if (violates(cause, "import_runs_active"))
+      if (violates(cause, "import_runs_active") || violates(cause, "import_runs.worker_id"))
         throw new InvalidError(`An import is already running on ${worker.name}. Wait for it, or cancel it.`);
 
-      if (violates(cause, "import_items_source"))
+      if (
+        violates(cause, "import_items_source") ||
+        violates(
+          cause,
+          "import_items.owner_user_id, import_items.worker_id, import_items.root_id, import_items.agent_cli, import_items.native_id",
+        )
+      )
         throw new InvalidError("Some of these threads are being imported already. Scan again.");
 
-      if (violates(cause, "import_library_source"))
+      if (
+        violates(cause, "import_library_source") ||
+        violates(
+          cause,
+          "import_library_items.owner_user_id, import_library_items.worker_id, import_library_items.root_id, import_library_items.agent_cli, import_library_items.kind, import_library_items.name, import_library_items.digest",
+        )
+      )
         throw new InvalidError("Some of these settings are imported already. Scan again.");
       throw cause;
     }
 
-    void this.#runner.drive(id);
+    afterDatabaseCommit(this.#imports.core[coreState].options.runtime, () => {
+      void this.#runner.drive(id);
+    });
 
     return this.get(create(ui.ImportRunRequestSchema, { runId: id }));
   }
@@ -88,17 +126,13 @@ export class ImportRuns {
   /** Thread items of a run: new threads with their targets, and threads the CLI added turns to. */
   async #planThreads(
     worker: ui.Worker,
-    chosen: readonly ImportThreadSummary[],
-    request: ui.StartImportRequest,
-    mode: "continue" | "history",
+    { scan, chosen, request, mode, answers }: ThreadSelection,
     withLibrary: boolean,
   ): Promise<{ planned: NewItem[]; alreadyImported: number }> {
     if (chosen.length === 0) return { planned: [], alreadyImported: 0 };
     const workerId = worker.id;
-    const ownerId = this.#ownerId();
-    await this.#imports.sql((sql) => releaseDeleted(sql, ownerId, workerId));
 
-    const context = await this.#imports.context(worker);
+    const context = await this.#imports.context(worker, scan);
     const fresh = chosen.filter((t) => candidateStatus(t, context) === "new");
 
     // Imported, untouched in Canopy, and the CLI added turns since: the same thread gets them.
@@ -115,13 +149,17 @@ export class ImportRuns {
       throw new InvalidError("These threads are already imported.");
     }
 
-    const directories = new Map(fresh.map((t) => [t.cwd, t.cwdExists]));
-
-    const targets = await directoryTargets(this.#imports.core, workerId, directories, request.mappings, context, () =>
-      this.#scratch(workerId),
+    const targets = await directoryTargets(
+      this.#imports.core,
+      workerId,
+      fresh,
+      request,
+      context,
+      () => this.#scratch(workerId),
+      answers,
     );
 
-    const planned: NewItem[] = [...newItems(fresh, targets, mode), ...grown];
+    const planned: NewItem[] = [...newItems(fresh, targets, mode, context.duplicateClaudeSessions), ...grown];
 
     if (planned.length === 0 && !withLibrary)
       throw new InvalidError("Every chosen directory is skipped. Choose a target for one.");
@@ -179,12 +217,15 @@ export class ImportRuns {
     await this.#imports.worker(run.workerId);
 
     // The state is checked again with the run locked: a Cancel or Undo that got there first stays.
-    if (await this.#imports.sql((sql) => resumeRun(sql, this.#ownerId(), run.id))) void this.#runner.drive(run.id);
+    if (await this.#imports.sql((sql) => resumeRun(sql, this.#ownerId(), run.id)))
+      afterDatabaseCommit(this.#imports.core[coreState].options.runtime, () => {
+        void this.#runner.drive(run.id);
+      });
 
     return this.get(request);
   }
 
-  /** Deletes the run's threads (the usual soft delete); a running run is cancelled first. */
+  /** Deletes the run's threads through the thread lifecycle. A running run is cancelled first. */
   async undo(request: ui.ImportRunRequest): Promise<ui.ImportRun> {
     let run = await this.get(request);
 
@@ -251,7 +292,7 @@ export class ImportRuns {
       (sql) => sql<{ agent_cli: string; provider_thread_id: string; provider_profile_id: string | null }>`
         SELECT ti.agent_cli, t.provider_thread_id, t.provider_profile_id FROM import_items i
           JOIN thread_imports ti ON ti.thread_id = i.thread_id JOIN threads t ON t.id = i.thread_id
-         WHERE i.run_id = ${runId}::uuid AND i.base IS NULL AND t.provider_thread_id IS NOT NULL
+         WHERE i.run_id = ${runId} AND i.base IS NULL AND t.provider_thread_id IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.trigger <> 'import')`,
     );
 
@@ -268,7 +309,7 @@ export class ImportRuns {
           },
         },
         30_000,
-      ).catch(() => undefined);
+      ).catch(backgroundFailure("Could not remove the imported session copy"));
     }
   }
 
@@ -279,7 +320,7 @@ export class ImportRuns {
     const rows = await this.#imports.sql(
       (sql) => sql<{ id: string; project_id: string }>`
         SELECT pw.id, pw.project_id FROM project_workspaces pw JOIN projects p ON p.id = pw.project_id
-         WHERE p.kind = 'scratch' AND p.owner_user_id = ${ownerId}::uuid AND pw.worker_id = ${workerId}::uuid
+         WHERE p.kind = 'scratch' AND p.owner_user_id = ${ownerId} AND pw.worker_id = ${workerId}
            AND pw.archived_at IS NULL LIMIT 1`,
     );
 
@@ -311,5 +352,5 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function checkedId(id: string): string {
   if (!UUID.test(id)) throw new InvalidError("Import not found");
 
-  return id;
+  return id.toLowerCase();
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SourceIndex } from "./source.ts";
-import { gutterDigits, plainByDefault, sourceShape } from "./layout.ts";
+import { gutterDigits, isPlainByDefault, plainByDefault, sourceShape } from "./layout.ts";
 
 describe("file reader layout known before indexing", () => {
   test.each(["", "a", "a\n", "a\nbb\n\nccc", "\n\n\n", "x".repeat(5000) + "\ny", "ą€😀\nżółw"])(
@@ -26,5 +26,10 @@ describe("file reader layout known before indexing", () => {
     expect(plainByDefault(sourceShape("a\n".repeat(10_000)))).toBe(true);
     expect(plainByDefault(sourceShape("x".repeat(2001)))).toBe(true);
     expect(plainByDefault(sourceShape("é".repeat(110 * 1024)))).toBe(true);
+    expect(isPlainByDefault("a\n".repeat(100))).toBe(false);
+    expect(isPlainByDefault("a\n".repeat(10_000))).toBe(true);
+    expect(isPlainByDefault("x".repeat(2001))).toBe(true);
+    expect(isPlainByDefault("é".repeat(110 * 1024))).toBe(true);
+    expect(isPlainByDefault("a".repeat(201 * 1024))).toBe(true);
   });
 });

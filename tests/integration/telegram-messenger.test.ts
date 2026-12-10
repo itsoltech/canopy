@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { MessengerError } from "../../apps/gateway/src/messengers/messenger-error.ts";
 import type { MessengerEvent, OutboundMessage } from "../../apps/gateway/src/messengers/types.ts";
 import { telegramAdapter } from "../../apps/gateway/src/messengers/telegram.ts";
+import { sendDirectTelegramPost } from "../../apps/gateway/src/messengers/telegram-text.ts";
 import { telegramEvent } from "../../apps/gateway/src/messengers/telegram-events.ts";
 import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 
@@ -123,6 +124,105 @@ describe("Telegram messenger adapter", () => {
     expect(events[4]).toMatchObject({ mention: false, replyTo: String(first.messageId) });
   });
 
+  test("polls for broadcast posts and edits without attributing channel or group messages to a hidden author", async () => {
+    const f = fixture();
+    const events: MessengerEvent[] = [];
+    run(f, async (event) => {
+      events.push(event);
+    });
+
+    const chat = { type: "channel", id: -100200, title: "Team news" };
+    const group = { type: "supergroup", id: -100201 };
+    const user = { id: 42, is_bot: false, first_name: "Alfredo", last_name: "Rossi", username: "alfredo" };
+    const origin = { type: "user", sender_user: { id: 43, is_bot: false, first_name: "Bob" }, date: 1 };
+    const media = { star_count: 1, paid_media: [{ type: "preview" }] };
+
+    const post = f.emitUpdate("channel_post", {
+      chat,
+      sender_chat: chat,
+      paid_media: media,
+      caption: "@canopy_fixture_bot release",
+      caption_entities: [{ type: "mention", offset: 0, length: 19 }],
+      forward_origin: origin,
+    });
+
+    const edit = f.emitUpdate(
+      "edited_channel_post",
+      {
+        chat,
+        from: user,
+        author_signature: "Editor",
+        paid_media: media,
+        caption: "Revised release",
+        edit_date: 1_700_000_100,
+      },
+      post.messageId,
+    );
+
+    f.emitUpdate("channel_post", { chat, sender_chat: { ...chat, id: -100202 }, from: user, text: "Other sender" });
+    f.emitUpdate("channel_post", { chat: group, sender_chat: group, text: "Group in a channel update" });
+    f.emitUpdate("message", { chat, from: user, text: "Channel in a group update" });
+    f.emitUpdate("message", { chat: group, from: user, sender_chat: group, text: "Anonymous admin" });
+    f.emitUpdate("message", { chat: group, from: user, sender_chat: chat, text: "Posted as a channel" });
+    f.emitUpdate("message", { chat: group, from: { id: 44, is_bot: true }, text: "Bot message" });
+    const forward = f.emitUpdate("message", { chat: group, from: user, forward_origin: origin, text: "Forwarded" });
+
+    const unnamed = f.emitUpdate("message", {
+      chat: group,
+      from: { id: 45, is_bot: false, username: "news_reader" },
+      text: "Thanks",
+    });
+
+    const cleared = f.emitUpdate(
+      "edited_channel_post",
+      {
+        chat,
+        paid_media: media,
+        caption: " ",
+        edit_date: 1_700_000_101,
+      },
+      post.messageId,
+    );
+
+    await until(() => f.acknowledged(cleared.updateId));
+
+    expect(events).toHaveLength(5);
+    expect(events[0]).toMatchObject({
+      id: String(post.updateId),
+      messageId: String(post.messageId),
+      kind: "message",
+      authorId: "-100200",
+      authorName: "Team news",
+      channelId: "-100200",
+      mention: false,
+      direct: false,
+      text: "@canopy_fixture_bot release",
+    });
+    expect(events[1]).toMatchObject({
+      id: String(edit.updateId),
+      messageId: String(post.messageId),
+      kind: "edit",
+      authorId: "-100200",
+      authorName: "Team news",
+      channelId: "-100200",
+      editedTimestamp: "1700000100",
+      text: "Revised release",
+    });
+    expect(events[2]).toMatchObject({
+      id: String(forward.updateId),
+      authorId: "42",
+      authorName: "Alfredo Rossi",
+      channelId: "-100201",
+    });
+    expect(events[3]).toMatchObject({ id: String(unnamed.updateId), authorId: "45", authorName: "@news_reader" });
+    expect(events[4]).toMatchObject({
+      id: String(cleared.updateId),
+      kind: "edit",
+      messageId: String(post.messageId),
+      text: "",
+    });
+  });
+
   test("replies are formatted, threaded and split without resending confirmed parts", async () => {
     const f = fixture();
     const signal = AbortSignal.timeout(2000);
@@ -190,6 +290,32 @@ describe("Telegram messenger adapter", () => {
 describe("Telegram reply files", () => {
   const png = { name: "chart.png", mimeType: "image/png", data: new Uint8Array([137, 80, 78, 71]) };
   const pdf = { name: "report.pdf", mimeType: "application/pdf", data: new Uint8Array(2048) };
+
+  test("a direct mixed album and its caption share one strict reply and require receipts for every file", async () => {
+    const f = fixture();
+    const post = message({ threadId: "321", text: "Two exhibits", files: [png, pdf] });
+    const send = () => sendDirectTelegramPost(credentials, post, AbortSignal.timeout(2000), f.transport);
+    const sent = await send();
+
+    expect(sent.message_id).toBe(String(f.receipts[0]!.message_id));
+    expect(f.sent).toEqual([
+      {
+        method: "sendMediaGroup",
+        chat_id: "-100200",
+        reply_parameters: { message_id: 321 },
+        media: [
+          { type: "document", media: "attach://file0", file: "chart.png", bytes: 4, caption: "Two exhibits" },
+          { type: "document", media: "attach://file1", file: "report.pdf", bytes: 2048 },
+        ],
+      },
+    ]);
+
+    f.respondToNextSend(Response.json({ ok: true, result: [{ message_id: 501, chat: { id: -100200 } }] }));
+    await expect(send()).rejects.toMatchObject({ kind: "unknown_write", code: "invalid_send_response" });
+    f.refuseNextSend(400, "Bad Request: message to be replied not found");
+    expect(await send()).toMatchObject({ error: expect.stringContaining("Telegram refused") });
+    expect(f.sent).toEqual(Array(3).fill(f.sent[0]));
+  });
 
   test("files follow the text in the same reply thread, photos inline and documents as files", async () => {
     const f = fixture();

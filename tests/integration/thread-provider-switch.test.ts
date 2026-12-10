@@ -91,8 +91,29 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
       );
 
       expect(running).toBe(true);
-      const next = await switchAgent(request(source, Provider.CLAUDE, correction));
-      const queued = await f.send(source.id, followup);
+      const next = await switchAgent(request(source, Provider.CLAUDE, "Draft correction"));
+      const queued = await f.send(source.id, "Draft follow-up");
+
+      for (const [turn, text] of [
+        [next.turn!, correction],
+        [queued, followup],
+      ] as const) {
+        expect(turn.providerSelection).toMatchObject({ provider: Provider.CLAUDE, providerProfileId: "native" });
+
+        const edited = await f.gw.api.editQueuedTurn({
+          turnId: turn.id,
+          expectedRevision: turn.revision,
+          text,
+          model: "",
+          effort: "",
+        });
+
+        expect(edited.turn?.providerSelection).toMatchObject({
+          provider: Provider.CLAUDE,
+          providerProfileId: "native",
+        });
+      }
+
       expect((await active(source.id)).providerThreadId).toBe(source.providerThreadId);
       await f.release(hold);
       expect((await f.finished(source.id, first.id)).status).toBe("completed");
@@ -301,12 +322,13 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     expect(await f.finished(source.id, failed.id)).toMatchObject({ status: "failed", errorClass: "usage_limit" });
     const contents = readFileSync(ledger, "utf8");
     expect(contents).toMatch(/^receipt-[a-f0-9-]+\n$/);
+
     const operation = request(source, Provider.CLAUDE, "", "native", failed.id);
     const originalLink = f.workerLink;
-    const send = originalLink.send.bind(originalLink);
+    const write = originalLink.write.bind(originalLink);
     let preparedSession = "";
     // Lose the real ACK after the worker journals its result, before it reaches the gateway.
-    originalLink.send = (frame, replay) => {
+    originalLink.write = async (frame, ...options) => {
       if (frame.case === "commandResult" && frame.value.preparedThreadProvider?.providerThreadId) {
         preparedSession = frame.value.preparedThreadProvider.providerThreadId;
         originalLink.close();
@@ -314,21 +336,44 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
         return;
       }
 
-      send(frame, replay);
+      return write(frame, ...options);
     };
 
     let turnId: string;
+    // Hold dispatch like a draining gateway while the owner queues another message and continues on Claude.
+    const updates = f.gw.core.updates;
+    Object.defineProperty(updates, "draining", { value: true, configurable: true });
 
     try {
+      const waiting = await f.send(source.id, "Check the balance.");
       const [one, two] = await Promise.all([switchAgent(operation), switchAgent(operation)]);
       turnId = one.turn!.id;
       expect(turnId).not.toBe(failed.id);
       expect(two.turn?.id).toBe(turnId);
+      const rebound = (await snapshot(source.id)).turns.find((t) => t.id === waiting.id);
+      expect(rebound).toMatchObject({
+        revision: 1,
+        providerSelection: { provider: Provider.CLAUDE, providerProfileId: "native" },
+      });
+      expect(
+        await failure(
+          f.gw.api.editQueuedTurn({
+            turnId: waiting.id,
+            expectedRevision: 0,
+            text: "A stale prompt",
+            model: "fixture-model",
+          }),
+        ),
+      ).toContain("changed elsewhere");
+      await f.gw.api.deleteQueuedTurn({ turnId: waiting.id });
+      Reflect.deleteProperty(updates, "draining");
+      await f.gw.core.pump(source.id);
       expect(await eventually(async () => preparedSession, Boolean)).toBeTruthy();
       expect((await active(source.id)).providerThreadId).toBe(source.providerThreadId);
       expect(accountsSince(before)).toEqual(["source-account"]);
     } finally {
-      originalLink.send = send;
+      Reflect.deleteProperty(updates, "draining");
+      originalLink.write = write;
       await f.restartGateway();
       await f.restartWorker();
     }
@@ -370,7 +415,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     expect(await failure(switchAgent({ ...stale, expectedProviderThreadId: source.providerThreadId }))).toMatch(
       /agent changed|session changed/i,
     );
-    expect((await snapshot(source.id)).turns.map((t) => t.id)).toEqual([failed.id, turnId]);
+    expect((await snapshot(source.id)).turns.filter((t) => !t.withdrawn).map((t) => t.id)).toEqual([failed.id, turnId]);
     expect(accountsSince(before)).toEqual(["source-account", "claude-account"]);
     expect(readFileSync(ledger, "utf8")).toBe(contents);
   }, 60_000);
@@ -574,20 +619,20 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     const choice = request(source, Provider.CLAUDE, "Open a blank review.");
     const before = f.inputs().length;
     const connection = f.gw.core.link.connections.get(f.workerId)!;
-    const send = connection.send.bind(connection);
+    const write = connection.write.bind(connection);
     const originalLink = f.workerLink;
     let lostContext: string | undefined;
-    connection.send = (frame) => {
+    connection.write = async (frame, signal) => {
       const kind = frame.case === "command" && frame.value.kind;
 
       if (kind && kind.case === "startTurn" && kind.value.input?.text === choice.message.text) {
         lostContext = kind.value.priorContext ?? "";
         originalLink.close();
 
-        return;
+        return true;
       }
 
-      send(frame);
+      return write(frame, signal);
     };
 
     try {
@@ -610,7 +655,7 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
       expect((await active(source.id)).provider).toBe(Provider.CLAUDE);
       expect(f.inputs().slice(before)).toEqual([]);
     } finally {
-      connection.send = send;
+      connection.write = write;
       await f.disconnect();
       await f.reconnect();
     }

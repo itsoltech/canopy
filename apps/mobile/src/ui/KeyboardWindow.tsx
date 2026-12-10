@@ -8,8 +8,10 @@ import { useAndroidKeyboardFallback } from "./useAndroidKeyboardFallback";
 interface KeyboardFrame {
   readonly height: SharedValue<number>;
   readonly progress: SharedValue<number>;
+  readonly moving: SharedValue<boolean>;
 }
 
+const ios = Platform.OS === "ios";
 const Frame = createContext<KeyboardFrame | null>(null);
 
 /** Native frame values, including interactive gestures; iOS start events contain destinations, not positions. */
@@ -17,7 +19,7 @@ function KeyboardFrames({ children }: { children: ReactNode }) {
   const height = useSharedValue(0);
   const progress = useSharedValue(0);
   const moving = useSharedValue(false);
-  const frame = useMemo(() => ({ height, progress }), [height, progress]);
+  const frame = useMemo(() => ({ height, progress, moving }), [height, progress, moving]);
 
   const track = (event: NativeEvent) => {
     "worklet";
@@ -70,8 +72,10 @@ export function useKeyboardFrame() {
 }
 
 /** Distance the keyboard lifts content that already reserves the bottom safe area. */
-export function keyboardLift(frame: KeyboardFrame, bottom: number) {
+export function keyboardLift(frame: Pick<KeyboardFrame, "height" | "progress">, bottom: number) {
   "worklet";
 
-  return Math.max(0, -frame.height.get() - bottom * frame.progress.get());
+  const reserved = ios ? bottom : bottom * frame.progress.get();
+
+  return Math.max(0, -frame.height.get() - reserved);
 }

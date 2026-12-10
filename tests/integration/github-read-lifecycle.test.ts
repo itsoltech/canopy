@@ -1,10 +1,10 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect, Metric } from "effect";
 import { SqlClient } from "effect/sql";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { githubMetrics } from "../../apps/gateway/src/github/metrics.ts";
 import { watchPullRequest } from "../../apps/gateway/src/github/watch.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -23,7 +23,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   const first = async (revision = "") => {
@@ -81,7 +81,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
 
   test("active threads without a visible PR do not cause background GitHub requests", async () => {
     const before = fixture.counts.get("CanopyHeaders") ?? 0;
-    await gw.core.github.background.tick();
+    await gw.core.github.accounts.background.tick();
     expect(fixture.counts.get("CanopyHeaders") ?? 0).toBe(before);
     await gw.runtime.runPromise(
       Effect.gen(function* () {
@@ -96,16 +96,16 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
       expectedRevision: (await gw.api.listThreadPullRequests({ threadId: thread })).revision,
     });
     const timeline = fixture.counts.get("CanopyTimeline") ?? 0;
-    await Promise.all([gw.core.github.background.tick(), gw.core.github.background.tick()]);
+    await Promise.all([gw.core.github.accounts.background.tick(), gw.core.github.accounts.background.tick()]);
     expect(fixture.counts.get("CanopyHeaders") ?? 0).toBe(before);
     expect(fixture.counts.get("CanopyTimeline") ?? 0).toBe(timeline);
-    await gw.core.github.background.tick();
+    await gw.core.github.accounts.background.tick();
     expect(fixture.counts.get("CanopyHeaders") ?? 0).toBe(before);
   });
 
   test("maintenance expires each content class while preserving identities and durable account preferences", async () => {
     await gw.api.setGitHubUpdateAccount({ accountId: account, enabled: false });
-    const row = await gw.core.github.run((s) => s.owned(gw.userId, account));
+    const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, account));
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -121,7 +121,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
             now()-${age}*interval '1 hour',now()-${age}*interval '1 hour')`;
       }),
     );
-    expect(await gw.core.github.run((s) => s.cachePrune(gw.userId))).toBeGreaterThanOrEqual(4);
+    expect(await gw.core.github.accounts.run((s) => s.cachePrune(gw.userId))).toBeGreaterThanOrEqual(4);
 
     const remaining = await gw.runtime.runPromise(
       Effect.gen(function* () {
@@ -146,17 +146,18 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
   });
 
   test("concurrent cache writers cannot exceed the owner's durable log quota", async () => {
-    const row = await gw.core.github.run((s) => s.owned(gw.userId, account));
+    const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, account));
     const payload = { text: "x".repeat(9 * 1024 * 1024), truncated: true };
     const leases = [Bun.randomUUIDv7(), Bun.randomUUIDv7()];
     const keys = ["logs:quota-a", "logs:quota-b"];
 
     try {
-      for (const [i, key] of keys.entries()) await gw.core.github.run((s) => s.cacheClaim(row, key, leases[i]!));
+      for (const [i, key] of keys.entries())
+        await gw.core.github.accounts.run((s) => s.cacheClaim(row, key, leases[i]!));
 
       const finished = await Promise.allSettled(
         keys.map((key, i) =>
-          gw.core.github.run((s) => s.cacheFinish(row, key, leases[i]!, payload, "", Date.now(), 60_000)),
+          gw.core.github.accounts.run((s) => s.cacheFinish(row, key, leases[i]!, payload, "", Date.now(), 60_000)),
         ),
       );
 

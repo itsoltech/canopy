@@ -9,10 +9,9 @@ import {
 } from "@canopy/domain/bot-chat";
 import { ProviderProfileKind } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
+import { useKnownBot } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";
-import { useSession } from "../../state/session";
 import { Icon } from "../../ui/Icon";
-import { LiveText } from "../../ui/LiveText";
 import { font, styles, useColors } from "../../ui/theme";
 import { useClock } from "../settings/display";
 import { FailureNotice } from "../timeline/FailureNotice";
@@ -138,9 +137,9 @@ export function ChatErrorLine({
   sender: ParticipantView | undefined;
   readOnly: boolean;
 }) {
-  const { bots } = useSession();
+  const bot = useKnownBot(error.botId);
   const { workers } = useOverview();
-  const config = bots.find((bot) => bot.id === error.botId)?.configuration;
+  const config = bot?.configuration;
 
   // Through a proxy, auth and limit failures belong to the proxy, not the user's login or plan (web: ChatErrorLine).
   const proxy =
@@ -160,31 +159,6 @@ export function ChatErrorLine({
         authHint="Sign in to the provider on the bot's worker using this instance's CLI home, then retry."
       />
       <BotFailureActions botId={error.botId} retryable={error.retryable} disabled={readOnly} />
-    </View>
-  );
-}
-
-/** What the bot is doing now under its last message: "Typing…", "Checking Notion" (web: BotStatusRow). */
-export function BotStatusRow({ bot, text, waiting }: { bot: ParticipantView; text: string; waiting: boolean }) {
-  const c = useColors();
-
-  return (
-    <View
-      accessibilityRole="text"
-      accessibilityLabel={`${bot.name}: ${text}`}
-      accessibilityLiveRegion="polite"
-      style={styles.row}
-    >
-      <MascotAvatar id={bot.id} name={bot.name} shape={bot.shape} color={bot.color} size={28} />
-      {waiting ? (
-        <Text numberOfLines={1} style={[styles.body, { flex: 1, color: c.muted }]}>
-          {text}
-        </Text>
-      ) : (
-        <LiveText containerStyle={{ flex: 1 }} style={styles.body}>
-          {text}
-        </LiveText>
-      )}
     </View>
   );
 }

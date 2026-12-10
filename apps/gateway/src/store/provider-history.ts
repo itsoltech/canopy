@@ -1,3 +1,6 @@
+import { withReadSnapshot, withSqliteReadOffload } from "@canopy/db/sqlite-client";
+import { isSqlite } from "./storage-sql.ts";
+import { jsonRows } from "../sql-values.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ProfileModelsSchema } from "@canopy/contracts";
 import { providerOf } from "@canopy/domain/harnesses";
@@ -51,7 +54,7 @@ export function providerHistoryContext(
     });
 
     return summary.finish();
-  });
+  }).pipe(withSqliteReadOffload());
 }
 
 type HistoryRead = AgentBusArgs["read_provider_history"];
@@ -89,24 +92,25 @@ function pageBudget(row: SwitchWindow, requested: number) {
 }
 
 export function readProviderHistory(sql: SqlClient.SqlClient, owner: string, thread: string, args: HistoryRead) {
-  return sql.withTransaction(
+  return withReadSnapshot(
+    sql,
     Effect.gen(function* () {
       // Each request checks both the frozen cutoff and today's visibility under one database snapshot.
-      yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
       const filters = JSON.stringify([args.turn_id, args.item_id, args.query]);
       const cursor = yield* parseCursor(args, thread, filters);
 
       const [switchRow] = yield* sql<SwitchWindow>`
-      SELECT s.id,s.through_seq::text AS cutoff,t.context_usage->>'limitTokens' AS context_limit,
+      SELECT s.id,CAST(s.through_seq AS TEXT) AS cutoff,t.context_usage->>'limitTokens' AS context_limit,
         t.provider,coalesce(nullif(t.provider_profile_id,''),'native') AS profile,
         coalesce((SELECT u.model FROM turns u WHERE u.thread_id=t.id AND u.status='running' ORDER BY u.ordinal DESC LIMIT 1),
         t.settings->>'model','') AS model, c.profiles FROM thread_provider_switches s
       JOIN turns admission ON admission.id=s.id AND admission.thread_id=s.thread_id AND admission.rewind_id IS NULL
-      JOIN threads t ON t.id=s.thread_id LEFT JOIN worker_model_catalogs c ON c.worker_id=t.worker_id WHERE t.id=${thread}::uuid AND t.owner_user_id=${owner}::uuid
+      JOIN threads t ON t.id=s.thread_id LEFT JOIN worker_model_catalogs c ON c.worker_id=t.worker_id WHERE t.id=${thread} AND t.owner_user_id=${owner}
         AND t.deleted_at IS NULL AND t.moved_to IS NULL AND s.state='completed'
-        AND (${cursor?.handoff ?? null}::uuid IS NULL OR s.id=${cursor?.handoff ?? null}::uuid)
-        AND (${cursor?.through ?? null}::text IS NULL OR s.through_seq::text=${cursor?.through ?? null})
-      ORDER BY s.through_seq DESC LIMIT 1`;
+        AND ${cursor ? sql`s.id=${cursor.handoff}` : sql`true`}
+        AND (CAST(${cursor?.through ?? null} AS TEXT) IS NULL OR CAST(s.through_seq AS TEXT)=${cursor?.through ?? null})
+      ORDER BY s.through_seq DESC LIMIT 1`.pipe(Effect.map(jsonRows(sql, "profiles")));
 
       if (!switchRow)
         return yield* Effect.fail(new Invalid("There is no completed provider handoff available to this thread."));

@@ -9,7 +9,6 @@
   import { useSettings } from "./settings-state.svelte.ts";
   import PreferenceRow from "./PreferenceRow.svelte";
   import DeviceChoiceRow from "./DeviceChoiceRow.svelte";
-  import ActivityNotchPlacementRows from "./ActivityNotchPlacementRows.svelte";
   import {
     devicePreferences as device,
     limitResetDeviceKeys,
@@ -29,8 +28,6 @@
   let permission = $state<NotificationPermission | "unavailable" | "unsupported">();
   let desktop = $state(false);
   let macOS = $state(false);
-  let activityNotch = $state(false);
-  let placementRows = $state<ActivityNotchPlacementRows>();
   let pending = $state<{ key: Key; value: string }>();
   let attempted = $state<Key>();
   let permissionRead = 0;
@@ -116,7 +113,6 @@
   onMount(() => {
     desktop = Boolean(window.canopyDesktop?.showNotification);
     macOS = Boolean(window.canopyDesktop?.notificationPermission);
-    activityNotch = Boolean(window.canopyDesktop?.setActivityNotch);
     void refresh();
     window.addEventListener("focus", refresh);
 
@@ -182,7 +178,6 @@
       disabled={Boolean(pending)}
       onclick={() => {
         attempted = undefined;
-        void placementRows?.resetDefaults();
         device.reset(notificationDeviceKeys);
       }}>Restore device defaults</Button
     >
@@ -241,16 +236,4 @@
       { value: "off", label: "Off" },
     ]}
   />
-  {#if activityNotch}
-    <DeviceChoiceRow
-      preference="activityNotch"
-      title="Activity notch"
-      description="Show activity over your other apps. Expand it to see project logos or initials."
-      options={[
-        { value: "on", label: "On" },
-        { value: "off", label: "Off" },
-      ]}
-    />
-    {#if device.values.activityNotch === "on"}<ActivityNotchPlacementRows bind:this={placementRows} />{/if}
-  {/if}
 </SettingsGroup>

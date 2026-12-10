@@ -1,9 +1,10 @@
+import { githubRows } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import type { GitHubAccounts } from "./service.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { uuid } from "./records.ts";
 
 export function githubUpdateStore(sql: SqlClient.SqlClient) {
@@ -11,15 +12,15 @@ export function githubUpdateStore(sql: SqlClient.SqlClient) {
     updateAccount: (owner: string) =>
       Effect.map(
         sql<{ account_id: string | null; enabled: boolean }>`SELECT account_id,enabled
-        FROM github_update_accounts WHERE owner_user_id=${owner}::uuid`,
+        FROM github_update_accounts WHERE owner_user_id=${owner}`.pipe(githubRows(sql)),
         (rows) => rows[0],
       ),
     setUpdateAccount: (owner: string, account: string, enabled: boolean) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${owner}::uuid AND cache_key LIKE 'release:%'`;
+          yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${owner} AND cache_key LIKE 'release:%'`;
 
-          return yield* sql`INSERT INTO github_update_accounts(owner_user_id,account_id,enabled) VALUES (${owner}::uuid,${account || null}::uuid,${enabled})
+          return yield* sql`INSERT INTO github_update_accounts(owner_user_id,account_id,enabled) VALUES (${owner},${account.toLowerCase() || null},${enabled})
           ON CONFLICT(owner_user_id) DO UPDATE SET account_id=excluded.account_id,enabled=excluded.enabled`;
         }),
       ),

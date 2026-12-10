@@ -13,6 +13,12 @@ import { SETTINGS_GUIDE_TOOL, settingsGuide } from "./settings-guide.ts";
 import { readProviderHistory } from "./provider-history.ts";
 import { switchWorktree } from "./worktree.ts";
 import { ListAgents, Notify, Prompt, SpawnThread, StartThread } from "./thread-creation.ts";
+import {
+  PLUGIN_PROPOSAL_DESCRIPTION,
+  PLUGIN_PROPOSAL_MAX_ARGUMENTS,
+  PLUGIN_PROPOSAL_TOOL,
+  ProposePlugin,
+} from "../plugin-proposal.ts";
 
 export { RequestSecret } from "./secrets.ts";
 
@@ -179,6 +185,12 @@ export const AGENT_BUS_TOOLS = {
   ...QUESTION_TOOLS,
   ...IMAGE_TOOLS,
   ...VISUAL_TOOLS,
+  [PLUGIN_PROPOSAL_TOOL]: define({
+    name: PLUGIN_PROPOSAL_TOOL,
+    description: PLUGIN_PROPOSAL_DESCRIPTION,
+    args: ProposePlugin,
+    mutates: true,
+  }),
   [SETTINGS_GUIDE_TOOL]: settingsGuide,
   switch_worktree: switchWorktree,
   read_provider_history: readProviderHistory,
@@ -351,6 +363,12 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
   if (!isAgentBusTool(name)) return Result.fail(`unknown agent bus tool "${name}"`);
 
   if (
+    name === PLUGIN_PROPOSAL_TOOL &&
+    (argumentsJson.length > PLUGIN_PROPOSAL_MAX_ARGUMENTS || htmlBytes(argumentsJson) > PLUGIN_PROPOSAL_MAX_ARGUMENTS)
+  )
+    return Result.fail("propose_plugin: arguments exceed the size limit");
+
+  if (
     name === "render_html" &&
     (argumentsJson.length > HTML_DOCUMENT_BYTES + 8192 || htmlBytes(argumentsJson) > HTML_DOCUMENT_BYTES + 8192)
   )
@@ -372,7 +390,12 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
     onExcessProperty: "error",
   });
 
-  if (Result.isFailure(decoded)) return Result.fail(`${name}: ${decoded.failure.message}`);
+  if (Result.isFailure(decoded))
+    return Result.fail(
+      name === PLUGIN_PROPOSAL_TOOL
+        ? "propose_plugin: provide a valid plugin manifest and source"
+        : `${name}: ${decoded.failure.message}`,
+    );
   // SAFETY: `decoded` came from AGENT_BUS_TOOLS[name].args, and AgentBusArgs[name] is that schema's Type.
   const call = { tool: name, args: decoded.success } as AgentBusCall;
 

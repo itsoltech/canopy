@@ -1,3 +1,8 @@
+import { runDatabase } from "../database-runner.ts";
+import { noticeRows, historyRows, type HistoryRow, type NoticeRow } from "./history-query.ts";
+import { rowLock, secondsFromNow } from "../store/storage-sql.ts";
+import { configRows } from "./record-query.ts";
+import { randomBytes } from "node:crypto";
 import { lockModuleChanges } from "../store/module-access.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
@@ -8,13 +13,15 @@ import { SqlClient } from "effect/sql";
 import type { ConfigSync } from "./engine.ts";
 import { applySettings } from "./settings-apply.ts";
 import { compareClock, nextClock } from "./clock.ts";
-import { configLock, saveRecord, type ConfigRow, type Field } from "./persistence.ts";
-import { fieldAncestry, sawVersion, type Ancestry } from "./ancestry.ts";
+import { configLock, saveRecord, type ConfigRow } from "./persistence.ts";
+import { fieldAncestry, sawVersion } from "./ancestry.ts";
 import { compactTombstone } from "./merge.ts";
 import { applyInstance, applyProxy } from "./provider-apply.ts";
 import { PROVIDER_KINDS, secretField } from "./provider-values.ts";
 import { syncWorkers } from "./receive.ts";
 import { applyProject, applyProjectConfiguration } from "./project-apply.ts";
+import { isRoleValue, ROLE_KIND } from "./project-role-values.ts";
+import { applyProjectRole } from "./project-role-apply.ts";
 import { PROJECT_KINDS } from "./project-values.ts";
 import { ENVIRONMENT_KINDS } from "./environment-values.ts";
 import { applyEnvironment } from "./environment-apply.ts";
@@ -24,31 +31,10 @@ import { applyConnector } from "./connector-apply.ts";
 import { configEquality } from "./equality.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 
-type HistoryRow = Field & {
-  id: string;
-  kind: string;
-  global_id: string;
-  field: string;
-  node_id: string;
-  notice_node_id: string;
-  superseded_at: Date;
-  secret: boolean;
-  ciphertext: Uint8Array | null;
-  reason: string;
-  ancestry: Ancestry;
-};
-
-type NoticeRow = HistoryRow & {
-  node_name: string;
-  local_id: string | null;
-  item: ConfigRow["fields"] | null;
-  current_fields: ConfigRow["fields"] | null;
-  current_deleted: Field | null;
-};
-
 /** Old releases also stored equal values in history. Reconcile on read, including after restart. */
 async function unresolved(sync: ConfigSync, rows: readonly NoticeRow[]) {
-  return sync.store.runtime.runPromise(
+  return runDatabase(
+    sync.store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const same = yield* configEquality(sql, sync.store.owner, sync.store.key);
@@ -65,7 +51,7 @@ async function unresolved(sync: ConfigSync, rows: readonly NoticeRow[]) {
           ((row.reason === "choice" && sawVersion(current, row)) ||
             (row.reason !== "resurrected" && same(row.kind, row.field, row, current, cipherOf(ciphers))))
         ) {
-          yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${sync.store.owner}::uuid AND id=${row.id}::uuid AND state='open'`;
+          yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${sync.store.owner} AND id=${row.id} AND state='open'`;
         } else result.push(row);
       }
 
@@ -106,16 +92,9 @@ const nameOf = (fields: Record<string, { value: JsonValue } | undefined> | null 
 };
 
 export async function configNotices(sync: ConfigSync) {
-  const rows = await sync.store.query<NoticeRow>(
-    `SELECT h.*,i.fields AS current_fields,i.deleted AS current_deleted,COALESCE(NULLIF(p.display_name,''),p.name,c.fields->'name'->>'value','Linked computer') AS node_name,
-      i.local_id,CASE WHEN h.kind='project_settings' OR (h.kind='worktree_policy' AND h.global_id<>'account') THEN project.fields ELSE i.fields END AS item
-    FROM config_history h LEFT JOIN computer_peers p ON p.owner_user_id=h.owner_user_id AND p.node_id=h.notice_node_id
-    LEFT JOIN config_items c ON c.owner_user_id=h.owner_user_id AND c.kind='computer' AND c.global_id=h.notice_node_id
-    LEFT JOIN config_items i ON i.owner_user_id=h.owner_user_id AND i.kind=h.kind AND i.global_id=h.global_id
-    LEFT JOIN config_items project ON project.owner_user_id=h.owner_user_id AND project.kind='project' AND project.global_id=h.global_id
-    WHERE h.owner_user_id=$1::uuid AND h.kind NOT IN ('worker','computer') AND NOT(h.kind='connector' AND h.field='allWorkers')
-      AND h.state='open' AND h.superseded_at>now()-interval '90 days' ORDER BY h.superseded_at DESC`,
-    [sync.store.owner],
+  const rows = await runDatabase(
+    sync.store.runtime,
+    SqlClient.SqlClient.use((sql) => noticeRows(sql, sync.store.owner)).pipe(queryFamily("config.sync"), queryRpc),
   );
 
   const groups = new Map<string, NoticeRow[]>();
@@ -141,16 +120,19 @@ export async function configNotices(sync: ConfigSync) {
       field: grouped(r) ? "deleted" : together ? "connection" : r.field,
       nodeName: r.node_name,
       changedAtMs: BigInt(new Date(r.superseded_at).getTime()),
-      value: grouped(r)
-        ? JSON.stringify(nameOf(lost))
-        : together
-          ? JSON.stringify(Object.fromEntries(fields.map((g) => [g.field, shown(g)])))
-          : r.secret || secretField(r.kind, r.field, r.value)
-            ? "A different key"
-            : JSON.stringify(r.value),
+      value:
+        r.kind === ROLE_KIND
+          ? JSON.stringify("A different project role definition")
+          : grouped(r)
+            ? JSON.stringify(nameOf(lost))
+            : together
+              ? JSON.stringify(Object.fromEntries(fields.map((g) => [g.field, shown(g)])))
+              : r.secret || secretField(r.kind, r.field, r.value)
+                ? "A different key"
+                : JSON.stringify(r.value),
       reason: r.reason,
       localId: present ? (r.local_id ?? "") : "",
-      itemName: nameOf(r.item) || nameOf(lost),
+      itemName: r.kind === ROLE_KIND ? "Project role" : nameOf(r.item) || nameOf(lost),
       ownValue: r.node_id === sync.self(),
     });
   });
@@ -172,6 +154,14 @@ function restore(sync: ConfigSync, row: ConfigRow, history: readonly HistoryRow[
       const seen = ancestry.prev;
 
       let value = h.value;
+
+      if (row.kind === ROLE_KIND) {
+        if (row.schema_version !== 1 || !isRoleValue(value))
+          return yield* Effect.fail(
+            new ConnectError("Update Canopy before restoring this role.", Code.FailedPrecondition),
+          );
+        value = { ...value, revision: randomBytes(32).toString("hex") };
+      }
 
       if (row.kind === "connector" && h.reason === "deleted") {
         if (h.field === "projectAccess")
@@ -207,6 +197,7 @@ function restore(sync: ConfigSync, row: ConfigRow, history: readonly HistoryRow[
     if (row.kind === "settings") settings = yield* applySettings(sql, store.owner, row, self(), host);
     else if (row.kind === "proxy") yield* applyProxy(sql, store.owner, store.key, row);
     else if (row.kind === "instance") yield* applyInstance(sql, store.owner, row);
+    else if (row.kind === ROLE_KIND) yield* applyProjectRole(sql, store.owner, store.key, row);
     else if (row.kind === "project") yield* applyProject(sql, store.owner, row);
     else if (CONNECTOR_KINDS.has(row.kind)) yield* applyConnector(sql, store.owner, store.key, row);
     else if (ENVIRONMENT_KINDS.has(row.kind)) {
@@ -228,7 +219,8 @@ export async function manageConfigNotice(sync: ConfigSync, id: string, action: s
     throw new ConnectError("Choose Restore or Dismiss", Code.InvalidArgument);
   const { store, host } = sync;
 
-  const outcome = await store.runtime.runPromise(
+  const outcome = await runDatabase(
+    store.runtime,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -237,27 +229,39 @@ export async function manageConfigNotice(sync: ConfigSync, id: string, action: s
           yield* lockModuleChanges(sql, store.owner);
           const clock = yield* configLock(sql, store.owner);
 
-          const first = (yield* sql<HistoryRow>`SELECT * FROM config_history WHERE id=${id}::uuid
-        AND owner_user_id=${store.owner}::uuid AND state='open' AND superseded_at>now()-interval '90 days' FOR UPDATE`)[0];
+          const first = (yield* historyRows(
+            sql,
+            sql` id=${id}
+        AND owner_user_id=${store.owner} AND state='open' AND superseded_at>${secondsFromNow(sql, -90 * 86400)} ${rowLock(sql)}`,
+          ))[0];
 
           if (!first) return yield* Effect.fail(new ConnectError("This notice was already handled", Code.NotFound));
 
           const history = grouped(first)
-            ? yield* sql<HistoryRow>`SELECT * FROM config_history WHERE owner_user_id=${store.owner}::uuid
+            ? yield* historyRows(
+                sql,
+                sql` owner_user_id=${store.owner}
               AND kind=${first.kind} AND global_id=${first.global_id} AND reason='deleted' AND state='open'
-              AND superseded_at>now()-interval '90 days' ORDER BY field FOR UPDATE`
+              AND superseded_at>${secondsFromNow(sql, -90 * 86400)} ORDER BY field ${rowLock(sql)}`,
+              )
             : connection(first)
-              ? yield* sql<HistoryRow>`SELECT * FROM config_history WHERE owner_user_id=${store.owner}::uuid
+              ? yield* historyRows(
+                  sql,
+                  sql` owner_user_id=${store.owner}
               AND kind=${first.kind} AND global_id=${first.global_id} AND reason=${first.reason}
-              AND notice_node_id=${first.notice_node_id} AND field=ANY(${CONNECTION}::text[]) AND state='open'
-              AND superseded_at>now()-interval '90 days' ORDER BY superseded_at DESC,field FOR UPDATE`
+              AND notice_node_id=${first.notice_node_id} AND ${sql.in("field", CONNECTION)} AND state='open'
+              AND superseded_at>${secondsFromNow(sql, -90 * 86400)} ORDER BY superseded_at DESC,field ${rowLock(sql)}`,
+                )
               : [first];
 
           let result: Effect.Success<ReturnType<typeof restore>> | undefined;
 
           if (action === "restore" || first.reason === "choice") {
-            const row = (yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${store.owner}::uuid
-          AND kind=${first.kind} AND global_id=${first.global_id}`)[0];
+            const row = (yield* configRows(
+              sql,
+              sql`config_items WHERE owner_user_id=${store.owner}
+          AND kind=${first.kind} AND global_id=${first.global_id}`,
+            ))[0];
 
             if (
               !row ||
@@ -290,7 +294,10 @@ export async function manageConfigNotice(sync: ConfigSync, id: string, action: s
           }
 
           yield* sql`UPDATE config_history SET state=${action === "restore" ? "restored" : "dismissed"}
-        WHERE owner_user_id=${store.owner}::uuid AND id=ANY(${history.map((h) => h.id)}::uuid[])`;
+        WHERE owner_user_id=${store.owner} AND ${sql.in(
+          "id",
+          history.map((h) => h.id),
+        )}`;
 
           return { kind: first.kind, ...result };
         }),

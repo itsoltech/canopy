@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/tokens.ts",
+    "./connector-marks": "./src/connector-marks.ts",
     "./icons": "./src/icons.ts",
     "./video-controls": "./src/video-controls.ts",
     "./agent-cursor": "./src/agent-cursor.ts",
@@ -12,6 +13,7 @@
     "./acp-agent": "./src/acp-agent.ts",
     "./acp-agent-marks": "./src/acp-agent-marks.ts",
     "./providers": "./src/providers.ts",
+    "./finish-policy": "./src/finish-policy.ts",
     "./advisor": "./src/advisor.ts",
     "./provider-icons": "./src/provider-icons.ts",
     "./streaming": "./src/streaming.ts",
@@ -19,8 +21,11 @@
     "./thread-row": "./src/thread-row.ts",
     "./canopy-tree": "./src/canopy-tree.ts",
     "./sidebar-art": "./src/sidebar-art.ts",
+    "./mascot-expression": "./src/mascot-expression.ts",
+    "./mascot-contour": "./src/mascot-contour.ts",
     "./mascot": "./src/mascot.ts",
     "./settings": "./src/settings.ts",
+    "./server-migration": "./src/server-migration.ts",
     "./desktop": "./src/desktop.ts",
     "./fonts": "./src/fonts.ts",
     "./themes": "./src/themes.ts",
@@ -33,6 +38,11 @@
     "gen": "bun scripts/palette.ts",
     "gen:check": "bun scripts/palette.ts --check",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@canopy/contracts": "workspace:*",
+    "@canopy/domain": "workspace:*",
+    "points-on-path": "0.2.1"
   },
   "devDependencies": {
     "tailwindcss": "4.3.5"

@@ -41,11 +41,14 @@ const sqlRun = <A>(effect: (sql: SqlClient.SqlClient) => Effect.Effect<A, unknow
   runtime.runPromise(SqlClient.SqlClient.use(effect));
 
 async function command(...args: string[]) {
-  const child = Bun.spawn([process.execPath, "apps/gateway/src/main.ts", "storage", ...args], {
-    env: { ...process.env, ...environment },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    [process.execPath, "--define", "CANOPY_SQLITE_RUNTIME_READY=false", "apps/gateway/src/main.ts", "storage", ...args],
+    {
+      env: { ...process.env, ...environment },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
 
   const [out, error, code] = await Promise.all([
     new Response(child.stdout).text(),

@@ -1,5 +1,35 @@
 # Status kont dostawców
 
+Status gałęzi rozwojowej (2026-12-08). W webie i Desktopie **Settings → Providers → Limits**
+pokazuje domyślny układ **Provider rings** jako pierwszą opcję, a **Grouped bars** jako drugą.
+W układzie pierścieni każdy dostawca z odczytem dla wskaźnika ma osobny skrót z własną ikoną
+i pierścieniem. Najechanie pokazuje widoczne limity tego dostawcy. Wybór układu zapisuje się na urządzeniu.
+
+Aktualizacja (2026-12-07, kod źródłowy). W web i desktopie kompaktowy wskaźnik
+**Provider limits** jest na dole szyny nawigacji, a na mobile pozostaje w stopce sidebara.
+Zakładka **Settings → Providers → Limits** w web, desktop i mobile pozwala ukrywać
+wybrane okna limitów z podglądu **Provider limits** oraz wybierać, który limit zasila
+wskaźnik danego dostawcy (domyślny, najniższy z widocznych, wskazany limit
+lub ukryty). Ustawienie zapisuje się w `UserSettings` gatewaya (`provider_limits`)
+i synchronizuje między połączonymi komputerami.
+
+Aktualizacja (2026-12-03, kod źródłowy). W web i desktopie ostrzeżenie o limicie
+jest wierszem wspólnego panelu kolejki i subagentów nad edytorem wątku, również po
+jego zwinięciu. Pozostały limit, nazwa okna i dostępny termin resetu mieszczą się
+w jednym wierszu, jeśli pozwala na to szerokość. **View usage** otwiera ustawienia
+danej instancji, a **Jump to latest** pozostaje nad panelem.
+
+Aktualizacja (2026-12-03, kod źródłowy). Na iOS i Androidzie kompaktowy wiersz
+nad edytorem mieści ostrzeżenie w jednej linii. Pokazuje informację o rozliczeniu
+albo najbardziej wykorzystany limit. Licznik uwzględnia pozostałe ostrzeżenia,
+a dotknięcie wiersza otwiera pełne odczyty i ustawienia instancji.
+
+Aktualizacja (2026-12-05, kod źródłowy). **Provider limits** pokazuje wszystkie
+aktywne pule procentowe Antigravity przekazane przez CLI. Odczyt konta Claude
+zasila wskaźnik także przed pierwszą turą. Podgląd łączy natywne odczyty
+Codexa z tym samym zweryfikowanym kontem i workspace’em w jedną kolumnę.
+Czytnik ekranu odczytuje okres, pozostały procent i reset danego limitu razem.
+
 Status (2026-11-28). W podglądzie **Provider limits** każde konto zachowuje swoją kolumnę w kolejnych oknach. Podpis nad paskiem podaje okres, reset i pozostały limit. Wiersz 5 h pojawia się tylko u dostawców, u których co najmniej jedno konto ma taki limit.
 
 Aktualizacja (2026-11-28): podsumowanie Providers wyłącza z liczby gotowych
@@ -285,6 +315,10 @@ jest przesyłane.
 
 ## Limity planu i dodatkowe użycie
 
+Aktualizacja (2026-12-02, kod źródłowy). Odczyty kont Antigravity trafiają do
+widoku **Settings → Providers** i wskaźnika **Provider limits** w web, desktop
+i mobile. [Adapter Antigravity](antigravity-adapter.md)
+
 Historyczne statystyki tokenów i zgłoszonych kosztów są osobną funkcją Usage:
 [usage.md](usage.md). Okna limitów konta nie są źródłem tych agregatów ani
 rachunkiem za użycie.
@@ -312,10 +346,20 @@ rozliczeniowych ani nie czyta tokenów logowania.
   `USAGE_LIMIT_ERROR_PREFIXES`, `USAGE_WARNING_PREFIXES`, `USAGE_TRANSITION_PREFIXES`.
   Pojedyncze okna zdarzeń są scalane w obrębie runtime'u. `utilization`
   zdarzenia jest ułamkiem, odczytu `/usage` procentem. Opcjonalny odczyt SDK
-  `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` działa najwyżej raz
-  na 15 min, przy inicjalizacji sesji lub odczycie konta z istniejącą sesją.
-  Nie uruchamiamy modelu tylko do odczytu limitów. Nowsze zdarzenie wygrywa
-  z wcześniejszym odczytem w locie; brak obsługi metody nie blokuje tury.
+  `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` działa przy
+  inicjalizacji sesji i przy odczycie konta. Odczyt konta uruchamia krótki
+  proces SDK z konfiguracją logowania wybranej instancji, bez promptu oraz
+  bez zapisu sesji. Zwykłe odczyty dzieli co najmniej 15 min. Ręczny **Refresh**
+  może odczytać limit wcześniej. Nowsze zdarzenie wygrywa z wcześniejszym
+  odczytem w locie. Odczyt wymaga CLI obsługującego metodę SDK i subskrypcji,
+  która udostępnia limity dla używanego loginu.
+- Antigravity: od CLI **1.5.22** worker wykonuje `agy usage --json` dla
+  instancji korzystających z loginu urządzenia. Odczyt działa przy uruchomieniu
+  instancji, po turze i podczas odczytu konta. Automatyczne odczyty dzieli co
+  najmniej minuta, a ręczny **Refresh** pozwala odczytać limity wcześniej.
+  Worker przesyła nazwę puli, procent pozostały do wykorzystania i zgłoszony
+  reset. Pomija wyłączone pule i liczniki bez procentu, w tym saldo kredytów.
+  Wylogowanie usuwa poprzedni odczyt. Klucz Gemini pomija odczyt limitów konta.
 - Grok ACP raportuje użycie kontekstu i koszt sesji, ale nie limity konta.
   Nie zamieniamy tych danych na limity planu; UI niczego nie dopisuje.
   `grok usage --json` z CLI 1.0.92 wymaga usługi tła. Na sprawdzonym workerze
@@ -345,29 +389,57 @@ resecie stary procent nie oznacza aktualnego wyczerpania. Błąd tury zachowuje
 rodzaj okna i reset w kodzie `usage_limit:<window>:<unix-seconds>`; późniejszy
 raport konta nie zmienia historycznej karty. Szczegóły są w „Show details”.
 
-Dolny pasek sidebara web/desktop i mobile rezerwuje stały slot na kompaktowy
-wskaźnik użycia. W web/desktop paski mają szerokość 2,5 rem (40 px przy domyślnej
-skali), a przycisk i rezerwowany slot mieszczą je z poziomym paddingiem bez zmiany
-wysokości. Wskaźnik w stopce pokazuje dla każdego dostawcy pozostałą część najdłuższego
+Aktualizacja (2026-12-03, kod źródłowy). Świeży odczyt po ręcznym odnowieniu
+limitu pozwala kolejce wątku ruszyć przed zapowiedzianym resetem. Wystarczy
+potwierdzenie dostępnego limitu w tym samym oknie. Termin nowego okna może
+pozostać taki sam. Raporty trafiają do Canopy podczas zwykłych odczytów lub
+po użyciu **Refresh** w ustawieniach dostawcy. [Wznowienie kolejki](threads.md#wznowienie-po-resecie-limitu)
+
+Kompaktowy wskaźnik użycia znajduje się na dole szyny nawigacji w web/desktop
+oraz w stopce sidebara w mobile. W web/desktop każdy pierścień zajmuje kwadratowy
+slot narzędzia w szynie nawigacji (`size-9 sm:size-8`). Układ **Grouped bars** mieści
+paski o szerokości 1,5 rem (24 px przy domyślnej skali) w jednym slocie.
+Podgląd **Provider limits** otwiera się w prawo od szyny.
+Kompaktowy wskaźnik pokazuje dla każdego dostawcy pozostałą część najdłuższego
 okna ogólnego. Kolor uwzględnia też krótsze okna: od 70% wykorzystania jest ostrzegawczy,
 od 90% alarmowy. Potwierdzone dodatkowe użycie ma fioletowy pasek z przerwą.
 Dostępność kredytów sama nie oznacza ich używania.
+Dla Antigravity wskaźnik pokazuje pulę z najniższym pozostałym procentem.
+W podglądzie **Provider limits** każda aktywna pula procentowa Antigravity ma
+własny pasek. Dla tej samej puli na kilku workerach podgląd pokazuje najniższy
+odczyt z terminem resetu. `agy usage --json` nie podaje tożsamości konta,
+więc podgląd nie liczy kont Antigravity. Szczegóły dla wybranego workera są w
+statusie instancji.
 
-W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna,
+W układzie **Provider rings** długość łuku odpowiada procentowi pozostałego limitu
+według tych samych reguł co paski. Dodatkowe użycie ma fioletowy łuk z przerwą.
+Skrót pokazuje podgląd jednego dostawcy na najechanie, strzałkę w dół lub przytrzymanie.
+Kliknięcie i Enter otwierają zakładkę **Limits**. Neutralny wspólny skrót udostępnia
+widoczne limity dostawców bez pierścienia i komunikaty o proxy wymagających uwagi.
+**Restore defaults** przywraca układ **Provider rings** i domyślne reguły limitów.
+
+W **Provider limits** każdy dostawca ma wiersz dla każdego raportowanego ogólnego okna
 od najkrótszego. Nad paskiem są okres, dostępny czas do resetu i zbiorczy wynik.
+Podgląd Claude pokazuje także dostępne okna modelowe. Gdy raport zawiera tylko
+odczyty modelowe, kompaktowy wskaźnik pokazuje limit z najmniejszym pozostałym zapasem.
 Dla kont proxy wynik uwzględnia jednostki planów; po zestawieniu go z odczytami
 instancji bezpośrednich dla danego okna zostaje niższa wartość.
 Podział paska jest taki sam dla wszystkich okien dostawcy. Szerokość segmentu wynika
 z jednostek planu w głównym oknie, a jego wypełnienie z procentu pozostałego na koncie.
-Bezpośrednia instancja i nieznany plan liczą się jako 1. Przy kilku kontach pod segmentem
+Bezpośrednie konto i nieznany plan liczą się jako 1. Natywne instancje Codexa
+ze zgodnym skrótem zalogowanego użytkownika i workspace’u zajmują jedną kolumnę.
+Wynik daje najnowszy raport z tych instancji, także gdy worker jest offline.
+Instancje bez zweryfikowanego skrótu mają osobne kolumny. Settings → Providers
+nadal pokazuje odczyty poszczególnych workerów. Przy kilku kontach pod segmentem
 widać jego procent lub stan, jeśli podpis się mieści. Paski są statyczne.
-Czytnik ekranu podaje numer konta, okres i wartość segmentu.
+Czytnik ekranu podaje numer konta, okres i wartość segmentu. Dla Antigravity
+czyta okres i ogólny wynik nad paskiem.
 
 Ukośne kreski oznaczają plan bez limitu 5 h (**No limit**), przerywany obrys oznacza
 brak aktualnego odczytu (**No reading**), a pusty jednolity tor i **0%** — wyczerpany limit.
 Wiersz 5 h pojawia się, gdy przynajmniej jedno konto dostawcy ma aktualny odczyt 5 h
 lub potwierdzony plan z takim limitem. Wtedy obejmuje także pozostałe konta tego dostawcy.
-Kliknięcie paska w stopce otwiera Settings → Providers, gdzie sekcja **Proxy limits** pokazuje odczyty
+Kliknięcie kompaktowego wskaźnika otwiera Settings → Providers, gdzie sekcja **Proxy limits** pokazuje odczyty
 poszczególnych kont używanych proxy. Limity bezpośrednie są w statusie instancji
 ([proxies.md](proxies.md#konta-upstream-management-api-cliproxyapi)). Dostawca bez odczytu
 nie ma wiersza. Brak danych ukrywa przycisk, zachowując miejsce. Minione okna nie podnoszą
@@ -376,6 +448,19 @@ etykiety i wygasanie okien. Instancje proxy nie dają mierników planu.
 Odczyt `ListProxies` nie wywołuje proxy; gateway sprawdza używane proxy co minutę
 (pierwszy raz ~15 s po starcie), a zmiana dociera do klientów przez overview. Bez odczytu i z samym proxy przycisk pokazuje ikonę połączenia zamiast pasków.
 Zmiana mobile obejmuje tylko JS, bez zależności i konfiguracji natywnej.
+
+Właściciel może dostosować wyświetlanie w **Settings → Providers → Limits** (także przez skrót
+**Configure limits** w nagłówku podglądu **Provider limits**). Wszystkie raportowane limity są
+domyślnie widoczne (model opt-out); ukrycie limitu usuwa go z podglądu oraz wyklucza z domyślnego
+i najniższego wskaźnika w szynie nawigacji (i stopce sidebara na mobile, w tym z koloru
+ostrzegawczego i alarmowego). Dla każdego dostawcy można osobno wybrać wyświetlany pasek:
+domyślny (**Default**, u Antigravity równy **Lowest visible**), **Lowest visible**, konkretny
+limit (wtedy szerokość i kolor wynikają wyłącznie z aktualnego odczytu tego limitu) albo
+**Hidden** (dostawca znika z kompaktowych pasków, lecz zostaje w podglądzie). Gdy wszystkie paski
+są ukryte, ale podgląd zawiera widoczne limity, przycisk zachowuje neutralną ikonę. Zapamiętane nazwy dynamicznych pul (np. Antigravity) pozwalają zarządzać
+ukrytymi regułami także wtedy, gdy dana pula chwilowo nie jest raportowana. Konfiguracja należy do
+ustawień konta (`UserSettings.provider_limits`) i synchronizuje się między urządzeniami oraz
+połączonymi komputerami.
 
 ### Proxy, klucz API i własny endpoint
 
@@ -409,6 +494,12 @@ obciążeniem, jeśli harness dopiero po rozpoczęciu pracy ujawnia limit/przej�
 Nie przedstawiamy dostępnego salda jako dowodu rozliczenia.
 
 ## Testy limitów
+
+`sidebar-provider-usage.test.ts` sprawdza gRPC i SQLite. Prawdziwy SDK
+Claude z testowym CLI dostarcza odczyt przed wysłaniem pierwszego promptu.
+Test Codexa sprawdza zgodne i różne skróty kont, brak potwierdzonej tożsamości
+oraz ponowne połączenie workera. Test Antigravity sprawdza kilka aktywnych pul
+na dwóch workerach.
 
 `provider-usage.test.ts` i `provider-usage-bots.test.ts` używają prawdziwego WorkerHost, gRPC, PostgreSQL oraz
 fake Codex app-server / Claude CLI czytanego przez prawdziwy Agent SDK. Obejmuje

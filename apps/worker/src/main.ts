@@ -9,14 +9,14 @@ import { configureWorkloadMemory } from "@canopy/process-governor";
 import { WorkerState } from "@canopy/contracts";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { workerCapabilities } from "./capabilities.ts";
-import { defaultConfigPath, defaultDataDir, loadLocalConfig } from "./config/local.ts";
+import { defaultConfigPath, defaultDataDir, loadLocalConfig } from "@canopy/domain/worker-local-config";
 import { defaultAntigravityHome } from "./config/homes.ts";
 import { resolveWorktreeRoots, type WorktreeRoots } from "./git/worktree-roots.ts";
-import { journalHello, openGatewayLink, resendPending, type GatewayLink } from "./gateway-link/index.ts";
+import { journalHello, openGatewayLink, type GatewayLink } from "./gateway-link/index.ts";
 import { Journal } from "./journal/index.ts";
 import { workerServiceInvocation } from "./runtime/service-invocation.ts";
 import { serveLink, WorkerHost } from "./runtime/index.ts";
-import { workerCommand, workerServiceSnippet } from "./enroll.ts";
+import { workerCommand, workerServiceSnippet } from "./worker-command.ts";
 import { enrollFromCli } from "./enrollment-cli.ts";
 import { desktopDrain, desktopStatus } from "./desktop-status.ts";
 import { installKind, superviseBinary, UPDATE_RESTART_EXIT_CODE } from "@canopy/updater";
@@ -24,7 +24,7 @@ import { BinaryWorkerStartup } from "./startup-handover.ts";
 import { WorkerUpdates } from "./update-link.ts";
 import { applyShellEnv } from "./cli-tools/shell-env.ts";
 import { endpointOptions, WorkerNetworkRoute } from "./network-route.ts";
-import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "./config/gateway-origin.ts";
+import { GATEWAY_TRANSPORT_MESSAGE, trustedGatewayOrigin } from "@canopy/transport/worker-gateway-origin";
 import { workerDiagnostics } from "./diagnostics/worker.ts";
 import { runWorkerUtility } from "./utility-cli.ts";
 import { LogExporter, LogPullSource, installLogWriter, registeredLogs, cleanLogSpool } from "@canopy/logs";
@@ -248,23 +248,25 @@ let currentLink: GatewayLink | undefined;
 let gracefulStop: Promise<void> | undefined;
 let restartExitCode: number | undefined;
 
-function stopWorker(): Promise<void> {
+function stopWorker(updating = false, gracefulBackground = false): Promise<void> {
   stopping.abort();
   desktopStatus("offline");
 
-  // Cancel an in-flight handshake immediately; an established link stays up for journal acks.
+  // Cancel an in-flight handshake immediately.
   if (!currentLink) shutdown.abort();
+
   gracefulStop = (async () => {
-    // Stop provider runtimes and journal their interrupted background tasks while the link is up.
+    // Stop provider runtimes and journal their interrupted background tasks.
     let tasks = 0;
 
     try {
-      tasks = await host.shutdown();
+      // An update's task completions replay on the replacement worker's link.
+      tasks = await host.shutdown(updating, gracefulBackground, updating ? () => currentLink?.close() : undefined);
     } catch (cause) {
       console.warn(`shutdown: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
 
-    if (currentLink && !(await host.flush(SHUTDOWN_FLUSH_MS).catch(() => false)))
+    if (!updating && currentLink && !(await host.flush(SHUTDOWN_FLUSH_MS).catch(() => false)))
       console.warn("shutdown: not every event reached the gateway; sent after the next start");
 
     if (tasks > 0) console.info(`stopped ${tasks} background task(s) for the shutdown`);
@@ -302,9 +304,9 @@ const updates = new WorkerUpdates({
   ...(releaseBaseUrl && { source: { baseUrl: releaseBaseUrl } }),
   deferStartupReport: binary,
   signal: stopping.signal,
-  idle: () => host.updateIdle(),
+  activeWork: () => host.updateWork(),
   drain: (value) => {
-    host.setUpdateDraining(value);
+    host.setUpdateDraining(value, true);
 
     if (value)
       currentLink?.send({
@@ -315,10 +317,10 @@ const updates = new WorkerUpdates({
     else if (!stopping.signal.aborted) currentLink?.close();
   },
   log: (message) => console.info(message),
-  restart: (exitCode = UPDATE_RESTART_EXIT_CODE) => {
+  restart: (exitCode = UPDATE_RESTART_EXIT_CODE, gracefulBackground = false) => {
     restartExitCode = exitCode;
 
-    return gracefulStop ?? stopWorker();
+    return gracefulStop ?? stopWorker(exitCode === UPDATE_RESTART_EXIT_CODE, gracefulBackground);
   },
 });
 
@@ -384,6 +386,7 @@ while (!stopping.signal.aborted) {
         homeDirectory: homedir(),
         environmentKind: installKind() === "desktop" ? "desktop" : "server",
         runningTurns: host.runningTurns(),
+        memoryPressure: host.memoryPressure,
         configVersion: host.config?.version ?? 0n,
         ...(await runtime.runPromise(journalHello())),
       },
@@ -408,28 +411,7 @@ while (!stopping.signal.aborted) {
     desktopStatus("online");
     backoffMs = 1_000;
 
-    const resent = await runtime.runPromise(
-      resendPending(
-        link,
-        (event) => host.sendPreviews(link, event),
-        (event) => host.canSendEvent(event),
-      ),
-    );
-
-    console.info(
-      `connected to ${networkRoute.endpoint.gateway_url}${resent > 0 ? `, resent ${resent} journal event(s)` : ""}`,
-    );
-
-    const heartbeat = setInterval(() => {
-      desktopStatus("online");
-      link.send({
-        case: "heartbeat",
-        value: {
-          runningTurns: host.runningTurns().length,
-          state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
-        },
-      });
-    }, link.welcome.heartbeatIntervalSeconds * 1_000);
+    console.info(`connected to ${networkRoute.endpoint.gateway_url}`);
 
     try {
       startup?.ready();
@@ -441,6 +423,7 @@ while (!stopping.signal.aborted) {
         (m) => console.info(m),
         (routes) => networkRoute.offer(routes, link),
         logSource,
+        () => desktopStatus("online"),
       ));
 
       if (endpoint !== networkRoute.endpoint) {
@@ -449,7 +432,7 @@ while (!stopping.signal.aborted) {
       } else if (drainDelayMs !== undefined) workerDiagnostics.record(112, 1);
       else if (!stopping.signal.aborted) workerDiagnostics.record(114, 1);
     } finally {
-      clearInterval(heartbeat);
+      link.close();
       currentLink = undefined;
       desktopStatus("offline");
     }

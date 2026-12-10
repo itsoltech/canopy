@@ -1,3 +1,5 @@
+import { coreBackgroundFailure } from "../core/core-broadcast.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, toBinary, type Message } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_BOTS, THREAD_MIRROR } from "@canopy/domain/computers";
@@ -224,52 +226,57 @@ export async function ownOverview(
 }
 
 /** What another computer's overview stream adds here: its workers, projects, threads and models. */
-export function remoteUpdates(
+function remoteUpdate(
   update: ui.OverviewUpdate,
   nodeId: string,
   cliAccess: LinkedCliAccess,
-): ui.OverviewUpdate[] {
+): ui.OverviewUpdate | undefined {
   shareAcpOverview(update, cliAccess);
   const change = update.change;
   const one = (value: ui.OverviewUpdate["change"]) => create(ui.OverviewUpdateSchema, { change: value });
 
   switch (change.case) {
     case "gatewayDeparture":
-      return [one({ case: "gatewayDeparture", value: { ...change.value, nodeId } })];
+      return one({ case: "gatewayDeparture", value: { ...change.value, nodeId } });
     case "mobileSnapshot":
       for (const worker of change.value.overview?.workers ?? []) worker.profiles = worker.profiles.map(pickerProfile);
 
-      return [
-        one({
-          case: "computerSnapshot",
-          value: create(ui.LinkedComputerSnapshotSchema, {
-            nodeId,
-            overview: change.value.overview,
-            threads: change.value.threads,
-          }),
+      return one({
+        case: "computerSnapshot",
+        value: create(ui.LinkedComputerSnapshotSchema, {
+          nodeId,
+          overview: change.value.overview,
+          threads: change.value.threads,
         }),
-        // Older UI clients still understand individual upserts.
-        ...(change.value.overview?.workers ?? []).map((value) => one({ case: "worker", value })),
-        ...(change.value.overview?.projects ?? []).map((value) => one({ case: "project", value })),
-        ...change.value.threads.map((value) => one({ case: "thread", value })),
-      ];
+      });
     case "workerRemoved":
-      return [one({ case: "workerRemoved", value: qualifyId(change.value, nodeId) })];
+      return one({ case: "workerRemoved", value: qualifyId(change.value, nodeId) });
     case "botRemoved":
-      return [one({ case: "botRemoved", value: qualifyId(change.value, nodeId) })];
+      return one({ case: "botRemoved", value: qualifyId(change.value, nodeId) });
     case "worker":
       change.value.profiles = change.value.profiles.map(pickerProfile);
 
-      return [update];
+      return update;
     case "bot":
     case "thread":
     case "project":
     case "models":
     case "schedule":
-      return [update];
+      return update;
     default:
-      return [];
+      return undefined;
   }
+}
+
+/** Older UI clients also receive individual upserts, in order, as the reader consumes the snapshot. */
+function* snapshotUpserts(snapshot: ui.LinkedComputerSnapshot): Generator<ui.OverviewUpdate> {
+  for (const value of snapshot.overview?.workers ?? [])
+    yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value } });
+
+  for (const value of snapshot.overview?.projects ?? [])
+    yield create(ui.OverviewUpdateSchema, { change: { case: "project", value } });
+
+  for (const value of snapshot.threads) yield create(ui.OverviewUpdateSchema, { change: { case: "thread", value } });
 }
 
 const BURST_MS = 50;
@@ -309,10 +316,10 @@ function sharedProjects(
     if (pending) return;
     pending = batch;
 
-    setTimeout(async () => {
+    const publish = async () => {
       pending = undefined;
 
-      const projects = await ownOverview(core, own, signal).then(
+      const projects = await detachDatabaseScope(() => ownOverview(core, own, signal)).then(
         (overview) => overview.projects,
         () => [],
       );
@@ -324,6 +331,10 @@ function sharedProjects(
 
         if (value) push(value);
       }
+    };
+
+    setTimeout(() => {
+      void publish().catch(coreBackgroundFailure(core, "Could not publish shared projects"));
     }, BURST_MS);
   };
 }
@@ -366,7 +377,7 @@ export async function* watchOverview(
   const watch = (nodeId: string) => {
     const controller = new AbortController();
     watchers.set(nodeId, controller);
-    void (async () => {
+    void detachDatabaseScope(async () => {
       try {
         const remote = forward(
           core,
@@ -392,7 +403,7 @@ export async function* watchOverview(
         if (!signal.aborted && !controller.signal.aborted)
           setTimeout(sync, computers.reads.blocked(nodeId) ? PEER_BACKOFF_MS : PEER_READ_REFRESH_MS);
       }
-    })();
+    });
   };
 
   const resend = sharedProjects(core, own, signal, (value) =>
@@ -421,17 +432,18 @@ export async function* watchOverview(
 
     if (removed) out.push(create(ui.OverviewUpdateSchema, { change: { case: "computerRemoved", value: nodeId } }));
     else
-      void computers
-        .computer(nodeId)
+      void detachDatabaseScope(() => computers.computer(nodeId))
         .then((value) => {
           if (value && !signal.aborted && revisions.get(nodeId) === revision)
             out.push(create(ui.OverviewUpdateSchema, { change: { case: "computer", value } }));
         })
-        .catch(() => {});
+        .catch((cause: unknown) => {
+          if (!signal.aborted) coreBackgroundFailure(core, "Could not publish the linked computer overview")(cause);
+        });
     sync();
   });
 
-  void (async () => {
+  void detachDatabaseScope(async () => {
     try {
       for await (const message of stream(own["watchOverview"]!, request, withSignal(context, signal))) {
         const update = linkedMessage(ui.OverviewUpdateSchema, message);
@@ -458,12 +470,17 @@ export async function* watchOverview(
     } catch (error) {
       out.close(error);
     }
-  })();
+  });
 
   sync();
 
   try {
-    yield* out;
+    for await (const update of out) {
+      yield update;
+
+      // The queue holds one byte-accounted snapshot. Expand legacy upserts only as the reader advances.
+      if (update.change.case === "computerSnapshot") yield* snapshotUpserts(update.change.value);
+    }
   } finally {
     stop.abort();
     unsubscribe();
@@ -498,7 +515,9 @@ async function relayRemote(
 
   const merged = splitShared(update, await localProjectIds(core));
 
-  for (const value of remoteUpdates(update, nodeId, linkedCliAccess(core.computers, nodeId))) to.push(value);
+  const remote = remoteUpdate(update, nodeId, linkedCliAccess(core.computers, nodeId));
+
+  if (remote) to.push(remote);
 
   // A shared project is this computer's row: send it again with the other computer's workspaces.
   if (merged.size) to.resend(merged);

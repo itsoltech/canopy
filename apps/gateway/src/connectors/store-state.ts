@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { connectors, ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -19,10 +21,10 @@ export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, ke
       connectorTransaction(
         sql,
         key,
-        sql`UPDATE connector_accounts SET tools=${JSON.stringify(tools.map((t) => toJson(ConnectorToolSchema, t)))}::jsonb,status='connected',error=NULL,updated_at=now() WHERE id=${row.id}::uuid AND owner_user_id=${row.owner_user_id}::uuid AND revision=${BigInt(row.revision)}`,
+        sql`UPDATE connector_accounts SET tools=${JSON.stringify(tools.map((t) => toJson(ConnectorToolSchema, t)))},status='connected',error=NULL,updated_at=${databaseNow(sql)} WHERE id=${row.id} AND owner_user_id=${row.owner_user_id} AND revision=${BigInt(row.revision)}`,
       ),
     status: (row: AccountRow, status: string, error?: connectors.ConnectorError) =>
-      sql`UPDATE connector_accounts SET status=${status},error=${error ? JSON.stringify(toJson(connectors.ConnectorErrorSchema, error)) : null}::jsonb WHERE id=${row.id}::uuid AND revision=${BigInt(row.revision)}`,
+      sql`UPDATE connector_accounts SET status=${status},error=${error ? JSON.stringify(toJson(connectors.ConnectorErrorSchema, error)) : null} WHERE id=${row.id} AND revision=${BigInt(row.revision)}`,
     disconnect: (user: string, id: string) =>
       connectorTransaction(
         sql,
@@ -30,14 +32,14 @@ export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, ke
         Effect.gen(function* () {
           const row = yield* editable(user, id);
           const value = yield* credentials(row);
-          yield* sql`UPDATE connector_accounts SET status='disconnected',error=NULL,credentials=NULL,slack_refresh_attempt=NULL,slack_refresh_started_at=NULL,legacy_headers='{}',tools='[]',revision=revision+1,updated_at=now() WHERE id=${row.id}::uuid`;
+          yield* sql`UPDATE connector_accounts SET status='disconnected',error=NULL,credentials=NULL,slack_refresh_attempt=NULL,slack_refresh_started_at=NULL,legacy_headers='{}',tools='[]',revision=revision+1,updated_at=${databaseNow(sql)} WHERE id=${row.id}`;
           yield* sql`UPDATE messenger_accounts SET status='disconnected',lease_until=NULL,lease_token=NULL,revision=revision+1
-            WHERE connector_account_id=${row.id}::uuid AND owner_user_id=${user}::uuid`;
-          yield* sql`DELETE FROM connector_oauth_states WHERE account_id=${row.id}::uuid`;
+            WHERE connector_account_id=${row.id} AND owner_user_id=${user}`;
+          yield* sql`DELETE FROM connector_oauth_states WHERE account_id=${row.id}`;
 
           // Legacy encrypted headers have been copied by reference. Remove only this account's owned secret rows.
           for (const ref of Object.values(row.legacy_headers))
-            yield* sql`DELETE FROM secrets WHERE id=${ref.secretRef}::uuid AND owner_user_id=${user}::uuid AND name LIKE 'bot-mcp-%'`;
+            yield* sql`DELETE FROM secrets WHERE id=${ref.secretRef} AND owner_user_id=${user} AND substr(name,1,8)='bot-mcp-'`;
           yield* audit({ userId: user, accountId: row.id }, "disconnect", "disconnected");
 
           return { row, value, account: yield* view(yield* owned(user, id)) };
@@ -70,7 +72,7 @@ export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, ke
           }
 
           yield* removeConnector(sql, user, row.id);
-          yield* sql`INSERT INTO connector_audit(owner_user_id,tool,outcome) VALUES (${user}::uuid,'delete','deleted')`;
+          yield* sql`INSERT INTO connector_audit(owner_user_id,tool,outcome) VALUES (${user},'delete','deleted')`;
 
           if (options.receipt) yield* options.receipt(sql);
 
@@ -82,22 +84,25 @@ export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, ke
         fingerprint: string;
         status: string;
         result: JsonValue | null;
-      }>`SELECT fingerprint,status,result FROM connector_executions WHERE id=${id}::uuid`.pipe(Effect.map((r) => r[0])),
+      }>`SELECT fingerprint,status,result FROM connector_executions WHERE id=${id}`.pipe(
+        Effect.map(jsonRows(sql, "result")),
+        Effect.map((r) => r[0]),
+      ),
     hasApproval: (id: string) =>
-      sql`SELECT id FROM interaction_requests WHERE id=${id}::uuid`.pipe(Effect.map((rows) => rows.length > 0)),
+      sql`SELECT id FROM interaction_requests WHERE id=${id}`.pipe(Effect.map((rows) => rows.length > 0)),
     claimExecution: (id: string, source: ExecutionSource, tool: string, fingerprint: string, binding?: string) =>
       sql`INSERT INTO connector_executions(id,account_id,owner_user_id,thread_id,bot_id,tool,fingerprint,status)
-      SELECT ${id}::uuid,${source.accountId}::uuid,${source.userId}::uuid,${source.threadId ?? null}::uuid,${source.botId ?? null}::uuid,${tool},${fingerprint},'running'
-      WHERE (${binding ?? null}::text IS NULL AND NOT EXISTS (SELECT 1 FROM interaction_requests WHERE id=${id}::uuid))
+      SELECT ${id},${source.accountId},${source.userId},${source.threadId ?? null},${source.botId ?? null},${tool},${fingerprint},'running'
+      WHERE (CAST(${binding ?? null} AS TEXT) IS NULL AND NOT EXISTS (SELECT 1 FROM interaction_requests WHERE id=${id}))
         OR EXISTS (SELECT 1 FROM interaction_requests
-        WHERE id=${id}::uuid AND thread_id=${source.threadId ?? null}::uuid AND turn_id=${source.turnId ?? null}::uuid
+        WHERE id=${id} AND thread_id=${source.threadId ?? null} AND turn_id=${source.turnId ?? null}
         AND kind='permission' AND status='allowed' AND connector_fingerprint=${binding ?? null})
       ON CONFLICT(id) DO NOTHING RETURNING id`.pipe(Effect.map((r) => r.length > 0)),
     finishExecution: (id: string, source: ExecutionSource, tool: string, result: JsonValue, isError: boolean) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`UPDATE connector_executions SET status=${isError ? "error" : "completed"},result=${JSON.stringify(result)}::jsonb,finished_at=now() WHERE id=${id}::uuid`;
-          yield* sql`UPDATE connector_accounts SET last_used_at=now() WHERE id=${source.accountId}::uuid`;
+          yield* sql`UPDATE connector_executions SET status=${isError ? "error" : "completed"},result=${JSON.stringify(result)},finished_at=${databaseNow(sql)} WHERE id=${id}`;
+          yield* sql`UPDATE connector_accounts SET last_used_at=${databaseNow(sql)} WHERE id=${source.accountId}`;
           yield* audit(source, tool, isError ? "error" : "completed");
         }),
       ),

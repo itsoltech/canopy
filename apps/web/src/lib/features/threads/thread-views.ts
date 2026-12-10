@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { RetainedThreads } from "@canopy/domain/retained-threads";
+import { RetainedThreads } from "@canopy/client-state/retained-threads";
 import { SizeIndex } from "#lib/shared/ui/virtual/size-index.ts";
 import { whenIdle } from "#lib/shared/idle.ts";
 import { timelineRecovery } from "#lib/features/diagnostics/client.ts";

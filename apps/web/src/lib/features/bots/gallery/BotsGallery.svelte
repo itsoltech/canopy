@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -122,9 +122,9 @@
   let galleryAnswer = $state<string>();
   let composerValue = $state("");
   let composerRunning = $state(true);
-</script>
 
-<svelte:head><title>Bots gallery · {applicationName}</title></svelte:head>
+  usePageTitle(() => ["Bots gallery"]);
+</script>
 
 <div class={["flex h-full flex-col", className]}>
   <TopBar><Crumb current={false}>Dev</Crumb><Crumb>Bots gallery</Crumb></TopBar>
@@ -188,7 +188,7 @@
               <BotsNav
                 conversations={list}
                 hrefOf={(c) => `#${c.id}`}
-                currentId={selectedId}
+                currentHref={`#${selectedId}`}
                 {query}
                 onTogglePin={togglePin}
                 onMarkRead={markRead}

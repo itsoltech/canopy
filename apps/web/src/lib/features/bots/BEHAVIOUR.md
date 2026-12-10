@@ -12,14 +12,12 @@ from bots-core. Images and user initials have no behaviour.
 - `state` accepts `idle`, `working`, `typing`, `waiting`, `done`, `error`. Working eyes read down-left;
   waiting eyes look toward the chat's composer. Hover temporarily takes precedence.
 - Change `event` on a sent/received message for a brief squint. Initial mounting is quiet.
-  Change `reaction` on `MascotFace` for the same name/hover expression. `playful` deepens the squint;
-  the wizard's preview button supports pointer, touch, Enter and Space.
+  Change `reaction` on `MascotFace` for the same expression. `playful` adds a gentle rocking motion
+  to the idle pose in appearance previews. The preview button supports pointer, touch, Enter and Space.
 - `blink` remains accepted on `MascotFace` for source compatibility; the shared random scheduler now
   controls all natural blinking. No independent CSS blink loops remain.
-- `ChatView` accepts optional `botActivity` entries (`botId`, `state`, optional `label`) for explicit
-  per-bot activity rows. Existing `statusLine` callers already drive the header's expression:
-  “Typing…” → typing, “Waiting…” → waiting, other tool phrases → working. Questions and the latest
-  bot reply provide waiting/done states when no status is present. No gateway contract changed.
+- `ChatView` shows private bot activity in one status row above the composer. The gateway supplies
+  the activity and the row uses a still mascot. The latest message or error drives the header expression.
 
 ## Motion and restraint
 
@@ -31,13 +29,12 @@ intersection changes. The scheduler cancels on a hidden tab or reduced motion, r
 and disposes its global listeners when the last mascot unmounts. Off-screen and disabled mascots
 receive no animation writes. The hidden-tab browser scenario uses a deterministic visibility fixture.
 
-Breathing is ±0.6% on a six-second cycle, with independent phases. Blinks are independently sampled
+Breathing follows the motion speed setting, with independent phases. Blinks are independently sampled
 at 3.6–8.2 seconds. Small idle glances occur at 12–24 second intervals after at least five seconds
 without pointer motion. Touch taps and focus give a one-second glance, then return to idle.
 Eye offsets use an elliptical clamp, with tighter envelopes for spark, star, diamond and triangle;
 legacy pupils keep extra space inside their sclera. One screen-wide owner admits attention cues
-(a brief squint); overlapping cues are dropped rather than queued. Bodies do not squash, wobble or hop,
-and bot failures use status text instead of a shake. Only an offending form field shakes on validation.
+(a brief hop and squint). Bot failures use status text and a lowered pose. Only an offending form field shakes on validation.
 State changes cause one cue, never a repeating attention loop. Durations read existing motion tokens.
 
 The **Animated mascots** preference defaults on and updates across tabs on this device.
@@ -66,7 +63,8 @@ No production stack, database or real model endpoint is needed for this browser 
 
 The componentize pass keeps drawing and behaviour shared, extracts the gallery and settings row,
 and reuses the app's existing `Switch`, `Select`, `Button` and `SettingsRow` components. Call sites own
-spacing; new components accept `class`. The wizard retains the existing token-based crossfade.
+spacing; new components accept `class`. The preview morphs one SVG outline between shapes. A new
+selection starts from the displayed contour and eye position. At rest it uses the original SVG path.
 
 Acceptance on 2026-11-02: focused Chromium suite **5 passed**, all 50 mascots active, light/dark
 frame P95 **16.8 / 16.7 ms**, mean **16.67 ms**, **zero long tasks** in either 180-frame sample.

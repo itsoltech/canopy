@@ -217,16 +217,18 @@ async function harness() {
     ready,
     close,
     inventory,
+    hideCursor: () => client.callTool({ name: "desktop_cursor_overlay_disable", arguments: {} }),
     deny: (value: boolean) => {
       denied = value;
     },
   };
 }
 
-test("mini Desktop Preview follows the background app's AX snapshot, typing and click without cursor opt-in or physical input", async () => {
+test("mini Desktop Preview follows the background app's AX snapshot, typing and click with the cursor hidden and physical input off", async () => {
   const f = await harness();
 
   try {
+    await f.hideCursor();
     f.start("automatic", true);
     f.start("hinted", true, probe.app_name);
     await eventually(() => f.ready("automatic") && f.ready("hinted"));
@@ -489,10 +491,15 @@ test("a viewer joining a live window starts with the current model image even af
       .toBuffer();
 
     f.start("first", true);
+    await f.screenshot(probe.id);
+    await eventually(() => Boolean(f.frame("first")?.followingAgent));
+    const observed = f.events.length;
     await f.inlineScreenshot(source, probe.id);
-    await eventually(() => Boolean(f.frame("first")?.agentObservation));
-    const mark = f.events.length;
     f.ack(f.frame("first")!);
+    await eventually(() => Boolean(f.frame("first", observed)?.agentObservation));
+    expect(f.ready("first", observed)).toBe(false);
+    const mark = f.events.length;
+    f.ack(f.frame("first", observed)!);
     await eventually(() => Boolean(f.frame("first", mark)?.followingAgent));
     expect((await pixel(f.frame("first", mark)!))[2]).toBeLessThan(5);
 
@@ -508,6 +515,7 @@ test("a viewer joining a live window starts with the current model image even af
     f.ack(f.frame("first", mark)!);
     await eventually(() => Boolean(f.frame("first", unavailable)?.agentObservation));
     expect(Buffer.from(f.frame("first", unavailable)!.data)).toEqual(source);
+    expect(f.ready("first", unavailable)).toBe(false);
   } finally {
     await f.close();
   }

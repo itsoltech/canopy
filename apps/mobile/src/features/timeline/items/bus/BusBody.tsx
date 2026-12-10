@@ -11,12 +11,12 @@ import {
   type ThreadSummary,
 } from "@canopy/domain/tools";
 import { statusLook } from "@canopy/domain/status-look";
-import { watchCallFacts } from "@canopy/domain/pr-check-display";
+import { watchCallFacts } from "@canopy/client-state/pr-check-display";
 import { Badge, StatusDot } from "../../../../ui/Badge";
 import { Markdown } from "../../../../ui/markdown";
 import { font, styles, useColors } from "../../../../ui/theme";
 import { useTone } from "../../../../ui/tone";
-import { useTimelineDirectory } from "../../directory";
+import { useTimelineThread } from "../../directory";
 import { EmptyNote, Section } from "../parts";
 import { ThreadLink } from "./ThreadLink";
 
@@ -51,39 +51,42 @@ export function Facts({ lines }: { lines: readonly (string | false | undefined)[
 
 /** Threads a get_thread, wait_threads or list_threads call returned, with their live status (web: ThreadSummaryList). */
 function ThreadSummaries({ threads }: { threads: readonly ThreadSummary[] }) {
-  const c = useColors();
-  const directory = useTimelineDirectory();
-
   return (
     <View style={{ gap: 8 }}>
-      {threads.map((summary) => {
-        const look = statusLook(directory.thread(summary.threadId)?.status || summary.status);
+      {threads.map((summary) => (
+        <ThreadSummaryRow key={summary.threadId} summary={summary} />
+      ))}
+    </View>
+  );
+}
 
-        const waits = [
-          summary.lastTurn && `Last turn ${summary.lastTurn.charAt(0).toLowerCase()}${summary.lastTurn.slice(1)}`,
-          summary.waitingForUser > 0 && `${plural(summary.waitingForUser, "question")} for you`,
-          summary.waitingForParent > 0 && `${plural(summary.waitingForParent, "question")} for the parent agent`,
-          summary.queuedTurns > 0 && `${plural(summary.queuedTurns, "turn")} queued`,
-        ].filter(Boolean);
+function ThreadSummaryRow({ summary }: { summary: ThreadSummary }) {
+  const c = useColors();
+  const thread = useTimelineThread(summary.threadId);
+  const look = statusLook(thread?.status || summary.status);
 
-        return (
-          <View key={summary.threadId} style={{ gap: 2 }}>
-            <View style={styles.row}>
-              <StatusDot tone={look.tone} />
-              <ThreadLink threadId={summary.threadId} fallback={summary.title || "Untitled thread"} />
-              <Text style={[styles.workMeta, { color: c.muted }]}>{look.label}</Text>
-            </View>
-            {waits.length > 0 && (
-              <Text style={[styles.workMeta, { color: c.muted, paddingLeft: 14 }]}>{waits.join(" · ")}</Text>
-            )}
-            {summary.lastMessage ? (
-              <Text numberOfLines={2} style={[styles.work, { color: c.soft, paddingLeft: 14 }]}>
-                {summary.lastMessage}
-              </Text>
-            ) : null}
-          </View>
-        );
-      })}
+  const waits = [
+    summary.lastTurn && `Last turn ${summary.lastTurn.charAt(0).toLowerCase()}${summary.lastTurn.slice(1)}`,
+    summary.waitingForUser > 0 && `${plural(summary.waitingForUser, "question")} for you`,
+    summary.waitingForParent > 0 && `${plural(summary.waitingForParent, "question")} for the parent agent`,
+    summary.queuedTurns > 0 && `${plural(summary.queuedTurns, "turn")} queued`,
+  ].filter(Boolean);
+
+  return (
+    <View style={{ gap: 2 }}>
+      <View style={styles.row}>
+        <StatusDot tone={look.tone} />
+        <ThreadLink threadId={summary.threadId} fallback={summary.title || "Untitled thread"} />
+        <Text style={[styles.workMeta, { color: c.muted }]}>{look.label}</Text>
+      </View>
+      {waits.length > 0 && (
+        <Text style={[styles.workMeta, { color: c.muted, paddingLeft: 14 }]}>{waits.join(" · ")}</Text>
+      )}
+      {summary.lastMessage ? (
+        <Text numberOfLines={2} style={[styles.work, { color: c.soft, paddingLeft: 14 }]}>
+          {summary.lastMessage}
+        </Text>
+      ) : null}
     </View>
   );
 }

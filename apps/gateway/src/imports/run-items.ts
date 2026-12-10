@@ -1,3 +1,4 @@
+import { isSqlite } from "../store/storage-sql.ts";
 import type { SqlClient } from "effect/sql";
 import type { NewItem } from "./store.ts";
 import { jsonBatches } from "../json-batches.ts";
@@ -30,9 +31,23 @@ export function insertFreshItems(
     rows(items),
     (json) => sql`INSERT INTO import_items
     (id,run_id,owner_user_id,worker_id,position,agent_cli,root_id,native_id,source_key,title,cwd,snapshot,target,status,bytes_total)
-    SELECT x.id,${run.id}::uuid,${run.ownerId}::uuid,${run.workerId}::uuid,x.position,x.agent_cli,x.root_id,x.native_id,
+    SELECT x.id,${run.id},${run.ownerId},${run.workerId},x.position,x.agent_cli,x.root_id,x.native_id,
       x.source_key,x.title,x.cwd,x.snapshot,x.target,'pending',x.bytes_total
-    FROM jsonb_to_recordset(${json}::jsonb) AS x(id uuid,position integer,agent_cli text,root_id text,native_id text,
-      source_key text,title text,cwd text,snapshot jsonb,target jsonb,bytes_total bigint)`,
+    FROM ${
+      isSqlite(sql)
+        ? sql`(SELECT value->>'id' AS id,
+       value->>'position' AS position,
+       value->>'agent_cli' AS agent_cli,
+       value->>'root_id' AS root_id,
+       value->>'native_id' AS native_id,
+       value->>'source_key' AS source_key,
+       value->>'title' AS title,
+       value->>'cwd' AS cwd,
+       value->>'snapshot' AS snapshot,
+       value->>'target' AS target,
+       value->>'bytes_total' AS bytes_total FROM json_each(${json})) x`
+        : sql`jsonb_to_recordset(${json}) AS x(id uuid,position integer,agent_cli text,root_id text,native_id text,
+      source_key text,title text,cwd text,snapshot jsonb,target jsonb,bytes_total bigint)`
+    }`,
   );
 }

@@ -27,12 +27,9 @@ import {
 import { targetKind, requireAgentModules, requireLinkedModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { messageLinkedDelegatingBot } from "./delegating-bot.ts";
-import { gather } from "../api/routed-overview.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
-import { refuseRemoteAutomation } from "../worktrees/remote.ts";
+import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
-import { coreState } from "../core/core-context.ts";
-import { withTurnPermissionMutation } from "../core/turn-permission-state.ts";
 import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 import { sendLinkedThreadMessage } from "./linked-thread-message.ts";
 
@@ -65,15 +62,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     if (call.tool === "list_agents" && !call.args.project && !call.args.worker && !caller.memory_audience)
       return { ...record(result), linked_computers: await this.catalog() };
 
-    if (call.tool !== "list_threads" || !this.core.computers) return result;
+    if (call.tool !== "list_threads" || !this.gateway.computers) return result;
     const list = record(result);
     const threads = list["threads"];
 
     if (!Array.isArray(threads)) return fail("Invalid linked thread list");
 
     if (call.args.scope === "all") {
-      const others = await gather<ui.ListThreadsResponse>(
-        this.core,
+      const others = await this.gateway.gather<ui.ListThreadsResponse>(
         "ListThreads",
         create(ui.ListThreadsRequestSchema),
         AbortSignal.timeout(PEER_READ_TIMEOUT_MS),
@@ -81,10 +77,10 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
 
       for (const response of others)
         for (const t of response.threads) {
-          if (!this.core.computers.capabilities(t.nodeId).includes(AGENT_BUS)) continue;
+          if (!this.gateway.computers.capabilities(t.nodeId).includes(AGENT_BUS)) continue;
 
           if (call.args.query && !t.title.toLowerCase().includes(call.args.query.toLowerCase())) continue;
-          const machine = await this.core.computers.computer(t.nodeId);
+          const machine = await this.gateway.computers.computer(t.nodeId);
           threads.push({
             thread_id: t.id,
             title: t.title,
@@ -94,8 +90,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         }
     } else {
       const refs = await this.query<Reference>(
-        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND direction='outgoing' AND actor_id=$2::uuid AND parent_link AND NOT detached",
+        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND direction='outgoing' AND actor_id=$2 AND parent_link AND NOT detached",
         [this.owner, caller.id],
+        { json: ["result"], flags: ["parent_link"] },
       );
 
       for (const r of refs)
@@ -168,17 +165,18 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
 
       if (blocked) return fail(blocked);
 
-      if (!this.core.computers!.reachable().includes(node)) throw await this.core.computers!.unavailable(node);
+      if (!this.gateway.computers!.reachable().includes(node)) throw await this.gateway.computers!.unavailable(node);
 
-      if (!this.core.computers!.capabilities(node).includes(AGENT_BUS))
+      if (!this.gateway.computers!.capabilities(node).includes(AGENT_BUS))
         return fail(`${await this.machine(node)} needs an update for linked bots and agents`);
       const decision = authorizeBusCall(call, facts);
 
       if (!decision.allowed) return fail(decision.reason);
 
       const refs = await this.query<Reference>(
-        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND direction='outgoing' AND actor_id=$2::uuid AND target_id IS NOT NULL AND parent_link AND NOT detached",
+        "SELECT * FROM computer_agent_calls WHERE owner_user_id=$1 AND direction='outgoing' AND actor_id=$2 AND target_id IS NOT NULL AND parent_link AND NOT detached",
         [this.owner, caller.id],
+        { json: ["result"], flags: ["parent_link"] },
       );
 
       const active = await Promise.all(
@@ -202,7 +200,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         selected ?? `${caller.provider}/${caller.provider_profile_id || "native"}`
       ).split("/");
 
-      return withTurnPermissionMutation(this.core[coreState].options.runtime, caller.id, async () => {
+      return this.gateway.withTurnPermissionMutation(caller.id, async () => {
         const access = await linkedSpawnPermission(this, request, caller, call.args.permission_mode);
 
         return this.send(node, "spawn", actor, request.callId, {
@@ -262,7 +260,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     args: Arguments,
   ): Promise<JsonValue> {
     // Persist the route before the remote acceptance so even a fast completion has a recipient.
-    const computers = this.core.computers!;
+    const computers = this.gateway.computers!;
 
     if (!computers.reachable().includes(node)) throw await computers.unavailable(node);
 
@@ -276,7 +274,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       if (
         actor.kind === "bot" &&
         !(
-          await this.query("SELECT id FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid AND deleted_at IS NULL", [
+          await this.query("SELECT id FROM bots WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL", [
             actor.id,
             this.owner,
           ])
@@ -285,14 +283,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
         return fail("Bot not found");
 
       const active = await this.query(
-        "SELECT node_id FROM computer_peers WHERE owner_user_id=$1::uuid AND node_id=$2 FOR UPDATE",
+        (d) => `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 ${d.lock}`,
         [this.owner, node],
       );
 
       if (!active.length) return fail("That computer is no longer linked");
       await this.query(
         `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,operation,hops,parent_link,source_routine_id,source_routine_title,target_id,target_kind)
-        VALUES ($1::uuid,$2,$3::uuid,'outgoing',$4::uuid,$5,$6,$7,$8,$9::uuid,$10,$11::uuid,$12) ON CONFLICT DO NOTHING`,
+        VALUES ($1,$2,$3,'outgoing',$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING`,
         [
           this.owner,
           node,
@@ -342,7 +340,7 @@ async function acceptLinkedCall(
 
   const r = record(result);
   await host.query(
-    "UPDATE computer_agent_calls SET target_id=$4::uuid,target_kind=$5,result=$6::jsonb WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='outgoing'",
+    "UPDATE computer_agent_calls SET target_id=$4,target_kind=$5,result=$6 WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='outgoing'",
     [
       host.owner,
       recipient,
@@ -409,7 +407,7 @@ async function waitLinkedThreads(
         const node = await hostContext.peer(id);
 
         const owned = await hostContext.query(
-          "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND actor_id=$3::uuid AND target_id=$4::uuid AND parent_link AND direction='outgoing' AND NOT detached",
+          "SELECT call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND peer_node_id=$2 AND actor_id=$3 AND target_id=$4 AND parent_link AND direction='outgoing' AND NOT detached",
           [hostContext.owner, node, caller.id, splitId(id).id],
         );
 

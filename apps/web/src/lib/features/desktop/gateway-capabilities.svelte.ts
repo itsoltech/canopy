@@ -1,30 +1,71 @@
 import { getContext, setContext } from "svelte";
-import { settingsSectionMethods } from "@canopy/ui/settings";
+import { rendererDestinations, settingsSectionMethods } from "@canopy/ui/settings";
 import { isJsonObject, isString } from "#lib/shared/json.ts";
+import {
+  migrationEvent,
+  readServerMigration,
+  type ServerSqliteMigration,
+} from "#lib/shared/server-sqlite-migration.ts";
 import { requestJson } from "#lib/shared/http.ts";
 import { clearHistory } from "./history.ts";
 import { threadCache } from "../threads/thread-cache.ts";
 import { botCache } from "../bots/cache.ts";
 import { queries } from "#lib/shared/queries.svelte.ts";
+import { resetTrackedFeeds, setTrackedScope } from "../tracked/tracked-feed.svelte.ts";
+import { newThreadSeed } from "../threads/new-thread-seed.ts";
 
 const sections = {
+  "/bots/rooms": ["GetBotRoom", "PostBotRoomMessage"],
   "/usage": ["GetUsageStats"],
   "/bots": ["ListBots", "GetBot", "SendBotMessage"],
   "/pull-requests": ["GetPullRequest", "LinkThreadPullRequest"],
   ...settingsSectionMethods,
+  ...Object.fromEntries(rendererDestinations.map(({ href, methods }) => [href, methods])),
 };
 
+/**
+ * Methods a page needs on its own path only, confirmed by a negotiation: the project pull request list and the issue
+ * list. Pages below it (`/pull-requests/[id]`) keep the requirements of `sections`, so their links work on older
+ * gateways.
+ */
+const exactSections = new Map<string, readonly string[]>([
+  ["/pull-requests", ["ListProjectPullRequests", "ResolveProjectPullRequest"]],
+  ["/issues", ["ListIssues"]],
+]);
+
+/** Methods a page needs: its own path's, else those of the longest path above it (`/connectors/github` over `/connectors`). */
+function requiredMethods(path: string): readonly string[] {
+  let found: { prefix: string; methods: readonly string[] } | undefined;
+
+  for (const [prefix, methods] of Object.entries(sections)) {
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) continue;
+
+    if (!found || prefix.length > found.prefix.length) found = { prefix, methods };
+  }
+
+  return found?.methods ?? [];
+}
+
 /** Capabilities read again while visible, besides connection changes (ms). */
-const FALLBACK_MS = 5 * 60_000;
+const FALLBACK_MS = 60_000;
 
 export class GatewayCapabilities {
-  state = $state("ready");
+  state = $state("checking");
+  verified = $state(false);
+  migration = $state.raw<ServerSqliteMigration>();
+  #generation = 0;
+  #scopeGeneration = 0;
+  #pending?: Promise<boolean>;
   message = $state("");
   methods = $state<string[]>();
+  /** A negotiation answered; `methods` stays unset afterwards only for a gateway that lists none. */
+  negotiated = $state(false);
   gatewayRole = $state("");
   linkedComputers = $state(false);
   offerOnboarding = $state<boolean>();
   archiveWorkerFilter = $state(false);
+  botMascotReferenceImage = $state(false);
+  independentBotGroups = $state(false);
   /** Set by the BFF only in this desktop's local mode, independent of the gateway's role. */
   localDesktop = $state(false);
   remoteDesktop = $state(false);
@@ -46,10 +87,20 @@ export class GatewayCapabilities {
       if (!this.linkedComputers) return false;
     }
 
-    const required =
-      Object.entries(sections).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] ?? [];
+    return !this.methods || requiredMethods(path).every((method) => this.methods?.includes(method));
+  }
+  /**
+   * Whether the gateway confirmed the methods of a path with its own requirements (`exactSections`): undefined until
+   * the first negotiation, false for a gateway that lists no methods. Other paths answer as `supports`.
+   */
+  confirms(path: string): boolean | undefined {
+    const methods = exactSections.get(path);
 
-    return !this.methods || required.every((method) => this.methods?.includes(method));
+    if (!methods) return this.supports(path);
+
+    if (!this.negotiated) return undefined;
+
+    return !!this.methods && methods.every((method) => this.methods?.includes(method));
   }
   /** A single gateway method, for a part of a page; unknown until the first negotiation, then assumed. */
   supportsMethod(method: string) {
@@ -60,9 +111,30 @@ export class GatewayCapabilities {
       ? "Linked computers are available only in the Canopy desktop app"
       : "Update Canopy on your gateway to use this feature";
   }
-  async reload() {
+  reload(fresh = false) {
+    if (!fresh && this.#pending) return this.#pending;
+    const generation = ++this.#generation;
+
+    return (this.#pending = this.#read(generation).finally(() => {
+      if (generation === this.#generation) this.#pending = undefined;
+    }));
+  }
+
+  async freshClientPreferencesScope(): Promise<string | undefined> {
+    const pending = this.reload(true);
+    const generation = this.#generation;
+    await pending;
+
+    if (this.#generation === generation && this.#scopeGeneration === generation) return this.clientPreferencesScope;
+  }
+
+  async #read(generation: number) {
     try {
-      const value = await requestJson("GET", "/api/gateway-capabilities", undefined, 5000);
+      const value = await requestJson("GET", "/api/gateway-capabilities", undefined, 5000, undefined, {
+        "x-canopy-migration-notice": "1",
+      });
+
+      if (generation !== this.#generation) return false;
 
       if (
         !isJsonObject(value) ||
@@ -70,12 +142,35 @@ export class GatewayCapabilities {
         !isString(value["message"]) ||
         !Array.isArray(value["methods"])
       )
-        return;
-      this.state = value["state"];
+        throw new Error("Could not read gateway capabilities");
+      const state = value["state"];
+
+      if (value["serverSqliteMigration"] !== undefined) this.verified = false;
+      const migration = readServerMigration(value["serverSqliteMigration"]);
+
+      if (this.migration && state === "ready" && !migration) {
+        // Re-run the original route loads and discard private read models from before the migration.
+        location.reload();
+
+        return true;
+      }
+
+      if (migration) this.migration = migration;
+      this.state = state;
+
+      if (migration || state === "pairing") this.verified = false;
+      else if (state !== "unavailable") this.verified = ["ready", "gateway-update", "app-update"].includes(state);
       this.localDesktop = value["localDesktop"] === true;
       this.remoteDesktop = value["remoteDesktop"] === true;
 
-      if (isString(value["clientPreferencesScope"])) this.clientPreferencesScope = value["clientPreferencesScope"];
+      if (isString(value["clientPreferencesScope"])) {
+        // Another gateway, or none: lists and a new-thread seed from the previous one must not show, page on or land.
+        if (this.clientPreferencesScope !== value["clientPreferencesScope"]) newThreadSeed.drop();
+        setTrackedScope(value["clientPreferencesScope"]);
+        this.clientPreferencesScope = value["clientPreferencesScope"];
+
+        if (state === "ready" && this.verified && !this.migration) this.#scopeGeneration = generation;
+      }
 
       if (this.state !== "unavailable") this.webLag = isString(value["webLag"]) ? value["webLag"] : "";
 
@@ -84,6 +179,8 @@ export class GatewayCapabilities {
         threadCache.clear();
         botCache.clear();
         clearHistory();
+        resetTrackedFeeds();
+        newThreadSeed.drop();
       }
 
       this.message = value["message"];
@@ -93,38 +190,63 @@ export class GatewayCapabilities {
         this.pushRelaySettings = value["pushRelaySettings"];
 
       if (this.state !== "unavailable") {
-        this.methods = value["methods"].filter(isString);
+        this.methods = value["legacyCapabilities"] === true ? undefined : value["methods"].filter(isString);
+        this.negotiated = true;
         this.gatewayRole = isString(value["gatewayRole"]) ? value["gatewayRole"] : "";
         this.linkedComputers = value["linkedComputers"] === true;
         this.offerOnboarding = value["offerOnboarding"] === true;
+        this.independentBotGroups = value["independentBotGroups"] === true;
         this.archiveWorkerFilter = value["archiveWorkerFilter"] === true;
+        this.botMascotReferenceImage = value["botMascotReferenceImage"] === true;
       }
     } catch {
-      this.state = "unavailable";
+      if (generation === this.#generation) this.state = "unavailable";
     }
+
+    return false;
   }
-  /**
-   * Negotiates once, then again when the overview connection changes (AppShell), when the page returns after
-   * a minute hidden, and every 5 minutes while visible as a fallback. Every gateway call stays authenticated.
-   */
   connect() {
-    void this.reload();
-    let hiddenAt = 0;
+    this.verified = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
 
-    const timer = setInterval(() => {
-      if (!document.hidden) void this.reload();
-    }, FALLBACK_MS);
+    const refresh = (fresh = false) => {
+      clearTimeout(timer);
 
-    const visibility = () => {
-      if (document.hidden) hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt > 60_000) void this.reload();
+      if (!active) return;
+
+      void this.reload(fresh).then(() => {
+        if (!active) return;
+        clearTimeout(timer);
+        timer = setTimeout(refreshVisible, this.state === "unavailable" ? 3000 : this.migration ? 30_000 : FALLBACK_MS);
+      });
     };
 
-    document.addEventListener("visibilitychange", visibility);
+    const refreshVisible = () => {
+      if (!document.hidden) refresh();
+    };
+
+    const blocked = () => {
+      if (this.localDesktop || (!this.verified && this.#pending)) return;
+      this.verified = false;
+      refresh(true);
+    };
+
+    refresh();
+    window.addEventListener(migrationEvent, blocked);
+    window.addEventListener("online", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
 
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", visibility);
+      active = false;
+      this.#generation++;
+      this.#pending = undefined;
+      clearTimeout(timer);
+      window.removeEventListener(migrationEvent, blocked);
+      window.removeEventListener("online", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
     };
   }
 }

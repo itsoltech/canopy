@@ -7,7 +7,7 @@ import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { SERVICE_TOKEN, failure, startTestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 
@@ -22,7 +22,7 @@ describe.skipIf(!dockerAvailable)("GitHub full read over paired mobile transport
     });
 
     gw.core.network = network;
-    const unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    const unmount = mountMobileNetwork(gw.core, network);
     const controller = new AbortController();
 
     try {
@@ -88,7 +88,7 @@ describe.skipIf(!dockerAvailable)("GitHub full read over paired mobile transport
       unmount();
       await network.close();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 60_000);
 });

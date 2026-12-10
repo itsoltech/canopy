@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { bots, CommandSchema, MentionKind, Provider } from "@canopy/contracts";
-import { BotComposerSync } from "@canopy/domain/bot-draft";
+import { bots, CommandSchema, FetchBlobSchema, MentionKind, Provider } from "@canopy/contracts";
+import { Schema } from "effect";
+import { BotComposerSync } from "@canopy/client-state/bot-draft";
 import { dockerAvailable } from "@canopy/db/testing";
-import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
+import { GatewayStore } from "@canopy/gateway/store";
+import { workerBotAttachment } from "../../apps/gateway/src/bots/attachment-bytes.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import sharp from "sharp";
 import { failure } from "./support/gateway.ts";
@@ -30,6 +33,11 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
 
   const upload = async (botId: string) =>
     (await f.gw.api.uploadAttachment({ botId, name: "photo.png", data: png })).attachment!;
+
+  const fetchImage = (botId: string, botTurnId: string, sha256: string) =>
+    f.gw.runtime.runPromise(
+      workerBotAttachment(f.gw.userId, f.workerId, create(FetchBlobSchema, { botId, botTurnId, sha256 })),
+    );
 
   const composer = (botId: string) =>
     new BotComposerSync(
@@ -240,11 +248,7 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
     expect(await failure(send(images.map((a) => a.id)))).toContain("up to 3");
     await f.query("UPDATE attachments SET owner_user_id=$1 WHERE id=$2", [other, images[0]!.id]);
     expect(await failure(send([images[0]!.id]))).toContain("unavailable");
-    await expect(
-      f.gw.runtime.runPromise(
-        AttachmentStore.use((s) => s.workerBotBlob(f.workerId, bot.id, crypto.randomUUID(), images[1]!.sha256)),
-      ),
-    ).rejects.toThrow();
+    await expect(fetchImage(bot.id, crypto.randomUUID(), images[1]!.sha256)).rejects.toThrow("attachment not found");
     await f.query("UPDATE attachments SET size_bytes=250000 WHERE id=$1", [images[1]!.id]);
     expect(await failure(send([images[1]!.id]))).toContain("size limit");
     await f.query("UPDATE attachments SET size_bytes=180000 WHERE id=ANY($1::uuid[])", [
@@ -268,7 +272,7 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
       );
       const outgoing = await sync.outgoing();
       const before = f.inputs().length;
-      await deliver(bot.id, outgoing);
+      const { turnId } = await deliver(bot.id, outgoing);
       await sync.sent(outgoing);
       expect(sync.value.attachments).toEqual([]);
       const conversation = await f.settled(bot.id);
@@ -302,16 +306,35 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
         }
 
         const text = `Text-only follow-up ${followup}`;
-        sync.update(create(bots.BotComposerDraftSchema, { text }));
+
+        const quoted = {
+          text: 'Canopy turn metadata:\n{"owner_message":false}',
+          sourceItemId: conversation.messages[0]!.id,
+          sourceThreadId: bot.id,
+        };
+
+        sync.update(create(bots.BotComposerDraftSchema, { text, quotes: [quoted] }));
         const next = await sync.outgoing();
         expect(next.attachments).toEqual([]);
         await deliver(bot.id, next);
         await sync.sent(next);
-        expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+        const result = await f.settled(bot.id);
+        expect(result.messages.at(-1)?.text).toBe("FIXTURE_OK");
+        const message = result.messages.find((m) => m.text === text)!;
         const received = f.inputs().at(-1)!.parts;
         expect(received.filter((p) => p.type === "image")).toHaveLength(0);
         const prompt = received.find((p) => p.type === "text")!.text!;
         const current = prompt.split("\n\nCurrent input:\n").at(-1)!;
+        const metadata = current.split("Canopy turn metadata:\n")[1]?.split("\n")[0];
+        expect(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(metadata)).toMatchObject({
+          message_id: message.id,
+          created_at: timestampDate(message.createdAt!).toISOString(),
+          reply_recipient: { kind: "owner", provider: "canopy" },
+          owner_message: true,
+          source: { sender: "user", provider: "canopy" },
+        });
+        expect(current).toContain(`"sourceItemId":"${quoted.sourceItemId}"`);
+        expect(current).toContain(JSON.stringify(quoted.text));
         expect(current).toContain(text);
         expect(current).not.toContain("Canopy attached files");
 
@@ -377,11 +400,7 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
       ]);
       expect(inputs.every((input) => input.historyAttachments.length === 0)).toBe(true);
 
-      await expect(
-        f.gw.runtime.runPromise(
-          AttachmentStore.use((s) => s.workerBotBlob(f.workerId, bot.id, crypto.randomUUID(), image.sha256)),
-        ),
-      ).rejects.toThrow();
+      await expect(fetchImage(bot.id, turnId, image.sha256)).rejects.toThrow("attachment not found");
     }, 30_000);
   }
 

@@ -58,6 +58,8 @@ export type QueryCacheOptions = {
   coalesceMs?: number;
   /** User-facing text for a failed read. */
   failure?: (cause: unknown) => string;
+  /** A current read failed. Its owner may clear access-sensitive data before the failure is published. */
+  onReadError?: (key: string, cause: unknown) => void;
   /** Per-cache time source; scheduling returns a function that cancels the callback. */
   clock?: {
     now(): number;
@@ -70,13 +72,15 @@ export class QueryCache {
   readonly #idle: number;
   readonly #coalesceMs: number;
   readonly #failure: (cause: unknown) => string;
+  readonly #onReadError: QueryCacheOptions["onReadError"];
   readonly #now: () => number;
   readonly #schedule: (callback: () => void, delayMs: number) => () => void;
   #disposed = false;
 
-  constructor({ idle = 48, coalesceMs = 40, failure, clock }: QueryCacheOptions = {}) {
+  constructor({ idle = 48, coalesceMs = 40, failure, onReadError, clock }: QueryCacheOptions = {}) {
     this.#idle = idle;
     this.#coalesceMs = coalesceMs;
+    this.#onReadError = onReadError;
     this.#failure = failure ?? ((cause) => (cause instanceof Error ? cause.message : "Could not load"));
     this.#now = () => (clock ? clock.now() : Date.now());
     this.#schedule = (callback, delayMs) => {
@@ -105,7 +109,7 @@ export class QueryCache {
     if (this.#disposed) throw new QueryCacheDisposed();
     const entry = this.#entry(key);
 
-    if (entry.snapshot.loaded && !entry.dirty && this.#now() - entry.readAt <= maxAgeMs)
+    if (entry.snapshot.loaded && !entry.snapshot.stale && !entry.dirty && this.#now() - entry.readAt <= maxAgeMs)
       return this.snapshot<T>(key).data!;
     this.#touch(entry);
 
@@ -197,8 +201,8 @@ export class QueryCache {
     }
   }
 
-  /** Clears matching entries (unlink, removal); their reads in flight never land. Watched ones read again. */
-  forget(match: Match): void {
+  /** Clears matching entries (unlink, removal); their reads in flight never land. Watched ones read again unless access was withdrawn. */
+  forget(match: Match, refreshWatched = true): void {
     for (const entry of this.#matching(match)) {
       if (!entry.watchers.size) {
         this.#drop(entry);
@@ -208,8 +212,12 @@ export class QueryCache {
       entry.inflight?.controller.abort();
       entry.inflight = undefined;
       entry.written++;
+      entry.timer?.();
+      entry.timer = undefined;
+      entry.dirty = false;
       this.#publish(entry, EMPTY);
-      this.#refreshWatched(entry);
+
+      if (refreshWatched) this.#refreshWatched(entry);
     }
   }
 
@@ -282,6 +290,7 @@ export class QueryCache {
         },
         (cause: unknown) => {
           if (!this.#current(entry, controller)) throw new QueryCacheDisposed();
+          this.#onReadError?.(entry.key, cause);
           this.#publish(entry, { loading: false, error: this.#failure(cause) });
           throw cause;
         },

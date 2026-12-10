@@ -3,6 +3,7 @@
   import { bots, ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import type { ClassValue } from "svelte/elements";
   import type { ModelOption } from "#lib/features/models/catalog.ts";
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
@@ -19,8 +20,10 @@
     selectionError,
     type BotAppearanceDraft,
     type BotProviderInstance,
+    type MascotGeneration,
   } from "../wizard/draft.ts";
-  import { mascotShapes, normalizeColor } from "../mascot.ts";
+  import { normalizeColor, resolveMascotShape } from "../mascot.ts";
+  import { generateBotMascot } from "../wizard/generate-mascot.ts";
   import EditBotAppearance from "../wizard/EditBotAppearance.svelte";
   import ProviderModelFields from "../wizard/ProviderModelFields.svelte";
   import BotWorkerField from "../wizard/BotWorkerField.svelte";
@@ -30,7 +33,14 @@
   import SettingsSection from "./SettingsSection.svelte";
   import BotHome from "../components/BotHome.svelte";
   import { useBotHome } from "../home.svelte.ts";
-  import { BOT_APPROVAL_OPTIONS, BOT_THREAD_PERMISSION_OPTIONS } from "@canopy/domain/bot-chat";
+  import {
+    BOT_APPROVAL_OPTIONS,
+    BOT_FULL_ACCESS_CONFIRMATION,
+    BOT_PERMISSIONS_DESCRIPTION,
+    BOT_THREAD_PERMISSION_OPTIONS,
+    isBotApprovalPolicy,
+    type BotApprovalPolicy,
+  } from "@canopy/domain/bot-chat";
   import BotApprovalRules from "./BotApprovalRules.svelte";
   import BotCapabilitySettings from "./BotCapabilitySettings.svelte";
   import BotProjectAccess from "./BotProjectAccess.svelte";
@@ -65,26 +75,46 @@
   let effort = $state<string>();
   let serviceTier = $state<string>();
   let modelChanged = $state(false);
-  let policy = $state("safe");
+  let policy = $state<BotApprovalPolicy>("safe");
   let threadPermission = $state("user_default");
   let webAccess = $state(true);
   let files = $state(true);
+  let initialTrustedRunPermissions = $state<boolean>();
+  let trustedRunPermissions = $state<boolean>();
   let initialProjectScope = $state.raw<bots.BotProjectScope>();
   let projectScope = $state.raw<bots.BotProjectScope>();
-  let confirmAccess = $state<() => void>();
+  let confirmAccess = $state<{ run: () => void; description?: string }>();
   let busy = $state(false);
+  let generating = $state(false);
   let error = $state("");
   let wasOpen = false;
   let session = $state(0);
   const existingNames = $derived(botList.list.map((b) => b.configuration?.name ?? ""));
   const settings = useSettings();
   const home = useBotHome(() => bot.nodeId);
+  const capabilities = useGatewayCapabilities();
+  const botId = $derived(bot.id);
+  const savedWorker = $derived(bot.configuration?.workerId);
+
+  const generation = $derived.by((): MascotGeneration | undefined => {
+    if (!open || capabilities?.supportsMethod("GenerateBotMascot") === false) return undefined;
+
+    if (home.reason) return { unavailable: home.reason };
+
+    if (modelChanged || workerId !== savedWorker) return { unavailable: "Save model or worker changes first." };
+    const id = botId;
+
+    return {
+      run: (input, signal) => generateBotMascot({ botId: id, ...input }, signal),
+      allowReferenceImage: capabilities?.botMascotReferenceImage ?? false,
+    };
+  });
 
   $effect(() => {
     if (open && !wasOpen)
       untrack(() => {
         const c = bot.configuration!;
-        appearance = { name: c.name, shape: mascotShapes.find((s) => s.id === c.shape)?.id ?? "round", color: c.color };
+        appearance = { name: c.name, shape: resolveMascotShape(c.shape) ? c.shape : "round", color: c.color };
         originalName = c.name;
         instructions = c.instructions;
         instanceId = instanceKeyOf({ harness: c.provider, id: c.providerInstance });
@@ -93,9 +123,10 @@
         option = instances.find((i) => i.id === instanceId)?.models.find((m) => m.model === c.model);
         effort = c.effort || undefined;
         serviceTier = c.serviceTier || undefined;
-        policy = c.approvalPolicy || "safe";
+        policy = isBotApprovalPolicy(c.approvalPolicy) ? c.approvalPolicy : "safe";
         webAccess = c.webAccess !== false;
         files = c.files !== false;
+        initialTrustedRunPermissions = trustedRunPermissions = c.trustedRunPermissions;
         initialProjectScope = projectScope = c.projectScope;
         threadPermission =
           c.threadPermission && c.threadPermission !== "same_bot" ? c.threadPermission : "user_default";
@@ -108,7 +139,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
 
-    if (busy || home.reason) return;
+    if (busy || generating || home.reason) return;
     error = appearanceError(appearance, existingNames, originalName) ?? "";
 
     if (error) return;
@@ -131,6 +162,7 @@
       threadPermission,
       webAccess,
       files,
+      trustedRunPermissions,
       ...(modelChanged &&
         provider &&
         option && {
@@ -145,7 +177,11 @@
     busy = true;
 
     try {
-      await botList.save(bot, configuration, scopePatch);
+      await botList.save(bot, configuration, {
+        projectScope: scopePatch,
+        trustedRunPermissions:
+          trustedRunPermissions !== initialTrustedRunPermissions ? trustedRunPermissions : undefined,
+      });
       open = false;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not save bot settings.";
@@ -190,6 +226,8 @@
             {existingNames}
             {originalName}
             disabled={busy}
+            {generation}
+            bind:generating
           /></SettingsSection
         >
         <SettingsSection title="Instructions" description="Changes apply from the bot’s next turn.">
@@ -216,11 +254,8 @@
           />
           <BotWorkerField bind:value={workerId} {instanceId} homeNodeId={bot.nodeId} disabled={busy || !!home.reason} />
         </SettingsSection>
-        <SettingsSection
-          title="Permissions"
-          description="Protected actions and changes to the bot’s model or permissions always ask first."
-        >
-          <BotCapabilitySettings bind:webAccess bind:files disabled={busy} />
+        <SettingsSection title="Permissions" description={BOT_PERMISSIONS_DESCRIPTION}>
+          <BotCapabilitySettings bind:webAccess bind:files bind:trustedRunPermissions disabled={busy} />
           <BotProjectAccess
             nodeId={bot.nodeId}
             initial={initialProjectScope}
@@ -228,19 +263,44 @@
             disabled={busy || !!home.reason}
           />
           <Field label="Ask for approval"
-            ><Select bind:value={policy} disabled={busy} options={BOT_APPROVAL_OPTIONS} /></Field
+            ><Select
+              bind:value={
+                () => policy,
+                (value) => {
+                  const next = BOT_APPROVAL_OPTIONS.find((option) => option.value === value)?.value;
+
+                  if (!next) return;
+
+                  if (next === "full_access" && policy !== "full_access")
+                    confirmAccess = {
+                      run: () => (policy = next),
+                      description: BOT_FULL_ACCESS_CONFIRMATION,
+                    };
+                  else policy = next;
+                }
+              }
+              disabled={busy}
+              options={BOT_APPROVAL_OPTIONS}
+            /></Field
           >
           <BotApprovalRules botId={bot.id} disabled={busy || !!home.reason} />
           {#if settings.moduleEnabled("threads")}
             <Field label="Threads started by this bot">
               <Select
-                value={threadPermission}
+                bind:value={
+                  () => threadPermission,
+                  (value) => {
+                    const next = BOT_THREAD_PERMISSION_OPTIONS.find((option) => option.value === value)?.value;
+
+                    if (!next) return;
+
+                    if (next === "full_access" && threadPermission !== "full_access")
+                      confirmAccess = { run: () => (threadPermission = next) };
+                    else threadPermission = next;
+                  }
+                }
                 disabled={busy}
                 options={BOT_THREAD_PERMISSION_OPTIONS}
-                onchange={(value) => {
-                  if (value === "full_access") confirmAccess = () => (threadPermission = value);
-                  else threadPermission = value;
-                }}
               />
             </Field>
             <p class="text-sm text-zinc-500 dark:text-zinc-400">Thread tool requests also appear in this bot’s chat.</p>
@@ -275,8 +335,18 @@
     >
       <div class="mr-auto text-sm text-zinc-500 dark:text-zinc-400" role="status">{busy ? "Saving…" : ""}</div>
       <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-      <Button type="submit" variant="primary" disabled={Boolean(home.reason)} loading={busy}>Save changes</Button>
+      <Button type="submit" variant="primary" disabled={Boolean(home.reason) || generating} loading={busy}
+        >Save changes</Button
+      >
     </div>
   </form>
 </Dialog>
-<FullAccessConfirm bind:pending={confirmAccess} />
+<FullAccessConfirm
+  bind:pending={
+    () => confirmAccess?.run,
+    (next) => {
+      if (!next) confirmAccess = undefined;
+    }
+  }
+  description={confirmAccess?.description}
+/>

@@ -89,12 +89,13 @@ async function watch(clientAck = true, tool = AgentTool.BROWSER) {
   return { abort, done, events, previewId: events[0]!.previewId };
 }
 
-function sendFrame(previewId: string, frameId: bigint) {
+function sendFrame(previewId: string, frameId: bigint, targetId = "") {
   gateway.worker.link.send({
     case: "agentPreview",
     value: create(AgentPreviewEventSchema, {
       previewId,
       frameId,
+      targetId,
       state: "frame",
       data: png,
       mimeType: "image/png",
@@ -248,11 +249,20 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
     const source = gateway.core.link.connections.get(gateway.workerId)!;
     const deliver = source.deliver.bind(source);
     let received = 0n;
+    let title = "";
+
+    const tabs = (targetId: string, title = "") =>
+      gateway.worker.link.send({ case: "agentPreview", value: { previewId, state: "ready", targetId, title } });
 
     const spy = spyOn(source, "deliver").mockImplementation((message) => {
-      deliver(message);
+      const delivery = deliver(message);
 
-      if (message.payload.case === "agentPreview") received = message.payload.value.frameId;
+      if (message.payload.case === "agentPreview") {
+        received = message.payload.value.frameId;
+        title = message.payload.value.title;
+      }
+
+      return delivery;
     });
 
     try {
@@ -277,6 +287,48 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
       await ack(previewId, 3n);
       await eventually(async () => acknowledgements(previewId).includes(3n), Boolean);
       expect(acknowledgements(previewId).includes(2n)).toBe(false);
+
+      sendFrame(previewId, 4n);
+      tabs("tab-1", "Renamed");
+      expect(
+        await eventually(
+          async () => received,
+          (id) => id === 0n,
+        ),
+      ).toBe(0n);
+      expect((await iterator.next()).value?.frameId).toBe(4n);
+      expect((await iterator.next()).value?.title).toBe("Renamed");
+      await ack(previewId, 4n);
+
+      sendFrame(previewId, 5n, "tab-1");
+      tabs("tab-2");
+      expect(await eventually(async () => acknowledgements(previewId).includes(5n), Boolean)).toBe(true);
+      expect(await code(ack(previewId, 5n))).toBe(Code.InvalidArgument);
+      expect((await iterator.next()).value?.targetId).toBe("tab-2");
+      sendFrame(previewId, 6n, "tab-2");
+      expect((await iterator.next()).value?.frameId).toBe(6n);
+      await ack(previewId, 6n);
+
+      tabs("tab-1");
+      tabs("tab-2", "Returned");
+      expect(
+        await eventually(
+          async () => title,
+          (value) => value === "Returned",
+        ),
+      ).toBe("Returned");
+      expect((await iterator.next()).value?.targetId).toBe("tab-1");
+      expect((await iterator.next()).value?.targetId).toBe("tab-2");
+
+      tabs("");
+      expect((await iterator.next()).value?.targetId).toBe("");
+      sendFrame(previewId, 7n);
+      tabs("tab-1");
+      tabs("tab-2");
+      expect(await eventually(async () => acknowledgements(previewId).includes(7n), Boolean)).toBe(true);
+      expect(await code(ack(previewId, 7n))).toBe(Code.InvalidArgument);
+      expect((await iterator.next()).value?.targetId).toBe("tab-1");
+      expect((await iterator.next()).value?.targetId).toBe("tab-2");
     } finally {
       spy.mockRestore();
       abort.abort();

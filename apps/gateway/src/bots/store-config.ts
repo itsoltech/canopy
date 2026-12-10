@@ -1,3 +1,5 @@
+import { jsonRows, botRows, isSqlite, databaseNow, uuidSet } from "./storage.ts";
+import { parseCustomMascotShape } from "@canopy/domain/bot-mascot";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { bots, ProfileModelsSchema, Provider, type ProfileModels } from "@canopy/contracts";
@@ -13,6 +15,8 @@ import { MAX_BOTS_PER_USER, botConfiguration, botView, uuid } from "./store-view
 import type { BotAccess } from "./store-access.ts";
 import { validBotProjectScope } from "./project-scope.ts";
 import { splitId } from "@canopy/domain/computers";
+import { removeRevokedThreadSubscriptions } from "./trigger-removal.ts";
+import type { botQueue } from "./store-queue.ts";
 
 /** Checks a bot configuration against its instance, catalog, connectors and mentions. */
 function botValidate(
@@ -27,7 +31,7 @@ function botValidate(
         config.name.length > 80 ||
         // oxlint-disable-next-line no-control-regex -- a bot name is one line of visible text
         /[\x00-\x1f\x7f]/.test(config.name) ||
-        ![
+        (![
           "round",
           "cloud",
           "diamond",
@@ -42,7 +46,8 @@ function botValidate(
           "star",
           "hexagon",
           "pumpkin",
-        ].includes(config.shape) ||
+        ].includes(config.shape) &&
+          !parseCustomMascotShape(config.shape)) ||
         !/^#[0-9a-f]{6}$/i.test(config.color)
       )
         return yield* Effect.fail(new Invalid("a name, known mascot shape and #rrggbb color are required"));
@@ -57,7 +62,7 @@ function botValidate(
         return yield* Effect.fail(new Invalid("invalid bot model configuration"));
 
       if (
-        !["safe", "always", "full_auto", ""].includes(config.approvalPolicy) ||
+        !["safe", "always", "full_auto", "full_access", ""].includes(config.approvalPolicy) ||
         !["", "same_bot", "user_default", "ask", "read_only", "accept_edits", "full_auto", "full_access"].includes(
           config.threadPermission ?? "",
         ) ||
@@ -68,7 +73,7 @@ function botValidate(
 
       const instances = yield* sql<Pick<InstanceRow, "custom_models">>`SELECT custom_models FROM provider_instances
           WHERE harness = ${harnessOf(config.provider)} AND id = ${config.providerInstance}
-            AND (created_by=${user}::uuid OR created_by IS NULL)`;
+            AND (created_by=${user} OR created_by IS NULL)`.pipe(jsonRows(sql, "custom_models"));
 
       if (!instances[0]) return yield* Effect.fail(new Invalid("choose an existing provider instance"));
 
@@ -76,7 +81,7 @@ function botValidate(
         const workers =
           yield* sql`SELECT w.id FROM workers w JOIN provider_instances i ON i.harness = ${harnessOf(config.provider)} AND i.id = ${config.providerInstance}
           LEFT JOIN provider_instance_workers a ON a.worker_id = w.id AND a.harness = i.harness AND a.instance_id = i.id
-          WHERE w.id::text = ${config.workerId} AND (w.owner_user_id = ${user}::uuid OR w.owner_user_id IS NULL) AND w.revoked_at IS NULL AND w.archived_at IS NULL
+          WHERE w.id = ${config.workerId} AND (w.owner_user_id = ${user} OR w.owner_user_id IS NULL) AND w.revoked_at IS NULL AND w.archived_at IS NULL
           AND coalesce(a.enabled, i.all_workers)`;
 
         if (!workers.length)
@@ -89,7 +94,7 @@ function botValidate(
         const account = yield* server(user, id);
 
         if (account.connector_type === "github_repository")
-          return yield* Effect.fail(new Invalid("Manage repository access in Settings → GitHub."));
+          return yield* Effect.fail(new Invalid("Open GitHub in Canopy to manage repository access."));
         mcpServerIds.add(account.id);
       }
 
@@ -130,6 +135,7 @@ function botValidate(
       return create(bots.BotConfigurationSchema, {
         ...config,
         mcpServerIds: [...mcpServerIds],
+        workerId: config.workerId.toLowerCase(),
         name: config.name.trim().normalize("NFC"),
         color: config.color.toLowerCase(),
         approvalPolicy: config.approvalPolicy || "safe",
@@ -156,8 +162,8 @@ function checkedProjectScope(
       .filter((id) => !splitId(id).node && !known.has(id));
 
     if (added.length) {
-      const found = yield* sql`SELECT id FROM projects WHERE owner_user_id=${user}::uuid
-        AND archived_at IS NULL AND id=ANY(${added}::uuid[])`;
+      const found = yield* sql`SELECT id FROM projects WHERE owner_user_id=${user}
+        AND archived_at IS NULL AND id IN (${uuidSet(sql, added)})`;
 
       if (found.length !== added.length)
         return yield* Effect.fail(new Invalid("Choose projects that are available to this bot."));
@@ -168,7 +174,11 @@ function checkedProjectScope(
 }
 
 /** Bot configurations: validation, harness catalog and saving. */
-export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
+export function botConfig(
+  sql: SqlClient.SqlClient,
+  access: BotAccess,
+  enqueue: ReturnType<typeof botQueue>["enqueue"],
+) {
   const { handoffs, owned, server } = access;
 
   /** What the workers last reported for the bot's instance (aliases and their concrete models). */
@@ -176,17 +186,18 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
     sql<{
       profile: JsonValue;
     }>`SELECT p.value AS profile FROM worker_model_catalogs c JOIN workers w ON w.id=c.worker_id
-      CROSS JOIN LATERAL jsonb_array_elements(c.profiles) WITH ORDINALITY p(value,position)
-      WHERE (w.owner_user_id=${user}::uuid OR w.owner_user_id IS NULL)
-        AND (${config.workerId || null}::uuid IS NULL OR c.worker_id = ${config.workerId || null}::uuid)
-        AND (p.value->'provider'=${JSON.stringify("PROVIDER_" + Provider[config.provider])}::jsonb
-          OR p.value->'provider'=to_jsonb(${config.provider}::int))
+      ${isSqlite(sql) ? sql`CROSS JOIN json_each(c.profiles) p` : sql`CROSS JOIN LATERAL jsonb_array_elements(c.profiles) WITH ORDINALITY p(value,position)`}
+      WHERE (w.owner_user_id=${user} OR w.owner_user_id IS NULL)
+        AND (CAST(${config.workerId || null} AS TEXT) IS NULL OR c.worker_id = ${config.workerId || null})
+        AND CAST(p.value->>'provider' AS TEXT) IN (${"PROVIDER_" + Provider[config.provider]}, ${String(config.provider)})
         AND coalesce(p.value->>'profileId','')=${config.providerInstance}
-      ORDER BY c.worker_id,p.position`.pipe(
-      Effect.map((rows): ProfileModels[] =>
-        rows.map((r) => fromJson(ProfileModelsSchema, r.profile, { ignoreUnknownFields: true })),
-      ),
-    );
+      ORDER BY c.worker_id,${isSqlite(sql) ? sql`p.key` : sql`p.position`}`
+      .pipe(jsonRows(sql, "profile"))
+      .pipe(
+        Effect.map((rows): ProfileModels[] =>
+          rows.map((r) => fromJson(ProfileModelsSchema, r.profile, { ignoreUnknownFields: true })),
+        ),
+      );
 
   const validate = botValidate(sql, { server }, catalogs);
 
@@ -204,13 +215,16 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
 
         if (prior?.moved_to) return yield* Effect.fail(new Invalid("This bot is moving to another computer."));
         const before = prior && botConfiguration(prior);
+
         // Serialize names per owner, including concurrent create/update/self-edit requests.
-        yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${user}, 0))`;
+        if (!isSqlite(sql)) yield* sql`SELECT pg_advisory_xact_lock(hashtextextended(${user}, 0))`;
 
         // Idempotent creates must keep succeeding even when the owner has since reached the cap.
         if (!options.id && options.requestId) {
           const previous =
-            (yield* sql<BotRow>`SELECT * FROM bots WHERE owner_user_id = ${user}::uuid AND client_request_id = ${options.requestId}`)[0];
+            (yield* sql<BotRow>`SELECT *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq FROM bots WHERE owner_user_id = ${user} AND client_request_id = ${options.requestId}`.pipe(
+              botRows(sql),
+            ))[0];
 
           if (previous)
             return previous.deleted_at
@@ -227,6 +241,7 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
             threadPermission: config.threadPermission ?? before?.threadPermission ?? "user_default",
             webAccess: config.webAccess ?? before?.webAccess ?? true,
             files: config.files ?? before?.files ?? true,
+            trustedRunPermissions: config.trustedRunPermissions ?? before?.trustedRunPermissions ?? false,
             projectScope,
           }),
           !options.id,
@@ -234,9 +249,9 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
 
         const existing = yield* sql<{
           name: string;
-        }>`SELECT configuration ->> 'name' AS name FROM bots WHERE owner_user_id = ${user}::uuid AND deleted_at IS NULL
-      AND id <> ${options.id ?? "00000000-0000-0000-0000-000000000000"}::uuid
-      AND (${options.requestId ?? null}::text IS NULL OR client_request_id <> ${options.requestId ?? null})`;
+        }>`SELECT configuration ->> 'name' AS name FROM bots WHERE owner_user_id = ${user} AND deleted_at IS NULL
+      AND id <> ${options.id ?? "00000000-0000-0000-0000-000000000000"}
+      AND (CAST(${options.requestId ?? null} AS TEXT) IS NULL OR client_request_id <> ${options.requestId ?? null})`;
 
         // Use the wizard's exact Unicode/case comparison, independent of the database locale.
         if (existing.some((row) => row.name.trim().normalize("NFC").toLowerCase() === checked.name.toLowerCase()))
@@ -244,10 +259,15 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
         const id = options.id ?? uuid();
         let row: BotRow;
 
-        if (options.id) {
+        if (prior) {
+          if (options.projectScope)
+            yield* removeRevokedThreadSubscriptions(sql, enqueue, prior, options.projectScope, enabled);
+
           const rows =
-            yield* sql<BotRow>`UPDATE bots SET configuration = ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))}::jsonb,
-        provider = ${harnessOf(checked.provider)}, provider_instance = ${checked.providerInstance}, updated_at = now(), revision = revision + 1 WHERE id = ${id}::uuid RETURNING *`;
+            yield* sql<BotRow>`UPDATE bots SET configuration = ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))},
+        provider = ${harnessOf(checked.provider)}, provider_instance = ${checked.providerInstance}, updated_at = ${databaseNow(sql)}, revision = revision + 1 WHERE id = ${id} RETURNING *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq`.pipe(
+              botRows(sql),
+            );
 
           row = rows[0]!;
         } else {
@@ -256,7 +276,7 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
 
           const count = (yield* sql<{
             count: number;
-          }>`SELECT count(*)::int AS count FROM bots WHERE owner_user_id = ${user}::uuid AND deleted_at IS NULL`)[0]!
+          }>`SELECT CAST(count(*) AS INTEGER) AS count FROM bots WHERE owner_user_id = ${user} AND deleted_at IS NULL`)[0]!
             .count;
 
           if (count >= MAX_BOTS_PER_USER)
@@ -266,10 +286,12 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
               ),
             );
           yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance)
-        VALUES (${id}::uuid, ${user}::uuid, ${options.requestId}, ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))}::jsonb,
+        VALUES (${id}, ${user}, ${options.requestId}, ${JSON.stringify(toJson(bots.BotConfigurationSchema, checked))},
           ${harnessOf(checked.provider)}, ${checked.providerInstance}) ON CONFLICT(owner_user_id, client_request_id) DO NOTHING`;
           row =
-            (yield* sql<BotRow>`SELECT * FROM bots WHERE owner_user_id = ${user}::uuid AND client_request_id = ${options.requestId} AND deleted_at IS NULL`)[0]!;
+            (yield* sql<BotRow>`SELECT *, CAST(revision AS TEXT) AS revision, CAST(last_read_seq AS TEXT) AS last_read_seq FROM bots WHERE owner_user_id = ${user} AND client_request_id = ${options.requestId} AND deleted_at IS NULL`.pipe(
+              botRows(sql),
+            ))[0]!;
 
           if (!row) return yield* Effect.fail(new Invalid("create request refers to a deleted bot"));
         }
@@ -284,10 +306,10 @@ export function botConfig(sql: SqlClient.SqlClient, access: BotAccess) {
           (!before && row.id === id) ||
           (before && JSON.stringify(before.mcpServerIds) !== JSON.stringify(active.mcpServerIds))
         ) {
-          yield* sql`DELETE FROM connector_bot_grants WHERE bot_id=${row.id}::uuid AND account_id IN (SELECT id FROM connector_accounts WHERE connector_type='custom' AND NOT all_bots)`;
+          yield* sql`DELETE FROM connector_bot_grants WHERE bot_id=${row.id} AND account_id IN (SELECT id FROM connector_accounts WHERE connector_type='custom' AND NOT all_bots)`;
 
           for (const serverId of active.mcpServerIds)
-            yield* sql`INSERT INTO connector_bot_grants(bot_id,account_id) VALUES (${row.id}::uuid,${serverId}::uuid) ON CONFLICT DO NOTHING`;
+            yield* sql`INSERT INTO connector_bot_grants(bot_id,account_id) VALUES (${row.id},${serverId}) ON CONFLICT DO NOTHING`;
         }
 
         return botView(row);

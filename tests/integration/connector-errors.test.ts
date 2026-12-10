@@ -31,7 +31,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
   }, 60_000);
 
   afterAll(async () => {
-    fake?.close();
+    await fake?.close();
     await gw?.close();
   });
 
@@ -343,7 +343,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
 
       const unavailable = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
       const url = unavailable.url.toString();
-      unavailable.stop(true);
+      await unavailable.stop(true);
 
       const network = (
         await gw.api.saveConnectorAccount({ connectorType: "custom", name: "network", url, token: fake.secret })
@@ -436,7 +436,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
           ]),
         ).not.toContain(token);
     } finally {
-      slack.close();
+      await slack.close();
     }
   });
 });

@@ -32,7 +32,7 @@
         ><IconButtonLink
           size="sm"
           icon="eye"
-          href={`/settings/agent-environment?reviewSkill=${encodeURIComponent(skill.id)}#topic-skills`}
+          href={`/skills?reviewSkill=${encodeURIComponent(skill.id)}#topic-skills`}
           label={`Review update to ${skill.name}`}
           onclick={onclose}
         /></UpdateRowAction

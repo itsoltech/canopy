@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { type CutoverTargetState } from "../../../apps/gateway/src/migration/cutover-protocol.ts";
+import { type CutoverTargetState } from "@canopy/domain/cutover-protocol";
 import { sshCutover, type SshConfig } from "../../../apps/gateway/src/migration/cutover-ssh.ts";
 import { bun, relocationEntry } from "./gateway-relocation-entry.ts";
 

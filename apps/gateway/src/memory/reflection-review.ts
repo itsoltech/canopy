@@ -1,8 +1,11 @@
+import { rowLock, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
+import { jsonRows, wallTime } from "../sql-values.ts";
 import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { SqlClient, Statement } from "effect/sql";
+import { SqlClient } from "effect/sql";
+import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings.ts";
 import { uuid } from "./model.ts";
@@ -12,19 +15,15 @@ const SUGGESTION_LIMIT = 50;
 const EVIDENCE_LIMIT = 5;
 const RULE_LIMIT = 240;
 
-function currentEvidence(
-  sql: SqlClient.SqlClient,
-  owner: string,
-  habitId: Statement.Fragment,
-  projectId: Statement.Fragment,
-) {
+function currentEvidence(sql: SqlClient.SqlClient, owner: string, habitId?: string) {
   return sql`
-    SELECT t.id AS thread_id,t.title,e.message_id,e.family_id,e.created_at
-    FROM memory_habit_evidence e JOIN threads t ON t.id=e.thread_id
+    SELECT h.id AS habit_id,t.id AS thread_id,t.title,e.message_id,e.family_id,e.created_at
+    FROM memory_habit_evidence e JOIN memory_habits h ON h.id=e.habit_id AND h.owner_user_id=${owner}
+    JOIN threads t ON t.id=e.thread_id AND t.project_id=h.project_id AND t.owner_user_id=h.owner_user_id
     JOIN memory_reflection_inputs i ON i.thread_id=e.thread_id AND i.message_id=e.message_id
-    WHERE e.habit_id=${habitId} AND t.owner_user_id=${owner}::uuid AND t.project_id=${projectId}
+    WHERE ${habitId ? sql`e.habit_id=${habitId}` : sql`h.state IN ('pending','suspended')`}
       AND i.author_user_id=t.owner_user_id AND t.deleted_at IS NULL AND t.moved_to IS NULL AND t.memory_audience=''
-      AND e.created_at>=now()-interval '60 days'`;
+      AND e.created_at>=${secondsFromNow(sql, -5184000)}`;
 }
 
 interface SuggestionRow {
@@ -39,31 +38,42 @@ interface SuggestionRow {
   noteRevision: number;
 }
 
+/** The owner's open habit review suggestions, read for the overview feed. */
+export const habitReviewSuggestions = (owner: string) =>
+  SqlClient.SqlClient.use((sql) => suggestionsFor(sql, owner)).pipe(queryFamily("overview.feeds"), queryRpc);
+
 export function suggestionsFor(sql: SqlClient.SqlClient, owner: string) {
+  const entries = isSqlite(sql)
+    ? sql`json_group_array(json_object('threadId',thread_id,'title',title,'messageId',message_id) ORDER BY position)`
+    : sql`jsonb_agg(jsonb_build_object('threadId',thread_id,'title',title,'messageId',message_id) ORDER BY position)`;
+
   return sql<SuggestionRow>`
+    WITH authorized AS MATERIALIZED (${currentEvidence(sql, owner)}), latest AS (
+      SELECT *,row_number() OVER (PARTITION BY habit_id,thread_id ORDER BY created_at DESC,message_id DESC) AS which
+      FROM authorized
+    ), ranked AS (
+      SELECT *,row_number() OVER (PARTITION BY habit_id ORDER BY created_at DESC,message_id DESC) AS position
+      FROM latest WHERE which=1
+    ), evidence AS (
+      SELECT habit_id,CAST(count(*) AS integer) AS count,${entries} FILTER (WHERE position<=${EVIDENCE_LIMIT}) AS entries
+      FROM ranked GROUP BY habit_id
+    ), families AS (
+      SELECT habit_id,count(DISTINCT family_id) AS count FROM authorized GROUP BY habit_id
+    )
     SELECT h.id,h.revision,h.project_id AS "projectId",p.name AS "projectName",
       CASE WHEN h.state='suspended' THEN n.body ELSE h.rule END AS rule,
-      e.count AS "evidenceCount",e.entries AS evidence,h.state='suspended' AS suspended,
+      coalesce(e.count,0) AS "evidenceCount",coalesce(e.entries,'[]') AS evidence,h.state='suspended' AS suspended,
       coalesce(n.revision,0) AS "noteRevision"
     FROM memory_habits h JOIN projects p ON p.id=h.project_id AND p.owner_user_id=h.owner_user_id
     LEFT JOIN agent_memory_notes n ON n.id=h.note_id AND n.owner_user_id=h.owner_user_id
-      AND n.scope_key='project:' || h.project_id::text
-    CROSS JOIN LATERAL (
-      WITH authorized AS MATERIALIZED (${currentEvidence(sql, owner, sql`h.id`, sql`h.project_id`)})
-      SELECT count(*)::int AS count,(SELECT count(DISTINCT family_id) FROM authorized) AS families,
-        coalesce(jsonb_agg(jsonb_build_object('threadId',thread_id,'title',title,'messageId',message_id) ORDER BY position)
-          FILTER (WHERE position<=${EVIDENCE_LIMIT}), '[]'::jsonb) AS entries
-      FROM (
-        SELECT *,row_number() OVER (ORDER BY created_at DESC,message_id DESC) AS position
-        FROM (
-          SELECT DISTINCT ON (thread_id) thread_id,title,message_id,created_at FROM authorized
-          ORDER BY thread_id,created_at DESC,message_id DESC
-        ) recent_per_thread
-      ) examples
-    ) e
-    WHERE h.owner_user_id=${owner}::uuid AND p.kind='project' AND p.archived_at IS NULL AND NOT p.config_deleted
-      AND ((h.state='pending' AND e.count>=3 AND e.families>=2) OR (h.state='suspended' AND n.id IS NOT NULL))
-    ORDER BY h.updated_at DESC,h.id DESC LIMIT ${SUGGESTION_LIMIT}`;
+      AND n.scope_key='project:' || CAST(h.project_id AS text)
+    LEFT JOIN evidence e ON e.habit_id=h.id LEFT JOIN families f ON f.habit_id=h.id
+    WHERE h.owner_user_id=${owner} AND p.kind='project' AND p.archived_at IS NULL AND NOT p.config_deleted
+      AND ((h.state='pending' AND e.count>=3 AND f.count>=2) OR (h.state='suspended' AND n.id IS NOT NULL))
+    ORDER BY h.updated_at DESC,h.id DESC LIMIT ${SUGGESTION_LIMIT}`.pipe(
+    Effect.map(jsonRows(sql, "evidence")),
+    Effect.map((rows) => rows.map((row) => ({ ...row, suspended: Boolean(row.suspended) }))),
+  );
 }
 
 interface LinkedNote {
@@ -77,9 +87,9 @@ function linkedNotes(sql: SqlClient.SqlClient, owner: string, habitId: string) {
   // Take the note lock first, as deleting a note locks the linked habit to clear its foreign key.
   return sql<LinkedNote>`SELECT n.id,n.title,n.body,n.revision FROM agent_memory_notes n
     JOIN memory_habits h ON h.note_id=n.id AND h.owner_user_id=n.owner_user_id
-    WHERE h.id=${habitId}::uuid AND h.owner_user_id=${owner}::uuid AND h.state='suspended'
-      AND n.scope_key='project:' || h.project_id::text
-    FOR UPDATE OF n`;
+    WHERE h.id=${habitId} AND h.owner_user_id=${owner} AND h.state='suspended'
+      AND n.scope_key='project:' || CAST(h.project_id AS text)
+    ${rowLock(sql, sql`FOR UPDATE OF n`)}`;
 }
 
 function approveHabit(
@@ -94,9 +104,9 @@ function approveHabit(
       if (linked.revision !== input.expectedNoteRevision)
         return yield* Effect.fail(new SettingsConflict("This habit’s note changed. Reload it and try again."));
     } else {
-      const evidence = currentEvidence(sql, owner, sql`${habit.id}::uuid`, sql`${habit.project_id}::uuid`);
+      const evidence = currentEvidence(sql, owner, habit.id);
 
-      const eligible = yield* sql`SELECT 1 FROM (${evidence}) live
+      const eligible = yield* sql`SELECT count(*) FROM (${evidence}) live
         HAVING count(DISTINCT thread_id)>=3 AND count(DISTINCT family_id)>=2`;
 
       if (!eligible.length)
@@ -144,9 +154,9 @@ export function resolveHabit(sql: SqlClient.SqlClient, owner: string, input: ui.
       }>`
         SELECT h.id,h.project_id,h.rule,h.revision,h.state,h.note_id FROM memory_habits h
         JOIN projects p ON p.id=h.project_id AND p.owner_user_id=h.owner_user_id
-        WHERE h.id=${id}::uuid AND h.owner_user_id=${owner}::uuid AND p.kind='project' AND p.archived_at IS NULL
+        WHERE h.id=${id} AND h.owner_user_id=${owner} AND p.kind='project' AND p.archived_at IS NULL
           AND NOT p.config_deleted
-        FOR UPDATE OF h FOR SHARE OF p`;
+        ${rowLock(sql, sql`FOR UPDATE OF h FOR SHARE OF p`)}`;
 
       if (!habit) return yield* Effect.fail(new NotFound("Habit suggestion not found."));
       const suspended = habit.state === "suspended";
@@ -164,8 +174,8 @@ export function resolveHabit(sql: SqlClient.SqlClient, owner: string, input: ui.
         : { rule: habit.rule, noteId: habit.note_id };
 
       yield* sql`UPDATE memory_habits SET rule=${rule},state=${input.approve ? "approved" : "rejected"},
-        note_id=${noteId}::uuid,revision=revision+1,updated_at=clock_timestamp()
-        WHERE id=${id}::uuid AND owner_user_id=${owner}::uuid`;
+        note_id=${noteId},revision=revision+1,updated_at=${wallTime(sql)}
+        WHERE id=${id} AND owner_user_id=${owner}`;
 
       return create(EmptySchema);
     }),

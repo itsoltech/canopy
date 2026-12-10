@@ -1,11 +1,12 @@
 import { availablePermission } from "../threads/permissions";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { create as createMessage } from "@bufbuild/protobuf";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
 import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useAppearance } from "../../state/appearance";
 import type { MobileComposerState } from "../drafts/store";
 import type { ModelChoice } from "../models/catalog";
@@ -15,9 +16,9 @@ import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
 import { usePersistentMessage } from "../drafts/usePersistentMessage";
 import { useWorkerPresence } from "../computers/presence";
 import { useWorkspaceDraft } from "./useWorkspaceDraft";
-import { defaultProject, defaultWorkspace } from "./placement";
+import { useThreadPlacement } from "./useThreadPlacement";
 import { newThreadChoices } from "./choices";
-import { projectAwayReason } from "@canopy/domain/linked-snapshot";
+import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useNewThreadRole, type NewThreadRole } from "../agent-roles/useNewThreadRole";
 import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
 
@@ -28,50 +29,55 @@ import { hasRoleMentions, ROLE_MENTIONS_OFF } from "../agent-roles/roles";
  */
 export function useNewThread() {
   const overview = useOverview();
+  const threads = useOverviewThreads();
   const settings = useAppearance();
-  const params = useLocalSearchParams<{ project?: string; workspace?: string }>();
-  const [picks, setPicks] = useState<{ projectId?: string; workspaceId?: string; model?: string }>({});
   const initialLoading = !overview.loaded || (!settings.user && !settings.error);
   const message = usePersistentMessage(newThreadDraftTarget);
   const persistent = message.persistent;
-  const pending = persistent?.pendingCreate;
 
   const projects = overview.projectChoices;
   const presence = useWorkerPresence();
   // A worker on a linked computer this one cannot reach counts as offline.
   const online = (workerId: string) => presence(overview.workers.find((w) => w.id === workerId)).online;
-  const userDefaults = settings.user?.threadDefaults;
 
-  const project =
-    projects.find((p) => p.projectIds.includes(pending?.projectId ?? picks.projectId ?? params.project ?? "")) ??
-    defaultProject(projects, overview.threads, userDefaults?.workspaceId ?? "");
-
-  const defaults = effectiveThreadDefaults(userDefaults, project ? settings.projectDefaults(project.id) : undefined);
-
-  const workspace = project
-    ? (project.workspaces.find((w) => w.id === (pending?.workspaceId ?? picks.workspaceId ?? params.workspace)) ??
-      (pending ? undefined : defaultWorkspace(project, overview.threads, defaults.workspaceId, online)))
-    : undefined;
-
-  const permission = persistent?.choices.permissionMode;
+  const { project, workspace, defaults, pickProject, pickWorkspace, holdPlacement } = useThreadPlacement({
+    overview,
+    threads,
+    settings,
+    persistent,
+    online,
+    initialLoading,
+    hasInput: Boolean(message.value.text || message.files.files.length || persistent?.choices.model),
+  });
 
   const worker = overview.workers.find((w) => w.id === workspace?.workerId);
+  const workerPresence = presence(worker);
   const sections = modelSections(worker, useModelCatalog(worker?.id));
-  const workspaceDraft = useWorkspaceDraft(workspace?.id, presence(worker).online);
+
+  const workspaceDraft = useWorkspaceDraft(
+    project?.kind === "scratch" ? undefined : workspace,
+    workerPresence.online,
+    worker?.worktrees ?? false,
+    workspace && observedCheckoutHead(workspace, threads),
+    holdPlacement,
+    Boolean(persistent?.pendingCreate),
+  );
+
   const choices = sections.flatMap((s) => s.choices);
 
   const { selected, model, effort, serviceTier } = newThreadChoices(
     sections,
     defaults,
-    choiceThreads(overview),
+    choiceThreads(threads, overview.lastUsedAgent),
     persistent?.choices,
   );
 
+  const roleProjectId =
+    project?.kind === "project" ? workspace?.homeProjectId || workspace?.projectId || project.id : undefined;
+
   const role = useNewThreadRole({
-    enabled: defaults.agentRolesEnabled === true,
-    workspace,
-    worktreeId: workspaceDraft.form.worktreeId,
-    online: presence(worker).online,
+    enabled: Boolean(roleProjectId && defaults.agentRolesEnabled),
+    projectId: roleProjectId,
     persistent,
     sections,
     selected,
@@ -83,14 +89,16 @@ export function useNewThread() {
 
   const permissionMode = availablePermission(
     selected?.provider,
-    permission ?? (defaults.permissionMode || PermissionMode.ASK),
+    persistent?.choices.permissionMode ?? (defaults.permissionMode || PermissionMode.ASK),
   );
 
   const blocker = newThreadBlocker({
     project,
+    hasProjects: projects.length > 0,
     workspace,
     worker,
-    reason: presence(worker).reason,
+    reason: workerPresence.reason,
+    workspaceBlocker: workspaceDraft.unavailableReason,
     selected,
     message,
     role,
@@ -115,7 +123,9 @@ export function useNewThread() {
         })
       : undefined;
 
-  const { busy, error, create } = useNewThreadSubmit(request, message, !!blocker || initialLoading, project);
+  const sendBlocked = initialLoading || workspaceDraft.loading || workspaceDraft.branchSwitch.busy || Boolean(blocker);
+
+  const submission = useNewThreadSubmit(request, message, sendBlocked, project, workspaceDraft);
 
   return {
     projects,
@@ -128,7 +138,7 @@ export function useNewThread() {
     advisor: persistent?.choices.advisor,
     // Your advisor applies where the thread will run (its workspace's home project), within its project scope.
     inheritedAdvisor: effectiveThreadDefaults(
-      userDefaults,
+      settings.user?.threadDefaults,
       project ? settings.projectDefaults(project.id) : undefined,
       project && { id: workspace ? workspace.homeProjectId || workspace.projectId : "", kind: project.kind },
     ).advisor,
@@ -144,21 +154,29 @@ export function useNewThread() {
     mentionScope,
     role,
     /** The worker's presence, with its computer when that is a linked one. */
-    workerPresence: presence(worker),
-    busy,
+    workerPresence,
+    sendBlocked,
     initialLoading,
-    error,
     blocker,
-    pickProject: (projectId: string) => {
-      if (!persistent?.locked) setPicks({ ...picks, projectId, workspaceId: undefined });
-    },
-    pickWorkspace: (workspaceId: string) => {
-      if (!persistent?.locked) setPicks({ ...picks, workspaceId });
-    },
+    pickProject,
+    pickWorkspace,
     ...roleAwareActions(modelActions(persistent, choices, selected, effort, serviceTier), role, selected),
     setPermission: (next: PermissionMode) => persistent?.setChoices({ permissionMode: next }),
-    create,
+    ...submission,
   };
+}
+
+/** A workspace can change directories in place. Only show HEAD from this checkout. */
+function observedCheckoutHead(workspace: ui.Workspace, threads: readonly ui.Thread[]) {
+  return threads.find(
+    (thread) =>
+      thread.workspaceId === workspace.id &&
+      thread.workerId === workspace.workerId &&
+      thread.cwd === workspace.rootPath &&
+      !thread.deletedAt &&
+      !thread.worktree &&
+      thread.checkoutHead,
+  )?.checkoutHead;
 }
 
 /** A new message each render is fine: the suggestions key their requests by the scope's values. */
@@ -175,40 +193,54 @@ function mentionScopeOf(workspace: ui.Workspace | undefined, selected: ModelChoi
 /** Why the thread cannot start yet, first reason first. */
 function newThreadBlocker({
   project,
+  hasProjects,
   workspace,
   worker,
   reason,
+  workspaceBlocker,
   selected,
   message,
   role,
 }: {
   project: ui.Project | undefined;
+  hasProjects: boolean;
   workspace: ui.Workspace | undefined;
   worker: ui.Worker | undefined;
   reason: string | undefined;
+  workspaceBlocker: string | undefined;
   selected: ModelChoice | undefined;
   message: ReturnType<typeof usePersistentMessage>;
   role: NewThreadRole;
 }) {
-  return !project
-    ? "Add a project in Settings → Projects to start a thread."
-    : !workspace
-      ? project.kind === "scratch"
-        ? "Choose a worker with an allowed directory to start a scratch thread."
-        : `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`
-      : reason
-        ? reason
-        : !worker?.online
-          ? `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`
-          : !selected
-            ? `${worker.name} reports no available agents. Check the worker in Settings.`
-            : (message.files.blocker ??
-              (role.blocks ? role.problem : undefined) ??
-              (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined));
+  if (!project)
+    return hasProjects
+      ? "The selected project is unavailable."
+      : "Add a project in Settings → Projects to start a thread.";
+
+  if (!workspace) {
+    if (project.workspaces.length) return "The selected workspace is unavailable.";
+
+    if (project.kind === "scratch") return "Choose a worker with an allowed directory to start a scratch thread.";
+
+    return `${project.name} is not on any worker yet. Add a workspace in Settings → Projects.`;
+  }
+
+  if (reason) return reason;
+
+  if (!worker?.online) return `${worker?.name ?? "This worker"} is offline. Start it or choose another worker.`;
+
+  if (!selected) return `${worker.name} reports no available agents. Check the worker in Settings.`;
+
+  return (
+    workspaceBlocker ??
+    message.files.blocker ??
+    (role.blocks ? role.problem : undefined) ??
+    (!role.scope && hasRoleMentions(message.value.mentions) ? ROLE_MENTIONS_OFF : undefined)
+  );
 }
 
 /** The threads the last used agent is read from, with an archived last used one. */
-function choiceThreads({ threads, lastUsedAgent }: Pick<ReturnType<typeof useOverview>, "threads" | "lastUsedAgent">) {
+function choiceThreads(threads: ui.Thread[], lastUsedAgent: ui.Thread | undefined) {
   return lastUsedAgent && !threads.some((thread) => thread.id === lastUsedAgent.id)
     ? [...threads, lastUsedAgent]
     : threads;
@@ -219,12 +251,28 @@ function useNewThreadSubmit(
   message: ReturnType<typeof usePersistentMessage>,
   blocked: boolean,
   project: ui.Project | undefined,
+  workspaceDraft: ReturnType<typeof useWorkspaceDraft>,
 ) {
-  const { threadCreations } = useSession();
+  const { threadCreations, rememberThreadProject } = useSession();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const leaving = useRef(false);
+  const focused = useRef(false);
 
-  function create() {
-    if (!threadCreations || !request || blocked || message.persistent?.preparing) return;
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
+
+  async function create(fold: () => Promise<void>) {
+    if (leaving.current || !threadCreations || !request || blocked || message.persistent?.preparing) return;
+
+    if (workspaceDraft.branchSwitch.isSwitching()) return;
     setError("");
     const outgoing = message.outgoing();
 
@@ -247,11 +295,24 @@ function useNewThreadSubmit(
       return;
     }
 
-    router.replace({ pathname: "/thread-starting/[id]", params: { id: job.id } });
-    threadCreations.start(job.id);
+    leaving.current = true;
+    setBusy(true);
+    rememberThreadProject(request.projectId);
+
+    try {
+      await fold();
+    } finally {
+      if (focused.current) router.replace({ pathname: "/thread-starting/[id]", params: { id: job.id } });
+      else {
+        leaving.current = false;
+        setBusy(false);
+      }
+
+      threadCreations.start(job.id);
+    }
   }
 
-  return { busy: false, error, create };
+  return { busy, error, create };
 }
 
 function modelActions(

@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { clone, create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -136,7 +138,7 @@ export class EnvironmentSources {
         }
 
         for (const machine of machines) yield* desiredSkills(sql, owner, library, machine);
-        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id}::uuid AND owner_user_id = ${owner}::uuid`;
+        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id} AND owner_user_id = ${owner}`;
       }),
     );
 
@@ -266,7 +268,7 @@ export class EnvironmentSources {
         for (const machine of machines) yield* desiredSkills(sql, owner, library, machine);
         yield* saveSkillDefinition(sql, owner, saved);
         yield* audit(sql, owner, automatic ? "environment.source.auto-update" : "environment.source.update", saved.id);
-        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id}::uuid AND owner_user_id = ${owner}::uuid`;
+        yield* sql`DELETE FROM agent_skill_source_previews WHERE id = ${preview.id} AND owner_user_id = ${owner}`;
       }),
     );
 
@@ -323,11 +325,15 @@ export class EnvironmentSources {
 
     const run = () => {
       if (this.#running) return;
-      this.#running = this.tick()
-        .catch(() => {})
-        .finally(() => {
-          this.#running = undefined;
-        });
+      this.#running = detachDatabaseScope(() =>
+        this.tick()
+          .catch((cause: unknown) => {
+            if (!this.#abort.signal.aborted) backgroundFailure("Could not refresh skill sources")(cause);
+          })
+          .finally(() => {
+            this.#running = undefined;
+          }),
+      );
     };
 
     run();

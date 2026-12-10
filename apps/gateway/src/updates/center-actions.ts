@@ -5,7 +5,7 @@ import type { GatewayCore } from "../core/core.ts";
 import { requestComputerUpdate } from "./linked.ts";
 
 /**
- * Update all and its retries. Returns false for other actions; otherwise the snapshot Update all planned from, when
+ * Update all, cancellation and retries. Returns false for other actions; otherwise the snapshot Update all planned from, when
  * there is one, so the answer does not read every computer again.
  */
 export async function manageUpdateRun(
@@ -15,7 +15,7 @@ export async function manageUpdateRun(
   // Older clients keep these actions. New clients use distinct names so an older gateway fails closed.
   const action = request.action.replace(/^canopy_/, "");
 
-  if (!["update_all", "retry_step", "retry_failed"].includes(action)) return false;
+  if (!["update_all", "retry_step", "retry_failed", "cancel_update_run"].includes(action)) return false;
 
   if (request.force || request.allowDowngrade || request.workerId || request.nodeId)
     throw new ConnectError("Bulk updates cannot force a restart or select another target.", Code.InvalidArgument);
@@ -24,14 +24,18 @@ export async function manageUpdateRun(
 
   if (action === "update_all") return { planned: await core.updateCenter.begin(request.confirmRestart) };
 
-  if (action === "retry_failed") await core.updateCenter.retryFailed(request.desktopRequestId, request.confirmRestart);
+  if (action === "cancel_update_run") {
+    await core.updates.assertAdmin();
+    await core.updateCenter.cancel(request.desktopRequestId);
+  } else if (action === "retry_failed")
+    await core.updateCenter.retryFailed(request.desktopRequestId, request.confirmRestart);
   else await core.updateCenter.retry(request.desktopRequestId, request.updateStepIndex, request.confirmRestart);
 
   return { planned: undefined };
 }
 
-export async function manageRunWorker(core: GatewayCore, request: ui.ManageUpdatesRequest, nodeId = "") {
-  if (!nodeId) return core.updates.manage(request);
+export async function manageRunWorker(core: GatewayCore, request: ui.ManageUpdatesRequest, nodeId = "", runId = "") {
+  if (!nodeId) return core.updates.manage(request, runId);
 
   return requestComputerUpdate(core, nodeId, "worker", splitId(request.workerId).id);
 }

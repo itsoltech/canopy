@@ -1,7 +1,8 @@
 import { type JsonValue } from "@bufbuild/protobuf";
 import { Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
-import { decryptSecret } from "../store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
+import { isRoleValue, ROLE_KIND } from "./project-role-values.ts";
 import { equalValue, type Field } from "./persistence.ts";
 import { secretField } from "./provider-values.ts";
 import type { Cipher } from "./secrets.ts";
@@ -11,7 +12,7 @@ import { connectorProjectAccess } from "./connector-values.ts";
 export function configEquality(sql: SqlClient.SqlClient, owner: string, key: Buffer) {
   return Effect.gen(function* () {
     const rows = yield* sql<{ kind: string; alias_id: string; global_id: string }>`SELECT kind,alias_id,global_id
-      FROM config_aliases WHERE owner_user_id=${owner}::uuid`;
+      FROM config_aliases WHERE owner_user_id=${owner}`;
 
     const aliases = new Map(rows.map((r) => [`${r.kind}:${r.alias_id}`, r.global_id]));
 
@@ -28,6 +29,17 @@ export function configEquality(sql: SqlClient.SqlClient, owner: string, key: Buf
 
     const value = (kind: string, name: string, raw: JsonValue): JsonValue => {
       if (kind === "instance" && name === "proxy" && Predicate.isString(raw)) return canonical("proxy", raw);
+
+      if (kind === ROLE_KIND && name === "document" && isRoleValue(raw)) {
+        const { hash, binding } = raw;
+
+        if (!binding) return hash;
+        const { harness, profile, node, clock } = binding;
+
+        if (harness === "acp" || (!clock && profile !== "native")) return [hash, harness, profile, node];
+
+        return [hash, canonical("instance", `${harness}:${profile}`), profile === "native" ? "" : clock];
+      }
 
       if (kind === "connector" && name === "projectAccess")
         return connectorProjectAccess(raw, (id) => canonical("project", id));

@@ -8,7 +8,7 @@ import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { SERVICE_TOKEN, startTestGateway, failure } from "./support/gateway.ts";
+import { startTestGateway, failure } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { reviewFixture } from "./support/github-review.ts";
 import { reviewRevision } from "@canopy/domain/github-review";
@@ -25,7 +25,7 @@ test.skipIf(!dockerAvailable)(
     });
 
     gw.core.network = network;
-    const unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    const unmount = mountMobileNetwork(gw.core, network);
 
     try {
       const { pr } = await linkedRead(gw, fixture);
@@ -133,7 +133,7 @@ test.skipIf(!dockerAvailable)(
       unmount();
       await network.close();
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,

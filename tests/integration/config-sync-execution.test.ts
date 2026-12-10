@@ -5,7 +5,7 @@ import { Provider, ProviderProfileKind, bots, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { eventually, failure } from "./support/gateway.ts";
 import { linkedExecutionFixture, type LinkedExecutionFixture } from "./support/linked-execution.ts";
 

@@ -1,5 +1,194 @@
 # Canopy na iOS i Android
 
+Status (2026-12-08, kod źródłowy). W czacie grupowym awatar bota jest wyrównany do dolnej krawędzi dymka po lewej stronie. [Grupy botów](pokoje-botow.md)
+
+Status (2026-12-08, kod źródłowy). **Generate mascot** w formularzu bota pokazuje podgląd kształtu opisanego jednym promptem. **Use mascot** przenosi go do szkicu wyglądu. [Kreator i edycja wyglądu](bots-wizard.md)
+
+Status (2026-12-07, kod źródłowy). **New thread**, przygotowanie i otwarty wątek
+korzystają ze wspólnej obudowy kompozytora. **New thread** i otwarty wątek używają
+tych samych kapsuł modelu i uprawnień oraz skrótów wstawiania podczas pisania.
+Zasobnik otwartego wątku jest domkniętą kartą o szerokości obudowy kompozytora.
+Przy zmianie między **Stop**, **Steer** i **Queue** pasek narzędzi zachowuje
+miejsce na akcję, a sugestie otwierają się przy górnej krawędzi doku.
+Pasek otwartego wątku ma zawsze jeden wiersz. Przy włączonym wskaźniku kontekstu
+kapsuła modelu i wybór wysiłku pokazują same ikony, a pełne nazwy zostają
+w etykietach dostępności (2026-12-08).
+Podczas pisania zasobnik i chip zadań w tle zwijają się, zostawiając miejsce na rozmowę.
+Projekt nowego wątku wybiera się w nagłówku, a **Workspace and branch** łączy
+wybór workera, worktree i gałęzi. Dostępność wydań opisuje sekcja o kanałach.
+
+Status gałęzi rozwojowej (2026-12-07). Web i Desktop przeniosły Projects, Connectors,
+GitHub, MCP server i Agent environment (jako Skills) z Settings do osobnych widoków
+szyny. Mobile zachowuje Settings → Projects, Settings → Connectors, Settings → GitHub
+i Settings → Agent environment; opisy w tym dokumencie dotyczą tych sekcji.
+[Trasy webu](ui-api.md)
+
+Status (2026-12-06, kod źródłowy). Na iOS powrót na koniec wątku i prywatnego czatu z botem nie cofa pozycji przewijania ani nie ucina sprężystego odbicia przy stałym insecie kompozytora; `IOSChatScrollView` wysyła `contentOffset` wyłącznie przy pierwszym montażu, zmianie insetu podczas śledzenia końca albo zwężeniu insetu poza bieżącą pozycję.
+
+Status (2026-12-06, kod źródłowy). Optymalizacja wydajności klienta mobilnego obejmuje pięć obszarów:
+- **Renderowanie:** przewijanie wątku, pisanie w kompozytorze oraz strumieniowanie nie wywołują kaskadowych przerenderowań drzewa aplikacji ani poprzednich tur osi czasu; zamknięte arkusze i kontrolki bez stanu ładowania nie utrzymują zbędnych subskrypcji.
+- **Sieć i RPC:** strumień `WatchComposerDrafts` wysyła stan początkowy i identyfikator urządzenia (eliminując powtarzane 40-sekundowe wznowienia i echa własnych zapisów), zapytania startowe o możliwości serwera i katalog modeli są współdzielone i ograniczane, a przejścia przez stan `inactive` na iOS nie zrywają aktywnych strumieni.
+- **Dysk i parsowanie:** pamięci podręczne obrazów, wątków i botów utrzymują indeks w pamięci bez pełnego skanowania katalogu przy przewijaniu, serializacja szkiców i metadanych jest odroczona i asynchroniczna, zwinięte narzędzia nie budują zawartości do czasu rozwinięcia, a strumieniowany Markdown parsuje przyrostowo tylko ostatnie bloki.
+- **Animacje, gesty i wirtualizacja:** połysk statusu używa 3 współśrodkowych pasm zamiast 24 wycinków, maskotki aktualizują tylko zmienione grupy SVG i ograniczają oddech w spoczynku, panele zakotwiczone mierzą pozycję zdarzeniowo zamiast w każdej klatce, gesty arkuszy i archiwizacji działają na wątku UI (RNGH), rozmycie nagłówka na Androidzie obejmuje wyłącznie przewijaną rozmowę (bez kompozytora), a listy mają ograniczone okna wirtualizacji.
+- **Moduły natywne Androida:** `CanopyPasteView` zwalnia globalny nasłuch układu po podpięciu pola tekstowego, `CanopyPinnedFetchModule` używa blokady odczytu/zapisu (`ReentrantReadWriteLock`) zamiast pojedynczego monitora przy emisji zdarzeń strumienia, a `CanopyMediaStreamModule` zamyka serwery asynchronicznie i czyta nagłówki buforowo.
+  Lista kontrolna do przeglądania przyszłych zmian w `apps/mobile`: [przegląd zmian mobilnych](mobile-review.md).
+
+Status (2026-12-06, kod źródłowy). Stosy nawigacji w aplikacji mobilnej przekazują jawny `statusBarStyle` zgodny z motywem aplikacji (w tym podczas ekranu ładowania), a na iOS natywny styl okna (`Appearance.setColorScheme`) podąża za zapisanym wyborem schematu kolorów, więc ikony i godzina w pasku stanu pozostają czytelne w ciemnym i jasnym motywie niezależnie od motywu systemu.
+
+Status (2026-12-06, kod źródłowy). Dotknięcie wzmianki o wątku w wysłanej
+wiadomości otwiera wskazany wątek. Systemowy powrót prowadzi do poprzedniego widoku.
+
+Status (2026-12-06, kod źródłowy). W otwartym wątku pomiar kompozytora uruchamia się
+przy zmianach rozmiaru treści, animacji pola lub zmianie miejsca nad klawiaturą.
+Nieruchomy kompozytor nie jest mierzony w każdej klatce.
+
+Status (2026-12-06, kod źródłowy). Na iOS w wątku, prywatnym czacie i grupie botów
+można przeciągnąć klawiaturę w dół od strony wiadomości i cofnąć gest. Pole i przycisk
+wysyłania podążają za klawiaturą również przy wielowierszowym szkicu. Skrócenie
+szkicu w trakcie pisania oddaje miejsce wiadomościom. Gdy po otwarciu klawiatury
+zostaje mało miejsca, pole w grupie botów zmniejsza wysokość do jednego wiersza,
+a tekst przewija się wewnątrz.
+
+Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
+
+Status (2026-12-06, kod źródłowy). **Working…**, **Typing…**, **Reading messages…** i inne statusy pracy bota mają ruchomy połysk. Dotyczy to też **Waiting for a thread result**, kiedy trwa zlecona praca. Statusy wymagające odpowiedzi użytkownika lub czekające na workera albo kolejkę mają statyczny tekst. Shimmer i odsłanianie treści używają Reanimated na wątku UI i respektują systemowe ograniczenie ruchu.
+
+Status (2026-12-06, kod źródłowy). Podświetlenie po naciśnięciu okrągłych przycisków
+w nagłówku wątku oraz rozmów z botami i grupami mieści się w okręgu.
+
+Status (2026-12-06, kod źródłowy). W mobilnym czacie z botem nazwy załączników w treści własnej wiadomości używają koloru tekstu dymka w jasnym i ciemnym motywie. Blok kodu we własnej wiadomości zachowuje wcięcia i odstępy. Długie wiersze można przewijać w poziomie albo zawijać zgodnie z ustawieniem **Wrap code blocks**.
+
+Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem kolejne linie odpowiedzi pojawiają się w całości, tak jak w wątku. Nowe bloki Markdown, elementy list i wiersze tabel płynnie pojawiają się w dymku. Koniec odpowiedzi odsłania także ostatnią linię bez znaku nowej linii. W wątku i czacie z botem tekst pojawia się bez kursora. Dymek bota pojawia się wraz z pierwszą widoczną treścią.
+
+Status (2026-12-06, kod źródłowy). Nagłówek wątku pozostaje nad przewijaną rozmową. Na Androidzie tytuł ze znakiem projektu znajduje się obok przycisku powrotu, a na iOS na środku. Na telefonie cała pigułka, od znaku projektu po strzałkę, otwiera listę kart przestrzeni roboczej i podświetla się przy wskazaniu lub naciśnięciu. Menu pod przyciskiem z trzema kropkami zawiera szczegóły wątku, pliki, podgląd, wyszukiwanie i dostępne działania. Otwarcie menu i zamknięcie go dotknięciem poza panelem zachowuje klawiaturę i pozycję kursora w szkicu. Lista działań przewija się, gdy brakuje miejsca.
+
+Status (2026-12-06, kod źródłowy). W wątku i w prywatnym czacie z botem przesunięcie rozmowy w lewo odsłania godziny przy widocznych wiadomościach. Dymki przesuwają się przez boczny margines aż do krawędzi rozmowy. Po puszczeniu godziny znikają. Przesunięcie wiadomości tekstowej w prawo dodaje jej cytat do szkicu odpowiedzi i otwiera klawiaturę. [Czas wiadomości w wątku](timeline-folding.md)
+
+Status (2026-12-06, kod źródłowy). W rozmowie z botem i w kompozytorach wątków menu
+załączników rozwija się z przycisku w oknie rozmowy. Otwarcie menu i zamknięcie go
+dotknięciem poza opcjami zachowują klawiaturę i pozycję kursora. Przy ograniczonym
+ruchu menu pojawia się od razu.
+
+Status (2026-12-06, kod źródłowy). Nagłówek grupy pokazuje jej nazwę i maskotki uczestników. Na Androidzie kapsułka jest obok przycisku nawigacji, a na iOS na środku nagłówka. Wiadomości przewijają się pod nagłówkiem tak jak w prywatnym czacie. Dotknięcie nazwy lub maskotek otwiera pełny skład grupy i jej ustawienia. Skład można sprawdzić również bez połączenia, jeśli rozmowa jest już otwarta.
+
+Status (2026-12-06, kod źródłowy). W wątkach, prywatnych rozmowach z botem i grupach na iOS i Androidzie 12 lub nowszym przewijane wiadomości rozmywają się coraz mocniej ku górnej krawędzi nagłówka. Na iOS rozmycie jest delikatne przy pasku stanu i stopniowo słabnie w kierunku dolnej krawędzi nagłówka, także po powrocie do aplikacji z tła lub centrum sterowania. Kolory zdjęć i dymków są widoczne pod paskiem stanu. Przy włączonej redukcji przezroczystości nagłówek używa tła systemowego. Efekt wymaga nowego buildu natywnego na obu platformach. Na starszym Androidzie tło nagłówka przechodzi płynnie w kolor rozmowy. W prywatnym czacie na Androidzie maskotka i nazwa bota są w jednej kapsułce obok przycisku nawigacji. Na iOS maskotka jest wyśrodkowana nad nazwą. Dotknięcie maskotki lub nazwy otwiera profil na obu platformach.
+
+Status (2026-12-06, kod źródłowy). W prywatnym czacie z botem można przejść przez zestaw pytań w jednej karcie. W pytaniu wielokrotnego wyboru można zaznaczyć kilka opcji, a ponowne dotknięcie odznacza opcję. Można też wpisać własną odpowiedź, pominąć pytanie lub wrócić do poprzedniego przed wysłaniem zestawu. [Pytania bota](bots.md#zgody-pytania-i-edycja)
+
+Status (2026-12-06, kod źródłowy). Na iOS i Androidzie lista **Bots** obejmuje prywatne rozmowy i grupy botów sparowanego gatewaya. Przy aktywnej grupie menu z trzema kropkami udostępnia edycję i archiwizację, jeśli obsługuje je gateway. Po archiwizacji historię można otworzyć w **Archived chats**. W grupie widać autora każdej wiadomości i bieżącą czynność każdego pracującego bota. Awatar autora jest wyśrodkowany w pionie względem dymka, a data wysłania znajduje się pod wiadomością. Właściciel może zbierać niezależne opinie, zamawiać syntezy, prowadzić konsultacje i udostępniać materiały. [Grupy botów](pokoje-botow.md)
+
+Status (2026-12-05, kod źródłowy). Edycja bota korzysta z tej samej palety co tworzenie. W obu formularzach maskotka kołysze się w spoczynku, a jej kontur płynnie przechodzi w wybrany kształt. Przycisk zapisu jest widoczny podczas przewijania. W czacie bota tekst, spinacz i przycisk wysyłania mieszczą się w jednym wierszu nad klawiaturą.
+
+Status (2026-12-05, kod źródłowy). Ekran tworzenia bota pokazuje podgląd maskotki, pole nazwy i paletę. Przy skonfigurowanym workerze z dostępnym modelem wystarczy podać nazwę. Dotknięcie nazwy lub awatara w rozmowie otwiera profil. W nim można edytować bota i sprawdzać jego rutyny.
+
+Status (2026-12-05, kod źródłowy). Nightly wyłącznie mobilne trafia do Expo
+bez pakowania Desktopu, po przejściu Push CI i rezerwacji tagu.
+[Wydania mobilne](#wydania-mobilne-testflight-i-ota)
+
+Status (2026-12-05, kod źródłowy). Wczytanie limitów dostawców po otwarciu
+listy wątków działa także w Hermes bez `Array.prototype.toSorted`. Skrót
+pokazuje najniższy limit, gdy dostawca zgłasza wyłącznie limity dla osobnych
+pul, a szczegóły zachowują kolejność według nazwy.
+
+Status (2026-12-04, kod źródłowy). Skróty w stopce mają równe odstępy. Licznik
+workerów znajduje się za ostatnim skrótem. Limity dostawców i stan połączenia
+pozostają przy krawędzi stopki i w razie potrzeby przechodzą do drugiego wiersza.
+
+Status (2026-12-04, kod źródłowy). Ekran **Activity** pokazuje statystyki za
+ostatnie 365 dni UTC i mozaikę dziennych tur w dwóch pasach. Rozmiary glifów
+skrótów w stopce uwzględniają obrys i gęstość kreski.
+[Statystyki aktywności](#statystyki-aktywności)
+
+Status (2026-12-04, kod źródłowy). W kompozytorze nowego wątku można przełączyć
+gałąź checkoutu projektu lub wybranego worktree przed wysłaniem wiadomości.
+
+Status (2026-12-04, kod źródłowy). Komunikat oczekiwania znika od razu przy
+zamknięciu Preview, dzięki czemu na iOS nie odsłania białego tła okna.
+
+Status (2026-12-04, kod źródłowy). Nagłówki konsultacji doradcy i poszczególnych
+wpisów narzędzi używają tej samej skali co nagłówki grup narzędzi i rozumowania.
+Wpisy rozwijane dotykiem mają obszar dotyku o wysokości co najmniej 44 dp.
+Na wąskich ekranach licznik czasu prośby mieści się w kolumnie jej tytułu.
+
+Status (2026-12-03, kod źródłowy). Ostrzeżenie o limicie mieści się w jednym
+wierszu panelu nad edytorem wątku. Pokazuje informację o rozliczeniu albo
+najbardziej wykorzystany limit, a licznik wskazuje pozostałe ostrzeżenia.
+Dotknięcie wiersza otwiera pełne odczyty instancji na workerze wątku.
+
+Status (2026-12-03, kod źródłowy). Nagłówki **Thinking** i **Thought** mają
+ten sam rozmiar tekstu i ikon oraz tę samą wysokość tła co grupy narzędzi.
+Obszar dotyku ma co najmniej 44 dp.
+
+Status (2026-12-03, kod źródłowy). Dzienny ping użycia jest domyślnie włączony
+w nowej instalacji i używa stałego nagłówka User-Agent. Aktualizacja zachowuje
+dotychczasowe ustawienie.
+[Dzienny ping użycia](#dzienny-ping-użycia)
+
+Status (2026-12-03, kod źródłowy). Limit wymiany kodu parowania liczy próby osobno dla adresu
+klienta, pod wspólnym sufitem procesu. [Parowanie](#parowanie-i-granica-uprawnień)
+
+Status (2026-12-03, kod źródłowy). Porcje strumienia z przypiętego transportu są dekodowane
+z base64 przez `Uint8Array.fromBase64` albo blokowo, bez pętli po łańcuchu `atob`.
+[Transport](#transport-czy-react-native-obsługuje-grpc)
+
+Status (2026-12-03, kod źródłowy). Po odmowie **Steer** arkusz kolejki
+pokazuje, że wiadomość czeka. Różnicę szybkości wyjaśnia tekst pod wiadomością.
+
+Status (2026-12-03, kod źródłowy). Arkusz **Provider limits** pokazuje jeden
+pasek Antigravity z najniższym pozostałym limitem zgłoszonym przez workery.
+
+Status (2026-12-02, kod źródłowy). W ustawieniach doradcy można wybrać poziom
+rozumowania dostępny dla jego modelu. Poziom można zapisać dla nowych wątków,
+projektu lub jednego wątku. [Doradca wątku](threads.md#doradca-wątku)
+
+Status (2026-12-02, kod źródłowy). Propozycja pluginu w wątku lub prywatnym czacie bota wskazuje, że przegląd pakietu jest dostępny w web i Desktop. [Plugins](plugins.md#plugin-na-prośbę-użytkownika)
+
+Status (2026-12-02, kod źródłowy). W rozmowie dolna krawędź kompozytora podąża za klawiaturą.
+Obszar dotyku przycisku wysyłania przesuwa się razem z nim, także podczas animacji klawiatury.
+
+Status (2026-12-01, kod źródłowy). Preview zachowuje obraz przy uzupełnianiu danych
+karty Browser i podczas ładowania następnej klatki na telefonie.
+
+Status (2026-12-01, kod źródłowy). Maskotki na liście botów i w rozmowie
+korzystają z tej samej animacji co w webie i desktopie. W trakcie pracy
+maskotka zwija się w trzy pulsujące sylwetki bota. Przy pisaniu kiwa głową,
+podczas oczekiwania spogląda w dół, po zakończeniu tury podskakuje,
+a po błędzie opuszcza głowę. W spoczynku oddycha, rozgląda się i mruga.
+Przełącznik **Animated mascots** w **Settings → Appearance → Interface**
+zapisuje wybór na tym urządzeniu. Systemowe ograniczenie ruchu oraz awatary
+mniejsze niż 24 dp zawsze korzystają ze statycznego rysunku. Dotknięcie maskotki
+w podglądzie tworzonego lub edytowanego bota wywołuje krótki podskok.
+
+Status (2026-12-01, kod źródłowy). Zmiana zestawu obserwowanych wątków aktualizuje strumień
+kursorów. Oś czasu subskrybuje metadane wątków, do których odsyłają jej wiersze.
+Katalog botów powiadamia osobno swoje listy i widoki poszczególnych botów.
+
+Status (2026-12-01, kod źródłowy). W panelu **Bot details** właściciel wybiera **Summarize conversation**.
+Po potwierdzeniu bot podsumowuje prywatną rozmowę. Nowa sesja zaczyna się
+od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
+Przy błędzie **Retry** ponawia tę samą operację. Telefon po otrzymaniu listy botów
+z nowym identyfikatorem sesji usuwa starszy czat i jego zapisane wymiany z pamięci podręcznej.
+
+Status (2026-12-01, kod źródłowy). W czacie bota na iOS i Androidzie wiadomości
+ze Slacka, Telegrama i Discorda zajmują po jednym wierszu. Widać autora lub cel
+wysyłki i początek treści. Dotknięcie rozwija szczegóły kanału, całą wiadomość
+i załączniki. Po przewinięciu i powrocie do wiersza jego stan jest zachowany.
+Przytrzymanie nagłówka otwiera akcje wiadomości. Na wąskim ekranie zwykła
+odpowiedź bota może wykorzystać całą szerokość kolumny. W rozmowie między
+botami awatar pojawia się przy ostatniej wiadomości w serii danego nadawcy.
+[Wspólna rozmowa bota](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+
+Status (2026-12-01, gałąź migracji). Sparowany telefon po połączeniu ze zmigrowanym serwerem pokazuje pełnoekranową informację o SQLite. Wybór **Accept and continue** zapisuje decyzję na tym serwerze i odblokowuje również pozostałe urządzenia właściciela. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+
+Status (2026-11-30). Podgląd importu na sparowanym telefonie pozwala dodać projekty T3 Code z własnego workera, również puste, a następnie wybrać rozmowy i ustawienia. [Import](import.md#t3-code)
+
+Status (2026-11-30). Wybór roli nowego wątku i sugestie `@` korzystają ze wspólnego
+katalogu projektu na wszystkich jego workerach. [Role projektu](agent-bus.md#role-projektu)
+
+Status (2026-11-30). **New thread** pamięta wybrany projekt na sparowanym urządzeniu
+i zachowuje projekt oraz workspace podczas odświeżania listy wątków. Ostatni odczyt
+Git pokazuje checkout i gałąź od razu przy kolejnym otwarciu.
+
 Status (2026-11-29). W nowym wątku, wątku bocznym i podczas rozmowy kontrolki
 kompozytora zawijają się do kolejnego wiersza. Dotknięcie poziomu rozumowania
 rozwija przycisk w panel z suwakiem dla wybranego modelu.
@@ -9,8 +198,9 @@ archiwizację bezczynnych wątków i zapisać liczbę dni. Gateway stosuje
 to ustawienie konta także bez otwartej aplikacji.
 [Okres bezczynności](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
 
-Status (2026-11-29). W **New thread** i w szczegółach wątku można wybrać
-doradcę oraz włączyć automatyczne przeglądy. W **Settings → Threads → New threads**
+Status (2026-12-01). W **New thread** i w szczegółach wątku można wybrać
+doradcę oraz niezależnie włączyć przegląd planów i zmian albo końcowych odpowiedzi.
+Historia rozróżnia brak uwag, drobny problem, istotną uwagę i problem blokujący. W **Settings → Threads → New threads**
 karta **Advisor** pozwala przypisać te ustawienia wszystkim projektom lub zaznaczyć projekty z listy.
 Własny model lub **Off** w ustawieniach projektu ma pierwszeństwo. Rozwinięcie
 konsultacji w historii pokazuje pytanie lub przedmiot przeglądu oraz odpowiedź. [Doradca wątku](threads.md#doradca-wątku)
@@ -183,11 +373,6 @@ workera oraz po opuszczeniu kompozytora.
 Status (2026-11-24): Agent environment ma cztery zakładki i kompaktowe wiersze biblioteki.
 Każda zakładka zachowuje pozycję przewinięcia podczas korzystania z ustawień.
 
-Status (2026-11-24): Create bot zaczyna się od nazwy i modelu, pokazuje wielowierszowe
-instrukcje oraz zachowuje przycisk utworzenia pod przewijaną treścią.
-Opcje workera, wygląd i uprawnienia są w rozwijanych sekcjach.
-Dostępność w kanałach określa [promocja wydań](release.md).
-
 Aktualizacja (2026-11-24): instrukcje parowania telefonu i wyboru relaya uwzględniają zakładki ustawień web/desktop.
 
 Status (2026-11-24): lista Files używa tych samych ikon typów plików co web
@@ -306,15 +491,14 @@ Pole nie powiększa się od kolejnych cykli fokusu i chowania klawiatury.
 Na iOS pierwsze tapnięcie przycisku po wpisaniu tekstu uruchamia jego akcję także przy otwartej klawiaturze.
 Subagenci i kolejka otwierają wspólne arkusze z przewijaną listą zamiast małych popoverów;
 akcja „Steer” ma widoczną etykietę obok ikony.
-Safe area nad wątkiem ma tło chrome nagłówka, karta ma górny odstęp,
-a powrót do listy używa strzałki.
+Nad wątkiem tło nagłówka płynnie przechodzi w rozmowę, a powrót do listy używa strzałki.
 Switch tab pozwala zamykać karty plików i podglądów bezpośrednio z listy.
 Wątek z usuniętym worktree pozostaje tylko do odczytu i pozwala kontynuować w nowym worktree.
 Zarchiwizowany wątek pokazuje informację o archiwizacji i akcję odarchiwizowania zamiast kompozytora.
 Worktrees opisuje odrzucanie lokalnych plików przez reguły Archived/Deleted threads.
 „What's new” sortuje notatki
 metodami dostępnymi w Hermesie bez `Array.prototype.toSorted`.
-Zasobnik nad kompozytorem przylega do jego ramki bez pustego pasa pod ostatnim nagłówkiem.
+Zasobnik ma tę samą szerokość co kompozytor i własną dolną krawędź.
 Sidebar ma zwijane grupy projektów i worktree, zwarte wiersze oraz jeden wybór „Group by”.
 Wyszukiwanie ustawień współdzieli z web/desktop dopasowanie słów niezależne od
 kolejności i interpunkcji oraz słowa kluczowe sprzątania w Threads i Worktrees.
@@ -350,12 +534,12 @@ boty, pliki i załączniki, zgody oraz ustawienia. Z gatewayem paruje się przez
 Network access: klient przypina certyfikat TLS i dostaje odwoływalny token urządzenia.
 To osobny klient natywny, a nie mobilny widok web.
 
-W **Settings → General → Modules** wybór **First tab** określa kolejność zakładek
-i listę widoczną po uruchomieniu aplikacji. Włączenie drugiego modułu dodaje go
-za pierwszym. Przy jednym module aplikacja ukrywa przełącznik list i blokuje
+W **Settings → General → Modules** właściciel włącza lub wyłącza Threads i Bots.
+Zakładki zawsze mają kolejność Threads, Bots, a po uruchomieniu aplikacja pokazuje
+pierwszy włączony moduł. Przy jednym module aplikacja ukrywa przełącznik list i blokuje
 wyłączenie ostatniego modułu. Zmiany na innych urządzeniach docierają przez
-strumień ustawień właściciela. Telefon zachowuje ostatnią kolejność dla danego
-parowania, by użyć jej również offline. Wyłączenie modułu usuwa jego ekrany
+strumień ustawień właściciela. Telefon zachowuje ostatni zestaw modułów dla danego
+parowania, by użyć go również offline. Wyłączenie modułu usuwa jego ekrany
 ze stosu nawigacji i ukrywa jego ustawienia, alerty i odnośniki w drugim module.
 Bezpośredni link do wyłączonej rozmowy otwiera dostępny moduł. Gateway wstrzymuje
 automatyzacje wyłączonego modułu również wtedy, gdy aplikacja mobilna jest zamknięta.
@@ -399,15 +583,21 @@ z gatewayem nie decyduje o wysyłce pingu. Żądanie ma limit 10 s. Po błędzie
 zdarzenie może ponowić próbę po co najmniej 15 minutach. Aplikacja nie odpytuje
 sieci cyklicznie. Deweloperskie sesje Metro pomijają ping.
 
-Przełącznik **Send daily usage ping** jest domyślnie wyłączony. Można go zmienić
-podczas parowania albo w **Settings → General → Privacy**. Wybór działa bez
-restartu i pozostaje lokalnie po aktualizacji lub zmianie parowania.
+Przełącznik **Send daily usage ping** jest domyślnie włączony w nowej instalacji.
+Dotychczasowe instalacje bez zapisanego wyboru zachowują ustawienie wyłączone.
+Aplikacja sprawdza datę instalacji, a na Androidzie także datę aktualizacji.
+Historia uruchomień, zapisane parowanie lub data poprzedniego pingu również
+wskazują istniejącą instalację. Przy braku wiarygodnej daty instalacji ping
+pozostaje wyłączony do ręcznego włączenia.
+Ustawienie można zmienić podczas parowania albo w **Settings → General → Privacy**.
+Wybór działa bez restartu i pozostaje lokalnie po aktualizacji lub zmianie parowania.
 
 Sygnał zawiera wersję Canopy, platformę `ios` lub `android`, język,
 rozmiar ekranu w dp i rodzinę architektury CPU, jeśli klient ją rozpoznaje.
-Stały User-Agent `Canopy Mobile` pomija model urządzenia. Żądanie nie zawiera
-identyfikatora użytkownika ani urządzenia, tokenu parowania, ciasteczek ani danych
-o aktywności w Canopy. Odbiorca widzi adres IP połączenia HTTPS.
+Stały User-Agent `Mozilla/5.0 (compatible; Canopy)` pomija model urządzenia i
+wersję systemu. Żądanie nie zawiera identyfikatora użytkownika ani urządzenia,
+tokenu parowania, ciasteczek ani danych o aktywności w Canopy. Odbiorca widzi
+adres IP połączenia HTTPS.
 
 ## Instalacja i dostępność
 
@@ -443,8 +633,9 @@ z każdego buildu dla danej platformy i konfiguracji.
 
 ## Przygotowanie nowego wątku
 
-Wysłanie promptu otwiera natychmiast `/thread-starting/<clientRequestId>`: widok
-z oryginalną wiadomością, wzmiankami, załącznikami, cytatami i checklistą. Dopiero
+Po wysłaniu aplikacja zwija kompozytor i zamyka klawiaturę, a potem otwiera
+`/thread-starting/<clientRequestId>` z oryginalną wiadomością, wzmiankami,
+załącznikami, cytatami i checklistą. Dopiero
 po przygotowaniu aplikacja przechodzi do właściwego wątku. Kroki i ich statusy
 pochodzą bezpośrednio z `CreateThreadWithProgress` przez natywny Connect i przypięty TLS,
 bez BFF. Starszy gateway może przejść na unary `CreateThread` wyłącznie po
@@ -500,17 +691,76 @@ potwierdzi start bez identyfikatora, klient udostępnia `Open threads`.
 
 ## Szkice i kompozytor
 
-Ekran nowego wątku od otwarcia rezerwuje pod kompozytorem jeden wiersz na worktree
-i gałąź. Kompozytor zachowuje położenie podczas odczytu Git i po nim, także gdy
-opcje są niedostępne. Długie nazwy skracają się w obrębie wiersza.
+Nowy wątek, ekran przygotowania i otwarty wątek mają wspólną obudowę
+kompozytora. Przygotowanie pokazuje tę samą zwartą wersję co otwarty wątek
+z pustym polem **Message**. Rozwinięty kompozytor otwartego wątku pokazuje w
+dolnym wierszu workera, ewentualną gałąź worktree oraz uprawnienia. Dotknięcie
+nazwy workera otwiera szczegóły wątku. Gdy obowiązuje profil Sandbox, jego
+nazwa ma osobną kapsułę tylko do odczytu. Nazwy wyświetlają się w jednym
+wierszu, a czytnik ekranu odczytuje pełne wartości.
+
+W otwartym wątku pasek skrótów pojawia się po ustawieniu fokusu w polu, gdy
+kompozytor jest rozwinięty i można pisać. Sugestie kotwiczą się przy doku i
+przykrywają miejsce paska podczas wyszukiwania. Jego wysokość pozostaje stała
+tylko wtedy, gdy jest przykryty. Otwarcie **How to send**, wysłanie wiadomości
+i rozpoczęcie polecenia powłoki zwijają pasek. Pasek zwija się również po utracie
+fokusu i przy niskiej przestrzeni
+nad klawiaturą. Polecenie powłoki ma skrót wyłącznie w pustym szkicu bez profilu
+Sandbox. Bot zachowuje własne pole, a formularz wątku bocznego udostępnia
+wyszukiwanie odnośników przez menu załączników.
+
+Kompozytor **New thread** jest zakotwiczony u dołu okna. Pole **Describe a task**
+ma pod sobą jednorzędowy pasek załączników, modelu, dostępnego wysiłku,
+**Agent options** i wysyłki. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
+pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi oraz przycisk
+uprawnień. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
+pojawia się ikona worktree. Długie nazwy gałęzi skracają się od środka, a etykieta
+dostępności zachowuje pełną wartość. W spoczynku nad polem widać aktywną rolę i doradcę.
+Pasek skrótów zajmuje to samo miejsce nad dokiem przed pisaniem i podczas pisania.
+Wiersz środowiska zwija się przy pisaniu. Sugestie przykrywają skróty na czas wyboru. Skrót polecenia powłoki
+jest dostępny przy pustym szkicu bez załączników, wzmianek i cytatów.
+
+Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
+workera i katalogu. Otwarcie kompozytora lub arkusza **Workspace and branch**
+sprawdza go w tle. Przy pierwszym odczycie w znanym repozytorium pole gałęzi
+pokazuje szkielet, a wysyłka czeka na wynik. Wcześniej aplikacja może znać HEAD
+z istniejącego wątku w tym katalogu. Zapis ustawień worktree na telefonie usuwa
+poprzedni odczyt z pamięci. Przy niedostępnym workerze odczytane wcześniej opcje
+Git pozostają widoczne bez możliwości zmiany. Projekt i worker nadal mają własne
+selektory. Jeśli wybrane worktree zniknie z listy, przed wysłaniem wybierz inny
+workspace.
+
+**Workspace and branch** pozwala przejść do wyboru projektu i workera. W
+obsługiwanym repozytorium pokazuje **Current checkout**, **New worktree** i, gdy są
+dostępne zapisane pozycje, **Worktrees**. Zakładka **Worktrees** pokazuje listę,
+a wybór katalogu wymaga dotknięcia wiersza. Dla nowego worktree wybór lokalnej
+lub zdalnej gałęzi bazowej zamyka arkusz. Dla bieżącego checkoutu i istniejącego
+worktree **Switch branch** otwiera osobny selektor. Powrót z listy prowadzi do
+**Workspace and branch**. Wybór gałęzi zamyka listę przed zmianą checkoutu.
+Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywrócenie
+na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
+[Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
+
+**Agent options** pokazuje wybrany model i dostępne opcje roli, szybkości i
+doradcy. Osobne selektory wracają do arkusza po zamknięciu. Przy aktywnym doradcy
+arkusz pozwala zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
+innego modelu lub wysiłku, selektor roli kieruje do odpowiedniego wyboru.
+Przy braku opcji dodatkowych przycisk **Agent options** znika.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
 tur zachowuje ich uprawnienia.
 
-Kompozytory wątku, nowego wątku i wątku bocznego pokazują zwarty wybór `Speed`
-obok modelu i wysiłku tylko wtedy, gdy katalog bieżącego modelu i instancji
-udostępnia przyspieszone tryby. Arkusz używa nazw z katalogu workera, bez opisów opcji;
+Kompozytory wątku i wątku bocznego pokazują zwarty wybór **Speed** przy modelu
+i wysiłku, gdy katalog modelu i instancji udostępnia przyspieszone tryby. W otwartym
+wątku **Speed** jest przyciskiem z ikoną i nazwą aktualnej szybkości dla czytnika
+ekranu. Pasek narzędzi rezerwuje szerokość dla największego wariantu przycisku
+wysyłki. Na wąskim ekranie kontrolki mogą zajmować więcej niż jeden wiersz, lecz
+liczba wierszy nie zmienia się przy wpisaniu lub wysłaniu wiadomości. Wiersz środowiska
+pozostaje zwinięty w trakcie potwierdzania wysyłki i podczas przejścia z arkusza
+**How to send** do wysyłki. W nowym wątku wybór szybkości znajduje się w
+**Agent options**, a ikona na pigułce modelu wskazuje
+bieżący tryb przyspieszony. Arkusz używa nazw z katalogu workera, bez opisów opcji;
 nie dopisuje trybów dla innych kont ani modeli. `Default` dziedziczy ustawienie
 wątku lub dostawcy, a `Standard` jawnie wybiera zwykłą szybkość (`default`).
 Zmiana modelu usuwa nieobsługiwany przyspieszony wybór; zmiana instancji nowego
@@ -628,6 +878,10 @@ w `apps/mobile` przez `CANOPY_CHANNEL=nightly bunx expo config --type public`.
 
 ## Raport Usage
 
+Status (2026-12-03, kod źródłowy). **Breakdown → Activity** pokazuje koszt
+i tokeny advisora w osobnym wierszu, gdy gateway zwróci takie zużycie.
+[Raport Usage](usage.md)
+
 Status (2026-11-28). Raport Usage animuje cyfry sumy, liczników tokenów, liczby raportów
 z niepełnym kosztem i wartości w podziale Activity. W nawigacji animują się liczniki
 pracy i nieprzeczytanych wiadomości, a w App updates procent pobrania aktualizacji.
@@ -658,6 +912,23 @@ aplikacji w tło. Gdy gateway nie obsługuje metody, ekran wskazuje koniecznoś�
 aktualizacji gatewaya i pozwala ponownie sprawdzić dostępność. Błąd połączenia
 pokazuje akcję ponowienia. Starsza wersja API statystyk pokazuje tylko kompletne
 kwoty zgłoszone przez dostawcę. Szczegóły rozliczania opisuje [usage.md](usage.md).
+
+## Statystyki aktywności
+
+Status (2026-12-04, kod źródłowy). Na ekranie **Activity** cyfry sum,
+aktywnych dni i najdłuższej serii pojawiają się z animacją jak w **Usage**.
+Po odświeżeniu animują się zmienione cyfry. Systemowe ograniczenie ruchu
+wyłącza te animacje.
+
+Ikona kalendarza obok **Usage** otwiera ekran **Activity**. Pokazuje sumy tur,
+wątków, profili agentów, subagentów i wiadomości oraz liczbę aktywnych dni
+i najdłuższą serię. Statyczna mozaika przedstawia liczbę rozpoczętych tur
+w poszczególnych dniach UTC. Dwa pasy tygodni obejmują cały okres raportu,
+tak jak pionowa karta PNG w webie i Desktopie.
+
+Telefon pobiera dane właściciela z bieżącego gatewaya przez `GetOwnerActivity`.
+Przycisk w nagłówku ponawia odczyt. Jeśli gateway nie obsługuje raportu,
+ekran wskazuje potrzebę aktualizacji. [Zakres i sposób liczenia](usage.md#statystyki-aktywności)
 
 ## Podgląd automatyzacji i limity kont
 
@@ -698,11 +969,20 @@ Belka nad obrazem zawiera status, `Close preview`, przełącznik inspekcji oraz
 obrazowi, zachowując subskrypcję, cel i szkice edycji. Wybór źródła działa
 również przed pierwszą klatką i przy błędzie. Akcje zdalne uaktywniają się po
 połączeniu. Krótkie komunikaty pojawiają się w obrębie obrazu i nie zmieniają
-jego rozmiaru. Błąd i szczegóły przewijają się wewnątrz tego samego obszaru.
+jego rozmiaru. Znikają od razu, także przy zamknięciu Preview. Błąd i szczegóły
+przewijają się wewnątrz tego samego obszaru.
 
-Subskrypcja ma maks. 5 klatek/s, przechowuje tylko bieżącą klatkę w pamięci
-i kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
-aplikacji w tło. Kolejka wejścia ma ograniczone partie, wykonuje je sekwencyjnie
+Telefon wyświetla ostatni poprawnie wczytany obraz, dopóki kolejna klatka tego samego
+celu nie jest gotowa. W tym czasie do dekodowania czeka tylko najnowsza otrzymana
+klatka. Kursor i wymiary dotyku odpowiadają wyświetlonemu obrazowi. Pierwsza
+lista kart Browser może nadać wyświetlanej stronie identyfikator już po nadejściu
+obrazu. Zmiana znanej karty lub celu usuwa obraz i przywraca dopasowanie.
+
+Subskrypcja ma maks. 5 klatek/s i kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
+aplikacji w tło. Zmiana typu połączenia, powrót sieci lub ręczne ponowienie
+połączenia otwierają nowy strumień. Sama zmiana dostępności publicznego internetu
+pozwala wznowić podgląd po błędzie, a działający podgląd zachowuje połączenie.
+Kolejka wejścia ma ograniczone partie, wykonuje je sekwencyjnie
 i nie odtwarza ich po zerwaniu łącza. Retry preview otwiera nową subskrypcję.
 Instalację i granty narzędzi ustawia się w Settings → Workers na web/desktop.
 Automatyczny mini Preview pod podsumowaniem i zmiana wymiarów viewportu pozostają
@@ -713,26 +993,24 @@ nie przesuwa przycisków stopki. W wąskiej stopce licznik workerów i tekst sta
 połączenia są dostępne dla czytnika ekranu, a widoczne pozostają ikona i kropka.
 Osobny arkusz **Provider limits** zachowuje pełną szerokość
 telefonu i kartę do 420 dp na tablecie, kompaktowy tekst zgodny z preferencjami
-fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty mają statyczne
-etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
+fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty kont mają
+statyczne etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
 [Stany i proporcje pasków](provider-accounts.md#limity-planu-i-dodatkowe-użycie). Konta proxy pokazują
 pace i steady-use target tak jak web. Limit osiągnięty oznacza 0% pozostałego
 limitu również bez liczby użytego procentu.
 
 ## Transport: czy React Native obsługuje gRPC?
 
-W otwartym wątku pliki zajmują lokalne zakładki obok rozmowy. Nagłówek ma jedno
-tło chrome, sygnet projektu i aktywną kartę z arkuszem Switch tab. Kartą rozmowy
-jest tytuł wątku, także na liście kart; nie dublujemy go etykietą `Thread`.
-Safe area nad nagłówkiem dzieli jego tło chrome, także przy notchu i po obrocie.
-Pas kart ma 4 dp górnego paddingu ponad celami dotykowymi 48 dp, odsłaniając
-zaokrąglenia aktywnej karty; jej dolna krawędź nadal łączy się z treścią bez szczeliny.
+W otwartym wątku pliki zajmują lokalne zakładki obok rozmowy. Kapsułka łączy
+sygnet projektu i nazwę aktywnej karty. Na telefonie dotknięcie dowolnego miejsca w kapsułce otwiera arkusz Switch tab.
+Kartą rozmowy jest tytuł wątku, także na liście kart. Tło nagłówka obejmuje pasek
+stanu i stopniowo odsłania przewijane wiadomości.
 Na telefonie `Back to threads` ma ikonę strzałki w lewo i wraca do listy;
 hamburger pozostaje przełącznikiem sidebara w szerokim układzie.
 Telefon pokazuje aktywną kartę,
 a od 600 dp rzeczywistej szerokości nagłówka obok otwartego pliku widać również
 kartę rozmowy. Długie tytuły i ścieżki mają ellipsis oraz pełne dostępne nazwy;
-wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Akcje mają cele 48 dp.
+wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Wiersze arkusza kart mają cele 48 dp.
 Arkusz obsługuje Keep tab, Move up/down i zamykanie z potwierdzeniem szkicu.
 Każda karta pliku lub modułu ma osobny przycisk `Close tab` (×) w wierszu
 Switch tab. Zamykanie nie wybiera karty ani nie zamyka listy; usunięcie aktywnej
@@ -831,6 +1109,13 @@ Lokalny moduł Expo `modules/canopy-pinned-fetch` używa URLSession/Network na i
 OkHttp/SSLSocket na Androidzie. Weryfikuje dokładny SHA-256 certyfikatu komputera przed
 wysłaniem kodu lub tokenu; nie ufa systemowym CA ani nazwie hosta. Odrzuca przekierowania,
 nie używa cookies i przekazuje porcje odpowiedzi do `ReadableStream` z anulowaniem.
+Most przesyła każdą porcję jako standardowy base64 z dopełnieniem (`base64EncodedString` na iOS,
+`Base64.NO_WRAP` na Androidzie). `src/api/base64.ts` dekoduje ją przez `Uint8Array.fromBase64`,
+gdy silnik JS go udostępnia, a w przeciwnym razie blokowo (4 znaki na 3 bajty) do jednej
+alokacji, bez pośredniego łańcucha `atob`. Uszkodzona porcja kończy wywołanie błędem i anuluje
+je natywnie zamiast przekazywać Connectowi błędne bajty; puste porcje są pomijane. Logika
+mostu (`src/api/pinned-fetch.ts`) nie zależy od Expo: `src/api/pinned.ts` tylko wiąże ją
+z modułem `CanopyPinnedFetch`, więc testy integracyjne podstawiają atrapę na granicy mostu.
 `WatchOverview` i `WatchThread` nie czekają na zakończenie całej odpowiedzi. Moduł wymaga
 nowego development buildu; poprzedni build z samym `expo/fetch` nie wystarczy.
 
@@ -940,8 +1225,14 @@ Migracja **0046_mobile_devices** tworzy `mobile_pairings` i `mobile_devices`:
 właściciel, nazwa/platforma, utworzenie, last seen, revocation, hash kodu/tokenu.
 Transakcja z blokadą wiersza i ponownym sprawdzeniem czasu zapobiega podwójnej wymianie,
 wyścigowi z revoke i zużyciu po wygaśnięciu. Maksymalnie 20 aktywnych zaproszeń właściciela.
-Wymiana ma wspólny limit 30 prób/min na proces; zmiana kodu/IP/forwarded headers nie resetuje go.
-Restarty resetują licznik. Architektura zakłada jeden proces gatewaya.
+Wymiana ma limit 10 odrzuconych kodów/min na adres klienta (IPv4 albo prefiks IPv6 /64) oraz
+wspólny sufit 60 wymian/min na proces, liczący także udane. Adres to peer gniazda TCP; nagłówki
+proxy (`X-Forwarded-For`) go nie zmieniają. Zmiana kodu nie resetuje limitu, a wyczerpany limit
+jednego adresu nie blokuje innych. Udana wymiana nie zużywa limitu adresu. Zła nazwa lub platforma
+dostaje `InvalidArgument` przed sprawdzeniem kodu i nie zużywa żadnego z limitów. Za lokalnym
+reverse proxy kluczem jest adres samego proxy, więc wszyscy jego klienci dzielą jeden limit adresu.
+Wspólny klucz `unknown` dostają tylko żądania bez adresu gniazda.
+Restarty resetują liczniki. Architektura zakłada jeden proces gatewaya.
 
 Migracja **0056_mobile_network** odwołuje starsze tokeny i niewykorzystane kody. Urządzenia
 z `pairing_version=1` mają w Settings jasne „Pair again”; zapis telefonu bez pinu prowadzi
@@ -984,7 +1275,7 @@ mogłoby nadal przyjmować nowe żądania. OkHttp wysyła PING co 60 s i zamyka 
 w kolejnym interwale; zwykłe odczyty strumienia nie mają read timeoutu. Strumień bez
 nagłówków odpowiedzi po 40 s kończy się błędem `timeout` i łączy ponownie (każdy obserwowany strumień
 zaczyna się od snapshotu, z którym idą nagłówki); żądania unary nie mają takiego limitu. Status
-połączenia używa wspólnej maszyny `@canopy/domain/connection-recovery`, opisanej poniżej.
+połączenia używa wspólnej maszyny `@canopy/client-state/connection-recovery`, opisanej poniżej.
 „Reconnect now” resetuje transport i backoff wszystkich subskrypcji; sukces streamu
 zeruje jego backoff. Zmiany natywnego probe i puli wymagają nowego builda iOS/Android, nie samego OTA.
 Po zmianie portu zapisuje nowe trasy również z odpowiedzi `UpdateNetworkAccess`, nawet
@@ -995,7 +1286,15 @@ nie zapewnia relaya ani przejścia przez NAT.
 
 ### Stany połączenia i ponawianie
 
-Jedno źródło reguł dla mobile i web/desktop: `packages/domain/src/connection-recovery.ts`.
+Status (2026-12-07, kod źródłowy). Pod nagłówkiem widać jeden komunikat o połączeniu
+lub zaplanowanej aktualizacji. Ma nieprzezroczyste tło, także nad przewijaną rozmową.
+W czatach botów synchronizacja i odzyskiwanie aktualizacji korzystają z tego samego
+miejsca. W wątku wskaźnik postępu synchronizacji w nagłówku ustępuje miejsca
+komunikatowi o utracie połączenia, błędzie lub aktualizacji. Dotknięcie komunikatu
+otwiera szczegóły. Błędy, które zatrzymały aktualizacje rozmowy, pokazują akcje
+ponowienia od razu pod opisem.
+
+Jedno źródło reguł dla mobile i web/desktop: `packages/client-state/src/connection-recovery.ts`.
 Stan dostępności jest niezależny od aktywności próby (`retrying`, `retryAt`):
 
 | Stan | Zdarzenie | Następny stan |
@@ -1016,7 +1315,7 @@ gotowy snapshot lub ostatnia partia przywraca `live` i odblokowuje kompozytor.
 Błąd lub przedwczesny koniec watcha uruchamia obsługę awarii. Pasek boczny osobno
 śledzi dostępność przez `WatchOverview`.
 Zaplanowane restarty nadal korzystają z osobnego komunikatu i próby co 2,5 s w ograniczonym oknie.
-Ponowne otwarcie `WatchOverview` przy zmianie wątku może odtworzyć zapis restartu.
+Ponowne połączenie z `WatchOverview` może odtworzyć zapis restartu.
 Telefon pomija wygasłe zapowiedzi i zapowiedzi zakończonych prób. Krótki baner wyniku
 ma jeden termin dla całej sesji parowania, wspólny dla wszystkich ekranów.
 Podczas startu i zamykania sama wersja z GetUpdates nie kończy zapowiedzi. Gdy odczyt
@@ -1027,8 +1326,8 @@ Backoff: 1 / 2 / 4 / 8 / 16 / 30 s z jitterem 80–100%, nigdy ponad 30 s. Czas 
 liczy się od zakończenia nieudanej próby. Dla watcha wątku sukces zeruje backoff
 dopiero po 10 s stabilnego live; pojedynczy odebrany batch nie kasuje kolejnych awarii.
 Utrata transportu bez błędu skopowanego do wątku nie wyczerpuje budżetu napraw
-projekcji. Przedwczesny koniec strumienia nadal go zużywa. Widoczny wątek zawsze
-subskrybuje head przez wspólny overview. Wspólny `ThreadWatchLiveness` wykrywa
+projekcji. Przedwczesny koniec strumienia nadal go zużywa. Telefon obserwuje kursor widocznego wątku
+razem z kursorami dogrzewanych wątków. Wspólny `ThreadWatchLiveness` wykrywa
 10 s bez postępu kursora przy nowszym head i wznawia watch inkrementalnie;
 nie zastępuje zachowanych stron ani kursora checkpointem warmera. Tło/offline
 wstrzymują kontrolę; odstęp napraw rośnie od 30 s do 5 min i nie ma limitu prób.
@@ -1047,7 +1346,7 @@ Każda trasa zachowuje ostatni wynik i czas sprawdzenia podczas kolejnego probe,
 wskaźnik obok oznacza sprawdzanie. Nagłówek „Routes” pozostaje stały. Ruch wskaźników
 respektuje ograniczenie animacji. Retry nie zamyka arkusza ani go nie montuje ponownie,
 również gdy otwarto go z banera i połączenie właśnie wróciło.
-Baner pojawia się przy tej samej decyzji `unavailable` i znika po sukcesie.
+Dłuższa niedostępność gatewaya pojawia się przy decyzji `unavailable` i znika po sukcesie.
 Na listach Threads i Bots baner połączenia lub aktualizacji wchodzi w mierzoną wysokość
 nagłówka. Pierwszy wiersz listy mieści się pod całym komunikatem, także wielowierszowym. Scrim arkusza
 pozostaje niezależny od kolejnych prób. Web/desktop używa tego samego backoffu i histerezy,
@@ -1215,7 +1514,7 @@ Na telefonie i komputerze musi istnieć przynajmniej jedna wspólna trasa siecio
 
 Overview i listy połączonych komputerów korzystają z lokalnej projekcji gatewaya,
 tak samo jak web/desktop. Reconnect nie usuwa ostatnich workerów, projektów, workspace'ów
-ani wątków niedostępnego domu (`domain/linked-snapshot.ts`). Wątki pozostają przygaszone
+ani wątków niedostępnego domu (`client-state/linked-snapshot.ts`). Wątki pozostają przygaszone
 i Read-only, otwierają się z lustra; wysyłanie i steering są wyłączone z powodem.
 Pickery zachowują opcje offline: akcje wymagające partnera są wyłączone, a filtr projektu
 nadal pozwala czytać jego wątki. Jawny snapshot domu, usunięcie i unlink uzgadniają
@@ -1346,10 +1645,12 @@ nawet jeżeli sam obraz AVD jest już zainstalowany.
 
 ## Wydania mobilne: TestFlight i OTA
 
-Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) działa po rzeczywistej
-publikacji przez `Release`: `dev` → `nightly`, `next` → `beta`, `main` i stabilne tagi → `stable`.
+Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) działa po zakończeniu
+`Release` (`dev` → `nightly`, `next` → `beta`, `main` i stabilne tagi → `stable`).
 Sprawdza sukces joba `release` przez API (`actions: read`) i tag dokładnie na źródłowym SHA.
-Przed checkoutem pobiera SHA z artefaktu `release-revision` tego konkretnego przebiegu.
+Przed checkoutem pobiera SHA i zakres publikacji z artefaktu `release-revision` tego konkretnego przebiegu.
+Dla pełnego wydania wymaga sukcesu `publish-desktop`. Nightly wyłącznie mobilne rusza po rezerwacji
+tagu i ma numer dostępny w Expo. [Zasady zakresu wydań](release.md#wydania-aplikacji-mobilnej)
 Uwzględnia to ręczny `expected_sha` Release, który może różnić się od `workflow_run.head_sha`.
 Cykl Release bez nowej publikacji pomija EAS oraz instalację zależności. Ręczny dispatch wymaga
 wydanego HEAD na gałęzi wydania lub tagu; `force` omija tylko sprawdzenie zmienionych ścieżek,
@@ -1581,7 +1882,7 @@ działającego OTA ustala wiersz telefonu w App updates; manifesty i historię g
 ## Interfejs zgodny z web
 
 Notki **Changed on two computers** używają wspólnej prezentacji
-`@canopy/domain/config-notice`, tak jak web. Nazwy pól, czytelne wartości, informacja
+`@canopy/client-state/config-notice`, tak jak web. Nazwy pól, czytelne wartości, informacja
 o właścicielu zachowanej wartości oraz akcje Restore/Dismiss i wybór wersji są wspólne
 dla wszystkich rodzajów konfiguracji. Połączenie instancji pokazuje jeden wiersz
 **Connects with**; sekrety pozostają opisane jako **A different key**. Mobile wykonuje
@@ -1621,10 +1922,12 @@ wiersza) obsługuje przypinanie, edycję, archiwizację, usuwanie i przenoszenie
 Po potwierdzeniu usunięcia przez gateway klient usuwa bota ze wspólnej listy.
 Jeśli jego rozmowa jest otwarta, telefon wraca do listy Bots, a szeroki układ
 pokazuje w prawym panelu wybór rozmowy. Usunięcie innego bota pozostawia otwartą rozmowę.
-Sekcja **Archived bots** udostępnia archiwum i przywracanie rozmów.
+Sekcja **Archived chats** zawiera zarchiwizowane prywatne rozmowy i grupy.
+Menu prywatnej rozmowy pozwala ją przywrócić. Historię zarchiwizowanej grupy można odczytać.
 
-Kreator otwiera wybór pierwszego modelu. Walidacja nazwy (w tym duplikatów)
-i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `domain/bot-draft`.
+Kreator podpowiada model z katalogu dostępnych instancji. Gdy workery tej samej instancji oferują różne modele,
+wybiera wspólny model lub przypina bota do workera z odpowiednim katalogiem. W **More options** można zmienić oba wybory. Walidacja nazwy (w tym duplikatów)
+i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `client-state/bot-draft`.
 Gateway nadal waliduje zapis. Oczekująca karta zgody oferuje **Change approval policy**
 przez istniejący `UpdateBot`; zmiana polityki nie stanowi odpowiedzi na kartę.
 
@@ -1748,7 +2051,9 @@ Ostatnie korzenie wybieramy według `Last activity` (ostatnia odpowiedź, a przy
 braku data utworzenia), również gdy lista pokazuje `Created` lub `Custom`.
 Ręczna kolejność i pozycja przypięcia nie zastępują recency; przypięcia dołączają
 osobno w ramach tego samego limitu. Projekt i zapytanie ograniczają wybór korzeni.
-Jeden overview niesie heady tego zestawu; nie otwieramy osobnych subskrypcji wątków. Zmiana headu uruchamia
+Jeden `WatchThreadHeads` niesie kursory tego zestawu. Po zmianie wyboru telefon otwiera go z nowymi ID.
+Główna subskrypcja overview pozostaje otwarta. Gdy gateway nie obsługuje osobnego RPC,
+telefon przekazuje ID w `WatchOverview`. Zmiana kursora uruchamia
 skończony `WatchThread(sequence=true, background=true)` od checkpointu z tego samego
 trwałego cache. Daleki lub brakujący checkpoint dostaje tylko ograniczony ogon
 (najwyżej 128 itemów); starsza historia pozostaje
@@ -1850,7 +2155,7 @@ kursora lub pobiera początkową stronę historii.
 Katalogi modeli są przechowywane w pamięci przez czas życia klienta parowania
 i pobierane już przy widocznej liście workerów; kompozytor odczytuje je synchronicznie.
 Model, effort i uprawnienia następnej tury odtwarza `Thread.last_user_turn_choices`
-według wspólnej z web funkcji `domain/composer-choices`. Jawny wybór w szkicu ma
+według wspólnej z web funkcji `client-state/composer-choices`. Jawny wybór w szkicu ma
 pierwszeństwo i idzie z wiadomością, bez zmiany domyślnych wątku. Po ponownym
 otwarciu aplikacji gateway odtwarza ostatni wysłany wybór, również na innym urządzeniu
 i przez połączony komputer; szczegóły: [ui-api.md](ui-api.md#wybory-następnej-tury).
@@ -1953,14 +2258,22 @@ klawiatury wiersz rośnie i maleje o to samo przesunięcie co nakładka kompozyt
 Przy śledzeniu końca lista pozwala ostatniej wiadomości przesuwać się razem z tym wierszem.
 Podczas czytania historii natywna kotwica utrzymuje wiadomość na ekranie.
 W czacie bota `KeyboardChatScrollView` podnosi treść także podczas czytania starszych wiadomości.
-Na iOS `IOSChatScrollView` uzgadnia inset i offset w każdej natywnej klatce, zachowując
-odległość od końca listy; interaktywny gest i jego końcowe domknięcie zostawiają offset UIKit.
+Na iOS `IOSChatScrollView` aktualizuje inset i offset w tej samej klatce. Jeśli lista
+śledzi najnowszą wiadomość, utrzymuje ją nad polem również wtedy, gdy pole i klawiatura
+jednocześnie zmieniają wysokość. Niezmieniony inset nie zapisuje `contentOffset` przy
+przerenderowaniach Reacta (np. zmianie `atBottom` blisko końca), więc nie cofa trwającego
+rozpędu ani nie ucina sprężystego odbicia UIKit. Przy czytaniu historii wzrost insetu
+aktualizuje tylko `contentInset`, a zmniejszenie insetu ogranicza offset wyłącznie wtedy,
+gdy bieżąca pozycja znalazłaby się poniżej nowego minimum.
+Podczas interaktywnego chowania klawiatury przewijaniem steruje UIKit.
 Inset safe area jest oddzielony od pomiaru kompozytora; pod klawiaturą zastępuje go IME.
 `useFollowingList` normalizuje ujemny offset insetu iOS; kotwica foldu i „Show latest”
-uwzględniają go także przy otwartej klawiaturze. `ChatKeyboard` wiąże region gestu z polem:
-iOS używa `interactive`, Android natywnego `KeyboardGestureArea` oraz insetów edge-to-edge.
-Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze New thread,
-Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI.
+uwzględniają go także przy otwartej klawiaturze. Na iOS listy wiadomości używają
+`keyboardDismissMode="interactive"`. Kompozytor i lista liczą dolny odstęp jako większą
+z dwóch wartości: wysokość widocznej klawiatury lub dolny inset safe area. Wysokość pola
+wchodzi osobno do układu rozmowy. Na Androidzie `ChatKeyboard` przekazuje ją do
+natywnego `KeyboardGestureArea`.
+Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI, natomiast New thread dzieli z rozmowami `FloatingComposer` i `ChatKeyboard`.
 Pełne arkusze i pickery mają własny provider w natywnym oknie. Settings → Appearance
 przechowuje schemat kolorów (System, Light, Dark), osobne palety Light i Dark oraz
 szerokość wątku w pliku `device-appearance.json` w katalogu dokumentów aplikacji.
@@ -1974,7 +2287,7 @@ Settings korzysta ze wspólnych tokenów motywów Birch, Fern, Lagoon, Cedar, He
 Blossom i Ash. Typografia, kontrast, ustawienia diffów i format czasu nadal są
 zapisywane lokalnie w SecureStore.
 Rozwinięcie archiwum wątków i botów oraz szerokość i zwinięcie sidebara również należą do urządzenia
-(`DevicePreferences`, wspólny `@canopy/domain/device-view`). Filtr projektów,
+(`DevicePreferences`, wspólny `@canopy/client-state/device-view`). Filtr projektów,
 grupowanie i kolejność grup także należą do tego telefonu. Stan widoku jest zapisany
 w `canopy.client-view.v2.<scope>.json` w katalogu dokumentów, osobno dla certyfikatu
 gatewaya i identyfikatora parowania. Stary `canopy.settings.view.v1` w SecureStore
@@ -2006,8 +2319,8 @@ Przełącznik Threads/Bots, wyszukiwarka z przyciskami (w tym Create bot w Bots)
 baner połączenia pozostają nad przewijanymi wierszami. Zmiana modułu zachowuje położenie
 przełącznika, a powrót na początek listy odsłania nazwę. Lista Threads kończy się
 nad stopką. W Bots dolny padding pozwala odsłonić ostatni wiersz nad nakładaną stopką.
-Ikony paska stanu zmieniają jasność wraz z motywem.
-`ScreenScroll` stosuje padding treści w New thread, Pair, Settings i arkuszach szczegółów.
+Ikony paska stanu zmieniają jasność wraz z motywem: oprócz `<StatusBar>` (aktywnego również w trakcie ekranu ładowania) wszystkie stosy nawigacji przekazują jawny `statusBarStyle`, a na iOS zapisany wybór schematu kolorów (System, Light, Dark) synchronizuje natywny styl okna przez `Appearance.setColorScheme`.
+`ScreenScroll` stosuje padding treści w Pair, Settings i arkuszach szczegółów.
 Timeline wątku i bota ma odwrócone końce: górny inset jest na najstarszym końcu,
 a dolny rezerwuje rzeczywistą wysokość kompozytora wątku lub bota
 i oddzielny inset safe area. Tło kompozytora sięga pod
@@ -2043,13 +2356,15 @@ nad górną krawędzią pola; gradient nie rozciąga się na pełną wysokość 
 zawinięte cytaty, załączniki, podsumowania w kompakcie, zasobnik i statusy. Na iOS
 pomiar powiększa natywny inset listy, a na Androidzie wysokość wiersza pod ostatnią
 wiadomością. Obie platformy uwzględniają dolny bezpieczny margines tylko raz.
-Przy końcu iOS zatwierdza inset i offset razem. Pomiar nie
-przechodzi przez React na każdej klatce i zatrzymuje się po opuszczeniu ekranu.
+Przy końcu iOS zatwierdza inset i offset razem. Zmiana wysokości treści, postępu
+zwijania lub limitu dostępnej wysokości zleca najwyżej jeden pomiar na następną
+klatkę. Pomiar zatrzymuje się w spoczynku i po opuszczeniu ekranu.
 Nagłe zmiany naturalnej wysokości (np. dodanie cytatów) animuje zewnętrzny klip na
 wątku UI; fold zachowuje własną krzywą. Sugestie pozostają poza klipem i pomiarem.
-Oddzielny pomiar pola służy gestom `ChatKeyboard`. Pierwszy szacunek to 186 dp:
+Na Androidzie oddzielny pomiar pola służy gestom `ChatKeyboard`. Pierwszy szacunek rozwiniętego wątku to 186 dp:
 pole 64, toolbar 56, dolny wiersz 36, odstęp 8, padding 20 i obramowanie 2.
-Bot zachowuje rezerwę zmierzonej wysokości swojego pola. Wiersz kontrolek najpierw odzyskuje
+W prywatnym czacie iOS rezerwuje zmierzoną wysokość pola w natywnym insecie listy. Android
+rezerwuje ją w wierszu listy. Wiersz kontrolek najpierw odzyskuje
 pełną wysokość, potem się rozjaśnia; przy zamykaniu znika przed zwężeniem klipu.
 Decyzja o foldzie wymaga gestu czytelnika: próg końca to 8 dp, zwinięcia 192 dp i 96 dp
 przebytej drogi w stronę starszych wiadomości. Każda zmiana foldu zużywa gest. Kolejny wymaga
@@ -2093,9 +2408,11 @@ przyciętą wysokość i przezroczystość, a pole tekstowe i przycisk wysyłani
 i położenie (tokeny `motion.slow` / `motion.medium`, `smoothOut`); ograniczenie ruchu
 przełącza od razu. Wysokość tekstu jest mierzona niezależnie od dodatkowego miejsca
 przekazywanego polu podczas pisania: natywny `TextInput` nie rozciąga się do jego
-wypełnienia, a pusta przestrzeń nadal przyjmuje tapnięcie ustawiające fokus. Ponowny
-fokus liczy wysokość spoczynkową z treści, bez zapisywania pośredniego rozmiaru
-animacji. `keyboardDidHide` kończy pisanie także po pominiętym zdarzeniu strumienia
+wypełnienia, a pusta przestrzeń nadal przyjmuje tapnięcie ustawiające fokus. Rozmiar pola
+w wątku wynika z bieżącej wysokości tekstu oraz miejsca zwolnionego przez zwinięte
+kontrolki. Skrócenie szkicu zmniejsza pole również po ponownym ustawieniu fokusu.
+W prywatnym czacie lista oddaje miejsce po usunięciu wierszy już podczas pisania.
+Na Androidzie `keyboardDidHide` kończy pisanie także po pominiętym zdarzeniu strumienia
 klatek klawiatury. Androidowe pole tekstowe nie przyjmuje animowanych rozmiarów, więc
 animuje się ramka wokół niego.
 
@@ -2113,15 +2430,14 @@ Dolny pasek zachowuje własną wysokość i miejsce na wysyłanie/stop; podgląd
 Wybory i załączniki zostają, bo kontrolki pozostają zamontowane. Po utracie fokusu albo
 zamknięciu klawiatury dodatkowy wiersz wraca w rozwiniętym kompozytorze. Android po
 zamknięciu klawiatury zostawia fokus w polu, więc kompozytor sam go wtedy zdejmuje.
-Na iOS i Androidzie każdy modal (w tym wybór modelu i menu załączników) najpierw czeka na
+Na iOS i Androidzie każdy modal (np. wybór modelu) najpierw czeka na
 `KeyboardController.dismiss()`, a następnie prezentuje własne okno. Nie ma stałego timeoutu.
 Wyszukiwanie w pickerze otwiera nową klawiaturę, śledzoną przez provider jego okna.
 Scrim pokrywa pełne okno niezależnie od insetów klawiatury; dolny sheet nie skaluje się
 od krawędzi ekranu, więc nie odsłania bocznych ani dolnych szwów. Menu załączników
 nadal sprawdza typ schowka bez odczytu obrazu;
 „Paste image” czyta obraz dopiero po wybraniu tej akcji. Szkic i wybory pozostają zachowane.
-Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread i formularz
-tworzenia wątku bocznego pozostają rozwinięte: przewijają formularz, nie historię rozmowy.
+Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread używa dolnego `FloatingComposer`, który zawsze trzyma rozwinięte pole z jednorzędowym paskiem narzędzi i zwija dolny wiersz środowiska na czas pisania; formularz tworzenia wątku bocznego przewija arkusz.
 
 `Overlay` i pełny `SheetSurface` korzystają z tego samego przezroczystego okna Modal oraz
 `useOverlayTransition`: powierzchnia wjeżdża spod dolnej krawędzi i wyjeżdża samą translacją,
@@ -2297,7 +2613,11 @@ retencji widoków; nie są zapisywane na dysku. Pomiary wysokości komórek nada
 do instancji natywnej `FlatList` i nie przechodzą między ekranami. Preferencje dotyczą tego
 telefonu i leżą w `device-preferences.json` w katalogu dokumentów aplikacji
 (`src/storage/preferences.ts`), nie w ustawieniach gatewaya. Wiersze pracy mają
-stopień `work` (15/13), komendy są monospace. Tura powłoki (`Turn.shell_command`) ma kartę
+stopień `work` (15/13). Nagłówki grup i poszczególnych wpisów aktywności, w tym
+konsultacji doradcy i rozumowania, mają tekst 13 dp i ikony 14 dp. Samodzielne
+wiersze mają tło o wysokości co najmniej 40 dp, a wpisy w grupie korzystają z jej
+tła. Polecenia powłoki w nagłówkach są zapisane krojem monospace 12 dp.
+Tura powłoki (`Turn.shell_command`) ma kartę
 z kodem wyjścia, 4 wierszami wyniku i „Show output”. Po karcie pokazuje tę samą pracę
 i odpowiedź agenta co zwykła tura; odpowiedź pozostaje poza foldem, a zakończona praca
 bez wierszy ma nieinteraktywny nagłówek „Worked for …”. `!` na początku kompozytora włącza tryb
@@ -2321,15 +2641,16 @@ dostarczenia. Po wejściu do tury dymek stoi poza zwijaną aktywnością. Przy
 wznowieniu strumienia sekwencyjnego gateway uzupełnia nadawcę także we wcześniej
 zapisanym oknie historii telefonu.
 
-**Zasobnik nad kompozytorem** (`features/threads/tray`, web: `ComposerTop`) to jeden stos paneli
-na powierzchni kompozytora: zaokrąglone tylko górne rogi, wcięcie 16 dp (promień rogu pola),
-więc boki dochodzą do prostej górnej krawędzi pola, a jego obramowanie zamyka stos. Kolejność jak
-w web: cel, lista zadań, subagenci, kolejka, a najbliżej pola to, co czeka na odpowiedź. Ujemny dolny margines
-zasobnika kompensuje 8 dp górnego paddingu kompozytora; nie dodajemy dolnego paddingu,
-więc ostatni nagłówek dochodzi bezpośrednio do ramki pola. Każdy panel ma
-nagłówek `TrayHeader` (40 dp, cel dotyku 48 dp, tekst 14, ikona 16, chevron 12, padding poziomy 10 dp) i linię nad sobą;
-obramowanie stosu przykrywa pierwszą. Bez paneli zasobnika nie ma; nie ma go też przy historii
-importu (bez pola). W układzie zostają tylko nagłówki; dotknięcie listy zadań
+**Zasobnik nad kompozytorem** (`features/threads/tray`, web: `ComposerTop`) jest
+kartą o szerokości obudowy kompozytora. Ma promień 16 dp, obramowanie 1 dp z każdej
+strony i pojedyncze separatory między widocznymi wierszami. Od następnego elementu
+dzieli go 8 dp na wspólnym tle. Pod zasobnikiem pojawia się pasek skrótów podczas
+pisania, zakładka **Drafts** gdy są dostępne szkice albo obudowa kompozytora.
+Kolejność paneli odpowiada web: cel, lista zadań, subagenci, kolejka, ostrzeżenia
+o użyciu i prośby o odpowiedź. Nagłówki mają co najmniej 48 dp wysokości, ikonę
+16 dp, chevron 12 dp i podstawowy poziomy odstęp 12 dp. Zasobnik pojawia się, gdy
+ma co najmniej jeden panel. Historia importu, wątki zarchiwizowane i wątki
+z usuniętym worktree pomijają zasobnik. W karcie widać nagłówki. Dotknięcie listy zadań
 ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks)), subagentów lub kolejki otwiera
 osobny arkusz `TraySheet` oparty o wspólne `Overlay`: pełna szerokość telefonu, karta od 600 dp,
 stały nagłówek z zamknięciem i przewijana lista. Wspólny korpus `OverlaySurface` może się
@@ -2344,11 +2665,19 @@ komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” kor
 z nagłówka pracy tury, który po starcie pokazuje czas pracy agenta.
 Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki, komputer offline)
 i chip zadań w tle.
-Wiersze statusu i zasobnik leżą na tle kompozytora z własnym wygaszeniem 16–32 dp, poza pomiarem
-pola dla gestów klawiatury. Pomiar całego stosu obejmuje je w każdym stanie: ostatnią
-wiadomość można przewinąć ponad nakładkę. Przy końcu przesuwa się razem z nimi,
-a podczas czytania historii nic się nie przesuwa.
-Zasobnik wchodzi i wychodzi przez `rise`, wiersze kolejki dodatkowo przez `layout`.
+Podczas pisania, ruchu klawiatury i wysyłania zasobnik oraz chip zadań w tle
+zwijają się, oddając miejsce rozmowie. Po zamknięciu klawiatury i zakończeniu
+wysyłki wracają nad dok. W arkuszu **How to send** pozostają ukryte. Komunikaty
+o błędach, prośby o sekrety i informacja o niedostępnym komputerze pozostają
+widoczne.
+Wiersze statusu, zasobnik i kompozytor leżą na wspólnym tle z jednym wygaszeniem
+16–32 dp u góry. Status i zasobnik pozostają poza pomiarem pola dla gestów klawiatury.
+Pomiar całego stosu obejmuje je w każdym stanie. Ostatnią wiadomość można przewinąć
+ponad nakładkę, a przycisk **Show latest messages** znajduje się nad całym stosem.
+Podczas śledzenia końca rozmowa dostosowuje pozycję do wysokości stosu. Podczas
+czytania historii zachowuje pozycję.
+Wysokość zasobnika i rezerwa osi czasu podążają za tą samą animacją. Wiersze
+zasobnika i kolejki używają `rise` i `layout` przy zmianach listy.
 
 Panel subagentów (`SubagentsPanel`, web: `SubagentsPanel`) pokazuje tylko pracujących
 i czekających na odpowiedź (`subagentsOf` z `@canopy/domain/subagents`). Nagłówek liczy tylko
@@ -2424,9 +2753,8 @@ Dotknięcie przycisku otwiera suwak z poziomami obsługiwanymi przez model.
 Można dotknąć pozycji lub przeciągnąć uchwyt, przywrócić domyślny poziom
 lub przejść do wyboru modelu. Zamknięcie panelu odwraca animację otwarcia.
 Przy włączonym ograniczeniu ruchu panel pojawia się i znika bez zmiany kształtu.
-Tryb shell nadal zastępuje te kontrolki komunikatem. W czacie bota załączanie pozostaje
-po lewej stronie pola, bez pigułek modelu. Okrągły przycisk
-wysyłania ma kolor `action` jak w web; puste pole podczas tury zamienia go w stop. Gdy tura trwa
+Tryb shell zastępuje te kontrolki komunikatem. W czacie bota dłuższy szkic zwiększa wysokość pola do 160 dp, a kolejne wiersze przewijają się wewnątrz. Podczas odpowiedzi obok wysyłania pojawia się przycisk zatrzymania.
+W wątku okrągły przycisk wysyłania ma kolor `action` jak w web. Puste pole podczas tury zamienia go w stop. Gdy tura trwa
 i jest wiadomość, przycisk dzieli się jak webowy `SteerSendButton`: główna część „Steer” albo
 „Queue” (według Settings → Threads → Conversation → Messages) wysyła w preferowany sposób, przytrzymanie
 w drugi, a chevron otwiera arkusz „How to send” z „Steer into this turn” i „Queue for the next
@@ -2440,8 +2768,7 @@ domyślnie wyłączone. W ustawieniach projektu, na karcie **Threads** w sekcji
 **Thread defaults**, można odziedziczyć tę wartość lub wybrać **On** albo **Off**. Po wyłączeniu ról aplikacja nie pobiera
 ich katalogu. Jeśli w szkicu została rola wątku lub wzmianka o roli, kompozytor
 zachowuje treść i wskazuje, co usunąć przed wysłaniem. Przełącznik nie wpływa
-na zwykłe delegowanie zadań przez agenta. Na wąskim ekranie podpowiedź skrótów
-w kompozytorze zajmuje do dwóch wierszy. Gdy model nie obsługuje poziomu
+na zwykłe delegowanie zadań przez agenta. Pasek skrótów mobilnego kompozytora przewija się poziomo na wąskim ekranie. Gdy model nie obsługuje poziomu
 reasoningu z definicji roli, selektor kieruje do wyboru obsługiwanego poziomu
 lub innego modelu.
 
@@ -2499,9 +2826,15 @@ a następnie zatwierdza **Continue**.
 Telefon przekazuje identyfikator nieudanej tury, a wpisana w kompozytorze wiadomość
 pozostaje w szkicu. [Zmiana dostawcy w wątku](thread-provider-switching.md)
 
-New thread to jeden ekran jak w web: kompozytor z modelem, effort i plikami, pod nim projekt,
-worker (offline z notą, która blokuje wysyłkę) i uprawnienia. Wartości startowe biorą domyślne
-projektu nad Settings → Threads (`domain/new-thread-choices`). Ustawienie agenta
+**New thread** dzieli geometrię z otwartym wątkiem. [Układ kompozytora i wybór
+środowiska](#szkice-i-kompozytor). Ustawienia startowe dziedziczą wartości
+projektu nad Settings → Threads (`domain/new-thread-choices`). Przy otwieraniu bez wskazania
+projektu domyślny workspace z ustawień ma pierwszeństwo przed projektem wybranym ostatnio
+w pickerze lub przy wysłaniu nowego wątku na tym urządzeniu. Po ustaleniu położenia
+otwarty formularz zachowuje projekt i workspace także podczas aktualizacji listy wątków.
+Jeśli zapisany wybór dociera później z połączonego komputera, kompozytor może go
+przywrócić do chwili wpisania wiadomości lub ręcznego wyboru miejsca.
+Ustawienie agenta
 „Last used” jest domyślne dla nowego konta; istniejący jawny wybór agenta pozostaje stały.
 Stały agent projektu je zastępuje, a projekt
 może też jawnie wybrać ostatniego agenta albo odziedziczyć ustawienie konta.
@@ -2611,8 +2944,8 @@ Dostępność wymaga zgodnego gatewaya i workera; wydania przechodzą przez nigh
 Nagłówek oraz przytrzymanie wiersza sidebara poza trybem Custom otwierają ten sam arkusz akcji wątku:
 pin/unpin, zmiana lub regeneracja tytułu, read/unread, archive/unarchive i delete;
 lokalny wątek zachowuje też „Move to a computer”.
-Potwierdzenia korzystają z preferencji użytkownika. „Undo” po usunięciu wywołuje
-`RestoreThread` i przywraca otwarty wątek, również gdy usunięto go wraz z rodzicem.
+Potwierdzenia korzystają z preferencji użytkownika. Na gałęzi rozwojowej (2026-12-01)
+Delete od razu trwale usuwa wątek wraz z jego wątkami bocznymi. Po usunięciu nie ma akcji „Undo”.
 Przesunięcie wiersza w lewo archiwizuje wątek, a w archiwum przywraca go tą samą akcją
 co arkusz. Gest działa też dla wątków bocznych; krótkie lub anulowane przesunięcie wraca
 do początku. Pionowe przewijanie i dotknięcie zachowują swoje działanie.
@@ -2672,13 +3005,13 @@ a oczekiwanie i zadania w tle zachowują oznaczenia. Pinned, Needs attention, Wo
 i archiwum zachowują pełną tożsamość projektu. Kolejność Custom pozostaje wewnątrz
 sekcji i worktree, poza przeniesieniem do Pinned.
 
-Sidebar korzysta z tych samych reguł co web w `@canopy/domain/sidebar-threads`,
+Sidebar korzysta z tych samych reguł co web w `@canopy/client-state/sidebar-threads`,
 `sidebar-entries`, `thread-tree` i `thread-activity`: subagenci nie mają osobnych głównych
 wierszy (także przypięci), a pytania kierowane do użytkownika oznaczają ich rodzica.
 Wątki boczne użytkownika są zagnieżdżone pod rodzicem; przypięty wątek boczny występuje
 tylko raz, jako główny wiersz. Na telefonie można rozwinąć je bez otwierania wątku.
 Wyszukiwanie tytułu wątku bocznego pokazuje rodzica. Archived używa wspólnego pagera
-`@canopy/domain/archived-threads`, filtrów projektu i wyszukiwania po stronie gatewaya;
+`@canopy/client-state/archived-threads`, filtrów projektu i wyszukiwania po stronie gatewaya;
 archiwalne wątki boczne pozostają w Previous agents pod rodzicem. Powiadomienia o wyniku
 subagenta zostają wewnątrz wątku, a pytanie do użytkownika wywołuje jeden alert rodzica.
 
@@ -2825,9 +3158,10 @@ i ustawienia/bibliotekę z decyzjami o konfliktach. Kopiowanie wartości sekret�
 osobnego wyboru; wartości nie trafiają na telefon ([import.md](import.md#wejścia-i-telefon)).
 Wątek zaimportowany jako historia zamiast kompozytora pokazuje Continue in a new thread;
 gateway tworzy nowy wątek z podsumowaniem tej historii, tak jak w web.
-Pierwszy stan projektów, workerów i wątków pobierają także unary GetOverview i ListThreads,
-bez oczekiwania na pierwszy pakiet WatchOverview; generacja żądania chroni przed nadpisaniem
-nowszych danych starszą odpowiedzią. Sparowany telefon ma **jedną** subskrypcję WatchOverview
+Pierwszy snapshot `WatchOverview` zawiera projekty, workery i wątki. Aplikacja zachowuje go
+także dla listy montowanej po sprawdzeniu migracji serwera. Jeśli od tego czasu zmieniły się dane
+listy albo snapshot nie dotarł w ciągu 500 ms, telefon uruchamia `GetOverview` i `ListThreads`.
+Po rozłączeniu odrzuca snapshot oczekujący na odbiór. Sparowany telefon ma **jedną** subskrypcję WatchOverview
 (`state/overview-bus.tsx`): overview, ustawienia i współdzielone odczyty słuchają tej samej
 szyny, więc gateway otwiera też tylko jedną zdalną subskrypcję na połączony komputer.
 Przejście między sekcjami Settings niczego nie pobiera ponownie. Udany zapis formularza
@@ -2841,16 +3175,28 @@ Podgląd wystąpień formatuje daty w wybranej strefie i podaje jej nazwę przy 
 Zmiana wzorca lub strefy usuwa poprzedni podgląd; spóźniona odpowiedź go nie przywraca.
 Wyszukiwanie Settings uwzględnia słowa kluczowe ustawień wewnątrz sekcji, m.in.
 fonty, kontrast, strefy czasowe i nagłówki konektorów.
+Katalog botów jest przypisany do parowania. Zmiana liczby nieprzeczytanych wiadomości
+aktualizuje listę i odbiorców danego bota. Ekrany korzystające wyłącznie ze stanu połączenia
+nie subskrybują katalogu.
+
 Zmiana gatewaya/nazwy telefonu wymaga ponownego parowania. Boty mają
 listę, czat ze streamem, wysyłanie/stop, karty pytań/zgód z odpowiedziami oraz sheet
-szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień. „Bot settings”
-pozwala edytować nazwę, instrukcje, wygląd, model, effort, worker i politykę zgód.
-Przycisk Create bot obok wyszukiwarki listy Bots otwiera formularz z podglądem awatara
-przy polu nazwy, jawnym wyborem modelu i opcjonalnymi instrukcjami. Worker, wysiłek i prędkość
-są w sekcji Worker and model options. Zmiana workera wymaga ponownego wyboru modelu.
-Wygląd i uprawnienia mają własne sekcje.
-Pole koloru w zapisie szesnastkowym pojawia się po wybraniu Enter a custom color.
-Przycisk Create bot pozostaje pod przewijaną treścią również przy otwartej klawiaturze.
+szczegółów z włączaniem, pauzowaniem i usuwaniem rutyn oraz anulowaniem przypomnień.
+W profilu przycisk **Edit bot** otwiera edytor z podglądem maskotki i nazwą.
+Pole HEX pojawia się po wybraniu własnego koloru lub przy edycji bota z kolorem spoza palety.
+U starszych botów z generowaną maskotką edytor podpowiada jej kolor i dostępny odpowiednik
+kształtu. Jeśli dawnego kształtu brakuje w palecie, podgląd pokazuje Round.
+Poniżej można rozwinąć ustawienia modelu i workera, instrukcje, uprawnienia, dozwolone akcje,
+połączenia i zarządzanie botem. Link do reguły otwiera od razu **Allowed actions**
+z wybraną regułą na początku listy.
+Sekcja **Automation** pozwala rozwinąć listę rutyn, wyzwalaczy lub przypomnień.
+Przycisk **Create bot** obok wyszukiwarki otwiera formularz z maskotką nad polem nazwy.
+Po zmianie kształtu obrys i oczy dużej maskotki przechodzą do nowego położenia w 400 ms.
+Przy szybkim przełączaniu kolejne przejście zaczyna się od widocznego obrysu. Duża maskotka i wybrana miniatura
+poruszają się w spoczynku. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd.
+Opcja własnego koloru pokazuje pole HEX.
+**More options** zawiera wybór workera, modelu i jego parametrów, dodatkowe instrukcje i uprawnienia.
+Przycisk **Create** pozostaje pod przewijaną treścią również przy otwartej klawiaturze.
 Tworzenie zachowuje `client_request_id` przy ponowieniu niepotwierdzonego zapisu.
 Wspólna walidacja szkicu wykrywa powtórzone nazwy na tym samym komputerze i normalizuje
 kolor #RGB do #RRGGBB. Gateway pozostaje źródłem walidacji. Nieudana odpowiedź ma Retry
@@ -2874,14 +3220,12 @@ Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie 
 
 ### Wklejanie i upuszczanie
 
-Menu załączników zamyka się przed otwarciem Photos, Files lub odczytem „Paste image”.
-`Overlay` kończy animację wyjścia, a potem czeka na natywne zamknięcie modala:
-`Modal.onDismiss` na iOS, usunięcie nieanimowanego Dialog w commicie na Androidzie.
-`PickerSheet.onDismiss` uruchamia zapamiętaną akcję tylko raz. Samo `onClose` ani
-koniec animacji nie wystarczają do prezentacji kolejnego kontrolera UIKit.
-Zamykana nakładka nie przyjmuje dotyku; spinacz jest zablokowany do zakończenia
-wyboru lub wklejania. Anulowanie odblokowuje go bez komunikatu, błędy pokazują krótki
-komunikat z możliwością zamknięcia i ponowienia akcji. Photos and videos używa systemowego
+Menu załączników otwiera się w oknie kompozytora. Nakładka śledzi położenie
+przycisku oraz klawiatury, a jej rozmiar dopasowuje się do dostępnych opcji.
+Dotknięcie Photos lub Files uruchamia systemowy wybór i zwija menu. W wątku
+Mention wstawia znak `#` w miejscu kursora i otwiera podpowiedzi.
+Przycisk załączników jest zablokowany do zakończenia wyboru lub wklejania.
+Anulowanie odblokowuje go bez komunikatu. Po błędzie można zamknąć komunikat i ponowić akcję. Photos and videos używa systemowego
 wyboru obrazów i filmów bez wcześniejszego żądania pełnego dostępu do biblioteki; brak takiej
 zgody nie blokuje wyboru. Kompozytor nie ma akcji robienia zdjęcia kamerą.
 

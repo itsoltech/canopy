@@ -20,6 +20,11 @@ export interface PreviewContext {
   active(): boolean;
 }
 
+export interface PacedPreviewContext extends PreviewContext {
+  waitForCapacity(signal: AbortSignal, captureMs?: number): Promise<void>;
+}
+
+export const BROWSER_MAX_FPS = 20;
 export const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 export const LEASE_MS = 15_000;

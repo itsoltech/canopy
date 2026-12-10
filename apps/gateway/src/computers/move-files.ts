@@ -1,3 +1,5 @@
+import { moveRowObject } from "./move-records.ts";
+import type { ComputerDialect } from "./storage.ts";
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { computerLink as link } from "@canopy/contracts";
 import { BLOB_PART_BYTES } from "../store/attachments.ts";
@@ -18,8 +20,10 @@ export interface MovedFileRow {
 }
 
 /** Columns of `MovedFileRow` over `attachments a JOIN blobs b ON b.sha256 = a.sha256 LEFT JOIN blobs t ON t.sha256 = a.thumb_sha256`. */
-export const MOVED_FILE_COLUMNS = `row_to_json(a) AS row, a.sha256, octet_length(b.data) AS size, b.mime_type, a.thumb_sha256,
-  octet_length(t.data) AS thumbnail_size, t.mime_type AS thumbnail_mime_type`;
+export const movedFileColumns = (
+  d: ComputerDialect,
+) => `${moveRowObject(d, "attachments", "a")} AS row, a.sha256, length(b.data) AS size, b.mime_type, a.thumb_sha256,
+  length(t.data) AS thumbnail_size, t.mime_type AS thumbnail_mime_type`;
 
 export const movedFilesSize = (files: readonly MovedFileRow[]) =>
   files.reduce((n, f) => n + Number(f.size) + Number(f.thumbnail_size ?? 0), 0);
@@ -48,7 +52,7 @@ async function readParts(
 export function readStoredBlob(store: ComputerStore, sha256: string, size: number): Promise<Uint8Array> {
   return readParts(size, `blob ${sha256.slice(0, 12)}`, async (from, length) => {
     const rows = await store.query<{ data: Uint8Array | null }>(
-      "SELECT substring(data FROM $2::integer FOR $3::integer) AS data FROM blobs WHERE sha256 = $1",
+      "SELECT substr(data,CAST($2 AS integer),CAST($3 AS integer)) AS data FROM blobs WHERE sha256 = $1",
       [sha256, from, length],
     );
 
@@ -60,16 +64,16 @@ export function readStoredBlob(store: ComputerStore, sha256: string, size: numbe
 export async function readMovePayload(store: ComputerStore, moveId: string): Promise<Uint8Array> {
   const query = (columns: string, params: unknown[] = []) =>
     store.query<{ data: Uint8Array | null; size: number | string | null }>(
-      `SELECT ${columns} FROM computer_moves WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+      `SELECT ${columns} FROM computer_moves WHERE owner_user_id = $1 AND id = $2`,
       [store.owner, moveId, ...params],
     );
 
-  const size = (await query("octet_length(payload) AS size"))[0]?.size;
+  const size = (await query("length(payload) AS size"))[0]?.size;
 
   if (size === null || size === undefined) throw new Error(`move ${moveId} has no staged export`);
 
   return readParts(Number(size), `move ${moveId}`, async (from, length) => {
-    const rows = await query("substring(payload FROM $3::integer FOR $4::integer) AS data", [from, length]);
+    const rows = await query("substr(payload,CAST($3 AS integer),CAST($4 AS integer)) AS data", [from, length]);
 
     return rows[0]?.data;
   });

@@ -1,12 +1,93 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { dockerAvailable } from "@canopy/db/testing";
+import { qualifyId } from "@canopy/domain/computers";
+import { projectChoices } from "@canopy/domain/projects";
+import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
 import sharp from "sharp";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import { BffSession } from "../../apps/web/src/lib/server/bff-state.ts";
+import { linkedComputers } from "./support/computers.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const image = (width = 72, height = width) =>
   sharp({ create: { width, height, channels: 4, background: "#137c7480" } });
+
+test("the project picker displays a linked repo's image when configuration sharing is off", async () => {
+  const cleanups: (() => void | Promise<void>)[] = [];
+
+  async function computer(name: string) {
+    const gateway = await startScriptedSqliteTestGateway({ role: "desktop" });
+    cleanups.push(gateway.close);
+    const { api, core, runtime, secretsKey, userId, workerId } = gateway;
+    const own = uiHandlers(core);
+
+    const links = linkedComputers({
+      store: new ComputerStore(runtime, userId, secretsKey),
+      host: "127.0.0.1",
+      heartbeatMs: 150,
+      core,
+      serve: remoteServe(own, core),
+      shared: sharedHost(core, own),
+    });
+
+    core.computers = links;
+    core.network = links.options.network;
+    cleanups.push(() => links.close());
+    await links.start();
+    const { project } = await api.createProject({ name });
+    const id = project!.id;
+    const { workspace } = await api.createWorkspace({ projectId: id, workerId, rootPath: "/repo" });
+    await runtime.runPromise(
+      GatewayStore.use((store) => store.setWorkspaceOrigin(userId, workspace!, "code.example.test/team/project")),
+    );
+
+    return { api, links, id };
+  }
+
+  try {
+    const home = await computer("Home checkout");
+    const observer = await computer("Local checkout");
+    const invitation = await home.links.createPairing(false);
+    await observer.links.pair(home.links.addresses[0]!, invitation.code, false);
+    const remoteId = qualifyId(home.id, home.links.hello().nodeId);
+    const bff = new BffSession(observer.api);
+    cleanups.push(() => bff.close());
+
+    const read = async () => {
+      const { projects } = await bff.overview.overview();
+
+      return {
+        choice: projectChoices(projects).find((project) => project.id === observer.id),
+        remoteImage: projects.find((project) => project.id === remoteId)?.imageBase64,
+      };
+    };
+
+    const initial = await eventually(read, ({ choice }) => choice?.projectIds.includes(remoteId) ?? false);
+    expect(initial.choice?.projectIds).toEqual([observer.id, remoteId]);
+    expect(initial.choice?.imageBase64).toBe("");
+
+    const { project: saved } = await home.api.setProjectImage({
+      projectId: home.id,
+      image: await image().png().toBuffer(),
+    });
+
+    expect(saved?.imageBase64).toBeTruthy();
+
+    const published = await eventually(read, ({ remoteImage }) => remoteImage === saved!.imageBase64);
+    expect(published.remoteImage).toBe(saved?.imageBase64);
+    expect(published.choice?.imageBase64).toBe(saved?.imageBase64);
+
+    await home.api.setProjectImage({ projectId: home.id });
+    const removed = await eventually(read, ({ remoteImage }) => remoteImage === "");
+    expect(removed.remoteImage).toBe("");
+    expect(removed.choice?.imageBase64).toBe("");
+  } finally {
+    for (const close of cleanups.reverse()) await close();
+  }
+}, 30_000);
 
 async function setAndWatchImage(api: TestGateway["api"], projectId: string, bytes: Uint8Array, previous: string) {
   const abort = new AbortController();

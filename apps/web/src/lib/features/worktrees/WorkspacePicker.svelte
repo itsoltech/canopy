@@ -1,11 +1,13 @@
 <script lang="ts">
   import { headLabel, shortWorktreePath } from "@canopy/domain/git-heads";
+  import { untrack } from "svelte";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import PickerRow from "#lib/shared/ui/PickerRow.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import SearchPicker from "#lib/shared/ui/SearchPicker.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { choiceIcon, type WorkspaceChoice } from "./workspace-draft.svelte.ts";
   import { swap } from "#lib/shared/ui/motion.ts";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
@@ -21,12 +23,14 @@
     class: className,
     note,
     warning = false,
+    disabled = false,
     onopen,
   }: {
     class?: ClassValue;
     note?: string | undefined;
     warning?: boolean;
-    choice: WorkspaceChoice;
+    disabled?: boolean;
+    choice: WorkspaceChoice | undefined;
     worktrees: readonly ui.ThreadWorktree[];
     onselect: (choice: WorkspaceChoice) => void;
     onopen?: () => void;
@@ -55,19 +59,22 @@
     })),
   ]);
 
-  const value = $derived(choice.kind === "existing" ? choice.worktree.id : choice.kind);
+  const value = $derived(choice?.kind === "existing" ? choice.worktree.id : choice?.kind);
   let open = $state(false);
 
   $effect(() => {
-    if (open) onopen?.();
+    if (disabled) open = false;
+    else if (open) untrack(() => onopen?.());
   });
 
   const label = $derived(
-    choice.kind === "existing"
+    choice?.kind === "existing"
       ? headLabel(choice.worktree)
-      : choice.kind === "new"
+      : choice?.kind === "new"
         ? "New worktree"
-        : "Current checkout",
+        : choice
+          ? "Current checkout"
+          : "Choose a workspace",
   );
 </script>
 
@@ -92,30 +99,39 @@
     link={{ href: "/settings/worktrees", label: "Worktree settings" }}
   >
     {#snippet trigger(props)}
-      <PillButton {...props} class="min-w-0 flex-1" aria-label="Workspace: {label}">
-        <Icon name={choiceIcon(choice)} class="size-3.5 shrink-0" />
-        {#key choice.kind}<span class="min-w-0 truncate text-zinc-800 dark:text-zinc-200" in:swap>
-            <span class="@max-[34rem]/context:hidden">{label}</span>
-            <span class="@min-[34rem]/context:hidden"
-              >{choice.kind === "checkout" ? "Checkout" : choice.kind === "new" ? "New" : "Worktree"}</span
-            >
+      <PillButton {...props} {disabled} class="min-w-0 flex-1" aria-label={choice ? `Workspace: ${label}` : label}>
+        <Icon name={choice ? choiceIcon(choice) : "folder-open"} class="size-3.5 shrink-0" />
+        {#key choice?.kind}<span class="min-w-0 text-zinc-800 dark:text-zinc-200" in:swap>
+            <TruncatedText text={label} class="@max-[34rem]/context:hidden" />
+            <TruncatedText
+              text={choice?.kind === "checkout"
+                ? "Checkout"
+                : choice?.kind === "new"
+                  ? "New"
+                  : choice
+                    ? "Worktree"
+                    : "Workspace"}
+              fullText={label}
+              class="@min-[34rem]/context:hidden"
+            />
           </span>{/key}
       </PillButton>
     {/snippet}
     {#snippet option(item, state)}
-      <div title={item.choice.kind === "existing" ? item.detail : undefined}>
-        <PickerRow
-          title={item.title}
-          detail={item.choice.kind === "existing" ? shortWorktreePath(item.detail) : item.detail}
-          status={item.choice.kind === "existing" ? item.choice.worktree.unavailableReason : undefined}
-          selected={state.selected}
-          detailClass={item.choice.kind === "existing" ? "font-mono" : undefined}
-        >
-          {#snippet leading()}
-            <Icon name={choiceIcon(item.choice)} />
-          {/snippet}
-        </PickerRow>
-      </div>
+      {@const worktree = item.choice.kind === "existing" ? item.choice.worktree : undefined}
+      {@const detail = worktree ? shortWorktreePath(item.detail) : item.detail}
+      <PickerRow
+        title={item.title}
+        {detail}
+        fullDetail={detail === item.detail ? undefined : item.detail}
+        status={worktree?.unavailableReason}
+        selected={state.selected}
+        detailClass={worktree ? "font-mono" : undefined}
+      >
+        {#snippet leading()}
+          <Icon name={choiceIcon(item.choice)} />
+        {/snippet}
+      </PickerRow>
     {/snippet}
     {#snippet empty(query)}No worktrees match “{query}”.{/snippet}
   </SearchPicker>

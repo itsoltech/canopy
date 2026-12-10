@@ -86,7 +86,13 @@ export class HostFiles {
     }
   }
 
-  fetchBlob(threadId: string, sha256: string, botTurnId = "", signal?: AbortSignal): Promise<Uint8Array> {
+  fetchBlob(
+    threadId: string,
+    sha256: string,
+    botTurnId = "",
+    signal?: AbortSignal,
+    botTool?: { callId: string; attachmentId: string },
+  ): Promise<Uint8Array> {
     const link = this.ctx.state.link;
 
     if (!link) return Promise.reject(new AttachmentError("not connected to the gateway", false));
@@ -131,6 +137,7 @@ export class HostFiles {
             sha256,
             botId: botTurnId ? threadId : "",
             botTurnId,
+            ...(botTool && { botToolCallId: botTool.callId, attachmentId: botTool.attachmentId }),
           },
         });
       } catch {

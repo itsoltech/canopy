@@ -1,8 +1,8 @@
 import { untrack } from "svelte";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { liveSource } from "#lib/shared/live-source.ts";
 import { decode } from "#lib/shared/wire.ts";
 import { botCache } from "./cache.ts";
@@ -122,12 +122,10 @@ function openBotWatch(id: string) {
 
       if (abort.signal.aborted || !snapshot || version !== historyVersion) return;
 
-      if (page.historyReset) resetCheckpoint();
-      else {
-        // Replay changes that arrived while the page was loading against the wider in-memory window.
-        remember(prependBotPage(snapshot, page, base.cursor));
-        reconnect();
-      }
+      // A refused checkpoint already carries the replacement tail. Otherwise replay edits against the wider window.
+      if (page.historyReset && page.bot) botList.upsert(page.bot, "conversation");
+      remember(page.historyReset ? page : prependBotPage(snapshot, page, base.cursor));
+      reconnect();
     } catch {
       if (!abort.signal.aborted) historyError = "Could not load earlier messages.";
     }

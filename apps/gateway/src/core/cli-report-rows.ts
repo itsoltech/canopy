@@ -1,9 +1,8 @@
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { fromJson } from "@bufbuild/protobuf";
 import { CliToolsReportSchema, Provider, type CliTool, type CliToolsReport } from "@canopy/contracts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { acpAssignments } from "../store/acp-instances.ts";
+import { workerCliRecords } from "../store/worker-cli.ts";
 
 export interface WorkerRow {
   id: string;
@@ -49,21 +48,7 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
     const rows = new Map<string, WorkerRow>();
 
     if (ids.length === 0) return rows;
-    const sql = yield* SqlClient.SqlClient;
-
-    const workers = yield* sql<{
-      id: string;
-      name: string;
-      owner_user_id: string | null;
-      cli: JsonValue | null;
-      acp: Record<string, boolean>;
-      version: number | bigint | null;
-    }>`SELECT w.id, w.name, w.owner_user_id, w.capabilities->'cliTools' AS cli, c.version,
-      CASE WHEN w.owner_user_id=${userId}::uuid AND w.capabilities @> '{"acpAgents":true,"acpCliUpdates":true}'::jsonb
-        AND c.config->'acp'->>'enabled'='true' AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
-        THEN ${acpAssignments(sql)} ELSE '{}'::jsonb END AS acp
-      FROM workers w LEFT JOIN worker_configs c ON c.worker_id=w.id
-      WHERE w.id=ANY(${ids}::uuid[]) AND w.archived_at IS NULL AND w.revoked_at IS NULL`;
+    const { workers, turns } = yield* workerCliRecords(userId, ids);
 
     for (const w of workers) {
       let report: CliToolsReport | undefined;
@@ -71,6 +56,7 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
       try {
         report = w.cli ? fromJson(CliToolsReportSchema, w.cli, { ignoreUnknownFields: true }) : undefined;
       } catch {
+        // An unreadable stored report leaves this worker without reported tools.
         report = undefined;
       }
 
@@ -87,11 +73,6 @@ export function cliReportRows(userId: string, ids: readonly string[]) {
       if (report) report.tools = configuredTools(row, report);
       rows.set(w.id, row);
     }
-
-    const turns = yield* sql<{ worker_id: string; target: string; n: number }>`
-      SELECT t.worker_id, CASE WHEN t.provider='acp' THEN 'acp/' || t.provider_profile_id ELSE t.provider END AS target,
-        count(*)::int AS n FROM turns u JOIN threads t ON t.id=u.thread_id
-      WHERE u.status='running' AND t.worker_id=ANY(${ids}::uuid[]) GROUP BY t.worker_id,2`;
 
     for (const turn of turns) rows.get(turn.worker_id)?.running.set(turn.target, turn.n);
 

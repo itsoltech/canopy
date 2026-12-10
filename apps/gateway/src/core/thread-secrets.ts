@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ui, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
 import { PROJECT_SECRET_LEASES, type AgentBusArgs } from "@canopy/domain";
@@ -45,11 +47,18 @@ export class ThreadSecrets {
   ): Promise<JsonValue> {
     if (args.project_secret) return this.requestProjectLease(source, args.project_secret, connection, args.request_id);
 
-    const row = await this.options.runtime.runPromise(GatewayStore.use((s) => s.requestSecret(source, args)));
+    const row = await runDatabase(
+      this.options.runtime,
+      GatewayStore.use((s) => s.requestSecret(source, args)),
+    );
+
     this.publish(toUiThreadSecret(row));
 
     return this.waitForFile(() =>
-      this.options.runtime.runPromise(GatewayStore.use((s) => s.secretResult(source.threadId, row.id))),
+      runDatabase(
+        this.options.runtime,
+        GatewayStore.use((s) => s.secretResult(source.threadId, row.id)),
+      ),
     );
   }
 
@@ -65,7 +74,8 @@ export class ThreadSecrets {
     const { runtime, userId } = this.options;
 
     const open = () =>
-      runtime.runPromise(
+      runDatabase(
+        runtime,
         GatewayStore.use((s) =>
           s.openProjectSecretLease(
             userId,
@@ -93,7 +103,8 @@ export class ThreadSecrets {
 
     return this.waitForFile(
       () =>
-        runtime.runPromise(
+        runDatabase(
+          runtime,
           GatewayStore.use((s) => s.projectSecretLeaseResult(userId, worker, source, opened.lease, name)),
         ),
       deadline,
@@ -124,7 +135,8 @@ export class ThreadSecrets {
     // The browser action can end while the owner decides: its answer then waits for the next action.
     const open = async () =>
       authorized()
-        ? runtime.runPromise(
+        ? runDatabase(
+            runtime,
             GatewayStore.use((s) => s.openProjectLoginLease(userId, worker, source, name, origin, authorization.id)),
           )
         : undefined;
@@ -139,7 +151,8 @@ export class ThreadSecrets {
 
     return this.waitForFile(
       () =>
-        runtime.runPromise(
+        runDatabase(
+          runtime,
           GatewayStore.use((s) => s.projectLoginLeaseResult(userId, worker, source, opened.lease, name)),
         ),
       deadline,
@@ -164,7 +177,8 @@ export class ThreadSecrets {
       if (this.#stopped || remaining <= 0) return opened;
       await Bun.sleep(Math.min(250, remaining));
 
-      const decision = await runtime.runPromise(
+      const decision = await runDatabase(
+        runtime,
         GatewayStore.use((s) => s.projectLoginDecision(userId, source.threadId, opened.decision.id)),
       );
 
@@ -192,7 +206,8 @@ export class ThreadSecrets {
   }
 
   async answer(request: ui.AnswerThreadSecretRequest): Promise<ui.ThreadSecret> {
-    const login = await this.options.runtime.runPromise(
+    const login = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) => s.answerProjectLoginDecision(this.options.userId, request.requestId, request.decline)),
     );
 
@@ -202,7 +217,8 @@ export class ThreadSecrets {
       return toUiLoginDecision(login);
     }
 
-    const row = await this.options.runtime.runPromise(
+    const row = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) =>
         s.answerSecret(
           this.options.userId,
@@ -221,7 +237,8 @@ export class ThreadSecrets {
   }
 
   async revoke(requestId: string): Promise<ui.ThreadSecret> {
-    const login = await this.options.runtime.runPromise(
+    const login = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) => s.revokeProjectLoginDecision(this.options.userId, requestId)),
     );
 
@@ -231,7 +248,8 @@ export class ThreadSecrets {
       return toUiLoginDecision(login);
     }
 
-    const lease = await this.options.runtime.runPromise(
+    const lease = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) => s.revokeProjectSecretLease(this.options.userId, requestId)),
     );
 
@@ -241,7 +259,8 @@ export class ThreadSecrets {
       return toUiProjectSecretLease(lease);
     }
 
-    const row = await this.options.runtime.runPromise(
+    const row = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) => s.revokeSecret(this.options.userId, requestId)),
     );
 
@@ -252,7 +271,10 @@ export class ThreadSecrets {
   }
 
   async syncThread(threadId: string): Promise<void> {
-    const thread = await this.options.runtime.runPromise(GatewayStore.use((s) => s.thread(threadId, true)));
+    const thread = await runDatabase(
+      this.options.runtime,
+      GatewayStore.use((s) => s.thread(threadId, true)),
+    );
 
     if (thread.worker_id) await this.sync(thread.worker_id);
   }
@@ -267,7 +289,8 @@ export class ThreadSecrets {
   }
 
   private async syncManualSecrets(connection: WorkerConnection, reset: boolean) {
-    const deliveries = await this.options.runtime.runPromise(
+    const deliveries = await runDatabase(
+      this.options.runtime,
       GatewayStore.use((s) => s.secretDeliveries(connection.workerId, reset)),
     );
 
@@ -299,7 +322,8 @@ export class ThreadSecrets {
     if (!worker) return;
     const { runtime, userId } = this.options;
 
-    await runtime.runPromise(
+    await runDatabase(
+      runtime,
       GatewayStore.use((s) =>
         s.deliverProjectSecretLeases(userId, worker, (value) => {
           if (!this.projectWorker(connection)) return false;
@@ -309,6 +333,7 @@ export class ThreadSecrets {
 
             return true;
           } catch {
+            // A failed handoff keeps the secret lease pending for reconnect.
             return false;
           }
         }),
@@ -322,15 +347,15 @@ export class ThreadSecrets {
     if (!worker) return;
     const { runtime, userId } = this.options;
 
-    return runtime
-      .runPromise(
-        GatewayStore.use((s) =>
-          s.projectSecretDeliveryValue(userId, worker, delivery, (authorization, name) =>
-            this.options.loginAdmitted(connection, delivery, authorization, name),
-          ),
+    // Withhold the secret unless its delivery can be authorized.
+    return runDatabase(
+      runtime,
+      GatewayStore.use((s) =>
+        s.projectSecretDeliveryValue(userId, worker, delivery, (authorization, name) =>
+          this.options.loginAdmitted(connection, delivery, authorization, name),
         ),
-      )
-      .catch(() => undefined);
+      ),
+    ).catch(backgroundFailure("Could not read the authorized thread secret delivery"));
   }
 
   async receipt(connection: WorkerConnection, receipt: ThreadSecretReceipt): Promise<void> {
@@ -340,9 +365,15 @@ export class ThreadSecrets {
       const worker = this.projectWorker(connection);
 
       if (worker)
-        await runtime.runPromise(GatewayStore.use((s) => s.receiptProjectSecretLease(userId, worker, receipt)));
+        await runDatabase(
+          runtime,
+          GatewayStore.use((s) => s.receiptProjectSecretLease(userId, worker, receipt)),
+        );
     } else if (!receipt.rejected) {
-      await runtime.runPromise(GatewayStore.use((s) => s.secretReceipt(connection.workerId, receipt)));
+      await runDatabase(
+        runtime,
+        GatewayStore.use((s) => s.secretReceipt(connection.workerId, receipt)),
+      );
     }
   }
 
@@ -352,14 +383,29 @@ export class ThreadSecrets {
 
     try {
       const { runtime, userId } = this.options;
-      const expired = await runtime.runPromise(GatewayStore.use((s) => s.expireSecrets(userId)));
+
+      const expired = await runDatabase(
+        runtime,
+        GatewayStore.use((s) => s.expireSecrets(userId)),
+      );
 
       for (const row of expired) this.publish(toUiThreadSecret(row));
-      await runtime.runPromise(GatewayStore.use((s) => s.expireProjectSecretLeases(userId)));
-      const leases = await runtime.runPromise(GatewayStore.use((s) => s.projectSecretLeaseUpdates(userId)));
+      await runDatabase(
+        runtime,
+        GatewayStore.use((s) => s.expireProjectSecretLeases(userId)),
+      );
+
+      const leases = await runDatabase(
+        runtime,
+        GatewayStore.use((s) => s.projectSecretLeaseUpdates(userId)),
+      );
 
       for (const lease of leases) if (!lease.login) this.publish(toUiProjectSecretLease(lease));
-      const decisions = await runtime.runPromise(GatewayStore.use((s) => s.projectLoginDecisionUpdates(userId)));
+
+      const decisions = await runDatabase(
+        runtime,
+        GatewayStore.use((s) => s.projectLoginDecisionUpdates(userId)),
+      );
 
       for (const decision of decisions) this.publish(toUiLoginDecision(decision));
 
@@ -370,7 +416,12 @@ export class ThreadSecrets {
   }
 
   refresh() {
-    if (!this.#stopped) void this.tick().catch(() => {});
+    if (!this.#stopped)
+      void detachDatabaseScope(() =>
+        this.tick().catch((cause: unknown) => {
+          if (!this.#stopped) backgroundFailure("Could not refresh thread secret leases")(cause);
+        }),
+      );
   }
 
   start(): void {

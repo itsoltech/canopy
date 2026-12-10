@@ -1,16 +1,12 @@
+import { type ConfigRow, computerRecord, foreignWorkerRecords, ownerWorkerRecordIds } from "../config-sync/index.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { Effect, Option, Predicate, Schema } from "effect";
-import { SqlClient } from "effect/sql";
-import { instanceIds } from "../config-sync/aliases.ts";
-import type { ConfigRow } from "../config-sync/persistence.ts";
-import { projectIds } from "../config-sync/project-aliases.ts";
-import { WORKER_KIND } from "../config-sync/worker-records.ts";
+import { Option, Predicate, Schema } from "effect";
 import type { GatewayCore } from "../core/core.ts";
 import { providerOf } from "../store/instance-config.ts";
-import { storedSettings } from "../worktrees/settings.ts";
+import { storedSettings } from "../worktrees/index.ts";
 import { ConfigIds } from "./routed-config.ts";
 
 const strings = Schema.is(Schema.Array(Schema.String));
@@ -33,13 +29,9 @@ export async function workerRecordRows(core: GatewayCore): Promise<ConfigRow[]> 
 
   if (!computers?.config) return [];
 
-  return (
-    await computers.store.query<ConfigRow>(
-      `SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind=$2 AND home_node_id<>$3 AND unsupported=''
-      ORDER BY home_node_id,global_id`,
-      [computers.store.owner, WORKER_KIND, computers.hello().nodeId],
-    )
-  ).filter((row) => row.deleted.value !== true);
+  return (await computers.store.run(foreignWorkerRecords(computers.store.owner, computers.hello().nodeId))).filter(
+    (row) => row.deleted.value !== true,
+  );
 }
 
 /** Why this computer cannot change a worker of `node` now; empty when the edit goes to its home. */
@@ -69,14 +61,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
   if (!computers || !rows.length) return create(ui.ListWorkerRecordsResponseSchema);
   const store = computers.store;
 
-  const ids = await store.runtime.runPromise(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      Effect.all({
-        instances: instanceIds(sql, store.owner),
-        projects: projectIds(sql, store.owner),
-      }),
-    ),
-  );
+  const ids = await store.run(ownerWorkerRecordIds(store.owner));
 
   const names = new Map<string, string>();
   const reasons = new Map<string, string>();
@@ -84,13 +69,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
   for (const node of new Set(rows.map((r) => r.home_node_id))) {
     const peer = await store.computer(node);
 
-    const record = (
-      await store.query<ConfigRow>(
-        "SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind='computer' AND global_id=$2",
-        [store.owner, node],
-      )
-    )[0];
-
+    const record = await store.run(computerRecord(store.owner, node));
     const recorded = record?.fields["name"]?.value;
     names.set(node, peer?.display_name || peer?.name || (Predicate.isString(recorded) ? recorded : "Linked computer"));
     reasons.set(node, await editBlocked(core, node, names.get(node)!));
@@ -163,6 +142,7 @@ export async function listWorkerRecords(core: GatewayCore): Promise<ui.ListWorke
             }),
           ];
         } catch {
+          // Skip unreadable stored settings for this project while projecting the rest of the worker.
           return [];
         }
       }),

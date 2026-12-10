@@ -1,9 +1,22 @@
-# Statystyki zużycia tokenów i kosztów
+# Statystyki użycia Canopy
 
-Status (2026-11-29). Konsultacje doradcy zasilają istniejący raport jako praca
-wątku. Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny
-identyfikator licznika pozwala poprawnie rozliczyć także przypadek, w którym
-oba modele są takie same. [Doradca wątku](threads.md#doradca-wątku)
+Status (2026-12-04, kod źródłowy). Aplikacja mobilna otwiera **Activity** z ikony
+kalendarza obok **Usage**. Raport pokazuje sumy oraz statyczną mozaikę dziennych
+tur z całego okresu, ułożoną w dwa pasy. [Activity na iOS i Androidzie](mobile.md#statystyki-aktywności)
+
+Status (2026-12-02, kod źródłowy). Web i Desktop mają widok **Activity** pod ikoną
+kalendarza obok **Usage**. Pokazuje ostatnie 365 dni UTC i pozwala udostępnić
+kartę z logotypem Canopy i gradientem w wybranym układzie i stylu.
+SQLite zachowuje liczniki po usunięciu historii.
+[Statystyki aktywności](#statystyki-aktywności)
+
+Status (2026-12-03, kod źródłowy). **Usage → Breakdown → Activity** pokazuje
+osobny wiersz **Advisor** z kosztem w USD lub sumą tokenów wejścia i wyjścia.
+Gateway przypisuje zużycie do modelu i dostawcy konsultacji. Osobny licznik
+pozwala rozliczyć konsultację także wtedy, gdy główny agent używa tego samego
+modelu. Migracja SQLite do wersji 9 wydziela wcześniejsze konsultacje na podstawie
+zachowanych liczników. Zużycie konsultacji, których liczniki zostały usunięte,
+pozostaje w kategorii **Threads**. [Doradca wątku](threads.md#doradca-wątku)
 
 Aktualizacja (2026-11-25): raporty tokenów Antigravity z odpowiedzi ACP
 `session/prompt` zawierają szacunki według cenników API Google i Anthropic
@@ -13,16 +26,16 @@ Status (2026-11-28): zaimplementowane agregaty zużycia w gatewayu, raporty
 harnessów, niezależne szacunki według stawek API modeli, wybór kosztu per licznik,
 API `GetUsageStats`, synchronizacja źródeł połączonych komputerów oraz modal
 Usage z jedną kwotą kosztu i podziałem według workera, aktywności oraz poszczególnych botów,
-a także podsumowanie w stopce sidebara z miejscem na liczniki i informację o pokryciu rezerwowanym przy otwarciu.
+a także podsumowanie w dolnej części szyny nawigacji (na mobile w stopce sidebara) z miejscem na liczniki i informację o pokryciu rezerwowanym przy otwarciu.
 Po zmianie dostawcy gateway przypisuje raport do dostawcy zapisanego przy przyjęciu tury,
 również gdy korekta licznika dotrze po rozpoczęciu pracy w następnej sesji.
 W web i desktopie modal zachowuje widoczny raport podczas zmiany zakresu lub filtra.
-Stopka sidebara w web i desktopie pokazuje sumę tokenów wejściowych i wyjściowych
+Popover Usage na dole szyny nawigacji w web i desktopie pokazuje sumę tokenów wejściowych i wyjściowych
 oraz koszt w USD za ostatnie 30 dni kalendarzowych UTC. Z podsumowania można otworzyć pełny raport.
 Web, desktop i [aplikacja mobilna](mobile.md#raport-usage) pokazują w raporcie Usage skrócone liczby tokenów i dzienny wykres według dostawcy.
 Podsumowanie informuje o raportach bez kosztu, a sekcja **Recording gateways** pokazuje pokrycie źródeł.
 W web/desktop data wybrana na wykresie ma oznaczenie UTC. Dla jednego dnia oś nie powtarza daty na obu końcach. Przy nawigacji klawiaturą po kilku dniach pojawia się wskazówka o strzałkach.
-Otwarty modal i podgląd w stopce sidebara w web i desktopie samodzielnie
+Otwarty modal i podgląd w szynie nawigacji w web i desktopie samodzielnie
 odświeżają dane. Cyfry kosztu i sumy tokenów w podglądzie oraz cyfry w podsumowaniu
 modalu animują się przy otwarciu i przy zmianie wyświetlonej wartości.
 Na iOS i Androidzie cyfry w podsumowaniu raportu i w podziale według aktywności
@@ -30,9 +43,50 @@ korzystają z natywnych animacji Reanimated. Ręczne odświeżenie tego samego r
 animuje zmienione wartości po otrzymaniu odpowiedzi.
 Dostępność nightly/beta/stable według [release.md](release.md).
 
-## Co mierzymy
+## Statystyki aktywności
 
-Statystyki opisują zaobserwowane zużycie inferencji: wątki, ukryte tury botów
+Widok pokazuje sumy dla ostatnich 365 dni kalendarzowych UTC. W webie i
+Desktopie wybór metryki zmienia kalendarz, a wybór dnia pokazuje jego
+wartości. Aktywny dzień zawiera co najmniej jeden utworzony wątek, rozpoczętą
+turę lub wiadomość. Najdłuższa seria obejmuje kolejne aktywne dni w widocznym
+okresie.
+
+| Metryka | Sposób liczenia |
+|---|---|
+| Threads | Utworzone wątki, w tym wątki boczne i forki. |
+| Agent profiles | Różne pary dostawcy i profilu, które rozpoczęły turę w wybranym dniu lub w całym okresie. Domyślne wykonanie jest jednym profilem dla każdego dostawcy. |
+| Subagents | Wątki boczne uruchomione przez innego agenta, również na jego zlecenie na połączonym komputerze. Są też w liczniku **Threads**. |
+| Turns | Tury wątków, które faktycznie wystartowały. |
+| Messages | Główne wiadomości użytkownika i agenta zapisane w transkrypcie tury wątku. Aktualizacja istniejącej wiadomości nie zwiększa licznika. |
+
+`GetOwnerActivity` i `GET /api/owner-activity` zwracają wyłącznie statystyki
+właściciela na bieżącym gatewayu. Obejmują wszystkie jego workery. Inne gatewaye
+połączonych komputerów mają własne liczniki. Rozmowy botów, natywne narzędzia
+subagentów dostawcy, import historii i kopie transkryptów pozostają poza raportem.
+Po przeniesieniu wątku kolejne zdarzenia zapisuje gateway wykonujący pracę.
+Konsolidacja wybranych zasobów zachowuje agregaty właściciela w kopii źródłowej.
+
+Zapis agregatu dziennego i zbioru profili odbywa się w tej samej transakcji co
+utworzenie wątku, pierwszy start tury albo zapis nowej wiadomości. Wiersze
+agregatów należą do właściciela i nie odwołują się do wątków ani treści. Usunięcie
+lub cofnięcie historii nie odejmuje zapisanej aktywności. Migracja SQLite do
+wersji 7 jednorazowo uzupełnia statystyki z dostępnych lokalnie rekordów.
+Wcześniejsza wyczyszczona historia nie jest dostępna do rekonstrukcji.
+
+W webie i Desktopie **Share activity** pokazuje podgląd karty z logotypem Canopy,
+zakresem dat, sumami, wybranym kalendarzem i długością serii. Wybór układu zmienia wymiary PNG
+i rozmieszczenie danych: poziomy 1200 × 628, kwadratowy 1080 × 1080 lub pionowy
+1080 × 1350 z kalendarzem podzielonym na dwa pasy. Styl można ustawić niezależnie
+od układu. Dostępne są Canopy, Paper, Midnight i **Match appearance**, który
+korzysta z aktywnego jasnego lub ciemnego motywu oraz jego własnych kolorów.
+Gradient tła wynika z wybranej palety.
+Karta powstaje w kliencie i zawiera wyłącznie dane zbiorcze. Użytkownik może
+zapisać PNG. Jeśli przeglądarka obsługuje odpowiednią funkcję, może także
+skopiować obraz do schowka lub wysłać go przez systemowe menu udostępniania.
+
+## Co mierzymy w raporcie Usage
+
+Statystyki opisują zaobserwowane zużycie inferencji: wątki, konsultacje doradcy, ukryte tury botów
 oraz pomocnicze generowanie tytułów i nazw gałęzi. Nie są limitem konta
 providera ani rozmiarem kontekstu. Liczniki konta pozostają osobnym mechanizmem
 `ProviderUsageReport` / `provider_usage`; `ContextUsage` opisuje wyłącznie
@@ -254,7 +308,7 @@ Połączone gatewaye przekazują podział na workery wewnątrz aktywności koszy
 Jeśli starszy partner przesłał tylko sumę aktywności, jej kwota i tokeny
 wchodzą do wiersza **Unknown worker**.
 
-`activity_kind` wybiera `thread`, `bot`, `generation` lub `unattributed`;
+`activity_kind` wybiera `thread`, `advisor`, `bot`, `generation` lub `unattributed`;
 pusta wartość wybiera wszystkie. `bot_id` zawęża całą odpowiedź do jednego bota.
 Odpowiedź zwraca `activities` i `bots` z tego samego zbioru po filtrach oraz
 flagę `has_unattributed_usage` przed zawężeniem do aktywności lub bota. Dzięki
@@ -267,6 +321,8 @@ wybranymi per licznik; nigdy nie zbiera źródeł partnerów. Starszy snapshot b
 nowych pól nie dowodzi zerowego szacunku: odbiorca oznacza szacunki jako nieznane,
 a koszt wybrany odtwarza z całej zgłoszonej kwoty tylko przy kompletnym pokryciu.
 Przy częściowym pokryciu starego agregatu wybrany koszt pozostaje nieznany.
+Odbiorca żąda oddzielnego rozliczenia konsultacji przez `split_advisor_activity`.
+Bez tego pola źródło wlicza konsultacje do wątków, zachowując sumy i podział według workera.
 Odbiorca wiąże źródło z uwierzytelnionym komputerem i atomowo zapisuje stronę
 razem z kursorem oraz `has_more`. Brak łącza zachowuje ostatni zatwierdzony stan.
 Usunięcie relacji usuwa jej cache przez FK, bez zmiany lokalnych sum źródła.

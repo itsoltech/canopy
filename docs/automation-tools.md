@@ -1,5 +1,30 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
+desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worker
+uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
+Tempo wyświetlania zależy od zmian na stronie, czasu przetwarzania obrazu i opóźnienia łącza.
+
+Na Windows worker uruchamia Agent Desktop
+bezpośrednio z pliku EXE dla swojej architektury, dołączonego do zarządzanego pakietu npm.
+Sprawdzenie wersji może trwać do 10 sekund. Worker sprawdza dostęp do pulpitu
+w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
+Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
+MCP przed wątkami, które mają dostęp do pulpitu.
+
+Aktualizacja (2026-12-08). Worker na Windows wybiera natywny plik EXE
+z pakietu npm Agent Browser, gdy jest dostępny. Most MCP otwiera strumienie
+bezpośrednio do tego procesu. Przy składaniu środowiska procesu most
+uwzględnia niewrażliwość nazw zmiennych na wielkość liter w Windows.
+
+Aktualizacja (2026-12-02). Agent Desktop domyślnie pokazuje niebieski
+kursor nad widocznym celem akcji na pulpicie macOS i w podglądzie okna.
+Kliknięcie oznacza pierścieniem. [Kursor agenta](#kursor-agenta)
+
+Aktualizacja (2026-12-01). Automatyczny Mini Preview zachowuje działający
+podgląd podczas synchronizacji historii i między kolejnymi wywołaniami narzędzia.
+Ręczny Preview ponawia przechwytywanie po przejściowym błędzie zrzutu okna lub urządzenia.
+
 Status (2026-11-29). Agent Device obsługuje testy iOS i Android na urządzeniach udostępnionych przez inny worker tego samego właściciela. Agent widzi, gdzie działa aplikacja i jak zinterpretować jej `localhost`. Wybór celu, instalacja, gesty i Preview korzystają ze wspólnej rezerwacji. [Urządzenia innego workera](#urządzenia-innego-workera)
 
 Aktualizacja (2026-11-29). Agent Device pozwala udostępnić urządzenia wszystkim obecnym i przyszłym projektom właściciela. W przeglądarce i aplikacji desktopowej lista ma ikony i wyszukiwanie oraz pozwala wybrać kilka projektów. Na szerokim ekranie pole wyboru jest po prawej stronie opisu, a na wąskim pod nim.
@@ -77,8 +102,8 @@ Uchwyty viewportu leżą poza obrazem; przeciąganie pokazuje lokalną ramkę,
 a zmianę rozmiaru wysyła dopiero puszczenie wskaźnika.
 Gotowość Desktop wymaga uprawnienia Screen Recording tylko na macOS;
 linuksowy stan `unknown` nie blokuje zainstalowanego narzędzia.
-Na Windows worker uruchamia bezrozszerzeniowy skrypt Node pakietu Desktop przez Node.js
-i zapisuje przyczynę nieudanego sprawdzenia wersji w logu instalacji.
+Jeśli pakiet Desktop na Windows nie zawiera pliku EXE w oczekiwanym miejscu,
+worker używa wpisu `bin` z manifestu npm. Przyczyna nieudanego sprawdzenia wersji trafia do logu instalacji.
 Ten opis dotyczy stanu kodu i nie oznacza, że funkcja jest już w wydanym buildzie.
 Dostępność nightly/beta/stable wynika ze zwykłej promocji wydań
 ([release.md](release.md)).
@@ -467,11 +492,13 @@ Sterowanie należy do wątku, którego worker i sesja wyznaczają zakres podglą
 
 ## Kursor agenta
 
-Użytkownik może poprosić agenta o pokazanie kursora w bieżącym wątku.
-Wywołanie `desktop_cursor_overlay_enable` włącza prezentację w sesji Desktop
-po zwykłej autoryzacji. Worker zapamiętuje wybór dla tego wątku również po
-restarcie. Zakończenie sesji Desktop i archiwizacja wątku usuwają ten wybór.
-`desktop_cursor_overlay_disable` wyłącza prezentację. Worker wycofuje też
+Kursor pojawia się automatycznie od pierwszej akcji, dla której worker ustalił
+okno i położenie celu. Na Macu widać go także przy zamkniętym Preview.
+Użytkownik może poprosić agenta o ukrycie kursora w bieżącym wątku
+(`desktop_cursor_overlay_disable`), a później o jego przywrócenie
+(`desktop_cursor_overlay_enable`). Oba polecenia podlegają zwykłej autoryzacji.
+Worker zapamiętuje wybór również po restarcie. Zakończenie sesji Desktop
+i archiwizacja wątku usuwają ten wybór. Worker wycofuje też
 wcześniej włączoną nakładkę systemową Agent Desktop przed wykonaniem akcji.
 
 Pulpit macOS i Preview używają tej samej niebieskiej strzałki z ciemnym obrysem.
@@ -489,7 +516,8 @@ W Desktop Preview klient rysuje wskaźnik nad obrazem właściwego okna. Pozwala
 Worker przekazuje pozycję względem obrazu i informację o kliknięciu, jeśli
 potrafi powiązać dostarczoną akcję z tym oknem i ustalić jej położenie.
 Wizualizacja korzysta z pojedynczych wywołań na kwalifikowanych referencjach
-elementów. Przy szybkich akcjach na jedną klatkę przypada ostatnia znana pozycja. Przy zrzutach
+elementów. Kliknięcia po samych współrzędnych ekranu i operacje w `desktop_batch`
+nie pokazują miejsca kliknięcia. Przy szybkich akcjach na jedną klatkę przypada ostatnia znana pozycja. Przy zrzutach
 z cieniem dopasowuje obraz do rozmiaru okna, gdy potwierdza go geometria
 nieprzezroczystych pikseli. Klient animuje przesunięcie między pozycjami
 niezależnie od liczby klatek na sekundę i uwzględnia systemowe ograniczenie ruchu.
@@ -628,6 +656,10 @@ wymiarów viewportu; szczegóły: [mobile.md](mobile.md#podgląd-automatyzacji-i
 
 ## Dialogi i Basic Auth
 
+Status (2026-12-08, kod źródłowy). Basic Auth z loginem projektu zwraca status
+otwarcia strony. Podgląd i narzędzia Agent Browser nadal pozwalają odczytać stronę
+zgodnie z regułami maskowania opisanymi w [loginach projektu](secrets.md#loginy-projektu).
+
 Gdy strona otworzy dialog JavaScript, agent może użyć
 `agent_browser_dialog_status` do odczytania rodzaju, treści i domyślnej
 wartości, `agent_browser_dialog_accept` do potwierdzenia (z opcjonalnym
@@ -709,6 +741,10 @@ ostatnie wywołanie automatyzacji, a agent pracuje już np. w terminalu,
 miniatura znika. Równoległe polecenie terminala pozwala dalej oglądać wciąż
 trwającą pracę Desktop. Koniec tury lub utrata połączenia usuwa bieżącą
 aktywność. Kolejne zatwierdzone wywołanie może ponownie otworzyć Mini.
+W Codexie jedno wywołanie `functions.exec` może obejmować kilka operacji
+w przeglądarce lub na urządzeniu. Rozpoczęcie tego wywołania ani oczekiwanie
+przez `functions.wait` nie zamyka już oglądanego podglądu. Przy szybkim
+zakończeniu operacji Mini nadal czeka na pierwszą klatkę.
 
 Desktop żąda do 12 klatek na sekundę, Browser i Device do 4. Worker rozpoczyna
 następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na

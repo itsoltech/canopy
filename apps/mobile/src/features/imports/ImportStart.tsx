@@ -17,22 +17,29 @@ const useImportWorker = createSettingsViewState("");
 export function ImportStart({ onStarted, initialWorkerId = "" }: { onStarted: () => void; initialWorkerId?: string }) {
   const { client, online } = useSession();
   const { workers } = useOverview();
-  const eligible = workers.filter((w) => !w.nodeId && w.cliImport && !w.revokedAt);
+  const eligible = workers.filter((w) => !w.nodeId && w.owned && w.cliImport && !w.revokedAt);
   const route = useRoute();
   const [picked, setPicked] = useImportWorker(initialWorkerId ? route.key : undefined, initialWorkerId);
   const workerId = picked || eligible.find((w) => w.online)?.id || eligible[0]?.id || "";
   const worker = eligible.find((w) => w.id === workerId);
-  const [scan, setScan] = useState<ui.ScanImportResponse>();
+  const [lastScan, setScan] = useState<ui.ScanImportResponse>();
+  const scan = worker && lastScan?.workerId === workerId ? lastScan : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const controller = useRef<AbortController>(undefined);
-  const scanning = useRef(false);
+  useEffect(() => {
+    setScan(undefined);
+    setBusy(false);
+    setError("");
 
-  useEffect(() => () => controller.current?.abort(), []);
+    return () => {
+      controller.current?.abort();
+      controller.current = undefined;
+    };
+  }, [client, workerId]);
 
   async function inspect() {
-    if (!client || !online || !worker?.online || scanning.current) return;
-    scanning.current = true;
+    if (!client || !online || !worker?.online || controller.current) return;
     const request = new AbortController();
     controller.current = request;
     setBusy(true);
@@ -45,9 +52,10 @@ export function ImportStart({ onStarted, initialWorkerId = "" }: { onStarted: ()
     } catch {
       if (!request.signal.aborted) setError("Could not scan this computer. Check its worker and scan again.");
     } finally {
-      scanning.current = false;
-
-      if (!request.signal.aborted) setBusy(false);
+      if (controller.current === request) {
+        controller.current = undefined;
+        setBusy(false);
+      }
     }
   }
 
@@ -55,7 +63,7 @@ export function ImportStart({ onStarted, initialWorkerId = "" }: { onStarted: ()
     <>
       <SettingsGroup
         title="Import"
-        description="Import threads, instructions, skills and settings from agent files on this computer."
+        description="Import projects, threads, instructions, skills and settings from this computer."
       >
         <SettingChoice
           title="Worker"

@@ -26,7 +26,5 @@ SIL Open Font License 1.1 terms are copied from SIL's Charis release
 `v7.000`, commit `5382abf45c42bc51d338ac8e9c30d080bc46831a`.
 [KaTeX name table template](https://github.com/KaTeX/KaTeX/blob/411da7029f5c095943c2805ce6db16c2be5f214d/src/fonts/lib/Space.ttx#L133-L143) · [SIL license text](https://github.com/silnrsi/font-charis/blob/5382abf45c42bc51d338ac8e9c30d080bc46831a/OFL.txt#L10)
 
-The npm and source packages for `heic-decode@2.1.0` and `lazy-val@1.0.5`
-declare ISC and MIT, respectively. The sources have no license file at the
-published commits. [heic-decode manifest](https://github.com/catdad-experiments/heic-decode/blob/47773f7b17acc22bfb8bb7869b6ef087d24c0ca9/package.json)
-· [lazy-val manifest](https://github.com/develar/lazy-val/blob/b69ad4119f1b19bdab13c61ee2fcc88d46b89071/package.json)
+The npm and source packages for `lazy-val@1.0.5` declare MIT. The sources have
+no license file at the published commit. [lazy-val manifest](https://github.com/develar/lazy-val/blob/b69ad4119f1b19bdab13c61ee2fcc88d46b89071/package.json)

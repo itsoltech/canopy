@@ -1,6 +1,6 @@
+import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { trackGeneration } from "./text-generation.ts";
 import { applyLinkSecretDelivery } from "./session.ts";
-import { workerDiagnostics } from "../diagnostics/worker.ts";
 import type {
   AgentToolResult,
   BlobChunk,
@@ -18,7 +18,7 @@ import { CliTools } from "../cli-tools/index.ts";
 import { CLIS, systemCliProbe } from "../cli-tools/discovery.ts";
 import { installKind } from "@canopy/updater";
 import { AttachmentError } from "../attachments/files.ts";
-import { WorkerAgentEnvironment } from "../agent-environment/index.ts";
+import { environmentReporter, WorkerAgentEnvironment } from "../agent-environment/index.ts";
 
 import {
   successResult,
@@ -37,13 +37,16 @@ import { recoverWorker } from "./recovery.ts";
 import { WorkspaceCopies } from "../workspace-copy/index.ts";
 import { ThreadTransfers } from "../thread-transfer/index.ts";
 import { fileTransferOutput, threadTransferHost } from "./thread-transfer-host.ts";
-import { AgentTools, AgentToolRefused } from "../agent-tools/index.ts";
+import { AgentTools } from "../agent-tools/index.ts";
 import { WorkerStorageCleanup } from "./storage-cleanup.ts";
 import { HostPreviews } from "./host-previews.ts";
 import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
-import { admittedThread, ADMISSIONS, NOT_REMEMBERED, recordedResult, rememberSuccess } from "./command-policy.ts";
+import { admittedThread, failedCommand, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
+import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
+import { hasUpdateWork } from "../update-work.ts";
+import { startsWorkerWork } from "@canopy/domain";
 
 export type { WorkerHostOptions } from "./host-types.ts";
 /**
@@ -86,6 +89,10 @@ export class WorkerHost {
   get updateDraining(): boolean {
     return this.#ctx.state.updateDraining;
   }
+
+  get memoryPressure(): boolean {
+    return this.#ctx.state.memoryPressure;
+  }
   get attachmentsRoot(): string {
     return this.#ctx.state.files.root;
   }
@@ -103,7 +110,7 @@ export class WorkerHost {
     this.#previewCleanup = new WorkerPreviewCleanup(state);
     this.#ctx = new HostContext(state, {
       applyConfig: (message) => this.storage.use(() => this.#applyConfig(message, true)),
-      sendPreviews: (link, event) => this.sendPreviews(link, event),
+      sendPreviews: (link, event) => state.previews.sendEventPreviews(link, event),
       previewLocalSkill: (request) => this.environment.previewLocalSkill(request),
       stopThreadPreviews: (threadId) => this.previews.stopThread(threadId),
     });
@@ -112,9 +119,10 @@ export class WorkerHost {
     this.storage = new WorkerStorageCleanup(this.#ctx);
     this.secrets = state.secrets;
     state.heads = new HeadTracker((heads) => this.#ctx.ops.send({ case: "gitHeads", value: { heads } }));
+
     this.environment = new WorkerAgentEnvironment({
       homes: () => ({ dataDir: options.dataDir, deviceHomes: state.deviceHomes, config: state.config }),
-      send: (report) => this.#ctx.ops.send({ case: "agentEnvironment", value: report }),
+      send: environmentReporter(() => state.link),
     });
     this.cli = this.#ctx.state.cli = new CliTools({
       dataDir: options.dataDir,
@@ -155,26 +163,27 @@ export class WorkerHost {
       this.#ctx.remoteDevices,
     );
   }
-  setUpdateDraining(value: boolean): void {
+  setUpdateDraining(value: boolean, fenceNativeTurns = false): void {
     this.#ctx.state.updateDraining = value;
+    this.#ctx.state.updateNativeTurnFence = value && fenceNativeTurns;
+  }
+
+  updateWork() {
+    return workerUpdateWork(this.#ctx.state);
   }
 
   async updateIdle(): Promise<boolean> {
-    return (
-      this.#ctx.state.admitting === 0 &&
-      this.#ctx.state.running.size === 0 &&
-      this.#ctx.state.generations.size === 0 &&
-      (await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.openBackgroundTasks()))).length === 0
-    );
+    return !hasUpdateWork(await this.updateWork());
   }
 
-  attach(link: GatewayLink): void {
+  attach(link: GatewayLink, delivery?: JournalWindow): void {
     if (this.#ctx.state.link && this.#ctx.state.link !== link) this.detach(this.#ctx.state.link);
 
     if (link.welcome.threadLifecycle) this.applyThreadLifecycle(link.welcome.threadLifecycle);
     this.#ctx.remoteDevices.attach(link);
     this.previews.attach(link);
     this.#ctx.state.link = link;
+    this.#ctx.state.delivery = delivery;
     this.storage.start();
 
     for (const report of this.#ctx.state.usage.values())
@@ -258,10 +267,10 @@ export class WorkerHost {
   }
 
   /** Previews an event points to, sent on `link` before the event (journal resend after Welcome). */
-  sendPreviews(link: GatewayLink, event: ThreadEvent): void {
-    this.#ctx.state.previews.sendFor(link, event, (chunk) =>
-      link.send({ case: "blobChunk", value: { ...chunk, threadId: event.threadId } }),
-    );
+  sendPreviews(link: GatewayLink, event: ThreadEvent, wait = false) {
+    const { previews } = this.#ctx.state;
+
+    return wait ? previews.writeEventPreviews(link, event) : previews.sendEventPreviews(link, event);
   }
 
   canSendEvent(event: ThreadEvent): boolean {
@@ -354,7 +363,12 @@ export class WorkerHost {
 
     const result = (
       kind.case === "generateText"
-        ? trackGeneration(this.#ctx.state.generationRequests, command.commandId, execute)
+        ? trackGeneration(
+            this.#ctx.state.generationRequests,
+            command.commandId,
+            execute,
+            kind.value.finishCheckDeadlineMs,
+          )
         : execute()
     ).finally(() => this.#commands.delete(command.commandId));
 
@@ -383,7 +397,7 @@ export class WorkerHost {
       };
 
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
-    const admission = ADMISSIONS.has(command.kind.case);
+    const admission = startsWorkerWork(command.kind);
 
     if (admission && this.#ctx.state.updateDraining) return undefined;
     const provider = admission ? commandProvider(command) : undefined;
@@ -393,12 +407,16 @@ export class WorkerHost {
     const profile = provider ? this.#cliUsage.begin(provider, command) : undefined;
 
     try {
+      if (admission) this.#ctx.state.requireMemoryForNewWork();
+
       // A CLI being installed: its new work waits for the install to end (docs/provider-cli.md).
       if (provider) await this.#ctx.state.cli.settled(provider, profile);
       requireSandboxSupport(command, this.#ctx.state.config?.profiles);
 
       if (current && !current())
         throw new CommandError("THREAD_CLOSED", "This command was cancelled while the thread was closing.", true);
+
+      if (admission) this.#ctx.state.requireMemoryForNewWork();
 
       const output = await fileTransferOutput(this.#copies, this.#transfers, this.#ctx, command, link);
 
@@ -408,30 +426,14 @@ export class WorkerHost {
 
       return result;
     } catch (error) {
-      if (command.kind.case === "startTurn")
-        workerDiagnostics.turns.finish(command.kind.value.thread?.threadId ?? "", command.kind.value.turnId, true);
+      const failure = failedCommand(command, error instanceof Error ? error : new Error(String(error)), link);
 
       // The runtimes went down under it: the next process runs it.
-      if (this.#ctx.state.shuttingDown || this.#ctx.state.closing) return undefined;
+      if (!failure || this.#ctx.state.shuttingDown || this.#ctx.state.closing) return undefined;
 
-      const failure =
-        error instanceof CommandError
-          ? error
-          : error instanceof AgentToolRefused
-            ? new CommandError(error.code, error.message, false)
-            : new CommandError("THREAD_ERROR", error instanceof Error ? error.message : String(error), true);
+      if (failure.remember) await this.#remember(failure.result);
 
-      const result: CommandResultInit = {
-        commandId: command.commandId,
-        ok: false,
-        consumedUsages: failure.consumedUsages,
-        errorCode: failure.code,
-        errorMessage: failure.message,
-      };
-
-      if (failure.final && !NOT_REMEMBERED.has(command.kind.case)) await this.#remember(result);
-
-      return result;
+      return failure.result;
     } finally {
       if (admission) this.#ctx.state.admitting--;
 
@@ -475,7 +477,7 @@ export class WorkerHost {
 
       for (const id of Array.from(this.#ctx.state.claude.keys())) await this.#ctx.ops.stopClaude(id);
 
-      for (const handle of this.#ctx.state.acp.values()) await handle.runtime.close();
+      for (const handle of this.#ctx.state.acp.values()) await handle.close();
       this.#ctx.state.acp.clear();
       await Promise.allSettled(this.#commands.values());
     } finally {
@@ -493,12 +495,8 @@ export class WorkerHost {
    * interrupted with stop_reason worker_shutdown and their end time, journaled and sent while the link is up.
    * Commands after this find no runtime (not final: they wait for the next process). Returns how many tasks ended.
    */
-  async shutdown(): Promise<number> {
-    this.#ctx.state.shuttingDown = true;
-    const before = await this.#ctx.state.options.runtime.runPromise(Journal.use((j) => j.beginShutdown()));
-    await this.close();
-
-    return before;
+  shutdown(updating = false, gracefulBackground = false, disconnect?: () => void): Promise<number> {
+    return shutdownWorkerHost(this.#ctx, () => this.close(), updating, gracefulBackground, disconnect);
   }
 
   /** Waits until the gateway acked every journaled event (or the time is up); true when nothing is left. */

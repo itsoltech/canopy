@@ -1,5 +1,7 @@
 import { createContext, useContext, useState } from "react";
 import { create } from "@bufbuild/protobuf";
+import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { QUOTE_LIMITS } from "@canopy/domain";
 import { ui } from "@canopy/contracts";
 import { IconButton } from "../../ui/Button";
 import type { StyleProp, ViewStyle } from "react-native";
@@ -11,7 +13,11 @@ import { providerName } from "../models/catalog";
 export const QuoteItem = createContext("");
 
 /** Shared by the visible action and the message's long-press menu. */
-export function useQuotePassage(text: string, kind: string, language = "") {
+export function useQuotePassage(
+  text: string,
+  kind: string,
+  { language = "", author, at }: { language?: string; author?: string; at?: Timestamp } = {},
+) {
   const directory = useTimelineDirectory();
   const itemId = useContext(QuoteItem);
   const [quote, setQuote] = useState<ui.Quote>();
@@ -26,21 +32,21 @@ export function useQuotePassage(text: string, kind: string, language = "") {
       sourceItemId: itemId,
       sourceThreadId,
       sourceKind,
-      sourceAuthor: providerName(directory.thread(sourceThreadId)?.provider ?? 0),
-      sourceTime: directory.quoteTime?.(itemId),
+      sourceAuthor: author || providerName(directory.thread(sourceThreadId)?.provider ?? 0),
+      sourceTime: at ? timestampDate(at).toLocaleString() : directory.quoteTime?.(itemId),
       language,
     });
   }
 
+  const passageKind = kind === "agent_message" ? "agent_message_markdown" : kind;
+
   return {
     available,
-    open: () =>
-      setQuote(
-        passage(
-          kind === "reasoning" ? markdownText(text) : text,
-          kind === "agent_message" ? "agent_message_markdown" : kind,
-        ),
-      ),
+    reply:
+      available && (kind === "agent_message" || kind === "text_selection")
+        ? () => directory.quote?.(passage(text.trim().slice(0, QUOTE_LIMITS.maxTextChars), passageKind))
+        : undefined,
+    open: () => setQuote(passage(kind === "reasoning" ? markdownText(text) : text, passageKind)),
     addSelection: available ? (value: string) => directory.quote?.(passage(value, kind)) : undefined,
     editor:
       available && quote ? (
@@ -60,7 +66,7 @@ export function QuoteAction({
   language?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const quote = useQuotePassage(text, kind, language);
+  const quote = useQuotePassage(text, kind, { language });
 
   return quote.available ? (
     <>

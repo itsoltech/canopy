@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { historyInput, historyItem, historyOutcome, historyRole } from "./provider-history-items.ts";
-import { StoredThreadFields } from "../computers/stored-thread-fields.ts";
+import { StoredThreadFields } from "./stored-thread-fields.ts";
 import { movedKeys, type MovedKey } from "./provider-history-moved-index.ts";
 import type { HistorySummary } from "./provider-history-summary.ts";
 import { cleanHistoryText } from "./provider-history-redaction.ts";
@@ -41,7 +41,7 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
   return Effect.gen(function* () {
     const [row] = yield* sql<{
       size: number;
-    }>`SELECT octet_length(history) AS size FROM computer_moved_threads WHERE thread_id=${segment.id}::uuid`;
+    }>`SELECT length(history) AS size FROM computer_moved_threads WHERE thread_id=${segment.id}`;
 
     if (!row) return;
     // The transaction's connection lives in the Effect context; use it for every chunk.

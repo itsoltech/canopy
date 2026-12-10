@@ -151,7 +151,7 @@ test.skipIf(!dockerAvailable)(
       await lb.close();
       await a.close();
       await b.close();
-      fixture.close();
+      await fixture.close();
     }
   },
   60_000,

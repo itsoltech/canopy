@@ -48,6 +48,28 @@ message ClientCapabilities {
   bool mobile_push = 13;
   // ListArchivedThreads honors worker_ids in its rows, count and cursors.
   bool archive_worker_filter = 14;
+  // EditQueuedTurn can atomically replace files and turn settings.
+  bool queued_prompt_edit = 15;
+  // Present until the server owner acknowledges this installation's PostgreSQL import.
+  ServerSqliteMigration server_sqlite_migration = 16;
+  // Domain UI services served besides GatewayService (domain_services.proto). Older gateways omit it.
+  repeated string domain_ui_services = 17;
+  // Bot groups are owner-wide and may include bots with disjoint project grants.
+  bool independent_bot_groups = 18;
+  // Version of the Issues and Pull Requests module list contracts. Older gateways omit it.
+  uint32 module_list_contract_version = 19;
+  // GenerateBotMascot accepts a reference image.
+  bool bot_mascot_reference_image = 20;
+}
+
+message ServerSqliteMigration {
+  string installation_id = 1;
+  bool docker = 2;
+  string database_directory = 3;
+}
+
+message AcknowledgeServerSqliteMigrationRequest {
+  string installation_id = 1;
 }
 
 message MobileDevice {

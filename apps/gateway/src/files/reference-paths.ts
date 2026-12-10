@@ -11,9 +11,9 @@ export async function referencePaths(core: GatewayCore, threadId: string, itemId
     Effect.flatMap(
       SqlClient.SqlClient,
       (sql) => sql<{ text: string }>`
-      SELECT left(i.content::text, 65536) AS text FROM thread_items i
+      SELECT substr(CAST(i.content AS TEXT), 1, 65536) AS text FROM thread_items i
       JOIN thread_items source ON source.thread_id=i.thread_id AND source.turn_id=i.turn_id
-      WHERE source.thread_id=${threadId}::uuid AND source.item_id=${itemId}
+      WHERE source.thread_id=${threadId} AND source.item_id=${itemId}
       ORDER BY i.first_seq DESC LIMIT 64
     `,
     ),

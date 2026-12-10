@@ -75,6 +75,8 @@ export interface MessengerEvent {
   threadId: string;
   messageId: string;
   authorId: string;
+  /** Display name supplied by the provider for this sender. Route authorization only uses authorId. */
+  authorName?: string;
   text: string;
   fileIds?: readonly string[];
   timestamp: string;
@@ -147,12 +149,12 @@ export interface RouteRow {
   id: string;
   bot_id: string;
   account_id: string;
-  channel_ids: string[];
-  user_ids: string[];
-  direct_messages: boolean;
-  mentions: boolean;
-  observe: boolean;
-  channel_context: boolean;
+  channel_ids: string[] | string;
+  user_ids: string[] | string;
+  direct_messages: boolean | 0 | 1;
+  mentions: boolean | 0 | 1;
+  observe: boolean | 0 | 1;
+  channel_context: boolean | 0 | 1;
   delivery: "reply" | "notify";
   instructions: string;
 }
@@ -162,9 +164,9 @@ export interface ConversationRow {
   route_id: string;
   channel_id: string;
   thread_id: string;
-  direct: boolean;
-  open_until: Date;
-  first_received_at: Date | null;
-  last_received_at: Date | null;
-  last_dispatched_at: Date | null;
+  direct: boolean | 0 | 1;
+  open_until: Date | string;
+  first_received_at: Date | string | null;
+  last_received_at: Date | string | null;
+  last_dispatched_at: Date | string | null;
 }

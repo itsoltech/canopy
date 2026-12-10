@@ -1,29 +1,35 @@
+import { currentRunContext } from "../messengers/run-context-grant.ts";
+import { SqlClient } from "effect/sql";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 
+import { botThreadNoticeTitle, botThreadPermissionPrompt } from "../bots/thread-notice.ts";
 import { turnReport } from "../store/turn-report.ts";
 import { agentsState, type Reference } from "./agents-context.ts";
 import { requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { LINKED_BOT_PERMISSION } from "./capabilities.ts";
 import { localAgentSender } from "./agents-senders.ts";
 import { threadProjectArgs } from "./bot-delivery-origin.ts";
 
 /** A thread ID identifies its conversation. A remote bot can send calls from several channels,
  * so only its original call can receive details. */
-const sameConversation = `(
+const sameBotConversation = `(
   b.id IS NOT NULL AND b.conversation_id IS NULL AND b.exchange_id=c.call_id
-    AND b.remote_recipient_ref=c.actor_id::text||'~'||left(c.peer_node_id,16)
-    AND b.client_request_id='linked:'||left(c.peer_node_id,16)||':'||c.call_id::text
+    AND b.remote_recipient_ref=CAST(c.actor_id AS text)||'~'||substr(c.peer_node_id,1,16)
+    AND b.client_request_id='linked:'||substr(c.peer_node_id,1,16)||':'||CAST(c.call_id AS text)
     AND NOT EXISTS(SELECT 1 FROM bot_turns s WHERE s.steer_target_id=b.id)
     AND NOT EXISTS(SELECT 1 FROM bot_channel_inputs i WHERE i.turn_id=b.id AND i.status<>'dropped')
-) OR (
+)`;
+
+const sameThreadConversation = `(
   t.id IS NOT NULL AND t.linked_call_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM (
       SELECT t.linked_call_id AS source
       UNION ALL SELECT s.linked_call_id FROM turn_steers s WHERE s.thread_id=t.thread_id AND s.turn_id=t.id
         AND s.status IN ('pending','accepted','delivered')
-      UNION ALL SELECT NULL::uuid FROM bot_thread_watches w WHERE w.target_thread_id=t.thread_id AND w.target_turn_id=t.id
+      UNION ALL SELECT NULL FROM bot_thread_watches w WHERE w.target_thread_id=t.thread_id AND w.target_turn_id=t.id
     ) input LEFT JOIN computer_agent_calls origin ON origin.owner_user_id=c.owner_user_id
       AND origin.direction='incoming' AND origin.target_kind='thread' AND origin.target_id=t.thread_id
       AND origin.target_turn_id=t.id AND origin.call_id=input.source
@@ -52,6 +58,7 @@ function reportMessage({ status, details, target_kind }: PendingReport): ReturnT
 type PendingQuestion = Reference & {
   request_id: string;
   request: unknown;
+  title: string;
   tool_name: string;
   kind: string;
   created_at: Date;
@@ -59,13 +66,13 @@ type PendingQuestion = Reference & {
 };
 
 async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
-  const computers = host.core.computers;
+  const computers = host.gateway.computers;
 
   if (!computers) return;
 
   // Claim once. No retry after an unavailable parent: the human can still answer at the home UI.
   const claimed = await host.query(
-    `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1::uuid,$2,$3::uuid,$4::uuid) ON CONFLICT DO NOTHING RETURNING event_id`,
+    `INSERT INTO computer_agent_events(owner_user_id,peer_node_id,call_id,event_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING event_id`,
     [host.owner, q.peer_node_id, q.call_id, q.request_id],
   );
 
@@ -77,9 +84,14 @@ async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
     if (!computers.canCall(q.peer_node_id) || Number(peer?.statusSinceMs ?? 0n) > new Date(q.created_at).getTime())
       return;
 
+    const permission = q.kind === "permission" && q.actor_kind === "bot";
+
+    if (permission && !computers.capabilities(q.peer_node_id).includes(LINKED_BOT_PERMISSION)) return;
     await requireAgentModules(host, q.actor_kind, q.target_kind);
     const home = computers.hello();
     const requestId = qualifyId(q.request_id, home.nodeId);
+    const threadId = qualifyId(q.target_id, home.nodeId);
+    const title = botThreadNoticeTitle(q.title);
     await host.call(
       q.peer_node_id,
       "question",
@@ -89,7 +101,10 @@ async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
         event: q.request_id,
         kind: q.kind,
         ...(q.actor_kind === "bot" && (await threadProjectArgs(host, q.peer_node_id, q.project_id))),
-        text: `[canopy] Your child on ${home.name} asks (${q.tool_name}).\nthread_id: ${qualifyId(q.target_id, home.nodeId)}\nrequest_id: ${requestId}\n${JSON.stringify(q.request).slice(0, 8000)}\nAnswer with answer_interaction using these ids. The user can answer in the UI instead.`,
+        ...(permission && { permission_origin_call_id: q.call_id, title }),
+        text: permission
+          ? botThreadPermissionPrompt(title, threadId, requestId)
+          : `[canopy] Your child on ${home.name} asks (${q.tool_name}).\nthread_id: ${threadId}\nrequest_id: ${requestId}\n${JSON.stringify(q.request).slice(0, 8000)}\nAnswer with answer_interaction using these ids. The user can answer in the UI instead.`,
       },
     );
   } catch {
@@ -103,32 +118,43 @@ export interface AgentsDeliveriesMethods {
 
 export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
   async tick(this: LinkedAgents): Promise<void> {
-    if (this[agentsState].ticking || !this.core.computers) return;
+    if (this[agentsState].ticking || !this.gateway.computers) return;
     this[agentsState].ticking = true;
 
     try {
       const questions = await this.query<PendingQuestion>(
-        `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id FROM computer_agent_calls c
+        (
+          d,
+        ) => `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id,th.title FROM computer_agent_calls c
         JOIN threads th ON th.id=c.target_id AND th.owner_user_id=c.owner_user_id
-        JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending' AND i.routed_to='parent'
-        WHERE c.owner_user_id=$1::uuid AND c.direction='incoming' AND c.target_kind='thread' AND c.parent_link AND NOT c.detached
-        AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped')
+        JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending'
+        LEFT JOIN turns t ON t.id=i.turn_id AND t.thread_id=th.id
+        WHERE c.owner_user_id=$1 AND c.direction='incoming' AND c.target_kind='thread' AND NOT c.detached
+        AND (CASE WHEN c.actor_kind='bot' AND i.kind='permission' THEN
+          c.operation IN ('spawn','send') AND c.notify AND c.report_status='pending'
+          AND c.target_turn_id=t.id AND t.linked_call_id=c.call_id AND (i.expires_at IS NULL OR i.expires_at>${d.now})
+          AND t.trigger='linked_agent' AND t.status IN ('queued','running')
+          AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL AND ${sameThreadConversation}
+        ELSE c.parent_link AND i.routed_to='parent' AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped') END)
         AND NOT EXISTS(SELECT 1 FROM computer_agent_events e WHERE e.owner_user_id=c.owner_user_id AND e.peer_node_id=c.peer_node_id AND e.call_id=c.call_id AND e.event_id=i.id)`,
         [this.owner],
+        { json: ["request"], dates: ["created_at"] },
       );
 
       for (const q of questions) await deliverQuestion(this, q);
 
       const due = await this.query<PendingReport>(
-        `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
-        CASE WHEN ${sameConversation} THEN jsonb_build_object(
+        (
+          d,
+        ) => `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        CASE WHEN ${sameBotConversation} OR ${sameThreadConversation} THEN ${d.sqlite ? "json_object" : "jsonb_build_object"}(
           'title',coalesce(th.title,bot.configuration->>'name',''), 'error',t.error,
           'text',CASE WHEN b.id IS NOT NULL THEN
             (SELECT m.text FROM bot_messages m WHERE m.bot_id=b.bot_id AND m.turn_id=b.id AND m.message_key='answer')
           ELSE
             (SELECT i.content->'agentMessage'->>'text' FROM thread_items i
              WHERE i.thread_id=t.thread_id AND i.turn_id=t.id AND i.type='agent_message'
-             AND (t.status<>'failed' OR i.content->'agentMessage'->>'text' ~ '[^[:space:]]')
+             AND (t.status<>'failed' OR i.content->'agentMessage'->>'text' ${d.sqlite ? "REGEXP '[^\\s]'" : "~ '[^[:space:]]'"})
              ORDER BY i.last_seq DESC LIMIT 1)
           END
         ) END AS details
@@ -137,47 +163,53 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         LEFT JOIN turns t ON t.thread_id=th.id AND t.id=c.target_turn_id
         LEFT JOIN bots bot ON c.target_kind='bot' AND bot.id=c.target_id AND bot.owner_user_id=c.owner_user_id
         LEFT JOIN bot_turns b ON b.bot_id=bot.id AND b.id=c.target_turn_id
-        WHERE c.owner_user_id=$1::uuid AND c.direction='incoming' AND NOT c.detached AND c.notify AND c.report_status='pending'
+        WHERE c.owner_user_id=$1 AND c.direction='incoming' AND NOT c.detached AND c.notify AND c.report_status='pending'
         AND coalesce(t.status,b.status) IN ('completed','failed','interrupted','cancelled')`,
         [this.owner],
+        { json: ["details"], dates: ["completed_at"] },
       );
 
       for (const r of due) {
         let status = "dropped";
 
         try {
-          const peer = await this.core.computers.computer(r.peer_node_id);
+          const peer = await this.gateway.computers.computer(r.peer_node_id);
 
           if (
-            !this.core.computers.canCall(r.peer_node_id) ||
+            !this.gateway.computers.canCall(r.peer_node_id) ||
             Number(peer?.statusSinceMs ?? 0n) > new Date(r.completed_at).getTime()
           )
             throw new Error("Parent was unavailable when the turn ended");
 
           await requireAgentModules(this, r.actor_kind, r.target_kind);
           const { message, failure } = reportMessage(r);
+
+          const sender = r.details
+            ? await localAgentSender(this, {
+                id: r.target_id,
+                kind: r.target_kind,
+                hops: r.hops,
+                name: r.details.title,
+              })
+            : create(ui.AgentSenderSchema);
+
+          const project = r.actor_kind === "bot" ? await threadProjectArgs(this, r.peer_node_id, r.project_id) : {};
+
+          if (
+            r.target_kind === "bot" &&
+            !(await this.scope.run(SqlClient.SqlClient.use((sql) => currentRunContext(sql, r.target_turn_id))))
+          )
+            throw new Error("Private chat permissions for this request changed");
+
           await this.call(
             r.peer_node_id,
             "report",
-            {
-              id: r.actor_id,
-              kind: r.actor_kind,
-              hops: r.hops + 1,
-              name: "",
-              sender: r.details
-                ? await localAgentSender(this, {
-                    id: r.target_id,
-                    kind: r.target_kind,
-                    hops: r.hops,
-                    name: r.details.title,
-                  })
-                : create(ui.AgentSenderSchema),
-            },
+            { id: r.actor_id, kind: r.actor_kind, hops: r.hops + 1, name: "", sender },
             r.call_id,
             {
-              text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.core.computers.hello().nodeId)} on ${this.core.computers.hello().name} ended: ${r.status}.\n${message}`,
+              text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.gateway.computers.hello().nodeId)} on ${this.gateway.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
-              ...(r.actor_kind === "bot" && (await threadProjectArgs(this, r.peer_node_id, r.project_id))),
+              ...project,
               title: r.details?.title ?? "",
               status: r.status,
               message,
@@ -190,7 +222,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         }
 
         await this.query(
-          "UPDATE computer_agent_calls SET report_status=$4 WHERE owner_user_id=$1::uuid AND peer_node_id=$2 AND call_id=$3::uuid AND direction='incoming' AND report_status='pending'",
+          "UPDATE computer_agent_calls SET report_status=$4 WHERE owner_user_id=$1 AND peer_node_id=$2 AND call_id=$3 AND direction='incoming' AND report_status='pending'",
           [this.owner, r.peer_node_id, r.call_id, status],
         );
       }

@@ -1,5 +1,6 @@
+import { journalOutbox } from "./outbox.ts";
 import { advisorJournal } from "./advisors.ts";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
@@ -19,8 +20,8 @@ import { connectorCatalog } from "./connector-catalog.ts";
 import { heldDelivery } from "./held-delivery.ts";
 import { providerSwitchJournal, recordSessionReplacement } from "./provider-switch.ts";
 import { commandTracking } from "./commands.ts";
-import { claudeSessionTracking } from "./claude-session-homes.ts";
-import { codexSessions } from "./codex-sessions.ts";
+import { openJournal } from "./schema.ts";
+import { providerState } from "./provider-state.ts";
 import { secretEventRedactor } from "../runtime/secret-event-redactor.ts";
 import { journalStatistics, type JournalStatistics } from "./statistics.ts";
 import { workerDiagnostics } from "../diagnostics/worker.ts";
@@ -44,7 +45,7 @@ export type { StorageCleanupGrant } from "./storage-cleanup.ts";
  *   a turn whose start is journaled and whose end is not died with the previous process.
  * - For every open turn the journal also keeps where its harness writes its own record (turn_harness: the Codex
  *   rollout, the Claude session transcript, the offset the turn starts at) and which of its items are open or done
- *   (turn_items). Reconciliation (runtime/reconcile.ts) reads the harness record and journals only what is missing.
+ *   (turn_items). Reconciliation (providers/reconcile.ts) reads the harness record and journals only what is missing.
  *
  * SQLite in WAL mode with synchronous=FULL: a committed append survives power loss.
  */
@@ -69,14 +70,15 @@ export interface OpenBackgroundTask {
 
 /** Where the harness of a turn keeps its own record of it (docs/durability.md, "Rekoncyliacja z transkryptu harnessu"). */
 export interface TurnHarness {
-  readonly harness: "codex" | "claude" | "grok";
+  /** Adapter id used to select the transcript reader after restart. */
+  readonly harness: string;
   /** Codex: the rollout file (Thread.path); Claude: the config dir (CLAUDE_CONFIG_DIR) holding projects/<cwd>/<session>.jsonl. */
   readonly transcript: string;
-  /** Codex thread id or Claude session id. */
+  /** Native session identifier used by the adapter. */
   readonly sessionId: string;
   /** Size of the transcript when the turn started: its record comes after this. */
   readonly offset: number;
-  /** Codex turn id, once known (empty for Claude). */
+  /** Native turn identifier when the adapter has one. */
   readonly providerTurn: string;
 }
 
@@ -98,26 +100,12 @@ export interface OpenTurn {
 
 export class Journal extends Context.Service<
   Journal,
-  ReturnType<typeof providerSwitchJournal> &
+  ReturnType<typeof journalOutbox> &
+    ReturnType<typeof providerSwitchJournal> &
     ReturnType<typeof advisorJournal> & {
       readonly journalId: string;
-      codexSessionPath: ReturnType<typeof codexSessions>["codexSessionPath"];
-      hasCodexSessionHistory(threadId: string, sessionId: string): Effect.Effect<boolean, JournalError>;
-      /** A thread transfer adopted this session's rollout here: it has history even before its first turn here. */
-      setCodexSessionHistory(threadId: string, sessionId: string, present: boolean): Effect.Effect<void, JournalError>;
-      codexCliHome(id: string): Effect.Effect<string | undefined, JournalError>;
-      rememberCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-      /** Undoes a binding a cancelled thread transfer wrote (only that exact one). */
-      forgetCodexCliHome(id: string, home: string): Effect.Effect<void, JournalError>;
-      claudeSessionHome: ReturnType<typeof claudeSessionTracking>["claudeSessionHome"];
-      isClaudeSessionHomeBound: ReturnType<typeof claudeSessionTracking>["isClaudeSessionHomeBound"];
-      bindClaudeNativeHome: ReturnType<typeof claudeSessionTracking>["bindClaudeNativeHome"];
-      bindClaudeSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeSessionHome"];
-      hasClaudeSessionHistory: ReturnType<typeof claudeSessionTracking>["hasClaudeSessionHistory"];
-      hasStartedClaudeThread: ReturnType<typeof claudeSessionTracking>["hasStartedClaudeThread"];
-      rememberClaudeSession: ReturnType<typeof claudeSessionTracking>["rememberClaudeSession"];
-      claudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["claudeImportedSessionHome"];
-      bindClaudeImportedSessionHome: ReturnType<typeof claudeSessionTracking>["bindClaudeImportedSessionHome"];
+      readonly providerState: ReturnType<typeof providerState>;
+      hasSettledTurn(threadId: string): Effect.Effect<boolean, JournalError>;
       rememberRequest: ReturnType<typeof retryContext>["rememberRequest"];
       forgetRequest: ReturnType<typeof retryContext>["forgetRequest"];
       recoveryInstructions: ReturnType<typeof retryContext>["recoveryInstructions"];
@@ -140,15 +128,6 @@ export class Journal extends Context.Service<
         botId: string,
         turnId: string,
       ): Effect.Effect<ThreadEvent | undefined, JournalError>;
-      /** Gateway persisted everything up to ackSeq: drop it. Returns the number of removed events. */
-      ack(threadId: string, ackSeq: bigint): Effect.Effect<number, JournalError>;
-      /** Threads with unacked events and their last journal_seq (Hello.threads). */
-      cursors(): Effect.Effect<ReadonlyArray<ThreadCursor>, JournalError>;
-      /**
-       * Events to (re)send after Welcome: everything above the persisted cursor per thread, oldest first.
-       * Events at or below a persisted cursor are dropped on the way.
-       */
-      pending(persisted: ReadonlyMap<string, bigint>): Effect.Effect<ReadonlyArray<ThreadEvent>, JournalError>;
       /** Check durable references and prune synchronously so an append cannot race deletion. */
       prunePreviews(prune: (pending: ReadonlySet<string>) => void): Effect.Effect<void, JournalError>;
       goalResetCommand(
@@ -163,6 +142,7 @@ export class Journal extends Context.Service<
         goalId: string,
         commandId: string,
       ): Effect.Effect<void, JournalError>;
+      claimFinishGeneration: ReturnType<typeof commandTracking>["claimFinishGeneration"];
       rememberCommand(result: MessageInitShape<typeof CommandResultSchema>): Effect.Effect<void, JournalError>;
       commandResult(commandId: string): Effect.Effect<CommandResult | undefined, JournalError>;
       /** Forget command results older than maxAgeMs (redelivery happens within minutes, not days). */
@@ -170,15 +150,22 @@ export class Journal extends Context.Service<
       /** Background tasks whose start is journaled and whose end is not (e.g. the worker crashed meanwhile). */
       openBackgroundTasks(): Effect.Effect<ReadonlyArray<OpenBackgroundTask>, JournalError>;
       /** Before killing any provider: terminal task events in this process belong to the worker shutdown. Returns the open count. */
-      beginShutdown(): Effect.Effect<number, JournalError>;
+      beginShutdown(updating?: boolean): Effect.Effect<number, JournalError>;
+      pendingUpdateShutdown(): Effect.Effect<boolean, JournalError>;
+      finishUpdateShutdown(): Effect.Effect<void, JournalError>;
       /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
       openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
       /** Durable admission receipt, retained after turn end and transcript ACK. */
       hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
-      /** Commits a plaintext-free marker before a project secret file can be written. */
-      markProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
+      /** Commits a plaintext-free marker before a project credential is made available. */
+      markProjectSecretTurn(
+        threadId: string,
+        turnId: string,
+        browserOnly?: boolean,
+      ): Effect.Effect<boolean, JournalError>;
       hasProjectSecretTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
       hasProjectSecretHistory(threadId: string, nativeSessionId?: string): Effect.Effect<boolean, JournalError>;
+      hasProjectSecretFileHistory(threadId: string, nativeSessionId: string): Effect.Effect<boolean, JournalError>;
       wasInterrupted(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
       /** Records (or updates) where the turn's harness keeps its record; dropped with the turn's end. */
       noteHarness(threadId: string, turnId: string, harness: TurnHarness): Effect.Effect<void, JournalError>;
@@ -196,82 +183,10 @@ export class Journal extends Context.Service<
     Layer.effect(
       Journal,
       Effect.acquireRelease(
-        Effect.try({ try: () => open(path), catch: (cause) => new JournalError({ operation: "open", cause }) }),
+        Effect.try({ try: () => openJournal(path), catch: (cause) => new JournalError({ operation: "open", cause }) }),
         (db) => Effect.sync(() => db.close()),
       ).pipe(Effect.map((db) => makeJournal(db, diagnostics, serviceInvocation))),
     );
-}
-
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS codex_cli_homes (session_id TEXT PRIMARY KEY, home TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS thread_seq (thread_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS events (
-    thread_id   TEXT NOT NULL,
-    journal_seq INTEGER NOT NULL,
-    event_id    TEXT NOT NULL UNIQUE,
-    payload     BLOB NOT NULL,
-    created_at  INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, journal_seq)
-  );
-  CREATE TABLE IF NOT EXISTS processed_commands (
-    command_id   TEXT PRIMARY KEY,
-    result       BLOB NOT NULL,
-    processed_at INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS processed_commands_age ON processed_commands (processed_at);
-  CREATE TABLE IF NOT EXISTS background_tasks (
-    thread_id TEXT NOT NULL,
-    item_id   TEXT NOT NULL,
-    item      BLOB NOT NULL,
-    PRIMARY KEY (thread_id, item_id)
-  );
-  CREATE TABLE IF NOT EXISTS open_turns (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    service_invocation TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS started_turns (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  INSERT OR IGNORE INTO started_turns SELECT thread_id, turn_id FROM open_turns;
-  CREATE TABLE IF NOT EXISTS turn_harness (
-    thread_id     TEXT NOT NULL,
-    turn_id       TEXT NOT NULL,
-    harness       TEXT NOT NULL,
-    transcript    TEXT NOT NULL,
-    session_id    TEXT NOT NULL,
-    start_offset  INTEGER NOT NULL,
-    provider_turn TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS turn_interrupts (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    PRIMARY KEY (thread_id, turn_id)
-  );
-  CREATE TABLE IF NOT EXISTS turn_items (
-    thread_id TEXT NOT NULL,
-    turn_id   TEXT NOT NULL,
-    item_id   TEXT NOT NULL,
-    item      BLOB NOT NULL,
-    done      INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, item_id)
-  );
-`;
-
-function open(path: string): Database {
-  const db = new Database(path, { create: true, strict: true });
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec("PRAGMA synchronous = FULL");
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.exec(SCHEMA);
-  db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('journal_id', $id)").run({ id: Bun.randomUUIDv7() });
-
-  return db;
 }
 
 function botAdmission(db: Database, append: (botId: string, event: ThreadEventInit) => ThreadEvent) {
@@ -297,49 +212,21 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
   });
 }
 
-function journalOutbox(db: Database) {
-  const deleteUpTo = db.query("DELETE FROM events WHERE thread_id = $thread AND journal_seq <= $seq");
-
-  const cursorRows = db.query<{ thread_id: string; last_seq: number }, []>(
-    "SELECT thread_id, MAX(journal_seq) AS last_seq FROM events GROUP BY thread_id ORDER BY thread_id",
-  );
-
-  const threadsWithEvents = db.query<{ thread_id: string }, []>("SELECT DISTINCT thread_id FROM events");
-
-  const eventsAfter = db.query<{ payload: Uint8Array }, { thread: string; seq: number }>(
-    "SELECT payload FROM events WHERE thread_id = $thread AND journal_seq > $seq ORDER BY journal_seq",
-  );
-
-  const pendingTx = db.transaction((persisted: ReadonlyMap<string, bigint>) => {
-    const out: ThreadEvent[] = [];
-
-    for (const { thread_id: thread } of threadsWithEvents.all()) {
-      const cursor = Number(persisted.get(thread) ?? 0n);
-
-      if (cursor > 0) deleteUpTo.run({ thread, seq: cursor });
-
-      for (const row of eventsAfter.all({ thread, seq: cursor })) out.push(fromBinary(ThreadEventSchema, row.payload));
-    }
-
-    return out;
-  });
-
-  return { deleteUpTo, cursorRows, pendingTx };
-}
-
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
-  let shuttingDown = false;
+  let shutdownReason: "worker_shutdown" | "worker_update" | undefined;
 
   const attempt = <A>(operation: string, run: () => A) =>
     Effect.try({ try: run, catch: (cause) => new JournalError({ operation, cause }) });
 
   const journalId = db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'journal_id'").get()!.value;
 
-  const nextSeq = db.query<{ last_seq: number }, { thread: string }>(
-    `INSERT INTO thread_seq (thread_id, last_seq) VALUES ($thread, 1)
+  const nextSeq = db
+    .query<{ last_seq: bigint }, { thread: string }>(
+      `INSERT INTO thread_seq (thread_id, last_seq) VALUES ($thread, 1)
      ON CONFLICT (thread_id) DO UPDATE SET last_seq = last_seq + 1
      RETURNING last_seq`,
-  );
+    )
+    .safeIntegers(true);
 
   const insertEvent = db.query(
     "INSERT INTO events (thread_id, journal_seq, event_id, payload, created_at) VALUES ($thread, $seq, $id, $payload, $at)",
@@ -348,10 +235,9 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   const { trackBackground, selectBackground, backgroundTurn } = backgroundTracking(db);
   const turns = turnTracking(db, attempt, serviceInvocation);
   const redact = secretEventRedactor(turns.isProjectSecretTurn, backgroundTurn);
-  const homes = claudeSessionTracking(db, attempt);
 
   const appendTx = db.transaction((threadId: string, event: ThreadEventInit) => {
-    const seq = BigInt(nextSeq.get({ thread: threadId })!.last_seq);
+    const seq = nextSeq.get({ thread: threadId })!.last_seq;
 
     const { $typeName: _, ...fields } = event;
 
@@ -368,19 +254,19 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     // Providers can report stopped/failed (or even a successful exit) while their runtime is being torn down.
     // Normalize BEFORE the first durable end, not in publish() or the later orphan sweep: the gateway's first
     // end wins and may already have queued the agent's note. This covers Claude and Codex alike.
-    if (shuttingDown && full.body.case === "itemCompleted") {
+    if (shutdownReason && full.body.case === "itemCompleted") {
       const item = full.body.value.item;
 
       if (item?.content.case === "backgroundTask" && item.status !== ItemStatus.IN_PROGRESS) {
         item.status = ItemStatus.INTERRUPTED;
-        item.content.value.stopReason = "worker_shutdown";
+        item.content.value.stopReason = shutdownReason;
         item.content.value.endedAt ??= full.occurredAt;
       }
     }
 
     insertEvent.run({
       thread: threadId,
-      seq: Number(seq),
+      seq,
       id: full.eventId,
       payload: toBinary(ThreadEventSchema, full),
       at: Date.now(),
@@ -393,15 +279,13 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     return full;
   });
 
-  const { deleteUpTo, cursorRows, pendingTx } = journalOutbox(db);
-
   const admit = botAdmission(db, appendTx);
 
   return Journal.of({
-    ...homes,
+    providerState: providerState(db, attempt),
+    hasSettledTurn: turns.hasSettledTurn,
     ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
     ...providerSwitchJournal(db, attempt),
-    ...codexSessions(db, attempt),
     ...commandTracking(db, attempt),
     hasStartedTurn: turns.hasStartedTurn,
     wasInterrupted: turns.wasInterrupted,
@@ -415,41 +299,34 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     append: Effect.fn("Journal.append")((threadId: string, event: ThreadEventInit) =>
       attempt("append", () => measuredAppend(appendTx(threadId, redact(threadId, event)))),
     ),
-    ack: Effect.fn("Journal.ack")((threadId: string, ackSeq: bigint) =>
-      attempt("ack", () => deleteUpTo.run({ thread: threadId, seq: Number(ackSeq) }).changes),
-    ),
-    cursors: Effect.fn("Journal.cursors")(() =>
-      attempt("cursors", () => cursorRows.all().map((r) => ({ threadId: r.thread_id, lastSeq: BigInt(r.last_seq) }))),
-    ),
-    pending: Effect.fn("Journal.pending")((persisted: ReadonlyMap<string, bigint>) =>
-      attempt("pending", () => pendingTx(persisted)),
-    ),
+    ...journalOutbox(db, attempt),
     prunePreviews: (prune) => attempt("prunePreviews", () => prune(pendingPreviewHashes(db))),
     openBackgroundTasks: Effect.fn("Journal.openBackgroundTasks")(() =>
       attempt("openBackgroundTasks", () =>
         selectBackground.all().map((r) => ({ threadId: r.thread_id, item: fromBinary(ItemSchema, r.item) })),
       ),
     ),
-    beginShutdown: Effect.fn("Journal.beginShutdown")(() =>
+    beginShutdown: Effect.fn("Journal.beginShutdown")((updating = false) =>
       attempt("beginShutdown", () => {
-        shuttingDown = true;
+        if (updating) db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('update_shutdown', '1')");
+        shutdownReason = updating ? "worker_update" : "worker_shutdown";
 
         return selectBackground.all().length;
       }),
     ),
+    pendingUpdateShutdown: () =>
+      attempt("pendingUpdateShutdown", () => !!db.query("SELECT 1 FROM meta WHERE key = 'update_shutdown'").get()),
+    finishUpdateShutdown: () =>
+      attempt("finishUpdateShutdown", () => {
+        db.run("DELETE FROM meta WHERE key = 'update_shutdown'");
+      }),
     openTurns: turns.openTurns,
     markProjectSecretTurn: turns.markProjectSecretTurn,
     hasProjectSecretTurn: turns.hasProjectSecretTurn,
     hasProjectSecretHistory: turns.hasProjectSecretHistory,
+    hasProjectSecretFileHistory: turns.hasProjectSecretFileHistory,
     noteInterrupt: turns.noteInterrupt,
-    noteHarness: (threadId, turnId, harness) =>
-      turns
-        .noteHarness(threadId, turnId, harness)
-        .pipe(
-          Effect.tap(() =>
-            harness.harness === "claude" ? homes.rememberClaudeSession(threadId, harness.sessionId) : Effect.void,
-          ),
-        ),
+    noteHarness: turns.noteHarness,
     ...storageCleanup(db, attempt),
   });
 }

@@ -1,7 +1,9 @@
+import { jsonRows } from "../sql-values.ts";
+import { isSqlite, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 import { isRef, type StoredEnvVar } from "./instance-config.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 
 const CREDENTIAL_ENV = [
   "ANTHROPIC_AUTH_TOKEN",
@@ -17,6 +19,12 @@ export const isCredentialEnv = (name: string): boolean => CREDENTIAL_ENV.include
 
 /** Older native instances could store API keys as ordinary variables. Encrypt them before any UI read. */
 export function protectCredentialEnv(sql: SqlClient.SqlClient, key: Buffer, fallbackOwner: string) {
+  const containsCredential = (column: Statement.Fragment) =>
+    isSqlite(sql)
+      ? sql`EXISTS (SELECT 1 FROM json_each(${column}) e WHERE upper(e.value->>'name') IN
+        (SELECT value FROM json_each(${JSON.stringify(CREDENTIAL_ENV)})) AND json_type(e.value,'$.value')='text')`
+      : sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${column}) e WHERE upper(e->>'name') = ANY(${CREDENTIAL_ENV}::text[]) AND jsonb_typeof(e->'value')='string')`;
+
   const protect = (env: readonly StoredEnvVar[], owner: string) =>
     Effect.gen(function* () {
       const next: StoredEnvVar[] = [];
@@ -25,7 +33,7 @@ export function protectCredentialEnv(sql: SqlClient.SqlClient, key: Buffer, fall
         if (isCredentialEnv(variable.name) && !isRef(variable.value)) {
           const id = Bun.randomUUIDv7();
           yield* sql`INSERT INTO secrets (id, owner_user_id, name, ciphertext, key_id, created_by)
-          VALUES (${id}::uuid, ${owner}::uuid, ${`instance-${id}`}, ${encryptSecret(key, variable.value)}, ${SECRETS_KEY_ID}, ${owner}::uuid)`;
+          VALUES (${id}, ${owner}, ${`instance-${id}`}, ${encryptSecret(key, variable.value)}, ${SECRETS_KEY_ID}, ${owner})`;
           next.push({ ...variable, secret: true, value: { secretRef: id } });
         } else next.push(variable);
       }
@@ -40,11 +48,11 @@ export function protectCredentialEnv(sql: SqlClient.SqlClient, key: Buffer, fall
       env: StoredEnvVar[];
       created_by: string | null;
     }>`SELECT harness, id, env, created_by FROM provider_instances i
-      WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(i.env) e WHERE upper(e->>'name') = ANY(${CREDENTIAL_ENV}::text[]) AND jsonb_typeof(e->'value') = 'string') FOR UPDATE`;
+      WHERE ${containsCredential(sql`i.env`)} ${rowLock(sql)}`.pipe(Effect.map(jsonRows(sql, "env")));
 
     for (const row of rows) {
       const env = yield* protect(row.env, row.created_by ?? fallbackOwner);
-      yield* sql`UPDATE provider_instances SET env = ${JSON.stringify(env)}::jsonb, revision = revision + 1 WHERE harness = ${row.harness} AND id = ${row.id}`;
+      yield* sql`UPDATE provider_instances SET env = ${JSON.stringify(env)}, revision = revision + 1 WHERE harness = ${row.harness} AND id = ${row.id}`;
     }
 
     const overrides = yield* sql<{
@@ -55,12 +63,14 @@ export function protectCredentialEnv(sql: SqlClient.SqlClient, key: Buffer, fall
       owner_user_id: string | null;
     }>`
       SELECT a.harness, a.instance_id, a.worker_id, a.overrides->'env' AS env, w.owner_user_id FROM provider_instance_workers a JOIN workers w ON w.id = a.worker_id
-      WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(a.overrides->'env', '[]')) e WHERE upper(e->>'name') = ANY(${CREDENTIAL_ENV}::text[]) AND jsonb_typeof(e->'value') = 'string') FOR UPDATE OF a`;
+      WHERE ${containsCredential(sql`a.overrides->'env'`)} ${rowLock(sql, sql`FOR UPDATE OF a`)}`.pipe(
+      Effect.map(jsonRows(sql, "env")),
+    );
 
     for (const row of overrides) {
       const env = yield* protect(row.env, row.owner_user_id ?? fallbackOwner);
-      yield* sql`UPDATE provider_instance_workers SET overrides = jsonb_set(overrides, '{env}', ${JSON.stringify(env)}::jsonb)
-        WHERE harness = ${row.harness} AND instance_id = ${row.instance_id} AND worker_id = ${row.worker_id}::uuid`;
+      yield* sql`UPDATE provider_instance_workers SET overrides = ${isSqlite(sql) ? sql`json_set(overrides,'$.env',json(${JSON.stringify(env)}))` : sql`jsonb_set(overrides,'{env}',${JSON.stringify(env)}::jsonb)`}
+        WHERE harness = ${row.harness} AND instance_id = ${row.instance_id} AND worker_id = ${row.worker_id}`;
     }
   });
 }

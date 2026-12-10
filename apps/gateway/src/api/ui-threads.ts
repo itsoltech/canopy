@@ -3,6 +3,7 @@ import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { guard } from "./ui-errors.ts";
+import { actorUserId } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { watchLocalThread } from "../core/local-thread-watch.ts";
 import { coreState } from "../core/core-context.ts";
@@ -14,6 +15,12 @@ import { rewindHandlers } from "./ui-rewinds.ts";
 
 const threadResponse = (load: () => Promise<ui.Thread>) =>
   guard(async () => create(ui.GetThreadResponseSchema, { thread: await load() }));
+
+const localWatchRequest = (input: ui.WatchThreadRequest) => ({
+  ...input,
+  threadId: input.threadId.toLowerCase(),
+  syncCursor: input.syncCursor && { ...input.syncCursor, threadId: input.syncCursor.threadId.toLowerCase() },
+});
 
 const sendMessage = (core: GatewayCore, request: ui.SendMessageRequest, protocol: string) =>
   guard(async () =>
@@ -105,7 +112,9 @@ export function threadsHandlers(
         create(ui.ThreadSecretResponseSchema, { secret: await core.secrets.revoke(request.requestId) }),
       ),
 
-    watchThread: (request, context) => {
+    watchThread: (input, context) => {
+      const request = localWatchRequest(input);
+
       if (request.requestsOnly) return watchThreadRequests(core, request.threadId, context.signal);
 
       if (request.sequence) return watchSequenceThread(core, request, context.signal);
@@ -121,11 +130,11 @@ export function threadsHandlers(
           );
     },
 
-    getThreadSyncContent: (request) =>
-      guard(() => readRangeContent(core[coreState].options.runtime, core[coreState].options.userId, request)),
+    getThreadSyncContent: (request, context) =>
+      guard(() => readRangeContent(core[coreState].options.runtime, actorUserId(core, context), request)),
 
     updateThread: (request) =>
-      guard(async () => create(ui.UpdateThreadResponseSchema, { thread: await core.updateThread(request, true) })),
+      guard(async () => create(ui.UpdateThreadResponseSchema, { thread: await core.updateThread(request, "owner") })),
 
     regenerateTitle: (request) =>
       guard(async () => {

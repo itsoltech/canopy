@@ -123,6 +123,7 @@ function computersConnectionState(hostContext: LinkedComputers, result: ui.Linke
 }
 
 export async function computersTime(hostContext: LinkedComputers, since: Date) {
+  // Use UTC when the local time zone is unavailable.
   const zone = (await hostContext.options.zone?.().catch(() => undefined)) || "UTC";
 
   const today =
@@ -368,7 +369,7 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     this[computersState].announced = state;
 
     if (state === "sleeping") this[computersState].paused = true;
-    const departure = await this.options.core?.departures.snapshot();
+    const departure = await this.options.gateway?.departures.snapshot();
     computersBroadcast(this, {
       body: { case: "presence", value: { state, announcedAtMs: BigInt(Date.now()), departure } },
     });

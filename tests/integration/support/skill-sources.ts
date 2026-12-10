@@ -84,13 +84,11 @@ export function sourceGitHttp(root: string) {
           CONTENT_TYPE: request.headers.get("content-type") ?? "",
           REMOTE_USER: "fixture",
         },
-        stdin: "pipe",
+        stdin: new Uint8Array(await request.arrayBuffer()),
         stdout: "pipe",
         stderr: "ignore",
       });
 
-      child.stdin.write(new Uint8Array(await request.arrayBuffer()));
-      child.stdin.end();
       const data = Buffer.from(await new Response(child.stdout).arrayBuffer());
       await child.exited;
       const split = data.indexOf("\r\n\r\n");

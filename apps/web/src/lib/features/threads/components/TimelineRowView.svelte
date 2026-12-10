@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FinishFinding from "#lib/features/bot-rooms/FinishFinding.svelte";
+  import { useThreadFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
   import { useThreadDirectory } from "../thread-directory.ts";
   import type { TimelineRow } from "../timeline.ts";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
@@ -12,6 +14,7 @@
   import TurnStart from "./TurnStart.svelte";
   import ShellMessage from "./ShellMessage.svelte";
   import ThreadPreparation from "./ThreadPreparation.svelte";
+  import MessageTime from "./MessageTime.svelte";
   import { threadCreations } from "../thread-creation.svelte.ts";
 
   /**
@@ -19,6 +22,7 @@
    * steered into the turn as such), a notice.
    */
   let { row }: { row: TimelineRow } = $props();
+  const findings = useThreadFindings();
   const directory = useThreadDirectory();
 
   const preparation = $derived(threadCreations.completed(directory.currentId));
@@ -58,11 +62,17 @@
     note={STEERED}
     sender={steer?.sender}
   />
+  {#if steer?.createdAt}
+    <MessageTime at={steer.createdAt} class="mt-1 hidden text-right [@media(hover:none)]:block" />
+  {/if}
 {:else if row.kind === "item"}
   <ItemNodeView node={row.node} />
 {:else if row.kind === "notice"}
   <NoticeRow notice={row.notice} />
 {:else}
+  {#each findings?.().filter((f) => f.actorId === directory.currentId && f.sourceId === row.turn.id) ?? [] as finding (finding.id)}
+    <div class="mb-2"><FinishFinding {finding} /></div>
+  {/each}
   <TurnEnd turn={row.turn} result={row.result} answer={row.answer} />
 {/if}
 

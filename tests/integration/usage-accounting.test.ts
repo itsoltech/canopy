@@ -16,6 +16,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { ingestThread } from "../../apps/gateway/src/store/ingest.ts";
+import { usageLedger } from "../../apps/gateway/src/store-hooks.ts";
 import { accountGeneration } from "../../apps/gateway/src/usage/generation.ts";
 import { getUsageStats } from "../../apps/gateway/src/usage/query.ts";
 import { CommandResultSchema } from "@canopy/contracts";
@@ -245,7 +246,7 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
           SqlClient.SqlClient.use((sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
-                yield* ingestThread(sql, gw.workerId, "usage-test", target.threadId, [rollback]);
+                yield* ingestThread(sql, usageLedger, gw.workerId, "usage-test", target.threadId, [rollback]);
 
                 return yield* Effect.fail(new Error("rollback accounting"));
               }),
@@ -490,7 +491,9 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
           SqlClient.SqlClient.use((sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
-                yield* ingestThread(sql, gw.workerId, "requested-speed", fixture.target.threadId, [correction]);
+                yield* ingestThread(sql, usageLedger, gw.workerId, "requested-speed", fixture.target.threadId, [
+                  correction,
+                ]);
 
                 return yield* Effect.fail(new Error("rollback requested tier"));
               }),

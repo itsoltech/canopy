@@ -7,7 +7,7 @@ import { encode } from "#lib/shared/wire.ts";
 import type { RequestHandler } from "./$types";
 
 const Body = Schema.Struct({
-  action: Schema.Literals(["archive", "unarchive", "delete", "restore", "read", "unread"]),
+  action: Schema.Literals(["archive", "unarchive", "delete", "read", "unread"]),
 });
 
 export const POST: RequestHandler = async ({ request, params }) => {
@@ -16,9 +16,6 @@ export const POST: RequestHandler = async ({ request, params }) => {
 
   if (action === "delete")
     return json(encode(ui.DeleteThreadResponseSchema, await call((api) => api.deleteThread({ threadId }))));
-
-  if (action === "restore")
-    return json(encode(ui.ListThreadsResponseSchema, await call((api) => api.restoreThread({ threadId }))));
 
   if (action === "read" || action === "unread")
     return json(

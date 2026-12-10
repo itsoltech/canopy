@@ -62,11 +62,15 @@ export function proposedBot(args: JsonObject, own: bots.BotConfiguration): bots.
 
   const name = given.get("name");
   const provider = given.get("provider");
+  const policy = given.get("approval_policy");
 
   if (name === undefined) throw new Invalid("name is required");
 
   if (provider !== undefined && !["codex", "claude", "grok"].includes(provider))
     throw new Invalid("provider must be claude, codex or grok");
+
+  if (policy !== undefined && !["safe", "always", "full_auto"].includes(policy))
+    throw new Invalid("approval_policy must be safe, always or full_auto");
 
   return create(bots.BotConfigurationSchema, {
     name,
@@ -84,7 +88,7 @@ export function proposedBot(args: JsonObject, own: bots.BotConfiguration): bots.
     model: given.get("model") ?? own.model,
     effort: given.get("effort") ?? own.effort,
     instructions: given.get("instructions") ?? "",
-    approvalPolicy: given.get("approval_policy") ?? own.approvalPolicy,
+    approvalPolicy: policy ?? (own.approvalPolicy === "full_access" ? "safe" : own.approvalPolicy),
     threadPermission: "user_default",
     webAccess: true,
     files: true,

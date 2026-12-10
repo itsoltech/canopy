@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
   import { onDestroy, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { ui } from "@canopy/contracts";
@@ -7,6 +8,7 @@
   import { paletteDialogClass } from "#lib/features/commands/palette-style.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { exitDuration, pageIn } from "#lib/shared/ui/motion.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
@@ -45,7 +47,12 @@
   let { state: flow }: { state: AddProjectState } = $props();
 
   const overview = useOverview();
+  const settings = useSettings();
   const capabilities = useGatewayCapabilities();
+
+  // Cloning and copying files are thread work: the gateway turns them down while Threads is off.
+  const threadsOff = $derived(settings.loaded && !settings.moduleEnabled("threads"));
+  const clones = (kind: SourceChoice["kind"]) => kind === "url" || kind === "github";
   const clone = new CloneProjectState();
 
   onDestroy(() => clone.cancel());
@@ -93,14 +100,16 @@
         value: source,
         title: flow.project && source.kind === "url" ? "Clone repository" : source.title,
         detail:
-          source.creates && !worker.projectSources
-            ? `Update Canopy on ${computerOf(worker)} to use this`
-            : source.kind === "directory" && worker.nodeId
-              ? `Browse a directory on ${computerOf(worker)}`
-              : source.detail,
+          threadsOff && clones(source.kind)
+            ? "Turn on Threads to clone repositories"
+            : source.creates && !worker.projectSources
+              ? `Update Canopy on ${computerOf(worker)} to use this`
+              : source.kind === "directory" && worker.nodeId
+                ? `Browse a directory on ${computerOf(worker)}`
+                : source.detail,
         icon: source.icon,
         mark: source.mark,
-        disabled: source.creates && !worker.projectSources,
+        disabled: (threadsOff && clones(source.kind)) || (source.creates && !worker.projectSources),
       }),
     ),
     ...(flow.project
@@ -112,13 +121,14 @@
             key: `copy:${workspace.id}`,
             value: { kind: "copy" as const, title: "Copy workspace", detail: "", creates: true, workspace },
             title: `Copy from ${from?.name || workspace.label || "workspace"}`,
-            detail:
-              !worker.workspaceCopy || !from?.workspaceCopy
+            detail: threadsOff
+              ? "Turn on Threads to copy files"
+              : !worker.workspaceCopy || !from?.workspaceCopy
                 ? "Update this worker to copy files"
                 : !online
                   ? "Start the source worker to copy files"
                   : workspace.rootPath,
-            disabled: !worker.workspaceCopy || !from?.workspaceCopy || !online,
+            disabled: threadsOff || !worker.workspaceCopy || !from?.workspaceCopy || !online,
             icon: "folder-open" as const,
           };
         })
@@ -191,9 +201,11 @@
   }
 
   function workerStep(worker: ui.Worker): Step {
-    return flow.findGit
-      ? { kind: "git-directory", worker, parent: "", listing: new DirectoryListing(worker.id) }
-      : { kind: "source", worker };
+    return flow.findGit ? scanDirectory(worker) : { kind: "source", worker };
+  }
+
+  function scanDirectory(worker: ui.Worker): Step {
+    return { kind: "git-directory", worker, parent: "", listing: new DirectoryListing(worker.id) };
   }
 
   function push(next: Step | CopyStep) {
@@ -212,6 +224,8 @@
 
   function chooseSource(worker: ui.Worker, choice: SourceChoice) {
     const source = choice.kind;
+
+    if (source === "find-git") return push(scanDirectory(worker));
     copySource = choice.workspace;
     push(
       source === "url" || source === "github"
@@ -239,6 +253,36 @@
     }
   }
 
+  async function saveProject(request: ReturnType<typeof addRequest> & { projectId?: string | undefined }) {
+    return decode(
+      ui.AddProjectResponseSchema,
+      await requestJson("POST", "/api/projects", request, CLONE_RPC_TIMEOUT_MS),
+    );
+  }
+
+  async function finish(results: readonly ui.AddProjectResponse[]) {
+    busy = false;
+    flow.open = false;
+    const [result] = results;
+
+    if (!result) return;
+
+    if (results.length > 1) {
+      toast(`Added ${results.length} directories`);
+
+      return;
+    }
+
+    const project = result.project;
+    const name = (project && overview.projectChoice(project.id)?.name) ?? project?.name ?? "the project";
+    toast(result.attached ? `Added to “${name}” as a new workspace` : `“${name}” added`);
+
+    // Settings stay with each computer's own record: open this computer's one, if the project has it here.
+    const local = project && overview.projectChoice(project.id)?.projectIds.find((id) => !id.includes("~"));
+
+    if (flow.openProject && local) await goto(projectHref(local));
+  }
+
   async function add(worker: ui.Worker, source: SourceKind, url: string, target: { dir: string; name: string }) {
     busy = true;
     error = undefined;
@@ -256,21 +300,9 @@
               }),
               worker.cloneProgress,
             )
-          : decode(
-              ui.AddProjectResponseSchema,
-              await requestJson("POST", "/api/projects", request, CLONE_RPC_TIMEOUT_MS),
-            );
+          : await saveProject(request);
 
-      const project = response.project;
-      const name = (project && overview.projectChoice(project.id)?.name) ?? project?.name ?? "the project";
-      busy = false;
-      flow.open = false;
-      toast(response.attached ? `Added to “${name}” as a new workspace` : `“${name}” added`);
-
-      // Settings stay with each computer's own record: open this computer's one, if the project has it here.
-      const local = project && overview.projectChoice(project.id)?.projectIds.find((id) => !id.includes("~"));
-
-      if (flow.openProject && local) await goto(`/settings/projects/${encodeURIComponent(local)}`);
+      await finish([response]);
     } catch (cause) {
       busy = false;
       error = clone.cancelled ? "Cloning cancelled." : cause instanceof Error ? cause.message : String(cause);
@@ -351,9 +383,9 @@
             {worker}
             {listing}
             {parent}
-            {busy}
-            {error}
-            onsubmit={(dir) => add(worker, "directory", "", { dir, name: "" })}
+            bind:busy
+            onadd={(directoryPath) => saveProject({ workerId: worker.id, directoryPath })}
+            ondone={finish}
             onback={back}
             onclose={close}
           />

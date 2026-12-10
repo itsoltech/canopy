@@ -29,11 +29,11 @@
   import ImageGallery from "#lib/features/attachments/ImageGallery.svelte";
   import { taskListOf } from "@canopy/domain/task-list";
   import PublishedVideoView from "#lib/features/attachments/PublishedVideoView.svelte";
+  import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
 
   /**
    * One transcript item (docs/transcript.md); every type has a view. `nested` = its child items.
-   * `turnEnded`: its turn is over, so text or output still marked in progress stops streaming (shows in
-   * full, no caret).
+   * `turnEnded`: show the full text or output even if the item is still marked in progress.
    */
   let { item, nested, turnEnded = false }: { item: Item; nested?: Snippet | undefined; turnEnded?: boolean } = $props();
   const content = $derived(item.content);
@@ -95,6 +95,8 @@
   <ImageGallery gallery={content.value} />
 {:else if content.case === "publishedVideo"}
   <PublishedVideoView video={content.value} />
+{:else if content.case === "pluginProposal" && content.value.attachment}
+  <PluginProposalCard attachment={content.value.attachment} />
 {:else if content.case === "contextCompaction"}
   <CompactionView compaction={content.value} />
 {:else if content.case === "modelChange"}

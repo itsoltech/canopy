@@ -1,7 +1,6 @@
 <script lang="ts">
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import SettingsHeading from "#lib/features/settings/SettingsHeading.svelte";
-  import { applicationName } from "#lib/application-name.ts";
   import { onMount, tick, untrack } from "svelte";
   import { useSettingsRoute } from "#lib/features/settings/settings-route.ts";
   import ImportCategory from "#lib/features/imports/ImportCategory.svelte";
@@ -13,6 +12,7 @@
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
   import ImportFilters from "#lib/features/imports/ImportFilters.svelte";
   import ImportLibrary from "#lib/features/imports/ImportLibrary.svelte";
+  import ImportProjects from "#lib/features/imports/ImportProjects.svelte";
   import ImportOverview from "#lib/features/imports/ImportOverview.svelte";
   import ImportSelectionBar from "#lib/features/imports/ImportSelectionBar.svelte";
   import ImportThreadList from "#lib/features/imports/ImportThreadList.svelte";
@@ -22,7 +22,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
-  import Select from "#lib/shared/ui/Select.svelte";
+  import ImportScanForm from "#lib/features/imports/ImportScanForm.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
 
@@ -33,6 +33,7 @@
   const overview = useOverview();
   const route = useSettingsRoute();
   const imports = new ImportState();
+  let addingProjects = $state(false);
   let topics: ReturnType<typeof SettingsTopics> | undefined;
 
   // When a run ends, the list shows the new states (Imported).
@@ -86,7 +87,7 @@
       untrack(() => imports.selectWorker(worker.id));
 
       if (!preview && worker.online && !worker.revokedAt && worker.cliImport)
-        untrack(() => void imports.runScan("cached"));
+        untrack(() => void imports.runScan({ source: "cached", version: worker.configVersion }));
     } else {
       appliedWorker = null;
 
@@ -107,7 +108,7 @@
         manualChoiceFor !== id &&
         canPreviewImport(selected)
       )
-        void imports.runScan("preview");
+        void imports.runScan({ source: "preview", version: selected.configVersion });
     });
   });
 
@@ -140,11 +141,9 @@
   const cannotScan = $derived(!selected || !selected.online || !!selected.revokedAt || !selected.cliImport);
 </script>
 
-<svelte:head><title>Import · Settings · {applicationName}</title></svelte:head>
-
 <SettingsHeading
   title="Import"
-  description="Preview threads, skills, instructions and settings without changing the source files."
+  description="Preview projects, threads, skills, instructions and settings on your worker."
 />
 <SettingsTopics
   bind:this={topics}
@@ -157,28 +156,17 @@
 
 {#snippet newImport()}
   <SettingsGroup title="Scan a worker">
-    <div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
-      <div class="min-w-0 sm:w-72">
-        <Select
-          name="importWorker"
-          aria-label="Worker"
-          placeholder="Choose a worker"
-          {options}
-          value={imports.workerId}
-          disabled={imports.starting}
-          onchange={pickWorker}
-        />
-      </div>
-      <Button
-        variant={imports.scan ? "secondary" : "primary"}
-        icon="magnifying-glass"
-        loading={imports.scanning || awaitingPreview}
-        disabled={cannotScan || imports.starting}
-        onclick={() => void imports.runScan()}
-      >
-        {imports.scan || imports.error ? "Scan again" : "Scan"}
-      </Button>
-    </div>
+    {#key imports.workerId}
+      <ImportScanForm
+        {imports}
+        {addingProjects}
+        worker={selected}
+        {options}
+        {pickWorker}
+        {awaitingPreview}
+        {cannotScan}
+      />
+    {/key}
     {#if workers.length === 0}
       <p class="px-4 pb-3 text-base/6 text-muted sm:text-sm/6">Add a worker in Settings → Workers to scan its files.</p>
     {:else if !selected && !workers.some((worker) => worker.online)}
@@ -203,13 +191,16 @@
         title="Source directories"
         count={counted(imports.scan.overview.length, "directory", "directories")}
       >
-        <ImportOverview overview={imports.scan.overview} />
+        <ImportOverview overview={imports.scan.overview} t3Projects={imports.scan.projects.length} />
       </ImportCategory>
     {/if}
   </SettingsGroup>
 
   {#if imports.error && !imports.scan}
-    <ImportProblem message="Could not scan this worker. Check its connection and scan again." detail={imports.error} />
+    <ImportProblem
+      message="Could not scan this worker. Check its directories and connection, then scan again."
+      detail={imports.error}
+    />
   {/if}
 
   {#if imports.scanning || awaitingPreview}
@@ -223,7 +214,9 @@
         {#if sourceProblem}
           Check the source directories for problems.
         {/if}
-        {hasChoices ? "Review the available items before importing." : "Check the source files and scan again."}
+        {hasChoices || imports.scan.projects.length
+          ? "Review the available items before importing."
+          : "Check the source files and scan again."}
       </Alert>
     {/if}
     {#if imports.threadsError}
@@ -234,6 +227,18 @@
         message="Could not load settings and library items. Scan again to retry."
         detail={imports.library.error}
       />
+    {/if}
+    {#if imports.scan.projects.length}
+      {#key imports.scan.scanId}
+        <ImportProjects
+          scan={imports.scan}
+          bind:busy={addingProjects}
+          disabled={cannotScan || imports.starting}
+          onadded={async () => {
+            if (imports.scan) await Promise.all([imports.load(), imports.library.load(imports.scan.scanId, true)]);
+          }}
+        />
+      {/key}
     {/if}
     {#if hasChoices}
       <SettingsGroup
@@ -281,8 +286,8 @@
           detail={imports.error}
         />
       {/if}
-      <ImportConfirmation {imports} disabled={cannotScan} onstart={showActivity} />
-    {:else if !partial && !imports.threadsError && !imports.library.error}
+      <ImportConfirmation {imports} disabled={cannotScan || addingProjects} onstart={showActivity} />
+    {:else if !imports.scan.projects.length && !partial && !imports.threadsError && !imports.library.error}
       <EmptyState
         title="No items found"
         description="Choose another worker or scan again after you add threads or settings."

@@ -1,3 +1,6 @@
+import { checkoutReserved } from "./checkout-commands.ts";
+import { isSqlite, uuidSet } from "./storage-sql.ts";
+import { turnRows } from "./turn-record.ts";
 import type { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import type { TurnRow } from "./rows.ts";
@@ -14,42 +17,59 @@ export const PENDING_PROVIDER_SWITCH = `u.status='queued' AND u.rewind_id IS NUL
 export const PREPARED_SWITCH = `(u.provider_switch IS NOT NULL AND EXISTS
   (SELECT 1 FROM thread_provider_switches p WHERE p.id=u.id AND p.state='completed'))`;
 
-/** Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list. */
+/** Pair turn IDs and ordinals by index before updating a uniquely ordered queue. */
+export function queuePositions(sql: SqlClient.SqlClient, ids: readonly string[], slots: readonly number[]) {
+  return isSqlite(sql)
+    ? sql`SELECT i.value AS id, slot.value AS ordinal FROM json_each(${JSON.stringify(ids)}) i
+        JOIN json_each(${JSON.stringify(slots)}) slot ON slot.key=i.key`
+    : sql`SELECT * FROM unnest(${ids}::uuid[], ${slots}::int[]) AS ordered(id,ordinal)`;
+}
+
+/** Single-turn broadcasts can use the (id, thread_id) key even in long threads. */
+export function selectedTurns(sql: SqlClient.SqlClient, ids?: readonly string[]) {
+  if (ids === undefined) return sql`TRUE`;
+
+  if (ids.length === 1) return sql`u.id = ${ids[0]!}`;
+
+  return sql`u.id IN (${uuidSet(sql, ids)})`;
+}
+
+/**
+ * Only changed turns for mirror deltas; ordinary snapshots keep the complete visible turn list.
+ * turn_sources starts from every turn and left-joins optional metadata on unique keys.
+ * Joining it by turn ID lets SQLite look up the selected sources without materializing the view.
+ */
 export const turnsOf = (sql: SqlClient.SqlClient, threadId: string, ids?: readonly string[]) =>
-  sql.unsafe<TurnRow>(
-    `SELECT u.*, s.*, ${DISPATCHED} AS dispatched,
+  sql<TurnRow>`SELECT u.*, s.*, ${sql.literal(DISPATCHED)} AS dispatched,
       (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id=bc.turn_id WHERE bc.id=u.bot_call_id) AS bot_id
-      FROM turns u LEFT JOIN turn_sources s ON s.turn_id=u.id WHERE u.thread_id=$1::uuid
-      AND ($2::uuid[] IS NULL OR u.id=ANY($2::uuid[]))
-      AND NOT EXISTS (SELECT 1 FROM computer_moved_threads m WHERE m.ordinal_turn_id=u.id) ORDER BY u.ordinal`,
-    [threadId, ids ?? null],
+      FROM turns u JOIN turn_sources s ON s.turn_id=u.id WHERE u.thread_id=${threadId}
+      AND ${selectedTurns(sql, ids)}
+      AND NOT EXISTS (SELECT 1 FROM computer_moved_threads m WHERE m.ordinal_turn_id=u.id) ORDER BY u.ordinal`.pipe(
+    turnRows(sql),
   );
 
 /** Let the worker validate a steer even while its turn_started is still in flight. */
 export const steerTarget = (sql: SqlClient.SqlClient, threadId: string) =>
-  sql
-    .unsafe<TurnRow>(
-      `SELECT u.* FROM turns u WHERE u.thread_id = $1::uuid
+  sql<TurnRow>`SELECT u.* FROM turns u WHERE u.thread_id = ${threadId}
          AND (u.status = 'running' OR (u.status = 'queued' AND EXISTS (SELECT 1 FROM worker_commands cmd WHERE cmd.turn_id=u.id AND cmd.kind='startTurn' AND cmd.status IN ('pending','delivered','completed'))))
-       ORDER BY u.ordinal LIMIT 1`,
-      [threadId],
-    )
-    .pipe(Effect.map((rows) => rows[0]));
+       ORDER BY u.ordinal LIMIT 1`.pipe(
+    turnRows(sql),
+    Effect.map((rows) => rows[0]),
+  );
 
 /** Nothing else starts while a dispatched turn waits for turn_started. */
 export const nextTurn = (sql: SqlClient.SqlClient, threadId: string) =>
-  sql
-    .unsafe<TurnRow>(
-      `
+  sql<TurnRow>`
     SELECT u.* FROM turns u JOIN threads t ON t.id = u.thread_id
-     WHERE u.thread_id = $1::uuid AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL
+     WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL
+       AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}
        AND t.status IN ('idle', 'interrupted', 'failed') AND t.deleted_at IS NULL AND t.archived_at IS NULL
        AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL
        AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id
          AND c.kind = 'unloadThread' AND c.status IN ('pending', 'delivered'))
        AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = u.thread_id AND r.status = 'running')
-       AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued' AND ${DISPATCHED})
-     ORDER BY ${PREPARED_SWITCH} DESC,u.ordinal LIMIT 1`,
-      [threadId],
-    )
-    .pipe(Effect.map((rows) => rows[0]));
+       AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'queued' AND ${sql.literal(DISPATCHED)})
+     ORDER BY ${sql.literal(PREPARED_SWITCH)} DESC,u.ordinal LIMIT 1`.pipe(
+    turnRows(sql),
+    Effect.map((rows) => rows[0]),
+  );

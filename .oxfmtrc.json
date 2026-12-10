@@ -18,7 +18,7 @@
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
     "**/gen/**",
-    "packages/ui/src/palette.json",
+    "packages/domain/src/design/palette.json",
     "**/*.md",
     "**/build/**",
     "**/dist/**",

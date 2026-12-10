@@ -1,19 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { continueThreadInWorktree } from "../worktrees/continue-thread.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { guard, toConnectError } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { WorkspaceBranches } from "../worktrees/workspace-branches.ts";
-import { ThreadBranches } from "../worktrees/thread-branches.ts";
 import { ThreadFiles } from "../files/thread-files.ts";
 import { ThreadDiff } from "../files/thread-diff.ts";
 import { ThreadDirectory } from "../files/thread-directory.ts";
 import { ThreadHighlight } from "../files/thread-highlight.ts";
 import { ThreadWatch } from "../files/thread-watch.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { serviceIdentity } from "./auth.ts";
-import { cleanUpFailedWorktree } from "../worktrees/failed-cleanup.ts";
+import { localService } from "./actor.ts";
 
 /** Git worktrees (docs/worktrees.md): settings scopes and the composer's refs; a thread's folder and files. */
 export function worktreesHandlers(
@@ -47,8 +43,9 @@ export function worktreesHandlers(
   | "openThreadFile"
   | "revealThreadFile"
 > {
-  const branches = new ThreadBranches(core);
-  const workspaceBranches = new WorkspaceBranches(core);
+  const worktrees = core.worktrees;
+  const branches = worktrees.threadBranches;
+  const workspaceBranches = worktrees.workspaceBranches;
   const files = new ThreadFiles(core);
   const directory = new ThreadDirectory(core);
   const diff = new ThreadDiff(core);
@@ -57,30 +54,28 @@ export function worktreesHandlers(
 
   return {
     continueThreadInWorktree: (request) =>
-      guard(async () =>
-        create(ui.CreateThreadResponseSchema, { thread: await continueThreadInWorktree(core, request) }),
-      ),
+      guard(async () => create(ui.CreateThreadResponseSchema, { thread: await worktrees.continueThread(request) })),
     listWorkspaceBranches: (request) => guard(() => workspaceBranches.list(request)),
     switchWorkspaceBranch: (request) => guard(() => workspaceBranches.switch(request)),
     listThreadBranches: (request) => guard(() => branches.list(request)),
     getThreadGitStatus: (request) => guard(() => branches.status(request)),
     pullThreadOrigin: (request) => guard(() => branches.pull(request)),
     switchThreadBranch: (request) => guard(() => branches.switch(request)),
-    getWorktreeSettings: (request) => guard(() => core.getWorktreeSettings(request)),
-    updateWorktreeSettings: (request) => guard(() => core.updateWorktreeSettings(request)),
-    listGitRefs: (request) => guard(() => core.listGitRefs(request)),
-    listWorktrees: (request) => guard(() => core.listWorktrees(request)),
-    cleanupWorktrees: (request) => guard(() => core.cleanupWorktrees(request)),
-    removeWorktree: (request) => guard(() => core.removeWorktree(request)),
+    getWorktreeSettings: (request) => guard(() => worktrees.getWorktreeSettings(request)),
+    updateWorktreeSettings: (request) => guard(() => worktrees.updateWorktreeSettings(request)),
+    listGitRefs: (request) => guard(() => worktrees.listGitRefs(request)),
+    listWorktrees: (request) => guard(() => worktrees.listWorktrees(request)),
+    cleanupWorktrees: (request) => guard(() => worktrees.cleanupWorktrees(request)),
+    removeWorktree: (request) => guard(() => worktrees.removeWorktree(request)),
     cleanUpFailedWorktree: (request, context) =>
       guard(async () => {
-        await cleanUpFailedWorktree(core, request, context.signal);
+        await worktrees.cleanUpFailedWorktree(request, context.signal);
 
         return {};
       }),
     revealWorktree: (request) =>
       guard(async () => {
-        await core.revealWorktree(request);
+        await worktrees.revealWorktree(request);
 
         return {};
       }),
@@ -111,7 +106,7 @@ export function worktreesHandlers(
       }),
     openThreadFile: (request, context) =>
       guard(async () => {
-        if (core.role !== "desktop" || !context.values.get(serviceIdentity))
+        if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Open files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.open(request);
 
@@ -119,7 +114,7 @@ export function worktreesHandlers(
       }),
     revealThreadFile: (request, context) =>
       guard(async () => {
-        if (core.role !== "desktop" || !context.values.get(serviceIdentity))
+        if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Reveal files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.reveal(request);
 

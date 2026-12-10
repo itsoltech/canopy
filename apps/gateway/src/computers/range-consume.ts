@@ -1,3 +1,7 @@
+import { runDatabase } from "../database-runner.ts";
+import { SqlClient } from "effect/sql";
+import { rowLock, databaseNow } from "../store/storage-sql.ts";
+import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { create, toBinary, type Message } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { ThreadSyncGap } from "@canopy/domain/thread-sync";
@@ -28,23 +32,18 @@ export async function consumeThreadRanges(
       const failure = update.rangeFailure;
 
       const reason = sanitizedRangeReason(failure.reason);
-      await host.store.query(
-        `INSERT INTO thread_range_failures(owner_user_id,origin_node_id,thread_id,reason,code,retryable,frame_bytes)
-        SELECT $1::uuid,$2,$3::uuid,$4,$5,$6,$8 WHERE EXISTS(SELECT 1 FROM computer_mirror_state
-          WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND subscription_id=$7::uuid)
+      await runDatabase(
+        host.store.runtime,
+        SqlClient.SqlClient.use(
+          (sql) =>
+            sql`INSERT INTO thread_range_failures(owner_user_id,origin_node_id,thread_id,reason,code,retryable,frame_bytes)
+        SELECT ${host.store.owner},${node},${failure.threadId},${reason},${failure.code},${failure.retryable},${failure.frameBytes}
+        WHERE EXISTS(SELECT 1 FROM computer_mirror_state
+          WHERE owner_user_id=${host.store.owner} AND origin_node_id=${node} AND subscription_id=${subscription} ${rowLock(sql, sql`FOR SHARE`)})
         ON CONFLICT(owner_user_id,origin_node_id,thread_id) DO UPDATE
           SET reason=excluded.reason,code=excluded.code,retryable=excluded.retryable,
-            frame_bytes=excluded.frame_bytes,failed_at=now()`,
-        [
-          host.store.owner,
-          node,
-          failure.threadId,
-          reason,
-          failure.code,
-          failure.retryable,
-          subscription,
-          failure.frameBytes,
-        ],
+            frame_bytes=excluded.frame_bytes,failed_at=${databaseNow(sql)}`,
+        ).pipe(queryFamily("mirrors.write"), queryRpc),
       );
       console.warn("Thread range catch-up failed", {
         reason,
@@ -56,24 +55,17 @@ export async function consumeThreadRanges(
     }
 
     if (update.overview)
-      await host.store.query(
-        "UPDATE computer_mirror_state SET overview=$3 WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND subscription_id=$4::uuid",
-        [host.store.owner, node, toBinary(ui.GetOverviewResponseSchema, safeOverview(update.overview)), subscription],
+      await runDatabase(
+        host.store.runtime,
+        SqlClient.SqlClient.use(
+          (sql) => sql`UPDATE computer_mirror_state
+        SET overview=${toBinary(ui.GetOverviewResponseSchema, safeOverview(update.overview!))}
+        WHERE owner_user_id=${host.store.owner} AND origin_node_id=${node} AND subscription_id=${subscription}`,
+        ).pipe(queryFamily("mirrors.write"), queryRpc),
       );
 
     if (update.removedThreadId) {
-      await host.store.query(
-        "DELETE FROM computer_thread_panels WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
-        [host.store.owner, node, update.removedThreadId],
-      );
-      await host.store.query(
-        "DELETE FROM thread_range_state WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
-        [host.store.owner, node, update.removedThreadId],
-      );
-      await host.store.query(
-        "DELETE FROM computer_mirror_threads WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
-        [host.store.owner, node, update.removedThreadId],
-      );
+      await host.ranges.removeThread(node, subscription, update.removedThreadId);
       notify();
     }
 
@@ -116,9 +108,9 @@ export async function consumeThreadRanges(
     observation?.committed();
 
     await host.store.query(
-      `DELETE FROM thread_range_failures WHERE owner_user_id=$1::uuid
-      AND origin_node_id=$2 AND thread_id=$3::uuid`,
-      [host.store.owner, node, batch.threadId],
+      `DELETE FROM thread_range_failures WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3
+      AND EXISTS(SELECT 1 FROM computer_mirror_state WHERE owner_user_id=$1 AND origin_node_id=$2 AND subscription_id=$4)`,
+      [host.store.owner, node, batch.threadId, subscription],
     );
 
     // This call is deliberately after the database commit. A lost ACK only replays a durable cursor.

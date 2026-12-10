@@ -1,0 +1,405 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { tempDirs } from "@canopy/testing";
+import {
+  createSqliteSchemaV1,
+  createSqliteSchemaV5,
+  createSqliteSchemaV6,
+  createSqliteSchemaV7,
+  createSqliteSchemaV8,
+  createSqliteSchemaV16,
+  SQLITE_SCHEMA_VERSION,
+  sqliteV9,
+} from "../src/sqlite-schema/index.ts";
+import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+
+const directory = tempDirs();
+const time = "2024-01-02T03:04:05.123456Z";
+
+test("v9 keeps queued messages and allows a distinct quota continuation", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV8(db);
+  db.exec(sqliteV9);
+  db.exec("PRAGMA user_version=9");
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  const source = randomUUID();
+  const recovery = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+    VALUES(?, ?, ?, ?, 'main','gateway','openai','idle')`).run(thread, project, thread, owner);
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
+    VALUES(?,?,1,'user','failed','{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
+    source,
+    thread,
+    owner,
+    randomUUID(),
+    thread,
+    owner,
+  );
+
+  const insert = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,resumes_turn_id,resume_reason)
+    VALUES(?, ?, ?, 'recovery','queued','{}', ?, ?)`);
+
+  expect(sqliteArchiveVersion(db)).toBe(9);
+  expect(() => insert.run(recovery, thread, 2, source, "provider_quota")).toThrow("turns_provider_not_queued");
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  insert.run(recovery, thread, 2, source, "provider_quota");
+  expect(() => insert.run(randomUUID(), thread, 4, source, "provider_quota")).toThrow("UNIQUE");
+  expect(db.query("SELECT status,input FROM turns WHERE thread_id=? ORDER BY ordinal").values(thread)).toEqual([
+    ["failed", "{}"],
+    ["queued", "{}"],
+    ["queued", '{"text":"Queued prompt"}'],
+  ]);
+});
+
+test("v6 backfills retained activity once, ignoring moved thread creation", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV6(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  const moved = randomUUID();
+  const turn = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+
+  const insertThread =
+    db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status,created_at,creation_request_id)
+    VALUES(?, ?, ?, ?, 'main','gateway','openai','idle',?,?)`);
+
+  insertThread.run(thread, project, thread, owner, time, null);
+  insertThread.run(moved, project, moved, owner, time, "move:receipt");
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,started_at,author_user_id)
+    VALUES(?,?,1,'user','running','{}',?,?)`).run(turn, thread, time, owner);
+  db.query(`INSERT INTO thread_events(thread_id,seq,event_id,turn_id,origin,kind,item_id,payload,occurred_at)
+    VALUES(?,1,?,?,'worker','item_completed','reply','{}',?)`).run(thread, randomUUID(), turn, time);
+  db.query(`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+    VALUES(?,'reply',?,'agent_message','completed','{}',1,1)`).run(thread, turn);
+
+  upgradeSqliteSchema(db);
+  upgradeSqliteSchema(db);
+  expect(
+    db.query("SELECT owner_user_id,day,threads,subagents,turns,messages FROM owner_activity_days").values(),
+  ).toEqual([[owner, "2024-01-02", 1, 0, 1, 1]]);
+  expect(db.query("SELECT owner_user_id,day,provider,profile_id FROM owner_activity_agents").values()).toEqual([
+    [owner, "2024-01-02", "openai", "native"],
+  ]);
+});
+
+test("v7 opens provider usage for Antigravity and preserves saved quota, activity and bot limit behavior", () => {
+  using db = new Database(":memory:", { safeIntegers: true });
+  createSqliteSchemaV7(db);
+  const owner = randomUUID();
+  const worker = randomUUID();
+  const bot = randomUUID();
+  const routine = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO owner_activity_days(owner_user_id,day,turns) VALUES(?,'2024-01-02',4)").run(owner);
+  db.query("INSERT INTO workers(id,name,credential_hash) VALUES(?,'Worker','test')").run(worker);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+  ).run(bot, owner);
+  db.query(`INSERT INTO bot_routines(id,bot_id,title,instructions,schedule_text,hops,kind,event,filter)
+    VALUES(?,?,'Quota','Review quota','',1,'trigger','provider.limit','{}')`).run(routine, bot);
+  db.query(`INSERT INTO bot_trigger_scopes(trigger_id,owner_user_id,event,kind,ref_id)
+    VALUES(?,?,'provider.limit','profile','codex/native'),(?,?,'provider.limit','profile','antigravity/native')`).run(
+    routine,
+    owner,
+    routine,
+    owner,
+  );
+  const account = "a".repeat(64);
+  const configVersion = 9007199254740993n;
+  const snapshot = '{"windows":[{"key":"daily","usedPercent":30}]}';
+
+  const insert =
+    db.query(`INSERT INTO provider_usage(worker_id,provider,profile_id,account_key,config_version,snapshot,observed_at)
+    VALUES(?,?,'native',?,?,?,?)`);
+
+  insert.run(worker, 2, account, configVersion, snapshot, time);
+  expect(() => insert.run(worker, 4, account, configVersion, snapshot, time)).toThrow("provider_usage_provider_check");
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("SELECT owner_user_id,day,turns FROM owner_activity_days").values()).toEqual([
+    [owner, "2024-01-02", 4n],
+  ]);
+  expect(
+    db
+      .query(`SELECT worker_id,provider,profile_id,account_key,config_version,snapshot,observed_at
+    FROM provider_usage`)
+      .values(),
+  ).toEqual([[worker, 2n, "native", account, configVersion, snapshot, time]]);
+  insert.run(worker, 4, account, configVersion, snapshot, time);
+  expect(() => insert.run(worker, 5, account, configVersion, snapshot, time)).toThrow("provider_usage_provider_check");
+  db.query("UPDATE provider_usage SET snapshot=?,observed_at=?").run(
+    '{"windows":[{"key":"daily","usedPercent":70}]}',
+    "2024-01-02T03:05:05.123456Z",
+  );
+  expect(
+    db
+      .query(`SELECT owner_user_id,event,facts->>'$.scope.profile',facts->>'$.fields.used_percent'
+    FROM bot_trigger_events`)
+      .values(),
+  ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
+});
+
+test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV5(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const thread = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+    VALUES(?,?,?,?,'main','gateway','openai','idle')`).run(thread, project, thread, owner);
+
+  const store = (tool: string) =>
+    db
+      .query(
+        "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
+      )
+      .run(randomUUID(), thread, tool, time);
+
+  store("list_threads");
+  expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+
+  upgradeSqliteSchema(db);
+  store("propose_plugin");
+  expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
+  expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
+    ["list_threads"],
+    ["propose_plugin"],
+  ]);
+});
+
+function connectors(db: Database, owner: string) {
+  const account = randomUUID();
+  db.query(`INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,
+    credentials,status,tools,revision) VALUES(?,?,'atlassian','Issues','issues','https://mcp.atlassian.com/v1/mcp/',
+    'sse','oauth',x'AB','connected','["one"]',9007199254740993)`).run(account, owner);
+  db.query(`INSERT INTO connector_oauth_states(state_hash,owner_user_id,account_id,browser_hash,credentials,account_revision,expires_at)
+    VALUES('state',?,?,'browser',x'AB',1,?)`).run(owner, account, time);
+}
+
+function messenger(db: Database, owner: string) {
+  const account = randomUUID(),
+    bot = randomUUID(),
+    route = randomUUID(),
+    conv = randomUUID(),
+    turn = randomUUID(),
+    input = randomUUID();
+
+  db.query(
+    "INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials) VALUES(?,?,'Telegram','telegram','team',x'AC')",
+  ).run(account, owner);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create','{}','codex','native')",
+  ).run(bot, owner);
+  db.query(
+    `INSERT INTO bot_channel_routes(id,owner_user_id,bot_id,account_id,channel_ids,user_ids) VALUES(?,?,?,?,'["-123"]','["amy","bob"]')`,
+  ).run(route, owner, bot, account);
+  db.query(
+    "INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until) VALUES(?,?,'-123','55',?)",
+  ).run(conv, route, time);
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,conversation_id) VALUES(?,?,?,'Prompt',?)").run(
+    turn,
+    bot,
+    "messenger:" + input,
+    conv,
+  );
+  db.query(
+    "INSERT INTO bot_channel_inputs(id,conversation_id,turn_id,text,status) VALUES(?,?,?,'Group','applied')",
+  ).run(input, conv, turn);
+
+  const channel =
+    db.query(`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,
+    provider_timestamp,received_at,input_id,source_edited,state) VALUES(?,?,?,?,?,'1704164645',?,?,?,'consumed')`);
+
+  channel.run(conv, "12:0", "12", "amy", "[Message part 1/2]\nFirst", time, input, 0);
+  channel.run(conv, "12:1", "12", "amy", "[Message part 2/2]\nSecond", time, input, 0);
+  channel.run(conv, "13:0", "13", "amy", "stale edit", time, null, 1);
+  channel.run(conv, "15:0", "15", "other", "unapproved", time, null, 0);
+  db.query(`INSERT INTO bot_messages(id,seq,bot_id,turn_id,message_key,sender_id,recipient_id,text)
+    VALUES(?,9007199254740993,?,?,'input','channel','agent','Original model input')`).run(randomUUID(), bot, turn);
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,'activity:sent','activity','agent','Replied on Telegram')",
+  ).run(randomUUID(), bot, turn);
+  db.query(`INSERT INTO messenger_outbound(id,account_id,conversation_id,turn_id,channel_id,thread_id,text,status)
+    VALUES(?,?,?,?,'-123','55','Sent text','sent')`).run(randomUUID(), account, conv, turn);
+
+  const batched = randomUUID(),
+    receiptTurn = randomUUID(),
+    notify = randomUUID();
+
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,conversation_id) VALUES(?,?,?,'Prompt',?)").run(
+    receiptTurn,
+    bot,
+    "messenger:" + batched,
+    conv,
+  );
+  db.query(
+    "INSERT INTO bot_channel_inputs(id,conversation_id,turn_id,text,status) VALUES(?,?,?,'Batch','applied')",
+  ).run(batched, conv, receiptTurn);
+  channel.run(conv, "21:0", "21", "amy", "First reply", time, batched, 0);
+  channel.run(conv, "22:0", "22", "bob", "Second reply", time, batched, 0);
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,?,'activity','agent','Received 2 Telegram messages in group')",
+  ).run(randomUUID(), bot, receiptTurn, "activity:received:" + batched);
+  db.query("INSERT INTO bot_turns(id,bot_id,client_request_id,input) VALUES(?,?,?,'Notify')").run(
+    notify,
+    bot,
+    "messenger-notify:" + receiptTurn,
+  );
+  db.query(
+    "INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text) VALUES(?,?,?,'notify','agent','user','original')",
+  ).run(randomUUID(), bot, notify);
+
+  return { conv, bot };
+}
+
+test("v1 catalog and 0244–0246 data upgrade roll back together and retry once", () => {
+  using db = new Database(join(directory("canopy-v1-upgrade-"), "gateway.sqlite"), { create: true });
+  createSqliteSchemaV1(db);
+  const objects = db.query("SELECT name,type,tbl_name,sql FROM sqlite_schema ORDER BY name,type").values();
+  // Captured from a database created by the original v1 gateway, before it knew the v2 schema.
+  expect(createHash("sha256").update(JSON.stringify(objects)).digest("hex")).toBe(
+    "9641c5b2c060bc6561f95a88268c22b9c39b325062ae7f8128525dcc0d42749c",
+  );
+  const owner = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Original','admin')").run(owner);
+  connectors(db, owner);
+  const { conv, bot } = messenger(db, owner);
+  // Two allowed authors for one Telegram message violate the new PK. Fail after 0244 updated the account.
+  db.query(`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,provider_timestamp,received_at)
+    VALUES(?,'duplicate','12','bob','Conflicting identity','timestamp',?)`).run(conv, time);
+  const clock = () => db.query("SELECT epoch,CAST(revision AS TEXT) FROM bot_view_clock").values();
+  const original = clock();
+  expect(() => upgradeSqliteSchema(db)).toThrow("UNIQUE");
+  expect(sqliteArchiveVersion(db)).toBe(1);
+  expect(db.query("SELECT transport,CAST(revision AS TEXT),hex(credentials) FROM connector_accounts").values()).toEqual(
+    [["sse", "9007199254740993", "AB"]],
+  );
+  expect(db.query("SELECT count(*) FROM connector_oauth_states").values()).toEqual([[1]]);
+  expect(clock()).toEqual(original);
+  db.query("DELETE FROM bot_channel_messages WHERE message_id='duplicate'").run();
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(
+    db.query("SELECT url,status,credentials,tools,CAST(revision AS TEXT) FROM connector_accounts").values(),
+  ).toEqual([["https://mcp.atlassian.com/v2/mcp", "needs_reconnect", null, "[]", "9007199254740994"]]);
+  expect(db.query("SELECT count(*) FROM connector_oauth_states").values()).toEqual([[0]]);
+  expect(
+    db.query("SELECT message_id,author_id,text FROM telegram_channel_history ORDER BY message_id").values(),
+  ).toEqual([
+    [12, "amy", "FirstSecond"],
+    [21, "amy", "First reply"],
+    [22, "bob", "Second reply"],
+  ]);
+  expect(
+    db
+      .query("SELECT CAST(seq AS TEXT),recipient_id,text,messenger_body,messenger_label FROM bot_messages ORDER BY seq")
+      .values(),
+  ).toEqual([
+    ["9007199254740993", bot, "Original model input", "FirstSecond", "amy · Telegram · channel -123 · thread 55"],
+    ["9007199254740994", "channel", "Sent text", null, "Telegram"],
+    ["9007199254740995", bot, "amy · First reply\nbob · Second reply", null, "Telegram in group"],
+    ["9007199254740996", "user", "original", null, "Canopy · from Telegram · channel -123 · thread 55"],
+  ]);
+  const after = clock();
+  expect(after[0]?.[0]).not.toBe(original[0]?.[0]);
+  upgradeSqliteSchema(db);
+  expect(clock()).toEqual(after);
+  expect(db.query("SELECT received_at FROM bot_channel_messages WHERE message_id='12:0'").values()).toEqual([[time]]);
+});
+
+test("v17 preserves existing room job relations and enables bounded peer replies", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV16(db);
+  const owner = randomUUID();
+  const project = randomUUID();
+  const worker = randomUUID();
+  const command = randomUUID();
+  const thread = randomUUID();
+  const turn = randomUUID();
+  const bot = randomUUID();
+  const room = randomUUID();
+  const member = randomUUID();
+  const discussion = randomUUID();
+  const job = randomUUID();
+  const material = randomUUID();
+  const finish = randomUUID();
+
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+  db.query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES(?,?,'Worker','hash')").run(worker, owner);
+  db.query(
+    "INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at) VALUES(?,?,'runBotTurn',X'00','delivered',?)",
+  ).run(command, worker, "2030-01-01T00:00:00.000000Z");
+  db.query(
+    "INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status) VALUES(?,?,?,?,'main','gateway','openai','idle')",
+  ).run(thread, project, thread, owner);
+  db.query(
+    "INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id) VALUES(?,?,1,'user','running','{}',?)",
+  ).run(turn, thread, owner);
+  db.query(
+    "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,?,'{}','codex','native')",
+  ).run(bot, owner, bot);
+  db.query("INSERT INTO bot_rooms(id,owner_user_id,name,last_seq,epoch) VALUES(?,?,'Room',1,1)").run(room, owner);
+  db.query("INSERT INTO bot_room_members(id,room_id,epoch,bot_id,name) VALUES(?,?,1,?,'Bot')").run(member, room, bot);
+  db.query(
+    "INSERT INTO bot_room_discussions(id,room_id,epoch,mode,status,recipient_ids,deadline_ms) VALUES(?,?,1,'opinions','collecting',?,9999999999999)",
+  ).run(discussion, room, JSON.stringify([bot]));
+  db.query(
+    "INSERT INTO bot_room_entries(id,seq,room_id,epoch,discussion_id,kind,text) VALUES(?,1,?,1,?,'question','Hello')",
+  ).run(discussion, room, discussion);
+  db.query(
+    "INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,status) VALUES(?,?,?,1,?,?,'opinion','Hello',1,'running')",
+  ).run(job, discussion, room, member, bot);
+  db.query("INSERT INTO bot_room_harness_runs(job_id,worker_id,command_id) VALUES(?,?,?)").run(job, worker, command);
+  db.query(
+    "INSERT INTO room_materials(id,room_id,epoch,entry_id,kind,source_id,source_revision,fields) VALUES(?,?,1,?,'attachment',?,'rev1','[]')",
+  ).run(material, room, discussion, randomUUID());
+  db.query("INSERT INTO room_material_reads(job_id,material_id) VALUES(?,?)").run(job, material);
+  db.query("INSERT INTO bot_room_thread_delegations(job_id,discussion_id,thread_id,turn_id) VALUES(?,?,?,?)").run(
+    job,
+    discussion,
+    thread,
+    turn,
+  );
+  db.query(
+    "INSERT INTO finish_checks(id,owner_user_id,kind,scope_id,source_id,actor_id,mode,created_ms,deadline_ms,state) VALUES(?,?,'room',?,?,?,'findings',1,2,'queued')",
+  ).run(finish, owner, room, job, bot);
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  expect(db.query("SELECT max_follow_up_turns FROM bot_room_discussions WHERE id=?").get(discussion)).toEqual({
+    max_follow_up_turns: 0,
+  });
+  expect(db.query("SELECT job_id FROM bot_room_harness_runs").values()).toEqual([[job]]);
+  expect(db.query("SELECT job_id,material_id FROM room_material_reads").values()).toEqual([[job, material]]);
+  expect(db.query("SELECT job_id FROM bot_room_thread_delegations").values()).toEqual([[job]]);
+  expect(db.query("SELECT id FROM finish_checks").values()).toEqual([[finish]]);
+
+  const replyOne = randomUUID();
+  const replyTwo = randomUUID();
+
+  const insertReply = db.query(
+    "INSERT INTO bot_room_jobs(id,discussion_id,room_id,epoch,membership_id,bot_id,role,prompt,through_seq,status) VALUES(?,?,?,1,?,?,'reply','Hello',1,?)",
+  );
+
+  insertReply.run(replyOne, discussion, room, member, bot, "completed");
+  insertReply.run(replyTwo, discussion, room, member, bot, "queued");
+  expect(() => insertReply.run(randomUUID(), discussion, room, member, bot, "queued")).toThrow("UNIQUE");
+
+  db.query("DELETE FROM bot_room_jobs WHERE id=?").run(job);
+  expect(db.query("SELECT id FROM finish_checks WHERE id=?").all(finish)).toEqual([]);
+});

@@ -1,8 +1,10 @@
+import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { bots } from "@canopy/contracts";
+import { bots, ui } from "@canopy/contracts";
 import { type JsonObject } from "@canopy/domain";
-import { Predicate } from "effect";
+import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
+import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { toUiQuote, type StoredQuote } from "../store/quotes.ts";
 import { storedMentions } from "./mentions.ts";
@@ -10,9 +12,11 @@ import { approvalFields, threadSharingNotice } from "./approval-fields.ts";
 import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
-import { THEME_PROPOSAL_EVENT } from "./activity-event.ts";
+import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
+import { storedBotQuestions } from "./ask-user.ts";
 import { isJsonObject } from "./json.ts";
 import { storedBotProjectScope } from "./project-scope.ts";
+import { threadReplyExcerpt } from "./thread-notice.ts";
 
 export interface WakeupRow {
   id: string;
@@ -26,6 +30,7 @@ export interface MessageRow {
   attachments: StoredAttachment[];
   id: string;
   seq: bigint;
+  message_seq?: string;
   bot_id: string;
   sender_id: string;
   recipient_id: string;
@@ -34,6 +39,10 @@ export interface MessageRow {
   exchange_id: string | null;
   created_at: Date;
   message_key?: string;
+  messenger_label?: string | null;
+  messenger_body?: string | null;
+  plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
+  thread_report?: string | null;
   turn_status?: string;
   error_code?: string;
   error_source?: string;
@@ -56,13 +65,12 @@ export interface ApprovalRow {
   answer: string;
   created_at: Date;
   options?: unknown;
+  source_context?: string | null;
   proposed_bot: JsonValue | null;
   routine_title?: string;
   routine_kind?: string | null;
   arguments?: JsonObject;
-  prepared?: boolean;
-  preference_change?: boolean;
-  archive_batch?: boolean;
+  prompt_field?: string | null;
   restricted_thread_id?: string | null;
   parked?: boolean;
   note?: string;
@@ -81,6 +89,7 @@ export function botConfiguration(row: Pick<BotRow, "configuration">) {
 
 function botConfigurationView(value: JsonValue) {
   const configuration = botConfiguration({ configuration: value });
+  configuration.trustedRunPermissions ??= false;
   configuration.projectScope ??= create(bots.BotProjectScopeSchema, { allProjects: true });
 
   return configuration;
@@ -89,6 +98,7 @@ function botConfigurationView(value: JsonValue) {
 export const botView = (row: BotRow) =>
   create(bots.BotSchema, {
     id: row.id,
+    historyGeneration: row.history_generation ?? "",
     configuration: botConfigurationView(row.configuration),
     createdAt: timestampFromDate(new Date(row.created_at)),
     updatedAt: timestampFromDate(new Date(row.updated_at)),
@@ -103,14 +113,27 @@ export const botView = (row: BotRow) =>
   });
 
 /** A bot moved from a linked computer: its accounts and MCP servers not connected here yet (docs/linked-computers.md, stage 8). */
-export const MOVE_RECONNECT = `(SELECT coalesce(jsonb_agg(r), '[]'::jsonb) FROM jsonb_array_elements_text(coalesce(b.move_notes -> 'reconnect', '[]'::jsonb)) r
-  WHERE NOT EXISTS (SELECT 1 FROM connector_accounts a WHERE a.owner_user_id = b.owner_user_id AND r = a.name || ' (' || a.connector_type || ')'
-    AND (a.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id = a.id AND g.bot_id = b.id)))
-    AND NOT EXISTS (SELECT 1 FROM bot_mcp_connections c JOIN bot_mcp_servers s ON s.id = c.server_id WHERE c.bot_id = b.id AND r = 'MCP server ' || s.name)) AS move_reconnect`;
+export function botSelect(sql: SqlClient.SqlClient) {
+  const sources = isSqlite(sql)
+    ? sql`SELECT r.value AS label FROM json_each(b.move_notes, '$.reconnect') r`
+    : sql`SELECT r AS label FROM jsonb_array_elements_text(coalesce(b.move_notes->'reconnect','[]'::jsonb)) r`;
+
+  const aggregate = isSqlite(sql) ? sql`json_group_array(label)` : sql`coalesce(jsonb_agg(label), '[]'::jsonb)`;
+
+  return sql`b.*, CAST(b.revision AS TEXT) AS revision, CAST(b.last_read_seq AS TEXT) AS last_read_seq,
+    (SELECT count(*) FROM bot_messages m WHERE m.bot_id=b.id AND m.seq>b.last_read_seq
+      AND m.sender_id=CAST(b.id AS TEXT) AND m.recipient_id='user' AND m.kind='message') AS unread_count,
+    (SELECT ${aggregate} FROM (${sources}) labels
+      WHERE NOT EXISTS (SELECT 1 FROM connector_accounts a WHERE a.owner_user_id=b.owner_user_id
+        AND label=a.name || ' (' || a.connector_type || ')'
+        AND (a.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id=a.id AND g.bot_id=b.id)))
+      AND NOT EXISTS (SELECT 1 FROM bot_mcp_connections c JOIN bot_mcp_servers s ON s.id=c.server_id
+        WHERE c.bot_id=b.id AND label='MCP server ' || s.name)) AS move_reconnect`;
+}
 
 type ReactionTarget = Pick<MessageRow, "bot_id" | "kind" | "sender_id" | "recipient_id" | "exchange_id">;
 
-/** Owner views already exclude channel messages except for activity events. */
+/** Only a direct owner/bot message supports a private reaction. */
 export function botReactionActor(message: ReactionTarget) {
   if (message.kind !== "message" || message.exchange_id !== null) return undefined;
 
@@ -119,6 +142,48 @@ export function botReactionActor(message: ReactionTarget) {
   if (message.sender_id === "user" && message.recipient_id === message.bot_id) return "bot";
 
   return undefined;
+}
+
+/** An external message may become the latest preview in the same polling interval as an owner alert. */
+export function unreadBehindPreview(sql: SqlClient.SqlClient, owner: string, ids: string[]) {
+  return sql<MessageRow>`SELECT latest.*, CAST(latest.seq AS TEXT) AS message_seq FROM bots b
+    JOIN bot_messages latest ON latest.id=(SELECT m.id FROM bot_messages m
+      WHERE m.bot_id=b.id AND m.seq>b.last_read_seq AND m.sender_id=CAST(b.id AS TEXT)
+      AND m.recipient_id='user' AND m.kind='message' ORDER BY m.seq DESC LIMIT 1)
+    WHERE b.owner_user_id=${owner} AND b.id IN (${uuidSet(sql, ids)})`.pipe(messageRows(sql));
+}
+
+export function needsUnreadPreview(row: MessageRow | undefined) {
+  return !!row?.messenger_label && row.recipient_id !== "user";
+}
+
+export function chatPreview(sql: SqlClient.SqlClient) {
+  return sql`(m.message_key<>'reset-origin' AND (m.messenger_label IS NOT NULL OR (m.sender_id<>'activity' AND (t.conversation_id IS NULL
+    OR (m.sender_id=CAST(m.bot_id AS TEXT) AND m.recipient_id='user' AND m.kind='message')))))`;
+}
+
+export const PLUGIN_PROPOSAL_MESSAGE_PREFIX = "plugin-proposal:";
+
+/** Project a ZIP only when the private timeline row has a completed platform receipt for a matching bot upload. */
+export function pluginProposalFile(sql: SqlClient.SqlClient) {
+  const callId = sql`substr(m.message_key,${PLUGIN_PROPOSAL_MESSAGE_PREFIX.length + 1})`;
+  const attachmentId = sql`c.result->>'attachment_id'`;
+
+  const uuidValue = (value: typeof callId) =>
+    isSqlite(sql) ? value : sql`CASE WHEN pg_input_is_valid(${value}, 'uuid') THEN (${value})::uuid END`;
+
+  return sql`CASE WHEN m.sender_id='activity' AND m.recipient_id='user'
+      AND m.kind='event' AND m.exchange_id IS NULL AND m.messenger_label IS NULL
+      AND substr(m.message_key,1,${PLUGIN_PROPOSAL_MESSAGE_PREFIX.length})=${PLUGIN_PROPOSAL_MESSAGE_PREFIX}
+    THEN (SELECT ${jsonObjectFunction(sql)}('id',a.id,'name',a.name,'mimeType',a.mime_type,
+      'kind',a.kind,'sizeBytes',a.size_bytes,'sha256',a.sha256)
+      FROM bot_tool_calls c JOIN attachments a ON a.id=${uuidValue(attachmentId)}
+      JOIN bots b ON b.id=m.bot_id AND b.owner_user_id=a.owner_user_id
+      WHERE c.id=${uuidValue(callId)} AND c.turn_id=m.turn_id AND c.status='completed'
+        AND c.tool->>'source'='platform' AND c.tool->>'name'=${PLUGIN_PROPOSAL_TOOL} AND c.result->>'status'='proposed'
+        AND a.bot_id=b.id AND a.bot_turn_id=t.id AND t.bot_id=b.id AND a.thread_id IS NULL
+        AND a.kind='file' AND a.mime_type='application/zip')
+    END AS plugin_proposal_file`;
 }
 
 export function messageView(row: MessageRow) {
@@ -132,12 +197,18 @@ export function messageView(row: MessageRow) {
 
   return create(bots.BotMessageSchema, {
     id: row.id,
-    seq: BigInt(row.seq),
+    seq: BigInt(row.message_seq ?? row.seq),
     botId: row.bot_id,
-    senderId: row.sender_id,
+    senderId:
+      row.messenger_label && row.sender_id === "activity"
+        ? row.recipient_id === "channel"
+          ? row.bot_id
+          : "channel"
+        : row.sender_id,
+    messengerLabel: row.messenger_label ?? "",
     recipientId: row.recipient_id,
     kind: row.kind,
-    text: themeBuilderPatch ? "Theme proposal available in web and desktop" : row.text,
+    text: themeBuilderPatch ? "Theme proposal available in web and desktop" : (row.messenger_body ?? row.text),
     exchangeId: row.exchange_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     failed: row.kind === "event" && row.message_key === "answer" && row.turn_status === "failed",
@@ -148,38 +219,49 @@ export function messageView(row: MessageRow) {
     quotes: row.quotes.map(toUiQuote),
     reactions: row.reactions,
     reactionsAvailable: !!botReactionActor(row),
+    threadReplyExcerpt: row.thread_report ? threadReplyExcerpt(row.thread_report, row.sender_id) : "",
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
+    pluginProposal: row.plugin_proposal_file
+      ? create(ui.PluginProposalSchema, {
+          attachment: toUiAttachment({ ...row.plugin_proposal_file, hasThumbnail: false, path: "" }),
+        })
+      : undefined,
   });
 }
 
-export const approvalView = (row: ApprovalRow) =>
-  create(bots.BotApprovalSchema, {
+export function approvalDeadline(row: ApprovalRow) {
+  return row.expires_at && !(row.parked && row.kind === "question") ? new Date(row.expires_at) : undefined;
+}
+
+export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
+  const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
+  const deadline = approvalDeadline(row);
+
+  return create(bots.BotApprovalSchema, {
     id: row.id,
     botId: row.bot_id,
     turnId: row.turn_id,
     kind: row.kind,
     prompt: row.prompt,
-    fields: row.archive_batch
-      ? [{ label: "Threads", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-      : row.preference_change
-        ? [{ label: "Effect", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-        : row.prepared
-          ? [{ label: "Proposed answer", value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-          : row.arguments
-            ? [
-                ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
-                ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
-                ...(Array.isArray(row.arguments["attachment_ids"]) &&
-                row.arguments["attachment_ids"].length &&
-                row.prompt.includes("\nFiles:\n")
-                  ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
-                  : []),
-              ]
-            : [],
+    sourceContext: row.source_context ?? "",
+    questions,
+    fields: row.prompt_field
+      ? [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
+      : row.arguments && !questions.length
+        ? [
+            ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
+            ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
+            ...(Array.isArray(row.arguments["attachment_ids"]) &&
+            row.arguments["attachment_ids"].length &&
+            row.prompt.includes("\nFiles:\n")
+              ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
+              : []),
+          ]
+        : [],
     status: row.status,
     answer: row.answer,
-    expiresAt: row.expires_at ? timestampFromDate(new Date(row.expires_at)) : undefined,
+    expiresAt: deadline ? timestampFromDate(deadline) : undefined,
     createdAt: timestampFromDate(new Date(row.created_at)),
     options: Array.isArray(row.options)
       ? row.options
@@ -192,20 +274,14 @@ export const approvalView = (row: ApprovalRow) =>
     routineKind: row.routine_kind ?? "",
     ruleOptions: decodedRules(row.rule_options),
     allowedByRule: row.allowed_by_rule ? fromJson(bots.BotApprovalRuleSchema, row.allowed_by_rule) : undefined,
-    parked: row.parked === true,
+    parked: Boolean(row.parked),
   });
+}
 
 export const uuid = () => Bun.randomUUIDv7();
 export const MAX_BOTS_PER_USER = 50;
 
-export function requiredString(args: JsonObject, key: string, max = 100_000): string {
-  const value = args[key];
-
-  if (!Predicate.isString(value) || !value.trim() || value.length > max)
-    throw new Invalid(`${key} is required (at most ${max} characters)`);
-
-  return value.trim();
-}
+export { requiredString } from "./json.ts";
 
 export function remoteUrl(raw: string): string {
   let url: URL;

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { hasPlatformNote } from "@canopy/domain/platform";
 import { withoutIds } from "@canopy/domain/humanize";
 import type { IconName } from "@canopy/ui/icons";
@@ -17,6 +18,7 @@ import { storedAttachmentKind } from "../attachments/attachment-display";
 import { AttachmentViewer } from "../attachments/AttachmentViewer";
 import { MessageQuotes } from "../quotes/MessageQuotes";
 import { useMessageActions } from "./useMessageActions";
+import { ThreadMessageSwipe } from "./ThreadMessageSwipe";
 
 /** A line above a message: what happens to it (queued, steering into the turn, steered) (web: MessageNote). */
 export interface MessageNote {
@@ -35,6 +37,23 @@ export const steeringNote = (steer: ui.Steer): MessageNote =>
     ? { icon: "arrow-turn-down-right", text: "Accepted, joins at the agent's next step" }
     : { icon: "spinner", text: "Steering into the running turn…" };
 
+interface UserMessageProps {
+  text: string;
+  note?: MessageNote | undefined;
+  pending?: boolean;
+  /** Files not placed in the text show as chips above it. */
+  attachments?: readonly ui.Attachment[];
+  quotes?: readonly ui.Quote[];
+  mentions?: readonly Mention[];
+  fromAgent?: boolean;
+  sender?: ui.AgentSender | undefined;
+  sourceThreadId?: string | undefined;
+  /** First task or message, with its origin and hop count in the expanded header. */
+  opening?: { label: string; botId: string };
+  onEdit?: (() => void) | undefined;
+  sentAt?: Timestamp | undefined;
+}
+
 /**
  * A message you (or another agent, over the agent bus) wrote: the input of a turn, or one steered into it (web:
  * UserMessageView). `note` says what happens to it; `pending` dims it until it reaches the agent. An agent's
@@ -52,21 +71,8 @@ export function UserMessageView({
   sourceThreadId,
   opening,
   onEdit,
-}: {
-  text: string;
-  note?: MessageNote | undefined;
-  pending?: boolean;
-  /** Files not placed in the text show as chips above it. */
-  attachments?: readonly ui.Attachment[];
-  quotes?: readonly ui.Quote[];
-  mentions?: readonly Mention[];
-  fromAgent?: boolean;
-  sender?: ui.AgentSender | undefined;
-  sourceThreadId?: string | undefined;
-  /** First task or message, with its origin and hop count in the expanded header. */
-  opening?: { label: string; botId: string };
-  onEdit?: (() => void) | undefined;
-}) {
+  sentAt,
+}: UserMessageProps) {
   const c = useColors();
   const [selected, setSelected] = useState<ui.Attachment>();
   const violet = useTone("violet").text;
@@ -75,7 +81,14 @@ export function UserMessageView({
   const placed = new Set(mentions.flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : [])));
   const loose = attachments.filter((a) => !placed.has(a.id) || storedAttachmentKind(a) === "image");
   const body = !opening && !mentions.length && hasPlatformNote(text) ? withoutIds(text) : text;
-  const actions = useMessageActions(body, agent ? "agent_message" : undefined, !pending, onEdit);
+
+  const actions = useMessageActions(body, agent ? "agent_message" : "text_selection", {
+    enabled: !pending,
+    author: agent ? sender?.title || "Agent" : "You",
+    at: sentAt,
+    onEdit,
+  });
+
   const color = note?.tone === "amber" ? amber : agent ? violet : c.muted;
 
   const icon =
@@ -101,70 +114,72 @@ export function UserMessageView({
 
   const status = opening?.label ?? note?.text;
 
-  if (agent && status) {
-    return (
-      <>
-        <AgentSteer
-          sourceId={sender?.threadId || sourceThreadId || ""}
-          sender={sender}
-          botId={opening?.botId}
-          text={body.trim() || quotes[0]?.text || attachments[0]?.name || ""}
-          status={status}
-          pending={pending}
-          icon={icon}
-          actions={actions.trigger}
-          onActions={actions.available ? actions.openMenu : undefined}
-        >
-          {files}
-          {hasContent && (
-            <Pressable {...actions.trigger} disabled={!actions.available}>
-              {content}
-            </Pressable>
-          )}
-        </AgentSteer>
-        {overlays}
-      </>
+  const message =
+    agent && status ? (
+      <AgentSteer
+        sourceId={sender?.threadId || sourceThreadId || ""}
+        sender={sender}
+        botId={opening?.botId}
+        text={body.trim() || quotes[0]?.text || attachments[0]?.name || ""}
+        status={status}
+        pending={pending}
+        icon={icon}
+        actions={actions.trigger}
+        onActions={actions.available ? actions.openMenu : undefined}
+      >
+        {files}
+        {hasContent && (
+          <Pressable {...actions.trigger} disabled={!actions.available}>
+            {content}
+          </Pressable>
+        )}
+      </AgentSteer>
+    ) : (
+      <View style={{ alignItems: "flex-end", gap: 4 }}>
+        {agent || note ? (
+          <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
+            {icon}
+            <Text style={[styles.meta, { flexShrink: 1, color }]}>
+              {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+        ) : null}
+        {files}
+        {hasContent && agent ? (
+          <AgentMessageBubble
+            text={body || quotes[0]?.text || ""}
+            rich={!!quotes.length}
+            dim={pending}
+            actions={actions.trigger}
+          >
+            {content}
+          </AgentMessageBubble>
+        ) : hasContent ? (
+          <Pressable
+            {...actions.trigger}
+            style={{
+              maxWidth: "85%",
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              borderRadius: 16,
+              borderBottomRightRadius: 6,
+              backgroundColor: c.userBubble,
+              opacity: pending ? 0.7 : 1,
+            }}
+          >
+            <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
+          </Pressable>
+        ) : null}
+      </View>
     );
-  }
 
   return (
-    <View style={{ alignItems: "flex-end", gap: 4 }}>
-      {agent || note ? (
-        <View style={[styles.row, { gap: 4, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }]}>
-          {icon}
-          <Text style={[styles.meta, { flexShrink: 1, color }]}>
-            {[agent && "From an agent", note?.text].filter(Boolean).join(" · ")}
-          </Text>
-        </View>
-      ) : null}
-      {files}
-      {hasContent && agent ? (
-        <AgentMessageBubble
-          text={body || quotes[0]?.text || ""}
-          rich={!!quotes.length}
-          dim={pending}
-          actions={actions.trigger}
-        >
-          {content}
-        </AgentMessageBubble>
-      ) : hasContent ? (
-        <Pressable
-          {...actions.trigger}
-          style={{
-            maxWidth: "85%",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            borderRadius: 16,
-            borderBottomRightRadius: 6,
-            backgroundColor: c.userBubble,
-            opacity: pending ? 0.7 : 1,
-          }}
-        >
-          <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={c.text} />
-        </Pressable>
-      ) : null}
+    <>
+      <ThreadMessageSwipe at={sentAt} onReply={actions.reply}>
+        {message}
+      </ThreadMessageSwipe>
       {overlays}
-    </View>
+    </>
   );
 }
 

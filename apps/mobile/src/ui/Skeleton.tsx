@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   Easing,
@@ -40,6 +40,29 @@ export function Skeleton({
 }) {
   const inherited = useSkeleton();
   const active = loading ?? (children ? inherited : true);
+  // Ordinary controls never enter a loading state; skip shared values and animated views until loading occurs.
+  const seenLoading = useRef(active);
+
+  if (active) seenLoading.current = true;
+
+  if (!seenLoading.current) return <View style={style}>{children}</View>;
+
+  return (
+    <AnimatedSkeleton active={active} style={style}>
+      {children}
+    </AnimatedSkeleton>
+  );
+}
+
+function AnimatedSkeleton({
+  children,
+  active,
+  style,
+}: {
+  children?: ReactNode;
+  active: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
   const c = useColors();
   const shown = useTween(active ? 0 : 1, { duration: motion.slow, easing: inOut });
   const reveal = useAnimatedStyle(() => ({ opacity: shown.get() }));
@@ -81,18 +104,23 @@ function SkeletonPulse({ dark }: { dark: boolean }) {
   }, [reduced, active, opacity]);
 
   return (
+    // Keep layout exiting separate from the animated opacity child so Reanimated never sees both on one view.
     <Animated.View
       ref={viewport.ref}
       onLayout={viewport.onLayout}
       collapsable={false}
       pointerEvents="none"
       exiting={reveal.exiting}
-      style={[
-        StyleSheet.absoluteFill,
-        { borderRadius: 6, backgroundColor: dark ? "rgba(255,255,255,0.1)" : "rgba(9,9,11,0.05)" },
-        pulse,
-      ]}
-    />
+      style={StyleSheet.absoluteFill}
+    >
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { borderRadius: 6, backgroundColor: dark ? "rgba(255,255,255,0.1)" : "rgba(9,9,11,0.05)" },
+          pulse,
+        ]}
+      />
+    </Animated.View>
   );
 }
 

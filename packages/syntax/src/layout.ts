@@ -36,6 +36,26 @@ export function plainByDefault(shape: SourceShape): boolean {
   );
 }
 
+/** Early-exit plain-text check avoiding full 2M-char UTF-8 scans on files that already exceed byte/line limits. */
+export function isPlainByDefault(text: string): boolean {
+  // Every valid UTF-16 code unit encodes to at least 1 UTF-8 byte (surrogate pairs: 2 -> 4 bytes).
+  if (text.length > PLAIN_TEXT_LIMITS.bytes) return true;
+  let lines = 1;
+  let from = 0;
+
+  for (let newline = text.indexOf("\n"); newline >= 0; newline = text.indexOf("\n", from)) {
+    if (newline - from > PLAIN_TEXT_LIMITS.longest) return true;
+    from = newline + 1;
+    lines++;
+
+    if (lines > PLAIN_TEXT_LIMITS.lines) return true;
+  }
+
+  if (text.length - from > PLAIN_TEXT_LIMITS.longest) return true;
+
+  return utf8Length(text) > PLAIN_TEXT_LIMITS.bytes;
+}
+
 /**
  * Digit columns for line numbers. Files up to 999 lines share one width, so switching between them never moves
  * the text; a longer file gets its width from the known line count, once.

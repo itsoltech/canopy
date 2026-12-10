@@ -6,7 +6,7 @@ import { isJsonObject } from "@canopy/domain";
 import { burnInDays, promotionSummary, runPromotion } from "./promote.ts";
 import { loadPromotion, type PromotionAdapters } from "./promotion-data.ts";
 import { finishPromotion, preparePromotion } from "./promotion-journal.ts";
-import { DAY, HOLD_CAP_DAYS } from "./promotion-policy.ts";
+import { DAY, HOUR } from "./promotion-policy.ts";
 
 import { cleanupPromotionFixtures, fixture, now, options } from "./fixtures/promotion.ts";
 
@@ -53,42 +53,28 @@ test("dry-run, pause, blockers, docs-only and empty ranges never mutate git or G
   }
 });
 
-test("merged PR hold and explicit PR body links hold a feature; starvation issue is created or updated", async () => {
+test("a hold trailer in a merged fix PR body blocks promotion of its target PR", async () => {
   const f = fixture();
-  const feature = f.commit("feat: original", 240, "a.ts");
+  const feature = f.commit("feat: original", 8, "a.ts");
   f.release(feature, "v0.2.0-nightly.1");
   const fix = f.commit("fix: follow-up", 1, "b.ts");
   f.pulls.set(feature, [
     { number: 68, body: "", merged_at: "2026-11-01", merge_commit_sha: feature, base: { ref: "dev" }, labels: [] },
   ]);
   f.pulls.set(fix, [
-    { number: 69, body: "Refs: #68", merged_at: "2026-11-10", merge_commit_sha: fix, base: { ref: "dev" }, labels: [] },
+    {
+      number: 69,
+      body: "Blocks-Promotion: #68",
+      merged_at: "2026-11-10",
+      merge_commit_sha: fix,
+      base: { ref: "dev" },
+      labels: [],
+    },
   ]);
   const held = await runPromotion("fixture/canopy", "dev-next", options, f.adapters, now);
   expect(held.plan.sha).toBe(f.baseline);
   expect(held.plan.holds[0]?.reason).toContain("explicit PR #68");
-  expect(f.writes.at(-1)?.method).toBe("POST");
-  expect(JSON.stringify(f.writes.at(-1)?.body)).toContain("Promotion stalled: dev-next");
-  f.issues.push({ number: 12, title: "Promotion stalled: dev-next" });
-  await runPromotion("fixture/canopy", "dev-next", options, f.adapters, now);
-  expect(f.writes.at(-1)?.path).toEndWith("/issues/12");
-  expect(f.writes.at(-1)?.method).toBe("PATCH");
-
-  f.pulls.set(feature, [
-    {
-      number: 68,
-      body: "",
-      merged_at: "2026-11-01",
-      merge_commit_sha: feature,
-      base: { ref: "dev" },
-      labels: [{ name: "promotion-hold" }],
-    },
-  ]);
-  f.pulls.set(fix, []);
-  expect(
-    (await runPromotion("fixture/canopy", "dev-next", { ...options, dryRun: true }, f.adapters, now)).plan.holds[0]
-      ?.reason,
-  ).toBe("promotion-hold");
+  expect(f.writes).toEqual([]);
 });
 
 test("stable measures burn-in from the exact beta manifest even as newer nightly publishes", async () => {
@@ -213,7 +199,7 @@ test("stable dry-run selects the exact recovered beta despite a later retry of t
   const f = fixture();
   const beta = f.commit("feat: recovered beta", 200);
   const workflowSha = f.commit("ci: recovery tooling", 190, "tooling.ts");
-  f.release(beta, "v0.2.0-beta.1", 100);
+  f.release(beta, "v0.2.0-beta.1", 25);
   f.release(beta, "v0.2.0-nightly.1");
   f.git("push", "origin", `${beta}:refs/heads/next`);
   f.runs.set(beta, [
@@ -419,7 +405,7 @@ test("a fix after a successful push cannot cause history recovery to dispatch an
     title: "Promotion history: dev-next",
     body: `- Target: ${f.baseline}\n<!-- canopy-promotion-pending: ${feature} -->`,
   });
-  f.commit(`fix: repair pending feature\n\nRefs: ${feature}`, 1, "other.ts");
+  f.commit(`fix: repair pending feature\n\nBlocks-Promotion: ${feature}`, 1, "other.ts");
   await runPromotion("fixture/canopy", "dev-next", options, f.adapters, now);
   expect(f.writes.some((write) => write.path.includes("/dispatches"))).toBe(false);
   expect(JSON.stringify(f.writes.at(-1)?.body)).toContain("Release is triggered by the push");
@@ -452,10 +438,10 @@ test("promotion forecasts retain the new minor opened by a fix-only nightly", as
   ).toBe("0.6.0");
 });
 
-test("the real commitlint configuration accepts documented fix, perf and revert footers", () => {
+test("commitlint accepts promotion trailers and standard revert lines", () => {
   const messages = [
-    "fix(worker): handle reconnect\n\nFixes: #68\n",
-    "perf(worker): avoid repeated work\n\nRefs: abc1234567890\n",
+    "fix(worker): handle reconnect\n\nBlocks-Promotion: #68\n",
+    "perf(worker): avoid repeated work\n\nBlocks-Promotion: abc1234567890\n",
     "revert: restore reconnect\n\nThis reverts commit abc1234567890.\n",
   ];
 
@@ -467,16 +453,21 @@ test("the real commitlint configuration accepts documented fix, perf and revert 
     });
 });
 
-test("stable is held by a known dev fix that has not been published as beta", async () => {
+test("stable ignores an unmarked dev fix that edits the beta feature and waits for a marked fix", async () => {
   const f = fixture();
-  const beta = f.commit("feat: beta feature", 200);
-  f.release(beta, "v0.2.0-beta.1", 100);
+  const beta = f.commit("feat: beta feature", 30);
+  f.release(beta, "v0.2.0-beta.1", 25);
   f.release(beta, "v0.2.0-nightly.1");
   f.git("push", "origin", `${beta}:refs/heads/next`);
   f.runs.set(beta, [
     { head_sha: beta, head_branch: "next", status: "completed", conclusion: "success", run_number: 1, run_attempt: 1 },
   ]);
-  f.commit(`fix: pending beta repair\n\nRefs: ${beta}`, 1, "other.ts");
+  f.commit("fix: move notifications below the header\n\nRelated: #1467", 2);
+  const unmarked = await runPromotion("fixture/canopy", "next-main", { ...options, dryRun: true }, f.adapters, now);
+  expect(unmarked.plan.sha).toBe(beta);
+  expect(unmarked.plan.holds).toEqual([]);
+
+  f.commit(`fix: pending beta repair\n\nBlocks-Promotion: ${beta}`, 1, "other.ts");
   const result = await runPromotion("fixture/canopy", "next-main", options, f.adapters, now);
   expect(result.plan.sha).toBe(f.baseline);
   expect(result.plan.holds[0]?.reason).toContain("explicit SHA");
@@ -485,41 +476,52 @@ test("stable is held by a known dev fix that has not been published as beta", as
 
 test("automatic beta expires a linked hold, reports it in the plan and journal, and leaves the fix for later", async () => {
   const f = fixture();
-  const feature = f.commit("feat: original", 30);
+  const feature = f.commit("feat: original", 10);
   f.release(feature, "v0.2.0-nightly.1");
-  const fix = f.commit(`fix: pending repair\n\nRefs: ${feature}`, 1, "other.ts");
-  const automatic = { ...options, holdCapDays: HOLD_CAP_DAYS };
-  const held = await runPromotion("fixture/canopy", "dev-next", automatic, f.adapters, now);
+  const fix = f.commit(`fix: pending repair\n\nBlocks-Promotion: ${feature}`, 1, "other.ts");
+  const automatic = { ...options, automatic: true };
+  const held = await runPromotion("fixture/canopy", "dev-next", automatic, f.adapters, now - 1);
   expect(held.plan.sha).toBe(f.baseline);
   expect(held.plan.expiredHolds).toEqual([]);
   expect(f.writes).toEqual([]);
-  const expired = await runPromotion("fixture/canopy", "dev-next", automatic, f.adapters, now + 1);
+  const expired = await runPromotion("fixture/canopy", "dev-next", automatic, f.adapters, now);
   expect(expired.plan.sha).toBe(feature);
   expect(expired.plan.holds).toEqual([]);
-  expect(promotionSummary(expired.input, expired.plan)).toContain(`hold expired after 1 d: ${fix}: explicit SHA`);
-  expect(JSON.stringify(f.writes)).toContain("hold expired after 1 d:");
+  expect(promotionSummary(expired.input, expired.plan)).toContain(`hold expired after 4 h: ${fix}: explicit SHA`);
+  expect(JSON.stringify(f.writes)).toContain("hold expired after 4 h:");
   expect(JSON.stringify(f.writes)).not.toContain("Promotion stalled:");
   expect(f.git("ls-remote", "origin", "refs/heads/next")).toStartWith(feature);
   expect(f.git("ls-remote", "origin", "refs/heads/dev")).toStartWith(fix);
 });
 
-test("automatic stable expires a known dev fix only after one day of beta eligibility", async () => {
+test("automatic stable expires a marked dev fix four hours after beta burn-in", async () => {
   const f = fixture();
   const beta = f.commit("feat: beta feature", 240);
-  f.release(beta, "v0.2.0-beta.1", 48);
+  f.release(beta, "v0.2.0-beta.1", 28);
   f.release(beta, "v0.2.0-nightly.1");
   f.git("push", "origin", `${beta}:refs/heads/next`);
   f.runs.set(beta, [
     { head_sha: beta, head_branch: "next", status: "completed", conclusion: "success", run_number: 1, run_attempt: 1 },
   ]);
-  const fix = f.commit(`fix: pending repair\n\nRefs: ${beta}`, 1, "other.ts");
-  const automatic = { ...options, holdCapDays: HOLD_CAP_DAYS };
-  const held = await runPromotion("fixture/canopy", "next-main", automatic, f.adapters, now);
+  const fix = f.commit(`fix: pending repair\n\nBlocks-Promotion: ${beta}`, 1, "other.ts");
+  const automatic = { ...options, automatic: true };
+  const held = await runPromotion("fixture/canopy", "next-main", automatic, f.adapters, now - 1);
   expect(held.plan.sha).toBe(f.baseline);
-  expect(held.plan.holds[0]?.since).toBe(now - DAY);
-  const expired = await runPromotion("fixture/canopy", "next-main", automatic, f.adapters, now + 1);
+  expect(held.plan.holds[0]?.since).toBe(now - 4 * HOUR);
+
+  const override = await runPromotion(
+    "fixture/canopy",
+    "next-main",
+    { ...options, dryRun: true, override: true },
+    f.adapters,
+    now - 1,
+  );
+
+  expect(override.plan.holds).toEqual(held.plan.holds);
+
+  const expired = await runPromotion("fixture/canopy", "next-main", automatic, f.adapters, now);
   expect(expired.plan.sha).toBe(beta);
-  expect(promotionSummary(expired.input, expired.plan)).toContain(`hold expired after 1 d: ${fix}: explicit SHA`);
+  expect(promotionSummary(expired.input, expired.plan)).toContain(`hold expired after 4 h: ${fix}: explicit SHA`);
   expect(f.git("ls-remote", "origin", "refs/heads/main")).toStartWith(beta);
 });
 
@@ -541,7 +543,7 @@ test("automatic labels and release-blockers never expire and still create or upd
           labels: [{ name: "promotion-hold" }],
         },
       ]);
-    const automatic = { ...options, holdCapDays: HOLD_CAP_DAYS };
+    const automatic = { ...options, automatic: true };
     const result = await runPromotion("fixture/canopy", "dev-next", automatic, f.adapters, now);
     expect(result.plan.sha).toBe(f.baseline);
     expect(result.plan.starved).toBe(true);
@@ -565,7 +567,7 @@ test("dry-run leaves pending history untouched and never dispatches Release", as
     title: "Promotion history: dev-next",
     body: `- Target: ${f.baseline}\n<!-- canopy-promotion-pending: ${feature} -->`,
   });
-  f.commit(`fix: pending repair\n\nRefs: ${feature}`, 1, "other.ts");
+  f.commit(`fix: pending repair\n\nBlocks-Promotion: ${feature}`, 1, "other.ts");
   await runPromotion("fixture/canopy", "dev-next", { ...options, dryRun: true }, f.adapters, now);
   expect(f.writes).toEqual([]);
 });
@@ -599,8 +601,8 @@ test("a stable hotfix reached through a second-parent backmerge is retained duri
 
 test("dry-run forecasts the next soaked prefix using current CI and hold evidence only", async () => {
   const f = fixture();
-  f.commit("feat: original", 6.5);
-  const fix = f.commit("fix: feature repair", 5.5);
+  const feature = f.commit("feat: original", 6.5);
+  const fix = f.commit(`fix: feature repair\n\nBlocks-Promotion: ${feature}`, 5.5);
   f.release(fix, "v0.2.0-nightly.2");
   const result = await runPromotion("fixture/canopy", "dev-next", { ...options, dryRun: true }, f.adapters, now);
   expect(result.plan.sha).toBe(f.baseline);
@@ -618,42 +620,24 @@ test("dry-run forecasts the next soaked prefix using current CI and hold evidenc
   expect(paused.next).toBeUndefined();
 });
 
-test("dry-run forecasts strict hold expiry before the pending fix soaks", async () => {
+test("dry-run forecasts hold expiry before the pending fix soaks", async () => {
   const f = fixture();
-  const feature = f.commit("feat: original", 30);
+  const feature = f.commit("feat: original", 10);
   f.release(feature, "v0.2.0-nightly.1");
-  f.commit(`fix: pending repair\n\nRefs: ${feature}`, 1, "other.ts");
+  f.commit(`fix: pending repair\n\nBlocks-Promotion: ${feature}`, 1, "other.ts");
 
-  const result = await runPromotion(
-    "fixture/canopy",
-    "dev-next",
-    { ...options, dryRun: true, holdCapDays: HOLD_CAP_DAYS },
-    f.adapters,
-    now,
-  );
+  const result = await runPromotion("fixture/canopy", "dev-next", { ...options, dryRun: true }, f.adapters, now - 1);
 
-  expect(result.next).toEqual({ at: now + 1, sha: feature, version: "0.2.0-beta.1" });
+  expect(result.next).toEqual({ at: now, sha: feature, version: "0.2.0-beta.1" });
   expect(f.writes).toEqual([]);
 });
 
 test("fresh blockers, PR holds, follow-up bodies and CI failures abort the pre-push recheck", async () => {
-  for (const gate of ["blocker", "label", "body", "removed-link", "ci"]) {
+  for (const gate of ["blocker", "label", "body", "ci"]) {
     const f = fixture();
-    const feature = f.commit("feat: original", 50);
+    const feature = f.commit("feat: original", 8);
     f.release(feature, "v0.2.0-nightly.1");
-    const fix = f.commit("fix: correction", 1, gate === "removed-link" ? "feature.ts" : "other.ts");
-
-    if (gate === "removed-link")
-      f.pulls.set(fix, [
-        {
-          number: 69,
-          body: `Refs: ${"f".repeat(40)}`,
-          merged_at: "2026-11-10",
-          merge_commit_sha: fix,
-          base: { ref: "dev" },
-          labels: [],
-        },
-      ]);
+    const fix = f.commit("fix: correction", 1, "other.ts");
     f.pulls.set(feature, [
       { number: 68, body: "", merged_at: "2026-11-01", merge_commit_sha: feature, base: { ref: "dev" }, labels: [] },
     ]);
@@ -680,15 +664,13 @@ test("fresh blockers, PR holds, follow-up bodies and CI failures abort the pre-p
             f.pulls.set(fix, [
               {
                 number: 69,
-                body: "Fixes: #68",
+                body: "Blocks-Promotion: #68",
                 merged_at: "2026-11-10",
                 merge_commit_sha: fix,
                 base: { ref: "dev" },
                 labels: [],
               },
             ]);
-
-          if (gate === "removed-link") f.pulls.set(fix, []);
 
           if (gate === "ci")
             f.runs.set(feature, [

@@ -1,10 +1,14 @@
+import type { GitHubAccounts } from "../github/index.ts";
+import { SnapshotWriter } from "@canopy/transport";
+import { jsonRows } from "../sql-values.ts";
+import { arrayParam, wallTime } from "../sql-values.ts";
+import { isSqlite, rowLock } from "../store/storage-sql.ts";
 import {
   AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   SKILL_INSTALLER_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import type { GitHubAccounts } from "../github/service.ts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import {
@@ -53,6 +57,7 @@ export interface AcceptedSkillReport {
 
 export class AgentEnvironment {
   readonly db: EnvironmentDatabase;
+  readonly #refreshes = new WeakMap<WorkerConnection, SnapshotWriter>();
   readonly skills: EnvironmentSkills;
   /** Only an accepted report on this live connection can authorize reading or moving a local copy. */
   readonly skillReports = new WeakMap<WorkerConnection, AcceptedSkillReport>();
@@ -89,8 +94,8 @@ export class AgentEnvironment {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}::uuid) ON CONFLICT DO NOTHING`;
-            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner}::uuid FOR SHARE`;
+            yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}) ON CONFLICT DO NOTHING`;
+            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner} ${rowLock(sql, sql`FOR SHARE`)}`;
 
             const library = yield* skills(sql, owner);
 
@@ -248,7 +253,7 @@ export class AgentEnvironment {
     return snapshot;
   }
 
-  async sync(workerId?: string): Promise<ui.AgentEnvironmentSnapshot> {
+  async sync(workerId?: string, background = false): Promise<ui.AgentEnvironmentSnapshot> {
     const snapshot = await this.snapshot();
 
     for (const worker of snapshot.workers) {
@@ -260,7 +265,23 @@ export class AgentEnvironment {
       if (!connection?.isOpen || !connection.hello.capabilities.includes("agent_environment_v1")) continue;
 
       const desired = await this.desired(snapshot, worker, connection);
-      connection.send({ case: "agentEnvironment", value: desired });
+
+      let writer = this.#refreshes.get(connection);
+
+      if (!writer) {
+        writer = new SnapshotWriter();
+        this.#refreshes.set(connection, writer);
+      }
+
+      const sent = writer.write(
+        desired.revision,
+        (signal) => connection.write({ case: "agentEnvironment", value: desired }, signal),
+        background,
+      );
+
+      // Hello and CLI reports arrive on the inbound pump. Keep reading while the peer drains its outbound data.
+      if (background) void sent.catch(() => connection.close());
+      else await sent;
     }
 
     return snapshot;
@@ -273,7 +294,9 @@ export class AgentEnvironment {
 
         const rows = yield* sql<{
           resolutions: JsonValue;
-        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${worker.workerId}::uuid`;
+        }>`SELECT resolutions FROM worker_environments WHERE worker_id = ${worker.workerId}`.pipe(
+          Effect.map(jsonRows(sql, "resolutions")),
+        );
 
         return fromJson(AgentEnvironmentDesiredSchema, rows[0]?.resolutions ?? {});
       }),
@@ -326,21 +349,21 @@ export class AgentEnvironment {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const owned =
-              yield* sql`SELECT id FROM workers WHERE id = ${workerId}::uuid AND owner_user_id = ${owner}::uuid AND revoked_at IS NULL AND archived_at IS NULL`;
+              yield* sql`SELECT id FROM workers WHERE id = ${workerId} AND owner_user_id = ${owner} AND revoked_at IS NULL AND archived_at IS NULL`;
 
             if (!owned.length) return false;
-            yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}::uuid) ON CONFLICT DO NOTHING`;
-            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner}::uuid FOR UPDATE`;
+            yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}) ON CONFLICT DO NOTHING`;
+            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner} ${rowLock(sql)}`;
 
             const updated =
               yield* sql`INSERT INTO worker_environments (worker_id, automatic_tags, supported, skills_supported, plugins_supported)
-          VALUES (${workerId}::uuid, ${automatic}::text[], ${supported}, ${skillsSupported}, ${pluginsSupported})
+          VALUES (${workerId}, ${arrayParam(sql, automatic, "text")}, ${supported}, ${skillsSupported}, ${pluginsSupported})
           ON CONFLICT (worker_id) DO UPDATE SET automatic_tags = EXCLUDED.automatic_tags, supported = EXCLUDED.supported, skills_supported = EXCLUDED.skills_supported, plugins_supported = EXCLUDED.plugins_supported
           WHERE worker_environments.automatic_tags IS DISTINCT FROM EXCLUDED.automatic_tags OR worker_environments.supported <> EXCLUDED.supported OR worker_environments.skills_supported <> EXCLUDED.skills_supported OR worker_environments.plugins_supported <> EXCLUDED.plugins_supported
           RETURNING worker_id`;
 
             if (updated.length)
-              yield* sql`UPDATE agent_environments SET revision = revision + 1 WHERE owner_user_id = ${owner}::uuid`;
+              yield* sql`UPDATE agent_environments SET revision = revision + 1 WHERE owner_user_id = ${owner}`;
 
             return updated.length > 0;
           }),
@@ -348,7 +371,7 @@ export class AgentEnvironment {
       }),
     );
 
-    await this.sync(changed ? undefined : workerId);
+    await this.sync(changed ? undefined : workerId, true);
     this.options.changed();
   }
 
@@ -377,19 +400,25 @@ export class AgentEnvironment {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner}::uuid FOR UPDATE`;
+            yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner} ${rowLock(sql)}`;
             const current = yield* revision(sql, owner);
 
             if (report.revision > current) return;
 
             const rows = yield* sql<{
               id: string;
-            }>`UPDATE worker_environments e SET report = ${json}::jsonb, reported_at = greatest(clock_timestamp(), e.reported_at + interval '1 microsecond'),
-          resolutions = CASE WHEN ${report.revision} = ${current} THEN '{}'::jsonb ELSE resolutions END
+            }>`UPDATE worker_environments AS e SET report = ${json}, reported_at = ${
+              isSqlite(sql)
+                ? sql`CASE WHEN e.reported_at >= ${wallTime(sql)} THEN
+                    substr(canopy_timestamp_add(e.reported_at, CASE WHEN substr(e.reported_at,24,3)='999' THEN 1 ELSE 0 END),1,23)
+                      || printf('%03d', (CAST(substr(e.reported_at,24,3) AS INTEGER)+1)%1000) || 'Z' ELSE ${wallTime(sql)} END`
+                : sql`greatest(clock_timestamp(), e.reported_at + interval '1 microsecond')`
+            },
+          resolutions = CASE WHEN CAST(${report.revision} AS BIGINT) = CAST(${current} AS BIGINT) THEN '{}' ELSE resolutions END
           FROM workers w JOIN worker_connections c ON c.worker_id=w.id
-          WHERE w.id = e.worker_id AND w.id = ${workerId}::uuid AND w.owner_user_id = ${owner}::uuid
+          WHERE w.id = e.worker_id AND w.id = ${workerId} AND w.owner_user_id = ${owner}
           AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.epoch = ${registrationEpoch}
-          AND COALESCE((e.report->>'revision')::bigint, 0) <= ${report.revision} RETURNING e.reported_at::text AS id`;
+          AND COALESCE(CAST((e.report->>'revision') AS BIGINT), 0) <= ${report.revision} RETURNING CAST(reported_at AS TEXT) AS id`;
 
             return rows[0]?.id;
           }),

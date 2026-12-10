@@ -7,6 +7,8 @@ testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisa
 testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI oraz
 dobór lokalnych kontroli do zachowań, na które wpływa zmiana.
 
+Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.
+
 ## Zgłoszenia na GitHubie
 
 W **New issue** wybierz **Bug report**, aby opisać błąd, albo **Feature request**,
@@ -61,53 +63,26 @@ Stopkę zachowaj w body końcowego squash commita w dialogu merge PR. Sam tytuł
 opisu niezgodności. W **0.x breaking zwiększa minor**; od 1.0.0 zwiększa major.
 Notatki wydania trafiają do GitHub Releases, nie do commitowanego CHANGELOG-a.
 
-### Jawne powiązanie poprawki z wcześniejszą zmianą
+### Wstrzymanie promocji do czasu poprawki
 
-Jeżeli `fix`, `perf` lub revert naprawia zachowanie wprowadzone przez zmianę już scaloną
-wcześniej, dodaj w body PR lub commita osobną linię ze wskazaniem **oryginalnego PR** albo SHA
-squash commita. Zachowaj ją w body końcowego squasha.
-
-Automatyczna promocja wstrzymuje wskazaną zmianę **i wszystko, co weszło po niej**, do czasu, gdy poprawka
-przejdzie okres obserwacji danego kanału albo upłynie limit blokady opisany w [zasadach promocji](release.md). Dlatego:
-
-- wskazuj tylko PR, który wprowadził naprawiany błąd, a nie PR, który jedynie dotykał tego
-  samego kodu albo daje kontekst;
-- nie dodawaj powiązań w commitach `test`, `ci`, `docs`, `refactor` i `chore` ani przy
-  poprawkach zachowania, którego żadna niedawna zmiana nie wprowadziła;
-- wzmiankę tylko dla kontekstu zapisz jako `Related: #68` — parser jej nie rozpoznaje, więc
-  niczego nie wstrzymuje.
-
-Preferowane formy:
+Jeżeli `fix` lub `perf` naprawia regresję, z którą nie chcemy promować wcześniejszej zmiany,
+dodaj w opisie PR-a lub treści commita osobną linię z numerem PR-a, który wprowadził
+regresję, albo z SHA jego squasha.
 
 ```text
 fix(worker): handle reconnect after suspend
 
-Fixes: #68
+Blocks-Promotion: #68
 ```
 
-```text
-perf(worker): avoid repeated reconnect work
+Możesz też użyć `Blocks-Promotion: abc1234567890`. Standardowa linia
+`This reverts commit <sha>.` wskazuje cofany commit. Zwykłe odwołania `Fixes: #68`,
+`Refs: <sha>` i `Related: #68` służą do opisu kontekstu i nie wstrzymują promocji.
 
-Refs: abc1234567890
-```
-
-Revert zachowuje standardową linię `This reverts commit abc1234567890.`. Parser akceptuje
-SHA o długości 7–40 znaków hex (pełne SHA jest preferowane), `Refs: #68`, `Refs #68`,
-`follow-up to #68` oraz słowa zamykające GitHuba: `fix`, `fixes`, `fixed`, `close`, `closes`,
-`closed`, `resolve`, `resolves`, `resolved` z opcjonalnym dwukropkiem, np. `Fixes #68`.
-Szablon PR zawiera opcjonalną linię `Fixes an earlier change: #68`, również rozpoznawaną.
-Każde odwołanie zajmuje osobną linię; zwykła wzmianka w zdaniu nie jest powiązaniem.
-Używaj numeru PR z tego repozytorium, nie numeru zgłoszenia błędu.
-
-Promocja wstrzymuje oryginalną zmianę i cały późniejszy fragment historii, dopóki jej
-poprawka nie przejdzie okresu stabilizacji. Jawne linki działają niezależnie od plików
-i wieku oryginału. Awaryjna heurystyka używa `git blame` dla zmienionych/usuniętych linii
-sprzed poprawki, tylko do 7 dni po oryginale. Ignoruje zmiany samego whitespace i śledzi
-przeniesione linie. Dla samych dopisków sprawdza linie bezpośrednio nad/pod miejscem
-wstawienia: przypisuje zmianę tylko przy zgodnym pochodzeniu; niejednoznaczny kontekst
-nie tworzy powiązania. Pomija pliki współdzielone/generowane i commity już wydane. Pełna lista
-wyjątków i okresy kanałów: [release.md](release.md#promocja-i-okres-stabilizacji-burn-in).
-Nie polegaj wyłącznie na heurystyce linii. Commitlint dopuszcza powyższe stopki.
+Blokada obejmuje wskazaną zmianę i wszystkie późniejsze commity. Wygasa po maksymalnie
+4 godzinach od kwalifikacji tej zmiany do promocji. Jeśli wydanie musi czekać na naprawę
+niezależnie od czasu, użyj etykiety `release-blocker` na zgłoszeniu. Zobacz
+[zasady promocji](release.md#promocja-i-okres-stabilizacji-burn-in).
 
 ## Lokalna kontrola
 

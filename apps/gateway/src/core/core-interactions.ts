@@ -5,12 +5,13 @@ import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { RequestExpired } from "../store/errors.ts";
+import type { InteractionAnswerer, InteractionBotAnswerer } from "../store/interactions-store.ts";
 import type { StoredEvent } from "../store/ingest.ts";
 
 /** Stores the answer (user or parent agent), announces it and passes it to the waiting worker. */
 export async function coreAnswer(
   hostContext: GatewayCore,
-  by: { userId: string; botId?: string } | { threadId: string },
+  by: InteractionAnswerer,
   request: ui.AnswerInteractionRequest,
 ): Promise<ui.Interaction> {
   const interaction = await coreRun(hostContext, (s) => s.answerInteraction(request.requestId, by, request));
@@ -82,16 +83,15 @@ export function coreSendAnswer(
 }
 
 export interface CoreInteractionsMethods {
-  answerInteraction(request: ui.AnswerInteractionRequest, botId?: string): Promise<ui.Interaction>;
+  answerInteraction(request: ui.AnswerInteractionRequest, bot?: InteractionBotAnswerer): Promise<ui.Interaction>;
 }
 
 export const coreInteractionsMethods: CoreInteractionsMethods = {
-  /** `botId`: a bot answered on the user's behalf (its answer_interaction tool); the timeline names it. */
   async answerInteraction(
     this: GatewayCore,
     request: ui.AnswerInteractionRequest,
-    botId?: string,
+    bot?: InteractionBotAnswerer,
   ): Promise<ui.Interaction> {
-    return coreAnswer(this, { userId: this[coreState].options.userId, ...(botId && { botId }) }, request);
+    return coreAnswer(this, { userId: this[coreState].options.userId, ...(bot && { bot }) }, request);
   },
 };

@@ -3,7 +3,7 @@ import { migrate, migrateOnline, POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import { databaseUrl, provisionedPassword } from "./database-credentials.ts";
+import { databaseUrl, provisionedPassword } from "@canopy/db/database-credentials";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -72,8 +72,37 @@ export function provisionRuntime(password: string) {
   });
 }
 
+/** Used by legacy deployments and by the importer under its source fence. */
+export function applyPostgresMigrations(env: Environment, url: string, password?: string) {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const changes = yield* selectedMigration(env);
+
+      if (password !== undefined) yield* provisionRuntime(password);
+
+      return changes.length;
+    }).pipe(
+      Effect.provide(
+        PgClient.layer({
+          url: Redacted.make(url),
+          applicationName: "canopy-migrate",
+          maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
+        }),
+      ),
+    ),
+  );
+}
+
 /** A deploy step requiring only database credentials. Never starts the gateway or its supervisor. */
 export async function migrateCli(args: readonly string[], env: Environment): Promise<number> {
+  const sqlitePath = env["CANOPY_SQLITE_PATH"];
+
+  if (sqlitePath) {
+    const { migrateSqliteCli } = await import("./sqlite-migrate.ts");
+
+    return migrateSqliteCli(args, env, sqlitePath);
+  }
+
   if (args.length) {
     console.error("Usage: canopy-gateway migrate");
 
@@ -84,23 +113,7 @@ export async function migrateCli(args: readonly string[], env: Environment): Pro
     const url = databaseUrl(env);
     const password = provisionedPassword(env, url);
 
-    const applied = await Effect.runPromise(
-      Effect.gen(function* () {
-        const changes = yield* selectedMigration(env);
-
-        if (password !== undefined) yield* provisionRuntime(password);
-
-        return changes.length;
-      }).pipe(
-        Effect.provide(
-          PgClient.layer({
-            url: Redacted.make(url),
-            applicationName: "canopy-migrate",
-            maxMessageSize: POSTGRES_MAX_MESSAGE_BYTES,
-          }),
-        ),
-      ),
-    );
+    const applied = await applyPostgresMigrations(env, url, password);
 
     console.info(`Database ready (${applied} migrations applied).`);
 

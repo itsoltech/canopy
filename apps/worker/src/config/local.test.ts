@@ -3,7 +3,12 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
 import { Result } from "effect";
-import { defaultConfigPath, defaultDataDir, loadLocalConfig, parseLocalConfig } from "./local.ts";
+import {
+  defaultConfigPath,
+  defaultDataDir,
+  loadLocalConfig,
+  parseLocalConfig,
+} from "@canopy/domain/worker-local-config";
 
 const VALID = {
   gateway_url: "https://agents.example.com",

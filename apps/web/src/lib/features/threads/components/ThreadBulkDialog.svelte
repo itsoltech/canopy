@@ -53,7 +53,7 @@
     <div class="grid gap-4">
       <p class="text-base/6 text-pretty text-zinc-600 sm:text-sm/6 dark:text-zinc-400">
         {dialog.kind === "delete"
-          ? `This deletes ${count}${including}. Running turns stop. Canopy cancels their schedules. Canopy permanently deletes their history after 31 days. Workspace files stay unchanged. You can undo this for a few seconds.`
+          ? `This permanently deletes ${count}${including}. Running turns stop. Canopy cancels scheduled work. You keep your workspace files.`
           : `This archives ${count}${including}. Running turns stop. Canopy cancels their schedules. You can undo this for a few seconds.`}
       </p>
       <div class="flex justify-end gap-2">

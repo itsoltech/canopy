@@ -7,6 +7,7 @@ import { artifactBatches, localThreadArtifacts } from "../store/thread-artifacts
 import { PLAIN } from "./routed-context.ts";
 import { Invalid } from "../store/errors.ts";
 import { guard } from "./ui-errors.ts";
+import { actorUserId } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { moduleStreamSignal } from "./module-work.ts";
 
@@ -42,11 +43,11 @@ export function attachmentsHandlers(
 
     getVisual: (request) => guard(() => getThreadVisual(core, request)),
 
-    listThreadArtifacts: async function* (request) {
+    listThreadArtifacts: async function* (request, context) {
       const items = await guard(() => {
         if (!PLAIN.test(request.threadId)) throw new Invalid("Invalid thread ID");
 
-        return core[coreState].actions.run(localThreadArtifacts(core[coreState].options.userId, request.threadId));
+        return core[coreState].actions.run(localThreadArtifacts(actorUserId(core, context), request.threadId));
       });
 
       yield* artifactBatches(items);
@@ -56,7 +57,8 @@ export function attachmentsHandlers(
 
     searchFiles: (request) => guard(() => core.searchFiles(request)),
 
-    searchIssues: (request, context) => guard(() => core.connectors.searchIssues(request, context.signal, core.github)),
+    searchIssues: (request, context) =>
+      guard(() => core.connectors.searchIssues(request, context.signal, core.github.accounts)),
 
     getNewThreadSuggestion: (request, context) =>
       guard(() =>

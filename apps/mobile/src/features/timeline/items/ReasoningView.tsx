@@ -10,7 +10,8 @@ import { font, styles, useColors } from "../../../ui/theme";
 import { Chevron } from "../../../ui/MotionViews";
 import { Icon } from "../../../ui/Icon";
 import { QuoteAction } from "../../quotes/QuoteAction";
-import { activityHeader } from "../activity-header";
+import { activityHeader, compactActivityIconSize } from "../activity-header";
+import { ActivitySurface } from "../ActivitySurface";
 import { useItemContent } from "../item-content";
 import { LazyItemContent } from "../LazyItemContent";
 import { useMessageActions } from "../useMessageActions";
@@ -26,7 +27,7 @@ export function ReasoningView({ reasoning, streaming }: { reasoning: Reasoning; 
   const body = streamingText(reasoning.text, streaming);
   const distinctBody = reasoning.text !== reasoning.summary ? body : "";
   const passage = [summary, distinctBody].filter(Boolean).join("\n\n");
-  const actions = useMessageActions(passage, "reasoning", open);
+  const actions = useMessageActions(passage, "reasoning", { enabled: open });
 
   const preview =
     (reasoning.summary ? summary : body)
@@ -38,53 +39,57 @@ export function ReasoningView({ reasoning, streaming }: { reasoning: Reasoning; 
   const label = { fontFamily: font.medium, color: c.muted };
 
   return (
-    <Animated.View
-      ref={header}
-      collapsable={false}
-      style={[activityHeader.shell, { borderColor: c.rule, backgroundColor: c.dark ? "#ffffff06" : "#09090b03" }]}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => toggle(() => setOpen(!open))}
-        style={({ pressed }) => [
-          styles.row,
-          activityHeader.row,
-          open && activityHeader.open,
-          {
-            backgroundColor: pressed ? c.well : "transparent",
-          },
-        ]}
-      >
-        <Chevron open={open} color={c.faint} />
-        <Icon name="light-bulb" color={c.icon} />
-        <View style={{ width: 64, flexShrink: 0 }}>
-          {streaming ? (
-            <LiveText style={[styles.work, label]}>Thinking</LiveText>
-          ) : (
-            <Text style={[styles.work, label]}>Thought</Text>
-          )}
-        </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.work, { flex: 1, minWidth: 0, color: c.muted, fontFamily: font.regularItalic }]}
+    <Animated.View ref={header} collapsable={false}>
+      <ActivitySurface subtle>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => toggle(() => setOpen(!open))}
+          style={activityHeader.compactTarget}
         >
-          {preview}
-        </Text>
-      </Pressable>
-      {open && (
-        <View style={[activityHeader.body, { gap: 12 }]}>
-          <Pressable {...actions.trigger} style={{ gap: 12 }}>
-            {summary.trim() ? <Markdown text={summary} selectable={!actions.available} color={c.muted} /> : null}
-            {distinctBody.trim() ? (
-              <Markdown text={distinctBody} selectable={!actions.available} color={c.faint} />
-            ) : null}
-          </Pressable>
-          <QuoteAction text={passage} kind="reasoning" />
-          {actions.menu}
-          {lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto subject="thought" />}
-        </View>
-      )}
+          {({ pressed }) => (
+            <View
+              style={[
+                styles.row,
+                activityHeader.compactRow,
+                open && activityHeader.open,
+                pressed && { backgroundColor: c.well },
+              ]}
+            >
+              <Chevron open={open} size={compactActivityIconSize} color={c.faint} />
+              <Icon name="light-bulb" size={compactActivityIconSize} color={c.icon} />
+              <View style={{ width: 64, flexShrink: 0 }}>
+                {streaming ? (
+                  <LiveText style={[activityHeader.title, label]}>Thinking</LiveText>
+                ) : (
+                  <Text numberOfLines={1} style={[activityHeader.title, label]}>
+                    Thought
+                  </Text>
+                )}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[activityHeader.title, { flex: 1, minWidth: 0, color: c.muted, fontFamily: font.regularItalic }]}
+              >
+                {preview}
+              </Text>
+            </View>
+          )}
+        </Pressable>
+        {open && (
+          <View style={[activityHeader.body, activityHeader.insetBody, { gap: 12 }]}>
+            <Pressable {...actions.trigger} style={{ gap: 12 }}>
+              {summary.trim() ? <Markdown text={summary} selectable={!actions.available} color={c.muted} /> : null}
+              {distinctBody.trim() ? (
+                <Markdown text={distinctBody} selectable={!actions.available} color={c.faint} />
+              ) : null}
+            </Pressable>
+            <QuoteAction text={passage} kind="reasoning" />
+            {actions.menu}
+            {lazy && <LazyItemContent key={lazy.reference.sha256} {...lazy} auto subject="thought" />}
+          </View>
+        )}
+      </ActivitySurface>
     </Animated.View>
   );
 }

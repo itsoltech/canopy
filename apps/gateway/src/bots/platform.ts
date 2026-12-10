@@ -1,9 +1,9 @@
+import { runDatabase } from "../database-runner.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { interactionView } from "./tools/threads.ts";
+import { interactionView } from "./tools/answer-interaction.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
-import { authorizeBotThreadCall } from "../core/bot-thread-audience.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { botMemoryCall } from "./memory.ts";
 import { create } from "@bufbuild/protobuf";
@@ -11,47 +11,46 @@ import { bots, Provider, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { isEntityId, nodeRef, splitId } from "@canopy/domain/computers";
 import { Effect, Predicate } from "effect";
-import type { GatewayCore, GatewayCoreOptions } from "../core/core.ts";
 import { GatewayStore, Invalid, NotFound } from "../store/store.ts";
 import { platformError } from "./errors.ts";
 import { BotStore } from "./store.ts";
 import { approvalPrompt, nextReplyHop, statusPhrase } from "./policy.ts";
 import { threadSharingNotice } from "./approval-fields.ts";
-import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarget } from "../core/bot-files.ts";
+import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarget } from "./forwarding.ts";
+import type { BotPlatformHost } from "./ports.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolSpec } from "./types.ts";
 import { areaTool } from "./tools/index.ts";
 import { context, validate, type ToolResult } from "./tools/shared.ts";
-import { automationMode, inheritedWorkspace } from "../worktrees/automation.ts";
-import { coreState } from "../core/core-context.ts";
+import { automationMode } from "../worktrees/index.ts";
 import { botThreadPermission } from "./thread-permission.ts";
 import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/module-access.ts";
 import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
-import { authorizeBotProjectCall, currentBotProjectIds } from "../core/bot-project-access.ts";
 import { usesBotProjectScope } from "./project-targets.ts";
+import { resolveBotThreadPlacement } from "./start-thread-placement.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
 
 /** Resolve display labels through the same owner-scoped paths as the action. */
-export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: JsonObject): Promise<string> {
+export async function describeBotTool(host: BotPlatformHost, tool: ToolSpec, args: JsonObject): Promise<string> {
   if (tool.source !== "platform") return statusPhrase(tool, args);
   const fields = tool.parameters["properties"];
   args = Object.fromEntries(
-    Object.entries(localBotMessageArgs(core, tool.name, args)).filter(
+    Object.entries(localBotMessageArgs(host, tool.name, args)).filter(
       ([key]) => !key.endsWith("_name") && Predicate.isObject(fields) && Object.hasOwn(fields, key),
     ),
   );
-  const options = core[coreState].options;
 
   if (
     (usesThreadConnection(tool.name) || args["thread_id"] || args["project_id"]) &&
-    !(await options.runtime.runPromise(botThreadConnectionEnabled(options.userId)))
+    !(await runDatabase(host.runtime, botThreadConnectionEnabled(host.userId)))
   )
     return statusPhrase(tool);
   const ref = Object.values(args).find((v) => Predicate.isString(v) && splitId(v).node);
-  const node = Predicate.isString(ref) ? await core.linkedAgents.peer(ref).catch(() => "") : "";
-  const machine = node ? ` on ${await core.linkedAgents.machine(node)}` : "";
+  // The peer label is optional context for the action description.
+  const node = Predicate.isString(ref) ? await host.linkedAgents.peer(ref).catch(() => "") : "";
+  const machine = node ? ` on ${await host.linkedAgents.machine(node)}` : "";
   const phrase = (value: JsonObject) => statusPhrase(tool, value) + machine;
 
   try {
@@ -62,7 +61,7 @@ export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: J
 
     const overview =
       Predicate.isString(projectId) || Predicate.isString(workerId)
-        ? await core.linkedAgents.overview(Predicate.isString(projectId) ? "bot-thread" : undefined)
+        ? await host.linkedAgents.overview(Predicate.isString(projectId) ? "bot-thread" : undefined)
         : undefined;
 
     const projectName = overview?.projects.find((p) => p.id === projectId)?.name;
@@ -79,13 +78,13 @@ export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: J
     }
 
     if (Predicate.isString(threadId))
-      return phrase({ ...args, thread_name: (await core.linkedAgents.thread(threadId, "bot-thread")).title });
+      return phrase({ ...args, thread_name: (await host.linkedAgents.thread(threadId, "bot-thread")).title });
 
     if (tool.name === "send_bot_message" && Predicate.isString(botId)) {
       const bot = splitId(botId).node
-        ? (await core.linkedAgents.ui("GetBot", create(bots.GetBotRequestSchema, { botId }), bots.GetBotResponseSchema))
+        ? (await host.linkedAgents.ui("GetBot", create(bots.GetBotRequestSchema, { botId }), bots.GetBotResponseSchema))
             .bot
-        : await core.bots.get(botId);
+        : await host.bots.get(botId);
 
       const botName = bot?.configuration?.name;
 
@@ -106,11 +105,12 @@ export async function describeBotTool(core: GatewayCore, tool: ToolSpec, args: J
 
 /** A tool's own pre-approval check (see PlatformTool.prepare); throws errors the model can act on. */
 export async function prepareBotTool(
-  core: GatewayCore,
-  options: GatewayCoreOptions,
+  host: BotPlatformHost,
   turn: BotTurn,
   call: StoredCall,
 ): Promise<PreparedBotTool | undefined> {
+  turn = await host.bots.run((s) => s.checkCallOrigin(host.userId, turn, call));
+
   if (
     call.tool.source === "mcp" &&
     call.tool.remoteName === SLACK_POST_ACTION &&
@@ -118,11 +118,12 @@ export async function prepareBotTool(
   ) {
     if (!slackPostChannel(call.arguments)) throw new Invalid("Choose a Slack conversation and valid attachment IDs.");
 
-    const files = await options.runtime.runPromise(
+    const files = await runDatabase(
+      host.runtime,
       slackPostFileRows(
-        { userId: options.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
+        { userId: host.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
         forwardingIds(call.arguments),
-        await core.attachmentLimits,
+        await host.attachmentLimits(),
       ),
     );
 
@@ -130,23 +131,31 @@ export async function prepareBotTool(
   }
 
   if (call.tool.source !== "platform") return undefined;
-  call = await availableBotCall(options, {
+  call = await availableBotCall(host, {
     ...call,
-    arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
+    arguments: localBotMessageArgs(host, call.tool.name, call.arguments),
   });
 
-  if (usesBotProjectScope(call))
-    await authorizeBotProjectCall(core, turn, call, await currentBotProjectIds(core, turn));
+  if (call.tool.name === "start_thread") validate(call.tool.parameters, call.arguments);
+
+  const projectScope = usesBotProjectScope(call) ? await host.currentProjectIds(turn) : undefined;
+  const requested = call;
+
+  call = await resolveBotThreadPlacement(host, turn, call, projectScope);
+  await host.authorizeProjectCall(turn, call, projectScope);
 
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
 
   if (["start_thread", "send_message"].includes(call.tool.name)) {
-    validate(call.tool.parameters, call.arguments);
+    if (call.tool.name === "send_message") validate(call.tool.parameters, call.arguments);
     const ids = forwardingIds(call.arguments);
     localForwardTarget(call.arguments, ids);
-    const access = await authorizeBotThreadCall(core, turn, call, "prepare");
-    const thread = access?.restrictedThread;
+    const access = await host.authorizeThreadCall(turn, call, "prepare");
+    const thread = access && "restrictedThread" in access ? access.restrictedThread : undefined;
+    const separateAudience = access && "projectControl" in access;
+    const privateStatus = "Messaging a thread";
     const title = thread?.title.replace(/\s+/g, " ").trim();
+    const phrase = thread || separateAudience ? privateStatus : await describeBotTool(host, call.tool, call.arguments);
 
     const prompt = thread
       ? [
@@ -154,43 +163,52 @@ export async function prepareBotTool(
           `Sharing: ${threadSharingNotice}`,
           `Thread ID: ${thread.id}`,
           `Delivery: ${call.arguments["delivery"] === "steer" ? "Send to active turn" : "Queue"}`,
-          `Message: ${context(core, options, turn, call).string("text")}`,
+          `Message: ${context(host, turn, call).string("text")}`,
         ].join("\n")
-      : approvalPrompt(call.tool, call.arguments, await describeBotTool(core, call.tool, call.arguments));
+      : approvalPrompt(call.tool, call.arguments, phrase);
 
-    const forwarding = await forwardingApproval(core, turn, ids, prompt);
+    const forwarding = await forwardingApproval(host, turn, ids, prompt);
 
-    return thread ? { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id } : forwarding;
+    if (thread) return { prompt: forwarding?.prompt ?? prompt, restrictedThreadId: thread.id };
+
+    if (separateAudience) return { ...forwarding, prompt: forwarding?.prompt ?? prompt, statusPhrase: privateStatus };
+
+    if (call !== requested)
+      return { prompt: forwarding?.prompt ?? prompt, statusPhrase: phrase, approvalArguments: call.arguments };
+
+    return forwarding;
   }
 
   const registered = areaTool.get(call.tool.name);
 
   if (registered?.prepare) validate(registered.spec.parameters, call.arguments);
-  await authorizeBotThreadCall(core, turn, call, "prepare");
+  await host.authorizeThreadCall(turn, call, "prepare");
 
-  return registered?.prepare?.(context(core, options, turn, call));
+  return registered?.prepare?.(context(host, turn, call));
 }
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */
-function localBotMessageArgs(core: GatewayCore, name: string, args: JsonObject): JsonObject {
-  const computers = core.computers;
+export function localBotMessageArgs(host: BotPlatformHost, name: string, args: JsonObject): JsonObject {
   const target = args["thread_id"];
 
-  if (!computers || name !== "send_message" || !Predicate.isString(target) || !isEntityId(target)) return args;
+  if (name !== "send_message" || !Predicate.isString(target) || !isEntityId(target)) return args;
   const attachments = args["attachment_ids"];
 
   // Keep the existing forwarding check for qualified targets, including moved threads.
   if (Array.isArray(attachments) && attachments.length) return args;
 
+  const nodeId = host.localNodeId();
+
+  if (nodeId === undefined) return args;
   const { id, node } = splitId(target);
 
-  return node === nodeRef(computers.hello().nodeId) ? { ...args, thread_id: id } : args;
+  return node === nodeRef(nodeId) ? { ...args, thread_id: id } : args;
 }
 
-async function availableBotCall(options: GatewayCoreOptions, call: StoredCall): Promise<StoredCall> {
+async function availableBotCall(host: BotPlatformHost, call: StoredCall): Promise<StoredCall> {
   const name = call.tool.name;
 
-  if (!usesThreadConnection(name) || (await options.runtime.runPromise(botThreadConnectionEnabled(options.userId))))
+  if (!usesThreadConnection(name) || (await runDatabase(host.runtime, botThreadConnectionEnabled(host.userId))))
     return call;
 
   if (threadToolNames.has(name) || call.arguments["scope"] === "platform") throw new Invalid(BOT_THREADS_DISCONNECTED);
@@ -209,62 +227,34 @@ async function availableBotCall(options: GatewayCoreOptions, call: StoredCall): 
   };
 }
 
-/** A recovered call must not disclose a result from a project that was removed meanwhile. */
-export async function replayBotPlatform(
-  core: GatewayCore,
-  options: GatewayCoreOptions,
-  turn: BotTurn,
-  call: StoredCall,
-): Promise<ToolResult> {
-  if (!usesBotProjectScope(call)) return call.result;
-
-  try {
-    const scope = await currentBotProjectIds(core, turn);
-
-    if (!scope) return call.result;
-
-    if (call.tool.readOnly) return botPlatform(core, options, turn, call);
-    await authorizeBotProjectCall(
-      core,
-      turn,
-      {
-        ...call,
-        arguments: localBotMessageArgs(core, call.tool.name, call.arguments),
-      },
-      scope,
-    );
-
-    return call.result;
-  } catch (error) {
-    return platformError(error);
-  }
-}
-
-export async function botPlatform(
-  core: GatewayCore,
-  options: GatewayCoreOptions,
-  turn: BotTurn,
-  call: StoredCall,
-): Promise<ToolResult> {
-  const args = localBotMessageArgs(core, call.tool.name, call.arguments);
+export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: StoredCall): Promise<ToolResult> {
+  const args = localBotMessageArgs(host, call.tool.name, call.arguments);
   call = { ...call, arguments: args };
-  const { string, optional } = context(core, options, turn, call);
-  const user = options.userId;
+  const user = host.userId;
 
   const action = <A, E>(effect: Effect.Effect<A, E, GatewayStore | BotStore>) =>
-    options.runtime.runPromise(BotStore.use((s) => s.action(turn, call, effect)));
+    runDatabase(
+      host.runtime,
+      BotStore.use((s) => s.action(turn, call, effect)),
+    );
 
   try {
-    call = await availableBotCall(options, call);
+    turn = await host.bots.run((s) => s.checkCallOrigin(user, turn, call));
+    const { string, optional } = context(host, turn, call);
+    call = await availableBotCall(host, call);
     validate(call.tool.parameters, args);
-    const projectScope = usesBotProjectScope(call) ? await currentBotProjectIds(core, turn) : undefined;
-    await authorizeBotProjectCall(core, turn, call, projectScope);
+
+    const projectScope = usesBotProjectScope(call) ? await host.currentProjectIds(turn) : undefined;
+
+    call = await resolveBotThreadPlacement(host, turn, call, projectScope);
+    await host.authorizeProjectCall(turn, call, projectScope);
 
     if (["start_thread", "send_message"].includes(call.tool.name)) localForwardTarget(args, forwardingIds(args));
-    const questionId = (await authorizeBotThreadCall(core, turn, call))?.questionId;
+    const access = await host.authorizeThreadCall(turn, call);
+    const questionId = access && "questionId" in access ? access.questionId : undefined;
 
     if (questionId && call.tool.name === "read_thread") {
-      const questions = await core[coreState].actions.run(
+      const questions = await host.actions.run(
         GatewayStore.use((store) => store.pendingInteractions(string("thread_id"), [questionId])),
       );
 
@@ -276,9 +266,9 @@ export async function botPlatform(
       };
     }
 
-    if (isMemoryTool(call.tool.name)) return await botMemoryCall(context(core, options, turn, call));
+    if (isMemoryTool(call.tool.name)) return await botMemoryCall(context(host, turn, call));
 
-    const linked = await core.linkedAgents.botTool(turn, call, projectScope);
+    const linked = await host.linkedAgents.botTool(turn, call, projectScope);
 
     if (linked !== undefined) return linked;
 
@@ -287,50 +277,50 @@ export async function botPlatform(
     if (registered) {
       validate(registered.spec.parameters, args);
 
-      return await registered.execute(context(core, options, turn, call));
+      return await registered.execute(context(host, turn, call));
     }
 
     switch (call.tool.name) {
       case "list_projects":
-        return (await core.overview()).projects.map((p) => ({
+        return (await host.overview()).projects.map((p) => ({
           id: p.id,
           name: p.name,
           kind: p.kind,
           workspaces: p.workspaces.map((w) => ({ id: w.id, worker_id: w.workerId, label: w.label })),
         }));
       case "list_workers":
-        return (await core.overview()).workers.map((w) => ({ id: w.id, name: w.name, online: w.online }));
+        return (await host.overview()).workers.map((w) => ({ id: w.id, name: w.name, online: w.online }));
       case "list_provider_instances":
-        return (await core.listProviderInstances()).map((i) => ({
+        return (await host.listProviderInstances()).map((i) => ({
           id: i.id,
           label: i.label,
           provider: Provider[i.harness],
           kind: i.kind,
         }));
       case "list_models":
-        return await listBotModels(core, turn, { string, optional });
+        return await listBotModels(host, turn, { string, optional });
 
       case "list_bots":
-        return (await core.bots.list()).map((b) => ({ id: b.id, name: b.configuration?.name }));
+        return (await host.bots.list()).map((b) => ({ id: b.id, name: b.configuration?.name }));
       case "update_self":
         return await action(BotStore.use((s) => s.updateSelf(user, turn, call)));
       case "list_threads":
-        return (await core.listThreads(string("project_id"))).map((t) => ({
+        return (await host.listThreads(string("project_id"))).map((t) => ({
           id: t.id,
           title: t.title,
           status: t.status,
         }));
       case "get_thread": {
-        const t = await core.getThread(string("thread_id"));
+        const t = await host.getThread(string("thread_id"));
 
         return { id: t.id, title: t.title, status: t.status };
       }
 
       case "start_thread":
-        return await startThread(core, turn, call, { string, optional });
+        return await startThread(host, turn, call, context(host, turn, call));
 
       case "send_message":
-        return await core.sendBotThreadMessage(
+        return await host.sendBotThreadMessage(
           turn,
           call,
           string("thread_id"),
@@ -340,17 +330,17 @@ export async function botPlatform(
       case "send_bot_message":
         return await action(BotStore.use((s) => s.sendToBot(user, turn, call)));
       case "schedule_wakeup":
-        return action(BotStore.use((s) => s.wakeup(turn, call)));
+        return await action(BotStore.use((s) => s.wakeup(turn, call)));
       case "cancel_schedule":
-        return action(BotStore.use((s) => s.cancelWakeup(turn.bot_id, string("schedule_id"))));
+        return await action(BotStore.use((s) => s.cancelWakeup(turn.bot_id, string("schedule_id"))));
       case "rename_thread":
-        return await core.updateBotThread(
+        return await host.updateBotThread(
           turn,
           call,
           create(ui.UpdateThreadRequestSchema, { threadId: string("thread_id"), title: string("title", 200) }),
         );
       case "set_thread_model":
-        return await core.updateBotThread(
+        return await host.updateBotThread(
           turn,
           call,
           create(ui.UpdateThreadRequestSchema, {
@@ -372,17 +362,17 @@ export async function botPlatform(
 type Args = Pick<ReturnType<typeof context>, "string" | "optional">;
 
 /** list_models defaults to the bot's worker and instance, preserving native harness aliases. */
-async function listBotModels(core: GatewayCore, turn: BotTurn, { string, optional }: Args) {
+async function listBotModels(host: BotPlatformHost, turn: BotTurn, { string, optional }: Args) {
   const requested = optional("provider");
 
   if (requested && !isHarness(requested)) throw new Invalid("unknown provider");
 
   if (!optional("worker_id")) {
-    const config = (await core.bots.get(turn.bot_id)).configuration!;
+    const config = (await host.bots.get(turn.bot_id)).configuration!;
 
-    return await core.bots.run((s) =>
+    return await host.bots.run((s) =>
       s.harnessModels(
-        core[coreState].options.userId,
+        host.userId,
         requested ? legacyProvider(requested) : config.provider,
         optional("provider_instance") || config.providerInstance,
         config.workerId,
@@ -390,12 +380,12 @@ async function listBotModels(core: GatewayCore, turn: BotTurn, { string, optiona
     );
   }
 
-  if (!(await core.overview()).workers.some((w) => w.id === string("worker_id")))
+  if (!(await host.overview()).workers.some((w) => w.id === string("worker_id")))
     throw new NotFound("worker not found");
 
   const provider = legacyProvider(string("provider"));
 
-  return (await botModels(core, string("worker_id"), provider, string("provider_instance"))).map((m) => ({
+  return (await botModels(host, string("worker_id"), provider, string("provider_instance"))).map((m) => ({
     id: m.id,
     name: m.displayName || m.id,
     default: m.isDefault,
@@ -405,10 +395,10 @@ async function listBotModels(core: GatewayCore, turn: BotTurn, { string, optiona
 }
 
 /** start_thread: a thread the bot starts in a workspace, with the instance's default model when none is given. */
-async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, { string, optional }: Args) {
-  const owner = core[coreState].options.userId;
-  const config = (await core.bots.get(turn.bot_id)).configuration!;
-  const defaults = await core[coreState].options.runtime.runPromise(SettingsStore.use((s) => s.user(owner)));
+async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCall, { string, optional }: Args) {
+  const owner = host.userId;
+  const config = (await host.bots.get(turn.bot_id)).configuration!;
+  const defaults = await host.actions.run(SettingsStore.use((s) => s.user(owner)));
 
   const permission = botThreadPermission(config, defaults.threadDefaults?.permissionMode);
 
@@ -420,23 +410,22 @@ async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, {
   let model = optional("model");
 
   if (!model) {
-    const workerId = (await core.overview()).projects
+    const workerId = (await host.overview()).projects
       .flatMap((p) => p.workspaces)
       .find((w) => w.id === string("workspace_id"))?.workerId;
 
     if (!workerId) throw new Invalid("workspace not found; use list_projects");
-    const models = await botModels(core, workerId, provider, string("provider_instance"));
+    const models = await botModels(host, workerId, provider, string("provider_instance"));
     model = (models.find((m) => m.isDefault) ?? models[0])?.id ?? "";
 
     if (!model && provider !== Provider.ANTIGRAVITY && provider !== Provider.ACP)
       throw new Invalid("this provider instance reports no models on that worker; use list_models or another instance");
   }
 
-  return await core.startBotThread(
+  return await host.startBotThread(
     turn,
     call,
-    await inheritedWorkspace(
-      core,
+    await host.inheritedWorkspace(
       create(ui.CreateThreadRequestSchema, {
         projectId: string("project_id"),
         workspaceId: string("workspace_id"),
@@ -451,15 +440,15 @@ async function startThread(core: GatewayCore, turn: BotTurn, call: StoredCall, {
         workspaceMode: automationMode(optional("workspace_mode")),
         baseRef: optional("base_ref"),
       }),
-      core[coreState].options.userId,
+      host.userId,
       optional("parent_thread_id"),
     ),
   );
 }
 
 /** Visible models of one provider instance on a worker, from its last catalog report. */
-async function botModels(core: GatewayCore, workerId: string, provider: Provider, instance: string) {
-  const catalogs = await core.listModels(create(ui.ListModelsRequestSchema, { workerId }));
+async function botModels(host: BotPlatformHost, workerId: string, provider: Provider, instance: string) {
+  const catalogs = await host.listModels(create(ui.ListModelsRequestSchema, { workerId }));
   const profile = catalogs.flatMap((c) => c.profiles).find((p) => p.provider === provider && p.profileId === instance);
 
   if (!profile)

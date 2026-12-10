@@ -1,22 +1,19 @@
+import { mapProjectIds } from "../config-sync/index.ts";
 import { restrictLinkedApproval } from "../computers/agents-module-access.ts";
+import { confirmRemoteBotHistory } from "../computers/runtime-mirrors.ts";
+import { botMirrorCanResume } from "../bots/index.ts";
 import { creationEvent } from "../core/thread-progress.ts";
 import { clone, create, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { bots, MentionKind, MentionSchema, ui, type Mention } from "@canopy/contracts";
-import {
-  INLINE_ATTACHMENTS,
-  STEER_ATTACHMENTS,
-  nodeRef,
-  qualifyId,
-  REMOTE_BOTS,
-  splitId,
-  THREAD_MIRROR,
-} from "@canopy/domain/computers";
+import { bots, ui } from "@canopy/contracts";
+import { STEER_ATTACHMENTS, nodeRef, REMOTE_BOTS, splitId, THREAD_MIRROR } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import {
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
 } from "@canopy/domain/release/protocol";
+import { isExactThreadFilePath } from "@canopy/domain/thread-files";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage, mapIds, methodNamed, movedItems, qualify, unqualify } from "../computers/remote.ts";
@@ -24,16 +21,22 @@ import type { GatewayCore } from "../core/core.ts";
 import { requireLinkedSandboxProfiles } from "./routed-sandbox.ts";
 import { requireLinkedAgentRoles } from "./routed-agent-roles.ts";
 import { redirected, single, target } from "./routed-context.ts";
-import { toConnectError } from "./ui-errors.ts";
 import { ConfigIds } from "./routed-config.ts";
-import { mapProjectIds } from "../config-sync/project-aliases.ts";
 import { mirrorFirst, offlineThread, warmMirrorFirst } from "./routed-thread-mirror.ts";
 import { announcedDeparture } from "@canopy/domain/computer-presence";
 import { watchRemoteThread } from "../computers/thread-watch.ts";
 import { boundRoutedThread } from "./routed-thread-batch.ts";
-import { remoteAttachment } from "./routed-attachments.ts";
+import { remoteAttachment, carryAttachments } from "./routed-attachments.ts";
 import { forgetGitHub, offlineGitHub, rememberGitHub } from "./routed-github-cache.ts";
 import { AGENT_PREVIEW_CLIENT_ACK } from "../computers/capabilities.ts";
+import {
+  isModuleListResponse,
+  markModuleListFilter,
+  projectModuleListProjects,
+  requireModuleListPeer,
+  requireSharedIssueProject,
+  verifyModuleListResponse,
+} from "./routed-module-lists.ts";
 import { mapMoveIds } from "../computers/redirect-ids.ts";
 
 export async function peerOf(core: GatewayCore, ref: string, method?: DescMethod, request?: Message) {
@@ -218,6 +221,10 @@ export async function* home(
 
         if (method.name === "GetBot") yield create(bots.GetBotResponseSchema, { bot: snapshot.bot });
         else {
+          const watch = linkedMessage(bots.WatchBotConversationRequestSchema, request);
+
+          if (watch.incremental && !botMirrorCanResume(snapshot.cursor, watch.cursor, splitId(id).id))
+            throw new ConnectError("Connect the bot’s computer to refresh this conversation.", Code.Unavailable);
           const changes = new AsyncChannel<void>();
 
           const unsubscribe = computers.subscribe((c) => {
@@ -228,6 +235,9 @@ export async function* home(
           signal.addEventListener("abort", abort, { once: true });
 
           try {
+            snapshot.historyReset = watch.beforeSeq > 0n;
+
+            if (!watch.incremental) snapshot.cursor = "";
             yield snapshot;
 
             if (!signal.aborted && !computers.reachable().includes(nodeId))
@@ -309,6 +319,7 @@ async function* send(
     !computers.capabilities(nodeId).includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
   )
     throw new ConnectError("Update Canopy on the linked computer to switch agents.", Code.Unimplemented);
+
   requireLinkedSandboxProfiles(computers.capabilities(nodeId), method, request);
   requireLinkedAgentRoles(computers.capabilities(nodeId), method, request);
   const outbound = clone(method.input, request);
@@ -327,6 +338,13 @@ async function* send(
 
   if (method.name === "WatchThreadFiles" && !computers.capabilities(nodeId).includes("thread_files_watch_v1"))
     throw new ConnectError("Update Canopy on the linked computer to watch file changes.", Code.Unimplemented);
+
+  if (
+    method.name === "ReadThreadFile" &&
+    isExactThreadFilePath(linkedMessage(ui.ThreadFileRequestSchema, request).path.trim()) &&
+    !computers.capabilities(nodeId).includes(THREAD_EXACT_FILE_PATH_CAPABILITY)
+  )
+    throw new ConnectError("Update Canopy on the linked computer to open this file link.", Code.Unimplemented);
 
   if (method.name === "CloneProject" && !computers.capabilities(nodeId).includes("git_clone_progress_v1"))
     throw new ConnectError("Update Canopy on the linked computer to see clone progress.", Code.FailedPrecondition);
@@ -359,8 +377,13 @@ async function* send(
       );
   }
 
-  unqualify(method.input, outbound, nodeId, new Set([...(await ids.projects()).known, ...(await ids.proxies()).known]));
-  await ids.map(method.input, outbound, "toGlobal", true);
+  const projects = await ids.projects();
+
+  requireSharedIssueProject(request, projects.known);
+
+  unqualify(method.input, outbound, nodeId, new Set([...projects.known, ...(await ids.proxies()).known]));
+
+  if (!markModuleListFilter(request, outbound)) await ids.map(method.input, outbound, "toGlobal", true);
 
   if (
     method.name === "CreateThreadWithProgress" &&
@@ -384,6 +407,8 @@ async function* send(
     return;
   }
 
+  const requiresListV2 = requireModuleListPeer(computers, nodeId, request);
+
   const responses = Match.value(method.name).pipe(
     Match.when("WatchThread", () =>
       watchRemoteThread(computers, nodeId, linkedMessage(ui.WatchThreadRequestSchema, outbound), signal),
@@ -394,7 +419,10 @@ async function* send(
     Match.orElse(() => computers.remote(nodeId, method, outbound, signal)),
   );
 
-  for await (const message of responses) {
+  for await (const message of requiresListV2 ? verifyModuleListResponse(responses) : responses) {
+    if (method.name === "SummarizeBotConversation" || method.name === "WatchBotConversation")
+      await confirmRemoteBotHistory(computers, nodeId, method, outbound, message);
+
     if (method.name === "SendMessage" && !computers.capabilities(nodeId).includes(STEER_ATTACHMENTS)) {
       const sent = linkedMessage(ui.SendMessageRequestSchema, outbound);
       const response = linkedMessage(ui.SendMessageResponseSchema, message);
@@ -404,95 +432,13 @@ async function* send(
           "This computer cannot steer messages with files yet. Your message runs as the next turn.";
     }
 
-    await ids.map(method.output, message, "toLocal");
-    qualify(method.output, message, nodeId);
+    const shared = await projectModuleListProjects(message, ids, nodeId);
+
+    if (!isModuleListResponse(message)) await ids.map(method.output, message, "toLocal");
+    qualify(method.output, message, nodeId, shared);
     rememberGitHub(computers, nodeId, method, request, message);
 
     if (method.name === "WatchThread") yield* boundRoutedThread(linkedMessage(ui.ThreadUpdateSchema, message));
     else yield message;
   }
-}
-
-/**
- * The browser uploads to this gateway; a message for another computer's thread brings its files along. The files'
- * badges in the text (ATTACHMENT mentions) follow their new ids; a home without INLINE_ATTACHMENTS gets the text
- * without them (the placeholders stay as plain text).
- */
-export async function carryAttachments(
-  core: GatewayCore,
-  nodeId: string,
-  method: DescMethod,
-  request: Message,
-  signal: AbortSignal,
-) {
-  if (method.name === "SwitchThreadProvider") {
-    const nested = linkedMessage(ui.SwitchThreadProviderRequestSchema, request).message;
-
-    if (nested) await carryAttachments(core, nodeId, ui.GatewayService.method.sendMessage, nested, signal);
-
-    return;
-  }
-
-  const field = Match.value(method.name).pipe(
-    Match.when("SendMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),
-    Match.when("SendBotMessage", () => ({ ids: "attachmentIds", mentions: "mentions" }) as const),
-    Match.when(
-      (name) => name === "CreateThread" || name === "CreateThreadWithProgress",
-      () => ({ ids: "initialAttachmentIds", mentions: "initialMentions" }) as const,
-    ),
-    Match.orElse(() => undefined),
-  );
-
-  if (!field) return;
-  // SAFETY: The method-name match above selects the corresponding repeated fields of this decoded request.
-  const record = request as Message & Record<typeof field.ids, string[]> & Record<typeof field.mentions, Mention[]>;
-  const sent = await uploadAll(core, nodeId, record[field.ids], signal);
-  record[field.ids] = record[field.ids].map((id) => sent.get(id) ?? id);
-
-  const inline =
-    method.name === "SendBotMessage" || (core.computers?.capabilities(nodeId).includes(INLINE_ATTACHMENTS) ?? false);
-
-  record[field.mentions] = record[field.mentions].flatMap((m) =>
-    m.kind !== MentionKind.ATTACHMENT
-      ? [m]
-      : inline
-        ? [create(MentionSchema, { ...m, name: sent.get(m.name) ?? m.name })]
-        : [],
-  );
-}
-
-/** Each file not yet on the home goes there; the map gives its id there (qualified with the home's node). */
-async function uploadAll(
-  core: GatewayCore,
-  nodeId: string,
-  ids: readonly string[],
-  signal: AbortSignal,
-): Promise<Map<string, string>> {
-  const upload = methodNamed("UploadAttachment")!;
-
-  const pairs = await Promise.all(
-    ids.map(async (id): Promise<[string, string]> => {
-      if (splitId(id).node) return [id, id];
-      let file: ui.GetAttachmentResponse;
-
-      try {
-        file = await core.getAttachment(id, false);
-      } catch (error) {
-        throw toConnectError(error);
-      }
-
-      const sent = await single<ui.UploadAttachmentResponse>(
-        core.computers!.remote(
-          nodeId,
-          upload,
-          create(ui.UploadAttachmentRequestSchema, { name: file.attachment?.name ?? "file", data: file.data }),
-          signal,
-        ),
-      );
-
-      return [id, qualifyId(sent.attachment?.id ?? "", nodeId)];
-    }),
-  );
-
-  return new Map(pairs);
 }

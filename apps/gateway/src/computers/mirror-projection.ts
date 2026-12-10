@@ -1,4 +1,4 @@
-import { create, fromJson, isMessage, toBinary, type JsonValue, type Message } from "@bufbuild/protobuf";
+import { create, fromJsonString, isMessage, toBinary, type Message } from "@bufbuild/protobuf";
 
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
@@ -17,7 +17,7 @@ import { linkedCliTool, type LinkedCliAccess } from "./cli-access.ts";
 import { linkedMessage } from "./remote.ts";
 
 import { ThreadMirror } from "./mirror.ts";
-import { withoutDeviceInventory } from "../core/device-inventories.ts";
+import { withoutDeviceInventory } from "../device-inventories.ts";
 
 export const SNAPSHOT_LISTS = ["turns", "items", "interactions", "notices", "steers", "busDeliveries"] as const;
 
@@ -310,17 +310,17 @@ export async function mirrorThreadSnapshot(
     const notices = await hostContext.store.query<{
       seq: string;
       turn_id: string | null;
-      payload: JsonValue;
+      payload: string;
       occurred_at: Date;
     }>(
-      `SELECT seq::text,turn_id,payload,occurred_at
-          FROM thread_events e JOIN threads t ON t.id=e.thread_id WHERE e.thread_id=$1::uuid AND t.owner_user_id=$2::uuid
+      `SELECT CAST(e.seq AS TEXT) AS seq,e.turn_id,CAST(e.payload AS TEXT) AS payload,e.occurred_at
+          FROM thread_events e JOIN threads t ON t.id=e.thread_id WHERE e.thread_id=$1 AND t.owner_user_id=$2
           AND e.kind='notice' ORDER BY e.seq`,
       [id, owner],
     );
 
     snapshot.notices = notices.flatMap((row) => {
-      const event = fromJson(ThreadEventSchema, row.payload);
+      const event = fromJsonString(ThreadEventSchema, row.payload);
 
       return event.body.case === "notice"
         ? [

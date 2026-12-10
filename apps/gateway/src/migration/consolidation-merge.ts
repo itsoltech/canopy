@@ -1,3 +1,4 @@
+import { sqliteColumnValue, sqliteObject } from "@canopy/consolidation/sqlite-row";
 import { rebaseAgentMemory } from "./consolidation-memory.ts";
 import { Effect } from "effect";
 import {
@@ -8,7 +9,7 @@ import {
   staged,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import {
   consolidationDigest,
   consolidationSecretId,
@@ -19,7 +20,7 @@ import {
   type ConsolidationInput,
   type ConsolidationReview,
   type ConsolidationSecret,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export interface MergeMatch extends ConsolidationConflict {
   targetDigest: string;
@@ -42,8 +43,8 @@ export function mergeConsolidation(
     }
 
     const ambiguous = yield* sql<{ table: string; key: string }>`
-      SELECT table_name AS "table",source_key AS key FROM pg_temp.cc_merge GROUP BY table_name,source_key HAVING count(*)>1
-      UNION SELECT table_name,min(source_key) FROM pg_temp.cc_merge GROUP BY table_name,target_key HAVING count(*)>1
+      SELECT table_name AS "table",source_key AS key FROM cc_merge GROUP BY table_name,source_key HAVING count(*)>1
+      UNION SELECT table_name,min(source_key) FROM cc_merge GROUP BY table_name,target_key HAVING count(*)>1
       ORDER BY 1,2`;
 
     if (ambiguous.length)
@@ -65,7 +66,7 @@ export function mergeConsolidation(
 
     const rows = yield* sql<{ table: string; sourceKey: string; targetKey: string; targetDigest: string }>`
       SELECT table_name AS "table",source_key AS "sourceKey",target_key AS "targetKey",target_digest AS "targetDigest"
-      FROM pg_temp.cc_merge ORDER BY table_name,source_key,target_key`;
+      FROM cc_merge ORDER BY table_name,source_key,target_key`;
 
     const matches: MergeMatch[] = rows.map((value) => ({
       ...value,
@@ -78,7 +79,7 @@ export function mergeConsolidation(
       if (!secret || !counts[name]) continue;
 
       const selected = yield* sql.unsafe<{ source_key: string }>(`
-        SELECT __source_key AS source_key FROM ${staged(name)} WHERE __has_secret ORDER BY __source_key`);
+        SELECT __source_key AS source_key FROM ${staged(name, sql)} WHERE __has_secret ORDER BY __source_key`);
 
       secrets.push(
         ...selected.map(({ source_key }) => ({
@@ -101,12 +102,19 @@ function matchMerge(sql: Database, table: SelectedTable, owner: string) {
   const sourceId = table.key.length === 1 && table.key[0] === "id" ? "s.id" : "NULL";
   const targetId = table.key.length === 1 && table.key[0] === "id" ? "d.id" : "NULL";
 
+  const digest = table.sqlite
+    ? `canopy_sha256(${sqliteObject(
+        table.columns,
+        table.columns.map((c, i) => sqliteColumnValue("d." + ident(c), table.types[i]!)),
+      )})`
+    : "encode(sha256(convert_to(to_jsonb(d)::text,'UTF8')),'hex')";
+
   // owner uses parameter $2 to keep the same parameter numbering as other target predicates.
   return sql.unsafe(
-    `INSERT INTO pg_temp.cc_merge
-    SELECT $1,s.__source_key,${keySql("d", table)},encode(sha256(convert_to(to_jsonb(d)::text,'UTF8')),'hex'),
+    `INSERT INTO cc_merge
+    SELECT $1,s.__source_key,${keySql("d", table)},${digest},
       ${sourceId},${targetId}
-    FROM ${staged(table.name)} s JOIN ${publicTable(table.name)} d ON (${merge.owner}) AND (${merge.match})`,
+    FROM ${staged(table.name, sql)} s JOIN ${publicTable(table.name, sql)} d ON (${merge.owner}) AND (${merge.match})`,
     [table.name, owner],
   );
 }
@@ -118,11 +126,11 @@ function rewriteScope(
   input: ConsolidationInput,
 ) {
   return Effect.gen(function* () {
-    const name = staged(table.name);
+    const name = staged(table.name, sql);
     const blockers: ConsolidationBlocker[] = [];
 
     if (table.name === "agents")
-      yield* sql.unsafe(`UPDATE ${name} SET scope='private',owner_user_id=$1::uuid WHERE owner_user_id IS NULL`, [
+      yield* sql.unsafe(`UPDATE ${name} SET scope='private',owner_user_id=$1 WHERE owner_user_id IS NULL`, [
         input.source.ownerUserId,
       ]);
 
@@ -134,7 +142,7 @@ function rewriteScope(
     for (const column of users) {
       blockers.push(...(yield* checkScope(sql, input.source.ownerUserId, table.name, column)));
       const col = ident(column);
-      yield* sql.unsafe(`UPDATE ${name} SET ${col}=$1::uuid WHERE ${col}=$2::uuid`, [
+      yield* sql.unsafe(`UPDATE ${name} SET ${col}=$1 WHERE ${col}=$2`, [
         input.target.ownerUserId,
         input.source.ownerUserId,
       ]);
@@ -162,7 +170,7 @@ function rewriteScope(
     for (const [field, from] of maps) {
       const col = ident(field);
       yield* sql.unsafe(
-        `UPDATE ${name} s SET ${col}=m.target_id FROM pg_temp.cc_merge m
+        `UPDATE ${name} AS s SET ${col}=m.target_id FROM cc_merge m
         WHERE m.table_name=$1 AND m.source_id=s.${col} AND m.target_id IS DISTINCT FROM m.source_id`,
         [from],
       );
@@ -216,9 +224,9 @@ export function checkTableReferences(sql: Database, tables: readonly SelectedTab
       if (!counts[name]) continue;
 
       const collisions = yield* sql.unsafe<{ key: string }>(
-        `SELECT s.__source_key AS key FROM ${staged(name)} s
-        JOIN ${publicTable(name)} d ON ${sameKey("s", "d", table)}
-        WHERE NOT EXISTS (SELECT 1 FROM pg_temp.cc_merge m WHERE m.table_name=$1 AND m.source_key=s.__source_key)
+        `SELECT s.__source_key AS key FROM ${staged(name, sql)} s
+        JOIN ${publicTable(name, sql)} d ON ${sameKey("s", "d", table)}
+        WHERE NOT EXISTS (SELECT 1 FROM cc_merge m WHERE m.table_name=$1 AND m.source_key=s.__source_key)
         ORDER BY key LIMIT 10`,
         [name],
       );
@@ -237,14 +245,14 @@ export function checkTableReferences(sql: Database, tables: readonly SelectedTab
 
         const native =
           foreign.target === "provider_instances"
-            ? `AND NOT EXISTS (SELECT FROM public.provider_instances d WHERE ${on} AND d.built_in AND d.created_by IS NULL)`
+            ? `AND NOT EXISTS (SELECT 1 FROM provider_instances d WHERE ${on} AND d.built_in AND d.created_by IS NULL)`
             : "";
 
         const localThread =
-          foreign.target === "threads" ? `AND NOT EXISTS (SELECT FROM pg_temp.cc_local_thread_ids d WHERE ${on})` : "";
+          foreign.target === "threads" ? `AND NOT EXISTS (SELECT 1 FROM cc_local_thread_ids d WHERE ${on})` : "";
 
-        const rows = yield* sql.unsafe<{ key: string }>(`SELECT s.__source_key AS key FROM ${staged(name)} s
-          WHERE ${required} AND NOT EXISTS (SELECT 1 FROM ${staged(foreign.target)} d WHERE ${on})
+        const rows = yield* sql.unsafe<{ key: string }>(`SELECT s.__source_key AS key FROM ${staged(name, sql)} s
+          WHERE ${required} AND NOT EXISTS (SELECT 1 FROM ${staged(foreign.target, sql)} d WHERE ${on})
           ${native} ${localThread} ORDER BY key LIMIT 10`);
 
         blockers.push(...rows.map(({ key }) => ({ table: name, key, reason: "unmapped_reference:" + foreign.target })));
@@ -260,8 +268,8 @@ function checkScope(sql: Database, ownerUserId: string, table: string, column: s
     const col = ident(column);
 
     const rows = yield* sql.unsafe<{ key: string }>(
-      `SELECT __source_key AS key FROM ${staged(table)}
-      WHERE ${col} IS NOT NULL AND ${col}<>$1::uuid ORDER BY key LIMIT 10`,
+      `SELECT __source_key AS key FROM ${staged(table, sql)}
+      WHERE ${col} IS NOT NULL AND ${col}<>$1 ORDER BY key LIMIT 10`,
       [ownerUserId],
     );
 

@@ -6,20 +6,17 @@ import { nodeRef, qualifyId } from "@canopy/domain/computers";
 import { Code } from "@connectrpc/connect";
 import { Effect, ManagedRuntime, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import {
-  exportConsolidationProjection,
-  loadApprovedConsolidationSecrets,
-} from "../../apps/gateway/src/migration/consolidation-projection.ts";
+import { exportConsolidationProjection, loadApprovedConsolidationSecrets } from "@canopy/consolidation/projection";
 import { consolidationReviewSchema } from "../../apps/gateway/src/migration/consolidation-target-state.ts";
 import { handleCutoverTarget } from "../../apps/gateway/src/migration/cutover-target.ts";
-import type { JoinRequest } from "../../apps/gateway/src/migration/cutover-protocol.ts";
+import type { JoinRequest } from "@canopy/domain/cutover-protocol";
 import {
   abortFence,
   commitSourceFence,
   readFence,
   requestDrain,
 } from "../../apps/gateway/src/migration/relocation-fence.ts";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { ScriptedWorker, eventually } from "./support/gateway.ts";
 import {
   attachmentData,

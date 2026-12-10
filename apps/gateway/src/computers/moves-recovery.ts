@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import type { ComputerDialect } from "./storage.ts";
 import { dropMoveFiles, moveKey, serialized, sweepMoveFiles } from "./move-native-files.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 
@@ -5,20 +7,33 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { computerLink as link } from "@canopy/contracts";
 
-import { decideTarget, MOVE_COLUMNS, restoreSource, unfreezeSource, type MoveRow } from "./move-state.ts";
+import {
+  decideTarget,
+  MOVE_COLUMNS,
+  moveColumnTypes,
+  restoreSource,
+  unfreezeSource,
+  type MoveRow,
+} from "./move-state.ts";
 import { ACTIVE, ASK_AFTER_MS, DECIDE_TIMEOUT_MS, movesState, type MovePhase } from "./moves-context.ts";
 import { movesChanged, movesDrive, movesSettle } from "./moves-source.ts";
 import { movesApply } from "./moves-target.ts";
 import type { ComputerMoves } from "./moves.ts";
 
-export function movesCore(hostContext: ComputerMoves) {
-  return hostContext[movesState].host.core;
+export function movesGateway(hostContext: ComputerMoves) {
+  return hostContext[movesState].host.gateway;
 }
 
-export async function movesRows(hostContext: ComputerMoves, where: string, params: unknown[] = []) {
-  return hostContext[movesState].store.query<MoveRow>(
-    `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1::uuid AND ${where} ORDER BY created_at, id`,
+export async function movesRows(
+  hostContext: ComputerMoves,
+  where: (dialect: ComputerDialect) => string,
+  params: unknown[] = [],
+) {
+  return hostContext[movesState].store.dialectQuery<MoveRow>(
+    (d) => `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1 AND ${where(d)} ORDER BY created_at, id`,
     [hostContext[movesState].store.owner, ...params],
+    undefined,
+    moveColumnTypes,
   );
 }
 
@@ -67,7 +82,7 @@ export interface MovesRecoveryMethods {
 export const movesRecoveryMethods: MovesRecoveryMethods = {
   /** After a restart nothing is half frozen: a move this computer had not decided yet rolls back. */
   async load(this: ComputerMoves) {
-    for (const move of await movesRows(this, "role='source' AND state='preparing'"))
+    for (const move of await movesRows(this, () => "role='source' AND state='preparing'"))
       await unfreezeSource(this[movesState].store, move.id, "This computer restarted before the move finished.");
   },
 
@@ -86,9 +101,9 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
 
     try {
       // Staged session and files follow their move's decision here, also when it was learned while offline.
-      await sweepMoveFiles(this).catch(() => {});
+      await sweepMoveFiles(this).catch(backgroundFailure("Could not sweep staged computer move files"));
 
-      for (const move of await movesRows(this, `state = ANY($2::text[])`, [ACTIVE])) {
+      for (const move of await movesRows(this, (d) => `state IN (${d.set(2, "text")})`, [ACTIVE])) {
         if (this[movesState].closed) break;
 
         if (move.role === "target" && move.state === "committed") {
@@ -115,7 +130,10 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
               const decided = await serialized(this, moveKey(move.id), async () => {
                 const state = await decideTarget(this[movesState].store, move.peer_node_id, move.id, outcome.state);
 
-                if (state === "aborted") await dropMoveFiles(this, move.id, move.peer_node_id).catch(() => {});
+                if (state === "aborted")
+                  await dropMoveFiles(this, move.id, move.peer_node_id).catch(
+                    backgroundFailure("Could not discard staged computer move files"),
+                  );
 
                 return state;
               });
@@ -123,8 +141,9 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
               if (decided === "committed") await movesApply(this, move.id);
             }
           }
-        } catch {
-          /* the link dropped again; the next heartbeat retries */
+        } catch (cause) {
+          if (this[movesState].host.ready(move.peer_node_id) && !this[movesState].closed)
+            backgroundFailure("Could not reconcile the peer move")(cause);
         }
       }
     } finally {
@@ -137,13 +156,16 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
    * target never confirmed stays here (the source keeps its copy), and a target applies what it was told.
    */
   async unlinked(this: ComputerMoves, nodeId: string) {
-    for (const move of await movesRows(this, `peer_node_id=$2 AND state = ANY($3::text[])`, [nodeId, ACTIVE])) {
+    for (const move of await movesRows(this, (d) => `peer_node_id=$2 AND state IN (${d.set(3, "text")})`, [
+      nodeId,
+      ACTIVE,
+    ])) {
       if (move.role === "source" && move.state === "preparing") {
         await unfreezeSource(this[movesState].store, move.id, "The other computer was unlinked.", "aborted");
         await movesChanged(this, move.kind, move.item_id, move.frozen.family);
       } else if (move.role === "source" && move.state === "aborting")
-        await this[movesState].store.query(
-          `UPDATE computer_moves SET state='aborted', updated_at=now() WHERE owner_user_id=$1::uuid AND id=$2::uuid`,
+        await this[movesState].store.dialectQuery(
+          (d) => `UPDATE computer_moves SET state='aborted', updated_at=${d.now} WHERE owner_user_id=$1 AND id=$2`,
           [this[movesState].store.owner, move.id],
         );
       else if (move.role === "source") {
@@ -154,7 +176,9 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
         // Through the row-locking decision, in the move's serialized work: only a move still undecided rolls back.
         await serialized(this, moveKey(move.id), async () => {
           if ((await decideTarget(this[movesState].store, nodeId, move.id, "abort")) === "aborted")
-            await dropMoveFiles(this, move.id, nodeId).catch(() => {});
+            await dropMoveFiles(this, move.id, nodeId).catch(
+              backgroundFailure("Could not discard staged computer move files"),
+            );
         });
       } else await movesApply(this, move.id);
     }
@@ -164,9 +188,11 @@ export const movesRecoveryMethods: MovesRecoveryMethods = {
   async frozen(this: ComputerMoves, ids: { thread: string[]; bot: string[] }): Promise<string | undefined> {
     if (!ids.thread.length && !ids.bot.length) return undefined;
 
-    const rows = await this[movesState].store.query<{ moved_to: string }>(
-      `SELECT moved_to FROM threads WHERE id = ANY($1::uuid[]) AND owner_user_id=$3::uuid AND moved_to IS NOT NULL AND deleted_at IS NULL
-      UNION ALL SELECT moved_to FROM bots WHERE id = ANY($2::uuid[]) AND owner_user_id=$3::uuid AND moved_to IS NOT NULL AND deleted_at IS NULL LIMIT 1`,
+    const rows = await this[movesState].store.dialectQuery<{ moved_to: string }>(
+      (
+        d,
+      ) => `SELECT moved_to FROM threads WHERE id IN (${d.set(1)}) AND owner_user_id=$3 AND moved_to IS NOT NULL AND deleted_at IS NULL
+      UNION ALL SELECT moved_to FROM bots WHERE id IN (${d.set(2)}) AND owner_user_id=$3 AND moved_to IS NOT NULL AND deleted_at IS NULL LIMIT 1`,
       [ids.thread, ids.bot, this[movesState].store.owner],
     );
 

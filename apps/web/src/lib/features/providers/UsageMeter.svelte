@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ProviderUsageWindow } from "@canopy/contracts";
-  import { usagePace, usageReset, usageWindowName } from "@canopy/domain/provider-usage";
+  import { usagePace, usageReset, usageWindowLabel } from "@canopy/domain/provider-usage";
   import { usageTone } from "@canopy/domain/sidebar-usage";
   import type { ClassValue } from "svelte/elements";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
@@ -14,7 +14,7 @@
 
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
   const descriptionId = $props.id();
-  const name = $derived(usageWindowName(window.key, window.windowMinutes));
+  const name = $derived(usageWindowLabel(window));
   const left = $derived(window.reached ? 0 : window.usedPercent !== undefined ? 100 - window.usedPercent : undefined);
   const pace = $derived(showPace ? usagePace(window, now) : undefined);
 
@@ -41,7 +41,7 @@
 
 <div class={["grid min-w-0 gap-1", className]}>
   <div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5 tabular-nums">
-    <span class="text-zinc-700 dark:text-zinc-300"
+    <span class="min-w-0 wrap-anywhere text-zinc-700 dark:text-zinc-300"
       >{name}{left !== undefined ? ` · ${number.format(left)}% left` : ""}</span
     >
     <span class="text-zinc-500 dark:text-zinc-400">{usageReset(window, true, now)}</span>

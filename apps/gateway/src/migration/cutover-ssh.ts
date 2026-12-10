@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Schema } from "effect";
 import { CutoverError } from "./cutover-files.ts";
-import { decodeTargetState, type CutoverRequest } from "./cutover-protocol.ts";
+import { decodeTargetState, type CutoverRequest } from "@canopy/domain/cutover-protocol";
 
 export const sshConfig = Schema.Struct({
   destination: Schema.String.check(
@@ -91,6 +91,7 @@ export async function sshCutover(config: SshConfig, input: AsyncIterable<Buffer>
       return output;
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
+      // Wait for the child to settle without replacing the SSH operation's result.
       await exited.catch(() => undefined);
     }
   } catch {

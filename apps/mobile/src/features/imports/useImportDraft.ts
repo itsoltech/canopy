@@ -66,9 +66,7 @@ export function useImportDraft(scan: ui.ScanImportResponse, onStarted: () => voi
   function refilter(patch: Partial<Filters>) {
     setFilters({ ...filters, ...patch });
     setOffset(0);
-    setAll(true);
-    setIncluded([]);
-    setExcluded([]);
+    selectAll(true);
   }
 
   function toggle(key: string, selected: boolean) {
@@ -82,13 +80,14 @@ export function useImportDraft(scan: ui.ScanImportResponse, onStarted: () => voi
     setExcluded([]);
   }
 
-  async function start() {
+  async function start(excludedProjectDirectories: string[]) {
     if (disabled || !result || (!count && !Object.keys(choices).length)) return;
 
     const run = await resource.run((api) =>
       api.startImport(
         {
           scanId: scan.scanId,
+          excludedProjectDirectories,
           mode,
           selection: { allMatching: all, filter, included, excluded },
           mappings: Object.entries(targets).flatMap(([directory, target]) =>

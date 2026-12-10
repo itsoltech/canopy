@@ -1,3 +1,6 @@
+import { runDatabase } from "./database-runner.ts";
+import { ServerSqliteMigration } from "./api/server-sqlite-migration.ts";
+import { gatewayDatabaseEnvironment } from "./database-path.ts";
 import { readFileSync } from "node:fs";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { startGrpcServer } from "@canopy/transport";
@@ -7,8 +10,10 @@ import { settleInterruptedWorktreePreparations } from "./core/worktree-preparati
 import { initializeModuleExecution } from "./store/module-transitions.ts";
 import { offerGatewayOnboarding } from "./store/gateway-onboarding.ts";
 import { healthcheck } from "./healthcheck.ts";
+import { exposedProcessWarning, processHost } from "./process-listener.ts";
 import { ensureDevUser, gatewayRuntime, migrateDatabase, networkPort, webOrigin } from "./runtime.ts";
 import {
+  awaitsStartup,
   installKind,
   isStandalone,
   readUpdateRecord,
@@ -18,18 +23,18 @@ import {
 } from "@canopy/updater";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { startComputerLinks } from "./computers/start.ts";
 import { lanUnavailable, multicastTransport } from "./computers/lan-transport.ts";
-import { ComputerStore } from "./computers/store.ts";
+import { ComputerStore } from "./computers/index.ts";
+import { startComputerLinks } from "./core/computer-links.ts";
 import { Tailscale } from "./network/tailscale/tailscale.ts";
 import type { TailscaleSnapshot } from "./network/tailscale/status.ts";
 import { NetworkAccess } from "./network/network.ts";
 import { mountMobileNetwork } from "./network/devices.ts";
-import { loadSecretsKey } from "./store/secrets.ts";
+import { loadSecretsKey } from "@canopy/db/secrets";
 import { gatewayRole } from "./role.ts";
 import { ReflectionJob } from "./memory/reflection-job.ts";
 import { DatabaseMaintenance } from "./maintenance/job.ts";
-import { databaseUrl } from "./database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { installLogWriter, runtimeLogDirectory, registeredLogs } from "@canopy/logs";
 import { dirname } from "node:path";
 import { EMBEDDED_WEB } from "./web/embedded.ts";
@@ -44,8 +49,12 @@ import { pushRelayOptions } from "./push/relay.ts";
 import { GatewayStartupHandover } from "./updates/startup-handover.ts";
 import type { Interceptor } from "@connectrpc/connect";
 import { closeGatewayStep } from "./shutdown.ts";
+import { ExternalMcpService } from "./external-mcp/service.ts";
+import { externalMcpApi } from "./external-mcp/bridge.ts";
+import { mcpListenHost } from "./external-mcp/settings.ts";
+import { createExternalMcpStore } from "./external-mcp/store.ts";
 
-const env = Bun.env;
+const env = gatewayDatabaseEnvironment(Bun.env);
 
 /** This machine's MagicDNS names: what Tailscale Serve sends as Host to the embedded web. */
 const tailscaleHosts = (snapshot: TailscaleSnapshot) => [snapshot.dnsName, ...snapshot.certDomains].filter(Boolean);
@@ -88,12 +97,26 @@ const embeddedWeb =
 // Web BFFs of another version, e.g. a retired canopy-web container left in an old Compose file.
 const webClients = new WebClientVersions(CANOPY_VERSION, embeddedWeb !== undefined, (m) => console.warn(m));
 
+const secretsKey = loadSecretsKey(env);
+
+if (env["CANOPY_SQLITE_PATH"]) {
+  const { prepareGatewaySqlite, preparePublishedGatewaySqlite } = await import("./sqlite-migrate.ts");
+  const prepare = (env["CANOPY_MIGRATE"] ?? "1") === "1" ? prepareGatewaySqlite : preparePublishedGatewaySqlite;
+
+  try {
+    await prepare(env, env["CANOPY_SQLITE_PATH"]);
+  } catch {
+    console.error("Could not verify or prepare the SQLite database.");
+    process.exit(1);
+  }
+}
+
 const runtime = gatewayRuntime(env);
 const logDirectory = runtimeLogDirectory("gateway", env);
 
 installLogWriter("gateway", logDirectory, [
   serviceToken,
-  databaseUrl(env),
+  env["CANOPY_SQLITE_PATH"] ? (env["CANOPY_DATABASE_URL"] ?? "") : databaseUrl(env),
   env["CANOPY_SECRETS_KEY"] ?? "",
   env["CANOPY_PUSH_RELAY_BEARER"] ?? "",
 ]);
@@ -102,7 +125,9 @@ function startupRejected(error: Error): never {
   console.error(
     error instanceof StartupFenced
       ? error.message
-      : "Could not verify the gateway relocation fence at startup. Check PostgreSQL and apply migration 0188.",
+      : env["CANOPY_SQLITE_PATH"]
+        ? "Could not acquire the SQLite gateway lock or verify the relocation fence."
+        : "Could not verify the gateway relocation fence at startup. Check PostgreSQL and apply migration 0188.",
   );
   process.exit(1);
 }
@@ -123,12 +148,12 @@ const userId = await ensureDevUser(runtime, env["CANOPY_DEV_USER_EMAIL"] ?? "dev
 await runtime.runPromise(initializeModuleExecution(userId));
 
 const role = gatewayRole(env);
-const secretsKey = loadSecretsKey(env);
 const managedPushOrigin = configuredManagedRelayOrigin(role, env);
 
 const core = new GatewayCore({
   role,
   offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION)),
+  serverSqliteMigration: ServerSqliteMigration.open(role, env["CANOPY_SQLITE_PATH"]),
   runtime,
   relocation,
   ...(managedPushOrigin && { managedMobilePush: { origin: managedPushOrigin, secretsKey } }),
@@ -154,6 +179,7 @@ const core = new GatewayCore({
   userId,
   log: (m) => console.info(m),
   updates: {
+    sqlite: Boolean(env["CANOPY_SQLITE_PATH"]),
     ...(env["CANOPY_RELEASE_BASE_URL"] && { source: { baseUrl: env["CANOPY_RELEASE_BASE_URL"] } }),
     ...(env["CANOPY_UPDATE_CACHE_DIR"] && { cacheDir: env["CANOPY_UPDATE_CACHE_DIR"] }),
     channel: env["CANOPY_UPDATE_CHANNEL"] ?? "stable",
@@ -163,7 +189,8 @@ const core = new GatewayCore({
       process.exit(exitCode);
     },
     idle: () =>
-      runtime.runPromise(
+      runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
@@ -248,6 +275,16 @@ async function start(serviceToken: string): Promise<number | undefined> {
     return handover ? handover.intercept(maintenance) : maintenance;
   };
 
+  if (env["CANOPY_SQLITE_PATH"])
+    core[coreState].externalMcp = new ExternalMcpService({
+      ownerId: userId,
+      host: mcpListenHost(env["CANOPY_MCP_HOST"]),
+      store: createExternalMcpStore(runtime),
+      tailscale,
+      api: externalMcpApi(core, admission),
+      accepting: () => startupComplete && !stopping && !relocation.draining,
+    });
+
   await settleInterruptedWorktreePreparations(core);
   await core.mobilePush.initialize(role === "server" ? () => pushRelayOptions(env) : undefined);
   await relocation.assertReady();
@@ -258,7 +295,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
   await pollRelocation();
 
   if (stopping) return undefined;
-  unmountMobile = mountMobileNetwork(core, network, serviceToken, admission);
+  unmountMobile = mountMobileNetwork(core, network, admission);
 
   await startComputerLinks(core, computerStore, network, {
     transport: multicastTransport,
@@ -272,13 +309,15 @@ async function start(serviceToken: string): Promise<number | undefined> {
   await core.syncProviderInstances();
 
   if (stopping) return undefined;
+  await core[coreState].externalMcp?.start();
   const certFile = env["CANOPY_TLS_CERT"];
   const keyFile = env["CANOPY_TLS_KEY"];
   const processApi = gatewayProcessApi(core, serviceToken, (version) => webClients.seen(version));
   server = await startGrpcServer({
     routes: processApi.routes,
     interceptors: [admission, core.diagnostics.interceptor, processApi.auth],
-    host: env["CANOPY_HOST"] ?? "0.0.0.0",
+    readMaxBytes: processApi.readMaxBytes,
+    host: processHost(env),
     port: Number(env["CANOPY_PORT"] ?? 7443),
     health: () => ({
       healthy: !relocation.draining && core.updates.service.verdict().healthy,
@@ -287,15 +326,21 @@ async function start(serviceToken: string): Promise<number | undefined> {
     ...(certFile && keyFile && { tls: { cert: readFileSync(certFile), key: readFileSync(keyFile) } }),
   });
   console.info(`gateway ${CANOPY_VERSION} listening on ${server.url}`);
+  const exposed = exposedProcessWarning(env, installKind());
+
+  if (exposed) console.warn(exposed);
 
   // A candidate's web must answer before updates.start confirms this version.
-  const candidate = record?.state === "restarting" && record.version === CANOPY_VERSION;
+  const candidate = awaitsStartup(record) && record.version === CANOPY_VERSION;
 
   try {
     await embeddedWeb?.start(candidate);
   } catch (cause) {
     const reason = `The web app of ${CANOPY_VERSION} didn't start: ${cause instanceof Error ? cause.message : String(cause)}`;
     console.error(reason);
+
+    // After database cutover the previous binary requires fenced PostgreSQL. Let the service manager retry.
+    if (record?.state === "migrating_database") throw new Error(reason);
     await rollbackBinary(process.execPath, reason);
 
     return UPDATE_RESTART_EXIT_CODE;
@@ -408,24 +453,26 @@ function stop(presence = "shutting_down") {
 
 async function close(presence: string) {
   clearInterval(relocationTimer);
+  // Startup reports its own failure; shutdown waits for it before closing dependent services.
   await closeGatewayStep("startup", () => startup.catch(() => {}));
   await closeGatewayStep("relocation check", () => polling);
 
   try {
     await closeGatewayStep("mobile push", () => core.mobilePush.close());
     await closeGatewayStep("embedded web", () => embeddedWeb?.stop());
+    await closeGatewayStep("MCP listener", () => core[coreState].externalMcp?.close());
     await closeGatewayStep("linked computers", () => core.computers?.close(presence));
     tailscale.close();
     core.updateCenter.stop();
     core.updates.close();
     core.desktopControl.close();
+    core.mobile.close();
     core.appControl.close();
     core.secrets.stop();
     await closeGatewayStep("memory reflection", () => reflection.stop());
     await closeGatewayStep("scheduler", () => core.scheduler.stop());
     await closeGatewayStep("database maintenance", () => maintenance.stop());
     await closeGatewayStep("background jobs", () => core.stopSweep());
-    core.backgroundTasks.stop();
     await closeGatewayStep("messengers", () => core.messengers.stop());
     await closeGatewayStep("bots", () => core.bots.stop());
     await closeGatewayStep("worker links", () => core.link.shutdown());
@@ -434,7 +481,11 @@ async function close(presence: string) {
     await closeGatewayStep("diagnostics", () => core.diagnostics.stop());
     await closeGatewayStep("gRPC listener", () => server?.close());
   } finally {
-    await closeGatewayStep("database runtime", () => runtime.dispose().finally(() => relocation.close()));
+    try {
+      await closeGatewayStep("database runtime", () => runtime.dispose());
+    } finally {
+      await closeGatewayStep("relocation", () => relocation.close());
+    }
   }
 }
 

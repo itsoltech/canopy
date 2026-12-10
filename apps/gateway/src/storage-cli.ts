@@ -3,8 +3,15 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Redacted } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { inspectStorage } from "./maintenance/storage-inspection.ts";
-import { databaseUrl } from "./database-credentials.ts";
+import { databaseUrl } from "@canopy/db/database-credentials";
 import { reclaimSelectionError, reclaimStorage, RECLAIM_TABLES, StorageReclaimRefused } from "./maintenance/reclaim.ts";
+
+const SQLITE_USAGE = `Usage:
+  canopy-gateway storage inspect
+  canopy-gateway storage reclaim --offline
+
+inspect reports allocated bytes per table and index, database size and free pages.
+reclaim rebuilds the SQLite file with VACUUM while the gateway is stopped.`;
 
 const USAGE = `Usage:
   canopy-gateway storage inspect
@@ -25,8 +32,11 @@ export async function storageCli(
   env: Readonly<Record<string, string | undefined>>,
   output: StorageOutput = { out: console.log, error: console.error },
 ): Promise<number> {
+  const sqlitePath = env["CANOPY_SQLITE_PATH"];
+  const usage = sqlitePath ? SQLITE_USAGE : USAGE;
+
   if (args.length === 1 && (args[0] === "--help" || args[0] === "help")) {
-    output.out(USAGE);
+    output.out(usage);
 
     return 0;
   }
@@ -46,7 +56,12 @@ export async function storageCli(
 
       tables = values.table ?? [];
       offline = values.offline ?? false;
-      const problem = reclaimSelectionError(offline, tables);
+
+      const problem = sqlitePath
+        ? !offline || tables.length
+          ? "SQLite reclaim requires --offline and rewrites the entire database file."
+          : undefined
+        : reclaimSelectionError(offline, tables);
 
       if (problem) {
         output.error(problem);
@@ -54,15 +69,32 @@ export async function storageCli(
         return 64;
       }
     } else if (action !== "inspect" || rest.length) {
-      output.error(USAGE);
+      output.error(usage);
 
       return 64;
     }
   } catch {
     // Do not echo arbitrary arguments: an operator may have accidentally passed credentials.
-    output.error(USAGE);
+    output.error(usage);
 
     return 64;
+  }
+
+  if (sqlitePath) {
+    try {
+      const { inspectSqliteStorage, reclaimSqliteStorage } = await import("./maintenance/sqlite-storage.ts");
+
+      const report =
+        action === "inspect" ? await inspectSqliteStorage(sqlitePath) : await reclaimSqliteStorage(sqlitePath);
+
+      output.out(JSON.stringify(report, null, 2));
+
+      return 0;
+    } catch {
+      output.error("SQLite storage command failed. Check the gateway state, database file and available disk space.");
+
+      return 1;
+    }
   }
 
   if (!env["CANOPY_DATABASE_URL"]) {

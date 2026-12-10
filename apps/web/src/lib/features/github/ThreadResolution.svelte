@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -59,32 +60,36 @@
 
     if (receipt.state === "succeeded") invalidations.publish(`${request.pullRequestId}:reviews`);
   }
+
+  const writesOff = useWritesOff();
 </script>
 
-<div class={["grid gap-2", className]}>
-  <div>
-    <Button
-      size="sm"
-      variant="ghost"
-      loading={busy}
-      disabled={!allowed || snapshot.stale || uncertain || !online}
-      onclick={() => void toggle()}>{thread.resolved ? "Unresolve conversation" : "Resolve conversation"}</Button
-    >
+{#if !writesOff()}
+  <div class={["grid gap-2", className]}>
+    <div>
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={busy}
+        disabled={!allowed || snapshot.stale || uncertain || !online}
+        onclick={() => void toggle()}>{thread.resolved ? "Unresolve conversation" : "Resolve conversation"}</Button
+      >
+    </div>
+    {#if !allowed}<p class="text-sm text-zinc-500 sm:text-xs">
+        GitHub does not allow you to change this conversation.
+      </p>{/if}
+    {#if !online}<p class="text-sm text-zinc-500 sm:text-xs">Connect before changing this conversation.</p>{/if}
+    {#if receipt?.detail || (uncertain && !busy)}<p
+        role="status"
+        class="text-sm text-amber-700 sm:text-xs dark:text-amber-400"
+      >
+        {receipt?.detail || uncertainMutation}
+        {#if uncertain}<a
+            class="underline"
+            href={`https://github.com/${snapshot.summary?.ref?.repositoryName}/pull/${snapshot.summary?.ref?.number}`}
+            target="_blank"
+            rel="noreferrer">Open on GitHub</a
+          >{/if}
+      </p>{/if}
   </div>
-  {#if !allowed}<p class="text-sm text-zinc-500 sm:text-xs">
-      GitHub does not allow you to change this conversation.
-    </p>{/if}
-  {#if !online}<p class="text-sm text-zinc-500 sm:text-xs">Connect before changing this conversation.</p>{/if}
-  {#if receipt?.detail || (uncertain && !busy)}<p
-      role="status"
-      class="text-sm text-amber-700 sm:text-xs dark:text-amber-400"
-    >
-      {receipt?.detail || uncertainMutation}
-      {#if uncertain}<a
-          class="underline"
-          href={`https://github.com/${snapshot.summary?.ref?.repositoryName}/pull/${snapshot.summary?.ref?.number}`}
-          target="_blank"
-          rel="noreferrer">Open on GitHub</a
-        >{/if}
-    </p>{/if}
-</div>
+{/if}

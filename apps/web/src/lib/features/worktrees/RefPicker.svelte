@@ -21,28 +21,29 @@
     class: className,
   }: {
     class?: ClassValue;
-    refs: GitRefs;
+    refs?: GitRefs;
     branch: string;
     editable: boolean;
-    onselect: (ref: GitRef) => void;
+    onselect?: (ref: GitRef) => void;
   } = $props();
 
   const marks = (ref: GitRef) =>
-    [ref.name === refs.defaultBranch && "default", !ref.remote && ref.name === refs.currentBranch && "current"].filter(
-      Boolean,
-    );
+    [
+      ref.name === refs?.defaultBranch && "default",
+      !ref.remote && ref.name === refs?.currentBranch && "current",
+    ].filter(Boolean);
 
-  const priority = (ref: GitRef) => (ref.name === refs.defaultBranch ? 0 : ref.name === refs.currentBranch ? 1 : 2);
+  const priority = (ref: GitRef) => (ref.name === refs?.defaultBranch ? 0 : ref.name === refs?.currentBranch ? 1 : 2);
 
   // Stable grouping keeps the default/current first, then the worker's recency order within each group.
   const groupedRefs = $derived(
-    [...refs.refs].sort((a, b) => Number(a.remote) - Number(b.remote) || priority(a) - priority(b)),
+    [...(refs?.refs ?? [])].sort((a, b) => Number(a.remote) - Number(b.remote) || priority(a) - priority(b)),
   );
 </script>
 
 {#if branch || editable}
   <div class={["min-w-0", className]} transition:pop>
-    {#if editable}
+    {#if editable && refs && onselect}
       <SearchPicker
         label="Choose a base ref"
         searchLabel="Search refs"
@@ -79,7 +80,6 @@
       <div
         data-composer-branch
         class="flex min-h-8 min-w-0 items-center gap-1.5 px-2 text-sm/5 text-zinc-500 sm:text-[0.8125rem]/5 dark:text-zinc-400"
-        title={branch}
       >
         <Icon name="git-fork" size="sm" />{#key branch}<span class="min-w-0" in:swap><RefLabel value={branch} /></span
           >{/key}

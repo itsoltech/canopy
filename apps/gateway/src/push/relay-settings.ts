@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { X509Certificate } from "node:crypto";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { normalizedRelayOrigin, PUSH_KEY, type PushRelayOptions } from "./relay.ts";
 
 const CERTIFICATE =
@@ -73,7 +73,7 @@ type SettingsRow = {
   origin: string | null;
   encrypted_bearer: Uint8Array | null;
   ca_pem: string | null;
-  use_managed: boolean;
+  use_managed: boolean | number;
 };
 
 export const loadPushRelaySettings = (owner: string, key: Buffer) =>
@@ -81,13 +81,13 @@ export const loadPushRelaySettings = (owner: string, key: Buffer) =>
     const sql = yield* SqlClient.SqlClient;
 
     const rows = yield* sql<SettingsRow>`SELECT origin, encrypted_bearer, ca_pem, use_managed
-      FROM mobile_push_relay_settings WHERE owner_user_id = ${owner}::uuid`;
+      FROM mobile_push_relay_settings WHERE owner_user_id = ${owner}`;
 
     const row = rows[0];
 
     if (!row) return;
 
-    if (!row.origin || !row.encrypted_bearer) return { useManaged: row.use_managed };
+    if (!row.origin || !row.encrypted_bearer) return { useManaged: Boolean(row.use_managed) };
 
     return {
       useManaged: false,
@@ -113,7 +113,7 @@ export const savePushRelaySettings = (
         // An explicit removal must survive restarts with deployment defaults still set.
         const bearer = custom ? encryptSecret(key, custom.bearer) : null;
         yield* sql`INSERT INTO mobile_push_relay_settings (owner_user_id, origin, encrypted_bearer, key_id, ca_pem, use_managed)
-          VALUES (${owner}::uuid, ${custom?.origin ?? null}, ${bearer}, ${custom ? SECRETS_KEY_ID : null}, ${custom?.ca ?? null}, ${useManaged})
+          VALUES (${owner}, ${custom?.origin ?? null}, ${bearer}, ${custom ? SECRETS_KEY_ID : null}, ${custom?.ca ?? null}, ${useManaged})
           ON CONFLICT (owner_user_id) DO UPDATE SET origin = EXCLUDED.origin,
             encrypted_bearer = EXCLUDED.encrypted_bearer, key_id = EXCLUDED.key_id, ca_pem = EXCLUDED.ca_pem,
             use_managed = EXCLUDED.use_managed`;
@@ -121,9 +121,9 @@ export const savePushRelaySettings = (
         // A ticket belongs to the previous relay. Keep its local receipt resolvable by the phone.
         if (retireReceipts) {
           yield* sql`UPDATE mobile_push_outbox SET next_attempt_at = NULL
-            WHERE owner_user_id = ${owner}::uuid AND ticket_id IS NOT NULL AND next_attempt_at IS NOT NULL`;
-          yield* sql`DELETE FROM mobile_push_enrollments e USING mobile_devices d
-            WHERE e.device_id = d.id AND d.owner_user_id = ${owner}::uuid`;
+            WHERE owner_user_id = ${owner} AND ticket_id IS NOT NULL AND next_attempt_at IS NOT NULL`;
+          yield* sql`DELETE FROM mobile_push_enrollments WHERE device_id IN (
+            SELECT id FROM mobile_devices WHERE owner_user_id = ${owner})`;
         }
       }),
     );

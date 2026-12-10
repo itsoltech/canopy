@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { ThreadRow } from "./rows.ts";
@@ -27,16 +28,16 @@ export function switchNativeGoal(
     yield* sql`INSERT INTO goal_provider_usage(goal_id,binding_id,provider,profile_id,session_id,tokens_used,time_used_seconds,iterations)
       SELECT g.id,${source.provider_binding_id ?? ""},${source.provider},${source.provider_profile_id || "native"},
         ${source.provider_thread_id ?? ""},g.tokens_used,g.time_used_seconds,g.turns_used
-      FROM goals g WHERE g.thread_id=${source.id}::uuid AND NOT EXISTS
+      FROM goals g WHERE g.thread_id=${source.id} AND NOT EXISTS
         (SELECT 1 FROM goal_provider_usage b WHERE b.goal_id=g.id) ON CONFLICT DO NOTHING`;
 
     if (source.provider_thread_id)
-      yield* sql`UPDATE goal_provider_usage b SET session_id=${source.provider_thread_id} FROM goals g
-        WHERE b.goal_id=g.id AND g.thread_id=${source.id}::uuid AND b.binding_id=${source.provider_binding_id ?? ""} AND b.session_id=''`;
+      yield* sql`UPDATE goal_provider_usage AS b SET session_id=${source.provider_thread_id} FROM goals g
+        WHERE b.goal_id=g.id AND g.thread_id=${source.id} AND b.binding_id=${source.provider_binding_id ?? ""} AND b.session_id=''`;
 
     const [goal] = yield* sql<{ id: string; status: string; token_budget: string | null; tokens_used: string }>`SELECT
-      id,status,token_budget,tokens_used FROM goals WHERE thread_id=${source.id}::uuid AND status NOT IN ('achieved','cancelled')
-      FOR UPDATE`;
+      id,status,CAST(token_budget AS TEXT) AS token_budget,CAST(tokens_used AS TEXT) AS tokens_used FROM goals WHERE thread_id=${source.id} AND status NOT IN ('achieved','cancelled')
+      ${rowLock(sql)}`;
 
     if (!goal) return;
     const limit = goalProviderLimit(target.target_provider, goal.token_budget);
@@ -48,15 +49,15 @@ export function switchNativeGoal(
     const reason = goal.status === "active" ? (exhausted ? GOAL_BUDGET_USED : limit) : undefined;
 
     yield* sql`INSERT INTO goal_provider_usage(goal_id,binding_id,provider,profile_id,session_id)
-      VALUES(${goal.id}::uuid,${target.id},${target.target_provider},${target.target_profile_id},${sessionId})`;
-    yield* sql`UPDATE goals SET status=${status},native_status=NULL,native_state=NULL,provider_resume_switch_id=${target.id}::uuid,
-      last_reason=coalesce(${reason ?? null},last_reason),updated_at=now() WHERE id=${goal.id}::uuid`;
+      VALUES(${goal.id},${target.id},${target.target_provider},${target.target_profile_id},${sessionId})`;
+    yield* sql`UPDATE goals SET status=${status},native_status=NULL,native_state=NULL,provider_resume_switch_id=${target.id},
+      last_reason=coalesce(${reason ?? null},last_reason),updated_at=${databaseNow(sql)} WHERE id=${goal.id}`;
   });
 }
 
 export function settleFailedGoalSwitch(sql: SqlClient.SqlClient, threadId: string) {
   return sql`UPDATE goals SET status='paused',last_reason='The provider change stopped the native goal. Resume to continue.',
-    updated_at=now() WHERE thread_id=${threadId}::uuid AND status='active' AND native_status IN ('paused','cleared')`;
+    updated_at=${databaseNow(sql)} WHERE thread_id=${threadId} AND status='active' AND native_status IN ('paused','cleared')`;
 }
 
 export function goalTargetAdmitted(sql: SqlClient.SqlClient) {
@@ -70,21 +71,22 @@ export function providerGoalReady(sql: SqlClient.SqlClient) {
     WHERE g.thread_id=t.id AND g.status='active' AND s.id=t.provider_binding_id AND ${goalTargetAdmitted(sql)}
       AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.rewind_id IS NULL AND
         (u.status='running' OR (u.status='queued' AND u.provider_switch IS NOT NULL)))
-      AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.kind IN ('setGoal','unloadThread') AND c.expires_at>now()
+      AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.kind IN ('setGoal','unloadThread') AND c.expires_at>${databaseNow(sql)}
         AND c.status IN ('pending','delivered'))`;
 }
 
 /** Each source high water mark can increase after installation. Tighten the active account's absolute cap in place. */
-export function providerBudgetAdjustment(sql: SqlClient.SqlClient) {
+export function providerBudgetAdjustment(sql: SqlClient.SqlClient, threadId?: string) {
   return sql`SELECT g.id,g.token_budget<=g.tokens_used AS exhausted,
-      greatest(0,g.token_budget-g.tokens_used+b.tokens_used) AS cap
+      ${isSqlite(sql) ? sql`max` : sql`greatest`}(0,g.token_budget-g.tokens_used+b.tokens_used) AS cap
     FROM goals g JOIN goal_provider_usage b ON b.goal_id=g.id
-    WHERE g.thread_id=t.id AND b.binding_id=t.provider_binding_id::text AND t.provider='codex'
+    ${threadId === undefined ? sql`` : sql`JOIN threads t ON t.id=${threadId}`}
+    WHERE g.thread_id=t.id AND b.binding_id=CAST(t.provider_binding_id AS TEXT) AND t.provider='codex'
       AND g.status IN ('active','paused','usage_limited','blocked') AND g.provider_resume_switch_id IS NULL
       AND g.native_status IS NOT NULL AND g.token_budget IS NOT NULL
-      AND b.native_budget>greatest(0,g.token_budget-g.tokens_used+b.tokens_used)
+      AND b.native_budget>${isSqlite(sql) ? sql`max` : sql`greatest`}(0,g.token_budget-g.tokens_used+b.tokens_used)
       AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.kind IN ('setGoal','unloadThread')
-        AND c.status IN ('pending','delivered') AND c.expires_at>now())
+        AND c.status IN ('pending','delivered') AND c.expires_at>${databaseNow(sql)})
       AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id=t.id AND u.status='queued'
         AND u.provider_switch IS NOT NULL AND u.rewind_id IS NULL)`;
 }

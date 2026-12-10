@@ -74,6 +74,48 @@ export const supportsNativeGoals = (provider: Provider): boolean =>
 export const supportsSessionFork = (provider: Provider): boolean =>
   provider === Provider.CLAUDE || provider === Provider.CODEX;
 
+/**
+ * Whether a thread on this provider can steer messages into a running turn.
+ * Claude and Codex always steer. Antigravity and ACP agents require `acp_steer_v1` on the worker;
+ * Grok and configured ACP agents also require positive steering evidence from the probed profile catalog.
+ */
+export function profileSteerSupport(
+  catalog:
+    | {
+        readonly profiles: readonly {
+          readonly provider: Provider;
+          readonly profileId: string;
+          readonly detail?: string;
+          readonly supportsSteer?: boolean;
+        }[];
+      }
+    | undefined,
+  provider: Provider,
+  profileId?: string,
+): boolean | undefined {
+  const id = profileId && profileId !== "native" ? profileId : "native";
+  const listed = catalog?.profiles.find((p) => p.provider === provider && (p.profileId || "native") === id);
+
+  return listed && !listed.detail ? listed.supportsSteer : undefined;
+}
+
+export function supportsThreadSteer(options: {
+  provider: Provider;
+  workerSupportsAcpSteer?: boolean;
+  profileSupportsSteer?: boolean | undefined;
+}): boolean {
+  if (options.provider === Provider.CLAUDE || options.provider === Provider.CODEX) return true;
+
+  if (!options.workerSupportsAcpSteer) return false;
+
+  if (options.provider === Provider.ANTIGRAVITY) return options.profileSupportsSteer !== false;
+
+  if (options.provider === Provider.ACP || options.provider === Provider.GROK)
+    return options.profileSupportsSteer === true;
+
+  return false;
+}
+
 export function sessionForkProblem(harness: string): string | undefined {
   const provider = providerOf(harness);
 

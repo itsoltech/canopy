@@ -2,7 +2,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
 import type { NewSchedule } from "../store/agent-bus.ts";
-import { cronProblem, nextCronRun } from "./cron.ts";
+import { cronProblem, nextCronRun } from "../store/cron.ts";
 
 /** Shared create/update validation; pure so both paths use the same clock and timing rules. */
 export function scheduleConfiguration(request: ui.CreateScheduleRequest, now: Date): NewSchedule {

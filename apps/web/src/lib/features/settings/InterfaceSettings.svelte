@@ -6,11 +6,20 @@
   const settings = useSettings();
 </script>
 
+<DeviceChoiceRow
+  preference="interfaceDensity"
+  title="Interface density"
+  description="Use tighter spacing, shorter toolbars, and smaller text in desktop layouts."
+  options={[
+    { value: "standard", label: "Standard" },
+    { value: "compact", label: "Compact" },
+  ]}
+/>
 <ContrastSetting />
 <DeviceChoiceRow
   preference="seasonalAccents"
   title="Seasonal accents"
-  description="Show seasonal decorations on the tree in the sidebar."
+  description="Show snow on the sidebar tree during the holiday season."
   options={[
     { value: "on", label: "On" },
     { value: "off", label: "Off" },

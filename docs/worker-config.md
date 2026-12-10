@@ -1,5 +1,17 @@
 # Konfiguracja workerów
 
+Aktualizacja (2026-12-05, kod źródłowy). Worker rozwija tyldę w katalogu logowania Claude i sprawdza ten sam magazyn poświadczeń, którego używa CLI. [Konfiguracja użytkownika Claude](#konfiguracja-użytkownika-claude)
+
+Aktualizacja (2026-12-04, kod źródłowy). Gdy `sharp` zgłasza brak dekodera HEVC, worker odczytuje HEIC przez `libheif-js` w osobnym wątku. Wątek sprawdza limit pikseli przed alokacją bufora RGBA i zwalnia uchwyty dekodera po odczycie.
+
+Aktualizacja (2026-12-03, kod źródłowy). Rotacja lub odwołanie credentiala przerywa tylko trwający handshake tego workera; równoległe handshake'i innych workerów przechodzą. [Tokeny i zarządzanie dostępem](#tokeny-i-zarządzanie-dostępem)
+
+Status gałęzi rozwojowej (2026-12-01). Po ponownym połączeniu worker wysyła raporty CLI i narzędzi automatyzacji. Gateway zapisuje czas sprawdzenia każdego raportu. Jeśli zmienił się tylko `CliToolsReport.checked_at` lub `AgentToolsReport.checked_at`, lustra zachowują dotychczasowe rewizje. Zmiana wersji narzędzia, jego dostępności lub czasu sprawdzenia wydania konkretnego CLI odświeża dane na połączonych komputerach. [Schemat SQLite](migracja-sqlite.md)
+
+Aktualizacja (2026-12-01). Gdy worker odrzuca turę z powodu wyłączonego profilu, komunikat w wątku wskazuje ten stan i kieruje do ustawień dostawcy. Szczegóły zachowują kod i powód zwrócone przez workera.
+
+Aktualizacja (2026-11-30). Właściciel może w podglądzie importu zapisać dodatkowe katalogi Claude na danym workerze. Pole `WorkerConfig.import_claude_config_dirs` dotyczy źródeł odczytywanych przez importer. Osobny wybór konta dostawcy z T3 Code w podglądzie tworzy profil przypisany do źródłowego workera. Profil Claude lub Codexa może korzystać ze wskazanego lokalnego katalogu logowania. [Import](import.md#przepływ)
+
 Aktualizacja (2026-11-29). Gotowe profile ACP, w tym Pi, Oh My Pi i Vercel fx, można przypisać do własnych workerów. Profil zapisuje polecenie, listę argumentów i zmienne środowiskowe. Na wybranym workerze można użyć już zainstalowanego programu albo pobrać wydanie z obsługiwanego źródła. Właściciel sprawdza i uruchamia aktualizacje w Agent CLIs. [Konfiguracja i uprawnienia](configured-acp.md) · [Instalacja](acp-registry.md) · [Aktualizacje](provider-cli.md)
 
 Aktualizacja (2026-11-25): w przeglądarce i aplikacji desktopowej **Settings → Workers → Agent CLIs**
@@ -336,7 +348,11 @@ przez administratora. launchd uruchamia worker w sesji zalogowanego użytkownika
 - Menu **…**: **Rename**, **Rotate credential**, **Revoke**, **Archive**. Rotacja zachowuje
   ID/workspace'y/historię, natychmiast zamyka link i pokazuje nowy fragment `worker.json`
   tylko raz. Podmień credential, zachowując lokalne `data_dir`/`ca_file`, i zrestartuj worker.
-  Revoke ustawia `revoked_at`, odłącza i blokuje reconnect. Obejmuje też rozpoczęty handshake.
+  Revoke ustawia `revoked_at`, odłącza i blokuje reconnect. Obejmuje też rozpoczęty handshake
+  tego workera, także gdy żądanie podało jego UUID wielkimi literami. Rotacja albo revoke jednego
+  workera nie przerywa handshake'u innych. Gateway pamięta odwołania z czasu trwających handshake'ów
+  dla co najwyżej 1024 workerów. Po przekroczeniu tej liczby odrzuca wszystkie trwające handshake'i,
+  więc żadne odwołanie nie ginie; workery łączą się ponownie.
 - Archive dodatkowo ustawia `archived_at` workera i jego workspace'ów. Wątki i transkrypty
   pozostają czytelne, ale nie mogą pracować na tym workerze. Katalogi na urządzeniu nie są
   kasowane. **Revoke/Archive nie kończą procesów na urządzeniu**; worker po utracie linku
@@ -423,7 +439,7 @@ sequenceDiagram
 
 ## 4. Sekrety
 
-- Klucze (np. CLIProxyAPI) i zmienne profilu oznaczone jako sekret są w tabeli `secrets`, zaszyfrowane przez gateway (szyfrowanie kopertowe, `key_id` do rotacji). `worker_configs.config` (i historia) ma tylko odwołania `{"secretRef": "<id>"}` w `profiles[].apiKey` i `profiles[].env[].value`.
+- Klucze (np. CLIProxyAPI) i zmienne profilu oznaczone jako sekret są w tabeli `secrets`, zaszyfrowane przez gateway kopertą v1 pod `CANOPY_SECRETS_KEY` (`key_id = env-v1`). Pierścień kluczy z kopertą v2 obejmuje na razie tylko sekrety i loginy projektu: [Koperta i rotacja klucza](secrets.md#koperta-i-rotacja-klucza). `worker_configs.config` (i historia) ma tylko odwołania `{"secretRef": "<id>"}` w `profiles[].apiKey` i `profiles[].env[].value`.
 - Gateway rozwiązuje odwołania przy wysyłce. Konfiguracja idzie jednym strumieniem gRPC po TLS do tego jednego workera.
 - Worker trzyma klucze **tylko w pamięci**: nie zapisuje ich na dysk, do argv ani do logów. Po restarcie procesu `Hello.config_version = 0`, więc gateway wysyła konfigurację ponownie.
 - Rotacja: `worker_config_secrets` wskazuje workery, którym trzeba wysłać nową wersję.
@@ -497,7 +513,7 @@ Status: **zastąpione przez sekcję 9** (kontrakt: `ProviderProfileConfig.displa
 
 Wbudowany profil `native` zawsze istnieje (worker dodaje go, gdy konfiguracja go nie wymienia). Można zmieniać jego połączenie w miejscu, nazwę i zmienne oraz wyłączać go na workerach; nie można go usunąć.
 
-**Usunięcie i wyłączenie.** Profilu, którego używa jakiś (niezarchiwizowany) wątek, nie da się usunąć (`FailedPrecondition`, w UI propozycja wyłączenia): wątek straciłby informację, jak dotrzeć do modelu. Wyłączony profil worker raportuje jako `available = false`, `detail = "disabled"` (bez wpisu w `issues`); gateway odrzuca na nim nowe wątki, a tura istniejącego wątku kończy się błędem `provider profile "<id>" is unavailable: disabled`, więc wątek mówi, dlaczego nie działa. Po włączeniu działa dalej. Usunięcie nieużywanego profilu usuwa też jego wybór modeli i sekrety.
+**Usunięcie i wyłączenie.** Profilu, którego używa jakiś (niezarchiwizowany) wątek, nie da się usunąć (`FailedPrecondition`, w UI propozycja wyłączenia): wątek straciłby informację, jak dotrzeć do modelu. Wyłączony profil worker raportuje jako `available = false`, `detail = "disabled"` (bez wpisu w `issues`); gateway odrzuca na nim nowe wątki, a w istniejącym wątku worker odrzuca turę przed uruchomieniem CLI. Po włączeniu działa dalej. Usunięcie nieużywanego profilu usuwa też jego wybór modeli i sekrety.
 
 **Sekrety.** Gateway szyfruje klucz i wartości zmiennych `secret` przy zapisie (`secrets`, nazwa `profile-<uuid>`), w konfiguracji zostają odwołania; sekrety `profile-*`, do których nic się już nie odwołuje, są usuwane przy każdej zmianie. Do UI (odpowiedzi, `ListProviderProfiles`, overview) wracają tylko flagi: `api_key_set`, a zmienna-sekret z pustą wartością. Zapis bez wartości sekretu (`ProfileEnvVarInput.value` nieustawione, `api_key` nieustawiony) zostawia zapisany sekret; `api_key = ""` go usuwa. Zachowanie sekretu działa po nazwie, więc zmiana nazwy zmiennej-sekretu wymaga ponownego podania wartości. Worker trzyma sekrety tylko w pamięci, a w raportach i błędach podaje wyłącznie nazwy zmiennych (testy: `tests/integration/provider-profiles.test.ts`, `worker-profile-env.test.ts`).
 
@@ -589,7 +605,7 @@ sequenceDiagram
 ```
 
 - **Efektywna konfiguracja** = definicja ⊕ nadpisania workera (`effectiveProfile`): jeden `ProviderProfileConfig` na instancję, z jednym dostawcą w `providers`, w kolejności dostawca, `native`, id. Porównanie z zapisaną konfiguracją ignoruje kolejność kluczy (jsonb), więc niezmieniony worker nie dostaje nowej wersji.
-- **Wyłączona instancja jest na workerze nieobecna**: nie dostaje ani definicji, ani sekretów. Wyjątki: wbudowane `native` (inaczej worker dodałby je sam) i instancja, której używają wątki tego workera — dostają zaślepkę bez sekretów `disabled: true`, więc ich tury kończą się czytelnym `provider profile "<id>" is unavailable: disabled`.
+- **Wyłączona instancja jest na workerze nieobecna**: nie dostaje ani definicji, ani sekretów. Wyjątki: wbudowane `native` (inaczej worker dodałby je sam) i instancja, której używają wątki tego workera — dostają zaślepkę bez sekretów `disabled: true`, więc próba rozpoczęcia tury daje `PROVIDER_UNAVAILABLE` z powodem `disabled`. Użytkownik może sprawdzić przypisanie instancji oraz ewentualny wymóg aktualizacji w jej statusie na danym workerze.
 - Gateway synchronizuje wszystkie workery przy starcie (`syncProviderInstances`, np. zaraz po migracji) i po każdej zmianie; CLI (`worker add --cliproxy-url`) zakłada instancje `cliproxyapi` obu dostawców (albo nadpisania istniejących) i synchronizuje nowego workera.
 - **Sekrety**: klucz proxy i zmienne-sekrety w `secrets` (nazwa `instance-<uuid>`), w definicji, nadpisaniach i konfiguracjach tylko `{"secretRef"}`. Sekrety `instance-*` i `profile-*`, do których nie odwołuje się żadne proxy, definicja, nadpisanie ani konfiguracja, są usuwane po każdej zmianie. Do UI wracają tylko flagi (`secret_set`, `api_key_set`, zmienna-sekret z pustą wartością); sekret bez nowej wartości zostaje (zmienna po nazwie).
 - **Współbieżność**: `expected_revision` w `SaveProviderInstanceRequest` / `DeleteProviderInstanceRequest`; inna = `FailedPrecondition` (BFF 409).
@@ -730,6 +746,13 @@ nie powoduje odtworzenia pustego magazynu historii.
 `ConfigApplied.profiles` raportuje efektywne `login_home_path`,
 `configuration_home_path`, `session_home_path` i `private_home_path`.
 Ścieżki są danymi właściciela; raport nie zawiera zawartości ustawień ani loginu.
+
+W `home_path` Claude worker rozwija `~`, `~/…` i `~\…` tak jak w `source_path`.
+Zapisany profil zachowuje wartość wpisaną przez właściciela. Oba pola mogą
+wskazywać ten sam katalog CLI, np. `~/.claude_2`. W trybie `LOCAL` sesje
+nadal trafiają do prywatnego katalogu Canopy. Przy pustym `home_path` i włączonym
+logowaniu urządzenia worker sprawdza domyślny magazyn CLI, z uwzględnieniem
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` z chwili startu workera.
 
 ### Środowisko agentów
 

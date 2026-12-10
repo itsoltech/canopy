@@ -1,46 +1,48 @@
 import { loginAuthorized } from "./automation-permissions.ts";
-import { createCoreGitHub } from "./core-github.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";
-import type { GitHubAccounts } from "../github/service.ts";
-import { GitHubDetection } from "../github/detection.ts";
-import { Diagnostics } from "../diagnostics/service.ts";
+import { GitHubService } from "../github/index.ts";
+import type { DiagnosticsService } from "../diagnostics/index.ts";
+import { createCoreDiagnostics } from "./core-diagnostics-host.ts";
+import { coreComputersHost, coreLinkedAgentsHost } from "./core-computers-host.ts";
 import { create } from "@bufbuild/protobuf";
 import {
-  createCoreBots,
+  createCoreBackgroundTasks,
   createCoreBus,
-  createCoreCheckWatches,
-  createCoreConnectors,
+  coreGitHubHost,
+  createCoreMessengers,
+  coreConnectorHost,
   createCoreEnvironment,
   createCoreScheduler,
   createCoreUpdates,
+  coreWorktreeHost,
 } from "./core-composition.ts";
 import { ui } from "@canopy/contracts";
 
 import { SettingsStore } from "../store/index.ts";
 import type { WorkerLink } from "../worker-link/index.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
-import { AgentBus } from "./agent-bus.ts";
-import { BackgroundTasks } from "./background-tasks.ts";
-import type { PrCheckWatches } from "./pr-check-watches.ts";
+import type { AgentBus } from "./agent-bus.ts";
+import type { BackgroundTasks } from "./background-tasks.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
-import { Scheduler } from "./scheduler.ts";
-import { BotsRuntime } from "../bots/runtime.ts";
+import type { Scheduler } from "./scheduler.ts";
+import type { BotsRuntime } from "../bots/index.ts";
+import { createCoreBots } from "./core-bots-host.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
 import { ActionContext } from "./action-context.ts";
-import type { ConnectorsRuntime } from "../connectors/runtime.ts";
-import { MessengerRuntime } from "../messengers/runtime.ts";
+import { ConnectorsRuntime } from "../connectors/index.ts";
+import type { MessengerRuntime } from "../messengers/index.ts";
 import { WorkerAdministration } from "./worker-administration.ts";
 import { MobileDevices } from "./mobile-devices.ts";
 import { MobilePush } from "../push/mobile-push.ts";
 import { DesktopControl } from "../desktop-updates/control.ts";
 import { LocalAppControl } from "../desktop-updates/local.ts";
 import { DesktopUpdateStore } from "../desktop-updates/store.ts";
-import { GatewayUpdates } from "../updates/runtime.ts";
+import type { GatewayUpdates } from "../updates/runtime.ts";
 import { createGatewayDepartures, type GatewayDepartures } from "../updates/departures.ts";
-import { UpdateCenter } from "../updates/center.ts";
+import type { UpdateCenter } from "../updates/center.ts";
 import { createUpdateCenter } from "../updates/center-composition.ts";
 import { releaseFound } from "../updates/found.ts";
 import { WorkerSsh } from "./worker-ssh.ts";
@@ -52,9 +54,8 @@ import { ProviderAccounts } from "./provider-accounts.ts";
 import { ProviderUsage } from "./provider-usage.ts";
 import { ProxyAccountsMonitor } from "./proxy-accounts.ts";
 import type { AgentEnvironment } from "../agent-environment/service.ts";
-import type { LinkedComputers } from "../computers/runtime.ts";
+import { LinkedAgents, type ComputersHost, type LinkedComputers } from "../computers/index.ts";
 import type { NetworkAccess } from "../network/network.ts";
-import { LinkedAgents } from "../computers/agents.ts";
 import type { GatewayRole } from "../role.ts";
 import { coreState, GatewayCoreState, type GatewayCoreOptions } from "./core-context.ts";
 import { createCoreWorkerLink } from "./core-workers.ts";
@@ -62,16 +63,15 @@ import { coreAttachmentsMethods, type CoreAttachmentsMethods } from "./core-atta
 import { coreBotThreadsMethods, type CoreBotThreadsMethods } from "./core-bot-threads.ts";
 import {
   coreBroadcastMethods,
-  coreBroadcastTurn,
   coreBroadcastWorkers,
   coreLog,
   coreRun,
   type CoreBroadcastMethods,
 } from "./core-broadcast.ts";
-import { coreGoalsMethods, coreStopTask, type CoreGoalsMethods } from "./core-goals.ts";
+import { coreGoalsMethods, type CoreGoalsMethods } from "./core-goals.ts";
 import { coreInteractionsMethods, type CoreInteractionsMethods } from "./core-interactions.ts";
 import { coreMentionsMethods, type CoreMentionsMethods } from "./core-mentions.ts";
-import { coreMessagesMethods, coreSendSteer, type CoreMessagesMethods } from "./core-messages.ts";
+import { coreMessagesMethods, type CoreMessagesMethods } from "./core-messages.ts";
 import { coreModelsMethods, type CoreModelsMethods } from "./core-models.ts";
 import { coreProjectsMethods, type CoreProjectsMethods } from "./core-projects.ts";
 import { coreProvidersMethods, type CoreProvidersMethods } from "./core-providers.ts";
@@ -83,9 +83,7 @@ import { coreRewindMethods, type CoreRewindMethods } from "./core-rewind.ts";
 import { coreTitlesMethods, type CoreTitlesMethods } from "./core-titles.ts";
 import { coreWatchMethods, type CoreWatchMethods } from "./core-watch.ts";
 import { coreWorkLoopMethods, type CoreWorkLoopMethods } from "./core-work-loop.ts";
-import { coreWorktreesMethods, type CoreWorktreesMethods } from "../worktrees/core-worktrees.ts";
-import { coreWorktreeLifecycleMethods, type CoreWorktreeLifecycleMethods } from "../worktrees/core-lifecycle.ts";
-import { WorktreeCleanupSchedule } from "../worktrees/cleanup-schedule.ts";
+import { WorktreeService } from "../worktrees/index.ts";
 import { updateTurnPermissions } from "./live-turn-permissions.ts";
 import { ThreadSnoozes } from "./thread-snoozes.ts";
 import { ThreadInactivityArchive } from "./thread-inactivity-archive.ts";
@@ -100,7 +98,7 @@ export { describeError, InvalidError, UnavailableError } from "./core-context.ts
 export type { CoreRuntime, CoreServices, GatewayCoreOptions } from "./core-context.ts";
 
 export class GatewayCore {
-  readonly diagnostics: Diagnostics;
+  readonly diagnostics: DiagnosticsService;
   readonly accounts = new ProviderAccounts(this);
   readonly usage = new ProviderUsage(this);
   readonly proxyAccounts = new ProxyAccountsMonitor(this);
@@ -206,13 +204,6 @@ export class GatewayCore {
   declare setScheduleStatus: CoreSchedulesMethods["setScheduleStatus"];
   declare setGoal: CoreGoalsMethods["setGoal"];
   declare stopBackgroundTask: CoreGoalsMethods["stopBackgroundTask"];
-  declare getWorktreeSettings: CoreWorktreesMethods["getWorktreeSettings"];
-  declare updateWorktreeSettings: CoreWorktreesMethods["updateWorktreeSettings"];
-  declare listGitRefs: CoreWorktreesMethods["listGitRefs"];
-  declare listWorktrees: CoreWorktreeLifecycleMethods["listWorktrees"];
-  declare cleanupWorktrees: CoreWorktreeLifecycleMethods["cleanupWorktrees"];
-  declare removeWorktree: CoreWorktreeLifecycleMethods["removeWorktree"];
-  declare revealWorktree: CoreWorktreeLifecycleMethods["revealWorktree"];
   declare threadsChanged: CoreBroadcastMethods["threadsChanged"];
   declare botAction: CoreBroadcastMethods["botAction"];
 
@@ -242,11 +233,7 @@ export class GatewayCore {
 
   readonly connectors: ConnectorsRuntime;
   readonly messengers: MessengerRuntime;
-  readonly github: GitHubAccounts;
-  #githubDetection: GitHubDetection | undefined;
-  get githubDetection() {
-    return (this.#githubDetection ??= new GitHubDetection(this));
-  }
+  readonly github: GitHubService;
 
   readonly secrets: ThreadSecrets;
 
@@ -260,16 +247,18 @@ export class GatewayCore {
 
   readonly bus: AgentBus;
 
+  /** The gateway port linked computers run with once this desktop gateway starts its links. */
+  readonly computersHost: ComputersHost;
+
   readonly linkedAgents: LinkedAgents;
 
   readonly scheduler: Scheduler;
-  readonly worktreeCleanup: WorktreeCleanupSchedule;
+
+  /** Git worktrees of the owner's workspaces, their branches and cleanup (docs/worktrees.md). */
+  readonly worktrees: WorktreeService;
 
   /** Background tasks for their agents: the tools, and the notes about every end (docs/execution.md, "Pobudka"). */
   readonly backgroundTasks: BackgroundTasks;
-
-  /** CI check watches of linked pull requests for their agents (docs/agent-bus.md, "Checki CI"). */
-  readonly checkWatches: PrCheckWatches;
 
   /** Settings → Import: threads of the agent CLIs on the owner's workers (docs/import.md). */
   readonly imports: CliImports;
@@ -286,7 +275,7 @@ export class GatewayCore {
     this.imports = new CliImports(this);
     this.copyJobs = new WorkspaceCopyJobs(this);
     this[coreState].options = options;
-    this.diagnostics = new Diagnostics(this, options);
+    this.diagnostics = createCoreDiagnostics(this, options);
     this[coreState].actions = new ActionContext(options.runtime);
     this.hub = new Hub(
       (action) => this[coreState].actions.defer(action),
@@ -294,7 +283,8 @@ export class GatewayCore {
     );
     this.feeds = new OwnerFeeds(this);
     this.departures = createGatewayDepartures(this, options);
-    this.linkedAgents = new LinkedAgents(this, options, {
+    this.computersHost = coreComputersHost(this);
+    this.linkedAgents = new LinkedAgents(coreLinkedAgentsHost(this), {
       run: (effect) => this[coreState].actions.run(effect),
       transaction: (perform) => this[coreState].actions.transaction(perform),
     });
@@ -318,11 +308,11 @@ export class GatewayCore {
       (release) => releaseFound(this, release),
     );
     this.appControl = new LocalAppControl(options.runtime, options.userId, () => this.feeds.updatesChanged());
-    this.github = createCoreGitHub(this, options);
-    this.connectors = createCoreConnectors(this, options);
+    this.github = new GitHubService(coreGitHubHost(this), options.runtime, options.userId, options.github);
+    this.connectors = new ConnectorsRuntime(coreConnectorHost(this, options));
     this.bots = createCoreBots(this, options);
     this.link = createCoreWorkerLink(this);
-    this.messengers = new MessengerRuntime(this, options);
+    this.messengers = createCoreMessengers(this, options);
     this.updates = createCoreUpdates(this, options);
     this.workers = new WorkerAdministration({
       runtime: options.runtime,
@@ -369,34 +359,17 @@ export class GatewayCore {
         loginAuthorized(this, connection, scope, authorization, name),
     });
     this.secrets.start();
+    this.worktrees = new WorktreeService(coreWorktreeHost(this, options));
     this.bus = createCoreBus(this);
-    this.backgroundTasks = new BackgroundTasks(
-      {
-        owner: options.userId,
-        run: (effect) => this[coreState].options.runtime.runPromise(effect),
-        pump: (threadId) => this.pump(threadId),
-        queued: async (threadId, turn) => {
-          await coreBroadcastTurn(this, threadId, turn.id); // re-read: the UI gets the turn with its source
-          await this.pump(threadId);
-        },
-        steered: (steerId) => coreSendSteer(this, steerId),
-        stop: (threadId, itemId) => coreStopTask(this, threadId, itemId),
-        log: (message) => coreLog(this, message),
-      },
-      { ...(options.backgroundGraceMs !== undefined && { graceMs: options.backgroundGraceMs }) },
-    );
-    this.checkWatches = createCoreCheckWatches(this);
+    this.backgroundTasks = createCoreBackgroundTasks(this, options);
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);
-    this.worktreeCleanup = new WorktreeCleanupSchedule(this);
     this.updateCenter = createUpdateCenter(this);
   }
 
   get online(): ReadonlySet<string> {
     return new Set([...this.link.connections.values()].flatMap((c) => (c.isOpen ? [c.workerId] : [])));
   }
-
-  // ------------------------------------------------------------------ attachments
 
   get attachmentLimits(): Promise<AttachmentLimits> {
     const { actions, options } = this[coreState];
@@ -434,8 +407,6 @@ for (const methods of [
   coreSchedulesMethods,
   coreGoalsMethods,
   coreBroadcastMethods,
-  coreWorktreesMethods,
-  coreWorktreeLifecycleMethods,
 ]) {
   const descriptors = Object.getOwnPropertyDescriptors(methods);
 

@@ -1,9 +1,9 @@
-# Canopy on one host (docs/deploy.md): PostgreSQL + the gateway, which also serves the web app, optionally a worker
-# (profile "worker").
+# Canopy on one host (docs/deploy.md). The host installer chooses the database supported by the gateway image.
 #   cp .env.example .env   # fill in the secrets
-#   docker compose up -d
+#   ./canopy-server install  # later: ./canopy-server update
 # Put the web port behind a TLS reverse proxy; keep the existing gateway port for workers and self-update.
 # Network access is optional: workers migrate after verifying it, or keep their original server endpoint.
+# This base also works with PostgreSQL-only releases. The installer persists the selected Compose files.
 name: canopy
 
 services:
@@ -26,7 +26,7 @@ services:
     environment:
       POSTGRES_USER: canopy
       POSTGRES_DB: canopy
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
@@ -46,7 +46,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      CANOPY_DATABASE_URL: postgres://canopy:${POSTGRES_PASSWORD}@postgres:5432/canopy
+      CANOPY_DATABASE_URL: postgres://canopy:${POSTGRES_PASSWORD:-}@postgres:5432/canopy
       CANOPY_DATABASE_RUNTIME_PASSWORD_FILE: /home/canopy/.local/share/canopy/database/runtime-password
       CANOPY_DATABASE_INDEX_MODE: ${CANOPY_DATABASE_INDEX_MODE:-blocking}
     volumes:
@@ -67,6 +67,8 @@ services:
       CANOPY_MIGRATE: "0"
       CANOPY_UI_SERVICE_TOKEN: ${CANOPY_UI_SERVICE_TOKEN:?set CANOPY_UI_SERVICE_TOKEN in .env}
       CANOPY_SECRETS_KEY: ${CANOPY_SECRETS_KEY:?set CANOPY_SECRETS_KEY in .env}
+      CANOPY_SECRETS_KEYS: ${CANOPY_SECRETS_KEYS:-}
+      CANOPY_SECRETS_ACTIVE_KEY_ID: ${CANOPY_SECRETS_ACTIVE_KEY_ID:-}
       CANOPY_DEV_USER_EMAIL: ${CANOPY_DEV_USER_EMAIL:-dev@localhost}
       CANOPY_NETWORK_PORT: ${CANOPY_NETWORK_PORT:-24443}
       CANOPY_PUSH_RELAY_ORIGIN: ${CANOPY_PUSH_RELAY_ORIGIN:-}

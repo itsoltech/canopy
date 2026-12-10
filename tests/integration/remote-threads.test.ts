@@ -10,6 +10,7 @@ import { STEER_ATTACHMENTS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { QUEUED_PROMPT_EDIT } from "../../apps/gateway/src/computers/capabilities.ts";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -18,7 +19,7 @@ import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { gatewayFailure } from "../../apps/web/src/lib/server/gateway-errors.ts";
 import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { awayLabel } from "@canopy/domain/computer-presence";
-import { resolvePendingSend } from "@canopy/domain/pending-send";
+import { resolvePendingSend } from "@canopy/client-state/pending-send";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   answers,
@@ -64,7 +65,7 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
       port,
       heartbeatMs: 100,
       serve: remoteServe(uiHandlers(b.core)),
-      capabilities: ["presence", "unlink", REMOTE_THREADS, INLINE_ATTACHMENTS, STEER_ATTACHMENTS],
+      capabilities: ["presence", "unlink", REMOTE_THREADS, INLINE_ATTACHMENTS, STEER_ATTACHMENTS, QUEUED_PROMPT_EDIT],
       ...extra,
     });
 
@@ -200,6 +201,28 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
       await eventually(async () => [...b.worker.steered.values()].includes("also this"));
       const queued = (await a.api.sendMessage({ threadId: thread, text: "later", clientRequestId: id() })).turn!;
       expect(queued.status).toBe("queued");
+
+      const file = (await a.api.uploadAttachment({ name: "notes.txt", data: new TextEncoder().encode("queued notes") }))
+        .attachment!;
+
+      const edited = (
+        await a.api.editQueuedTurn({
+          turnId: queued.id,
+          expectedRevision: queued.revision,
+          text: "read [notes.txt]",
+          attachmentIds: [file.id],
+          attachmentsComplete: true,
+          mentionsComplete: true,
+          mentions: [{ kind: MentionKind.ATTACHMENT, name: file.id, label: "notes.txt", start: 5, end: 16 }],
+        })
+      ).turn!;
+
+      const homeFile = edited.attachments[0]!;
+      expect(homeFile.id).toEndWith(`~${nodeRef(bNode)}`);
+      expect(edited.mentions.map((m) => m.name)).toEqual([homeFile.id]);
+      expect(
+        new TextDecoder().decode((await b.api.getAttachment({ attachmentId: homeFile.id.split("~")[0]! })).data),
+      ).toBe("queued notes");
       await a.api.deleteQueuedTurn({ turnId: queued.id });
       const watched = await watchUntil(a.api, thread, (u) => u.some((x) => x.change.case === "snapshot"));
       const turns = watched[0]?.change.case === "snapshot" ? watched[0].change.value.turns : [];
@@ -454,6 +477,17 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
       expect(fallback.deliveryNote).toBe(
         "This computer cannot steer messages with files yet. Your message runs as the next turn.",
       );
+
+      const incompatibleEdit = await failure(
+        a.api.editQueuedTurn({
+          turnId: fallback.turn!.id,
+          text: "change model",
+          model: "another-model",
+          expectedRevision: fallback.turn!.revision,
+        }),
+      );
+
+      expect(incompatibleEdit).toContain("Update Canopy on the linked computer");
       await a.api.deleteQueuedTurn({ turnId: fallback.turn!.id });
     } finally {
       await restartB();

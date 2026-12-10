@@ -3,7 +3,6 @@ import { create } from "@bufbuild/protobuf";
 import { computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { isBigInt, tempDir } from "@canopy/testing";
 import { dockerAvailable } from "@canopy/db/testing";
-import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
@@ -12,13 +11,14 @@ import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
 import { projectTransaction } from "../../apps/gateway/src/config-sync/project-records.ts";
 import { versionKey } from "../../apps/gateway/src/config-sync/secrets.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { SourceDatabase } from "../../apps/gateway/src/agent-environment/source-database.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { sourceRepository } from "./support/skill-sources.ts";
 import { librarySkill } from "./support/agent-skills.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 const root = tempDir("canopy-shared-connector-sources-");
 const repo = sourceRepository(root, "shared-source");
@@ -68,9 +68,7 @@ async function rename(c: ConfigComputer, id: string, name: string) {
 }
 
 const credentials = (c: ConfigComputer, id: string) =>
-  c.gateway.runtime.runPromise(
-    GatewayStore.use((s) => Effect.flatMap(s.connectors.owned(c.gateway.userId, id), s.connectors.credentials)),
-  );
+  c.gateway.runtime.runPromise(ConnectorStore.use((s) => Effect.flatMap(s.owned(c.gateway.userId, id), s.credentials)));
 
 describe.skipIf(!dockerAvailable)("shared connectors across separate linked databases", () => {
   let a: ConfigComputer;

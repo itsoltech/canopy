@@ -1,16 +1,21 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Code, ConnectError } from "@connectrpc/connect";
-import { slackBotAppManifest } from "../connectors/slack-app.ts";
-import { MessengerStore } from "../messengers/store.ts";
-import { slackMessengerAppManifest, slackMessengerAppCreateUrl } from "../messengers/slack.ts";
-import { messengerAdapter } from "../messengers/adapters.ts";
-import { MessengerError } from "../messengers/messenger-error.ts";
-import { invalidMessengerTokens } from "../messengers/account-tokens.ts";
-import { messengerProvider, type MessengerProvider } from "../messengers/provider.ts";
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { slackBotAppManifest } from "../connectors/index.ts";
+import {
+  MessengerStore,
+  slackMessengerAppManifest,
+  slackMessengerAppCreateUrl,
+  messengerAdapter,
+  MessengerError,
+  invalidMessengerTokens,
+  messengerProvider,
+  type MessengerProvider,
+} from "../messengers/index.ts";
 import { type GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { unwrap } from "./ui-errors.ts";
+import { actorUserId } from "./actor.ts";
 import { Invalid, NotFound } from "../store/index.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -26,16 +31,16 @@ export function botChannelHandlers(
   | "deleteBotMessengerRoute"
 > {
   const state = core[coreState];
-  const owner = state.options.userId;
+  const owner = (context: HandlerContext) => actorUserId(core, context);
 
   return {
-    listMessengerAccounts: () =>
+    listMessengerAccounts: (_r, context) =>
       messengerGuard(async () => {
         const botApp = slackBotAppManifest();
 
         return create(ui.ListMessengerAccountsResponseSchema, {
-          accounts: (await state.options.runtime.runPromise(MessengerStore.use((s) => s.accounts(owner)))).map(
-            (account) => create(ui.MessengerAccountSchema, account),
+          accounts: (await state.actions.run(MessengerStore.use((s) => s.accounts(owner(context))))).map((account) =>
+            create(ui.MessengerAccountSchema, account),
           ),
           slackAppManifest: slackMessengerAppManifest(),
           slackAppCreateUrl: slackMessengerAppCreateUrl(),
@@ -49,11 +54,11 @@ export function botChannelHandlers(
 
         if (r.provider && !provider)
           throw new ConnectError("Choose Slack, Telegram or Discord and try again.", Code.InvalidArgument);
-        const validation = await validateStandaloneEdit(core, r, provider, context.signal);
+        const validation = await validateStandaloneEdit(core, owner(context), r, provider, context.signal);
 
-        const account = await state.options.runtime.runPromise(
+        const account = await state.actions.run(
           MessengerStore.use((s) =>
-            s.saveAccount(owner, {
+            s.saveAccount(owner(context), {
               ...(r.id && { id: r.id }),
               ...(provider && { provider }),
               name: r.name,
@@ -70,23 +75,23 @@ export function botChannelHandlers(
 
         return create(ui.SaveMessengerAccountResponseSchema, { account: create(ui.MessengerAccountSchema, account) });
       }),
-    deleteMessengerAccount: (r) =>
+    deleteMessengerAccount: (r, context) =>
       messengerGuard(async () => {
-        await state.options.runtime.runPromise(MessengerStore.use((s) => s.deleteAccount(owner, r.accountId)));
+        await state.actions.run(MessengerStore.use((s) => s.deleteAccount(owner(context), r.accountId)));
         core.messengers.wake();
 
         return create(ui.DeleteMessengerAccountResponseSchema);
       }),
-    listBotMessengerRoutes: (r) =>
+    listBotMessengerRoutes: (r, context) =>
       messengerGuard(async () => {
         await core.bots.get(r.botId);
-        const routes = await state.options.runtime.runPromise(MessengerStore.use((s) => s.routes(owner, r.botId)));
+        const routes = await state.actions.run(MessengerStore.use((s) => s.routes(owner(context), r.botId)));
 
         return create(ui.ListBotMessengerRoutesResponseSchema, {
           routes: routes.map((route) => create(ui.BotMessengerRouteSchema, route)),
         });
       }),
-    saveBotMessengerRoute: (r) =>
+    saveBotMessengerRoute: (r, context) =>
       messengerGuard(async () => {
         if (!r.route) throw new ConnectError("Choose a messenger route and try again.", Code.InvalidArgument);
         const input = r.route;
@@ -96,9 +101,9 @@ export function botChannelHandlers(
 
         const delivery = input.delivery;
 
-        const route = await state.options.runtime.runPromise(
+        const route = await state.actions.run(
           MessengerStore.use((s) =>
-            s.saveRoute(owner, {
+            s.saveRoute(owner(context), {
               ...(input.id && { id: input.id }),
               botId: input.botId,
               accountId: input.accountId,
@@ -118,9 +123,9 @@ export function botChannelHandlers(
 
         return create(ui.SaveBotMessengerRouteResponseSchema, { route: create(ui.BotMessengerRouteSchema, route) });
       }),
-    deleteBotMessengerRoute: (r) =>
+    deleteBotMessengerRoute: (r, context) =>
       messengerGuard(async () => {
-        await state.options.runtime.runPromise(MessengerStore.use((s) => s.deleteRoute(owner, r.routeId)));
+        await state.actions.run(MessengerStore.use((s) => s.deleteRoute(owner(context), r.routeId)));
         core.messengers.wake();
 
         return create(ui.DeleteBotMessengerRouteResponseSchema);
@@ -130,6 +135,7 @@ export function botChannelHandlers(
 
 async function validateStandaloneEdit(
   core: GatewayCore,
+  userId: string,
   request: ui.SaveMessengerAccountRequest,
   provider: MessengerProvider | undefined,
   signal: AbortSignal,
@@ -138,10 +144,10 @@ async function validateStandaloneEdit(
 
   if (connectorAccountId || (id && appToken === undefined && botToken === undefined)) return undefined;
 
-  const { runtime, userId, messengerTransport } = core[coreState].options;
+  const { messengerTransport } = core[coreState].options;
 
   const previous = id
-    ? await runtime.runPromise(MessengerStore.use((s) => s.standaloneCredentialsForSave(userId, id)))
+    ? await core[coreState].actions.run(MessengerStore.use((s) => s.standaloneCredentialsForSave(userId, id)))
     : undefined;
 
   if (id && !previous) return undefined;

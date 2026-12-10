@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
-  import { sidebarChildren } from "@canopy/domain/sidebar-threads";
+  import { sidebarChildren } from "@canopy/client-state/sidebar-threads";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import SidebarThread from "./SidebarThread.svelte";

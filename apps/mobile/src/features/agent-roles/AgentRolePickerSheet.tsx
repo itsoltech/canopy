@@ -35,13 +35,23 @@ export function AgentRolePickerSheet({
 
   const options: PickerOption<string>[] = [
     { value: NO_ROLE, label: "No role", description: "Keeps the model chosen here" },
-    ...role.roles.map((r) => {
+    ...(visible ? role.roles : []).map((r) => {
       const agent = roleAgent(r, sections, current);
-      const summary = roleAgentSummary(r, agent, effortLabel);
+
+      const summary = current
+        ? roleAgentSummary(r, agent, effortLabel)
+        : [
+            r.provider,
+            r.model || (r.provider ? "Provider default" : "Thread's model"),
+            r.effort && effortLabel(r.effort),
+          ]
+            .filter(Boolean)
+            .join(" · ");
 
       // Why it cannot run as asked replaces the description: next to the name it would hide the name.
       const warning =
-        r.launchError || (agent.kind === "missing" || (agent.kind === "option" && agent.effortProblem) ? summary : "");
+        r.launchError ||
+        (current && (agent.kind === "missing" || (agent.kind === "option" && agent.effortProblem)) ? summary : "");
 
       return {
         value: r.slug,
@@ -78,7 +88,9 @@ export function AgentRolePickerSheet({
         <RoleFooter
           role={role}
           close={onClose}
+          hasModel={Boolean(current)}
           fix={() => {
+            if (!current) return;
             onClose();
 
             if (role.fix === "effort") onChooseEffort();
@@ -91,7 +103,17 @@ export function AgentRolePickerSheet({
 }
 
 /** Loading, a failed read, the chosen role's problem with a way to fix it, or its model changed for this thread. */
-function RoleFooter({ role, close, fix }: { role: NewThreadRole; close: () => void; fix: () => void }) {
+function RoleFooter({
+  role,
+  close,
+  hasModel,
+  fix,
+}: {
+  role: NewThreadRole;
+  close: () => void;
+  hasModel: boolean;
+  fix: () => void;
+}) {
   const c = useColors();
   const line = { paddingHorizontal: 16, paddingVertical: 8 };
 
@@ -113,7 +135,7 @@ function RoleFooter({ role, close, fix }: { role: NewThreadRole; close: () => vo
         <Text accessibilityLiveRegion="polite" style={[styles.overlayMeta, { color: c.warning, flex: 1 }]}>
           {role.problem}
         </Text>
-        {role.fix ? (
+        {role.fix && hasModel ? (
           <Button
             size="sm"
             variant="ghost"
@@ -132,7 +154,7 @@ function RoleFooter({ role, close, fix }: { role: NewThreadRole; close: () => vo
       <Button
         size="sm"
         variant="ghost"
-        title="Use the role's model"
+        title="Use the role’s model"
         onPress={() => {
           role.reset();
           close();

@@ -1,3 +1,4 @@
+import { t3MaskingSource } from "./t3-environment.ts";
 import { join } from "node:path";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { decodeJson, isJsonObject, isString } from "../providers/json.ts";
@@ -53,6 +54,7 @@ const SECRET_FILES: Readonly<Record<ImportRootPath["agentCli"], readonly SecretF
   // agy keeps its device login in the keychain or antigravity-oauth-token.
   // Its credential store is private to the CLI.
   antigravity: [{ name: "settings.json", login: false }],
+  t3: [{ name: "settings.json", login: false }],
   pi: [
     { name: "auth.json", login: true },
     { name: "models.json", login: false },
@@ -370,7 +372,7 @@ export function loadMasker(roots: readonly ImportRootPath[], extra: Iterable<str
 
   for (const root of roots) {
     for (const file of SECRET_FILES[root.agentCli])
-      collect(readSmall(root.path, join(root.path, file.name)), file, values);
+      collect(readSmall(root.path, join(root.path, file.name)), file, values, root.agentCli === "t3");
   }
 
   // Claude keeps MCP servers (with their env and headers) and the account in ~/.claude.json.
@@ -383,7 +385,7 @@ function readSmall(root: string, path: string): string | undefined {
   return readSourceText({ root, path }, 4 * 1024 ** 2);
 }
 
-function collect(text: string | undefined, file: SecretFile, into: Set<string>): void {
+function collect(text: string | undefined, file: SecretFile, into: Set<string>, t3 = false): void {
   if (text === undefined) return;
   let parsed: JsonValue | undefined;
 
@@ -394,7 +396,7 @@ function collect(text: string | undefined, file: SecretFile, into: Set<string>):
   }
 
   // Settings files are mostly settings: only values under credential-like places (an `env` block, too) count.
-  walk(parsed, file.login, into);
+  walk(t3 ? t3MaskingSource(parsed) : parsed, file.login, into);
 }
 
 const SENSITIVE_KEY = /env|header|token|secret|key|auth|password|credential|bearer/i;

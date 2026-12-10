@@ -37,7 +37,7 @@ export interface ItemFields {
   readonly slots?: ImportSecretSlot[];
 }
 
-export type MakeItem = (rel: string, fields: ItemFields) => LibraryItemInit;
+export type MakeItem = (rel: string, fields: ItemFields, binding?: string) => LibraryItemInit;
 
 /**
  * Every text of an item masked with the one entry point (masking.ts) before it leaves the worker: names, values,
@@ -99,6 +99,7 @@ export const LIBRARY_PLACES: Readonly<Record<AgentCli, Place>> = {
     login: ["auth.json"],
     memory: (root) => existsSync(join(root, "memory")),
   },
+  t3: { instructions: [] },
   antigravity: { instructions: [], rules: "rules" },
   pi: {
     instructions: [
@@ -151,9 +152,9 @@ export function libraryPlace(cli: AgentCli, rel: string): "file" | "skill" | "co
 export function itemMaker(root: ImportRootPath, key: Buffer, masker: Masker): MakeItem {
   const settings = LIBRARY_PLACES[root.agentCli].settings;
 
-  return (rel, fields) => ({
+  return (rel, fields, binding) => ({
     // A setting names its file and itself (`settings.json#model`): one key per item, never readable as a file.
-    sourceKey: signSourceKey(key, root, join(root.path, rel || `${settings}#${fields.name}`)),
+    sourceKey: signSourceKey(key, root, join(root.path, rel || `${settings}#${fields.name}`), binding),
     agentCli: root.agentCli,
     rootId: root.id,
     ...maskedFields(fields, masker),

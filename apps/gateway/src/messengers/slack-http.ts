@@ -64,6 +64,7 @@ const ResponseSchema = Schema.Struct({
   ts: Schema.optional(Schema.String),
   upload_url: Schema.optional(Schema.String),
   file_id: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String }))),
   bot: Schema.optional(Schema.Struct({ app_id: Schema.optional(Schema.String) })),
   file: Schema.optional(
     Schema.Struct({
@@ -164,6 +165,7 @@ export async function readSlackBody(response: Response, maxBytes: number) {
       chunks.push(next.value);
     }
   } finally {
+    // A closed response needs no further cancellation.
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }

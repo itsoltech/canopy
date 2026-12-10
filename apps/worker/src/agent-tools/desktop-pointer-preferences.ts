@@ -30,7 +30,7 @@ const style = z
   })
   .refine((value) => value.travelMinMs <= value.travelMaxMs);
 
-const preference = z.object({ session: z.string(), style });
+const preference = z.object({ session: z.string(), style: style.nullable() });
 
 function fileName(session: string): string {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(session)) throw new Error("Invalid desktop pointer session");
@@ -50,59 +50,75 @@ function syncDirectory(path: string): void {
   }
 }
 
-/** A preference exists only while the user has opted in. Separate files keep concurrent thread updates independent. */
+function preferenceDirectory(root: string, create: boolean): string {
+  const directory = join(root, "desktop-pointers");
+
+  if (create) mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(directory, { throwIfNoEntry: false });
+
+  if (stat && (!stat.isDirectory() || stat.isSymbolicLink()))
+    throw new Error("Invalid desktop pointer preference directory");
+
+  return directory;
+}
+
+/** Separate files keep concurrent thread updates independent. */
 export class DesktopPointerPreferences {
   constructor(private readonly dataDir: string) {}
 
-  get(session: string): DesktopPointerStyle | undefined {
+  /** Only a missing preference uses the default. Explicit opt-outs and unreadable records suppress the cursor. */
+  get(session: string): DesktopPointerStyle | null | undefined {
     try {
       const name = fileName(session);
       const root = realpathSync(this.dataDir);
-      const json = readSourceText({ root, path: join(root, "desktop-pointers", name) }, 1024);
+      const directory = preferenceDirectory(root, false);
+      const path = join(directory, name);
 
-      if (!json) return undefined;
+      if (!lstatSync(path, { throwIfNoEntry: false })) return undefined;
+
+      const json = readSourceText({ root, path }, 1024);
+
+      if (!json) return null;
       const saved = preference.parse(JSON.parse(json));
 
-      return saved.session === session ? saved.style : undefined;
+      return saved.session === session ? saved.style : null;
     } catch {
-      return undefined;
+      return null;
     }
   }
 
-  set(session: string, value: DesktopPointerStyle | undefined): void {
+  set(session: string, value: DesktopPointerStyle | null): void {
     const name = fileName(session);
-    const setting = value === undefined ? undefined : style.parse(value);
-    const directory = join(this.dataDir, "desktop-pointers");
-
-    if (setting) mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const stat = lstatSync(directory, { throwIfNoEntry: false });
-
-    if (!stat) return;
-
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Invalid desktop pointer preference directory");
+    const setting = preference.shape.style.parse(value);
+    const directory = preferenceDirectory(this.dataDir, true);
     const path = join(directory, name);
+    const temporary = join(directory, `.${crypto.randomUUID()}.tmp`);
+    const fd = openSync(temporary, "wx", 0o600);
 
-    if (setting === undefined) {
-      if (!lstatSync(path, { throwIfNoEntry: false })) return;
-      rmSync(path, { force: true });
-    } else {
-      const temporary = join(directory, `.${crypto.randomUUID()}.tmp`);
-      const fd = openSync(temporary, "wx", 0o600);
-
+    try {
       try {
-        try {
-          writeFileSync(fd, JSON.stringify({ session, style: setting }));
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-
-        renameSync(temporary, path);
+        writeFileSync(fd, JSON.stringify({ session, style: setting }));
+        fsyncSync(fd);
       } finally {
-        rmSync(temporary, { force: true });
+        closeSync(fd);
       }
+
+      renameSync(temporary, path);
+    } finally {
+      rmSync(temporary, { force: true });
     }
 
+    syncDirectory(directory);
+  }
+
+  clear(session: string): void {
+    const name = fileName(session);
+    const directory = preferenceDirectory(this.dataDir, false);
+    const path = join(directory, name);
+
+    if (!lstatSync(path, { throwIfNoEntry: false })) return;
+
+    rmSync(path, { force: true });
     syncDirectory(directory);
   }
 }

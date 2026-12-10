@@ -79,7 +79,7 @@ message GetUsageStatsRequest {
   string computer_id = 3;
   // Absent selects all; empty selects unknown. Native tier IDs are preserved.
   optional string requested_service_tier = 4;
-  // Empty selects all. Otherwise: thread | bot | generation | unattributed.
+  // Empty selects all. Otherwise: thread | advisor | bot | generation | unattributed.
   string activity_kind = 5;
   string bot_id = 6;
 }
@@ -102,4 +102,28 @@ message GetUsageStatsResponse {
   bool has_unattributed_usage = 13;
   repeated UsageWorkerBreakdown workers = 14;
   bool supports_worker_breakdown = 15;
+}
+
+message GetOwnerActivityRequest {}
+
+message OwnerActivityCounts {
+  uint64 threads = 1;
+  uint64 subagents = 2;
+  uint64 turns = 3;
+  uint64 messages = 4;
+  // Distinct provider profiles that started a turn in this bucket.
+  uint64 agents = 5;
+}
+
+message OwnerActivityDay {
+  string day = 1; // YYYY-MM-DD in UTC.
+  OwnerActivityCounts counts = 2;
+}
+
+message GetOwnerActivityResponse {
+  // Exactly 365 UTC days through today, oldest first.
+  repeated OwnerActivityDay days = 1;
+  OwnerActivityCounts totals = 2;
+  // Earlier days include only history retained at the time of the upgrade.
+  string tracking_since = 3;
 }

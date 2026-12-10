@@ -23,6 +23,7 @@ import type { AcpRegistry } from "../acp-registry/registry.ts";
 import type { WorktreeRoots } from "../git/worktree-roots.ts";
 import type { CheckClock } from "@canopy/domain/update-checks";
 import type { NativeToolPolicy } from "../providers/native-tools.ts";
+import type { WorkerMemoryPressure } from "@canopy/process-governor";
 
 export type CommandResultInit = MessageInitShape<typeof CommandResultSchema>;
 
@@ -42,6 +43,7 @@ export interface CommandOutput {
   readonly botFile?: MessageInitShape<typeof CommandResultSchema>["botFile"];
   readonly workspaceCopy?: MessageInitShape<typeof CommandResultSchema>["workspaceCopy"];
   readonly projectAgentRoles?: CommandResultInit["projectAgentRoles"];
+  readonly projectAgentRoleDocuments?: CommandResultInit["projectAgentRoleDocuments"];
   readonly threadTransfer?: MessageInitShape<typeof CommandResultSchema>["threadTransfer"];
   readonly gitPrContext?: MessageInitShape<typeof CommandResultSchema>["gitPrContext"];
   readonly threadGitStatus?: MessageInitShape<typeof CommandResultSchema>["threadGitStatus"];
@@ -90,6 +92,7 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.dataJson !== undefined && { dataJson: output.dataJson }),
     ...(output.workspaceCopy && { workspaceCopy: output.workspaceCopy }),
     ...(output.projectAgentRoles && { projectAgentRoles: output.projectAgentRoles }),
+    ...(output.projectAgentRoleDocuments && { projectAgentRoleDocuments: output.projectAgentRoleDocuments }),
     ...(output.threadTransfer && { threadTransfer: output.threadTransfer }),
     ...(output.botFile && { botFile: output.botFile }),
     ...(output.entries && { entries: output.entries }),
@@ -139,12 +142,16 @@ export function successResult(commandId: string, output: CommandOutput): Command
 }
 
 export interface WorkerHostOptions {
+  /** Integration fixtures can exercise admission with a controlled host memory reading. */
+  readonly memoryPressure?: WorkerMemoryPressure;
   /** Local-fixture transport for bot download security tests; absent in production. */
   readonly botDownloads?: import("../bots/download.ts").BotDownloadOptions;
   /** Integration fixtures can shorten clone deadlines without changing production limits. */
   readonly cloneTimeouts?: { stallTimeoutMs?: number; overallTimeoutMs?: number };
   /** Tests can shorten the production two-minute shell deadline. */
   readonly shellTimeoutMs?: number;
+  /** Integration fixtures may shorten the 30 seconds for background jobs to shut down before an update. */
+  readonly updateBackgroundGraceMs?: number;
   readonly runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   readonly dataDir: string;
   readonly clientVersion: string;
@@ -170,6 +177,7 @@ export interface WorkerHostOptions {
     readonly pi?: string;
     readonly "oh-my-pi"?: string;
     readonly piSessions?: string;
+    readonly t3?: string;
     readonly ompSessions?: string;
     readonly grokAuthPath?: string;
     readonly agents?: string;

@@ -1,11 +1,10 @@
+import { isSqlite, rowLock, uuidSet } from "../storage.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { authorizeBotThreadCall } from "../../core/bot-thread-audience.ts";
-import { coreState } from "../../core/core-context.ts";
-import { coreArchiveThread } from "../../core/core-threads.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { ARCHIVE_SIDE_THREADS, authorizeArchiveSelection } from "../../store/thread-lifecycle.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { define, label, object, strings, type PlatformTool, type ToolContext } from "./shared.ts";
 
 interface Target {
@@ -25,17 +24,17 @@ function targetIds(c: ToolContext) {
 
 /** Execution locks the rows before rechecking access. A moved thread keeps its original ID in the approval. */
 function archiveTargets(c: ToolContext, ids: string[], lock = false) {
-  const owner = c.options.userId;
+  const owner = c.host.userId;
 
-  return c.core[coreState].actions.run(
+  return c.host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
       const targets = yield* sql<Target>`SELECT t.id, t.title, t.parent_thread_id FROM threads t
         JOIN projects p ON p.id = t.project_id AND p.owner_user_id = t.owner_user_id AND p.archived_at IS NULL
-        WHERE t.owner_user_id = ${owner}::uuid AND t.id = ANY(${ids}::uuid[]) AND t.deleted_at IS NULL
+        WHERE t.owner_user_id = ${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.deleted_at IS NULL
           AND t.archived_at IS NULL AND t.moved_to IS NULL
-        ORDER BY t.depth, t.id ${lock ? sql`FOR NO KEY UPDATE OF t` : sql``}`;
+        ORDER BY t.depth, t.id ${lock ? rowLock(sql, sql`FOR NO KEY UPDATE OF t`) : sql``}`;
 
       if (targets.length !== ids.length)
         return yield* Effect.fail(
@@ -43,9 +42,9 @@ function archiveTargets(c: ToolContext, ids: string[], lock = false) {
         );
       const roots = targets.filter((t) => !t.parent_thread_id).map((t) => t.id);
 
-      const additional = yield* sql`SELECT 1 FROM threads WHERE owner_user_id = ${owner}::uuid
-        AND parent_thread_id = ANY(${roots}::uuid[]) AND deleted_at IS NULL AND archived_at IS NULL
-        AND NOT (id = ANY(${ids}::uuid[])) LIMIT 1`;
+      const additional = yield* sql`SELECT 1 FROM threads WHERE owner_user_id = ${owner}
+        AND parent_thread_id IN (${uuidSet(sql, roots)}) AND deleted_at IS NULL AND archived_at IS NULL
+        AND NOT (id IN (${uuidSet(sql, ids)})) LIMIT 1`;
 
       if (additional.length) return yield* Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS));
 
@@ -55,19 +54,30 @@ function archiveTargets(c: ToolContext, ids: string[], lock = false) {
 }
 
 function requireBatchApproval(c: ToolContext) {
-  return c.core[coreState].actions.run(
+  return c.host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const approved =
-        yield* sql`SELECT 1 FROM bot_approvals a JOIN bot_tool_calls t ON t.id = a.id AND t.turn_id = a.turn_id
-        WHERE a.id = ${c.call.id}::uuid AND a.turn_id = ${c.turn.id}::uuid AND a.bot_id = ${c.turn.bot_id}::uuid
-          AND a.kind = 'approval' AND a.status = 'approved' AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL
+      const [row] = yield* sql<{ approved: boolean | number | null }>`SELECT CASE WHEN a.id IS NOT NULL THEN
+          a.turn_id = t.turn_id AND a.bot_id = ${c.turn.bot_id} AND a.kind = 'approval'
+          AND a.status = 'approved' AND a.answered_at IS NOT NULL AND a.allowed_by_rule IS NULL END AS approved
+        FROM bot_tool_calls t LEFT JOIN bot_approvals a ON a.id = t.id
+        WHERE t.id = ${c.call.id} AND t.turn_id = ${c.turn.id}
           AND t.tool ->> 'source' = 'platform' AND t.tool ->> 'name' = 'archive_threads'
-          AND t.arguments = ${JSON.stringify(c.args)}::jsonb`;
+          AND ${
+            isSqlite(sql)
+              ? sql`canopy_json_equal(t.arguments, ${JSON.stringify(c.args)})`
+              : sql`t.arguments = ${JSON.stringify(c.args)}`
+          }`;
 
-      if (!approved.length)
-        return yield* Effect.fail(new Invalid("Approve this list to archive the selected threads."));
+      const allowed =
+        row === undefined
+          ? false
+          : row.approved !== null
+            ? Boolean(row.approved)
+            : yield* botHasFullAccess(sql, c.host.userId, c.turn.bot_id);
+
+      if (!allowed) return yield* Effect.fail(new Invalid("Approve this list to archive the selected threads."));
     }),
   );
 }
@@ -83,14 +93,14 @@ export const archiveThreads: PlatformTool = {
         const ids = targetIds(c);
         await requireBatchApproval(c);
         const targets = await archiveTargets(c, ids, true);
-        await authorizeBotThreadCall(c.core, c.turn, c.call);
+        await c.host.authorizeThreadCall(c.turn, c.call);
         const authorize = authorizeArchiveSelection(new Set(ids));
         const roots = new Set(targets.filter((t) => !t.parent_thread_id).map((t) => t.id));
 
         for (const target of targets) {
           // The main thread archives its direct side threads in the same transaction.
           if (target.parent_thread_id && roots.has(target.parent_thread_id)) continue;
-          await coreArchiveThread(c.core, target.id, true, "user", authorize);
+          await c.host.archiveThread(target.id, true, "user", authorize);
         }
 
         return { thread_ids: ids, archived: true };

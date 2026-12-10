@@ -8,15 +8,14 @@ import {
   SETTINGS_CLIENTS,
   type SettingsGuideArgs,
 } from "@canopy/domain";
-import { settingsSearchWords } from "@canopy/ui/settings";
+import { settingsSearchWords } from "@canopy/domain/design/settings";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { coreState } from "../../core/core-context.ts";
-import { coreSettings } from "../../core/core-settings.ts";
-import { findCanopySettings } from "../../core/settings-guide.ts";
+import { findCanopySettings } from "../../settings-guide.ts";
 import { Invalid } from "../../store/errors.ts";
-import { SettingsConflict, type AppearancePreferencePatch } from "../../store/settings.ts";
-import { requireOwnerBotTurn } from "../owner-turn.ts";
+import { SettingsConflict, SettingsStore, type AppearancePreferencePatch } from "../../store/settings.ts";
+import { requireOwnerBotTurn } from "../../messengers/owner-turn.ts";
+import { requireDirectApprovalOrFullAccess } from "../approval-admission.ts";
 import { define, object, settingsVersion, str, type PlatformTool, type ToolContext } from "./shared.ts";
 
 const catalogue = [colorSchemePreference, threadWidthPreference];
@@ -26,19 +25,15 @@ type Setting = (typeof catalogue)[number];
 const MAX_MATCHES = 5;
 
 async function ownerTurn(c: ToolContext, needsApproval = false) {
-  const { core, options, turn, call } = c;
+  const { host, turn, call } = c;
 
-  await core[coreState].actions.run(
+  await host.actions.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* requireOwnerBotTurn(sql, options.userId, turn, "Canopy preferences require a private owner message.");
+      yield* requireOwnerBotTurn(sql, host.userId, turn);
 
       if (needsApproval) {
-        const approved = yield* sql`SELECT 1 FROM bot_approvals
-          WHERE id = ${call.id}::uuid AND turn_id = ${turn.id}::uuid AND bot_id = ${turn.bot_id}::uuid
-            AND kind = 'approval' AND status = 'approved' AND allowed_by_rule IS NULL AND answered_at IS NOT NULL`;
-
-        if (!approved.length) return yield* Effect.fail(new Invalid("This preference change needs your approval."));
+        yield* requireDirectApprovalOrFullAccess(sql, turn, call.id, "This preference change needs your approval.");
       }
     }),
   );
@@ -53,7 +48,7 @@ function settingById(c: ToolContext): Setting {
   return setting;
 }
 
-const userSettings = (c: ToolContext) => coreSettings(c.core, (s) => s.user(c.options.userId));
+const userSettings = (c: ToolContext) => c.host.actions.run(SettingsStore.use((s) => s.user(c.host.userId)));
 
 function currentValue(setting: Setting, settings: ui.UserSettings) {
   return setting.field === "colorScheme"
@@ -100,7 +95,7 @@ function preferencePatch(setting: Setting, value: string): AppearancePreferenceP
 const setPreference: PlatformTool = {
   ...define(
     "set_canopy_preference",
-    "Change a legacy appearance default on explicit owner request. This affects older clients and the initial import on clients without saved appearance. Use the value and version from get_canopy_preference. Always asks for approval.",
+    "Change a legacy appearance default on explicit request. This affects older clients and the initial import on clients without saved appearance. Use the value and version from get_canopy_preference. Always asks for approval.",
     object({ setting_id: str, value: str, expected_version: str }, ["setting_id", "value", "expected_version"]),
     "Updating a Canopy preference",
     (c) =>
@@ -109,7 +104,7 @@ const setPreference: PlatformTool = {
         const { setting, value, expectedVersion } = requestedChange(c);
         const appearancePreference = preferencePatch(setting, value);
 
-        const saved = await c.core.updateUserSettings(create(ui.UpdateUserSettingsRequestSchema, { expectedVersion }), {
+        const saved = await c.host.updateUserSettings(create(ui.UpdateUserSettingsRequestSchema, { expectedVersion }), {
           appearancePreference,
         });
 
@@ -136,7 +131,7 @@ const setPreference: PlatformTool = {
 export const accountPreferenceTools = [
   define(
     "search_canopy_preferences",
-    "Find appearance controls by keyword in a private owner turn. Use get_canopy_preference for navigation and legacy defaults.",
+    "Find appearance controls by keyword. Use get_canopy_preference for navigation and legacy defaults.",
     object({ query: str, limit: { type: "integer", minimum: 1 } }, ["query"]),
     "Searching Canopy preferences",
     async (c) => {

@@ -1,7 +1,8 @@
+import { runDatabase } from "../database-runner.ts";
 import type { ConnectorTool } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { CoreRuntime } from "../core/core.ts";
+import type { ConnectorRuntime } from "./ports.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";
 import { connectorToolCatalog } from "./slack-post-tool.ts";
 import { supportsSlackDownload } from "./slack-download-tool.ts";
@@ -12,7 +13,7 @@ export type ConnectorToolScope = { projectId: string; workerId: string } | { bot
 
 export async function scopedConnectorCatalog(
   service: Pick<ConnectorsRuntime, "run" | "test">,
-  runtime: CoreRuntime,
+  runtime: ConnectorRuntime,
   user: string,
   scope: ConnectorToolScope,
   includeSlackPost: boolean,
@@ -21,6 +22,7 @@ export async function scopedConnectorCatalog(
   const rows = await service.run((s) => s.list(user, scope));
   const tools: ConnectorTool[] = [];
   const repositoryRevisions = new Map<string, string>();
+  const accountRevisions = new Map(rows.map((row) => [row.id, String(row.revision)]));
 
   const workerId = "workerId" in scope ? scope.workerId : undefined;
 
@@ -28,7 +30,10 @@ export async function scopedConnectorCatalog(
     includeSlackFiles &&
     rows.some(supportsSlackDownload) &&
     (!workerId ||
-      (await runtime.runPromise(SqlClient.SqlClient.use((sql) => canDownloadSlackOnWorker(sql, workerId)))));
+      (await runDatabase(
+        runtime,
+        SqlClient.SqlClient.use((sql) => canDownloadSlackOnWorker(sql, workerId)),
+      )));
 
   for (const row of rows) {
     if (row.status !== "connected" && row.status !== "error") continue;
@@ -47,6 +52,7 @@ export async function scopedConnectorCatalog(
       try {
         catalog = (await service.test(row.id, user)).tools;
       } catch {
+        // An unavailable connector contributes no tools to this catalog.
         continue;
       }
     }
@@ -58,5 +64,5 @@ export async function scopedConnectorCatalog(
   }
 
   // A bounded prompt; account catalog pages are separately capped at 256.
-  return { tools: tools.slice(0, 256), repositoryRevisions };
+  return { tools: tools.slice(0, 256), accountRevisions, repositoryRevisions };
 }

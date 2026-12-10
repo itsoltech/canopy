@@ -1,13 +1,12 @@
+import { movedThreadHistory } from "../store/thread-sequence-read.ts";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { NotFound, toUiDelivery, toUiGoal, toUiSchedule, toUiSteer, toUiTurn, turnEffort } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import { coreCheckProvider, coreStartThread } from "./core-threads.ts";
 import type { GatewayCore } from "./core.ts";
 import { OWNER_FEEDS } from "./owner-feeds.ts";
-import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreGoals } from "./core-goals.ts";
 import { coreSteers } from "./core-messages.ts";
 import { coreCheckModel, coreProfileModels } from "./core-models.ts";
@@ -43,15 +42,7 @@ export interface CoreWatchMethods {
 export const coreWatchMethods: CoreWatchMethods = {
   /** The history a thread had on the linked computer it moved from (docs/linked-computers.md, stage 8). */
   async movedHistory(this: GatewayCore, threadId: string): Promise<ui.ThreadSnapshot | undefined> {
-    const rows = await this[coreState].actions.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        return yield* sql<{
-          history: Uint8Array;
-        }>`SELECT history FROM computer_moved_threads WHERE thread_id = ${threadId}::uuid`;
-      }),
-    );
+    const rows = await this[coreState].actions.run(movedThreadHistory(threadId));
 
     return rows[0] ? fromBinary(ui.ThreadSnapshotSchema, rows[0].history) : undefined;
   },
@@ -69,7 +60,10 @@ export const coreWatchMethods: CoreWatchMethods = {
     /** The thread continues a harness session already on its worker: no CreateThread (docs/thread-transfers.md). */
     native?: { bindingId: string },
   ): Promise<void> {
-    const existing = await coreRun(this, (s) => s.thread(id)).catch(() => undefined);
+    // A missing row is expected on first creation; creation checks the durable identity.
+    const existing = await coreRun(this, (s) => s.thread(id)).catch((cause: unknown) => {
+      if (!(cause instanceof NotFound)) coreBackgroundFailure(this, "Could not check the existing moved thread")(cause);
+    });
 
     if (existing) {
       await prepare();

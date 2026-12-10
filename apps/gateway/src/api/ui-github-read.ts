@@ -1,18 +1,22 @@
+import {
+  checks,
+  commits,
+  diff,
+  files,
+  githubFailure,
+  jobLog,
+  jobs,
+  metadataPage,
+  pullRequestAvatar,
+  pullRequestImage,
+  readScope,
+  reviewDraft,
+  reviewThreads,
+  timeline,
+  watchPullRequest,
+} from "../github/index.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { readScope } from "../github/read-scope.ts";
-import { timeline } from "../github/timeline-query.ts";
-import { reviewThreads } from "../github/review-threads.ts";
-import { reviewDraft } from "../github/review-draft.ts";
-import { metadataPage } from "../github/metadata.ts";
-import { checks, jobs } from "../github/checks.ts";
-import { jobLog } from "../github/job-logs.ts";
-import { commits, files, diff } from "../github/files.ts";
-import { watchPullRequest } from "../github/watch.ts";
-import { prepareContext } from "../github/context.ts";
-import { githubFailure } from "../github/http.ts";
-import { pullRequestAvatar } from "../github/avatars.ts";
-import { pullRequestImage } from "../github/images.ts";
 import type { github } from "@canopy/contracts";
 
 export function githubReadHandlers(
@@ -40,7 +44,7 @@ export function githubReadHandlers(
     use: (scope: Awaited<ReturnType<typeof readScope>>) => Promise<T>,
   ) => {
     try {
-      return await use(await readScope(core.github.prs, request, kind));
+      return await use(await readScope(core.github.accounts.prs, request, kind));
     } catch (cause) {
       throw githubFailure(cause);
     }
@@ -49,14 +53,14 @@ export function githubReadHandlers(
   return {
     getPullRequestImage: async (r) => {
       try {
-        return await pullRequestImage(core.github.prs, r);
+        return await pullRequestImage(core.github.accounts.prs, r);
       } catch (cause) {
         throw githubFailure(cause);
       }
     },
     getPullRequestAvatar: async (r) => {
       try {
-        return await pullRequestAvatar(core.github.prs, r);
+        return await pullRequestAvatar(core.github.accounts.prs, r);
       } catch (cause) {
         throw githubFailure(cause);
       }
@@ -71,10 +75,10 @@ export function githubReadHandlers(
     listPullRequestCommits: (r) => read(r, "commits", commits),
     listPullRequestFiles: (r) => read(r, "files", files),
     getPullRequestDiff: (r) => read(r, "diff", diff),
-    watchPullRequest: (r, c) => watchPullRequest(core.github.prs, r, c.signal),
+    watchPullRequest: (r, c) => watchPullRequest(core.github.accounts.prs, r, c.signal),
     preparePullRequestContext: async (r) => {
       try {
-        return await prepareContext(core, r);
+        return await core.github.prepareContext(r);
       } catch (cause) {
         throw githubFailure(cause);
       }

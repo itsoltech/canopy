@@ -36,14 +36,18 @@ export function rootId(key: Buffer, agentCli: AgentCli, realPath: string): strin
   return createHmac("sha256", key).update(`root\0${agentCli}\0${realPath}`).digest("hex").slice(0, 24);
 }
 
-function signature(key: Buffer, root: string, rel: string): Buffer {
-  return createHmac("sha256", key).update(`source\0${root}\0${rel}`).digest().subarray(0, 16);
+function signature(key: Buffer, root: string, rel: string, binding = ""): Buffer {
+  const scope = binding ? `linked-skill\0${binding}` : "source";
+
+  return createHmac("sha256", key).update(`${scope}\0${root}\0${rel}`).digest().subarray(0, 16);
 }
 
-export function signSourceKey(key: Buffer, root: ImportRootPath, path: string): string {
+export function signSourceKey(key: Buffer, root: ImportRootPath, path: string, binding = ""): string {
   const rel = relative(root.path, path).split(sep).join("/");
 
-  return `${root.id}.${Buffer.from(rel).toString("base64url")}.${signature(key, root.id, rel).toString("base64url")}`;
+  const signed = signature(key, root.id, rel, binding).toString("base64url");
+
+  return [root.id, Buffer.from(rel).toString("base64url"), signed, ...(binding ? [binding] : [])].join(".");
 }
 
 export interface ResolvedSource {
@@ -52,16 +56,17 @@ export interface ResolvedSource {
 }
 
 export interface VerifiedKey {
+  readonly binding: string;
   readonly root: ImportRootPath;
   readonly rel: string;
 }
 
 /** A key this worker signed, for one of `roots`: its root and the relative path it names (nothing is read). */
 export function verifySourceKey(key: Buffer, roots: readonly ImportRootPath[], sourceKey: string): VerifiedKey {
-  const [id = "", encoded = "", mac = ""] = sourceKey.split(".");
+  const [id = "", encoded = "", mac = "", binding = ""] = sourceKey.split(".");
   const rel = Buffer.from(encoded, "base64url").toString();
   const given = Buffer.from(mac, "base64url");
-  const expected = signature(key, id, rel);
+  const expected = signature(key, id, rel, binding);
 
   if (given.length !== expected.length || !timingSafeEqual(given, expected))
     throw new SourceKeyError("the source key is not valid on this worker");
@@ -69,7 +74,7 @@ export function verifySourceKey(key: Buffer, roots: readonly ImportRootPath[], s
 
   if (!root) throw new SourceKeyError("the source is no longer on this worker");
 
-  return { root, rel };
+  return { root, rel, binding };
 }
 
 /** Resolves a key to a path inside one of `roots`; throws SourceKeyError for anything else. */

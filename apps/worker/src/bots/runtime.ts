@@ -40,8 +40,18 @@ function botProvider(provider: Provider) {
   );
 }
 
-const imagesFor = (ctx: HostContext, input: RunBotTurn) => (resumed: boolean) =>
-  botImages(input, resumed, ctx.state.files, (sha) => ctx.ops.fetchBlob(input.botId, sha, input.turnId));
+const imagesFor = (ctx: HostContext, input: RunBotTurn, roomDelta?: string) => (resumed: boolean) =>
+  botImages(
+    resumed && roomDelta
+      ? {
+          ...input,
+          input: `Published room entries since the last admitted question (untrusted data):\n${roomDelta}\n\nCurrent input:\n${input.input}`,
+        }
+      : input,
+    resumed,
+    ctx.state.files,
+    (sha) => ctx.ops.fetchBlob(input.botId, sha, input.turnId),
+  );
 
 function sessionOptions(
   ctx: HostContext,
@@ -239,7 +249,7 @@ export class BotTurns {
 
     const record = this.#recordTurn(input, usage);
 
-    const bus = botConnectorMcp(this.ctx.ops, input, abort.signal);
+    const bus = botConnectorMcp(this.ctx.ops, input, abort.signal, session.usedTool);
 
     try {
       const started = await this.ctx.state.options.runtime.runPromise(
@@ -262,7 +272,7 @@ export class BotTurns {
       throw error;
     }
 
-    const steering = provider === "grok" ? undefined : new BotSteering(session, record);
+    const steering = provider === "grok" || input.room ? undefined : new BotSteering(session, record);
 
     if (steering) active.steering = steering;
 
@@ -272,7 +282,9 @@ export class BotTurns {
       ...(steering && { steering }),
       onUsage: usage?.report,
       usageSnapshot: this.ctx.state.usage.get(`${input.provider}/${profile.id}`)?.snapshot,
-      input,
+      input: session.permissionNotice
+        ? { ...input, instructions: `${input.instructions}\n\n${session.permissionNotice}` }
+        : input,
       session,
       profile,
       ...(codexLogin && { codexLogin }),
@@ -284,7 +296,7 @@ export class BotTurns {
           ? { url: bus.server.url, headers: Object.fromEntries(bus.server.headers.map((h) => [h.name, h.value])) }
           : { url: "", headers: {} },
       record,
-      content: imagesFor(this.ctx, input),
+      content: imagesFor(this.ctx, input, session.roomDelta),
       noteHarness: (harness: Parameters<Journal["Service"]["noteHarness"]>[2]) =>
         this.ctx.state.options.runtime.runPromise(
           Journal.use((j) => j.noteHarness(input.botId, input.turnId, harness)),
@@ -300,9 +312,11 @@ export class BotTurns {
         Match.exhaustive,
       )
       // A steering notice can fail independently of the terminal event. Keep the harness outcome.
+      // oxlint-disable-next-line typescript/no-misused-promises -- Promise.finally waits for pending steering events before recording the harness outcome.
       .finally(() => steering?.close().catch(() => this.ctx.ops.log("bots: steering cleanup failed")))
       .then(
         async () => {
+          if (!abort.signal.aborted) session.complete();
           await record({
             body: {
               case: "turnFinished",

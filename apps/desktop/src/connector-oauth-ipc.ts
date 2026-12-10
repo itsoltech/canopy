@@ -3,7 +3,7 @@ import type { DesktopConnectorOAuth } from "@canopy/ui/desktop";
 
 let pending: DesktopConnectorOAuth | undefined;
 
-/** Keeps the latest canopy://oauth/callback return until Settings → Connectors takes it. */
+/** Keeps the latest canopy://oauth/callback return until Connectors takes it. */
 export function holdConnectorOAuth(value: DesktopConnectorOAuth) {
   pending = value;
 }

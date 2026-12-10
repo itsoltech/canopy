@@ -151,6 +151,7 @@ export function Button({
 /** Web: IconButton. Ghost by default: the icon rests a step lighter and darkens while pressed. */
 export function IconButton({
   icon,
+  iconSize,
   label,
   onPress,
   size = "md",
@@ -159,8 +160,10 @@ export function IconButton({
   busy,
   style,
   color,
+  round = false,
 }: {
   icon: IconName;
+  iconSize?: number;
   label: string;
   onPress: () => void;
   size?: ButtonSize;
@@ -169,6 +172,7 @@ export function IconButton({
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
   color?: string;
+  round?: boolean;
 }) {
   const c = useColors();
   const loading = useSkeleton();
@@ -179,8 +183,10 @@ export function IconButton({
   const compactKey = settings && size === "sm" && l.ring;
   const target = settings ? (compactKey ? 48 : 44) : s.height;
 
+  const faceSize = compactKey ? s.height : target;
+
   const face = (pressed: boolean) => [
-    { borderRadius: s.radius, backgroundColor: pressed ? l.pressed : l.background },
+    { borderRadius: round ? faceSize / 2 : s.radius, backgroundColor: pressed ? l.pressed : l.background },
     l.ring && raised(c),
   ];
 
@@ -208,13 +214,17 @@ export function IconButton({
         const content = busy ? (
           <ActivityIndicator size="small" color={l.icon} />
         ) : (
-          <Icon name={icon} color={color ?? (pressed && variant === "ghost" ? c.iconStrong : l.icon)} />
+          <Icon
+            name={icon}
+            size={iconSize ?? 16}
+            color={color ?? (pressed && variant === "ghost" ? c.iconStrong : l.icon)}
+          />
         );
 
         return compactKey ? (
           <View
             style={[
-              { width: s.height, height: s.height, alignItems: "center", justifyContent: "center" },
+              { width: faceSize, height: faceSize, alignItems: "center", justifyContent: "center" },
               face(pressed),
             ]}
           >

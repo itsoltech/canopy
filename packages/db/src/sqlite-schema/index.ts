@@ -1,0 +1,333 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- consumers compile this module under their own tsconfig and need the SQL module declaration.
+/// <reference path="../sql-modules.d.ts" />
+import { Database } from "bun:sqlite";
+import { sqliteV1Base, sqliteV1Derived, sqliteV1Seeds } from "./v1.ts";
+import providerLimit from "./behavior/provider-limit.sql" with { type: "text" };
+import sqliteV2Base from "./v2-base.sql" with { type: "text" };
+import sqliteV2Derived from "./v2-derived.sql" with { type: "text" };
+import sqliteV3Base from "./v3-base.sql" with { type: "text" };
+import sqliteV3Derived from "./v3-derived.sql" with { type: "text" };
+import sqliteV4Tools from "./v4-tools.sql" with { type: "text" };
+import sqliteV4Chat from "./v4-chat.sql" with { type: "text" };
+import sqliteV5WorkerReports from "./v5-worker-reports.sql" with { type: "text" };
+import sqliteV5MessengerDispatch from "./v5-messenger-dispatch.sql" with { type: "text" };
+import sqliteV6 from "./v6-plugin-proposals.sql" with { type: "text" };
+import sqliteV7 from "./v7-activity.sql" with { type: "text" };
+import providerUsageV8 from "./v8-provider-usage.sql" with { type: "text" };
+import advisorUsageV9 from "./v9-advisor-usage.sql" with { type: "text" };
+import usageActivityView from "./usage-activity-view.sql" with { type: "text" };
+import sqliteV10 from "./v10-quota-recovery.sql" with { type: "text" };
+import sqliteV11 from "./v11-external-mcp.sql" with { type: "text" };
+import sqliteV12 from "./v12-external-mcp-exposure.sql" with { type: "text" };
+import roomsV13 from "./v13-bot-rooms.sql" with { type: "text" };
+import roomMaterialsV13 from "./v13-room-materials.sql" with { type: "text" };
+import roomThreadsV13 from "./v13-room-threads.sql" with { type: "text" };
+import sqliteV14 from "./v14-finish.sql" with { type: "text" };
+import sqliteV15 from "./v15-owner-rooms.sql" with { type: "text" };
+import sqliteV16 from "./v16-mobile-push.sql" with { type: "text" };
+import sqliteV17 from "./v17-room-replies.sql" with { type: "text" };
+import { registerSqliteSchemaFunctions } from "./functions.ts";
+
+export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
+
+export const sqliteV4 = [sqliteV4Tools, sqliteV4Chat].join("\n");
+
+export const sqliteV5 = [sqliteV5WorkerReports, sqliteV5MessengerDispatch].join("\n");
+
+export const sqliteV8 = [providerUsageV8, providerLimit].join("\n");
+
+export const sqliteV9 = [advisorUsageV9, usageActivityView].join("\n");
+
+export {
+  sqliteV2Base,
+  sqliteV2Derived,
+  sqliteV3Base,
+  sqliteV3Derived,
+  sqliteV6,
+  sqliteV7,
+  sqliteV10,
+  sqliteV11,
+  sqliteV12,
+  sqliteV14,
+  sqliteV15,
+  sqliteV16,
+  sqliteV17,
+};
+
+export { restoreSqliteSequence } from "./sequences.ts";
+
+export const POSTGRES_BASELINE_MIGRATION = 246;
+export const SQLITE_APPLICATION_ID = 0x434e5059;
+export const SQLITE_SCHEMA_VERSION = 17;
+
+const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
+
+const v2 = {
+  version: 2,
+  postgresMigration: POSTGRES_BASELINE_MIGRATION,
+  base: v1.base + "\n" + sqliteV2Base,
+  derived: v1.derived + "\n" + sqliteV2Derived,
+};
+
+const v3 = {
+  version: 3,
+  postgresMigration: POSTGRES_BASELINE_MIGRATION,
+  base: v2.base + "\n" + sqliteV3Base,
+  derived: v2.derived + "\n" + sqliteV3Derived,
+};
+
+const v4 = { ...v3, version: 4, derived: v3.derived + "\n" + sqliteV4 };
+const v5 = { ...v4, version: 5, derived: v4.derived + "\n" + sqliteV5 };
+const v6 = { ...v5, version: 6, derived: v5.derived + "\n" + sqliteV6 };
+const v7 = { ...v6, version: 7, derived: v6.derived + "\n" + sqliteV7 };
+const v8 = { ...v7, version: 8, derived: v7.derived + "\n" + sqliteV8 };
+const v9 = { ...v8, version: 9, derived: v8.derived + "\n" + sqliteV9 };
+const v10 = { ...v9, version: 10, derived: v9.derived + "\n" + sqliteV10 };
+const v11 = { ...v10, version: 11, derived: v10.derived + "\n" + sqliteV11 };
+const v12 = { ...v11, version: 12, derived: v11.derived + "\n" + sqliteV12 };
+const v13 = { ...v12, version: 13, derived: v12.derived + "\n" + sqliteV13 };
+const v14 = { ...v13, version: 14, derived: v13.derived + "\n" + sqliteV14 };
+const v15 = { ...v14, version: 15, derived: v14.derived + "\n" + sqliteV15 };
+const v16 = { ...v15, version: 16, derived: v15.derived + "\n" + sqliteV16 };
+const current = { ...v16, version: SQLITE_SCHEMA_VERSION, derived: v16.derived + "\n" + sqliteV17 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, current];
+
+type Schema = typeof current;
+
+export function sqlitePostgresMigration(version: number) {
+  return schemas.find((schema) => schema.version === version)?.postgresMigration;
+}
+
+const internal = new Set([
+  "bot_command_tool_storage",
+  "bot_command_tools",
+  "bot_tool_definitions",
+  "canopy_sqlite_counters",
+  "canopy_replication_pending",
+  "canopy_replication_adjustments",
+  "canopy_slack_topic_keys",
+  "slack_context_reply_sources",
+  "slack_topics_dependencies",
+  "thread_transfers_committed_family",
+  "slack_topics_search",
+]);
+
+export function isSqliteSchemaInternalTable(name: string) {
+  return (
+    internal.has(name) ||
+    name.startsWith("sqlite_") ||
+    /^slack_topics_search_(config|content|data|docsize|idx)$/.test(name)
+  );
+}
+
+function header(db: Database) {
+  return db
+    .query<{ application_id: number; user_version: number }, []>(
+      "SELECT application_id,user_version FROM pragma_application_id,pragma_user_version",
+    )
+    .safeIntegers(false)
+    .get()!;
+}
+
+interface SchemaObject {
+  readonly name: string;
+  readonly type: string;
+  readonly tbl_name: string;
+  readonly sql: string | null;
+}
+
+function objects(db: Database) {
+  return db
+    .query<SchemaObject, []>(`SELECT name,type,tbl_name,sql FROM sqlite_schema
+    WHERE tbl_name NOT IN ('sqlite_stat1','sqlite_stat4') ORDER BY name,type`)
+    .all();
+}
+
+const manifests = new Map<string, Map<string, SchemaObject>>();
+
+function expectedSchema(schema: Schema, complete: boolean) {
+  const key = schema.version + (complete ? "/complete" : "/tables");
+  const cached = manifests.get(key);
+
+  if (cached) return cached;
+  using db = new Database(":memory:");
+  registerSqliteSchemaFunctions(db);
+  db.exec(schema.base);
+
+  if (complete) db.exec(schema.derived);
+  const manifest = new Map(objects(db).map((o) => [o.name, o]));
+  manifests.set(key, manifest);
+
+  return manifest;
+}
+
+function assertObjects(db: Database, schema: Schema, complete: boolean) {
+  const expected = new Map(expectedSchema(schema, complete));
+
+  for (const object of objects(db)) {
+    const known = expected.get(object.name);
+
+    if (!known) {
+      // The bootstrap and importer each install a receipt after validating the data schema.
+      if (
+        (object.type === "table" || (object.type === "index" && object.sql === null)) &&
+        ["canopy_database_identity", "canopy_postgres_import"].includes(object.tbl_name)
+      )
+        continue;
+      throw new Error(`Unexpected SQLite schema object ${object.name}`);
+    }
+
+    if (known.type !== object.type || known.sql !== object.sql || known.tbl_name !== object.tbl_name)
+      throw new Error(`SQLite schema definition mismatch for ${object.name}`);
+    expected.delete(object.name);
+  }
+
+  if (expected.size) throw new Error(`Missing SQLite schema object ${expected.keys().next().value}`);
+}
+
+/** Validate the installed DDL without scanning user data. The importer independently verifies every copied row. */
+function assertVersion(db: Database, schema: Schema) {
+  registerSqliteSchemaFunctions(db);
+  const version = header(db);
+
+  if (version.application_id !== SQLITE_APPLICATION_ID || version.user_version !== schema.version)
+    throw new Error("Unrecognized or incomplete Canopy SQLite schema");
+  assertObjects(db, schema, true);
+}
+
+export function assertSqliteSchema(db: Database) {
+  assertVersion(db, current);
+}
+
+/** Validate the authenticated archive's original schema before upgrading its private copy. */
+export function sqliteArchiveVersion(db: Database) {
+  const { user_version } = header(db);
+  const schema = schemas.find((candidate) => candidate.version === user_version);
+
+  if (!schema) throw new Error("Unrecognized or incomplete Canopy SQLite schema");
+  assertVersion(db, schema);
+
+  return schema.version;
+}
+
+function configure(db: Database) {
+  registerSqliteSchemaFunctions(db);
+  db.exec("PRAGMA foreign_keys=ON");
+
+  if (!db.query("SELECT 1 FROM pragma_foreign_keys WHERE foreign_keys=1").get())
+    throw new Error("SQLite schema creation requires foreign key enforcement");
+}
+
+/** Create fresh native tables, or an import target without seeds or behavior triggers. */
+function createSchema(db: Database, schema: Schema, forImport = false) {
+  configure(db);
+  db.transaction(() => {
+    const version = header(db);
+
+    if (version.application_id === SQLITE_APPLICATION_ID) {
+      if (!forImport) return assertVersion(db, schema);
+
+      if (version.user_version !== 0) throw new Error("Cannot import into an initialized SQLite database");
+
+      return assertObjects(db, schema, false);
+    }
+
+    if (version.application_id || version.user_version || objects(db).length)
+      throw new Error("Refusing to initialize a nonempty or unrecognized SQLite database");
+    db.exec(schema.base);
+    db.exec(`PRAGMA application_id=${SQLITE_APPLICATION_ID}`);
+
+    if (forImport) return;
+    db.exec(sqliteV1Seeds);
+    db.exec(schema.derived);
+    db.exec(`PRAGMA user_version=${schema.version}`);
+  }).immediate();
+}
+
+export function createSqliteSchema(db: Database) {
+  createSchema(db, current);
+}
+
+export function createSqliteSchemaV1(db: Database) {
+  createSchema(db, v1);
+}
+
+export function createSqliteSchemaV2(db: Database) {
+  createSchema(db, v2);
+}
+
+export function createSqliteSchemaV3(db: Database) {
+  createSchema(db, v3);
+}
+
+export function createSqliteSchemaV4(db: Database) {
+  createSchema(db, v4);
+}
+
+export function createSqliteSchemaV5(db: Database) {
+  createSchema(db, v5);
+}
+
+export function createSqliteSchemaV6(db: Database) {
+  createSchema(db, v6);
+}
+
+export function createSqliteSchemaV7(db: Database) {
+  createSchema(db, v7);
+}
+
+export function createSqliteSchemaV8(db: Database) {
+  createSchema(db, v8);
+}
+
+export function createSqliteSchemaV10(db: Database) {
+  createSchema(db, v10);
+}
+
+export function createSqliteSchemaV11(db: Database) {
+  createSchema(db, v11);
+}
+
+export function createSqliteSchemaV13(db: Database) {
+  createSchema(db, v13);
+}
+
+export function createSqliteSchemaV14(db: Database) {
+  createSchema(db, v14);
+}
+
+export function createSqliteSchemaV15(db: Database) {
+  createSchema(db, v15);
+}
+
+export function createSqliteSchemaV16(db: Database) {
+  createSchema(db, v16);
+}
+
+export function createSqliteSchemaV12(db: Database) {
+  createSchema(db, v12);
+}
+
+// PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
+export function createSqliteImportTables(db: Database) {
+  createSchema(db, v3, true);
+}
+
+export function finishSqliteImportSchema(db: Database) {
+  const schema = v3;
+  configure(db);
+  db.transaction(() => {
+    const version = header(db);
+
+    if (version.application_id !== SQLITE_APPLICATION_ID || version.user_version !== 0)
+      throw new Error("Expected an incomplete Canopy SQLite import");
+    assertObjects(db, schema, false);
+
+    // The epoch-change trigger resets this bound on future writes. Validate it on the imported snapshot.
+    if (db.query("SELECT 1 FROM thread_replication_clock WHERE replay_floor_seq > head_seq LIMIT 1").get())
+      throw new Error("Imported replication replay floor exceeds head sequence");
+    db.exec(schema.derived);
+    db.exec(`PRAGMA user_version=${schema.version}`);
+    assertVersion(db, schema);
+  }).immediate();
+}

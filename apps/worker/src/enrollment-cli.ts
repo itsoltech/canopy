@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { enrollWorker, type EnrollmentOptions } from "./enroll.ts";
+import { enrollWorker, type EnrollmentOptions } from "@canopy/transport/worker-enrollment";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 

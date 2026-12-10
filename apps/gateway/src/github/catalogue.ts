@@ -5,10 +5,29 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import { GitHubAccess } from "./access.ts";
 import { Installations, Repositories, type Installation, type Repository } from "./schemas.ts";
-import { reconnect } from "./records.ts";
+import { reconnect, type AccountRow } from "./records.ts";
 import { GitHubHttpFailure } from "./http.ts";
 import { GitHubClient } from "./client.ts";
 import { createHash } from "node:crypto";
+import { canonicalGitHubActionUrl } from "../module-lists/diagnostics.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
+
+export function githubInstallUrl(slug: string) {
+  return canonicalGitHubActionUrl(`https://github.com/apps/${slug}/installations/new`, "install_app");
+}
+
+export function githubManageUrl(i: { account_type: string; login: string; installation_id: string }) {
+  const org = i.account_type === "Organization" ? `/organizations/${i.login}` : "";
+
+  return canonicalGitHubActionUrl(
+    `https://github.com${org}/settings/installations/${i.installation_id}`,
+    "manage_installation",
+  );
+}
+
+export function catalogueFresh(row: AccountRow, now: number) {
+  return row.auth_kind === "pat" || (!!row.catalog_verified_at && +new Date(row.catalog_verified_at) > now - 900_000);
+}
 
 export class GitHubCatalogue {
   #flights = new Map<string, Promise<void>>();
@@ -31,6 +50,17 @@ export class GitHubCatalogue {
     this.#controllers.get(id)?.abort();
     this.#retry.delete(id);
   }
+  /** A module-list caller can report a pending catalogue while verified siblings proceed. */
+  refreshIfDue(row: AccountRow): boolean {
+    if (this.#stopped || row.status !== "connected" || catalogueFresh(row, this.access.http.now())) return false;
+
+    if (this.#flights.has(row.id)) return true;
+
+    if ((this.#retry.get(row.id) ?? 0) > this.access.http.now()) return false;
+    void detachDatabaseScope(() => this.#start(row.id).catch(() => undefined));
+
+    return true;
+  }
   async refresh(id: string, force = false) {
     const { run, owner, http } = this.access;
     const row = await run((s) => s.owned(owner, id));
@@ -41,7 +71,13 @@ export class GitHubCatalogue {
 
     if (row.auth_kind === "pat") return;
 
-    if (!force && row.catalog_verified_at && Number(new Date(row.catalog_verified_at)) > http.now() - 900_000) return;
+    if (!force && catalogueFresh(row, http.now())) return;
+
+    return this.#start(id);
+  }
+
+  async #start(id: string) {
+    const { http } = this.access;
     const old = this.#flights.get(id);
 
     if (old) return old;
@@ -139,20 +175,21 @@ export class GitHubCatalogue {
     if (!saved) throw reconnect();
 
     if (saved.changed) {
-      this.client.memory.clear();
+      this.client.memory.clear(`${this.access.owner}:${id}:`);
       await this.changed();
     }
   }
   async #read(id: string, path: string, signal: AbortSignal) {
     signal.throwIfAborted();
     const { row } = await this.access.token(id);
-    const result = await this.client.read(id, { key: `catalogue:${path}`, path, ttl: 900_000 }, true);
+
+    const value = await this.client.readUncached(id, { path, priority: "background" }, signal);
     signal.throwIfAborted();
     const current = await this.access.run((s) => s.owned(this.access.owner, id));
 
     if (current.status !== "connected" || current.revision !== row.revision) throw reconnect();
 
-    return { row: current, value: result.payload };
+    return { row: current, value };
   }
   async installations(request: github.GitHubCatalogueRequest) {
     await this.refresh(request.accountId, request.refresh);
@@ -168,10 +205,7 @@ export class GitHubCatalogue {
         repositorySelection: i.repository_selection,
         suspended: i.suspended,
         permissions: i.permissions,
-        manageUrl:
-          i.account_type === "Organization"
-            ? `https://github.com/organizations/${encodeURIComponent(i.login)}/settings/installations/${i.installation_id}`
-            : `https://github.com/settings/installations/${i.installation_id}`,
+        manageUrl: githubManageUrl(i),
         verifiedAt: timestampFromDate(new Date(i.verified_at)),
       })),
       nextPage: rows.length > 50 ? request.page + 1 : 0,

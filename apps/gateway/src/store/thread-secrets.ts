@@ -1,14 +1,15 @@
+import { rowLock, databaseNow } from "./storage-sql.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { messageTimestamp, timestampParam } from "../sql-values.ts";
 import { ui, type ThreadSecretDelivery, type ThreadSecretReceipt } from "@canopy/contracts";
 import type { AgentBusArgs } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { CallSource } from "./agent-bus.ts";
-import { Invalid, NotFound } from "./store.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { Invalid, NotFound } from "./errors.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { secretDeliveries } from "./secret-deliveries.ts";
-import type { ProjectSecretLease } from "./project-secret-leases.ts";
+import type { ProjectSecretLease } from "./project-lease-queries.ts";
 import type { LoginDecision } from "./project-login-leases.ts";
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | Invalid | NotFound>;
@@ -25,7 +26,7 @@ export interface ThreadSecretRow {
   name: string;
   status: string;
   ciphertext: Uint8Array | null;
-  expires_at: Date | null;
+  expires_at: Date | string | null;
   revision: number;
   applied_revision: number;
   file_path: string | null;
@@ -45,7 +46,7 @@ export interface ThreadSecretsStore {
 const owned = (sql: SqlClient.SqlClient, ownerId: string, id: string) =>
   Effect.gen(function* () {
     const rows = yield* sql<ThreadSecretRow>`SELECT s.* FROM thread_secrets s JOIN threads t ON t.id = s.thread_id
-    WHERE s.id = ${id}::uuid AND t.owner_user_id = ${ownerId}::uuid AND t.deleted_at IS NULL FOR UPDATE OF s`;
+    WHERE s.id = ${id} AND t.owner_user_id = ${ownerId} AND t.deleted_at IS NULL ${rowLock(sql, sql`FOR UPDATE OF s`)}`;
 
     if (!rows[0]) return yield* Effect.fail(new NotFound("secret request not found"));
 
@@ -55,34 +56,36 @@ const owned = (sql: SqlClient.SqlClient, ownerId: string, id: string) =>
 const requestSecret = (sql: SqlClient.SqlClient, source: CallSource, args: AgentBusArgs["request_secret"]) =>
   sql.withTransaction(
     Effect.gen(function* () {
-      const threads = yield* sql`SELECT id FROM threads WHERE id = ${source.threadId}::uuid
-    AND worker_id IS NOT NULL AND provider <> 'acp' AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
+      const [thread] = yield* sql<{ id: string }>`SELECT id FROM threads WHERE id = ${source.threadId}
+    AND worker_id IS NOT NULL AND provider <> 'acp' AND deleted_at IS NULL AND archived_at IS NULL ${rowLock(sql)}`;
 
-      if (!threads[0]) return yield* Effect.fail(new NotFound("active worker thread not found"));
+      if (!thread) return yield* Effect.fail(new NotFound("active worker thread not found"));
 
       if (args.request_id) {
         const rows =
-          yield* sql<ThreadSecretRow>`SELECT * FROM thread_secrets WHERE id = ${args.request_id}::uuid AND thread_id = ${source.threadId}::uuid`;
+          yield* sql<ThreadSecretRow>`SELECT * FROM thread_secrets WHERE id = ${args.request_id} AND thread_id = ${source.threadId}`;
 
         if (!rows[0]) return yield* Effect.fail(new NotFound("secret request not found in this thread"));
 
         return rows[0];
       }
 
-      const existing =
-        yield* sql<ThreadSecretRow>`SELECT * FROM thread_secrets WHERE thread_id = ${source.threadId}::uuid
-    AND (call_id = ${source.callId}::uuid OR (status = 'pending' AND label = ${args.label})) ORDER BY created_at LIMIT 1`;
+      const existing = yield* sql<ThreadSecretRow>`SELECT * FROM thread_secrets WHERE thread_id = ${source.threadId}
+    AND (call_id = ${source.callId} OR (status = 'pending' AND label = ${args.label ?? null})) ORDER BY created_at LIMIT 1`;
 
       if (existing[0]) return existing[0];
 
-      const turns =
-        yield* sql`SELECT id FROM turns WHERE id = ${source.turnId || null}::uuid AND thread_id = ${source.threadId}::uuid AND status = 'running'`;
+      const [turn] = yield* sql<{
+        id: string;
+      }>`SELECT id FROM turns WHERE id = ${source.turnId || null} AND thread_id = ${source.threadId} AND status = 'running'`;
 
-      if (!turns[0]) return yield* Effect.fail(new Invalid("request_secret requires a running turn"));
+      if (!turn) return yield* Effect.fail(new Invalid("request_secret requires a running turn"));
+
+      const callId = source.callId.toLowerCase();
 
       const rows =
         yield* sql<ThreadSecretRow>`INSERT INTO thread_secrets(id, thread_id, turn_id, call_id, label, description, placeholder, name)
-    VALUES (${source.callId}::uuid, ${source.threadId}::uuid, ${source.turnId}::uuid, ${source.callId}::uuid,
+    VALUES (${callId}, ${thread.id}, ${turn.id}, ${callId},
       ${args.label ?? ""}, ${args.description ?? ""}, ${args.placeholder ?? ""}, ${args.name ?? ""}) RETURNING *`;
 
       return rows[0]!;
@@ -107,7 +110,7 @@ export function toUiThreadSecret(row: SecretMetadata): ui.ThreadSecret {
     ...(row.kind && { kind: row.kind }),
     ...(row.origin && { origin: row.origin }),
     ...(row.access && { access: row.access }),
-    ...(row.expires_at && { expiresAt: timestampFromDate(new Date(row.expires_at)) }),
+    ...(row.expires_at && { expiresAt: messageTimestamp(row.expires_at) }),
   });
 }
 
@@ -143,19 +146,19 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
     threadSecrets: (ownerId, threadId) =>
       Effect.gen(function* () {
         const rows = yield* sql<SecretMetadata>`WITH owned AS (
-          SELECT id FROM threads WHERE id=${threadId}::uuid AND owner_user_id=${ownerId}::uuid AND deleted_at IS NULL
+          SELECT id FROM threads WHERE id=${threadId} AND owner_user_id=${ownerId} AND deleted_at IS NULL
         )
-        SELECT s.id,s.thread_id,s.label,s.description,s.placeholder,s.name,s.status,s.expires_at,
-          '' AS project_secret,'' AS kind,NULL::text AS origin,'' AS access,s.created_at
+        SELECT s.id AS id,s.thread_id,s.label,s.description,s.placeholder,s.name,s.status,s.expires_at,
+          '' AS project_secret,'' AS kind,CAST(NULL AS TEXT) AS origin,'' AS access,s.created_at AS created_at
           FROM thread_secrets s JOIN owned t ON t.id=s.thread_id
         UNION ALL
         SELECT l.id,l.thread_id,l.name,'','',l.name,l.status,l.expires_at,l.name,'value',NULL,'',l.created_at
           FROM project_secret_leases l JOIN owned t ON t.id=l.thread_id
-          WHERE l.owner_user_id=${ownerId}::uuid AND NOT l.login
+          WHERE l.owner_user_id=${ownerId} AND NOT l.login
         UNION ALL
         SELECT d.id,d.thread_id,d.name,'','',d.name,CASE WHEN d.status='allowed' THEN 'saved' ELSE d.status END,
           NULL,d.name,'login',d.origin,d.access,d.created_at
-          FROM project_login_decisions d JOIN owned t ON t.id=d.thread_id WHERE d.owner_user_id=${ownerId}::uuid
+          FROM project_login_decisions d JOIN owned t ON t.id=d.thread_id WHERE d.owner_user_id=${ownerId}
         ORDER BY created_at,id`;
 
         return rows.map(toUiThreadSecret);
@@ -170,7 +173,7 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
         >`SELECT id,status,name,expires_at,revision,applied_revision,file_path,
           EXISTS(SELECT 1 FROM threads t JOIN worker_secret_replays r ON r.worker_id=t.worker_id
             WHERE t.id=s.thread_id AND (r.last_id IS NULL OR s.id>r.last_id)) AS replay_pending
-          FROM thread_secrets s WHERE id = ${id}::uuid AND thread_id = ${threadId}::uuid`;
+          FROM thread_secrets s WHERE id = ${id} AND thread_id = ${threadId}`;
 
         const row = rows[0];
 
@@ -212,15 +215,15 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
           if (row.status !== "pending") return row;
 
           const live =
-            yield* sql`SELECT id FROM threads WHERE id = ${row.thread_id}::uuid AND provider <> 'acp' AND archived_at IS NULL AND deleted_at IS NULL`;
+            yield* sql`SELECT id FROM threads WHERE id = ${row.thread_id} AND provider <> 'acp' AND archived_at IS NULL AND deleted_at IS NULL`;
 
           if (!live[0]) return yield* Effect.fail(new Invalid("this thread is no longer active"));
           const ciphertext = decline ? null : encryptSecret(key, value);
 
           const rows = yield* sql<ThreadSecretRow>`UPDATE thread_secrets SET status = ${decline ? "declined" : "saved"},
         ciphertext = ${ciphertext}, key_id = ${decline ? null : SECRETS_KEY_ID},
-        expires_at = ${decline ? null : new Date(Date.now() + ttlMs)}, revision = ${decline ? 0 : 1}
-        WHERE id = ${id}::uuid RETURNING *`;
+        expires_at = ${timestampParam(sql, decline ? null : new Date(Date.now() + ttlMs))}, revision = ${decline ? 0 : 1}
+        WHERE id = ${id} RETURNING *`;
 
           return rows[0]!;
         }),
@@ -233,7 +236,7 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
           if (row.status !== "saved" && row.status !== "pending") return row;
 
           const rows = yield* sql<ThreadSecretRow>`UPDATE thread_secrets SET status = 'revoked', ciphertext = NULL,
-        key_id = NULL, file_path = NULL, revision = revision + 1 WHERE id = ${id}::uuid RETURNING *`;
+        key_id = NULL, file_path = NULL, revision = revision + 1 WHERE id = ${id} RETURNING *`;
 
           return rows[0]!;
         }),
@@ -241,17 +244,17 @@ export function threadSecretsStore(sql: SqlClient.SqlClient, key: Buffer): Threa
     expireSecrets: (ownerId) => sql<ThreadSecretRow>`UPDATE thread_secrets SET status = 'expired', ciphertext = NULL,
       key_id = NULL, file_path = NULL, revision = revision + 1 WHERE id IN (
         SELECT s.id FROM thread_secrets s JOIN threads t ON t.id=s.thread_id
-        WHERE t.owner_user_id=${ownerId}::uuid AND
-        ((s.status = 'saved' AND s.expires_at <= now()) OR (s.status IN ('saved', 'pending')
+        WHERE t.owner_user_id=${ownerId} AND
+        ((s.status = 'saved' AND s.expires_at <= ${databaseNow(sql)}) OR (s.status IN ('saved', 'pending')
           AND (t.deleted_at IS NOT NULL OR t.archived_at IS NOT NULL OR t.provider='acp')))
-        ORDER BY s.id LIMIT 256 FOR UPDATE OF s SKIP LOCKED) RETURNING *`,
-    secretDeliveries: (workerId, reset = false) => secretDeliveries(sql, key, workerId, reset),
+        ORDER BY s.id LIMIT 256 ${rowLock(sql, sql`FOR UPDATE OF s SKIP LOCKED`)}) RETURNING *`,
+    secretDeliveries: (workerId, reset = false) => secretDeliveries(sql, key, workerId.toLowerCase(), reset),
     secretReceipt: (workerId, receipt) =>
       Effect.gen(function* () {
         if (!receipt.applied || receipt.file.length > 4096) return;
-        yield* sql`UPDATE thread_secrets s SET applied_revision = ${receipt.revision}, file_path = ${receipt.file || null}
-        FROM threads t WHERE t.id = s.thread_id AND t.worker_id = ${workerId}::uuid
-          AND s.thread_id = ${receipt.threadId}::uuid AND s.id = ${receipt.requestId}::uuid AND s.revision = ${receipt.revision}`;
+        yield* sql`UPDATE thread_secrets AS s SET applied_revision = ${receipt.revision}, file_path = ${receipt.file || null}
+        FROM threads t WHERE t.id = s.thread_id AND t.worker_id = ${workerId}
+          AND s.thread_id = ${receipt.threadId} AND s.id = ${receipt.requestId} AND s.revision = ${receipt.revision}`;
       }),
   };
 }

@@ -1,7 +1,8 @@
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   AgentPreviewInputSchema,
+  AgentPreviewTargetSchema,
   AgentTool,
   ui,
   type AgentPreviewEvent,
@@ -9,9 +10,19 @@ import {
   type AgentPreviewTarget,
   type RunAgentTool,
 } from "@canopy/contracts";
+import { retryDelay } from "@canopy/client-state/connection-recovery";
+import { HttpError } from "#lib/shared/http.ts";
 import { PreviewInputQueue } from "./preview-input.ts";
 import { PreviewImages } from "./preview-images.svelte.ts";
-import { acknowledgePreviewFrame, sendAgentPreviewInput, watchAgentPreview } from "./preview-client.ts";
+import { acknowledgePreviewFrame, previewScope, sendAgentPreviewInput, watchAgentPreview } from "./preview-client.ts";
+
+function transient(cause: unknown): boolean {
+  if (cause instanceof ConnectError) return [Code.Unavailable, Code.DeadlineExceeded].includes(cause.code);
+
+  if (cause instanceof HttpError) return [408, 502, 503, 504].includes(cause.status);
+
+  return cause instanceof TypeError || (cause instanceof DOMException && cause.name === "TimeoutError");
+}
 
 /** One visible preview only. Streams, frames and pending input are discarded together when its scope changes. */
 export class PreviewSession {
@@ -23,15 +34,15 @@ export class PreviewSession {
   title = $state("");
   mode = $state("");
   targetId = $state("");
-  targets = $state<AgentPreviewTarget[]>([]);
-  readonly images = new PreviewImages((event) => this.#acknowledge?.(event));
+  targets = $state.raw<AgentPreviewTarget[]>([]);
+  readonly images = new PreviewImages((event) => void this.#acknowledge?.(event));
   get frame(): AgentPreviewEvent | undefined {
     return this.images.frame;
   }
   #queue: PreviewInputQueue | undefined;
   #stop: (() => void) | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  #acknowledge: ((frame: AgentPreviewEvent) => void) | undefined;
+  #acknowledge: ((frame: AgentPreviewEvent) => Promise<void>) | undefined;
   #fail: (() => void) | undefined;
 
   #setNotice(detail: string): void {
@@ -65,10 +76,12 @@ export class PreviewSession {
     if (event.state === "ready" || event.state === "frame") {
       if (
         event.state === "ready" &&
-        tool !== AgentTool.BROWSER &&
-        (!event.targetId || this.targetId !== event.targetId)
+        (tool === AgentTool.BROWSER
+          ? Boolean(this.targetId && this.targetId !== event.targetId)
+          : !event.targetId || this.targetId !== event.targetId)
       ) {
-        // A target can disappear before its in-flight image decodes. Consume that obsolete
+        // Browsers can name the initial tab after its only frame arrives.
+        // A known target can disappear before its in-flight image decodes. Consume that obsolete
         // frame too, otherwise the worker cannot send the first frame of the replacement target.
         this.images.invalidate();
       }
@@ -77,11 +90,33 @@ export class PreviewSession {
       this.url = event.url;
       this.title = event.title;
       this.mode = event.mode;
-      this.targets = event.targets;
+
+      if (
+        this.targets.length !== event.targets.length ||
+        event.targets.some((entry, i) => {
+          const previous = this.targets[i];
+
+          return !previous || !equals(AgentPreviewTargetSchema, entry, previous);
+        })
+      )
+        this.targets = event.targets;
       this.targetId = event.targetId;
     }
 
     if (event.state === "frame" && event.data.length) this.images.receive(event);
+  }
+
+  #reset(state: string, detail = ""): void {
+    this.state = state;
+    this.detail = detail;
+    this.#setNotice("");
+    this.previewId = "";
+    this.url = "";
+    this.title = "";
+    this.mode = "";
+    this.targetId = "";
+    this.targets = [];
+    this.images.clear();
   }
 
   connect(
@@ -92,118 +127,158 @@ export class PreviewSession {
     > = {},
   ): () => void {
     this.#stop?.();
-    const controller = new AbortController();
-    this.state = "connecting";
-    this.detail = "";
-    this.#setNotice("");
-    this.previewId = "";
-    this.url = "";
-    this.title = "";
-    this.mode = "";
-    this.targetId = "";
-    this.targets = [];
-    this.images.clear();
-    let stopped = false;
-    let acknowledged = 0n;
+    this.#reset("connecting");
 
-    const request = create(ui.WatchAgentPreviewRequestSchema, {
+    let request = create(ui.WatchAgentPreviewRequestSchema, {
       threadId,
       scope,
       clientAck: true,
-      maxFps: 15,
+      maxFps: scope.tool === AgentTool.BROWSER ? 20 : 15,
       ...options,
     });
 
-    const release = () => {
-      if (!this.previewId || request.followAgent) return;
-      void sendAgentPreviewInput(
-        threadId,
-        this.previewId,
-        [create(AgentPreviewInputSchema, { kind: "release" })],
-        AbortSignal.timeout(2_000),
-      ).catch(() => {});
+    let retries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancel: () => void;
+
+    const start = () => {
+      cancel = this.#watch(request, scope.tool, (cause, liveSince) => {
+        // A catalog can become a lease while open. A replacement watch must still address that exact device.
+        const needsLease = request.remoteDevice && !request.deviceLeaseId && Boolean(this.previewId);
+        const bound = needsLease && this.targets.find((entry) => entry.id === this.targetId && entry.deviceLeaseId);
+        cancel();
+
+        if (liveSince !== undefined && Date.now() - liveSince >= 10_000) retries = 0;
+
+        if (transient(cause) && retries < 3 && (!needsLease || bound)) {
+          if (bound)
+            request = create(ui.WatchAgentPreviewRequestSchema, {
+              ...request,
+              scope: previewScope(AgentTool.DEVICE, bound),
+              deviceWorkerId: bound.deviceWorkerId,
+              deviceLeaseId: bound.deviceLeaseId,
+            });
+          this.#reset("reconnecting");
+          timer = setTimeout(start, retryDelay(retries++));
+        } else if (cause instanceof ConnectError && cause.code === Code.Unimplemented && request.followAgent) {
+          this.#reset("unconfirmed", "Update the gateway and worker to follow the agent’s view.");
+        } else if (cause instanceof ConnectError && cause.code === Code.Unimplemented && request.remoteDevice) {
+          this.#reset("error", "Update Canopy on both workers and the gateway, then retry.");
+        } else {
+          this.#reset(
+            "error",
+            cause instanceof Error && !transient(cause) ? cause.message : "Check the connection, then retry.",
+          );
+        }
+      });
     };
 
-    const fail = (detail = "Check the connection, then retry.", state: "error" | "unconfirmed" = "error") => {
-      if (stopped) return;
-      this.state = state;
-      this.detail = detail;
-      this.#setNotice("");
-      this.images.clear();
-      release();
-      controller.abort();
-      queue.dispose();
+    const stop = () => {
+      if (this.#stop !== stop) return;
+      this.#stop = undefined;
+      clearTimeout(timer);
+      cancel();
+      this.#reset("idle");
+    };
+
+    this.#stop = stop;
+    start();
+
+    return stop;
+  }
+
+  #watch(
+    request: ui.WatchAgentPreviewRequest,
+    tool: AgentTool,
+    interrupted: (cause: unknown, liveSince?: number) => void,
+  ): () => void {
+    const { threadId } = request;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let usedInput = false;
+    let liveSince: number | undefined;
+    let received = 0n;
+    let acknowledged = 0n;
+
+    const fail = (cause: unknown) => {
+      if (!signal.aborted) interrupted(cause, liveSince);
     };
 
     const queue = new PreviewInputQueue(
       async (inputs) => {
-        if (stopped || !this.previewId) return;
-
-        try {
-          await sendAgentPreviewInput(threadId, this.previewId, inputs, controller.signal);
-        } catch {
-          if (!controller.signal.aborted) fail();
-        }
+        if (signal.aborted || !this.previewId) return;
+        usedInput = true;
+        await sendAgentPreviewInput(threadId, this.previewId, inputs, signal).catch(fail);
       },
-      () => fail("Input could not keep up. Retry the preview to continue."),
+      () => fail(new Error("Input could not keep up. Retry the preview to continue.")),
     );
 
     this.#queue = queue;
-    this.#fail = fail;
-    this.#acknowledge = (frame) => {
-      if (stopped || controller.signal.aborted || frame.previewId !== this.previewId || frame.frameId <= acknowledged)
-        return;
+    this.#fail = () => fail(new Error("Could not display the preview image. Retry to reconnect."));
+    this.#acknowledge = async (frame) => {
+      if (signal.aborted || frame.previewId !== this.previewId || frame.frameId <= acknowledged) return;
       acknowledged = frame.frameId;
-      void acknowledgePreviewFrame(threadId, frame, controller.signal).catch(() => {
-        if (!controller.signal.aborted) fail();
-      });
+
+      // A newer frame proves this ACK arrived even if its POST response was lost.
+      // Otherwise the gateway accepts a duplicate, so retry once without restarting the watch.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await acknowledgePreviewFrame(threadId, frame, signal);
+
+          return;
+        } catch (cause) {
+          const retryable = transient(cause);
+
+          const obsolete =
+            received > frame.frameId && (retryable || (cause instanceof HttpError && cause.status === 400));
+
+          if (signal.aborted || obsolete) return;
+
+          if (attempt || !retryable) {
+            fail(cause);
+
+            return;
+          }
+        }
+      }
     };
 
     void watchAgentPreview(
       request,
       (event) => {
-        if (stopped || controller.signal.aborted) return;
-        this.#receive(event, scope.tool);
+        if (signal.aborted) return;
 
-        if (event.state === "closed" || event.state === "error")
-          fail(event.detail || "The preview closed. Retry to reconnect.");
+        if (event.state === "closed" || event.state === "error") {
+          fail(new Error(event.detail || "The preview closed. Retry to reconnect."));
+
+          return;
+        }
+
+        if (event.state === "ready" || event.state === "frame") liveSince ??= Date.now();
+
+        if (event.state === "frame") received = event.frameId;
+        this.#receive(event, tool);
       },
-      controller.signal,
+      signal,
     )
-      .then(() => {
-        if (!controller.signal.aborted && !stopped && !["error", "closed"].includes(this.state)) fail();
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
+      .then(() => fail(new ConnectError("The preview connection was interrupted.", Code.Unavailable)))
+      .catch(fail);
 
-        if (request.followAgent && cause instanceof ConnectError && cause.code === Code.Unimplemented)
-          fail("Update the gateway and worker to follow the agent’s view.", "unconfirmed");
-        else if (request.remoteDevice && cause instanceof ConnectError && cause.code === Code.Unimplemented)
-          fail("Update Canopy on both workers and the gateway, then retry.");
-        else fail();
-      });
-
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      release();
+    return () => {
+      if (signal.aborted) return;
       controller.abort();
       queue.dispose();
-      this.images.clear();
-      this.previewId = "";
-      this.state = "idle";
-      this.#setNotice("");
-
-      if (this.#queue === queue) this.#queue = undefined;
-
-      if (this.#stop === stop) this.#stop = undefined;
-
+      this.#queue = undefined;
       this.#acknowledge = undefined;
       this.#fail = undefined;
+
+      if (usedInput && this.previewId)
+        void sendAgentPreviewInput(
+          threadId,
+          this.previewId,
+          [create(AgentPreviewInputSchema, { kind: "release" })],
+          AbortSignal.timeout(2_000),
+        ).catch(() => {});
     };
-
-    this.#stop = stop;
-
-    return stop;
   }
 }

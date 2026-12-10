@@ -7,6 +7,7 @@ import {
   type MessageShape,
 } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { nodeRef } from "@canopy/domain/computers";
 import { QueryCache, QueryCacheDisposed } from "@canopy/domain/shared-query";
 import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
 import { workerUpdateSignature } from "@canopy/domain/update-checks";
@@ -18,6 +19,7 @@ const encoder = new TextEncoder();
 
 export type BffReadProjection =
   | { readonly key: string; readonly type: string; readonly value: ProtoJsonValue }
+  | { readonly key: string; readonly refresh: true; readonly prefix?: true }
   | { readonly key: string; readonly reset: true; readonly prefix?: true };
 
 type Listener = (frame: BffReadProjection) => void;
@@ -38,22 +40,21 @@ type Entry = {
  */
 export class BffReads {
   readonly #queries = new QueryCache({ idle: MAX_ENTRIES });
-  readonly #invalidation = new OverviewInvalidation(this.#queries);
+  readonly #invalidation = new OverviewInvalidation(this.#queries, undefined, (prefixes) =>
+    this.#refreshTransient(prefixes),
+  );
   readonly #entries = new Map<string, Entry>();
   readonly #transient = new Map<string, boolean>();
   readonly #spilledPrefixes = new Set<string>();
   readonly #workers = new Map<string, string>();
   readonly #computers = new Map<string, ui.LinkedComputer>();
   readonly #listeners = new Set<Listener>();
-  readonly #ended = Promise.withResolvers<never>();
+  readonly #pendingReads = new Map<() => void, string>();
   #encodedBytes = 0;
   #hasSnapshot = false;
-  #privateGeneration = 0;
   #closed = false;
 
-  constructor() {
-    void this.#ended.promise.catch(() => {});
-  }
+  constructor(private readonly threadNode: (id: string) => string | undefined = () => undefined) {}
 
   /** Reads a protobuf response once per key while it fits the bounded reactive cache. */
   async read<D extends DescMessage>(
@@ -64,43 +65,37 @@ export class BffReads {
   ): Promise<MessageShape<D>> {
     if (this.#closed) throw new QueryCacheDisposed();
 
-    const privateGeneration = privateKey(key) ? this.#privateGeneration : undefined;
+    const uncached = this.#uncached(key);
 
-    if (this.#uncached(key)) {
-      let result: MessageShape<D>;
+    if (!uncached && this.#queries.snapshot<MessageShape<D>>(key).error) this.#queries.invalidate(key);
 
-      try {
-        result = await this.#direct(fetch);
-      } catch (cause) {
-        this.#assertGeneration(privateGeneration);
-        throw cause;
-      }
+    const { promise, resolve, reject } = Promise.withResolvers<MessageShape<D>>();
+    let cancelled = false;
 
-      this.#assertGeneration(privateGeneration);
+    const cancel = () => {
+      cancelled = true;
+      reject(new QueryCacheDisposed());
+    };
 
-      return result;
-    }
-
-    if (this.#queries.snapshot<MessageShape<D>>(key).error) this.#queries.invalidate(key);
-
-    let result: MessageShape<D>;
+    this.#pendingReads.set(cancel, key);
 
     try {
-      result = await Promise.race([
-        this.#queries.read<MessageShape<D>>(key, () => fetch(), maxAgeMs),
-        this.#ended.promise,
-      ]);
-    } catch (cause) {
-      this.#assertGeneration(privateGeneration);
-      throw cause;
+      // Scope cancellation to this request without retaining it for the life of the session.
+      const read = async () => (uncached ? fetch() : this.#queries.read(key, fetch, maxAgeMs));
+      void read().then(resolve, reject);
+      const result = await promise;
+
+      if (cancelled) throw new QueryCacheDisposed();
+
+      if (uncached) return result;
+      const entry = this.#watch(key, schema, fetch);
+
+      if (entry && !entry.frame) this.#publish(entry, schema, result);
+
+      return result;
+    } finally {
+      this.#pendingReads.delete(cancel);
     }
-
-    this.#assertGeneration(privateGeneration);
-    const entry = this.#watch(key, schema, fetch);
-
-    if (entry && !entry.frame) this.#publish(entry, schema, result);
-
-    return result;
   }
 
   /** Applies one owner-scoped overview event to the shared reads. */
@@ -110,6 +105,9 @@ export class BffReads {
 
     if (change.case === "mobileSnapshot") {
       this.#seedPresence(change.value.overview?.workers ?? [], change.value.overview?.computers ?? []);
+
+      if (resetSnapshot) this.#resetPrivate();
+
       this.#invalidation.synced(
         change.value.overview?.workers ?? [],
         change.value.threads,
@@ -117,28 +115,26 @@ export class BffReads {
       );
       this.#hasSnapshot = true;
 
-      if (resetSnapshot) {
-        this.#resetPrivate();
-        this.#invalidation.apply(update);
-        this.#notifyTransient(change.case, update);
-      }
-
       return;
     }
 
-    if (this.#privateBoundary(change)) this.#resetPrivate();
+    if (this.#privateBoundary(change))
+      this.#resetPrivate(change.case === "computerSnapshot" ? this.#peerPrivate(change.value.nodeId) : privateKey);
     const presenceChanged = this.#presenceChanged(change);
-    this.#invalidation.apply(update);
+    this.#invalidation.apply(update, false);
     this.#invalidateExtra(change.case, update, presenceChanged);
-    this.#notifyTransient(change.case, update, presenceChanged);
   }
 
   /** Adds a route or connector notice invalidation to the same reactive cache. */
   invalidate(key: string): void {
-    if (!this.#closed) this.#queries.invalidate(key);
+    if (this.#closed) return;
+    this.#queries.invalidate(key);
+
+    if (this.#transient.has(key) || this.#spilledPrefixes.has(managedPrefix(key) ?? ""))
+      this.#broadcast({ key, refresh: true });
   }
 
-  /** Subscribes to complete projections and reset frames; ready projections replay immediately. */
+  /** Subscribes to read-model changes; ready projections replay immediately. */
   listen(listener: Listener): () => void {
     if (this.#closed) return () => {};
 
@@ -153,7 +149,10 @@ export class BffReads {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#ended.reject(new QueryCacheDisposed());
+
+    for (const cancel of this.#pendingReads.keys()) cancel();
+
+    this.#pendingReads.clear();
     this.#queries.dispose();
     this.#entries.clear();
     this.#transient.clear();
@@ -215,8 +214,7 @@ export class BffReads {
     this.#touch(entry);
     this.#trim(entry);
 
-    if (this.#entries.get(entry.key) === entry && entry.frame)
-      for (const listener of this.#listeners) this.#emit(listener, entry.frame);
+    if (this.#entries.get(entry.key) === entry && entry.frame) this.#broadcast(entry.frame);
   }
 
   #trim(preferred: Entry): void {
@@ -235,24 +233,46 @@ export class BffReads {
     entry.serialized = "";
     entry.bytes = 0;
 
-    if (reason === "capacity" || reason === "oversized") this.#markTransient(entry.key, reason === "oversized");
-    else this.#transient.delete(entry.key);
+    if (reason !== "private") this.#markTransient(entry.key, reason === "oversized");
 
-    this.#emitReset(entry.key);
     this.#queries.forget(entry.key);
   }
 
-  #resetPrivate(): void {
-    this.#privateGeneration++;
+  #resetPrivate(matches = privateKey): void {
+    const spilled = [...this.#spilledPrefixes].filter(matches);
+    const covered = (key: string) => spilled.some((prefix) => named(key, prefix));
+    const reset = (key: string) => matches(key) || covered(key);
+    const keys = new Set([...this.#entries.keys(), ...this.#transient.keys()].filter(reset));
 
-    for (const entry of this.#entries.values()) if (privateKey(entry.key)) this.#evict(entry, "private");
+    for (const [cancel, key] of this.#pendingReads) if (reset(key)) cancel();
+    this.#queries.forget((key) => reset(key) && !this.#entries.has(key));
 
-    this.#queries.forget((key) => privateKey(key));
+    for (const key of keys) {
+      const entry = this.#entries.get(key);
+
+      if (entry) this.#evict(entry, "private");
+      this.#transient.delete(key);
+
+      if (!covered(key)) this.#broadcast({ key, reset: true });
+    }
+
+    for (const prefix of spilled) {
+      this.#spilledPrefixes.delete(prefix);
+      this.#broadcast({ key: prefix, reset: true, prefix: true });
+    }
   }
 
-  #assertGeneration(generation: number | undefined): void {
-    if (this.#closed || (generation !== undefined && generation !== this.#privateGeneration))
-      throw new QueryCacheDisposed();
+  #peerPrivate(nodeId: string): (key: string) => boolean {
+    return (key) => {
+      if (!privateKey(key)) return false;
+      const [method, id] = key.split(":");
+
+      if (!id || method === "GetPullRequest") return true;
+      const home = this.threadNode(id);
+
+      // Unknown ids may be archived, moved, or removed from the incoming snapshot.
+      return home === undefined || nodeRef(home) === nodeRef(nodeId);
+    };
   }
 
   #invalidateExtra(
@@ -264,7 +284,7 @@ export class BffReads {
 
     if (change === "updatesChanged" || change === "agentEnvironmentChanged") this.#invalidateNamed("GetUpdates");
 
-    if (change === "models") this.#invalidateNamed("ListModels");
+    if (change === "proxyAccounts") this.#refreshTransient(["ListProxies"]);
 
     if (
       [
@@ -286,51 +306,23 @@ export class BffReads {
 
   #invalidateNamed(prefix: string): void {
     this.#queries.invalidate((key) => named(key, prefix));
+    this.#refreshTransient([prefix]);
   }
 
-  #notifyTransient(
-    change: NonNullable<ui.OverviewUpdate["change"]["case"]>,
-    update: ui.OverviewUpdate,
-    presenceChanged = true,
-  ): void {
-    const kind = update.change;
-    let matches: (key: string) => boolean = () => false;
+  #refreshTransient(prefixes?: readonly string[]): void {
+    // Keep an overflow marker until a privacy reset. Unwatched renderer entries can hold their old values.
+    const spilled = [...this.#spilledPrefixes].flatMap((scope) => {
+      if (!prefixes || prefixes.some((prefix) => named(scope, prefix))) return [scope];
 
-    if (change === "thread") {
-      const id = kind.case === "thread" ? kind.value.id : "";
-      matches = (key) =>
-        named(key, "GetPullRequest") ||
-        named(key, `GetThreadPanel:${id}`) ||
-        named(key, `ListThreadPullRequests:${id}`);
-    } else if (change === "mobileSnapshot") matches = () => true;
-    else if (["computerSnapshot", "computerRemoved"].includes(change))
-      matches = (key) => privateKey(key) || named(key, "GetUpdates");
-    else if (this.#privateBoundary(kind)) matches = privateKey;
-    else if (change === "worker" && presenceChanged)
-      matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
-    else if (change === "bot" || change === "botRemoved") matches = (key) => named(key, "ListBots");
-    else if (change === "updatesChanged") matches = (key) => named(key, "GetUpdates");
-    else if (change === "computer" && presenceChanged)
-      matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
-    else if (["desktopUpdate", "gatewayDeparture"].includes(change)) matches = (key) => named(key, "GetUpdates");
-    else if (change === "workerRemoved" || change === "agentEnvironmentChanged")
-      matches = (key) => named(key, "GetThreadPanel") || named(key, "GetUpdates");
-    else if (change === "sharedConfig") matches = (key) => named(key, "GetThreadPanel");
-    else if (change === "models") matches = (key) => named(key, "ListModels");
-    else if (change === "proxiesChanged" || change === "proxyAccounts") matches = (key) => named(key, "ListProxies");
-    else if (change === "connectorsChanged") matches = (key) => named(key, "GetThreadPanel");
-    else if (change === "schedule") matches = (key) => named(key, "GetThreadPanel");
-    else if (change === "linkedReadCompleted") {
-      const completed = kind.case === "linkedReadCompleted" ? kind.value : "";
-      matches = (key) => named(key, completed) || (completed === "GetComputerUpdates" && named(key, "GetUpdates"));
-    }
+      return prefixes.filter((prefix) => named(prefix, scope));
+    });
 
-    for (const key of this.#transient.keys()) if (matches(key)) this.#emitReset(key);
+    for (const scope of spilled) this.#broadcast({ key: scope, refresh: true, prefix: true });
 
-    for (const prefix of this.#spilledPrefixes) {
-      if (!matches(prefix) && !(change === "thread" && privateKey(prefix))) continue;
-      this.#emitReset(prefix, true);
-      this.#spilledPrefixes.delete(prefix);
+    for (const key of this.#transient.keys()) {
+      if ((prefixes && !prefixes.some((prefix) => named(key, prefix))) || spilled.some((scope) => named(key, scope)))
+        continue;
+      this.#broadcast({ key, refresh: true });
     }
   }
 
@@ -391,10 +383,6 @@ export class BffReads {
     return true;
   }
 
-  async #direct<D>(fetch: () => Promise<D>): Promise<D> {
-    return Promise.race([fetch(), this.#ended.promise]);
-  }
-
   #markTransient(key: string, oversized: boolean): void {
     this.#transient.delete(key);
     this.#transient.set(key, oversized);
@@ -414,9 +402,7 @@ export class BffReads {
     this.#entries.set(entry.key, entry);
   }
 
-  #emitReset(key: string, prefix = false): void {
-    const frame: BffReadProjection = prefix ? { key, reset: true, prefix: true } : { key, reset: true };
-
+  #broadcast(frame: BffReadProjection): void {
     for (const listener of this.#listeners) this.#emit(listener, frame);
   }
 

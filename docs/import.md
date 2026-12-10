@@ -1,6 +1,12 @@
 # Import z CLI agentów
 
-Status (2026-11-29). Podgląd w webie i desktopie grupuje dane według rodzaju i źródła. Worker odczytuje również historię, skille i instrukcje Antigravity, Pi i Oh My Pi. Wspólny katalog `~/.agents/skills` ma własny filtr.
+Aktualizacja (2026-12-05, kod źródłowy). Nowe skille importowane ze wspólnego
+katalogu `~/.agents/skills` trafiają także do sesji Antigravity na wybranych
+komputerach. [Skille i pluginy](#skille-i-pluginy)
+
+Status (2026-11-30). Import obejmuje projekty, historię i wybrane ustawienia T3 Code, dodatkowe katalogi Claude wybrane w podglądzie i skille z dowiązanych katalogów, w tym wspólny folder skilli w repozytorium dotfiles.
+
+Aktualizacja (2026-12-03, kod źródłowy). Start importu i kontynuacja w nowym wątku pytają workera o katalogi i worktree poza transakcją bazy. Szczegóły: [Blokady](#blokady).
 
 Aktualizacja (2026-11-28). Import Claude zachowuje dostępne pomiary zajętości
 kontekstu przy kompaktowaniu, również gdy kolejne zdarzenie dostarcza podsumowanie.
@@ -17,7 +23,7 @@ Status: zaimplementowane (2026-11-21), w tym ponowne użycie skanu z sugestii w 
 importu po wyłączeniu modułu Threads i wznowienie od kursora.
 
 W **Settings → Import** (grupa **Workspace**) można przenieść do Canopy wątki z Claude Code,
-Codexa, Groka, Antigravity, Pi i Oh My Pi. Sposób kontynuacji zależy od źródła i dostępnej instancji. Wybór źródeł działa w webie, desktopie
+Codexa, Groka, Antigravity, Pi, Oh My Pi oraz T3 Code. Sposób kontynuacji zależy od źródła i dostępnej instancji. Wybór źródeł działa w webie, desktopie
 i na sparowanym telefonie; pliki zawsze czyta worker komputera (sekcja „Wejścia i telefon”).
 
 Pierwsze pięć etapów importu wątków (stos A) obejmowało:
@@ -65,6 +71,27 @@ Formaty sprawdzone dla Claude Code 2.1.291–2.1.319, Codexa 0.162–0.166, Grok
 | Antigravity CLI | `~/.gemini/antigravity-cli/brain/<UUID>/.system_generated/logs/transcript_full.jsonl` | Pełny transkrypt tekstowy z agy 1.5.20. Jeśli CLI zachowało tylko bazę rozmów, skan nie znajdzie w niej historii. |
 | Pi | `~/.pi/agent/sessions/` | Sesje JSONL z drzewem wpisów. Import obejmuje aktywną gałąź. |
 | Oh My Pi | `~/.omp/agent/sessions/` | Sesje JSONL w katalogu sesji używanym przez CLI, z uwzględnieniem profilu i lokalizacji XDG. |
+| T3 Code | `~/.t3/userdata/statev2.sqlite` lub `state.sqlite` w tym samym katalogu | Projekty, także puste, oraz historia rozmów. Ustawienia pochodzą też z pliku `settings.json` w katalogu danych T3. |
+
+### T3 Code
+
+T3 Code pojawia się jako osobne źródło. Worker uwzględnia także `T3CODE_HOME` w swoim środowisku. Gdy oba pliki bazy zawierają ten sam identyfikator wątku, pierwszeństwo ma zapis w `statev2.sqlite`. Podczas migracji T3 worker sięga po pełny transkrypt w starszych tabelach, jeśli w nowych jest jeszcze tylko podgląd. Wybierz **All time** w filtrze ostatniej aktywności, żeby zobaczyć także starsze rozmowy.
+
+Podgląd **T3 Code projects** pozwala najpierw dodać projekty, także te bez wątków lub repozytorium Git. **Add selected projects** zapisuje nazwy projektów i rejestruje ich katalogi na wybranym workerze. Istniejący projekt Canopy zachowuje swoją nazwę. Przy niedostępnym katalogu podgląd pokazuje powód. Rozmowy z tego projektu można zachować w **No project**. Po dodaniu projektów podgląd odświeża przypisania wątków i dostępne ustawienia projektowe. Jeśli Git na workerze potwierdzi powiązanie katalogu z repozytorium projektu, Canopy przypisuje także jego worktree. Projekty dodane tym przyciskiem pozostają po cofnięciu późniejszego importu historii.
+
+Oś rozmowy obejmuje wiadomości użytkownika i agenta, zapisane rozumowanie, plany, wywołania narzędzi i ich wyniki. Starsza projekcja T3 (V1) dostarcza także podsumowania plików z punktów kontrolnych. Nowsza (V2) pozwala odtworzyć m.in. kod zakończenia polecenia, diff, wynik subagenta, listę zadań i wyszukiwanie. Zakończona tura może zawierać model i liczniki tokenów, jeśli T3 zapisało pełny pomiar głównego agenta. Polecenia i zmiany w plikach pozostają zapisami historycznymi.
+
+Worker odczytuje do 100 000 pozycji osi wątku. Migracja w samym T3 może usunąć starsze aktywności narzędzi, plany i punkty kontrolne. Dwie bazy z tym samym identyfikatorem mogą mieć od tej chwili różne historie. Canopy odczytuje wybraną projekcję i pomija prywatne odpowiedzi z kart, diagnostykę opinii i multimedia osadzone w wynikach narzędzi. [Migracja transkryptów T3](https://github.com/pingdotgg/t3code/blob/d8b9253d14f965855b58b7ab20401e836a942f18/docs/user/thread-migration.md)
+
+Pliki użytkownika stają się załącznikami wiadomości, a obrazy asystenta trafiają do galerii przy odpowiedzi. Worker odczytuje PNG, JPEG, GIF, WebP i pliki UTF-8 (tekst, Markdown, CSV, TSV, JSON) z lokalnego `userdata/attachments`. Maskuje nazwy i treść tekstową. Obraz zapisuje po usunięciu metadanych, z pierwszą klatką i dłuższym bokiem do 4096 px. Limit wynosi 10 MiB na turę i 1 MiB na plik tekstowy. Obowiązują również limity załączników właściciela. Przy pominiętym pliku rozmowa zawiera nazwę i powód. Zmiana zawartości względem podglądu wymaga przywrócenia źródła lub nowego skanu.
+
+W **Other settings** użytkownik może zaznaczyć konta dostawców i ustawienia nowych wątków. Podgląd pokazuje obsługiwane konta Claude, Codexa, Groka i Antigravity, ulubione, ukryte i własne identyfikatory modeli, domyślnego dostawcę, model i uprawnienia. Domyślne ustawienia projektowe wymagają workspace’u z tym samym katalogiem na wybranym workerze. Można także wybrać model pomocniczy, obsługiwany poziom wysiłku i instrukcje generowania tytułu. Dla workera lub projektu na tym workerze można przenieść domyślny wybór checkoutu lub nowego worktree, początkową gałąź lokalną lub zdalną oraz prefiks nazwy gałęzi. Katalog bazowy worktree dotyczy całego workera. Skrypty projektu i automatyczne sprzątanie są oznaczone w podglądzie jako pominięte. Przy modelu powiązanym z osobnym kontem wybierz również to konto. Dla Claude i Codexa profil może wskazywać katalog logowania na workerze. Poświadczenia pozostają na komputerze. Konta zarządzane przez T3 wymagają ponownego połączenia w Canopy. W podglądzie widać powód pominięcia nieobsługiwanej konfiguracji. Cofnięcie importu zachowuje późniejsze zmiany ustawień oraz konta, z których korzystają wątki, doradcy, harmonogramy lub ustawienia domyślne.
+
+W rozwidleniach utworzonych z przebiegu T3 worker odtwarza historię do miejsca podziału, jeśli baza pozwala ustalić, które wiadomości odziedziczył wątek. Gdy brakuje tych danych, podgląd podaje powód i pozwala wybrać tylko wiadomości zapisane bezpośrednio w rozwidleniu. Rozwidlenie bez dostępnych wiadomości widać na liście z wyłączonym wyborem. Worker odtwarza do 16 poziomów rozwidleń i do 20 000 przebiegów z każdego wątku nadrzędnego.
+
+Wątek trafia do Canopy jako historia. Kontynuacja otwiera nową sesję z fragmentem zaimportowanej rozmowy. Gdy T3 zapisało rozpoznane źródło, Canopy używa Claude, Codexa, Groka, Antigravity, OpenCode, Pi, Kiro, Vercel fx lub agenta wskazanego przez znany identyfikator w rejestrze ACP. Wybiera zaimportowane konto źródłowe, a przy jego braku dostępny profil natywny lub jedyną pasującą instancję na workerze. Jeśli wybór instancji jest niejednoznaczny albo wszystkie są niedostępne, aplikacja wskazuje, jak przygotować profil. Nieznane źródło lub starsza historia bez identyfikatora dostawcy używa Codexa. Znany model przechodzi do nowego wątku, jeżeli katalog profilu go dopuszcza. Historia zachowuje zapisaną gałąź, datę utworzenia i archiwizacji oraz trwające odroczenie aktywnego wątku. Przy przypisanym worktree nowy wątek korzysta z tego samego worktree. Aby pobrać późniejsze zmiany rozmowy, usuń jej poprzedni import i ponów skan.
+
+### Pozostałe źródła
 
 Pi i Oh My Pi pozwalają wskazać własny katalog sesji. Jeśli oba programy wskazują ten sam katalog, worker rozpoznaje wpisy Oh My Pi na podstawie formatu. Starsza sesja zgodna z Pi bez wyróżników Oh My Pi pojawi się raz jako Pi. Skille i instrukcje pochodzą z katalogu konfiguracji agenta, również wtedy, gdy historia leży gdzie indziej.
 
@@ -72,7 +99,7 @@ Wątki z Antigravity, Pi i Oh My Pi trafiają do Canopy jako historia. Dla Antig
 
 Nazwa katalogu Claude jest stratna (każdy znak spoza `[A-Za-z0-9]` to `-`), więc `cwd` pochodzi z wpisów.
 Pliki do 8 MB skan czyta w całości (dokładna liczba tur), większe tylko w 64 KiB początku i 256 KiB końca.
-Plików SQLite CLI (`state_5.sqlite`, `thread_history_1.sqlite`, `session_search.sqlite`) Canopy nie otwiera:
+Plików SQLite Codexa i Groka (`state_5.sqlite`, `thread_history_1.sqlite`, `session_search.sqlite`) Canopy nie otwiera:
 pierwszy to indeks rolloutów, ostatni zawiera pełny tekst rozmów.
 
 Pochodzenie wątku (`origin`): `cli` (terminal), `exec` (skrypt, `claude -p`, `codex exec`), `sdk` (aplikacja
@@ -90,11 +117,16 @@ sprawdzony (`newer`) albo nieznany format importuje się najpierw jako historia.
    (`?worker=<id>&preview=1`) otwiera podgląd dla wskazanego, własnego workera online z obsługą importu.
    Wykorzystuje świeży skan sugestii albo uruchamia jeden skan. Starszy link tylko z `worker` wykorzystuje gotowy skan,
    jeśli ten nadal jest aktualny. Gateway przechowuje wynik przez 30 minut. **Scan again** ponawia odczyt.
+   W **Additional Claude directories (CLAUDE_CONFIG_DIR)** wpisz po jednym katalogu konta w wierszu i wybierz **Save and scan**.
+   Dodatkowe ścieżki pozostają w konfiguracji importu tego workera. Worker rozwija `~/` i pomija powtórzenia po realpath.
+   Przy wielu źródłach Claude podgląd wskazuje katalog konkretnej pozycji. Usunięcie ścieżki z listy i zapisanie wyboru
+   wyłącza to dodatkowe źródło w kolejnych skanach. Gdy dwa konta mają sesję Claude o tym samym identyfikatorze,
+   możesz zaimportować obie historie. Worker zachowuje każdą pod osobnym kluczem źródła.
 3. **Przegląd.** Podgląd web/desktop pokazuje zwinięte grupy **Threads**, **Skills**, **Instructions** i **Other settings**
    z liczbą zaznaczeń. Widać tylko grupy, w których skan znalazł dane. **Source directories** rozwija katalogi,
    wersje CLI i stan odczytu. Błąd listy lub częściowy skan pozostawia dostęp do pozycji odczytanych poprawnie.
    W grupach biblioteki można wyszukiwać po nazwie, opisie lub źródle i wybierać źródło, w tym `~/.agents/skills`.
-   **Clear all selections** odznacza wszystkie grupy. **Select suggested** zaznacza pasujące sugerowane pozycje na
+   **Clear all selections** odznacza wątki i elementy biblioteki. **Select suggested** zaznacza pasujące sugerowane pozycje na
    wszystkich stronach listy. Konflikty i wybór wersji nadal wymagają decyzji przy danej pozycji. Filtr zachowuje
    zaznaczenia poza widoczną listą i pozwala je odznaczyć. Dalsze pozycje rozwija **Show more**.
 4. **Wątki.** Filtry obejmują CLI obecne w skanie, ostatnią aktywność (7 / 30 / 90 dni, cały czas), wyszukiwanie
@@ -102,7 +134,7 @@ sprawdzony (`newer`) albo nieznany format importuje się najpierw jako historia.
    30 dni. Po zmianie filtra domyślny wybór obejmuje nowy zestaw. Po ręcznym wyczyszczeniu zaznaczeń
    przeglądanie innych źródeł pozostawia wątki odznaczone. Gdy żaden wątek nie pasuje, **Show all threads** zdejmuje
    filtry i uwzględnia subagentów. Pasek pokazuje szacowany rozmiar w bazie Canopy (bez wpisów technicznych CLI).
-5. **Projekty.** Każdy katalog ma propozycję: workspace istniejącego projektu, który go zawiera (najgłębszy
+5. **Projekty.** Projekty T3 można wcześniej dodać osobno przyciskiem **Add selected projects**. Dla rozmów z projektu T3 bez workspace’u domyślnym celem w podglądzie jest **No project**. Można jawnie wybrać utworzenie projektu lub inne miejsce docelowe. Jeżeli kilka źródeł używa tego samego katalogu, opcja **Use each thread’s suggested target** zachowuje przypisanie każdego wątku. Dla sesji CLI bez projektu źródłowego propozycją jest workspace istniejącego projektu, który go zawiera (najgłębszy
    korzeń) albo nowy projekt, gdy katalog istnieje. Wątki z usuniętego lub nieznanego katalogu trafiają do
    **No project** jako historia. Jeśli źródło nie zapisało ścieżki, grupa nazywa się **Unknown directory**.
 
@@ -111,7 +143,7 @@ nowe tury), *Already in Canopy* (wątek Canopy o tym samym id u dostawcy),
 *History only* z powodem i *Secrets masked*. Zaznaczać można nowe wątki i te z nowymi turami; licznik i
 szacunek rozmiaru dotyczą tylko ich.
 
-6. **Import.** W webie i desktopie pod grupami jest jedno potwierdzenie całego wyboru, również gdy obejmuje
+6. **Import.** W webie i desktopie pod grupami jest osobne potwierdzenie wyboru wątków i biblioteki, również gdy obejmuje
    wyłącznie skille, instrukcje lub ustawienia. Przy wybranych wątkach tryb *Continue where possible* pozwala
    wznowić te, których format i cel to umożliwiają. *History only* zachowuje historię do czytania z możliwością
    kontynuacji w nowym wątku. Skan i zmiany filtrów tylko odczytują dane. Dopiero przycisk **Import** zapisuje
@@ -141,7 +173,7 @@ zdarzenia, `threads.last_seq` i kursor pozycji. Stany:
 - **cancelled**: zatrzymanie po bieżącej stronie; wątek w trakcie jest usuwany, czekające pozycje dostają
   `cancelled`.
 - **undone**: **Remove imported threads** najpierw w jednej transakcji oznacza przebieg i pozycje jako `undone`
-  (`undoRun`, nic go już nie wznowi), potem usuwa wątki przebiegu (zwykłe miękkie usunięcie); źródła są wolne.
+  (`undoRun`, nic go już nie wznowi), potem usuwa wątki przebiegu i zwalnia ich źródła.
   Usunięcie zaimportowanego wątku ręcznie też zwalnia jego źródło przy następnym imporcie.
 
 Przebieg kończy się jako `completed`, gdy coś się zaimportowało albo żadna pozycja nie zawiodła, inaczej `failed`.
@@ -266,8 +298,8 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
 
 - **Klucze.** Każda pozycja ma własny podpisany `source_key`: plik w stałym miejscu domu CLI (`CLAUDE.md`,
   `AGENTS.md`, `AGENTS.override.md`) albo ustawienie w pliku (`settings.json#model`). Worker czyta przez klucz
-  wyłącznie pliki instrukcji, katalogi skilli i pliki komend (`ReadImportLibraryItem`, przez ten sam czytnik bez dowiązań co wątki), z digestem
-  ze skanu: zmieniony plik to błąd. Klucz ustawienia albo sesji nie czyta nic. Tekst wychodzi zamaskowany.
+  wyłącznie pliki instrukcji, katalogi skilli i pliki komend (`ReadImportLibraryItem`). Cel dowiązania skilla musi spełniać warunki z sekcji „Skille i pluginy”.
+  Worker ponownie oblicza sumę kontrolną i odrzuca zmiany treści od czasu skanu. Klucz ustawienia albo sesji nie czyta nic. Tekst wychodzi zamaskowany.
 - **Ustawienia.** Model nowych wątków per dostawca (`ThreadDefaults.models`): Claude `model`, Codex `model`
   (z aktywnego `profile`), Grok `model`/`[model] default`; tylko gdy model jest w katalogu własnej instancji
   workera (inaczej „… is not available on …”). Uprawnienia nowych wątków (`ThreadDefaults.permission_mode`, jedna
@@ -280,7 +312,7 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
   `danger-full-access` i `approval_policy = never` bez sandboxa nie ustawiają nic** („An import never sets Full
   access.”), a gateway odrzuca Full access niezależnie od źródła. Gdy CLI proponują różne tryby, żaden nie jest
   zaznaczony („The CLIs differ here. Choose one.”), a wybór jednego odznacza drugi; gateway przyjmuje najwyżej
-  jeden. Effort nie ma domyślnej wartości w Canopy: pozycja jest pokazana z powodem.
+  jeden. Gdy kilka katalogów Claude zawiera domyślny model, użytkownik wybiera jeden z nich. Effort nie ma domyślnej wartości w Canopy: pozycja jest pokazana z powodem.
 - **Instrukcje.** `~/.claude/CLAUDE.md` i `~/.codex/AGENTS.override.md` (pierwszeństwo) albo `AGENTS.md` stają
   się dokumentem instrukcji „<CLI> <plik> (<worker>)” w Agent environment: jeden fragment, przypisany tylko do
   workera źródłowego, **tylko do domów platformy Canopy** (`platform_home`), nigdy do plików CLI urządzenia.
@@ -306,7 +338,7 @@ wybiera pozycje, a przebieg stosuje je przed wątkami (są szybkie). Starszy wor
   `done` z powodem; kolejne Undo („Remove imported items” jest wtedy znowu dostępne) próbuje tylko takich pozycji. Ta sama pozycja (korzeń, CLI, rodzaj, nazwa, digest)
   jest importowana raz, dopóki żyje (indeks `import_library_source`); skan pokazuje ją jako *Imported* albo
   *Same in Canopy*.
-- **UI.** W webie i desktopie rozwiń grupę z podglądu, żeby przejrzeć znalezione pozycje. W bibliotece możesz wyszukać nazwę i wybrać źródło, np. `~/.agents/skills`. Wspólny skill zachowuje to oznaczenie po scaleniu identycznych kopii. Pozycje już zaimportowane lub pominięte mają osobne rozwinięcie. Konflikty pozwalają zastąpić istniejącą pozycję lub zachować obie. Wynik próby i cofnięcie operacji są dostępne w **Import activity**.
+- **UI.** W webie i desktopie rozwiń grupę z podglądu, żeby przejrzeć znalezione pozycje. W bibliotece możesz wyszukać nazwę i wybrać źródło, np. `~/.agents/skills`. Sekcja **Source directories** pokazuje też wspólny katalog `~/.agents`, gdy jest pusty lub nie istnieje. Wspólny skill zachowuje swoje oznaczenie po scaleniu identycznych kopii. Pozycje już zaimportowane lub pominięte mają osobne rozwinięcie. Konflikty pozwalają zastąpić istniejącą pozycję lub zachować obie. Wynik próby i cofnięcie operacji są dostępne w **Import activity**.
 
 ## Skille i pluginy
 
@@ -314,7 +346,16 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
 
 - **Skille.** Katalogi `skills/<nazwa>/` w domach obsługiwanych CLI, globalne katalogi skilli Antigravity (w tym `~/.gemini/config/skills`) oraz `~/.agents/skills/` urządzenia (Codex
   czyta je wspólnie; pochodzenie z `~/.agents/.skill-lock.json` jest pokazywane, ale lock nie zapisuje commitu,
-  więc skill przychodzi jako pliki). Worker czyta skill tym samym czytnikiem bez dowiązań (tylko zwykłe pliki),
+  więc skill przychodzi jako pliki). Dowiązanie z katalogu skilli może wskazywać konkretny katalog wewnątrz innego
+  rozpoznanego katalogu skilli, np. `~/.claude/skills/review` → `~/.agents/skills/review`. Worker ponownie sprawdza
+  cel przy imporcie. Niedostępny lub niedozwolony cel ma w podglądzie powód pominięcia.
+  Cały katalog skilli może być dowiązaniem, np. `~/.agents/skills` → `~/dotfiles/skills`. W podglądzie skille
+  zachowują oznaczenie wspólnego źródła. Skan ograniczony do Claude znajdzie je również wtedy, gdy
+  `~/.claude/skills` wskazuje ten wspólny katalog lub gdy prowadzi do niego link do pojedynczego skilla.
+  Worker wiąże podpisany klucz skilla z katalogiem docelowym. Po zmianie celu trzeba ponowić skan, nawet gdy
+  nowy katalog zawiera identyczne pliki. W dowiązanym katalogu każdy skill wymaga zwykłego pliku `SKILL.md`
+  (Pi obsługuje także samodzielny plik Markdown).
+  Worker czyta zwykłe pliki skilla,
   maskuje pliki tekstowe (plik, który nie jest tekstem UTF-8 albo zawiera NUL lub binarne znaki sterujące,
   wyklucza cały skill z powodem wskazującym plik; dotyczy to także UTF-16 bez BOM i odczytu przez klucz: maskowanie czyta
   tekst, więc taki plik mógłby przenieść sekret; fail closed), sortuje je i sprawdza regułami biblioteki (`validateSkillFiles`: `SKILL.md` z `name`
@@ -330,7 +371,11 @@ Etap 7 dokłada do skanu biblioteki (`ImportLibraryItem.kind`: `skill`, `command
   albo **Choose…** (istniejący selektor komputerów i tagów). Addytywne pole `ImportLibraryChoice.skill_selector`
   przenosi wybór; brak pola zachowuje przypisanie do workera źródłowego. Gateway waliduje własność komputerów
   przez istniejącą ścieżkę zapisu skilla. Wybór dotyczy nowych skilli i komend zamienianych na skille;
-  **Replace** zachowuje poprzednie przypisanie. Skille pochodzące wyłącznie z Pi lub Oh My Pi można zapisać do biblioteki bez instalacji na workerze. Skill o tej nazwie w bibliotece z tym samym checksumem to *Same in Canopy*; z innym:
+  nowy skill ze wspólnego katalogu `~/.agents/skills` (także przez rozpoznane
+  dowiązanie) dostaje cel Antigravity obok obsługiwanych CLI z podglądu.
+  **Replace** zachowuje poprzednie przypisanie. Starszy import można przypisać
+  do Antigravity w **Settings → Agent environment → Skills**, edytując listę
+  agentów skilla. Skille pochodzące wyłącznie z Pi lub Oh My Pi można zapisać do biblioteki bez instalacji na workerze. Skill o tej nazwie w bibliotece z tym samym checksumem to *Same in Canopy*; z innym:
   **Replace** dodaje nową wersję (przypisanie zostaje). Undo usuwa skill albo wraca do poprzedniej wersji, tylko
   gdy cała definicja (wersja, harnessy, przypisanie i nadpisania maszyn, domy, źródło; odcisk `fingerprint`
   w pokwitowaniu) jest nadal ta z importu; inaczej `kept`. Pokwitowanie Replace zapisuje poprzednią pełną
@@ -397,7 +442,7 @@ Etap 9:
   Przy braku odpowiedniego workera wprowadzenie podpowiada, jak go przygotować. [Onboarding](onboarding.md)
 - **Pusty kompozytor.** Zwykły **New thread** bez historii raz na załadowanie strony skanuje w tle
   dostępny worker właściciela z `cli_import_v1`. Po wykryciu wątków karta na dole podaje ich liczbę,
-  nazwy CLI i komputera. **Preview import** otwiera wybór danych. Zamknięcie sugestii zapamiętuje przeglądarka.
+  nazwy CLI i komputera. Gdy skan znajduje tylko projekty T3, karta prowadzi do ich wyboru. **Preview import** otwiera wybór danych. Zamknięcie sugestii zapamiętuje przeglądarka.
   Karta nie przesuwa kompozytora i znika przy wysokości okna poniżej 600 px.
 - **Workers.** Menu akcji workera tego komputera ma **Import from this computer** (tylko worker z capability,
   nieaktywne offline albo po odwołaniu): otwiera Settings → Import z tym workerem.
@@ -405,7 +450,7 @@ Etap 9:
   Podgląd wykorzystuje skan z sugestii w tej samej karcie, jeśli ma mniej niż 30 minut. Gdy go brakuje,
   sam uruchamia skan. Wejście bezpośrednio z listy ustawień pozwala uruchomić skan ręcznie.
 - **Telefon.** Settings → Import pozwala wybrać worker tego gatewaya z `cli_import_v1`,
-  uruchomić Scan computer i przejrzeć źródła. Filtry obejmują CLI, 7/30/90 dni lub cały czas,
+  uruchomić Scan computer i przejrzeć źródła. Projekty T3 można zaznaczyć i dodać osobno przed wyborem wątków. Filtry obejmują CLI, 7/30/90 dni lub cały czas,
   szukanie, katalog i subagentów. Zaznaczenie dotyczy całego wyniku, niezależnie od strony
   (po 200 wątków); katalogi można przypisać do istniejącego projektu/workspace'u tego workera,
   pozostawić według propozycji, bez projektu albo pominąć. Import mode wybiera kontynuację
@@ -469,6 +514,17 @@ zostaje odrzucona.
 ### Blokady
 
 Start i wznowienie pobierają współdzieloną blokadę modułów właściciela, następnie sprawdzają stan Threads.
+
+Start planuje wątki w jednej transakcji z projektami i worktree, które import tworzy lub przejmuje. Odrzucone
+mapowanie albo konkurencyjny przebieg cofa je razem z przebiegiem. Transakcja nie czeka na workera. Odpowiedzi
+o katalogach (`listDirectory`, `readWorkspaceOrigin`) i worktree (`listGitRefs`) plan bierze z pamięci startu
+(`apps/gateway/src/imports/worker-answers.ts`). Gdy którejś brakuje, plan zapisuje wszystkie brakujące pytania
+i transakcja zostaje wycofana. Gateway pyta workera poza transakcją i planuje od nowa. Każda próba ma co najmniej
+jedną odpowiedź więcej.
+
+Kontynuacja w nowym wątku wybiera instancję i sprawdza worktree u workera poza transakcją. Zapis wątku wybiera
+instancję ponownie, przy zablokowanych wierszach `provider_instances`. Gdy instancja zniknęła albo wybór się
+zmienił, wątek nie powstaje.
 Wyłączenie modułu pod blokadą wyłączną wstrzymuje przebiegi w kolejności ich id, zanim zablokuje wątki.
 Operacje importu na kilku tabelach używają `importTransaction` (`apps/gateway/src/imports/locks.ts`).
 Helper:
@@ -525,10 +581,12 @@ z outboxa ani journala ([protocol.md](protocol.md#komendy-gateway--worker)).
 
 | Komenda | Wynik | Etap |
 |---|---|---|
-| `ScanImportSources { agent_clis }` | `CommandResult.import_scan`: `ImportRoot[]`, `ImportThreadSummary[]`, `truncated`, `skipped` | 1 |
+| `ScanImportSources { agent_clis, config_version? }` | `CommandResult.import_scan`: `ImportRoot[]`, `ImportThreadSummary[]`, `truncated`, `skipped` | 1 |
 | `ReadImportPage { source_key, snapshot, cursor, thread_id, max_bytes }` | `CommandResult.import_page`: `ImportedTurn[]`, `next_cursor`, `done`, `warnings`, `skipped_lines`, `bytes_read`, `title` | 2 |
 | `AdoptImportedSession { source_key, snapshot, profile_id, replace }` | `CommandResult.imported_session_id` | 3 |
 | `RemoveImportedCopy { agent_cli, profile_id, session_id }` | — | 3 |
+
+Zapis dodatkowych katalogów Claude wymaga capability `cli_import_directories_v1`. Gateway sprawdza właściciela i oczekiwaną wersję konfiguracji. Worker wykonuje skan dla wskazanej wersji.
 
 UI API (`proto/canopy/ui/v1/cli_import.proto`): `ScanImport`, `ListImportCandidates`, `StartImport`,
 `ListImportRuns`, `GetImportRun`, `CancelImportRun`, `ResumeImportRun`, `UndoImportRun`, `ContinueImportedThread`. `ui.Thread.import`
@@ -606,26 +664,28 @@ Migracja `0093_cli_imports`:
   (`pending | importing | done | failed`) na właściciela i workera.
 - `thread_imports`: wątek, pozycja, CLI, `native_id`, `mode` (`native | history`), wersja CLI źródła.
 
-Migracja `0238_cli_import_agents` dopuszcza nowe identyfikatory źródeł. Pi i Oh My Pi mogą mieć historię ACP przed skonfigurowaniem instancji. Powiązanie wątku z wpisem importu tego samego źródła ogranicza ten wyjątek do historii.
+Migracja `0242_t3_history_import` dopuszcza źródło `t3` w trybie historii. Migracja `0243_t3_import_metadata` zapisuje źródłowego agenta i gałąź oraz dopuszcza ustawienia T3 w bibliotece.
+Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity, Pi i Oh My Pi. Pi i Oh My Pi mogą mieć historię ACP przed skonfigurowaniem instancji. Powiązanie wątku z wpisem importu tego samego źródła ogranicza ten wyjątek do historii.
 
 ## Bezpieczeństwo
 
 - **Właściciel.** Skan i lista tylko dla workera, którego `owner_user_id` to bieżący użytkownik; współdzielony
   worker (bez właściciela) jest odrzucany.
-- **Ścieżki.** Gateway nie wysyła ścieżek. Korzenie wyznacza worker: domy CLI urządzenia
+- **Ścieżki.** Worker wyznacza korzenie: domy CLI urządzenia
   (domy i katalogi sesji opisane w sekcji „Formaty”, w tym `CLAUDE_CONFIG_DIR`, `CODEX_HOME` i `GROK_HOME`), `home_path` instancji
-  i `userConfiguration.sourcePath` Claude (z rozwinięciem `~` na workerze),
+  oraz `userConfiguration.sourcePath` i dodatkowe katalogi Claude zapisane przez właściciela (z rozwinięciem `~` na workerze),
   po realpath i bez duplikatów. Wątek wskazuje `source_key`: id korzenia, ścieżka względna i HMAC kluczem
   `<data_dir>/import/key` (0600), który nie opuszcza workera. Przy każdym odczycie worker sprawdza podpis,
-  korzeń, brak `..` i dowiązań symbolicznych na drodze oraz rodzaj wpisu (plik albo katalog).
+  korzeń i rodzaj wpisu. Pliki sesji pozostają wewnątrz korzenia po sprawdzeniu każdego elementu ścieżki. Dla T3 podpis wiąże nazwę bazy, format i identyfikator wątku. Dla dowiązanego katalogu skilla worker sprawdza także jego cel.
   Te same korzenie chronią natywne sesje przed purge jeszcze przed powstaniem manifestu kopii.
   Niepoprawny korzeń blokuje kasowanie natywnej historii, ale nie skan pozostałych źródeł;
   lista oznacza go jako niedostępny.
-- **Każdy odczyt w korzeniu.** Dotyczy też plików pomocniczych (katalogi projektów i sesji, `summary.json`,
-  indeksy): żaden katalog pod korzeniem ani sam plik nie może być dowiązaniem, a plik musi być zwykłym plikiem
+- **Odczyt plików sesji CLI.** Przy odczycie plików i indeksów sesji przez czytnik plikowy (np. `summary.json`)
+  żaden katalog pod korzeniem ani sam plik nie może być dowiązaniem, a plik musi być zwykłym plikiem
   (FIFO czy urządzenie pod znaną nazwą jest odrzucane przed otwarciem); plik otwiera się z `O_NOFOLLOW | O_NONBLOCK`,
   a po otwarciu worker sprawdza, że ścieżka nadal wskazuje ten sam i-węzeł bez dowiązań, a deskryptor
   (`/proc/self/fd` na Linuksie) leży w korzeniu. Dowiązanie podłożone albo podmienione w trakcie nie czyta nic.
+- **Baza T3.** Worker otwiera bazę SQLite tylko do odczytu. Sprawdza zwykłe pliki bazy i dziennika WAL oraz ich tożsamość przy odczycie. Przy pobieraniu strony porównuje sumę kontrolną transkryptu z podglądem. Odczyt dowiązanych skilli opisuje sekcja „Skille i pluginy”.
 - **Tylko odczyt.** Deskryptor otwierany do odczytu, bez blokad CLI (`*.lock`) i bez uruchamiania CLI na
   katalogach użytkownika. Test porównuje treść i czasy modyfikacji drzewa przed i po skanie.
 - **Maskowanie** (`masking.ts`, `secret-matcher.ts`). Przed wysłaniem czegokolwiek z workera:
@@ -697,6 +757,7 @@ Migracja `0238_cli_import_agents` dopuszcza nowe identyfikatory źródeł. Pi i 
   brak treści rozmowy w wyniku, maskowanie (sekret z `auth.json` innego CLI i format `sk-ant-`), przypadki
   syntetyczne (urwane i niepoprawne linie, pusty plik, nowsza wersja, brak katalogu, dowiązanie do pliku
   spoza korzenia, katalog Groka z samym `summary.json`), podrabiane i obce `source_key`.
+- **T3 Code** (`apps/worker/src/import/t3-history.test.ts`, `tests/integration/import-t3.test.ts`). Testy projektów i ustawień znajdują się w `tests/integration/import-t3-projects.test.ts` i `tests/integration/import-t3-settings.test.ts`. Testy odtwarzają obie generacje tabel SQLite, aktywny WAL i rozwidlenia. Integracja sprawdza ponowienie importu, załączniki, przypisanie projektu i worktree, wybór dostawcy i cofnięcie importu. [Migracja historii w T3 Code](https://github.com/pingdotgg/t3code/blob/d8b9253d14f965855b58b7ab20401e836a942f18/docs/user/thread-migration.md)
 - **Maskowanie** (`apps/worker/src/import/masking.test.ts`): sekret w każdym kodowaniu JSON (raz, dwa razy,
   `\uXXXX`, pary surogatów, `\/`) w komendach i diffach, całe pole ukryte, gdy sekret jest tylko w widoku
   zdekodowanym, PEM bez końca, limit wartości, tytuły i podglądy trzech CLI maskowane przed łączeniem białych

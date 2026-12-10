@@ -9,7 +9,8 @@
   let { run, updates }: { run: ui.UpdateRun; updates: UpdatesState } = $props();
   const done = $derived(run.steps.filter((s) => s.state === "succeeded").length);
   const skipped = $derived(run.steps.filter((s) => s.state === "skipped").length);
-  const total = $derived(run.steps.length - skipped);
+  const cancelled = $derived(run.steps.filter((s) => s.state === "cancelled").length);
+  const total = $derived(run.steps.length - skipped - cancelled);
 </script>
 
 <section class="grid min-w-0 gap-2" aria-label="Update run">
@@ -18,7 +19,9 @@
     </p>{/if}
   {#if run.steps.length}
     <Disclosure summaryClass="text-sm/5 text-muted">
-      {#snippet summary()}Update results · {done}/{total}{skipped ? ` · ${skipped} skipped` : ""}{/snippet}
+      {#snippet summary()}Update results{total ? ` · ${done}/${total}` : ""}{skipped
+          ? ` · ${skipped} skipped`
+          : ""}{cancelled ? ` · ${cancelled} cancelled` : ""}{/snippet}
       <ol class="max-h-64 scroll-stable divide-y divide-divider overflow-y-auto pt-2">
         {#each run.steps as step, i (`${run.id}/${i}`)}
           <li class="min-w-0 py-2 text-sm/5">
@@ -38,6 +41,7 @@
                   failed: "Failed",
                   blocked: "Blocked",
                   skipped: "Skipped",
+                  cancelled: "Cancelled",
                   dismissed: "Dismissed",
                 }[step.state] || step.state}</Badge
               >

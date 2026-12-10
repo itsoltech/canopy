@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, TurnOutcome, type bots } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { applyBotConversation } from "@canopy/domain/bot-snapshot";
+import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { eventually } from "./support/gateway.ts";
 import { harnessBots } from "./support/harness-bots.ts";
 
@@ -43,7 +43,9 @@ test.skipIf(!dockerAvailable)(
           .filter((record) => record.event === "turn/steer")
           .map((record) => record.session),
       ).toEqual([session]);
-      expect(f.inputs().at(-1)?.parts[0]?.text).toBe(`Owner message ID: ${attached[0]!.id}\n\n${request.text}`);
+      const steer = f.inputs().at(-1)?.parts[0]?.text;
+      expect(steer).toContain(`"message_id":"${attached[0]!.id}"`);
+      expect(steer).toEndWith(`\n\nMessage:\n${request.text}`);
 
       const unconfirmed = "FIXTURE_UNCONFIRMED_BOT_STEER";
       const queued = await f.send(bot.id, unconfirmed);

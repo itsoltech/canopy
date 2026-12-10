@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { projectHref } from "#lib/features/projects/project-list.ts";
+  import { projectNameForTitle, usePageTitle } from "#lib/page-title.svelte.ts";
   import { supportsSessionFork } from "@canopy/domain/harnesses";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import { enhance } from "$app/forms";
@@ -102,6 +104,8 @@
     event.preventDefault();
     void goto(href);
   }
+
+  usePageTitle(() => [projectNameForTitle(project), main.title, "New side thread"]);
 </script>
 
 <svelte:window {onkeydown} />
@@ -109,12 +113,7 @@
 
 <div class={["flex h-full min-w-0 flex-col", className]}>
   <TopBar description={away ? `Read-only. ${away}` : undefined}>
-    <Crumb
-      href={project
-        ? project.kind === "scratch"
-          ? "/settings/threads"
-          : `/settings/projects/${project.id}`
-        : undefined}
+    <Crumb href={project ? (project.kind === "scratch" ? "/settings/threads" : projectHref(project.id)) : undefined}
       >{#snippet mark()}<ProjectMark
           name={project?.name ?? "?"}
           kind={project?.kind}

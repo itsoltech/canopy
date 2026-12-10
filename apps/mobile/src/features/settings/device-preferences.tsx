@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import { DeviceViewPreferences, deviceViewDefaults, type DeviceViewValues } from "@canopy/domain/device-view";
-import { rememberThreadScroll, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { DeviceViewPreferences, deviceViewDefaults, type DeviceViewValues } from "@canopy/client-state/device-view";
+import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import { mobileFontFamilies } from "./mobile-fonts";
 import { useSession } from "../../state/session";
 import { loadDeviceView, saveDeviceView } from "../../storage/device-view";
@@ -13,6 +14,7 @@ export const deviceChoices = {
   inAppNotifications: ["on", "off"],
   timeFormat: ["system", "12h", "24h"],
   contrast: ["standard", "strong", "maximum"],
+  animatedMascots: ["on", "off"],
   effortDisplay: ["name", "bars"],
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
   interfaceFont: ["canopy", "system", "serif"],
@@ -37,6 +39,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   inAppNotifications: "on",
   timeFormat: "system",
   contrast: "standard",
+  animatedMascots: "on",
   effortDisplay: "name",
   contextDisplay: "off",
   interfaceFont: "canopy",
@@ -56,6 +59,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
 
 export const appearanceDeviceKeys: DeviceKey[] = [
   "contrast",
+  "animatedMascots",
   "effortDisplay",
   "contextDisplay",
   "interfaceFont",
@@ -71,21 +75,44 @@ const storageKey = "canopy.settings.preferences.v1";
 
 function deviceViewStore(scope: string, changed: (values: DeviceViewValues) => void, failed: (error: string) => void) {
   let writes = Promise.resolve();
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+  let dirtyScroll = false;
 
-  return new DeviceViewPreferences(changed, (raw) => {
+  const enqueue = (raw: string) => {
+    clearTimeout(scrollTimer);
+    scrollTimer = undefined;
+    dirtyScroll = false;
     writes = writes
       .catch(() => {})
       .then(() => saveDeviceView(scope, raw))
       .then(() => failed(""))
       .catch(() => failed("Could not save device preferences. Choose the setting again to retry."));
-  });
+  };
+
+  const store = new DeviceViewPreferences(changed, enqueue);
+
+  return {
+    store,
+    scheduleScrollSave() {
+      dirtyScroll = true;
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        if (dirtyScroll) enqueue(store.serialize());
+      }, 500);
+    },
+    flushScrollSave() {
+      if (dirtyScroll) enqueue(store.serialize());
+    },
+  };
 }
 
 function useDeviceView(scope: string) {
   const [view, setView] = useState({ ...deviceViewDefaults });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [store] = useState(() => deviceViewStore(scope, setView, setError));
+  const loadedRef = useRef(false);
+  const [controller] = useState(() => deviceViewStore(scope, setView, setError));
+  const { store } = controller;
 
   useEffect(() => {
     let active = true;
@@ -97,31 +124,72 @@ function useDeviceView(scope: string) {
         if (active) setError("Could not load device preferences. Restore device defaults to retry.");
       })
       .finally(() => {
-        if (active) setLoaded(true);
+        if (active) {
+          loadedRef.current = true;
+          setLoaded(true);
+        }
       });
 
     return () => {
       active = false;
+      controller.flushScrollSave();
     };
-  }, [store, scope]);
+  }, [controller, store, scope]);
 
-  return {
-    view,
-    viewLoaded: loaded,
-    viewError: error,
-    initializeView(legacy: Partial<DeviceViewValues>) {
-      if (loaded) store.initialize(legacy);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") controller.flushScrollSave();
+    });
+
+    return () => subscription.remove();
+  }, [controller]);
+
+  const initializeView = useCallback(
+    (legacy: Partial<DeviceViewValues>) => {
+      if (loadedRef.current) store.initialize(legacy);
     },
-    setView(change: Partial<DeviceViewValues>) {
-      if (loaded) store.set(change);
+    [store],
+  );
+
+  const setViewValues = useCallback(
+    (change: Partial<DeviceViewValues>) => {
+      if (loadedRef.current) store.set(change);
     },
-    dismissGoal(goalId: string) {
-      if (loaded) store.dismissGoal(goalId);
+    [store],
+  );
+
+  const dismissGoal = useCallback(
+    (goalId: string) => {
+      if (loadedRef.current) store.dismissGoal(goalId);
     },
-    saveThreadScroll(threadId: string, position: ThreadScrollPosition) {
-      if (loaded) store.set({ threadScroll: rememberThreadScroll(store.values.threadScroll, threadId, position) });
+    [store],
+  );
+
+  const readThreadScroll = useCallback(
+    (threadId: string) => store.values.threadScroll.find((entry) => entry.threadId === threadId)?.position,
+    [store],
+  );
+
+  const saveThreadScroll = useCallback(
+    (threadId: string, position: ThreadScrollPosition) => {
+      if (loadedRef.current && store.saveThreadScroll(threadId, position, false)) controller.scheduleScrollSave();
     },
-  };
+    [controller, store],
+  );
+
+  return useMemo(
+    () => ({
+      view,
+      viewLoaded: loaded,
+      viewError: error,
+      initializeView,
+      setView: setViewValues,
+      dismissGoal,
+      readThreadScroll,
+      saveThreadScroll,
+    }),
+    [view, loaded, error, initializeView, setViewValues, dismissGoal, readThreadScroll, saveThreadScroll],
+  );
 }
 
 const isKey = (key: string): key is DeviceKey => Object.hasOwn(deviceChoices, key);
@@ -172,6 +240,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
   const [error, setError] = useState("");
   const writes = useRef(Promise.resolve());
   const current = useRef(values);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -186,7 +255,10 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
         if (active) setError("Could not load device preferences. Restore device defaults to retry.");
       })
       .finally(() => {
-        if (active) setLoaded(true);
+        if (active) {
+          loadedRef.current = true;
+          setLoaded(true);
+        }
       });
 
     return () => {
@@ -194,7 +266,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
     };
   }, []);
 
-  function save(next: Record<DeviceKey, string>) {
+  const save = useCallback((next: Record<DeviceKey, string>) => {
     current.current = next;
     setValues(next);
     writes.current = writes.current
@@ -207,25 +279,38 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
           setError("Could not save device preferences. Choose the setting again to retry.");
         }
       });
-  }
+  }, []);
 
-  return {
-    ...view,
-    appearance,
-    values,
-    loaded,
-    error: error || view.viewError,
-    set(key: DeviceKey, value: string) {
-      if (loaded && validChoice(key, value)) save({ ...current.current, [key]: value });
+  const set = useCallback(
+    (key: DeviceKey, value: string) => {
+      if (loadedRef.current && validChoice(key, value)) save({ ...current.current, [key]: value });
     },
-    reset(keys: readonly DeviceKey[]) {
-      if (!loaded) return;
+    [save],
+  );
+
+  const reset = useCallback(
+    (keys: readonly DeviceKey[]) => {
+      if (!loadedRef.current) return;
       const next = { ...current.current };
 
       for (const key of keys) next[key] = deviceDefaults[key];
       save(next);
     },
-  };
+    [save],
+  );
+
+  return useMemo(
+    () => ({
+      ...view,
+      appearance,
+      values,
+      loaded,
+      error: error || view.viewError,
+      set,
+      reset,
+    }),
+    [view, appearance, values, loaded, error, set, reset],
+  );
 }
 
 const Context = createContext<ReturnType<typeof useDeviceState> | null>(null);

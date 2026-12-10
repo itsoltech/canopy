@@ -1,10 +1,12 @@
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { timestampParam } from "../sql-values.ts";
+import { isSqlite, databaseNow } from "./storage-sql.ts";
+import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { proxyPlanOptions } from "@canopy/domain/proxy-capacity";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Fx } from "./instance-checks.ts";
-import { proxyRecords, type ProxyRow } from "./proxy-records.ts";
+import { proxyRecords, storedAccounts, managementIdentity } from "./proxy-records.ts";
 import { Invalid, NotFound } from "./store.ts";
 
 export interface ProxyTarget {
@@ -34,32 +36,6 @@ export interface ProxyManagementApi {
   setProxyAccountPlan(userId: string, request: ui.SetProxyAccountPlanRequest): Fx<ui.ProxyAccounts>;
 }
 
-export const managementIdentity = (row: Pick<ProxyRow, "management_secret_id" | "base_url">) =>
-  row.management_secret_id ? `${row.management_secret_id}|${row.base_url}` : "";
-
-/** The stored read when it belongs to the proxy's current key and URL; a decoding failure counts as none. */
-export function storedAccounts(row: ProxyRow): ui.ProxyAccounts | undefined {
-  const identity = managementIdentity(row);
-
-  if (!identity || row.kind !== "cliproxyapi" || row.management_identity !== identity || !row.management_status)
-    return undefined;
-
-  try {
-    const value = fromJson(ui.ProxyAccountsSchema, row.management_status, { ignoreUnknownFields: true });
-
-    return create(ui.ProxyAccountsSchema, {
-      ...value,
-      accounts: value.accounts.map((account) => {
-        const manualPlan = row.account_plans[account.planKey];
-
-        return { ...account, detectedPlan: account.plan, manualPlan, plan: manualPlan ?? account.plan };
-      }),
-    });
-  } catch {
-    return undefined;
-  }
-}
-
 export function proxyManagementStore(sql: SqlClient.SqlClient, key: Buffer): ProxyManagementApi {
   const records = proxyRecords(sql, key);
 
@@ -85,8 +61,8 @@ export function proxyManagementStore(sql: SqlClient.SqlClient, key: Buffer): Pro
 
           if (request.plan === ui.ProxyAccountPlan.UNSPECIFIED) delete plans[request.accountKey];
           else plans[request.accountKey] = request.plan;
-          yield* sql`UPDATE proxies SET account_plans = ${JSON.stringify(plans)}::jsonb
-        WHERE id = ${row.id}::uuid AND owner_user_id = ${userId}::uuid`;
+          yield* sql`UPDATE proxies SET account_plans = ${JSON.stringify(plans)}
+        WHERE id = ${row.id} AND owner_user_id = ${userId}`;
           yield* records.audit(userId, row.id, "proxy.account_plan_set");
 
           return storedAccounts({ ...row, account_plans: plans })!;
@@ -107,8 +83,8 @@ export function proxyManagementStore(sql: SqlClient.SqlClient, key: Buffer): Pro
       }),
     managedProxies: (userId) =>
       Effect.gen(function* () {
-        const rows = yield* sql<{ id: string }>`SELECT p.id::text FROM proxies p
-          WHERE p.owner_user_id = ${userId}::uuid AND p.kind = 'cliproxyapi' AND p.management_secret_id IS NOT NULL
+        const rows = yield* sql<{ id: string }>`SELECT p.id FROM proxies p
+          WHERE p.owner_user_id = ${userId} AND p.kind = 'cliproxyapi' AND p.management_secret_id IS NOT NULL
             AND (EXISTS (SELECT 1 FROM provider_instances i WHERE i.proxy_id = p.id)
               OR EXISTS (SELECT 1 FROM provider_instance_workers w WHERE w.proxy_id = p.id))
           ORDER BY p.id`;
@@ -117,23 +93,27 @@ export function proxyManagementStore(sql: SqlClient.SqlClient, key: Buffer): Pro
       }),
     claimProxyRead: (userId, id, identity, spacingMs, now) =>
       Effect.gen(function* () {
-        const readAt = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
+        const readAt = now ? timestampParam(sql, now) : databaseNow(sql);
+
+        const before = isSqlite(sql)
+          ? sql`canopy_timestamp_add(${readAt},${-spacingMs})`
+          : sql`${readAt} - make_interval(secs => ${spacingMs / 1000})`;
 
         const rows = yield* sql<{ id: string }>`UPDATE proxies SET management_read_at = ${readAt},
             management_read_identity = ${identity}
-          WHERE id::text = ${id} AND owner_user_id = ${userId}::uuid
+          WHERE CAST(id AS TEXT) = ${id} AND owner_user_id = ${userId}
             AND (management_read_at IS NULL OR management_read_identity IS DISTINCT FROM ${identity}
-              OR management_read_at < ${readAt} - make_interval(secs => ${spacingMs / 1000}))
-          RETURNING id::text`;
+              OR management_read_at < ${before})
+          RETURNING id`;
 
         return rows.length > 0;
       }),
     storeProxyAccounts: (userId, id, identity, accounts) =>
       Effect.asVoid(
-        sql`UPDATE proxies SET management_status = ${JSON.stringify(toJson(ui.ProxyAccountsSchema, accounts) satisfies JsonValue)}::jsonb,
+        sql`UPDATE proxies SET management_status = ${JSON.stringify(toJson(ui.ProxyAccountsSchema, accounts) satisfies JsonValue)},
             management_identity = ${identity}
-          WHERE id::text = ${id} AND owner_user_id = ${userId}::uuid
-            AND management_secret_id::text || '|' || base_url = ${identity}`,
+          WHERE CAST(id AS TEXT) = ${id} AND owner_user_id = ${userId}
+            AND CAST(management_secret_id AS TEXT) || '|' || base_url = ${identity}`,
       ),
   };
 }

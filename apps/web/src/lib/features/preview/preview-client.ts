@@ -1,3 +1,4 @@
+import { requireMigrationReview } from "#lib/shared/server-sqlite-migration.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
@@ -12,8 +13,11 @@ import {
   type AgentTool,
   type AgentPreviewInput,
 } from "@canopy/contracts";
-import { requestJson } from "#lib/shared/http.ts";
+import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { encode } from "#lib/shared/wire.ts";
+
+/** 2 MiB of image data in protobuf JSON, plus its bounded metadata and SSE framing. */
+const MAX_EVENT_BYTES = 3 * 1024 * 1024;
 
 export type PreviewEventHandler = (event: AgentPreviewEvent) => void;
 
@@ -33,7 +37,7 @@ export async function watchAgentPreview(
     signal,
   });
 
-  if (!response.ok) throw new Error(`Preview request failed (${response.status}).`);
+  if (!response.ok) throw new HttpError(response.status, `Preview request failed (${response.status}).`);
 
   if (!response.body) throw new Error("The preview stream did not return a body.");
 
@@ -94,52 +98,63 @@ async function readEvents(
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let pending = "";
+  const lines: string[] = [];
+  const fragments: string[] = [];
+  let size = 0;
 
   try {
     while (!signal.aborted) {
-      const next = await reader.read();
+      const { value, done } = await reader.read();
 
-      if (next.done) break;
-      pending = (pending + decoder.decode(next.value, { stream: true })).replaceAll("\r\n", "\n");
+      // EOF without an empty line is an interrupted event, even if its JSON happens to be complete.
+      if (done) return;
 
-      if (pending.length > 3 * 1024 * 1024) throw new Error("The preview frame exceeded the stream limit.");
+      // Inspect each byte just once. Re-scanning accumulated base64 text per network packet
+      // stalls large frames, and limiting a whole read rejects valid events delivered together.
+      for (let offset = 0; offset < value.length;) {
+        const newline = value.indexOf(10, offset);
+        const end = newline < 0 ? value.length : newline;
+        size += end - offset + Number(newline >= 0);
 
-      let boundary = pending.indexOf("\n\n");
+        if (size > MAX_EVENT_BYTES) throw new Error("The preview frame exceeded the stream limit.");
 
-      while (boundary >= 0) {
-        const block = pending.slice(0, boundary);
-        pending = pending.slice(boundary + 2);
-        handleBlock(block, onmessage);
-        boundary = pending.indexOf("\n\n");
+        fragments.push(decoder.decode(value.subarray(offset, end), { stream: newline < 0 }));
+
+        if (newline < 0) break;
+        offset = newline + 1;
+        const line = fragments.join("").replace(/\r$/, "");
+        fragments.length = 0;
+
+        if (line) lines.push(line);
+        else {
+          handleBlock(lines, onmessage);
+          lines.length = 0;
+          size = 0;
+        }
       }
     }
-
-    pending += decoder.decode();
-
-    if (pending.trim()) handleBlock(pending, onmessage);
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
 
-function handleBlock(block: string, onmessage: PreviewEventHandler): void {
-  const kind = block
-    .split(/\r?\n/)
+function handleBlock(lines: readonly string[], onmessage: PreviewEventHandler): void {
+  const kind = lines
     .find((line) => line.startsWith("event:"))
     ?.slice(6)
     .trim();
 
-  if (kind === "away") throw new Error("The preview connection was interrupted.");
+  if (kind === "server-sqlite-migration") {
+    requireMigrationReview();
+    throw new ConnectError("Review the server database migration, then retry.", Code.FailedPrecondition);
+  }
+
+  if (kind === "away") throw new ConnectError("The preview connection was interrupted.", Code.Unavailable);
 
   if (kind === "heartbeat" || kind === "ready") return;
 
-  const data = block
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trimStart())
-    .join("\n");
+  const data = lines.flatMap((line) => (line.startsWith("data:") ? [line.slice(5).trimStart()] : [])).join("\n");
 
   if (kind === "failure")
     throw new ConnectError("The preview connection was interrupted.", readThreadWatchFailure(data).code);

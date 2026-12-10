@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
 import { Ingest } from "@canopy/gateway/store";
+import { storeHooksLayer } from "../../apps/gateway/src/store-hooks.ts";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { decodeJsonObject } from "../../apps/worker/src/providers/json.ts";
@@ -313,7 +314,7 @@ describe.skipIf(!dockerAvailable)("prompts at turn completion (gateway + scripte
       };
 
       await gw.close(true);
-      const persisted = ManagedRuntime.make(Ingest.layer.pipe(Layer.provide(storage.pg.layer)));
+      const persisted = ManagedRuntime.make(Ingest.layer.pipe(Layer.provide([storeHooksLayer, storage.pg.layer])));
 
       try {
         await persisted.runPromise(

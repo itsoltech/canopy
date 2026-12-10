@@ -1,20 +1,19 @@
+import { currentBotMessageIndex } from "../bot-current-input.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AttachmentKind, AttachmentLimits } from "@canopy/domain";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { prepareAttachment, type PreparedAttachment } from "../attachments/prepare.ts";
-import { storedBotImage } from "../bots/attachments.ts";
 import type { BotTurn, ModelInput } from "../bots/types.ts";
 import { messengerAdapter } from "../messengers/adapters.ts";
 import { messengerLabel } from "../messengers/provider.ts";
 import { MAX_SLACK_MESSAGE_FILES } from "../messengers/slack-events.ts";
 import { MessengerStore } from "../messengers/store.ts";
-import { inboundSlackTurnFiles, type InboundSlackFile } from "../messengers/store-inbound-files.ts";
-import type { AttachmentRow, StoredAttachment } from "../store/attachments.ts";
+import type { InboundSlackFile } from "../messengers/store-inbound-files.ts";
+import { importedSlackFiles, slackTurnFiles } from "../connectors/store-slack-attachments.ts";
+import { storedBotImage, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
 import { coreAttachments } from "./core-attachments.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { bindBotSlackAttachment } from "./slack-attachment-store.ts";
+import { bindBotSlackAttachment } from "../connectors/slack-attachment-store.ts";
 
 /** Names the provider when the turn's files say which one it is. */
 const fileUnavailable = (files: readonly InboundSlackFile[]) =>
@@ -43,20 +42,10 @@ function slackTurnSource(core: GatewayCore, turn: BotTurn) {
   const { runtime, userId, messengerTransport } = core[coreState].options;
 
   return {
-    files: (id?: string) =>
-      runtime.runPromise(SqlClient.SqlClient.use((sql) => inboundSlackTurnFiles(sql, userId, turn, id))),
+    files: (id?: string) => core[coreState].actions.run(slackTurnFiles(userId, turn, id)),
     credentials: (accountId: string) =>
-      runtime.runPromise(MessengerStore.use((s) => s.credentials(userId, accountId, messengerTransport))),
-    cached: () =>
-      runtime.runPromise(
-        SqlClient.SqlClient.use((sql) =>
-          sql<AttachmentRow & { slack_file_id: string }>`SELECT * FROM attachments
-            WHERE bot_turn_id=${turn.id}::uuid AND bot_id=${turn.bot_id}::uuid
-              AND owner_user_id=${userId}::uuid AND slack_file_id IS NOT NULL`.pipe(
-            Effect.map((rows) => new Map<string, AttachmentRow>(rows.map((row) => [row.slack_file_id, row]))),
-          ),
-        ),
-      ),
+      core[coreState].actions.run(MessengerStore.use((s) => s.credentials(userId, accountId, messengerTransport))),
+    cached: () => core[coreState].actions.run(importedSlackFiles(userId, turn)),
     bind: (id: string, prepared: PreparedAttachment) => bindBotSlackAttachment(runtime, userId, turn, id, prepared),
     transport: messengerTransport,
   };
@@ -131,22 +120,14 @@ async function loadSlackInput(
     }
   }
 
-  const current = await source.files();
-
-  return current.flatMap((entry) => {
-    const row = entry.files_enabled && attached.get(entry.file_id);
-
-    return row ? [storedBotImage(row)] : [];
-  });
+  return attached;
 }
 
 /** Import only the files attached to this turn's messenger input, before the durable command is created. */
 export async function withSlackBotInput(core: GatewayCore, input: ModelInput, workerId: string, turn: BotTurn) {
   if (!turn.conversation_id) return input.messages;
-  const index = input.messages.findLastIndex((message) => message.role === "user");
-  const message = input.messages[index];
-
-  if (!message) return input.messages;
+  const index = currentBotMessageIndex(input.messages, turn.id);
+  const message = input.messages[index]!;
   const source = slackTurnSource(core, turn);
   const files = await source.files();
 
@@ -168,7 +149,7 @@ export async function withSlackBotInput(core: GatewayCore, input: ModelInput, wo
   const { root } = supported ? await coreAttachments(core, (s) => s.workerRoot(workerId)) : { root: "" };
 
   // A callback can already carry attachments. Only recheck provider imports against the source message.
-  const imported = root
+  const loaded = root
     ? await loadSlackInput(source, files, {
         cached,
         retained,
@@ -176,11 +157,29 @@ export async function withSlackBotInput(core: GatewayCore, input: ModelInput, wo
         limits: await core.attachmentLimits,
         signal: input.signal,
       })
-    : [];
+    : new Map<string, AttachmentRow>();
 
-  const attachments = [...retained, ...imported];
-  const missing = imported.length < Math.max(files.length, (message.attachments?.length ?? 0) - retained.length);
-  const text = missing ? [fileUnavailable(files), message.text].filter(Boolean).join("\n\n") : message.text;
+  const visible = await source.files();
+  const attachments = [...retained];
 
-  return input.messages.map((entry, i) => (i === index ? { ...message, text, attachments } : entry));
+  const sourceFiles = visible.map((file) => {
+    const row = file.files_enabled && loaded.get(file.file_id);
+
+    if (row) attachments.push(storedBotImage(row));
+
+    return {
+      message_id: file.source_message_id,
+      ...(row && { attachment_id: row.id }),
+      status: row ? ("attached" as const) : ("unavailable" as const),
+      ...(!file.files_enabled && { reason: "files_disabled" as const }),
+    };
+  });
+
+  const missing =
+    attachments.length < (message.attachments?.length ?? 0) ||
+    sourceFiles.some((file) => file.status === "unavailable");
+
+  const notice = missing ? { attachmentNotice: fileUnavailable(visible) } : {};
+
+  return input.messages.map((entry, i) => (i === index ? { ...message, ...notice, sourceFiles, attachments } : entry));
 }

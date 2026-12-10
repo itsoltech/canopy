@@ -1,5 +1,6 @@
 <script lang="ts">
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import { tooltip } from "#lib/shared/ui/tooltip.ts";
 
   let {
     label,
@@ -24,7 +25,7 @@
 
 <span class={["flex items-center", display === "bars" ? "h-(--icon-standard)" : "min-h-lh"]}>
   {#if (display ?? devicePreferences.values.effortDisplay) === "bars"}
-    <span role="img" aria-label={label} title={label} class="flex items-end gap-0.5">
+    <span role="img" aria-label={label} class="flex items-end gap-0.5" {@attach tooltip(label)}>
       {#each Array.from({ length: barCount }) as _, index (index)}<span
           aria-hidden="true"
           style:height="calc(var(--icon-standard) * {barHeight(index) / scaleHeight})"

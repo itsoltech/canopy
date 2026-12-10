@@ -33,7 +33,7 @@ function existingOverlay() {
 
   persist(true);
 
-  return { pointer: new DesktopPointerPresentation(dir), env: { AGENT_DESKTOP_HOME: native }, persist };
+  return { dir, pointer: new DesktopPointerPresentation(dir), env: { AGENT_DESKTOP_HOME: native }, persist };
 }
 
 afterEach(() => {
@@ -41,9 +41,9 @@ afterEach(() => {
 });
 
 test("adopts the previous opt-in only after confirmed native shutdown, and all later toggles stay local", async () => {
-  const { pointer, env, persist } = existingOverlay();
+  const { dir, pointer, env, persist } = existingOverlay();
   await expect(pointer.disableLegacy(session, signal, async () => undefined, env)).rejects.toThrow("could not hide");
-  expect(pointer.settings(session)).toBeUndefined();
+  expect(pointer.settings(session)?.ripple).toBe(true);
   await pointer.disableLegacy(
     session,
     signal,
@@ -73,6 +73,14 @@ test("adopts the previous opt-in only after confirmed native shutdown, and all l
   expect(pointer.settings(session)?.fill).toBe("#abcdef");
   await pointer.configure(session, { name: "desktop_cursor_overlay_disable", arguments: {} }, signal, unexpected, env);
   expect(pointer.settings(session)).toBeUndefined();
+  const restarted = new DesktopPointerPresentation(dir);
+  expect(restarted.settings(session)).toBeUndefined();
+
+  persist(true);
+  await restarted.disableLegacy(session, signal, async () => disabled, env);
+  expect(restarted.settings(session)).toBeUndefined();
+  restarted.end(session);
+  expect(restarted.settings(session)?.ripple).toBe(true);
 });
 
 test("archiving during native shutdown cancels migration and an already queued enable", async () => {
@@ -109,5 +117,5 @@ test("archiving during native shutdown cancels migration and an already queued e
   }
 
   expect((await settled).map((result) => result.status)).toEqual(["rejected", "rejected"]);
-  expect(pointer.settings(session)).toBeUndefined();
+  expect(pointer.settings(session)?.ripple).toBe(true);
 });

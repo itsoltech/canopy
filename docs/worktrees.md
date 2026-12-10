@@ -1,5 +1,21 @@
 # Worktrees (git)
 
+Status (2026-12-04, kod źródłowy). Kompozytor iOS i Android przełącza gałąź
+checkoutu projektu lub wybranego worktree przez te same operacje co web i desktop.
+
+Status (2026-12-03). Gateway zapisuje rezerwację checkoutu przed poleceniem Git.
+Przełączenie gałęzi, pull i usuwanie worktree zwalniają transakcję bazy przed oczekiwaniem na workera.
+
+Status (2026-11-30). Link do istniejącego worktree w kompozytorze web i desktopu
+zleca kolejny odczyt Git, jeśli trwający odczyt mógł zacząć się przed utworzeniem
+wskazanego worktree. Przy oczekiwaniu w miejscu pickera widać szkielet kontrolki.
+
+Status (2026-11-30). Ponowne otwarcie kompozytora w web i desktopie od razu pokazuje
+ostatnio odczytane opcje Git danego workspace'u i odświeża je w tle.
+
+Status (2026-11-30). Picker worktree w kompozytorze web i desktopu pokazuje pełną
+ścieżkę w jednej podpowiedzi przypisanej do skróconej lub uciętej ścieżki w wierszu.
+
 Status (2026-11-28): przy sprzątaniu worktree gateway może potwierdzić scalenie
 przez konto GitHub z dostępem do repozytorium przyznanym temu projektowi. Po odczycie
 weryfikuje grant oraz tożsamość repozytorium. [Dostęp GitHub](github.md#dostęp-projektu-i-bota-do-repozytorium)
@@ -168,8 +184,9 @@ Lista kompozytora (web i mobile) oraz Settings → Worktrees łączy rejestr z r
 listą git na workerze workspace'u. Nie wymaga wcześniejszego utworzenia worktree przez Canopy.
 Bieżący checkout workspace'u pozostaje pozycją „Current checkout” i nie występuje drugi raz.
 Każda pozycja pokazuje gałąź albo odłączony HEAD, ścieżkę oraz pochodzenie
-„Managed by Canopy” / „Created outside Canopy”. Pełna ścieżka w web ma tooltip;
-długie wartości są obcinane w pickerze i zawijane w ustawieniach.
+„Managed by Canopy” / „Created outside Canopy”. Gdy ścieżka w pickerze web lub
+desktopu jest skrócona albo ucięta, najechanie na nią pokazuje pełną wartość.
+W ustawieniach długie wartości zawijają się.
 
 **Odkrywanie jest tylko odczytem.** Worker z capability `git_worktree_discovery` wykonuje
 `git worktree list --porcelain -z`; format NUL zachowuje spacje, cudzysłowy i znaki nowej linii
@@ -317,7 +334,11 @@ Szczegółowy ahead/behind pozostaje w „Manage worktree”; panel odczytuje lo
 - Picker wyszukuje lokalne i znane zdalne refy (do 500), bez fetch i bez discovery innych worktree.
   Lokalny wybór wykonuje `git switch --no-overwrite-ignore --no-guess`; zdalny tworzy lokalną gałąź
   śledzącą wskazany ref. Istniejąca lokalna nazwa wymaga wybrania jej z grupy „Local branches”.
-- Gateway blokuje wątki tego checkoutu w kolejności admission, aż worker potwierdzi zmianę.
+- Gateway blokuje wątki i worktree na czas sprawdzenia dostępności. W tej samej transakcji
+  zapisuje identyfikator komendy i rezerwuje checkout w `worker_commands`. Unikalny klucz
+  obejmuje workera i kanoniczny korzeń Git, również dla checkoutu bez wątków. Rezerwacja
+  odrzuca inną zmianę gałęzi i sprzątanie tego katalogu. Nowe tury w jego wątkach
+  mogą wejść do kolejki i czekają z uruchomieniem do zapisu wyniku.
   Worker rozstrzyga aliasy ścieżek przez metadane `.git`, pomijając zagnieżdżone repozytoria.
   Aktywna/kolejkowana tura, interakcja, zadanie w tle lub otwarty cel blokują operację;
   worker dodatkowo rezerwuje katalog przed nową turą. UI wyłącza wybór w czasie pracy.
@@ -333,8 +354,8 @@ Szczegółowy ahead/behind pozostaje w „Manage worktree”; panel odczytuje lo
   `refs/canopy/branch-switch/<uuid>` i przywraca wyłącznie jego commit, bez zdejmowania obcego stasha.
   Sukces usuwa prywatny ref. Błąd przywracania zachowuje go i próbuje dodać zwykły wpis do listy stash;
   szczegóły w UI podają ref oraz komendę odzyskiwania.
-  Komenda nie trafia do outboxa; deadline 90 s obejmuje kolejkę process-governor i procesy git,
-  przed timeoutem gatewaya 120 s. Opóźniona dostawa jest odrzucana.
+  Termin wykonania 90 s obejmuje kolejkę process-governor i procesy Git. Gateway czeka na wynik do 120 s.
+  Po utracie odpowiedzi korzysta z rezerwacji w outboxie, aby uzgodnić stan checkoutu.
 - Stash wymaga capability workera `git_branch_stash_v1`, a na linked home `remote_branch_stash_v1`.
   Czyste przełączanie istniejącego wątku zachowuje zgodność z `git_branch_switch_v1`.
 - Nierozwiązane konflikty, zmienione submoduły i wpisy intent-to-add (`git add -N`) blokują
@@ -404,10 +425,15 @@ powód blokady; Canopy nie wymusza aktualizacji.
 
 Gateway używa tej samej blokady przyjęcia pracy checkoutu co przełączanie gałęzi,
 a worker rezerwuje checkout przed nową turą. Aktywne lub oczekujące tury,
-interakcje, zadania w tle i otwarte cele blokują mutację. Polecenie jest nietrwałe,
-nie trafia do outboxa i ma deadline obejmujący oczekiwanie na procesy git. Po wyniku
-HEAD i status są odświeżone, a współdzielące checkout wątki otrzymują notatkę do
-wejścia następnej tury o pobraniu zmian przez użytkownika.
+interakcje, zadania w tle i otwarte cele blokują mutację. Gateway wysyła oryginalną komendę raz, z terminem wykonania obejmującym oczekiwanie na procesy Git.
+Po potwierdzeniu kończy rezerwację pod warunkiem zgodności identyfikatora komendy.
+Po utracie odpowiedzi lub restarcie odczyt outboxa przy połączeniu lub heartbeat
+podejmuje rezerwację po upływie terminu Git. Wysyła ten sam identyfikator z wygasłym terminem,
+więc worker może dołączyć do trwającej komendy, zwrócić zapisany wynik lub zgłosić wygaśnięcie.
+W ostatnim przypadku gateway pyta o bieżący HEAD. Gdy worker odmówi odczytu, gateway zwalnia
+rezerwację bez zapisu HEAD. Po błędzie transportu uzgadnianie wraca przy następnym kontakcie.
+Po potwierdzonym sukcesie gateway odświeża HEAD i status. Wątki współdzielące checkout
+otrzymują komunikat o przełączeniu lub pobraniu zmian oraz notatkę do wejścia następnej tury.
 
 ## Protokół workera
 
@@ -416,7 +442,8 @@ zob. [Położenie](#położenie)). Gateway zapisuje go w `capabilities` workera 
 Starszy worker jej nie ma: gateway nie wysyła mu komend git, kompozytor nie pokazuje wyboru worktree,
 a `CreateThread` z worktree dostaje czytelny błąd. `WORKER_LINK_PROTOCOL` bez zmian (zmiany addytywne).
 
-Nietrwałe komendy (wysyłane bezpośrednio, nigdy z outboxa, worker ich nie zapamiętuje):
+Gateway wysyła poniższe polecenia bezpośrednio. Dla `CreateWorktree` zleconego przez agenta,
+harmonogram lub kontynuację worker zapamiętuje udany wynik pod identyfikatorem próby.
 
 | Komenda | Efekt | Wynik |
 |---|---|---|
@@ -582,7 +609,7 @@ Nagłówek: „Applying settings for **[All projects | projekt]** across **[All 
 Każde pole pokazuje wartość efektywną; nadpisane w bieżącym zakresie ma „Reset” (wraca do wartości
 odziedziczonej, opisanej skąd pochodzi). Zapis od razu, z wersją; konflikt przeładowuje.
 
-`?project=<id>` otwiera stronę od razu w zakresie tego projektu. Ustawienia projektu (Settings → Projects →
+`?project=<id>` otwiera stronę od razu w zakresie tego projektu. Ustawienia projektu (Projects →
 projekt → Workspaces w web/desktop) mają grupę **Worktrees** z tym samym Default workspace w zakresie projekt × All computers: wybór
 checkoutu albo nowego worktree per projekt bez szukania zakresu na stronie Worktrees.
 
@@ -630,14 +657,29 @@ bez ścieżki od klienta. Gateway sprawdza właściciela, workspace oraz aktualn
 dla odkrytego wpisu ponawia discovery. Samo przełączenie nie rejestruje zewnętrznego worktree.
 Gateway i worker blokują zmianę podczas pracy któregokolwiek wątku w tym checkoutcie, jak w podsumowaniu.
 Bez zmian lokalnych wybór przełącza gałąź od razu. Zmiany lokalne wymagają dialogu stash & pop opisanego
-wyżej; przyjęcie nowego wątku w kompozytorze czeka na wynik przełączania.
+wyżej. Web, desktop i mobile czekają z wysłaniem nowego wątku na wynik przełączania.
 Worker wymaga `workspace_branch_switch_v1`, a linked home `remote_workspace_branch_switch_v1`.
 Starsze wersje pokazują powód aktualizacji. Lokalizacja wątku pozostaje niezmienna.
 Po sukcesie picker od razu pokazuje nową gałąź, a istniejące wątki checkoutu dostają aktualizację HEAD
 oraz komunikat i notatkę dla następnej tury agenta.
 
-Picker pokazuje się tylko dla workera online z capability `worktrees` i workspace'u w repo git. Domyślny
-tryb pochodzi z efektywnych ustawień (projekt × komputer).
+Kompozytor web/desktop zachowuje ostatni odczyt Git w ograniczonym cache karty,
+według zakresu gatewaya i tożsamości workspace'u, w tym workera i katalogu.
+Odczyt jest odświeżany w tle po otwarciu kompozytora lub pickera i po powrocie
+workera online. Przejściowy błąd zachowuje ostatni wynik, a po utracie dostępu
+klient usuwa poprzednie dane dla tego workspace'u. Gdy cache jest pusty, kompozytor
+może od razu pokazać gałąź zaobserwowaną w wątku z dokładnie tego checkoutu.
+W trakcie pierwszego odczytu pozycja trybu workspace'u pozostaje pusta. Jeśli
+wskazanego worktree brakuje w zapamiętanym wyniku, kompozytor czeka na nowy
+odczyt. Jeśli wcześniejszy odczyt jest już w toku, po nim następuje kolejny.
+Wysłanie jest zablokowane do potwierdzenia wskazanego worktree lub zmiany
+wyboru. Zapis ustawień worktree i aktualizacja rekordów workerów przez synchronizację
+usuwają zapamiętane wyniki Git, aby kompozytor odczytał nowe ustawienia dziedziczone.
+W wąskim kompozytorze selektor uprawnień zajmuje tylko potrzebne miejsce, a
+długa nazwa gałęzi zachowuje pełną wartość w podpowiedzi i nazwie dostępności.
+Edycja wyboru i przełączanie gałęzi wymagają odczytu opcji, połączenia z gatewayem
+i workerem z capability `worktrees` oraz katalogu w repo Git. Tryb domyślny
+pochodzi z efektywnych ustawień (projekt × komputer).
 
 ### Wątek
 
@@ -762,7 +804,10 @@ pokazuje pełną ścieżkę i osobny picker gałęzi opisany wyżej; „Manage w
 - Gdy merge lub archiwizacja nastąpi po usunięciu worktree, kolejny przebieg sprzątania wraca do zapisanej
   nazwy i SHA. Dotyczy to czystych worktree usuniętych przy włączonej opcji przez workera obsługującego
   tę funkcję. Starsze usunięcia i gałęzie bez takiego zapisu pozostają poza zakresem. Wyłączenie opcji
-  wstrzymuje kolejne próby. Historia wątku pozostaje dostępna.
+  wstrzymuje kolejne próby. Gateway zapisuje token próby i sprawdza uprawnienie do usunięcia
+  gałęzi w jednej transakcji. Po jej zatwierdzeniu wysyła polecenie. W razie utraty odpowiedzi
+  ponawia ten sam identyfikator w trybie `reconcileOnly`, który odczytuje wynik poprzedniej próby.
+  Historia wątku pozostaje dostępna.
 - Offline: kandydaci czekają do połączenia workera. Rozpoczęte usunięcie zachowuje ten sam identyfikator
   komendy w bazie i wraca po reconnect/restarcie. `removed_at` i audit `worktree.removed` zapisują się
   atomowo i tylko raz. Jawny błąd workera zwalnia rezerwację; timeout/rozłączenie zostawia ją do ponowienia.
@@ -831,7 +876,8 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
   tych samych linii na bazie, gdy aktualny diff nie pozwala już potwierdzić scalenia.
   `worktree-continuation.test.ts` i `worktree-continuation-linked.test.ts` sprawdzają kontynuację
   z usuniętego worktree: świeżą sesję z fragmentem widocznej historii, wybraną bazę, izolację
-  właścicieli, idempotentne ponowienia i routing do komputera źródłowego.
+  właścicieli, idempotentne ponowienia, zapytanie Git poza transakcją bazy, ponowne użycie worktree
+  zarejestrowanego przez przerwaną próbę i routing do komputera źródłowego.
 
 ## Weryfikacja (bieżąca gałąź)
 

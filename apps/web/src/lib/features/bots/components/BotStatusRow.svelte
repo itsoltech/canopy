@@ -1,34 +1,31 @@
 <script lang="ts">
-  import type { ClassValue } from "svelte/elements";
-  import { swap } from "#lib/shared/ui/motion.ts";
-  import LiveText from "#lib/shared/ui/LiveText.svelte";
-  import { stateForStatus } from "../behaviour-math.ts";
+  import { bots } from "@canopy/contracts";
+  import { botChatStep } from "@canopy/client-state/bot-chat-activity";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
-  import BotAvatar from "./BotAvatar.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import BotStatusLine from "./BotStatusLine.svelte";
 
-  /**
-   * What the bot is doing right now, under its last message like a person typing: its avatar and a
-   * shimmering line ("Typing…", "Checking Notion"). A new phrase rises in (text states swap). While it
-   * waits for you the line is still: the card above is what needs you. A status region for screen readers.
-   */
   let {
     bot,
-    text,
-    waiting = false,
-    class: className,
-  }: { bot: ParticipantView; text: string; waiting?: boolean; class?: ClassValue } = $props();
+    activity,
+    onchangeworker,
+  }: {
+    bot: ParticipantView;
+    activity?: bots.BotChatActivity | undefined;
+    onchangeworker?: (() => void) | undefined;
+  } = $props();
+
+  const step = $derived(botChatStep(activity));
 </script>
 
-<div role="status" class={["flex items-center gap-2", className]}>
-  <span class="w-7 shrink-0"
-    ><BotAvatar participant={bot} size="sm" state={waiting ? "waiting" : stateForStatus(text)} /></span
-  >
-  <p class="min-w-0 px-1 text-base/6 sm:text-sm/6">
-    <span class="sr-only">{bot.name}: </span>
-    {#key text}
-      <span class="inline-block truncate text-zinc-500 dark:text-zinc-400" in:swap
-        ><LiveText {text} active={!waiting} /></span
-      >
-    {/key}
-  </p>
+<div role="status" aria-atomic="true">
+  {#if step}<BotStatusLine {bot} text={step.label} active={step.active} class="pb-2" />{/if}
 </div>
+{#if activity === bots.BotChatActivity.WAITING_FOR_WORKER && onchangeworker}
+  <div class="pb-2 pl-9">
+    <Button size="sm" variant="ghost" onclick={onchangeworker}>Change worker</Button>
+    <p class="text-sm/6 text-zinc-600 dark:text-zinc-400">
+      To use another worker for this message, stop this reply, change Runs on, then send the message again.
+    </p>
+  </div>
+{/if}

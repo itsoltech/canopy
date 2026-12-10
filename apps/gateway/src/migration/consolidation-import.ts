@@ -1,13 +1,18 @@
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
+import { sqliteReviewSnapshot } from "./consolidation-sqlite-review.ts";
+import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
+import { isSqlite } from "../store/storage-sql.ts";
 import { SqlClient } from "effect/sql";
 import {
   checkProjectedSchema,
   consolidationCatalog,
   databaseLayer,
+  sqliteDatabaseFile,
   staged,
   type Database,
   type SelectedTable,
-} from "./consolidation-catalog.ts";
+} from "@canopy/consolidation/catalog";
 import { checkTableReferences, mergeConsolidation, validateApproval } from "./consolidation-merge.ts";
 import {
   persistConsolidationRoutes,
@@ -27,11 +32,11 @@ import {
   type ConsolidationInput,
   type ConsolidationReceipt,
   type ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 import { restoreHistoricalAdmission, writeConsolidation } from "./consolidation-write.ts";
-import { DatabaseMigrationError } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 
-export { consolidationSecretId } from "./consolidation-types.ts";
+export { consolidationSecretId } from "@canopy/consolidation/types";
 
 export type {
   ApprovedConsolidationSecret,
@@ -39,7 +44,7 @@ export type {
   ConsolidationInput,
   ConsolidationReceipt,
   ConsolidationReview,
-} from "./consolidation-types.ts";
+} from "@canopy/consolidation/types";
 
 export function inspectConsolidation(input: ConsolidationInput): Promise<ConsolidationReview> {
   validateConsolidation(input);
@@ -137,7 +142,10 @@ export function readConsolidationReceipt(input: RecoveryInput): Promise<Consolid
 
 function prepareConsolidation(input: ConsolidationInput, target: Database, source: Database, apply: boolean) {
   return Effect.gen(function* () {
-    yield* source`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+    if (isSqlite(target) !== isSqlite(source))
+      return yield* Effect.fail(consolidationError("Use a source projection from the same database engine."));
+
+    if (!isSqlite(source)) yield* source`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const { selected: tables } = yield* consolidationCatalog(target);
     yield* checkProjectedSchema(source, tables);
     yield* verifyProjectionIdentity(source, input, apply);
@@ -213,12 +221,21 @@ async function runTarget<A, E>(
   run: (target: Database) => Effect.Effect<A, E>,
   exclusive = false,
 ): Promise<A> {
+  const file = sqliteDatabaseFile(input.targetDatabaseUrl);
+  using _lease = file && exclusive ? acquireSqliteLifecycle(file) : undefined;
+
+  if (file && sqliteStatus(file) !== "ready") throw consolidationError("The target gateway database is missing.");
+
   const outcome = await Effect.runPromiseExit(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
+      if (isSqlite(sql) && !exclusive) return yield* sqliteReviewSnapshot(sql, run(sql));
+
       return yield* sql.withTransaction(
         Effect.gen(function* () {
+          if (isSqlite(sql)) return yield* run(sql);
+
           if (!exclusive) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
           yield* sql`SET LOCAL lock_timeout='5s'`;
 
@@ -246,6 +263,17 @@ async function runTarget<A, E>(
 
 function targetOffline(sql: Database, operationId: string) {
   return Effect.gen(function* () {
+    if (isSqlite(sql)) {
+      const [fence] =
+        yield* sql`SELECT 1 FROM gateway_relocation_fence WHERE singleton AND state='drained' AND operation_id=${operationId}`;
+
+      if (fence) return;
+
+      return yield* Effect.fail(
+        consolidationError("The target gateway must be stopped with the matching drained fence and no other sessions."),
+      );
+    }
+
     const [state] = yield* sql<{ quiet: boolean; fenced: boolean }>`SELECT NOT EXISTS (
       SELECT FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()
     ) AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE database=current_database())
@@ -264,15 +292,19 @@ interface StoredReceipt extends Omit<ConsolidationReceipt, "alreadyApplied"> {
   approvalDigest: string;
 }
 
+const decodeCounts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Int)));
+
 function findReceipt(sql: Database, input: RecoveryInput, sourceNodeId?: string) {
   return Effect.map(
-    sql<StoredReceipt>`SELECT operation_id AS "operationId", source_node_id AS "sourceNodeId",
+    sql<
+      Omit<StoredReceipt, "counts"> & { counts: string }
+    >`SELECT operation_id AS "operationId", source_node_id AS "sourceNodeId",
     source_owner_user_id AS "sourceOwnerUserId",target_owner_user_id AS "targetOwnerUserId", archive_sha256 AS "archiveSha256",
-    review_digest AS "reviewDigest",approval_digest AS "approvalDigest",counts FROM public.gateway_consolidation_receipts
-    WHERE target_owner_user_id=${input.target.ownerUserId}::uuid
-      AND (operation_id=${input.operationId}::uuid OR source_node_id=${sourceNodeId ?? null})
-    ORDER BY (operation_id=${input.operationId}::uuid) DESC LIMIT 1`,
-    ([found]) => found,
+    review_digest AS "reviewDigest",approval_digest AS "approvalDigest",CAST(counts AS TEXT) AS counts FROM gateway_consolidation_receipts
+    WHERE target_owner_user_id=${input.target.ownerUserId}
+      AND (operation_id=${input.operationId} OR source_node_id=${sourceNodeId ?? null})
+    ORDER BY (operation_id=${input.operationId}) DESC LIMIT 1`,
+    ([found]) => found && { ...found, counts: decodeCounts(found.counts) },
   );
 }
 
@@ -299,17 +331,17 @@ function saveReceipt(
   tables: readonly SelectedTable[],
 ) {
   return Effect.gen(function* () {
-    yield* sql`INSERT INTO public.gateway_consolidation_receipts(operation_id,source_node_id,source_owner_user_id,
+    yield* sql`INSERT INTO gateway_consolidation_receipts(operation_id,source_node_id,source_owner_user_id,
       target_owner_user_id,archive_sha256,review_digest,approval_digest,counts) VALUES (
-        ${input.operationId}::uuid,${input.source.nodeId},${input.source.ownerUserId}::uuid,${input.target.ownerUserId}::uuid,
-        ${input.archiveSha256},${review.reviewDigest},${consolidationApprovalDigest(approval)},${JSON.stringify(review.counts)}::jsonb)`;
+        ${input.operationId},${input.source.nodeId},${input.source.ownerUserId},${input.target.ownerUserId},
+        ${input.archiveSha256},${review.reviewDigest},${consolidationApprovalDigest(approval)},${JSON.stringify(review.counts)} )`;
 
     for (const { name, idKind } of tables) {
       if (!idKind || !review.counts[name]) continue;
 
       yield* sql.unsafe(
-        `INSERT INTO public.gateway_consolidation_ids(operation_id,kind,source_id,target_id)
-        SELECT $1::uuid,$2,(__source_key::jsonb->>0)::uuid,id FROM ${staged(name)}`,
+        `INSERT INTO gateway_consolidation_ids(operation_id,kind,source_id,target_id)
+        SELECT $1,$2,${isSqlite(sql) ? "json_extract(__source_key,'$[0]')" : "(__source_key::jsonb->>0)::uuid"},id FROM ${staged(name, sql)}`,
         [input.operationId, idKind],
       );
     }
@@ -318,41 +350,41 @@ function saveReceipt(
 
 function checkPortability(sql: Database, input: ConsolidationInput) {
   return sql<ConsolidationBlocker>`
-    SELECT 'blobs' AS "table", s.sha256 AS key,'attachment_content_unavailable' AS reason FROM pg_temp.cc_blobs s
-      LEFT JOIN public.blobs d USING(sha256)
-      WHERE (s.data IS NULL OR encode(sha256(s.data),'hex')<>s.sha256 OR octet_length(s.data)<>s.size_bytes)
-        OR (d.sha256 IS NOT NULL AND (d.data IS NULL OR encode(sha256(d.data),'hex')<>d.sha256 OR d.size_bytes<>s.size_bytes))
-    UNION ALL SELECT 'workers',s.id::text,'target_worker_credential_collision' FROM pg_temp.cc_workers s
-      JOIN public.workers d USING(credential_hash) WHERE d.id<>s.id
-    UNION ALL SELECT 'import_runs',s.id::text,'active_work' FROM pg_temp.cc_import_runs s WHERE s.status IN ('running','paused')
-    UNION ALL SELECT 'worktrees',s.id::text,'active_work' FROM pg_temp.cc_worktrees s WHERE s.removal_started_at IS NOT NULL
-    UNION ALL SELECT 'connector_executions',s.id::text,'active_work' FROM pg_temp.cc_connector_executions s
+    SELECT 'blobs' AS "table", s.sha256 AS key,'attachment_content_unavailable' AS reason FROM cc_blobs s
+      LEFT JOIN blobs d USING(sha256)
+      WHERE (s.data IS NULL OR ${isSqlite(sql) ? sql`canopy_sha256(s.data)` : sql`encode(sha256(s.data),'hex')`}<>s.sha256 OR ${isSqlite(sql) ? sql`length(s.data)` : sql`octet_length(s.data)`}<>s.size_bytes)
+        OR (d.sha256 IS NOT NULL AND (d.data IS NULL OR ${isSqlite(sql) ? sql`canopy_sha256(d.data)` : sql`encode(sha256(d.data),'hex')`}<>d.sha256 OR d.size_bytes<>s.size_bytes))
+    UNION ALL SELECT 'workers',CAST(s.id AS TEXT),'target_worker_credential_collision' FROM cc_workers s
+      JOIN workers d USING(credential_hash) WHERE d.id<>s.id
+    UNION ALL SELECT 'import_runs',CAST(s.id AS TEXT),'active_work' FROM cc_import_runs s WHERE s.status IN ('running','paused')
+    UNION ALL SELECT 'worktrees',CAST(s.id AS TEXT),'active_work' FROM cc_worktrees s WHERE s.removal_started_at IS NOT NULL
+    UNION ALL SELECT 'connector_executions',CAST(s.id AS TEXT),'active_work' FROM cc_connector_executions s
       WHERE s.finished_at IS NULL
-    UNION ALL SELECT 'threads',s.__source_key,'target_creation_request_collision' FROM pg_temp.cc_threads s
-      JOIN public.threads d ON d.owner_user_id=${input.target.ownerUserId}::uuid AND d.creation_request_id=s.creation_request_id
+    UNION ALL SELECT 'threads',s.__source_key,'target_creation_request_collision' FROM cc_threads s
+      JOIN threads d ON d.owner_user_id=${input.target.ownerUserId} AND d.creation_request_id=s.creation_request_id
       WHERE d.id<>s.id
-    UNION ALL SELECT 'bots',s.__source_key,'target_creation_request_collision' FROM pg_temp.cc_bots s
-      JOIN public.bots d ON d.owner_user_id=${input.target.ownerUserId}::uuid AND d.client_request_id=s.client_request_id
+    UNION ALL SELECT 'bots',s.__source_key,'target_creation_request_collision' FROM cc_bots s
+      JOIN bots d ON d.owner_user_id=${input.target.ownerUserId} AND d.client_request_id=s.client_request_id
       WHERE d.id<>s.id
     UNION ALL SELECT 'projects',s.__source_key,'target_project_slug_collision'
-      FROM pg_temp.cc_projects s JOIN public.projects d ON d.owner_user_id=s.owner_user_id AND d.slug=s.slug
+      FROM cc_projects s JOIN projects d ON d.owner_user_id=s.owner_user_id AND d.slug=s.slug
       WHERE s.archived_at IS NULL AND d.archived_at IS NULL AND s.id<>d.id
-        AND NOT EXISTS (SELECT FROM pg_temp.cc_merge m WHERE m.table_name='projects' AND m.source_key=s.__source_key)
+        AND NOT EXISTS (SELECT 1 FROM cc_merge m WHERE m.table_name='projects' AND m.source_key=s.__source_key)
     UNION ALL SELECT 'connector_accounts',s.__source_key,'local_github_agent_binding'
-      FROM pg_temp.cc_connector_accounts s WHERE s.connector_type='github_repository' OR EXISTS (
-        SELECT FROM public.connector_accounts d WHERE d.id=s.id AND d.connector_type='github_repository')
+      FROM cc_connector_accounts s WHERE s.connector_type='github_repository' OR EXISTS (
+        SELECT 1 FROM connector_accounts d WHERE d.id=s.id AND d.connector_type='github_repository')
     UNION ALL SELECT 'connector_accounts',s.__source_key,'target_connector_namespace_collision'
-      FROM pg_temp.cc_connector_accounts s JOIN public.connector_accounts d USING(namespace) WHERE d.id<>s.id
+      FROM cc_connector_accounts s JOIN connector_accounts d USING(namespace) WHERE d.id<>s.id
     UNION ALL SELECT 'github_accounts',s.__source_key,'target_github_identity_collision'
-      FROM pg_temp.cc_github_accounts s JOIN public.github_accounts d USING(owner_user_id,host,github_user_id) WHERE d.id<>s.id
+      FROM cc_github_accounts s JOIN github_accounts d USING(owner_user_id,host,github_user_id) WHERE d.id<>s.id
     UNION ALL SELECT 'github_pull_requests',s.__source_key,'target_pull_request_identity_collision'
-      FROM pg_temp.cc_github_pull_requests s JOIN public.github_pull_requests d USING(owner_user_id,host,repository_id,number)
+      FROM cc_github_pull_requests s JOIN github_pull_requests d USING(owner_user_id,host,repository_id,number)
       WHERE d.id<>s.id
     UNION ALL SELECT 'messenger_accounts',s.__source_key,'target_messenger_workspace_collision'
-      FROM pg_temp.cc_messenger_accounts s JOIN public.messenger_accounts d USING(owner_user_id,provider,external_id)
+      FROM cc_messenger_accounts s JOIN messenger_accounts d USING(owner_user_id,provider,external_id)
       WHERE s.deleted_at IS NULL AND d.deleted_at IS NULL AND s.id<>d.id
     UNION ALL SELECT 'messenger_accounts',s.__source_key,'target_messenger_connector_collision'
-      FROM pg_temp.cc_messenger_accounts s JOIN public.messenger_accounts d USING(connector_account_id)
+      FROM cc_messenger_accounts s JOIN messenger_accounts d USING(connector_account_id)
       WHERE s.deleted_at IS NULL AND d.deleted_at IS NULL AND s.id<>d.id
     ORDER BY 1,2,3`;
 }

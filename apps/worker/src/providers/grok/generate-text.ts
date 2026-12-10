@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { AcpClient } from "@canopy/acp";
+import { AcpClient, type Content } from "@canopy/acp";
 import type { TextInput } from "../generate-text.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import type { XaiPricingCatalog } from "../pricing/model-catalog.ts";
@@ -9,6 +9,17 @@ import { GrokSessionCost, grokPromptUsage } from "./consumed-usage.ts";
 import { textAgent } from "./text-agent.ts";
 
 const OUTPUT_BYTES = 16_384;
+
+export class GrokTextImageError extends Error {
+  constructor(
+    readonly code:
+      | "REFERENCE_IMAGE_TOO_SMALL"
+      | "REFERENCE_IMAGE_PROXY_UNSUPPORTED"
+      | "REFERENCE_IMAGE_CLI_UNSUPPORTED",
+  ) {
+    super(code);
+  }
+}
 
 /** One disposable CLI/ACP session, without workspace context, tools or durable session state. */
 export async function generateGrokText(
@@ -27,12 +38,24 @@ export async function generateGrokText(
   signal.throwIfAborted();
 
   if (!input.model) throw new Error("Grok text generation needs a model from the instance's catalog");
+  const image = input.referenceImage;
+
+  if (image && options.profile.kind === "cliproxyapi")
+    throw new GrokTextImageError("REFERENCE_IMAGE_PROXY_UNSUPPORTED");
+
+  if (image && (Math.min(image.width, image.height) < 8 || image.width * image.height < 512))
+    throw new GrokTextImageError("REFERENCE_IMAGE_TOO_SMALL");
+
   const scratch = join(options.dataDir, "text-generation", Bun.randomUUIDv7());
   const cwd = join(scratch, "empty");
   mkdirSync(cwd, { recursive: true, mode: 0o700 });
   let client: AcpClient | undefined;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs ?? 30_000)]);
   const cancel = () => void client?.dispose();
+  const prompt: Content[] = [{ type: "text", text: input.prompt }];
+  const imageData = image && Buffer.from(image.data).toString("base64");
+
+  if (image && imageData) prompt.push({ type: "image", data: imageData, mimeType: image.mimeType });
 
   try {
     const launch = grokLaunch({
@@ -48,7 +71,7 @@ export async function generateGrokText(
       ...launch.options,
       cwd,
       promptTimeoutMs: options.timeoutMs ?? 30_000,
-      maxFrameBytes: 65_536,
+      maxFrameBytes: 65_536 + (imageData?.length ?? 0),
       maxQueuedEvents: 128,
       callbacks: {
         requestPermission: async (request) => {
@@ -62,7 +85,10 @@ export async function generateGrokText(
     });
     deadline.addEventListener("abort", cancel, { once: true });
     deadline.throwIfAborted();
-    await client.initialize();
+    const info = await client.initialize();
+
+    if (image && !info.agentCapabilities?.promptCapabilities?.image)
+      throw new GrokTextImageError("REFERENCE_IMAGE_CLI_UNSUPPORTED");
 
     const session = await client.newSession(cwd, [], {
       agentProfile: textAgent,
@@ -77,7 +103,7 @@ export async function generateGrokText(
     let output = "";
     let bytes = 0;
 
-    for await (const event of client.prompt(session.sessionId, [{ type: "text", text: input.prompt }], deadline)) {
+    for await (const event of client.prompt(session.sessionId, prompt, deadline)) {
       if (event.type === "complete") {
         if (input.onConsumedUsage)
           for (const usage of await grokPromptUsage(event, cost, options.pricing)) input.onConsumedUsage(usage);
@@ -87,6 +113,8 @@ export async function generateGrokText(
 
         return output;
       }
+
+      if (event.type !== "update") continue;
 
       deadline.throwIfAborted();
       const update = event.update;

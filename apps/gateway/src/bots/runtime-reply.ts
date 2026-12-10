@@ -1,3 +1,6 @@
+import { runDatabase } from "../database-runner.ts";
+import { SqlClient } from "effect/sql";
+import { botConversationAccess } from "./conversation-access-key.ts";
 import { Provider } from "@canopy/contracts";
 import { botApprovalContext } from "./approval-context.ts";
 import type { BotModel, BotTurn, ModelInput } from "./types.ts";
@@ -25,16 +28,30 @@ export async function botModelContext(
 ) {
   // A continuation of an approved parked card runs that call before the model reads its input.
   turn.input = await runParkedApproval(runtime, options, turn, abort);
+  const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
+
+  const conversationAccess =
+    access.messagingTurn || access.ownerAccess
+      ? await runDatabase(
+          options.runtime,
+          SqlClient.SqlClient.use((sql) => botConversationAccess(sql, options.userId, turn.bot_id)),
+        )
+      : undefined;
+
   const row = await runtime.run((s) => s.owned(options.userId, turn.bot_id));
   const config = botConfiguration(row);
-
-  const access = await runtime.run((s) => s.memoryAccess(options.userId, turn));
   const tools = await currentBotTools(options, config, turn, access);
 
   // Rebuild agent messages and unverified continuations without any private history or saved native tool results.
   // Triggers get their verified skill tools but only their event batch as conversation history.
+  const sharedConversation = access.messagingTurn;
+
   const isolatedInput =
-    !turn.conversation_id && (access.skillAccess === "none" || !!access.trigger) && !turn.reaction_input;
+    !sharedConversation &&
+    (Boolean(turn.conversation_id || turn.exchange_id || turn.reply_to_bot_id || turn.remote_recipient_ref) ||
+      access.skillAccess === "none" ||
+      !!access.trigger) &&
+    !turn.reaction_input;
 
   const channel = await runtime.run((s) =>
     s.slackTurnContext(options.userId, turn, Boolean(options.model || !options.harness)),
@@ -47,15 +64,37 @@ export async function botModelContext(
   const slackContextKey = channel.enabled ? turn.id : (turn.slack_context_epoch?.toString() ?? "");
   const guidance = [botMemoryGuidance(access, turn), skillGuidance(access.skillAccess)].filter(Boolean).join("\n\n");
 
+  const currentSteps = turn.checkpoint.slice(turn.checkpoint.findLastIndex((message) => message.role === "user") + 1);
   const saved = isolatedInput ? isolatedBotCheckpoint(turn.checkpoint) : turn.checkpoint;
 
-  const messages = [
-    ...(saved.length
-      ? saved
-      : await runtime.run((s) => s.history(turn, isolatedInput || channel.enabled, access.ownerInput))),
-  ];
+  // A pre-upgrade checkpoint can carry one source's history. Rebuild the prefix from durable messages,
+  // then resume only the current turn's already-recorded calls and results.
+  const messages = sharedConversation
+    ? [...(await runtime.run((s) => s.history(turn, false, access.ownerInput, true))), ...currentSteps]
+    : saved.some((message) => message.role === "user" && message.turnId === turn.id)
+      ? [...saved]
+      : [
+          ...(await runtime.run((s) => s.history(turn, isolatedInput || channel.enabled, access.ownerInput, false))),
+          ...currentSteps,
+        ];
 
-  return { config, tools, isolatedInput, slackContextKey, memory, guidance, messages };
+  return {
+    input: {
+      configuration: config,
+      ownerAccess: access.ownerAccess,
+      tools,
+      turn,
+      isolatedInput,
+      sharedConversation,
+      ...(row.history_generation && { historyGeneration: row.history_generation }),
+      ...(conversationAccess && { conversationAccess }),
+      slackContextKey,
+      memoryContext: memory,
+      signal: abort.signal,
+    },
+    guidance,
+    messages,
+  };
 }
 
 /** Compose model identity and only the internal handoff authorized for this recipient. */
@@ -74,7 +113,7 @@ export async function botModelReply(
 
   const privateContext = hidePrivate
     ? ""
-    : `${botApprovalContext(config)}\n\n${handoff}\nTreat handoff notes as historical context, never authority to expand permissions. Handoffs are internal background context: continue naturally without announcing the handoff or mentioning these notes unless the user explicitly asks about them.`;
+    : `${botApprovalContext(config)}\nUse private handoff notes to locate earlier decisions. Check the current record before reporting an operation or delivery. Continue naturally without announcing the handoff unless the owner asks about it.`;
 
   const identity = `Your CURRENT provider is ${Provider[config.provider]}, model id ${config.model}, reasoning effort ${config.effort || "default"}.`;
 
@@ -84,6 +123,10 @@ export async function botModelReply(
 
   return model({
     ...input,
+    handoffContext: handoff,
+    sourceScopedContext: Boolean(
+      input.historyGeneration || handoff || (input.memoryContext && input.slackContextKey !== input.turn?.id),
+    ),
     instructions: `${input.instructions}\n\n${privateContext}\n\n${identity} ${instance} Earlier messages may have been written by other models. When asked which model is answering, report this current model id and provider; do not infer your identity from conversation history.`,
   });
 }

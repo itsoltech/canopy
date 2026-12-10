@@ -1,12 +1,20 @@
+import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
-import { permissionGuidance, providerOf, supportsThreadPermission } from "@canopy/domain/harnesses";
+import {
+  harnessName,
+  permissionGuidance,
+  providerOf,
+  supportsThreadPermission,
+  supportsThreadSteer,
+} from "@canopy/domain/harnesses";
+import { ACP_STEER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import { ui, type CommandResult } from "@canopy/contracts";
+import { Provider, ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
-import { mentionsFromJson } from "./mentions.ts";
+import { mentionsFromJson } from "../store/mentions.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
-import { SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
+import { NotFound, SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
 import { coreDispatch } from "./core-commands.ts";
 import { checkedPermissionMode, coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -16,13 +24,35 @@ import { withSandboxUpdate } from "./update-thread-sandbox.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { coreCheckModel, coreProfileModels } from "./core-models.ts";
 import { coreUiThread } from "./core-titles.ts";
-import { coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
+import { coreBackgroundFailure, coreBroadcastThread, coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
 import { coreBus } from "./core-schedules.ts";
-import type { TurnRow } from "../store/rows.ts";
+import type { ThreadRow, TurnRow } from "../store/rows.ts";
 import { storedShellResult } from "../store/shell-input.ts";
 import { messageReceipt, type MessageResponse } from "./message-receipt.ts";
 import { admitMessage, prepareMessage } from "./core-send-message.ts";
 import { threadDiagnostic } from "./thread-diagnostics.ts";
+
+/** Whether the thread's provider and worker can take a message into its running turn. */
+export async function coreThreadSupportsSteer(hostContext: GatewayCore, thread: ThreadRow): Promise<boolean> {
+  const provider = providerOf(thread.provider);
+
+  if (provider === Provider.CLAUDE || provider === Provider.CODEX) return true;
+
+  if (!thread.worker_id) return false;
+  const connection = hostContext.link.connections.get(thread.worker_id);
+
+  const workerSupportsAcpSteer = connection?.isOpen
+    ? connection.hello.capabilities.includes(ACP_STEER_CAPABILITY)
+    : (
+        await coreRun(hostContext, (s) => s.listWorkers(hostContext.online, hostContext[coreState].options.userId))
+      ).find((w) => w.id === thread.worker_id)?.acpSteer === true;
+
+  if (!workerSupportsAcpSteer) return false;
+  const { models } = await coreProfileModels(hostContext, { thread });
+  const profileSupportsSteer = models && !models.detail ? models.supportsSteer : undefined;
+
+  return supportsThreadSteer({ provider, workerSupportsAcpSteer, profileSupportsSteer });
+}
 
 /** Internal linked input, prepared by the peer gateway rather than a public UI request. */
 export interface LinkedMessageInput {
@@ -42,6 +72,13 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
   if (threadSandbox(thread)) return coreQueueSteer(hostContext, steerId, SANDBOX_STEER_UNAVAILABLE);
 
   if (!thread.worker_id) return void (await coreQueueSteer(hostContext, steerId, "the thread has no worker"));
+
+  if (!(await coreThreadSupportsSteer(hostContext, thread)))
+    return void (await coreQueueSteer(
+      hostContext,
+      steerId,
+      `${harnessName(providerOf(thread.provider))} accepts new input on the next turn`,
+    ));
   await coreDispatch(
     hostContext,
     thread.worker_id,
@@ -53,7 +90,6 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
           threadId: steer.thread_id,
           turnId: steer.turn_id,
           inputId: steer.id,
-          serviceTier: steer.service_tier ?? "",
           input: {
             text: steer.input.text,
             shellCommand: steer.input.shellCommand,
@@ -61,6 +97,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
             shellResult: storedShellResult(steer.input.shellResult),
             authorUserId: steer.author_user_id ?? "",
             authorAgentId: steer.source_thread_id ?? "",
+            // A malformed stored mention can be skipped while delivering the text and remaining mentions.
             mentions: mentionsFromJson(steer.input.delivered),
             attachments: (steer.input.attachments ?? []).map((a) => ({
               attachmentId: a.id,
@@ -119,8 +156,11 @@ export async function coreSteerAnswered(
   const reason = Match.value(result.errorCode).pipe(
     Match.when("STEER_ATTACHMENTS_UNSUPPORTED", () => result.errorMessage),
     Match.when("STEER_NOT_RUNNING", () => "the turn ended before the message could join it"),
-    Match.orElse(
-      () => `the provider did not take the message into the running turn: ${result.errorMessage || result.errorCode}`,
+    Match.orElse(() =>
+      result.errorCode === "STEER_REJECTED" &&
+      result.errorMessage === "A speed change starts a new turn; queue this message."
+        ? "The running turn uses a different speed."
+        : `the provider did not take the message into the running turn: ${result.errorMessage || result.errorCode}`,
     ),
   );
 
@@ -139,7 +179,7 @@ export async function coreQueueSteer(hostContext: GatewayCore, steerId: string, 
       steerId,
       reason || current.reason || "the turn ended before the note could join it",
     );
-    await hostContext.checkWatches.release(current.thread_id, steerId);
+    await hostContext.github.checkWatches.release(current.thread_id, steerId);
 
     if (current.status === "pending" || current.status === "accepted" || current.status === "dropped")
       threadDiagnostic(hostContext, "steer_delivery", {
@@ -180,7 +220,10 @@ export async function corePublishSteer(hostContext: GatewayCore, steerId: string
   // A bot's send records its author in the same transaction after admitting the steer.
   if (hostContext[coreState].actions.defer(() => corePublishSteer(hostContext, steerId, consumed))) return;
 
-  const steer = await coreSteers(hostContext, (s) => s.steer(steerId)).catch(() => undefined);
+  const steer = await coreSteers(hostContext, (s) => s.steer(steerId)).catch((cause: unknown) => {
+    if (!(cause instanceof NotFound))
+      coreBackgroundFailure(hostContext, "Could not load a steer for publication")(cause);
+  });
 
   if (!steer) return;
 
@@ -226,15 +269,19 @@ export interface CoreMessagesMethods {
     linked?: LinkedMessageInput,
     ownerInput?: boolean,
   ): Promise<MessageResponse>;
-  updateThread(request: ui.UpdateThreadRequest, ownerInput?: boolean): Promise<ui.Thread>;
+  updateThread(request: ui.UpdateThreadRequest, source?: "owner" | "delegated"): Promise<ui.Thread>;
   interrupt(threadId: string): Promise<void>;
 }
 
 const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
   /** The thread's default model, effort and permission mode for turns without an override. */
-  async updateThread(this: GatewayCore, request: ui.UpdateThreadRequest, ownerInput = false): Promise<ui.Thread> {
-    const row = await withSandboxUpdate(this, request, ownerInput, (binding) =>
-      updateThreadDefaults(this, request, binding),
+  async updateThread(
+    this: GatewayCore,
+    request: ui.UpdateThreadRequest,
+    source?: "owner" | "delegated",
+  ): Promise<ui.Thread> {
+    const row = await withSandboxUpdate(this, request, source === "owner", (binding) =>
+      updateThreadDefaults(this, request, binding, source === "delegated"),
     );
 
     await coreBroadcastThread(this, row.id);
@@ -263,7 +310,12 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
   },
 };
 
-async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThreadRequest, binding?: JsonValue) {
+async function updateThreadDefaults(
+  thisCore: GatewayCore,
+  request: ui.UpdateThreadRequest,
+  binding?: JsonValue,
+  delegated = false,
+) {
   const thread = await coreRun(thisCore, (s) => s.thread(request.threadId));
 
   if (thread.owner_user_id !== thisCore[coreState].options.userId || thread.archived_at)
@@ -289,8 +341,7 @@ async function updateThreadDefaults(thisCore: GatewayCore, request: ui.UpdateThr
   if (request.model !== undefined || request.serviceTier !== undefined)
     await coreCheckModel(thisCore, { thread }, model, "", request.serviceTier ?? thread.settings.serviceTier ?? "");
 
-  // Only the owner (UI) changes the mode; agents have no bus tool for it (docs/ui-api.md, FULL_AUTO and
-  // FULL_ACCESS only deliberately).
+  if (delegated) await checkDelegatedPermission(thisCore, thread, request.permissionMode);
   const permissionMode = request.permissionMode === undefined ? "" : checkedPermissionMode(request.permissionMode);
 
   if (request.permissionMode !== undefined) {

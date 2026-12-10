@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { accountsText, type UsageSummaryRow } from "@canopy/domain/usage-summary";
+  import { accountsText, usageSummaryMeters, type UsageSummaryRow } from "@canopy/domain/usage-summary";
   import type { UsageTone } from "@canopy/domain/sidebar-usage";
   import { providerKeyOf } from "#lib/features/threads/providers.ts";
   import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
@@ -11,6 +11,7 @@
    */
   let { row }: { row: UsageSummaryRow } = $props();
   const provider = $derived(providerKeyOf(row.provider));
+  const meters = $derived(usageSummaryMeters(row));
 
   const text = (tone: UsageTone) =>
     tone === "extra"
@@ -33,15 +34,11 @@
     </span>
     {#if row.word}<span class={["shrink-0 text-sm sm:text-xs", text(row.tone)]}>{row.word}</span>{/if}
   </div>
-  {#if row.window}
+  {#if meters.length}
     <div class="grid min-w-0 gap-2">
-      {#if row.fiveHourPlaceholder.length}
-        <UsageSummaryMeter segments={row.fiveHourPlaceholder} />
-      {/if}
-      {#each row.shorter as meter (meter.window.minutes)}
+      {#each meters as meter (meter.key)}
         <UsageSummaryMeter segments={meter.segments} window={meter.window} />
       {/each}
-      <UsageSummaryMeter segments={row.segments} window={row.window} />
     </div>
   {:else}
     <div class="h-1 w-full rounded-full bg-violet-600 dark:bg-violet-400" aria-hidden="true"></div>

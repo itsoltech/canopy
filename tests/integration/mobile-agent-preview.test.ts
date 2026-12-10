@@ -19,7 +19,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { emptyPreview, NativePreviewSession } from "../../apps/mobile/src/features/preview/preview-session.ts";
-import { SERVICE_TOKEN, eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
 type PreviewScope = MessageInitShape<typeof ui.WatchAgentPreviewRequestSchema>["scope"];
@@ -123,7 +123,7 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
     gw = await startTestGateway({ worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1"] } } });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
 
@@ -257,7 +257,7 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
     expect(commands("input")).toHaveLength(1);
   });
 
-  test("native Browser session clears its previous frame when ready switches targets before the next frame", async () => {
+  test("native Browser keeps a newly named page and clears its frame on a real tab switch", async () => {
     let snapshot = emptyPreview();
 
     const session = new NativePreviewSession(
@@ -285,27 +285,49 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
       if (command.case !== "start") throw new Error("Missing native preview start");
       const previewId = command.value.previewId;
 
+      const sendFrame = async (frameId: bigint, targetId: string) => {
+        gw.worker.link.send({
+          case: "agentPreview",
+          value: {
+            previewId,
+            state: "frame",
+            frameId,
+            targetId,
+            data: png,
+            mimeType: "image/png",
+            width: 1,
+            height: 1,
+          },
+        });
+
+        const received = await eventually(
+          async () => snapshot.frame,
+          (frame) => frame?.frameId === frameId,
+        );
+
+        expect(received?.frameId).toBe(frameId);
+
+        return received!;
+      };
+
+      const unnamed = await sendFrame(1n, "");
       gw.worker.link.send({
         case: "agentPreview",
-        value: {
-          previewId,
-          state: "frame",
-          frameId: 1n,
-          targetId: "tab-a",
-          data: png,
-          mimeType: "image/png",
-          width: 1,
-          height: 1,
-        },
+        value: { previewId, state: "ready", targetId: "tab-a", title: "First tab" },
       });
       expect(
         await eventually(
-          async () => snapshot.frame?.frameId,
-          (id) => id === 1n,
+          async () => snapshot.targetId,
+          (id) => id === "tab-a",
         ),
-      ).toBe(1n);
-      expect(snapshot.targetId).toBe("tab-a");
+      ).toBe("tab-a");
+      expect(snapshot.frame).toBe(unnamed);
       expect(snapshot.uri).toBe(`data:image/png;base64,${png.toString("base64")}`);
+      const second = await sendFrame(2n, "tab-a");
+      expect(second.firstFrameId).toBe(1n);
+      await sendFrame(3n, "tab-a");
+      session.imageFailed(second);
+      expect(snapshot.state).toBe("frame");
       gw.worker.link.send({
         case: "agentPreview",
         value: { previewId, state: "ready", targetId: "tab-b", title: "Second tab" },
@@ -320,25 +342,8 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
       expect(snapshot.title).toBe("Second tab");
       expect(snapshot.frame).toBeUndefined();
       expect(snapshot.uri).toBeUndefined();
-      gw.worker.link.send({
-        case: "agentPreview",
-        value: {
-          previewId,
-          state: "frame",
-          frameId: 2n,
-          targetId: "tab-b",
-          data: png,
-          mimeType: "image/png",
-          width: 1,
-          height: 1,
-        },
-      });
-      expect(
-        await eventually(
-          async () => snapshot.frame?.frameId,
-          (id) => id === 2n,
-        ),
-      ).toBe(2n);
+      const replacement = await sendFrame(4n, "tab-b");
+      expect(replacement.firstFrameId).toBe(4n);
       expect(snapshot.targetId).toBe("tab-b");
       expect(snapshot.frame?.targetId).toBe("tab-b");
       expect(snapshot.uri).toBe(`data:image/png;base64,${png.toString("base64")}`);

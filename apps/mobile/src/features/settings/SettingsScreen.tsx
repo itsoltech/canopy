@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useSectionAvailability } from "./section-catalog";
 import { settingsScope } from "./navigation";
 import { View } from "react-native";
@@ -32,8 +33,9 @@ import { AgentEnvironmentSettings } from "./AgentEnvironmentSettings";
 import { ImportSettings } from "./ImportSettings";
 import { useDevicePreferences } from "./device-preferences";
 import { AppUpdatesSettings } from "./AppUpdatesSettings";
-import { LicenseList } from "../licenses/LicenseList";
 import { MemorySettings } from "./MemorySettings";
+
+const LicenseList = lazy(() => import("../licenses/LicenseList").then((m) => ({ default: m.LicenseList })));
 
 export default function SettingsScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
@@ -67,7 +69,12 @@ export default function SettingsScreen() {
       </SettingsScroll>
     );
 
-  if (section === "open-source-licenses") return <LicenseList />;
+  if (section === "open-source-licenses")
+    return (
+      <Suspense fallback={<ListSkeleton />}>
+        <LicenseList />
+      </Suspense>
+    );
 
   const notices = (
     <>

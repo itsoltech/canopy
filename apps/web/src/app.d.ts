@@ -15,6 +15,8 @@ declare global {
       settingsOver?: string;
       /** This Bots landing entry came from dismissing an explicitly opened creation wizard. */
       skipBotRestore?: boolean;
+      /** Local activity context of a plugin command opened as a page. */
+      pluginActivityOrigin?: import("#lib/features/plugins/host/work-activity.svelte.ts").WorkActivityOrigin;
     }
     // interface Platform {}
   }

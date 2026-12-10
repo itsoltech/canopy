@@ -54,7 +54,7 @@ export const idle = (gw: TestGateway, threadId: string) =>
     10000,
   );
 
-export async function snapshot(gw: TestGateway, threadId: string) {
+export async function snapshot(gw: Pick<TestGateway, "api">, threadId: string) {
   const abort = new AbortController();
 
   try {

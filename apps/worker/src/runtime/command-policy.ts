@@ -1,16 +1,51 @@
 import type { Command } from "@canopy/contracts";
+import { WORKER_MEMORY_PRESSURE } from "@canopy/domain";
+import { AgentToolRefused } from "../agent-tools/index.ts";
+import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { Journal } from "../journal/index.ts";
-import type { WorkerHostOptions } from "./host-types.ts";
+import type { GatewayLink } from "../gateway-link/index.ts";
+import { CommandError, type CommandResultInit, type WorkerHostOptions } from "./host-types.ts";
 
-export const ADMISSIONS: ReadonlySet<Command["kind"]["case"]> = new Set([
-  "prepareThreadProvider",
-  "startTurn",
-  "createThread",
-  "generateText",
-  "setGoal",
-  "runBotTurn",
-  "rewindThread",
-]);
+/** An older gateway would treat this rejection as final. Leave its outbox command without an ACK. */
+function legacyMemoryDefer(kind: Command["kind"], failure: CommandError, link: GatewayLink | undefined): boolean {
+  return Boolean(
+    link &&
+    !link.welcome.retryMemoryPressure &&
+    kind.case !== "generateText" &&
+    failure.code === WORKER_MEMORY_PRESSURE,
+  );
+}
+
+export function failedCommand(command: Command, error: Error, link: GatewayLink | undefined) {
+  const { kind } = command;
+
+  const failure =
+    error instanceof CommandError
+      ? error
+      : error instanceof AgentToolRefused
+        ? new CommandError(error.code, error.message, false)
+        : new CommandError("THREAD_ERROR", error.message, true);
+
+  if (kind.case === "startTurn" && failure.code !== WORKER_MEMORY_PRESSURE)
+    workerDiagnostics.turns.finish(kind.value.thread?.threadId ?? "", kind.value.turnId, true);
+
+  if (legacyMemoryDefer(kind, failure, link)) return;
+
+  const result: CommandResultInit = {
+    commandId: command.commandId,
+    ok: false,
+    consumedUsages: failure.consumedUsages,
+    errorCode: failure.code,
+    errorMessage: failure.message,
+  };
+
+  return {
+    result,
+    remember:
+      (kind.case === "generateText" && kind.value.finishCheckDeadlineMs !== undefined) ||
+      (failure.final && !NOT_REMEMBERED.has(kind.case)),
+  };
+}
 
 export function admittedThread({ kind }: Command) {
   switch (kind.case) {
@@ -67,9 +102,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "threadTransfer",
   "botFile",
   "steerBotTurn",
-  "switchThreadBranch",
   "getThreadGitStatus",
-  "pullThreadOrigin",
   "listGitRefs",
   "createWorktree",
   "renameWorktreeBranch",
@@ -102,9 +135,12 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
 /** Scheduled and agent-requested checkout retries share one request ID, including after a lost acknowledgement. */
 export function rememberSuccess(command: Command): boolean {
   return (
+    (command.kind.case === "generateText" && command.kind.value.finishCheckDeadlineMs !== undefined) ||
     !NOT_REMEMBERED.has(command.kind.case) ||
     (command.kind.case === "createWorktree" &&
-      (command.kind.value.agentRequested || command.commandId.startsWith("schedule-worktree/")))
+      (command.kind.value.agentRequested ||
+        command.commandId.startsWith("schedule-worktree/") ||
+        command.commandId.startsWith("worktree-continuation/")))
   );
 }
 

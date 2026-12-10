@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   CodexQuotaObservationSchema,
+  ProviderUsageSnapshotSchema,
   ProviderUsageWindowSchema,
   type CodexQuotaObservation,
   type ProviderUsageSnapshot,
@@ -136,6 +137,7 @@ export function trackCodexUsage({ codex, options }: CodexThreadContext) {
       revision++;
       sessionKey = crypto.randomUUID();
       pending = [];
+      options.onUsage?.(create(ProviderUsageSnapshotSchema, { observedAt: timestampFromDate(new Date()) }), null);
     },
     update(rateLimits: v2.AccountRateLimitsUpdatedNotification["rateLimits"]) {
       revision++;

@@ -6,7 +6,6 @@ import type { AddressInfo } from "node:net";
 import * as tls from "node:tls";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { classify, hostnameEntry } from "../../apps/gateway/src/network/addresses.ts";
@@ -15,7 +14,8 @@ import { localNetworkBlocked } from "../../apps/gateway/src/network/local-networ
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { networkPort } from "../../apps/gateway/src/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually as poll, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { eventually as poll, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 
 async function eventually(predicate: () => Promise<boolean>, timeoutMs = 8000) {
   expect(await poll(predicate, Boolean, timeoutMs)).toBe(true);
@@ -37,7 +37,7 @@ function open(port: number, host = "127.0.0.1") {
 
 async function occupy(): Promise<Server & { port: number }> {
   const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "::", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 
   return Object.assign(server, { port: (server.address() as AddressInfo).port });
 }
@@ -105,8 +105,8 @@ describe("network addresses", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
-  let gw: TestGateway;
+describe("network access on a SQLite gateway", () => {
+  let gw: ScriptedTestGateway;
   let store: ComputerStore;
   const started: NetworkAccess[] = [];
 
@@ -119,7 +119,7 @@ describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
   }
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
   }, 60_000);
   afterAll(async () => {
@@ -145,8 +145,8 @@ describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
     expect((await second.update(update("set_enabled", { enabled: false }))).state).toBe("off");
     expect(await open(on.port)).toBe(false);
     expect(
-      await store.query("SELECT enabled, port FROM network_access WHERE owner_user_id=$1::uuid", [gw.userId]),
-    ).toEqual([{ enabled: false, port: on.port }]);
+      await store.query("SELECT port FROM network_access WHERE owner_user_id=? AND NOT enabled", [gw.userId]),
+    ).toEqual([{ port: on.port }]);
     await second.close();
   }, 20_000);
 
@@ -164,7 +164,7 @@ describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
 
       // A stored port taken by another app while Canopy was stopped: an error state, not a crash.
       await access.close();
-      await store.query("UPDATE network_access SET port=$2 WHERE owner_user_id=$1::uuid", [gw.userId, busy.port]);
+      await store.query("UPDATE network_access SET port=? WHERE owner_user_id=?", [busy.port, gw.userId]);
       const restarted = await network();
       expect(restarted.status()).toMatchObject({ enabled: true, state: "error", port: busy.port });
       expect(restarted.status().error).toContain("already used");
@@ -184,13 +184,13 @@ describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
     const fixed = await occupy();
     const port = fixed.port;
     await new Promise<void>((resolve) => fixed.close(() => resolve()));
-    await store.query("UPDATE network_access SET enabled=true, port=21000 WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await store.query("UPDATE network_access SET enabled=true, port=21000 WHERE owner_user_id=?", [gw.userId]);
     const access = await network({ port });
     expect(access.status()).toMatchObject({ state: "on", port, portFixed: true });
     expect(await failure(access.update(update("set_port", { port: 21001 })))).toContain("configuration sets the port");
     expect(await failure(access.update(update("choose_port")))).toContain("configuration sets the port");
     // The stored choice stays for a start without the override.
-    expect(await store.query("SELECT port FROM network_access WHERE owner_user_id=$1::uuid", [gw.userId])).toEqual([
+    expect(await store.query("SELECT port FROM network_access WHERE owner_user_id=?", [gw.userId])).toEqual([
       { port: 21000 },
     ]);
     await access.update(update("set_enabled", { enabled: false }));
@@ -300,16 +300,16 @@ describe.skipIf(!dockerAvailable)("network access on a gateway", () => {
   }, 20_000);
 });
 
-describe.skipIf(!dockerAvailable)("linked computers over network access", () => {
-  let a: TestGateway;
-  let b: TestGateway;
+describe("linked computers over SQLite gateway network access", () => {
+  let a: ScriptedTestGateway;
+  let b: ScriptedTestGateway;
   let la: LinkedComputers;
   let lb: LinkedComputers;
-  const routesOf = async (gw: TestGateway) => (await gw.api.getComputers({})).peers[0]?.routes ?? [];
+  const routesOf = async (gw: ScriptedTestGateway) => (await gw.api.getComputers({})).peers[0]?.routes ?? [];
 
   beforeAll(async () => {
-    a = await startTestGateway({ role: "desktop" });
-    b = await startTestGateway({ role: "desktop" });
+    a = await startScriptedSqliteTestGateway({ role: "desktop" });
+    b = await startScriptedSqliteTestGateway({ role: "desktop" });
 
     for (const [gw, set] of [
       [a, (c: LinkedComputers) => (la = c)],

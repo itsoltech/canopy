@@ -1,3 +1,4 @@
+import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
@@ -5,7 +6,6 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { GitHubAccounts } from "../../apps/gateway/src/github/service.ts";
 import { githubFixture } from "./support/github.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
@@ -21,7 +21,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture?.close();
+    await fixture?.close();
   });
 
   const begin = () => gw.api.beginGitHubDeviceAuth({ clientRequestId: crypto.randomUUID() }, client);
@@ -31,7 +31,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     fixture.mode("success");
     const started = await begin();
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     const result = await gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client);
     expect(result.attempt!.state).toBe("connected");
     // Settle the initial catalogue before a test jumps the clock or changes upstream behavior.
@@ -60,22 +60,22 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     const started = await begin();
     const id = started.attempt!.id;
     const polls = fixture.polls;
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect(fixture.polls).toBe(polls);
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect(fixture.polls).toBe(polls + 1);
     fixture.mode("slow_down");
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: id }, client)).attempt!.intervalSeconds).toBe(10);
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect(fixture.polls).toBe(polls + 2);
     expect(await failure(gw.api.getGitHubDeviceAuth({ attemptId: id }, otherClient))).toContain("not found");
     await gw.api.cancelGitHubDeviceAuth({ attemptId: id }, client);
     fixture.advance(10_000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect(fixture.polls).toBe(polls + 2);
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: id }, client)).attempt!.state).toBe("cancelled");
   });
@@ -85,14 +85,14 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     const started = await gw.api.beginGitHubDeviceAuth(request, client);
     expect((await gw.api.beginGitHubDeviceAuth(request, client)).attempt!.id).toBe(started.attempt!.id);
     fixture.advance(901_000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client)).attempt!.state).toBe(
       "expired",
     );
     fixture.mode("access_denied");
     const denied = await begin();
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: denied.attempt!.id }, client)).attempt!.state).toBe("denied");
 
     const codes = await gw.runtime.runPromise(
@@ -161,9 +161,9 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     fixture.advance(28_600_000);
     const previous = fixture.refreshes;
     await Promise.all([
-      gw.core.github.access.get(id, "/user"),
+      gw.core.github.accounts.access.get(id, "/user"),
       otherProcess.access.get(id, "/user"),
-      gw.core.github.access.get(id, "/user"),
+      gw.core.github.accounts.access.get(id, "/user"),
     ]);
     expect(fixture.refreshes).toBe(previous + 1);
     fixture.apiStatus(401);
@@ -188,7 +188,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
       }),
     );
     const previous = fixture.refreshes;
-    const refresh = failure(gw.core.github.access.get(id, "/user"));
+    const refresh = failure(gw.core.github.accounts.access.get(id, "/user"));
     await eventually(
       async () => fixture.refreshes,
       (count) => count > previous,
@@ -197,7 +197,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     release();
     expect(await refresh).toContain("Reconnect");
     fixture.gate(Promise.resolve());
-    const row = await gw.core.github.run((s) => s.owned(gw.userId, id));
+    const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, id));
     expect(row.credentials).toBeNull();
     expect(row.status).toBe("disconnected");
   });
@@ -207,8 +207,8 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     fixture.advance(28_600_000);
     fixture.refreshStatus(401);
     const previous = fixture.refreshes;
-    expect(await failure(gw.core.github.access.get(id, "/user"))).toContain("Reconnect");
-    expect(await failure(gw.core.github.access.get(id, "/user"))).toContain("Reconnect");
+    expect(await failure(gw.core.github.accounts.access.get(id, "/user"))).toContain("Reconnect");
+    expect(await failure(gw.core.github.accounts.access.get(id, "/user"))).toContain("Reconnect");
     expect(fixture.refreshes).toBe(previous + 1);
     fixture.refreshStatus(200);
   });
@@ -226,7 +226,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
       }),
     );
     const count = fixture.polls;
-    const tick = gw.core.github.device.tick();
+    const tick = gw.core.github.accounts.device.tick();
     await eventually(
       async () => fixture.polls,
       (n) => n > count,
@@ -298,7 +298,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     gw = await startTestGateway({ github: fixture.options, storage });
     fixture.mode("success");
     fixture.advance(5000);
-    await gw.core.github.device.tick();
+    await gw.core.github.accounts.device.tick();
     expect((await gw.api.getGitHubDeviceAuth({ attemptId: started.attempt!.id }, client)).attempt!.state).toBe(
       "cancelled",
     );
@@ -318,7 +318,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
       const accounts = await gw.api.listGitHubAccounts({});
       const installations = await gw.api.listGitHubInstallations({ accountId: id });
       const repositories = await gw.api.listGitHubRepositories({ accountId: id, installationId: "108" });
-      const row = await gw.core.github.run((s) => s.owned(gw.userId, id));
+      const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, id));
       const output = inspect([accounts, installations, repositories, row.login], { depth: null });
 
       for (const secret of fixture.secrets) expect(output.includes(secret)).toBe(false);
@@ -329,15 +329,15 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
 
   test("an expired refresh lease fails closed after a crash instead of replaying a rotating token", async () => {
     const id = await connect(109);
-    const row = await gw.core.github.run((s) => s.owned(gw.userId, id));
+    const row = await gw.core.github.accounts.run((s) => s.owned(gw.userId, id));
     expect(
-      await gw.core.github.run((s) => s.refreshClaim(row, crypto.randomUUID(), fixture.options.now!())),
+      await gw.core.github.accounts.run((s) => s.refreshClaim(row, crypto.randomUUID(), fixture.options.now!())),
     ).toHaveLength(1);
     fixture.advance(31_000);
     const restarted = new GitHubAccounts(gw.runtime, gw.userId, fixture.options);
     const previous = fixture.refreshes;
     expect(await failure(restarted.access.get(id, "/user"))).toContain("Reconnect");
     expect(fixture.refreshes).toBe(previous);
-    expect((await gw.core.github.run((s) => s.owned(gw.userId, id))).credentials).toBeNull();
+    expect((await gw.core.github.accounts.run((s) => s.owned(gw.userId, id))).credentials).toBeNull();
   });
 });

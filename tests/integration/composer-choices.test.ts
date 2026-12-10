@@ -10,7 +10,7 @@ import {
 } from "@canopy/contracts";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
-import { composerChoices } from "@canopy/domain/composer-choices";
+import { composerChoices } from "@canopy/client-state/composer-choices";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";

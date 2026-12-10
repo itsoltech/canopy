@@ -7,7 +7,7 @@ import {
   type MessengerAdapter,
   type MessengerRunOptions,
 } from "./provider.ts";
-import { downloadTelegramFile, sendTelegramFile } from "./telegram-files.ts";
+import { downloadTelegramFile, sendTelegramFiles } from "./telegram-files.ts";
 import {
   TelegramBot,
   TelegramUpdates,
@@ -16,14 +16,14 @@ import {
   type TelegramIdentity,
 } from "./telegram-events.ts";
 import { formatTelegramMessage } from "./telegram-format.ts";
-import { telegramError, telegramRequest, type TelegramBody } from "./telegram-http.ts";
+import { telegramError, telegramRequest } from "./telegram-http.ts";
+import { sendTelegramText } from "./telegram-text.ts";
 import type { MessengerCredentials, OutboundMessage } from "./types.ts";
 
 /** Telegram's limit is 4096 characters after entity parsing; Markdown parts stay well below it. */
 const partLength = 3500;
 const pollSeconds = 25;
 
-const SentMessage = Schema.Struct({ message_id: Schema.Number, chat: Schema.Struct({ id: Schema.Number }) });
 const WebhookInfo = Schema.Struct({ url: Schema.String });
 
 async function telegramIdentity(
@@ -51,7 +51,11 @@ async function poll(options: MessengerRunOptions, bot: TelegramIdentity, signal:
     const result = await telegramRequest(
       "getUpdates",
       options.credentials.botToken,
-      { ...(offset !== undefined && { offset }), timeout: pollSeconds, allowed_updates: ["message", "edited_message"] },
+      {
+        ...(offset !== undefined && { offset }),
+        timeout: pollSeconds,
+        allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post"],
+      },
       signal,
       options.transport,
       { timeoutMs: (pollSeconds + 15) * 1000 },
@@ -83,40 +87,28 @@ async function sendPart(
   signal: AbortSignal,
   transport: MessengerRunOptions["transport"],
 ) {
-  const target = {
-    chat_id: message.channelId,
-    link_preview_options: { is_disabled: true },
-    ...(message.threadId && {
-      reply_parameters: { message_id: Number(message.threadId), allow_sending_without_reply: true },
-    }),
-  };
-
-  const request = (body: TelegramBody) =>
-    telegramRequest("sendMessage", credentials.botToken, { ...target, ...body }, signal, transport, { write: true });
-
-  let sent: Schema.Json;
-
   try {
-    sent = await request({ text: formatTelegramMessage(text), parse_mode: "HTML" });
+    return await sendTelegramText(
+      credentials,
+      message,
+      { text: formatTelegramMessage(text), parse_mode: "HTML" },
+      signal,
+      transport,
+      true,
+    );
   } catch (error) {
     // Telegram refused the formatted message, so it was not sent and plain text cannot duplicate it.
     if (!(error instanceof MessengerError) || error.code !== "entities") throw error;
-    sent = await request({ text });
+
+    return sendTelegramText(credentials, message, { text }, signal, transport, true);
   }
-
-  const confirmed = Option.getOrUndefined(Schema.decodeUnknownOption(SentMessage)(sent));
-
-  if (!confirmed || String(confirmed.chat.id) !== message.channelId)
-    throw telegramError("unknown_write", "invalid_send_response");
-
-  return String(confirmed.message_id);
 }
 
 export const telegramAdapter: MessengerAdapter = {
   provider: "telegram",
-  // Group and supergroup chat IDs are negative. Private chats are selected as direct messages.
+  // Group and channel IDs are negative. Private chats are selected as direct messages.
   channelId: /^-\d{1,20}$/,
-  userId: /^\d{1,20}$/,
+  userId: /^-?[1-9]\d{0,19}$/,
   channelContext: false,
   maxFileBytes: 50 * 1024 ** 2,
   fileReference: telegramFileReference,
@@ -161,7 +153,10 @@ export const telegramAdapter: MessengerAdapter = {
     const messageId = await sendInOrder(
       [
         ...parts.map((part) => () => sendPart(credentials, message, part, signal, transport)),
-        ...files.map((file) => () => sendTelegramFile(credentials, message, file, signal, transport)),
+        ...files.map(
+          (file) => () =>
+            sendTelegramFiles(credentials, { ...message, text: "", files: [file] }, signal, transport, true),
+        ),
       ],
       () => telegramError("unknown_write", "partial_send"),
     );

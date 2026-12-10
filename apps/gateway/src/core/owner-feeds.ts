@@ -1,14 +1,23 @@
+import { coreBackgroundFailure } from "./core-broadcast.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { botThreadConnection } from "../store/module-access.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
+import {
+  BOT_CHANGES,
+  BOT_CLOCK,
+  botCards,
+  CONNECTOR_REVISION,
+  configRevision,
+  feedRows,
+  proxyRevision,
+  type FeedQuery,
+  type FeedRow,
+} from "../store/owner-feeds.ts";
 import { delegatedThreadCounts, type DelegatedThreadCounts } from "./bot-delegated-threads.ts";
 import { executingBotIds, listBotSummaries } from "./bot-execution.ts";
-import { suggestionsFor } from "../memory/reflection-review.ts";
+import { habitReviewSuggestions } from "../memory/reflection-review.ts";
 
 /** Domains an overview stream of this gateway pushes completely (`OverviewUpdate.feeds`). */
 export const OWNER_FEEDS = ["bots", "connectors", "proxies", "updates"] as const;
@@ -23,50 +32,6 @@ const UPDATES_MS = 250;
 export const FEED_CHECK_MS = 2000;
 const NUDGE_MS = 100;
 const HABIT_REVIEW_CHECK_MS = 30_000;
-
-/** The owner's bot journal clock (migration 0091): bots, messages, turns and tool calls bump it at commit. */
-const BOT_CLOCK = `SELECT epoch::text AS id, revision::text AS revision FROM bot_view_clock WHERE owner_user_id = $1::uuid`;
-
-const BOT_CHANGES = `SELECT DISTINCT bot_id::text AS id, '' AS revision FROM bot_view_changes
-  WHERE owner_user_id = $1::uuid AND revision > $2::bigint AND revision <= $3::bigint`;
-
-/** Waiting cards are outside the journal: per bot, its pending approvals and its threads' pending permissions. */
-const botCards = (owner: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (
-      sql,
-    ) => sql<Row>`SELECT a.bot_id::text AS id, 'a' || count(*) || '/' || max(a.created_at) AS revision FROM bot_approvals a
-  JOIN bots b ON b.id = a.bot_id WHERE b.owner_user_id = ${owner}::uuid AND a.status = 'pending' GROUP BY a.bot_id
-  UNION ALL SELECT s.bot_id::text, 't' || count(*) || '/' || max(q.created_at) FROM bot_started_threads s
-  JOIN interaction_requests q ON q.thread_id = s.thread_id JOIN bots b ON b.id = s.bot_id
-  WHERE b.owner_user_id = ${owner}::uuid AND ${botThreadConnection(sql, owner)} AND q.kind = 'permission' AND q.status = 'pending' GROUP BY s.bot_id`,
-  ).pipe(queryFamily("overview.feeds"), queryRpc);
-
-const CONNECTOR_REVISION = `SELECT md5(coalesce((SELECT string_agg(concat_ws(':', a.id, a.revision, a.status, a.updated_at, a.error), ',' ORDER BY a.id)
-  FROM connector_accounts a WHERE a.owner_user_id = $1::uuid), '') || '#' ||
-  coalesce((SELECT string_agg(o.connector_type, ',' ORDER BY o.connector_type) FROM connector_oauth_apps o WHERE o.owner_user_id = $1::uuid), '') || '#' ||
-  coalesce((SELECT string_agg(concat_ws(':', m.id, m.revision,
-    m.enabled AND m.status NOT IN ('needs_authorization','needs_reconnect','disconnected')), ',' ORDER BY m.id)
-    FROM messenger_accounts m WHERE m.owner_user_id = $1::uuid AND m.connector_account_id IS NOT NULL AND m.deleted_at IS NULL), '')) AS revision`;
-
-// Include usedBy references and worker names; account read time alone does not change the list.
-const PROXY_REVISION = `SELECT md5(coalesce(string_agg(concat_ws(':', p.id, p.revision, p.updated_at,
-    md5((p.management_status - 'checkedAt')::text), p.account_plans::text,
-    (SELECT string_agg(i.harness || '/' || i.id, ',' ORDER BY i.harness, i.id)
-      FROM provider_instances i WHERE i.proxy_id = p.id),
-    (SELECT string_agg(w.harness || '/' || w.instance_id || ' on ' || d.name, ',' ORDER BY w.harness, w.instance_id, w.worker_id)
-      FROM provider_instance_workers w JOIN workers d ON d.id = w.worker_id WHERE w.proxy_id = p.id)),
-    ',' ORDER BY p.id), '')) AS revision
-  FROM proxies p WHERE p.owner_user_id = $1::uuid`;
-
-// Notices can be dismissed without advancing the configuration clock. Include their open set too.
-const CONFIG_REVISION = `SELECT concat_ws(':',
-  (SELECT epoch::text || '/' || revision FROM config_clock WHERE owner_user_id=$1::uuid),
-  (SELECT md5(coalesce(string_agg(id::text,',' ORDER BY id),'')) FROM config_history
-    WHERE owner_user_id=$1::uuid AND state='open' AND superseded_at>now()-interval '90 days')) AS revision`;
-
-type Row = { id?: string; revision: string };
 
 /**
  * Pushes bot summaries and connector/proxy invalidations to overview subscribers (docs/ui-api.md,
@@ -165,14 +130,14 @@ export class OwnerFeeds {
     }
 
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.#run(), delay);
+    this.#timer = detachDatabaseScope(() => setTimeout(() => void this.#run(), delay));
   }
 
   async #run(): Promise<void> {
     this.#timer = undefined;
 
     if (!this.#watchers) return;
-    this.#running = this.#check().catch(() => {});
+    this.#running = this.#check().catch(coreBackgroundFailure(this.core, "Could not refresh owner overview feeds"));
     await this.#running;
     this.#running = undefined;
 
@@ -182,15 +147,10 @@ export class OwnerFeeds {
     this.#schedule(again ? NUDGE_MS : this.intervalMs);
   }
 
-  #query(text: string, ...params: string[]): Promise<readonly Row[]> {
+  #query(text: FeedQuery, ...params: string[]): Promise<readonly FeedRow[]> {
     const { runtime, userId } = this.core[coreState].options;
 
-    return runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe<Row>(text, [userId, ...params])).pipe(
-        queryFamily("overview.feeds"),
-        queryRpc,
-      ),
-    );
+    return runDatabase(runtime, feedRows(userId, text, ...params));
   }
 
   #publish(change: ui.OverviewUpdate["change"]): void {
@@ -205,13 +165,13 @@ export class OwnerFeeds {
 
     const [clock, cards, executing, delegated, connectors, proxies, config] = await Promise.all([
       this.#query(BOT_CLOCK),
-      runtime.runPromise(botCards(userId)),
+      runDatabase(runtime, botCards(userId)),
       executingBotIds(this.core),
       delegatedThreadCounts(this.core),
       this.#query(CONNECTOR_REVISION),
-      this.#query(PROXY_REVISION),
-      this.#query(CONFIG_REVISION),
-      this.#checkHabitReviews().catch(() => {}),
+      this.#query(proxyRevision),
+      this.#query(configRevision),
+      this.#checkHabitReviews().catch(coreBackgroundFailure(this.core, "Could not refresh habit review notifications")),
     ]);
 
     await this.#compareBots(
@@ -244,9 +204,7 @@ export class OwnerFeeds {
     this.#habitReviewsDueAt = now + HABIT_REVIEW_CHECK_MS;
     const { runtime, userId } = this.core[coreState].options;
 
-    const suggestions = await runtime.runPromise(
-      SqlClient.SqlClient.use((sql) => suggestionsFor(sql, userId)).pipe(queryFamily("overview.feeds"), queryRpc),
-    );
+    const suggestions = await runDatabase(runtime, habitReviewSuggestions(userId));
 
     const reviews = suggestions
       .map(({ id, revision }) => `${id}:${revision}`)

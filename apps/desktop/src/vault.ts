@@ -1,8 +1,8 @@
 import { safeStorage } from "electron";
 import { readDesktopSecrets } from "./desktop-secrets.ts";
-import type { Secrets } from "./runtime/runtime.ts";
+import { MissingDesktopVault, type Secrets } from "./runtime/config.ts";
 
-export async function loadSecrets(directory: string): Promise<Secrets> {
+export async function loadSecrets(directory: string): Promise<Secrets | null> {
   if (
     !(await safeStorage.isAsyncEncryptionAvailable()) ||
     (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")
@@ -12,5 +12,11 @@ export async function loadSecrets(directory: string): Promise<Secrets> {
     );
   }
 
-  return readDesktopSecrets(directory, safeStorage);
+  try {
+    return await readDesktopSecrets(directory, safeStorage);
+  } catch (error) {
+    // Paired remote mode uses its own device vault. Enforce recovery when Local needs these keys.
+    if (error instanceof MissingDesktopVault) return null;
+    throw error;
+  }
 }

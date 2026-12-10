@@ -1,3 +1,4 @@
+import { canonicalTime } from "../sql-values.ts";
 import { redactCredentials } from "@canopy/domain/failures";
 import { Option, Schema } from "effect";
 import type { ReflectionSource } from "./reflection-source.ts";
@@ -127,7 +128,9 @@ export function reflectionBatch(rows: readonly ReflectionSource[]) {
     else records.pop();
   }
 
-  records.sort((a, b) => Number(sources.get(a.id)?.created_at) - Number(sources.get(b.id)?.created_at));
+  records.sort((a, b) =>
+    canonicalTime(sources.get(a.id)!.created_at).localeCompare(canonicalTime(sources.get(b.id)!.created_at)),
+  );
 
   return { prompt: prompt(), sources, skipped };
 }

@@ -11,9 +11,9 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
-import { enrollWorker } from "../../apps/worker/src/enroll.ts";
+import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
-import { SERVICE_TOKEN, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("workers and persisted limits through Network access", () => {
   let gw: TestGateway;
@@ -25,7 +25,7 @@ describe.skipIf(!dockerAvailable)("workers and persisted limits through Network 
     directory = mkdtempSync(join(tmpdir(), "canopy-network-worker-"));
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }, 60_000);

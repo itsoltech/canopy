@@ -1,13 +1,11 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreRun } from "../core/core-broadcast.ts";
-import { coreState, UnavailableError } from "../core/core-context.ts";
-import { coreWorkerQuery, WorkerQueryError } from "../core/core-mentions.ts";
 import { moduleDisabledMessage, ownerModuleEnabled } from "../store/module-access.ts";
 import type { FailedWorktreeReference } from "../store/worktrees.ts";
-import { ownWorkspace } from "./core-worktrees.ts";
+import { ownWorkspace } from "./workspace.ts";
 import { discoveredId, discoverWorkspace } from "./discovery.ts";
+import { UnavailableError, WorkerQueryError } from "../errors.ts";
+import { storeRun, type WorktreeHost } from "./ports.ts";
 
 const CAPABILITY = "failed_worktree_cleanup_v1";
 const REGISTERED = "This worktree is already registered in Canopy.";
@@ -22,8 +20,8 @@ export interface FailedWorktreeCandidate {
   path: string;
 }
 
-function supported(core: GatewayCore, workerId: string): string {
-  const link = core.link.connections.get(workerId);
+function supported(host: WorktreeHost, workerId: string): string {
+  const link = host.connection(workerId);
 
   if (!link?.isOpen) return "Reconnect the worker to check this locked worktree.";
 
@@ -33,18 +31,18 @@ function supported(core: GatewayCore, workerId: string): string {
   return "";
 }
 
-function threadsEnabled(core: GatewayCore) {
-  const { actions, options } = core[coreState];
+function threadsEnabled(host: WorktreeHost) {
+  const { actions, userId } = host;
 
-  return actions.run(ownerModuleEnabled(options.userId, "threads"));
+  return actions.run(ownerModuleEnabled(userId, "threads"));
 }
 
-function references(core: GatewayCore, workerId: string) {
-  return coreRun(core, (store) => store.failedWorktreeReferences(workerId));
+function references(host: WorktreeHost, workerId: string) {
+  return storeRun(host, (store) => store.failedWorktreeReferences(workerId));
 }
 
 async function failedCleanupQuery(
-  core: GatewayCore,
+  host: WorktreeHost,
   candidate: FailedWorktreeCandidate,
   refs: readonly FailedWorktreeReference[],
   timeout: number,
@@ -54,12 +52,11 @@ async function failedCleanupQuery(
 
   if (refs.some((ref) => ref.kind === "worktree" && (ref.id === worktreeId || ref.path === path)))
     throw new ConnectError(REGISTERED, Code.FailedPrecondition);
-  const reason = supported(core, workspace.workerId);
+  const reason = supported(host, workspace.workerId);
 
   if (reason) throw new UnavailableError(reason);
 
-  return coreWorkerQuery(
-    core,
+  return host.workerQuery(
     workspace.workerId,
     {
       case: "failedWorktreeCleanup",
@@ -83,17 +80,17 @@ function referencePaths(refs: readonly FailedWorktreeReference[], kind: FailedWo
 
 /** Settings inventory can contain many locked rows. Cap the concurrent worker scans and the total wait. */
 export async function inspectFailedWorktrees(
-  core: GatewayCore,
+  host: WorktreeHost,
   items: readonly { entry: ui.WorktreeEntry; candidate: FailedWorktreeCandidate }[],
 ): Promise<void> {
   if (!items.length) return;
-  const enabled = await threadsEnabled(core);
+  const enabled = await threadsEnabled(host);
   const known = new Map<string, Promise<readonly FailedWorktreeReference[]>>();
   const deadline = Date.now() + INSPECTION_BUDGET_MS;
 
   const inspect = async ({ entry, candidate }: (typeof items)[number]) => {
     const { workerId, id } = candidate.workspace;
-    const reason = enabled ? supported(core, workerId) : moduleDisabledMessage("threads");
+    const reason = enabled ? supported(host, workerId) : moduleDisabledMessage("threads");
 
     if (reason) {
       entry.failedCleanupReason = reason;
@@ -102,7 +99,7 @@ export async function inspectFailedWorktrees(
     }
 
     try {
-      const refs = known.get(workerId) ?? references(core, workerId);
+      const refs = known.get(workerId) ?? references(host, workerId);
       known.set(workerId, refs);
       const stored = await refs;
       const remaining = deadline - Date.now();
@@ -113,7 +110,7 @@ export async function inspectFailedWorktrees(
         return;
       }
 
-      const result = await failedCleanupQuery(core, candidate, stored, Math.min(remaining, INSPECTION_TIMEOUT_MS));
+      const result = await failedCleanupQuery(host, candidate, stored, Math.min(remaining, INSPECTION_TIMEOUT_MS));
       const report = result.failedWorktreeCleanup;
       entry.failedCleanupReason =
         report?.reason || (report?.token ? "" : "Canopy could not verify this locked worktree.");
@@ -137,7 +134,7 @@ export async function inspectFailedWorktrees(
 }
 
 export async function cleanUpFailedWorktree(
-  core: GatewayCore,
+  host: WorktreeHost,
   request: ui.CleanUpFailedWorktreeRequest,
   signal: AbortSignal,
 ): Promise<void> {
@@ -149,14 +146,14 @@ export async function cleanUpFailedWorktree(
   if (separator < 0 || !token || token.length > 512 || !request.worktreeId)
     throw new ConnectError("Refresh the worktree list before confirming cleanup.", Code.InvalidArgument);
 
-  const { project, workspace } = await ownWorkspace(core, workspaceId);
+  const { project, workspace } = await ownWorkspace(host, workspaceId);
 
   if (project.kind === "scratch") throw new ConnectError(STALE, Code.FailedPrecondition);
-  const reason = supported(core, workspace.workerId);
+  const reason = supported(host, workspace.workerId);
 
   if (reason) throw new UnavailableError(reason);
 
-  const refs = await discoverWorkspace(core, workspace, true);
+  const refs = await discoverWorkspace(host, workspace, true);
 
   const tree = refs?.worktrees.find(
     (entry) =>
@@ -165,11 +162,11 @@ export async function cleanUpFailedWorktree(
 
   if (!tree || refs?.worktreesDetail) throw new ConnectError(STALE, Code.FailedPrecondition);
 
-  const stored = await references(core, workspace.workerId);
+  const stored = await references(host, workspace.workerId);
 
-  if (!(await threadsEnabled(core))) throw new ConnectError(moduleDisabledMessage("threads"), Code.FailedPrecondition);
+  if (!(await threadsEnabled(host))) throw new ConnectError(moduleDisabledMessage("threads"), Code.FailedPrecondition);
   signal.throwIfAborted();
 
   const candidate = { workspace, path: tree.path, worktreeId: request.worktreeId };
-  await failedCleanupQuery(core, candidate, stored, REMOVAL_TIMEOUT_MS, token);
+  await failedCleanupQuery(host, candidate, stored, REMOVAL_TIMEOUT_MS, token);
 }

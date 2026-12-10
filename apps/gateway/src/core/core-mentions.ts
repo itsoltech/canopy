@@ -1,3 +1,6 @@
+import { githubName } from "../github/discovery.ts";
+import { assertWorkerRpcAllowed } from "../action-transaction.ts";
+import { WorkerQueryError } from "../errors.ts";
 import { supportsNativeGoals } from "@canopy/domain/harnesses";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -23,7 +26,8 @@ import {
   numberAttachmentMarkers,
   composeQuotes,
 } from "@canopy/domain";
-import { isPlatformCommand, mentionsToJson, PLATFORM_COMMANDS, workerPath } from "./mentions.ts";
+import { isPlatformCommand, PLATFORM_COMMANDS, workerPath } from "./mentions.ts";
+import { mentionsToJson } from "../store/mentions.ts";
 import type { StoredQuote } from "../store/quotes.ts";
 import { withQuotes } from "./quotes.ts";
 import { providerOf } from "../store/instance-config.ts";
@@ -40,7 +44,7 @@ import { coreWorkers } from "./core-providers.ts";
 import { coreUiThread } from "./core-titles.ts";
 import type { PlacedFile } from "./core-attachments.ts";
 import { coreRun } from "./core-broadcast.ts";
-import { githubName } from "../github/discovery.ts";
+import { ConnectorStore } from "../connectors/store.ts";
 import type { IssueScope } from "../connectors/issue-access.ts";
 import { agentRoleMentions, type RoleMentionScope } from "./thread-project-agent-roles.ts";
 
@@ -85,14 +89,7 @@ export async function coreMentionScope(
   };
 }
 
-export class WorkerQueryError extends InvalidError {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { WorkerQueryError };
 
 /** A command sent directly to an online worker, with a bounded wait for the result. */
 export async function coreWorkerQuery(
@@ -108,6 +105,7 @@ export async function coreWorkerQuery(
     queryProgress?: (progress: QueryProgress) => void;
   },
 ): Promise<CommandResult> {
+  assertWorkerRpcAllowed(kind.case);
   const connection = hostContext.link.connections.get(workerId);
 
   if (!connection?.isOpen) {
@@ -154,8 +152,8 @@ export async function coreWorkerQuery(
 }
 
 async function checkIssueAccess(core: GatewayCore, scope: IssueScope, issues: Mention[]) {
-  const { accounts, placement } = await coreRun(core, (s) =>
-    s.connectors.issueSources(core[coreState].options.userId, scope),
+  const { accounts, placement } = await core[coreState].actions.run(
+    ConnectorStore.use((connectors) => connectors.issueSources(core[coreState].options.userId, scope)),
   );
 
   const remaining = issues.filter((m) => !accounts.some((a) => a.id === m.source && a.provider === m.issue?.provider));
@@ -175,7 +173,7 @@ async function checkIssueAccess(core: GatewayCore, scope: IssueScope, issues: Me
       throw new InvalidError(denied);
   }
 
-  const selection = await core.github.prs.repositories.get(repository);
+  const selection = await core.github.accounts.prs.repositories.get(repository);
 
   if (remaining.some((m) => m.source !== selection.accountId)) throw new InvalidError(denied);
 }
@@ -250,13 +248,14 @@ export async function coreMessageMentions(
     if (m.kind === MentionKind.BOT) throw new InvalidError("bot mentions are supported in bot conversations only");
 
     if (m.kind === MentionKind.ATTACHMENT) {
-      const file = attachments.get(m.name);
+      const id = m.name.toLowerCase();
+      const file = attachments.get(id);
 
       if (!file) throw new InvalidError("a file placed in the message is not attached to it");
 
-      if (placed.has(m.name)) throw new InvalidError("a file is placed in the message more than once");
-      placed.add(m.name);
-      resolved.push(create(MentionSchema, { ...m, label: file.name, source: file.kind, path: "" }));
+      if (placed.has(id)) throw new InvalidError("a file is placed in the message more than once");
+      placed.add(id);
+      resolved.push(create(MentionSchema, { ...m, name: id, label: file.name, source: file.kind, path: "" }));
       continue;
     }
 
@@ -265,6 +264,7 @@ export async function coreMessageMentions(
     } else if (m.kind === MentionKind.FILE) {
       resolved.push(create(MentionSchema, { ...m, path: workerPath(thread.cwd, m.name) }));
     } else if (m.kind === MentionKind.THREAD) {
+      // An unreadable mention cannot pass the ownership check.
       const target = await coreRun(hostContext, (s) => s.thread(m.name)).catch(() => undefined);
 
       if (!target || target.owner_user_id !== hostContext[coreState].options.userId || target.id === thread.id)
@@ -340,7 +340,9 @@ export const coreMentionsMethods: CoreMentionsMethods = {
     request: ui.ListMentionCatalogRequest,
   ): Promise<ui.ListMentionCatalogResponse> {
     const scope = await coreMentionScope(this, request.scope);
-    const key = `${scope.workerId}|${scope.provider}|${scope.profileId}|${scope.cwd}`;
+    // A scratch draft has no project skills. Its worker home is only a placeholder cwd.
+    const includeProjectSkills = scope.provider === Provider.ANTIGRAVITY && !scope.scratchDraft && !!scope.cwd;
+    const key = JSON.stringify([scope.workerId, scope.provider, scope.profileId, scope.cwd, includeProjectSkills]);
     const cached = this[coreState].catalogs.get(key);
     let catalog = !request.refresh && cached && Date.now() - cached.at < CATALOG_TTL_MS ? cached.catalog : undefined;
 
@@ -356,7 +358,13 @@ export const coreMentionsMethods: CoreMentionsMethods = {
           scope.workerId,
           {
             case: "listMentionCatalog",
-            value: { provider: scope.provider, profileId: scope.profileId, cwd: scope.cwd, refresh: request.refresh },
+            value: {
+              provider: scope.provider,
+              profileId: scope.profileId,
+              cwd: scope.cwd,
+              refresh: request.refresh,
+              includeProjectSkills,
+            },
           },
           45_000,
         ).then((result) => {
@@ -374,6 +382,7 @@ export const coreMentionsMethods: CoreMentionsMethods = {
 
       if (!shared) {
         pending.set(key, read);
+        // All callers still await read. This observer only releases the shared lookup.
         void read.catch(() => {}).finally(() => pending.get(key) === read && pending.delete(key));
       }
 

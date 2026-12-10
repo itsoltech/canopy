@@ -10,6 +10,7 @@ import { importedCopyCommand } from "./import-commands.ts";
 import { readImportLibraryItem } from "../import/library-read.ts";
 import { readImportSecret } from "../import/library-secret.ts";
 import { readImportPage } from "../import/pages.ts";
+import { encodeImportImages } from "../import/t3-attachment-images.ts";
 import type { HostContext } from "./host-context.ts";
 import { providerAccounts } from "./account-commands.ts";
 import { ProviderLogins } from "./provider-logins.ts";
@@ -217,11 +218,7 @@ export class CommandHandlers {
 
     if (isFileCommand(kind)) return runFileCommand(this.ctx, kind);
 
-    if (kind.case === "projectAgentRoles") {
-      this.ctx.ops.checkCwd(kind.value.checkout);
-
-      return { projectAgentRoles: runProjectAgentRoles(kind.value) };
-    }
+    if (kind.case === "projectAgentRoles") return runProjectAgentRoles(kind.value, this.ctx.ops.checkCwd);
 
     if (kind.case === "getProviderAccounts")
       return {
@@ -271,7 +268,10 @@ export class CommandHandlers {
 
     if (kind.case === "scanImportSources") {
       // Older gateways sent an empty list and can only store the three original source types.
-      const sources = kind.value.agentClis;
+      const { agentClis: sources, configVersion } = kind.value;
+
+      if (configVersion !== undefined && configVersion !== this.ctx.state.config?.version)
+        throw new CommandError("IMPORT_CONFIG_CHANGED", "The worker configuration changed. Scan again.", true);
 
       const importScan = await this.ctx.state.imports.scan(sources.length ? sources : ["claude", "codex", "grok"]);
 
@@ -299,7 +299,13 @@ export class CommandHandlers {
       return { localSkillPreview: this.ctx.ops.previewLocalSkill(kind.value) };
     }
 
-    if (kind.case === "readImportPage") return { importPage: readImportPage(this.ctx.state.imports, kind.value) };
+    if (kind.case === "readImportPage")
+      return {
+        importPage: await encodeImportImages(
+          readImportPage(this.ctx.state.imports, kind.value),
+          kind.value.includeAttachments,
+        ),
+      };
 
     if (kind.case === "adoptImportedSession" || kind.case === "removeImportedCopy")
       return importedCopyCommand(this.ctx, kind);

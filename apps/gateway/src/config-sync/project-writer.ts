@@ -79,7 +79,7 @@ export function projectWriter(
         state.last = nextClock(state.last, node);
         row.deleted = { value: true, hlc: state.last, prev: row.deleted.hlc };
         yield* compactTombstone(sql, owner, row, node);
-        yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${owner}::uuid AND kind=${row.kind}
+        yield* sql`UPDATE config_history SET state='dismissed' WHERE owner_user_id=${owner} AND kind=${row.kind}
         AND global_id=${row.global_id} AND reason='deleted' AND notice_node_id=${node} AND state='open'`;
         pending.add(row);
       }

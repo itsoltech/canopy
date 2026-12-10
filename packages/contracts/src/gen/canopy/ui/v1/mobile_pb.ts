@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/mobile.proto.
  */
 export const file_canopy_ui_v1_mobile: GenFile = /*@__PURE__*/
-  fileDesc("ChljYW5vcHkvdWkvdjEvbW9iaWxlLnByb3RvEgxjYW5vcHkudWkudjEiPgoXRGVza3RvcE1pZ3JhdGlvblJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCHBsYXRmb3JtGAIgASgJIhsKGUNsaWVudENhcGFiaWxpdGllc1JlcXVlc3QihwMKEkNsaWVudENhcGFiaWxpdGllcxIXCg9nYXRld2F5X3ZlcnNpb24YASABKAkSFAoMZ2F0ZXdheV9uYW1lGAIgASgJEhQKDG1pbl9wcm90b2NvbBgDIAEoDRIUCgxtYXhfcHJvdG9jb2wYBCABKA0SDwoHbWV0aG9kcxgFIAMoCRIqCgZyb3V0ZXMYBiABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlUm91dGVzEhQKDGdhdGV3YXlfcm9sZRgHIAEoCRIYChBsaW5rZWRfY29tcHV0ZXJzGAggASgIEhgKEG9mZmVyX29uYm9hcmRpbmcYCSABKAgSIQoZbG9jYWxfcHVzaF9yZWxheV9zZXR0aW5ncxgKIAEoCBIbChNtYW5hZ2VkX21vYmlsZV9wdXNoGAsgASgIEhsKE3B1c2hfcmVsYXlfc2V0dGluZ3MYDCABKAgSEwoLbW9iaWxlX3B1c2gYDSABKAgSHQoVYXJjaGl2ZV93b3JrZXJfZmlsdGVyGA4gASgIIvoBCgxNb2JpbGVEZXZpY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCRIuCgpjcmVhdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxsYXN0X3NlZW5fYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnJldm9rZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhcKD3BhaXJpbmdfdmVyc2lvbhgHIAEoDRITCgtjbGllbnRfa2luZBgIIAEoCSLQAQoNTW9iaWxlUGFpcmluZxIKCgJpZBgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIrCgd1c2VkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglkZXZpY2VfaWQYBSABKAkSEwoLY2xpZW50X2tpbmQYBiABKAkiGQoXR2V0TW9iaWxlRGV2aWNlc1JlcXVlc3QitwEKGEdldE1vYmlsZURldmljZXNSZXNwb25zZRITCgtnYXRld2F5X3VybBgBIAEoCRIrCgdkZXZpY2VzGAIgAygLMhouY2Fub3B5LnVpLnYxLk1vYmlsZURldmljZRItCghwYWlyaW5ncxgDIAMoCzIbLmNhbm9weS51aS52MS5Nb2JpbGVQYWlyaW5nEioKBnJvdXRlcxgEIAEoCzIaLmNhbm9weS51aS52MS5Nb2JpbGVSb3V0ZXMiHAoaQ3JlYXRlTW9iaWxlUGFpcmluZ1JlcXVlc3QimgEKG0NyZWF0ZU1vYmlsZVBhaXJpbmdSZXNwb25zZRIsCgdwYWlyaW5nGAEgASgLMhsuY2Fub3B5LnVpLnYxLk1vYmlsZVBhaXJpbmcSDAoEY29kZRgCIAEoCRITCgtnYXRld2F5X3VybBgDIAEoCRIqCgZyb3V0ZXMYBCABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlUm91dGVzIh0KD01vYmlsZUlkUmVxdWVzdBIKCgJpZBgBIAEoCSIZChdNb2JpbGVPcGVyYXRpb25SZXNwb25zZSIbChlVbnBhaXJNb2JpbGVEZXZpY2VSZXF1ZXN0IhoKGFB1c2hSZWxheVNldHRpbmdzUmVxdWVzdCKjAQoRUHVzaFJlbGF5U2V0dGluZ3MSDgoGb3JpZ2luGAEgASgJEhYKDmhhc19wcml2YXRlX2NhGAIgASgIEhkKEW1hbmFnZWRfYXZhaWxhYmxlGAMgASgIEhYKDm1hbmFnZWRfb3JpZ2luGAQgASgJEhcKD21hbmFnZWRfZW5hYmxlZBgFIAEoCBIaChJtYW5hZ2VkX2J5X2RlZmF1bHQYBiABKAgihQEKHlVwZGF0ZVB1c2hSZWxheVNldHRpbmdzUmVxdWVzdBIOCgZyZW1vdmUYASABKAgSDgoGb3JpZ2luGAIgASgJEg4KBmJlYXJlchgDIAEoCRITCgZjYV9wZW0YBCABKAlIAIgBARITCgt1c2VfbWFuYWdlZBgFIAEoCEIJCgdfY2FfcGVtIlwKIFNldE1vYmlsZVB1c2hTdWJzY3JpcHRpb25SZXF1ZXN0Eg8KB2VuYWJsZWQYASABKAgSEgoKZXhwb190b2tlbhgCIAEoCRITCgtwcmV2aWV3X2tleRgDIAEoCSIzCh1CZWdpbk1hbmFnZWRNb2JpbGVQdXNoUmVxdWVzdBISCgpleHBvX3Rva2VuGAEgASgJIpABCh5CZWdpbk1hbmFnZWRNb2JpbGVQdXNoUmVzcG9uc2USFQoNZW5yb2xsbWVudF9pZBgBIAEoCRIRCgljaGFsbGVuZ2UYAiABKAkSJAocYW5kcm9pZF9jbG91ZF9wcm9qZWN0X251bWJlchgDIAEoCRIeChZyZWZyZXNoX2V4aXN0aW5nX2dyYW50GAQgASgIInMKIENvbXBsZXRlTWFuYWdlZE1vYmlsZVB1c2hSZXF1ZXN0EhUKDWVucm9sbG1lbnRfaWQYASABKAkSEwoLYXR0ZXN0YXRpb24YAiABKAkSDgoGa2V5X2lkGAMgASgJEhMKC3ByZXZpZXdfa2V5GAQgASgJIi4KGFJlc29sdmVNb2JpbGVQdXNoUmVxdWVzdBISCgpyZWNlaXB0X2lkGAEgASgJIlEKGVJlc29sdmVNb2JpbGVQdXNoUmVzcG9uc2USEwoJdGhyZWFkX2lkGAEgASgJSAASEAoGYm90X2lkGAIgASgJSABCDQoLZGVzdGluYXRpb24iNwogTGlzdERpc21pc3NpYmxlTW9iaWxlUHVzaFJlcXVlc3QSEwoLcmVjZWlwdF9pZHMYASADKAkiOAohTGlzdERpc21pc3NpYmxlTW9iaWxlUHVzaFJlc3BvbnNlEhMKC3JlY2VpcHRfaWRzGAEgAygJIkwKHEV4Y2hhbmdlTW9iaWxlUGFpcmluZ1JlcXVlc3QSDAoEY29kZRgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHBsYXRmb3JtGAMgASgJIo0BCh1FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXNwb25zZRIqCgZkZXZpY2UYASABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlRGV2aWNlEhQKDGRldmljZV90b2tlbhgCIAEoCRIqCgZyb3V0ZXMYAyABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlUm91dGVzIjYKDE1vYmlsZVJvdXRlcxITCgtmaW5nZXJwcmludBgBIAEoCRIRCglhZGRyZXNzZXMYAiADKAkyiAEKFE1vYmlsZVBhaXJpbmdTZXJ2aWNlEnAKFUV4Y2hhbmdlTW9iaWxlUGFpcmluZxIqLmNhbm9weS51aS52MS5FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXF1ZXN0GisuY2Fub3B5LnVpLnYxLkV4Y2hhbmdlTW9iaWxlUGFpcmluZ1Jlc3BvbnNlMooBChVEZXNrdG9wUGFpcmluZ1NlcnZpY2UScQoWRXhjaGFuZ2VEZXNrdG9wUGFpcmluZxIqLmNhbm9weS51aS52MS5FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXF1ZXN0GisuY2Fub3B5LnVpLnYxLkV4Y2hhbmdlTW9iaWxlUGFpcmluZ1Jlc3BvbnNlMuUBChdEZXNrdG9wTWlncmF0aW9uU2VydmljZRJeChlHZXREZXNrdG9wTWlncmF0aW9uUm91dGVzEiUuY2Fub3B5LnVpLnYxLkRlc2t0b3BNaWdyYXRpb25SZXF1ZXN0GhouY2Fub3B5LnVpLnYxLk1vYmlsZVJvdXRlcxJqChRNaWdyYXRlRGVza3RvcENsaWVudBIlLmNhbm9weS51aS52MS5EZXNrdG9wTWlncmF0aW9uUmVxdWVzdBorLmNhbm9weS51aS52MS5FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXNwb25zZWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChljYW5vcHkvdWkvdjEvbW9iaWxlLnByb3RvEgxjYW5vcHkudWkudjEiPgoXRGVza3RvcE1pZ3JhdGlvblJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCHBsYXRmb3JtGAIgASgJIhsKGUNsaWVudENhcGFiaWxpdGllc1JlcXVlc3Qi7wQKEkNsaWVudENhcGFiaWxpdGllcxIXCg9nYXRld2F5X3ZlcnNpb24YASABKAkSFAoMZ2F0ZXdheV9uYW1lGAIgASgJEhQKDG1pbl9wcm90b2NvbBgDIAEoDRIUCgxtYXhfcHJvdG9jb2wYBCABKA0SDwoHbWV0aG9kcxgFIAMoCRIqCgZyb3V0ZXMYBiABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlUm91dGVzEhQKDGdhdGV3YXlfcm9sZRgHIAEoCRIYChBsaW5rZWRfY29tcHV0ZXJzGAggASgIEhgKEG9mZmVyX29uYm9hcmRpbmcYCSABKAgSIQoZbG9jYWxfcHVzaF9yZWxheV9zZXR0aW5ncxgKIAEoCBIbChNtYW5hZ2VkX21vYmlsZV9wdXNoGAsgASgIEhsKE3B1c2hfcmVsYXlfc2V0dGluZ3MYDCABKAgSEwoLbW9iaWxlX3B1c2gYDSABKAgSHQoVYXJjaGl2ZV93b3JrZXJfZmlsdGVyGA4gASgIEhoKEnF1ZXVlZF9wcm9tcHRfZWRpdBgPIAEoCBJEChdzZXJ2ZXJfc3FsaXRlX21pZ3JhdGlvbhgQIAEoCzIjLmNhbm9weS51aS52MS5TZXJ2ZXJTcWxpdGVNaWdyYXRpb24SGgoSZG9tYWluX3VpX3NlcnZpY2VzGBEgAygJEh4KFmluZGVwZW5kZW50X2JvdF9ncm91cHMYEiABKAgSJAocbW9kdWxlX2xpc3RfY29udHJhY3RfdmVyc2lvbhgTIAEoDRIiChpib3RfbWFzY290X3JlZmVyZW5jZV9pbWFnZRgUIAEoCCJcChVTZXJ2ZXJTcWxpdGVNaWdyYXRpb24SFwoPaW5zdGFsbGF0aW9uX2lkGAEgASgJEg4KBmRvY2tlchgCIAEoCBIaChJkYXRhYmFzZV9kaXJlY3RvcnkYAyABKAkiQgonQWNrbm93bGVkZ2VTZXJ2ZXJTcWxpdGVNaWdyYXRpb25SZXF1ZXN0EhcKD2luc3RhbGxhdGlvbl9pZBgBIAEoCSL6AQoMTW9iaWxlRGV2aWNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF9zZWVuX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIXCg9wYWlyaW5nX3ZlcnNpb24YByABKA0SEwoLY2xpZW50X2tpbmQYCCABKAki0AEKDU1vYmlsZVBhaXJpbmcSCgoCaWQYASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoHdXNlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKcmV2b2tlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJZGV2aWNlX2lkGAUgASgJEhMKC2NsaWVudF9raW5kGAYgASgJIhkKF0dldE1vYmlsZURldmljZXNSZXF1ZXN0IrcBChhHZXRNb2JpbGVEZXZpY2VzUmVzcG9uc2USEwoLZ2F0ZXdheV91cmwYASABKAkSKwoHZGV2aWNlcxgCIAMoCzIaLmNhbm9weS51aS52MS5Nb2JpbGVEZXZpY2USLQoIcGFpcmluZ3MYAyADKAsyGy5jYW5vcHkudWkudjEuTW9iaWxlUGFpcmluZxIqCgZyb3V0ZXMYBCABKAsyGi5jYW5vcHkudWkudjEuTW9iaWxlUm91dGVzIhwKGkNyZWF0ZU1vYmlsZVBhaXJpbmdSZXF1ZXN0IpoBChtDcmVhdGVNb2JpbGVQYWlyaW5nUmVzcG9uc2USLAoHcGFpcmluZxgBIAEoCzIbLmNhbm9weS51aS52MS5Nb2JpbGVQYWlyaW5nEgwKBGNvZGUYAiABKAkSEwoLZ2F0ZXdheV91cmwYAyABKAkSKgoGcm91dGVzGAQgASgLMhouY2Fub3B5LnVpLnYxLk1vYmlsZVJvdXRlcyIdCg9Nb2JpbGVJZFJlcXVlc3QSCgoCaWQYASABKAkiGQoXTW9iaWxlT3BlcmF0aW9uUmVzcG9uc2UiGwoZVW5wYWlyTW9iaWxlRGV2aWNlUmVxdWVzdCIaChhQdXNoUmVsYXlTZXR0aW5nc1JlcXVlc3QiowEKEVB1c2hSZWxheVNldHRpbmdzEg4KBm9yaWdpbhgBIAEoCRIWCg5oYXNfcHJpdmF0ZV9jYRgCIAEoCBIZChFtYW5hZ2VkX2F2YWlsYWJsZRgDIAEoCBIWCg5tYW5hZ2VkX29yaWdpbhgEIAEoCRIXCg9tYW5hZ2VkX2VuYWJsZWQYBSABKAgSGgoSbWFuYWdlZF9ieV9kZWZhdWx0GAYgASgIIoUBCh5VcGRhdGVQdXNoUmVsYXlTZXR0aW5nc1JlcXVlc3QSDgoGcmVtb3ZlGAEgASgIEg4KBm9yaWdpbhgCIAEoCRIOCgZiZWFyZXIYAyABKAkSEwoGY2FfcGVtGAQgASgJSACIAQESEwoLdXNlX21hbmFnZWQYBSABKAhCCQoHX2NhX3BlbSJcCiBTZXRNb2JpbGVQdXNoU3Vic2NyaXB0aW9uUmVxdWVzdBIPCgdlbmFibGVkGAEgASgIEhIKCmV4cG9fdG9rZW4YAiABKAkSEwoLcHJldmlld19rZXkYAyABKAkiMwodQmVnaW5NYW5hZ2VkTW9iaWxlUHVzaFJlcXVlc3QSEgoKZXhwb190b2tlbhgBIAEoCSKQAQoeQmVnaW5NYW5hZ2VkTW9iaWxlUHVzaFJlc3BvbnNlEhUKDWVucm9sbG1lbnRfaWQYASABKAkSEQoJY2hhbGxlbmdlGAIgASgJEiQKHGFuZHJvaWRfY2xvdWRfcHJvamVjdF9udW1iZXIYAyABKAkSHgoWcmVmcmVzaF9leGlzdGluZ19ncmFudBgEIAEoCCJzCiBDb21wbGV0ZU1hbmFnZWRNb2JpbGVQdXNoUmVxdWVzdBIVCg1lbnJvbGxtZW50X2lkGAEgASgJEhMKC2F0dGVzdGF0aW9uGAIgASgJEg4KBmtleV9pZBgDIAEoCRITCgtwcmV2aWV3X2tleRgEIAEoCSIuChhSZXNvbHZlTW9iaWxlUHVzaFJlcXVlc3QSEgoKcmVjZWlwdF9pZBgBIAEoCSJRChlSZXNvbHZlTW9iaWxlUHVzaFJlc3BvbnNlEhMKCXRocmVhZF9pZBgBIAEoCUgAEhAKBmJvdF9pZBgCIAEoCUgAQg0KC2Rlc3RpbmF0aW9uIjcKIExpc3REaXNtaXNzaWJsZU1vYmlsZVB1c2hSZXF1ZXN0EhMKC3JlY2VpcHRfaWRzGAEgAygJIjgKIUxpc3REaXNtaXNzaWJsZU1vYmlsZVB1c2hSZXNwb25zZRITCgtyZWNlaXB0X2lkcxgBIAMoCSJMChxFeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXF1ZXN0EgwKBGNvZGUYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCSKNAQodRXhjaGFuZ2VNb2JpbGVQYWlyaW5nUmVzcG9uc2USKgoGZGV2aWNlGAEgASgLMhouY2Fub3B5LnVpLnYxLk1vYmlsZURldmljZRIUCgxkZXZpY2VfdG9rZW4YAiABKAkSKgoGcm91dGVzGAMgASgLMhouY2Fub3B5LnVpLnYxLk1vYmlsZVJvdXRlcyI2CgxNb2JpbGVSb3V0ZXMSEwoLZmluZ2VycHJpbnQYASABKAkSEQoJYWRkcmVzc2VzGAIgAygJMogBChRNb2JpbGVQYWlyaW5nU2VydmljZRJwChVFeGNoYW5nZU1vYmlsZVBhaXJpbmcSKi5jYW5vcHkudWkudjEuRXhjaGFuZ2VNb2JpbGVQYWlyaW5nUmVxdWVzdBorLmNhbm9weS51aS52MS5FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXNwb25zZTKKAQoVRGVza3RvcFBhaXJpbmdTZXJ2aWNlEnEKFkV4Y2hhbmdlRGVza3RvcFBhaXJpbmcSKi5jYW5vcHkudWkudjEuRXhjaGFuZ2VNb2JpbGVQYWlyaW5nUmVxdWVzdBorLmNhbm9weS51aS52MS5FeGNoYW5nZU1vYmlsZVBhaXJpbmdSZXNwb25zZTLlAQoXRGVza3RvcE1pZ3JhdGlvblNlcnZpY2USXgoZR2V0RGVza3RvcE1pZ3JhdGlvblJvdXRlcxIlLmNhbm9weS51aS52MS5EZXNrdG9wTWlncmF0aW9uUmVxdWVzdBoaLmNhbm9weS51aS52MS5Nb2JpbGVSb3V0ZXMSagoUTWlncmF0ZURlc2t0b3BDbGllbnQSJS5jYW5vcHkudWkudjEuRGVza3RvcE1pZ3JhdGlvblJlcXVlc3QaKy5jYW5vcHkudWkudjEuRXhjaGFuZ2VNb2JpbGVQYWlyaW5nUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message canopy.ui.v1.DesktopMigrationRequest
@@ -138,6 +138,48 @@ export type ClientCapabilities = Message<"canopy.ui.v1.ClientCapabilities"> & {
    * @generated from field: bool archive_worker_filter = 14;
    */
   archiveWorkerFilter: boolean;
+
+  /**
+   * EditQueuedTurn can atomically replace files and turn settings.
+   *
+   * @generated from field: bool queued_prompt_edit = 15;
+   */
+  queuedPromptEdit: boolean;
+
+  /**
+   * Present until the server owner acknowledges this installation's PostgreSQL import.
+   *
+   * @generated from field: canopy.ui.v1.ServerSqliteMigration server_sqlite_migration = 16;
+   */
+  serverSqliteMigration?: ServerSqliteMigration | undefined;
+
+  /**
+   * Domain UI services served besides GatewayService (domain_services.proto). Older gateways omit it.
+   *
+   * @generated from field: repeated string domain_ui_services = 17;
+   */
+  domainUiServices: string[];
+
+  /**
+   * Bot groups are owner-wide and may include bots with disjoint project grants.
+   *
+   * @generated from field: bool independent_bot_groups = 18;
+   */
+  independentBotGroups: boolean;
+
+  /**
+   * Version of the Issues and Pull Requests module list contracts. Older gateways omit it.
+   *
+   * @generated from field: uint32 module_list_contract_version = 19;
+   */
+  moduleListContractVersion: number;
+
+  /**
+   * GenerateBotMascot accepts a reference image.
+   *
+   * @generated from field: bool bot_mascot_reference_image = 20;
+   */
+  botMascotReferenceImage: boolean;
 };
 
 /**
@@ -146,6 +188,50 @@ export type ClientCapabilities = Message<"canopy.ui.v1.ClientCapabilities"> & {
  */
 export const ClientCapabilitiesSchema: GenMessage<ClientCapabilities> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_mobile, 2);
+
+/**
+ * @generated from message canopy.ui.v1.ServerSqliteMigration
+ */
+export type ServerSqliteMigration = Message<"canopy.ui.v1.ServerSqliteMigration"> & {
+  /**
+   * @generated from field: string installation_id = 1;
+   */
+  installationId: string;
+
+  /**
+   * @generated from field: bool docker = 2;
+   */
+  docker: boolean;
+
+  /**
+   * @generated from field: string database_directory = 3;
+   */
+  databaseDirectory: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ServerSqliteMigration.
+ * Use `create(ServerSqliteMigrationSchema)` to create a new message.
+ */
+export const ServerSqliteMigrationSchema: GenMessage<ServerSqliteMigration> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_mobile, 3);
+
+/**
+ * @generated from message canopy.ui.v1.AcknowledgeServerSqliteMigrationRequest
+ */
+export type AcknowledgeServerSqliteMigrationRequest = Message<"canopy.ui.v1.AcknowledgeServerSqliteMigrationRequest"> & {
+  /**
+   * @generated from field: string installation_id = 1;
+   */
+  installationId: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.AcknowledgeServerSqliteMigrationRequest.
+ * Use `create(AcknowledgeServerSqliteMigrationRequestSchema)` to create a new message.
+ */
+export const AcknowledgeServerSqliteMigrationRequestSchema: GenMessage<AcknowledgeServerSqliteMigrationRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_mobile, 4);
 
 /**
  * @generated from message canopy.ui.v1.MobileDevice
@@ -199,7 +285,7 @@ export type MobileDevice = Message<"canopy.ui.v1.MobileDevice"> & {
  * Use `create(MobileDeviceSchema)` to create a new message.
  */
 export const MobileDeviceSchema: GenMessage<MobileDevice> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 3);
+  messageDesc(file_canopy_ui_v1_mobile, 5);
 
 /**
  * @generated from message canopy.ui.v1.MobilePairing
@@ -241,7 +327,7 @@ export type MobilePairing = Message<"canopy.ui.v1.MobilePairing"> & {
  * Use `create(MobilePairingSchema)` to create a new message.
  */
 export const MobilePairingSchema: GenMessage<MobilePairing> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 4);
+  messageDesc(file_canopy_ui_v1_mobile, 6);
 
 /**
  * @generated from message canopy.ui.v1.GetMobileDevicesRequest
@@ -254,7 +340,7 @@ export type GetMobileDevicesRequest = Message<"canopy.ui.v1.GetMobileDevicesRequ
  * Use `create(GetMobileDevicesRequestSchema)` to create a new message.
  */
 export const GetMobileDevicesRequestSchema: GenMessage<GetMobileDevicesRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 5);
+  messageDesc(file_canopy_ui_v1_mobile, 7);
 
 /**
  * @generated from message canopy.ui.v1.GetMobileDevicesResponse
@@ -286,7 +372,7 @@ export type GetMobileDevicesResponse = Message<"canopy.ui.v1.GetMobileDevicesRes
  * Use `create(GetMobileDevicesResponseSchema)` to create a new message.
  */
 export const GetMobileDevicesResponseSchema: GenMessage<GetMobileDevicesResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 6);
+  messageDesc(file_canopy_ui_v1_mobile, 8);
 
 /**
  * @generated from message canopy.ui.v1.CreateMobilePairingRequest
@@ -299,7 +385,7 @@ export type CreateMobilePairingRequest = Message<"canopy.ui.v1.CreateMobilePairi
  * Use `create(CreateMobilePairingRequestSchema)` to create a new message.
  */
 export const CreateMobilePairingRequestSchema: GenMessage<CreateMobilePairingRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 7);
+  messageDesc(file_canopy_ui_v1_mobile, 9);
 
 /**
  * @generated from message canopy.ui.v1.CreateMobilePairingResponse
@@ -333,7 +419,7 @@ export type CreateMobilePairingResponse = Message<"canopy.ui.v1.CreateMobilePair
  * Use `create(CreateMobilePairingResponseSchema)` to create a new message.
  */
 export const CreateMobilePairingResponseSchema: GenMessage<CreateMobilePairingResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 8);
+  messageDesc(file_canopy_ui_v1_mobile, 10);
 
 /**
  * @generated from message canopy.ui.v1.MobileIdRequest
@@ -350,7 +436,7 @@ export type MobileIdRequest = Message<"canopy.ui.v1.MobileIdRequest"> & {
  * Use `create(MobileIdRequestSchema)` to create a new message.
  */
 export const MobileIdRequestSchema: GenMessage<MobileIdRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 9);
+  messageDesc(file_canopy_ui_v1_mobile, 11);
 
 /**
  * @generated from message canopy.ui.v1.MobileOperationResponse
@@ -363,7 +449,7 @@ export type MobileOperationResponse = Message<"canopy.ui.v1.MobileOperationRespo
  * Use `create(MobileOperationResponseSchema)` to create a new message.
  */
 export const MobileOperationResponseSchema: GenMessage<MobileOperationResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 10);
+  messageDesc(file_canopy_ui_v1_mobile, 12);
 
 /**
  * @generated from message canopy.ui.v1.UnpairMobileDeviceRequest
@@ -376,7 +462,7 @@ export type UnpairMobileDeviceRequest = Message<"canopy.ui.v1.UnpairMobileDevice
  * Use `create(UnpairMobileDeviceRequestSchema)` to create a new message.
  */
 export const UnpairMobileDeviceRequestSchema: GenMessage<UnpairMobileDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 11);
+  messageDesc(file_canopy_ui_v1_mobile, 13);
 
 /**
  * @generated from message canopy.ui.v1.PushRelaySettingsRequest
@@ -389,7 +475,7 @@ export type PushRelaySettingsRequest = Message<"canopy.ui.v1.PushRelaySettingsRe
  * Use `create(PushRelaySettingsRequestSchema)` to create a new message.
  */
 export const PushRelaySettingsRequestSchema: GenMessage<PushRelaySettingsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 12);
+  messageDesc(file_canopy_ui_v1_mobile, 14);
 
 /**
  * @generated from message canopy.ui.v1.PushRelaySettings
@@ -439,7 +525,7 @@ export type PushRelaySettings = Message<"canopy.ui.v1.PushRelaySettings"> & {
  * Use `create(PushRelaySettingsSchema)` to create a new message.
  */
 export const PushRelaySettingsSchema: GenMessage<PushRelaySettings> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 13);
+  messageDesc(file_canopy_ui_v1_mobile, 15);
 
 /**
  * @generated from message canopy.ui.v1.UpdatePushRelaySettingsRequest
@@ -482,7 +568,7 @@ export type UpdatePushRelaySettingsRequest = Message<"canopy.ui.v1.UpdatePushRel
  * Use `create(UpdatePushRelaySettingsRequestSchema)` to create a new message.
  */
 export const UpdatePushRelaySettingsRequestSchema: GenMessage<UpdatePushRelaySettingsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 14);
+  messageDesc(file_canopy_ui_v1_mobile, 16);
 
 /**
  * @generated from message canopy.ui.v1.SetMobilePushSubscriptionRequest
@@ -511,7 +597,7 @@ export type SetMobilePushSubscriptionRequest = Message<"canopy.ui.v1.SetMobilePu
  * Use `create(SetMobilePushSubscriptionRequestSchema)` to create a new message.
  */
 export const SetMobilePushSubscriptionRequestSchema: GenMessage<SetMobilePushSubscriptionRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 15);
+  messageDesc(file_canopy_ui_v1_mobile, 17);
 
 /**
  * @generated from message canopy.ui.v1.BeginManagedMobilePushRequest
@@ -528,7 +614,7 @@ export type BeginManagedMobilePushRequest = Message<"canopy.ui.v1.BeginManagedMo
  * Use `create(BeginManagedMobilePushRequestSchema)` to create a new message.
  */
 export const BeginManagedMobilePushRequestSchema: GenMessage<BeginManagedMobilePushRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 16);
+  messageDesc(file_canopy_ui_v1_mobile, 18);
 
 /**
  * @generated from message canopy.ui.v1.BeginManagedMobilePushResponse
@@ -564,7 +650,7 @@ export type BeginManagedMobilePushResponse = Message<"canopy.ui.v1.BeginManagedM
  * Use `create(BeginManagedMobilePushResponseSchema)` to create a new message.
  */
 export const BeginManagedMobilePushResponseSchema: GenMessage<BeginManagedMobilePushResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 17);
+  messageDesc(file_canopy_ui_v1_mobile, 19);
 
 /**
  * @generated from message canopy.ui.v1.CompleteManagedMobilePushRequest
@@ -598,7 +684,7 @@ export type CompleteManagedMobilePushRequest = Message<"canopy.ui.v1.CompleteMan
  * Use `create(CompleteManagedMobilePushRequestSchema)` to create a new message.
  */
 export const CompleteManagedMobilePushRequestSchema: GenMessage<CompleteManagedMobilePushRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 18);
+  messageDesc(file_canopy_ui_v1_mobile, 20);
 
 /**
  * @generated from message canopy.ui.v1.ResolveMobilePushRequest
@@ -615,7 +701,7 @@ export type ResolveMobilePushRequest = Message<"canopy.ui.v1.ResolveMobilePushRe
  * Use `create(ResolveMobilePushRequestSchema)` to create a new message.
  */
 export const ResolveMobilePushRequestSchema: GenMessage<ResolveMobilePushRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 19);
+  messageDesc(file_canopy_ui_v1_mobile, 21);
 
 /**
  * @generated from message canopy.ui.v1.ResolveMobilePushResponse
@@ -644,7 +730,7 @@ export type ResolveMobilePushResponse = Message<"canopy.ui.v1.ResolveMobilePushR
  * Use `create(ResolveMobilePushResponseSchema)` to create a new message.
  */
 export const ResolveMobilePushResponseSchema: GenMessage<ResolveMobilePushResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 20);
+  messageDesc(file_canopy_ui_v1_mobile, 22);
 
 /**
  * @generated from message canopy.ui.v1.ListDismissibleMobilePushRequest
@@ -663,7 +749,7 @@ export type ListDismissibleMobilePushRequest = Message<"canopy.ui.v1.ListDismiss
  * Use `create(ListDismissibleMobilePushRequestSchema)` to create a new message.
  */
 export const ListDismissibleMobilePushRequestSchema: GenMessage<ListDismissibleMobilePushRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 21);
+  messageDesc(file_canopy_ui_v1_mobile, 23);
 
 /**
  * @generated from message canopy.ui.v1.ListDismissibleMobilePushResponse
@@ -680,7 +766,7 @@ export type ListDismissibleMobilePushResponse = Message<"canopy.ui.v1.ListDismis
  * Use `create(ListDismissibleMobilePushResponseSchema)` to create a new message.
  */
 export const ListDismissibleMobilePushResponseSchema: GenMessage<ListDismissibleMobilePushResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 22);
+  messageDesc(file_canopy_ui_v1_mobile, 24);
 
 /**
  * @generated from message canopy.ui.v1.ExchangeMobilePairingRequest
@@ -709,7 +795,7 @@ export type ExchangeMobilePairingRequest = Message<"canopy.ui.v1.ExchangeMobileP
  * Use `create(ExchangeMobilePairingRequestSchema)` to create a new message.
  */
 export const ExchangeMobilePairingRequestSchema: GenMessage<ExchangeMobilePairingRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 23);
+  messageDesc(file_canopy_ui_v1_mobile, 25);
 
 /**
  * @generated from message canopy.ui.v1.ExchangeMobilePairingResponse
@@ -736,7 +822,7 @@ export type ExchangeMobilePairingResponse = Message<"canopy.ui.v1.ExchangeMobile
  * Use `create(ExchangeMobilePairingResponseSchema)` to create a new message.
  */
 export const ExchangeMobilePairingResponseSchema: GenMessage<ExchangeMobilePairingResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 24);
+  messageDesc(file_canopy_ui_v1_mobile, 26);
 
 /**
  * Addresses are hints; only the out-of-band certificate fingerprint grants trust.
@@ -760,7 +846,7 @@ export type MobileRoutes = Message<"canopy.ui.v1.MobileRoutes"> & {
  * Use `create(MobileRoutesSchema)` to create a new message.
  */
 export const MobileRoutesSchema: GenMessage<MobileRoutes> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_mobile, 25);
+  messageDesc(file_canopy_ui_v1_mobile, 27);
 
 /**
  * Public, rate-limited exchange. No service token is ever sent to a phone.

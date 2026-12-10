@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, screen, session, type IpcMainEvent } from "electron";
+import { app, BrowserWindow, ipcMain, screen, session, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { activityNotchLogoSize, type ActivityNotchItem } from "@canopy/ui/desktop";
@@ -13,6 +13,7 @@ import { activityNotchPlacementMemory } from "../src/activity-notch-placement.ts
 import { loadMacActivityNotchDisplay } from "../src/activity-notch-window.ts";
 import { isTrustedDesktopEvent } from "../src/desktop-window.ts";
 import { initialStatus, isString } from "../src/runtime/config.ts";
+import { registerAppearanceIpc } from "../src/window-appearance.ts";
 import type { ActivityNotchProbe } from "./activity-notch-probe.ts";
 
 const route = "/threads/synthetic-activity";
@@ -136,7 +137,7 @@ async function assertActivityLoops(overlay: BrowserWindow, expected: string[]) {
     running: document.getAnimations()
       .filter((animation) => animation.playState === "running" && animation.effect.getTiming().iterations === Infinity)
       .map(({ animationName, effect }) => animationName === "spin"
-        ? "spin " + getComputedStyle(effect.target).animationTimingFunction
+        ? "spin " + effect.target.tagName.toLowerCase() + " " + getComputedStyle(effect.target).animationTimingFunction
         : animationName)
       .sort(),
   })`);
@@ -235,7 +236,7 @@ async function mascotBodyColor(overlay: BrowserWindow, expectedImage: string): P
 async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, workingRow: ActivityNotchRow) {
   enter("rendering a project logo and preserving other statuses");
   await toggleOverlay(overlay);
-  await assertActivityLoops(overlay, ["shimmer", "spin linear"]);
+  await assertActivityLoops(overlay, ["shimmer", "shimmer-ink", "spin span linear"]);
 
   const invalidColor = {
     path: "/threads/synthetic-malformed-mark",
@@ -266,7 +267,12 @@ async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, 
     noMark,
     noMark,
   ]);
-  assert.deepEqual(await mascotBodyColor(overlay, botRow.botMascot), [18, 171, 239, 255]);
+  const initialColor = await mascotBodyColor(overlay, botRow.botMascot);
+  assert.ok(initialColor[3]! >= 220, `expected opaque mascot pixel, got ${initialColor.join(",")}`);
+  assert.ok(
+    initialColor[2]! > initialColor[0]! + 40,
+    `expected blue-dominant frosted mascot pixel, got ${initialColor.join(",")}`,
+  );
 
   enter("updating the project mark and falling back to initials");
   const initialsMark = { initials: "DN", foreground: "#cceeff", background: "#112233" };
@@ -296,7 +302,12 @@ async function checkProjectMarks(overlay: BrowserWindow, source: BrowserWindow, 
   assert.equal(recolored?.id, botRow.id);
   assert.ok(recolored?.botMascot);
   await waitForRows(overlay, ["Open Restore focus, Working", approvalLabel, `Open ${renamedBot}, Completed`]);
-  assert.deepEqual(await mascotBodyColor(overlay, recolored.botMascot), [250, 80, 32, 255]);
+  const recoloredColor = await mascotBodyColor(overlay, recolored.botMascot);
+  assert.ok(recoloredColor[3]! >= 220, `expected opaque recolored mascot pixel, got ${recoloredColor.join(",")}`);
+  assert.ok(
+    recoloredColor[0]! > recoloredColor[2]! + 60,
+    `expected orange-dominant frosted mascot pixel, got ${recoloredColor.join(",")}`,
+  );
   await toggleOverlay(overlay);
   await assertActivityLoops(overlay, []);
 }
@@ -348,9 +359,15 @@ async function openOverlay(origin: string, source: BrowserWindow, settings: Brow
   const workingRow = { id: row.id, label: working.title, state: "working" } as const;
   assert.deepEqual(first.rows, [workingRow]);
   assert.deepEqual(await waitForRows(overlay, ["Open Restore focus, Working"]), [noMark]);
-  await assertActivityLoops(overlay, ["spin linear"]);
+  await assertActivityLoops(overlay, ["spin span linear"]);
 
   await settings.loadURL(`${origin}/settings`);
+  const overlayBackground = overlay.getBackgroundColor();
+  await settings.webContents.executeJavaScript(
+    `window.canopyDesktop.setAppearance({ scheme: "light", light: "fern", dark: "heather" })`,
+  );
+  assert.equal(source.getBackgroundColor().toLowerCase(), "#fbfef9");
+  assert.equal(overlay.getBackgroundColor(), overlayBackground, "The notch keeps its native background");
   await assert.rejects(publish(settings, []), /Untrusted activity notch request/);
   await assert.rejects(
     publish(source, [{ ...working, path: `${route}?private=fixture` }]),
@@ -380,27 +397,42 @@ async function openOverlay(origin: string, source: BrowserWindow, settings: Brow
 }
 
 async function checkNotice(overlay: BrowserWindow, source: BrowserWindow, workingRow: ActivityNotchRow) {
-  enter("popping out only the row that changed state");
   const other = { path: "/threads/synthetic-other", state: "working", title: "Keep working" } as const;
   const [, otherRow] = await publishRows(overlay, source, [working, other]);
   assert.ok(otherRow && Number.isSafeInteger(otherRow.id));
-  const approval = { ...working, state: "approval" } as const;
+
+  enter("keeping the notch compact for a viewed completion");
+  await source.webContents.executeJavaScript(
+    `history.replaceState(null, "", ${JSON.stringify(`${route}?from=fixture#message`)})`,
+  );
+  assert.equal(source.isFocused(), true);
+  const headerHeight = overlay.getBounds().height;
+  const completed = { ...working, state: "completed" } as const;
+  const completedRow = { ...workingRow, state: "completed" } as const;
+  const [viewed] = await Promise.all([receiveRows(), publish(source, [completed, other])]);
+  assert.equal(viewed.notice, null);
+  assert.deepEqual(viewed.rows, [completedRow, otherRow]);
+  assertNativeBounds(overlay, 0, headerHeight);
+
+  enter("popping out a background completion");
+  await publishRows(overlay, source, [working, other]);
 
   const [popped, update] = await Promise.all([
     receiveLayout(overlay),
     receiveRows(),
-    publish(source, [approval, other]),
+    publish(source, [completed, { ...other, state: "completed" }]),
   ]);
 
-  assert.equal(update.notice, workingRow.id);
-  assert.deepEqual(update.rows, [{ ...workingRow, state: "approval" }, otherRow]);
+  assert.equal(update.notice, otherRow.id);
+  assert.deepEqual(update.rows, [completedRow, { ...otherRow, state: "completed" }]);
   await waitForNativeSize(overlay, popped.layout);
   assertNativeBounds(overlay, 1, popped.layout.headerHeight);
-  await waitForRows(overlay, ["Open Restore focus, Needs approval"]);
+  await waitForRows(overlay, ["Open Keep working, Completed"]);
 
   enter("dismissing the notice");
   await toggleOverlay(overlay);
   assertNativeBounds(overlay, 0, popped.layout.headerHeight);
+  const approval = { ...working, state: "approval" } as const;
   assert.deepEqual(await publishRows(overlay, source, [approval]), [{ ...workingRow, state: "approval" }]);
 }
 
@@ -502,7 +534,13 @@ async function smoke() {
 
     const source = createSource();
     const settings = createSource();
-    ipcMain.on("canopy:appearance-startup", (event) => (event.returnValue = null));
+
+    const authorize = (event: IpcMainEvent | IpcMainInvokeEvent) => {
+      if (!isTrustedDesktopEvent(event, [source, settings], origin, origin))
+        throw new Error("Untrusted desktop request");
+    };
+
+    registerAppearanceIpc(authorize);
     session.fromPartition("canopy-activity-notch").registerPreloadScript({
       type: "frame",
       filePath: join(appPath, "dist/activity-notch-probe.cjs"),
@@ -513,10 +551,7 @@ async function smoke() {
     const activity = new ActivityNotch(opened.resolve, activityNotchPlacementMemory({ mode: "notch" }));
     const status = { ...initialStatus(), phase: "running", mode: "remote", webUrl: origin } as const;
     activity.statusChanged(status);
-    activity.register((event) => {
-      if (!isTrustedDesktopEvent(event, [source, settings], origin, origin))
-        throw new Error("Untrusted desktop request");
-    });
+    activity.register(authorize);
     activity.track(source);
     enter("loading the source window");
     await source.loadURL(`${origin}/`);

@@ -5,10 +5,10 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 ## Project
 
 - **Canopy**: an AI agent platform. Bun + TypeScript monorepo.
-  - `apps/gateway`: gRPC gateway and the only Postgres client: owner-scoped API, worker command outbox, bot queue and tools, connector proxy, GitHub, agent bus. Server builds also serve the web app in-process. It never calls model APIs.
+  - `apps/gateway`: gRPC gateway with one local SQLite database per installation. It provides the owner-scoped API, worker command outbox, bot queue and tools, connector proxy, GitHub, agent bus. Server builds also serve the web app in-process. It never calls model APIs.
   - `apps/worker`: runs Claude Agent SDK, Codex app-server, Grok, Antigravity and configurable ACP agents such as OpenCode. Hidden bot sessions use Claude, Codex or Grok.
   - `apps/web`: SvelteKit BFF + SPA, embedded in the server gateway or the desktop controller.
-  - `apps/desktop`: Electron + a Bun controller. Local mode supervises PostgreSQL, a gateway and a worker; remote mode runs only the local BFF against a paired gateway.
+  - `apps/desktop`: Electron + a Bun controller. In local mode the controller supervises a gateway and a worker. Fresh profiles use SQLite. When upgrading an existing PostgreSQL profile, the controller starts the old cluster for import. Remote mode runs the local BFF against the paired gateway.
   - `apps/mobile`: Expo app over Connect with a pinned TLS certificate.
   - `packages/*`: contracts, db, domain, updater, …
   - `proto/canopy/*`: the gRPC contracts.
@@ -25,11 +25,9 @@ Short rules for agents working in this repository. Details live in `docs/` (most
   - `next`: **beta**.
   - `main`: **stable**.
 - Branch off `dev` and open PRs into `dev`. Never push to `next`/`main`, never create tags; scheduled promotion/release workflows own these operations, with maintainer overrides via Promote.
-- A `fix`/`perf`/revert correcting behaviour that an earlier merged change introduced must link it in the commit/PR body: `Fixes: #68` (original PR) or `Refs: <sha>`; reverts keep `This reverts commit <sha>`. Automatic promotion holds the linked change **and everything merged after it** until the fix has soaked, capped at one day for each channel from the held change's eligibility (details in `docs/release.md`), so:
-  - link only the PR whose behaviour the fix actually corrects (the change that introduced the bug), not PRs that merely touched the same code or gave context;
-  - don't link from `test`, `ci`, `docs`, `refactor` or `chore` commits, and don't link for pre-existing behaviour no recent change introduced;
-  - for context-only mentions write `Related: #68` (not parsed, holds nothing).
-  Changed-line blame is only a fallback for unlinked fixes.
+- When a `fix` or `perf` must delay promotion of an earlier merged change, add `Blocks-Promotion: #68` (original PR) or `Blocks-Promotion: <sha>` on its own line in the fix's PR or commit body. Use it only for the change that introduced the bug. Reverts keep `This reverts commit <sha>`.
+  - The hold covers the original change and later commits for up to 4 hours after the original becomes eligible for beta or stable. For urgent issues that must stop releases until resolved, use `release-blocker`. See [Release policy](docs/release.md#promocja-i-okres-stabilizacji-burn-in).
+  - Ordinary references such as `Fixes: #68`, `Refs: <sha>` and `Related: #68` have no effect on promotion.
 - Merges are **squash merges**: one Angular commit per feature. The PR title becomes the commit.
 - When you open a ready (non-draft) PR into `dev`, enable auto-merge right away (`gh pr merge <number> --auto --squash`): required CI checks still gate it. Never on drafts or stacked PRs; a stack merges at once (below).
 - `dev` only gets complete, working features: it feeds beta and stable. A plan with several stages ships as **stacked PRs** (`gh stack`, extension `github/gh-stack`):
@@ -49,10 +47,9 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 - Proto changes are **additive only**: new fields get new numbers, never reuse or renumber.
 - `proto/canopy/update/v1` is **frozen forever**: it must work across every pair of versions.
 - Worker↔gateway compatibility goes through `WORKER_LINK_PROTOCOL` in `packages/domain/src/release/protocol.ts`.
-- Migrations live in `packages/db/src/migrations/NNNN_name.sql`. Rules:
-  - Never edit an applied migration.
-  - New = highest number + 1. The migrator only applies numbers above the last applied one, so if another branch landed first, **renumber yours**.
-  - Update the expected list in `packages/db/test/schema.test.ts`.
+- On this branch, the gateway from source, the standalone binary and the local desktop build default to SQLite. Use one serving gateway per file on a local disk, with WAL and `synchronous=FULL`. The worker has its own SQLite journal. Upgrade older Compose installations through the host installer so the gateway gets a writable persistent database volume. See [migration status and release availability](docs/migracja-sqlite.md).
+- The SQLite schema and triggers live in `packages/db/src/sqlite-schema/`. The bootstrap verifies the schema version and installation identity. For a schema change, cover both a fresh database and the upgrade path for an existing file. Preserve owner checks, 64-bit cursors, timestamp precision and atomic claims under `BEGIN IMMEDIATE`. [Schema](packages/db/src/sqlite-schema/index.ts) · [Bootstrap](packages/db/src/sqlite-bootstrap/index.ts)
+- Keep the 246 PostgreSQL migrations through `0246_shared_bot_chat` intact. The importer validates their ordered IDs and names and can bring an older supported source up to that baseline. Keep the import mapping and its tests in sync with changes to the SQLite schema. [Importer](packages/db/src/sqlite-import/index.ts) · [Source migration history](packages/db/test/support/migration-history.ts)
 
 ## Testing policy
 
@@ -81,7 +78,7 @@ Short rules for agents working in this repository. Details live in `docs/` (most
 
 ## Code quality
 
-- Lint is oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop`, `oxlint.config.ts`); formatting is oxfmt. CI enforces both. Details and rule notes: `docs/code-quality.md`.
+- CI runs `bun run lint` with the vendored anti-slop rules (`tools/oxlint/anti-slop`, `oxlint.config.ts`), `bun run lint:typed` for semantic checks (`oxlint.typed.config.ts`), and oxfmt for formatting. Details and rule notes: `docs/code-quality.md`.
 - Format edited files supported by oxfmt with `bun run format -- <files>`; avoid formatting the whole repository. Markdown is ignored by oxfmt. Fix lint findings properly: parse data at boundaries instead of `typeof` checks and casts, use real types instead of `unknown`, keep assertions only with a `// SAFETY:` comment that states the invariant.
 - Size limits: 400 code lines per file and 120 per function (tests: 800 per file). Split by responsibility; never disable the size rules.
 - `oxlint-disable-next-line <rule> -- <reason>` only when the fix would be wrong, with a precise reason.

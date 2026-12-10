@@ -1,3 +1,4 @@
+import { splitId } from "@canopy/domain/computers";
 import { supportsIsolatedRuns } from "@canopy/domain/harnesses";
 import { providerKeyOf } from "#lib/features/threads/providers.ts";
 import type { bots, ui } from "@canopy/contracts";
@@ -59,6 +60,14 @@ export function botWizardInstances(
 
     const name = instanceName(instance);
     const models = new Map<string, ModelOption>();
+    const favorites = instance.models?.favorites ?? [];
+
+    const optionFor = (id: string, catalog?: ui.WorkerModels): ModelOption => {
+      const option = modelOption(provider, instance.id, name, id, catalog, catalog ? "catalog" : "custom", instance);
+      const favoriteIndex = favorites.findIndex((model) => model === option.model || option.aliases?.includes(model));
+
+      return { ...option, favoriteIndex: favoriteIndex < 0 ? undefined : favoriteIndex };
+    };
 
     for (const catalog of catalogs) {
       const profile = catalog.profiles.find((p) => p.provider === instance.harness && p.profileId === instance.id);
@@ -67,7 +76,7 @@ export function botWizardInstances(
         const id = info.id;
 
         if (info.hidden || !id || models.has(id)) continue;
-        models.set(id, modelOption(provider, instance.id, name, id, catalog, "catalog"));
+        models.set(id, optionFor(id, catalog));
       }
     }
 
@@ -75,22 +84,19 @@ export function botWizardInstances(
     for (const id of instance.models?.custom ?? []) {
       if (!models.has(id) && !instance.models?.hidden.includes(id))
         models.set(id, {
-          ...modelOption(provider, instance.id, name, id, undefined),
+          ...optionFor(id),
           efforts: [],
           defaultEffort: undefined,
           serviceTiers: [],
         });
     }
 
-    const favorites = instance.models?.favorites ?? [];
-    const rank = (id: string) => (favorites.includes(id) ? favorites.indexOf(id) : favorites.length);
-
     return [
       {
         id: instanceKeyOf(instance),
-        name,
-        provider,
-        models: [...models.values()].sort((a, b) => rank(a.model) - rank(b.model)),
+        models: [...models.values()].sort(
+          (a, b) => (a.favoriteIndex ?? favorites.length) - (b.favoriteIndex ?? favorites.length),
+        ),
         automaticModels: [...models.values()].filter(
           (model) =>
             instance.models?.custom.includes(model.model) ||
@@ -113,15 +119,63 @@ export function botWizardInstances(
 
             return [
               catalog.workerId,
-              (profile?.models ?? [])
-                .filter((m) => !m.hidden)
-                .map((m) => modelOption(provider, instance.id, name, m.id, catalog, "catalog")),
+              (profile?.models ?? []).filter((m) => !m.hidden).map((m) => optionFor(m.id, catalog)),
             ];
           }),
         ),
       },
     ];
   });
+}
+
+/** Prefer an online worker for a new bot without removing offline choices from the picker. */
+export function botCreationInstances(
+  instances: readonly ui.ProviderInstance[],
+  catalogs: readonly ui.WorkerModels[],
+  workers: readonly ui.Worker[],
+): BotProviderInstance[] {
+  return botWizardInstances(instances, catalogs).map((instance) => {
+    const custom = instances.find((p) => instanceKeyOf(p) === instance.id)?.models?.custom;
+    const readyByWorker = new Map<string, readonly ModelOption[]>();
+    const local: Set<string>[] = [];
+
+    for (const worker of workers) {
+      const provider = worker.providerInstances.find((p) => instanceKeyOf(p) === instance.id);
+
+      if (!worker.online || !provider?.enabled || !provider.available) continue;
+      const status = provider.status;
+      const account = status?.account ?? provider.account;
+
+      const ready =
+        (!status || (status.reported && status.synced)) &&
+        !["signed_out", "expired", "error"].includes(account?.state ?? "");
+
+      const models = ready ? (instance.modelsByWorker?.get(worker.id) ?? []) : [];
+      readyByWorker.set(worker.id, models);
+
+      // Automatic placement routes by instance. Its model must work on every candidate.
+      if (!worker.nodeId) local.push(new Set([...models.map((m) => m.model), ...(ready ? (custom ?? []) : [])]));
+    }
+
+    return {
+      ...instance,
+      readyModelsByWorker: readyByWorker,
+      readyAutomaticModels: instance.models.filter((m) => local.length > 0 && local.every((ids) => ids.has(m.model))),
+    };
+  });
+}
+
+/** Pin a local worker only when Automatic cannot reliably place a supported model. */
+export function defaultBotWorker(instances: readonly BotProviderInstance[]): string {
+  if (instances.some((i) => (i.readyAutomaticModels ?? i.automaticModels ?? i.models).length)) return "";
+
+  for (const instance of instances) {
+    for (const [id, models] of instance.readyModelsByWorker ?? []) {
+      if (models.length && !splitId(id).node) return id;
+    }
+  }
+
+  return "";
 }
 
 export function botInstancesOnWorker(

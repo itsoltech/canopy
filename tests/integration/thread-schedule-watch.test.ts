@@ -9,7 +9,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { watchSequenceThread } from "../../apps/gateway/src/core/sequence-thread-watch.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
-import { eventually, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("worker schedules in a local thread sequence watch", () => {
   let gw: TestGateway;
@@ -26,7 +26,7 @@ describe.skipIf(!dockerAvailable)("worker schedules in a local thread sequence w
       .workspace!.id;
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
 

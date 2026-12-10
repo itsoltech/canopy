@@ -5,14 +5,15 @@ import { connectorUrl } from "./catalog.ts";
 import { beginOAuth } from "./sign-in.ts";
 import { OAuthStartFailure, oauthStartMessage, type OAuthStartStage } from "./oauth-error.ts";
 import { beginSlackMessaging } from "./slack-messaging-oauth.ts";
-import { slackRequest, type SlackTransport } from "../messengers/slack-http.ts";
+import { slackRequest } from "../messengers/slack-http.ts";
 import type { ConnectorsRuntime } from "./runtime.ts";
+import type { ConnectorHost } from "./ports.ts";
 
 export async function beginConnectorOAuth(
   runtime: Pick<ConnectorsRuntime, "run">,
   user: string,
   request: connectors.BeginConnectorOAuthRequest,
-  options: { messengerTransport?: SlackTransport; log?: (message: string) => void },
+  options: Pick<ConnectorHost, "messengerTransport" | "log">,
   manualReturn: boolean,
 ) {
   if (!/^[\w-]{32,128}$/.test(request.browserBinding) || request.scope.length > 4000)

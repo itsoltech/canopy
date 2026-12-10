@@ -1,5 +1,5 @@
 import { SETTINGS_CLIENTS, settingsGuide } from "@canopy/domain";
-import { findCanopySettings } from "../../core/settings-guide.ts";
+import { findCanopySettings } from "../../settings-guide.ts";
 import { decoded, define, object, str } from "./shared.ts";
 
 export const canopySettingsGuide = define(

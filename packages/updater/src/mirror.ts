@@ -26,12 +26,15 @@ export class ReleaseMirror {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(this.directory, `manifest-${encodeURIComponent(this.version)}.json`);
 
-    try {
-      const manifest = parseManifest(JSON.parse(await readFile(path, "utf8")), this.source.options);
+    // The disk cache contains parsed manifests and cannot prove a publisher signature.
+    if (!this.source.requireSignature) {
+      try {
+        const manifest = parseManifest(JSON.parse(await readFile(path, "utf8")), this.source.options);
 
-      if (manifest.version === this.version) return manifest;
-    } catch {
-      /* absent or invalid cache: resolve the authoritative manifest again */
+        if (manifest.version === this.version) return manifest;
+      } catch {
+        /* absent or invalid cache: resolve the authoritative manifest again */
+      }
     }
 
     const manifest = await this.source.version(this.version);

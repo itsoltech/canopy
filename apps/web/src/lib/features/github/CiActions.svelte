@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useWritesOff } from "./writes.ts";
   import { untrack } from "svelte";
   import type { github, ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -83,63 +84,67 @@
     await controller.confirm();
     refresh();
   }
+
+  const writesOff = useWritesOff();
 </script>
 
-{#snippet items()}
-  {#if f.receipt}<MenuItem icon="clock" onselect={() => controller.patch({ open: true })}>Check CI request</MenuItem
-    >{/if}
-  {#each actions as action (action)}<MenuItem
-      icon={action === "cancel" ? "stop" : "arrow-path"}
-      disabled={f.busy || blocked || !!reason(action)}
-      description={reason(action) || undefined}
-      onselect={() => void choose(action)}>{ciLabel(action)}</MenuItem
-    >{/each}
-{/snippet}
+{#if !writesOff()}
+  {#snippet items()}
+    {#if f.receipt}<MenuItem icon="clock" onselect={() => controller.patch({ open: true })}>Check CI request</MenuItem
+      >{/if}
+    {#each actions as action (action)}<MenuItem
+        icon={action === "cancel" ? "stop" : "arrow-path"}
+        disabled={f.busy || blocked || !!reason(action)}
+        description={reason(action) || undefined}
+        onselect={() => void choose(action)}>{ciLabel(action)}</MenuItem
+      >{/each}
+  {/snippet}
 
-{#if !dialog}<div class={["flex shrink-0 justify-end", className]}>
-    <CitationActions {quote} {url} label="Check actions" children={actions.length || f.receipt ? items : undefined} />
-  </div>{/if}
-{#if dialog}<Dialog
-    bind:open={
-      () => f.open,
-      (value) => {
-        if (!value) controller.patch({ open: false });
+  {#if !dialog}<div class={["flex shrink-0 justify-end", className]}>
+      <CitationActions {quote} {url} label="Check actions" children={actions.length || f.receipt ? items : undefined} />
+    </div>{/if}
+  {#if dialog}<Dialog
+      bind:open={
+        () => f.open,
+        (value) => {
+          if (!value) controller.patch({ open: false });
+        }
       }
-    }
-    title={f.receipt ? "CI request" : `${ciLabel(f.action)}?`}
-    description={f.receipt ? undefined : ciEffect(f.action)}
-    dismissible={!f.busy}
-  >
-    <div class="grid min-w-0 gap-2 text-sm/5">
-      <p class="wrap-anywhere">{snapshot.summary?.ref?.repositoryName} #{snapshot.summary?.ref?.number}</p>
-      <p class="wrap-anywhere">{f.run?.name ?? name} · run {runId} · attempt {f.run?.attempt ?? "…"}</p>
-      {#if f.action === "job"}<p class="wrap-anywhere">{f.jobName} · job {f.jobId}</p>{/if}
-      <p class="font-mono" title={snapshot.summary?.headSha}>{snapshot.summary?.headSha.slice(0, 7)}</p>
-      {#if f.prepared}<ConfirmationCountdown expiresAt={f.expiresAt} />{/if}
-      {#if f.detail}<p role="status" class="text-amber-700 dark:text-amber-400">{f.detail}</p>{/if}
-    </div>
-    <DialogActions>
-      <Button
-        variant="ghost"
-        data-autofocus
-        disabled={f.busy}
-        onclick={() => {
-          controller.patch({ open: false });
-        }}>{f.receipt ? "Close" : f.action === "cancel" ? "Keep run" : "Cancel"}</Button
-      >
-      {#if f.receipt}
+      title={f.receipt ? "CI request" : `${ciLabel(f.action)}?`}
+      description={f.receipt ? undefined : ciEffect(f.action)}
+      dismissible={!f.busy}
+    >
+      <div class="grid min-w-0 gap-2 text-sm/5">
+        <p class="wrap-anywhere">{snapshot.summary?.ref?.repositoryName} #{snapshot.summary?.ref?.number}</p>
+        <p class="wrap-anywhere">{f.run?.name ?? name} · run {runId} · attempt {f.run?.attempt ?? "…"}</p>
+        {#if f.action === "job"}<p class="wrap-anywhere">{f.jobName} · job {f.jobId}</p>{/if}
+        <p class="font-mono" title={snapshot.summary?.headSha}>{snapshot.summary?.headSha.slice(0, 7)}</p>
+        {#if f.prepared}<ConfirmationCountdown expiresAt={f.expiresAt} />{/if}
+        {#if f.detail}<p role="status" class="text-amber-700 dark:text-amber-400">{f.detail}</p>{/if}
+      </div>
+      <DialogActions>
         <Button
-          disabled={f.busy || !online}
-          onclick={async () => {
-            await controller.check();
-            refresh();
-          }}>Check current state</Button
+          variant="ghost"
+          data-autofocus
+          disabled={f.busy}
+          onclick={() => {
+            controller.patch({ open: false });
+          }}>{f.receipt ? "Close" : f.action === "cancel" ? "Keep run" : "Cancel"}</Button
         >
-      {:else}<Button
-          variant={f.action === "cancel" ? "danger" : "primary"}
-          loading={f.busy}
-          disabled={!f.prepared || !online || snapshot.stale}
-          onclick={() => void confirm()}>{ciLabel(f.action)}</Button
-        >{/if}
-    </DialogActions>
-  </Dialog>{/if}
+        {#if f.receipt}
+          <Button
+            disabled={f.busy || !online}
+            onclick={async () => {
+              await controller.check();
+              refresh();
+            }}>Check current state</Button
+          >
+        {:else}<Button
+            variant={f.action === "cancel" ? "danger" : "primary"}
+            loading={f.busy}
+            disabled={!f.prepared || !online || snapshot.stale}
+            onclick={() => void confirm()}>{ciLabel(f.action)}</Button
+          >{/if}
+      </DialogActions>
+    </Dialog>{/if}
+{/if}

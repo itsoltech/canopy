@@ -5,6 +5,7 @@
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
     "@canopy/contracts": "workspace:*",
+    "@canopy/client-state": "workspace:*",
     "@canopy/domain": "workspace:*",
     "@canopy/syntax": "workspace:*",
     "@canopy/ui": "workspace:*",
@@ -13,6 +14,7 @@
     "@expo/app-integrity": "~58.0.2",
     "@expo-google-fonts/inter": "^0.4.2",
     "expo": "~58.0.26",
+    "expo-application": "~58.1.2",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
     "expo-clipboard": "~58.0.4",

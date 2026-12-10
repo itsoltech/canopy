@@ -14,18 +14,25 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/worker/v1/cli_import.proto.
  */
 export const file_canopy_worker_v1_cli_import: GenFile = /*@__PURE__*/
-  fileDesc("CiFjYW5vcHkvd29ya2VyL3YxL2NsaV9pbXBvcnQucHJvdG8SEGNhbm9weS53b3JrZXIudjEiJwoRU2NhbkltcG9ydFNvdXJjZXMSEgoKYWdlbnRfY2xpcxgBIAMoCSJfCgpJbXBvcnRSb290EgoKAmlkGAEgASgJEhEKCWFnZW50X2NsaRgCIAEoCRIMCgRwYXRoGAMgASgJEhMKC2NsaV92ZXJzaW9uGAQgASgJEg8KB3Byb2JsZW0YBSABKAkifwoOSW1wb3J0U25hcHNob3QSDAoEc2l6ZRgBIAEoBBITCgttb2RpZmllZF9tcxgCIAEoAxIVCg1wcmVmaXhfc2hhMjU2GAMgASgJEhQKDGhpc3Rvcnlfc2l6ZRgEIAEoBBIdChVoaXN0b3J5X3ByZWZpeF9zaGEyNTYYBSABKAki8wMKE0ltcG9ydFRocmVhZFN1bW1hcnkSEgoKc291cmNlX2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSEQoJbmF0aXZlX2lkGAMgASgJEg8KB3Jvb3RfaWQYBCABKAkSCwoDY3dkGAUgASgJEhIKCmN3ZF9leGlzdHMYBiABKAgSDQoFdGl0bGUYByABKAkSDwoHcHJldmlldxgIIAEoCRIuCgpzdGFydGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVieXRlcxgLIAEoBBINCgV0dXJucxgMIAEoDRIOCgZvcmlnaW4YDSABKAkSEwoLY2xpX3ZlcnNpb24YDiABKAkSDgoGZm9ybWF0GA8gASgJEhgKEHBhcmVudF9uYXRpdmVfaWQYECABKAkSEAoIc3ViYWdlbnQYESABKAgSFwoPZmxhZ2dlZF9zZWNyZXRzGBIgASgNEhIKCmdpdF9icmFuY2gYEyABKAkSMgoIc25hcHNob3QYFCABKAsyIC5jYW5vcHkud29ya2VyLnYxLkltcG9ydFNuYXBzaG90EhAKCGFyY2hpdmVkGBUgASgIIssBCgpJbXBvcnRTY2FuEisKBXJvb3RzGAEgAygLMhwuY2Fub3B5Lndvcmtlci52MS5JbXBvcnRSb290EjYKB3RocmVhZHMYAiADKAsyJS5jYW5vcHkud29ya2VyLnYxLkltcG9ydFRocmVhZFN1bW1hcnkSEQoJdHJ1bmNhdGVkGAMgASgIEg8KB3NraXBwZWQYBCABKA0SNAoHbGlicmFyeRgFIAMoCzIjLmNhbm9weS53b3JrZXIudjEuSW1wb3J0TGlicmFyeUl0ZW0i1AIKEUltcG9ydExpYnJhcnlJdGVtEhIKCnNvdXJjZV9rZXkYASABKAkSEQoJYWdlbnRfY2xpGAIgASgJEg8KB3Jvb3RfaWQYAyABKAkSDAoEa2luZBgEIAEoCRIMCgRuYW1lGAUgASgJEg0KBXZhbHVlGAYgASgJEg4KBmRldGFpbBgHIAEoCRIOCgZkaWdlc3QYCCABKAkSDQoFYnl0ZXMYCSABKAQSDgoGcmVhc29uGAogASgJEhAKCHdhcm5pbmdzGAsgAygJEg0KBWZpbGVzGAwgASgNEg4KBnNvdXJjZRgNIAEoCRIPCgd2ZXJzaW9uGA4gASgJEhEKCXRyYW5zcG9ydBgPIAEoCRIxCgVzbG90cxgQIAMoCzIiLmNhbm9weS53b3JrZXIudjEuSW1wb3J0U2VjcmV0U2xvdBIVCg1zaGFyZWRfc2tpbGxzGBEgASgIIkAKEEltcG9ydFNlY3JldFNsb3QSDAoEbmFtZRgBIAEoCRIMCgRraW5kGAIgASgJEhAKCHZhcmlhYmxlGAMgASgJIloKEFJlYWRJbXBvcnRTZWNyZXQSEgoKc291cmNlX2tleRgBIAEoCRIMCgRzbG90GAIgASgJEhQKDGNvbmZpcm1hdGlvbhgDIAEoCRIOCgZkaWdlc3QYBCABKAkiOAoRSW1wb3J0U2VjcmV0VmFsdWUSFAoMY29uZmlybWF0aW9uGAEgASgJEg0KBXZhbHVlGAIgASgJIjsKFVJlYWRJbXBvcnRMaWJyYXJ5SXRlbRISCgpzb3VyY2Vfa2V5GAEgASgJEg4KBmRpZ2VzdBgCIAEoCSJgChRJbXBvcnRMaWJyYXJ5Q29udGVudBIMCgR0ZXh0GAEgASgJEg4KBmRpZ2VzdBgCIAEoCRIqCgVmaWxlcxgDIAMoCzIbLmNhbm9weS53b3JrZXIudjEuU2tpbGxGaWxlYgZwcm90bzM", [file_canopy_worker_v1_agent_environment, file_google_protobuf_timestamp]);
+  fileDesc("CiFjYW5vcHkvd29ya2VyL3YxL2NsaV9pbXBvcnQucHJvdG8SEGNhbm9weS53b3JrZXIudjEiVwoRU2NhbkltcG9ydFNvdXJjZXMSEgoKYWdlbnRfY2xpcxgBIAMoCRIbCg5jb25maWdfdmVyc2lvbhgCIAEoBEgAiAEBQhEKD19jb25maWdfdmVyc2lvbiJfCgpJbXBvcnRSb290EgoKAmlkGAEgASgJEhEKCWFnZW50X2NsaRgCIAEoCRIMCgRwYXRoGAMgASgJEhMKC2NsaV92ZXJzaW9uGAQgASgJEg8KB3Byb2JsZW0YBSABKAkifwoOSW1wb3J0U25hcHNob3QSDAoEc2l6ZRgBIAEoBBITCgttb2RpZmllZF9tcxgCIAEoAxIVCg1wcmVmaXhfc2hhMjU2GAMgASgJEhQKDGhpc3Rvcnlfc2l6ZRgEIAEoBBIdChVoaXN0b3J5X3ByZWZpeF9zaGEyNTYYBSABKAkivgUKE0ltcG9ydFRocmVhZFN1bW1hcnkSEgoKc291cmNlX2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSEQoJbmF0aXZlX2lkGAMgASgJEg8KB3Jvb3RfaWQYBCABKAkSCwoDY3dkGAUgASgJEhIKCmN3ZF9leGlzdHMYBiABKAgSDQoFdGl0bGUYByABKAkSDwoHcHJldmlldxgIIAEoCRIuCgpzdGFydGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVieXRlcxgLIAEoBBINCgV0dXJucxgMIAEoDRIOCgZvcmlnaW4YDSABKAkSEwoLY2xpX3ZlcnNpb24YDiABKAkSDgoGZm9ybWF0GA8gASgJEhgKEHBhcmVudF9uYXRpdmVfaWQYECABKAkSEAoIc3ViYWdlbnQYESABKAgSFwoPZmxhZ2dlZF9zZWNyZXRzGBIgASgNEhIKCmdpdF9icmFuY2gYEyABKAkSMgoIc25hcHNob3QYFCABKAsyIC5jYW5vcHkud29ya2VyLnYxLkltcG9ydFNuYXBzaG90EhAKCGFyY2hpdmVkGBUgASgIEhQKDHNvdXJjZV9hZ2VudBgeIAEoCRIUCgxzb3VyY2VfbW9kZWwYHyABKAkSLwoLYXJjaGl2ZWRfYXQYICABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhcKD3NvdXJjZV9pbnN0YW5jZRghIAEoCRIxCg1zbm9vemVkX3VudGlsGCIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIgChhzb3VyY2VfcHJvamVjdF9kaXJlY3RvcnkYFiABKAkiQwoNSW1wb3J0UHJvamVjdBIMCgRuYW1lGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCRIRCglhdmFpbGFibGUYAyABKAgi/gEKCkltcG9ydFNjYW4SKwoFcm9vdHMYASADKAsyHC5jYW5vcHkud29ya2VyLnYxLkltcG9ydFJvb3QSNgoHdGhyZWFkcxgCIAMoCzIlLmNhbm9weS53b3JrZXIudjEuSW1wb3J0VGhyZWFkU3VtbWFyeRIRCgl0cnVuY2F0ZWQYAyABKAgSDwoHc2tpcHBlZBgEIAEoDRI0CgdsaWJyYXJ5GAUgAygLMiMuY2Fub3B5Lndvcmtlci52MS5JbXBvcnRMaWJyYXJ5SXRlbRIxCghwcm9qZWN0cxgGIAMoCzIfLmNhbm9weS53b3JrZXIudjEuSW1wb3J0UHJvamVjdCLUAgoRSW1wb3J0TGlicmFyeUl0ZW0SEgoKc291cmNlX2tleRgBIAEoCRIRCglhZ2VudF9jbGkYAiABKAkSDwoHcm9vdF9pZBgDIAEoCRIMCgRraW5kGAQgASgJEgwKBG5hbWUYBSABKAkSDQoFdmFsdWUYBiABKAkSDgoGZGV0YWlsGAcgASgJEg4KBmRpZ2VzdBgIIAEoCRINCgVieXRlcxgJIAEoBBIOCgZyZWFzb24YCiABKAkSEAoId2FybmluZ3MYCyADKAkSDQoFZmlsZXMYDCABKA0SDgoGc291cmNlGA0gASgJEg8KB3ZlcnNpb24YDiABKAkSEQoJdHJhbnNwb3J0GA8gASgJEjEKBXNsb3RzGBAgAygLMiIuY2Fub3B5Lndvcmtlci52MS5JbXBvcnRTZWNyZXRTbG90EhUKDXNoYXJlZF9za2lsbHMYESABKAgiQAoQSW1wb3J0U2VjcmV0U2xvdBIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSEAoIdmFyaWFibGUYAyABKAkiWgoQUmVhZEltcG9ydFNlY3JldBISCgpzb3VyY2Vfa2V5GAEgASgJEgwKBHNsb3QYAiABKAkSFAoMY29uZmlybWF0aW9uGAMgASgJEg4KBmRpZ2VzdBgEIAEoCSI4ChFJbXBvcnRTZWNyZXRWYWx1ZRIUCgxjb25maXJtYXRpb24YASABKAkSDQoFdmFsdWUYAiABKAkiOwoVUmVhZEltcG9ydExpYnJhcnlJdGVtEhIKCnNvdXJjZV9rZXkYASABKAkSDgoGZGlnZXN0GAIgASgJImAKFEltcG9ydExpYnJhcnlDb250ZW50EgwKBHRleHQYASABKAkSDgoGZGlnZXN0GAIgASgJEioKBWZpbGVzGAMgAygLMhsuY2Fub3B5Lndvcmtlci52MS5Ta2lsbEZpbGViBnByb3RvMw", [file_canopy_worker_v1_agent_environment, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message canopy.worker.v1.ScanImportSources
  */
 export type ScanImportSources = Message<"canopy.worker.v1.ScanImportSources"> & {
   /**
-   * claude | codex | grok | antigravity | pi | oh-my-pi. Puste = trzy pierwsze (starsze gatewaye).
+   * claude | codex | grok | antigravity | pi | oh-my-pi | t3. Puste = trzy pierwsze (starsze gatewaye).
    *
    * @generated from field: repeated string agent_clis = 1;
    */
   agentClis: string[];
+
+  /**
+   * When specified, scan only with this applied worker configuration.
+   *
+   * @generated from field: optional uint64 config_version = 2;
+   */
+  configVersion?: bigint | undefined;
 };
 
 /**
@@ -211,7 +218,7 @@ export type ImportThreadSummary = Message<"canopy.worker.v1.ImportThreadSummary"
   cliVersion: string;
 
   /**
-   * supported | newer | unknown | empty
+   * supported | newer | unknown | empty | partial-fork (T3 Code)
    *
    * @generated from field: string format = 15;
    */
@@ -248,6 +255,42 @@ export type ImportThreadSummary = Message<"canopy.worker.v1.ImportThreadSummary"
    * @generated from field: bool archived = 21;
    */
   archived: boolean;
+
+  /**
+   * T3's configured agent, mapped to a known harness or ACP agent identity. Never a Canopy profile id.
+   *
+   * @generated from field: string source_agent = 30;
+   */
+  sourceAgent: string;
+
+  /**
+   * @generated from field: string source_model = 31;
+   */
+  sourceModel: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp archived_at = 32;
+   */
+  archivedAt?: Timestamp | undefined;
+
+  /**
+   * Source-side identity for matching an explicitly imported T3 account receipt.
+   *
+   * @generated from field: string source_instance = 33;
+   */
+  sourceInstance: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp snoozed_until = 34;
+   */
+  snoozedUntil?: Timestamp | undefined;
+
+  /**
+   * Project checkout from the T3 inventory; cwd may name a separate worktree.
+   *
+   * @generated from field: string source_project_directory = 22;
+   */
+  sourceProjectDirectory: string;
 };
 
 /**
@@ -256,6 +299,33 @@ export type ImportThreadSummary = Message<"canopy.worker.v1.ImportThreadSummary"
  */
 export const ImportThreadSummarySchema: GenMessage<ImportThreadSummary> = /*@__PURE__*/
   messageDesc(file_canopy_worker_v1_cli_import, 3);
+
+/**
+ * @generated from message canopy.worker.v1.ImportProject
+ */
+export type ImportProject = Message<"canopy.worker.v1.ImportProject"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string directory = 2;
+   */
+  directory: string;
+
+  /**
+   * @generated from field: bool available = 3;
+   */
+  available: boolean;
+};
+
+/**
+ * Describes the message canopy.worker.v1.ImportProject.
+ * Use `create(ImportProjectSchema)` to create a new message.
+ */
+export const ImportProjectSchema: GenMessage<ImportProject> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_cli_import, 4);
 
 /**
  * @generated from message canopy.worker.v1.ImportScan
@@ -291,6 +361,11 @@ export type ImportScan = Message<"canopy.worker.v1.ImportScan"> & {
    * @generated from field: repeated canopy.worker.v1.ImportLibraryItem library = 5;
    */
   library: ImportLibraryItem[];
+
+  /**
+   * @generated from field: repeated canopy.worker.v1.ImportProject projects = 6;
+   */
+  projects: ImportProject[];
 };
 
 /**
@@ -298,7 +373,7 @@ export type ImportScan = Message<"canopy.worker.v1.ImportScan"> & {
  * Use `create(ImportScanSchema)` to create a new message.
  */
 export const ImportScanSchema: GenMessage<ImportScan> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 4);
+  messageDesc(file_canopy_worker_v1_cli_import, 5);
 
 /**
  * Ustawienie, dokument instrukcji, skill albo inna pozycja konfiguracji CLI. Bez sekretów: wartość
@@ -418,7 +493,7 @@ export type ImportLibraryItem = Message<"canopy.worker.v1.ImportLibraryItem"> & 
  * Use `create(ImportLibraryItemSchema)` to create a new message.
  */
 export const ImportLibraryItemSchema: GenMessage<ImportLibraryItem> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 5);
+  messageDesc(file_canopy_worker_v1_cli_import, 6);
 
 /**
  * Nagłówek serwera MCP, który niesie sekret. Wartość zostaje na workerze, dopóki właściciel jej nie wybierze.
@@ -453,7 +528,7 @@ export type ImportSecretSlot = Message<"canopy.worker.v1.ImportSecretSlot"> & {
  * Use `create(ImportSecretSlotSchema)` to create a new message.
  */
 export const ImportSecretSlotSchema: GenMessage<ImportSecretSlot> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 6);
+  messageDesc(file_canopy_worker_v1_cli_import, 7);
 
 /**
  * Wartość jednego nagłówka z wartością w pliku, tylko na potwierdzenie właściciela (jednorazowy token gatewaya).
@@ -488,7 +563,7 @@ export type ReadImportSecret = Message<"canopy.worker.v1.ReadImportSecret"> & {
  * Use `create(ReadImportSecretSchema)` to create a new message.
  */
 export const ReadImportSecretSchema: GenMessage<ReadImportSecret> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 7);
+  messageDesc(file_canopy_worker_v1_cli_import, 8);
 
 /**
  * @generated from message canopy.worker.v1.ImportSecretValue
@@ -512,7 +587,7 @@ export type ImportSecretValue = Message<"canopy.worker.v1.ImportSecretValue"> & 
  * Use `create(ImportSecretValueSchema)` to create a new message.
  */
 export const ImportSecretValueSchema: GenMessage<ImportSecretValue> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 8);
+  messageDesc(file_canopy_worker_v1_cli_import, 9);
 
 /**
  * Treść jednej pozycji biblioteki, po maskowaniu sekretów. digest z ImportLibraryItem: zmieniony plik = błąd.
@@ -536,7 +611,7 @@ export type ReadImportLibraryItem = Message<"canopy.worker.v1.ReadImportLibraryI
  * Use `create(ReadImportLibraryItemSchema)` to create a new message.
  */
 export const ReadImportLibraryItemSchema: GenMessage<ReadImportLibraryItem> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 9);
+  messageDesc(file_canopy_worker_v1_cli_import, 10);
 
 /**
  * @generated from message canopy.worker.v1.ImportLibraryContent
@@ -565,5 +640,5 @@ export type ImportLibraryContent = Message<"canopy.worker.v1.ImportLibraryConten
  * Use `create(ImportLibraryContentSchema)` to create a new message.
  */
 export const ImportLibraryContentSchema: GenMessage<ImportLibraryContent> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_cli_import, 10);
+  messageDesc(file_canopy_worker_v1_cli_import, 11);
 

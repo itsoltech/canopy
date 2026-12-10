@@ -46,6 +46,7 @@ export class ScrollIntent {
   private expected = Number.NaN;
   /** The pointer is over an embedded frame (embed-hover.ts): a scroll there is the reader's own. */
   embedded = false;
+  scrollbarHovered = false;
 
   gesture(now = performance.now()) {
     this.until = now + 250;
@@ -63,7 +64,7 @@ export class ScrollIntent {
 
     if (ours || now < smoothUntil) return "programmatic";
 
-    if (now >= this.until && !this.embedded) return "unattributed";
+    if (now >= this.until && !this.embedded && !this.scrollbarHovered) return "unattributed";
     this.gesture(now);
 
     return "reader";

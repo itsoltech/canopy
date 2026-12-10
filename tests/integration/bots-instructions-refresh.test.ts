@@ -39,9 +39,17 @@ describe.skipIf(!dockerAvailable)("bot settings refresh the hidden harness, pres
     };
   }
 
+  function expectHandoff(context: ReturnType<typeof botContexts>[number]) {
+    expect(context.prompt).toContain("keep the green door");
+    expect(context.instructions).not.toContain("keep the green door");
+  }
+
   function expectRebuilt(next: Awaited<ReturnType<typeof probe>>, prior: Awaited<ReturnType<typeof probe>>) {
     expect(next.session).not.toBe(prior.session);
-    const json = next.context.prompt.split("\n\nCurrent input:\n")[0]!.split("never repeat them):\n")[1]!;
+    const [context] = next.context.prompt.split("\n\nCurrent input:\n");
+    const historyLine = context!.indexOf("Conversation history from Canopy");
+    expect(historyLine).toBeGreaterThanOrEqual(0);
+    const json = context!.slice(context!.indexOf("\n", historyLine) + 1);
     const history = Schema.decodeSync(Schema.fromJsonString(History))(json);
     expect(history.slice(0, prior.conversation.messages.length)).toEqual(
       prior.conversation.messages.map((m) => ({
@@ -75,17 +83,18 @@ describe.skipIf(!dockerAvailable)("bot settings refresh the hidden harness, pres
       expectRebuilt(edited, resumed);
       expect(edited.context.instructions).toContain("FIXTURE_REPLY:NEW");
       expect(edited.context.instructions).not.toContain("FIXTURE_REPLY:OLD");
-      expect(edited.context.instructions).toContain("keep the green door");
+      expectHandoff(edited.context);
 
       await f.restartWorker();
       const same = await probe(bot.id, "NEW");
       expect(same.session).toBe(edited.session);
+      expectHandoff(same.context);
 
       await edit(bot.id, { instructions: "FIXTURE_REPLY:RESTARTED" });
       await f.restartWorker();
       const restarted = await probe(bot.id, "RESTARTED");
       expectRebuilt(restarted, same);
-      expect(restarted.context.instructions).toContain("keep the green door");
+      expectHandoff(restarted.context);
 
       await edit(bot.id, { instructions: "" });
       await f.restartGateway();
@@ -94,7 +103,7 @@ describe.skipIf(!dockerAvailable)("bot settings refresh the hidden harness, pres
       const cleared = await probe(bot.id);
       expectRebuilt(cleared, restarted);
       expect(cleared.context.instructions).not.toContain("FIXTURE_REPLY:");
-      expect(cleared.context.instructions).toContain("keep the green door");
+      expectHandoff(cleared.context);
       expect((await probe(bot.id)).session).toBe(cleared.session);
     }, 45_000);
 

@@ -11,6 +11,8 @@ message ProjectAgentRolesOperation {
     ProjectAgentRolesQuery list = 2;
     canopy.ui.v1.ProjectAgentRole save = 3;
     ProjectAgentRoleImport import_markdown = 4;
+    // One-time adoption by the gateway. Only workers with project_agent_role_documents_v1.
+    ProjectAgentRoleDocumentQuery read_documents = 5;
   }
 }
 
@@ -23,4 +25,25 @@ message ProjectAgentRolesQuery {
 message ProjectAgentRoleImport {
   string slug = 1;
   string markdown = 2;
+}
+
+message ProjectAgentRoleDocumentQuery {
+  // Resume after the last inspected candidate. Empty starts at the beginning.
+  string cursor = 1;
+  // An old worktree removed outside Canopy has no remaining role files to import.
+  bool skip_missing_worktree = 2;
+}
+
+message ProjectAgentRoleDocument {
+  string slug = 1;
+  string path = 2;
+  // Original UTF-8 bytes, including YAML frontmatter.
+  bytes markdown = 3;
+}
+
+message ProjectAgentRoleDocumentPage {
+  repeated ProjectAgentRoleDocument documents = 1;
+  repeated canopy.ui.v1.ProjectAgentRoleIssue issues = 2;
+  // Empty after the last page.
+  string next_cursor = 3;
 }

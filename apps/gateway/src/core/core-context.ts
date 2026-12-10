@@ -1,32 +1,17 @@
-import { ModuleStreams } from "./module-streams.ts";
-import { isErrorObject } from "./error-cause.ts";
+import type { DiagnosticsOptions } from "../diagnostics/index.ts";
+import type { GitHubOptions } from "../github/index.ts";
+import type { CoreServices } from "../database-services.ts";
+import { ModuleStreams } from "../module-streams.ts";
+import type { ExternalMcpService } from "../external-mcp/service.ts";
+import { describeError, InvalidError, isErrorObject, UnavailableError } from "../errors.ts";
 import { PermissionMode, Provider, ui, type MentionCatalog, type ThreadEvent } from "@canopy/contracts";
 import { Predicate, Schema, type ManagedRuntime } from "effect";
-import { SqlClient } from "effect/sql";
 import { type AttachmentLimits } from "@canopy/domain";
-import { AttachmentStore } from "../store/attachments.ts";
-import {
-  AgentBusStore,
-  BackgroundTaskStore,
-  PrCheckWatchStore,
-  GatewayStore,
-  GoalStore,
-  harnessOf,
-  Ingest,
-  InstanceStore,
-  ModelStore,
-  permissionModeName,
-  QueueStore,
-  SettingsStore,
-  SteerStore,
-  type ThreadRow,
-  type TurnRow,
-} from "../store/index.ts";
-import { BotStore } from "../bots/store.ts";
-import { MessengerStore } from "../messengers/store.ts";
+import { harnessOf, permissionModeName, type ThreadRow, type TurnRow } from "../store/index.ts";
 import type { BotModel } from "../bots/types.ts";
-import { ActionContext } from "./action-context.ts";
+import type { ActionContext } from "./action-context.ts";
 import type { GatewayUpdatesOptions } from "../updates/options.ts";
+import type { ThreadRepairs } from "./thread-repairs.ts";
 import { type CliLatestOptions } from "./cli-tools.ts";
 import type { GatewayRole } from "../role.ts";
 
@@ -43,40 +28,15 @@ import type { GatewayRole } from "../role.ts";
  * - UI operations and live fan-out through the hub.
  */
 
-export type CoreServices =
-  | GatewayStore
-  | Ingest
-  | AgentBusStore
-  | SettingsStore
-  | ModelStore
-  | SteerStore
-  | QueueStore
-  | GoalStore
-  | InstanceStore
-  | AttachmentStore
-  | BackgroundTaskStore
-  | PrCheckWatchStore
-  | BotStore
-  | MessengerStore
-  | SqlClient.SqlClient;
+export type { CoreServices } from "../database-services.ts";
 
 export type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, unknown>;
 
-export interface GatewayCoreOptions {
-  readonly github?: import("../github/http.ts").GitHubOptions;
-  /** Benchmark-only off/on comparison on the same revision. Production leaves this enabled. */
-  readonly diagnosticsEnabled?: boolean;
-  /** Benchmark-only Stage 2 switch; Stage 1 remains enabled in both members. */
-  readonly gatewayDiagnosticsEnabled?: boolean;
-  /** Benchmark-only Stage 3 switch; earlier stages remain enabled. */
-  readonly workerDiagnosticsEnabled?: boolean;
-  readonly clientDiagnosticsEnabled?: boolean;
-  readonly logsDiagnosticsEnabled?: boolean;
-  readonly diagnosticsLogDirectory?: string;
-  readonly diagnosticsStorage?: import("../diagnostics/storage.ts").GatewayStorageOptions;
-  readonly logSources?: readonly import("@canopy/logs").LogRegistration[];
+export interface GatewayCoreOptions extends DiagnosticsOptions {
+  readonly github?: GitHubOptions;
   readonly role?: GatewayRole;
   readonly offerOnboarding?: boolean;
+  readonly serverSqliteMigration?: import("../api/server-sqlite-migration.ts").ServerSqliteMigration | undefined;
   readonly relocation?: import("../migration/relocation-fence-runtime.ts").RelocationRuntime;
   readonly managedMobilePush?: import("../push/managed-enrollment.ts").ManagedPushOptions;
   readonly relaySettingsKey?: Buffer;
@@ -97,10 +57,13 @@ export interface GatewayCoreOptions {
   readonly attachmentLimits?: AttachmentLimits;
   /** How long a Claude task that completed by itself waits for Claude's own wake-up turn (core/background-tasks.ts). */
   readonly backgroundGraceMs?: number;
+  /** Test-only backoff of targeted thread repairs after failed post-ingest effects (core/thread-repairs.ts). */
+  readonly threadRepairDelaysMs?: readonly number[];
   readonly botModel?: BotModel;
   readonly botClock?: () => Date;
   /** Test-only clock for provider proxy account reads, cache age and persisted read spacing. */
   readonly proxyAccountsClock?: () => Date;
+  readonly quotaClock?: () => number;
   /** Test-only Slack HTTP/socket transport; never supplied by an account or model. */
   readonly messengerTransport?: import("../messengers/provider.ts").MessengerTransport;
   readonly secretTtlMs?: number;
@@ -159,6 +122,7 @@ export function steerOf(event: ThreadEvent): string | undefined {
 
       return Predicate.isString(id) ? id : undefined;
     } catch {
+      // A malformed notice cannot identify a dropped steer.
       return undefined;
     }
   }
@@ -169,7 +133,7 @@ export function steerOf(event: ThreadEvent): string | undefined {
 /**
  * A requested permission mode as stored ('' = UNSPECIFIED: no override / unchanged). Any mode is the user's to
  * choose for their thread (FULL_AUTO too: still sandboxed to the workspace by every harness; FULL_ACCESS only on
- * a worker that announces it, full-access.ts); agents cannot set one, the agent bus has no tool for it.
+ * a worker that announces it, full-access.ts). Delegated MCP changes have a separate permission ceiling.
  */
 export function checkedPermissionMode(mode: PermissionMode): string {
   if (mode !== PermissionMode.UNSPECIFIED && PermissionMode[mode] === undefined)
@@ -209,33 +173,12 @@ export function isTimeZone(zone: string): boolean {
 
     return true;
   } catch {
+    // Intl rejects unsupported time zones.
     return false;
   }
 }
 
-/** Message with its causes (driver errors keep the useful part, e.g. the violated constraint, in the cause). */
-export function describeError(cause: unknown): string {
-  const parts: string[] = [];
-
-  for (let current = cause, i = 0; current && i < 5; i++) {
-    const message = current instanceof Error ? current.message : String(current);
-    const detail = isErrorObject(current) ? current.detail : undefined;
-    parts.push(Predicate.isString(detail) && detail ? `${message} (${detail})` : message);
-
-    if (!isErrorObject(current)) break;
-    current = current.cause;
-  }
-
-  return [...new Set(parts)].join(": ");
-}
-
-export class UnavailableError extends Error {
-  override readonly name = "UnavailableError";
-}
-
-export class InvalidError extends Error {
-  override readonly name = "InvalidError";
-}
+export { describeError, InvalidError, UnavailableError };
 
 export const coreState: unique symbol = Symbol("GatewayCore state");
 
@@ -244,17 +187,20 @@ export class GatewayCoreState {
 
   options!: GatewayCoreOptions;
 
+  externalMcp?: ExternalMcpService;
+
   readonly moduleStreams = new ModuleStreams();
   readonly journalIds = new Map<string, string>();
 
   /** Mention catalogs by worker + provider + profile + folder (the composer asks on every popup). */
   readonly catalogs = new Map<string, { at: number; catalog: MentionCatalog }>();
-  readonly workspaceOrigins = new Map<string, { at: number; origin: Promise<string | undefined> }>();
+  readonly workspaceOrigins = new Map<string, { rootPath: string; at: number; origin: Promise<string | undefined> }>();
   nextStatusOriginCheck = 0;
-  /** Origins discovered by unary reads. An unknown set requires a full project replay. */
-  pendingOriginProjects: Set<string> | undefined = new Set();
+  /** Replay all projects after a refresh partially persisted origin changes. */
+  replayOriginProjects = false;
 
   sweepTimer!: ReturnType<typeof setInterval> | undefined;
+  threadRepairs: ThreadRepairs | undefined;
 
   pumpAdmissions = 0;
   commandDeliveries = 0;

@@ -1,12 +1,11 @@
+import { uuidSet } from "../storage.ts";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { authorizeBotThreadCall } from "../../core/bot-thread-audience.ts";
-import { coreState } from "../../core/core-context.ts";
-import { coreArchiveThread } from "../../core/core-threads.ts";
 import { isUuid } from "../../store/agent-bus-queries.ts";
 import { Invalid } from "../../store/errors.ts";
 import { archiveChildren } from "../../store/thread-lifecycle.ts";
+import { botHasFullAccess } from "../approval-admission.ts";
 import { bool, define, json, label, object, str, type PlatformTool, type ToolContext } from "./shared.ts";
 
 /** The target passed the normal access check. A cascade can use its exception only within the same project and audience. */
@@ -17,29 +16,29 @@ function botCreatedArchiveTargets(
   target: string,
   ids: readonly string[],
 ) {
-  return sql<{ eligible: boolean }>`SELECT count(*) = ${ids.length}::int AS eligible
-    FROM threads root JOIN threads t ON t.id = ANY(${ids}::uuid[])
-    JOIN bot_started_threads s ON s.thread_id = t.id AND s.bot_id = ${botId}::uuid
-    WHERE root.id = ${target}::uuid AND root.owner_user_id = ${owner}::uuid
+  return sql<{ eligible: boolean }>`SELECT count(*) = CAST(${ids.length} AS INT) AS eligible
+    FROM threads root JOIN threads t ON t.id IN (${uuidSet(sql, ids)})
+    JOIN bot_started_threads s ON s.thread_id = t.id AND s.bot_id = ${botId}
+    WHERE root.id = ${target} AND root.owner_user_id = ${owner}
       AND t.owner_user_id = root.owner_user_id AND t.project_id IS NOT DISTINCT FROM root.project_id
       AND t.memory_audience = root.memory_audience AND t.deleted_at IS NULL AND t.moved_to IS NULL`.pipe(
     Effect.map(([row]) => row!.eligible),
   );
 }
 
-async function prepareArchive({ core, options, turn, call, string, flag }: ToolContext) {
+async function prepareArchive({ host, turn, call, string, flag }: ToolContext) {
   if (call.has_approval || flag("archived") === false) return;
   const target = string("thread_id");
 
-  if (!isUuid(target) || (core.computers && core.computers.redirects.map("thread", target) !== target)) return;
-  const owner = options.userId;
+  if (!isUuid(target) || host.redirect("thread", target) !== target) return;
+  const owner = host.userId;
 
-  const eligible = await core[coreState].actions.run(
+  const eligible = await host.actions.run(
     SqlClient.SqlClient.use((sql) =>
       Effect.gen(function* () {
         const [thread] = yield* sql<{ parent_thread_id: string | null; archived_at: Date | null }>`
           SELECT parent_thread_id, archived_at FROM threads
-          WHERE id = ${target}::uuid AND owner_user_id = ${owner}::uuid AND deleted_at IS NULL AND moved_to IS NULL`;
+          WHERE id = ${target} AND owner_user_id = ${owner} AND deleted_at IS NULL AND moved_to IS NULL`;
 
         if (!thread) return false;
 
@@ -57,28 +56,29 @@ async function prepareArchive({ core, options, turn, call, string, flag }: ToolC
   return eligible ? { approvalExempt: true } : undefined;
 }
 
-async function archive({ core, options, turn, call, string, flag, action }: ToolContext) {
+async function archive({ host, turn, call, string, flag, action }: ToolContext) {
   const target = string("thread_id");
   const archived = flag("archived") !== false;
 
   return action(async () => {
-    await authorizeBotThreadCall(core, turn, call);
-    await coreArchiveThread(core, target, archived, "user", (sql, ids) =>
+    await host.authorizeThreadCall(turn, call);
+    await host.archiveThread(target, archived, "user", (sql, ids) =>
       Effect.gen(function* () {
         const [card] = yield* sql<{ approved: boolean }>`SELECT
             kind = 'approval' AND status = 'approved' AND answered_at IS NOT NULL AND allowed_by_rule IS NULL AS approved
-            FROM bot_approvals WHERE id = ${call.id}::uuid AND turn_id = ${turn.id}::uuid AND bot_id = ${turn.bot_id}::uuid`;
+            FROM bot_approvals WHERE id = ${call.id} AND turn_id = ${turn.id} AND bot_id = ${turn.bot_id}`;
 
         const eligible = card
-          ? card.approved
-          : archived && (yield* botCreatedArchiveTargets(sql, options.userId, turn.bot_id, target, ids));
+          ? Boolean(card.approved)
+          : (yield* botHasFullAccess(sql, host.userId, turn.bot_id)) ||
+            (archived && (yield* botCreatedArchiveTargets(sql, host.userId, turn.bot_id, target, ids)));
 
         if (!eligible)
           return yield* Effect.fail(new Invalid("This change needs approval. Request it again for a new decision."));
       }),
     );
 
-    return json(ui.ThreadSchema, await core.getThread(target));
+    return json(ui.ThreadSchema, await host.getThread(target));
   });
 }
 

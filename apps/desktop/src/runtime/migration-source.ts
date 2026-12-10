@@ -6,12 +6,13 @@ import {
   exportConsolidationProjection,
   loadApprovedConsolidationSecrets,
   verifyConsolidationProjection,
-} from "../../../gateway/src/migration/consolidation-projection.ts";
+} from "@canopy/consolidation/projection";
+import { capacitySchema } from "@canopy/domain/cutover-protocol";
+import type { LocalDatabase } from "./local-database.ts";
 import type { RuntimePaths } from "./config.ts";
 import type { MigrationJournal } from "./migration-state.ts";
 
 export const sourceOwnerEmail = "dev@localhost";
-const positive = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
 
 const manifestDecoder = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -21,14 +22,7 @@ const manifestDecoder = Schema.decodeUnknownSync(
   ),
 );
 
-const capacityDecoder = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      postgresMajor: positive,
-      databaseBytes: positive,
-    }),
-  ),
-);
+const capacityDecoder = Schema.decodeUnknownSync(Schema.fromJsonString(capacitySchema));
 
 const fenceDecoder = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -39,11 +33,15 @@ const fenceDecoder = Schema.decodeUnknownSync(
   ),
 );
 
-export function migrationEnvironment(
-  database: { adminUrl: string; binaries: string; major: number },
-  env: NodeJS.ProcessEnv,
-  secretsKey: string,
-) {
+export function migrationEnvironment(database: LocalDatabase, env: NodeJS.ProcessEnv, secretsKey: string) {
+  if (database.engine === "sqlite")
+    return {
+      ...env,
+      CANOPY_GATEWAY_ROLE: "desktop",
+      CANOPY_SQLITE_PATH: database.path,
+      CANOPY_DEV_USER_EMAIL: sourceOwnerEmail,
+      CANOPY_SECRETS_KEY: secretsKey,
+    };
   const paths = [join(database.binaries, "bin")];
   const major = database.major;
 
@@ -56,6 +54,7 @@ export function migrationEnvironment(
 
   return {
     ...env,
+    CANOPY_GATEWAY_ROLE: "desktop",
     CANOPY_DATABASE_URL: database.adminUrl,
     CANOPY_DEV_USER_EMAIL: sourceOwnerEmail,
     CANOPY_SECRETS_KEY: secretsKey,

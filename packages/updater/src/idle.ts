@@ -2,7 +2,7 @@ export interface IdleUpdateOptions {
   idle(): boolean | Promise<boolean>;
   /** Synchronous admission barrier: block new turns before inspecting active work. */
   drain(value: boolean): void;
-  waiting(): Promise<void>;
+  waiting?(): Promise<void>;
   apply(): Promise<void>;
   force?: boolean;
   maxWaitMs?: number;
@@ -16,7 +16,7 @@ export async function whenIdle(options: IdleUpdateOptions): Promise<void> {
   const deadline = Date.now() + (options.maxWaitMs ?? 30 * 60_000);
 
   try {
-    if (!options.force && !(await options.idle())) await options.waiting();
+    if (options.waiting && !options.force && !(await options.idle())) await options.waiting();
 
     while (!options.force && !(await options.idle())) {
       options.signal?.throwIfAborted();

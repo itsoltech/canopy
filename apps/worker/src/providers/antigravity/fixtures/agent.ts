@@ -6,7 +6,20 @@ import { createInterface } from "node:readline";
 import { isNumber, objectOf, objectsOf, parseObject, str, type JsonObject } from "@canopy/domain/json";
 
 if (process.argv.includes("--version")) {
-  console.log("1.5.16");
+  console.log("1.5.22");
+  process.exit();
+}
+
+if (process.argv[2] === "usage" && process.argv[3] === "--json") {
+  const file = process.env["TEST_AGY_USAGE_FILE"];
+  const report = file ? await Bun.file(file).text() : "";
+
+  if (!report) {
+    console.error("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.");
+    process.exit(1);
+  }
+
+  console.log(report);
   process.exit();
 }
 
@@ -140,6 +153,26 @@ async function prompt(id: number, params: JsonObject) {
   } else if (text.includes("Wait for interruption")) {
     activePrompt = id;
     say("Waiting for interruption");
+  } else if (text.includes("Emit the quota notice")) {
+    const file = process.env["TEST_AGY_USAGE_FILE"];
+
+    if (file) {
+      const afterPrompt = Bun.file(file + ".after-prompt");
+
+      if (await afterPrompt.exists()) await Bun.write(file, afterPrompt);
+    }
+
+    say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. ");
+    say("Resets in 7m16s.\n");
+    send({ id, result: { stopReason: "end_turn" } });
+  } else if (text.includes("Reach the individual quota")) {
+    send({
+      id,
+      error: {
+        code: -32000,
+        message: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 7m16s.",
+      },
+    });
   } else {
     say(restored ? `Restored: ${await stateFile().text()}` : "Fresh conversation");
     send({ id, result: { stopReason: "end_turn" } });

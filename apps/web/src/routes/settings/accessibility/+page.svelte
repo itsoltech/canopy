@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import AnimatedMascotsSetting from "#lib/features/bots/components/AnimatedMascotsSetting.svelte";
   import ContrastSetting from "#lib/features/settings/ContrastSetting.svelte";
   import DeviceChoiceRow from "#lib/features/settings/DeviceChoiceRow.svelte";
@@ -11,8 +10,6 @@
 
   const settings = useSettings();
 </script>
-
-<svelte:head><title>Accessibility · Settings · {applicationName}</title></svelte:head>
 
 <SettingsGroup title="This device">
   <DeviceChoiceRow

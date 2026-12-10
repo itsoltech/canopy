@@ -14,6 +14,7 @@ import { incomingSecrets, mergeRecord, readItem } from "./merge.ts";
 import { maxClock, saveRecord, type ConfigRow } from "./persistence.ts";
 import { applyInstance, applyProxy, applyWaiting, NOT_SUPPORTED } from "./provider-apply.ts";
 import { PROVIDER_KINDS, protectIncomingEnv } from "./provider-values.ts";
+import { recordProviders } from "./provider-records.ts";
 import { cipherOf, encryptIncoming, pruneSecrets, recordCiphers, storeSecret } from "./secrets.ts";
 import { PROJECT_KINDS } from "./project-values.ts";
 import { applyProject, applyProjectConfiguration } from "./project-apply.ts";
@@ -22,6 +23,8 @@ import { applyEnvironment } from "./environment-apply.ts";
 import { CONNECTOR_KINDS } from "./connector-values.ts";
 import { applyConnector, reviseAliasedProjectAccounts } from "./connector-apply.ts";
 import { homeWritten, WORKER_KIND } from "./worker-records.ts";
+import { ROLE_KIND, validateRoleItem } from "./project-role-values.ts";
+import { applyProjectRole } from "./project-role-apply.ts";
 import { configEquality } from "./equality.ts";
 
 /** Kinds this computer materializes, with their schema version. Everything else is kept and passed on. */
@@ -32,6 +35,7 @@ export const SCHEMAS = {
   instance: 1,
   project: 1,
   project_settings: 1,
+  project_role: 1,
   worktree_policy: 1,
   instruction: 1,
   skill: 1,
@@ -50,6 +54,7 @@ const ORDER = [
   "oauth_app",
   "connector",
   "project_settings",
+  ROLE_KIND,
   "worktree_policy",
   "instruction",
   "skill",
@@ -67,6 +72,8 @@ export function readBatch(items: readonly link.ConfigItem[]): Received[] {
     .map((item) => {
       const row = readItem(item);
       const plain = incomingSecrets(item);
+
+      if (row.kind === ROLE_KIND) validateRoleItem(row, plain);
 
       if (row.kind === "instance") protectIncomingEnv(row.fields, plain);
 
@@ -91,6 +98,7 @@ export type ReceiveResult = {
   cli: boolean;
   providers: boolean;
   projects?: boolean;
+  roles?: boolean;
   environment?: boolean;
   connectors?: boolean;
   workerRecords?: boolean;
@@ -129,6 +137,13 @@ function supported(row: ConfigRow) {
 export function applyRecord(ctx: ReceiveContext, row: ConfigRow, result: ReceiveResult) {
   return Effect.gen(function* () {
     row.unsupported = supported(row);
+
+    if (row.kind === ROLE_KIND) {
+      yield* applyProjectRole(ctx.sql, ctx.owner, ctx.key, row);
+      result.roles = true;
+
+      return;
+    }
 
     if (row.unsupported) return;
 
@@ -176,8 +191,7 @@ export function receiveItem(ctx: ReceiveContext, received: Received, result: Rec
         received.row.kind === "connector" &&
         uuid(received.row.global_id) &&
         (yield* sql`SELECT id FROM connector_accounts
-        WHERE owner_user_id=${owner}::uuid AND id=${received.row.global_id}::uuid AND connector_type='github_repository'`)
-          .length
+        WHERE owner_user_id=${owner} AND id=${received.row.global_id} AND connector_type='github_repository'`).length
       )
         return;
     }
@@ -228,6 +242,6 @@ export function syncWorkers(sql: SqlClient.SqlClient, owner: string, key: Buffer
   return Effect.gen(function* () {
     yield* applyWaiting(sql, owner);
 
-    return yield* instanceSync(sql, instanceReads(sql), key).sync(owner);
+    return yield* instanceSync(sql, instanceReads(sql), key, recordProviders).sync(owner);
   });
 }

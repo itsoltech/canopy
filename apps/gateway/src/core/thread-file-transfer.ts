@@ -1,28 +1,21 @@
+import { releaseThreadMedia, reserveThreadMedia } from "../store/thread-media-publication.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { IMAGE_REPLY_LIMITS } from "@canopy/domain/image-replies";
 import { THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { prepareAttachment, AttachmentRejected, type PreparedAttachment } from "../attachments/prepare.ts";
-import { reserveImages, releaseImages, type ImageLease, type ImagePublication } from "../store/image-publications.ts";
+import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
 import type { ImageMessageSource } from "../store/image-message.ts";
 import { Invalid, type CallSource, type ThreadRow } from "../store/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { receiveThreadImage } from "./image-receive.ts";
+import type { ThreadFileTransfer } from "../bots/types.ts";
 
 interface ThreadFileRequest {
   media: "image" | "video" | "file";
   paths: readonly string[];
   hash: string;
   markdown?: ImageMessageSource | undefined;
-}
-
-export interface ThreadFileTransfer {
-  input: ImagePublication;
-  lease: ImageLease;
-  files: readonly PreparedAttachment[];
-  chargedBytes: number;
 }
 
 /** Read selected files from pinned worker roots. The caller commits the reservation with its durable result. */
@@ -67,7 +60,7 @@ export async function transferThreadFiles(
   let lease: ImageLease;
 
   for (;;) {
-    const reserved = await actions.run(Effect.flatMap(SqlClient.SqlClient, (sql) => reserveImages(sql, input)));
+    const reserved = await actions.run(reserveThreadMedia(input));
 
     if (reserved.result !== undefined) return reserved.result;
 
@@ -157,6 +150,6 @@ export async function transferThreadFiles(
     if (error instanceof AttachmentRejected) throw new Invalid(error.message);
     throw error;
   } finally {
-    await actions.run(Effect.flatMap(SqlClient.SqlClient, (sql) => releaseImages(sql, source.callId, lease.token)));
+    await actions.run(releaseThreadMedia(source.callId, lease.token));
   }
 }

@@ -1,14 +1,22 @@
 import { isMessage, type DescMethod, type Message } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import { computerLink as link, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { THREAD_AUDIENCE_ERROR } from "../core/bot-thread-audience.ts";
+import { THREAD_AUDIENCE_ERROR } from "../errors.ts";
 import { relayCallback } from "./relay.ts";
-import { AGENT_MEMORY_AUDIENCE } from "./capabilities.ts";
+import { isLinkedPermissionOperation } from "./agents-context.ts";
+import { AGENT_MEMORY_AUDIENCE, LINKED_BOT_PERMISSION } from "./capabilities.ts";
 import type { Connection } from "./runtime-context.ts";
 import type { ComputerStore } from "./store.ts";
 
 /** Check the authenticated inbound connection on every leg. An updated relay has already checked its own caller. */
-export function requireAgentOrigin(connection: Connection, method: DescMethod, request: Message) {
+export function requireAgentOrigin(connection: Connection, method: DescMethod, request: Message, relayed = false) {
+  if (
+    isMessage(request, link.LinkedAgentCallSchema) &&
+    isLinkedPermissionOperation(request.operation) &&
+    (relayed || !connection.capabilities?.has(LINKED_BOT_PERMISSION))
+  )
+    throw new ConnectError("Bot permission decisions require an updated direct link.", Code.FailedPrecondition);
+
   if (connection.capabilities?.has(AGENT_MEMORY_AUDIENCE)) return;
 
   const agentCall = method.name === "CallAgentBus" && !relayCallback(method, request);
@@ -34,7 +42,7 @@ export async function requireLinkedAnswerAudience(store: ComputerStore, request:
 
   const allowed = await store.query(
     `SELECT 1 FROM interaction_requests i JOIN threads t ON t.id=i.thread_id
-     WHERE i.id=$1::uuid AND t.owner_user_id=$2::uuid AND t.memory_audience='' AND t.deleted_at IS NULL AND t.moved_to IS NULL`,
+     WHERE i.id=$1 AND t.owner_user_id=$2 AND t.memory_audience='' AND t.deleted_at IS NULL AND t.moved_to IS NULL`,
     [request.requestId, store.owner],
   );
 

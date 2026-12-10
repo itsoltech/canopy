@@ -1,5 +1,6 @@
 # Releases main/next pushes, hourly dev snapshots, manual stable tags and dispatches (docs/release.md).
 # A planned release requires successful Push CI for its exact source SHA before any builds or writes.
+# Mobile-only Nightlies reserve a tag for Expo without creating a GitHub Release.
 # Server artifacts are staged on a draft; publication waits for desktop builds, feeds and verification.
 # Each branch has one active run and only its newest pending run. GITHUB_TOKEN tags do not trigger another workflow.
 # Builds use the validated source SHA. Planning, tagging and publishing use the workflow revision.
@@ -28,7 +29,12 @@ on:
         type: choice
         options: [current, dev, next, main]
       desktop_all_targets:
-        description: Nightly also builds the experimental linux-arm64 desktop target
+        description: Require a full Nightly and include the experimental linux-arm64 desktop target
+        required: false
+        default: false
+        type: boolean
+      full_release:
+        description: Publish a full Nightly even when only Mobile changed
         required: false
         default: false
         type: boolean
@@ -133,6 +139,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
       tag: ${{ steps.plan.outputs.tag }}
+      scope: ${{ steps.scope.outputs.scope || 'full' }}
       desktop_matrix: ${{ steps.matrix.outputs.value }}
       bun_version: ${{ steps.matrix.outputs.bun_version }}
       mac_intel: ${{ steps.matrix.outputs.mac_intel }}
@@ -154,6 +161,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
         run: node scripts/semantic-release.mjs --dry-run
+      - name: Check whether Nightly needs desktop or server artifacts
+        id: scope
+        if: steps.plan.outputs.published == 'true' && steps.plan.outputs.channel == 'nightly' && inputs.full_release != true && inputs.desktop_all_targets != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/nightly-release-scope.ts
       - name: Check the stable commit against the public beta of its series
         if: steps.plan.outputs.published == 'true' && steps.plan.outputs.channel == 'stable'
         env:
@@ -189,7 +202,7 @@ jobs:
           fi
           echo "value=[$apps]" >> "$GITHUB_OUTPUT"
 
-  # Reserve the version: tag and draft GitHub Release after checks, only with the planned version
+  # Reserve the tag and stage a draft for a full release after checks, only with the planned version
   # (EXPECTED_VERSION, scripts/release-expected-version.mjs). Refuse rewritten history, allow newer commits.
   release:
     needs: [plan, checks]
@@ -202,6 +215,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+    env:
+      RELEASE_SCOPE: ${{ needs.plan.outputs.scope }}
     outputs:
       published: ${{ steps.release.outputs.published }}
       version: ${{ steps.release.outputs.version }}
@@ -240,6 +255,7 @@ jobs:
         run: |
           printf '%s\n' "$EXPECTED_SHA" > "$RUNNER_TEMP/release-sha"
           printf '%s\n' "$RELEASE_BRANCH" > "$RUNNER_TEMP/release-branch"
+          printf '%s\n' "$RELEASE_SCOPE" > "$RUNNER_TEMP/release-scope"
       - uses: actions/upload-artifact@v4
         if: steps.release.outputs.published == 'true'
         with:
@@ -247,6 +263,7 @@ jobs:
           path: |
             ${{ runner.temp }}/release-sha
             ${{ runner.temp }}/release-branch
+            ${{ runner.temp }}/release-scope
           if-no-files-found: error
           retention-days: 90
           overwrite: true
@@ -269,7 +286,7 @@ jobs:
 
   binaries:
     needs: [plan, checks]
-    if: needs.plan.outputs.published == 'true'
+    if: needs.plan.outputs.published == 'true' && needs.plan.outputs.scope != 'mobile-only'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -283,7 +300,11 @@ jobs:
         env:
           CANOPY_VERSION: ${{ needs.plan.outputs.version }}
         run: bun scripts/build-web.ts --outdir dist/web
-      # Cross-compiled for every target; sharp's native build per target comes from the npm registry.
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: hashFiles('scripts/macos-sqlite.ts') != ''
+        with:
+          version: 0.15.2
+      # Cross-compiled for every target, including the SQLite library for macOS gateways.
       - name: Build
         env:
           CANOPY_VERSION: ${{ needs.plan.outputs.version }}
@@ -299,7 +320,7 @@ jobs:
   # Build OCI archives without registry write access.
   images-build:
     needs: [plan, checks]
-    if: needs.plan.outputs.published == 'true'
+    if: needs.plan.outputs.published == 'true' && needs.plan.outputs.scope != 'mobile-only'
     strategy:
       fail-fast: false
       matrix:
@@ -358,7 +379,7 @@ jobs:
   # Publication copies the already-built OCI image, including its index and attestations.
   images:
     needs: [plan, release, images-build]
-    if: needs.release.outputs.published == 'true'
+    if: needs.release.outputs.published == 'true' && needs.plan.outputs.scope != 'mobile-only'
     strategy:
       fail-fast: false
       matrix:
@@ -391,7 +412,7 @@ jobs:
   desktop:
     name: desktop (${{ matrix.target }})
     needs: [plan, checks]
-    if: needs.plan.outputs.published == 'true'
+    if: needs.plan.outputs.published == 'true' && needs.plan.outputs.scope != 'mobile-only'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.desktop_matrix) }}
@@ -438,6 +459,9 @@ jobs:
           name: binaries
           path: release-assets
       - name: checksums.txt and manifest.json
+        env:
+          CANOPY_RELEASE_SIGNING_KEY: ${{ secrets.CANOPY_RELEASE_SIGNING_KEY }}
+          CANOPY_RELEASE_SIGNING_KEY_ID: ${{ vars.CANOPY_RELEASE_SIGNING_KEY_ID }}
         run: |
           GITHUB_SHA="$EXPECTED_SHA" CANOPY_PROTOCOL_REVISION="$EXPECTED_SHA" bun scripts/release-manifest.ts release-assets
           ls -l release-assets
@@ -487,6 +511,9 @@ jobs:
         run: bun apps/desktop/scripts/merge-update-metadata.ts desktop-artifacts release-assets
       # Keep binaries locally for complete verification; matching draft assets are not uploaded again.
       - name: checksums.txt and manifest.json
+        env:
+          CANOPY_RELEASE_SIGNING_KEY: ${{ secrets.CANOPY_RELEASE_SIGNING_KEY }}
+          CANOPY_RELEASE_SIGNING_KEY_ID: ${{ vars.CANOPY_RELEASE_SIGNING_KEY_ID }}
         run: |
           GITHUB_SHA="$EXPECTED_SHA" CANOPY_PROTOCOL_REVISION="$EXPECTED_SHA" bun scripts/release-manifest.ts release-assets
           ls -l release-assets

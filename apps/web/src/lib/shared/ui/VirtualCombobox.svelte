@@ -34,10 +34,12 @@
 
   const id = $props.id();
   let viewport = $state<HTMLDivElement>();
+  let list = $state<HTMLUListElement>();
   let height = $state(320);
   let top = $state(0);
   let rowHeight = $state(28);
   let activeKey = $state<string>();
+  let activeFromPointer = $state(false);
   const words = $derived(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean));
 
   const matched = $derived(
@@ -55,13 +57,20 @@
   const end = $derived(Math.min(matched.length, Math.ceil((top + height) / rowHeight) + 4));
 
   $effect(() => {
-    if (!viewport || !matched.length) return;
+    if (!viewport || !list || !matched.length || activeFromPointer) return;
     const offset = activeIndex * rowHeight;
+    const style = getComputedStyle(list);
+    const paddedEnd = offset + rowHeight + parseFloat(style.paddingBlockStart) + parseFloat(style.paddingBlockEnd);
 
     if (offset < viewport.scrollTop) viewport.scrollTop = offset;
-    else if (offset + rowHeight > viewport.scrollTop + height) viewport.scrollTop = offset + rowHeight - height;
+    else if (paddedEnd > viewport.scrollTop + height) viewport.scrollTop = paddedEnd - height;
     top = viewport.scrollTop;
   });
+
+  function setActive(key: string | undefined, fromPointer = false) {
+    activeKey = key;
+    activeFromPointer = fromPointer;
+  }
 
   function measure(node: HTMLElement) {
     const observer = new ResizeObserver(([entry]) => {
@@ -81,6 +90,7 @@
     if (event.key === "Escape" && query) {
       event.preventDefault();
       event.stopPropagation();
+      activeFromPointer = false;
       query = "";
 
       return;
@@ -99,7 +109,7 @@
     if (step === undefined || !matched.length) return;
     event.preventDefault();
     const next = (((activeIndex + step) % matched.length) + matched.length) % matched.length;
-    activeKey = key(matched[next]!);
+    setActive(key(matched[next]!));
   }
 </script>
 
@@ -128,7 +138,7 @@
       data-autofocus
       bind:value={query}
       oninput={() => {
-        activeKey = undefined;
+        setActive(undefined);
         if (viewport) viewport.scrollTop = 0;
         top = 0;
       }}
@@ -144,7 +154,13 @@
     onscroll={() => (top = viewport?.scrollTop ?? 0)}
     class="min-h-0 flex-1 scroll-py-1 overflow-y-auto overscroll-contain"
   >
-    <ul id="{id}-list" role="listbox" aria-label={label} class="grid grid-cols-1 content-start px-1.5 py-1">
+    <ul
+      bind:this={list}
+      id="{id}-list"
+      role="listbox"
+      aria-label={label}
+      class="grid grid-cols-1 content-start px-1.5 py-1"
+    >
       <li role="presentation" style:height="{start * rowHeight}px"></li>
       {#each matched.slice(start, end) as item, offset (key(item))}
         {@const index = start + offset}
@@ -160,7 +176,7 @@
           data-active={index === activeIndex || undefined}
           class={[listboxOptionClasses, "flex h-(--picker-row-height) flex-col justify-center"]}
           onpointerdown={(event) => event.preventDefault()}
-          onpointermove={() => (activeKey = key(item))}
+          onpointermove={() => setActive(key(item), true)}
           onclick={() => onselect(item)}
         >
           {#if option}{@render option(item, { active: index === activeIndex, selected })}{:else}<p class="truncate">

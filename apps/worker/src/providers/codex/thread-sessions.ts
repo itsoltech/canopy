@@ -1,23 +1,23 @@
+import { hasCodexSessionHistory } from "./session-state.ts";
+import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { ForkSpec, ThreadSpec, RewindThread } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
 import { threadParams as paramsOf } from "./thread-params.ts";
 
 import { CodexThreadError, fail, type Entry, type CodexThreadContext } from "./thread-types.ts";
-import { releaseCodexPlacement, unloadCodexThread } from "./thread-unload.ts";
+import { releaseCodexPlacement } from "./thread-unload.ts";
 import { registerThread } from "./thread-registry.ts";
 import { dynamicTools } from "./dynamic-tools.ts";
 import { assertWarmSandbox, codexSandboxProfile, verifySandboxResponse } from "./sandbox-profile.ts";
 import { importedPath, noRollout, previousRollout, rememberCliHome, unsubscribeThread } from "./thread-path.ts";
-
-const hasProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
-  ctx.journal
-    .hasProjectSecretHistory(threadId, nativeId)
-    .pipe(Effect.mapError(fail(threadId, "project secret history")));
+import { protectedHistoryUnavailable } from "./project-secret-protection.ts";
 
 const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
   Effect.gen(function* () {
-    const protectedHistory = yield* hasProjectSecretHistory(ctx, threadId, nativeId);
+    const protectedHistory = yield* ctx.journal
+      .hasProjectSecretHistory(threadId, nativeId)
+      .pipe(Effect.mapError(fail(threadId, "project secret history")));
 
     if (protectedHistory)
       return yield* new CodexThreadError({
@@ -26,6 +26,23 @@ const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, na
         message: "This Codex history may contain a project secret. Choose a different source session.",
       });
   });
+
+function checkProjectSecretResume(ctx: CodexThreadContext, spec: ThreadSpec, nativeId: string) {
+  return Effect.gen(function* () {
+    const fileHistory = yield* ctx.journal
+      .hasProjectSecretFileHistory(spec.threadId, nativeId)
+      .pipe(Effect.mapError(fail(spec.threadId, "project secret history")));
+
+    if (fileHistory && !ctx.projectSecrets?.canContinueFileHistory(ctx, spec, nativeId))
+      return yield* new CodexThreadError({
+        threadId: spec.threadId,
+        operation: "resume",
+        message: protectedHistoryUnavailable,
+      });
+
+    return fileHistory;
+  });
+}
 
 export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operation: string, entry?: Entry) =>
   Effect.gen(function* () {
@@ -38,11 +55,23 @@ export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operati
       catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
     });
 
-    const protectedConfig = ctx.projectSecrets?.config(ctx, spec);
+    const protection = ctx.projectSecrets;
+
+    const protectedConfig = protection
+      ? yield* Effect.tryPromise({
+          try: (signal) => protection.config(ctx, spec, signal, operation === "create"),
+          catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
+        })
+      : undefined;
 
     if (protectedConfig) params.config = { ...params.config, ...protectedConfig };
 
-    return { params, profile, protectedSession: Boolean(protectedConfig) };
+    return {
+      params,
+      profile,
+      protectedSession: Boolean(protectedConfig),
+      advisorPolicy: protectedConfig ? undefined : yield* codexAdvisorScope(ctx, spec),
+    };
   });
 
 const announceThread = (ctx: CodexThreadContext, entry: Entry, replaces = "") =>
@@ -63,8 +92,9 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
         operation,
         message: "A turn is still running",
       });
-    yield* checkProjectSecretHistory(ctx, spec.threadId, entry.codexId);
-    const { params, profile, protectedSession } = yield* prepareThread(ctx, spec, operation, entry);
+
+    const fileHistory = yield* checkProjectSecretResume(ctx, spec, entry.codexId);
+    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(ctx, spec, operation, entry);
 
     // 0.164 rejoins subscribed sessions and ignores overrides. Unsubscribe first: an idle
     // session with config overrides is then rebuilt from its durable history, retaining its ID.
@@ -79,7 +109,13 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
     );
 
     if (resumed) {
+      if (resumed.thread.id !== entry.codexId)
+        return yield* fail(spec.threadId, operation)({ message: "Codex returned a different session." });
+
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
+      entry.advisorPolicy = advisorPolicy;
+      entry.builtinReadScope = localReadScope(spec.cwd, resumed);
+      delete entry.advisorReadTurn;
 
       if (protectedSession) ctx.projectSecrets?.bind(spec.threadId, entry.codexId, ctx.journal);
       else ctx.projectSecrets?.release(spec.threadId);
@@ -87,7 +123,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       return entry;
     }
 
-    yield* requireEmptyRollout(ctx, spec, entry.codexId);
+    yield* requireEmptyRollout(ctx, spec, entry.codexId, fileHistory);
 
     // An empty session has no rollout until its first turn.
     const started = yield* startThread(ctx, spec, params, operation);
@@ -96,21 +132,21 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
 
     if (!protectedSession) ctx.projectSecrets?.release(spec.threadId);
 
-    const replacement = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
+    const replacement = registerThread(ctx, spec, started, profile, advisorPolicy);
     yield* announceThread(ctx, replacement, entry.codexId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
     return replacement;
   });
 }
 
-/** Codex may replace an empty thread after restart, but a completed turn or a workspace switch proves it had history. */
-function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: string, moved = false) {
+/** Only an empty native thread may be replaced when its rollout is missing. */
+function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: string, knownHistory: boolean) {
   return Effect.gen(function* () {
-    const used = yield* ctx.journal
-      .hasCodexSessionHistory(spec.threadId, id)
-      .pipe(Effect.mapError(fail(spec.threadId, "journal")));
+    const used = yield* hasCodexSessionHistory(ctx.journal, spec.threadId, id).pipe(
+      Effect.mapError(fail(spec.threadId, "journal")),
+    );
 
-    if (moved || used)
+    if (knownHistory || used)
       return yield* new CodexThreadError({
         threadId: spec.threadId,
         operation: "resume",
@@ -200,6 +236,7 @@ function resumeStoredThread(
   spec: ThreadSpec,
   params: ReturnType<typeof paramsOf>,
   profile: Entry["sandboxProfile"],
+  advisorPolicy: Entry["advisorPolicy"],
 ) {
   return Effect.gen(function* () {
     // Archive shuts down the native session and moves its rollout. Restore its original path
@@ -218,10 +255,13 @@ function resumeStoredThread(
     });
 
     if (resumed) {
+      if (resumed.thread.id !== spec.providerThreadId)
+        return yield* fail(spec.threadId, "resume")({ message: "Codex returned a different session." });
+
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
       yield* resumeInstructions(ctx, spec, resumed.thread.id, params.developerInstructions);
 
-      const entry = registerThread(ctx, spec, resumed.thread.id, resumed.thread.path, profile);
+      const entry = registerThread(ctx, spec, resumed, profile, advisorPolicy);
 
       if (privatePath) entry.privateRollout = privatePath;
 
@@ -229,55 +269,6 @@ function resumeStoredThread(
     }
 
     return undefined;
-  });
-}
-
-function replaceProtectedThread(
-  ctx: CodexThreadContext,
-  spec: ThreadSpec,
-  previousId: string,
-  recoveryContext: string,
-  loaded: Entry | undefined,
-) {
-  return Effect.gen(function* () {
-    if (loaded) {
-      if (loaded.pendingTurns.length || [...loaded.codexToPlatform.keys()].some((id) => !loaded.finishedTurns.has(id)))
-        return yield* new CodexThreadError({
-          threadId: spec.threadId,
-          operation: "resume",
-          message: "Wait for the current project secret turn to finish.",
-        });
-      ctx.projectSecrets?.retire(spec.threadId, loaded.codexId);
-      yield* unloadCodexThread(ctx, spec.threadId);
-    }
-
-    const { params, profile } = yield* prepareThread(ctx, spec, "resume");
-
-    const recovery =
-      recoveryContext ||
-      (yield* ctx.journal.recoveryInstructions(spec.threadId).pipe(Effect.mapError(fail(spec.threadId, "resume"))));
-
-    const started = yield* startThread(
-      ctx,
-      spec,
-      {
-        ...params,
-        developerInstructions: [
-          params.developerInstructions,
-          "This is a continuation of a Canopy thread. The previous Codex session may contain a project secret. Use the current request and workspace state to continue.",
-          recovery,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-      },
-      "resume",
-    );
-
-    yield* verifySandboxResponse(ctx, spec, profile, started);
-    const entry = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
-    yield* announceThread(ctx, entry, previousId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
-
-    return entry;
   });
 }
 
@@ -296,12 +287,10 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
     }
 
     const previousId = loaded?.codexId || spec.providerThreadId;
+    const fileHistory = previousId ? yield* checkProjectSecretResume(ctx, spec, previousId) : false;
     const moved = loaded && loaded.cwd !== spec.cwd;
 
-    if (moved) yield* releaseCodexPlacement(ctx, spec, loaded);
-
-    if (previousId && (yield* hasProjectSecretHistory(ctx, spec.threadId, previousId)))
-      return yield* replaceProtectedThread(ctx, spec, previousId, recoveryContext, moved ? undefined : loaded);
+    if (moved) yield* releaseCodexPlacement(ctx, spec, loaded, fileHistory);
 
     if (loaded && !moved) {
       if (ctx.projectSecrets && !ctx.projectSecrets.matches(ctx, spec, loaded.codexId))
@@ -321,13 +310,13 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
       });
     }
 
-    const { params, profile } = yield* prepareThread(ctx, spec, "resume");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume");
 
-    const resumed = yield* resumeStoredThread(ctx, spec, params, profile);
+    const resumed = yield* resumeStoredThread(ctx, spec, params, profile, advisorPolicy);
 
     if (resumed) return resumed;
 
-    yield* requireEmptyRollout(ctx, spec, spec.providerThreadId, Boolean(loaded));
+    yield* requireEmptyRollout(ctx, spec, spec.providerThreadId, fileHistory || Boolean(loaded));
 
     // Codex writes a thread's rollout with its first turn: a thread that never had one is gone with the
     // process that created it. Nothing is lost by starting it again; the gateway keeps the platform
@@ -343,7 +332,7 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
     );
 
     yield* verifySandboxResponse(ctx, spec, profile, started);
-    const entry = registerThread(ctx, spec, started.thread.id, started.thread.path, profile);
+    const entry = registerThread(ctx, spec, started, profile, advisorPolicy);
     yield* announceThread(ctx, entry, spec.providerThreadId).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
     return entry;
@@ -369,60 +358,66 @@ export function threadSessions(ctx: CodexThreadContext) {
       const source = request.restoreProviderThreadId || (!request.empty ? request.sourceProviderThreadId : "");
 
       if (source) yield* checkProjectSecretHistory(ctx, spec.threadId, source);
-      const previous = byPlatform.get(spec.threadId);
-      const { params, profile } = yield* prepareThread(ctx, spec, "rewind", previous);
 
-      if (previous) {
-        yield* unsubscribeThread(ctx, previous);
-        ctx.byCodex.delete(previous.codexId);
-        byPlatform.delete(spec.threadId);
-      }
-
-      if (request.restoreProviderThreadId) {
-        const privatePath = yield* previousRollout(ctx, spec, request.restoreProviderThreadId, params.modelProvider);
-
-        if (!privatePath)
-          yield* codex.request("thread/unarchive", { threadId: request.restoreProviderThreadId }).pipe(Effect.ignore);
-
-        const response = yield* codex
-          .request("thread/resume", {
-            threadId: request.restoreProviderThreadId,
-            ...params,
-            ...resumeFromPath(params, privatePath),
-          })
-          .pipe(Effect.mapError(fail(spec.threadId, "restore rewind")));
-
-        yield* verifySandboxResponse(ctx, spec, profile, response);
-        yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-        const entry = register(spec, response.thread.id, response.thread.path, profile);
-
-        if (privatePath) entry.privateRollout = privatePath;
-
-        return { providerThreadId: entry.codexId };
-      }
-
-      if (!request.empty && (!request.afterProviderTurnRef || !request.sourceProviderThreadId))
+      if (!request.restoreProviderThreadId && !request.empty && (!request.afterProviderTurnRef || !source))
         return yield* new CodexThreadError({
           threadId: spec.threadId,
           operation: "rewind",
           message: "The rewind point is unavailable. Choose an earlier message.",
         });
 
-      const response = request.empty
-        ? yield* startThread(ctx, spec, params, "rewind")
-        : yield* forkThread(
-            ctx,
-            spec,
-            { ...params, threadId: request.sourceProviderThreadId, lastTurnId: request.afterProviderTurnRef },
-            "rewind",
-          );
+      const previous = byPlatform.get(spec.threadId);
 
-      yield* verifySandboxResponse(ctx, spec, profile, response);
+      const rewind = Effect.gen(function* () {
+        const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "rewind", previous);
 
-      if (!request.empty) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-      register(spec, response.thread.id, response.thread.path, profile);
+        if (previous) {
+          yield* unsubscribeThread(ctx, previous);
+          ctx.byCodex.delete(previous.codexId);
+          byPlatform.delete(spec.threadId);
+        }
 
-      return { providerThreadId: response.thread.id };
+        if (request.restoreProviderThreadId) {
+          const privatePath = yield* previousRollout(ctx, spec, request.restoreProviderThreadId, params.modelProvider);
+
+          if (!privatePath)
+            yield* codex.request("thread/unarchive", { threadId: request.restoreProviderThreadId }).pipe(Effect.ignore);
+
+          const response = yield* codex
+            .request("thread/resume", {
+              threadId: request.restoreProviderThreadId,
+              ...params,
+              ...resumeFromPath(params, privatePath),
+            })
+            .pipe(Effect.mapError(fail(spec.threadId, "restore rewind")));
+
+          yield* verifySandboxResponse(ctx, spec, profile, response);
+          yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
+          const entry = register(spec, response, profile, advisorPolicy);
+
+          if (privatePath) entry.privateRollout = privatePath;
+
+          return { providerThreadId: entry.codexId };
+        }
+
+        const response = request.empty
+          ? yield* startThread(ctx, spec, params, "rewind")
+          : yield* forkThread(
+              ctx,
+              spec,
+              { ...params, threadId: source, lastTurnId: request.afterProviderTurnRef },
+              "rewind",
+            );
+
+        yield* verifySandboxResponse(ctx, spec, profile, response);
+
+        if (!request.empty) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
+        register(spec, response, profile, advisorPolicy);
+
+        return { providerThreadId: response.thread.id };
+      });
+
+      return yield* ctx.projectSecrets?.replaceRoute(spec.threadId, rewind) ?? rewind;
     }),
     create: Effect.fn("CodexThreads.create")(function* (spec: ThreadSpec, fork?: ForkSpec) {
       if (fork) yield* checkProjectSecretHistory(ctx, fork.sourceThreadId, fork.sourceProviderThreadId);
@@ -435,7 +430,7 @@ export function threadSessions(ctx: CodexThreadContext) {
         return loaded.codexId;
       }
 
-      const { params, profile } = yield* prepareThread(ctx, spec, "create");
+      const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "create");
 
       const response = fork
         ? yield* forkThread(
@@ -453,7 +448,7 @@ export function threadSessions(ctx: CodexThreadContext) {
       yield* verifySandboxResponse(ctx, spec, profile, response);
 
       if (fork) yield* resumeInstructions(ctx, spec, response.thread.id, params.developerInstructions);
-      const entry = register(spec, response.thread.id, response.thread.path, profile);
+      const entry = register(spec, response, profile, advisorPolicy);
       yield* announceThread(ctx, entry).pipe(Effect.mapError(fail(spec.threadId, "journal")));
 
       return entry.codexId;

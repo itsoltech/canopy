@@ -15,7 +15,7 @@ export interface QueueSource {
   readonly turns: readonly ui.Turn[];
   readonly steers: readonly ui.Steer[];
   readonly canSteer: boolean;
-  readonly apply: (update: ui.ThreadUpdate) => void;
+  readonly apply: (update: ui.ThreadUpdate, before?: ui.Turn) => void;
 }
 
 /**
@@ -30,8 +30,8 @@ export function useQueue({ threadId, turns, steers, canSteer, apply }: QueueSour
   const own = orderThreadTurns(turns.filter((t) => !t.inherited && !t.withdrawn && !hidden.has(t.id)));
   const rows = ordered(own, order);
 
-  const upsert = (turn: ui.Turn | undefined) => {
-    if (turn) apply(create(ui.ThreadUpdateSchema, { change: { case: "turn", value: turn } }));
+  const upsert = (turn: ui.Turn | undefined, before?: ui.Turn) => {
+    if (turn) apply(create(ui.ThreadUpdateSchema, { change: { case: "turn", value: turn } }), before);
   };
 
   /** Moves a row and sends the new order; the gateway's answer (new ordinals) replaces it. */
@@ -47,7 +47,7 @@ export function useQueue({ threadId, turns, steers, canSteer, apply }: QueueSour
 
     try {
       const { turns: moved } = await client.api.reorderQueuedTurns({ threadId, turnIds: ids });
-      moved.forEach(upsert);
+      moved.forEach((turn) => upsert(turn));
     } catch (cause) {
       toast(`Could not reorder: ${failure(cause)}`);
     } finally {
@@ -93,10 +93,10 @@ export function useQueue({ threadId, turns, steers, canSteer, apply }: QueueSour
   const steer = (turn: ui.Turn) =>
     withdraw(turn, "Could not steer", async () => {
       if (!client) return;
+      // The stream can already have the worker's outcome when this admission reply arrives.
       const result = await client.api.steerQueuedTurn({ turnId: turn.id });
-      upsert(result.turn);
 
-      if (result.steer) apply(create(ui.ThreadUpdateSchema, { change: { case: "steer", value: result.steer } }));
+      if (result.steer?.status !== "queued") upsert(result.turn, turn);
     });
 
   return {

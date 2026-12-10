@@ -18,6 +18,17 @@ export class QuoteDrafts {
   #byThread = $state.raw<ReadonlyMap<string, readonly QuoteDraft[]>>(new Map());
   #editors = new Map<string, (quote: QuoteDraft, edit: boolean) => void>();
 
+  #additionTargets = new Map<string, string>();
+
+  /** Cite actions address the thread while its visible composer edits a queued message. */
+  routeAdditions(threadId: string, draftKey: string): () => void {
+    this.#additionTargets.set(threadId, draftKey);
+
+    return () => {
+      if (this.#additionTargets.get(threadId) === draftKey) this.#additionTargets.delete(threadId);
+    };
+  }
+
   connect(threadId: string, insert: (quote: QuoteDraft, edit: boolean) => void): () => void {
     this.#editors.set(threadId, insert);
     const pending = this.list(threadId).filter((q) => q.start === undefined);
@@ -42,7 +53,8 @@ export class QuoteDrafts {
   }
 
   add(threadId: string, quote: { text: string; source: QuoteSource; comment?: string }): QuoteDraft | undefined {
-    const current = this.list(threadId);
+    const target = this.#additionTargets.get(threadId) ?? threadId;
+    const current = this.list(target);
 
     if (current.length >= QUOTE_LIMITS.maxQuotes) return undefined;
 
@@ -59,10 +71,10 @@ export class QuoteDrafts {
       ...(quote.source.pullRequest && { pullRequest: quote.source.pullRequest }),
     };
 
-    const insert = this.#editors.get(threadId);
+    const insert = this.#editors.get(target);
 
     if (insert) insert(draft, true);
-    else this.#set(threadId, [...current, draft]);
+    else this.#set(target, [...current, draft]);
 
     return draft;
   }

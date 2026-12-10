@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { applicationIcon, applicationName } from "#lib/application-name.ts";
+  import { usePageTitle } from "#lib/page-title.svelte.ts";
+  import { applicationIcon } from "#lib/application-name.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { canPreviewImport } from "#lib/features/imports/import-suggestion.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
@@ -30,9 +31,9 @@
   );
 
   const ready = $derived(overview.connection === "live" && setupAgentReady(worker, worker && models.of(worker.id)));
-</script>
 
-<svelte:head><title>Start your first task · {applicationName}</title></svelte:head>
+  usePageTitle(() => ["Start your first task"]);
+</script>
 
 <SetupFrame centered>
   <div class="grid justify-items-start gap-6">

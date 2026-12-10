@@ -28,72 +28,60 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
   const file = new File(directory, `${scope}.json`);
   const records = new Directory(directory, scope);
   records.create({ idempotent: true });
-  let writing = Promise.resolve();
 
   const local = new ComposerLocalStore(
-    (key, raw) => {
-      writing = writing
-        .then(async () => {
-          const name = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, key);
-          const destination = new File(records, `${name}.json`);
+    async (key, raw) => {
+      const name = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, key);
+      const destination = new File(records, `${name}.json`);
 
-          if (raw === null) {
-            if (destination.exists) destination.delete();
+      if (raw === null) {
+        if (destination.exists) destination.delete();
 
-            return;
-          }
+        return;
+      }
 
-          const pending = new File(records, `${name}.pending`);
-          await pending.write(raw);
-          await pending.move(destination, { overwrite: true });
-        })
-        .catch(() => {
-          local.error = "Could not keep this draft. Free some storage, then retry.";
-        });
+      const pending = new File(records, `${name}.pending`);
+      await pending.write(raw);
+      await pending.move(destination, { overwrite: true });
     },
     () => Crypto.randomUUID(),
-    () => writing,
   );
 
-  local.load(file.exists ? await file.text() : null);
+  const recordFiles = records
+    .list()
+    .filter((record): record is File => record instanceof File && record.name.endsWith(".json"));
 
-  if (file.exists) {
-    for (const entry of local.list()) {
-      const target = entry.draft?.target;
-
-      if (target) {
-        local.remove(target);
-        local.put(entry);
+  const readResults = await Promise.all(
+    recordFiles.map(async (record) => {
+      try {
+        return { record, raw: await record.text() };
+      } catch {
+        return { record, raw: undefined };
       }
+    }),
+  );
+
+  for (const { record, raw } of readResults) {
+    if (raw === undefined) {
+      local.error = "Could not restore a draft. Start a new draft.";
+      continue;
     }
-
-    await local.checkpoint();
-    file.delete();
-  }
-
-  for (const record of records.list()) {
-    if (!(record instanceof File) || !record.name.endsWith(".json")) continue;
-    const raw = await record.text();
 
     try {
       const entry = fromJsonString(ui.LocalComposerDraftSchema, raw);
 
-      if (entry.draft?.target) local.receive(composerTargetKey(entry.draft.target), raw);
+      if (entry.draft?.target && local.receive(composerTargetKey(entry.draft.target), raw) === "expired") {
+        if (record.exists) record.delete();
+      }
     } catch {
       local.error = "Could not restore a draft. Start a new draft.";
     }
   }
 
+  if (file.exists) await local.migrate(await file.text(), { removeSource: () => file.delete() });
   const previousTarget = local.restoreNewThreadDraft();
 
-  if (previousTarget) {
-    await local.checkpoint();
+  if (previousTarget && (await local.checkpoint())) local.remove(previousTarget);
 
-    if (!local.error) local.remove(previousTarget);
-  }
-
-  return new MobileDrafts(local, session.deviceId, session.deviceName, async () => {
-    local.flush();
-    await writing;
-  });
+  return new MobileDrafts(local, session.deviceId, session.deviceName);
 }

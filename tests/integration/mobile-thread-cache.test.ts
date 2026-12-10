@@ -12,10 +12,10 @@ import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "../../apps/gateway/src/store/secrets.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { DiskThreadStorage } from "./support/thread-cache.ts";
-import { SERVICE_TOKEN, startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
+import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
 
 const directory = tempDirs();
 
@@ -102,7 +102,7 @@ describe("durable bounded thread snapshots", () => {
     expect(cache.views.peek("view-0")).toBeUndefined();
 
     // A refreshed off-screen view can grow beyond the entire retention budget.
-    cache.warming.save(snapshot("view-12", "x".repeat(13 * 1024 * 1024)), false);
+    await cache.warming.save(snapshot("view-12", "x".repeat(13 * 1024 * 1024)), false);
     await eventually(
       async () => cache.views.peek("view-12"),
       (view) => view === undefined,
@@ -260,7 +260,7 @@ describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => 
     store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const project = (await gw.api.createProject({ name: "Cached mobile" })).project!.id;

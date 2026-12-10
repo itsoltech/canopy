@@ -2,6 +2,7 @@ syntax = "proto3";
 package canopy.ui.v1;
 
 import "google/protobuf/timestamp.proto";
+import "canopy/ui/v1/module_lists.proto";
 import "canopy/worker/v1/worker_link.proto";
 
 // Publiczne DTO nigdy nie zwracają poświadczeń ani secretRef.
@@ -15,6 +16,7 @@ message ConnectorType {
   string documentation_url = 7;
   // Kolejność jak auth_kinds; opisuje, jakie poświadczenie zdobyć i gdzie.
   repeated ConnectorAuthMethod auth_methods = 8;
+  repeated string capabilities = 9; // issues.list
 }
 // Wskazówki dla jednej metody uwierzytelnienia konektora (tylko tekst, bez sekretów).
 message ConnectorAuthMethod {
@@ -115,4 +117,76 @@ message CompleteConnectorOAuthResponse {
   bool already_connected = 4;
   // The completed authorization belongs to the Slack app's bot identity.
   bool slack_messaging = 5;
+}
+
+// Owner read; home_id is empty locally or the qualified module-list home.
+message ListIssuesRequest {
+  string project_id = 1;
+  string source_id = 2;
+  string state = 3; // empty, all, open, closed, unknown
+  string assignee = 4; // empty, all, me, unassigned, user:<key> (requires source_id)
+  string query = 5; // at most 256 characters
+  uint32 limit = 6; // defaults to 30, at most 100
+  string cursor = 7;
+  string home_id = 8;
+  string author = 9; // all, me, or user:<key>
+  string provider = 10; // all, github, linear, or atlassian
+  string repository = 11; // canonical GitHub owner/name
+  bool refresh = 12;
+  repeated string refresh_source_ids = 13;
+}
+
+message IssueListSource {
+  string source_id = 1; // stable Canopy source selector
+  string account_id = 2; // account for an Issue mention
+  string provider = 3; // linear, atlassian, github
+  string kind = 4; // mcp, native
+  string label = 5;
+  string tenant_key = 6; // provider site identity, when applicable
+  string tenant_label = 7;
+  string viewer_key = 8;
+  string viewer_label = 9;
+}
+
+message IssueWorkspaceMatch {
+  ModuleWorkspace workspace = 1;
+  string source_id = 2;
+  string reason = 3; // repository, linear_project, project_grant
+}
+
+message IssueListItem {
+  string canonical_key = 1;
+  string key = 2;
+  string title = 3;
+  string url = 4;
+  string description = 5;
+  string status = 6; // provider workflow label
+  string state = 7; // open, closed, unknown
+  google.protobuf.Timestamp updated_at = 8;
+  string assignee_key = 9;
+  string assignee_label = 10;
+  IssueListSource source = 11;
+  repeated IssueListSource other_sources = 12;
+  repeated IssueWorkspaceMatch workspaces = 13;
+  string author_key = 14;
+  string author_label = 15;
+  string repository_name = 16;
+  string repository_key = 17;
+  optional bool viewer_is_author = 18;
+}
+
+message IssueSourceStatus {
+  IssueListSource source = 1;
+  // ready, partial, rate_limited, reconnect_required, unsupported, unsupported_filter, unavailable
+  ModuleSourceState status = 2;
+  repeated string supported_filters = 3;
+}
+
+message ListIssuesResponse {
+  repeated IssueListItem items = 1;
+  repeated IssueSourceStatus sources = 2;
+  string next_cursor = 3;
+  string snapshot = 4;
+  uint32 list_contract_version = 5;
+  repeated string available_repositories = 6;
 }

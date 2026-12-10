@@ -3,7 +3,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AdvisorConfigSchema, computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
-import { nodeRef, qualifyId } from "@canopy/domain/computers";
+import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -206,6 +206,92 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     await a.update({ threadDefaults: accountDefaults });
     await saveDefaults(a, localProject, projectDefaults ?? {});
   }, 30_000);
+
+  test("a project role can launch, change and be removed from either linked computer", async () => {
+    const projectId = pa.project.id;
+    const remoteProjectId = pb.project.id;
+
+    const configured = (
+      await a.gateway.api.updateProjectSettings({
+        projectId,
+        expectedVersion: (await defaults(a, projectId))?.version ?? 0n,
+        agentRolesEnabled: true,
+      })
+    ).settings!;
+
+    try {
+      await wait(() => projectAgentRolesEnabled(b.gateway.core, remoteProjectId));
+
+      const role = await a.gateway.api.importProjectAgentRole({
+        projectId,
+        markdown: "---\nname: shared-review\ndescription: Review shared changes.\n---\nCheck both workspaces.\n",
+      });
+
+      const read = async (home: ConfigComputer, id: string) =>
+        (await home.gateway.api.getProjectAgentRoles({ projectId: id })).roles.find(
+          (entry) => entry.slug === role.slug,
+        );
+
+      const atPeer = await eventually(() => read(b, remoteProjectId), Boolean, 20_000);
+      expect(atPeer).toEqual(role);
+      const remoteWorkspace = qualifyId(pb.workspace.id, b.node);
+
+      const created = (
+        await a.gateway.api.createThread({
+          projectId,
+          workspaceId: remoteWorkspace,
+          agentRole: role.slug,
+          provider: Provider.CODEX,
+          model: "gpt-6.1-sol",
+          permissionMode: PermissionMode.ASK,
+        })
+      ).thread!;
+
+      expect(created).toMatchObject({ workspaceId: remoteWorkspace, agentRole: role.slug });
+      expect((await b.gateway.worker.createdThread(splitId(created.id).id))?.instructions).toContain(
+        "Check both workspaces.",
+      );
+
+      const saved = await b.gateway.api.saveProjectAgentRole({
+        projectId: remoteProjectId,
+        role: { ...atPeer!, instructions: "Review all staged changes." },
+      });
+
+      const edited = await eventually(
+        () => read(a, projectId),
+        (entry) => Boolean(entry?.instructions.includes("Review all staged changes.")),
+        20_000,
+      );
+
+      expect(edited).toEqual(saved);
+      await a.gateway.api.deleteProjectAgentRole({ projectId, slug: role.slug, revision: edited!.revision });
+      await wait(async () => !(await read(b, remoteProjectId)));
+
+      const plugin =
+        "---\r\nname: Imported role\r\ndescription: Review shared changes.\r\nmemory: project # keep plugin metadata\r\n---\r\nRead the proposal.\r\n";
+
+      const imported = await a.gateway.api.importProjectAgentRole({ projectId, slug: role.slug, markdown: plugin });
+      await wait(async () => (await read(b, remoteProjectId))?.revision === imported.revision);
+
+      for (const [home, id] of [
+        [a, projectId],
+        [b, remoteProjectId],
+      ] as const) {
+        const [raw] = await home.store.query<{ markdown: Uint8Array }>(
+          "SELECT markdown FROM project_agent_roles WHERE project_id=$1 AND slug=$2",
+          [id, role.slug],
+        );
+
+        expect(Buffer.from(raw!.markdown).toString("utf8")).toBe(plugin);
+      }
+    } finally {
+      await a.gateway.api.updateProjectSettings({
+        projectId,
+        expectedVersion: configured.version,
+        clearAgentRolesEnabled: true,
+      });
+    }
+  }, 45_000);
 
   test("a synced advisor scope distinguishes concrete home projects of one shared project", async () => {
     await saveDefaults(a, pa.project.id, { workspaceId: pa.workspace.id, provider: Provider.CODEX });

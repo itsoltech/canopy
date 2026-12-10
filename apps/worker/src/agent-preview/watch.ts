@@ -5,6 +5,22 @@ import type { PreviewRuntime } from "./runtime.ts";
 
 type Event = MessageInitShape<typeof AgentPreviewEventSchema>;
 
+/** A queued or replayed image carries the latest metadata for its source. Browser can name its first tab late. */
+export function refreshPreviewFrame(
+  frame: PreviewUpdate | undefined,
+  update: PreviewUpdate,
+  stillCurrent?: () => boolean,
+): PreviewUpdate | undefined {
+  if (!frame || update.state !== "ready" || (stillCurrent && !stillCurrent())) return;
+
+  if (frame.followingAgent || frame.agentObservation)
+    return frame.targetId && frame.targetId === update.targetId ? frame : undefined;
+
+  if (frame.targetId ? frame.targetId !== update.targetId : frame.mode !== "stream") return;
+
+  return { ...frame, ...update, state: "frame" };
+}
+
 export function previewMetadata(update: PreviewUpdate): PreviewUpdate {
   const { data, ...metadata } = update;
 
@@ -61,7 +77,7 @@ export class PreviewWatch {
     this.#send = options.send;
     this.#stop = options.stop;
     this.#capacityChanged = options.capacityChanged;
-    this.#interval = 1000 / Math.max(1, Math.min(12, options.maxFps || 6));
+    this.#interval = 1000 / Math.max(1, options.maxFps || 6);
     this.#leaseMs = options.leaseMs ?? LEASE_MS;
     this.#renew();
   }
@@ -98,15 +114,9 @@ export class PreviewWatch {
       this.#stillCurrent = stillCurrent;
       this.#flush();
     } else {
-      if (
-        update.state === "error" ||
-        (this.#latest?.agentObservation && !update.targetId) ||
-        (update.targetId !== undefined && update.targetId !== this.#latest?.targetId)
-      ) {
-        this.#latest = undefined;
-        this.#stillCurrent = undefined;
-      }
+      this.#latest = refreshPreviewFrame(this.#latest, update, this.#stillCurrent);
 
+      if (!this.#latest) this.#stillCurrent = undefined;
       this.#deliver({ ...update, previewId: this.id });
     }
   }

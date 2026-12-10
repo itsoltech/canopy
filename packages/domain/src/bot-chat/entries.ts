@@ -1,7 +1,15 @@
 import { harnessName } from "../harnesses.ts";
+import { isEntityId } from "../computers.ts";
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import type { bots } from "@canopy/contracts";
-import { compareEntryTime, type ApprovalView, type BotView, type ChatEntry, type QuestionView } from "./model.ts";
+import {
+  compareEntryTime,
+  entryAt,
+  type ApprovalView,
+  type BotView,
+  type ChatEntry,
+  type QuestionView,
+} from "./model.ts";
 
 /** A bot's chat (bots.BotConversation) as chat entries and participants (model.ts), for every client. */
 
@@ -41,7 +49,6 @@ const isExchange = (m: bots.BotMessage) =>
 
 export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
   const botId = snapshot.bot?.id ?? "";
-  const last = snapshot.messages.at(-1);
   const lastReply = snapshot.messages.findLast((message) => message.senderId !== "activity");
 
   const entries: ChatEntry[] = snapshot.messages.map((m): ChatEntry => {
@@ -93,7 +100,11 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           text: m.senderId === "system" ? "Reminder" : displayText(m),
           ...(m.senderId === "system" && { detail: m.text }),
           actorId: m.senderId,
+          // A thread sends reports, requests and messages into the bot's conversation as inputs.
+          threadId: m.recipientId === botId && m.senderId !== botId && isEntityId(m.senderId) ? m.senderId : undefined,
+          threadReplyExcerpt: m.threadReplyExcerpt || undefined,
           themeBuilderPatch: m.themeBuilderPatch || undefined,
+          pluginProposal: m.pluginProposal,
         },
       };
 
@@ -103,6 +114,8 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         id: m.id,
         at: createdAt,
         senderId: m.senderId === "user" ? "me" : m.senderId,
+        messengerLabel: m.messengerLabel || undefined,
+        messengerDirection: m.senderId === "channel" ? "received" : m.recipientId === "channel" ? "sent" : undefined,
         text: m.text,
         mentions: m.mentions,
         quotes: m.quotes,
@@ -112,6 +125,18 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
     };
   });
 
+  // Overlapping transactions can start in a different order than their saved sequences.
+  // Without a sequence, timestamps position both messages and cards.
+  const sequenced = snapshot.messages.every((message) => message.seq > 0n);
+  let position: Date | undefined;
+
+  for (const entry of entries) {
+    const at = entryAt(entry);
+
+    if (!position || (at && at >= position)) position = at;
+    else if (sequenced) entry.positionAt = position;
+  }
+
   for (const a of snapshot.approvals)
     entries.push(
       a.kind === "question"
@@ -119,15 +144,21 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         : { kind: "approval", approval: approvalView(a) },
     );
 
-  if (snapshot.streamingText)
+  // Clients select the latest window before layoutChat runs. Cards arrive separately from messages.
+  entries.sort(compareEntryTime);
+
+  if (snapshot.streamingText) {
+    const last = entries.at(-1);
+
+    // Keep the live reply after the latest saved entry, including approvals and questions.
     entries.push({
       kind: "message",
       message: { id: `stream:${botId}`, at: undefined, senderId: botId, text: snapshot.streamingText },
-      positionAt: sentAt(last?.createdAt),
+      positionAt: last && entryAt(last),
     });
+  }
 
-  // Clients select the latest window before layoutChat runs. Cards arrive separately from messages.
-  return entries.sort(compareEntryTime);
+  return entries;
 }
 
 function questionView(a: bots.BotApproval): QuestionView {
@@ -140,6 +171,7 @@ function questionView(a: bots.BotApproval): QuestionView {
     expiresAt: a.expiresAt ? dateOf(a.expiresAt) : undefined,
     askedBy: a.botId,
     prompt: a.prompt,
+    ...(a.questions.length > 0 && { questions: a.questions, sourceContext: a.sourceContext || undefined }),
     options,
     freeText: true,
     expired: a.status === "expired",

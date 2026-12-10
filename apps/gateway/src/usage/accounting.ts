@@ -1,7 +1,11 @@
+import { botCommandUsage, prunedBotUsage } from "./bot-command.ts";
+import { isSqlite } from "../store/storage-sql.ts";
+import { eventUsage } from "../store/ingest-outcomes.ts";
+import { jsonRows } from "../sql-values.ts";
 import { harnessOf, supportsAdvisor } from "@canopy/domain/harnesses";
-import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { CommandSchema, ui, UsageScope, type Usage, type ThreadEvent } from "@canopy/contracts";
+import { ui, UsageScope, type Usage, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { counterDelta, usageTotals, COUNT_FIELDS, COST_FIELDS, TOKEN_FIELDS } from "./totals.ts";
@@ -44,8 +48,8 @@ export function recordUsage(sql: SqlClient.SqlClient, identity: UsageIdentity, u
         pricing_version: string;
       }
     >`SELECT totals,first_bucket,pricing_version,worker_key AS id,worker_name AS name FROM usage_counters
-      WHERE owner_user_id=${owner}::uuid AND subject_id=${subject} AND provider=${provider}
-        AND model=${model} AND counter_id=${counter}`)[0];
+      WHERE owner_user_id=${owner} AND subject_id=${subject} AND provider=${provider}
+        AND model=${model} AND counter_id=${counter}`.pipe(Effect.map(jsonRows(sql, "totals"))))[0];
 
     const previous = old ? fromJson(ui.UsageTotalsSchema, old.totals) : undefined;
     const incoming = usageTotals(usage);
@@ -78,18 +82,12 @@ export function recordUsage(sql: SqlClient.SqlClient, identity: UsageIdentity, u
     );
     yield* sql`INSERT INTO usage_counters(owner_user_id,subject_id,thread_id,bot_id,thread_turn_id,bot_turn_id,provider,model,
       requested_service_tier,counter_id,first_bucket,totals,pricing_version,worker_key,worker_name)
-      VALUES(${owner}::uuid,${subject},${identity.threadId ?? null}::uuid,${identity.botId ?? null}::uuid,
-        ${identity.threadId ? (identity.threadTurnId ?? counter) : null}::uuid,${identity.botId ? counter : null}::uuid,${provider},${model},${requestedTier},
-        ${counter},${hour},${JSON.stringify(toJson(ui.UsageTotalsSchema, next))}::jsonb,${pricingVersion},${worker.id},left(${worker.name},200))
+      VALUES(${owner},${subject},${identity.threadId ?? null},${identity.botId ?? null},
+        ${identity.threadId ? (identity.threadTurnId ?? counter) : null},${identity.botId ? counter : null},${provider},${model},${requestedTier},
+        ${counter},${hour},${JSON.stringify(toJson(ui.UsageTotalsSchema, next))},${pricingVersion},${worker.id},substr(CAST(${worker.name} AS text),1,200))
       ON CONFLICT(owner_user_id,subject_id,provider,model,counter_id) DO UPDATE SET totals=excluded.totals,
         requested_service_tier=excluded.requested_service_tier,pricing_version=excluded.pricing_version,worker_name=excluded.worker_name`;
   });
-}
-
-export function eventUsage(event: ThreadEvent): Usage | undefined {
-  const body = event.body;
-
-  return body.case === "usageUpdated" || body.case === "turnFinished" ? body.value.usage : undefined;
 }
 
 /** Only existing local turns count: imports, mirrors and fork history cannot manufacture usage. */
@@ -103,10 +101,10 @@ export function accountThreadUsage(sql: SqlClient.SqlClient, threadId: string, e
     const row = (yield* sql<
       UsageWorker & { owner_user_id: string; provider: string; model: string; service_tier: string }
     >`
-      SELECT t.owner_user_id,u.provider,u.model,u.service_tier,coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
+      SELECT t.owner_user_id,u.provider,u.model,u.service_tier,coalesce(CAST(w.id AS text),'') AS id,coalesce(w.name,'') AS name
       FROM threads t JOIN turns u ON u.thread_id=t.id
       LEFT JOIN workers w ON w.id=t.worker_id AND (w.owner_user_id=t.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE t.id=${threadId}::uuid AND u.id=${event.turnId}::uuid AND u.provider IS NOT NULL`)[0];
+      WHERE t.id=${threadId} AND u.id=${event.turnId} AND u.provider IS NOT NULL`)[0];
 
     if (!row) return;
     yield* recordUsage(
@@ -141,10 +139,10 @@ function accountAdvisorUsage(sql: SqlClient.SqlClient, threadId: string, event: 
     if (!provider) return;
 
     const row = (yield* sql<UsageWorker & { owner_user_id: string }>`
-      SELECT t.owner_user_id,coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
+      SELECT t.owner_user_id,coalesce(CAST(w.id AS text),'') AS id,coalesce(w.name,'') AS name
       FROM threads t JOIN turns u ON u.thread_id=t.id
       LEFT JOIN workers w ON w.id=t.worker_id AND (w.owner_user_id=t.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE t.id=${threadId}::uuid AND u.id=${event.turnId}::uuid AND u.provider IS NOT NULL`)[0];
+      WHERE t.id=${threadId} AND u.id=${event.turnId} AND u.provider IS NOT NULL`)[0];
 
     if (!row) return;
     const observedAt = event.occurredAt ? timestampDate(event.occurredAt) : new Date();
@@ -158,7 +156,7 @@ function accountAdvisorUsage(sql: SqlClient.SqlClient, threadId: string, event: 
           counter: consultationId,
           provider,
           model: advisor.model,
-          activity: { key: "thread" },
+          activity: { key: isSqlite(sql) ? "advisor" : "thread" },
           worker: row,
           threadId,
           threadTurnId: event.turnId,
@@ -175,22 +173,19 @@ export function accountBotUsage(sql: SqlClient.SqlClient, botId: string, event: 
 
     if (!usage || usage.scope !== UsageScope.TURN || !event.turnId) return;
 
-    const row = (yield* sql<UsageWorker & { owner_user_id: string; payload: Uint8Array; bot_name: string }>`
-      SELECT b.owner_user_id,c.payload,left(coalesce(b.configuration->>'name',''),80) AS bot_name,
-        coalesce(w.id::text,'') AS id,coalesce(w.name,'') AS name
+    const row = (yield* sql<
+      UsageWorker & { owner_user_id: string; payload: Uint8Array; pruned_usage: string | null; bot_name: string }
+    >`
+      SELECT b.owner_user_id,c.payload,CASE WHEN c.payload_pruned_at IS NOT NULL THEN c.result->>'botUsage' END AS pruned_usage,substr(coalesce(b.configuration->>'name',''),1,80) AS bot_name,
+        coalesce(CAST(w.id AS text),'') AS id,coalesce(w.name,'') AS name
       FROM bots b JOIN bot_harness_turns h ON h.bot_id=b.id JOIN worker_commands c ON c.id=h.command_id AND c.worker_id=h.worker_id
       LEFT JOIN workers w ON w.id=c.worker_id AND (w.owner_user_id=b.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE b.id=${botId}::uuid AND h.turn_id=${event.turnId}::uuid`)[0];
+      WHERE b.id=${botId} AND h.turn_id=${event.turnId}`)[0];
 
     if (!row) return;
-    const command = fromBinary(CommandSchema, row.payload);
+    const input = row.pruned_usage ? prunedBotUsage(row.pruned_usage) : botCommandUsage(row.payload);
 
-    if (command.kind.case !== "runBotTurn") return;
-    const input = command.kind.value;
-
-    const provider = harnessOf(input.provider);
-
-    if (!provider) return;
+    if (!input) return;
 
     yield* recordUsage(
       sql,
@@ -198,9 +193,7 @@ export function accountBotUsage(sql: SqlClient.SqlClient, botId: string, event: 
         owner: row.owner_user_id,
         subject: `bot:${botId}`,
         counter: event.turnId,
-        provider,
-        model: input.model,
-        requestedServiceTier: input.serviceTier,
+        ...input,
         activity: { key: `bot:${botId.toLowerCase()}`, botName: row.bot_name },
         worker: row,
         botId,

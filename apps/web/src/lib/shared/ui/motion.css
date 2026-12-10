@@ -247,7 +247,7 @@
 }
 
 /* --- Tooltip (17): the hover delay is the intent delay (tooltip.ts); fade + scale in on --duration-quick,
- * out at once. Moving to a neighbour while warm (`data-warm`) shows it without a second appear. */
+ * out at once. */
 .t-tt {
   transform-origin: var(--float-origin, center bottom);
 }
@@ -261,9 +261,6 @@
     opacity: 0;
     scale: var(--scale-small);
   }
-}
-.t-tt[data-warm]:popover-open {
-  transition: none;
 }
 :where(html:not([data-motion="full"])) {
   .t-tt:popover-open {
@@ -347,16 +344,18 @@
 }
 
 /* --- Panel reveal (07) for the app sidebar: the column (`t-sidebar`) eases its width, `--sidebar-extent`
- * (layout.css), to the panel's or to 0, opening on --duration-slow and closing faster on --duration-medium. The
+ * (layout.css), to the panel's or to 0, opening on --duration-slow and closing faster on --duration-medium, on
+ * --ease-layout: the column moves the whole page, so its travel spans the duration instead of landing at once. The
  * thread's chat columns ease their own copy of it on the same timing (both start in the same style change), so they
  * move in the same frame as the column: their place is CSS, not a measurement a frame behind. The panel inside
- * (`t-sidebar-panel`) keeps its own width, rides on the column's edge and fades, so its text never re-wraps. Only a
- * toggle, a reset or a snap animates (`data-sidebar-settling`); a drag and a window resize move it directly. The
- * chat column's docked-card space eases on its own timing (`data-chat-settling`, below). */
+ * (`t-sidebar-panel`) keeps its own width, rides on the column's edge and fades, so its text never re-wraps; the
+ * column clips it, so it slides under the rail. A toggle, a reset, a snap and a switch to or from a view without a
+ * sidebar animate (`data-sidebar-settling`); a drag and a window resize move it directly. The chat column's
+ * docked-card space eases on its own timing (`data-chat-settling`, below). */
 .t-sidebar,
 .chat-column {
   transition:
-    --sidebar-extent var(--sidebar-settle, 0s) var(--ease-smooth-out),
+    --sidebar-extent var(--sidebar-settle, 0s) var(--ease-layout),
     --chat-card-space var(--chat-settle, 0s) var(--ease-smooth-out);
 }
 .t-sidebar-shell[data-sidebar-settling] {
@@ -366,11 +365,25 @@
   --sidebar-settle: var(--duration-medium);
 }
 .t-sidebar-panel {
-  transition: opacity var(--duration-slow) var(--ease-smooth-out);
+  transition: opacity var(--duration-slow) var(--ease-layout);
 }
-.t-sidebar[data-collapsed] .t-sidebar-panel {
+/* Collapsed, or closing after a switch to a view without a sidebar (SidebarColumn's exit keeps it meanwhile, with
+ * its resize handle; a drag that snaps the column shut keeps the handle). */
+.t-sidebar-shell[data-sidebar-collapsed] .t-sidebar {
+  pointer-events: none;
+}
+:root:not([data-resizing]) .t-sidebar-shell[data-sidebar-collapsed] .t-sidebar-handle {
+  visibility: hidden;
+}
+.t-sidebar-shell[data-sidebar-collapsed] .t-sidebar-panel {
   opacity: 0;
   transition-duration: var(--duration-medium);
+}
+/* A view that brings the sidebar back mounts its column: it opens from 0 like a toggle (its width: layout.css). */
+@starting-style {
+  .t-sidebar-shell[data-sidebar-settling] .t-sidebar-panel {
+    opacity: 0;
+  }
 }
 /* Reduced motion: the column and the window-control clearance change at once (layout.css). */
 :where(html:not([data-motion="full"])) {
@@ -383,7 +396,7 @@
 }
 
 /* --- Panel reveal (07) for the thread's Files panel, like the app sidebar: the workspace grid eases the panel's
- * column (`t-panel-column`, its --panel-width) open on --duration-slow and shut faster on --duration-medium; the
+ * column (`t-panel-column`) open on --duration-slow and shut faster on --duration-medium; the
  * panel inside (`t-panel`) stays mounted, keeps its width on the column's left edge and fades, so its text never
  * re-wraps and the shrinking column clips it instead of letting it cover the thread. A drag resizes instantly. */
 .t-panel-column {
@@ -403,7 +416,12 @@
   --chat-settle: var(--panel-duration);
 }
 .t-panel {
+  left: 0;
+  border-left: 1px solid var(--color-divider);
   transition: opacity var(--duration-slow) var(--ease-smooth-out);
+}
+.workspace-panel-viewport {
+  position: relative;
 }
 [data-collapsed] > .t-panel {
   opacity: 0;
@@ -415,6 +433,37 @@
 [data-panel-restoring] .t-modal,
 [data-panel-restoring] .t-modal::backdrop {
   transition: none;
+}
+
+/* Windows: let the moving grid column clip the panel from the left. The fixed-width inner pane
+ * stays against the window controls while the same grid edge resizes the conversation. */
+html[data-canopy-platform="win32"] {
+  .workspace-panel-viewport {
+    background: linear-gradient(var(--color-chrome) 0 var(--window-titlebar-size), var(--color-surface) 0);
+  }
+  .workspace-panel-viewport::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 1px;
+    pointer-events: none;
+    background: var(--color-divider);
+  }
+  .workspace-panel-viewport > .t-panel {
+    right: 0;
+    left: auto;
+    border-left: 0;
+    opacity: 1;
+    transition: none;
+  }
+  &[data-motion="full"] .workspace-panel-viewport:not([inert]) .workspace-panel-views > :not([inert]) {
+    animation: workspace-panel-mode-in var(--duration-quick) var(--ease-smooth-out);
+  }
+}
+@keyframes workspace-panel-mode-in {
+  from {
+    opacity: 0.65;
+  }
 }
 
 /* --- Thread summary (menu dropdown 05): a mounted surface scales from its top-right corner.
@@ -893,7 +942,7 @@
   }
 }
 
-/* --- Skeleton pulse (14): placeholders (and the streaming caret) breathe until their content arrives. -- */
+/* --- Skeleton pulse (14): placeholders breathe until their content arrives. -- */
 [data-motion-paused="true"],
 [data-motion-paused="true"] * {
   animation-play-state: paused !important;
@@ -990,7 +1039,7 @@
 }
 @keyframes t-task-spin {
   to {
-    rotate: 360deg;
+    transform: rotate(360deg);
   }
 }
 .t-task-fill {

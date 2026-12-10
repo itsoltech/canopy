@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { sameIdentity, copyError } from "./safety.ts";
+import { removeReservation, sameIdentity, copyError } from "./safety.ts";
 
 const receiptSchema = z.object({
   token: z.uuid(),
@@ -55,12 +55,14 @@ export class CopyReceipts {
     return text ? receiptSchema.parse(JSON.parse(text)) : undefined;
   }
 
+  /**
+   * The private staging directory goes with everything in it. The reserved target goes only while empty: files
+   * someone added there after prepare are kept, and the receipt is removed either way.
+   */
   async clean(receipt: CopyReceipt) {
     if (await sameIdentity(receipt.stage, receipt.stageDev, receipt.stageIno))
       await rm(receipt.stage, { recursive: true, force: true });
-
-    if (await sameIdentity(receipt.target, receipt.targetDev, receipt.targetIno))
-      await rm(receipt.target, { recursive: true, force: true });
+    await removeReservation(receipt.target, receipt.targetDev, receipt.targetIno);
     await rm(join(this.root, receipt.token), { force: true });
   }
 
@@ -77,7 +79,9 @@ export class CopyReceipts {
       if (receipt.state === "committing" && (await sameIdentity(receipt.target, receipt.stageDev, receipt.stageIno))) {
         await this.save({ ...receipt, state: "committed" });
       } else if (receipt.state !== "writing" || receipt.updated < Date.now() - COPY_RESUME_MS)
-        await this.clean(receipt);
+        // A directory that cannot be removed now (busy, no permission) must not block other transfers;
+        // its receipt stays and the next recovery retries it.
+        await this.clean(receipt).catch(() => undefined);
     }
   }
 }

@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { DEFAULT_OAUTH_REDIRECT_URL, pastedCode } from "@canopy/domain/oauth-return";
 import { fakeConnector } from "./support/connector.ts";
+import { OverviewBootstrap } from "../../apps/mobile/src/state/overview-bootstrap.ts";
 import { readPairingQr } from "../../apps/mobile/src/api/client.ts";
 import { routedMobileClient, type MobileConnection } from "../../apps/mobile/src/api/routes.ts";
 import { attachmentResponse } from "../../apps/web/src/lib/server/attachment-response.ts";
@@ -15,7 +16,7 @@ import { nodePinnedTransport } from "./support/phone.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { create } from "@bufbuild/protobuf";
 import { SERVICE_TOKEN, eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -47,7 +48,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     gw = await startTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
   }, 60_000);
@@ -107,7 +108,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     expect((await exchange(valid.code)).deviceToken).toStartWith("canopy_device_");
   });
 
-  test("a paired HTTP/2 client receives the sidebar index, including previous side threads, in its snapshot", async () => {
+  test("a paired HTTP/2 client mounts the sidebar after feed negotiation and follows heads independently", async () => {
     const paired = await exchange((await invite()).code);
     const identity = await new ComputerStore(gw.runtime, gw.userId, gw.secretsKey).identity();
     const projectId = (await gw.api.createProject({ name: "Phone sidebar" })).project!.id;
@@ -160,33 +161,48 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     );
 
     const controller = new AbortController();
-    let received = false;
+    const bootstrap = new OverviewBootstrap();
+    const close = bootstrap.opening(controller.signal);
 
     try {
-      for await (const update of phone.watchOverview(
-        { includeSnapshot: true },
-        { signal: controller.signal, timeoutMs: 3000 },
-      )) {
-        received = true;
-        expect(update.change.case).toBe("mobileSnapshot");
+      const overview = phone
+        .watchOverview({ includeSnapshot: true }, { signal: controller.signal, timeoutMs: 3000 })
+        [Symbol.asyncIterator]();
 
-        if (update.change.case === "mobileSnapshot") {
-          expect(update.change.value.overview?.workers.some((w) => w.id === gw.workerId)).toBe(true);
-          const threads = update.change.value.threads;
-          expect(new Set(threads.map((t) => t.id))).toEqual(new Set(sidebarIndex.map((t) => t.id)));
-          expect(threads.find((t) => t.id === side.id)).toMatchObject({
-            parentThreadId: parent.id,
-            status: "archived",
-          });
-          expect(threads.some((t) => t.id === archived.id)).toBe(false);
-        }
+      const first = await overview.next();
+      expect(first.value?.change.case).toBe("mobileSnapshot");
+      bootstrap.observe(first.value!);
 
-        break;
+      while (!bootstrap.feeds) {
+        const next = await overview.next();
+
+        if (next.done) throw new Error("Missing feed announcement");
+        bootstrap.observe(next.value);
       }
 
-      expect(received).toBe(true);
+      // The migration gate released the sidebar after these frames. It still has the full current index.
+      const snapshot = bootstrap.take();
+      expect(snapshot?.overview?.workers.some((w) => w.id === gw.workerId)).toBe(true);
+      const threads = snapshot!.threads;
+      expect(new Set(threads.map((t) => t.id))).toEqual(new Set(sidebarIndex.map((t) => t.id)));
+      expect(threads.find((t) => t.id === side.id)).toMatchObject({
+        parentThreadId: parent.id,
+        status: "archived",
+      });
+      expect(threads.some((t) => t.id === archived.id)).toBe(false);
+
+      const heads = phone.watchThreadHeads(
+        { threadIds: [parent.id, archived.id] },
+        { signal: controller.signal, timeoutMs: 3000 },
+      );
+
+      const firstHeads = await heads[Symbol.asyncIterator]().next();
+
+      if (firstHeads.done) throw new Error("Missing initial thread heads");
+      expect(firstHeads.value.heads.map((head) => head.threadId)).toEqual([parent.id]);
     } finally {
       controller.abort();
+      close();
     }
   }, 10000);
 
@@ -218,7 +234,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
       expect(saved.account?.status).toBe("connected");
       expect(provider.tokenRedirects).toEqual([DEFAULT_OAUTH_REDIRECT_URL]);
     } finally {
-      provider.close();
+      await provider.close();
       await phone.unpairMobileDevice({});
     }
   });
@@ -259,7 +275,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
       }
     })();
 
-    await gw.api.revokeMobileDevice({ id: paired.device!.id });
+    await gw.api.revokeMobileDevice({ id: paired.device!.id.toUpperCase() });
     const closed = await ended;
 
     if (closed) {
@@ -446,7 +462,8 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     }
 
     expect({ snapshot, live }).toEqual({ snapshot: true, live: true });
-    expect((await client(SERVICE_TOKEN).api.getOverview({})).workers.length).toBeGreaterThan(0);
+    // The BFF service token belongs to the process listener only, never to Network access.
+    await expect(client(SERVICE_TOKEN).api.getOverview({})).rejects.toMatchObject({ code: Code.Unauthenticated });
     expect((await gw.api.getOverview({})).workers.length).toBeGreaterThan(0); // existing h2c BFF path unchanged
     expect(await failure(client().api.getOverview({}))).toContain("token");
     expect(await failure(client("incorrect-service-token").api.getOverview({}))).toContain("token");
@@ -582,7 +599,7 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     ).toBeDefined();
   });
 
-  test("exchange rate limit cannot be bypassed by changing code or forwarding headers", async () => {
+  test("the socket peer's exchange budget cannot be bypassed by changing code or forwarding headers", async () => {
     let limited = false;
 
     for (let i = 0; i < 31; i++) {
@@ -600,5 +617,14 @@ describe.skipIf(!dockerAvailable)("mobile pairing + pinned native app Connect cl
     }
 
     expect(limited).toBe(true);
+
+    // The budget belongs to the socket peer: a caller without one still has its own.
+    const unknownPeer = create(ui.ExchangeMobilePairingRequestSchema, {
+      code: (await invite()).code,
+      name: "Unknown peer",
+      platform: "android",
+    });
+
+    expect((await gw.core.mobile.exchange(unknownPeer)).deviceToken).toStartWith("canopy_device_");
   });
 });

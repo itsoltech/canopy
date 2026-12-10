@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { parse } from "graphql";
 import { githubPrData, githubPrFixture, connectGitHub, githubThread } from "./github-pr.ts";
-import type { TestGateway } from "./gateway.ts";
+import type { ScriptedTestGateway } from "./gateway.ts";
 
 export const readHead = "a".repeat(40);
 export const readBase = "b".repeat(40);
@@ -424,7 +424,7 @@ export function readFixture(
   };
 }
 
-export async function linkedRead(gw: TestGateway, fixture: ReturnType<typeof readFixture>) {
+export async function linkedRead(gw: ScriptedTestGateway, fixture: ReturnType<typeof readFixture>) {
   const account = await connectGitHub(gw, fixture);
   const thread = await githubThread(gw);
   await gw.api.setGitHubRepositoryAccount({ repositoryName: "itsoltech/canopy", accountId: account });

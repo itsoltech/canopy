@@ -3,7 +3,7 @@ import { Provider, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { MessengerAccountSession } from "../../apps/gateway/src/messengers/account-session.ts";
+import type { MessengerAccountSession } from "../../apps/gateway/src/messengers/account-session.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { slackMessengerFixture } from "./support/slack-messenger.ts";
 
@@ -114,10 +114,10 @@ async function exerciseDeletion(
   await receive("first-claim", "Next question", "100.2");
   await reply(route.botId, "Next question", "Claimed reply A");
   await receive("second-claim", "Another question", "100.3");
-  await reply(route.botId, "Another question", "Claimed reply B");
+  await reply(route.botId, "Another question", "Delayed reply B");
   holdResponse();
-  // The session claims a batch before sending serially. Hold the first Slack response
-  // so deletion sees two claimed rows, including one whose HTTP request has yet to start.
+  // The session claims one reply at a time. Hold the first Slack response so deletion sees
+  // one claimed row in flight and one queued reply whose send has not started.
   expect(
     await eventually(
       async () => {
@@ -155,7 +155,7 @@ async function exerciseDeletion(
   expect(inputs.at(-1)).toMatchObject({ id: steers[0]!.id, status: "attempted" });
   expect(outbound).toMatchObject([
     { text: "Claimed reply A", status: "sending", lease_token: session.lease.token },
-    { text: "Claimed reply B", status: "sending", lease_token: session.lease.token },
+    { text: "Delayed reply B", status: "pending", lease_token: null },
     { text: "Historical reply", status: "sent" },
     { text: "Pending reply", status: "pending", lease_token: null },
   ]);
@@ -188,7 +188,7 @@ async function exerciseDeletion(
   ]);
   expect(await records.outbound()).toEqual([
     { text: "Claimed reply A", status: "uncertain", lease_token: null },
-    { text: "Claimed reply B", status: "uncertain", lease_token: null },
+    { text: "Delayed reply B", status: "failed", lease_token: null },
     outbound[2]!,
     { text: "Pending reply", status: "failed", lease_token: null },
   ]);
@@ -262,7 +262,7 @@ test.skipIf(!dockerAvailable)(
       const credentials = await runtime.run((s) => s.credentials(gateway.userId, accountId, transport));
 
       // Run the real account session and drive dispatch and pumping explicitly instead of using polling timers.
-      session = new MessengerAccountSession(runtime, account, lease, credentials);
+      session = runtime.openAccountSession(account, lease, credentials);
       expect(
         await eventually(
           async () => (await gateway.api.listMessengerAccounts({})).accounts[0]?.status,
@@ -290,7 +290,7 @@ test.skipIf(!dockerAvailable)(
         try {
           await gw?.close();
         } finally {
-          slack.close();
+          await slack.close();
         }
       }
     }

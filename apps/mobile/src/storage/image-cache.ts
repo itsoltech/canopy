@@ -29,6 +29,8 @@ interface Flight {
 /** One pairing owns this cache. Only file URIs remain in memory; downloaded byte arrays are released. */
 export class ImmutableImageCache {
   #memory = new Map<string, CachedImage>();
+  #diskIndex: Map<string, CachedImage> | undefined;
+  #lastAccessed = 0;
   #keys = new Map<string, string>();
   #flights = new Map<string, Flight>();
   #memoryBytes = 0;
@@ -57,9 +59,13 @@ export class ImmutableImageCache {
     const hashed = await this.hash(key);
     await this.#serial(async () => {
       this.#drop(hashed);
-      const image = (await this.storage.list()).find((entry) => entry.key === hashed);
+      const index = await this.#ensureIndex();
+      const image = index.get(hashed);
 
-      if (image) await this.storage.remove(image);
+      if (image) {
+        index.delete(hashed);
+        await this.storage.remove(image);
+      }
     });
   }
 
@@ -90,6 +96,7 @@ export class ImmutableImageCache {
     for (const flight of this.#flights.values()) flight.controller.abort();
     this.#flights.clear();
     this.#memory.clear();
+    this.#diskIndex = undefined;
     this.#keys.clear();
     this.#memoryBytes = 0;
 
@@ -144,13 +151,14 @@ export class ImmutableImageCache {
     const cached = await this.#serial(async () => {
       ensureActive();
       const memory = this.#memory.get(hashed);
-      const entries = memory ? undefined : await this.#trim();
-      const image = memory ?? entries?.find((entry) => entry.key === hashed);
+      const index = memory ? this.#diskIndex : await this.#ensureIndex();
+      const image = memory ?? index?.get(hashed);
 
       if (!image) return;
 
       if (!(await this.storage.exists(image))) {
         this.#drop(hashed);
+        this.#diskIndex?.delete(hashed);
         await this.storage.remove(image);
 
         return;
@@ -158,9 +166,11 @@ export class ImmutableImageCache {
 
       await this.storage.touch(image);
       ensureActive();
-      this.#remember(key, image);
+      const touched = { ...image, accessed: this.#nextAccessed() };
+      this.#diskIndex?.set(hashed, touched);
+      this.#remember(key, touched);
 
-      return image.uri;
+      return touched.uri;
     });
 
     if (cached) return cached;
@@ -176,20 +186,46 @@ export class ImmutableImageCache {
       ensureActive();
       const image = await this.storage.write(hashed, data);
       ensureActive();
+      this.#lastAccessed = Math.max(this.#lastAccessed, image.accessed);
+      this.#diskIndex?.set(hashed, image);
       this.#remember(key, image);
 
       return image.uri;
     });
   }
 
+  #nextAccessed() {
+    this.#lastAccessed = Math.max(Date.now(), this.#lastAccessed + 1);
+
+    return this.#lastAccessed;
+  }
+
+  async #ensureIndex() {
+    if (this.#diskIndex) return this.#diskIndex;
+    const entries = await this.storage.list();
+    const index = new Map<string, CachedImage>();
+
+    for (const entry of entries) {
+      this.#lastAccessed = Math.max(this.#lastAccessed, entry.accessed);
+      index.set(entry.key, entry);
+    }
+
+    this.#diskIndex = index;
+    await this.#trim();
+
+    return index;
+  }
+
   async #trim(incoming = 0, count = 0) {
-    const entries = (await this.storage.list()).sort((a, b) => b.accessed - a.accessed);
+    const index = await this.#ensureIndex();
+    const entries = [...index.values()].sort((a, b) => b.accessed - a.accessed);
     const kept: CachedImage[] = [];
     let bytes = incoming;
 
     for (const image of entries) {
       if (bytes + image.bytes > this.limits.disk || kept.length + count >= this.limits.count) {
         this.#drop(image.key);
+        index.delete(image.key);
         await this.storage.remove(image);
       } else {
         bytes += image.bytes;

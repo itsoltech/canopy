@@ -1,22 +1,32 @@
 import type { JsonValue as ProtoJson } from "@bufbuild/protobuf";
 import type { bots } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import type { ConversationContext } from "../messengers/types.ts";
+import type { BotConversationAccess } from "./conversation-access-key.ts";
+import type { PreparedAttachment } from "../attachments/prepare.ts";
+import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
 
 /** Stored on the call and returned to the model as JSON; `JSON.stringify` drops undefined members. */
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
 
 export interface ToolSpec {
+  /** Persisted by the gateway when a call uses owner permissions beyond a direct owner input. */
+  ownerAccessRequired?: boolean;
   name: string;
   description: string;
   parameters: JsonObject;
   source: "platform" | "mcp";
   serverId?: string;
+  /** Account binding at admission, used to authorize later operation reads. */
+  connectorAccessRevision?: string;
   /** Native GitHub approvals are bound to the grant and account revisions offered to the bot. */
   repositoryAccessRevision?: string;
   serverName?: string;
   remoteName?: string;
   readOnly?: boolean;
   dangerous?: boolean;
+  /** One approved text reply to a private callback's original Slack thread. */
+  sourceSlackReply?: boolean;
 }
 
 export interface ToolCall {
@@ -28,9 +38,27 @@ export interface ToolCall {
 export interface ModelMessage {
   role: "user" | "assistant" | "tool";
   text: string;
+  attachmentNotice?: string;
+  sourceFiles?: readonly {
+    message_id: string;
+    attachment_id?: string;
+    status: "attached" | "unavailable";
+    reason?: "files_disabled";
+  }[];
   attachments?: readonly import("../store/attachments.ts").StoredAttachment[];
   messageId?: string;
   ownerMessage?: boolean;
+  /** Gateway provenance retained independently of the untrusted message text. */
+  source?: {
+    provider: string;
+    sender: string;
+    account_id?: string;
+    channel_id?: string;
+    thread_id?: string;
+    conversation_id?: string;
+    destination?: string;
+  };
+  turnId?: string;
   botReactions?: readonly string[];
   createdAt?: string;
   calls?: ToolCall[];
@@ -50,10 +78,17 @@ export interface ModelReply {
 }
 
 export interface ModelInput {
+  ownerAccess?: boolean;
   turn?: BotTurn;
   memoryContext?: string;
+  handoffContext?: string;
   slackContextKey?: string;
   isolatedInput?: boolean;
+  sharedConversation?: boolean;
+  historyGeneration?: string;
+  conversationAccess?: BotConversationAccess;
+  conversation?: ConversationContext;
+  sourceScopedContext?: boolean;
   configuration: bots.BotConfiguration;
   instructions: string;
   messages: ModelMessage[];
@@ -69,6 +104,7 @@ export type BotSteerDelivery = Pick<
 > & { workerId: string };
 
 export interface BotRow {
+  history_generation?: string;
   id: string;
   owner_user_id: string;
   /** jsonb: the BotConfiguration in its protobuf JSON form. */
@@ -91,6 +127,7 @@ export interface BotRow {
 }
 
 export interface BotTurn {
+  created_at?: Date | string;
   reaction_input?: boolean;
   client_request_id: string;
   /** Null for the private owner conversation; external history is scoped to this UUID. */
@@ -102,6 +139,7 @@ export interface BotTurn {
   hops: number;
   status: string;
   checkpoint: ModelMessage[];
+  ownerContext?: boolean;
   lease_token: string;
   reply_to_bot_id: string | null;
   exchange_id: string | null;
@@ -130,6 +168,9 @@ export interface StoredCall {
 
 export interface PreparedBotTool {
   prompt?: string;
+  statusPhrase?: string;
+  /** Resolved target IDs for approval rules. Keep the saved model arguments for replay. */
+  approvalArguments?: JsonObject;
   /** The tool asks for a card this time, whatever the bot's policy (e.g. a frequent event trigger). */
   requireApproval?: boolean;
   /** Gateway-verified exception for this call; an existing card still governs the decision. */
@@ -145,4 +186,12 @@ export interface McpConnection {
   transport: string;
   enabled: boolean;
   headers: Record<string, string>;
+}
+
+/** Files read from a thread's worker for a bot message; the message commits their reservation. */
+export interface ThreadFileTransfer {
+  input: ImagePublication;
+  lease: ImageLease;
+  files: readonly PreparedAttachment[];
+  chargedBytes: number;
 }

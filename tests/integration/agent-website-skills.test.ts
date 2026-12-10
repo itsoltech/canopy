@@ -70,7 +70,7 @@ afterAll(async () => {
       await machine.runtime.dispose();
     }
   } finally {
-    server?.stop(true);
+    await server?.stop(true);
 
     if (gateway) await gateway.close();
   }

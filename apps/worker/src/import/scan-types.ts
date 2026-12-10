@@ -14,7 +14,7 @@ export interface ScanContext {
   readonly key: Buffer;
   readonly masker: Masker;
   /** Stop when this returns true (thread limit or time budget); the scan is then truncated. */
-  readonly full: () => boolean;
+  readonly full: (sourceLimitReached?: boolean) => boolean;
   readonly exists: (path: string) => boolean;
   skipped: number;
 }

@@ -1,3 +1,4 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
@@ -16,7 +17,7 @@ import {
   type Listener,
   type SystemCode,
 } from "./listener.ts";
-import { defaultNetworkSettings, loadSettings, saveSettings } from "./settings.ts";
+import { defaultNetworkSettings, loadSettings, saveSettings, type NetworkSettings } from "./settings.ts";
 import { localNetworkBlocked, LOCAL_NETWORK_HELP } from "./local-network.ts";
 import { requireDesktopRole, type GatewayRole } from "../role.ts";
 import type { Tailscale } from "./tailscale/tailscale.ts";
@@ -96,14 +97,14 @@ export class NetworkAccess {
       this.#settings = await loadSettings(this.options.store);
       this.#detect();
       await this.#apply();
-      this.#timer = setInterval(() => void this.refresh(), this.options.pollMs ?? 10_000);
+      this.#timer = setInterval(() => void detachDatabaseScope(() => this.refresh()), this.options.pollMs ?? 10_000);
       this.#timer.unref?.();
       this.#unsubscribe = this.options.tailscale?.onChange(() => {
-        void this.refresh();
-        void this.#https?.sync();
+        void detachDatabaseScope(() => this.refresh());
+        void detachDatabaseScope(() => this.#https?.sync());
       });
       // Serve commands can be slow: the gateway doesn't wait; the next change waits in line behind them.
-      void this.#https?.start();
+      void detachDatabaseScope(() => this.#https?.start());
     });
   }
 
@@ -194,13 +195,10 @@ export class NetworkAccess {
   update(request: ui.UpdateNetworkAccessRequest) {
     return this.#serial(async () => {
       if (request.action === "set_enabled") {
-        this.#settings = { ...this.#settings, enabled: request.enabled };
-        await saveSettings(this.options.store, this.#settings);
+        await this.#save({ ...this.#settings, enabled: request.enabled });
         await this.#apply();
       } else if (request.action === "set_allowed_networks") {
-        const next = { ...this.#settings, allowedNetworks: selectedNetworks(request.allowedNetworks) };
-        await saveSettings(this.options.store, next);
-        this.#settings = next;
+        await this.#save({ ...this.#settings, allowedNetworks: selectedNetworks(request.allowedNetworks) });
         this.#publish();
         this.#enforceAccess(ROUTE_FLUSH_MS);
       } else if (request.action === "set_port" || request.action === "choose_port") {
@@ -209,8 +207,7 @@ export class NetworkAccess {
         const hostnames = [...new Set(request.hostnames.filter((h) => h.trim()).map(hostnameEntry))];
 
         if (hostnames.length > 8) throw new ConnectError("Add at most 8 hostnames", Code.InvalidArgument);
-        this.#settings = { ...this.#settings, hostnames };
-        await saveSettings(this.options.store, this.#settings);
+        await this.#save({ ...this.#settings, hostnames });
         this.#publish();
       } else if (request.action === "refresh_tailscale") {
         await this.options.tailscale?.refresh();
@@ -315,13 +312,17 @@ export class NetworkAccess {
       const fixed = this.options.port ?? this.#settings.port ?? undefined;
 
       try {
-        this.#listener = await this.#open(fixed);
-        this.#error = "";
+        const listener = await this.#open(fixed);
 
-        if (fixed === undefined) {
-          this.#settings = { ...this.#settings, port: this.#listener.port };
-          await saveSettings(this.options.store, this.#settings);
+        try {
+          if (fixed === undefined) await this.#save({ ...this.#settings, port: listener.port });
+        } catch (error) {
+          await listener.close();
+          throw error;
         }
+
+        this.#listener = listener;
+        this.#error = "";
       } catch (error) {
         this.#error = listenError(error instanceof Error ? errorCode(error) : "", fixed ?? 0);
         this.options.log?.(`network access: ${this.#error}`);
@@ -343,16 +344,25 @@ export class NetworkAccess {
     }
   }
 
-  #listen(port: number) {
+  async #listen(port: number): Promise<Listener> {
+    let listener: Listener | undefined;
+
     const options = {
       port,
       identity: this.#identity!,
       route: (socket: TLSSocket) => this.#route(socket),
-      accepts: (socket: Socket) => acceptsNetwork(this.#settings.allowedNetworks, this.#destinations, socket),
+      // A port reserved for a pending settings write must not accept connections until it is published.
+      accepts: (socket: Socket) =>
+        Boolean(listener && (listener === this.#listener || this.#retiring.has(listener))) &&
+        acceptsNetwork(this.#settings.allowedNetworks, this.#destinations, socket),
       ...(this.options.log && { log: this.options.log }),
     };
 
-    return this.options.host ? openListener({ ...options, host: this.options.host }) : openEverywhere(options);
+    listener = await (this.options.host
+      ? openListener({ ...options, host: this.options.host })
+      : openEverywhere(options));
+
+    return listener;
   }
 
   #route(socket: TLSSocket) {
@@ -368,32 +378,33 @@ export class NetworkAccess {
 
     if (requested !== undefined && (!Number.isInteger(requested) || requested < 1 || requested > 65535))
       throw new ConnectError("Enter a port from 1 to 65535", Code.InvalidArgument);
-    let port = requested ?? null;
-    let previous: Listener | undefined;
+    let candidate: Listener | undefined;
 
-    if (this.#settings.enabled) {
-      if (requested === undefined || requested !== this.#listener?.port) {
-        let next: Listener;
-
-        try {
-          next = await this.#open(requested);
-        } catch (error) {
-          throw new ConnectError(
-            listenError(error instanceof Error ? errorCode(error) : "", requested ?? 0),
-            Code.FailedPrecondition,
-          );
-        }
-
-        previous = this.#listener;
-        this.#listener = next;
-        this.#error = "";
+    if (this.#settings.enabled && (requested === undefined || requested !== this.#listener?.port)) {
+      try {
+        candidate = await this.#open(requested);
+      } catch (error) {
+        throw new ConnectError(
+          listenError(error instanceof Error ? errorCode(error) : "", requested ?? 0),
+          Code.FailedPrecondition,
+        );
       }
-
-      port = this.#listener!.port;
     }
 
-    this.#settings = { ...this.#settings, port };
-    await saveSettings(this.options.store, this.#settings);
+    try {
+      await this.#save({ ...this.#settings, port: candidate?.port ?? requested ?? null });
+    } catch (error) {
+      await candidate?.close();
+      throw error;
+    }
+
+    const previous = candidate && this.#listener;
+
+    if (candidate) {
+      this.#listener = candidate;
+      this.#error = "";
+    }
+
     this.#publish();
 
     if (previous) {
@@ -402,6 +413,11 @@ export class NetworkAccess {
       // Publish routes first, then let the initiating response and old overview streams flush.
       void retiring.close(5000).then(() => this.#retiring.delete(retiring));
     }
+  }
+
+  async #save(settings: NetworkSettings) {
+    await saveSettings(this.options.store, settings);
+    this.#settings = settings;
   }
 
   #publish() {
@@ -415,6 +431,7 @@ export class NetworkAccess {
 
   #serial<A>(run: () => Promise<A>): Promise<A> {
     const next = this.#queue.then(run, run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#queue = next.catch(() => {});
 
     return next;

@@ -11,7 +11,7 @@ import {
 } from "../json.ts";
 import { basename, humanizeEnum, humanizeServer, humanizeToolName, isOpaqueId, plural } from "../humanize.ts";
 import { previewLine } from "../first-line.ts";
-import type { IconName } from "@canopy/ui/icons";
+import type { IconName } from "../design/icon-names.ts";
 import {
   parseFileList,
   parseGrepOutput,

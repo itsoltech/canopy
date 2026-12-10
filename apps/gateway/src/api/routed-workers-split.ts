@@ -1,11 +1,10 @@
+import { ownerInstanceIds } from "../config-sync/index.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { qualifyId, splitId } from "@canopy/domain/computers";
 import type { HandlerContext } from "@connectrpc/connect";
-import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Option, Schema } from "effect";
 import { methodNamed } from "../computers/remote.ts";
-import { instanceIds } from "../config-sync/aliases.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { harnessOf } from "../store/instance-config.ts";
 import { single } from "./routed-context.ts";
@@ -48,7 +47,7 @@ async function deliver(core: GatewayCore, method: DescMethod, changes: readonly 
 function sharedInstances(core: GatewayCore) {
   const store = core.computers!.store;
 
-  return store.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => instanceIds(sql, store.owner)));
+  return store.run(ownerInstanceIds(store.owner));
 }
 
 export async function setInstanceWorkers(
@@ -106,7 +105,7 @@ export async function setInstanceWorkers(
 }
 
 /** The routed handlers that split access lists by home; this computer's records follow its own part. */
-export function splitOverrides(core: GatewayCore, local: UiHandlers): Partial<UiHandlers> {
+export function splitOverrides(core: GatewayCore, local: UiHandlers): Pick<UiHandlers, "setInstanceWorkers"> {
   return {
     setInstanceWorkers: (request, context) =>
       settled(core, undefined, setInstanceWorkers(core, local, request, context)),

@@ -6,13 +6,15 @@ import {
   readFileSync,
   realpathSync,
   readdirSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PermissionMode } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { antigravityLaunch, type AntigravityInstance } from "./launch.ts";
+import { antigravityHomeProblem } from "../home-paths.ts";
 import { antigravitySessionRoot } from "./home.ts";
 import { listAntigravityModels } from "./catalog.ts";
 
@@ -38,7 +40,7 @@ function instance(): AntigravityInstance {
   };
 }
 
-test("only the device login and reconciled skills enter a process, and each thread retains its own conversation", () => {
+test("only the device login and reconciled skills enter a process, and each thread retains its own conversation", async () => {
   const options = instance();
   const device = options.deviceHome!;
   writeFileSync(join(device, "antigravity-oauth-token"), "synthetic login");
@@ -76,8 +78,11 @@ test("only the device login and reconciled skills enter a process, and each thre
     expect(existsSync(join(sibling.app, "conversations", "test.db"))).toBe(false);
     expect(existsSync(join(sibling.app, "brain", "artifact"))).toBe(false);
   } finally {
-    first.cleanup();
-    sibling.cleanup();
+    try {
+      await first.cleanup();
+    } finally {
+      await sibling.cleanup();
+    }
   }
 
   const resumed = open("first");
@@ -89,7 +94,7 @@ test("only the device login and reconciled skills enter a process, and each thre
     expect(readFileSync(join(resumed.app, "brain", "artifact"), "utf8")).toBe("test artifact");
     expect(readFileSync(join(device, "settings.json"), "utf8")).toBe('{"toolPermission":"always-proceed"}');
   } finally {
-    resumed.cleanup();
+    await resumed.cleanup();
   }
 });
 
@@ -137,6 +142,20 @@ test("the skill grant only permits native reads of matching files inside this in
     expect(launch.allowSkillRead(read(alias, target, "write_file"))).toBe(false);
     expect(launch.allowSkillRead({ ...read(alias, target), kind: "edit" })).toBe(false);
     expect(launch.allowSkillRead(read(join(mount, "example", "linked", "SKILL.md"), external))).toBe(false);
+
+    // After agy 1.5+ moves the session mount into sibling config/skills, skill reads stay allowed while config files stay denied.
+    const configDir = join(gemini, "config");
+    const migratedMount = join(configDir, "skills");
+    mkdirSync(configDir, { recursive: true });
+    renameSync(mount, migratedMount);
+    symlinkSync(migratedMount, mount, process.platform === "win32" ? "junction" : "dir");
+    const configFile = join(configDir, "config.json");
+    writeFileSync(configFile, "{}");
+    expect(launch.allowSkillRead(read(join(migratedMount, "example", "SKILL.md"), target))).toBe(true);
+    expect(launch.allowSkillRead(read(configFile, configFile))).toBe(false);
+    expect(antigravityHomeProblem(join(dirname(options.deviceHome!), "config"), options.deviceHome!)).toContain(
+      "separate Antigravity CLI and private home",
+    );
   } finally {
     await launch.cleanup();
   }

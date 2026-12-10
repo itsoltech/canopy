@@ -1,19 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Keyboard } from "react-native";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import type { ComposerConnection } from "@canopy/domain/composer-connection";
-import type { ComposerPick } from "@canopy/domain/composer-choices";
-import type { usePersistentMessage } from "../drafts/usePersistentMessage";
+import type { ComposerConnection } from "@canopy/client-state/composer-connection";
+import type { ComposerPick } from "@canopy/client-state/composer-choices";
 import type { MobileComposerState } from "../drafts/store";
-import type { useQuoteDraft } from "../quotes/useQuoteDraft";
 import { useSession } from "../../state/session";
 import { withSentMessage } from "./sent-message";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
 import { useReplySuggestionSend } from "./useReplySuggestionSend";
 import { switchRequest, type ThreadProvider } from "./provider-switch";
 import { sandboxShellUnavailable, startsWithShellCommand } from "./sandbox";
+import type { ThreadComposerBridge } from "./ThreadComposerDock";
 
 async function checkpointMessage(
   draft: MobileComposerState,
@@ -44,10 +43,11 @@ function deliveryError(failure: ConnectError) {
 
 interface ThreadSendOptions {
   id: string;
-  message: ReturnType<typeof usePersistentMessage>;
-  quotes: ReturnType<typeof useQuoteDraft>;
+  draft: MobileComposerState;
+  bridge: RefObject<ThreadComposerBridge | null>;
   connection: ComposerConnection;
   thread: ui.Thread | undefined;
+  canSteer?: boolean;
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
   onSend: () => void;
   replySourceId?: string;
@@ -55,13 +55,12 @@ interface ThreadSendOptions {
 
 export function useThreadSend(options: ThreadSendOptions) {
   const { client, session, expired } = useSession();
-  const { id, message, quotes, connection, thread, setSnapshot } = options;
+  const { id, draft, bridge, connection, thread, canSteer = true, setSnapshot } = options;
   const sandboxBound = Boolean(thread?.sandboxProfile);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
   const sending = useRef(false);
-  const draft = message.persistent;
   const controller = useRef(new AbortController());
 
   const replies = useReplySuggestionSend({
@@ -85,6 +84,10 @@ export function useThreadSend(options: ThreadSendOptions) {
   }, [id, session?.deviceId]);
 
   async function send(delivery: ui.MessageDelivery, choices?: ComposerPick, target?: ThreadProvider) {
+    const active = bridge.current;
+
+    if (!active) return;
+    const { message, quotes } = active;
     const { text: value, attachmentIds, mentions, quotes: sentQuotes } = message.outgoing();
     const pendingSend = draft.pendingSend;
 
@@ -107,15 +110,14 @@ export function useThreadSend(options: ThreadSendOptions) {
     }
 
     const requestDelivery =
-      sandboxBound || target || thread?.pendingProviderSelection ? ui.MessageDelivery.QUEUE : delivery;
+      sandboxBound || !canSteer || target || thread?.pendingProviderSelection ? ui.MessageDelivery.QUEUE : delivery;
 
     const overrides = sandboxBound ? { ...choices, permissionMode: undefined } : choices;
     sending.current = true;
     replies.invalidate();
-    // Blur the input while it is still editable so an empty draft can fold after delivery.
+    setBusy(true);
     Keyboard.dismiss();
     options.onSend();
-    setBusy(true);
     setWaiting(!connection.live);
     setError("");
 
@@ -153,11 +155,11 @@ export function useThreadSend(options: ThreadSendOptions) {
         () => setWaiting(true),
       );
 
-      if (draft.requestId === request.clientRequestId) message.clear();
+      if (draft.requestId === request.clientRequestId) bridge.current?.message.clear();
 
       if (signal.aborted || view.signal.aborted) return;
       setSnapshot((snapshot) => withSentMessage(snapshot, result));
-      quotes.clear();
+      bridge.current?.quotes.clear();
 
       if (result.deliveryNote) setError(result.deliveryNote);
     } catch (e) {

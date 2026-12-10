@@ -6,6 +6,7 @@ import type { GatewayRole } from "../../role.ts";
 import { TailscaleFront, type FrontPolicy } from "./front.ts";
 import { loadHttpsSettings, NO_HTTPS, saveHttpsSettings, type HttpsSettings } from "./https-settings.ts";
 import {
+  ADMIN_DNS,
   choosePort,
   httpsUrl,
   ownsEntry,
@@ -14,10 +15,9 @@ import {
   serveOffArgs,
   serveOnArgs,
   serveStatusArgs,
+  withServeLock,
 } from "./serve.ts";
 import type { Tailscale } from "./tailscale.ts";
-
-export const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
 
 export type HttpsOptions = {
   tailscale: Tailscale;
@@ -139,7 +139,11 @@ export class TailscaleHttps {
     return { host: serve.host, port: serve.port, login: snapshot.login || undefined, web: this.options.webOrigin };
   }
 
-  async #apply() {
+  #apply() {
+    return withServeLock(this.options.tailscale, () => this.#reconcile());
+  }
+
+  async #reconcile() {
     if (!this.#settings.enabled) {
       await this.#remove();
       this.#state = "off";
@@ -243,12 +247,13 @@ export class TailscaleHttps {
   }
 
   async #save(settings: HttpsSettings) {
-    this.#settings = settings;
     await saveHttpsSettings(this.options.store, settings);
+    this.#settings = settings;
   }
 
   #serial<A>(run: () => Promise<A>): Promise<A> {
     const next = this.#queue.then(run, run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.#queue = next.catch(() => {});
 
     return next;

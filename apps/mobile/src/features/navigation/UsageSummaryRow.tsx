@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import type { UsageTone } from "@canopy/domain/sidebar-usage";
-import { accountsText, type UsageSummaryRow as Row } from "@canopy/domain/usage-summary";
+import { accountsText, usageSummaryMeters, type UsageSummaryRow as Row } from "@canopy/domain/usage-summary";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors } from "../../ui/theme";
 import { useUsageTypography } from "../providers/usage-typography";
@@ -13,6 +13,7 @@ export function UsageSummaryRow({ row, now }: { row: Row; now: number }) {
   const type = useUsageTypography();
   const tone = (value: UsageTone) => (value === "neutral" ? c.soft : usageColor(value, c));
   const count = accountsText(row);
+  const meters = usageSummaryMeters(row);
 
   return (
     <View style={{ gap: 6, minWidth: 0 }}>
@@ -31,15 +32,11 @@ export function UsageSummaryRow({ row, now }: { row: Row; now: number }) {
         </View>
         {row.word ? <Text style={[type.meta, { flexShrink: 0, color: tone(row.tone) }]}>{row.word}</Text> : null}
       </View>
-      {row.window ? (
+      {meters.length ? (
         <View style={{ gap: 8, minWidth: 0 }}>
-          {row.fiveHourPlaceholder.length > 0 ? (
-            <UsageSummaryMeter segments={row.fiveHourPlaceholder} now={now} />
-          ) : null}
-          {row.shorter.map((meter) => (
-            <UsageSummaryMeter key={meter.window.minutes} {...meter} now={now} />
+          {meters.map((meter) => (
+            <UsageSummaryMeter key={meter.key} segments={meter.segments} window={meter.window} now={now} />
           ))}
-          <UsageSummaryMeter segments={row.segments} window={row.window} now={now} />
         </View>
       ) : (
         <>

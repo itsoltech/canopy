@@ -1,11 +1,15 @@
 import type { github } from "@canopy/contracts";
 import { Schema } from "effect";
-import type { GatewayCore } from "../core/core.ts";
+import type { GitHubAccounts } from "./accounts.ts";
 import { DiscoveredPull } from "./discovery.ts";
 import type { MutationRow } from "./store-mutations.ts";
 
 /** A rejected create may suggest a verified PR; only a separate manual link restores a tombstone. */
-export async function suggestExisting(core: GatewayCore, row: MutationRow, r: github.PullRequestMutationRequest) {
+export async function suggestExisting(
+  accounts: GitHubAccounts,
+  row: MutationRow,
+  r: github.PullRequestMutationRequest,
+) {
   if (row.state !== "failed" || row.existing_pr) return row;
 
   const params = new URLSearchParams({
@@ -15,7 +19,7 @@ export async function suggestExisting(core: GatewayCore, row: MutationRow, r: gi
     per_page: "100",
   });
 
-  const result = await core.github.prs.client.read(
+  const result = await accounts.prs.client.read(
     r.accountId,
     {
       key: `create-existing:${r.clientRequestId}`,
@@ -40,7 +44,7 @@ export async function suggestExisting(core: GatewayCore, row: MutationRow, r: gi
   );
 
   if (!match) return row;
-  const snapshot = await core.github.prs.load(r.repositoryName, match.number, true);
+  const snapshot = await accounts.prs.load(r.repositoryName, match.number, true);
   const ref = snapshot.summary?.ref;
 
   if (
@@ -56,5 +60,5 @@ export async function suggestExisting(core: GatewayCore, row: MutationRow, r: gi
   )
     return row;
 
-  return (await core.github.run((s) => s.mutationExisting(row, ref)))[0] ?? row;
+  return (await accounts.run((s) => s.mutationExisting(row, ref)))[0] ?? row;
 }

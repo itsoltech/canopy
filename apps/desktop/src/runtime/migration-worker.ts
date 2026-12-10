@@ -16,7 +16,7 @@ import { WorkerLinkService } from "@canopy/contracts";
 import { createGrpcClientTransport, pinnedCertificate, pinnedOrigins, type PinnedRoutes } from "@canopy/transport";
 import { createClient } from "@connectrpc/connect";
 import { Result } from "effect";
-import { checkFilePermissions, parseLocalConfig, type LocalConfig } from "../../../worker/src/config/local.ts";
+import { checkFilePermissions, parseLocalConfig, type LocalConfig } from "@canopy/domain/worker-local-config";
 import { remoteWorkerDirectory } from "../remote-client.ts";
 
 interface WorkerHandoffOptions {

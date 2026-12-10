@@ -1,5 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { create } from "@bufbuild/protobuf";
-import { coreState } from "../core/core-context.ts";
 import { MirrorDiagnostics } from "../diagnostics/sync.ts";
 
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
@@ -22,7 +22,13 @@ import { BotMirror } from "./bot-mirror.ts";
 
 import { Routes } from "./routes.ts";
 
-import { computerGuard, computersState, LinkedComputersState, type Options } from "./runtime-context.ts";
+import {
+  computerGuard,
+  computersState,
+  LinkedComputersState,
+  type Connection,
+  type Options,
+} from "./runtime-context.ts";
 import { computersAccept } from "./runtime-frames.ts";
 import {
   computersEmit,
@@ -37,7 +43,7 @@ import { requireDesktopRole } from "../role.ts";
 import { fetchConfigBlob } from "./runtime-blobs.ts";
 import { ConfigSync } from "../config-sync/engine.ts";
 import { PeerReads } from "./reads.ts";
-import { ModuleStreams } from "../core/module-streams.ts";
+import { ModuleStreams } from "../module-streams.ts";
 import { computersBroadcast } from "./runtime-connection.ts";
 import { wireHello } from "./hello.ts";
 import { UsageSync } from "./usage.ts";
@@ -80,11 +86,17 @@ export class LinkedComputers {
   }
 
   diagnostics(node: string, metric: number, value: number) {
-    this.options.core?.diagnostics.sync(node, metric, value);
+    this.options.gateway?.diagnostics.sync(node, metric, value);
   }
 
   watchDiagnostic(node: string, delta: number) {
-    this.options.core?.diagnostics.syncWatch(node, delta);
+    this.options.gateway?.diagnostics.syncWatch(node, delta);
+  }
+
+  /** Sends a frame on every ready link to a direct partner that offers `capability`. */
+  sendToPeer(nodeId: string, capability: string, frame: Parameters<Connection["send"]>[0]) {
+    for (const connection of this[computersState].active.get(nodeId) ?? [])
+      if (connection.ready && connection.capabilities?.has(capability)) connection.send(frame);
   }
 
   readonly mirror: ThreadMirror;
@@ -104,15 +116,19 @@ export class LinkedComputers {
   constructor(readonly options: Options) {
     requireDesktopRole(options.network.role);
 
-    if (options.core) requireDesktopRole(options.core.role);
+    if (options.gateway) {
+      requireDesktopRole(options.gateway.role);
+      options.store.actions = options.gateway.actions;
+    }
+
     this.reads = new PeerReads(options.backoffNow);
     this[computersState].routes = new Routes(options.store);
-    const interceptors = options.core ? [options.core.diagnostics.interceptor] : [];
+    const interceptors = options.gateway ? [options.gateway.diagnostics.interceptor] : [];
 
     if (this.relocation) interceptors.push(this.relocation.interceptor);
     options.network.mount("link", linkHandler(this.routes, interceptors));
     this.mirror = new ThreadMirror(options.store, (node) =>
-      options.core && (options.core.diagnostics.options.workerDiagnosticsEnabled ?? true)
+      this.options.gateway?.diagnostics.workerDiagnosticsEnabled
         ? new MirrorDiagnostics((id, value) => this.diagnostics(node, id, value))
         : undefined,
     );
@@ -134,9 +150,9 @@ export class LinkedComputers {
     });
     this.redirects = new Redirects(options.store, () => this[computersState].identity.node_id);
     this.moves =
-      options.core && options.serve
+      options.gateway && options.serve
         ? new ComputerMoves(options.store, {
-            core: options.core,
+            gateway: options.gateway,
             redirects: this.redirects,
             ...(options.moveHook && { hook: options.moveHook }),
             self: () => ({ nodeId: this[computersState].identity.node_id, name: this[computersState].identity.name }),
@@ -171,7 +187,7 @@ export class LinkedComputers {
   }
 
   get relocation() {
-    return this.options.core?.[coreState].options.relocation;
+    return this.options.gateway?.relocation;
   }
 
   get identity(): LinkIdentity {
@@ -198,7 +214,7 @@ export class LinkedComputers {
             context.values.get(remoteCertificate),
             request.shareConfig ?? true,
           );
-          void this[computersState].lan?.refresh().catch(() => {});
+          void this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery"));
 
           for (const c of this[computersState].active.get(request.hello.nodeId) ?? []) {
             c.retiring = true;

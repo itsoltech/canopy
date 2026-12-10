@@ -1,18 +1,21 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY } from "@canopy/domain/release/protocol";
+import { ACP_THREADS_CAPABILITY, ANTIGRAVITY_ACP_CAPABILITY, EVENT_CREDIT } from "@canopy/domain/release/protocol";
 import {
   DeviceLogin,
   HelloSchema,
+  gatewayFrameBytes,
   ItemDeltaField,
   PermissionMode,
   Provider,
   WorkerConfigSchema,
   WorkerMessageSchema,
+  workerFrameBytes,
   type GatewayMessage,
 } from "@canopy/contracts";
-import { AsyncChannel } from "@canopy/transport";
+import { AsyncChannel, WorkerLinkChannel } from "@canopy/transport";
 import { WorkerConnection } from "./connection.ts";
+import { INGRESS_LIMITS } from "./ingress.ts";
 
 test("outbox retries preserve command id across connections; concurrent sends share one acknowledgement", async () => {
   const commandId = Bun.randomUUIDv7();
@@ -32,7 +35,7 @@ test("outbox retries preserve command id across connections; concurrent sends sh
       expect(concurrent).toBe(first);
       const sent = await outbound[Symbol.asyncIterator]().next();
       expect(sent.value?.payload.case === "command" ? sent.value.payload.value.commandId : undefined).toBe(commandId);
-      connection.deliver(
+      await connection.deliver(
         create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
       );
       expect((await first).ok).toBe(true);
@@ -65,14 +68,16 @@ test("query progress reaches only the pending query on its authenticated worker 
     });
 
   try {
-    other.deliver(progress(commandId));
-    first.deliver(progress(Bun.randomUUIDv7()));
+    await other.deliver(progress(commandId));
+    await first.deliver(progress(Bun.randomUUIDv7()));
     expect(observed).toEqual([]);
-    first.deliver(progress(commandId));
+    await first.deliver(progress(commandId));
     expect(observed).toEqual(["create_worktree"]);
-    first.deliver(create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }));
+    await first.deliver(
+      create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
+    );
     await query;
-    first.deliver(progress(commandId));
+    await first.deliver(progress(commandId));
     expect(observed).toEqual(["create_worktree"]);
   } finally {
     first.close();
@@ -110,15 +115,15 @@ test("text batches respect inline control frames, raw payload size and journal g
   };
 
   try {
-    send(1n);
+    await send(1n);
     expect(await next()).toEqual([1n]);
-    send(2n);
-    send(3n);
-    connection.deliver(create(WorkerMessageSchema, { payload: { case: "queryProgress", value: {} } }));
-    send(4n);
-    send(5n, 150 * 1024);
-    send(6n, 150 * 1024);
-    send(8n);
+    await send(2n);
+    await send(3n);
+    await connection.deliver(create(WorkerMessageSchema, { payload: { case: "queryProgress", value: {} } }));
+    await send(4n);
+    await send(5n, 150 * 1024);
+    await send(6n, 150 * 1024);
+    await send(8n);
     expect(await next()).toEqual([2n, 3n]);
     expect(await next()).toEqual([4n]);
     expect(await next()).toEqual([5n]);
@@ -257,7 +262,7 @@ test("configured ACP commands require the current worker capability and assigned
 
     const command = (await outbound[Symbol.asyncIterator]().next()).value?.payload;
     expect(command?.case === "command" && command.value.kind.case).toBe("prepareThreadProvider");
-    current.deliver(
+    await current.deliver(
       create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
     );
     expect((await accepted).ok).toBe(true);
@@ -271,5 +276,123 @@ test("configured ACP commands require the current worker capability and assigned
   } finally {
     current.close();
     legacy.close();
+  }
+});
+
+test("bulk writes stop at the byte budget and a heartbeat echo passes queued attachment chunks", async () => {
+  const outbound = new WorkerLinkChannel(gatewayFrameBytes);
+  const connection = new WorkerConnection("worker", create(HelloSchema), outbound);
+  const chunk = { case: "blobChunk" as const, value: { data: new Uint8Array(256 * 1024) } };
+  const consumer = outbound[Symbol.asyncIterator]();
+
+  try {
+    for (let i = 0; i < 63; i++) expect(await connection.write(chunk)).toBe(true);
+    let admitted = false;
+    const pending = connection.write(chunk).then((ok) => (admitted = ok));
+    connection.send({ case: "heartbeatEcho", value: { sequence: 17n } });
+    expect((await consumer.next()).value?.payload.case).toBe("heartbeatEcho");
+    expect(outbound.queuedItems).toBe(63);
+    expect(admitted).toBe(false);
+    expect((await consumer.next()).value?.payload.case).toBe("blobChunk");
+    expect(await pending).toBe(true);
+  } finally {
+    connection.close();
+    await consumer.return();
+  }
+});
+
+test("the worker inbox admits a whole transcript credit and holds the next frame past its byte bound", async () => {
+  const connection = new WorkerConnection("worker", create(HelloSchema), new AsyncChannel<GatewayMessage>());
+
+  const event = (seq: number) =>
+    create(WorkerMessageSchema, {
+      payload: {
+        case: "threadEvent",
+        value: { threadId: "thread", journalSeq: BigInt(seq), rawJson: "x".repeat(1 << 20) },
+      },
+    });
+
+  const fits = Math.floor(INGRESS_LIMITS.maxBytes / workerFrameBytes(event(1)));
+
+  try {
+    expect(fits * (1 << 20)).toBeGreaterThan(EVENT_CREDIT.bytes);
+
+    for (let seq = 1; seq <= fits; seq++) expect(await connection.deliver(event(seq))).toBe(true);
+
+    let admitted = false;
+    const next = Promise.resolve(connection.deliver(event(fits + 1))).then(() => (admitted = true));
+    await Bun.sleep(0);
+    expect(admitted).toBe(false);
+
+    await connection.messages[Symbol.asyncIterator]().next();
+    await next;
+    expect(admitted).toBe(true);
+  } finally {
+    connection.close();
+  }
+});
+
+test("frames waiting behind replenished event ACKs take a turn after 32 of them, in their own order", async () => {
+  const outbound = new WorkerLinkChannel(gatewayFrameBytes);
+  const connection = new WorkerConnection("worker", create(HelloSchema), outbound);
+  const consumer = outbound[Symbol.asyncIterator]();
+  const commandId = Bun.randomUUIDv7();
+  let acked = 0n;
+
+  const ack = () => connection.write({ case: "eventAck", value: { threadId: "thread", ackSeq: ++acked } });
+  const echo = () => connection.send({ case: "heartbeatEcho", value: { sequence: 17n } });
+
+  const backlog = async (count: number) => {
+    for (let i = 0; i < count; i++) expect(await ack()).toBe(true);
+  };
+
+  const next = async () => {
+    const payload = (await consumer.next()).value?.payload;
+
+    // The ingest keeps acknowledging while the link drains: the ACK lane never empties.
+    await ack();
+
+    return payload?.case === "eventAck" ? payload.value.ackSeq : payload?.case;
+  };
+
+  const acks = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => BigInt(from + i));
+
+  try {
+    // Other control frames keep their place in the lane and do not count: one inside the run, one where it ends.
+    await backlog(10);
+    echo();
+    await backlog(22);
+    echo();
+    await backlog(8);
+    connection.sendConfig(create(WorkerConfigSchema, { version: 7n }));
+
+    const interrupt = connection.sendCommand(
+      { case: "interruptTurn", value: { threadId: "thread", turnId: "turn" } },
+      1000,
+      commandId,
+    );
+
+    const sent: (bigint | string | undefined)[] = [];
+
+    for (let i = 0; i < 69; i++) sent.push(await next());
+
+    expect(sent).toEqual([
+      ...acks(1, 10),
+      "heartbeatEcho",
+      ...acks(11, 32),
+      "config",
+      "heartbeatEcho",
+      ...acks(33, 64),
+      "command",
+      65n,
+    ]);
+
+    await connection.deliver(
+      create(WorkerMessageSchema, { payload: { case: "commandResult", value: { commandId, ok: true } } }),
+    );
+    expect((await interrupt).ok).toBe(true);
+  } finally {
+    connection.close();
+    await consumer.return();
   }
 });

@@ -31,10 +31,11 @@ const copy: Record<MessengerProvider, ProviderCopy> = {
     label: "Telegram",
     account: "Telegram Bot",
     channelPattern: /^-\d+$/,
-    userPattern: /^\d+$/,
+    userPattern: /^-?[1-9]\d{0,19}$/,
     channelPlaceholder: "-1001234567890",
-    userPlaceholder: "123456789, 987654321",
-    channelDescription: "Add the bot to each group and separate group chat IDs with commas.",
+    userPlaceholder: "123456789, -1001234567890",
+    channelDescription:
+      "For history only, enter group or channel IDs the bot can access and leave all message options off.",
     setup: [
       "In Telegram, open @BotFather and send /newbot.",
       "Copy the token BotFather sends and paste it below.",
@@ -67,7 +68,7 @@ export function providerOf(account: Pick<ui.MessengerAccount, "provider"> | unde
 export const providerCopy = (provider: MessengerProvider) => copy[provider];
 
 /** Parses comma-separated IDs in the account provider's format. */
-export function messengerIds(text: string, kind: "channel" | "user", provider: MessengerProvider): string[] {
+export function messengerIds(text: string, kind: "channel" | "author", provider: MessengerProvider): string[] {
   const values = [
     ...new Set(
       text
@@ -83,7 +84,10 @@ export function messengerIds(text: string, kind: "channel" | "user", provider: M
   if (values.some((value) => !pattern.test(value)))
     throw new Error(`Some ${label} ${kind} IDs are invalid. Separate valid IDs with commas.`);
 
-  if (kind === "user" && !values.length) throw new Error(`No allowed users yet. Add a ${label} user ID before saving.`);
+  if (kind === "author" && !values.length) {
+    if (provider === "telegram") throw new Error("Add a Telegram user or channel ID to the allowed authors.");
+    throw new Error(`No allowed users yet. Add a ${label} user ID before saving.`);
+  }
 
   return values;
 }

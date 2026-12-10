@@ -1,3 +1,4 @@
+import { configRows } from "./record-query.ts";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { ConnectError } from "@connectrpc/connect";
@@ -25,6 +26,7 @@ function credentialIdentity(plain: string | undefined, oauth: boolean) {
         .sort(([a], [b]) => a.localeCompare(b)),
     );
   } catch {
+    // Credentials without a decodable identity cannot match an existing connector.
     return undefined;
   }
 }
@@ -47,10 +49,11 @@ export function placeConnector(
 
     if (!identity) return { item, current, moved: false };
 
-    const candidates = (yield* sql<ConfigRow>`SELECT * FROM config_items WHERE owner_user_id=${owner}::uuid
-      AND kind=${item.kind} AND home_node_id='' AND unsupported='' ORDER BY global_id`).filter(
-      (r) => alive(r) && connectorIdentity(r.kind, valuesOf(r.fields)) === identity,
-    );
+    const candidates = (yield* configRows(
+      sql,
+      sql`config_items WHERE owner_user_id=${owner}
+      AND kind=${item.kind} AND home_node_id='' AND unsupported='' ORDER BY global_id`,
+    )).filter((r) => alive(r) && connectorIdentity(r.kind, valuesOf(r.fields)) === identity);
 
     if (candidates.length !== 1) return { item, current, moved: false };
     const candidate = candidates[0]!;

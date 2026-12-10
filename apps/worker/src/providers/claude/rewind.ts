@@ -1,3 +1,4 @@
+import { bindClaudeNativeHome, rememberClaudeSession } from "./session-state.ts";
 import { forkSession, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { RewindThread } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -71,8 +72,8 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
 
         if (request.empty) {
           const sessionId = Bun.randomUUIDv7();
-          await Effect.runPromise(ctx.journal.bindClaudeNativeHome(spec.threadId, sessionId, instance.home));
-          await Effect.runPromise(ctx.journal.rememberClaudeSession(spec.threadId, sessionId, true));
+          await Effect.runPromise(bindClaudeNativeHome(ctx.journal, spec.threadId, sessionId, instance.home));
+          await Effect.runPromise(rememberClaudeSession(ctx.journal, spec.threadId, sessionId, true));
 
           return { ...files, providerThreadId: sessionId };
         }
@@ -86,8 +87,8 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
           }),
         );
 
-        await Effect.runPromise(ctx.journal.bindClaudeNativeHome(spec.threadId, fork.sessionId, instance.home));
-        await Effect.runPromise(ctx.journal.rememberClaudeSession(spec.threadId, fork.sessionId));
+        await Effect.runPromise(bindClaudeNativeHome(ctx.journal, spec.threadId, fork.sessionId, instance.home));
+        await Effect.runPromise(rememberClaudeSession(ctx.journal, spec.threadId, fork.sessionId));
 
         return { ...files, providerThreadId: fork.sessionId };
       },

@@ -1,44 +1,58 @@
 import { userInfo } from "node:os";
 import { Option, Schema } from "effect";
 import type { JsonValue } from "@canopy/domain";
+import type { Tailscale } from "./tailscale.ts";
 
 /** HTTPS ports Canopy picks by itself: the standard one when it is free, else a fixed Canopy default. */
 export const AUTOMATIC_PORTS = [443, 8447] as const;
+export const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
 
 /** Exactly the Serve entry Canopy added (stored in network_access.tailscale_serve). */
 export type ServeEntry = { port: number; host: string; target: string };
+
+// Preserve additional fields on handlers so an ownership check can detect edits from newer CLIs.
+const additionalFields = Schema.Record(Schema.String, Schema.Json);
 
 const Tcp = Schema.optional(
   Schema.NullOr(
     Schema.Record(
       Schema.String,
-      Schema.Struct({
-        HTTPS: Schema.optional(Schema.Boolean),
-        HTTP: Schema.optional(Schema.Boolean),
-        TCPForward: Schema.optional(Schema.String),
-      }),
+      Schema.StructWithRest(
+        Schema.Struct({
+          HTTPS: Schema.optional(Schema.Boolean),
+          HTTP: Schema.optional(Schema.Boolean),
+          TCPForward: Schema.optional(Schema.String),
+        }),
+        [additionalFields],
+      ),
     ),
   ),
 );
+
+const Handler = Schema.StructWithRest(Schema.Struct({ Proxy: Schema.optional(Schema.String) }), [additionalFields]);
 
 const Web = Schema.optional(
   Schema.NullOr(
     Schema.Record(
       Schema.String,
-      Schema.Struct({
-        Handlers: Schema.optional(
-          Schema.NullOr(Schema.Record(Schema.String, Schema.Struct({ Proxy: Schema.optional(Schema.String) }))),
-        ),
-      }),
+      Schema.StructWithRest(
+        Schema.Struct({ Handlers: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Handler))) }),
+        [additionalFields],
+      ),
     ),
   ),
 );
 
-// `tailscale serve status --json`: background entries, and foreground sessions (`tailscale serve` in a terminal).
-const ServeConfig = Schema.Struct({
+const ServeMappings = Schema.Struct({
   TCP: Tcp,
   Web,
-  Foreground: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.Struct({ TCP: Tcp })))),
+  AllowFunnel: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.Boolean))),
+});
+
+// `tailscale serve status --json`: background entries, and foreground sessions (`tailscale serve` in a terminal).
+const ServeConfig = Schema.Struct({
+  ...ServeMappings.fields,
+  Foreground: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, ServeMappings))),
 });
 
 export type ServeConfig = typeof ServeConfig.Type;
@@ -56,8 +70,9 @@ export function parseServeConfig(text: string): ServeConfig | undefined {
   try {
     const json: JsonValue = JSON.parse(text);
 
-    return Option.getOrUndefined(decodeConfig(json));
+    return json === null ? {} : Option.getOrUndefined(decodeConfig(json));
   } catch {
+    // An unreadable serve configuration cannot identify a managed endpoint.
     return undefined;
   }
 }
@@ -69,14 +84,23 @@ export const serveOnArgs = (port: number, target: string) => ["serve", "--bg", "
 
 export const serveOffArgs = (port: number) => ["serve", `--https=${port}`, "off"];
 
+export const serveRootOffArgs = (port: number) => ["serve", `--https=${port}`, "--set-path=/", "off"];
+
+const portOf = (key: string) => Number(key.slice(key.lastIndexOf(":") + 1));
+
+function mappingPorts(config: typeof ServeMappings.Type) {
+  return [
+    ...Object.keys(config.TCP ?? {}),
+    ...Object.keys(config.Web ?? {}),
+    ...Object.keys(config.AllowFunnel ?? {}),
+  ].map(portOf);
+}
+
 /** Every port Serve uses on this computer, in the background or in a terminal session. */
 export function usedPorts(config: ServeConfig) {
-  const keys = [
-    ...Object.keys(config.TCP ?? {}),
-    ...Object.values(config.Foreground ?? {}).flatMap((session) => Object.keys(session.TCP ?? {})),
-  ];
+  const ports = [config, ...Object.values(config.Foreground ?? {})].flatMap(mappingPorts);
 
-  return new Set(keys.flatMap((key) => (Number.isInteger(Number(key)) ? [Number(key)] : [])));
+  return new Set(ports.filter(Number.isInteger));
 }
 
 /** The entry is still exactly what Canopy added: its port proxies the web root to Canopy's front. */
@@ -85,6 +109,48 @@ export function ownsEntry(config: ServeConfig, entry: ServeEntry) {
     Boolean(config.TCP?.[String(entry.port)]?.HTTPS) &&
     config.Web?.[`${entry.host}:${entry.port}`]?.Handlers?.["/"]?.Proxy === entry.target
   );
+}
+
+export function hasFunnelConfig(config: ServeConfig, port: number) {
+  return [config, ...Object.values(config.Foreground ?? {})].some((mapping) =>
+    Object.keys(mapping.AllowFunnel ?? {}).some((key) => portOf(key) === port),
+  );
+}
+
+/** Whether all configuration on this port is exactly the single background HTTPS proxy we installed. */
+export function ownsExclusiveEntry(config: ServeConfig, entry: ServeEntry) {
+  if (!ownsEntry(config, entry) || hasFunnelConfig(config, entry.port)) return false;
+  const { port, host } = entry;
+  const tcp = config.TCP?.[String(port)];
+  const web = config.Web?.[`${host}:${port}`];
+  const root = web?.Handlers?.["/"];
+
+  return (
+    Object.keys(tcp ?? {}).length === 1 &&
+    Object.keys(web ?? {}).length === 1 &&
+    Object.keys(web?.Handlers ?? {}).length === 1 &&
+    Object.keys(root ?? {}).length === 1 &&
+    Object.keys(config.Web ?? {}).filter((key) => portOf(key) === port).length === 1 &&
+    !Object.values(config.Foreground ?? {}).some((session) => mappingPorts(session).includes(port))
+  );
+}
+
+type ServeRuntime = Pick<Tailscale, "run">;
+
+const serveQueues = new WeakMap<ServeRuntime, Promise<void>>();
+
+/** Shares the Serve read/modify/verify transaction across Canopy features on this gateway. */
+export function withServeLock<A>(tailscale: ServeRuntime, run: () => Promise<A>): Promise<A> {
+  const next = (serveQueues.get(tailscale) ?? Promise.resolve()).then(run);
+  serveQueues.set(
+    tailscale,
+    next.then(
+      () => {},
+      () => {},
+    ),
+  );
+
+  return next;
 }
 
 const usedMessage = (port: number) =>
@@ -114,6 +180,7 @@ function osUser() {
   try {
     return userInfo().username;
   } catch {
+    // The CLI can show its shell placeholder when the local username is unavailable.
     return "$USER";
   }
 }

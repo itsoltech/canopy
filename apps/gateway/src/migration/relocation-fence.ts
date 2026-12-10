@@ -1,5 +1,7 @@
+import { requestSqliteDrain, readSqliteFence, commitSqliteFence, clearSqliteFence } from "./sqlite-fence-operator.ts";
 import { Schema } from "effect";
-import { DatabaseMigrationError, postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
+import { postgresOutput, psqlFlags, withPostgresConnection } from "./postgres-tools.ts";
 
 export const relocationTable = "public.gateway_relocation_fence";
 export const relocationOperatorLock = "canopy.gateway_relocation.operator";
@@ -62,6 +64,9 @@ COMMIT;`,
 /** Persists the start fence before a running gateway begins to drain. */
 export async function requestDrain(env: NodeJS.ProcessEnv, operationId: string): Promise<void> {
   const id = requireOperationId(operationId);
+  const path = env["CANOPY_SQLITE_PATH"];
+
+  if (path) return requestSqliteDrain(path, id);
 
   const output = await operator(
     env,
@@ -76,6 +81,10 @@ export async function requestDrain(env: NodeJS.ProcessEnv, operationId: string):
 
 /** The admin connection alone promotes a quiet, stopped source to drained. It can also inspect an empty target. */
 export async function readFence(env: NodeJS.ProcessEnv): Promise<RelocationFence | undefined> {
+  const path = env["CANOPY_SQLITE_PATH"];
+
+  if (path) return readSqliteFence(path);
+
   const output = await operator(
     env,
     String.raw`SELECT to_regclass('${relocationTable}') IS NOT NULL AS fence_exists \gset
@@ -93,6 +102,9 @@ export async function readFence(env: NodeJS.ProcessEnv): Promise<RelocationFence
 /** The original source remains fenced permanently after the coordinator commits it. */
 export async function commitSourceFence(env: NodeJS.ProcessEnv, operationId: string): Promise<void> {
   const id = requireOperationId(operationId);
+  const path = env["CANOPY_SQLITE_PATH"];
+
+  if (path) return commitSqliteFence(path, id);
 
   const output = await operator(
     env,
@@ -107,6 +119,9 @@ export async function commitSourceFence(env: NodeJS.ProcessEnv, operationId: str
 
 async function removeFence(env: NodeJS.ProcessEnv, operationId: string, imported: boolean) {
   const id = requireOperationId(operationId);
+  const path = env["CANOPY_SQLITE_PATH"];
+
+  if (path) return clearSqliteFence(path, id, imported);
   const destination = imported ? restored(id) : `NOT ${restored(id)}`;
   const allowed = imported ? "state = 'drained'" : "state IN ('draining', 'drained')";
 

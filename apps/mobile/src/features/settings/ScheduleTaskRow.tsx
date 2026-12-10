@@ -3,9 +3,10 @@ import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { PermissionMode, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { describeCron, scheduleHeading, scheduleRunLabel } from "@canopy/domain/schedule-display";
+import { describeCron, scheduleHeading, scheduleRunLabel } from "@canopy/client-state/schedule-display";
 import { dayKey } from "@canopy/domain/format";
 import { useOverview } from "../../state/overview";
+import { useOverviewThread, useOverviewThreads } from "../../state/overview-threads";
 import { Badge } from "../../ui/Badge";
 import { Button, IconButton } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
@@ -34,11 +35,11 @@ export function ScheduleTaskRow({
   onDuplicate: () => void;
 }) {
   const [open, setOpen] = useTaskExpanded(s.id);
-  const { threads, workers } = useOverview();
+  const { workers } = useOverview();
   const c = useColors();
   const type = useTypography();
   const heading = scheduleHeading(s);
-  const thread = threads.find((t) => t.id === s.threadId);
+  const thread = useOverviewThread(s.threadId);
   const worker = workers.find((w) => w.id === (thread?.workerId || s.recentRuns[0]?.workerId));
 
   const timezone =
@@ -133,8 +134,8 @@ function ScheduleTaskDetails({
 }) {
   const c = useColors();
   const type = useTypography();
-  const { threads, projects } = useOverview();
-  const creator = threads.find((entry) => entry.id === s.createdByThreadId);
+  const { projects } = useOverview();
+  const creator = useOverviewThread(s.createdByThreadId);
   const project = projects.find((entry) => entry.id === s.projectId);
   const target = s.target === "new_thread" ? s.newThread : thread;
 
@@ -193,7 +194,8 @@ function ScheduleTaskDetails({
 }
 
 function ScheduleRunHistory({ runs, threadId }: { runs: readonly ui.ScheduleRun[]; threadId: string }) {
-  const { threads, workers } = useOverview();
+  const threads = useOverviewThreads();
+  const { workers } = useOverview();
   const c = useColors();
   const type = useTypography();
 

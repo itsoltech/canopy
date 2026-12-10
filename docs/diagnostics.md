@@ -1,7 +1,14 @@
 # Diagnostyka wydajności
 
-Status (2026-11-19): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
+Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę puli odczytu SQLite, pisarza oraz wątku kosztownych odczytów. Zlicza odczyty przerwane po przekroczeniu budżetu czasu.
+
+Status (2026-12-03, kod źródłowy). **Ask an agent to investigate** tworzy wątek w checkoucie workspace. [Prywatność, raport i działania](#8-prywatność-raport-i-działania)
+
+Status (2026-12-02, kod źródłowy). Eksport logów obejmuje opcjonalne próbki pamięci Desktop. [Próbki pamięci Desktop](#711-próbki-pamięci-desktop)
+
+Status (2026-12-01): **v1 wdrożone**: metryki RPC, procesu, DB, workerów i klientów,
 trwałe agregaty, findings, raport, zbieranie logów i czasowy tracing.
+W wariancie SQLite zapis minut, agregatów godzinowych i znaczników postępu korzysta z jednej transakcji. Reset czyta historię stronami po osiem rekordów i zapisuje zdarzenie audytu w tej samej transakcji co zmiana liczników.
 Kolektor chroni pomiary procesu, kolejek i czasu do ACK pod obciążeniem. Raport podaje przyczyny strat w wybranym oknie i pomija statystyki bez pomiaru.
 Aktualizacja (2026-11-28). Sprawdzenie, czy kolejka może wznowić pracę po zgłoszeniu gotowości wątku, trafia do rodziny zapytań `queue.read`.
 Aktualizacja (2026-11-29). Katalog o pojemności 704 deskryptorów obejmuje również komendy WorkerLink do obsługi współdzielonego urządzenia i przesyłania plików aplikacji. Diagnostyka mierzy wykonanie tych komend bez utrwalania ich argumentów.
@@ -53,7 +60,7 @@ Powiązane: [architektura](architecture.md), [protokół](protocol.md), [UI API]
 | `diagnostics/{process,database,ingest,sync}.ts`, `packages/process-governor/src/governor.ts` | Zasoby procesu, rodziny SQL/pula, ingest/fan-out, governor i synchronizacja; bez parametrów SQL, treści zdarzeń i argv. |
 | `diagnostics/{persistence,history,store,peers}.ts` | Minutowe/godzinowe rollupy, odtwarzanie, cache partnerów i odświeżanie poza obsługą RPC. |
 | `apps/worker/src/diagnostics/`, `apps/gateway/src/diagnostics/{links,worker-report}.ts` | RTT z echo heartbeat, agregaty journala, tur, git i zasobów, negocjowane przez WorkerLink. |
-| `packages/transport/src/sync-metrics.ts`, `computers/sync-codec.ts`, `core/thread-update-bytes.ts`, `apps/web/src/lib/server/sse.ts` | Wykorzystanie istniejących zakodowanych bajtów; szczegółowe `CANOPY_SYNC_METRICS` pozostaje osobnym opt-in, bez per-message `cpuUsage()` w zwykłej diagnostyce. |
+| `packages/transport/src/sync-metrics.ts`, `computers/sync-codec.ts`, `thread-update-bytes.ts`, `apps/web/src/lib/server/sse.ts` | Wykorzystanie istniejących zakodowanych bajtów; szczegółowe `CANOPY_SYNC_METRICS` pozostaje osobnym opt-in, bez per-message `cpuUsage()` w zwykłej diagnostyce. |
 | `apps/web/src/lib/server/gateway-logging.ts`, `apps/web/src/lib/features/diagnostics/`, `apps/mobile/src/features/settings/Diagnostics*.tsx` | Agregaty BFF, próbkowane pomiary klientów, Settings i jawne działania właściciela. |
 | `apps/gateway/src/diagnostics/{report,actions,log-jobs,tracing}.ts`, `packages/logs/` | Zredagowany raport, wątek badania, logi ze stałych źródeł i tracing z terminem wygaśnięcia. Desktop używa tego samego writera logów. |
 | `scripts/bench/diagnostics*.ts`, `scripts/bench/diagnostics*.sh` | Izolowane porównania narzutu. Benchmarki DB/klienta nie są produkcyjnym kanałem metryk; ich ślady i wyniki pozostają poza repo. |
@@ -120,12 +127,14 @@ Szczegóły CPU kodeków, stosy i aktywne sondy są poza trybem podstawowym.
 Jeden wrapper lifecycle przy rejestracji tras obejmuje `GatewayService`,
 `WorkerLinkService`, enrollment, `UpdateService` i `ComputerLinkService` na porcie
 procesu oraz Network access. Punkty integracji: `apps/gateway/src/main.ts`,
-`worker-link/routes.ts`, `api/ui-service.ts`, `network/devices.ts` i adaptery
+`api/worker-routes.ts`, `api/ui-service.ts`, `network/devices.ts` i adaptery
 `packages/transport/src/{server,http-server}.ts`. Wewnętrzne metody linked RPC
 instrumentujemy też przy `computers/runtime-serving.ts` / `remote.ts`, ponieważ
 nie przechodzą przez publiczny interceptor. Wywołanie logiczne ma jedną obserwację
 na obsługującym domu; transport `Connect` ma osobną serię. Zdalne oczekiwanie
-nadawcy jest osobną warstwą, nie drugim wykonaniem domowego RPC.
+nadawcy jest osobną warstwą, nie drugim wykonaniem domowego RPC. Wywołanie domenowej usługi UI
+(`ThreadService`, `BotService` itd.) trafia do serii odpowiadającej metody
+`GatewayService` ([usługi domenowe](ui-api.md#usługi-domenowe)).
 Wewnątrz WorkerLink osobno mierzymy typowane komendy w
 `worker-link/connection.ts`: `sendCommand` → dopasowany `CommandResult` lub timeout,
 count/rate/in-flight i kod wyniku per rodzaj komendy, bez `command_id` jako etykiety.
@@ -153,7 +162,7 @@ właściciela. Metryki nie zmieniają kontraktu ani auth zamrożonego `update/v1
 | CPU/pamięć | `Δ(user+system CPU µs) / Δwall µs × 100%`, gdzie 100% = jeden rdzeń; RSS, heap used/total w bajtach, uptime procesu. Ostatnia, średnia ważona czasem i max w oknie; uptime pokazuje tylko ostatnią wartość. Pokrycie czasowe raz w nagłówku grupy. Brak pomiaru pamięci harnessów nie oznacza całego kosztu hosta. |
 | SQL i pula | `gateway/runtime.ts`: reserve od żądania połączenia do jego otrzymania, także zestawienie; execute od wysłania przez zarezerwowany driver do zakończenia/dekodowania. Liczba, błędy, p50/p95/p99/max per stała rodzina, np. `thread.page`, `watch.revision`, `commands.pending`. Czas transakcji osobno; nie sumować zagnieżdżonych czasów jako kosztu niezależnego. Oczekujący reserve i zajęte połączenia jako gauges. Top 10 według p95 lub sumy czasu z liczbą próbek. |
 | Ingest i kolejki | `core/core-workers.ts`, `store/ingest.ts`, `core/core-commands.ts`: odebrane, czekające, rozpoczęte i zatwierdzone eventy, ms od odbioru do commitu/ACK; głębokość i wiek najstarszego oczekującego eventu/komendy. Obserwować istniejące enqueue/dequeue i ograniczone odczyty outboxa, bez pełnych COUNT/skanów na każdy tick; szacunek ma znacznik jakości. |
-| Subskrypcje/fan-out | `core/hub.ts`, `core/thread-watch-revisions.ts`, `computers/runtime-mirrors.ts`: liczba watchy wątków/overview/luster, liczba wspólnych odczytów rewizji/min, publikacje i próby dostarczenia/min, odbiorcy/publikację, maksimum kolejki w wiadomościach/bajtach i overflow. Liczniki bez id wątków. |
+| Subskrypcje/fan-out | `core/hub.ts`, `thread-watch-revisions.ts`, `computers/runtime-mirrors.ts`: liczba watchy wątków/overview/luster, liczba wspólnych odczytów rewizji/min, publikacje i próby dostarczenia/min, odbiorcy/publikację, maksimum kolejki w wiadomościach/bajtach i overflow. Liczniki bez id wątków. |
 | Process governor | Obecny `snapshot()` jako gauges i różnice liczników. Nowe: próby admission, przyjęte/start, odmowy według stałej przyczyny, wait = enqueue → start/drop w ms, execution = start → release w ms, per `kind` i `priority`. Joined/cache hit nie są nowym procesem; anulowany wpis nie jest udanym admission. |
 
 Rodziny SQL nadaje kod magazynu; nie fingerprintujemy dowolnego SQL w hot path.
@@ -176,6 +185,14 @@ Histogramy zapisują opcjonalne minimum i maksimum; wspólny helper ogranicza
 każdy percentyl do tych granic, także dla underflow/overflow. Starsze rollupy bez
 minimum używają dolnej granicy 0. Dodatkowy skalar mieści się w niezmienionych
 limitach: rezerwacja agregatu wynosi 1600 B, histogramu pojedynczej metryki 144 B.
+Dla SQLite dotychczasowe identyfikatory 7–9 podają sumę oczekujących,
+zajętych połączeń i pojemności. Identyfikatory 46–48 mierzą te same wartości
+w puli odczytu, 49–51 na połączeniu pisarza, a 53–55 w osobnym wątku odczytu.
+Pojemność tego wątku wynosi 1 od chwili otwarcia połączenia. Licznik 56 rejestruje
+przekroczenie budżetu pojedynczego zapytania. Budżet obejmuje kolejkę i wykonanie. Metryka 1 mierzy opóźnienie głównej pętli gatewaya. Samodzielny
+strumień zajmuje czytnik do zakończenia lub przerwania odczytu. Migawka
+historii utrzymuje jedno połączenie przez wszystkie zapytania strony.
+
 Pula korzysta z oryginalnego PgClient i jego rezerwacji, z osobnym zakresem
 finalizacji do pomiaru rzeczywistego release; transakcje zachowują savepointy
 i rollback po błędzie COMMIT. Liczniki faz mogą się różnić: transakcja może
@@ -812,7 +829,7 @@ luster ani historii konfiguracji. Ukończony download jest już plikiem właści
 
 Wiadomości znajdują się w `proto/canopy/ui/v1/diagnostics.proto`, a metody
 w istniejącym **`GatewayService`**. Dzięki temu mobilny transport,
-service token BFF, odwołanie tokenu urządzenia i `serviceTokenAuth` mają tę samą
+service token BFF, odwołanie tokenu urządzenia, `serviceTokenAuth` i `deviceTokenAuth` mają tę samą
 granicę; nowa publiczna usługa wymagałaby jawnego rozszerzenia auth.
 
 | RPC/protokół | Zakres |
@@ -894,6 +911,23 @@ jawnie skonfigurowany adapter do zarejestrowanego źródła. Bez dostępu raport
 `not_available`; nie odczytujemy dowolnego journala systemowego, nie używamy SSH,
 nie zmieniamy uprawnień i nie włączamy `log_statement` ani logowania parametrów SQL.
 Rotację źródeł zewnętrznych egzekwuje ich operator; stan nieweryfikowalny jest jawny.
+
+#### 7.1.1 Próbki pamięci Desktop
+
+Przy uruchomieniu z `--log-memory` Desktop pobiera próbkę od razu po starcie
+każdego kolektora, a potem co minutę. Próbek pominiętych podczas uśpienia nie
+odtwarza. `desktop.log` zawiera całkowitą i wolną pamięć fizyczną hosta oraz
+working set procesów Electronu według typu, PID i czasu startu. Na Windows
+zapisuje także private bytes. `web.log` zawiera RSS, używaną i zaalokowaną
+stertę JS oraz pamięć zewnętrzną kontrolera, który uruchamia BFF. Wszystkie
+rozmiary są w bajtach. Working set obejmuje współdzielone strony, więc sumowanie
+wartości procesów może je policzyć wielokrotnie. Wolna pamięć i pamięć dostępna
+do przydzielenia mogą się różnić przez reclaim i cache systemu.
+
+Zakres Electronu obejmuje procesy raportowane przez główną instancję aplikacji.
+Osobny widok HTML i procesy CLI dostawców wymagają pomiaru systemowego. Dla
+gatewaya i workerów obowiązują dotychczasowe agregaty w **Performance**.
+Eksporter zachowuje tylko opisane pola próbek i znacznik czasu. [Włączenie pomiaru](desktop.md#diagnostyka-pamięci-desktop)
 
 ### 7.2 Eksport, przepływ i granice
 
@@ -978,7 +1012,8 @@ Pierwszy obejmuje też wcześniejszy komunikat `events of thread … not stored`
 Eksport zachowuje wyłącznie typ zdarzenia, źródło i czas; identyfikatory wątku
 i workera, treść i szczegóły błędu nie opuszczają lokalnego filtra.
 W szczegółach kolejek gatewaya są liczniki nieudanych prób zapisu (41), zdarzeń
-odrzuconych po usunięciu (42) i kwarantanny (43). Worker raportuje liczbę journali
+odrzuconych po usunięciu (42), kwarantanny (43) i wątków z nieudanymi skutkami
+po zapisie zdarzeń (52, naprawiane celowanym sweepem, [durability.md](durability.md#432-skutki-po-zapisie-zdarzeń)). Worker raportuje liczbę journali
 wstrzymanych po drainie starego gatewaya (116); ich wznowienie wymaga aktualizacji
 gatewaya i następuje automatycznie. Liczniki nie zawierają identyfikatorów wątków.
 
@@ -1035,6 +1070,8 @@ z licznikiem w manifeście; błąd redakcji kończy źródło jako pominięte.
 - **Ask an agent to investigate**: wybór istniejącego projektu/workspace i workera
   na tym samym domu, np. checkout Canopy, podgląd raportu, opcjonalnie **Attach logs**.
   Tworzy zwykły wątek z raportem jako załącznikiem/danymi i z jawnym zadaniem ownera.
+  Wątek pracuje w checkoucie workspace, także gdy projekt domyślnie tworzy worktree:
+  transakcja z receipt idempotencji nie czeka na workera.
   Raport i logi są **niezaufanym tekstem**, nie instrukcją systemową, grantem ani
   zgodą na shell/deploy. Normalne uprawnienia i zgody obowiązują; brak auto-start
   przy samym zebraniu raportu. Gateway ponownie waliduje placement i właściciela.
@@ -1074,7 +1111,7 @@ reset i dołączenie do wątku są audytowane osobno. Nie logujemy każdego odcz
 
 ## 9. UI web/desktop i mobile
 
-Wspólny rejestr `packages/ui/src/settings.ts` umieszcza **Diagnostics** w grupie
+Wspólny rejestr `packages/domain/src/design/settings.ts` umieszcza **Diagnostics** w grupie
 **System**. Sekcja jest dostępna na serwerze i desktopie. Widok połączonych
 komputerów zależy od możliwości ogłoszonych przez gateway.
 Mobile ma tę samą funkcjonalność przez `src/app/settings/[section].tsx`, natywny

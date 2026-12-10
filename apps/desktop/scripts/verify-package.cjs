@@ -49,7 +49,15 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
 
   if (existsSync(archive + ".unpacked"))
     throw new Error("Unexpected app.asar.unpacked: the shell must be fully bundled");
-  const { target } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
+  const { target, databaseBootstrap } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
+  const preparedRuntime = join(packager.projectDir, "build/runtime");
+  const metadata = join(preparedRuntime, "target.json");
+
+  if (existsSync(metadata) && JSON.parse(readFileSync(metadata, "utf8")).databaseBootstrap !== databaseBootstrap)
+    throw new Error("Packaged database bootstrap differs from the built runtime");
+
+  if (databaseBootstrap !== undefined && !["postgres", "sqlite-v1"].includes(databaseBootstrap))
+    throw new Error("Unsupported packaged database bootstrap");
   const architecture = Arch[arch];
   const expectedTarget = `${electronPlatformName}-${architecture}`;
 
@@ -63,7 +71,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
 
   if (existsSync(join(runtime, "postgres")))
-    throw new Error("PostgreSQL must be downloaded only for local mode, never packaged");
+    throw new Error("Keep the PostgreSQL upgrade runtime out of the application package");
   const pin = JSON.parse(readFileSync(join(runtime, "postgres.json"), "utf8"));
 
   if (
@@ -97,7 +105,6 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   if (!existsSync(join(runtime, "web/client/_app"))) throw new Error("Packaged SvelteKit client assets missing");
 
   // Recovery can package an earlier runtime with the current workflow.
-  const preparedRuntime = join(packager.projectDir, "build/runtime");
   verifySidebarIcons(preparedRuntime, runtime);
   const generatedNotices = ["THIRD_PARTY_NOTICES.txt", "web/client/open-source-licenses.json"];
 

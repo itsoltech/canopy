@@ -1,8 +1,8 @@
+import { threadSequenceClock, sequenceQuery } from "../store/thread-sequence-read.ts";
+import { runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import type { RangeSourceStore } from "../computers/range-source.ts";
@@ -11,7 +11,6 @@ import { readClientWindow } from "./client-window.ts";
 import { sequenceControls, sequenceMetadata } from "./sequence-metadata.ts";
 import { rangeFailure } from "../computers/range-failure.ts";
 import { coreLog } from "./core-broadcast.ts";
-import { queryFamily } from "../diagnostics/query-context.ts";
 import { warmSequenceThread } from "./warm-sequence-thread.ts";
 
 /** Sequence reads use durable projections, independent of process-local fan-out. */
@@ -46,13 +45,7 @@ async function* sequenceThread(core: GatewayCore, input: ui.WatchThreadRequest, 
     owner,
     runtime,
     query<A extends object>(text: string, params: unknown[] = []) {
-      return runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* sql.unsafe<A>(text, params);
-        }).pipe(queryFamily("thread.read")),
-      );
+      return runDatabase(runtime, sequenceQuery<A>(text, params));
     },
   };
 
@@ -81,29 +74,16 @@ async function* sequenceView(
   if (cursor && cursor.threadId !== input.threadId)
     throw new ConnectError("Thread cursor identity mismatch", Code.InvalidArgument);
 
-  const clock = (
-    await store.query<{ epoch: string; head: string; floor: string }>(
-      `SELECT c.epoch,c.head_seq::text AS head,c.replay_floor_seq::text AS floor FROM thread_replication_clock c
-    JOIN threads t ON t.id=c.thread_id WHERE c.thread_id=$1::uuid AND t.owner_user_id=$2::uuid AND t.deleted_at IS NULL`,
-      [input.threadId, owner],
-    )
-  )[0];
-
-  if (
-    !cursor ||
-    !clock ||
-    cursor.epoch !== clock.epoch ||
-    cursor.appliedSeq > BigInt(clock.head) ||
-    cursor.appliedSeq < BigInt(clock.floor) ||
-    paging
-  ) {
+  if (paging) {
     const snapshot = await ranges.window(input);
-    cursor = snapshot.syncCursor!;
     yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
 
-    if (paging) return;
+    return;
   }
 
+  const clock = await runDatabase(store.runtime, threadSequenceClock(input.threadId, owner));
+
+  // A live admission can arrive while the first history window is being read or delivered.
   const metadata = sequenceMetadata(core, input.threadId);
   const close = () => metadata.close();
   signal.addEventListener("abort", close, { once: true });
@@ -111,6 +91,18 @@ async function* sequenceView(
   let controlsAt = Date.now();
 
   try {
+    if (
+      !cursor ||
+      !clock ||
+      cursor.epoch !== clock.epoch ||
+      cursor.appliedSeq > BigInt(clock.head) ||
+      cursor.appliedSeq < BigInt(clock.floor)
+    ) {
+      const snapshot = await ranges.window(input);
+      cursor = snapshot.syncCursor!;
+      yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
+    }
+
     yield await sequenceControls(core, input.threadId);
 
     while (!signal.aborted) {

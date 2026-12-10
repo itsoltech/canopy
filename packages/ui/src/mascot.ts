@@ -6,10 +6,14 @@ import { hexLuminance, normalizeColor } from "./color.ts";
  */
 
 import { hashString } from "./hash.ts";
-import palette from "./palette.json";
+import { mascotGlassBevel, mascotGlassGradients, mascotGlassLayers, mascotGlassPalette } from "./mascot-glass.ts";
+import { palette } from "@canopy/domain/design/palette";
+import { parseCustomMascotShape } from "@canopy/domain/bot-mascot";
 
 export interface MascotShape {
   body: string;
+  /** Use the path's first point as its top landmark when interpolating outlines. */
+  morphFromStart?: boolean;
   /** Vertical centre of the eyes for this body. */
   eyeY: number;
 }
@@ -104,6 +108,8 @@ export const mascotShapes = [
   {
     id: "pumpkin",
     label: "Pumpkin",
+    // The base of the hooked stem corresponds to the top of the other bodies.
+    morphFromStart: true,
     body: "M18 10V5q0-2 3-2h3v4h-3v3c14-6 20 20 6 24q-4 2-7 0-3 2-7 0C-1 30 4 4 18 10Z",
     eyeY: 22,
   },
@@ -112,9 +118,15 @@ export const mascotShapes = [
 export type MascotShapeId = (typeof mascotShapes)[number]["id"];
 
 export interface BotAppearance {
-  shape: MascotShapeId;
+  shape: string;
   /** An opaque sRGB colour, normalized to #rrggbb. */
   color: string;
+}
+
+export function resolveMascotShape(value?: string): MascotShape | undefined {
+  if (!value) return undefined;
+
+  return mascotShapes.find((shape) => shape.id === value) ?? parseCustomMascotShape(value);
 }
 
 export const mascotColors = [
@@ -137,6 +149,14 @@ export const defaultAppearance: BotAppearance = {
 };
 
 export { normalizeColor } from "./color.ts";
+
+export {
+  mascotGlassBevel,
+  mascotGlassGradients,
+  mascotGlassLayers,
+  mascotGlassPalette,
+  type MascotGlassPalette,
+} from "./mascot-glass.ts";
 
 /** WCAG sRGB relative luminance. Choose whichever eye colour has the higher contrast. */
 export function eyeColor(color: string): "#ffffff" | "#18181b" {
@@ -249,6 +269,7 @@ export function mascotFor(id: string, shape?: string): Mascot {
 
   return {
     shape:
+      parseCustomMascotShape(shape ?? "") ??
       shapes[["round", "squircle", "ghost", "cloud", "drop", "capsule", "triangle"].indexOf(shape ?? "")] ??
       shapes[h % shapes.length]!,
     tone: tones[(h >>> 4) % tones.length]!,
@@ -258,38 +279,91 @@ export function mascotFor(id: string, shape?: string): Mascot {
   };
 }
 
-/** The static drawing used by small bot avatars. Only built-in paths and normalized colors enter the SVG. */
-export function staticBotMascot(bot: { id: string; shape?: string | undefined; color?: string | undefined }) {
+/** The static drawing used by small bot avatars. The shape resolver validates custom path data. */
+export function staticBotMascot(
+  bot: { id: string; shape?: string | undefined; color?: string | undefined },
+  options?: { idPrefix?: string | undefined },
+) {
   const legacy = mascotFor(bot.id, bot.shape);
-  const configured = mascotShapes.find((shape) => shape.id === bot.shape);
+  const configured = resolveMascotShape(bot.shape);
   const color = normalizeColor(bot.color ?? "");
   const chosen = configured && color;
   const body = chosen ? configured : legacy.shape;
   const fill = color ?? legacy.tone.bodyColor;
-  const ink = eyeColor(color ?? defaultAppearance.color);
+  const glass = mascotGlassPalette(fill);
+  const rawPrefix = options?.idPrefix?.replace(/[^a-z0-9_-]/gi, "") || "m";
+
+  const { linear, radial } = mascotGlassGradients(glass);
+
+  const stopsSvg = (stops: readonly (readonly [string, string, number?])[]) =>
+    stops
+      .map(
+        ([offset, color, opacity = 1]) => `<stop offset="${offset}" stop-color="${color}" stop-opacity="${opacity}"/>`,
+      )
+      .join("");
+
+  const linearSvg = linear
+    .map(
+      ({ name, x1, y1, x2, y2, stops }) =>
+        `<linearGradient id="${rawPrefix}-${name}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stopsSvg(stops)}</linearGradient>`,
+    )
+    .join("");
+
+  const radialSvg = radial
+    .filter(({ name }) => name !== "glow")
+    .map(
+      ({ name, cx, cy, r, stops }) =>
+        `<radialGradient id="${rawPrefix}-${name}" cx="${cx}" cy="${cy}" r="${r}">${stopsSvg(stops)}</radialGradient>`,
+    )
+    .join("");
+
+  const { blur, edges } = mascotGlassBevel(glass);
+
+  const bevelSvg = edges
+    .map(
+      ({ name, dx, dy, color, opacity }) =>
+        `<feOffset in="softEdge" dx="${dx}" dy="${dy}" result="${name}Offset"/>` +
+        `<feComposite in="SourceAlpha" in2="${name}Offset" operator="out" result="${name}Edge"/>` +
+        `<feFlood flood-color="${color}" flood-opacity="${opacity}" result="${name}Color"/>` +
+        `<feComposite in="${name}Color" in2="${name}Edge" operator="in" result="${name}"/>`,
+    )
+    .join("");
+
+  const defs =
+    `<defs>${linearSvg}${radialSvg}<filter id="${rawPrefix}-bevel" color-interpolation-filters="sRGB">` +
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="softEdge"/>${bevelSvg}` +
+    `<feMerge>${edges.map(({ name }) => `<feMergeNode in="${name}"/>`).join("")}</feMerge></filter></defs>`;
 
   const eyes = [16, 24]
     .map((x) => {
-      if (chosen) return `<ellipse cx="${x}" cy="${body.eyeY}" rx="2.1" ry="3.2"/>`;
+      if (chosen) {
+        const glint = `<circle cx="${x - 0.55}" cy="${body.eyeY - 0.95}" r="0.58" fill="#ffffff" opacity="${glass.isDark ? "0.95" : "0.9"}"/>`;
+
+        return `<ellipse cx="${x}" cy="${body.eyeY}" rx="1.95" ry="2.95" fill="url(#${rawPrefix}-eye)"/>${glint}`;
+      }
 
       if (legacy.eyes === "round")
         return `<circle cx="${x}" cy="${body.eyeY}" r="3.2" fill="#ffffff"/><circle cx="${x + legacy.gaze * 0.9}" cy="${body.eyeY + 0.4}" r="1.6" fill="${palette.zinc[950]}"/>`;
 
-      if (legacy.eyes === "dots") return `<circle cx="${x}" cy="${body.eyeY}" r="1.9"/>`;
+      if (legacy.eyes === "dots") return `<circle cx="${x}" cy="${body.eyeY}" r="1.9" fill="${glass.eyeStroke}"/>`;
 
-      return `<path d="M${x - 2.4} ${body.eyeY + 0.8}q2.4 -3 4.8 0" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>`;
+      return `<path d="M${x - 2.4} ${body.eyeY + 0.8}q2.4 -3 4.8 0" fill="none" stroke="${glass.eyeStroke}" stroke-width="1.6" stroke-linecap="round"/>`;
     })
     .join("");
 
   const smile =
     !chosen && legacy.smile
-      ? `<path d="M17.5 ${body.eyeY + 4.5}q2.5 2.2 5 0" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>`
+      ? `<path d="M17.5 ${body.eyeY + 4.5}q2.5 2.2 5 0" fill="none" stroke="${glass.eyeStroke}" stroke-width="1.4" stroke-linecap="round"/>`
       : "";
 
+  const bodyLayers =
+    mascotGlassLayers.map((layer) => `<path d="${body.body}" fill="url(#${rawPrefix}-${layer})"/>`).join("") +
+    `<path d="${body.body}" fill="#ffffff" filter="url(#${rawPrefix}-bevel)"/>`;
+
   return {
-    face: `<path d="${body.body}" fill="${fill}"/><g fill="${ink}">${eyes}${smile}</g>`,
-    backgroundClass: chosen ? "bg-zinc-950/5 dark:bg-white/10" : legacy.tone.background,
-    darkBackground: chosen ? "#ffffff1a" : `${legacy.tone.backgroundColor}26`,
+    face: `${defs}${bodyLayers}<g>${eyes}${smile}</g>`,
+    backgroundClass: "",
+    darkBackground: "transparent",
   };
 }
 

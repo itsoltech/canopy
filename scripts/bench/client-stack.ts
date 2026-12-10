@@ -110,12 +110,20 @@ try {
   if (diagnostics && !emptyDiagnostics) await seedDiagnostics(gatewayEnv);
 
   children.push(
-    Bun.spawn(["bun", emptyDiagnostics ? "scripts/bench/diagnostics-entry.ts" : "apps/gateway/src/main.ts"], {
-      cwd: root,
-      env: gatewayEnv,
-      stdout: "inherit",
-      stderr: "inherit",
-    }),
+    Bun.spawn(
+      [
+        "bun",
+        "--define",
+        "CANOPY_SQLITE_RUNTIME_READY=false",
+        emptyDiagnostics ? "scripts/bench/diagnostics-entry.ts" : "apps/gateway/src/main.ts",
+      ],
+      {
+        cwd: root,
+        env: gatewayEnv,
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    ),
   );
 
   if (seeded) stopWorker = await clientWorker(`http://127.0.0.1:${gatewayPort}`, seeded.worker);

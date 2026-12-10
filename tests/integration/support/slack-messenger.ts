@@ -3,11 +3,64 @@ import type { ServerWebSocket } from "bun";
 import { Schema } from "effect";
 import type { SlackTransport } from "../../../apps/gateway/src/messengers/slack.ts";
 
+const FileList = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })));
+
+function slackUploads() {
+  const uploads = new Map<string, Uint8Array>();
+  const shared: URLSearchParams[] = [];
+  let nextFile = 0;
+  let nextShareResponse: Response | undefined;
+
+  async function handle(request: Request, path: string) {
+    if (path === "/api/files.getUploadURLExternal") {
+      const id = `F${++nextFile}`;
+
+      return Response.json({ ok: true, file_id: id, upload_url: new URL(`/upload/${id}`, request.url).href });
+    }
+
+    if (path.startsWith("/upload/")) {
+      uploads.set(path.slice("/upload/".length), new Uint8Array(await request.arrayBuffer()));
+
+      return new Response("OK");
+    }
+
+    if (path === "/api/files.completeUploadExternal") {
+      const fields = new URLSearchParams(await request.text());
+      shared.push(fields);
+
+      if (nextShareResponse) {
+        const response = nextShareResponse;
+        nextShareResponse = undefined;
+
+        return response;
+      }
+
+      const files = Schema.decodeUnknownSync(FileList)(fields.get("files"));
+
+      if (!files.every((file) => uploads.has(file.id))) return Response.json({ ok: false, error: "file_not_found" });
+
+      return Response.json({ ok: true, files });
+    }
+
+    return new Response(null, { status: 404 });
+  }
+
+  return {
+    uploads,
+    shared,
+    handle,
+    respondToNextShare: (response: Response) => {
+      nextShareResponse = response;
+    },
+  };
+}
+
 /** Local Slack HTTP + Socket Mode boundary; no external network or model calls. */
 export function slackMessengerFixture(channelType: "channel" | "group" = "channel") {
   const sockets = new Set<ServerWebSocket>();
   const acknowledged = new Set<string>();
   const sent: URLSearchParams[] = [];
+  const files = slackUploads();
   let refusal: string | undefined;
 
   const server = Bun.serve({
@@ -44,7 +97,7 @@ export function slackMessengerFixture(channelType: "channel" | "group" = "channe
         return Response.json({ ok: true, channel: fields.get("channel"), ts: `200.${sent.length}` });
       }
 
-      return new Response(null, { status: 404 });
+      return files.handle(request, path);
     },
     websocket: {
       open: (socket) => {
@@ -91,6 +144,9 @@ export function slackMessengerFixture(channelType: "channel" | "group" = "channe
     acknowledged,
     connected: () => sockets.size,
     sent,
+    uploads: files.uploads,
+    shared: files.shared,
+    respondToNextShare: files.respondToNextShare,
     refuseNextSend: (code: string) => {
       refusal = code;
     },

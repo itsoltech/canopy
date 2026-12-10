@@ -8,7 +8,7 @@ export function ConfigNoticesFor({
   onChanged,
 }: {
   match: (notice: ui.ConfigNotice) => boolean;
-  onChanged?: () => void;
+  onChanged?: () => void | Promise<void>;
 }) {
   const resource = useSettingsResource("GetComputers", (api) => api.getComputers({}));
   const notices = resource.data?.configNotices.filter(match) ?? [];
@@ -19,8 +19,8 @@ export function ConfigNoticesFor({
     <SharedConfiguration
       notices={notices}
       onChanged={() => {
-        void resource.reload();
-        onChanged?.();
+        // Both resources publish their own reload failures.
+        void Promise.allSettled([resource.reload(), onChanged?.()]);
       }}
     />
   );

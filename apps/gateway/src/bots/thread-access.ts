@@ -12,15 +12,15 @@ export function authorizeThreadAction(sql: SqlClient.SqlClient, botId: string, c
 
     if (call.tool.source !== "platform" || (!threadToolNames.has(name) && name !== "cancel_schedule")) return;
 
-    const bot = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM bots WHERE id = ${botId}::uuid`)[0];
+    const bot = (yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM bots WHERE id = ${botId}`)[0];
 
     if (!bot) return yield* Effect.fail(new Invalid("Bot not found"));
 
     if (yield* lockedBotThreadConnection(sql, bot.owner_user_id)) return;
 
     if (name === "cancel_schedule" && call.arguments["scope"] !== "platform") {
-      const own = yield* sql`SELECT id FROM bot_wakeups WHERE bot_id = ${botId}::uuid
-        AND id::text = ${String(call.arguments["schedule_id"])}`;
+      const own = yield* sql`SELECT id FROM bot_wakeups WHERE bot_id = ${botId}
+        AND CAST(id AS TEXT) = ${String(call.arguments["schedule_id"])}`;
 
       if (own.length) return;
     }

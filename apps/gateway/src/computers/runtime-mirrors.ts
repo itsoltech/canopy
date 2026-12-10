@@ -1,8 +1,9 @@
-import { create } from "@bufbuild/protobuf";
+import { backgroundFailure } from "../background-failure.ts";
+import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { computerLink as link } from "@canopy/contracts";
+import { bots, computerLink as link } from "@canopy/contracts";
 
 import {
   REMOTE_BOTS,
@@ -31,8 +32,8 @@ export function computersEmit(hostContext: LinkedComputers, nodeId: string, remo
   for (const listener of hostContext[computersState].listeners) {
     try {
       listener({ nodeId, removed });
-    } catch {
-      /* a subscriber's failure is its own */
+    } catch (cause) {
+      backgroundFailure("Linked computer change subscriber failed")(cause);
     }
   }
 
@@ -44,8 +45,8 @@ export function computersEmit(hostContext: LinkedComputers, nodeId: string, remo
       for (const listener of hostContext[computersState].listeners) {
         try {
           listener({ nodeId: p.node_id, removed: false });
-        } catch {
-          /* subscriber owns errors */
+        } catch (cause) {
+          backgroundFailure("Linked computer change subscriber failed")(cause);
         }
       }
 
@@ -133,8 +134,8 @@ export function computersSyncMirror(hostContext: LinkedComputers, nodeId: string
         for (const listener of hostContext[computersState].listeners) {
           try {
             listener({ nodeId, removed: false });
-          } catch {
-            /* subscriber owns its errors */
+          } catch (cause) {
+            backgroundFailure("Linked computer change subscriber failed")(cause);
           }
         }
       };
@@ -182,8 +183,8 @@ export function computersSyncMirror(hostContext: LinkedComputers, nodeId: string
         for (const listener of hostContext[computersState].listeners) {
           try {
             listener({ nodeId, removed: false });
-          } catch {
-            /* subscriber owns its errors */
+          } catch (cause) {
+            backgroundFailure("Linked computer change subscriber failed")(cause);
           }
         }
       }
@@ -232,15 +233,19 @@ export function computersSyncBotMirror(hostContext: LinkedComputers, nodeId: str
           for (const listener of hostContext[computersState].listeners) {
             try {
               listener({ nodeId, removed: false, botsChanged: true });
-            } catch {
-              /* subscriber owns errors */
+            } catch (cause) {
+              backgroundFailure("Linked computer change subscriber failed")(cause);
             }
           }
         },
         controller.signal,
       );
-    } catch {
-      /* reconnect resumes from the last atomic checkpoint */
+    } catch (cause) {
+      // Revoking remote access can end the stream before the presence update arrives.
+      const revoked = cause instanceof ConnectError && cause.code === Code.PermissionDenied;
+
+      if (!revoked && !controller.signal.aborted && canMirror(hostContext, nodeId, "bots"))
+        backgroundFailure("Linked bot mirror stream failed")(cause);
     } finally {
       if (hostContext[computersState].botMirroring.get(nodeId) === controller)
         hostContext[computersState].botMirroring.delete(nodeId);
@@ -252,6 +257,42 @@ export function computersSyncBotMirror(hostContext: LinkedComputers, nodeId: str
     () => hostContext[computersState].tasks.delete(task),
     () => hostContext[computersState].tasks.delete(task),
   );
+}
+
+/** A watch can observe another client's reset before the asynchronous mirror commits its replacement. */
+export async function confirmRemoteBotHistory(
+  host: LinkedComputers,
+  nodeId: string,
+  method: DescMethod,
+  request: Message,
+  response: Message,
+) {
+  if (method.name === "SummarizeBotConversation")
+    return forgetSummarizedBot(host, nodeId, linkedMessage(bots.SummarizeBotConversationRequestSchema, request).botId);
+
+  if (method.name !== "WatchBotConversation") return;
+  const watch = linkedMessage(bots.WatchBotConversationRequestSchema, request);
+  const chat = linkedMessage(bots.BotConversationSchema, response);
+
+  if (!watch.incremental || chat.delta || !chat.bot || !chat.cursor || (watch.beforeSeq > 0n && !chat.historyReset))
+    return;
+
+  if (!chat.bot.historyGeneration && !watch.cursor) return;
+
+  if (!(await host.botMirror.matchesGeneration(nodeId, chat.bot))) await forgetSummarizedBot(host, nodeId, chat.bot.id);
+}
+
+/** Fence any partially received batch before removing the confirmed reset's pre-reset projections. */
+async function forgetSummarizedBot(host: LinkedComputers, nodeId: string, botId: string) {
+  const mirroring = host[computersState].botMirroring;
+  mirroring.get(nodeId)?.abort();
+  host.reads.forget(nodeId, new Set(["ListBots"]));
+  await host.botMirror.discard(nodeId, botId);
+
+  // A concurrent reconnect may have subscribed with the retired cursor while the deletion was queued.
+  mirroring.get(nodeId)?.abort();
+  mirroring.delete(nodeId);
+  computersSyncBotMirror(host, nodeId);
 }
 
 export interface ComputersMirrorsMethods {

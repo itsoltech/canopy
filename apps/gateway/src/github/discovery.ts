@@ -29,6 +29,7 @@ export function githubName(identity: string) {
   try {
     return repositoryName(name).toLowerCase();
   } catch {
+    // An invalid repository name cannot match a discovery target.
     return "";
   }
 }

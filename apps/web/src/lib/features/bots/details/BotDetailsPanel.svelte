@@ -9,11 +9,14 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { botParticipant } from "../live.ts";
-  import { mascotFor, mascotShapes } from "../mascot.ts";
-  import { stateForStatus } from "../behaviour-math.ts";
+  import { mascotFor, resolveMascotShape } from "../mascot.ts";
+  import { stateForStatus } from "@canopy/ui/mascot-expression";
   import { openBotSettings } from "../settings/open.ts";
   import MascotFace from "../components/MascotFace.svelte";
   import DelegatedThreadsDetails from "./DelegatedThreadsDetails.svelte";
+  import BotAutomationSection from "./BotAutomationSection.svelte";
+  import FinishPolicy from "#lib/features/bot-rooms/FinishPolicy.svelte";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import DetailsSection from "./DetailsSection.svelte";
   import RoutineRow from "./RoutineRow.svelte";
   import TriggerRow from "./TriggerRow.svelte";
@@ -51,9 +54,10 @@
   } = $props();
 
   const participant = $derived(botParticipant(bot));
+  const capabilities = useGatewayCapabilities();
   const home = useBotHome(() => bot.nodeId);
   const config = $derived(bot.configuration!);
-  const shape = $derived(mascotShapes.find((s) => s.id === config.shape)?.id);
+  const shape = $derived(resolveMascotShape(config.shape) ? config.shape : undefined);
   let busy = $state<Record<string, boolean>>({});
   let error = $state("");
   let removing = $state<{ kind: "routine" | "trigger"; id: string; title: string }>();
@@ -98,11 +102,11 @@
   }
 </script>
 
-<div class={["flex min-h-full flex-col gap-8 px-5 pt-4 pb-8 text-base/6 sm:px-6 sm:text-sm/5", className]}>
-  <div class="-mx-5 -mt-4 flex h-12 shrink-0 items-center justify-end px-2 sm:-mx-6" data-window-drag data-window-end>
+<div class={["flex min-h-full min-w-0 flex-col gap-5 px-4 pb-6 text-base/6 sm:text-sm/5", className]}>
+  <div class="-mx-4 -mb-5 flex h-12 shrink-0 items-center justify-end px-2" data-window-drag data-window-end>
     <IconButton icon="x-mark" label="Close bot details" onclick={onclose} />
   </div>
-  <div class="grid justify-items-center gap-4 pb-2 text-center">
+  <div class="grid justify-items-center gap-3 pb-2 text-center">
     <MascotFace
       {shape}
       color={config.color}
@@ -110,10 +114,14 @@
       state={status ? stateForStatus(status) : "idle"}
       event={bot.lastMessage?.id}
       label={participant.name}
-      class="size-28"
+      class="size-20"
     />
     <div class="grid max-w-full min-w-0 gap-1">
-      <h2 class="text-xl font-semibold tracking-tight text-balance wrap-anywhere text-zinc-950 dark:text-white">
+      <h2
+        data-profile-heading
+        tabindex="-1"
+        class="rounded text-xl font-semibold tracking-tight text-balance wrap-anywhere text-zinc-950 focus-ring dark:text-white"
+      >
         {participant.name}
       </h2>
       <p class="text-pretty wrap-anywhere text-zinc-500 dark:text-zinc-400">
@@ -124,14 +132,17 @@
             : "Claude"}
       </p>
     </div>
-    <BotHome nodeId={bot.nodeId} banner class="justify-center" />
-    <Button size="sm" variant="secondary" disabled={Boolean(home.reason)} onclick={() => openBotSettings(bot.id)}
-      >Bot settings</Button
+    <Button
+      size="sm"
+      variant="secondary"
+      icon="pencil-square"
+      disabled={Boolean(home.reason)}
+      onclick={() => openBotSettings(bot.id)}>Edit bot</Button
     >
   </div>
 
   {#if error}<Alert tone="error">{error}</Alert>{/if}
-  {#if delegatedThreads !== undefined}<DelegatedThreadsDetails counts={delegatedThreads} />{/if}
+  {#if bot.nodeId}<BotHome nodeId={bot.nodeId} banner />{/if}
   {#if waiting.length && onreveal}
     <DetailsSection title="Waiting for you" description="Your answer or decision starts a new background run.">
       <ul role="list" class="divide-y divide-zinc-950/6 dark:divide-white/8">
@@ -141,69 +152,78 @@
       </ul>
     </DetailsSection>
   {/if}
-  <DetailsSection title="Routines" description={routines.length ? "Your bot decides when to message you." : undefined}>
-    {#if routines.length}
-      <ul role="list" class="divide-y divide-zinc-950/6 dark:divide-white/8">
-        {#each routines as routine (routine.id)}
-          <RoutineRow
-            {routine}
-            busy={busy[routine.id] ?? false}
-            disabled={bot.archived || Boolean(home.reason)}
-            ontoggle={(enabled) => toggle(routine, enabled)}
-            ondelete={() => confirmRemove("routine", routine)}
-          />
-        {/each}
-      </ul>
-    {:else}
-      <div class="grid gap-3 rounded-2xl bg-zinc-950/3 p-4 dark:bg-white/4">
-        <p class="text-pretty text-zinc-600 dark:text-zinc-300">Ask {participant.name} to set up a routine.</p>
-        <p class="text-pretty text-zinc-500 dark:text-zinc-400">
-          “Every Friday at 3, ask me what I want to work on next week.”
-        </p>
-      </div>
-    {/if}
-  </DetailsSection>
-  <DetailsSection
-    title="Event triggers"
-    description={triggers.length ? "Your bot runs when these events happen." : undefined}
-  >
-    {#if triggers.length}
-      <ul role="list" class="divide-y divide-zinc-950/6 dark:divide-white/8">
-        {#each triggers as trigger (trigger.id)}
-          <TriggerRow
-            item={trigger}
-            busy={busy[trigger.id] ?? false}
-            disabled={bot.archived || Boolean(home.reason)}
-            ontoggle={(enabled) => toggleTrigger(trigger, enabled)}
-            ondelete={() => confirmRemove("trigger", trigger)}
-          />
-        {/each}
-      </ul>
-    {:else}
-      <div class="grid gap-3 rounded-2xl bg-zinc-950/3 p-4 dark:bg-white/4">
-        <p class="text-pretty text-zinc-600 dark:text-zinc-300">Ask {participant.name} to watch for an event.</p>
-        <p class="text-pretty text-zinc-500 dark:text-zinc-400">
-          “When a turn fails in my Canopy project, tell me why.”
-        </p>
-      </div>
-    {/if}
-  </DetailsSection>
-  {#if reminders.length}
-    <DetailsSection title="Reminders">
-      <ul role="list" class="grid gap-4">
-        {#each reminders as reminder (reminder.id)}
-          <ReminderRow
-            {reminder}
-            disabled={Boolean(home.reason)}
-            busy={busy[reminder.id] ?? false}
-            oncancel={() => {
-              void act(reminder.id, () => requestJson("DELETE", `/api/bots/${bot.id}/reminders/${reminder.id}`));
-            }}
-          />
-        {/each}
-      </ul>
-    </DetailsSection>
+  {#if delegatedThreads !== undefined}<DelegatedThreadsDetails counts={delegatedThreads} />{/if}
+  {#if !bot.nodeId && capabilities?.supportsMethod("GetBotFinishPolicy") !== false}
+    <DetailsSection title="Finish check"
+      >{#key bot.id}<FinishPolicy kind="bot" id={bot.id} />{/key}</DetailsSection
+    >
   {/if}
+  <DetailsSection title="Automation">
+    <div
+      class="divide-y divide-zinc-950/8 rounded-xl border border-zinc-950/8 bg-white dark:divide-white/8 dark:border-white/8 dark:bg-white/4"
+    >
+      <BotAutomationSection title="Routines" count={routines.length}>
+        {#if routines.length}
+          <ul role="list" class="divide-y divide-zinc-950/6 dark:divide-white/8">
+            {#each routines as routine (routine.id)}
+              <RoutineRow
+                {routine}
+                busy={busy[routine.id] ?? false}
+                disabled={bot.archived || Boolean(home.reason)}
+                ontoggle={(enabled) => toggle(routine, enabled)}
+                ondelete={() => confirmRemove("routine", routine)}
+              />
+            {/each}
+          </ul>
+        {:else}
+          <div class="grid gap-1 wrap-anywhere">
+            <p class="text-pretty text-zinc-600 dark:text-zinc-300">Ask {participant.name} to set up a routine.</p>
+            <p class="text-pretty text-zinc-500 dark:text-zinc-400">
+              “Every Friday at 3, ask me what I want to work on next week.”
+            </p>
+          </div>
+        {/if}
+      </BotAutomationSection>
+      <BotAutomationSection title="Event triggers" count={triggers.length}>
+        {#if triggers.length}
+          <ul role="list" class="divide-y divide-zinc-950/6 dark:divide-white/8">
+            {#each triggers as trigger (trigger.id)}
+              <TriggerRow
+                item={trigger}
+                busy={busy[trigger.id] ?? false}
+                disabled={bot.archived || Boolean(home.reason)}
+                ontoggle={(enabled) => toggleTrigger(trigger, enabled)}
+                ondelete={() => confirmRemove("trigger", trigger)}
+              />
+            {/each}
+          </ul>
+        {:else}
+          <div class="grid gap-1 wrap-anywhere">
+            <p class="text-pretty text-zinc-600 dark:text-zinc-300">Ask {participant.name} to watch for an event.</p>
+            <p class="text-pretty text-zinc-500 dark:text-zinc-400">
+              “When a turn fails in my Canopy project, tell me why.”
+            </p>
+          </div>
+        {/if}
+      </BotAutomationSection>
+      {#if reminders.length}
+        <BotAutomationSection title="Reminders" count={reminders.length}>
+          <ul role="list" class="grid gap-4">
+            {#each reminders as reminder (reminder.id)}
+              <ReminderRow
+                {reminder}
+                disabled={Boolean(home.reason)}
+                busy={busy[reminder.id] ?? false}
+                oncancel={() => {
+                  void act(reminder.id, () => requestJson("DELETE", `/api/bots/${bot.id}/reminders/${reminder.id}`));
+                }}
+              />
+            {/each}
+          </ul>
+        </BotAutomationSection>
+      {/if}
+    </div>
+  </DetailsSection>
   {@render children?.()}
 </div>
 

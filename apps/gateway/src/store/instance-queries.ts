@@ -1,3 +1,6 @@
+import { instanceRows, assignmentRows } from "./instance-rows.ts";
+import { jsonRows } from "../sql-values.ts";
+import { isSqlite, rowLock, databaseNow, uuidSet } from "./storage-sql.ts";
 import { acpProviderConfig } from "./acp-instances.ts";
 import { ui } from "@canopy/contracts";
 import { envListProblems } from "@canopy/domain";
@@ -18,54 +21,78 @@ import {
   type StoredEnvVar,
   type StoredRuntime,
 } from "./instance-config.ts";
-import { encryptSecret, SECRETS_KEY_ID } from "./secrets.ts";
+import { encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { Invalid, NotFound } from "./store.ts";
 import { SECRET_PREFIX, checkRuntime, toUi, type ConfigRow, type WorkerRow } from "./instance-checks.ts";
 import { migrateProxies } from "./proxy-migration.ts";
 import { isCredentialEnv, protectCredentialEnv } from "./credential-env.ts";
-import { recordProviders } from "../config-sync/provider-records.ts";
+import type { ConfigJournal } from "./hooks.ts";
 import { storedUserConfiguration } from "./instance-user-configuration.ts";
 import { settingsFrom } from "./instance-settings.ts";
 
 /** Instances, assignments and workers as stored, and the settings view of them. */
 export function instanceReads(sql: SqlClient.SqlClient) {
-  const instances = (
-    userId?: string,
-  ) => sql<InstanceRow>`SELECT i.*, p.codex AS proxy_codex, p.owner_user_id AS proxy_owner
+  const instances = (userId?: string) =>
+    sql<InstanceRow>`SELECT i.*, CAST(i.revision AS TEXT) AS revision, p.codex AS proxy_codex, p.owner_user_id AS proxy_owner
     FROM provider_instances i LEFT JOIN proxies p ON p.id = i.proxy_id
-    WHERE (${userId ?? null}::uuid IS NULL OR i.created_by IS NULL OR i.created_by=${userId ?? null}::uuid)
-      AND (${userId ?? null}::uuid IS NULL OR p.owner_user_id IS NULL OR p.owner_user_id=${userId ?? null}::uuid)
-    ORDER BY harness, (i.id <> 'native'), i.id`;
+    WHERE (CAST(${userId ?? null} AS TEXT) IS NULL OR i.created_by IS NULL OR i.created_by=${userId ?? null})
+      AND (CAST(${userId ?? null} AS TEXT) IS NULL OR p.owner_user_id IS NULL OR p.owner_user_id=${userId ?? null})
+    ORDER BY harness, (i.id <> 'native'), i.id`.pipe(Effect.map(instanceRows(sql)));
 
-  const assignments = (userId?: string) => sql<AssignmentRow>`SELECT w.*, p.codex AS proxy_codex,
-    CASE WHEN p.id IS NULL THEN w.overrides ELSE w.overrides || jsonb_build_object('baseUrl', p.base_url, 'apiKey',
-      CASE WHEN p.secret_id IS NULL THEN NULL ELSE jsonb_build_object('secretRef', p.secret_id::text) END) END AS overrides
+  const assignments = (userId?: string) =>
+    sql<AssignmentRow>`SELECT w.*, p.codex AS proxy_codex,
+    CASE WHEN p.id IS NULL THEN w.overrides ELSE ${
+      isSqlite(sql)
+        ? sql`json_set(w.overrides,'$.baseUrl',p.base_url,'$.apiKey',
+      json(CASE WHEN p.secret_id IS NULL THEN 'null' ELSE json_object('secretRef',p.secret_id) END))`
+        : sql`w.overrides || jsonb_build_object('baseUrl', p.base_url, 'apiKey',
+      CASE WHEN p.secret_id IS NULL THEN NULL ELSE jsonb_build_object('secretRef', p.secret_id::text) END)`
+    } END AS overrides
     FROM provider_instance_workers w JOIN workers host ON host.id=w.worker_id LEFT JOIN proxies p ON p.id = w.proxy_id
-    WHERE (${userId ?? null}::uuid IS NULL OR host.owner_user_id IS NULL OR host.owner_user_id=${userId ?? null}::uuid)`;
+    WHERE (CAST(${userId ?? null} AS TEXT) IS NULL OR host.owner_user_id IS NULL OR host.owner_user_id=${userId ?? null})`.pipe(
+      Effect.map(assignmentRows(sql)),
+    );
 
   const workers = (userId?: string) =>
     sql<WorkerRow>`
-            SELECT w.id, w.name, w.owner_user_id, w.capabilities @> '{"acpAgents":true}'::jsonb AS acp_agents,
+            SELECT w.id, w.name, w.owner_user_id, ${
+              isSqlite(sql)
+                ? sql`
+              json_type(w.capabilities,'$.acpAgents')='true' AS acp_agents,
+              CASE WHEN json_type(w.capabilities,'$.acpCliUpdates')='true'
+                AND CAST(json_extract(w.capabilities,'$.cliTools.configVersion') AS TEXT)=CAST(c.version AS TEXT)
+                AND json_type(c.config,'$.acp.enabled')='true' AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
+              THEN (SELECT json_group_array(json(tool.value)) FROM json_each(w.capabilities,'$.cliTools.tools') tool
+                WHERE tool.value->>'provider'='PROVIDER_ACP' AND tool.value->>'agentId' <> ''
+                  AND (tool.value->>'method'='CLI_INSTALL_METHOD_ACP_REGISTRY' OR
+                    (tool.value->>'updateSource'<>'' AND tool.value->>'version'<>''))) ELSE '[]' END`
+                : sql`w.capabilities @> '{"acpAgents":true}'::jsonb AS acp_agents,
               CASE WHEN w.capabilities @> '{"acpCliUpdates":true}'::jsonb AND w.capabilities#>>'{cliTools,configVersion}'=c.version::text AND c.config->'acp'->>'enabled'='true'
                 AND coalesce(c.config->'acp'->>'deviceLogin','') NOT IN ('DEVICE_LOGIN_NONE','2')
                 THEN jsonb_path_query_array(w.capabilities,'$.cliTools.tools[*] ? (@.provider == "PROVIDER_ACP" && @.agentId != "" && (@.method == "CLI_INSTALL_METHOD_ACP_REGISTRY" || (@.updateSource != "" && @.version != "")))')
-                ELSE '[]'::jsonb END AS acp_identities, c.version, c.applied_version, c.applied_at, c.apply_report
+                ELSE '[]'::jsonb END`
+            } AS acp_identities, CAST(c.version AS TEXT) AS version, CAST(c.applied_version AS TEXT) AS applied_version, c.applied_at, c.apply_report
               FROM workers w LEFT JOIN worker_configs c ON c.worker_id = w.id
              WHERE w.archived_at IS NULL AND w.revoked_at IS NULL
-               AND (${userId ?? null}::uuid IS NULL OR w.owner_user_id IS NULL OR w.owner_user_id=${userId ?? null}::uuid)
-             ORDER BY w.name, w.id`;
+               AND (CAST(${userId ?? null} AS TEXT) IS NULL OR w.owner_user_id IS NULL OR w.owner_user_id=${userId ?? null})
+             ORDER BY w.name, w.id`.pipe(
+      Effect.map(jsonRows(sql, "acp_identities", "apply_report")),
+      Effect.map((rows) => rows.map((row) => ({ ...row, acp_agents: Boolean(row.acp_agents) }))),
+    );
 
   /** Threads per instance and worker (not archived). */
   const threadUse = (userId?: string) =>
     sql<{ worker_id: string; harness: Harness; id: string; count: bigint | number }>`
             SELECT worker_id, provider AS harness, coalesce(nullif(provider_profile_id, ''), 'native') AS id, count(*) AS count
               FROM threads WHERE archived_at IS NULL AND worker_id IS NOT NULL AND provider IN ('claude', 'codex', 'grok', 'antigravity', 'acp')
-                AND (${userId ?? null}::uuid IS NULL OR owner_user_id=${userId ?? null}::uuid) GROUP BY 1, 2, 3`;
+                AND (CAST(${userId ?? null} AS TEXT) IS NULL OR owner_user_id=${userId ?? null}) GROUP BY 1, 2, 3`;
 
   const lockInstance = (harness: Harness, id: string) =>
     Effect.gen(function* () {
       const rows =
-        yield* sql<InstanceRow>`SELECT * FROM provider_instances WHERE harness = ${harness} AND id = ${id} FOR UPDATE`;
+        yield* sql<InstanceRow>`SELECT *, CAST(revision AS TEXT) AS revision FROM provider_instances WHERE harness = ${harness} AND id = ${id} ${rowLock(sql)}`.pipe(
+          Effect.map(instanceRows(sql)),
+        );
 
       const row = rows[0];
 
@@ -114,7 +141,7 @@ export function instanceWrites(sql: SqlClient.SqlClient, secretsKey: Buffer, rea
       const id = Bun.randomUUIDv7();
       yield* sql`
               INSERT INTO secrets (id, owner_user_id, name, ciphertext, key_id, created_by)
-              VALUES (${id}::uuid, ${userId}::uuid, ${`${SECRET_PREFIX}${id}`}, ${encryptSecret(secretsKey, plaintext)}, ${SECRETS_KEY_ID}, ${userId}::uuid)`;
+              VALUES (${id}, ${userId}, ${`${SECRET_PREFIX}${id}`}, ${encryptSecret(secretsKey, plaintext)}, ${SECRETS_KEY_ID}, ${userId})`;
 
       return { secretRef: id } satisfies SecretRef;
     });
@@ -188,60 +215,64 @@ export function instanceWrites(sql: SqlClient.SqlClient, secretsKey: Buffer, rea
         (yield* workers(userId)).filter((w) => harness !== "acp" || w.owner_user_id === userId).map((w) => w.id),
       );
 
-      const unknown = workerIds.find((w) => !known.has(w));
+      const selected = workerIds.map((id) => id.toLowerCase());
+      const unknown = selected.find((w) => !known.has(w));
 
       if (unknown) return yield* Effect.fail(new NotFound(`worker ${unknown} not found`));
-      yield* sql`UPDATE provider_instances SET all_workers = ${allWorkers}, updated_at = now() WHERE harness = ${harness} AND id = ${id}`;
+      yield* sql`UPDATE provider_instances SET all_workers = ${allWorkers}, updated_at = ${databaseNow(sql)} WHERE harness = ${harness} AND id = ${id}`;
 
       // All workers: no worker keeps an explicit choice. Chosen workers: on for them, off for the rest.
       yield* sql`INSERT INTO provider_instance_workers(harness,instance_id,worker_id,enabled)
-        SELECT ${harness},${id},worker,CASE WHEN ${allWorkers} THEN NULL ELSE worker=ANY(${[...workerIds]}::uuid[]) END
-        FROM unnest(${[...known]}::uuid[]) worker
-        ON CONFLICT(harness,instance_id,worker_id) DO UPDATE SET enabled=excluded.enabled,updated_at=now()`;
+        WITH members(worker) AS (${uuidSet(sql, [...known])})
+        SELECT ${harness},${id},worker,CASE WHEN ${allWorkers} THEN NULL ELSE worker IN (${uuidSet(sql, selected)}) END
+        FROM members WHERE true
+        ON CONFLICT(harness,instance_id,worker_id) DO UPDATE SET enabled=excluded.enabled,updated_at=${databaseNow(sql)}`;
     });
 
   return { putSecret, envFrom, runtimeFrom, assign };
 }
 
 /** Writes the workers' effective instances into their configurations. */
-export function instanceSync(sql: SqlClient.SqlClient, reads: InstanceReads, secretsKey: Buffer) {
+/** `recordProviders` publishes the result to linked computers in the same transaction. */
+export function instanceSync(
+  sql: SqlClient.SqlClient,
+  reads: InstanceReads,
+  secretsKey: Buffer,
+  recordProviders: ConfigJournal["recordProviders"],
+) {
   const { instances, assignments, threadUse } = reads;
 
   /** Secrets of this store (and of the per-worker profiles before it) that nothing references any more. */
-  const dropUnusedSecrets = () =>
+  const dropUnusedSecrets = (userId: string) =>
     sql`
-            DELETE FROM secrets s
-             WHERE (s.name LIKE ${`${SECRET_PREFIX}%`} OR s.name LIKE 'profile-%')
+            DELETE FROM secrets AS s
+             WHERE s.owner_user_id = ${userId} AND (s.name LIKE ${`${SECRET_PREFIX}%`} OR s.name LIKE 'profile-%')
                AND NOT EXISTS (SELECT 1 FROM worker_config_secrets r WHERE r.secret_id = s.id)
                AND NOT EXISTS (SELECT 1 FROM proxies p WHERE p.secret_id = s.id OR p.management_secret_id = s.id)
                AND NOT EXISTS (
                  SELECT 1 FROM provider_instances i
-                  WHERE i.api_key ->> 'secretRef' = s.id::text
-                     OR i.env @> jsonb_build_array(jsonb_build_object('value', jsonb_build_object('secretRef', s.id::text))))
+                  WHERE i.api_key ->> 'secretRef' = CAST(s.id AS TEXT)
+                     OR ${isSqlite(sql) ? sql`EXISTS (SELECT 1 FROM json_each(i.env) e WHERE json_extract(e.value,'$.value.secretRef')=s.id)` : sql`i.env @> jsonb_build_array(jsonb_build_object('value', jsonb_build_object('secretRef', s.id::text)))`})
                AND NOT EXISTS (
                  SELECT 1 FROM provider_instance_workers o
-                  WHERE o.overrides -> 'apiKey' ->> 'secretRef' = s.id::text
-                     OR o.overrides -> 'env' @> jsonb_build_array(jsonb_build_object('value', jsonb_build_object('secretRef', s.id::text))))`;
+                  WHERE o.overrides -> 'apiKey' ->> 'secretRef' = CAST(s.id AS TEXT)
+                     OR ${isSqlite(sql) ? sql`EXISTS (SELECT 1 FROM json_each(o.overrides,'$.env') e WHERE json_extract(e.value,'$.value.secretRef')=s.id)` : sql`o.overrides -> 'env' @> jsonb_build_array(jsonb_build_object('value', jsonb_build_object('secretRef', s.id::text)))`})`;
 
   const sync = (userId: string, workerIds?: readonly string[]) =>
     Effect.gen(function* () {
       yield* migrateProxies(sql, secretsKey, userId);
       yield* protectCredentialEnv(sql, secretsKey, userId);
       // Compatibility fields also serve gateway bots and linked-computer exports. Proxy is their source of truth.
-      yield* sql`UPDATE provider_instances i SET base_url = p.base_url,
-        api_key = CASE WHEN p.secret_id IS NULL THEN NULL ELSE jsonb_build_object('secretRef', p.secret_id::text) END
+      yield* sql`UPDATE provider_instances AS i SET base_url = p.base_url,
+        api_key = CASE WHEN p.secret_id IS NULL THEN NULL ELSE ${isSqlite(sql) ? sql`json_object('secretRef',p.secret_id)` : sql`jsonb_build_object('secretRef',p.secret_id::text)`} END
         FROM proxies p WHERE i.proxy_id = p.id`;
 
-      const configs = workerIds
-        ? workerIds.length === 0
-          ? []
-          : yield* sql<ConfigRow>`
-                    SELECT c.worker_id, c.config, c.version, w.owner_user_id FROM worker_configs c JOIN workers w ON w.id = c.worker_id
-                     WHERE c.worker_id = ANY(${workerIds}::uuid[]) AND w.archived_at IS NULL AND w.revoked_at IS NULL
-                     ORDER BY c.worker_id FOR UPDATE OF c`
-        : yield* sql<ConfigRow>`
-                  SELECT c.worker_id, c.config, c.version, w.owner_user_id FROM worker_configs c JOIN workers w ON w.id = c.worker_id
-                   WHERE w.archived_at IS NULL AND w.revoked_at IS NULL ORDER BY c.worker_id FOR UPDATE OF c`;
+      const configs = yield* sql<ConfigRow>`
+        SELECT c.worker_id,c.config,CAST(c.version AS TEXT) AS version,w.owner_user_id
+          FROM worker_configs c JOIN workers w ON w.id=c.worker_id
+         WHERE w.archived_at IS NULL AND w.revoked_at IS NULL
+           ${workerIds ? sql`AND c.worker_id IN (${uuidSet(sql, workerIds)})` : sql``}
+         ORDER BY c.worker_id ${rowLock(sql, sql`FOR UPDATE OF c`)}`.pipe(Effect.map(jsonRows(sql, "config")));
 
       const changed: string[] = [];
 
@@ -277,21 +308,21 @@ export function instanceSync(sql: SqlClient.SqlClient, reads: InstanceReads, sec
           const next = BigInt(row.version) + 1n;
           const config = { ...row.config, version: String(next), profiles, acp };
           yield* sql`
-                  UPDATE worker_configs SET version = ${next}, config = ${JSON.stringify(config)}::jsonb, updated_by = ${userId}::uuid, updated_at = now()
-                   WHERE worker_id = ${row.worker_id}::uuid`;
-          yield* sql`DELETE FROM worker_config_secrets WHERE worker_id = ${row.worker_id}::uuid`;
+                  UPDATE worker_configs SET version = ${next}, config = ${JSON.stringify(config)}, updated_by = ${userId}, updated_at = ${databaseNow(sql)}
+                   WHERE worker_id = ${row.worker_id}`;
+          yield* sql`DELETE FROM worker_config_secrets WHERE worker_id = ${row.worker_id}`;
 
           const refs = profileSecretRefs(profiles);
 
           if (refs.length)
             yield* sql`INSERT INTO worker_config_secrets(worker_id,secret_id)
-            SELECT ${row.worker_id}::uuid,ref FROM unnest(${refs}::uuid[]) ref ON CONFLICT DO NOTHING`;
+            WITH ids(ref) AS (${uuidSet(sql, refs)}) SELECT ${row.worker_id},ref FROM ids WHERE true ON CONFLICT DO NOTHING`;
 
           changed.push(row.worker_id);
         }
       }
 
-      yield* dropUnusedSecrets();
+      yield* dropUnusedSecrets(userId);
       // Same transaction: linked computers see the change exactly when it commits here.
       yield* recordProviders(sql);
 

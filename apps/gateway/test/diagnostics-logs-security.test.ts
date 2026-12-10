@@ -7,24 +7,33 @@ import { tempDir } from "@canopy/testing";
 import { join } from "node:path";
 import { LogArchive } from "../src/diagnostics/log-archive.ts";
 import { requireLocalLogSource } from "../src/api/ui-diagnostics-logs.ts";
-import { mobileIdentity } from "../src/core/mobile-devices.ts";
+import { actorContext, deviceActor, localServiceActor } from "../src/api/actor.ts";
 import { wireHello } from "../src/computers/hello.ts";
 import { REMOTE_THREAD_PANEL, THREAD_RANGES } from "@canopy/domain/computers";
 
-test("paired phones, desktop renderers and linked callers cannot impersonate a private log source", () => {
-  const context = createHandlerContext({
-    method: ui.GatewayService.method.watchDiagnosticsLogSource,
-    service: ui.GatewayService,
-    protocolName: "connect",
-    requestMethod: "POST",
-    url: "",
-  });
+test("paired phones, desktop renderers, linked and unidentified callers cannot impersonate a private log source", () => {
+  const context = () =>
+    createHandlerContext({
+      method: ui.GatewayService.method.watchDiagnosticsLogSource,
+      service: ui.GatewayService,
+      protocolName: "connect",
+      requestMethod: "POST",
+      url: "",
+    });
 
-  expect(() => requireLocalLogSource(context)).not.toThrow();
+  const local = context();
+  local.values.set(actorContext, localServiceActor(crypto.randomUUID()));
+  expect(() => requireLocalLogSource(local)).not.toThrow();
+  // No identity at all, e.g. a listener that authenticated nothing for this service.
+  expect(() => requireLocalLogSource(context())).toThrow("private local service channel");
 
   for (const clientKind of ["mobile", "desktop"]) {
-    context.values.set(mobileIdentity, { deviceId: crypto.randomUUID(), userId: crypto.randomUUID(), clientKind });
-    expect(() => requireLocalLogSource(context)).toThrow("private local service channel");
+    const device = context();
+    device.values.set(
+      actorContext,
+      deviceActor({ deviceId: crypto.randomUUID(), userId: crypto.randomUUID(), clientKind }),
+    );
+    expect(() => requireLocalLogSource(device)).toThrow("private local service channel");
   }
 
   const remote = createHandlerContext({
@@ -35,6 +44,8 @@ test("paired phones, desktop renderers and linked callers cannot impersonate a p
     url: "",
   });
 
+  // A linked or internal call never inherits the local channel, even if an actor were copied onto its context.
+  remote.values.set(actorContext, localServiceActor(crypto.randomUUID()));
   expect(() => requireLocalLogSource(remote)).toThrow("private local service channel");
 });
 

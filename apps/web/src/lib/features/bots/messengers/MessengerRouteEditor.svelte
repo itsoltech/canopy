@@ -53,12 +53,17 @@
     try {
       if (!accountId) throw new Error("Choose a messenger account before saving.");
       const channelIds = messengerIds(channels, "channel", provider);
-      const userIds = messengerIds(users, "user", provider);
+      const userIds = messengerIds(users, "author", provider);
 
       if ((mentions || observe) && !channelIds.length)
         throw new Error(`Add ${text.label} channel IDs for mentions or channel monitoring.`);
 
-      if (!directMessages && !mentions && !observe) throw new Error("Choose at least one kind of message to receive.");
+      if (!directMessages && !mentions && !observe) {
+        if (provider !== "telegram") throw new Error("Choose at least one kind of message to receive.");
+
+        if (!channelIds.length) throw new Error("Add a Telegram group or channel ID to read its history.");
+      }
+
       busy = true;
       await saveMessengerRoute(botId, {
         id: route?.id,
@@ -87,8 +92,10 @@
     ><Select class="min-w-0" bind:value={accountId} {options} disabled={busy || !!route} /></Field
   >
   <Field
-    label="Allowed user IDs"
-    description={`Only these ${text.label} users can trigger the bot. Separate IDs with commas.`}
+    label="Allowed author IDs"
+    description={provider === "telegram"
+      ? "Enter user IDs for their messages or a channel’s own negative ID to read its posts."
+      : `Only these ${text.label} users can trigger the bot. Separate IDs with commas.`}
   >
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
@@ -98,7 +105,7 @@
       spellcheck={false}
     />
   </Field>
-  <Field label="Channel IDs" optional={!mentions && !observe} description={text.channelDescription}>
+  <Field label="Channel IDs" optional={!mentions && !observe && directMessages} description={text.channelDescription}>
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
       bind:value={channels}
@@ -121,7 +128,7 @@
     bind:checked={observe}
     disabled={busy}
   />
-  <Field label="Deliver responses">
+  <Field label="Default reply destination">
     <Select
       class="min-w-0"
       bind:value={delivery}
@@ -142,7 +149,8 @@
     />
   </Field>
   <p class="text-sm text-zinc-500 dark:text-zinc-400">
-    This bot can use its connected tools. Each conversation has separate history. Your account settings stay private.
+    Your bot shares one conversation across Canopy and its messengers. You can ask it to reply to another connected
+    chat.
   </p>
   {#if error}<Alert tone="error">{error}</Alert>{/if}
   <div class="flex flex-wrap justify-end gap-2">

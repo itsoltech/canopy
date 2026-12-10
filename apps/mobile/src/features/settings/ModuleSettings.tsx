@@ -3,7 +3,7 @@ import { ui } from "@canopy/contracts";
 import type { ModuleId } from "@canopy/domain";
 import { moduleChoices, moduleSettingsDescription } from "@canopy/ui/settings";
 import { useAppearance } from "../../state/appearance";
-import { SettingChoice, SettingsGroup, SettingToggle } from "./SettingsGroup";
+import { SettingsGroup, SettingToggle } from "./SettingsGroup";
 
 export function ModuleSettings() {
   const settings = useAppearance();
@@ -16,14 +16,6 @@ export function ModuleSettings() {
 
   return (
     <SettingsGroup title="Modules" description={moduleSettingsDescription}>
-      <SettingChoice
-        title="First tab"
-        description="Canopy opens this tab by default."
-        value={modules[0]}
-        disabled={disabled || modules.length === 1}
-        options={moduleChoices.map(({ value, label }) => ({ value, label, disabled: !modules.includes(value) }))}
-        onChange={(value) => save([value, ...modules.filter((id) => id !== value)])}
-      />
       {moduleChoices.map((choice) => {
         const on = modules.includes(choice.value);
         const last = on && modules.length === 1;

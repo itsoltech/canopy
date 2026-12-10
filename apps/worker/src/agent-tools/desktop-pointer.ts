@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { agentCursor } from "@canopy/ui/agent-cursor";
+import { agentCursor } from "@canopy/domain/design/agent-cursor";
 import { z } from "zod";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
@@ -29,17 +29,21 @@ const options = z.strictObject({
   no_ripple: z.boolean().default(false),
 });
 
-function styleFor(args: AutomationCall["arguments"]): DesktopPointerStyle | undefined {
-  const parsed = options.safeParse(args);
+const pointerStyle = options.transform(
+  ({ accent, fill, rim, size, travel_ms, no_ripple }, ctx): DesktopPointerStyle => {
+    const [travelMinMs = 0, travelMaxMs = 0] = travel_ms.split(",").map(Number);
 
-  if (!parsed.success) return undefined;
-  const { accent, fill, rim, size, travel_ms, no_ripple } = parsed.data;
-  const [travelMinMs = 0, travelMaxMs = 0] = travel_ms.split(",").map(Number);
+    if (travelMinMs < 30 || travelMinMs > travelMaxMs || travelMaxMs > 700) {
+      ctx.addIssue({ code: "custom", message: "Invalid desktop pointer travel time" });
 
-  if (travelMinMs < 30 || travelMinMs > travelMaxMs || travelMaxMs > 700) return undefined;
+      return z.NEVER;
+    }
 
-  return { accent, fill: fill ?? accent, rim, size, travelMinMs, travelMaxMs, ripple: !no_ripple };
-}
+    return { accent, fill: fill ?? accent, rim, size, travelMinMs, travelMaxMs, ripple: !no_ripple };
+  },
+);
+
+const defaultStyle = pointerStyle.parse({});
 
 /** The upstream presentation is global. Advertise the options supported by the window-scoped renderer. */
 export function desktopPointerCatalog(tools: Tool[]): Tool[] {
@@ -47,7 +51,7 @@ export function desktopPointerCatalog(tools: Tool[]): Tool[] {
     if (tool.name === disable)
       return {
         ...tool,
-        description: `${tool.description ?? ""} Hides the cursor on the worker and in Desktop Preview.`,
+        description: `${tool.description ?? ""} Hides this thread's agent cursor until re-enabled or the Desktop session ends.`,
       };
 
     if (tool.name !== enable) return tool;
@@ -64,7 +68,7 @@ export function desktopPointerCatalog(tools: Tool[]): Tool[] {
 
     return {
       ...tool,
-      description: `${tool.description ?? ""} Desktop Preview can follow background actions. On macOS the worker draws the cursor over the visible target window. Works with physical input off.`,
+      description: `${tool.description ?? ""} The cursor is visible by default for actions on identified elements. Desktop Preview shows the target, and macOS also draws the cursor over the visible part of its window. Works with physical input off.`,
       inputSchema: { ...tool.inputSchema, properties, additionalProperties: false },
     };
   });
@@ -91,7 +95,9 @@ export class DesktopPointerPresentation {
   }
 
   settings(session: string) {
-    return this.#preferences.get(session);
+    const saved = this.#preferences.get(session);
+
+    return saved === undefined ? defaultStyle : (saved ?? undefined);
   }
 
   #change<T>(session: string, signal: AbortSignal, apply: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -117,7 +123,8 @@ export class DesktopPointerPresentation {
       throw new Error("Agent Desktop could not hide its previous system-wide cursor");
     signal.throwIfAborted();
 
-    if (!this.settings(session)) this.#preferences.set(session, styleFor({ no_ripple: !previous.ripple }));
+    if (this.#preferences.get(session) === undefined)
+      this.#preferences.set(session, { ...defaultStyle, ripple: previous.ripple });
   }
 
   disableLegacy(session: string, signal: AbortSignal, next: NativeCall, env: ToolEnv): Promise<void> {
@@ -141,7 +148,7 @@ export class DesktopPointerPresentation {
 
   #configure(session: string, params: AutomationCall): CallToolResult {
     const enabled = params.name === enable;
-    const style = enabled ? styleFor(params.arguments) : undefined;
+    const style = enabled ? pointerStyle.safeParse(params.arguments).data : undefined;
 
     if (enabled && !style) {
       const error = {
@@ -156,7 +163,7 @@ export class DesktopPointerPresentation {
       };
     }
 
-    this.#preferences.set(session, style);
+    this.#preferences.set(session, style ?? null);
     this.hide(session);
 
     const data = {
@@ -212,7 +219,7 @@ export class DesktopPointerPresentation {
   end(session: string): void {
     for (const change of this.#changes) if (change.session === session) change.controller.abort();
     this.hide(session);
-    this.#preferences.set(session, undefined);
+    this.#preferences.clear(session);
   }
 
   close(): void {

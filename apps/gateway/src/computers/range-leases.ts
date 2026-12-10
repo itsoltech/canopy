@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
 import { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -30,6 +31,22 @@ export function retainCurrentContent(
     }));
 
     if (!values.length) return;
+
+    if (isSqlite(sql)) {
+      const revisions = JSON.stringify(values);
+      yield* sql`DELETE FROM thread_replication_entity_content WHERE thread_id=${thread}
+        AND entity_key IN (SELECT c.entity_key FROM json_each(${revisions}) p
+          JOIN thread_replication_entity_content c ON c.thread_id=${thread} AND c.entity_key=p.value->>'key'
+          WHERE p.value->>'hash' IS NULL AND c.seq<=CAST(p.value->>'seq' AS INTEGER))`;
+      yield* sql`INSERT INTO thread_replication_entity_content(thread_id,entity_key,sha256,seq)
+        SELECT ${thread},value->>'key',value->>'hash',CAST(value->>'seq' AS INTEGER)
+        FROM json_each(${revisions}) WHERE value->>'hash' IS NOT NULL
+        ON CONFLICT(thread_id,entity_key) DO UPDATE SET sha256=excluded.sha256,seq=excluded.seq
+          WHERE thread_replication_entity_content.seq<=excluded.seq`;
+
+      return;
+    }
+
     yield* sql`WITH revisions AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) p(key text,hash text,seq bigint)
       ), removed AS (
@@ -62,7 +79,7 @@ export function leaseRangeRecords(
   return Effect.gen(function* () {
     yield* sql`INSERT INTO thread_replication_snapshot_generations
       (thread_id,generation,epoch,head_seq,applied_seq,kind,lease_until)
-      VALUES(${thread}::uuid,${generation}::uuid,${epoch}::uuid,${head},${applied},${kind},now()+interval '1 hour')
+      VALUES(${thread},${generation},${epoch},${head},${applied},${kind},${secondsFromNow(sql, REPLICATION_GRACE_SECONDS)})
       ON CONFLICT(thread_id,generation) DO UPDATE SET epoch=excluded.epoch,head_seq=excluded.head_seq,
         applied_seq=excluded.applied_seq,lease_until=excluded.lease_until`;
 
@@ -78,12 +95,14 @@ export function leaseRangeRecords(
 
     if (!hashes.length) return 0;
 
-    const existing = yield* sql<{ sha256: string }>`UPDATE thread_replication_content SET last_referenced_at=now()
-      WHERE thread_id=${thread}::uuid AND sha256=ANY(${hashes}::text[]) RETURNING sha256`;
+    const existing = yield* sql<{
+      sha256: string;
+    }>`UPDATE thread_replication_content SET last_referenced_at=${databaseNow(sql)}
+      WHERE thread_id=${thread} AND ${sql.in("sha256", hashes)} RETURNING sha256`;
 
     yield* sql`INSERT INTO thread_replication_content_leases(thread_id,sha256,generation,lease_until)
-      SELECT thread_id,sha256,${generation}::uuid,now()+interval '1 hour' FROM thread_replication_content
-      WHERE thread_id=${thread}::uuid AND sha256=ANY(${hashes}::text[])
+      SELECT thread_id,sha256,${generation},${secondsFromNow(sql, REPLICATION_GRACE_SECONDS)} FROM thread_replication_content
+      WHERE thread_id=${thread} AND ${sql.in("sha256", hashes)}
       ON CONFLICT(thread_id,sha256,generation) DO UPDATE SET lease_until=excluded.lease_until`;
 
     return existing.length;

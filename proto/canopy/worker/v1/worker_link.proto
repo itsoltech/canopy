@@ -206,6 +206,8 @@ message Hello {
   string environment_kind = 820; // desktop | server; reported by the actual worker launch
   // Zarządzany korzeń worktree: <data_dir>/worktrees (capability "worktrees", docs/worktrees.md).
   string worktrees_root = 16;
+  // The host is temporarily deferring new agent workloads because of memory pressure.
+  optional bool memory_pressure = 17;
 }
 
 message RunningTurn {
@@ -289,6 +291,8 @@ message Welcome {
   // The gateway can authorize exact local scopes after permanent purge.
   bool thread_storage_cleanup_v1 = 9;
   bool thread_video_replies_v1 = 10;
+  // This gateway preserves durable commands when the worker defers them for memory pressure.
+  bool retry_memory_pressure = 11;
 }
 
 message ThreadLifecycle {
@@ -332,6 +336,8 @@ message WorkerConfig {
   repeated ProviderProfileConfig profiles = 5;
   NativeToolsConfig native_tools = 6;
   WorkerLimits limits = 7;
+  // Additional read-only Claude configuration directories for CLI import on this worker.
+  repeated string import_claude_config_dirs = 901;
   optional uint32 cli_update_check_minutes = 900; // efektywne z gatewaya; brak = 360; 0 = nigdy
 }
 
@@ -460,6 +466,8 @@ message Heartbeat {
   uint32 background_tasks = 3;
   uint32 pending_interactions = 4;
   uint64 echo_sequence = 5;
+  // Omitted by heartbeats that only report a worker drain.
+  optional bool memory_pressure = 6;
 }
 
 message HeartbeatEcho { uint64 sequence = 1; }
@@ -620,6 +628,8 @@ message AdvisorConfig {
   string provider_profile_id = 2;
   string model = 3;
   bool automatic_review = 4;
+  bool review_final_answer = 5;
+  string effort = 6; // Empty lets the provider decide.
 }
 
 enum AdvisorTrigger {
@@ -627,6 +637,15 @@ enum AdvisorTrigger {
   ADVISOR_TRIGGER_REQUESTED = 1;
   ADVISOR_TRIGGER_PLAN_REVIEW = 2;
   ADVISOR_TRIGGER_DIFF_REVIEW = 3;
+  ADVISOR_TRIGGER_FINAL_REVIEW = 4;
+}
+
+enum AdvisorSeverity {
+  ADVISOR_SEVERITY_UNSPECIFIED = 0; // Older worker or pending review.
+  ADVISOR_SEVERITY_NONE = 1;
+  ADVISOR_SEVERITY_NIT = 2;
+  ADVISOR_SEVERITY_CONCERN = 3;
+  ADVISOR_SEVERITY_BLOCKER = 4;
 }
 
 message AdvisorConsultation {
@@ -637,6 +656,7 @@ message AdvisorConsultation {
   string error = 5;
   // Automatyczny przegląd zmian, którego dostarczenie przejmuje gateway.
   bool gateway_followup = 6;
+  AdvisorSeverity severity = 7;
 }
 
 message AdvisorUsage {
@@ -690,6 +710,8 @@ message ThreadSpec {
   bool project_secrets_configured = 16;
   // Narzędzie switch_worktree dostępne w przydzielonym katalogu projektu.
   bool enable_worktree_switch = 17;
+  // The gateway accepts propose_plugin from eligible owner-authored turns.
+  bool enable_plugin_proposal = 18;
   // Puste = domyślne profilu; default = jawne standardowe wykonanie.
   string service_tier = 43;
   // Wewnętrzny znormalizowany snapshot. Na linku wysyłany w ProfiledThread.
@@ -848,6 +870,9 @@ message FetchBlob {
   // bot_images_v1: uses the durable bot harness assignment instead of a thread.
   string bot_id = 4;
   string bot_turn_id = 5;
+  // bot_conversation_recovery_v1: the successful tool call and its exact attachment reference.
+  string bot_tool_call_id = 6;
+  string attachment_id = 7;
 }
 
 // Applies permission settings to the exact running Claude turn.
@@ -1000,6 +1025,7 @@ message CommandResult {
   SkillArtifact local_skill_preview = 241;
   ThreadTransferResult thread_transfer = 242;
   canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
+  ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -1078,12 +1104,20 @@ message ReadWorkspaceOrigin {
   bool include_clone_url = 2;
 }
 
+// Exact read-only checks supported on the committed tree. Requires finish_check_v1.
+enum FinishProjectCheck {
+  FINISH_PROJECT_CHECK_UNSPECIFIED = 0;
+  FINISH_PROJECT_CHECK_COMPARE_HEAD = 1;
+  FINISH_PROJECT_CHECK_DIFF_CHECK = 2;
+  FINISH_PROJECT_CHECK_PACKAGE_JSON = 3;
+}
 message ReadGitPrContext {
   string repo_path = 1;
   bool fresh = 2;
   // Ancestry is checked only against this exact full HEAD; at most ten full OIDs.
   string expected_head = 3;
   repeated string ancestor_oids = 4;
+  FinishProjectCheck finish_check = 5;
 }
 message GitPrRemote {
   string name = 1;
@@ -1100,6 +1134,7 @@ message GitPrContext {
   repeated GitPrRemote remotes = 7;
   repeated string ancestor_oids = 8;
   bool ambiguous = 9;
+  optional bool finish_check_passed = 10;
 }
 
 // A new directory `name` inside the existing absolute `parent_path`, then `git init`.
@@ -1184,6 +1219,8 @@ message ProviderUsageWindow {
   uint32 window_minutes = 6;
   // Time of this window's upstream observation, when it differs from the enclosing report's timestamp.
   google.protobuf.Timestamp observed_at = 7;
+  // Display name of an Antigravity quota bucket. The key contains its stable digest.
+  string label = 8;
 }
 
 message ProviderUsageSnapshot {
@@ -1227,6 +1264,10 @@ message GenerateText {
   string model = 3;
   string effort = 4;
   string prompt = 5;
+  // finish_check_v1 only. A durable, single-attempt generation with an absolute admission deadline.
+  optional int64 finish_check_deadline_ms = 6;
+  // generate_text_image_v1: one raster image passed as visual input to the isolated harness.
+  optional bytes reference_image = 7;
 }
 
 message RunBotTurn {
@@ -1256,6 +1297,37 @@ message RunBotTurn {
   string conversation_id = 17;
   // Fresh scoped recall for this turn. Kept separate from session identity and the owner message.
   string memory_context = 18;
+  // Shared inference across trusted bot conversation sources. conversation_id still scopes files.
+  // Older workers rebuild from history_json using the per-turn configuration_key.
+  BotConversationSession shared_session = 19;
+  // bot_rooms_v2. Room work is isolated from private and messenger sessions.
+  BotRoomSource room = 20;
+}
+
+message BotRoomSource {
+  string room_id = 1;
+  // Populated only by older gateways sending bot_project_rooms_v1 assignments.
+  string project_id = 2 [deprecated = true];
+  int32 epoch = 3;
+  string membership_id = 4;
+  string work_id = 5;
+  string discussion_id = 6;
+  uint64 through_seq = 7;
+}
+
+message BotConversationSession {
+  string configuration_key = 1;
+  // Fingerprints of admitted turns before and including this turn. A stale native session must rebuild.
+  string parent_cursor = 2;
+  string cursor = 3;
+  // Scoped memory or internal handoff included in this turn’s provider input.
+  bool source_scoped_context = 4;
+  // Session settings and non-connector access. Empty means the continuity snapshot is unavailable.
+  string continuity_key = 5;
+  // Authorized connector account ID to its access and catalog fingerprint.
+  map<string, string> connector_fingerprints = 6;
+  // Offered tool name to "<account_id>/<binding_digest>". The digest also binds the remote tool.
+  map<string, string> connector_tool_fingerprints = 7;
 }
 
 message SteerBotTurn {
@@ -1576,6 +1648,8 @@ message Item {
     AdvisorConsultation advisor_consultation = 29;
     // Typ dostawcy bez dedykowanego mapowania. Dane są pełne, UI pokazuje widok ogólny.
     ProviderItem provider_item = 30;
+    // Gateway-owned package offered for explicit local review.
+    canopy.ui.v1.PluginProposal plugin_proposal = 31;
   }
 }
 
@@ -1837,6 +1911,8 @@ message InteractionPrompt {
   string routed_to = 8;
   // Gdy odpowiedział agent wątku nadrzędnego (answer_interaction).
   string answered_by_thread_id = 9;
+  // The gateway recorded a bot as the actor for this decision.
+  bool answered_by_bot = 252;
   bool asynchronous = 250;
   google.protobuf.Timestamp expires_at = 251;
 }
@@ -1985,6 +2061,8 @@ message ProfileModels {
   // Lista niepełna albo pusta przez błąd (np. pośrednik nie odpowiedział). Pusty = lista kompletna.
   string detail = 4;
   google.protobuf.Timestamp listed_at = 5;
+  // True when the probed provider instance negotiated or supports mid-turn steering.
+  bool supports_steer = 6;
 }
 
 // Katalog modeli workera: wszystkie pary dostawca + profil z bieżącej konfiguracji.
@@ -2139,6 +2217,8 @@ message ListMentionCatalog {
   string cwd = 3;
   // Bez pamięci podręcznej workera.
   bool refresh = 4;
+  // Antigravity: cwd należy do wątku lub projektu. Szkic No project i starsze gatewaye pokazują tylko skille instancji.
+  bool include_project_skills = 5;
 }
 
 // Wyszukiwanie plików w katalogu wątku (fuzzy, tylko w nim, z .gitignore). Wynik: CommandResult.file_search.
@@ -2619,6 +2699,8 @@ message ReadImportPage {
   string thread_id = 4;
   // Miękki limit rozmiaru strony; zawsze co najmniej jedna cała tura.
   uint32 max_bytes = 5;
+  // Only gateways that bind imported files accept bytes from the device.
+  bool include_attachments = 6;
 }
 
 message ImportedTurn {
@@ -2635,6 +2717,21 @@ message ImportedTurn {
   // item_completed z pełnym stanem, w kolejności osi czasu.
   repeated ThreadEvent events = 8;
   string model = 9;
+  repeated ImportedAttachment attachments = 10;
+}
+
+// Confined, masked text files and metadata-free raster images. The gateway creates
+// attachment IDs and binds them to the imported turn in its page transaction.
+message ImportedAttachment {
+  string name = 1;
+  string mime_type = 2;
+  bytes data = 3;
+  // Empty for the user's prompt, otherwise the assistant message this image belongs to.
+  string item_id = 4;
+  // Source bytes count toward the owner's limits even when encoding reduces their size.
+  uint32 source_size = 5;
+  // Local read/decoding or policy refusal. Carries no file bytes.
+  string omission = 6;
 }
 
 message ImportPage {

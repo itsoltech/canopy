@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
@@ -7,7 +8,15 @@ import {
   ACP_CLI_UPDATES_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  BOT_CONVERSATION_RECOVERY_CAPABILITY,
+  BOT_OPERATION_RECOVERY_CAPABILITY,
+  BOT_PROJECT_ROOMS_CAPABILITY,
+  BOT_ROOMS_CAPABILITY,
+  BOT_ROOM_MEMBERS_CAPABILITY,
+  BOT_ROOM_REPLIES_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
+  FINISH_CHECK_CAPABILITY,
+  GIT_PR_CONTEXT_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { journalHello, openGatewayLink, resendPending } from "@canopy/worker/gateway-link";
@@ -16,7 +25,8 @@ import { WorkerHost, serveLink, type WorkerHostOptions } from "@canopy/worker/ru
 import { ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
-import { startTestGateway, eventually, watchUntil } from "./gateway.ts";
+import { openScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
+import { startTestGateway, eventually, watchUntil, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 import { inputRecords, probeRecords } from "../fixtures/instance-probe.ts";
 
 const tempDir = tempDirs();
@@ -39,12 +49,76 @@ function isolateProviderEnv(): () => void {
   };
 }
 
-export async function startInstanceFixture(
+type GatewayOptions = Parameters<typeof startTestGateway>[0];
+
+type WorkerOptions = Pick<
+  WorkerHostOptions,
+  "shellTimeoutMs" | "botDownloads" | "acpRegistry" | "updateBackgroundGraceMs" | "memoryPressure"
+>;
+
+export function startInstanceFixture(
   bots = false,
-  gatewayOptions: Parameters<typeof startTestGateway>[0] = {},
-  workerOptions: Pick<WorkerHostOptions, "shellTimeoutMs" | "botDownloads" | "acpRegistry"> = {},
+  gatewayOptions: GatewayOptions = {},
+  workerOptions: WorkerOptions = {},
   shellCapability = true,
   steerAttachments = true,
+) {
+  return instanceFixture(
+    async (_dir, previous?: TestGateway) => {
+      if (!previous) return startTestGateway(gatewayOptions);
+      const { pg, secretsKey, workerId, workerCredential } = previous;
+      await previous.close(true);
+
+      return startTestGateway({ ...gatewayOptions, storage: { pg, secretsKey, workerId, workerCredential } });
+    },
+    bots,
+    workerOptions,
+    shellCapability,
+    steerAttachments,
+  );
+}
+
+export function startSqliteBotFixture(gatewayOptions: GatewayOptions = {}) {
+  return startSqliteInstanceFixture({ gatewayOptions, bots: true });
+}
+
+export function startSqliteInstanceFixture({
+  gatewayOptions = {},
+  workerOptions = {},
+  bots = false,
+  providerAccountStatus = false,
+}: {
+  gatewayOptions?: GatewayOptions;
+  workerOptions?: WorkerOptions;
+  bots?: boolean;
+  providerAccountStatus?: boolean;
+} = {}) {
+  return instanceFixture(
+    async (dir, previous?: ScriptedTestGateway) => {
+      await previous?.close();
+
+      return openScriptedSqliteTestGateway(
+        join(dir, "gateway.sqlite"),
+        previous?.secretsKey ?? randomBytes(32),
+        gatewayOptions,
+        previous,
+      );
+    },
+    bots,
+    workerOptions,
+    true,
+    true,
+    providerAccountStatus,
+  );
+}
+
+async function instanceFixture<Gateway extends ScriptedTestGateway>(
+  open: (dir: string, previous?: Gateway) => Promise<Gateway>,
+  bots: boolean,
+  workerOptions: WorkerOptions,
+  shellCapability = true,
+  steerAttachments = true,
+  providerAccountStatus = false,
 ) {
   const restoreEnv = isolateProviderEnv();
   const dir = tempDir("canopy-instance-switch-");
@@ -52,7 +126,7 @@ export async function startInstanceFixture(
   const trace = join(dir, "probe.jsonl");
   const repo = join(dir, "repo");
   mkdirSync(repo);
-  let gw = await startTestGateway(gatewayOptions);
+  let gw = await open(dir);
 
   const added = await gw.addWorker("Instance fixture");
   const executable = (harness: string) => resolve(import.meta.dir, `../fixtures/instance-${harness}.ts`);
@@ -96,14 +170,23 @@ export async function startInstanceFixture(
 
   const capabilities = [
     ACP_THREADS_CAPABILITY,
+    ...(providerAccountStatus ? ["provider_account_status"] : []),
     ...(workerOptions.acpRegistry ? [ACP_CLI_UPDATES_CAPABILITY, "cli_install", "cli_install_upgrade_only"] : []),
     "thread_lifecycle_v1",
     "thread_provider_switch_v1",
     "full_access",
     CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
     AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+    BOT_CONVERSATION_RECOVERY_CAPABILITY,
+    BOT_OPERATION_RECOVERY_CAPABILITY,
+    BOT_PROJECT_ROOMS_CAPABILITY,
+    BOT_ROOMS_CAPABILITY,
+    BOT_ROOM_MEMBERS_CAPABILITY,
+    BOT_ROOM_REPLIES_CAPABILITY,
     "bot_harness_v1",
     "generate_text",
+    FINISH_CHECK_CAPABILITY,
+    GIT_PR_CONTEXT_CAPABILITY,
     "bot_conversations_v1",
     "bot_steer_v1",
     "bot_web_v1",
@@ -124,6 +207,7 @@ export async function startInstanceFixture(
       capabilities,
       attachmentsRoot: host.attachmentsRoot,
       environmentKind: "desktop",
+      memoryPressure: host.memoryPressure,
       ...(await runtime.runPromise(journalHello())),
     },
   });
@@ -263,6 +347,9 @@ export async function startInstanceFixture(
     get workerLink() {
       return link;
     },
+    get workerRuntime() {
+      return runtime;
+    },
     dir,
     dataDir,
     trace,
@@ -290,6 +377,7 @@ export async function startInstanceFixture(
           capabilities,
           attachmentsRoot: host.attachmentsRoot,
           environmentKind: "desktop",
+          memoryPressure: host.memoryPressure,
           ...(await runtime.runPromise(journalHello())),
         },
       });
@@ -305,15 +393,7 @@ export async function startInstanceFixture(
       link.close();
       await serving;
 
-      const storage = {
-        pg: gw.pg,
-        secretsKey: gw.secretsKey,
-        workerId: gw.workerId,
-        workerCredential: gw.workerCredential,
-      };
-
-      await gw.close(true);
-      gw = await startTestGateway({ ...gatewayOptions, storage });
+      gw = await open(dir, gw);
     },
     reconnect: async (baseUrl = gw.grpcUrl, advertisedCapabilities = capabilities) => {
       const next = await openGatewayLink({
@@ -325,6 +405,7 @@ export async function startInstanceFixture(
           attachmentsRoot: host.attachmentsRoot,
           environmentKind: "desktop",
           runningTurns: host.runningTurns(),
+          memoryPressure: host.memoryPressure,
           ...(await runtime.runPromise(journalHello())),
         },
       });
@@ -348,11 +429,13 @@ export async function startInstanceFixture(
       link.close();
       await serving;
       await runtime.dispose();
-      proxyServer.stop(true);
+      await proxyServer.stop(true);
       await gw.close();
       restoreEnv();
     },
   };
 }
 
-export type InstanceFixture = Awaited<ReturnType<typeof startInstanceFixture>>;
+export type InstanceFixture<Gateway extends ScriptedTestGateway = TestGateway> = Awaited<
+  ReturnType<typeof instanceFixture<Gateway>>
+>;

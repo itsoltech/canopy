@@ -1,12 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { parseEnv } from "node:util";
-import { databaseUrl } from "../database-credentials.ts";
-import { loadSecretsKey } from "../store/secrets.ts";
+import { consolidationDatabase } from "@canopy/consolidation/catalog";
+import { selectedOwner } from "@canopy/consolidation/projection-source";
+import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
+import { openRelocationDatabase } from "./sqlite-relocation.ts";
+import { sqlitePath } from "@canopy/db/migration-source";
+import { withTrialDatabase } from "./migration-database.ts";
+import { loadSecretsKey } from "@canopy/db/secrets";
 import { parseApprovedSecrets } from "./consolidation-approved.ts";
 import { importConsolidation, inspectConsolidation, readConsolidationReceipt } from "./consolidation-import.ts";
-import { materializeConsolidationProjection } from "./consolidation-projection.ts";
-import type { ApprovedConsolidationSecret, ConsolidationInput, ConsolidationReceipt } from "./consolidation-types.ts";
+import { materializeConsolidationProjection } from "./consolidation-projection-materialize.ts";
+import type {
+  ApprovedConsolidationSecret,
+  ConsolidationInput,
+  ConsolidationReceipt,
+} from "@canopy/consolidation/types";
 import {
   joinArchive,
   joinStateDirectory,
@@ -25,8 +34,9 @@ import {
   targetConfigPath,
   type CutoverHost,
 } from "./cutover-host.ts";
-import type { CutoverInput, DesktopCutoverDevice, JoinRequest } from "./cutover-protocol.ts";
-import { readMigrationOwner, requireOfflineSource, withTrialDatabase } from "./postgres.ts";
+import type { CutoverInput } from "./cutover-protocol.ts";
+import type { DesktopCutoverDevice, JoinRequest } from "@canopy/domain/cutover-protocol";
+import { readMigrationOwner, requireOfflineSource } from "./postgres.ts";
 import { abortFence, readFence, requestDrain } from "./relocation-fence.ts";
 
 type PrepareRequest = Extract<JoinRequest, { action: "join-prepare" }>;
@@ -45,6 +55,7 @@ interface JoinTarget {
 
 export async function joinTarget(request: JoinRequest, input: CutoverInput, env: NodeJS.ProcessEnv): Promise<object> {
   const configured = await loadCutoverHost(env["CANOPY_MIGRATION_JOIN_CONFIG"] ?? targetConfigPath(env), env);
+
   const saved = await readCutoverFile(configured.secretFile, parseEnv);
   const key = saved?.["CANOPY_SECRETS_KEY"] ?? configured.env["CANOPY_SECRETS_KEY"];
   const host = { ...configured, env: { ...configured.env, CANOPY_SECRETS_KEY: key } };
@@ -96,7 +107,19 @@ function removeCandidate(directory: string, source: JoinCandidate) {
 }
 
 async function targetIdentity(host: CutoverHost): Promise<ConsolidationInput["target"]> {
-  const ownerUserId = await readMigrationOwner(host.env);
+  const path = sqlitePath(host.env);
+  let ownerUserId: string;
+
+  if (path) {
+    using db = openRelocationDatabase(path);
+
+    const owner = db
+      .query<{ id: string }, [string]>("SELECT id FROM users WHERE email=? AND disabled_at IS NULL")
+      .get(selectedOwner(host.env));
+
+    if (!owner) throw new CutoverError("The configured gateway owner does not exist or is disabled.");
+    ownerUserId = owner.id;
+  } else ownerUserId = await readMigrationOwner(host.env);
   const secretsKey = loadSecretsKey(host.env);
 
   return { ownerUserId, secretsKey };
@@ -112,7 +135,7 @@ async function withStagedSource<T>(
   const central = await targetIdentity(host);
 
   return withTrialDatabase(host.env, runId, async (trialEnv) => {
-    const targetDatabaseUrl = databaseUrl(host.env);
+    const targetDatabaseUrl = consolidationDatabase(host.env);
 
     const restored = await materializeConsolidationProjection(trialEnv, archive, {
       targetDatabaseUrl,
@@ -122,7 +145,7 @@ async function withStagedSource<T>(
     const context: ConsolidationInput = {
       operationId: runId,
       archiveSha256: restored.archiveSha256,
-      sourceDatabaseUrl: databaseUrl(trialEnv),
+      sourceDatabaseUrl: consolidationDatabase(trialEnv),
       targetDatabaseUrl,
       source: {
         nodeId: restored.source.nodeId,
@@ -141,24 +164,28 @@ async function prepare(target: JoinTarget, input: CutoverInput, request: Prepare
 
   const { directory } = target;
   const candidate = { directoryId: randomUUID() };
+  let prepared: ReviewedState;
 
   try {
     await input.receiveBundle(joinArchive(directory, candidate), request);
     const review = await withStagedSource(target, candidate, (context) => inspectConsolidation(context));
-    const prepared = { phase: "reviewed", review, candidate } as const;
+    prepared = { phase: "reviewed", review, candidate };
     await writeJoinState(directory, prepared);
 
+    // Removing the temporary candidate is best effort after the journal decision.
     if (state) await removeCandidate(directory, state.candidate).catch(() => {});
-
-    return respond(target, prepared);
   } catch (error) {
+    // Keep the original preparation error when checking which candidate was recorded.
     const current = await readJoinState(directory).catch(() => undefined);
 
     if (current?.phase !== "reviewed" || current.candidate.directoryId !== candidate.directoryId)
+      // Removing the temporary candidate is best effort after the journal decision.
       await removeCandidate(directory, candidate).catch(() => {});
 
     throw error;
   }
+
+  return respond(target, prepared);
 }
 
 async function drainTarget(target: JoinTarget) {
@@ -176,7 +203,11 @@ async function drainTarget(target: JoinTarget) {
 
       if (!(await service.stopped())) await service.stop();
 
-      await requireOfflineSource(host.env);
+      const path = sqlitePath(host.env);
+
+      if (path) {
+        using _lease = acquireSqliteLifecycle(path);
+      } else await requireOfflineSource(host.env);
 
       return;
     }
@@ -220,6 +251,7 @@ async function recordApplied(
   await resumeTarget(target);
   const applied = { phase: "applied", receipt } as const;
   await writeJoinState(target.directory, applied);
+  // Removing the temporary candidate is best effort after the journal decision.
   await removeCandidate(target.directory, state.candidate).catch(() => {});
 
   return respond(target, applied);
@@ -228,7 +260,7 @@ async function recordApplied(
 async function findReceipt(target: JoinTarget) {
   return readConsolidationReceipt({
     operationId: target.runId,
-    targetDatabaseUrl: databaseUrl(target.host.env),
+    targetDatabaseUrl: consolidationDatabase(target.host.env),
     target: await targetIdentity(target.host),
   });
 }
@@ -289,25 +321,26 @@ async function apply(
       throw new CutoverError("The final source archive must contain the matching drained gateway fence.");
 
     await writeJoinState(target.directory, pending);
+    let changed: ReviewedState;
 
     try {
       await drainTarget(target);
       const review = await inspectConsolidation(context);
 
-      if (review.reviewDigest !== request.approval.reviewDigest) {
-        const changed = { ...pending, review };
-        await writeJoinState(target.directory, changed);
-        await resumeTarget(target);
+      if (review.reviewDigest === request.approval.reviewDigest) {
+        const applied = await importConsolidation(context, request.approval, secrets);
 
-        return respond(target, changed);
+        return await recordApplied(target, pending, applied, request.desktopDevice);
       }
 
-      const applied = await importConsolidation(context, request.approval, secrets);
-
-      return await recordApplied(target, pending, applied, request.desktopDevice);
+      changed = { ...pending, review };
+      await writeJoinState(target.directory, changed);
+      await resumeTarget(target);
     } catch (error) {
       await resumeTarget(target);
       throw error;
     }
+
+    return respond(target, changed);
   });
 }

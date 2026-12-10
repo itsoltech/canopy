@@ -14,7 +14,7 @@ import { linkedMessage, methodNamed } from "../../apps/gateway/src/computers/rem
 import { single } from "../../apps/gateway/src/api/routed-context.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
-import { decryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { decryptSecret } from "@canopy/db/secrets";
 import { versionKey } from "../../apps/gateway/src/config-sync/secrets.ts";
 import { configComputer, createInstance, instanceOf, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure } from "./support/gateway.ts";

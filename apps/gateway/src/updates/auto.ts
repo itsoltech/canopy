@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { ui } from "@canopy/contracts";
 
 const AUTO_UPDATE_INTERVAL_MS = 60_000;
@@ -11,6 +13,14 @@ const target = (step: ui.UpdateStep) => `${step.kind}/${step.nodeId}/${step.work
  */
 export function automaticRunDue(stored: ui.UpdateRun | undefined, planned: ui.UpdateRun): boolean {
   if (stored && ["running", "failed", "blocked"].includes(stored.state)) return false;
+
+  const cancelledGateway = stored?.steps.find((step) => step.kind === "gateway" && step.state === "cancelled");
+
+  if (
+    cancelledGateway &&
+    planned.steps.some((step) => step.kind === "gateway" && step.version === cancelledGateway.version)
+  )
+    return false;
 
   const tried = new Set(
     stored?.automatic ? stored.steps.filter((step) => !["queued", "skipped"].includes(step.state)).map(target) : [],
@@ -39,9 +49,11 @@ export class AutoUpdates {
   ) {}
 
   start() {
-    this.timer ??= setInterval(() => {
-      void this.tick().catch(() => undefined);
-    }, this.intervalMs);
+    this.timer ??= detachDatabaseScope(() =>
+      setInterval(() => {
+        void this.tick().catch(backgroundFailure("Automatic update check failed"));
+      }, this.intervalMs),
+    );
     this.timer.unref?.();
   }
 

@@ -5,7 +5,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway } from "./support/gateway.ts";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
 import { hasWorkHistoryGap } from "../../apps/web/src/lib/features/threads/work-history.ts";
-import { threadCacheTail } from "@canopy/domain/thread-cache-tail";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { prependThreadPage } from "@canopy/domain/history-pages";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { dockerAvailable } from "@canopy/db/testing";

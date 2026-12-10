@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -98,8 +99,8 @@ export async function computersHeartbeat(hostContext: LinkedComputers, nodeId: s
   if (connection.seen - (connection.stored ?? 0) < LAST_SEEN_WRITE_MS) return;
   connection.stored = connection.seen;
 
-  const known = await hostContext.store.query(
-    "UPDATE computer_peers SET last_seen=now() WHERE owner_user_id=$1::uuid AND node_id=$2 RETURNING node_id",
+  const known = await hostContext.store.dialectQuery(
+    (d) => `UPDATE computer_peers SET last_seen=${d.now} WHERE owner_user_id=$1 AND node_id=$2 RETURNING node_id`,
     [hostContext.store.owner, nodeId],
   );
 
@@ -134,7 +135,7 @@ export function computersPulse(hostContext: LinkedComputers) {
         });
 
         if (c.echo && now - (c.echoReportedAt ?? 0) >= 30_000) {
-          hostContext.options.core?.diagnostics.link(nodeId, "computer")?.report(c.echo.batch(), c);
+          hostContext.options.gateway?.diagnostics.link(nodeId, "computer")?.report(c.echo.batch(), c);
           c.echoReportedAt = now;
         }
       }
@@ -195,7 +196,7 @@ export async function computersTick(hostContext: LinkedComputers) {
 
     for (const p of hostContext.relay.entries.values()) computersSyncMirror(hostContext, p.node_id);
     await hostContext.relay.refresh();
-    void hostContext.moves?.tick().catch(() => {});
+    void hostContext.moves?.tick().catch(backgroundFailure("Computer move recovery failed"));
   } finally {
     hostContext[computersState].tickRunning = false;
   }
@@ -285,7 +286,7 @@ export async function computersDial(hostContext: LinkedComputers, peer: PeerRow,
                         ? "updating"
                         : hostContext[computersState].announced,
                     announcedAtMs: BigInt(Date.now()),
-                    departure: await hostContext.options.core?.departures.snapshot(),
+                    departure: await hostContext.options.gateway?.departures.snapshot(),
                   },
                 },
               });

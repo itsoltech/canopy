@@ -1,22 +1,12 @@
+import { arrayValues, rowLock, isSqlite } from "./sql.ts";
 import { Invalid } from "../store/errors.ts";
-import { ownerModule } from "../store/module-access.ts";
+import { trustedBotRun } from "./trusted-bot-run.ts";
+import { sharedBotTurn } from "./shared-origin.ts";
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
-import { linkedMessengerActive } from "./linked-account.ts";
+import { activeConversationSource, appliedChannelAuthors, currentChannelEpoch } from "./conversation-source.ts";
 
-export function activeConversationSource(
-  sql: SqlClient.SqlClient,
-  botId: string | Statement.Fragment,
-  conversationId: string | Statement.Fragment,
-) {
-  return sql`FROM bot_channel_conversations c
-    JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
-    JOIN bots b ON b.id=r.bot_id AND b.owner_user_id=r.owner_user_id AND b.owner_user_id=a.owner_user_id
-    WHERE c.id=${conversationId}::uuid AND b.id=${botId}::uuid AND b.deleted_at IS NULL
-      AND b.archived_at IS NULL AND b.moved_to IS NULL AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL
-      AND ${linkedMessengerActive(sql)} AND ${ownerModule(sql, sql`b.owner_user_id`, "bots")}
-      AND (c.channel_id=ANY(r.channel_ids) OR (r.direct_messages AND c.direct))`;
-}
+export { activeConversationSource, currentChannelEpoch };
 
 /** Recheck a subscription before a delayed callback or another external action. */
 export function activeConversation(sql: SqlClient.SqlClient, botId: string, conversationId: string) {
@@ -26,6 +16,20 @@ export function activeConversation(sql: SqlClient.SqlClient, botId: string, conv
 }
 
 /** Scope external connector downloads to files from Slack messages admitted to this conversation. */
+export function inboundSlackFileSource(
+  sql: SqlClient.SqlClient,
+  botId: string | Statement.Fragment,
+  conversationId: string | Statement.Fragment,
+  connectorAccountId: string | Statement.Fragment,
+  fileId: string | Statement.Fragment,
+) {
+  return sql`SELECT c.id ${activeConversationSource(sql, botId, conversationId)}
+    AND a.connector_account_id=${connectorAccountId} AND EXISTS(
+      SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
+        AND m.author_id IN (${arrayValues(sql, sql`r.user_ids`)}) AND ${fileId} IN (${arrayValues(sql, sql`m.slack_file_ids`)})
+    )`;
+}
+
 export function allowedInboundSlackFile(
   sql: SqlClient.SqlClient,
   botId: string,
@@ -33,22 +37,23 @@ export function allowedInboundSlackFile(
   connectorAccountId: string,
   fileId: string,
 ) {
-  return sql`SELECT c.id ${activeConversationSource(sql, botId, conversationId)}
-    AND a.connector_account_id=${connectorAccountId}::uuid AND EXISTS(
-      SELECT 1 FROM bot_channel_messages m WHERE m.conversation_id=c.id AND NOT m.deleted
-        AND m.author_id=ANY(r.user_ids) AND ${fileId}=ANY(m.slack_file_ids)
-    )`.pipe(Effect.map((rows) => rows.length > 0));
+  return inboundSlackFileSource(sql, botId, conversationId, connectorAccountId, fileId).pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
 }
 
-/** Use with the turn alias t and conversation alias c. NULL identifies a pre-opt-in conversation. */
-export function currentChannelEpoch(sql: SqlClient.SqlClient) {
-  return sql`t.slack_context_epoch IS NOT DISTINCT FROM (
-    SELECT s.epoch FROM slack_channel_contexts s WHERE s.route_id=c.route_id AND s.channel_id=c.channel_id)`;
+/** Human inputs and their delegated follow-ups retain their verified original authors at delivery. */
+export function channelTurnAuthors(sql: SqlClient.SqlClient) {
+  return sql`CASE WHEN substr(t.client_request_id,1,10)='messenger:' THEN ${appliedChannelAuthors(sql)}
+    WHEN t.routine_id IS NULL AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL
+      AND ${isSqlite(sql) ? sql`substr(t.client_request_id,1,instr(t.client_request_id || ':', ':')-1)` : sql`split_part(t.client_request_id, ':', 1)`} IN ('thread','thread-question','thread-message','report','question')
+      THEN (${sharedBotTurn(sql)} OR ${trustedBotRun(sql)})
+    ELSE true END`;
 }
 
 export function channelTurnSource(sql: SqlClient.SqlClient, turnId: string | Statement.Fragment) {
-  return sql`SELECT c.id FROM bot_turns t CROSS JOIN LATERAL (SELECT c.id ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)}
-    AND ${currentChannelEpoch(sql)}) c WHERE t.id=${turnId}::uuid`;
+  return sql`SELECT c.id ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`, sql`JOIN bot_turns t ON t.conversation_id=c.id`)}
+    AND ${currentChannelEpoch(sql)} AND ${channelTurnAuthors(sql)} AND t.id=${turnId}`;
 }
 
 export function activeChannelTurn(sql: SqlClient.SqlClient, turnId: string) {
@@ -58,7 +63,7 @@ export function activeChannelTurn(sql: SqlClient.SqlClient, turnId: string) {
 /** Serialize the last admission check with source changes before a dispatch or external write. */
 export function lockChannelAccount(sql: SqlClient.SqlClient, conversationId: string | Statement.Fragment) {
   return sql`SELECT a.id FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-    JOIN messenger_accounts a ON a.id=r.account_id WHERE c.id=${conversationId}::uuid FOR SHARE OF a`;
+    JOIN messenger_accounts a ON a.id=r.account_id WHERE c.id=${conversationId} ${rowLock(sql, sql`FOR SHARE OF a`)}`;
 }
 
 /** Delegated work cannot become a fresh source after the original channel scope has changed. */
@@ -72,7 +77,7 @@ export function admitChannelContinuation(
     yield* lockChannelAccount(sql, conversationId);
 
     const source = yield* sql`SELECT 1 ${activeConversationSource(sql, botId, conversationId)}
-      AND ${epoch?.toString() ?? null}::bigint IS NOT DISTINCT FROM (
+      AND CAST(${epoch?.toString() ?? null} AS BIGINT) IS NOT DISTINCT FROM (
         SELECT s.epoch FROM slack_channel_contexts s WHERE s.route_id=c.route_id AND s.channel_id=c.channel_id)`;
 
     if (!source.length) return yield* Effect.fail(new Invalid("Messenger subscription is no longer active"));

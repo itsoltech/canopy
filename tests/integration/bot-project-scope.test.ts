@@ -161,6 +161,44 @@ describe.skipIf(!dockerAvailable)("bot project scope through the gateway", () =>
     expect(await invoke(other.id, "list_projects")).toEqual(expect.arrayContaining(projectEntries));
   }, 20_000);
 
+  test("a delegation receipt requires its original bot and current project grant", async () => {
+    const bot = await add("Delegating bot", "full_auto");
+
+    const { turnId, prompt } = await requestTool(bot.id, "start_thread", {
+      project_id: excluded.id,
+      workspace_id: privateThread.workspaceId,
+      provider: "codex",
+      provider_instance: "native",
+      prompt: "Read the task and return a report",
+    });
+
+    const delegated = Schema.decodeUnknownSync(Schema.Struct({ thread_id: Schema.String }))(
+      await toolResult(bot.id, prompt),
+    );
+
+    const page = Schema.decodeUnknownSync(
+      Schema.Struct({
+        operations: Schema.Array(
+          Schema.Struct({
+            operation_id: Schema.String,
+            thread_id: Schema.String,
+            outcome: Schema.String,
+          }),
+        ),
+      }),
+    )(await invoke(bot.id, "read_bot_operation", { turn_id: turnId }));
+
+    expect(page.operations).toEqual([
+      { operation_id: expect.any(String), thread_id: delegated.thread_id, outcome: "accepted" },
+    ]);
+    const args = { operation_id: page.operations[0]!.operation_id };
+    const other = await add("Second bot", "full_auto");
+    const unavailable = { error: "This operation is unavailable in the current conversation." };
+    expect(await invoke(other.id, "read_bot_operation", args)).toEqual(unavailable);
+    await saveScope(bot, { allProjects: false, projectIds: [allowed.id] });
+    expect(await invoke(bot.id, "read_bot_operation", args)).toEqual(unavailable);
+  }, 20_000);
+
   test("a project removed while an action is pending stays protected after approval", async () => {
     const bot = await add("Pending approval bot", "always");
 

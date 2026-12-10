@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { createHmac, createPrivateKey, diffieHellman, hkdfSync, X509Certificate } from "node:crypto";
 import { BlockList, isIPv4 } from "node:net";
 import * as dns from "dns-packet";
@@ -134,7 +135,9 @@ export class LanDiscovery {
     });
     await this.refresh();
     this.#timer = setInterval(() => {
-      void this.tick().catch(() => {});
+      void this.tick().catch((cause: unknown) => {
+        if (!this.#closed) backgroundFailure("LAN discovery tick failed")(cause);
+      });
     }, this.options.queryIntervalMs ?? 60_000);
   }
   /** Partners changed (paired, unlinked): recompute the names, then look for them and announce. */
@@ -226,7 +229,9 @@ export class LanDiscovery {
     }
   }
   async #send(packet: Buffer, via?: string) {
-    await this.#transport?.send(packet, via).catch(() => {});
+    await this.#transport?.send(packet, via).catch((cause: unknown) => {
+      if (!this.#closed) backgroundFailure("Could not send the LAN discovery packet")(cause);
+    });
   }
   #receive(packet: Buffer, from: LanSource) {
     if (this.#closed || !this.#transport || packet.length > 9000) return;
@@ -276,7 +281,9 @@ export class LanDiscovery {
         // Only an address in a subnet of this computer: never a path to elsewhere on the internet.
         if (local.check(a.data, "ipv4")) {
           const task = Promise.resolve(this.options.found(expected.nodeId, `https://${a.data}:${port}`)).catch(
-            () => {},
+            (cause: unknown) => {
+              if (!this.#closed) backgroundFailure("Could not process the discovered peer address")(cause);
+            },
           );
 
           this.#discovering.add(task);

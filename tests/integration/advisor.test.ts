@@ -9,11 +9,15 @@ import {
   TurnOutcome,
   UsageScope,
   ui,
+  computerLink as link,
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ADVISOR_REVIEW_DELIVERY_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 import { SqlClient } from "effect/sql";
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import { exportUsageBuckets } from "../../apps/gateway/src/usage/export.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
 async function advisorPlacement(gw: TestGateway, name: string) {
@@ -477,7 +481,8 @@ test.skipIf(!dockerAvailable)(
       provider: Provider.CODEX,
       providerProfileId: "native",
       model: "gpt-5.5",
-      automaticReview: true,
+      effort: "high",
+      reviewFinalAnswer: true,
     });
 
     try {
@@ -503,6 +508,9 @@ test.skipIf(!dockerAvailable)(
       const disabled = (await gw.api.createThread({ ...input, title: "Project off" })).thread!;
       expect(disabled.advisor).toEqual(create(AdvisorConfigSchema));
 
+      expect(
+        await failure(gw.api.updateThread({ threadId: disabled.id, advisor: { ...selected, effort: "xhigh" } })),
+      ).toContain("supports the reasoning efforts low, medium, high");
       await gw.api.updateThread({ threadId: disabled.id, advisor: selected });
       await gw.api.updateThread({ threadId: disabled.id, title: "Renamed" });
       expect((await gw.api.getThread({ threadId: disabled.id })).thread?.advisor).toEqual(selected);
@@ -568,7 +576,7 @@ test.skipIf(!dockerAvailable)(
       content: {
         text: "Implement this change",
         clientRequestId: Bun.randomUUIDv7(),
-        advisor: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5" },
+        advisor: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5", effort: "high" },
       },
     });
 
@@ -594,67 +602,106 @@ test.skipIf(!dockerAvailable)(
   60_000,
 );
 
-test.skipIf(!dockerAvailable)(
-  "advisor Usage is attributed to its own model and deduplicated separately from the primary turn",
-  async () => {
-    const gw = await startTestGateway();
+test("advisor usage is attributed separately even when the primary turn uses the same model", async () => {
+  const gw = await startScriptedSqliteTestGateway();
 
-    try {
-      gw.worker.holdTurns = true;
-      const project = (await gw.api.createProject({ name: "Advisor usage" })).project!;
+  try {
+    gw.worker.holdTurns = true;
+    const project = (await gw.api.createProject({ name: "Advisor usage" })).project!;
 
-      const workspace = (
-        await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo" })
-      ).workspace!;
+    const workspace = (
+      await gw.api.createWorkspace({ projectId: project.id, workerId: gw.workerId, rootPath: "/repo" })
+    ).workspace!;
 
-      const thread = (
-        await gw.api.createThread({
-          projectId: project.id,
-          workspaceId: workspace.id,
-          provider: Provider.CODEX,
-          initialMessage: "Wait",
-        })
-      ).thread!;
+    const thread = (
+      await gw.api.createThread({
+        projectId: project.id,
+        workspaceId: workspace.id,
+        provider: Provider.CODEX,
+        initialMessage: "Wait",
+      })
+    ).thread!;
 
-      const running = await eventually(
-        () => gw.api.getThread({ threadId: thread.id }),
-        (response) => response.thread?.status === "running",
-      );
+    const running = await eventually(
+      () => gw.api.getThread({ threadId: thread.id }),
+      (response) => response.thread?.status === "running",
+    );
 
-      const command = gw.worker.commands.find(
-        (item) => item.case === "startTurn" && item.value.thread?.threadId === running.thread?.id,
-      );
+    const command = gw.worker.commands.find(
+      (item) => item.case === "startTurn" && item.value.thread?.threadId === running.thread?.id,
+    );
 
-      if (command?.case !== "startTurn") throw new Error("Expected the primary turn on the worker");
-      const { turnId } = command.value;
+    if (command?.case !== "startTurn") throw new Error("Expected the primary turn on the worker");
+    const { turnId } = command.value;
 
-      const usage = {
-        advisor: { provider: Provider.CLAUDE, providerProfileId: "native", model: "advisor-fixture" },
-        consultationId: `advisor:${Bun.randomUUIDv7()}`,
-        usages: [{ scope: UsageScope.TURN, inputTokens: 29n, outputTokens: 11n }],
-      };
+    const usage = {
+      advisor: { provider: Provider.CODEX, providerProfileId: "native", model: "usage-fixture" },
+      consultationId: `advisor:${Bun.randomUUIDv7()}`,
+      usages: [
+        { scope: UsageScope.TURN, model: "usage-fixture", inputTokens: 29n, outputTokens: 11n, reportedCostUsd: 0.125 },
+      ],
+    };
 
-      gw.worker.emit(thread.id, turnId, { case: "advisorUsage", value: usage });
-      gw.worker.emit(thread.id, turnId, { case: "advisorUsage", value: usage });
-      gw.worker.emit(thread.id, turnId, {
-        case: "turnFinished",
-        value: {
-          outcome: TurnOutcome.COMPLETED,
-          usage: { scope: UsageScope.TURN, inputTokens: 13n, outputTokens: 5n },
+    gw.worker.emit(thread.id, turnId, { case: "advisorUsage", value: usage });
+    gw.worker.emit(thread.id, turnId, { case: "advisorUsage", value: usage });
+    gw.worker.emit(thread.id, turnId, {
+      case: "turnFinished",
+      value: {
+        outcome: TurnOutcome.COMPLETED,
+        usage: {
+          scope: UsageScope.TURN,
+          model: "usage-fixture",
+          inputTokens: 13n,
+          outputTokens: 5n,
+          reportedCostUsd: 0.25,
         },
-      });
+      },
+    });
 
-      await eventually(
-        () => gw.api.getThread({ threadId: thread.id }),
-        (response) => response.thread?.lastTurnStatus === "completed",
-      );
-      const advisor = await gw.api.getUsageStats({ days: 7, provider: "claude", activityKind: "thread" });
-      const primary = await gw.api.getUsageStats({ days: 7, provider: "codex", activityKind: "thread" });
-      expect(advisor.totals).toMatchObject({ reports: 1n, inputTokens: 29n, outputTokens: 11n });
-      expect(primary.totals).toMatchObject({ reports: 1n, inputTokens: 13n, outputTokens: 5n });
-    } finally {
-      await gw.close();
-    }
-  },
-  60_000,
-);
+    await eventually(
+      () => gw.api.getThread({ threadId: thread.id }),
+      (response) => response.thread?.lastTurnStatus === "completed",
+    );
+    const advisor = await gw.api.getUsageStats({ days: 7, activityKind: "advisor" });
+    const primary = await gw.api.getUsageStats({ days: 7, activityKind: "thread" });
+    const all = await gw.api.getUsageStats({ days: 7 });
+    const advisorTotals = { reports: 1n, inputTokens: 29n, outputTokens: 11n, effectiveCostUsd: 0.125 };
+
+    expect(all.activities).toContainEqual(
+      expect.objectContaining({ key: "advisor", totals: expect.objectContaining(advisorTotals) }),
+    );
+    expect(all.totals).toMatchObject({ reports: 2n, inputTokens: 42n, outputTokens: 16n, effectiveCostUsd: 0.375 });
+    expect(advisor.totals).toMatchObject(advisorTotals);
+    expect(primary.totals).toMatchObject({ reports: 1n, inputTokens: 13n, outputTokens: 5n, effectiveCostUsd: 0.25 });
+
+    const store = new ComputerStore(gw.runtime, gw.userId, gw.secretsKey);
+    const legacy = await exportUsageBuckets(store, create(link.UsageBucketsRequestSchema));
+
+    const split = await exportUsageBuckets(
+      store,
+      create(link.UsageBucketsRequestSchema, { splitAdvisorActivity: true }),
+    );
+
+    expect(split.buckets).toMatchObject([
+      {
+        activities: [
+          { key: "advisor", totals: advisorTotals },
+          { key: "thread", totals: { inputTokens: 13n } },
+        ],
+      },
+    ]);
+    expect(legacy.buckets).toMatchObject([
+      {
+        activities: [
+          {
+            key: "thread",
+            workers: [{ workerId: gw.workerId, totals: { inputTokens: 42n, effectiveCostUsd: 0.375 } }],
+          },
+        ],
+      },
+    ]);
+    expect(legacy.buckets[0]?.totals).toEqual(split.buckets[0]?.totals);
+  } finally {
+    await gw.close();
+  }
+}, 60_000);

@@ -9,6 +9,7 @@ import { platformError } from "../../apps/gateway/src/bots/errors.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { areaTool } from "../../apps/gateway/src/bots/tools/index.ts";
 import { context, validate } from "../../apps/gateway/src/bots/tools/shared.ts";
+import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import { slackMessengerAppManifest } from "../../apps/gateway/src/messengers/slack.ts";
@@ -156,7 +157,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     });
   });
   afterAll(async () => {
-    server?.stop(true);
+    await server?.stop(true);
     await gw?.close();
   });
 
@@ -210,13 +211,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
     return tool.execute(
       context(
-        gw.core,
-        {
+        coreBotPlatformHost(gw.core, {
           runtime: gw.runtime,
           userId,
-          instanceId: "subscription-tools",
           messengerTransport: { apiBaseUrl: new URL("api/", server.url).href },
-        },
+        }),
         turn,
         stored,
       ),
@@ -453,6 +452,33 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     }
   });
 
+  test("a Slack request can read another subscribed channel until its source is removed", async () => {
+    const f = await historyFixture();
+    const turn = await f.start("COPS", "400.1", "Check the product release plan");
+
+    const read = (channel_id: string) =>
+      call(turn, "read_slack_channel_history", { account_id: f.account.id, channel_id, cursor: "older+/=" });
+
+    try {
+      expect(await read("CPRODUCT")).toMatchObject({
+        messages: [{ user_id: "UOWNER", text: "Release plan" }],
+      });
+      await expect(read("CUNRELATED")).rejects.toThrow("active Slack subscriptions");
+      const [route] = await messenger((s) => s.routes(gw.userId, f.bot.id));
+      await messenger((s) => s.saveRoute(gw.userId, { ...route!, userIds: ["UCOLLEAGUE"] }));
+      await expect(botStore((s) => s.memoryAccess(gw.userId, turn))).rejects.toThrow(
+        "External conversation is unavailable",
+      );
+      await expect(read("CPRODUCT")).rejects.toThrow("active conversation");
+      await messenger((s) => s.saveRoute(gw.userId, { ...route!, channelIds: ["CPRODUCT"] }));
+      const before = requests.length;
+      await expect(read("CPRODUCT")).rejects.toThrow("active conversation");
+      expect(requests).toHaveLength(before);
+    } finally {
+      await finish(turn);
+    }
+  });
+
   test("private history excludes other bots and channels removed from the subscription", async () => {
     const f = await historyFixture();
     const external = await f.start("COPS", "300.1", "Private incident report");
@@ -471,7 +497,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     try {
       await expect(
         call(owner, "read_messenger_history", { turn_id: external.id }, undefined, Bun.randomUUIDv7()),
-      ).rejects.toThrow("private message");
+      ).rejects.toThrow("owner permissions for this run");
       expect(await call(owner, "read_messenger_history")).toMatchObject({ turns: [{ turn_id: external.id }] });
       await call(owner, "save_messenger_subscription", { ...f.args, channel_ids: ["CPRODUCT"] });
       expect(await call(owner, "read_messenger_history")).toMatchObject({ turns: [] });
@@ -527,6 +553,30 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     }
   });
 
+  test("Slack discovery requires an owned Slack account before contacting the provider", async () => {
+    const { turn } = await fixture();
+
+    try {
+      const account = await messenger((s) =>
+        s.saveAccount(gw.userId, {
+          provider: "telegram",
+          name: "Telegram discovery test",
+          externalId: "telegram:12345",
+          botToken: "12345:" + "x".repeat(32),
+        }),
+      );
+
+      const before = requests.length;
+      await expect(call(turn, "list_messenger_channels", { account_id: account.id })).rejects.toThrow("only for Slack");
+      await expect(call(turn, "list_messenger_users", { account_id: Bun.randomUUIDv7() })).rejects.toThrow(
+        "Messenger account not found",
+      );
+      expect(requests.length).toBe(before);
+    } finally {
+      await finish(turn);
+    }
+  });
+
   test("channel discovery stays gateway-side, paginates by name, excludes unjoined channels and holds no turn lock over HTTP", async () => {
     const f = await fixture();
     const release = Promise.withResolvers<void>();
@@ -564,7 +614,12 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           cursor: "members-2",
         }),
       ).toEqual({ user_ids: ["UCOLLEAGUE"], next_cursor: "" });
-      const people = await call(f.turn, "list_messenger_users", { account_id: f.account.id, name: "@Alex" });
+
+      const people = await call(f.turn, "list_messenger_users", {
+        account_id: f.account.id.toUpperCase(),
+        name: "@Alex",
+      });
+
       expect(people).toEqual({
         users: [
           { id: "UOWNER", username: "owner", name: "Alex Owner", display_name: "Alex" },
@@ -616,10 +671,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
   test("persisted provenance denies forged owner context, background, handoff, bot, exchange and external administration", async () => {
     const f = await fixture();
     const args = subscription(f.account.id);
+    const telegramArgs = { account_id: f.account.id, channel_id: "-100200" };
 
     try {
       await expect(call(f.turn, "save_messenger_subscription", args, undefined, Bun.randomUUIDv7())).rejects.toThrow(
-        "private message",
+        "owner permissions for this run",
       );
 
       for (const change of [
@@ -630,7 +686,9 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
         "remote_recipient_ref='remote-bot'",
       ]) {
         await query(`UPDATE bot_turns SET ${change} WHERE id=$1`, [f.turn.id]);
-        await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+        await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow(
+          "owner permissions for this run",
+        );
         await query(
           "UPDATE bot_turns SET hops=0,handoff_configuration=NULL,reply_to_bot_id=NULL,exchange_id=NULL,remote_recipient_ref=NULL WHERE id=$1",
           [f.turn.id],
@@ -639,18 +697,18 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
       await query("UPDATE bot_turns SET hops=1 WHERE id=$1", [f.turn.id]);
       await expect(call(f.turn, "search_canopy_preferences", { query: "color" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await query("UPDATE bot_turns SET hops=0 WHERE id=$1", [f.turn.id]);
 
       await query("UPDATE bot_messages SET sender_id='another-bot' WHERE turn_id=$1 AND message_key='input'", [
         f.turn.id,
       ]);
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await query("UPDATE bot_messages SET sender_id='user',kind='event' WHERE turn_id=$1 AND message_key='input'", [
         f.turn.id,
       ]);
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await query("UPDATE bot_messages SET kind='message' WHERE turn_id=$1 AND message_key='input'", [f.turn.id]);
       await botStore((s) =>
         s.createRoutine(
@@ -668,10 +726,11 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       );
       const routines = await botStore((s) => s.routines(gw.userId, f.bot.id));
       await query("UPDATE bot_turns SET routine_id=$1 WHERE id=$2", [routines[0]!.id, f.turn.id]);
-      await expect(call(f.turn, "read_messenger_history")).rejects.toThrow("private message");
-      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("private message");
+      await expect(call(f.turn, "read_messenger_history")).rejects.toThrow("owner permissions for this run");
+      await expect(call(f.turn, "read_telegram_channel_history", telegramArgs)).rejects.toThrow("active conversation");
+      await expect(call(f.turn, "save_messenger_subscription", args)).rejects.toThrow("owner permissions for this run");
       await expect(call(f.turn, "get_canopy_preference", { setting_id: "appearance.color_scheme" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await query("UPDATE bot_turns SET routine_id=NULL WHERE id=$1", [f.turn.id]);
 
@@ -701,6 +760,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       for (const name of [
         "read_messenger_history",
         "read_slack_channel_history",
+        "read_telegram_channel_history",
         "list_messenger_accounts",
         "list_messenger_subscriptions",
         "list_messenger_channels",
@@ -711,6 +771,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       ]) {
         const input = Match.value(name).pipe(
           Match.when("save_messenger_subscription", () => args),
+          Match.when("read_telegram_channel_history", () => telegramArgs),
           Match.when("stop_messenger_subscription", () => ({ subscription_id: route.id })),
           Match.when("list_messenger_channels", () => ({ account_id: f.account.id })),
           Match.whenOr("list_messenger_channel_members", "read_slack_channel_history", () => ({
@@ -721,14 +782,19 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           Match.orElse(() => ({})),
         );
 
-        await expect(call({ ...f.turn, conversation_id: null }, name, input)).rejects.toThrow("private message");
+        const reason =
+          name === "read_slack_channel_history" || name === "read_telegram_channel_history"
+            ? "active conversation"
+            : "owner permissions for this run";
+
+        await expect(call({ ...f.turn, conversation_id: null }, name, input)).rejects.toThrow(reason);
       }
 
       const forgedPrivateTurn = { ...f.turn, conversation_id: null };
       const before = (await gw.api.getSettings({})).user!;
 
       await expect(call(forgedPrivateTurn, "search_canopy_preferences", { query: "color" })).rejects.toThrow(
-        "private owner message",
+        "owner permissions for this run",
       );
       await expect(
         call(forgedPrivateTurn, "set_canopy_preference", {
@@ -736,7 +802,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
           value: "dark",
           expected_version: String(before.version),
         }),
-      ).rejects.toThrow("private owner message");
+      ).rejects.toThrow("owner permissions for this run");
       expect((await gw.api.getSettings({})).user).toEqual(before);
       expect((await messenger((s) => s.routes(gw.userId, f.bot.id)))[0]!.instructions).toBe("Original instructions");
     } finally {

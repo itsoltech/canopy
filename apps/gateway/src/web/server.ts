@@ -1,3 +1,4 @@
+import { backgroundFailure } from "../background-failure.ts";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -5,11 +6,11 @@ import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { embeddedWebOrigin, webDirectory, webListen, webSettings } from "./config.ts";
 import type { EmbeddedWebArchive } from "./embedded.ts";
 import { installKind } from "@canopy/updater";
-import { containWebFaults } from "./faults.ts";
+import { containWebFaults } from "@canopy/transport/web/faults";
 import { isLoopback, WebIngress } from "@canopy/transport/web-ingress";
-import { healthAnswer, listen } from "./probe.ts";
+import { healthAnswer, listen } from "@canopy/transport/web/probe";
 import { prepareWebRelease, TOUCH_MS, touchWebRelease } from "./release.ts";
-import { previousAssets, webRequestListener, type WebHandler } from "./requests.ts";
+import { previousAssets, webRequestListener, type WebHandler } from "@canopy/transport/web/requests";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -34,6 +35,7 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 /** Imports a web module from disk; anything without the expected export is a broken build. */
 async function webHandler(directory: string): Promise<WebHandler> {
+  // oxlint-disable-next-line canopy/no-core-imports, canopy/no-gateway-dir-cycles -- the extracted web release supplies handler.js on disk
   const loaded: { handler?: WebHandler } = await import(pathToFileURL(join(directory, "handler.js")).href);
 
   if (!(loaded.handler instanceof Function)) throw new Error("The embedded web build has no request handler");
@@ -120,7 +122,13 @@ export class EmbeddedWebServer {
       this.#storageDirectory = release.base;
 
       if (!this.options.standalone) containWebFaults(release.base, this.options.log);
-      this.#touch = setInterval(() => void touchWebRelease(release.directory).catch(() => {}), TOUCH_MS);
+      this.#touch = setInterval(
+        () =>
+          void touchWebRelease(release.directory).catch(
+            backgroundFailure("Could not renew the active web release marker", this.options.log),
+          ),
+        TOUCH_MS,
+      );
       this.#touch.unref();
 
       return {

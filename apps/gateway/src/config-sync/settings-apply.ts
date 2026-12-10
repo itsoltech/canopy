@@ -1,4 +1,5 @@
-import { Effect, Result } from "effect";
+import { isSqlite } from "../store/storage-sql.ts";
+import { Effect, Result, Schema } from "effect";
 import { type SqlClient } from "effect/sql";
 import type { SharedHost } from "./host.ts";
 import { SettingsStore } from "../store/settings.ts";
@@ -14,11 +15,26 @@ import {
   type SettingsJson,
 } from "./settings.ts";
 
-export type SettingsRow = { settings: SettingsJson; version: string; updated_at: Date };
+type SettingsRow = { settings: SettingsJson; version: string; updated_at: Date | string };
+
+const readSettings = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.MutableJson)));
+
+export function readConfigSettings(sql: SqlClient.SqlClient, owner: string) {
+  if (!isSqlite(sql))
+    return sql<SettingsRow>`SELECT settings,version,updated_at FROM user_settings WHERE user_id=${owner}`;
+
+  return sql<{
+    settings: string;
+    version: string;
+    updated_at: string;
+  }>`SELECT settings, CAST(version AS TEXT) AS version,updated_at FROM user_settings WHERE user_id=${owner}`.pipe(
+    Effect.map((rows) => rows.map((row) => ({ ...row, settings: readSettings(row.settings) }))),
+  );
+}
 
 export function applySettings(sql: SqlClient.SqlClient, owner: string, row: ConfigRow, self: string, host: SharedHost) {
   return Effect.gen(function* () {
-    const current = (yield* sql<SettingsRow>`SELECT * FROM user_settings WHERE user_id=${owner}::uuid`)[0];
+    const current = (yield* readConfigSettings(sql, owner))[0];
 
     const deleted =
       row.deleted.value === true && Object.values(row.fields).every((f) => compareClock(f.hlc, row.deleted.hlc) <= 0);
@@ -73,6 +89,7 @@ export function applySettings(sql: SqlClient.SqlClient, owner: string, row: Conf
       ...(request.modules && { modules: request.modules }),
       ...(request.threadRetention && { threadRetention: request.threadRetention }),
       ...(request.threadAutoArchive && { threadAutoArchive: request.threadAutoArchive }),
+      ...(request.providerLimits && { providerLimits: request.providerLimits }),
       ...(request.agentToolDefaults && { agentToolDefaults: request.agentToolDefaults }),
       timezone: request.timezone ?? "",
     });

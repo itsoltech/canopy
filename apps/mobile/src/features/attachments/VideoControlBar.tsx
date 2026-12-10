@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { videoClock, videoControlGlyphs, type VideoControlGlyph } from "@canopy/ui/video-controls";
 import { styles } from "../../ui/theme";
@@ -173,11 +174,34 @@ function VideoSeekBar({
 }) {
   const [width, setWidth] = useState(0);
   const start = useRef(0);
+  const dragging = useRef(false);
+  const lastWholeSecond = useRef<number | undefined>(undefined);
   const enabled = Number.isFinite(duration) && duration > 0;
   const clamp = (seconds: number) => Math.min(duration, Math.max(0, seconds));
   const progress = enabled ? clamp(current) / duration : 0;
   const loaded = enabled ? clamp(buffered) / duration : 0;
-  const secondsAt = (pageX: number) => clamp(((pageX - start.current - 7) / (width - 14)) * duration);
+  const trackWidth = Math.max(0, width - 14);
+  const playedRatio = useSharedValue(progress);
+
+  useEffect(() => {
+    if (!dragging.current) playedRatio.set(progress);
+  }, [playedRatio, progress]);
+
+  const secondsAt = (pageX: number) => clamp(((pageX - start.current - 7) / Math.max(1, trackWidth)) * duration);
+
+  const previewAt = (pageX: number) => {
+    const seconds = secondsAt(pageX);
+    playedRatio.set(enabled ? seconds / duration : 0);
+    const whole = Math.floor(seconds);
+
+    if (whole !== lastWholeSecond.current) {
+      lastWholeSecond.current = whole;
+      onPreview(seconds);
+    }
+  };
+
+  const playedStyle = useAnimatedStyle(() => ({ width: trackWidth * playedRatio.get() }));
+  const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: trackWidth * playedRatio.get() }] }));
 
   return (
     <View
@@ -198,21 +222,32 @@ function VideoSeekBar({
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       onStartShouldSetResponder={() => enabled && width > 14}
       onResponderGrant={({ nativeEvent: { pageX, locationX } }) => {
+        dragging.current = true;
+        lastWholeSecond.current = undefined;
         start.current = pageX - locationX;
-        onPreview(secondsAt(pageX));
+        previewAt(pageX);
       }}
-      onResponderMove={({ nativeEvent: { pageX } }) => onPreview(secondsAt(pageX))}
+      onResponderMove={({ nativeEvent: { pageX } }) => previewAt(pageX)}
       onResponderRelease={({ nativeEvent: { pageX } }) => {
-        onSeek(secondsAt(pageX));
+        const seconds = secondsAt(pageX);
+        dragging.current = false;
+        lastWholeSecond.current = undefined;
+        playedRatio.set(enabled ? seconds / duration : 0);
+        onSeek(seconds);
         onPreview(undefined);
       }}
-      onResponderTerminate={() => onPreview(undefined)}
+      onResponderTerminate={() => {
+        dragging.current = false;
+        lastWholeSecond.current = undefined;
+        playedRatio.set(progress);
+        onPreview(undefined);
+      }}
       style={layout.seek}
     >
       <View pointerEvents="none" style={layout.track}>
         <View style={[layout.buffered, { width: `${loaded * 100}%` }]} />
-        <View style={[layout.played, { width: `${progress * 100}%` }]} />
-        {enabled ? <View style={[layout.thumb, { left: `${progress * 100}%` }]} /> : null}
+        <Animated.View style={[layout.played, playedStyle]} />
+        {enabled ? <Animated.View style={[layout.thumb, thumbStyle]} /> : null}
       </View>
     </View>
   );

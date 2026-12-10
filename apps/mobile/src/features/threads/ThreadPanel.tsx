@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { router } from "expo-router";
 import type { ui } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { Button, Sheet } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors, useTypography } from "../../ui/theme";
@@ -78,7 +79,7 @@ export function ThreadPanel({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { threads, workers } = useOverview();
+  const { workers } = useOverview();
   const c = useColors();
   const thread = snapshot?.thread;
   const home = useComputerHome(thread?.nodeId);
@@ -91,23 +92,6 @@ export function ThreadPanel({
 
   const removed = Boolean(thread?.worktree?.removedAt);
   const worker = workers.find((w) => w.id === thread?.workerId);
-
-  const lineage = thread
-    ? threads.filter(
-        (t) =>
-          !t.deletedAt &&
-          ((t.parentThreadId === thread.id && !t.spawnedByAgent) ||
-            t.id === thread.parentThreadId ||
-            t.id === thread.forkSourceThreadId),
-      )
-    : [];
-
-  const subagents = threads.filter((t) => t.parentThreadId === thread?.id && t.spawnedByAgent && !t.deletedAt);
-
-  function openThread(id: string) {
-    onClose();
-    router.push({ pathname: "/thread/[id]", params: { id } });
-  }
 
   return (
     <Sheet title="Thread details" visible={visible} onClose={onClose} snap compact>
@@ -167,23 +151,46 @@ export function ThreadPanel({
             />
           )}
           <ThreadConnectors {...{ thread, panel }} disabled={stale || removed} homeName={home.name} />
-          {(lineage.length > 0 || subagents.length > 0) && (
-            <ThreadPanelSection title="Lineage">
-              {lineage.map((t) => (
-                <Button
-                  key={t.id}
-                  title={t.title}
-                  variant="ghost"
-                  icon="chat-bubble-left-right"
-                  style={{ justifyContent: "flex-start", minHeight: 40 }}
-                  onPress={() => openThread(t.id)}
-                />
-              ))}
-              <SubagentLineage threads={subagents} onOpen={openThread} />
-            </ThreadPanelSection>
-          )}
+          <ThreadPanelLineage thread={thread} onClose={onClose} />
         </>
       )}
     </Sheet>
+  );
+}
+
+function ThreadPanelLineage({ thread, onClose }: { thread: ui.Thread; onClose: () => void }) {
+  const threads = useOverviewThreads();
+
+  const lineage = threads.filter(
+    (t) =>
+      !t.deletedAt &&
+      ((t.parentThreadId === thread.id && !t.spawnedByAgent) ||
+        t.id === thread.parentThreadId ||
+        t.id === thread.forkSourceThreadId),
+  );
+
+  const subagents = threads.filter((t) => t.parentThreadId === thread.id && t.spawnedByAgent && !t.deletedAt);
+
+  function openThread(id: string) {
+    onClose();
+    router.push({ pathname: "/thread/[id]", params: { id } });
+  }
+
+  if (!lineage.length && !subagents.length) return null;
+
+  return (
+    <ThreadPanelSection title="Lineage">
+      {lineage.map((t) => (
+        <Button
+          key={t.id}
+          title={t.title}
+          variant="ghost"
+          icon="chat-bubble-left-right"
+          style={{ justifyContent: "flex-start", minHeight: 40 }}
+          onPress={() => openThread(t.id)}
+        />
+      ))}
+      <SubagentLineage threads={subagents} onOpen={openThread} />
+    </ThreadPanelSection>
   );
 }

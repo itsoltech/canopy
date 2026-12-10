@@ -1,6 +1,6 @@
 import { MentionKind, type Mention } from "@canopy/contracts";
 import { issueTrackerName, mentionLabel } from "@canopy/domain";
-import { connectorMarks } from "#lib/features/connectors/marks.ts";
+import { connectorMarks } from "@canopy/ui/connector-marks";
 import { icons, iconStyle, type IconName } from "#lib/shared/ui/icons.ts";
 import { attachmentChipHtml } from "#lib/features/attachments/inline-chip.ts";
 

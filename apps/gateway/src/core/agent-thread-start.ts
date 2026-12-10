@@ -1,19 +1,17 @@
+import { recordAgentStart } from "../store/agent-thread-start.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { resolveSpawnTarget, type AgentBusArgs, type SpawnTarget } from "@canopy/domain";
 import { splitId } from "@canopy/domain/computers";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { localAgentSender } from "../computers/agents-senders.ts";
 import { AGENT_START_THREAD } from "../computers/capabilities.ts";
 import { AgentBusStore, GatewayStore, type CallSource, type ThreadRow } from "../store/index.ts";
-import { insertCall, queueTurn } from "../store/agent-bus-queries.ts";
 import { busPermissionMode } from "../store/agent-bus-types.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { automationMode, createWorktreeRefusal } from "../worktrees/automation.ts";
+import { automationMode, createWorktreeRefusal } from "../worktrees/index.ts";
 import { BusRefusal } from "./agent-bus-context.ts";
 import { resolveAgentThreadPlacement } from "./agent-thread-placement.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -141,12 +139,9 @@ export async function startAgentThread(
         );
       }
 
-      return actions.transaction(async () => {
+      const authorize = async () => {
         await requireThreadModule(core);
         const permission = await access(); // Locks and re-reads the source turn's permission.
-        const previous = await replay();
-
-        if (previous !== undefined) return previous;
         const current = await actions.run(GatewayStore.use((store) => store.thread(caller.id)));
 
         if (current.memory_audience || current.remote_parent_ref || current.depth)
@@ -154,24 +149,49 @@ export async function startAgentThread(
 
         if (threadSandbox(current)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
 
-        const request = await agentStartRequest(
-          core,
-          args,
-          placement,
-          preferred,
-          permissionModeOf(permission.permissionMode),
-          source.callId,
-          placement.worker.id === caller.worker_id ? "same-worker" : "other-worker",
-        );
+        return permission;
+      };
 
-        await createThreadWithAgentTurn(core, request, permission, async (row) => {
+      const permission = await actions.transaction(authorize);
+      const previous = await replay();
+
+      if (previous !== undefined) return previous;
+
+      const request = await agentStartRequest(
+        core,
+        args,
+        placement,
+        preferred,
+        permissionModeOf(permission.permissionMode),
+        source.callId,
+        placement.worker.id === caller.worker_id ? "same-worker" : "other-worker",
+      );
+
+      return createThreadWithAgentTurn(core, request, {
+        automated: permission,
+        authorizeAndReplay: async () => {
+          const fresh = await authorize();
+          const saved = await replay();
+
+          if (
+            saved === undefined &&
+            (fresh.permissionMode !== permission.permissionMode ||
+              fresh.permissionModeNote !== permission.permissionModeNote)
+          )
+            throw new BusRefusal("The source permissions changed. Try starting the thread again.");
+
+          return saved;
+        },
+        initialTurn: async (row) => {
           await actions.run(recordAgentStart(source, caller, args, hops, row));
-        });
-        const result = await replay();
+        },
+        record: async () => {
+          const result = await replay();
 
-        if (result === undefined) throw new BusRefusal("This request already belongs to another thread.");
+          if (result === undefined) throw new BusRefusal("This request already belongs to another thread.");
 
-        return result;
+          return result;
+        },
       });
     });
   } catch (cause) {
@@ -185,40 +205,6 @@ export async function startAgentThread(
       throw new BusRefusal(cause.rawMessage);
     throw cause;
   }
-}
-
-function recordAgentStart(source: CallSource, caller: ThreadRow, args: StartArgs, hops: number, row: ThreadRow) {
-  return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const notify = args.notify ?? true;
-
-    yield* insertCall(sql, { source, tool: "start_thread", args, status: "completed", hops, notify });
-
-    const note = `[canopy] Task from the thread "${caller.title}" (thread_id: ${caller.id}).`;
-
-    const turn = yield* queueTurn(sql, {
-      threadId: row.id,
-      input: { note, message: args.prompt },
-      trigger: "agent_bus",
-      callId: source.callId,
-      hops,
-    });
-
-    const result = {
-      thread_id: row.id,
-      turn_id: turn.id,
-      project_id: row.project_id,
-      workspace_id: row.workspace_id ?? "",
-      worker_id: row.worker_id ?? "",
-      provider: `${row.provider}/${row.provider_profile_id ?? "native"}`,
-      model: row.settings.model ?? "",
-      permission_mode: busPermissionMode(row.settings.permissionMode),
-      note: notify ? "You will receive a report when the first turn finishes." : "Follow the thread with get_thread.",
-    };
-
-    yield* sql`UPDATE agent_bus_calls SET target_thread_id = ${row.id}::uuid, target_turn_id = ${turn.id}::uuid,
-      result = ${JSON.stringify(result)}::jsonb WHERE id = ${source.callId}::uuid`;
-  });
 }
 
 async function startLinkedAgentThread(

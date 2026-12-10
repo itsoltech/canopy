@@ -10,11 +10,12 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { GitPrContextSchema, PermissionMode, type AgentToolResult, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
-import { codexMessagePermission, composerChoices } from "@canopy/domain/composer-choices";
+import { codexMessagePermission, composerChoices } from "@canopy/client-state/composer-choices";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 import { connectGitHub, githubPrData, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { linkedRead } from "./support/github-read.ts";
@@ -39,17 +40,17 @@ async function startExplicitWatchGateway(options: Parameters<typeof startTestGat
   }
 }
 
-const turns = (gw: TestGateway, threadId: string) =>
+const turns = (gw: ScriptedTestGateway, threadId: string) =>
   gw.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql<{ id: string; status: string; trigger: string; hops: number; text: string }>`
-        SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`;
+        SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`;
     }),
   );
 
-const noteTurns = async (gw: TestGateway, threadId: string, count: number) =>
+const noteTurns = async (gw: ScriptedTestGateway, threadId: string, count: number) =>
   (
     await eventually(
       () => turns(gw, threadId),
@@ -58,16 +59,142 @@ const noteTurns = async (gw: TestGateway, threadId: string, count: number) =>
   ).filter((x) => x.trigger === "pr_checks");
 
 /** Moves the fixture clock past the producer's deadlines and polls until `done`. */
-async function pollUntil(gw: TestGateway, fixture: ReturnType<typeof pollingFixture>, done: () => Promise<boolean>) {
+async function pollUntil(
+  gw: ScriptedTestGateway,
+  fixture: ReturnType<typeof pollingFixture>,
+  done: () => Promise<boolean>,
+) {
   for (let round = 0; round < 12; round++) {
     fixture.advance(20_000);
-    await gw.core.checkWatches.tick();
+    await gw.core.github.checkWatches.tick();
 
     if (await done()) return;
   }
 
   throw new Error("the watch did not reach the expected state");
 }
+
+test("a rejected CI note waits until the active turn finishes", async () => {
+  const fixture = pollingFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (r) => r.thread?.status === "idle",
+    );
+
+    const watch = await gw.worker.callTool({
+      threadId: thread,
+      tool: "watch_pr_checks",
+      args: { pull_request: "#42" },
+    });
+
+    expect(watch.isError).toBe(false);
+    gw.worker.holdTurns = true;
+    gw.worker.handlers.set("steerTurn", (_steer, reply) =>
+      reply(false, { errorCode: "STEER_REJECTED", errorMessage: "Antigravity accepts new input on the next turn" }),
+    );
+
+    const { turn } = await gw.api.sendMessage({ threadId: thread, text: "Check CI", clientRequestId: "before-ci" });
+    const turnId = turn!.id;
+    await eventually(
+      () => turns(gw, thread),
+      (rows) => rows.some((row) => row.id === turnId && row.status === "running"),
+    );
+    fixture.state.running = false;
+    fixture.state.conclusion = "FAILURE";
+    fixture.state.version++;
+
+    const attempts = () =>
+      gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql<{ status: string }>`
+          SELECT status FROM turn_steers WHERE thread_id = ${thread} AND turn_id = ${turnId} AND background_note`,
+        ),
+      );
+
+    await pollUntil(gw, fixture, async () => (await attempts()).some((row) => row.status === "failed"));
+    await gw.core.github.checkWatches.tick();
+    await gw.core.github.checkWatches.deliver(thread);
+    expect(await attempts()).toEqual([{ status: "failed" }]);
+    expect((await turns(gw, thread)).filter((row) => row.trigger === "pr_checks")).toEqual([]);
+
+    gw.worker.holdTurns = false;
+    gw.worker.finish(thread, turnId);
+    await pollUntil(gw, fixture, async () => (await turns(gw, thread)).some((row) => row.trigger === "pr_checks"));
+    const [note] = await noteTurns(gw, thread, 1);
+    expect(note?.text).toContain("Every check finished; these failed");
+    expect(await attempts()).toEqual([{ status: "failed" }]);
+  } finally {
+    await gw.close();
+    await fixture.close();
+  }
+}, 30_000);
+
+test("finishing a turn with two undelivered CI steers keeps WorkerLink event processing moving", async () => {
+  const fixture = pollingFixture();
+  fixture.state.tests = "pending";
+  const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+  try {
+    const { thread } = await linkedRead(gw, fixture);
+    await eventually(
+      () => gw.api.getThread({ threadId: thread }),
+      (r) => r.thread?.status === "idle",
+    );
+
+    const watch = await gw.worker.callTool({
+      threadId: thread,
+      tool: "watch_pr_checks",
+      args: { pull_request: "#42", notify_on: ["each"] },
+    });
+
+    expect(watch.isError).toBe(false);
+    gw.worker.holdTurns = true;
+    const replyToSteers: (() => void)[] = [];
+    gw.worker.handlers.set("steerTurn", (_steer, reply) => {
+      replyToSteers.push(() => reply(false, { errorCode: "STEER_NOT_RUNNING" }));
+    });
+
+    const { turn } = await gw.api.sendMessage({ threadId: thread, text: "Check CI", clientRequestId: "before-ci" });
+    const turnId = turn!.id;
+    await eventually(
+      () => turns(gw, thread),
+      (rows) => rows.some((row) => row.id === turnId && row.status === "running"),
+    );
+    fixture.state.running = false;
+    fixture.state.conclusion = "FAILURE";
+    fixture.state.version++;
+    await pollUntil(gw, fixture, async () => replyToSteers.length === 1);
+    fixture.state.tests = "success";
+    fixture.state.version++;
+    await pollUntil(gw, fixture, async () => replyToSteers.length === 2);
+
+    gw.worker.holdTurns = false;
+    gw.worker.finish(thread, turnId);
+
+    const completedChecks = (rows: Awaited<ReturnType<typeof turns>>) =>
+      rows
+        .filter((row) => row.trigger === "pr_checks" && row.status === "completed")
+        .map((row) => row.text)
+        .join("\n");
+
+    const result = await eventually(
+      () => turns(gw, thread),
+      (rows) => completedChecks(rows).includes('"Build"') && completedChecks(rows).includes('"Tests"'),
+    );
+
+    expect(completedChecks(result)).toContain('"Build"');
+    expect(completedChecks(result)).toContain('"Tests"');
+
+    for (const reply of replyToSteers) reply();
+  } finally {
+    await gw.close();
+    await fixture.close();
+  }
+}, 30_000);
 
 describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker + GitHub fixture)", () => {
   test("a failed run, a followed commit and the passing run that ends the watch", async () => {
@@ -161,7 +288,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       fixture.state.version++;
       fixture.advance(70_000);
       const requestsBefore = fixture.requests.length;
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(fixture.requests).toHaveLength(requestsBefore);
       expect((await turns(gw, thread)).some((t) => t.trigger === "pr_checks")).toBe(false);
       await setModules(gw, "threads", "bots");
@@ -223,7 +350,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -255,7 +382,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect((await gw.api.listThreadPullRequests({ threadId: thread })).links[0]?.watchedUntil).toBeUndefined();
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -296,14 +423,15 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
           watching: true,
           checks: { total: scenario.checkPages, passed: scenario.checkPages },
         });
-        await gw.core.checkWatches.tick();
+        await gw.core.github.checkWatches.tick();
 
         // The base moves. GitHub still reports null while computing mergeability for this pair of commits.
         fixture.state.base = "d".repeat(40);
         await pollUntil(
           gw,
           fixture,
-          async () => (await gw.core.github.prs.cached("itsoltech/canopy", 42))?.baseSha === fixture.state.base,
+          async () =>
+            (await gw.core.github.accounts.prs.cached("itsoltech/canopy", 42))?.baseSha === fixture.state.base,
         );
 
         const list = async () =>
@@ -325,7 +453,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
         ]);
 
         fixture.advance(70_000);
-        await gw.core.checkWatches.tick();
+        await gw.core.github.checkWatches.tick();
         const updates = await watchUntil(gw.api, thread, (u) => u.some((x) => x.change.case === "snapshot"));
 
         const notes = updates.flatMap(({ change }) =>
@@ -343,7 +471,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
         });
       } finally {
         await gw.close();
-        fixture.close();
+        await fixture.close();
       }
     }, 90_000);
   }
@@ -367,7 +495,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
 
       expect(result.isError, result.content).toBe(false);
       expect(json(result)).toMatchObject({ watching: true, checks: { pending: 1 } });
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
 
       // CI goes green before the next slow metadata probe. Meanwhile the base advanced into a conflict.
       fixture.state.running = false;
@@ -376,7 +504,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       fixture.state.mergeStateStatus = "DIRTY";
       const before = fixture.requests.length;
       fixture.advance(20_000);
-      await gw.core.checkWatches.tick();
+      await gw.core.github.checkWatches.tick();
       expect(fixture.requests.slice(before).some((r) => r.resource.endsWith("/check-runs") && r.status === 200)).toBe(
         true,
       );
@@ -390,7 +518,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       ]);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -438,7 +566,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(merged?.text).toContain(`This watch is over (watch_id ${second})`);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -542,7 +670,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(audits).toHaveLength(1);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -608,7 +736,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(fixture.calls).toBeGreaterThan(calls + 1);
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 
@@ -627,7 +755,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
 
       expect(noRepo.isError).toBe(true);
       expect(noRepo.content).toContain("no detected GitHub workspace repository");
-      await gw.core.github.run((s) =>
+      await gw.core.github.accounts.run((s) =>
         s.detectionSaveContext(
           gw.userId,
           thread,
@@ -641,7 +769,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       const noAccount = await gw.worker.callTool(call);
 
       expect(noAccount.isError).toBe(true);
-      expect(noAccount.content).toContain("Settings → GitHub account");
+      expect(noAccount.content).toContain("Open GitHub in Canopy to check the account and repository access");
       const account = await connectGitHub(gw, fixture);
       await gw.api.setGitHubRepositoryAccount({ repositoryName: "itsoltech/canopy", accountId: account });
 
@@ -658,7 +786,7 @@ describe.skipIf(!dockerAvailable)("CI check watches (gateway + scripted worker +
       expect(json(linked)).toMatchObject({ linked: true, pull_request: "itsoltech/canopy#42" });
     } finally {
       await gw.close();
-      fixture.close();
+      await fixture.close();
     }
   }, 90_000);
 });

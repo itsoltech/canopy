@@ -1,4 +1,4 @@
-import type { InstallKind, ReleaseSourceOptions } from "@canopy/updater";
+import { managedInstructions, type InstallKind, type ReleaseSourceOptions } from "@canopy/updater";
 import type { UpdatePersistence } from "./persistence.ts";
 
 export interface GatewayUpdatesOptions {
@@ -15,6 +15,8 @@ export interface GatewayUpdatesOptions {
   /** The desktop app's bundled gateway (desktop role): it and its own worker update with the app. */
   bundled?: boolean;
   binaryPath?: string;
+  /** The installed gateway can roll back a later software update on this same SQLite database. */
+  sqlite?: boolean;
   restart?(exitCode?: number): Promise<void>;
   departure?(state: "updating" | "restarting", target?: string): Promise<void>;
   recovered?(state: string, reason: string, target?: string): Promise<void>;
@@ -29,4 +31,10 @@ export interface GatewayUpdatesOptions {
   found?(release: { channel: string; version: string }): void;
   /** A current problem of this gateway's installation shown next to its update state (the embedded web). */
   notice?(): string;
+}
+
+export function gatewayInstructions(kind: InstallKind) {
+  return kind === "docker"
+    ? "For Canopy Compose, run ./canopy-server update in the deployment directory. For a standalone container, verify that the database is on persistent storage before recreating it with the new image."
+    : managedInstructions(kind);
 }

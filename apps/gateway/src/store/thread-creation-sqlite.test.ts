@@ -1,0 +1,329 @@
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { CommandResultSchema, Provider, ui } from "@canopy/contracts";
+import { tempDir } from "@canopy/testing";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
+import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { removedBranchCandidates, reserveRemovedBranch, finishRemovedBranch } from "./removed-branch-cleanup.ts";
+import { switchThreadWorktree } from "./thread-worktree-switch.ts";
+import { GatewayStore } from "./store.ts";
+import { storeHooksLayer } from "../store-hooks.ts";
+
+const directory = tempDir("canopy-thread-admission-");
+
+function setup(name: string) {
+  const file = join(directory, name);
+
+  const owner = Bun.randomUUIDv7(),
+    other = Bun.randomUUIDv7(),
+    project = Bun.randomUUIDv7(),
+    workspace = Bun.randomUUIDv7(),
+    worker = Bun.randomUUIDv7();
+
+  {
+    using db = new Database(file, { create: true });
+    createSqliteSchema(db);
+    const user = db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?,'User','user')");
+    user.run(owner, owner);
+    user.run(other, other);
+    db.query("INSERT INTO workers(id,name,credential_hash,capabilities) VALUES(?,'Worker',?,?)").run(
+      worker,
+      worker,
+      JSON.stringify({ threadProviderSwitch: true }),
+    );
+    db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'Project','p')").run(project, owner);
+    db.query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES(?,?,?,'/repo')").run(
+      workspace,
+      project,
+      worker,
+    );
+  }
+
+  const layer = GatewayStore.layer(Buffer.alloc(32)).pipe(
+    Layer.provide(storeHooksLayer),
+    Layer.provideMerge(sqliteLayer(file, { existing: true })),
+  );
+
+  return { owner, other, project, workspace, worker, layer };
+}
+
+test("project and workspace UUIDs round-trip canonically and preserve owner and request-key boundaries", async () => {
+  const { owner, other, worker, project, workspace, layer } = setup("uuid.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+      const input = "fBbC88d8-6EE4-4a46-8246-44763eaE026D";
+      const canonical = input.toLowerCase();
+      expect((yield* store.createProject(owner.toUpperCase(), "Mixed case", input)).id).toBe(canonical);
+      const duplicate = yield* Effect.flip(store.createProject(owner, "Duplicate", canonical));
+      expect(duplicate).toHaveProperty("reason.cause.code", "SQLITE_CONSTRAINT_PRIMARYKEY");
+      expect(yield* store.setProjectColor(owner.toUpperCase(), input, "#123")).toBe(canonical);
+      expect(yield* store.setProjectImage(owner, input, "")).toBe(canonical);
+      expect((yield* Effect.flip(store.setProjectColor(other, input, "#456"))).message).toContain("project not found");
+      expect(yield* sql`SELECT id,color,image_base64 FROM projects WHERE id=${input}`.values).toEqual([
+        [canonical, "#112233", ""],
+      ]);
+
+      const created = yield* store.createWorkspace({
+        projectId: input,
+        workerId: worker.toUpperCase(),
+        rootPath: "/extra",
+        label: "Mixed",
+      });
+
+      expect([created.projectId, created.workerId]).toEqual([canonical, worker]);
+      expect(
+        (yield* store.updateWorkspace(owner, { workspaceId: created.id.toUpperCase(), rootPath: "/extra" })).id,
+      ).toBe(created.id);
+      expect((yield* Effect.flip(store.removeWorkspace(other, created.id.toUpperCase()))).message).toContain(
+        "workspace",
+      );
+      expect((yield* store.removeWorkspace(owner, created.id.toUpperCase())).id).toBe(created.id);
+
+      const draft = (clientRequestId: string) =>
+        create(ui.CreateThreadRequestSchema, {
+          projectId: project.toUpperCase(),
+          workspaceId: workspace.toUpperCase(),
+          provider: Provider.CODEX,
+          clientRequestId,
+        });
+
+      const first = yield* store.createThread(owner, draft(input));
+      const second = yield* store.createThread(owner, draft(canonical));
+      expect(first.id).not.toBe(second.id);
+      expect((yield* store.createThread(owner, draft(input))).id).toBe(first.id);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+test("SQLite pins the fork point and restores rewound messages through the durable outbox", async () => {
+  const { owner, other, project, workspace, layer } = setup("fork.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const request = create(ui.CreateThreadRequestSchema, {
+        projectId: project,
+        workspaceId: workspace,
+        provider: Provider.CODEX,
+        clientRequestId: "once",
+        initialMessage: "First",
+      });
+
+      const source = yield* store.createThread(owner, request);
+      expect((yield* store.createThread(owner, request)).id).toBe(source.id);
+      expect(source.sidebar_order_key).toBe("a0");
+      yield* sql`UPDATE threads SET provider_thread_id='original',status='idle',last_seq=9007199254740995 WHERE id=${source.id}`;
+
+      const [turn] = yield* sql<{
+        id: string;
+      }>`UPDATE turns SET status='completed',started_at='2026-02-01T12:00:00.000123Z',first_seq=1,last_seq=2,provider_turn_ref='turn-1' WHERE thread_id=${source.id} RETURNING id`;
+
+      const fork = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, {
+          ...request,
+          clientRequestId: "fork",
+          initialMessage: "",
+          forkThreadId: source.id.toUpperCase(),
+          forkAtTurnId: turn!.id.toUpperCase(),
+        }),
+      );
+
+      expect([fork.fork_after_turn_id, fork.fork_source_thread_id]).toEqual([turn!.id, source.id]);
+
+      const edit = create(ui.ThreadRewindRequestSchema, {
+        threadId: source.id,
+        turnId: turn!.id.toUpperCase(),
+        clientRequestId: "rewind",
+      });
+
+      expect((yield* Effect.flip(store.beginRewind(other, edit))).message).toContain("thread not found");
+      const { operation, command } = yield* store.beginRewind(owner, edit);
+      expect(command?.kind.case).toBe("rewindThread");
+      expect((yield* store.beginRewind(owner, edit)).operation.id).toBe(operation.id);
+      yield* store.completeRewind(
+        command!.commandId,
+        create(CommandResultSchema, {
+          ok: true,
+          rewind: { providerThreadId: "replacement", providerBindingId: command!.commandId },
+        }),
+      );
+      expect(yield* sql`SELECT rewind_id FROM turns WHERE id=${turn!.id}`.values).toEqual([[operation.id]]);
+      const undo = yield* store.beginRestoreRewind(owner, source.id, operation.id);
+      yield* store.completeRewind(
+        undo.command!.commandId,
+        create(CommandResultSchema, {
+          ok: true,
+          rewind: { providerThreadId: "original", providerBindingId: undo.command!.commandId },
+        }),
+      );
+      expect(yield* sql`SELECT rewind_id FROM turns WHERE id=${turn!.id}`.values).toEqual([[null]]);
+      expect(
+        yield* sql`SELECT provider_thread_id,rewind_pending_id,CAST(last_seq AS TEXT) FROM threads WHERE id=${source.id}`
+          .values,
+      ).toEqual([["original", null, "9007199254740997"]]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+test("worktree removal and sidebar moves respect thread ownership after a lifecycle change", async () => {
+  const { owner, other, project, worker, workspace, layer } = setup("lifecycle.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const tree = yield* store.insertWorktree({
+        id: Bun.randomUUIDv7(),
+        owner_user_id: owner,
+        project_id: project,
+        workspace_id: workspace,
+        worker_id: worker,
+        repo_root: "/repo",
+        path: "/repo/topic",
+        branch: "topic",
+        base_ref: "main",
+        base_commit: "",
+      });
+
+      const request = create(ui.CreateThreadRequestSchema, {
+        projectId: project,
+        workspaceId: workspace,
+        provider: Provider.CODEX,
+        clientRequestId: "once",
+        workspaceMode: ui.WorkspaceMode.EXISTING_WORKTREE,
+        worktreeId: tree.id,
+      });
+
+      const first = yield* store.createThread(owner, request);
+
+      const second = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, { ...request, clientRequestId: "again" }),
+      );
+
+      yield* store.reorderThread(
+        owner,
+        create(ui.ReorderThreadRequestSchema, {
+          threadId: first.id.toUpperCase(),
+          beforeThreadId: second.id.toUpperCase(),
+        }),
+      );
+      expect(yield* sql`SELECT id FROM threads ORDER BY sidebar_order_key`.values).toEqual([[first.id], [second.id]]);
+      expect((yield* Effect.flip(store.deleteThread(other, first.id.toUpperCase()))).message).toContain(
+        "thread not found",
+      );
+      yield* sql`UPDATE threads SET status='idle',provider_thread_id=id`;
+      const head = yield* store.saveGitHead(worker, [first.id], { branch: "main", detachedCommit: "" });
+      expect([...head].sort()).toEqual([first.id, second.id].sort());
+      yield* store.setThreadArchived(owner, first.id.toUpperCase(), true);
+      yield* store.setThreadArchived(owner, second.id, true);
+      const [available] = yield* store.worktreeInventory(owner, project, worker, tree.id);
+      expect([available?.all_archived, available?.archive_grace_period, available?.busy]).toEqual([true, true, false]);
+      const hidden = yield* store.deleteThread(owner, first.id.toUpperCase());
+      expect(hidden.ids).toEqual([first.id]);
+      expect((yield* Effect.flip(store.restoreThread(owner, first.id.toUpperCase()))).message).toContain(
+        "permanently deleted",
+      );
+      expect((yield* Effect.flip(store.worktreeInventory(other, project, worker, tree.id))).message).toContain(
+        "worktree not found",
+      );
+      const token = Bun.randomUUIDv7();
+
+      const removed = yield* store.reserveWorktreeRemoval(owner, available!, {
+        commandId: token,
+        kind: { case: "removeWorktree", value: { target: { branch: "main" }, trackBranchForCleanup: true } },
+      });
+
+      expect(removed.removal_token).toBe(token);
+      yield* store.finishWorktreeRemoval(owner, tree.id, token, false, true);
+      expect(yield* removedBranchCandidates(owner, project, worker)).toEqual([]);
+      yield* sql`UPDATE threads SET archived_at='2000-01-01T00:00:00.000000Z' WHERE worktree_id=${tree.id}`;
+      const [candidate] = yield* removedBranchCandidates(owner, project, worker);
+      expect(candidate?.id).toBe(tree.id);
+      const attempt = Bun.randomUUIDv7();
+      expect(yield* reserveRemovedBranch(candidate!, attempt)).toHaveLength(1);
+      expect(yield* reserveRemovedBranch(candidate!, Bun.randomUUIDv7())).toEqual([]);
+      yield* finishRemovedBranch(
+        candidate!,
+        attempt,
+        create(CommandResultSchema, { ok: true, worktreeBranchDeleted: true }),
+      );
+      expect(yield* removedBranchCandidates(owner, project, worker)).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+test("worktree switches recheck the running turn, workspace root and prior checkout inside the reservation", async () => {
+  const { owner, project, worker, workspace, layer } = setup("switch.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const tree = yield* store.insertWorktree({
+        id: Bun.randomUUIDv7(),
+        owner_user_id: owner,
+        project_id: project,
+        workspace_id: workspace,
+        worker_id: worker,
+        repo_root: "/repo",
+        path: "/repo/work",
+        branch: "feature",
+        base_ref: "main",
+        base_commit: "",
+      });
+
+      const thread = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, {
+          projectId: project,
+          workspaceId: workspace,
+          provider: Provider.CODEX,
+          initialMessage: "Switch",
+        }),
+      );
+
+      yield* sql`UPDATE threads SET provider_thread_id='session',status='running' WHERE id=${thread.id}`;
+
+      const [turn] = yield* sql<{
+        id: string;
+      }>`UPDATE turns SET started_at='2026-03-01T10:00:00.000000Z',status='running',first_seq=1 WHERE thread_id=${thread.id} RETURNING id`;
+
+      const input = {
+        owner,
+        workerId: worker.toUpperCase(),
+        threadId: thread.id.toUpperCase(),
+        turnId: turn!.id.toUpperCase(),
+        expectedCwd: "/repo",
+        expectedWorktreeId: null,
+        destinationWorktreeId: tree.id,
+        expectedWorkspaceRoot: "/repo",
+      };
+
+      expect(
+        (yield* Effect.flip(switchThreadWorktree({ ...input, expectedWorkspaceRoot: "/stale" }))).message,
+      ).toContain("unavailable");
+      expect(yield* switchThreadWorktree(input)).toMatchObject({
+        worktreeId: tree.id,
+        branch: "feature",
+        cwd: "/repo/work",
+      });
+      expect((yield* Effect.flip(switchThreadWorktree(input))).message).toContain(
+        "has ended or its working directory changed",
+      );
+      expect(yield* sql`SELECT worktree_switch_source_cwd FROM turns WHERE id=${turn!.id}`.values).toEqual([["/repo"]]);
+      expect(
+        yield* sql`SELECT count(*) FROM github_detection_jobs WHERE thread_id=${thread.id} AND owner_user_id=${owner}`
+          .values,
+      ).toEqual([[1]]);
+    }).pipe(Effect.provide(layer)),
+  );
+});

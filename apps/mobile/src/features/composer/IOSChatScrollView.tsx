@@ -1,6 +1,7 @@
-import { forwardRef, useImperativeHandle, useRef, type ComponentRef } from "react";
+import { forwardRef, useCallback, useImperativeHandle, useState, type ComponentRef } from "react";
 import { ScrollView, type ScrollViewProps } from "react-native";
 import Animated, {
+  scrollTo,
   useAnimatedProps,
   useAnimatedReaction,
   useAnimatedRef,
@@ -11,22 +12,30 @@ import Animated, {
 import { useKeyboardHandler, type NativeEvent } from "react-native-keyboard-controller";
 import { useContentInsets } from "../../ui/ScreenFrame";
 import { useKeyboardFrame } from "../../ui/KeyboardWindow";
+import { iosChatCommit, iosChatResizeDecision } from "./ios-chat-scroll";
 
 /** Inverted iOS chat: commit inset and offset together on each native frame, retaining distance from the end. */
 export const IOSChatScrollView = forwardRef<
   ComponentRef<typeof ScrollView>,
-  ScrollViewProps & { composerInset?: SharedValue<number> }
->(function IOSChatScrollView({ composerInset, ...props }, ref) {
+  ScrollViewProps & { composerInset?: SharedValue<number>; shouldFollow: () => boolean }
+>(function IOSChatScrollView({ composerInset, shouldFollow, ...props }, ref) {
   const safe = useContentInsets().bottom;
   const keyboard = useKeyboardFrame();
   const scroll = useAnimatedRef<ComponentRef<typeof ScrollView>>();
-  const initial = useRef(props.contentOffset ?? { x: 0, y: -safe - (composerInset?.get() ?? 0) });
-  const y = useSharedValue(initial.current.y);
+
+  const [initial] = useState(() => ({
+    offset: props.contentOffset ?? { x: 0, y: -safe },
+    explicitOffset: props.contentOffset ? props.contentOffset.y : null,
+  }));
+
+  const y = useSharedValue(initial.offset.y);
   useScrollOffset(scroll, y);
-  const inset = useSharedValue(safe + (composerInset?.get() ?? 0));
-  const relative = useSharedValue(0);
-  const target = useSharedValue(initial.current.y);
-  const emitted = useSharedValue<number | null>(null);
+  const inset = useSharedValue<number | null>(null);
+  const initialInset = useSharedValue<number | null>(null);
+  const commandOffset = useSharedValue<number | null>(null);
+  const commandId = useSharedValue(0);
+  const emittedId = useSharedValue(-1);
+  const lastEmittedOffset = useSharedValue<number | null>(null);
   const interactive = useSharedValue(false);
 
   useImperativeHandle(ref, () => {
@@ -37,41 +46,55 @@ export const IOSChatScrollView = forwardRef<
     return view;
   }, [scroll]);
 
-  // Safe areas may change without any keyboard event, including a rotation with the keyboard closed.
-  useAnimatedReaction(
-    () => safe + (composerInset?.get() ?? 0),
-    () => {
-      const next =
-        Math.max(0, -keyboard.height.get() + safe * (1 - keyboard.progress.get())) + (composerInset?.get() ?? 0);
+  // The keyboard and the composer can resize in the same frame. A native scroll event may still
+  // carry the previous offset, so use the feed's follow intent for both changes.
+  const resize = useCallback(
+    (next: number) => {
+      "worklet";
 
-      relative.set(y.get() + inset.get());
-      const follows = relative.get() <= 96;
+      const decision = iosChatResizeDecision({
+        current: inset.get() ?? initialInset.get(),
+        next,
+        y: y.get(),
+        interactive: interactive.get(),
+        shouldFollow: shouldFollow(),
+      });
+
+      if (!decision.changed) return;
       inset.set(next);
-      target.set(follows ? -next : Math.max(-next, y.get()));
+
+      if (decision.offset !== null) {
+        commandOffset.set(decision.offset);
+        commandId.set(commandId.get() + 1);
+      }
     },
+    [inset, initialInset, y, interactive, shouldFollow, commandOffset, commandId],
   );
 
-  const move = (event: NativeEvent) => {
-    "worklet";
-    const next = Math.max(0, event.height + safe * (1 - event.progress)) + (composerInset?.get() ?? 0);
-    inset.set(next);
+  useAnimatedReaction(
+    () => safe + (composerInset?.get() ?? 0),
+    () => resize(Math.max(safe, -keyboard.height.get()) + (composerInset?.get() ?? 0)),
+    [safe, composerInset, keyboard, resize],
+  );
 
-    // UIKit owns contentOffset during an interactive drag and its final release animation.
-    if (!interactive.get()) target.set(relative.get() <= 96 ? relative.get() - next : Math.max(-next, y.get()));
-  };
+  const move = useCallback(
+    (event: NativeEvent) => {
+      "worklet";
+      resize(Math.max(safe, event.height) + (composerInset?.get() ?? 0));
+    },
+    [safe, composerInset, resize],
+  );
 
   useKeyboardHandler(
     {
-      onStart: () => {
-        "worklet";
-
-        if (!interactive.get()) relative.set(y.get() + inset.get());
-      },
       onMove: move,
       onInteractive: (event) => {
         "worklet";
         interactive.set(true);
         move(event);
+
+        // A cancelled drag can return to the docked frame without another end event.
+        if (event.progress >= 1) interactive.set(false);
       },
       onEnd: (event) => {
         "worklet";
@@ -79,26 +102,55 @@ export const IOSChatScrollView = forwardRef<
         interactive.set(false);
       },
     },
-    [safe, y, inset, relative, target, interactive],
+    [move, interactive],
   );
 
+  const explicitInitialOffset = initial.explicitOffset;
+
   const animatedProps = useAnimatedProps(() => {
-    const next = target.get();
-    const changed = emitted.get() !== next;
-    emitted.set(next);
+    const currentInset = inset.get() ?? safe + (composerInset?.get() ?? 0);
+
+    if (initialInset.get() === null) initialInset.set(currentInset);
+    const id = commandId.get();
+
+    const commit = iosChatCommit({
+      currentInset,
+      commandId: id,
+      emittedId: emittedId.get(),
+      commandOffset: commandOffset.get(),
+      explicitInitialOffset,
+      lastEmittedOffset: lastEmittedOffset.get(),
+      y: y.get(),
+    });
+
+    emittedId.set(commit.nextEmittedId);
+    lastEmittedOffset.set(commit.nextLastEmittedOffset);
 
     let updates: ScrollViewProps = {
-      contentInset: { top: inset.get(), bottom: 0, left: 0, right: 0 },
-      scrollIndicatorInsets: { top: inset.get(), bottom: 0, left: 0, right: 0 },
+      contentInset: { top: currentInset, bottom: 0, left: 0, right: 0 },
+      scrollIndicatorInsets: { top: currentInset, bottom: 0, left: 0, right: 0 },
     };
 
     // Inset-only commits must not replay an old scroll command after the user has scrolled.
-    if (changed) updates = { ...updates, contentOffset: { x: 0, y: next } };
+    if (commit.contentOffsetY !== null) {
+      const next = commit.contentOffsetY;
+      updates = { ...updates, contentOffset: { x: 0, y: next } };
 
-    if (changed) y.set(next);
+      // Fabric skips contentOffset when oldProps.contentOffset == newProps.contentOffset (for example,
+      // reopening the keyboard in one frame after interactive dismissal left the shadow prop unchanged).
+      if (commit.needsScrollFallback) {
+        requestAnimationFrame(() => {
+          "worklet";
+
+          if (commandId.get() === id && !interactive.get()) scrollTo(scroll, 0, next, false);
+        });
+      }
+
+      y.set(next);
+    }
 
     return updates;
   });
 
-  return <Animated.ScrollView {...props} ref={scroll} contentOffset={initial.current} animatedProps={animatedProps} />;
+  return <Animated.ScrollView {...props} ref={scroll} contentOffset={initial.offset} animatedProps={animatedProps} />;
 });

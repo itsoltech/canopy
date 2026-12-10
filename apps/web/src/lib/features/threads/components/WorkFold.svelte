@@ -4,7 +4,7 @@
   import LiveTime from "#lib/shared/ui/LiveTime.svelte";
   import { runningAnimation } from "#lib/shared/activity.ts";
   import { Settled } from "#lib/shared/settled.svelte.ts";
-  import { WORK_HINT_SETTLE_MS } from "@canopy/domain/work-summary";
+  import { WORK_HINT_SETTLE_MS } from "@canopy/client-state/work-summary";
   import type { ClassValue } from "svelte/elements";
   import type { WorkSummary } from "../work-groups.ts";
   import type { ui } from "@canopy/contracts";

@@ -1,3 +1,3 @@
-import { GitHubCommentDrafts } from "@canopy/domain/github-comment-drafts";
+import { GitHubCommentDrafts } from "@canopy/client-state/github-comment-drafts";
 
 export const commentDrafts = new GitHubCommentDrafts();

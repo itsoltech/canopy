@@ -1,4 +1,5 @@
-import { Provider } from "@canopy/contracts";
+import { expect } from "bun:test";
+import { Provider, type bots } from "@canopy/contracts";
 import type { TestGateway } from "./gateway.ts";
 
 /** Persisted chat with an old approval-heavy thread, recent conversation and a routine's message_user output. */
@@ -78,4 +79,30 @@ export async function seedBotChatHistory(gateway: TestGateway) {
   );
 
   return { bot, thread };
+}
+
+/** Reopen after gateway restart with a cursor saved before Slack confirmed the queued reply. */
+export async function verifyMessengerPages(
+  botId: string,
+  previous: bots.BotConversation,
+  page: (cursor: string, before?: bigint) => Promise<bots.BotConversation>,
+) {
+  const delta = await page(previous.cursor);
+  expect(delta.delta).toBe(true);
+  expect(delta.messages).toMatchObject([
+    {
+      senderId: botId,
+      recipientId: "channel",
+      text: "EXTERNAL ANSWER",
+      messengerLabel: "Slack · Workspace · channel C123 · thread 1700.000001",
+    },
+  ]);
+  const fresh = await page("");
+  expect(fresh.messages.map((m) => m.text)).toEqual(["Reply inside canonical thread", "EXTERNAL ANSWER"]);
+  const earlier = await page(fresh.cursor, fresh.historyBeforeSeq);
+  expect([...earlier.messages, fresh.messages[0]!].map((m) => [m.text, m.messengerLabel])).toEqual([
+    ["Mention root", "U123 · Slack · Workspace · channel C123 · thread 1700.000001"],
+    ["Same author fragment", "U123 · Slack · Workspace · channel C123 · thread 1700.000001"],
+    ["Reply inside canonical thread", "U456 · Slack · Workspace · channel C123 · thread 1700.000001"],
+  ]);
 }

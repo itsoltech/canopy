@@ -10,6 +10,7 @@ import {
   type DesktopStatus,
 } from "@canopy/ui/desktop";
 import { staticBotMascot } from "@canopy/ui/mascot";
+import { maxCustomMascotShapeLength } from "@canopy/domain/bot-mascot";
 import { providerKeys } from "@canopy/ui/providers";
 import { rowMeta, sameMeta, type ActivityNotchMeta } from "./activity-notch-meta.ts";
 import { activityNotchVisibleRows, type ActivityNotchLayout } from "./activity-notch-geometry.ts";
@@ -55,7 +56,7 @@ const metaFields = {
 };
 
 const botAppearance = Schema.Struct({
-  shape: Schema.optionalKey(appearanceValue),
+  shape: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxCustomMascotShapeLength))),
   color: Schema.optionalKey(appearanceValue),
 });
 
@@ -98,18 +99,18 @@ function sameProjectMark(left?: ActivityNotchProjectMark, right?: ActivityNotchP
 }
 
 function botMascotUrl(id: string, appearance: ActivityNotchItem["botAppearance"]): string {
-  const { face, darkBackground } = staticBotMascot({ id, ...appearance });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="${darkBackground}"/>${face}</svg>`;
+  const { face } = staticBotMascot({ id, ...appearance });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${face}</svg>`;
 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
-function applicationOrigin(url: string): string | undefined {
+function applicationPage(url: string): URL | undefined {
   const page = URL.parse(url);
 
   if (!page || page.pathname === "/desktop" || page.pathname.startsWith("/desktop/")) return undefined;
 
-  return page.origin;
+  return page;
 }
 
 export class ActivityNotch {
@@ -142,15 +143,21 @@ export class ActivityNotch {
     ipcMain.handle("canopy:activity-notch", (event, raw: readonly ActivityNotchItem[]) => {
       authorize(event);
 
+      const page = applicationPage(event.senderFrame?.url ?? "");
+
       if (
         event.sender !== windowContents(this.#source) ||
         this.#invalidated ||
         !this.#status?.webUrl ||
-        applicationOrigin(event.senderFrame?.url ?? "") !== this.#status.webUrl
+        page?.origin !== this.#status.webUrl
       )
         throw new Error("Untrusted activity notch request");
 
-      if (this.#status.phase === "running" && !this.#status.needsPairing) this.#update(decodeItems(raw));
+      if (this.#status.phase === "running" && !this.#status.needsPairing) {
+        const viewedPath = this.#source?.isFocused() ? page.pathname : undefined;
+
+        this.#update(decodeItems(raw), viewedPath);
+      }
     });
     ipcMain.on("canopy:activity-notch-expanded", (event, expanded: boolean) => {
       if (!this.#fromNotch(event) || !this.#entries.length || (expanded !== true && expanded !== false)) return;
@@ -266,7 +273,7 @@ export class ActivityNotch {
     this.#destroyWindow();
   }
 
-  #update(items: readonly ActivityNotchItem[]) {
+  #update(items: readonly ActivityNotchItem[], viewedPath: string | undefined) {
     const byPath = new Map<string, ActivityNotchItem>();
 
     for (const item of items) {
@@ -322,7 +329,7 @@ export class ActivityNotch {
       return;
 
     this.#entries = entries;
-    this.#updateNotice(previous);
+    this.#updateNotice(previous, viewedPath);
 
     if (this.#target) {
       this.#position();
@@ -332,11 +339,15 @@ export class ActivityNotch {
 
   /**
    * A row that leaves work for a result or a request pops out alone, like a notification. A newer change replaces
-   * it; it ends when its row goes back to work or leaves the list. An open list already shows every change.
+   * it; it ends when its row goes back to work or leaves the list. A completion in the foreground conversation
+   * is already visible there. An open list already shows every change.
    */
-  #updateNotice(previous: ReadonlyMap<string, Entry>) {
+  #updateNotice(previous: ReadonlyMap<string, Entry>, viewedPath: string | undefined) {
     const changed = this.#entries.find(
-      (entry) => entry.state !== "working" && previous.get(entry.path)?.state === "working",
+      (entry) =>
+        entry.state !== "working" &&
+        !(entry.state === "completed" && entry.path === viewedPath) &&
+        previous.get(entry.path)?.state === "working",
     );
 
     if (changed && !this.#expanded) {

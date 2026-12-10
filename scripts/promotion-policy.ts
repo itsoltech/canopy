@@ -4,23 +4,13 @@ import { compareTags } from "./version.ts";
 /** Cutoffs are indices in oldest-first source first-parent history outside target's ancestry. */
 export interface PromotionCommit {
   sha: string;
-  parent: string;
   landedAt: number;
   message: string;
-  files: string[];
-  attributions: PromotionAttribution[];
   prs: { number: number; body: string; hold: boolean }[];
   green: boolean;
   /** Exact recovery run selected for this SHA, independently of any promotion hold. */
   recoveryRun?: string;
   release?: { tag: string; readyAt: number };
-}
-
-export interface PromotionAttribution {
-  sha: string;
-  file: string;
-  lines: number[];
-  kind: "changed" | "adjacent";
 }
 
 export interface ReleaseAttempt {
@@ -34,6 +24,7 @@ export interface PromotionInput {
   commits: PromotionCommit[];
   now: number;
   soakMs: number;
+  skipSoak?: boolean;
   paused: boolean;
   blockers: number[];
   pendingFixes?: PromotionCommit[];
@@ -43,14 +34,13 @@ export interface PromotionInput {
   releaseBlock?: string;
   publicReleaseTags?: string[];
   minimumIndex?: number;
-  /** Automatic policy by default; manual Promote supplies Infinity. */
-  holdCapMs?: number;
 }
 
 export interface PromotionHold {
   sha: string;
   reason: string;
   since: number;
+  expiresAt?: number;
 }
 
 export interface PromotionPlan {
@@ -67,46 +57,14 @@ export interface PromotionPlan {
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 export const DEV_NEXT_SOAK_MS = 6 * HOUR;
-export const HOLD_CAP_DAYS = 1;
-
-export function promotionHoldCap(input: PromotionInput): number {
-  return input.holdCapMs ?? HOLD_CAP_DAYS * DAY;
-}
+export const FOLLOWUP_HOLD_MS = 4 * HOUR;
 
 function isRevert(commit: PromotionCommit): boolean {
   return /^revert\b/i.test(commit.message) || /^This reverts commit [a-f0-9]{7,40}/im.test(commit.message);
 }
 
-/** These shared files cannot establish a relationship; explicit links still can. */
-export function sharedPromotionFile(path: string): boolean {
-  return (
-    path.startsWith("packages/contracts/src/gen/") ||
-    path.startsWith("packages/codex-protocol/src/gen/") ||
-    path === "packages/db/src/migrations/index.ts" ||
-    path === "packages/db/test/schema.test.ts" ||
-    path.startsWith("docs/") ||
-    /^(?:AGENTS|CLAUDE|README|CONTRIBUTING)\.md$/i.test(path) ||
-    /(^|\/)(?:bun\.lockb?|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|Gemfile\.lock|poetry\.lock|uv\.lock)$/i.test(
-      path,
-    ) ||
-    /(^|\/)(?:changelog|changes|history|release-notes)(?:[.-][^/]*)?$/i.test(path)
-  );
-}
-
-/** Docs, tests, CI and chores change no shipped behaviour, so blame can't make them the change a fix corrects. */
-function canIntroduceDefect(commit: PromotionCommit): boolean {
-  return !/^(?:docs|test|ci|chore|style)(?:\([^\n)]+\))?!?:/i.test(commit.message);
-}
-
-export function isPromotionFollowup(commit: PromotionCommit): boolean {
-  return (
-    /^(?:fix|perf|revert)(?:\([^\n)]+\))?!?:|^revert\b/i.test(commit.message) ||
-    /^This reverts commit [a-f0-9]{7,40}/im.test(commit.message)
-  );
-}
-
-export function promotionCommitLinks(commit: PromotionCommit) {
-  return promotionLinks([commit.message, ...commit.prs.map((pr) => pr.body)].join("\n"));
+function isPromotionFollowup(commit: PromotionCommit): boolean {
+  return /^(?:fix|perf|revert)(?:\([^\n]+\))?!?:/i.test(commit.message) || isRevert(commit);
 }
 
 function eligibleSince(input: PromotionInput, index: number): number {
@@ -117,23 +75,13 @@ function eligibleSince(input: PromotionInput, index: number): number {
 }
 
 function relationship(fix: PromotionCommit, original: PromotionCommit): string | undefined {
-  const links = promotionCommitLinks(fix);
+  const links = promotionLinks([fix.message, ...fix.prs.map((pr) => pr.body)].join("\n"));
   const linked = original.prs.find((pr) => links.prs.includes(pr.number));
 
   if (linked) return `${fix.sha}: explicit PR #${linked.number}`;
   const sha = links.shas.find((reference) => original.sha.startsWith(reference));
 
-  if (sha) return `${fix.sha}: explicit SHA ${sha}`;
-
-  if (links.prs.length || links.shas.length) return undefined;
-  const elapsed = fix.landedAt - original.landedAt;
-
-  if (elapsed < 0 || elapsed > 7 * DAY || !canIntroduceDefect(original)) return undefined;
-  const attributed = fix.attributions.filter((item) => item.sha === original.sha && !sharedPromotionFile(item.file));
-
-  return attributed.length
-    ? `${fix.sha}: blamed lines ${attributed.map((item) => `${item.file}:${item.lines.join(",")} (${item.kind})`).join("; ")}`
-    : undefined;
+  return sha ? `${fix.sha}: explicit SHA ${sha}` : undefined;
 }
 
 function readyIndex(input: PromotionInput, ceiling: number): number {
@@ -167,18 +115,15 @@ export function selectPromotion(input: PromotionInput): PromotionPlan {
   let cutoff = -1;
   const holds: PromotionHold[] = [];
   const expiredHolds = new Map<string, PromotionHold>();
+  const cutoffTime = input.now - (input.skipSoak ? 0 : input.soakMs);
 
   for (const [i, commit] of input.commits.entries()) {
     const since = input.path === "dev-next" ? commit.landedAt : commit.release?.readyAt;
 
     // Do not skip a young commit if committer dates are out of order.
-    if (input.path === "dev-next" && (since === undefined || since > input.now - input.soakMs)) break;
+    if (input.path === "dev-next" && (since === undefined || since > cutoffTime)) break;
 
-    if (
-      since !== undefined &&
-      since <= input.now - input.soakMs &&
-      (input.path === "dev-next" || isActiveBeta(input, commit))
-    )
+    if (since !== undefined && since <= cutoffTime && (input.path === "dev-next" || isActiveBeta(input, commit)))
       cutoff = i;
   }
 
@@ -210,9 +155,11 @@ export function selectPromotion(input: PromotionInput): PromotionPlan {
         const reason = relationship(fix, original);
 
         if (!reason) continue;
-        const hold = { sha: original.sha, reason, since: eligibleSince(input, i) };
+        const since = eligibleSince(input, i);
+        const expiresAt = qualifyingReverts.has(fix) ? undefined : since + FOLLOWUP_HOLD_MS;
+        const hold = { sha: original.sha, reason, since, ...(expiresAt !== undefined && { expiresAt }) };
 
-        if (!qualifyingReverts.has(fix) && input.now - hold.since > promotionHoldCap(input)) {
+        if (expiresAt !== undefined && input.now >= expiresAt) {
           expiredHolds.set(`${original.sha}:${fix.sha}`, hold);
           continue;
         }
@@ -231,10 +178,11 @@ export function selectPromotion(input: PromotionInput): PromotionPlan {
   else if (input.paused) reason = "AUTO_PROMOTION=off";
   else if (input.blockers.length)
     reason = `Open release-blocker issues: ${input.blockers.map((n) => `#${n}`).join(", ")}`;
+  else if (cutoff < 0 && holds.length) reason = "Waiting on promotion holds";
   else if (cutoff < 0 && input.path === "next-main" && input.commits.length) {
     const beta = input.activeBeta;
 
-    if (candidate && !holds.length) failedRelease = beta?.failedRelease;
+    if (candidate) failedRelease = beta?.failedRelease;
 
     if (!beta) reason = "Stable requires an active public beta";
     else if (failedRelease)

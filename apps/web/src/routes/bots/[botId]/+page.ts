@@ -4,7 +4,7 @@ import { decode } from "#lib/shared/wire.ts";
 import type { PageLoad } from "./$types";
 import { botCache } from "#lib/features/bots/cache.ts";
 import { botList } from "#lib/features/bots/bot-list.svelte.ts";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 
 export const load: PageLoad = async ({ fetch, params }) => {
   await botCache.load(botViewKey("chat", params.botId));

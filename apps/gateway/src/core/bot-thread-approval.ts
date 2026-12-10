@@ -9,7 +9,7 @@ import { splitId } from "@canopy/domain/computers";
 export async function answerBotThreadApproval(core: GatewayCore, request: bots.AnswerBotApprovalRequest) {
   const user = core[coreState].options.userId;
 
-  if (request.botApprovalsOnly || !(await core[coreState].options.runtime.runPromise(botThreadConnectionEnabled(user))))
+  if (request.botApprovalsOnly || !(await core[coreState].actions.run(botThreadConnectionEnabled(user))))
     throw new Invalid(BOT_THREADS_DISCONNECTED);
 
   if (splitId(request.approvalId).node) {

@@ -13,6 +13,7 @@ import type {
   PermissionMode,
   ThreadEvent,
   ThreadSpec,
+  UserInput,
 } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
 import type { HarnessKind } from "@canopy/domain/diagnostics";
@@ -29,6 +30,7 @@ export interface AcpThreadOptions extends AutomationMcpOptions {
   linkDeviceLogin: boolean;
   idleUnloadMs?: number;
   profile(id: string): ResolvedProfile | undefined;
+  completionFailure?(text: string): Promise<{ reason: string; errorCode: string } | undefined>;
   sessionSettled?(spec: ThreadSpec, nativeId: string): Promise<void>;
   record(threadId: string, init: ThreadEventInit): Promise<ThreadEvent>;
   interact(request: InteractionRequest, signal?: AbortSignal): Promise<InteractionResponse>;
@@ -57,6 +59,13 @@ export interface AcpProvider {
   platformUse?(tool: ToolCall): { name: string; args: JsonValue } | undefined;
 }
 
+export interface PendingAcpSteer {
+  readonly input: UserInput;
+  delivered: boolean;
+  readonly settled: Promise<void>;
+  markDelivered(): void;
+}
+
 export interface AcpThreadSession extends AcpPermissionEntry {
   client: AcpClient;
   session: SessionResult;
@@ -65,5 +74,6 @@ export interface AcpThreadSession extends AcpPermissionEntry {
   turn: AbortController | undefined;
   settings: string;
   toolUses: Map<string, { name: string; args: JsonValue }>;
+  steers: Map<string, PendingAcpSteer>;
   idleTimer?: ReturnType<typeof setTimeout>;
 }

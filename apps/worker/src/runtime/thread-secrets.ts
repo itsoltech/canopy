@@ -1,20 +1,5 @@
-import {
-  chmodSync,
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -24,14 +9,22 @@ import {
   type ThreadSecretReceipt,
 } from "@canopy/contracts";
 
-import { projectSecretGuard, projectSecretValues, redactSecretText, secretPatterns } from "./project-secret-guard.ts";
+import {
+  projectSecretGuard,
+  projectSecretValues,
+  redactSecretText,
+  rememberProjectSecretFile,
+  secretPatterns,
+} from "./project-secret-guard.ts";
 import { ProjectSecretTurns } from "./project-secret-turns.ts";
 import { loginRedactionValues } from "./project-login-values.ts";
 import { isWithin } from "../git/worktrees.ts";
 import { canonicalPath } from "../git/checkout-paths.ts";
+import { ThreadSecretDisk } from "./thread-secret-disk.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const activeStores = new Set<ThreadSecretFiles>();
+const WINDOWS = process.platform === "win32";
 
 // Output a harness already produced can arrive after the browser session closed.
 const BROWSER_OUTPUT_DRAIN_MS = 30_000;
@@ -79,6 +72,7 @@ interface SecretFile {
 /** Private materializations, never inside the workspace or the provider's environment. */
 export class ThreadSecretFiles {
   readonly root: string;
+  readonly #disk: ThreadSecretDisk;
   // A process can still emit a value after its file expires or its thread closes.
   readonly #redactions = new Map<string, Set<string>>();
   readonly #closed = new Set<string>();
@@ -89,30 +83,15 @@ export class ThreadSecretFiles {
   readonly #projectThreads = new Set<string>();
   #projectTurnsDisabled = false;
   constructor(dataDir: string) {
-    this.root = join(resolve(dataDir), "thread-secrets");
-    mkdirSync(resolve(dataDir), { recursive: true, mode: 0o700 });
-
-    if (existsSync(this.root)) {
-      if (lstatSync(this.root).isSymbolicLink() || !lstatSync(this.root).isDirectory())
-        throw new Error("unsafe thread secrets directory");
-      // A fresh process has no grants yet. The gateway re-delivers only unexpired values.
-      rmSync(this.root, { recursive: true, force: true });
-    }
-
-    mkdirSync(this.root, { mode: 0o700 });
-    chmodSync(this.root, 0o700);
+    this.#disk = new ThreadSecretDisk(dataDir);
+    this.root = this.#disk.root;
     activeStores.add(this);
   }
   threadDir(threadId: string): string {
     if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
     const dir = join(this.root, threadId);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-    if (lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory())
-      throw new Error("unsafe thread secrets directory");
-    chmodSync(dir, 0o700);
-
-    return dir;
+    return this.#disk.ensureDirectory(dir) ? dir : "";
   }
   redactionValues(threadId?: string): string[] {
     if (threadId) return [...(this.#redactions.get(threadId) ?? [])];
@@ -164,10 +143,9 @@ export class ThreadSecretFiles {
         (this.#withoutSecrets.has(delivery.threadId) || (this.#closed.has(delivery.threadId) && expires > Date.now()))
       )
         return receipt;
-      const directory = join(this.root, delivery.threadId);
+      const file = join(this.root, delivery.threadId, delivery.requestId);
 
-      if (existsSync(directory)) this.threadDir(delivery.threadId);
-      const file = join(directory, delivery.requestId);
+      this.#disk.checkExistingDirectory(file);
 
       const entry = {
         expires,
@@ -179,7 +157,7 @@ export class ThreadSecretFiles {
       };
 
       if (delivery.remove || expires <= Date.now()) {
-        rmSync(file, { force: true });
+        if (!delivery.memoryOnly && !previous?.memory) this.#disk.removeFile(file);
 
         if (previous?.timer) clearTimeout(previous.timer);
         this.#entries.delete(key);
@@ -193,7 +171,7 @@ export class ThreadSecretFiles {
 
       if (delivery.memoryOnly) return this.#applyMemory(key, delivery, entry, receipt, beforeProjectWrite);
 
-      if (!delivery.cwd) return receipt;
+      if (!delivery.cwd || !this.#disk.available) return receipt;
       const root = realpathSync(this.root);
 
       // A worktree switch can leave the current harness in the previous cwd until the next turn.
@@ -204,37 +182,20 @@ export class ThreadSecretFiles {
         if (isWithin(workspace, root) || isWithin(root, workspace)) return receipt;
       }
 
-      if (previous?.revision === delivery.revision) {
-        if (existsSync(file)) {
-          receipt.applied = true;
-          receipt.rejected = false;
-          receipt.file = file;
+      if (previous?.revision === delivery.revision && this.#disk.hasFile(file)) {
+        receipt.applied = true;
+        receipt.rejected = false;
+        receipt.file = file;
 
-          return receipt;
-        }
+        return receipt;
       }
 
       if (project && beforeProjectWrite && !beforeProjectWrite()) return receipt;
-      const dir = this.threadDir(delivery.threadId);
-      const partial = join(dir, `${delivery.requestId}.${crypto.randomUUID()}.partial`);
+      const parts = project && delivery.login ? loginRedactionValues(delivery.value) : [];
 
-      const fd = openSync(
-        partial,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
+      if (project) rememberProjectSecretFile(delivery.threadId, [delivery.value, ...parts], file, delivery.requestId);
 
-      try {
-        try {
-          writeFileSync(fd, delivery.value, "utf8");
-        } finally {
-          closeSync(fd);
-        }
-
-        renameSync(partial, file);
-      } finally {
-        rmSync(partial, { force: true });
-      }
+      this.#disk.writeFile(file, delivery.value);
 
       if (previous?.timer) clearTimeout(previous.timer);
 
@@ -247,8 +208,7 @@ export class ThreadSecretFiles {
         this.#turns.add(delivery.threadId, delivery.turnId, delivery.value, file, delivery.requestId);
 
         // A login file is JSON: its password and other parts can appear on their own in output.
-        for (const value of delivery.login ? loginRedactionValues(delivery.value) : [])
-          this.#turns.add(delivery.threadId, delivery.turnId, value);
+        for (const value of parts) this.#turns.add(delivery.threadId, delivery.turnId, value);
       } else if (delivery.value) this.#rememberManualValue(delivery.threadId, delivery.value);
       this.#entries.set(key, { ...entry, timer });
       receipt.applied = true;
@@ -369,7 +329,7 @@ export class ThreadSecretFiles {
         entry.turnId === turnId &&
         !entry.revoked &&
         entry.expires > Date.now() &&
-        existsSync(entry.file),
+        this.#disk.hasFile(entry.file),
     );
   }
 
@@ -379,21 +339,7 @@ export class ThreadSecretFiles {
 
     if (!entry || entry.turnId || entry.revoked || entry.expires <= Date.now()) return;
 
-    try {
-      const fd = openSync(entry.file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-
-      try {
-        const stat = fstatSync(fd);
-
-        if (stat.isFile() && stat.size <= 32768) return readFileSync(fd, "utf8");
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      // The secret may have been removed or replaced before it was read.
-    }
-
-    return undefined;
+    return this.#disk.readFile(entry.file);
   }
 
   fenceProjectTurn(threadId: string, turnId: string): void {
@@ -434,7 +380,7 @@ export class ThreadSecretFiles {
     delete entry.timer;
 
     try {
-      if (entry.file) rmSync(entry.file, { force: true });
+      if (entry.file) this.#disk.removeFile(entry.file);
 
       if (!keepRevision) this.#entries.delete(key);
     } catch {
@@ -465,13 +411,14 @@ export class ThreadSecretFiles {
       if (entry.threadId !== threadId) continue;
 
       if (entry.turnId) this.#removeEntry(key, false);
+      else if (WINDOWS) this.#removeEntry(key, true);
       else if (entry.timer) {
         clearTimeout(entry.timer);
         delete entry.timer;
       }
     }
 
-    rmSync(join(this.root, threadId), { recursive: true, force: true });
+    this.#disk.removeThread(join(this.root, threadId));
   }
   closeThread(threadId: string): void {
     if (!UUID.test(threadId)) throw new Error("invalid thread secret owner");
@@ -499,6 +446,6 @@ export class ThreadSecretFiles {
     this.#closed.clear();
     this.#withoutSecrets.clear();
 
-    for (const name of readdirSync(this.root)) rmSync(join(this.root, name), { recursive: true, force: true });
+    this.#disk.close();
   }
 }

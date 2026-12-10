@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   type AdvisorReviewDelivery,
   type AdvisorReviewResult,
+  AdvisorSeverity,
   AdvisorTrigger,
   type AgentToolCall,
   AgentToolResultSchema,
@@ -12,11 +13,15 @@ import {
   type ThreadSpec,
   TurnOutcome,
 } from "@canopy/contracts";
+import { redactCredentials } from "@canopy/domain/failures";
+import { advisorReviewEnabled, finalAdvisorReview } from "@canopy/domain/advisor-review";
 import { Option, Schema } from "effect";
 import { advisorEnabled, advisorToolAllowed } from "../providers/advisor-tool.ts";
 import { Journal } from "../journal/index.ts";
 import type { HostContext } from "./host-context.ts";
 import { AdvisorRunner, sameAdvisor } from "./advisor-runner.ts";
+import { AdvisorReadReceipts } from "./advisor-read-receipts.ts";
+import { AdvisorEvidence } from "./advisor-evidence.ts";
 import { AdvisorChanges, advisorPlan, compactAdvisorText } from "./advisor-material.ts";
 import { threadSecretOutputGuard } from "./thread-secrets.ts";
 
@@ -40,6 +45,8 @@ interface AdvisorTurn {
   goal: string;
   plan: string;
   files: AdvisorChanges;
+  reads: AdvisorReadReceipts;
+  evidence?: AdvisorEvidence;
   followup: boolean;
   gatewayFollowup: boolean;
   planReview?: Promise<void>;
@@ -49,6 +56,9 @@ interface AdvisorTurn {
 }
 
 type Review = "plan" | "changes";
+
+const consultationGuidance =
+  "Use ask_advisor when choosing between approaches with significant trade-offs, when the evidence leaves a diagnosis uncertain, or before finalizing changes with a substantial risk of regression. Ask a focused question with the relevant evidence. For a general review of the current plan or changes, pass review alone. Evaluate the advice before acting.";
 
 function advisorContext(reviews: readonly Pick<AdvisorReviewResult, "question" | "advice">[]): string {
   return reviews.length
@@ -80,15 +90,20 @@ export class Advisors {
     }
 
     const previous = this.#turns.get(threadId);
+    const automatic = advisor.automaticReview || advisor.reviewFinalAnswer;
 
-    if (advisor.automaticReview && previous?.review) await previous.review;
+    if (automatic && previous?.review) await previous.review;
+
+    const redact = (text: string) => this.#redact(threadId, text);
 
     const turn: AdvisorTurn = {
       spec,
       turnId,
-      goal: this.#redact(threadId, compactAdvisorText(request, 3000)),
+      goal: compactAdvisorText(redact(request), 3000),
       plan: "",
-      files: new AdvisorChanges(),
+      files: new AdvisorChanges(redact),
+      reads: new AdvisorReadReceipts(),
+      ...(advisor.reviewFinalAnswer && !review && { evidence: new AdvisorEvidence(spec.cwd, redact) }),
       followup: Boolean(review),
       gatewayFollowup: Boolean(delivery),
       active: false,
@@ -99,13 +114,20 @@ export class Advisors {
 
     if (review) return advisorContext([review]);
 
-    return advisor.automaticReview
+    const notes = automatic
       ? this.#notes(
           threadId,
           turnId,
-          (item) => item.content.case === "advisorConsultation" && sameAdvisor(item.content.value.advisor, advisor),
+          (item) =>
+            item.content.case === "advisorConsultation" &&
+            sameAdvisor(item.content.value.advisor, advisor) &&
+            advisorReviewEnabled(advisor, item.content.value.trigger),
         )
       : "";
+
+    if (!advisorToolAllowed(spec) || !this.#allowed(turn)) return notes;
+
+    return [consultationGuidance, notes].filter(Boolean).join("\n\n");
   }
 
   #notes(threadId: string, turnId: string, matches: (item: Item) => boolean): string {
@@ -125,11 +147,12 @@ export class Advisors {
     if (body.case === "turnStarted") turn.active = !turn.cancelled;
 
     if (body.case === "turnFinished") {
+      if (turn.review) return;
       turn.active = false;
 
       if (
         body.value.outcome === TurnOutcome.COMPLETED &&
-        turn.spec.advisor?.automaticReview &&
+        (turn.spec.advisor?.automaticReview || turn.evidence) &&
         !turn.followup &&
         !turn.cancelled
       ) {
@@ -150,7 +173,16 @@ export class Advisors {
     if (!turn.active || turn.cancelled || body.case !== "itemCompleted") return;
     const item = body.value.item;
 
-    if (!item || item.status !== ItemStatus.COMPLETED || item.parentItemId) return;
+    if (!item || item.parentItemId) return;
+    turn.evidence?.record(item);
+
+    if (item.content.case === "toolCall") {
+      turn.reads.record(item.content.value, turn.spec.cwd, item.status === ItemStatus.COMPLETED);
+
+      return;
+    }
+
+    if (item.status !== ItemStatus.COMPLETED) return;
 
     if (item.content.case === "plan") {
       turn.plan = advisorPlan(item.content.value);
@@ -207,10 +239,10 @@ export class Advisors {
       if (!item || item.content.case !== "advisorConsultation")
         return result("There is no plan or change available to review. You can ask a question with relevant context.");
 
-      return result(
-        item.content.value.error || item.content.value.advice || "The advisor is unavailable.",
-        item.status !== ItemStatus.COMPLETED,
-      );
+      const { advice, error, severity } = item.content.value;
+      const fallback = severity === AdvisorSeverity.NONE ? "Reviewed with no findings." : "The advisor is unavailable.";
+
+      return result(error || advice || fallback, item.status !== ItemStatus.COMPLETED);
     } catch {
       return result("The advisor could not complete the consultation.");
     }
@@ -250,7 +282,22 @@ export class Advisors {
   async #reviewFinished(turn: AdvisorTurn): Promise<void> {
     await turn.planReview;
 
-    if (turn.files.hasPatch && this.#allowed(turn))
+    if (!this.#allowed(turn)) return;
+
+    const automatic = Boolean(turn.spec.advisor?.automaticReview);
+    const material = turn.evidence?.material(turn.files, automatic);
+
+    if (material) {
+      await this.#consult(
+        turn,
+        AdvisorTrigger.FINAL_REVIEW,
+        "Review the main agent's final answer against the task and observed evidence. Flag unsupported conclusions, incorrect claims, or material omissions.",
+        material,
+        JSON.stringify(["final", turn.turnId, material]),
+        undefined,
+        turn.evidence?.subject,
+      );
+    } else if (automatic && turn.files.hasPatch)
       await this.#standardReview(turn, "changes", AdvisorTrigger.DIFF_REVIEW);
   }
 
@@ -301,11 +348,14 @@ export class Advisors {
 
     return this.#runner.consult(
       {
+        spec: turn.spec,
+        reads: turn.reads,
+        allowed: () => this.#allowed(turn),
         threadId,
         turnId: turn.turnId,
         advisor,
         trigger,
-        gatewayFollowup: turn.gatewayFollowup && trigger === AdvisorTrigger.DIFF_REVIEW,
+        gatewayFollowup: turn.gatewayFollowup && finalAdvisorReview(trigger),
         identity: this.#redact(threadId, identity),
         question: safeQuestion,
         subject: subject && this.#redact(threadId, subject),
@@ -317,7 +367,7 @@ export class Advisors {
   }
 
   #redact(threadId: string, text: string): string {
-    return threadSecretOutputGuard(threadId).redact(text);
+    return redactCredentials(threadSecretOutputGuard(threadId).redact(text));
   }
 
   #allowed({ spec, turnId, cancelled }: AdvisorTurn): boolean {

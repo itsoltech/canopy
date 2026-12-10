@@ -22,9 +22,10 @@ import { AgentPreviews } from "../agent-preview/index.ts";
 import { eventually, previewFixture } from "../agent-preview/fixtures.test-support.ts";
 import { PreviewRuntime } from "../agent-preview/runtime.ts";
 import { screenshotPreview } from "../agent-preview/screenshots.ts";
-import { DesktopCursors, type DesktopCursorSample, type DesktopPresentation } from "./desktop-cursor.ts";
+import { DesktopCursors, type DesktopCursorSample } from "./desktop-cursor.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
 import { DesktopPointerPreferences } from "./desktop-pointer-preferences.ts";
+import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import { toolEnvironment } from "./paths.ts";
 
 const temporary = tempDirs();
@@ -55,42 +56,16 @@ const delivery = { disposition: { delivery: "delivered_unverified" } };
 const manifestPath = (dir: string) => join(dir, ".agent-desktop", "sessions", "thread", "session.json");
 
 function pointerFixture() {
-  const enabled = new Set<string>();
+  const pointer = new DesktopPointerPresentation(temporary("canopy-cursor-settings-"));
   const shown = new Map<string, DesktopCursorSample>();
+  spyOn(pointer, "show").mockImplementation((session, sample) => {
+    shown.set(session, sample);
+  });
+  spyOn(pointer, "hide").mockImplementation((session) => {
+    shown.delete(session);
+  });
 
-  const style = {
-    accent: "#ffffff",
-    fill: "#000000",
-    rim: "#ffffff",
-    size: 1,
-    travelMinMs: 100,
-    travelMaxMs: 200,
-    ripple: true,
-  };
-
-  const pointer: DesktopPresentation = {
-    settings: (session) => (enabled.has(session) ? style : undefined),
-    configure: async (session, params) => {
-      if (params.name === "desktop_cursor_overlay_enable") enabled.add(session);
-      else enabled.delete(session);
-
-      return { content: [] };
-    },
-    disableLegacy: async () => {},
-    show: (session, sample) => {
-      shown.set(session, sample);
-    },
-    hide: (session) => {
-      shown.delete(session);
-    },
-    end: (session) => {
-      shown.delete(session);
-      enabled.delete(session);
-    },
-    close: () => shown.clear(),
-  };
-
-  return { pointer, enabled, shown };
+  return { pointer, shown };
 }
 
 function nativeSnapshot(dir: string, snapshot: string, win = background) {
@@ -187,11 +162,11 @@ test("authorized Desktop actions annotate matching Preview frames and follow a b
     await client.connect(
       new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.headers } }),
     );
-    await expect(action("desktop_cursor_overlay_enable")).rejects.toThrow("denied");
+    await expect(action("desktop_cursor_overlay_disable")).rejects.toThrow("denied");
+    await expect(action("desktop_click", { ref_id: ref })).rejects.toThrow("denied");
     expect(existsSync(manifestPath(f.dir))).toBe(false);
-    expect(display.enabled.size).toBe(0);
+    expect(display.shown.size).toBe(0);
     denied = false;
-    await action("desktop_cursor_overlay_enable");
     nativeSnapshot(f.dir, "snapshot-1");
     nativeSnapshot(f.dir, "snapshot-2", front);
     reply("desktop_list_windows", "list-windows", windows);
@@ -202,7 +177,7 @@ test("authorized Desktop actions annotate matching Preview frames and follow a b
       command: "click",
       data: delivery,
     });
-    expect(calls).toEqual(["desktop_cursor_overlay_enable", "desktop_cursor_overlay_enable", "desktop_click"]);
+    expect(calls).toEqual(["desktop_cursor_overlay_disable", "desktop_click", "desktop_click"]);
     start("follow");
     start("pinned", front.id);
     await eventually(() => Boolean(frame("follow")?.cursor && frame("pinned")));
@@ -239,7 +214,7 @@ test("authorized Desktop actions annotate matching Preview frames and follow a b
     clear();
     f.update({ windows: [background, { ...front, process_instance: "replacement" }] });
     await eventually(() => Boolean(frame("follow")) && !frame("follow")?.cursor && !display.shown.size);
-    expect(display.enabled.has("thread")).toBe(true);
+    expect(display.pointer.settings("thread")?.ripple).toBe(true);
     clear();
     await action("desktop_cursor_overlay_disable");
     await eventually(() => Boolean(frame("follow")));
@@ -317,7 +292,6 @@ test("Desktop keeps one confirmed action across slow, refused and cancelled call
   const dir = temporary("canopy-desktop-cursor-");
   const env = { HOME: dir };
   const display = pointerFixture();
-  display.enabled.add("thread");
   const cursors = new DesktopCursors(display.pointer);
   const abort = new AbortController();
   nativeSnapshot(dir, "snapshot-1");
@@ -455,7 +429,7 @@ test("Desktop keeps one confirmed action across slow, refused and cancelled call
       result("session", { session_id: "thread", ended_at: 1 }),
     );
     expect(current()).toBeUndefined();
-    expect(display.enabled.size).toBe(0);
+    expect(display.shown.size).toBe(0);
   } finally {
     abort.abort();
     cursors.close();

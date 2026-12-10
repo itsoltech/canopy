@@ -1,9 +1,8 @@
 import { memo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { useGlobalSearchParams, usePathname } from "expo-router";
 import type { ui } from "@canopy/contracts";
-import { sidebarChildren } from "@canopy/domain/sidebar-threads";
+import { sidebarChildren } from "@canopy/client-state/sidebar-threads";
 import { isSide } from "@canopy/domain/thread-tree";
 import { sameItems } from "@canopy/domain/same-items";
 import { isCalm, threadRowLabel } from "@canopy/domain/thread-activity";
@@ -27,6 +26,7 @@ interface TreeProps {
   sideThreads: readonly ui.Thread[];
   rootIds?: ReadonlySet<string>;
   current?: ui.Thread | undefined;
+  activeThreadId?: string | undefined;
   projects: ui.Project[];
   workers: ui.Worker[];
   archived?: boolean;
@@ -40,6 +40,11 @@ interface TreeProps {
 const openTree = (current: ui.Thread | undefined) => current && (isSide(current) ? current.parentThreadId : current.id);
 const revealSides = FadeIn.duration(motion.quick).easing(smoothOut);
 
+const activeInTree = (props: TreeProps) =>
+  props.activeThreadId === props.thread.id
+    ? props.thread.id
+    : props.sideThreads.find((side) => side.id === props.activeThreadId)?.id;
+
 /**
  * Every overview event renders the list again; a row renders only when what it shows changed: its thread, side
  * threads, place in the open tree, project or worker. Age labels own their clock subscription.
@@ -52,6 +57,7 @@ const sameTree = (a: TreeProps, b: TreeProps) =>
   a.reorder === b.reorder &&
   a.groupedProject === b.groupedProject &&
   a.groupedWorktree === b.groupedWorktree &&
+  activeInTree(a) === activeInTree(b) &&
   sameItems(a.sideThreads, b.sideThreads) &&
   a.sideThreads.every((side) => Boolean(a.rootIds?.has(side.id)) === Boolean(b.rootIds?.has(side.id))) &&
   (openTree(a.current) === a.thread.id) === (openTree(b.current) === b.thread.id) &&
@@ -66,6 +72,7 @@ function SidebarThreadTree({
   sideThreads,
   rootIds,
   current,
+  activeThreadId,
   projects,
   workers,
   archived = false,
@@ -100,6 +107,7 @@ function SidebarThreadTree({
       <ThreadArchiveSwipe thread={thread}>
         <SidebarThread
           thread={thread}
+          active={activeThreadId === thread.id}
           snoozed={snoozed}
           project={projects.find((p) => p.id === thread.projectId)}
           worker={workers.find((w) => w.id === thread.workerId)}
@@ -133,7 +141,7 @@ function SidebarThreadTree({
             >
               {sides.active.map((side) => (
                 <ThreadArchiveSwipe key={side.id} thread={side}>
-                  <SidebarSideThread thread={side} snoozed={snoozed} />
+                  <SidebarSideThread thread={side} active={activeThreadId === side.id} snoozed={snoozed} />
                 </ThreadArchiveSwipe>
               ))}
               {sides.previous.length > 0 && (
@@ -153,7 +161,12 @@ function SidebarThreadTree({
                     <Animated.View entering={entering}>
                       {sides.previous.map((side) => (
                         <ThreadArchiveSwipe key={side.id} thread={side}>
-                          <SidebarSideThread thread={side} snoozed={snoozed} previous />
+                          <SidebarSideThread
+                            thread={side}
+                            active={activeThreadId === side.id}
+                            snoozed={snoozed}
+                            previous
+                          />
                         </ThreadArchiveSwipe>
                       ))}
                     </Animated.View>
@@ -170,10 +183,12 @@ function SidebarThreadTree({
 
 function SidebarSideThread({
   thread,
+  active = false,
   previous = false,
   snoozed = false,
 }: {
   thread: ui.Thread;
+  active?: boolean;
   previous?: boolean;
   snoozed?: boolean;
 }) {
@@ -181,9 +196,6 @@ function SidebarSideThread({
   const type = useSidebarTypography();
   const home = useComputerHome(thread.nodeId);
   const layout = useLayout();
-  const pathname = usePathname();
-  const { id } = useGlobalSearchParams<{ id?: string }>();
-  const active = layout.wide && pathname.startsWith("/thread/") && id === thread.id;
   const [actions, setActions] = useState<boolean>();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);

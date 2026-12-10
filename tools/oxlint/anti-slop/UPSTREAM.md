@@ -15,7 +15,8 @@ Configuration lives in the root `oxlint.config.ts`; the policy and measurements 
 
 ## Deviations
 
-- None in the code. The repository's stricter compiler flags (`noUncheckedIndexedAccess`,
+- `no-module-mocking` also recognizes Bun test imports. Named and namespace imports use the same lexical lookup as the Canopy focused-test rule.
+- The repository's stricter compiler flags (`noUncheckedIndexedAccess`,
   `noPropertyAccessFromIndexSignature`) are relaxed for this directory in `tools/tsconfig.json` instead of patching two
   upstream reads (`rules/no-runtime-typeof.ts`, `shared/dictionary-types.ts`).
 - Dependencies: `oxlint` and `@oxlint/plugins` pinned exactly to `1.91.0` (upstream tested `1.78.0`). All 24 upstream

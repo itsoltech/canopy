@@ -1,22 +1,27 @@
+import { watchTopModal } from "#lib/shared/ui/window-modal.ts";
 import { toStore } from "svelte/store";
 import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
 import { duration } from "#lib/shared/ui/motion.ts";
+import type { MascotMorph } from "./mascot-morph.svelte.ts";
 import type { MascotShape } from "./mascot.ts";
 import {
+  advanceMascotMotion,
   canAnimate,
-  clampEyes,
-  eyeLimits,
-  eyeOffset,
-  idleDelay,
+  cheerForChange,
+  createMascotMotion,
+  mascotTimings,
   type EyeOffset,
+  type MascotMotion,
   type MascotState,
-} from "./behaviour-math.ts";
+} from "@canopy/ui/mascot-expression";
 import { watchAnimatedMascots } from "./animated-mascots.ts";
+import { drawPose, queryParts, restParts, type MascotParts } from "./mascot-parts.ts";
 
-export type { MascotState } from "./behaviour-math.ts";
+export type { MascotState } from "@canopy/ui/mascot-expression";
 
 export interface MascotBehaviour {
   shape: MascotShape;
+  morph?: MascotMorph | undefined;
   alive?: boolean;
   state?: MascotState;
   /** Change this token on a live message, never on a historical row's initial mount. */
@@ -27,29 +32,19 @@ export interface MascotBehaviour {
   pupils?: boolean;
 }
 
-type Attention = "happy";
-
 interface Character {
   node: SVGSVGElement;
-  eyes: SVGGElement;
-  lids: SVGGElement;
-  body: SVGGElement;
+  dialog: HTMLDialogElement | null;
+  parts: MascotParts;
   options: MascotBehaviour;
   visible: boolean;
-  active: boolean;
   hovered: boolean;
   rect: DOMRectReadOnly;
   userTarget?: EyeOffset | undefined;
-  gaze: EyeOffset;
-  glance: EyeOffset;
-  glanceUntil: number;
-  blinkAt: number;
-  blinkStart: number;
-  glanceAt: number;
+  motion: MascotMotion | undefined;
   phase: number;
-  attention?: { kind: Attention; start: number; ms: number } | undefined;
-  pending?: Attention | undefined;
-  transforms: string[];
+  pending?: boolean | undefined;
+  written: string[];
 }
 
 // One coordinator per screen. No reactive state and no SVG reconstruction on animation frames.
@@ -59,6 +54,7 @@ let sizes: ResizeObserver | undefined;
 let dispose: (() => void) | undefined;
 let frame = 0;
 let lastFrame = 0;
+let topModal: HTMLDialogElement | undefined;
 let geometryDirty = true;
 let reduced = false;
 let enabled = true;
@@ -66,38 +62,41 @@ let attentionOwner: Character | undefined;
 let pointer = { x: 0, y: 0, at: -Infinity, touch: false };
 
 function readTimings() {
-  return {
-    blink: duration("micro") * 2,
-    breath: duration("very-slow") * 12,
-    glance: duration("very-slow") * 2,
-    ease: duration("micro"),
-  };
+  return mascotTimings({
+    micro: duration("micro"),
+    fast: duration("fast"),
+    medium: duration("medium"),
+    slow: duration("slow"),
+    verySlow: duration("very-slow"),
+  });
 }
 
 let timings: ReturnType<typeof readTimings>;
 let timingsDirty = true;
+
+function onScreen(c: Character): boolean {
+  return c.visible && (topModal ? c.dialog === topModal : !c.dialog || c.dialog.open);
+}
 
 function awake(c: Character): boolean {
   return canAnimate({
     alive: c.options.alive ?? true,
     reduced: reduced || !enabled,
     hidden: document.hidden,
-    visible: c.visible,
+    visible: onScreen(c),
     size: Math.min(c.rect.width, c.rect.height),
   });
 }
 
+/** Back to the static drawing that small avatars and reduced motion show. */
 function reset(c: Character): void {
-  if (!c.active) return;
-  c.active = false;
-  c.gaze = { x: 0, y: 0 };
-  c.attention = undefined;
-  c.blinkStart = 0;
-  c.glanceUntil = 0;
-  c.transforms = [];
-  c.eyes.removeAttribute("transform");
-  c.lids.removeAttribute("transform");
-  c.body.removeAttribute("transform");
+  c.pending = undefined;
+  c.options.morph?.settle();
+
+  if (!c.motion) return;
+  c.motion = undefined;
+  c.written = [];
+  restParts(c.parts);
 
   if (attentionOwner === c) attentionOwner = undefined;
 }
@@ -105,7 +104,8 @@ function reset(c: Character): void {
 function schedule(): void {
   if (frame || reduced || !enabled || document.hidden) return;
 
-  if ([...characters.values()].some((c) => c.visible && c.options.alive !== false)) frame = requestAnimationFrame(tick);
+  if ([...characters.values()].some((c) => onScreen(c) && c.options.alive !== false))
+    frame = requestAnimationFrame(tick);
 }
 
 function reconcile(): void {
@@ -118,17 +118,23 @@ function reconcile(): void {
   } else schedule();
 }
 
-function attention(c: Character, kind: Attention, now = performance.now()): void {
-  if (!awake(c) || (attentionOwner && attentionOwner !== c)) return;
-  attentionOwner = c;
-  c.attention = { kind, start: now, ms: duration("medium") };
-  schedule();
-}
+/**
+ * A happy hop with closed eyes. Small cheers (hover, a new message) go to one character on screen at a
+ * time; finishing a turn always cheers, so every view of a bot that just finished celebrates together.
+ */
+function cheer(c: Character, big: boolean, now = performance.now(), mirrorSelection = false): void {
+  if (!awake(c)) return;
 
-function write(c: Character, group: SVGGElement, value: string, index: number): void {
-  if (c.transforms[index] === value) return;
-  group.setAttribute("transform", value);
-  c.transforms[index] = value;
+  c.motion ??= createMascotMotion(now, c.phase);
+
+  // The preview and its selected shape mirror the same input in the appearance editor.
+  if (!big && !mirrorSelection) {
+    if (c.motion.cheer?.big || (attentionOwner && attentionOwner !== c)) return;
+    attentionOwner = c;
+  }
+
+  c.motion.cheer = { start: now, big };
+  schedule();
 }
 
 /** Measures the visible characters and, for waiting ones, the composer they look at. */
@@ -136,7 +142,7 @@ function measure(): void {
   const composers = new Map<Element, DOMRect>();
 
   for (const c of characters.values())
-    if (c.visible) {
+    if (onScreen(c)) {
       c.rect = c.node.getBoundingClientRect();
 
       if (c.options.state === "waiting") {
@@ -153,89 +159,40 @@ function measure(): void {
   geometryDirty = false;
 }
 
-/** One frame of one awake character: gaze, blink, breath and attention, written as transforms. */
+/** One frame of one awake character. Geometry and attention ownership belong to this screen. */
 function animate(c: Character, now: number, dt: number): void {
-  if (!c.active) {
-    c.active = true;
-    c.blinkAt = now + idleDelay("blink");
-    c.glanceAt = now + idleDelay("glance");
-  }
+  c.motion ??= createMascotMotion(now, c.phase);
 
-  if (c.pending) {
-    attention(c, c.pending, now);
+  if (c.pending !== undefined) {
+    cheer(c, c.pending, now, c.options.playful);
     c.pending = undefined;
   }
 
-  const state = c.options.state ?? "idle";
-  const working = state === "working" || state === "typing";
-  const limit = eyeLimits(c.options.shape, c.options.pupils);
-  let target: EyeOffset = { x: 0, y: 0 };
-  const recentPointer = now - pointer.at < (pointer.touch ? timings.glance : 5000);
+  const x = c.rect.x + c.rect.width / 2;
+  const y = c.rect.y + c.rect.height / 2;
 
-  if (c.hovered || (recentPointer && !working && state !== "waiting")) {
-    target = eyeOffset(
-      pointer.x - (c.rect.x + c.rect.width / 2),
-      pointer.y - (c.rect.y + c.rect.height / 2),
-      c.options.shape,
-      c.options.pupils,
-    );
-  } else if (working) target = clampEyes({ x: -limit.x * 0.7, y: limit.y * 0.65 }, limit);
-  else if (state === "waiting") {
-    target = c.userTarget
-      ? eyeOffset(
-          c.userTarget.x - (c.rect.x + c.rect.width / 2),
-          c.userTarget.y - (c.rect.y + c.rect.height / 2),
-          c.options.shape,
-          c.options.pupils,
-        )
-      : clampEyes({ x: 0, y: limit.y }, limit);
-  } else if (now - pointer.at > 5000 && now >= c.glanceAt) {
-    c.glance = clampEyes({ x: (Math.random() - 0.5) * limit.x, y: (Math.random() - 0.5) * limit.y }, limit);
-    c.glanceUntil = now + timings.glance;
-    c.glanceAt = now + idleDelay("glance");
-  }
-
-  if (!working && state === "idle" && !c.hovered && !recentPointer && now < c.glanceUntil) target = c.glance;
-  const ease = 1 - Math.exp(-dt / timings.ease);
-  c.gaze.x += (target.x - c.gaze.x) * ease;
-  c.gaze.y += (target.y - c.gaze.y) * ease;
-  write(c, c.eyes, `translate(${c.gaze.x.toFixed(2)} ${c.gaze.y.toFixed(2)})`, 0);
-
-  if (now >= c.blinkAt && !c.blinkStart) {
-    c.blinkStart = now;
-    c.blinkAt = now + idleDelay("blink");
-  }
-
-  const blinkProgress = c.blinkStart ? (now - c.blinkStart) / timings.blink : 1;
-  let lid = blinkProgress < 1 ? 1 - 0.92 * Math.sin(blinkProgress * Math.PI) ** 2 : 1;
-
-  if (blinkProgress >= 1) c.blinkStart = 0;
-  const breath = Math.sin((now / timings.breath) * Math.PI * 2 + c.phase);
-  const scale = 1 + breath * 0.006;
-  const y = working ? breath * 0.18 : 0;
-
-  if (c.attention) {
-    const p = Math.min(1, (now - c.attention.start) / c.attention.ms);
-    const wave = Math.sin(p * Math.PI);
-
-    lid = Math.min(lid, 1 - wave * (c.options.playful ? 0.7 : 0.4));
-
-    if (p === 1) {
-      c.attention = undefined;
-
-      if (attentionOwner === c) attentionOwner = undefined;
-    }
-  }
-
-  // Rounded to steps no screen shows (0.01 of the 40-unit drawing, 0.1% of its size): every changed
-  // attribute costs the page a style and layout pass, so breathing writes a few times a second, not every frame.
-  write(
-    c,
-    c.lids,
-    `translate(20 ${c.options.shape.eyeY}) scale(1 ${lid.toFixed(3)}) translate(-20 ${-c.options.shape.eyeY})`,
-    1,
+  const { pose, gaze, blink } = advanceMascotMotion(
+    c.motion,
+    {
+      state: c.options.state ?? "idle",
+      shape: c.options.shape,
+      pupils: c.options.pupils,
+      playful: c.options.playful,
+      pointerOffset: { x: pointer.x - x, y: pointer.y - y },
+      waitingOffset: c.userTarget && { x: c.userTarget.x - x, y: c.userTarget.y - y },
+      pointerAge: now - pointer.at,
+      touch: pointer.touch,
+      hovered: c.hovered,
+    },
+    now,
+    dt,
+    timings,
   );
-  write(c, c.body, `translate(0 ${y.toFixed(2)}) translate(20 24) scale(${scale.toFixed(3)}) translate(-20 -24)`, 2);
+
+  if (!c.motion.cheer && attentionOwner === c) attentionOwner = undefined;
+
+  c.options.morph?.advance(now);
+  drawPose(c.parts, c.written, pose, gaze, blink, c.options.morph?.drawing?.eyeY ?? c.options.shape.eyeY);
 }
 
 function tick(now: number): void {
@@ -248,7 +205,7 @@ function tick(now: number): void {
     timingsDirty = false;
   }
 
-  const dt = Math.min(64, lastFrame ? now - lastFrame : 16);
+  const dt = lastFrame ? now - lastFrame : 16;
   lastFrame = now;
 
   // Read all geometry before writing any transforms; scroll/resize merely invalidate the cache.
@@ -318,6 +275,12 @@ function connect(): void {
   });
   sizes = new ResizeObserver(invalidate);
 
+  const stopModal = watchTopModal((dialog) => {
+    topModal = dialog;
+    geometryDirty = true;
+    reconcile();
+  });
+
   const preference = watchAnimatedMascots((value) => {
     enabled = value;
     reconcile();
@@ -331,6 +294,7 @@ function connect(): void {
   document.addEventListener("visibilitychange", reconcile);
   dispose = () => {
     preference();
+    stopModal();
     stopMotion();
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerdown", tap);
@@ -351,26 +315,20 @@ function connect(): void {
 /** Svelte action with optional parameters. Updates do not re-register listeners or reset idle clocks. */
 export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
   if (!characters.size) connect();
+  options.morph?.select(options.shape, false);
 
   const c: Character = {
     node,
+    dialog: node.closest("dialog"),
     options,
-    eyes: node.querySelector<SVGGElement>("[data-mascot-gaze]")!,
-    lids: node.querySelector<SVGGElement>("[data-mascot-lids]")!,
-    body: node.querySelector<SVGGElement>("[data-mascot-character]")!,
+    parts: queryParts(node),
     visible: false,
-    active: false,
+    motion: undefined,
     hovered: false,
     // The intersection observer supplies the first rect when the character becomes visible.
     rect: new DOMRectReadOnly(),
-    gaze: { x: 0, y: 0 },
-    glance: { x: 0, y: 0 },
-    glanceUntil: 0,
-    blinkAt: 0,
-    blinkStart: 0,
-    glanceAt: 0,
     phase: Math.random() * Math.PI * 2,
-    transforms: [],
+    written: [],
   };
 
   characters.set(node, c);
@@ -380,7 +338,7 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
   const enter = (event: PointerEvent) => {
     if (event.pointerType === "touch") return;
     c.hovered = true;
-    attention(c, "happy");
+    cheer(c, false);
   };
 
   const leave = () => {
@@ -394,25 +352,13 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
     update(next: MascotBehaviour) {
       const previous = c.options;
       c.options = next;
+      next.morph?.select(next.shape, awake(c));
 
-      if (next.event !== undefined && next.event !== previous.event) c.pending = "happy";
+      c.pending = cheerForChange(previous, next) ?? c.pending;
 
-      if (next.reaction !== previous.reaction) c.pending = "happy";
+      if (next.state !== previous.state) geometryDirty = true;
 
-      if (next.state !== previous.state) {
-        geometryDirty = true;
-
-        if (next.state === "waiting") c.pending = "happy";
-
-        if (next.state === "done") c.pending = "happy";
-
-        // A bot failure is not a field validation error: its status text carries the feedback.
-      }
-
-      if (!awake(c)) {
-        c.pending = undefined;
-        reset(c);
-      }
+      if (!awake(c)) reset(c);
 
       schedule();
     },

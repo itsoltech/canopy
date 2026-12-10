@@ -1,4 +1,5 @@
 import type { ForkSpec, PermissionMode, ThreadSpec, UserInput } from "@canopy/contracts";
+import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { Context, Effect, Layer } from "effect";
 import { Journal } from "../../journal/index.ts";
 import type { ModelInit } from "../models.ts";
@@ -15,7 +16,7 @@ import { consumeSession } from "./session-consumer.ts";
 import { threadCreation, threadStart, threadControls } from "./thread-commands.ts";
 import { threadCatalog } from "./thread-catalog.ts";
 import { claudeRewind } from "./rewind.ts";
-import { ClaudeUsage } from "./usage.ts";
+import { ClaudeUsage, readClaudeUsage } from "./usage.ts";
 import type { RewindThread, ThreadRewindResultSchema } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { threadLifecycle } from "../thread-lifecycle.ts";
@@ -51,7 +52,7 @@ export { claudeExtraArgs, goalVerdictOf } from "./session-io.ts";
 export class ClaudeThreads extends Context.Service<
   ClaudeThreads,
   {
-    readUsage(): Effect.Effect<void>;
+    readUsage(profileId: string, force: boolean): Effect.Effect<void>;
     /** Records thread_ready with the session id (forked session for a fork). Returns the session id. */
     create(spec: ThreadSpec, fork?: ForkSpec): Effect.Effect<string, ClaudeThreadError>;
     prepareProvider(
@@ -89,6 +90,8 @@ export class ClaudeThreads extends Context.Service<
     stopTask(threadId: string, taskId: string): Effect.Effect<void, ClaudeThreadError>;
     /** Background tasks still running, per platform thread. */
     backgroundTasks(): ReadonlyMap<string, readonly string[]>;
+    /** Scope owned by this session's SDK process. */
+    backgroundProcessScope(threadId: string): BackgroundProcessScope | undefined;
     /** Includes terminal events still being persisted before a runtime can drain. */
     hasActiveTurns(): boolean;
     /** Models a profile offers (Query.supportedModels() without a prompt; no model turn). */
@@ -129,7 +132,7 @@ const make = (options: ClaudeThreadsOptions) =>
           session.abort.abort();
         }
 
-        await Promise.allSettled([...ctx.sessions.values()].map((s) => s.done));
+        await Promise.allSettled([ctx.usage.close(), ...[...ctx.sessions.values()].map((s) => s.done)]);
       }),
     );
 
@@ -164,7 +167,20 @@ const make = (options: ClaudeThreadsOptions) =>
     };
 
     return ClaudeThreads.of({
-      readUsage: () => Effect.promise(() => ctx.usage.read(ctx.sessions.values().next().value?.query)),
+      readUsage: (profileId, force) =>
+        Effect.promise(async () => {
+          const profile = options.profile(profileId);
+
+          if (!profile || profile.kind !== "native") return;
+          await ctx.usage.read((signal) => {
+            const instance = runtime.runtimeOf(profile);
+
+            return readClaudeUsage(
+              { ...runtime.queryLogin(profile, instance), cwd: instance.platformHome ?? instance.home },
+              signal,
+            );
+          }, force);
+        }),
       prepareProvider: (spec, candidate) => prepareClaudeProvider(ctx, runtime, spec, candidate),
       rewind: (request) => lifecycle.run(request.thread?.threadId ?? "", () => rewind(request)),
       create: (spec, fork) => lifecycle.run(spec.threadId, () => creation.create(spec, fork)),
@@ -191,8 +207,13 @@ const make = (options: ClaudeThreadsOptions) =>
           () => stop(threadId),
         ),
       ...threadControls(ctx),
+      backgroundProcessScope: (threadId) => ctx.sessions.get(threadId)?.backgroundProcessScope(),
       updateTurnPermissions: livePermissions(ctx),
-      hasActiveTurns: () => output.recording() || [...ctx.sessions.values()].some((session) => !!session.turn),
+      hasActiveTurns: () =>
+        output.recording() ||
+        [...ctx.sessions.values()].some(
+          (session) => !!session.turn || (options.updateDraining?.() && turns.wakePending(session)),
+        ),
       ...threadCatalog(ctx, runtime),
     });
   });

@@ -6,7 +6,8 @@ import { CutoverError } from "./migration/cutover-files.ts";
 import { runCutoverSource, type SourceAction } from "./migration/cutover-source.ts";
 import { handleCutoverTarget } from "./migration/cutover-target.ts";
 import { inspectLinks } from "./migration/inspect-links.ts";
-import { DatabaseMigrationError, inspectDatabaseCapacity } from "./migration/postgres.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
+import { inspectDatabaseCapacity } from "./migration/migration-database.ts";
 import { abortFence, commitSourceFence, readFence, requestDrain } from "./migration/relocation-fence.ts";
 
 const USAGE = `Usage:
@@ -19,7 +20,7 @@ const USAGE = `Usage:
   canopy-gateway migration capacity
   canopy-gateway migration fence drain|status|commit|abort --run UUID
 
-Export writes a private PostgreSQL archive and authenticated manifest to a new directory.
+Export writes a private database archive and authenticated manifest to a new directory.
 Use --offline for the final export after stopping the source gateway and blocking reconnection.
 Verify checks the manifest and archive with the existing CANOPY_SECRETS_KEY.
 Import restores to an empty dedicated database. Keep the destination gateway stopped
@@ -123,7 +124,7 @@ export async function migrationCli(args: readonly string[], env: NodeJS.ProcessE
     console.error(
       error instanceof MigrationBundleError || error instanceof DatabaseMigrationError || error instanceof CutoverError
         ? error.message
-        : "Gateway migration command failed. Check the bundle, PostgreSQL tools, and database permissions.",
+        : "Gateway migration command failed. Check the bundle, configuration, and database permissions.",
     );
 
     return 1;

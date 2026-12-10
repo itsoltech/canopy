@@ -1,15 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { Provider } from "@canopy/contracts";
+import { bots as contracts, Provider } from "@canopy/contracts";
+import { notificationEvent } from "@canopy/domain/thread-notification";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
+import type { MessengerTransport } from "../../apps/gateway/src/messengers/provider.ts";
+import { telegramMessengerFixture, telegramToken } from "./support/telegram-messenger.ts";
 import { coreIngest } from "../../apps/gateway/src/core/core-workers.ts";
 import { failAfterCommentary } from "./support/agent-report.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
-  const { suite, add, read, send } = botsSuite();
+  const transport: MessengerTransport = {};
+  const { suite, add, read, send } = botsSuite({ messengerTransport: transport });
 
   const query = <T extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<T>(text, values)));
@@ -53,6 +57,22 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
     const result = "The patch is ready.";
     const worker = suite.currentWorker;
     const { bots } = suite.current;
+    const abort = new AbortController();
+
+    const changes = suite.gw.api
+      .watchBotConversation({ botId: bot.id }, { signal: abort.signal, timeoutMs: 15_000 })
+      [Symbol.asyncIterator]();
+
+    async function waitForActivity(activity: contracts.BotChatActivity) {
+      for (;;) {
+        const update = await changes.next();
+
+        if (update.done) throw new Error("The conversation stream ended");
+
+        if (update.value.chatActivity === activity) return;
+      }
+    }
+
     let followUpContext: { messages: string[]; tools: string[] } | undefined;
 
     suite.model = async (input) => {
@@ -115,17 +135,124 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
 
       await send(bot.id, "Revise the review procedure");
       const previous = await waitForAnswer(revisedSkill.instructions);
-      worker.finish(thread.id, turn!.id, result);
+      await waitForActivity(contracts.BotChatActivity.WAITING_FOR_THREAD_RESULT);
+      // The target's own terminal event must clear the status even before the bot can deliver its callback.
+      await bots.stop();
+
+      try {
+        worker.finish(thread.id, turn!.id, result);
+        await waitForActivity(contracts.BotChatActivity.IDLE);
+      } finally {
+        bots.start();
+      }
+
       await waitForAnswer(revisedSkill.instructions, previous);
+      const done = (await suite.gw.api.getThread({ threadId: thread.id })).thread!;
+      expect(done.unseenResult).toBe("completed");
+      expect(done.noticeResultSeq).toBe(0n);
+      expect(notificationEvent(thread, done)).toBeUndefined();
       expect(followUpContext?.messages).toContain(ownerTask);
       expect(followUpContext?.tools).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
-      expect(followUpContext?.tools).not.toContain("save_skill");
-      expect(followUpContext?.tools).not.toContain("memory_save");
+      expect(followUpContext?.tools).toContain("save_skill");
+      expect(followUpContext?.tools).toContain("memory_save");
     } finally {
+      abort.abort();
+      await changes.return?.();
       worker.holdTurns = false;
       await bots.remove(bot.id);
     }
   }, 20_000);
+
+  test("a private delegated completion can report its fix to the Telegram message after approval", async () => {
+    const telegram = telegramMessengerFixture();
+    Object.assign(transport, telegram.transport);
+    const bot = await add("Issue coordinator", { approvalPolicy: "full_auto" });
+    const worker = suite.currentWorker;
+    const ownerTask = "Fix Alfredo's issue, reply in the group and report back here.";
+    const title = "Fix the export error";
+    const channel = "-100200";
+    const result = "Export is fixed in the release build.";
+    const notice = "I replied to Alfredo on Telegram.";
+
+    try {
+      const account = (
+        await suite.gw.api.saveMessengerAccount({
+          provider: "telegram",
+          name: "Team Telegram",
+          botToken: telegramToken,
+        })
+      ).account!;
+
+      await suite.gw.api.saveBotMessengerRoute({
+        route: {
+          accountId: account.id,
+          botId: bot.id,
+          channelIds: [channel],
+          userIds: ["42"],
+          delivery: "notify",
+        },
+      });
+
+      suite.model = async (input) => {
+        if (input.messages.findLast((message) => message.role === "tool")?.text.includes("Posted to Telegram"))
+          return reply(notice);
+
+        if (input.messages.at(-1)?.role === "tool") return reply("The fix is delegated.");
+
+        if (lastInput(input) === ownerTask)
+          return tool("start_thread", {
+            title,
+            project_id: suite.projectId,
+            workspace_id: suite.workspaceId,
+            provider: "codex",
+            provider_instance: "bots-test",
+            prompt: "Fix export.",
+          });
+
+        if (lastInput(input).includes(result))
+          return tool("post_telegram_message", { account_id: account.id, channel, reply_to: "111", message: result });
+
+        return reply("Acknowledged");
+      };
+
+      worker.holdTurns = true;
+      await send(bot.id, ownerTask);
+
+      const thread = await eventually(
+        async () => (await suite.current.listThreads(suite.projectId)).find((t) => t.title === title),
+        Boolean,
+      );
+
+      if (!thread) throw new Error("Missing delegated thread");
+      const [turn] = await query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1", [thread.id]);
+      await expectStatus(turn!.id, "running");
+      worker.finish(thread.id, turn!.id, result);
+
+      const card = await eventually(
+        async () => (await read(bot.id)).approvals.find((a) => a.status === "pending"),
+        Boolean,
+      );
+
+      if (!card) throw new Error("Missing Telegram approval on the completion turn");
+      expect(card.ruleOptions[0]).toMatchObject({ kind: "telegram_post", targetId: account.id, toolName: channel });
+      expect(telegram.sent).toHaveLength(0);
+      await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+
+      const answer = await eventually(
+        async () => (await read(bot.id)).messages.find((m) => m.text === notice),
+        Boolean,
+      );
+
+      expect(answer).toMatchObject({ recipientId: "user", senderId: bot.id });
+      expect(telegram.sent).toEqual([
+        expect.objectContaining({ chat_id: channel, text: result, reply_parameters: { message_id: 111 } }),
+      ]);
+    } finally {
+      worker.holdTurns = false;
+      await suite.current.bots.remove(bot.id);
+      await telegram.close();
+    }
+  }, 20000);
 
   test("a delegated result from a bot relay cannot read the owner's private procedure", async () => {
     const coordinator = await add("Coordinator", { approvalPolicy: "full_auto" });
@@ -166,6 +293,7 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
 
       if (prompt.includes(result)) {
         expect(input.tools.map((t) => t.name)).not.toContain("read_skill");
+        expect(input.tools.map((t) => t.name)).not.toContain("post_telegram_message");
         expect(input.messages.map((m) => m.text)).not.toContain(privateTask);
 
         return tool("read_skill", { name: skill.name });
@@ -405,14 +533,37 @@ describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
           expect(report).toHaveLength(80_000);
         } else expect(firstResult[0]?.input).toContain(requestId);
         expect(secondResult).toEqual([{ input: expect.stringContaining("Normal result") }]);
-        const events = (await read(bot.id)).messages.filter((m) => m.kind === "event").map((m) => m.text);
+        const events = (await read(bot.id)).messages.filter((m) => m.kind === "event");
 
         const notice =
           kind === "failure"
             ? `Turn failed: Stream disconnected (“${prefix}…”)`
             : `“${prefix}…” ${kind === "completion" ? "finished" : "needs input"}`;
 
-        expect(events.toSorted()).toEqual([notice, "“Normal thread” finished"].toSorted());
+        expect(events.map((m) => m.text).toSorted()).toEqual([notice, "“Normal thread” finished"].toSorted());
+        expect(events.find((m) => m.text === notice)?.threadReplyExcerpt).toBe(
+          kind === "question"
+            ? ""
+            : `${kind === "completion" ? "Long result" : "Partial result"} ${"y".repeat(
+                kind === "completion" ? 227 : 224,
+              )}…`,
+        );
+        const normalReport = events.find((m) => m.text === "“Normal thread” finished")!;
+        expect(normalReport.threadReplyExcerpt).toBe("Normal result");
+
+        if (kind === "completion") {
+          const later = await suite.gw.api.sendMessage({
+            threadId: normal.id,
+            text: "Independent work",
+            clientRequestId: crypto.randomUUID(),
+          });
+
+          await expectStatus(later.turn!.id, "running");
+          worker.finish(normal.id, later.turn!.id, "Unrelated newer answer");
+          await expectStatus(later.turn!.id, "completed");
+          const messages = (await read(bot.id)).messages;
+          expect(messages.find((m) => m.id === normalReport.id)?.threadReplyExcerpt).toBe("Normal result");
+        }
 
         if (kind === "question") {
           worker.finish(long.id, first.turnId, "Result after asking");

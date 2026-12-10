@@ -64,7 +64,7 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
       expect(authorizeBusCall({ tool: "get_thread", args: { thread_id: id } }, facts).allowed).toBe(true);
     }
 
-    expect(facts.targets.get(foreign.toUpperCase())?.ownerId).toBe(other);
+    expect(facts.targets.has(foreign.toUpperCase())).toBe(false);
     expect(authorizeBusCall({ tool: "get_thread", args: { thread_id: foreign.toUpperCase() } }, facts).allowed).toBe(
       false,
     );

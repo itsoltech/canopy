@@ -1,4 +1,9 @@
-import { Option } from "effect";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { SqlClient } from "effect/sql";
+import { queryFamily, queryRpc } from "../../diagnostics/query-context.ts";
+import { databaseNow } from "../../store/storage-sql.ts";
+import { jsonRows } from "../../sql-values.ts";
+import { Effect, Option } from "effect";
 import type { JsonValue } from "@canopy/domain";
 import type { ComputerStore } from "../../computers/store.ts";
 import { decodeEntry, type ServeEntry } from "./serve.ts";
@@ -24,18 +29,21 @@ type Row = {
 };
 
 export async function loadHttpsSettings(store: ComputerStore): Promise<HttpsSettings> {
-  const row = (
-    await store.query<Row>(
-      `SELECT tailscale_https, tailscale_https_port, tailscale_front_port, tailscale_serve
-      FROM network_access WHERE owner_user_id=$1::uuid`,
-      [store.owner],
-    )
-  )[0];
+  const [row] = await store.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const rows = yield* sql<Row>`SELECT tailscale_https,tailscale_https_port,tailscale_front_port,tailscale_serve
+        FROM network_access WHERE owner_user_id=${store.owner}`;
+
+      return jsonRows(sql, "tailscale_serve")(rows);
+    }).pipe(queryFamily("computers.store"), queryRpc),
+  );
 
   if (!row) return NO_HTTPS;
 
   return {
-    enabled: row.tailscale_https,
+    enabled: Boolean(row.tailscale_https),
     port: row.tailscale_https_port,
     frontPort: row.tailscale_front_port,
     serve: row.tailscale_serve === null ? null : Option.getOrNull(decodeEntry(row.tailscale_serve)),
@@ -44,19 +52,18 @@ export async function loadHttpsSettings(store: ComputerStore): Promise<HttpsSett
 
 /** Writes only the Tailscale columns; the rest of the row belongs to network access. */
 export async function saveHttpsSettings(store: ComputerStore, settings: HttpsSettings) {
-  await store.query(
-    `INSERT INTO network_access (owner_user_id, tailscale_https, tailscale_https_port, tailscale_front_port, tailscale_serve)
-    VALUES ($1::uuid,$2,$3,$4,$5::jsonb)
-    ON CONFLICT (singleton) DO UPDATE SET tailscale_https=excluded.tailscale_https,
-      tailscale_https_port=excluded.tailscale_https_port, tailscale_front_port=excluded.tailscale_front_port,
-      tailscale_serve=excluded.tailscale_serve, updated_at=now()
-    WHERE network_access.owner_user_id=excluded.owner_user_id`,
-    [
-      store.owner,
-      settings.enabled,
-      settings.port,
-      settings.frontPort,
-      settings.serve ? JSON.stringify(settings.serve) : null,
-    ],
+  const rows = await store.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      return yield* sql`INSERT INTO network_access (owner_user_id,tailscale_https,tailscale_https_port,tailscale_front_port,tailscale_serve)
+        VALUES (${store.owner},${settings.enabled},${settings.port},${settings.frontPort},${settings.serve && JSON.stringify(settings.serve)})
+        ON CONFLICT (singleton) DO UPDATE SET tailscale_https=excluded.tailscale_https,
+          tailscale_https_port=excluded.tailscale_https_port,tailscale_front_port=excluded.tailscale_front_port,
+          tailscale_serve=excluded.tailscale_serve,updated_at=${databaseNow(sql)}
+        WHERE network_access.owner_user_id=excluded.owner_user_id RETURNING singleton`;
+    }).pipe(queryFamily("computers.store"), queryRpc),
   );
+
+  if (!rows.length) throw new ConnectError("Only the gateway owner can change network access.", Code.PermissionDenied);
 }

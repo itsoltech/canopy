@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "n
 import { join } from "node:path";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
-import { botViewOwners } from "@canopy/domain/bot-cache";
+import { matchesBotHistory } from "@canopy/client-state/bot-cache";
 
 export const historyLimits = { count: 32, bytes: 96 * 1024 * 1024, entry: 16 * 1024 * 1024 };
 const keyPattern = /^(thread|chat|exchange)_([a-f0-9-]{36}(?:~[a-f0-9]{16})?)$/;
@@ -33,12 +33,17 @@ function projection(key: string, bytes: Uint8Array) {
 /** Private app data, bounded LRU and a generation fence for mode changes/revocation. */
 export class DesktopHistoryCache {
   #generation = crypto.randomUUID();
+  #available: ReadonlyMap<string, string> | undefined;
   #work: Promise<void> = Promise.resolve();
 
   constructor(
     readonly directory: string,
     readonly limits = historyLimits,
   ) {}
+
+  get generation() {
+    return this.#generation;
+  }
 
   read(key: string) {
     const generation = this.#generation;
@@ -65,6 +70,13 @@ export class DesktopHistoryCache {
 
     return this.#serial(async () => {
       if (generation !== this.#generation) return;
+
+      if (
+        this.#available &&
+        !key.startsWith("thread_") &&
+        !matchesBotHistory(fromBinary(bots.BotCachedViewSchema, bytes), this.#available)
+      )
+        return;
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       await writeFile(join(this.directory, "pending"), bytes, { mode: 0o600 });
       await rename(join(this.directory, "pending"), join(this.directory, `${key}.bin`));
@@ -78,11 +90,12 @@ export class DesktopHistoryCache {
     return this.#serial(() => rm(join(this.directory, `${key}.bin`), { force: true }));
   }
 
-  reconcileBots(generation: string, availableIds: string[]) {
+  reconcileBots(generation: string, availableIds: string[], histories?: Record<string, string>) {
     return this.#serial(async () => {
       if (generation !== this.#generation) return;
       await this.#trim();
-      const available = new Set(availableIds);
+      const available = new Map(availableIds.map((id) => [id, histories?.[id] ?? ""]));
+      this.#available = available;
 
       for (const name of await readdir(this.directory)) {
         const key = name.replace(/\.bin$/, "");
@@ -92,7 +105,7 @@ export class DesktopHistoryCache {
 
         try {
           const view = fromBinary(bots.BotCachedViewSchema, await readFile(join(this.directory, name)));
-          keep = botViewOwners(view).every((id) => available.has(id));
+          keep = matchesBotHistory(view, available);
         } catch {
           // Corrupt projections are removed with unavailable bots.
         }
@@ -104,6 +117,7 @@ export class DesktopHistoryCache {
 
   clear() {
     this.#generation = crypto.randomUUID();
+    this.#available = undefined;
 
     return this.#serial(() => rm(this.directory, { recursive: true, force: true }));
   }

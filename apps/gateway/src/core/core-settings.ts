@@ -1,22 +1,22 @@
+import { refreshInheritedCliIntervals } from "../store/worker-config-defaults.ts";
+import { type SettingsReceipt, unpinRemoteBot, type AppearancePreferencePatch } from "../store/settings.ts";
 import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
+import { normalizeProviderLimitsSettings } from "@canopy/domain/provider-limit-display";
 import { storedSidebarWidth } from "@canopy/domain";
 import { SettingsStore } from "../store/index.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { coreLog, coreRun } from "./core-broadcast.ts";
-import { configLock } from "../config-sync/persistence.ts";
-import { unpinBot, type AppearancePreferencePatch } from "../store/settings.ts";
+import { coreBackgroundFailure, coreLog, coreRun } from "./core-broadcast.ts";
 import { validateSandboxProfiles, validateUserSettings } from "./settings-validation.ts";
 import type { ModuleChange } from "../store/module-transitions.ts";
 import { botModuleChanged } from "./bot-module-runtime.ts";
 import { reconcileThreadModule } from "./thread-module-runtime.ts";
 import { coreConfigsChanged } from "./core-providers.ts";
-import { SqlClient } from "effect/sql";
 import { isEntityId, nodeRef, splitId } from "@canopy/domain/computers";
 import { checkAdvisor } from "./thread-advisor.ts";
 import { uuid } from "../agent-environment/composition.ts";
@@ -82,24 +82,18 @@ export function coreSettings<A, E>(
 
 /** The viewing gateway may have a pin that has not reached the bot's home yet. */
 export async function coreUnpinRemoteBot(core: GatewayCore, botId: string) {
-  const { runtime, userId } = core[coreState].options;
+  const { userId } = core[coreState].options;
 
-  const settings = await runtime
-    .runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        sql.withTransaction(Effect.andThen(configLock(sql, userId), unpinBot(sql, userId, botId))),
-      ),
-    )
-    .catch(() => {
-      coreLog(core, "bots: could not remove a local pin after remote deletion");
-    });
+  const settings = await core[coreState].actions.run(unpinRemoteBot(userId, botId)).catch(() => {
+    coreLog(core, "bots: could not remove a local pin after remote deletion");
+  });
 
   if (settings)
     core.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "userSettings", value: settings } }));
 }
 
 type UserSettingsOptions = {
-  readonly receipt?: (sql: SqlClient.SqlClient) => Effect.Effect<void>;
+  readonly receipt?: SettingsReceipt;
   /** Internal single-field update. No public RPC accepts a partial appearance section. */
   readonly appearancePreference?: AppearancePreferencePatch;
 };
@@ -114,22 +108,18 @@ export interface CoreSettingsMethods {
 export async function coreCliDefaultsChanged(host: GatewayCore) {
   const userId = host[coreState].options.userId;
 
-  const changed = await host[coreState].options.runtime.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      return yield* sql<{ worker_id: string }>`UPDATE worker_configs c SET version = c.version + 1,
-        updated_by = ${userId}::uuid, updated_at = now() FROM workers w
-        WHERE w.id = c.worker_id AND w.owner_user_id = ${userId}::uuid
-          AND NOT (c.config ? 'cliUpdateCheckMinutes') RETURNING c.worker_id`;
-    }),
-  );
+  const changed = await host[coreState].actions.run(refreshInheritedCliIntervals(userId));
 
   await coreConfigsChanged(
     host,
     changed.map((row) => row.worker_id),
   );
-  void host.cli.checks.tick().catch(() => undefined);
+
+  const check = () => {
+    void host.cli.checks.tick().catch(coreBackgroundFailure(host, "Could not refresh CLI tool status"));
+  };
+
+  if (!host[coreState].actions.defer(check)) check();
 }
 
 export async function coreModulesChanged(
@@ -138,6 +128,8 @@ export async function coreModulesChanged(
   changes: readonly ModuleChange[],
 ) {
   if (!changes.length) return;
+
+  if (core[coreState].actions.defer(() => coreModulesChanged(core, settings, changes))) return;
   core[coreState].moduleStreams.update(settings);
   core.computers?.setMirrorModules(settings);
 
@@ -147,7 +139,7 @@ export async function coreModulesChanged(
       // Both jobs re-read current settings; a later commit may already have superseded this notice.
       await core.copyJobs.tick();
 
-      if (enabled) void core.worktreeCleanup.tick();
+      if (enabled) void core.worktrees.cleanup.tick();
       await reconcileThreadModule(core, enabled);
 
       if (enabled) await core.imports.runner.tick();
@@ -211,6 +203,7 @@ export const coreSettingsMethods: CoreSettingsMethods = {
         ...(request.modules && { modules: request.modules }),
         ...(request.threadRetention && { threadRetention: request.threadRetention }),
         ...(request.threadAutoArchive && { threadAutoArchive: request.threadAutoArchive }),
+        ...(request.providerLimits && { providerLimits: normalizeProviderLimitsSettings(request.providerLimits) }),
         ...(request.agentToolDefaults && { agentToolDefaults: request.agentToolDefaults }),
         ...(sandboxProfiles && { sandboxProfiles }),
         ...(request.textGeneration && { textGeneration: request.textGeneration }),

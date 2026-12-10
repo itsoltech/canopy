@@ -26,6 +26,7 @@
   );
 
   const inheritedLabel = $derived(option.serviceTiers.find((tier) => tier.id === fallback)?.name);
+  const speedLabel = $derived(`Execution speed: ${label}${!chosen && inheritedLabel ? ` (${inheritedLabel})` : ""}`);
 </script>
 
 <DropdownMenu label="Execution speed" placement="top-end" class="w-[min(12rem,calc(100vw-1rem))]">
@@ -33,7 +34,8 @@
     <PillButton
       {...props}
       class="max-w-32 shrink-0"
-      aria-label="Execution speed: {label}{!chosen && inheritedLabel ? ` (${inheritedLabel})` : ''}"
+      aria-label={speedLabel}
+      title={adaptive || (!chosen && inheritedLabel) ? speedLabel : undefined}
       chevronClass={adaptive ? "@max-[22rem]/model-controls:hidden" : undefined}
     >
       <SpeedIcon tier={chosen || fallback} />

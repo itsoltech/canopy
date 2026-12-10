@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { applyBotExchange } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotExchange } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 import { useBotHistoryPage } from "./history-page";
@@ -13,6 +13,7 @@ export function useBotExchange(id: string) {
   const key = botViewKey("exchange", id);
   const [snapshot, setSnapshot] = useState(() => botCache?.peek(key)?.exchange);
   const current = useRef(snapshot);
+  const replacement = useRef(0);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -46,6 +47,8 @@ export function useBotExchange(id: string) {
     (update: bots.ReadBotExchangeResponse) => {
       if (update.delta && update.cursor === current.current?.cursor) return;
 
+      if (!update.delta) replacement.current++;
+
       try {
         current.current = applyBotExchange(current.current, update);
       } catch {
@@ -61,6 +64,7 @@ export function useBotExchange(id: string) {
 
   const history = useBotHistoryPage(id, {
     current,
+    replacement,
     read: async (base, signal) => {
       if (!client) throw new Error("Gateway unavailable");
 

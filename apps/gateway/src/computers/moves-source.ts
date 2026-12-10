@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { afterDatabaseCommit } from "../database-runner.ts";
 import { moveProfiles, moveThreadProfiles } from "./move-profiles.ts";
 import { create } from "@bufbuild/protobuf";
 
@@ -6,6 +8,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 
 import {
+  BOT_HISTORY_RESET,
   BOT_PROJECT_SCOPE,
   MOVE_BOT_SKILLS,
   MOVE_BOT_TRIGGERS,
@@ -22,6 +25,7 @@ import {
   freezeBot,
   freezeThread,
   MOVE_COLUMNS,
+  moveColumnTypes,
   MoveRefused,
   moveRow,
   unfreezeSource,
@@ -29,7 +33,7 @@ import {
 } from "./move-state.ts";
 import { DECIDE_TIMEOUT_MS, MoveCrash, movesState, ms, PREPARE_TIMEOUT_MS } from "./moves-context.ts";
 import { movesEverything } from "./moves-preview.ts";
-import { movesCore, movesHook, movesRows, movesRun, movesUnary } from "./moves-recovery.ts";
+import { movesGateway, movesHook, movesRows, movesRun, movesUnary } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
 import { validateMoveContent } from "./move-validation.ts";
 import { discardNative, drainNative, moveNative, releaseCheckout, releaseNative, verifyNative } from "./move-native.ts";
@@ -48,30 +52,35 @@ export async function movesRefused(
     ref.kind === "bot"
       ? (
           await hostContext[movesState].store.query<{ t: string }>(
-            `SELECT configuration ->> 'name' AS t FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+            `SELECT configuration ->> 'name' AS t FROM bots WHERE id=$1 AND owner_user_id=$2`,
             [ref.id, hostContext[movesState].store.owner],
           )
         )[0]?.t
       : (
           await hostContext[movesState].store.query<{ t: string }>(
-            `SELECT title AS t FROM threads WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+            `SELECT title AS t FROM threads WHERE id=$1 AND owner_user_id=$2`,
             [ref.id, hostContext[movesState].store.owner],
           )
         )[0]?.t;
 
   await hostContext[movesState].store.query(
-    `INSERT INTO computer_moves(owner_user_id,id,role,peer_node_id,kind,item_id,batch_id,title,state,error) VALUES ($1::uuid,$2::uuid,'source',$3,$4,$5::uuid,$6::uuid,$7,'aborted',$8)`,
+    `INSERT INTO computer_moves(owner_user_id,id,role,peer_node_id,kind,item_id,batch_id,title,state,error) VALUES ($1,$2,'source',$3,$4,$5,$6,$7,'aborted',$8)`,
     [hostContext[movesState].store.owner, moveId, target, ref.kind, ref.id, batchId ?? null, title ?? "", error],
   );
 }
 
+// The link already reports RPC failures. Local reads and decision writes have no other observer.
+function reportSettleFailure(cause: unknown) {
+  if (!(cause instanceof ConnectError)) backgroundFailure("Could not settle the computer move")(cause);
+}
+
 /** Thread and bot lists change when a thing freezes, leaves or arrives. */
 export async function movesChanged(hostContext: ComputerMoves, kind: string, id: string, family: string[] = [id]) {
-  if (kind === "thread") await movesCore(hostContext).threadsChanged(family);
+  if (kind === "thread") await movesGateway(hostContext).threadsChanged(family);
   else
     await hostContext[movesState].store
-      .query("UPDATE bots SET revision=revision+1 WHERE id=$1::uuid", [id])
-      .catch(() => {});
+      .query("UPDATE bots SET revision=revision+1 WHERE id=$1", [id])
+      .catch(backgroundFailure("Could not publish the moved bot revision"));
 }
 
 // ------------------------------------------------------------------ source: drive one move
@@ -124,6 +133,13 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
 
       const peer = await hostContext[movesState].store.peer(target);
 
+      if (
+        prepare.bot &&
+        !peer?.capabilities.includes(BOT_HISTORY_RESET) &&
+        botRowsJson(prepare.bot.rowsJson).bot.history_generation
+      )
+        throw new MoveRefused("Update the other computer to move a bot with a summarized conversation.");
+
       if (prepare.bot && !peer?.capabilities.includes(BOT_PROJECT_SCOPE)) {
         const scope = storedBotProjectScope(botRowsJson(prepare.bot.rowsJson).bot.configuration);
 
@@ -137,11 +153,8 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
       if (
         prepare.bot &&
         !peer?.capabilities.includes(MOVE_BOT_SKILLS) &&
-        (
-          await hostContext[movesState].store.query("SELECT 1 FROM bot_skills WHERE bot_id=$1::uuid LIMIT 1", [
-            move.item_id,
-          ])
-        ).length
+        (await hostContext[movesState].store.query("SELECT 1 FROM bot_skills WHERE bot_id=$1 LIMIT 1", [move.item_id]))
+          .length
       )
         throw new MoveRefused("Update the other computer to move this bot's learned skills.");
 
@@ -150,10 +163,9 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
         prepare.bot &&
         !peer?.capabilities.includes(MOVE_BOT_TRIGGERS) &&
         (
-          await hostContext[movesState].store.query(
-            "SELECT 1 FROM bot_routines WHERE bot_id=$1::uuid AND kind='trigger'",
-            [move.item_id],
-          )
+          await hostContext[movesState].store.query("SELECT 1 FROM bot_routines WHERE bot_id=$1 AND kind='trigger'", [
+            move.item_id,
+          ])
         ).length
       )
         throw new MoveRefused("Update the other computer to move this bot's event triggers.");
@@ -190,7 +202,7 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
 
       if ((await unfreezeSource(hostContext[movesState].store, moveId, reason)) === "aborting")
         await movesChanged(hostContext, move.kind, move.item_id, move.frozen.family);
-      await movesSettle(hostContext, moveId).catch(() => {});
+      await movesSettle(hostContext, moveId).catch(reportSettleFailure);
 
       return;
     }
@@ -210,10 +222,11 @@ export async function movesDrive(hostContext: ComputerMoves, moveId: string) {
     try {
       await movesHook(hostContext, "committed", move);
     } catch {
+      // Recovery resumes a committed move from its durable decision.
       return;
     }
 
-    await movesSettle(hostContext, moveId).catch(() => {});
+    await movesSettle(hostContext, moveId).catch(reportSettleFailure);
   } finally {
     releaseCheckout(moveId);
     await releaseNative(moveId);
@@ -226,7 +239,7 @@ export async function movesHistory(hostContext: ComputerMoves, threadId: string)
   const abort = new AbortController();
 
   try {
-    for await (const update of movesCore(hostContext).watchThread(threadId, abort.signal))
+    for await (const update of movesGateway(hostContext).watchThread(threadId, abort.signal))
       if (update.change.case === "snapshot") return update.change.value;
   } finally {
     abort.abort();
@@ -260,8 +273,8 @@ export async function movesSettle(hostContext: ComputerMoves, moveId: string) {
     decision === "commit" ? ["committed", "done"].includes(reply.state) : ["aborted", "missing"].includes(reply.state);
 
   if (confirmed)
-    await hostContext[movesState].store.query(
-      `UPDATE computer_moves SET state=$3, updated_at=now() WHERE owner_user_id=$1::uuid AND id=$2::uuid AND state=$4`,
+    await hostContext[movesState].store.dialectQuery(
+      (d) => `UPDATE computer_moves SET state=$3, updated_at=${d.now} WHERE owner_user_id=$1 AND id=$2 AND state=$4`,
       [hostContext[movesState].store.owner, moveId, decision === "commit" ? "done" : "aborted", move.state],
     );
 }
@@ -313,7 +326,7 @@ export const movesSourceMethods: MovesSourceMethods = {
         const project =
           (
             await this[movesState].store.query<{ project_id: string }>(
-              `SELECT project_id FROM threads WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+              `SELECT project_id FROM threads WHERE id=$1 AND owner_user_id=$2`,
               [ref.id, this[movesState].store.owner],
             )
           )[0]?.project_id ?? "";
@@ -345,24 +358,28 @@ export const movesSourceMethods: MovesSourceMethods = {
     }
 
     // One move at a time: a laptop's worth of threads should not compete for the link.
-    void movesRun(
-      this,
-      (async () => {
-        for (const id of started) await movesDrive(this, id);
-      })(),
-    );
+    afterDatabaseCommit(this[movesState].store.runtime, () => {
+      void movesRun(
+        this,
+        (async () => {
+          for (const id of started) await movesDrive(this, id);
+        })(),
+      );
+    });
 
     return this.list(batchId ?? "", all);
   },
 
   async list(this: ComputerMoves, batchId = "", ids: string[] = []): Promise<ui.MovesSnapshot> {
     const rows = batchId
-      ? await movesRows(this, "batch_id=$2::uuid", [batchId])
+      ? await movesRows(this, () => "batch_id=$2", [batchId])
       : ids.length
-        ? await movesRows(this, "id=ANY($2::uuid[])", [ids])
+        ? await movesRows(this, (d) => `id IN (${d.set(2)})`, [ids])
         : await this[movesState].store.query<MoveRow>(
-            `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1::uuid ORDER BY updated_at DESC LIMIT 100`,
+            `SELECT ${MOVE_COLUMNS} FROM computer_moves WHERE owner_user_id=$1 ORDER BY updated_at DESC LIMIT 100`,
             [this[movesState].store.owner],
+            undefined,
+            moveColumnTypes,
           );
 
     return create(ui.MovesSnapshotSchema, {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
+  import { runningAnimation } from "#lib/shared/activity.ts";
 
   let { label, value, class: className }: { label: string; value?: number; class?: ClassValue } = $props();
   const percent = $derived(value === undefined ? undefined : Math.min(100, Math.max(0, Math.round(value))));
@@ -21,6 +22,7 @@
         : "transition-[width] duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none",
     ]}
     style:width={`${percent ?? 35}%`}
+    {@attach percent === undefined ? runningAnimation : undefined}
   ></div>
 </div>
 
@@ -30,7 +32,7 @@
   }
   @keyframes update-progress {
     50% {
-      translate: 180% 0;
+      transform: translateX(180%);
     }
   }
   :global(:where(html:not([data-motion="full"]))) {

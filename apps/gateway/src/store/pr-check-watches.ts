@@ -1,8 +1,9 @@
+import { databaseNow, isSqlite, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { lockedOwnerModule, moduleDisabledMessage, ownerModule } from "./module-access.ts";
 import { Invalid } from "./errors.ts";
 import type { PrChecksNote } from "@canopy/domain";
 import { Context, Effect, Layer } from "effect";
-import { SqlClient, type SqlError } from "effect/sql";
+import { SqlClient, type SqlError, type Statement } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
 import { automaticPrNotificationsEnabled } from "./automatic-pr-watches.ts";
 import {
@@ -13,7 +14,7 @@ import {
 } from "./pr-check-notes.ts";
 
 /**
- * CI check watches of pull requests linked to a thread (docs/agent-bus.md, "Checki CI"). core/pr-check-watches.ts
+ * CI check watches of pull requests linked to a thread (docs/agent-bus.md, "Checki CI"). github/pr-check-watches.ts
  * polls the active ones and judges their checks; this keeps their progress and their notes (pr-check-notes.ts).
  */
 
@@ -88,6 +89,29 @@ const SELECT = `
     JOIN github_pull_requests p ON p.owner_user_id = w.owner_user_id AND p.id = w.pull_request_id
     JOIN threads t ON t.id = w.thread_id`;
 
+function watchRows(sql: SqlClient.SqlClient, where: Statement.Fragment) {
+  return sql<PrCheckWatchRow>`${sql.literal(SELECT)} ${where}`.pipe(
+    Effect.map((rows) =>
+      isSqlite(sql)
+        ? rows.map((row) => ({
+            ...row,
+            notify_on: JSON.parse(String(row.notify_on)),
+            seen: JSON.parse(String(row.seen)),
+            head_changed: Boolean(row.head_changed),
+            settled: Boolean(row.settled),
+            conflicting: Boolean(row.conflicting),
+            linked: Boolean(row.linked),
+            thread_open: Boolean(row.thread_open),
+            created_at: new Date(row.created_at),
+            head_seen_at: new Date(row.head_seen_at),
+            expires_at: row.expires_at && new Date(row.expires_at),
+            ended_at: row.ended_at && new Date(row.ended_at),
+          }))
+        : rows,
+    ),
+  );
+}
+
 export class PrCheckWatchStore extends Context.Service<
   PrCheckWatchStore,
   {
@@ -118,35 +142,36 @@ export class PrCheckWatchStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       const byCall = (callId: string) =>
-        sql
-          .unsafe<PrCheckWatchRow>(`${SELECT} WHERE w.call_id = $1::uuid`, [callId])
-          .pipe(Effect.map((rows) => rows[0]));
+        watchRows(sql, sql`WHERE w.call_id=${callId}`).pipe(Effect.map((rows) => rows[0]));
 
-      const progress = (id: string, p: WatchProgress, note = false) => sql<{ thread_id: string }>`
+      const progress = (owner: string, id: string, p: WatchProgress, note = false) => sql<{ thread_id: string }>`
         UPDATE pr_check_watches SET head_sha = ${p.headSha}, head_seen_at = ${p.headSeenAt}, head_changes = ${p.headChanges},
-               head_changed = ${p.headChanged}, seen = ${JSON.stringify(p.seen)}::jsonb, settled = ${p.settled},
-               conflicting = ${p.conflicting ?? false}, updated_at = now(),
+               head_changed = ${p.headChanged}, seen = ${JSON.stringify(p.seen)}, settled = ${p.settled},
+               conflicting = ${p.conflicting ?? false}, updated_at = ${databaseNow(sql)},
                hops = hops + CASE WHEN call_id IS NULL AND ${note} THEN 1 ELSE 0 END
-         WHERE id = ${id}::uuid AND status = 'active' AND (call_id IS NOT NULL OR (
-           ${automaticPrNotificationsEnabled(sql, sql`pr_check_watches.thread_id`)} AND (head_sha,seen,settled,conflicting) IS DISTINCT FROM
-           (${p.headSha}::text,${JSON.stringify(p.seen)}::jsonb,${p.settled}::boolean,${p.conflicting ?? false}::boolean)))
+         WHERE id = ${id} AND owner_user_id=${owner} AND status = 'active' AND (call_id IS NOT NULL OR (
+           ${automaticPrNotificationsEnabled(sql, sql`pr_check_watches.thread_id`)} AND (
+              head_sha IS DISTINCT FROM ${p.headSha} OR settled IS DISTINCT FROM ${p.settled} OR conflicting IS DISTINCT FROM ${p.conflicting ?? false}
+              OR ${isSqlite(sql) ? sql`NOT canopy_json_equal(seen,${JSON.stringify(p.seen)})` : sql`seen <> ${JSON.stringify(p.seen)}::jsonb`}
+           )))
          RETURNING thread_id`;
 
       // The thread's pull request list shows active watches: its revision moves when one starts or ends.
       const listChanged = (threadId: string) =>
-        sql`UPDATE threads SET pull_request_revision = pull_request_revision + 1 WHERE id = ${threadId}::uuid`;
+        sql`UPDATE threads SET pull_request_revision = pull_request_revision + 1 WHERE id = ${threadId}`;
 
-      const end = (id: string, reason: string, cancelNotes: boolean) =>
+      const end = (owner: string, id: string, reason: string, cancelNotes: boolean) =>
         Effect.gen(function* () {
           const ended = yield* sql<{ thread_id: string; call_id: string | null }>`
-            UPDATE pr_check_watches SET status = 'ended', end_reason = ${reason}, ended_at = now(), updated_at = now()
-             WHERE id = ${id}::uuid AND status = 'active' RETURNING thread_id,call_id`;
+            UPDATE pr_check_watches SET status = 'ended', end_reason = ${reason}, ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
+             WHERE id = ${id} AND owner_user_id=${owner} AND status = 'active' RETURNING thread_id,call_id`;
 
           if (ended[0]?.call_id) yield* listChanged(ended[0].thread_id);
 
           if (cancelNotes)
-            yield* sql`UPDATE pr_check_notes SET status = 'cancelled', reason = ${`watch ${reason}`}, updated_at = now()
-                        WHERE watch_id = ${id}::uuid AND status = 'waiting'`;
+            yield* sql`UPDATE pr_check_notes SET status = 'cancelled', reason = ${`watch ${reason}`}, updated_at = ${databaseNow(sql)}
+                        WHERE watch_id = ${id} AND status = 'waiting'
+                          AND EXISTS(SELECT 1 FROM pr_check_watches w WHERE w.id=watch_id AND w.owner_user_id=${owner})`;
         });
 
       // GitHub reads can outlive a settings change. Fence only the short resulting write.
@@ -162,20 +187,28 @@ export class PrCheckWatchStore extends Context.Service<
           sql.withTransaction(
             Effect.gen(function* () {
               if (!(yield* lockedOwnerModule(sql, w.ownerUserId, "threads"))) return;
+
+              const thread =
+                yield* sql`SELECT id FROM threads WHERE id=${w.threadId} AND owner_user_id=${w.ownerUserId} ${rowLock(sql)}`;
+
+              if (!thread.length) return;
               const existing = yield* byCall(w.callId);
 
-              if (existing) return existing;
+              if (existing)
+                return existing.thread_id === w.threadId && existing.owner_user_id === w.ownerUserId
+                  ? existing
+                  : undefined;
 
               const earlier = yield* sql<{ id: string }>`
-                SELECT id FROM pr_check_watches WHERE thread_id = ${w.threadId}::uuid
-                   AND pull_request_id = ${w.pullRequestId}::uuid AND status = 'active' AND call_id IS NOT NULL FOR UPDATE`;
+                SELECT id FROM pr_check_watches WHERE thread_id = ${w.threadId}
+                   AND pull_request_id = ${w.pullRequestId} AND status = 'active' AND call_id IS NOT NULL ${rowLock(sql)}`;
 
-              for (const row of earlier) yield* end(row.id, "replaced", true);
+              for (const row of earlier) yield* end(w.ownerUserId, row.id, "replaced", true);
               yield* sql`
                 INSERT INTO pr_check_watches (id, owner_user_id, thread_id, pull_request_id, call_id, notify_on, hops,
                                               expires_at, head_sha, seen, settled)
-                VALUES (${w.id}::uuid, ${w.ownerUserId}::uuid, ${w.threadId}::uuid, ${w.pullRequestId}::uuid, ${w.callId}::uuid,
-                        ${[...w.notifyOn]}::text[], ${w.hops}, ${w.expiresAt}, ${w.headSha}, ${JSON.stringify(w.seen)}::jsonb,
+                VALUES (${w.id}, ${w.ownerUserId}, ${w.threadId}, ${w.pullRequestId}, ${w.callId},
+                        ${isSqlite(sql) ? sql`${JSON.stringify(w.notifyOn)}` : sql`${[...w.notifyOn]}::text[]`}, ${w.hops}, ${w.expiresAt}, ${w.headSha}, ${JSON.stringify(w.seen)},
                         ${w.settled})`;
               yield* listChanged(w.threadId);
 
@@ -187,53 +220,56 @@ export class PrCheckWatchStore extends Context.Service<
         byCall,
 
         active: (owner) =>
-          sql<PrCheckWatchRow>`${sql.literal(SELECT)} WHERE w.owner_user_id = ${owner}::uuid AND w.status = 'active'
+          watchRows(
+            sql,
+            sql`WHERE w.owner_user_id = ${owner} AND w.status = 'active'
             AND ${ownerModule(sql, owner, "threads")}
             AND (w.call_id IS NOT NULL OR ${automaticPrNotificationsEnabled(sql, sql`w.thread_id`)}) ORDER BY w.created_at, w.id`,
+          ),
 
         activeCount: (threadId) =>
           sql<{ count: number }>`
-            SELECT count(*)::int AS count FROM pr_check_watches WHERE thread_id = ${threadId}::uuid
+            SELECT CAST(count(*) AS integer) AS count FROM pr_check_watches WHERE thread_id = ${threadId}
               AND status = 'active' AND call_id IS NOT NULL`.pipe(Effect.map((rows) => rows[0]?.count ?? 0)),
 
         ofThread: (threadId, limit) =>
-          sql.unsafe<PrCheckWatchRow>(
-            `${SELECT} WHERE w.thread_id = $1::uuid AND w.call_id IS NOT NULL AND (w.status = 'active' OR w.ended_at > now() - interval '1 day')
-              ORDER BY w.created_at DESC LIMIT $2`,
-            [threadId, limit],
+          watchRows(
+            sql,
+            sql`WHERE w.thread_id = ${threadId} AND w.call_id IS NOT NULL AND (w.status = 'active' OR w.ended_at > ${secondsFromNow(sql, -86400)})
+              ORDER BY w.created_at DESC LIMIT ${limit}`,
           ),
 
-        progress: (owner, id, p) => whenEnabled(owner, progress(id, p).pipe(Effect.asVoid)),
+        progress: (owner, id, p) => whenEnabled(owner, progress(owner, id, p).pipe(Effect.asVoid)),
 
         note: (owner, id, p, note) =>
           whenEnabled(
             owner,
             Effect.gen(function* () {
-              const active = yield* progress(id, { ...p, headChanged: false }, true);
+              const active = yield* progress(owner, id, { ...p, headChanged: false }, true);
 
               if (!active[0]) return;
               yield* sql`
                 INSERT INTO pr_check_notes (id, watch_id, thread_id, body, wake, hops)
-                VALUES (${Bun.randomUUIDv7()}::uuid, ${id}::uuid, ${active[0].thread_id}::uuid, ${JSON.stringify(note.body)}::jsonb,
+                VALUES (${Bun.randomUUIDv7()}, ${id}, ${active[0].thread_id}, ${JSON.stringify(note.body)},
                         ${note.wake}, ${note.hops})`;
 
-              if (note.end) yield* end(id, note.end, false);
+              if (note.end) yield* end(owner, id, note.end, false);
             }),
           ),
 
-        end: (owner, id, reason, cancelNotes) => whenEnabled(owner, end(id, reason, cancelNotes)),
+        end: (owner, id, reason, cancelNotes) => whenEnabled(owner, end(owner, id, reason, cancelNotes)),
 
         cancel: (threadId, watchId) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              const rows = yield* sql<{ id: string }>`
-                SELECT id FROM pr_check_watches WHERE id = ${watchId}::uuid AND thread_id = ${threadId}::uuid
-                  AND call_id IS NOT NULL FOR UPDATE`;
+              const rows = yield* sql<{ owner_user_id: string }>`
+                SELECT owner_user_id FROM pr_check_watches WHERE id = ${watchId} AND thread_id = ${threadId}
+                  AND call_id IS NOT NULL ${rowLock(sql)}`;
 
               if (!rows[0]) return undefined;
-              yield* end(watchId, "cancelled", true);
+              yield* end(rows[0].owner_user_id, watchId, "cancelled", true);
 
-              return (yield* sql.unsafe<PrCheckWatchRow>(`${SELECT} WHERE w.id = $1::uuid`, [watchId]))[0];
+              return (yield* watchRows(sql, sql`WHERE w.id=${watchId}`))[0];
             }),
           ),
 

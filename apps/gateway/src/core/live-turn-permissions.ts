@@ -1,7 +1,7 @@
+import { lockThreadRow } from "../store/thread-lock.ts";
 import { create } from "@bufbuild/protobuf";
 import { InteractionKind, ui } from "@canopy/contracts";
 import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { SqlClient } from "effect/sql";
 import { NotFound, toUiTurn } from "../store/index.ts";
 import { RequestExpired } from "../store/errors.ts";
 import { checkedPermissionMode, coreState, InvalidError, UnavailableError } from "./core-context.ts";
@@ -25,9 +25,7 @@ export async function allowFullAccessPermission(
   // Ingress must remain free to ingest the journal event awaited by the switching operation.
   if (permissionChanges(core[coreState].options.runtime).has(interaction.threadId)) return;
   await core[coreState].actions.transaction(async () => {
-    await core[coreState].actions.run(
-      SqlClient.SqlClient.use((sql) => sql`SELECT id FROM threads WHERE id=${interaction.threadId}::uuid FOR UPDATE`),
-    );
+    await core[coreState].actions.run(lockThreadRow(interaction.threadId));
     const thread = await coreRun(core, (s) => s.thread(interaction.threadId));
     const turn = await coreRun(core, (s) => s.runningTurn(thread.id));
 

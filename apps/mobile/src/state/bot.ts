@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { applyBotConversation, answerLiveBotApproval } from "@canopy/domain/bot-snapshot";
-import { botViewKey } from "@canopy/domain/bot-cache";
+import { applyBotConversation, answerLiveBotApproval } from "@canopy/client-state/bot-snapshot";
+import { botViewKey } from "@canopy/client-state/bot-cache";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 import { firstHistoryPage, useBotHistoryPage } from "./history-page";
@@ -14,6 +14,7 @@ export function useBotSnapshot(id: string) {
   const [snapshot, setSnapshot] = useState(() => botCache?.peek(key)?.conversation);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const current = useRef(snapshot);
+  const replacement = useRef(0);
   const live = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -49,12 +50,22 @@ export function useBotSnapshot(id: string) {
         }
       : null,
     (update: bots.BotConversation) => {
+      const previousBot = current.current?.bot;
+
+      if (!update.delta) replacement.current++;
+
       try {
         current.current = applyBotConversation(current.current, update);
       } catch {
         if (current.current) current.current = { ...current.current, cursor: "" };
         live.current = false;
         throw new Error("Bot resynchronization required");
+      }
+
+      if (previousBot && update.bot && previousBot.historyGeneration !== update.bot.historyGeneration) {
+        // Retire the old on-disk tail even if the app closes before the next throttled save.
+        void botCache?.delete(key).catch(() => {});
+        void botCache?.save(create(bots.BotCachedViewSchema, { key, conversation: current.current })).catch(() => {});
       }
 
       live.current = true;
@@ -66,6 +77,7 @@ export function useBotSnapshot(id: string) {
 
   const history = useBotHistoryPage(id, {
     current,
+    replacement,
     read: async (base, signal) => {
       if (!client) throw new Error("Gateway unavailable");
 
@@ -111,21 +123,41 @@ export function useBotSnapshot(id: string) {
     return save;
   }, [active, botCache, key]);
 
+  const streamLiveRef = useRef(false);
+  streamLiveRef.current = stream.connection === "live";
+
+  const answer = useCallback(
+    (request: bots.AnswerBotApprovalRequest) => {
+      if (!client) return Promise.reject(new Error("This conversation is still syncing."));
+
+      return answerLiveBotApproval(current.current, request, live.current && streamLiveRef.current, (r) =>
+        client.api.answerBotApproval(r),
+      );
+    },
+    [client],
+  );
+
   return {
     snapshot,
     history,
     seen,
     stream,
-    answer(request: bots.AnswerBotApprovalRequest) {
-      if (!client) return Promise.reject(new Error("This conversation is still syncing."));
-
-      return answerLiveBotApproval(current.current, request, live.current && stream.connection === "live", (r) =>
-        client.api.answerBotApproval(r),
-      );
-    },
+    answer,
   };
 }
 
-function seenApprovals(ids: ReadonlySet<string>, snapshot: bots.BotConversation | undefined) {
-  return new Set([...ids, ...(snapshot?.approvals.flatMap((a) => (a.status === "pending" ? [a.id] : [])) ?? [])]);
+function seenApprovals(ids: ReadonlySet<string>, snapshot: bots.BotConversation | undefined): ReadonlySet<string> {
+  const approvals = snapshot?.approvals;
+
+  if (!approvals?.length) return ids;
+  let next: Set<string> | undefined;
+
+  for (const approval of approvals) {
+    if (approval.status === "pending" && !ids.has(approval.id)) {
+      if (!next) next = new Set(ids);
+      next.add(approval.id);
+    }
+  }
+
+  return next ?? ids;
 }

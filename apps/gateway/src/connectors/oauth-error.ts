@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
-import { isErrorObject } from "../core/error-cause.ts";
+import { isErrorObject } from "../errors.ts";
 import { ConnectorFailure } from "./records.ts";
 import type { OAuthNetworkFailure } from "./oauth-network.ts";
 

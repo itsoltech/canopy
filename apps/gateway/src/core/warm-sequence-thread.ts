@@ -18,8 +18,8 @@ export async function* warmSequenceThread(
 
   const clock = (
     await store.query<{ epoch: string; head: string }>(
-      `SELECT c.epoch,c.head_seq::text AS head FROM thread_replication_clock c JOIN threads t ON t.id=c.thread_id
-      WHERE c.thread_id=$1::uuid AND t.owner_user_id=$2::uuid AND t.deleted_at IS NULL`,
+      `SELECT c.epoch,CAST(c.head_seq AS text) AS head FROM thread_replication_clock c JOIN threads t ON t.id=c.thread_id
+      WHERE c.thread_id=$1 AND t.owner_user_id=$2 AND t.deleted_at IS NULL`,
       [input.threadId, store.owner],
     )
   )[0];

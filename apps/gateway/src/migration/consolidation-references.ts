@@ -1,10 +1,15 @@
+import { isSqlite } from "../store/storage-sql.ts";
+import { persistSqliteRoutes, stageSqliteRoutes } from "./consolidation-sqlite-routes.ts";
+import { rewriteSqliteReferences } from "./consolidation-sqlite-references.ts";
 import { Effect } from "effect";
-import { ident, staged, type Database } from "./consolidation-catalog.ts";
-import type { ConsolidationBlocker, ConsolidationInput } from "./consolidation-types.ts";
+import { ident, staged, type Database } from "@canopy/consolidation/catalog";
+import type { ConsolidationBlocker, ConsolidationInput } from "@canopy/consolidation/types";
 
 const nodeSuffix = "left(node_id,16)";
 
 export function stageReferenceRoutes(sql: Database, input: ConsolidationInput, targetNode: string) {
+  if (isSqlite(sql)) return stageSqliteRoutes(sql, input, targetNode);
+
   return Effect.gen(function* () {
     const owner = input.target.ownerUserId;
     const from = input.source.nodeId;
@@ -123,6 +128,8 @@ function rewriteBotProjects(sql: Database, source: string) {
 
 /** Retain the federation parent relation, whose logical children may use another worker and project. */
 export function rewriteStagedReferences(sql: Database, input: ConsolidationInput) {
+  if (isSqlite(sql)) return rewriteSqliteReferences(sql, input);
+
   return Effect.gen(function* () {
     const from = input.source.nodeId;
     yield* sql`WITH refs AS MATERIALIZED (
@@ -280,6 +287,8 @@ export function persistConsolidationRoutes(
   targetNode: string,
   targetName: string,
 ) {
+  if (isSqlite(sql)) return persistSqliteRoutes(sql, input, targetNode, targetName);
+
   return Effect.gen(function* () {
     const owner = input.target.ownerUserId;
     const from = input.source.nodeId;

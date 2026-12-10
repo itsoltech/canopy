@@ -1,9 +1,9 @@
 import { processGovernor, type ProcessObserver } from "@canopy/process-governor";
 import { governorMetric } from "@canopy/domain/diagnostics";
 import type { RpcCollector } from "./collector.ts";
-import { databaseMonitor } from "./database.ts";
+import { databaseMonitor, type PoolGauges } from "./database.ts";
 import { Effect } from "effect";
-import type { CoreRuntime } from "../core/core-context.ts";
+import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
 
 /** The singleton governor must not retain a runtime, operation or admission callback. */
 export const governorObserver =
@@ -23,7 +23,7 @@ export class ProcessDiagnostics {
 
   constructor(
     readonly collector: RpcCollector,
-    readonly runtime: CoreRuntime,
+    readonly runtime: DiagnosticsDatabaseRuntime,
   ) {
     const monitor = databaseMonitor(runtime);
 
@@ -72,11 +72,13 @@ export class ProcessDiagnostics {
     const db = databaseMonitor(this.runtime);
 
     if (db) {
-      this.collector.measure(7, db.peakWaiting, false, 0, 0);
-      this.collector.measure(7, db.waiting, false, 0, weight);
-      this.collector.measure(8, db.peakOccupied, false, 0, 0);
-      this.collector.measure(8, db.occupied, false, 0, weight);
-      this.collector.measure(9, db.capacity, false, 0, weight);
+      this.#samplePool(db, 7, weight);
+
+      if (db.sqlite) {
+        this.#samplePool(db.sqlite.reader, 46, weight);
+        this.#samplePool(db.sqlite.writer, 49, weight);
+        this.#samplePool(db.sqlite.worker, 53, weight);
+      }
 
       if (db.stats && !this.#statsBusy) {
         this.#statsBusy = true;
@@ -89,12 +91,19 @@ export class ProcessDiagnostics {
             this.#statsBusy = false;
           });
       }
-
-      db.peakWaiting = db.waiting;
-      db.peakOccupied = db.occupied;
     }
 
     return weight;
+  }
+
+  #samplePool(pool: PoolGauges, first: number, weight: number) {
+    this.collector.measure(first, pool.peakWaiting, false, 0, 0);
+    this.collector.measure(first, pool.waiting, false, 0, weight);
+    this.collector.measure(first + 1, pool.peakOccupied, false, 0, 0);
+    this.collector.measure(first + 1, pool.occupied, false, 0, weight);
+    this.collector.measure(first + 2, pool.capacity, false, 0, weight);
+    pool.peakWaiting = pool.waiting;
+    pool.peakOccupied = pool.occupied;
   }
 
   stop() {

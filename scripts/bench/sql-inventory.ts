@@ -48,7 +48,7 @@ export async function sqlInventory() {
     entries.push({ file, line, command, dynamic, tables, review, template: text });
   };
 
-  for (const root of ["apps/gateway/src", "packages/db/src"]) {
+  for (const root of ["apps/gateway/src", "packages/db/src", "packages/consolidation/src"]) {
     for await (const file of new Glob("**/*.{ts,sql}").scan(root)) {
       if (file.endsWith(".test.ts")) continue;
       const path = `${root}/${file}`;

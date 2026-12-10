@@ -129,6 +129,7 @@ export async function openAcpSession(
       mode: chosen.permissionMode,
       settings: key,
       toolUses: new Map(),
+      steers: new Map(),
       approvals: new Set(),
       mcpTools,
     };

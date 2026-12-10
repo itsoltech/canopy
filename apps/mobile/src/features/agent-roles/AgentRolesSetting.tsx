@@ -6,7 +6,7 @@ type Choice = "inherit" | "on" | "off";
 /**
  * Whether threads can start in project agent roles and delegate to them by name (as on the web). Settings → Threads
  * holds your default, off unless turned on; a project inherits it or turns roles on or off. Turning roles off keeps
- * their files and the threads that already use one.
+ * the definitions and the threads that already use one.
  */
 export function AgentRolesSetting({
   value,
@@ -36,7 +36,7 @@ export function AgentRolesSetting({
     return (
       <SettingToggle
         title="Agent roles"
-        description="New threads and @ mentions can use roles from a project's .agents/agents directory, unless the project overrides it."
+        description="Use project roles in new threads and @ mentions. Each project can override this setting."
         value={value ?? false}
         onChange={onChange}
         disabled={disabled}

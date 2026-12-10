@@ -107,7 +107,15 @@ function InterfaceSettings() {
         description="Messages show LaTeX source on mobile. Markdown file previews render formulas."
       />
       {botsEnabled && (
-        <SettingsRow title="Animated mascots" description="Bot mascots stay still in mobile lists and chats." />
+        <DeviceChoiceRow
+          preference="animatedMascots"
+          title="Animated mascots"
+          description="Animate mascot eyes and expressions when reduced motion is off."
+          options={[
+            { value: "on", label: "On" },
+            { value: "off", label: "Off" },
+          ]}
+        />
       )}
       {threadsEnabled && (
         <SkeletonScope loading={appearance.loading}>

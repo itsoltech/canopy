@@ -1,5 +1,6 @@
+import type { StoreDatabase } from "../store/transaction.ts";
+import { isEntityId } from "@canopy/domain/computers";
 import { isHarness } from "@canopy/domain/harnesses";
-import type { SqlClient } from "effect/sql";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, ui, type AgentToolCall, type AgentToolResult } from "@canopy/contracts";
 import { type AgentBusArgs, type AgentBusCall, type SpawnInstance, type SpawnTarget } from "@canopy/domain";
@@ -31,7 +32,7 @@ export interface BusHost {
   ownerUserId: string;
   linked?(request: AgentToolCall, call: AgentBusCall, caller: ThreadRow): Promise<JsonValue | undefined>;
   extend?(call: AgentBusCall, caller: ThreadRow, result: JsonValue): Promise<JsonValue>;
-  run<A, E>(effect: Effect.Effect<A, E, GatewayStore | AgentBusStore | SqlClient.SqlClient>): Promise<A>;
+  run<A, E>(effect: Effect.Effect<A, E, GatewayStore | AgentBusStore | StoreDatabase>): Promise<A>;
   permissionMutation?<A>(threadId: string, perform: () => Promise<A>): Promise<A>;
   /** Sends CreateThread for a new thread (with its fork point) and announces it. */
   startThread(row: ThreadRow): Promise<void>;
@@ -47,7 +48,6 @@ export interface BusHost {
     caller: ThreadRow,
     args: AgentBusArgs["spawn_thread"],
     base: SpawnTarget,
-    placement?: ui.CreateThreadRequest,
   ): Promise<{ role: ThreadAgentRoleSnapshot; target: SpawnTarget } | undefined>;
   prepareWorkspace?(caller: ThreadRow, args: AgentBusArgs["spawn_thread"]): Promise<ui.CreateThreadRequest>;
   switchWorktree(
@@ -82,6 +82,12 @@ export interface BusHost {
     connection?: WorkerConnection,
   ): Promise<JsonValue>;
   publishMedia(source: CallSource, caller: ThreadRow, request: ThreadMediaRequest): Promise<JsonValue>;
+  proposePlugin(
+    source: CallSource,
+    caller: ThreadRow,
+    args: AgentBusArgs["propose_plugin"],
+    connection?: WorkerConnection,
+  ): Promise<JsonValue>;
   importImageReply(source: CallSource, caller: ThreadRow, itemId: string): Promise<JsonValue>;
   renderVisual(
     source: CallSource,
@@ -98,7 +104,7 @@ export interface BusHost {
     call: Extract<AgentBusCall, { tool: "list_background_tasks" | "get_background_task" | "stop_background_task" }>,
     callerId: string,
   ): Promise<JsonValue>;
-  /** CI check watches of the calling thread's linked pull requests: core/pr-check-watches.ts. */
+  /** CI check watches of the calling thread's linked pull requests: github/pr-check-watches.ts. */
   prChecks(
     call: Extract<
       AgentBusCall,
@@ -114,6 +120,7 @@ export const WAIT_POLL_MS = 1_000;
 
 /** Tools that persist their own call (reads store their result together with notification consumption). */
 export const STORES_ITS_CALL = new Set([
+  "propose_plugin",
   "show_images",
   "show_video",
   "render_visual",
@@ -142,13 +149,30 @@ export function callerTarget(thread: ThreadRow, turn?: TurnRow): SpawnTarget {
   };
 }
 
-/** A reason for the model, found while executing (e.g. a cron the parser rejects). */
-export class BusRefusal extends Error {
-  override readonly name = "Invalid";
-}
+export { BusRefusal } from "../errors.ts";
 
 export function scheduleIdOf(result: JsonValue): string | undefined {
   return Predicate.isObject(result) && Predicate.isString(result["schedule_id"]) ? result["schedule_id"] : undefined;
+}
+
+const addressFields = new Set(["thread_id", "schedule_id", "question_set_id", "request_id", "turn_id", "watch_id"]);
+
+/** UUID columns return canonical lowercase on both databases. Normalize addresses before routing and authorization. */
+export function canonicalBusCall<T extends AgentBusCall>(call: T): T {
+  const addresses = Object.fromEntries(
+    Object.entries(call.args).flatMap(([key, value]) =>
+      addressFields.has(key) && Predicate.isString(value) && isEntityId(value) ? [[key, value.toLowerCase()]] : [],
+    ),
+  );
+
+  return {
+    ...call,
+    args: {
+      ...call.args,
+      ...addresses,
+      ...("thread_ids" in call.args && { thread_ids: call.args.thread_ids.map((id) => id.toLowerCase()) }),
+    },
+  };
 }
 
 export function targetsOf(call: AgentBusCall): string[] {
@@ -191,6 +215,7 @@ export function safeJson(text: string): JsonValue {
   try {
     return Schema.decodeUnknownSync(Schema.MutableJson)(JSON.parse(text));
   } catch {
+    // Opaque tool output is retained as bounded text.
     return { raw: truncate(text, 2_000) };
   }
 }

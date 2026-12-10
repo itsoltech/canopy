@@ -1,16 +1,64 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TurnEndSource, TurnOutcome } from "@canopy/contracts";
+import { BackgroundTaskKind, ItemStatus, TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
-import { ManagedRuntime } from "effect";
+import { Effect, ManagedRuntime } from "effect";
 import { Journal } from "../journal/index.ts";
+import { registerTranscriptReader } from "../providers/transcript-readers.ts";
 import { WorkerHost } from "./host.ts";
 
 const directory = tempDirs();
 const invocation = "a".repeat(32);
 const replacement = "b".repeat(32);
+
+test("a crash during an update shutdown keeps the reason for the unfinished background task", async () => {
+  const dir = directory("canopy-update-shutdown-recovery-");
+  const path = join(dir, "journal.db");
+  const previous = ManagedRuntime.make(Journal.layer(path));
+
+  try {
+    await previous.runPromise(
+      Journal.use((j) =>
+        j.append("thread", {
+          body: {
+            case: "itemStarted",
+            value: {
+              item: {
+                itemId: "bg:worker-update-fixture",
+                status: ItemStatus.IN_PROGRESS,
+                content: { case: "backgroundTask", value: { taskId: "fixture", kind: BackgroundTaskKind.PROCESS } },
+              },
+            },
+          },
+        }),
+      ),
+    );
+    await previous.runPromise(Journal.use((j) => j.beginShutdown(true)));
+  } finally {
+    await previous.dispose();
+  }
+
+  const runtime = ManagedRuntime.make(Journal.layer(path));
+  const host = new WorkerHost({ runtime, dataDir: dir, clientVersion: "test" });
+
+  try {
+    expect(await host.recover()).toMatchObject({ tasks: 1 });
+    expect(await host.recover()).toMatchObject({ tasks: 0 });
+    const pending = await runtime.runPromise(Journal.use((j) => j.pending(new Map())));
+    const ended = pending.flatMap((e) => (e.body.case === "itemCompleted" ? [e.body.value.item] : []));
+    expect(ended).toMatchObject([
+      {
+        status: ItemStatus.INTERRUPTED,
+        content: { case: "backgroundTask", value: { stopReason: "worker_update" } },
+      },
+    ]);
+  } finally {
+    await host.close();
+    await runtime.dispose();
+  }
+});
 
 async function startTurn(path: string, serviceInvocation: string, turnId: string) {
   const runtime = ManagedRuntime.make(Journal.layer(path, false, serviceInvocation));
@@ -130,4 +178,68 @@ test("a second worker within the same service invocation fences a later OOM even
       reason: "worker restarted mid-turn",
     },
   ]);
+});
+
+test("restart dispatches an open harness to its registered transcript reader", async () => {
+  const dir = directory("canopy-adapter-recovery-");
+  const path = join(dir, "journal.db");
+  const id = "test-adapter";
+  writeFileSync(join(dir, "transcript"), "old\nrecovered answer");
+  // A valid Claude transcript at the same location must never settle the unregistered adapter's turn.
+  mkdirSync(join(dir, "projects", "workspace"), { recursive: true });
+  writeFileSync(
+    join(dir, "projects", "workspace", "session.jsonl"),
+    'old\n{"type":"assistant","message":{"stop_reason":"end_turn"}}\n',
+  );
+  await Effect.runPromise(
+    Journal.use((j) =>
+      Effect.gen(function* () {
+        for (const [turnId, harness] of [
+          ["known", id],
+          ["unknown", "unregistered"],
+        ] as const) {
+          yield* j.append("thread", { turnId, body: { case: "turnStarted", value: {} } });
+          yield* j.noteHarness("thread", turnId, {
+            harness,
+            transcript: dir,
+            offset: 4,
+            sessionId: "session",
+            providerTurn: "native",
+          });
+        }
+      }),
+    ).pipe(Effect.provide(Journal.layer(path))),
+  );
+
+  const unregister = registerTranscriptReader(id, async (harness, platformTurn) => {
+    const text = await Bun.file(join(harness.transcript, "transcript")).slice(harness.offset).text();
+
+    return {
+      items: [],
+      end: {
+        outcome: TurnOutcome.COMPLETED,
+        source: TurnEndSource.HARNESS,
+        reason: [platformTurn, harness.sessionId, harness.providerTurn, text].join("/"),
+      },
+    };
+  });
+
+  try {
+    expect(await restart(dir, "")).toEqual([
+      {
+        turnId: "known",
+        outcome: TurnOutcome.COMPLETED,
+        source: TurnEndSource.HARNESS,
+        reason: "known/session/native/recovered answer",
+      },
+      {
+        turnId: "unknown",
+        outcome: TurnOutcome.INTERRUPTED,
+        source: TurnEndSource.SYSTEM,
+        reason: "worker restarted mid-turn",
+      },
+    ]);
+  } finally {
+    unregister();
+  }
 });

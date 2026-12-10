@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { TurboModuleRegistry, type PressableProps } from "react-native";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { markdownText } from "@canopy/domain/markdown";
 import { TextActions } from "../viewers/TextActions";
 import { useQuotePassage } from "../quotes/QuoteAction";
@@ -11,16 +12,28 @@ const PassageSelection = lazy(() =>
 );
 
 /** Keep the passage stable as more text streams in. Open the next sheet after the menu has dismissed. */
-export function useMessageActions(text: string, kind?: string, enabled = true, onEdit?: () => void) {
+export function useMessageActions(
+  text: string,
+  kind: string,
+  {
+    enabled = true,
+    onEdit,
+    author,
+    at,
+  }: { enabled?: boolean; onEdit?: () => void; author?: string; at?: Timestamp } = {},
+) {
   const [menuText, setMenuText] = useState<string>();
+  const [menuOpened, setMenuOpened] = useState(false);
   const [selecting, setSelecting] = useState<string>();
   const afterDismiss = useRef<() => void>(undefined);
   const passage = menuText ?? text;
-  const quote = useQuotePassage(kind ? passage : "", kind ?? "");
+  const quote = useQuotePassage(enabled ? passage : "", kind, { author, at });
+  const { reply } = quote;
   const available = enabled && Boolean(text.trim() || onEdit);
   const plain = useMemo(() => (available ? markdownText(passage) : ""), [available, passage]);
 
   function openMenu() {
+    setMenuOpened(true);
     setMenuText(text);
   }
 
@@ -41,24 +54,28 @@ export function useMessageActions(text: string, kind?: string, enabled = true, o
     : {};
 
   return {
+    reply,
     trigger,
     openMenu,
     available,
     menu: (
       <>
-        <TextActions
-          text={menuText ?? ""}
-          visible={menuText !== undefined}
-          onClose={() => setMenuText(undefined)}
-          onEdit={onEdit && (() => defer(onEdit))}
-          onQuote={quote.available ? () => defer(quote.open) : undefined}
-          onSelectText={kind && canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
-          onDismiss={() => {
-            const next = afterDismiss.current;
-            afterDismiss.current = undefined;
-            next?.();
-          }}
-        />
+        {menuOpened && (
+          <TextActions
+            text={menuText ?? ""}
+            visible={menuText !== undefined}
+            onClose={() => setMenuText(undefined)}
+            onReply={reply && (() => defer(reply))}
+            onEdit={onEdit && (() => defer(onEdit))}
+            onQuote={quote.available ? () => defer(quote.open) : undefined}
+            onSelectText={canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
+            onDismiss={() => {
+              const next = afterDismiss.current;
+              afterDismiss.current = undefined;
+              next?.();
+            }}
+          />
+        )}
         {selecting !== undefined && (
           <Suspense fallback={null}>
             <PassageSelection text={selecting} onQuote={quote.addSelection} onClose={() => setSelecting(undefined)} />

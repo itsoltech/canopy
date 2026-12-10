@@ -1,7 +1,9 @@
-import { removeAttempt, type WorktreeAttempt } from "../thread-transfers/runner.ts";
-import { transferOperation } from "../thread-transfers/worker-io.ts";
+import { databaseNow } from "../store/storage-sql.ts";
+import { Effect } from "effect";
+import { transaction } from "./move-state.ts";
+import type { WorktreeAttempt } from "../thread-transfers/runner.ts";
 import { movesState } from "./moves-context.ts";
-import { movesCore } from "./moves-recovery.ts";
+import { movesGateway } from "./moves-recovery.ts";
 import type { ComputerMoves } from "./moves.ts";
 
 /**
@@ -64,20 +66,23 @@ export async function reservation(hostContext: ComputerMoves, moveId: string) {
   const store = hostContext[movesState].store;
 
   const [row] = await store.query<Reservation>(
-    `SELECT ${RESERVATION_COLUMNS} FROM computer_move_files WHERE owner_user_id = $1::uuid AND move_id = $2::uuid`,
+    `SELECT ${RESERVATION_COLUMNS} FROM computer_move_files WHERE owner_user_id = $1 AND move_id = $2`,
     [store.owner, moveId],
+    undefined,
+    { json: ["sessions", "worktree_attempts"] },
   );
 
   return row;
 }
 
-/** Done, and the session claims go with it, in one statement. */
+/** Done, and the session claims go with it, in one transaction. */
 async function finish(hostContext: ComputerMoves, moveId: string) {
   const store = hostContext[movesState].store;
-  await store.query(
-    `WITH claims AS (DELETE FROM computer_move_file_sessions WHERE owner_user_id = $1::uuid AND move_id = $2::uuid)
-    UPDATE computer_move_files SET state = 'done', updated_at = now() WHERE owner_user_id = $1::uuid AND move_id = $2::uuid`,
-    [store.owner, moveId],
+  await transaction(store, (sql) =>
+    Effect.gen(function* () {
+      yield* sql`DELETE FROM computer_move_file_sessions WHERE owner_user_id=${store.owner} AND move_id=${moveId}`;
+      yield* sql`UPDATE computer_move_files SET state='done',updated_at=${databaseNow(sql)} WHERE owner_user_id=${store.owner} AND move_id=${moveId}`;
+    }),
   );
 }
 
@@ -87,14 +92,16 @@ async function finish(hostContext: ComputerMoves, moveId: string) {
  */
 export async function dropMoveFiles(hostContext: ComputerMoves, moveId: string, peer?: string) {
   const store = hostContext[movesState].store;
-  const core = movesCore(hostContext);
+  const gateway = movesGateway(hostContext);
 
-  const [row] = await store.query<Reservation>(
-    `UPDATE computer_move_files SET state = 'dropping', updated_at = now()
-    WHERE owner_user_id = $1::uuid AND move_id = $2::uuid AND ($3::text IS NULL OR peer_node_id = $3)
+  const [row] = await store.dialectQuery<Reservation>(
+    (d) => `UPDATE computer_move_files SET state = 'dropping', updated_at = ${d.now}
+    WHERE owner_user_id = $1 AND move_id = $2 AND (CAST($3 AS text) IS NULL OR peer_node_id = $3)
       AND state IN ('receiving','applied','staged','dropping')
     RETURNING ${RESERVATION_COLUMNS}`,
     [store.owner, moveId, peer ?? null],
+    undefined,
+    { json: ["sessions", "worktree_attempts"] },
   );
 
   if (!row) return;
@@ -106,10 +113,11 @@ export async function dropMoveFiles(hostContext: ComputerMoves, moveId: string, 
     );
 
   const results = [
-    await done(transferOperation(core, row.worker_id, { action: { case: "cancel", value: row.token } })),
+    await done(gateway.transferOperation(row.worker_id, { action: { case: "cancel", value: row.token } })),
   ];
 
-  for (const attempt of row.worktree_attempts) results.push(await done(removeAttempt(core, row.workspace_id, attempt)));
+  for (const attempt of row.worktree_attempts)
+    results.push(await done(gateway.removeAttempt(row.workspace_id, attempt)));
 
   if (results.every(Boolean)) await finish(hostContext, moveId);
 }
@@ -119,25 +127,27 @@ export async function keepMoveFiles(hostContext: ComputerMoves, moveId: string) 
   const store = hostContext[movesState].store;
 
   // Only once this partner's move is applied here: the new threads own the sessions and the worktree.
-  const [row] = await store.query<Reservation>(
-    `UPDATE computer_move_files f SET state = 'kept', updated_at = now()
-    WHERE f.owner_user_id = $1::uuid AND f.move_id = $2::uuid AND f.state IN ('staged','kept')
+  const [row] = await store.dialectQuery<Reservation>(
+    (d) => `UPDATE computer_move_files AS f SET state = 'kept', updated_at = ${d.now}
+    WHERE f.owner_user_id = $1 AND f.move_id = $2 AND f.state IN ('staged','kept')
       AND EXISTS (SELECT 1 FROM computer_moves m WHERE m.owner_user_id = f.owner_user_id AND m.id = f.move_id
         AND m.role = 'target' AND m.peer_node_id = f.peer_node_id AND m.state = 'done')
-    RETURNING ${RESERVATION_COLUMNS.split(",")
-      .map((c) => `f.${c.trim()}`)
-      .join(", ")}`,
+    RETURNING ${RESERVATION_COLUMNS}`,
     [store.owner, moveId],
+    undefined,
+    { json: ["sessions", "worktree_attempts"] },
   );
 
   if (!row) return;
 
-  const released = await transferOperation(movesCore(hostContext), row.worker_id, {
-    action: { case: "release", value: row.token },
-  }).then(
-    () => true,
-    () => false,
-  );
+  const released = await movesGateway(hostContext)
+    .transferOperation(row.worker_id, {
+      action: { case: "release", value: row.token },
+    })
+    .then(
+      () => true,
+      () => false,
+    );
 
   if (released) await finish(hostContext, moveId);
 }
@@ -150,19 +160,21 @@ export async function sweepMoveFiles(hostContext: ComputerMoves) {
   const store = hostContext[movesState].store;
 
   const open = await store.query<{ move_id: string }>(
-    `SELECT move_id FROM computer_move_files WHERE owner_user_id = $1::uuid AND state <> 'done'`,
+    `SELECT move_id FROM computer_move_files WHERE owner_user_id = $1 AND state <> 'done'`,
     [store.owner],
   );
 
   for (const { move_id: moveId } of open)
     await serialized(hostContext, moveKey(moveId), async () => {
       // Read inside the move's serialized work: a decision or PrepareMove can't slip in between.
-      const [row] = await store.query<{ state: string; move_state: string | null; idle: boolean }>(
-        `SELECT f.state, m.state AS move_state, f.updated_at < now() - make_interval(secs => $3) AS idle
+      const [row] = await store.dialectQuery<{ state: string; move_state: string | null; idle: boolean }>(
+        (
+          d,
+        ) => `SELECT f.state, m.state AS move_state, f.updated_at < ${d.sqlite ? "strftime('%Y-%m-%dT%H:%M:%f000Z','now', '-' || $3 || ' seconds')" : "now() - make_interval(secs => $3)"} AS idle
         FROM computer_move_files f
         LEFT JOIN computer_moves m ON m.owner_user_id = f.owner_user_id AND m.id = f.move_id AND m.role = 'target'
           AND m.peer_node_id = f.peer_node_id
-        WHERE f.owner_user_id = $1::uuid AND f.move_id = $2::uuid`,
+        WHERE f.owner_user_id = $1 AND f.move_id = $2`,
         [store.owner, moveId, ABANDONED_MS / 1000],
       );
 

@@ -167,15 +167,9 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
     expect(before.blobs).toBe(1);
 
     await gateway.api.setThreadArchived({ threadId: thread, archived: true });
-    await age(thread);
-    await gateway.api.deleteThread({ threadId: thread });
-    const restorable = await count(thread);
     await prune();
-    expect(await count(thread)).toEqual(restorable);
-    expect(restorable.events).toBe(before.events);
-    expect(restorable.content).toBe(before.content);
-    await gateway.api.restoreThread({ threadId: thread });
-    await gateway.api.setThreadArchived({ threadId: thread, archived: true });
+    expect((await count(thread)).events).toBe(before.events);
+    expect((await gateway.api.getThreadBlob({ threadId: thread, sha256 })).data).toEqual(data);
     await age(thread);
     await purge(thread);
     expect(await count(thread)).toEqual({ events: 0, items: 0, journal: 0, content: 0, blobs: 0 });

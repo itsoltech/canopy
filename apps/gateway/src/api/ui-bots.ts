@@ -4,7 +4,9 @@ import { bots, ui } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
 import { connectorGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { coreState } from "../core/core-context.ts";
+import { actorUserId } from "./actor.ts";
+import { summarizeBotConversation } from "../core/bot-conversation-summary.ts";
+import { generateBotMascot } from "../core/bot-mascot-generation.ts";
 import { listBotSummaries } from "../core/bot-execution.ts";
 
 export function botsHandlers(
@@ -13,12 +15,14 @@ export function botsHandlers(
   UiHandlers,
   | "createBot"
   | "updateBot"
+  | "generateBotMascot"
   | "deleteBot"
   | "listBots"
   | "archiveBot"
   | "unarchiveBot"
   | "getBot"
   | "getBotProviderInstances"
+  | "summarizeBotConversation"
   | "sendBotMessage"
   | "setBotMessageReaction"
   | "getBotDraft"
@@ -156,24 +160,46 @@ export function botsHandlers(
 
 function botInputHandlers(
   core: GatewayCore,
-): Pick<UiHandlers, "sendBotMessage" | "setBotMessageReaction" | "getBotDraft" | "saveBotDraft"> {
+): Pick<
+  UiHandlers,
+  | "generateBotMascot"
+  | "summarizeBotConversation"
+  | "sendBotMessage"
+  | "setBotMessageReaction"
+  | "getBotDraft"
+  | "saveBotDraft"
+> {
   return {
+    generateBotMascot: (r, context) =>
+      guard(async () =>
+        create(bots.GenerateBotMascotResponseSchema, {
+          shape: await generateBotMascot(core, actorUserId(core, context), r, context.signal),
+        }),
+      ),
+
     sendBotMessage: (r) =>
       guard(async () =>
         create(bots.SendBotMessageResponseSchema, { turnId: await core.bots.send(r, await core.attachmentLimits) }),
       ),
 
-    setBotMessageReaction: (r) =>
+    summarizeBotConversation: (r, context) =>
+      guard(async () =>
+        create(bots.SummarizeBotConversationResponseSchema, {
+          summary: await summarizeBotConversation(core, r, context.signal),
+        }),
+      ),
+
+    setBotMessageReaction: (r, context) =>
       guard(async () => {
-        const result = await core.bots.run((s) => s.setUserMessageReaction(core[coreState].options.userId, r));
+        const result = await core.bots.run((s) => s.setUserMessageReaction(actorUserId(core, context), r));
 
         if (result.changed) core.bots.dispatchInput(result.steer);
 
         return create(EmptySchema);
       }),
 
-    getBotDraft: (r) => guard(() => core.bots.run((s) => s.draft(core[coreState].options.userId, r.botId))),
-    saveBotDraft: (r) => guard(() => core.bots.run((s) => s.saveDraft(core[coreState].options.userId, r))),
+    getBotDraft: (r, context) => guard(() => core.bots.run((s) => s.draft(actorUserId(core, context), r.botId))),
+    saveBotDraft: (r, context) => guard(() => core.bots.run((s) => s.saveDraft(actorUserId(core, context), r))),
   };
 }
 
@@ -191,17 +217,17 @@ function threadApprovalHandlers(core: GatewayCore): Pick<UiHandlers, "listThread
 /** Owner toggles and deletion of event triggers; creation and edits go through the bot's conversation. */
 export function botTriggerHandlers(core: GatewayCore): Pick<UiHandlers, "setBotTriggerEnabled" | "deleteBotTrigger"> {
   return {
-    setBotTriggerEnabled: (r) =>
+    setBotTriggerEnabled: (r, context) =>
       guard(async () =>
         create(bots.BotTriggerResponseSchema, {
           trigger: await core.bots.run((s) =>
-            s.updateTrigger(core[coreState].options.userId, r.botId, r.triggerId, { enabled: r.enabled }),
+            s.updateTrigger(actorUserId(core, context), r.botId, r.triggerId, { enabled: r.enabled }),
           ),
         }),
       ),
-    deleteBotTrigger: (r) =>
+    deleteBotTrigger: (r, context) =>
       guard(async () => {
-        await core.bots.run((s) => s.deleteTrigger(core[coreState].options.userId, r.botId, r.triggerId));
+        await core.bots.run((s) => s.deleteTrigger(actorUserId(core, context), r.botId, r.triggerId));
 
         return create(bots.DeleteBotTriggerResponseSchema);
       }),

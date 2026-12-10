@@ -7,9 +7,20 @@ const ORCHESTRATION = `Clarifications to a working subagent belong in its curren
 
 const QUESTIONS = `Use an interactive question for a choice or clarification from the user. If you have work you can do before the answer arrives, use the asynchronous question tool or ask_user with wait=false and continue that work. The form delivers the answer to your thread automatically.`;
 
+const FILE_REPLIES = `When you deliver or locate a file you made for the user, verify that the exact file still exists. For an answer in a Canopy thread, link to the verified path from that thread's working directory, including for files in its root. Use Markdown like [report.sql](./output/report.sql) or [report.sql](./report.sql). Use forward slashes and percent-encode filename characters that need escaping, such as a space as %20.
+Link only regular files in the thread's current project checkout or worktree that are intended for this recipient. Verify the destination after resolving redirects in the path. Keep secrets, private content and machine paths out of the reply. If Canopy cannot open the file, give the verified project-relative location as plain text with its project or worktree context, when safe to disclose. If you cannot verify a unique file, say so and ask which file the user means if needed.`;
+
 /** Worker-owned instructions apply to fresh and resumed provider sessions without changing their tool catalogs. */
 export function threadInstructions(instructions: string): string {
-  return [instructions, QUESTIONS, ORCHESTRATION, SUBAGENT_REPORTING_RULES, SETTINGS_REPLY_GUIDANCE, REPLY_SUGGESTIONS]
+  return [
+    instructions,
+    FILE_REPLIES,
+    QUESTIONS,
+    ORCHESTRATION,
+    SUBAGENT_REPORTING_RULES,
+    SETTINGS_REPLY_GUIDANCE,
+    REPLY_SUGGESTIONS,
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

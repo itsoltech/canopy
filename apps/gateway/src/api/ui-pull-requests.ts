@@ -1,7 +1,11 @@
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { actorUserId } from "./actor.ts";
+import { githubFailure, repositoryPullRequests } from "../github/index.ts";
+import { projectPrList } from "../github/project-pr-list.ts";
+import { resolveProjectPr } from "../github/resolve-project-pr.ts";
+import { moduleListAudience } from "../module-lists/audience.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
-import { githubFailure } from "../github/http.ts";
-import { repositoryPullRequests } from "../github/picker.ts";
 
 async function guard<A>(use: () => Promise<A>) {
   try {
@@ -19,28 +23,47 @@ export function pullRequestHandlers(
   | "setGitHubRepositoryAccount"
   | "listThreadPullRequests"
   | "listRepositoryPullRequests"
+  | "listProjectPullRequests"
+  | "resolveProjectPullRequest"
   | "linkThreadPullRequest"
   | "unlinkThreadPullRequest"
   | "getPullRequest"
   | "refreshPullRequest"
 > {
-  const prs = core.github.prs;
+  const prs = core.github.accounts.prs;
+
+  const connect = core.connectors.connectReadAccount.bind(core.connectors);
+  const projectPRs = projectPrList(prs, connect);
+
+  const owner = (context: HandlerContext) => {
+    const id = actorUserId(core, context);
+
+    if (id !== prs.accounts.owner) throw new ConnectError("Project not found.", Code.NotFound);
+
+    return id;
+  };
 
   return {
+    listProjectPullRequests: (request, context) =>
+      guard(async () => {
+        try {
+          return await projectPRs.list(
+            owner(context),
+            () => moduleListAudience(core.computers?.store, context),
+            request,
+            context.signal,
+          );
+        } catch (cause) {
+          if (context.signal.aborted) throw ConnectError.from(context.signal.reason, Code.Canceled);
+          throw cause;
+        }
+      }),
+    resolveProjectPullRequest: (r, context) =>
+      guard(() => resolveProjectPr(prs, connect, owner(context), r, context.signal)),
     listRepositoryPullRequests: (r) => guard(() => repositoryPullRequests(prs, r)),
     getGitHubRepositoryAccount: (r) => guard(() => prs.repositories.get(r.repositoryName)),
     setGitHubRepositoryAccount: (r) => guard(() => prs.repositories.set(r)),
-    listThreadPullRequests: (r) =>
-      guard(async () => {
-        const result = await prs.list(r.threadId, r.pageSize, r.offset, true);
-        core.githubDetection.request(r.threadId, false);
-        const detail = (await core.github.run((s) => s.detectionDetail(core.github.owner, r.threadId)))[0]?.detail;
-
-        if (detail) result.detail = detail;
-        prs.refreshStale(result);
-
-        return result;
-      }),
+    listThreadPullRequests: (r) => guard(() => core.github.listThreadPullRequests(r)),
     linkThreadPullRequest: (r) => guard(() => prs.link(r)),
     unlinkThreadPullRequest: (r) => guard(() => prs.unlink(r)),
     getPullRequest: (r) => guard(() => prs.get(r.pullRequestId, r.refresh)),

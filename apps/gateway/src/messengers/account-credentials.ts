@@ -1,13 +1,14 @@
+import { databaseNow, rowLock } from "./sql.ts";
 import { Effect } from "effect";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SqlClient } from "effect/sql";
 import { connectorSealing } from "../connectors/sealing.ts";
 import type { RegisteredApp } from "../connectors/records.ts";
 import { exchangeSlackBot } from "../connectors/slack-messaging-oauth.ts";
-import { encryptSecret } from "../store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { Invalid } from "../store/store.ts";
 import { linkedMessengerActive } from "./linked-account.ts";
-import { openMessengerCredentials, type AccountRow } from "./account-records.ts";
+import { accountColumns, openMessengerCredentials, type AccountRow } from "./account-records.ts";
 import type { SlackTransport } from "./slack-http.ts";
 
 /** A committed refresh claim prevents replaying single-use refresh tokens after process/connection loss. */
@@ -17,13 +18,13 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
   const acquire = (owner: string, id: string) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        const row = (yield* sql<AccountRow>`SELECT * FROM messenger_accounts WHERE id=${id}::uuid
-      AND owner_user_id=${owner}::uuid AND deleted_at IS NULL FOR UPDATE`)[0];
+        const row = (yield* sql<AccountRow>`SELECT ${accountColumns(sql)} FROM messenger_accounts WHERE id=${id}
+      AND owner_user_id=${owner} AND deleted_at IS NULL ${rowLock(sql)}`)[0];
 
         if (!row || !row.enabled) return yield* Effect.fail(new Invalid("Messenger account unavailable"));
 
         const active =
-          yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.id=${id}::uuid AND ${linkedMessengerActive(sql)}`;
+          yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.id=${id} AND ${linkedMessengerActive(sql)}`;
 
         if (!active.length) return yield* Effect.fail(new Invalid("Slack messaging needs authorization"));
         const value = openMessengerCredentials(key, row);
@@ -38,20 +39,20 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
           return { kind: "wait" as const };
 
         if (row.refresh_attempt || !value.refreshToken || !value.clientId || !row.connector_account_id) {
-          yield* sql`UPDATE messenger_accounts SET status='needs_reconnect',lease_token=NULL,lease_until=NULL WHERE id=${id}::uuid`;
+          yield* sql`UPDATE messenger_accounts SET status='needs_reconnect',lease_token=NULL,lease_until=NULL WHERE id=${id}`;
 
           return { kind: "failed" as const };
         }
 
         const saved = (yield* sql<{ credentials: Uint8Array }>`SELECT credentials FROM connector_oauth_apps
-      WHERE owner_user_id=${owner}::uuid AND connector_type='slack'`)[0];
+      WHERE owner_user_id=${owner} AND connector_type='slack'`)[0];
 
         const app = saved ? sealing.opened<RegisteredApp>(saved.credentials) : undefined;
 
         if (!app?.client_secret || app.client_id !== value.clientId)
           return yield* Effect.fail(new Invalid("Slack messaging needs authorization"));
         const attempt = Bun.randomUUIDv7();
-        yield* sql`UPDATE messenger_accounts SET refresh_attempt=${attempt}::uuid,refresh_started_at=now() WHERE id=${id}::uuid`;
+        yield* sql`UPDATE messenger_accounts SET refresh_attempt=${attempt},refresh_started_at=${databaseNow(sql)} WHERE id=${id}`;
 
         return {
           kind: "refresh" as const,
@@ -81,6 +82,7 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
           continue;
         }
 
+        // A failed rotation is persisted as a reconnect requirement below.
         const rotated = yield* Effect.tryPromise({
           try: () => exchangeSlackBot(result.app, { refreshToken: result.refreshToken }, transport),
           catch: () => new Invalid("Slack messaging needs reconnect"),
@@ -88,11 +90,11 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
 
         const value = yield* sql.withTransaction(
           Effect.gen(function* () {
-            const row = (yield* sql<AccountRow>`SELECT * FROM messenger_accounts WHERE id=${id}::uuid
-          AND owner_user_id=${owner}::uuid AND deleted_at IS NULL FOR UPDATE`)[0];
+            const row = (yield* sql<AccountRow>`SELECT ${accountColumns(sql)} FROM messenger_accounts WHERE id=${id}
+          AND owner_user_id=${owner} AND deleted_at IS NULL ${rowLock(sql)}`)[0];
 
             const active =
-              yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.id=${id}::uuid AND ${linkedMessengerActive(sql)}`;
+              yield* sql`SELECT a.id FROM messenger_accounts a WHERE a.id=${id} AND ${linkedMessengerActive(sql)}`;
 
             if (
               !row ||
@@ -109,14 +111,14 @@ export function messengerCredentials(sql: SqlClient.SqlClient, key: Buffer) {
               (rotated.appId && result.value.appId && rotated.appId !== result.value.appId) ||
               (rotated.teamId && result.value.teamId && rotated.teamId !== result.value.teamId)
             ) {
-              yield* sql`UPDATE messenger_accounts SET status='needs_reconnect',lease_token=NULL,lease_until=NULL WHERE id=${id}::uuid`;
+              yield* sql`UPDATE messenger_accounts SET status='needs_reconnect',lease_token=NULL,lease_until=NULL WHERE id=${id}`;
 
               return undefined;
             }
 
             const current = { ...result.value, ...rotated };
             yield* sql`UPDATE messenger_accounts SET credentials=${encryptSecret(key, JSON.stringify(current))},
-          refresh_attempt=NULL,refresh_started_at=NULL WHERE id=${id}::uuid`;
+          refresh_attempt=NULL,refresh_started_at=NULL WHERE id=${id}`;
 
             return row.enabled ? current : undefined;
           }),

@@ -61,9 +61,9 @@ function fit(start: number, size: number, areaStart: number, areaSize: number) {
 
 /**
  * Bounds to open a window at, or undefined to let the system centre it at the default size.
- * Bounds fully inside a display's work area are kept. Anything else (removed monitor, smaller
- * resolution, window dragged partly off-screen) moves onto one display and fits its work area,
- * never below the window's minimum size. A window with no visible part is centred there.
+ * Bounds fully inside the chosen display's work area are kept. Anything else is fitted to that
+ * work area, never below the window's minimum size. If there is no overlap with the chosen
+ * display, the window is centred there.
  */
 export function restoredBounds(
   saved: Rect,
@@ -77,13 +77,14 @@ export function restoredBounds(
     height: Math.max(limits.minHeight, saved.height),
   };
 
-  if (displays.some((display) => contains(display.workArea, bounds))) return bounds;
-
   const display = targetDisplay(bounds, displayId, displays);
 
   if (!display) return undefined;
 
   const area = display.workArea;
+
+  if (contains(area, bounds)) return bounds;
+
   const width = Math.round(Math.max(limits.minWidth, Math.min(bounds.width, area.width)));
   const height = Math.round(Math.max(limits.minHeight, Math.min(bounds.height, area.height)));
 

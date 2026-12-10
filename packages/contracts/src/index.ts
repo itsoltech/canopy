@@ -31,8 +31,24 @@ export * as bots from "./gen/canopy/ui/v1/bots_pb.ts";
 
 export * as connectors from "./gen/canopy/ui/v1/connectors_pb.ts";
 
+export type {
+  IssueListItem,
+  IssueListSource,
+  IssueSourceStatus,
+  IssueWorkspaceMatch,
+  ListIssuesRequest,
+  ListIssuesResponse,
+} from "./gen/canopy/ui/v1/connectors_pb.ts";
+
 export * as github from "./gen/canopy/ui/v1/github_pb.ts";
+
+export * as moduleLists from "./gen/canopy/ui/v1/module_lists_pb.ts";
 
 export * as update from "./gen/canopy/update/v1/update_pb.ts";
 
 export * as computerLink from "./gen/canopy/link/v1/link_pb.ts";
+
+/** Public FailedPrecondition message recognized by clients while owner acknowledgment is pending. */
+export const SERVER_SQLITE_MIGRATION_REQUIRED = "Server SQLite migration acknowledgment required";
+
+export { workerFrameBytes, gatewayFrameBytes } from "./frame-bytes.ts";

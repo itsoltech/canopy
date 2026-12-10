@@ -9,7 +9,7 @@ import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { eventually, SERVICE_TOKEN, startTestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
@@ -59,7 +59,7 @@ describe.skipIf(!dockerAvailable)("large live client thread updates", () => {
     await store.query("UPDATE threads SET last_seq=1000 WHERE id=$1::uuid", [thread]);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gateway.core.network = network;
-    unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gateway.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const routes = gateway.core.mobile.networkRoutes();

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import type { ApprovedConsolidationSecret } from "./consolidation-types.ts";
+import type { ApprovedConsolidationSecret } from "@canopy/consolidation/types";
 import { CutoverError } from "./cutover-files.ts";
-import { cutoverDigest } from "./cutover-protocol.ts";
+import { cutoverDigest } from "@canopy/domain/cutover-protocol";
 
 const decodeSecrets = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ id: cutoverDigest, value: Schema.String }))),

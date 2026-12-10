@@ -1,8 +1,9 @@
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
 import { withProcessPriority } from "@canopy/process-governor";
 import { ui } from "@canopy/contracts";
-import type { GatewayCore } from "../core/core.ts";
-import { coreLog } from "../core/core-broadcast.ts";
+import { cleanupWorktrees } from "./inventory.ts";
+import type { WorktreeHost } from "./ports.ts";
 
 /** Gateway owns the schedule; offline records stay live and are reconsidered on reconnect. */
 export class WorktreeCleanupSchedule {
@@ -10,12 +11,12 @@ export class WorktreeCleanupSchedule {
   #running = new Map<string, Promise<void>>();
   #stop = new AbortController();
 
-  constructor(readonly core: GatewayCore) {}
+  constructor(readonly host: WorktreeHost) {}
 
   start(): void {
     if (this.#stop.signal.aborted) this.#stop = new AbortController();
-    this.#timer ??= setInterval(() => void this.tick(), 60 * 60_000);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), 60 * 60_000);
+    void detachDatabaseScope(() => this.tick());
   }
 
   tick(workerId = ""): Promise<void> {
@@ -27,11 +28,11 @@ export class WorktreeCleanupSchedule {
     if (existing) return existing;
 
     const run = withProcessPriority("background", () =>
-      this.core.cleanupWorktrees(create(ui.CleanupWorktreesRequestSchema, { workerId, dryRun: false }), signal),
+      cleanupWorktrees(this.host, create(ui.CleanupWorktreesRequestSchema, { workerId, dryRun: false }), signal),
     )
       .then(() => {})
       .catch(() => {
-        if (!signal.aborted) coreLog(this.core, "worktree cleanup unavailable; will retry later");
+        if (!signal.aborted) this.host.log("worktree cleanup unavailable; will retry later");
       })
       .finally(() => this.#running.delete(workerId));
 

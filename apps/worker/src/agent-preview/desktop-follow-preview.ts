@@ -7,13 +7,9 @@ import { lookupDesktopTarget } from "./catalog.ts";
 import { jpegFrame } from "./frames.ts";
 import { openMacWindowCapture, type MacWindowCapture } from "./mac-window-capture.ts";
 import type { PreviewRuntime } from "./runtime.ts";
-import { MAX_FRAME_BYTES, type PreviewBackend, type PreviewContext, type PreviewUpdate } from "./types.ts";
+import { MAX_FRAME_BYTES, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
 
 type Observation = NonNullable<ReturnType<PreviewRuntime["desktopObservation"]>>;
-
-interface FollowContext extends PreviewContext {
-  waitForCapacity(signal: AbortSignal, captureMs?: number): Promise<void>;
-}
 
 const waiting: PreviewUpdate = { state: "ready", mode: "screenshots", title: "", targetId: "", targets: [] };
 
@@ -36,7 +32,7 @@ function selection(target: DesktopTarget | undefined, title: string) {
 }
 
 class DesktopFollowPreview implements PreviewBackend {
-  readonly #context: FollowContext;
+  readonly #context: PacedPreviewContext;
   readonly #file: PreviewCaptureFile;
   #target: DesktopTarget | undefined;
   #observation: Observation | undefined;
@@ -49,7 +45,7 @@ class DesktopFollowPreview implements PreviewBackend {
   #displayed: "live" | "observation" | undefined;
   #closed = false;
 
-  constructor(context: FollowContext) {
+  constructor(context: PacedPreviewContext) {
     this.#context = context;
     this.#file = new PreviewCaptureFile(context.runtime);
   }
@@ -69,7 +65,9 @@ class DesktopFollowPreview implements PreviewBackend {
 
     if (this.#target === target && this.#observation === observation) return;
 
-    this.#clear();
+    // A first model image of the same verified window can replace live pixels without blanking the view.
+    // When a previous model image expires, slow viewers may still be showing it and need the invalidation.
+    if (this.#target !== target || this.#observation) this.#clear();
     this.#source.abort();
     this.#source = new AbortController();
 
@@ -99,10 +97,19 @@ class DesktopFollowPreview implements PreviewBackend {
 
   async #liveUnavailable(signal: AbortSignal): Promise<void> {
     if (signal.aborted || this.#displayed !== "live") return;
-    this.#clear();
 
     // A temporary capture failure does not invalidate the image already returned by the model's tool.
-    if (this.#observation) await this.#publishObservation(this.#observation, signal).catch(() => {});
+    if (this.#observation) {
+      try {
+        await this.#publishObservation(this.#observation, signal);
+
+        return;
+      } catch {
+        if (signal.aborted) return;
+      }
+    }
+
+    this.#clear();
   }
 
   async #run(): Promise<void> {
@@ -264,4 +271,4 @@ class DesktopFollowPreview implements PreviewBackend {
   }
 }
 
-export const followDesktopPreview = (context: FollowContext): PreviewBackend => new DesktopFollowPreview(context);
+export const followDesktopPreview = (context: PacedPreviewContext): PreviewBackend => new DesktopFollowPreview(context);

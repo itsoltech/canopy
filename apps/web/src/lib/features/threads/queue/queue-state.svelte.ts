@@ -1,4 +1,5 @@
-import type { Mention, ui } from "@canopy/contracts";
+import type { QueuedComposerEdit } from "../queued-composer-edit.ts";
+import type { ui } from "@canopy/contracts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { deleteQueued, editQueued, reorderQueue, restoreQueued, steerQueued } from "../api.ts";
 import { moveTo, ordered } from "./queue.ts";
@@ -15,7 +16,6 @@ export interface QueueSource {
 
 export interface QueueSink {
   turn(turn: ui.Turn): void;
-  steer(steer: ui.Steer): void;
 }
 
 const failure = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -31,8 +31,8 @@ export class QueueState {
   order = $state.raw<string[] | undefined>(undefined);
   /** Messages deleted or steered here and not yet out of the stream's queue. */
   hidden = $state.raw<ReadonlySet<string>>(new Set());
-  /** The row being edited inline. */
-  editing = $state<string | undefined>(undefined);
+  /** The revision the editor opened. Live updates must not replace the basis of an unsaved edit. */
+  editing = $state.raw<ui.Turn>();
   announcement = $state("");
   readonly #source: () => QueueSource;
   readonly #sink: QueueSink;
@@ -97,18 +97,13 @@ export class QueueState {
     }
   }
 
-  /** The editor's text with its chips' ranges (badges of files too): the whole set, so the gateway takes it as is. */
-  async edit(
-    turn: ui.Turn,
-    text: string,
-    mentions: readonly Mention[],
-    quotes: readonly ui.Quote[],
-  ): Promise<string | undefined> {
+  async edit(turn: ui.Turn, edit: QueuedComposerEdit): Promise<string | undefined> {
     try {
-      const saved = await editQueued(this.#source().threadId, turn.id, text, turn.revision, mentions, quotes);
+      const saved = await editQueued(this.#source().threadId, turn, edit);
 
-      if (saved) this.#sink.turn(saved);
-      this.editing = undefined;
+      this.#sink.turn(saved);
+
+      if (this.editing === turn) this.editing = undefined;
 
       return undefined;
     } catch (cause) {
@@ -134,16 +129,13 @@ export class QueueState {
   async steer(turn: ui.Turn): Promise<void> {
     const { threadId } = this.#source();
     await this.#withdraw(turn, "Could not steer", async () => {
-      const { steer, turn: withdrawn } = await steerQueued(threadId, turn.id);
-
-      if (withdrawn) this.#sink.turn(withdrawn);
-
-      if (steer) this.#sink.steer(steer);
+      // The stream can already have the worker's outcome when this admission reply arrives.
+      await steerQueued(threadId, turn.id);
     });
   }
 
   async #withdraw(turn: ui.Turn, what: string, run: () => Promise<void>): Promise<void> {
-    if (this.editing === turn.id) this.editing = undefined;
+    if (this.editing?.id === turn.id) this.editing = undefined;
     this.hidden = new Set(this.hidden).add(turn.id);
 
     try {

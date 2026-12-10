@@ -11,6 +11,8 @@ export * from "./gen/canopy/ui/v1/computers_pb.ts";
 
 export * from "./gen/canopy/ui/v1/network_pb.ts";
 
+export * from "./gen/canopy/ui/v1/external_mcp_pb.ts";
+
 export * from "./gen/canopy/ui/v1/desktop_pb.ts";
 
 export * from "./gen/canopy/ui/v1/cli_import_pb.ts";
@@ -27,6 +29,8 @@ export * from "./gen/canopy/ui/v1/composer_drafts_pb.ts";
 
 export * from "./gen/canopy/ui/v1/bot_channels_pb.ts";
 
+export * from "./gen/canopy/ui/v1/bot_rooms_pb.ts";
+
 export * from "./gen/canopy/ui/v1/usage_pb.ts";
 
 export * from "./gen/canopy/ui/v1/memory_pb.ts";
@@ -34,3 +38,7 @@ export * from "./gen/canopy/ui/v1/memory_pb.ts";
 export * from "./gen/canopy/ui/v1/memory_reflection_pb.ts";
 
 export * from "./gen/canopy/ui/v1/project_agent_roles_pb.ts";
+
+export * from "./gen/canopy/ui/v1/domain_services_pb.ts";
+
+export { DOMAIN_SERVICES, gatewayMethodOf, type DomainService } from "./ui-services.ts";

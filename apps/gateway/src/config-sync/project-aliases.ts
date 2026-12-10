@@ -18,10 +18,10 @@ export type ProjectIds = {
 export function projectIds(sql: SqlClient.SqlClient, owner: string) {
   return Effect.gen(function* () {
     const records = yield* sql<{ global_id: string; local_id: string }>`SELECT global_id,local_id FROM config_items
-      WHERE owner_user_id=${owner}::uuid AND kind='project' AND unsupported=''`;
+      WHERE owner_user_id=${owner} AND kind='project' AND unsupported=''`;
 
     const aliases = yield* sql<{ alias_id: string; global_id: string }>`SELECT alias_id,global_id FROM config_aliases
-      WHERE owner_user_id=${owner}::uuid AND kind='project'`;
+      WHERE owner_user_id=${owner} AND kind='project'`;
 
     const locals = new Map(records.map((r) => [r.global_id, r.local_id]));
     const globals = new Map(records.map((r) => [r.local_id, r.global_id]));

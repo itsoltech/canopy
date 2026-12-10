@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { useAppearance } from "../../state/appearance";
 import { useBotList } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";
+import { useOverviewThreads } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
 import { setIconBadge } from "./native-push";
 import { useMobilePush } from "./PushProvider";
@@ -13,7 +14,8 @@ export function AppIconBadge() {
   const { ready, session, active, epoch, pairingSignal } = useSession();
   const { state } = useMobilePush();
   const { threadsEnabled, botsEnabled, modulesReady } = useAppearance();
-  const { threads, loaded, stream } = useOverview();
+  const threads = useOverviewThreads();
+  const { loaded, stream } = useOverview();
   const list = useBotList();
   const requested = state?.requested;
   const deviceId = session?.deviceId;

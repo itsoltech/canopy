@@ -10,7 +10,7 @@ import { computersTick } from "../../apps/gateway/src/computers/runtime-connecti
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers, listenLink } from "./support/computers.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { generateIdentity, hash } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity, hash } from "@canopy/transport/computer-identity";
 import { linkClient } from "../../apps/gateway/src/computers/transport.ts";
 import { eventually as poll, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 

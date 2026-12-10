@@ -10,8 +10,27 @@ import type { DeviceSession } from "../../storage/session";
 const metadataFile = (scope: string) =>
   new File(Paths.document, `canopy.workspace.v1.${encodeURIComponent(scope)}.json`);
 
+const WORKSPACE_SAVE_DEBOUNCE_MS = 300;
+
+/** Read workspace metadata asynchronously off the JS thread during session preparation. */
+export async function prepareWorkspaceMetadata(session: DeviceSession | null): Promise<string | null> {
+  if (!session) return null;
+
+  try {
+    const file = metadataFile(`${session.fingerprint}.${session.deviceId}`);
+
+    return file.exists ? await file.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Pairing-scoped metadata. Contents and drafts never enter the filesystem or transcript cache. */
-export function useWorkspaceStore(client: ReturnType<typeof routedMobileClient> | null, session: DeviceSession | null) {
+export function useWorkspaceStore(
+  client: ReturnType<typeof routedMobileClient> | null,
+  session: DeviceSession | null,
+  initialMetadata: string | null = null,
+) {
   const scope = session ? `${session.fingerprint}.${session.deviceId}` : "unpaired";
 
   const store = useMemo(
@@ -83,16 +102,38 @@ export function useWorkspaceStore(client: ReturnType<typeof routedMobileClient> 
   useEffect(() => {
     if (!client) return;
     const file = metadataFile(scope);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pendingRaw: string | undefined;
+    let writing: Promise<void> = Promise.resolve();
+    let created = file.exists;
 
-    try {
-      store.connect(file.exists ? file.textSync() : null, (raw) => {
-        try {
-          if (!file.exists) file.create();
-          file.write(raw);
-        } catch {
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      const raw = pendingRaw;
+      pendingRaw = undefined;
+
+      if (raw === undefined) return;
+      writing = writing
+        .then(async () => {
+          if (!created) {
+            if (!file.exists) file.create();
+            created = true;
+          }
+
+          await file.write(raw);
+        })
+        .catch(() => {
           for (const view of store.views.values())
             view.error = "Tab state could not be saved. Check device storage, then retry.";
-        }
+        });
+    };
+
+    try {
+      store.connect(initialMetadata, (raw) => {
+        pendingRaw = raw;
+        clearTimeout(timer);
+        timer = setTimeout(flush, WORKSPACE_SAVE_DEBOUNCE_MS);
       });
     } catch {
       store.connect(null, () => {});
@@ -103,10 +144,11 @@ export function useWorkspaceStore(client: ReturnType<typeof routedMobileClient> 
     });
 
     return () => {
+      flush();
       store.clear();
       release();
     };
-  }, [client, store, scope]);
+  }, [client, store, scope, initialMetadata]);
 
   return store;
 }

@@ -2,6 +2,7 @@
   import { sidebarIdentity } from "@canopy/ui/sidebar-art";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import SeasonalSidebarAccent from "./SeasonalSidebarAccent.svelte";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
   import { seasonalAccentFor, type SeasonalAccent } from "./seasonal-accents.ts";
 
   let { channel }: { channel: keyof typeof sidebarIdentity } = $props();
@@ -42,14 +43,16 @@
   style:--ink-dark={identity.ink.dark}
   aria-hidden="true"
 >
-  {@html identity.art}
-  {#if accent}<SeasonalSidebarAccent {accent} />{/if}
+  <PluginPoint target="navigation.sidebarMark" model={{ channel }}>
+    {@html identity.art}
+    {#if accent}<SeasonalSidebarAccent {accent} />{/if}
+  </PluginPoint>
 </div>
 
 <style>
   .sidebar-watermark {
     color: light-dark(var(--ink-light), var(--ink-dark));
-    background-size: 100% min(5.5rem, 100%);
+    background-size: 100% 5.5rem;
     background-repeat: no-repeat;
   }
 </style>

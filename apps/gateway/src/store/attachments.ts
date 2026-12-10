@@ -3,11 +3,12 @@ import { ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
-import { Invalid, NotFound } from "./store.ts";
+import { Invalid, NotFound } from "./errors.ts";
+import { uuidSet } from "./storage-sql.ts";
 import { blobWriter } from "./blob-writes.ts";
 import { stagePreview, type PreviewUpload } from "./preview-uploads.ts";
 import { threadBlobAccess } from "./thread-blob-access.ts";
-import { THREAD_BLOB_BYTES } from "../attachments/preview-policy.ts";
+import { THREAD_BLOB_BYTES } from "./preview-policy.ts";
 
 /**
  * Attachments and blobs (docs/ui-api.md, "Załączniki"; docs/data-model.md).
@@ -37,6 +38,12 @@ export interface AttachmentRow {
   bot_turn_id: string | null;
 }
 
+/** Exact bigint metadata for stored attachments (including rows copied from another home). */
+export function attachmentFields(sql: SqlClient.SqlClient) {
+  return sql`a.id,a.owner_user_id,a.sha256,a.thumb_sha256,a.name,a.mime_type,a.kind,
+    CAST(a.size_bytes AS TEXT) AS size_bytes,a.width,a.height,a.duration_ms,a.thread_id,a.turn_id,a.bot_id,a.bot_turn_id`;
+}
+
 /** An attachment as its turn keeps it (turns.input.attachments): what the UI shows and the worker writes. */
 export interface StoredAttachment {
   readonly id: string;
@@ -52,6 +59,21 @@ export interface StoredAttachment {
   /** Absolute path on the thread's worker. */
   readonly path: string;
 }
+
+/** A bot message keeps its attachments without a worker path. */
+export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
+  id: row.id,
+  name: row.name,
+  mimeType: row.mime_type,
+  kind: row.kind,
+  sizeBytes: Number(row.size_bytes),
+  ...(row.width && { width: row.width }),
+  ...(row.height && { height: row.height }),
+  sha256: row.sha256,
+  hasThumbnail: row.thumb_sha256 !== null,
+  ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
+  path: "",
+});
 
 export interface NewAttachment {
   readonly ownerUserId: string;
@@ -103,7 +125,7 @@ const readBlob = (
 
     while (read < length) {
       const parts = yield* sql<{ data: Uint8Array | null }>`
-        SELECT substring(data FROM ${offset + read + 1}::integer FOR ${Math.min(BLOB_PART_BYTES, length - read)}::integer) AS data
+        SELECT substr(data, CAST(${offset + read + 1} AS INTEGER), CAST(${Math.min(BLOB_PART_BYTES, length - read)} AS INTEGER)) AS data
           FROM blobs WHERE sha256 = ${sha256}`;
 
       const part = parts[0]?.data;
@@ -115,6 +137,54 @@ const readBlob = (
 
     return { data, mimeType: row.mime_type, totalSize: BigInt(row.size_bytes) };
   });
+
+/** Used within the caller's transaction, including imports that bind a file and advance the page cursor together. */
+export function insertAttachment(
+  sql: SqlClient.SqlClient,
+  input: NewAttachment,
+  binding?: { threadId: string; turnId: string },
+) {
+  return Effect.gen(function* () {
+    const putBlob = blobWriter(sql);
+    yield* putBlob(input.sha256, input.data, input.mimeType);
+
+    if (input.thumbnail) yield* putBlob(input.thumbnail.sha256, input.thumbnail.data, "image/webp");
+
+    const rows = yield* sql<AttachmentRow>`
+      INSERT INTO attachments (id, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height,
+                               duration_ms, thread_id, turn_id)
+      VALUES (${Bun.randomUUIDv7()}, ${input.ownerUserId}, ${input.sha256}, ${input.thumbnail?.sha256 ?? null},
+              ${input.name}, ${input.mimeType}, ${input.kind}, ${input.data.length}, ${input.width ?? null},
+              ${input.height ?? null}, ${input.durationMs ?? null}, ${binding?.threadId ?? null}, ${binding?.turnId ?? null})
+      RETURNING *`;
+
+    return rows[0]!;
+  });
+}
+
+/** Claim fresh uploads under the caller's turn transaction, including concurrent sends from another thread. */
+export function bindTurnAttachments(
+  sql: SqlClient.SqlClient,
+  ownerUserId: string,
+  threadId: string,
+  turnId: string,
+  attachments: readonly StoredAttachment[],
+) {
+  return Effect.gen(function* () {
+    if (!attachments.length) return;
+
+    const bound =
+      yield* sql`UPDATE attachments SET thread_id = ${threadId.toLowerCase()}, turn_id = ${turnId.toLowerCase()}
+      WHERE id IN (${uuidSet(
+        sql,
+        attachments.map((a) => a.id),
+      )}) AND owner_user_id = ${ownerUserId}
+        AND thread_id IS NULL AND bot_id IS NULL RETURNING id`;
+
+    if (bound.length !== attachments.length)
+      return yield* Effect.fail(new Invalid("an attachment was already sent with another message"));
+  });
+}
 
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
@@ -136,7 +206,6 @@ export class AttachmentStore extends Context.Service<
     threadBlob(ownerUserId: string, threadId: string, sha256: string): Fx<{ data: Uint8Array; mimeType: string }>;
     /** An attachment's bytes for a worker: only of a thread that runs on that worker. */
     workerBlob(workerId: string, threadId: string, sha256: string): Fx<Uint8Array>;
-    workerBotBlob(workerId: string, botId: string, turnId: string, sha256: string): Fx<Uint8Array>;
     /** Where the worker keeps attachments (Hello.attachments_root) and its OS; root empty = no attachment support. */
     workerRoot(workerId: string): Fx<{ root: string; os: string }>;
   }
@@ -153,27 +222,12 @@ export class AttachmentStore extends Context.Service<
         putBlob,
         stagePreview: (input) => stagePreview(sql, input),
 
-        create: (input) =>
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* putBlob(input.sha256, input.data, input.mimeType);
-
-              if (input.thumbnail) yield* putBlob(input.thumbnail.sha256, input.thumbnail.data, "image/webp");
-
-              const rows = yield* sql<AttachmentRow>`
-                INSERT INTO attachments (id, owner_user_id, sha256, thumb_sha256, name, mime_type, kind, size_bytes, width, height, duration_ms)
-                VALUES (${Bun.randomUUIDv7()}::uuid, ${input.ownerUserId}::uuid, ${input.sha256}, ${input.thumbnail?.sha256 ?? null}, ${input.name},
-                        ${input.mimeType}, ${input.kind}, ${input.data.length}, ${input.width ?? null}, ${input.height ?? null}, ${input.durationMs ?? null})
-                RETURNING *`;
-
-              return rows[0]!;
-            }),
-          ),
+        create: (input) => sql.withTransaction(insertAttachment(sql, input)),
 
         owned: (ownerUserId, attachmentId) =>
           UUID.test(attachmentId)
-            ? sql<AttachmentRow>`SELECT a.* FROM attachments a
-                WHERE a.id=${attachmentId}::uuid AND a.owner_user_id=${ownerUserId}::uuid
+            ? sql<AttachmentRow>`SELECT ${attachmentFields(sql)} FROM attachments a
+                WHERE a.id=${attachmentId} AND a.owner_user_id=${ownerUserId}
                   AND (a.thread_id IS NULL OR EXISTS (
                     SELECT 1 FROM threads t WHERE t.id=a.thread_id AND t.owner_user_id=a.owner_user_id AND t.deleted_at IS NULL))
                   AND (a.bot_id IS NULL OR EXISTS (
@@ -184,8 +238,10 @@ export class AttachmentStore extends Context.Service<
               )
             : Effect.fail(new NotFound("attachment not found")),
 
-        forMessage: (ownerUserId, ids) =>
+        forMessage: (ownerUserId, attachmentIds) =>
           Effect.gen(function* () {
+            const ids = attachmentIds.map((id) => id.toLowerCase());
+
             if (ids.length === 0) return [];
 
             if (new Set(ids).size !== ids.length)
@@ -194,7 +250,7 @@ export class AttachmentStore extends Context.Service<
             if (!ids.every((id) => UUID.test(id))) return yield* Effect.fail(new Invalid("unknown attachment"));
 
             const rows = yield* sql<AttachmentRow>`
-              SELECT * FROM attachments WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND owner_user_id = ${ownerUserId}::uuid`;
+              SELECT ${attachmentFields(sql)} FROM attachments a WHERE id IN (${uuidSet(sql, ids)}) AND owner_user_id = ${ownerUserId}`;
 
             const byId = new Map(rows.map((r) => [r.id, r]));
             const ordered: AttachmentRow[] = [];
@@ -214,7 +270,7 @@ export class AttachmentStore extends Context.Service<
 
         blob: (sha256, maxBytes, offset = 0) =>
           SHA256.test(sha256)
-            ? sql<BlobMeta>`SELECT octet_length(data) AS stored, mime_type, size_bytes FROM blobs WHERE sha256 = ${sha256}`.pipe(
+            ? sql<BlobMeta>`SELECT octet_length(data) AS stored, mime_type, CAST(size_bytes AS TEXT) AS size_bytes FROM blobs WHERE sha256 = ${sha256}`.pipe(
                 Effect.flatMap((rows) => readBlob(sql, rows, "blob", sha256, maxBytes, offset)),
               )
             : Effect.fail(new NotFound("blob not found")),
@@ -222,7 +278,7 @@ export class AttachmentStore extends Context.Service<
         threadBlob: (ownerUserId, threadId, sha256) =>
           UUID.test(ownerUserId) && UUID.test(threadId) && SHA256.test(sha256)
             ? sql<BlobMeta>`
-                SELECT octet_length(b.data) AS stored, b.mime_type, b.size_bytes FROM blobs b
+                SELECT octet_length(b.data) AS stored, b.mime_type, CAST(b.size_bytes AS TEXT) AS size_bytes FROM blobs b
                  WHERE b.sha256 = ${sha256}
                    AND ${threadBlobAccess(sql, threadId, sha256, ownerUserId)}`.pipe(
                 Effect.flatMap((rows): Fx<{ data: Uint8Array; mimeType: string }> =>
@@ -236,27 +292,11 @@ export class AttachmentStore extends Context.Service<
         workerBlob: (workerId, threadId, sha256) =>
           UUID.test(threadId) && SHA256.test(sha256)
             ? sql<BlobMeta>`
-                SELECT octet_length(b.data) AS stored, b.mime_type, b.size_bytes FROM blobs b
+                SELECT octet_length(b.data) AS stored, b.mime_type, CAST(b.size_bytes AS TEXT) AS size_bytes FROM blobs b
                  WHERE b.sha256 = ${sha256}
                    AND EXISTS (SELECT 1 FROM attachments a JOIN threads t ON t.id = a.thread_id
-                                WHERE a.sha256 = b.sha256 AND a.thread_id = ${threadId}::uuid AND t.worker_id = ${workerId}::uuid
+                                WHERE a.sha256 = b.sha256 AND a.thread_id = ${threadId} AND t.worker_id = ${workerId}
                                   AND t.owner_user_id=a.owner_user_id AND t.deleted_at IS NULL)`.pipe(
-                Effect.flatMap((rows) => readBlob(sql, rows, "attachment", sha256)),
-                Effect.map((blob) => blob.data),
-              )
-            : Effect.fail(new NotFound("attachment not found")),
-
-        workerBotBlob: (workerId, botId, turnId, sha256) =>
-          UUID.test(botId) && UUID.test(turnId) && SHA256.test(sha256)
-            ? sql<BlobMeta>`
-                SELECT octet_length(bl.data) AS stored, bl.mime_type, bl.size_bytes FROM blobs bl WHERE bl.sha256=${sha256}
-                AND EXISTS (SELECT 1 FROM attachments a JOIN bots b ON b.id=a.bot_id
-                  JOIN bot_harness_turns h ON h.bot_id=b.id JOIN bot_turns t ON t.id=h.turn_id
-                  JOIN bot_turns input ON input.id=a.bot_turn_id AND input.bot_id=b.id
-                  WHERE input.conversation_id IS NOT DISTINCT FROM t.conversation_id AND a.sha256=bl.sha256 AND b.id=${botId}::uuid
-                    AND a.owner_user_id=b.owner_user_id AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-                    AND h.turn_id=${turnId}::uuid AND h.worker_id=${workerId}::uuid
-                    AND h.outcome IS NULL AND t.status='running')`.pipe(
                 Effect.flatMap((rows) => readBlob(sql, rows, "attachment", sha256)),
                 Effect.map((blob) => blob.data),
               )
@@ -264,7 +304,7 @@ export class AttachmentStore extends Context.Service<
 
         workerRoot: (workerId) =>
           sql<{ root: string | null; os: string | null }>`
-            SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}::uuid`.pipe(
+            SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}`.pipe(
             Effect.map((rows) => ({ root: rows[0]?.root ?? "", os: rows[0]?.os ?? "" })),
           ),
       });

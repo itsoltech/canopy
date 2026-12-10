@@ -1,8 +1,11 @@
+import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
+import { turnRows } from "../bots/storage.ts";
+import { databaseNow } from "../store/storage-sql.ts";
 import type { AttachmentLimits } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
-import { sharedBotFiles } from "../core/bot-share-file.ts";
+import { sharedBotFiles } from "../bots/store-files.ts";
 import { MAX_REPLY_BYTES } from "../messengers/provider.ts";
 import { slackAdapter } from "../messengers/slack.ts";
 import { AttachmentStore } from "../store/attachments.ts";
@@ -19,11 +22,10 @@ export function slackPostFileRows(
     const sql = yield* SqlClient.SqlClient;
 
     const [turn] = yield* sql<BotTurn>`SELECT t.* FROM bot_turns t JOIN bots b ON b.id=t.bot_id
-      WHERE t.id=${source.turnId ?? null}::uuid AND t.bot_id=${source.botId ?? null}::uuid
-        AND b.owner_user_id=${source.userId}::uuid AND b.configuration->>'files' IS DISTINCT FROM 'false'
-        AND t.conversation_id IS NULL AND t.exchange_id IS NULL AND t.reply_to_bot_id IS NULL
-        AND t.remote_recipient_ref IS NULL AND t.status='running' AND t.lease_token=${source.botLease ?? null}::uuid
-        AND t.lease_until>now()`;
+      WHERE t.id=${source.turnId ?? null} AND t.bot_id=${source.botId ?? null}
+        AND b.owner_user_id=${source.userId} AND COALESCE(CAST(b.configuration->'files' AS TEXT),'') NOT IN ('false','"false"')
+        AND ${trustedBotRun(sql)} AND t.status='running' AND t.lease_token=${source.botLease ?? null}
+        AND t.lease_until>${databaseNow(sql)}`.pipe(turnRows(sql));
 
     if (!turn)
       return yield* Effect.fail(new Invalid("Sending Slack files requires an active bot turn with Files enabled."));

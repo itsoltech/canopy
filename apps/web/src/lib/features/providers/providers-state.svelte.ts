@@ -1,7 +1,15 @@
 import { ui, type ModelInfo } from "@canopy/contracts";
 import { requestJson } from "#lib/shared/http.ts";
 import { decode } from "#lib/shared/wire.ts";
-import { harnessKey, instanceKeyOf, listInstances, providerCall } from "./instances.ts";
+import {
+  draftOf,
+  harnessKey,
+  instanceKeyOf,
+  listInstances,
+  providerCall,
+  saveRequest,
+  type InstanceDraft,
+} from "./instances.ts";
 
 /**
  * The Providers page's data: every global instance with its state per worker, and the workers' full model catalogs
@@ -16,8 +24,12 @@ export class ProvidersState {
   refreshing = $state(false);
   /** Why the last refresh skipped workers. */
   skipped = $state.raw<readonly string[]>([]);
+  private readonly definitionWrites = new Map<string, Promise<ui.ProviderInstance>>();
 
-  constructor(initial: { instances: ui.ProviderInstance[]; catalogs: readonly ui.WorkerModels[] }) {
+  constructor(
+    initial: { instances: ui.ProviderInstance[]; catalogs: readonly ui.WorkerModels[] },
+    readonly gatewayScope: string,
+  ) {
     this.instances = initial.instances;
     this.catalogs = initial.catalogs;
   }
@@ -30,14 +42,54 @@ export class ProvidersState {
   put(instance: ui.ProviderInstance | undefined): void {
     if (!instance) return;
     const key = instanceKeyOf(instance);
-    const exists = this.instances.some((i) => instanceKeyOf(i) === key);
-    this.instances = exists
+    const current = this.find(key);
+
+    if (current && current.revision > instance.revision) return;
+    this.instances = current
       ? this.instances.map((i) => (instanceKeyOf(i) === key ? instance : i))
       : [...this.instances, instance];
   }
 
+  // Keep writes ordered even if the user switches away while a save is in flight.
+  async saveDefinition(base: ui.ProviderInstance, edits: Partial<InstanceDraft>): Promise<ui.ProviderInstance> {
+    const key = instanceKeyOf(base);
+    const previous = this.definitionWrites.get(key);
+
+    const save = async (stored: ui.ProviderInstance) => {
+      const request = saveRequest(
+        { ...draftOf(stored), ...edits },
+        { creating: false, expectedRevision: stored.revision },
+      );
+
+      const { instance } = await providerCall("save", request, undefined, undefined, this.gatewayScope);
+
+      if (!instance) throw new Error("The gateway did not return the saved settings.");
+      this.put(instance);
+
+      return instance;
+    };
+
+    const write = previous ? previous.then(save, () => save(base)) : save(base);
+    this.definitionWrites.set(key, write);
+
+    try {
+      return await write;
+    } finally {
+      if (this.definitionWrites.get(key) === write) this.definitionWrites.delete(key);
+    }
+  }
+
   async reload(): Promise<void> {
-    this.instances = await listInstances();
+    this.applyList(await listInstances(this.gatewayScope));
+  }
+
+  private applyList(instances: ui.ProviderInstance[]) {
+    const existing = new Map(this.instances.map((instance) => [instanceKeyOf(instance), instance]));
+    this.instances = instances.map((instance) => {
+      const current = existing.get(instanceKeyOf(instance));
+
+      return current && current.revision > instance.revision ? current : instance;
+    });
   }
 
   updateUsage(worker: ui.Worker): void {
@@ -80,7 +132,7 @@ export class ProvidersState {
 
     try {
       const response = await providerCall("refresh", {}, 75_000);
-      this.instances = response.instances;
+      this.applyList(response.instances);
       this.skipped = response.skipped;
       this.checkedAt = new Date();
       await this.reloadModels().catch(() => {});

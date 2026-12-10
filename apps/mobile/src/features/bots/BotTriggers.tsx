@@ -4,6 +4,7 @@ import type { bots } from "@canopy/contracts";
 import { Button, Notice } from "../../ui/components";
 import { confirm } from "../../ui/Confirm";
 import { styles, useColors } from "../../ui/theme";
+import { SettingsDisclosure } from "../settings/SettingsDisclosure";
 import { PanelRow } from "../threads/ThreadPanel";
 import { useScheduleAction } from "./BotSchedules";
 
@@ -20,14 +21,13 @@ export function BotTriggers({
   const c = useColors();
 
   return (
-    <>
-      <Text style={[styles.heading, { color: c.text }]}>Event triggers</Text>
+    <SettingsDisclosure title={`Event triggers · ${triggers.length}`}>
       {triggers.length ? (
         triggers.map((trigger) => <TriggerRow key={trigger.id} botId={botId} trigger={trigger} readOnly={readOnly} />)
       ) : (
-        <Text style={[styles.meta, { color: c.muted }]}>No event triggers</Text>
+        <Text style={[styles.meta, { color: c.muted }]}>Ask your bot to watch for an event.</Text>
       )}
-    </>
+    </SettingsDisclosure>
   );
 }
 

@@ -109,6 +109,9 @@ export function registerAppearanceIpc(authorize: (event: IpcMainInvokeEvent | Ip
       /* A read-only startup cache must not prevent live chrome updates. */
     }
 
-    for (const target of BrowserWindow.getAllWindows()) applyWindowAppearance(target);
+    // Main, Settings and Preview share the app session. Transparent overlays use isolated sessions.
+    for (const target of BrowserWindow.getAllWindows()) {
+      if (target.webContents.session === event.sender.session) applyWindowAppearance(target);
+    }
   });
 }

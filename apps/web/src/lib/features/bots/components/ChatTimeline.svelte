@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { watchFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
+  import FinishFinding from "#lib/features/bot-rooms/FinishFinding.svelte";
   import { untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import FeedFold from "#lib/shared/ui/FeedFold.svelte";
@@ -9,15 +11,8 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { layoutChat, type ExchangeSegment } from "../chat-timeline.ts";
   import type { ChatHistory } from "../chat-history.ts";
-  import type {
-    BotStatusView,
-    ChatEntry,
-    ChatMessageView,
-    ConversationView,
-    ParticipantView,
-  } from "@canopy/domain/bot-chat";
+  import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import ApprovalCard, { type ApprovalAnswer, type ApprovalPolicy } from "./ApprovalCard.svelte";
-  import BotStatusRow from "./BotStatusRow.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import ChatBubble from "./ChatBubble.svelte";
   import ChatDateLine from "./ChatDateLine.svelte";
@@ -30,8 +25,7 @@
 
   /**
    * The entries of a conversation, laid out by `layoutChat`: time separators, the "New" divider, runs of
-   * bubbles, bot ⇄ bot markers, cards and failures, then what the bot is doing now (`status`) under its last
-   * message. The shared feed renders around the viewport and anchors it when older messages arrive.
+   * bubbles, bot ⇄ bot markers, cards and failures. The shared feed renders around the viewport and anchors it when older messages arrive.
    */
   let {
     conversation,
@@ -39,7 +33,7 @@
     me,
     directory = [],
     firstUnreadId,
-    status,
+    overlayHeight,
     answering = {},
     retrying = false,
     policy,
@@ -65,8 +59,7 @@
     /** Other bots you have: names and avatars in markers, mentions in messages. */
     directory?: readonly ParticipantView[];
     firstUnreadId?: string | undefined;
-    /** What the bot is doing ("Typing…", "Checking Notion"); `waiting` when a card needs you. */
-    status?: BotStatusView | undefined;
+    overlayHeight: number;
     /** Question or approval id → answer being sent. */
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
@@ -88,6 +81,12 @@
     footer: Snippet;
   } = $props();
 
+  const findings = watchFindings("bot", () =>
+    history && conversation.kind === "direct" && !conversation.nodeId && !conversation.archived
+      ? conversation.id
+      : undefined,
+  );
+
   const watching = $derived(conversation.kind === "watch");
 
   const participants = $derived(
@@ -99,8 +98,6 @@
   );
 
   const bots = $derived([...participants.values()].filter((p) => p.kind === "bot"));
-
-  type TimelineRow = BotTimelineRow | { id: "status"; kind: "status"; status: BotStatusView };
 
   const eventGroups = new ChatEventGroups();
   const openGroups = new SvelteSet<string>();
@@ -117,15 +114,7 @@
     ),
   );
 
-  const rows = $derived.by((): TimelineRow[] => {
-    if (loading) return [];
-
-    const list: TimelineRow[] = visibleChatRows(grouped, openGroups);
-
-    if (status) list.push({ id: "status", kind: "status", status });
-
-    return list;
-  });
+  const rows = $derived(loading ? [] : visibleChatRows(grouped, openGroups));
 
   const estimates = new Map<string, number>([
     ["date", 48],
@@ -135,11 +124,11 @@
   ]);
 
   const estimate = (kind: string) => estimates.get(kind) ?? 52;
-  const rowKey = (row: TimelineRow) => row.id;
-  const group = (row: TimelineRow) => row.kind;
+  const rowKey = (row: BotTimelineRow) => row.id;
+  const group = (row: BotTimelineRow) => row.kind;
   const nameOf = (id: string) => participants.get(id)?.name;
 
-  let feed: ReturnType<typeof VirtualFeed<TimelineRow>> | undefined;
+  let feed: ReturnType<typeof VirtualFeed<BotTimelineRow>> | undefined;
   let atEnd = $state(true);
   let approachingHistory = $state(false);
   let historyViewport = $state.raw<{ start: number; before: bigint }>();
@@ -155,7 +144,7 @@
   const historyRow = $derived(
     Math.max(
       0,
-      rows.findIndex((row) => row.kind !== "status" && !!firstMessageId && containsChatMessage(row, firstMessageId)),
+      rows.findIndex((row) => !!firstMessageId && containsChatMessage(row, firstMessageId)),
     ),
   );
 
@@ -189,7 +178,18 @@
   });
 
   const scrollMemory = untrack((): FeedScrollMemory | undefined =>
-    firstUnreadId ? { initial: { mode: "anchor", key: `unread:${firstUnreadId}`, offset: 0 }, save() {} } : undefined,
+    firstUnreadId
+      ? {
+          initial: {
+            mode: "anchor",
+            key: `unread:${firstUnreadId}`,
+            get offset() {
+              return -overlayHeight;
+            },
+          },
+          save() {},
+        }
+      : undefined,
   );
 
   export const reveal = (id: string) => feed?.reveal(id) ?? Promise.resolve(false);
@@ -218,7 +218,7 @@
     if (up > 0 && !history?.loadingOlder) approachingHistory = true;
   }}
 >
-  {#snippet row(row: TimelineRow, index: number)}
+  {#snippet row(row: BotTimelineRow, index: number)}
     {#if row.kind === "date"}
       <div class={["pb-2", index > 0 && "pt-6"]}><ChatDateLine at={row.at} /></div>
     {:else if row.kind === "unread"}
@@ -252,7 +252,7 @@
           sender={row.sender}
           showName={conversation.kind !== "direct"}
           gutter={conversation.kind !== "direct"}
-          state={row.question.answer ? "done" : "waiting"}
+          state={row.question.answer || row.question.expired ? "done" : "waiting"}
         >
           <QuestionCard
             question={row.question}
@@ -282,6 +282,9 @@
       {@const reactions =
         conversation.kind === "direct" && !conversation.archived && !row.mine ? row.message.reactions : undefined}
       <div class={row.first ? "pt-3" : "pt-0.5"}>
+        {#if findings().some((finding) => finding.correctionEntryId === row.message.id)}
+          <p class="mb-1 text-sm font-medium text-muted">Correction</p>
+        {/if}
         <ChatBubble
           conversationId={conversation.id}
           message={row.message}
@@ -298,25 +301,18 @@
           {onreact}
           onreply={watching ? undefined : onreply}
         />
-      </div>
-    {:else}
-      <div class="pt-3">
-        <BotStatusRow bot={row.status.bot} text={row.status.text} waiting={row.status.waiting} />
-        {#if !row.status.waiting && row.status.text.startsWith("Waiting for") && onchangeworker && !watching}
-          <div class="pl-9">
-            <Button size="sm" variant="ghost" onclick={onchangeworker}>Change worker</Button>
-            <p class="text-sm/6 text-zinc-600 dark:text-zinc-400">
-              To use another worker for this message, stop this reply, change Runs on, then send the message again.
-            </p>
-          </div>
-        {/if}
+        {#each findings().filter((finding) => finding.originalEntryId === row.message.id) as finding (finding.id)}
+          <div class="mt-2"><FinishFinding {finding} /></div>
+        {/each}
       </div>
     {/if}
   {/snippet}
 </VirtualFeed>
 
 {#if history?.historyError || history?.loadingOlder}
-  <div class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4">
+  <div
+    class="pointer-events-none absolute inset-x-0 top-[calc(var(--feed-header-height,0px)+--spacing(2))] z-10 flex justify-center px-4"
+  >
     <div
       class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 rounded-xl bg-surface px-3 py-1.5 text-center text-sm text-muted shadow-sm ring-1 ring-divider"
     >

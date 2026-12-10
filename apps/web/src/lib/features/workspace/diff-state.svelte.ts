@@ -47,12 +47,13 @@ export class DiffState {
   open(path = ""): void {
     this.view.openModule({ module: "diff", resource: "", label: "Diff" });
 
-    if (path) {
-      this.activePath = path;
-      this.target = { path, revision: (this.target?.revision ?? 0) + 1 };
-    }
-
+    if (path) this.#navigate(path);
     this.ensure();
+  }
+
+  #navigate(path: string): void {
+    this.activePath = path;
+    this.target = { path, revision: (this.target?.revision ?? 0) + 1 };
   }
 
   async refresh(): Promise<void> {
@@ -73,6 +74,7 @@ export class DiffState {
         return;
       }
 
+      const restoreFile = Boolean(this.pages.invalidSnapshot);
       this.pages.pause();
       this.files = snapshot.files;
       this.snapshotId = snapshot.snapshotId;
@@ -80,6 +82,8 @@ export class DiffState {
 
       if (!snapshot.files.some((file) => file.path === this.activePath))
         this.activePath = snapshot.files[0]?.path ?? "";
+
+      if (restoreFile && this.activePath) this.#navigate(this.activePath);
     } catch (cause) {
       if (cause instanceof HttpError && [401, 403, 404].includes(cause.status) && generation === this.#generation) {
         this.accessEnded();
@@ -113,7 +117,7 @@ export class DiffState {
     this.#generation++;
     this.#read?.abort();
     this.#read = undefined;
-    this.pages.pause();
+    this.pages.reset();
     this.review.dispose();
     this.files = [];
     this.snapshotId = "";

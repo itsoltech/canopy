@@ -235,4 +235,10 @@ export const expectedSchemaMigrations = [
   "238_cli_import_agents",
   "239_thread_inactivity_archive",
   "240_advisor_review_followup",
+  "241_project_agent_roles",
+  "242_t3_history_import",
+  "243_t3_import_metadata",
+  "244_atlassian_mcp_v2",
+  "245_telegram_channel_history",
+  "246_shared_bot_chat",
 ];

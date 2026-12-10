@@ -8,7 +8,7 @@ import { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import type { SlackBotAuthorization } from "../../apps/gateway/src/messengers/types.ts";
 import type { SlackTransport, SlackWebSocket } from "../../apps/gateway/src/messengers/slack-http.ts";
-import { encryptSecret } from "../../apps/gateway/src/store/secrets.ts";
+import { encryptSecret } from "@canopy/db/secrets";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { slackMessengerFixture } from "./support/slack-messenger.ts";
 

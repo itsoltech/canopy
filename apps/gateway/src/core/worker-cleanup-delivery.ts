@@ -1,4 +1,4 @@
-import { coreRedeliver } from "./core-commands.ts";
+import { coreRedeliver } from "./redeliver.ts";
 import type { GatewayCore } from "./core.ts";
 
 /** A settings commit wakes this gateway's links; heartbeats pick up cancellations committed on another instance. */

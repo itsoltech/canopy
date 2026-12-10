@@ -42,7 +42,9 @@ FROM build AS web-build
 RUN bun scripts/build-web.ts --outdir /out/web
 
 FROM web-build AS gateway-build
+RUN apt-get update && apt-get install -y --no-install-recommends clang lld && rm -rf /var/lib/apt/lists/*
 ARG TARGETARCH
+ARG CANOPY_BUILD_SQLITE_RUNTIME
 RUN bun scripts/build-binaries.ts --app gateway --target "linux-$(echo "$TARGETARCH" | sed s/amd64/x64/)" --outdir /out \
       --web /out/web \
  && mv /out/*.licenses.txt /out/THIRD_PARTY_NOTICES.txt \
@@ -55,7 +57,7 @@ RUN bun scripts/build-binaries.ts --app worker --target "linux-$(echo "$TARGETAR
  && mv /out/canopy-worker-* /out/canopy-worker
 
 # Gateway: gRPC (HTTP/2) for workers and the BFF on 7443, the web app (BFF and SPA) on 3000; CANOPY_WEB=off for
-# headless. Needs PostgreSQL (CANOPY_DATABASE_URL). Updates by a new image tag, never in place.
+# headless. The SQLite runtime uses a private writable data volume. Updates replace the image.
 FROM debian:bookworm-slim AS gateway-base
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libstdc++6 socat \
  && rm -rf /var/lib/apt/lists/* \
@@ -68,11 +70,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 FROM gateway-base AS gateway
 ARG CANOPY_VERSION=0.0.0-dev
 ARG CANOPY_REVISION=unknown
-LABEL org.opencontainers.image.title="canopy-gateway" \
+LABEL tech.itsol.canopy.database-preflight="1" \
+      org.opencontainers.image.title="canopy-gateway" \
       org.opencontainers.image.description="Canopy gateway and web app: workers, threads, the BFF and the SPA" \
       org.opencontainers.image.source="https://github.com/itsoltech/canopy" \
       org.opencontainers.image.version="${CANOPY_VERSION}" \
       org.opencontainers.image.revision="${CANOPY_REVISION}"
+COPY deploy/docker-compose.sqlite.yml /usr/share/canopy/docker-compose.sqlite.yml
 COPY --from=gateway-build /out/canopy-gateway /usr/local/bin/canopy-gateway
 COPY --from=gateway-build /out/THIRD_PARTY_NOTICES.txt /usr/share/doc/canopy/THIRD_PARTY_NOTICES.txt
 # sharp's native library is extracted on first start; /tmp is writable for the nonroot user. The web listens on every

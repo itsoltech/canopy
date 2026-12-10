@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { ItemStatus, NoticeLevel, type Notice, type ui } from "@canopy/contracts";
-import { checksNoteLine } from "@canopy/domain/pr-check-display";
+import { checksNoteLine } from "@canopy/client-state/pr-check-display";
 import type { TurnOrigin } from "@canopy/domain/turn-origin";
 import { backgroundHeadline, backgroundOutcome, backgroundTitle } from "@canopy/domain/background-tasks";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
@@ -45,6 +45,9 @@ export function NoticeRow({ notice, state = {} }: { notice: Notice; state?: Noti
         />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        {notice.code === "finish_check" && (
+          <Text style={[styles.meta, { color: look.text, fontFamily: font.medium }]}>Finish check</Text>
+        )}
         <Text selectable style={[state.recovered ? styles.work : styles.body, { color: look.text }]}>
           {presentation.message}
           {presentation.count > 1 ? ` ×${presentation.count}` : ""}

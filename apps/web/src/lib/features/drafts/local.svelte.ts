@@ -3,6 +3,7 @@ import { ui } from "@canopy/contracts";
 import { ComposerLocalStore, composerTargetKey } from "@canopy/domain/composer-drafts";
 import { WebComposerDraft } from "./state.svelte.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
+import { receiveWebDraft, restoreWebDrafts } from "./storage.ts";
 import { untrack } from "svelte";
 
 class WebDrafts {
@@ -25,7 +26,7 @@ class WebDrafts {
   }
   connect(scope: string) {
     if (this.scope === scope) return;
-    this.local.dispose();
+    void this.local.dispose();
     this.#stopStorage?.();
     this.scope = scope;
     const key = `canopy:composer-drafts:v1:${scope}`;
@@ -43,48 +44,30 @@ class WebDrafts {
     const identityKey = `canopy:composer-device:${scope}`;
 
     try {
-      this.deviceId = localStorage.getItem(identityKey) || crypto.randomUUID();
-      localStorage.setItem(identityKey, this.deviceId);
-      // Migrate the former snapshot once, then persist only changed targets.
-      const legacy = localStorage.getItem(key);
+      const existing = localStorage.getItem(identityKey);
+      this.deviceId = existing || crypto.randomUUID();
 
-      if (legacy) {
-        this.local.load(legacy);
+      if (!existing) localStorage.setItem(identityKey, this.deviceId);
+    } catch {
+      this.deviceId = crypto.randomUUID();
+    }
 
-        for (const entry of this.local.list()) {
-          const target = entry.draft?.target;
-
-          if (target) {
-            this.local.remove(target);
-            this.local.put(entry);
-          }
-        }
-
-        this.local.flush();
-        localStorage.removeItem(key);
-      }
-
-      for (let index = 0; index < localStorage.length; index++) {
-        const stored = localStorage.key(index);
-
-        if (stored?.startsWith(`${key}:`))
-          this.local.receive(stored.slice(key.length + 1), localStorage.getItem(stored));
-      }
-
+    try {
+      restoreWebDrafts(this.local, localStorage, key);
       const previousTarget = this.local.restoreNewThreadDraft();
 
-      if (previousTarget) {
-        this.local.flush();
-
-        if (!this.local.error) this.local.remove(previousTarget);
-      }
+      if (previousTarget && this.local.flush() === true) this.local.remove(previousTarget);
 
       const receive = (event: StorageEvent) => {
         if (event.storageArea !== localStorage || !event.key?.startsWith(`${key}:`)) return;
         const targetKey = event.key.slice(key.length + 1);
         const live = this.#live.get(targetKey);
 
-        if (live?.locked || !this.local.receive(targetKey, event.newValue)) return;
+        if (
+          live?.locked ||
+          receiveWebDraft(this.local, localStorage, key + ":", event.key, event.newValue) !== "accepted"
+        )
+          return;
 
         if (live) live.retired = true;
         this.#live.delete(targetKey);
@@ -94,7 +77,7 @@ class WebDrafts {
       window.addEventListener("storage", receive);
       this.#stopStorage = () => window.removeEventListener("storage", receive);
     } catch {
-      this.deviceId = crypto.randomUUID();
+      this.local.error = "Could not restore drafts. Start a new draft.";
     }
 
     this.deviceName = navigator.userAgent.includes("iPhone")
@@ -154,7 +137,7 @@ class WebDrafts {
       this.local.remove(target);
     }
 
-    this.local.flush();
+    void this.local.flush();
   }
 }
 

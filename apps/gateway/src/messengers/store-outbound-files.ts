@@ -1,3 +1,4 @@
+import { isSqlite } from "./sql.ts";
 import { Effect } from "effect";
 import type { AttachmentLimits } from "@canopy/domain";
 import type { SqlClient } from "effect/sql";
@@ -30,7 +31,7 @@ export function messengerOutboundFiles(sql: SqlClient.SqlClient) {
           const [route] = yield* sql<{ delivery: string; provider: MessengerProvider }>`SELECT r.delivery,a.provider
             FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
             JOIN messenger_accounts a ON a.id=r.account_id
-            WHERE c.id=${turn.conversation_id}::uuid AND r.bot_id=${turn.bot_id}::uuid AND r.owner_user_id=${owner}::uuid`;
+            WHERE c.id=${turn.conversation_id} AND r.bot_id=${turn.bot_id} AND r.owner_user_id=${owner}`;
 
           if (!route || !(yield* activeChannelTurn(sql, turn.id)))
             return yield* Effect.fail(new Invalid("This conversation no longer accepts replies."));
@@ -43,10 +44,11 @@ export function messengerOutboundFiles(sql: SqlClient.SqlClient) {
             );
 
           // One queue per turn: concurrent tool calls must not pick the same position or exceed the limits.
-          yield* sql`SELECT pg_advisory_xact_lock(hashtextextended('canopy.outbound_files:' || ${turn.id}, 0))`;
+          if (!isSqlite(sql))
+            yield* sql`SELECT pg_advisory_xact_lock(hashtextextended('canopy.outbound_files:' || ${turn.id}, 0))`;
 
-          const [file] = yield* sql<{ size: string }>`SELECT size_bytes::text AS size FROM attachments
-            WHERE id=${attachmentId}::uuid AND owner_user_id=${owner}::uuid AND bot_turn_id=${turn.id}::uuid`;
+          const [file] = yield* sql<{ size: string }>`SELECT CAST(size_bytes AS TEXT) AS size FROM attachments
+            WHERE id=${attachmentId} AND owner_user_id=${owner} AND bot_turn_id=${turn.id}`;
 
           if (!file) return yield* Effect.fail(new Invalid("The file is unavailable. Send it again."));
           const label = messengerLabel(route.provider);
@@ -59,9 +61,13 @@ export function messengerOutboundFiles(sql: SqlClient.SqlClient) {
               ),
             );
 
-          const [queued] = yield* sql<{ count: number; bytes: string; last: number }>`SELECT count(*)::int AS count,
-            coalesce(sum(a.size_bytes),0)::text AS bytes,coalesce(max(f.ordinal),0)::int AS last
-            FROM messenger_outbound_files f JOIN attachments a ON a.id=f.attachment_id WHERE f.turn_id=${turn.id}::uuid`;
+          const [queued] = yield* sql<{
+            count: number;
+            bytes: string;
+            last: number;
+          }>`SELECT CAST(count(*) AS integer) AS count,
+            CAST(coalesce(sum(a.size_bytes),0) AS TEXT) AS bytes,CAST(coalesce(max(f.ordinal),0) AS integer) AS last
+            FROM messenger_outbound_files f JOIN attachments a ON a.id=f.attachment_id WHERE f.turn_id=${turn.id}`;
 
           const count = Math.min(limits.maxFiles, MAX_REPLY_FILES);
           const bytes = Math.min(limits.maxMessageBytes, MAX_REPLY_BYTES);
@@ -72,7 +78,7 @@ export function messengerOutboundFiles(sql: SqlClient.SqlClient) {
             );
 
           yield* sql`INSERT INTO messenger_outbound_files(turn_id,attachment_id,ordinal)
-            VALUES(${turn.id}::uuid,${attachmentId}::uuid,${queued!.last + 1}) ON CONFLICT DO NOTHING`;
+            VALUES(${turn.id},${attachmentId},${queued!.last + 1}) ON CONFLICT DO NOTHING`;
 
           return { provider: route.provider, queued: queued!.count + 1 };
         }),
@@ -81,13 +87,13 @@ export function messengerOutboundFiles(sql: SqlClient.SqlClient) {
     outboundFiles: (owner: string, outboundId: string) =>
       sql<OutboundFileRow>`SELECT a.name,a.mime_type,a.sha256 FROM messenger_outbound o
         JOIN messenger_outbound_files f ON f.turn_id=o.turn_id
-        JOIN attachments a ON a.id=f.attachment_id AND a.owner_user_id=${owner}::uuid
-        WHERE o.id=${outboundId}::uuid ORDER BY f.ordinal`,
+        JOIN attachments a ON a.id=f.attachment_id AND a.owner_user_id=${owner}
+        WHERE o.id=${outboundId} ORDER BY f.ordinal`,
   };
 }
 
 /** Whether a finished turn queued files, so a reply without text is still sent. */
 export function queuedReplyFiles(sql: SqlClient.SqlClient, turnId: string) {
   return sql<{ queued: boolean }>`SELECT EXISTS(SELECT 1 FROM messenger_outbound_files
-    WHERE turn_id=${turnId}::uuid) AS queued`.pipe(Effect.map(([row]) => row?.queued === true));
+    WHERE turn_id=${turnId}) AS queued`.pipe(Effect.map(([row]) => Boolean(row?.queued)));
 }

@@ -1,6 +1,7 @@
 import type { AgentPreviewCommand } from "@canopy/contracts";
 import { AgentPreviews } from "../agent-preview/index.ts";
 import type { AgentTools } from "../agent-tools/index.ts";
+import { writeWorkerFrame } from "../gateway-link/link.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import type { RemoteDeviceExecutor } from "../remote-device/executor.ts";
 
@@ -28,7 +29,7 @@ export class HostPreviews {
         releaseLocalDevicePreview: (threadId: string, signal: AbortSignal) =>
           devices.releaseLocalPreview(threadId, signal),
       }),
-      send: (event) => link.send({ case: "agentPreview", value: event }),
+      send: (event) => writeWorkerFrame(link, { case: "agentPreview", value: event }),
     });
   }
 

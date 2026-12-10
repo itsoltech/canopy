@@ -8,11 +8,13 @@ const escape = (value: string) =>
 export const BOT_CHIP_CLASS =
   "inline-flex max-w-full items-baseline gap-1 font-medium whitespace-nowrap align-baseline";
 
+let nextAvatarId = 0;
+
 /** The same static xs avatar in BotChip and in the editor's atomic HTML (no mounted Svelte children). */
 export function botAvatarHtml(bot: ParticipantView): string {
-  const { face, backgroundClass } = staticBotMascot(bot);
+  const { face } = staticBotMascot(bot, { idPrefix: `mb-${++nextAvatarId}` });
 
-  return `<span aria-hidden="true" class="inline-grid size-5 shrink-0 self-center rounded-full ${backgroundClass}"><svg viewBox="0 0 40 40" class="size-full">${face}</svg></span>`;
+  return `<span aria-hidden="true" class="inline-grid size-5 shrink-0 self-center"><svg viewBox="0 0 40 40" class="size-full">${face}</svg></span>`;
 }
 
 /** Escaped model data only; bot colour is normalized before entering a CSS variable. */

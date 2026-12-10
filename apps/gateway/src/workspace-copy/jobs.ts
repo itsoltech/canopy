@@ -1,3 +1,4 @@
+import { afterDatabaseCommit, detachDatabaseScope } from "../database-runner.ts";
 import { moduleDisabledMessage, ownerModuleEnabled } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -29,9 +30,12 @@ const ATTEMPTS = 3;
 const BACKOFF_MS = [1_000, 3_000, 5_000];
 const OPEN: ReadonlySet<string> = new Set(OPEN_STATUSES);
 
+/** One run of a job; the object itself identifies the run that owns the job's entry in `#running`. */
 interface Running {
   stop: AbortController;
   reason?: "cancel" | "shutdown";
+  /** Settles once the client's first steps are done or refused; a resumed run has none. */
+  ready: Promise<void>;
   done: Promise<void>;
 }
 
@@ -44,6 +48,8 @@ export class WorkspaceCopyJobs {
   readonly store: CopyJobStore;
   readonly #core: GatewayCore;
   readonly #running = new Map<string, Running>();
+  /** Client starts until their run is claimed or queued; another start joins one, `tick()` leaves its job alone. */
+  readonly #starting = new Map<string, Promise<void>>();
   /** The client's own file list for the first attempt; later attempts select by path hash. */
   readonly #fresh = new Map<string, CopySelection>();
   readonly #live = new Map<string, { row: JobRow; currentFile: string }>();
@@ -64,8 +70,8 @@ export class WorkspaceCopyJobs {
 
   start(): void {
     this.#stopped = false;
-    this.#timer ??= setInterval(() => void this.tick(), TICK_MS);
-    void this.tick();
+    this.#timer ??= setInterval(() => void detachDatabaseScope(() => this.tick()), TICK_MS);
+    void detachDatabaseScope(() => this.tick());
   }
 
   /** Running copies stop where they are; the next start resumes them. */
@@ -88,45 +94,66 @@ export class WorkspaceCopyJobs {
     }
   }
 
-  /** Starts a copy and returns once its selection is authorized and the destination prepared (or it is queued). */
+  /**
+   * Starts a copy and returns once its selection is authorized and the destination prepared (or it is queued).
+   * Repeated and parallel calls with one transfer key share its single run and get the same answer or error.
+   */
   async startCopy(request: ui.CopyWorkspaceRequest): Promise<ui.WorkspaceCopyJob> {
     if (!z.uuid().safeParse(request.transferKey).success) throw new InvalidError("Invalid transfer identifier.");
 
     if (!request.ignoredSelection || request.paths.length)
       throw new InvalidError("Update this app to copy workspaces in the background.");
-    const existing = await this.store.get(request.transferKey);
+    const id = request.transferKey;
+    let start = this.#starting.get(id);
 
-    if (existing) return this.#message(existing);
-    await this.store.insert({
-      id: request.transferKey,
-      sourceRef: request.sourceRef,
-      targetRef: request.targetRef,
-      projectRef: request.projectRef,
-      parentPath: request.parentPath,
-      name: request.name,
-      targetName: request.targetName || (await this.#workerName(request.targetRef)),
-      ignoredHashes: request.ignoredSelection.paths.map(pathHash),
-      secretHashes: request.confirmedSecrets.map(pathHash),
-    });
-    this.#fresh.set(request.transferKey, {
+    if (!start) {
+      const own = this.#begin(request, request.ignoredSelection.paths).finally(() => {
+        if (this.#starting.get(id) === own) this.#starting.delete(id);
+      });
+
+      this.#starting.set(id, own);
+      start = own;
+    }
+
+    await start;
+
+    return this.#message(await this.#row(id));
+  }
+
+  /** Creates the job and claims its run, or waits for the first steps of the run that already has it. */
+  async #begin(request: ui.CopyWorkspaceRequest, ignoredPaths: string[]): Promise<void> {
+    const id = request.transferKey;
+
+    const created =
+      !(await this.store.get(id)) &&
+      (await this.store.insert({
+        id,
+        sourceRef: request.sourceRef,
+        targetRef: request.targetRef,
+        projectRef: request.projectRef,
+        parentPath: request.parentPath,
+        name: request.name,
+        targetName: request.targetName || (await this.#workerName(request.targetRef)),
+        ignoredHashes: ignoredPaths.map(pathHash),
+        secretHashes: request.confirmedSecrets.map(pathHash),
+      }));
+
+    if (!created) return this.#running.get(id)?.ready;
+    this.#fresh.set(id, {
       manifestToken: request.manifestToken,
-      ignoredPaths: request.ignoredSelection.paths,
+      ignoredPaths,
       confirmedSecrets: request.confirmedSecrets,
     });
-    const row = await this.#row(request.transferKey);
+    const row = await this.#row(id);
 
     if (this.#stopped || this.#running.size >= RUNNING) {
       this.#publish(row);
 
-      return this.#message(row);
+      return;
     }
 
     // The first steps run while the client waits: an unconfirmed secret or a taken directory is its error.
-    const ready = Promise.withResolvers<void>();
-    this.#drive(row, ready);
-    await ready.promise;
-
-    return this.#message(await this.#row(row.id));
+    return this.#claim(row, Promise.withResolvers<void>()).ready;
   }
 
   async list() {
@@ -156,7 +183,9 @@ export class WorkspaceCopyJobs {
 
     if (await this.store.status(id, "queued", { from: ["failed", "cancelled"] })) {
       this.#publish(await this.#row(id));
-      void this.tick();
+      afterDatabaseCommit(this.#core[coreState].options.runtime, () => {
+        void this.tick();
+      });
     }
 
     return this.#message(await this.#row(id));
@@ -189,15 +218,29 @@ export class WorkspaceCopyJobs {
       for (const row of await this.store.open(queuedOnly)) {
         if (this.#running.size >= RUNNING) break;
 
-        if (!this.#running.has(row.id)) this.#drive(row);
+        // A client start claims its own run, so its first steps can still be refused to it.
+        if (!this.#starting.has(row.id))
+          afterDatabaseCommit(options.runtime, () => {
+            this.#claim(row);
+          });
       }
     } catch (cause) {
       coreLog(this.#core, `workspace copies not resumed: ${describeError(cause)}`);
     }
   }
 
-  #drive(row: JobRow, ready?: PromiseWithResolvers<void>) {
-    const running: Running = { stop: new AbortController(), done: Promise.resolve() };
+  /** The only way a job starts running: a job that already runs keeps its run, whoever asks. */
+  #claim(row: JobRow, ready?: PromiseWithResolvers<void>): Running {
+    const current = this.#running.get(row.id);
+
+    if (current) return current;
+
+    const running: Running = {
+      stop: new AbortController(),
+      ready: ready?.promise ?? Promise.resolve(),
+      done: Promise.resolve(),
+    };
+
     this.#running.set(row.id, running);
     running.done = this.#run(row, running, ready)
       .catch((cause: unknown) => {
@@ -206,11 +249,16 @@ export class WorkspaceCopyJobs {
       })
       .finally(() => {
         ready?.resolve();
+
+        // Only the run that owns the entry clears it and the job's state.
+        if (this.#running.get(row.id) !== running) return;
         this.#running.delete(row.id);
         this.#live.delete(row.id);
         this.#fresh.delete(row.id);
-        void this.tick(true);
+        void detachDatabaseScope(() => this.tick(true));
       });
+
+    return running;
   }
 
   async #run(row: JobRow, running: Running, ready?: PromiseWithResolvers<void>) {
@@ -304,6 +352,7 @@ export class WorkspaceCopyJobs {
           return;
         }
 
+        // Cancellation interrupts backoff so the loop can observe the stop signal.
         await abortableSleep(BACKOFF_MS[failures] ?? 5_000, running.stop.signal).catch(() => {});
 
         if (running.reason === "cancel") return this.#cancelled(row);
@@ -349,6 +398,7 @@ export class WorkspaceCopyJobs {
           () => false,
         );
 
+      // A missing worker is offline for the copy retry decision.
       return this.#core.link.connections.get(await worker().catch(() => ""))?.isOpen ?? false;
     };
 
@@ -359,6 +409,7 @@ export class WorkspaceCopyJobs {
   }
 
   async #workerName(workerId: string) {
+    // The worker name is an optional display label.
     return (await coreWorkers(this.#core).catch(() => [])).find((w) => w.id === workerId)?.name ?? "";
   }
 

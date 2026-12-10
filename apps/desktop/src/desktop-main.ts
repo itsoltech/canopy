@@ -25,7 +25,7 @@ import { AppRoutes } from "./app-routes.ts";
 import { registerAppRouteIpc, showAppRoute } from "./app-route-ipc.ts";
 import { createDesktopWindow, isTrustedDesktopEvent, windowSizeLimits } from "./desktop-window.ts";
 import { registerHtmlViewer } from "./html-viewer-launcher.ts";
-import { windowPlacement } from "./window-state.ts";
+import { flushWindowPlacement, windowPlacement } from "./window-state.ts";
 import { DocumentPolicy } from "./document-policy.ts";
 import { DesktopWebSession } from "./web-session.ts";
 import type { RemoteAppUpdate } from "./remote-app-update.ts";
@@ -41,10 +41,9 @@ import { showShutdownWindow } from "./shutdown-window.ts";
 import { shutdownDesktop } from "./shutdown.ts";
 import { PreviewWindows } from "./preview-windows.ts";
 import { registerMigrationIpc } from "./migration-ipc.ts";
-import { DesktopUsagePing } from "./usage-ping.ts";
 import { NotificationBadge } from "./notification-badge.ts";
-import { ActivityNotch } from "./activity-notch.ts";
-import { activityNotchPlacementFile } from "./activity-notch-placement.ts";
+import { DesktopOverlays } from "./desktop-overlays.ts";
+import { memoryLogArgs, startDesktopMemoryLog } from "./desktop-memory-log.ts";
 
 const identity = desktopIdentity();
 
@@ -53,7 +52,7 @@ app.setName(identity.productName);
 
 app.setPath("userData", desktopUserData(app.getPath("appData")));
 
-const ownsInstance = configureDesktopApplication(identity);
+const { ownsInstance, usagePing } = configureDesktopApplication(identity);
 
 let window: BrowserWindow | undefined;
 let settingsWindow: BrowserWindow | undefined;
@@ -82,9 +81,8 @@ const startupFailed = startupFailure(logs, () => quitting);
 const history = desktopHistory();
 const configurationLock = new ConfigurationLock();
 const quitSettings = new QuitSettings(app.getPath("userData"));
-const usagePing = new DesktopUsagePing(app.getPath("userData"));
 const notificationBadge = new NotificationBadge();
-const activityNotch = new ActivityNotch(openRoute, activityNotchPlacementFile(app.getPath("userData")));
+const overlays = new DesktopOverlays(openRoute, app.getPath("userData"));
 const quitLog = (decision: string) => logs.write("desktop", `quit-guard ${decision}`);
 const quitKey = quitKeyEvent(quitLog);
 
@@ -116,7 +114,7 @@ function authorize(event: IpcMainInvokeEvent | IpcMainEvent, setupOnly = false) 
 function broadcast() {
   if (quitting) return;
   notificationBadge.statusChanged(status);
-  activityNotch.statusChanged(status);
+  overlays.statusChanged(status);
   remoteUpdate?.changed();
 
   if (remoteUpdate && !remoteUpdate.active) void remoteUpdate.publish().catch(() => {});
@@ -173,7 +171,7 @@ function createWindow(main = false) {
 
   if (main) {
     target.on("focus", sendUsagePing);
-    activityNotch.track(target);
+    overlays.track(target);
   }
 
   return target;
@@ -238,10 +236,10 @@ function enrollment(link: string) {
   if (parsed.connectors || parsed.oauth) {
     pendingLink = undefined;
 
-    // Settings → Connectors takes the code over the desktop bridge and finishes sign-in in its gateway.
+    // Connectors takes the code over the desktop bridge and finishes sign-in in its gateway.
     if (parsed.oauth) holdConnectorOAuth(parsed.oauth);
 
-    openRoute("/settings/connectors");
+    openRoute("/connectors");
 
     return;
   }
@@ -266,8 +264,10 @@ app.on("before-quit", (event) => {
 
   if (requestWorkspaceQuit()) return;
   quitting = true;
+  // Save while the main window is still visible, including when quitting to install an update.
+  flushWindowPlacement(window);
   notificationBadge.clear();
-  activityNotch.clear();
+  overlays.clear();
   webSession.revoke(appContents());
   previews.closeAll();
   stopPower();
@@ -305,7 +305,7 @@ app.on("before-quit", (event) => {
 
 function startController() {
   const paths = runtimePaths(runtime);
-  controller = spawn(paths.bun, [controllerEntry(runtime)], {
+  controller = spawn(paths.bun, [controllerEntry(runtime), ...memoryLogArgs], {
     stdio: "pipe",
     env: { ...serviceEnvironment(), SSH_AUTH_SOCK: process.env["SSH_AUTH_SOCK"] },
     cwd: runtime,
@@ -347,7 +347,7 @@ function registerIpc() {
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
   registerWindowPreferencesIpc(authorize, iconPath);
   notificationBadge.register(authorize);
-  activityNotch.register(authorize);
+  overlays.register(authorize);
   registerWorkspaceClose(authorize);
   registerAppRouteIpc(appRoutes, authorize, () => window);
   registerQuitIpc({
@@ -371,7 +371,7 @@ function registerIpc() {
     authorize,
     avoidRestart: () => configurationLock.active || updates.installing || !!remoteUpdate?.active,
     onSwitch: async (client) => {
-      activityNotch.invalidate();
+      overlays.invalidate();
       previews.closeAll();
       await history.clear();
       startupError = "";
@@ -404,7 +404,7 @@ function registerIpc() {
         startupError = "";
         await rpc("configure", { configuration: config, remoteClient: client });
         notificationBadge.invalidate();
-        activityNotch.invalidate();
+        overlays.invalidate();
         sendUsagePing();
 
         if (status.phase === "running") await openApplication();
@@ -416,6 +416,7 @@ function registerIpc() {
 }
 
 async function start() {
+  startDesktopMemoryLog(logs);
   stopPower = monitorPower(powerMonitor, async (state) => {
     await rpc("presence", { state });
   });

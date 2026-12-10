@@ -17,7 +17,6 @@ export function PreviewStage({
   enabled,
   live,
   inspecting,
-  scope,
   chooseDevice,
 }: {
   preview: ReturnType<typeof useAgentPreview>;
@@ -27,7 +26,6 @@ export function PreviewStage({
   enabled: boolean;
   live: boolean;
   inspecting: boolean;
-  scope: string;
   chooseDevice?: (() => void) | undefined;
 }) {
   const c = useColors();
@@ -35,12 +33,12 @@ export function PreviewStage({
   if (allowed && !failed) {
     return (
       <PreviewCanvas
-        key={scope}
         frame={preview.frame}
         uri={preview.uri}
         enabled={live}
         inspecting={inspecting}
         input={preview.input}
+        imageFailed={preview.imageFailed}
       />
     );
   }
@@ -147,10 +145,10 @@ export function PreviewNotice({ text }: { text: string }) {
 
   if (!text) return null;
 
+  // An exit animation here can keep the native modal visible after its themed backdrop is removed.
   return (
     <Animated.View
       entering={rise.entering}
-      exiting={rise.exiting}
       pointerEvents="none"
       style={{
         position: "absolute",

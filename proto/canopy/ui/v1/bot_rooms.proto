@@ -1,0 +1,255 @@
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+// Owner views. Bot deliveries use a separate, epoch-bound worker contract.
+message BotRoomMember {
+  string id = 1;
+  string bot_id = 2;
+  string name = 3;
+}
+
+message BotRoom {
+  string id = 1;
+  // Legacy project room association. Empty for independent bot groups.
+  string project_id = 2 [deprecated = true];
+  string name = 3;
+  int32 epoch = 4;
+  repeated BotRoomMember members = 5;
+  string lead_bot_id = 6;
+  bool archived = 7;
+  // Sidebar preview from the current room epoch. Returned by ListBotRooms.
+  BotRoomLastMessage last_message = 8;
+}
+
+message BotRoomLastMessage {
+  string text = 1;
+  string author_bot_id = 2;
+  string created_at = 3;
+  bool system = 4;
+}
+
+message BotRoomMaterialSelection {
+  optional string attachment_id = 1;
+  optional string operation_id = 2;
+  repeated string fields = 3;
+  optional string source_revision = 4;
+}
+
+message BotRoomMaterial {
+  string id = 1;
+  string kind = 2;
+  string label = 3;
+  string source_revision = 4;
+  repeated string fields = 5;
+  bool revoked = 6;
+  optional string preview_json = 7;
+}
+
+message BotRoomEntry {
+  string id = 1;
+  uint64 sequence = 2;
+  int32 epoch = 3;
+  string discussion_id = 4;
+  string author_bot_id = 5;
+  string text = 6;
+  string kind = 7;
+  string quote_entry_id = 8;
+  string created_at = 9;
+  int32 revision = 10;
+  repeated string material_ids = 11;
+  repeated BotRoomMaterial materials = 12;
+  bool after_collection_closed = 13;
+}
+
+message BotRoomSource {
+  string entry_id = 1;
+  int32 revision = 2;
+}
+
+message BotRoomDiscussion {
+  string id = 1;
+  // note, opinions, synthesis or consultation.
+  string mode = 2;
+  string status = 3;
+  int32 epoch = 4;
+  string lead_bot_id = 5;
+  repeated string recipient_bot_ids = 6;
+  string deadline = 7;
+  int32 snapshot_revision = 8;
+  repeated BotRoomSource sources = 9;
+  repeated string missing_bot_ids = 10;
+  bool newer_material = 11;
+  string workspace_id = 12;
+  // Bot whose delegated workspace turn is queued or running, even after the bot replies.
+  string active_workspace_bot_id = 13;
+}
+
+// Current stage of a running assignment, derived from gateway-handled tool calls and the worker's
+// event stream. Carries no reply text, tool arguments or reasoning. Unspecified for other statuses.
+enum BotRoomActivity {
+  BOT_ROOM_ACTIVITY_UNSPECIFIED = 0;
+  // No worker has accepted the assignment, or its worker is not connected.
+  BOT_ROOM_ACTIVITY_WAITING_FOR_WORKER = 1;
+  // The worker runs the assignment; no reply text or newer room action yet.
+  BOT_ROOM_ACTIVITY_THINKING = 2;
+  // The bot last read room history or shared material and no workspace turn is active.
+  // Ends when reply text starts.
+  BOT_ROOM_ACTIVITY_READING_ROOM = 3;
+  // Reply text is streaming.
+  BOT_ROOM_ACTIVITY_WRITING = 4;
+  // The delegated workspace thread turn of this assignment is queued or running. Takes precedence
+  // over an earlier room read; the bot itself may still be working.
+  BOT_ROOM_ACTIVITY_WORKSPACE_THREAD = 5;
+  // The assignment's question to the owner has no linked answer yet.
+  BOT_ROOM_ACTIVITY_WAITING_FOR_YOU = 6;
+}
+
+message BotRoomAssignment {
+  string id = 1;
+  string discussion_id = 2;
+  string bot_id = 3;
+  string role = 4;
+  string status = 5;
+  string entry_id = 6;
+  string detail = 7;
+  int32 snapshot_revision = 8;
+  repeated BotRoomSource sources = 9;
+  repeated string missing_bot_ids = 10;
+  BotRoomActivity activity = 11;
+}
+
+message BotRoomView {
+  BotRoom room = 1;
+  repeated BotRoomEntry entries = 2;
+  repeated BotRoomDiscussion discussions = 3;
+  repeated BotRoomAssignment assignments = 4;
+  repeated BotFinishFinding findings = 5;
+  optional uint64 next_before_sequence = 6;
+}
+
+message ListBotRoomsRequest {
+  // Older clients may request rooms in a project. Independent groups are outside every project.
+  string project_id = 1 [deprecated = true];
+  bool include_archived = 2;
+}
+
+message ListBotRoomsResponse {
+  repeated BotRoom rooms = 1;
+  // True for a complete owner-wide list, including an empty result.
+  bool all_projects = 2;
+}
+
+message GetBotRoomRequest {
+  string room_id = 1;
+  optional uint64 before_sequence = 2;
+  optional uint32 limit = 3;
+}
+
+message CreateBotRoomRequest {
+  // Accepted from older clients. The group belongs to the owner.
+  string project_id = 1 [deprecated = true];
+  string name = 2;
+  repeated string member_bot_ids = 3;
+  optional string lead_bot_id = 4;
+  string client_request_id = 5;
+}
+
+// The owner submits the complete room configuration.
+message UpdateBotRoomRequest {
+  string room_id = 1;
+  int32 expected_epoch = 2;
+  string name = 3;
+  repeated string member_bot_ids = 4;
+  optional string lead_bot_id = 5;
+}
+
+message PostBotRoomMessageRequest {
+  string room_id = 1;
+  int32 expected_epoch = 2;
+  string client_request_id = 3;
+  string text = 4;
+  string mode = 5;
+  repeated string recipient_bot_ids = 6;
+  optional string lead_bot_id = 7;
+  optional string quote_entry_id = 8;
+  optional uint32 collection_minutes = 9;
+  repeated BotRoomMaterialSelection materials = 10;
+  optional string workspace_id = 11;
+  optional uint32 max_follow_up_turns = 12;
+}
+
+message ControlBotRoomRequest {
+  string room_id = 1;
+  int32 expected_epoch = 2;
+  // stop_discussion, stop_assignment, close_collection, refresh_synthesis,
+  // retry_synthesis, reset, archive or revoke_material.
+  string action = 3;
+  optional string discussion_id = 4;
+  optional string assignment_id = 5;
+  optional string lead_bot_id = 6;
+  optional string material_id = 7;
+  string client_request_id = 8;
+}
+
+message PreviewBotRoomMaterialRequest {
+  string room_id = 1;
+  int32 expected_epoch = 2;
+  BotRoomMaterialSelection selection = 3;
+}
+
+message BotRoomMaterialPreview {
+  string kind = 1;
+  string label = 2;
+  string source_revision = 3;
+  repeated string fields = 4;
+  string preview_json = 5;
+}
+
+message BotFinishScope {
+  oneof target {
+    string project_id = 1;
+    string room_id = 2;
+    string bot_id = 3;
+  }
+}
+
+message GetBotFinishPolicyRequest { BotFinishScope scope = 1; }
+message UpdateBotFinishPolicyRequest {
+  BotFinishScope scope = 1;
+  // off, shadow, findings, correct or continue. Applies to the selected scope.
+  string mode = 2;
+}
+message BotFinishPolicy {
+  string mode = 1;
+  string effective_mode = 2;
+}
+
+message BotFinishFinding {
+  string id = 1;
+  string source_id = 2;
+  string actor_id = 3;
+  string verdict = 4;
+  string requirement = 5;
+  string gap = 6;
+  string decision = 7;
+  int64 created_at_ms = 8;
+  string original_entry_id = 9;
+  string correction_entry_id = 10;
+}
+message ListBotFinishFindingsRequest { BotFinishScope scope = 1; }
+message ListBotFinishFindingsResponse { repeated BotFinishFinding findings = 1; }
+
+message GetBotRoomActivityRequest {
+  string room_id = 1;
+}
+
+// A lightweight snapshot for the open conversation. No transcript or tool payloads.
+message GetBotRoomActivityResponse {
+  int32 epoch = 1;
+  uint64 last_sequence = 2;
+  // Running assignment IDs in the current room epoch.
+  map<string, BotRoomActivity> running = 3;
+  // Active workspace turns in the current room epoch, keyed by discussion ID with the delegating bot ID as the value.
+  map<string, string> workspace_thread_bots = 4;
+}

@@ -132,7 +132,7 @@ describe.skipIf(!dockerAvailable)("project logins (gateway ↔ worker)", () => {
     const password = `pw-${crypto.randomUUID()}`;
 
     const created = await gw.api.putProjectLogin({
-      projectId,
+      projectId: projectId.toUpperCase(),
       name: "STAGING_ADMIN",
       login: login(),
       password,

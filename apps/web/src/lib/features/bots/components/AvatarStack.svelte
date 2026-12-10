@@ -31,6 +31,12 @@
   } = $props();
 
   const ring = ["rounded-full", avatarRing];
+
+  const stackedClass = (participant: ParticipantView): ClassValue =>
+    participant.imageUrl || participant.kind === "user"
+      ? ring
+      : "drop-shadow-[0_1px_2px_rgba(0,0,0,0.22)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.55)]";
+
   const shown = $derived(participants.slice(0, layout === "square" ? 2 : max));
   const extra = $derived(participants.length - shown.length);
 </script>
@@ -47,19 +53,27 @@
           {state}
           {event}
           size={size === "lg" ? "md" : "sm"}
-          class={ring}
+          class={stackedClass(shown[1])}
         /></span
       >{/if}
   </span>
 {:else}
   <span class={["flex shrink-0 items-center -space-x-1.5", className]} aria-hidden="true">
     {#each shown as participant (participant.id)}
-      <BotAvatar {participant} {alive} {state} {event} size="sm" class={ring} />
+      <BotAvatar
+        {participant}
+        {alive}
+        {state}
+        {event}
+        size={size === "lg" ? "md" : "sm"}
+        class={stackedClass(participant)}
+      />
     {/each}
     {#if extra > 0}
       <span
         class={[
-          "grid size-7 place-items-center bg-zinc-200 text-[0.6875rem] font-medium text-zinc-700 tabular-nums dark:bg-zinc-800 dark:text-zinc-200",
+          "grid place-items-center bg-zinc-200 font-medium text-zinc-700 tabular-nums dark:bg-zinc-800 dark:text-zinc-200",
+          size === "lg" ? "size-10 text-xs" : "size-7 text-[0.6875rem]",
           ...ring,
         ]}>+{extra}</span
       >

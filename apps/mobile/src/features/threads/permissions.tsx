@@ -1,5 +1,6 @@
 import { acpAskDescription, acpFullAccessConfirmation, acpFullAccessDescription } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
+import { useRef } from "react";
 import { Alert } from "react-native";
 import { PermissionMode, Provider } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
@@ -77,9 +78,13 @@ export function PermissionPickerSheet({
 }) {
   const current = value === PermissionMode.UNSPECIFIED || value === undefined ? PermissionMode.ASK : value;
 
-  function pick(mode: PermissionMode) {
+  const confirm = useRef(false);
+
+  function confirmAfterDismiss() {
+    if (!confirm.current) return;
+    confirm.current = false;
     pickPermission(
-      mode,
+      PermissionMode.FULL_ACCESS,
       current,
       onSelect,
       fullAccessDescription ?? (provider === Provider.ACP ? acpFullAccessConfirmation : undefined),
@@ -92,7 +97,11 @@ export function PermissionPickerSheet({
       visible={visible}
       onClose={onClose}
       value={current}
-      onSelect={pick}
+      onDismiss={confirmAfterDismiss}
+      onSelect={(mode) => {
+        if (mode === PermissionMode.FULL_ACCESS && mode !== current) confirm.current = true;
+        else onSelect(mode);
+      }}
       sections={[
         {
           options: permissionModes.flatMap((m) =>

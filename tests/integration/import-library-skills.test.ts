@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -13,6 +13,7 @@ import { importFixture } from "./support/imports.ts";
 import { sourceRepository } from "./support/skill-sources.ts";
 import { undoSkill } from "../../apps/gateway/src/imports/library-apply-skills.ts";
 import type { LibraryRow } from "../../apps/gateway/src/imports/library-store.ts";
+import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 
 /**
  * CLI import, stack B stage 7 (docs/import.md, "Skille i pluginy"): skills of every CLI and of ~/.agents into the
@@ -139,12 +140,25 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     ]);
 
     for (const [path, content] of files) writeFileSync(path, content);
-    cpSync(join(f.home, ".agents", "skills", "shared-notes"), join(pi, "skills", "shared-notes"), { recursive: true });
+    const sharedRoot = join(f.home, ".agents", "skills");
+    const dotfiles = join(f.home, "dotfiles");
+    mkdirSync(dotfiles);
+    renameSync(sharedRoot, join(dotfiles, "skills"));
+    symlinkSync(relative(join(f.home, ".agents"), join(dotfiles, "skills")), sharedRoot, "dir");
+    const shared = join(sharedRoot, "shared-notes");
+
+    for (const parent of [join(pi, "skills"), join(f.home, ".claude", "skills")])
+      symlinkSync(relative(parent, shared), join(parent, "shared-notes"), "dir");
 
     const { scanId, items, of } = await library();
     const notes = of("skill", "shared-notes");
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ sharedSkills: true, agentClis: ["codex", "pi"] });
+    expect(notes[0]).toMatchObject({
+      sharedSkills: true,
+      agentCli: "claude",
+      agentClis: ["claude", "codex", "pi"],
+      proposed: "New skill for Claude Code, Codex, Antigravity",
+    });
     expect(notes[0]?.detail).toContain("fixture/skills.git");
 
     const documents = items.filter(
@@ -220,7 +234,12 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
       harnesses: ["antigravity"],
       selector: { workerIds: [f.workerId] },
     });
-    expect(saved.skills.find((s) => s.name === "shared-notes")?.harnesses).toEqual(["codex"]);
+    expect(saved.skills.find((s) => s.name === "shared-notes")).toMatchObject({
+      harnesses: ["claude", "codex", "antigravity"],
+      selector: { workerIds: [f.workerId] },
+      platformHome: true,
+      deviceHome: false,
+    });
     await f.gw.api.undoImportRun({ runId: run.id });
     const after = await environment();
     expect(after.skills).toHaveLength(0);
@@ -382,8 +401,8 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
 
   test("Replace and Undo restore the entire repository source and commit the receipt atomically", async () => {
     const account = await f.gw.runtime.runPromise(
-      GatewayStore.use((s) =>
-        s.connectors.save(
+      ConnectorStore.use((s) =>
+        s.save(
           f.gw.userId,
           create(connectors.SaveConnectorAccountRequestSchema, {
             name: "Skill source",
@@ -410,19 +429,21 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
       expectedRevision: added.revision,
     });
     const before = (await environment()).skills.find((s) => s.id === initial.id)!;
-    const local = join(f.home, ".claude", "skills", "repository-review");
+    const local = join(f.home, ".agents", "skills", "repository-review");
     mkdirSync(local, { recursive: true });
     writeFileSync(
       join(local, "SKILL.md"),
       "---\nname: repository-review\ndescription: Local copy.\n---\nLocal content.\n",
     );
     const { scanId, of } = await library();
+    const replacement = of("skill", "repository-review")[0]!;
+    expect(replacement).toMatchObject({ sharedSkills: true, status: "conflict" });
 
     const run = await finished(
       (
         await f.gw.api.startImport({
           scanId,
-          library: [{ key: of("skill", "repository-review")[0]!.key, action: "replace" }],
+          library: [{ key: replacement.key, action: "replace" }],
         })
       ).id,
     );
@@ -430,6 +451,7 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     const replaced = (await environment()).skills.find((s) => s.id === initial.id)!;
     expect(replaced.source).toBeUndefined();
     expect(replaced.version).toBe(2n);
+    expect(replaced.harnesses).toEqual(["claude"]);
 
     const [row] = await f.sql(
       (sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}::uuid`,

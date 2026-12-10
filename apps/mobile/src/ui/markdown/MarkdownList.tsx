@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
+import Animated from "react-native-reanimated";
 import type { Token, Tokens } from "marked";
 import { isToken } from "@canopy/domain/markdown";
 import { useColors, useTypography } from "../theme";
@@ -68,12 +69,14 @@ function ItemBody({ item, Blocks }: { item: Tokens.ListItem; Blocks: BlocksView 
 export function MarkdownList({ list, Blocks }: { list: Tokens.List; Blocks: BlocksView }) {
   const c = useColors();
   const type = useTypography();
+  const { stream } = useMarkdownScope();
+  const Row = stream ? Animated.View : View;
   const start = list.start === "" ? 1 : list.start;
 
   return (
     <View style={{ gap: 4 }}>
       {list.items.map((item, index) => (
-        <View key={index} style={{ flexDirection: "row", gap: 8 }}>
+        <Row key={index} entering={stream?.entering} style={{ flexDirection: "row", gap: 8 }}>
           {item.task ? (
             <View style={{ height: type.body.lineHeight, justifyContent: "center" }}>
               <TaskBox checked={!!item.checked} />
@@ -86,7 +89,7 @@ export function MarkdownList({ list, Blocks }: { list: Tokens.List; Blocks: Bloc
           <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 8 }}>
             <ItemBody item={item} Blocks={Blocks} />
           </View>
-        </View>
+        </Row>
       ))}
     </View>
   );

@@ -18,6 +18,7 @@ export function claudeSessionMcp(
   let enableMemory = spec.enableMemory;
   let enableAdvisor = advisorEnabled(spec) && advisorToolAllowed(spec);
   let enableWorktreeSwitch = spec.enableAgentBus && spec.enableWorktreeSwitch;
+  let enablePluginProposal = spec.enableAgentBus && spec.enablePluginProposal;
   let automationKey = automationMcpKey(spec);
   let hasDelegatingBot = spec.enableAgentBus && spec.hasDelegatingBot;
   let automation = automationMcp(options, spec, turnId);
@@ -28,6 +29,7 @@ export function claudeSessionMcp(
       depth: spec.depth,
       hasDelegatingBot,
       enableWorktreeSwitch,
+      enablePluginProposal,
       enableMemory,
       enableAdvisor,
       agentBus: spec.enableAgentBus,
@@ -54,7 +56,9 @@ export function claudeSessionMcp(
   return {
     servers,
     allowedTools: [
-      ...(spec.enableAgentBus ? claudeBusToolNames(spec.depth, hasDelegatingBot, enableWorktreeSwitch) : []),
+      ...(spec.enableAgentBus
+        ? claudeBusToolNames(spec.depth, hasDelegatingBot, enableWorktreeSwitch, enablePluginProposal)
+        : []),
       ...(options.viewImage ? [CLAUDE_VIEW_IMAGE_TOOL] : []),
       `mcp__${BUS_SERVER}__*`,
       ...["agent_browser", "agent_desktop", "agent_device"].map((name) => `mcp__${name}__*`),
@@ -69,12 +73,14 @@ export function claudeSessionMcp(
         enableMemory,
         enableWorktreeSwitch,
         enableAdvisor,
+        enablePluginProposal,
       );
 
       return async (current: ThreadSpec) => {
         enableMemory = current.enableMemory;
         enableAdvisor = advisorEnabled(current) && advisorToolAllowed(current);
         enableWorktreeSwitch = current.enableAgentBus && current.enableWorktreeSwitch;
+        enablePluginProposal = current.enableAgentBus && current.enablePluginProposal;
         const next = automationMcpKey(current);
         hasDelegatingBot = current.enableAgentBus && current.hasDelegatingBot;
 
@@ -91,6 +97,7 @@ export function claudeSessionMcp(
           enableMemory,
           enableWorktreeSwitch,
           enableAdvisor,
+          enablePluginProposal,
         );
       };
     },

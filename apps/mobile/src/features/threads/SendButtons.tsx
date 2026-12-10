@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PickerSheet } from "../../ui/Picker";
 import { font, styles, useColors } from "../../ui/theme";
 import { Icon } from "../../ui/Icon";
+import { useComposerMotion } from "../composer/ComposerFold";
 
 /** The split Steer / Queue button's width; the toolbar keeps this room beside it. */
-export const SPLIT_SEND_WIDTH = 124;
+export const SPLIT_SEND_WIDTH = 108;
+export const SEND_BUTTON_WIDTH = 36;
+export const QUEUE_SEND_WIDTH = 88;
 
 /**
  * Send, or stop when a running turn's field is empty (web: ComposerBox). While a turn runs and there is a message,
@@ -13,6 +16,7 @@ export const SPLIT_SEND_WIDTH = 124;
  * or queue for the next one (holding it does the other), and the chevron offers both with what each does.
  */
 export function SendButtons({
+  hitSlop,
   alternate,
   primary,
   onSend,
@@ -22,6 +26,7 @@ export function SendButtons({
   busy,
   unavailable,
 }: {
+  hitSlop?: number | undefined;
   alternate?: () => void;
   primary: "steer" | "queue";
   onSend?: () => void;
@@ -31,12 +36,71 @@ export function SendButtons({
   busy?: boolean;
   unavailable: boolean;
 }) {
-  const c = useColors();
+  const split = Boolean(running && alternate && onSend);
+  const [menu, setMenu] = useState(false);
+  const selection = useRef<"steer" | "queue" | undefined>(undefined);
+  const { onSendMenu } = useComposerMotion();
+  useEffect(() => () => onSendMenu?.(false), [onSendMenu]);
 
-  if (running && alternate && onSend)
-    return (
-      <SplitSend primary={primary} onSend={onSend} onAlternate={alternate} busy={busy} unavailable={unavailable} />
-    );
+  const actions = split ? (
+    <SplitSend
+      primary={primary}
+      onSend={onSend}
+      onAlternate={alternate}
+      busy={busy}
+      unavailable={unavailable}
+      onMore={() => {
+        onSendMenu?.(true);
+        setMenu(true);
+      }}
+    />
+  ) : (
+    <SendAction {...{ hitSlop, primary, onSend, stop, running, disabled, busy, unavailable }} />
+  );
+
+  return (
+    <>
+      {actions}
+      <PickerSheet
+        title="How to send"
+        visible={menu}
+        onClose={() => setMenu(false)}
+        onSelect={(way) => {
+          selection.current = way;
+        }}
+        onDismiss={() => {
+          const way = selection.current;
+          selection.current = undefined;
+
+          if (way && !unavailable) (way === primary ? onSend : (alternate ?? onSend))?.();
+          onSendMenu?.(false);
+        }}
+        sections={sendChoices}
+      />
+    </>
+  );
+}
+
+function SendAction({
+  hitSlop,
+  primary,
+  onSend,
+  stop,
+  running,
+  disabled,
+  busy,
+  unavailable,
+}: {
+  hitSlop: number | undefined;
+  primary: "steer" | "queue";
+  onSend: (() => void) | undefined;
+  stop: boolean;
+  running: boolean;
+  disabled: boolean | undefined;
+  busy: boolean | undefined;
+  unavailable: boolean;
+}) {
+  const c = useColors();
 
   const queue = running && !stop && primary === "queue";
   const ink = unavailable ? c.faint : stop ? c.background : c.onAccent;
@@ -46,10 +110,11 @@ export function SendButtons({
       accessibilityRole="button"
       accessibilityLabel={stop ? "Stop the turn" : queue ? "Queue for the next turn" : "Send message"}
       accessibilityState={{ busy: busy && !stop, disabled: unavailable }}
+      hitSlop={hitSlop}
       disabled={unavailable}
       onPress={onSend}
       style={({ pressed }) => ({
-        width: queue ? undefined : 36,
+        width: queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH,
         height: 36,
         borderRadius: 18,
         alignItems: "center",
@@ -66,7 +131,11 @@ export function SendButtons({
         <Icon name={stop ? "stop" : queue ? "queue-list" : "arrow-up"} color={ink} size={queue ? 16 : 18} />
       )}
       {queue && (
-        <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: ink }]}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.meta, { fontFamily: font.medium, color: ink, flexShrink: 1 }]}
+        >
           Queue
         </Text>
       )}
@@ -80,15 +149,16 @@ function SplitSend({
   onAlternate,
   busy,
   unavailable,
+  onMore,
 }: {
   primary: "steer" | "queue";
-  onSend: () => void;
-  onAlternate: () => void;
-  busy?: boolean;
+  onSend: (() => void) | undefined;
+  onAlternate: (() => void) | undefined;
+  busy: boolean | undefined;
+  onMore: () => void;
   unavailable: boolean;
 }) {
   const c = useColors();
-  const [menu, setMenu] = useState(false);
   const steerFirst = primary === "steer";
   const ink = unavailable ? c.faint : c.onAccent;
 
@@ -100,7 +170,7 @@ function SplitSend({
   });
 
   return (
-    <View style={[styles.row, { minWidth: SPLIT_SEND_WIDTH, gap: 0, borderRadius: 18, overflow: "hidden" }]}>
+    <View style={[styles.row, { width: SPLIT_SEND_WIDTH, gap: 0, borderRadius: 18, overflow: "hidden" }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={steerFirst ? "Steer into the running turn" : "Queue for the next turn"}
@@ -109,14 +179,18 @@ function SplitSend({
         disabled={unavailable}
         onPress={onSend}
         onLongPress={onAlternate}
-        style={({ pressed }) => [half(pressed), { flex: 1, gap: 6, paddingLeft: 12, paddingRight: 8 }]}
+        style={({ pressed }) => [half(pressed), { flex: 1, gap: 5, paddingLeft: 10, paddingRight: 7 }]}
       >
         {busy ? (
           <ActivityIndicator size="small" color={ink} style={{ width: 16, height: 16 }} />
         ) : (
           <Icon name={steerFirst ? "arrow-up" : "queue-list"} color={ink} />
         )}
-        <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: ink }]}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.meta, { fontFamily: font.medium, color: ink, flexShrink: 1 }]}
+        >
           {steerFirst ? "Steer" : "Queue"}
         </Text>
       </Pressable>
@@ -127,35 +201,30 @@ function SplitSend({
         accessibilityRole="button"
         accessibilityLabel="More ways to send"
         disabled={unavailable}
-        onPress={() => setMenu(true)}
-        style={({ pressed }) => [half(pressed), { paddingLeft: 8, paddingRight: 12 }]}
+        onPress={onMore}
+        style={({ pressed }) => [half(pressed), { paddingLeft: 7, paddingRight: 10 }]}
       >
         <Icon name="chevron-down" size={14} color={ink} />
       </Pressable>
-      <PickerSheet
-        title="How to send"
-        visible={menu}
-        onClose={() => setMenu(false)}
-        onSelect={(way) => (way === primary ? onSend : onAlternate)()}
-        sections={[
-          {
-            options: [
-              {
-                value: "steer" as const,
-                label: "Steer into this turn",
-                description: "Joins the turn the agent is working on now.",
-                icon: "arrow-turn-down-right",
-              },
-              {
-                value: "queue" as const,
-                label: "Queue for the next turn",
-                description: "Waits and runs as the next turn.",
-                icon: "queue-list",
-              },
-            ],
-          },
-        ]}
-      />
     </View>
   );
 }
+
+const sendChoices = [
+  {
+    options: [
+      {
+        value: "steer" as const,
+        label: "Steer into this turn",
+        description: "Joins the turn the agent is working on now.",
+        icon: "arrow-turn-down-right" as const,
+      },
+      {
+        value: "queue" as const,
+        label: "Queue for the next turn",
+        description: "Waits and runs as the next turn.",
+        icon: "queue-list" as const,
+      },
+    ],
+  },
+];

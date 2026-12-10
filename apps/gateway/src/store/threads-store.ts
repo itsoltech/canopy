@@ -1,5 +1,8 @@
+import { threadRows } from "./thread-record.ts";
+import { databaseNow, isSqlite, textSet, uuidSet } from "./storage-sql.ts";
 import { storedAdvisor } from "./thread-advisor.ts";
 import { ownerModule } from "./module-access.ts";
+import { pluginProposalThread } from "./plugin-proposal-source.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ThreadSpecSchema, ui, type SandboxProfileBinding, type ThreadSpec } from "@canopy/contracts";
 import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "@canopy/domain";
@@ -11,14 +14,14 @@ import { archivedPage } from "./archived-pagination.ts";
 import { providerOf } from "./instance-config.ts";
 import { MEMORY_GUIDANCE } from "@canopy/domain/memory-tools";
 import { hasDelegatingBot, type ThreadRow } from "./rows.ts";
-import { listThreadSelect, threadSelect } from "./thread-select.ts";
+import { threadHeader } from "./thread-select.ts";
 import { permissionModeOf } from "./ui-mappers.ts";
 import { threadSandbox } from "./thread-sandbox.ts";
 import { storageText } from "./event-text.ts";
 import type { AutomatedAccess } from "./automated-permissions.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 import { reorderThread } from "./thread-order.ts";
-import { LAST_USED_AGENT_SELECT } from "./composer-choice-select.ts";
+import { lastUsedAgentSelect } from "./composer-choice-select.ts";
 import { threadAgentToolPolicy, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 
 export interface ThreadStore {
@@ -47,6 +50,7 @@ export interface ThreadStore {
     includeArchived?: boolean,
     sidebarOnly?: boolean,
     memoryAudiences?: readonly string[],
+    delegatedThreads?: readonly string[],
   ): Fx<ReadonlyArray<ThreadRow>>;
   listArchivedThreads(
     ownerUserId: string,
@@ -80,55 +84,51 @@ const archivedThreads = (sql: SqlClient.SqlClient, ownerUserId: string, request:
       catch: (cause) => new Invalid(cause instanceof Error ? cause.message : String(cause)),
     });
 
-    const where = `WHERE t.owner_user_id = $1::uuid AND t.deleted_at IS NULL AND t.archived_at IS NOT NULL
-          AND (cardinality($2::uuid[]) = 0 OR t.project_id = ANY($2::uuid[]))
-          AND (cardinality($4::uuid[]) = 0 OR t.worker_id = ANY($4::uuid[]))
-          AND EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived_at IS NULL
-            AND ($3 = '' OR strpos(lower(t.title), $3) > 0 OR strpos(lower(p.name), $3) > 0
-              OR EXISTS (SELECT 1 FROM threads child WHERE child.parent_thread_id = t.id AND child.deleted_at IS NULL
-                AND child.owner_user_id = t.owner_user_id AND strpos(lower(child.title), $3) > 0)))
-          AND NOT (t.kind = 'side' AND EXISTS (SELECT 1 FROM threads parent WHERE parent.id = t.parent_thread_id
-            AND parent.owner_user_id = t.owner_user_id AND parent.deleted_at IS NULL))`;
+    const contains = (column: "t.title" | "p.name" | "child.title") =>
+      isSqlite(sql)
+        ? sql`instr(canopy_lower(${sql.literal(column)}),${page.query})>0`
+        : sql`strpos(lower(${sql.literal(column)}),${page.query})>0`;
 
-    const params = [ownerUserId, page.projects, page.query, page.workers];
+    const where = sql`WHERE t.owner_user_id=${ownerUserId} AND t.deleted_at IS NULL AND t.archived_at IS NOT NULL
+      ${page.projects.length ? sql`AND t.project_id IN (${uuidSet(sql, page.projects)})` : sql``}
+      ${page.workers.length ? sql`AND t.worker_id IN (${uuidSet(sql, page.workers)})` : sql``}
+      AND EXISTS(SELECT 1 FROM projects p WHERE p.id=t.project_id AND p.archived_at IS NULL
+        AND (${!page.query} OR ${contains("t.title")} OR ${contains("p.name")}
+          OR EXISTS(SELECT 1 FROM threads child WHERE child.parent_thread_id=t.id AND child.deleted_at IS NULL
+            AND child.owner_user_id=t.owner_user_id AND ${contains("child.title")})))
+      AND NOT(t.kind='side' AND EXISTS(SELECT 1 FROM threads parent WHERE parent.id=t.parent_thread_id
+        AND parent.owner_user_id=t.owner_user_id AND parent.deleted_at IS NULL))`;
 
-    const totalCount = (yield* sql.unsafe<{ count: number }>(
-      `SELECT count(*)::int AS count FROM threads t ${where}`,
-      params,
-    ))[0]!.count;
+    const totals = yield* sql<{ total: string }>`SELECT CAST(count(*) AS TEXT) AS total FROM threads t ${where}`;
+    const totalCount = Number(totals[0]!.total);
 
     if (request.countOnly) return { threads: [], sideThreads: [], totalCount, nextPageToken: "" };
 
-    const rows = yield* sql.unsafe<ThreadRow & { archive_cursor: string }>(
-      listThreadSelect(
-        `${where}
-          AND ($5::timestamptz IS NULL OR (t.archived_at, t.id) < ($5::timestamptz, $6::uuid))
-          ORDER BY t.archived_at DESC, t.id DESC LIMIT $7`,
-        `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS archive_cursor,`,
-      ),
-      [...params, page.cursor?.at ?? null, page.cursor?.id ?? null, page.size + 1],
-    );
+    const rows = yield* sql<ThreadRow>`${threadHeader(sql, true)} ${where}
+      ${page.cursor ? sql`AND (t.archived_at,t.id)<(${page.cursor.at},${page.cursor.id})` : sql``}
+      ORDER BY t.archived_at DESC,t.id DESC LIMIT ${page.size + 1}`.pipe(threadRows(sql));
 
     const threads = rows.slice(0, page.size);
     const last = threads.at(-1);
 
     const sideThreads = threads.length
-      ? yield* sql.unsafe<ThreadRow>(
-          listThreadSelect(`WHERE t.parent_thread_id = ANY($1::uuid[])
-          AND t.owner_user_id = $2::uuid AND t.deleted_at IS NULL ORDER BY t.created_at`),
-          [threads.map((t) => t.id), ownerUserId],
-        )
+      ? yield* sql<ThreadRow>`${threadHeader(sql, true)}
+      WHERE t.parent_thread_id IN (${uuidSet(
+        sql,
+        threads.map((r) => r.id),
+      )}) AND t.owner_user_id=${ownerUserId}
+        AND t.deleted_at IS NULL ORDER BY t.created_at`.pipe(threadRows(sql))
       : [];
 
     return {
       threads,
       sideThreads: [...sideThreads],
       totalCount,
-      nextPageToken: rows.length > page.size && last ? page.token(last.archive_cursor, last.id) : "",
+      nextPageToken: rows.length > page.size && last ? page.token(last.archived_at_key!, last.id) : "",
     };
   });
 
-function threadSpec(row: ThreadRow) {
+function threadSpec(row: ThreadRow, sqlite: boolean) {
   const memoryEnabled = row.runtime === "worker" && row.project_kind === "project" && row.memory_audience === "";
 
   return create(ThreadSpecSchema, {
@@ -164,6 +164,7 @@ function threadSpec(row: ThreadRow) {
     enableMemory: memoryEnabled,
     projectSecretsConfigured: row.project_secrets_configured ?? false,
     enableAgentBus: row.runtime === "worker",
+    enablePluginProposal: sqlite && pluginProposalThread(row),
     enableWorktreeSwitch:
       row.runtime === "worker" &&
       row.project_kind === "project" &&
@@ -178,103 +179,111 @@ function threadSpec(row: ThreadRow) {
 
 export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "createThread"> {
   const store: Omit<ThreadStore, "createThread"> = {
-    lastUsedAgent: (ownerUserId) =>
-      sql
-        .unsafe<ThreadRow>(listThreadSelect(`WHERE t.id=(SELECT id FROM (${LAST_USED_AGENT_SELECT}) choice)`), [
-          ownerUserId,
-        ])
-        .pipe(Effect.map((rows) => rows[0])),
+    lastUsedAgent: (owner) =>
+      sql<ThreadRow>`${threadHeader(sql, true)} WHERE t.id=(SELECT id FROM (${lastUsedAgentSelect(sql, owner)}) choice)`.pipe(
+        threadRows(sql),
+        Effect.map((rows) => rows[0]),
+      ),
     threadByCreation: (owner, requestId) =>
       requestId
-        ? sql
-            .unsafe<ThreadRow>(threadSelect("WHERE t.owner_user_id=$1::uuid AND t.creation_request_id=$2"), [
-              owner,
-              requestId,
-            ])
-            .pipe(Effect.map((rows) => rows[0]))
+        ? sql<ThreadRow>`${threadHeader(sql)} WHERE t.owner_user_id=${owner} AND t.creation_request_id=${requestId}`.pipe(
+            threadRows(sql),
+            Effect.map((rows) => rows[0]),
+          )
         : Effect.succeed(undefined),
     reorderThread: (owner, request) => reorderThread(sql, owner, request),
     thread: (threadId, includeDeleted = false, metadataOnly = false) =>
-      sql
-        .unsafe<ThreadRow>(
-          (metadataOnly ? listThreadSelect : threadSelect)(
-            "WHERE t.id = $1::uuid AND (t.deleted_at IS NULL OR $2::boolean)",
-          ),
-          [threadId, includeDeleted],
-        )
-        .pipe(
-          queryFamily("thread.read"),
-          Effect.flatMap((rows) => one(rows, "thread")),
-        ),
+      sql<ThreadRow>`${threadHeader(sql, metadataOnly)} WHERE t.id=${threadId} AND (t.deleted_at IS NULL OR ${includeDeleted})`.pipe(
+        threadRows(sql),
+        queryFamily("thread.read"),
+        Effect.flatMap((rows) => one(rows, "thread")),
+      ),
 
     markThreadSeen: (ownerUserId, threadId, upToSeq) =>
-      Effect.gen(function* () {
-        const rows = yield* sql<{ found: boolean; changed: boolean }>`
-              WITH owned AS MATERIALIZED (
-                SELECT owner_user_id,id,last_seq FROM threads
-                 WHERE id=${threadId}::uuid AND owner_user_id=${ownerUserId}::uuid AND deleted_at IS NULL
-              ), saved AS (
-                INSERT INTO thread_reads (user_id, thread_id, seen_seq)
-                SELECT owner_user_id,id,least(${upToSeq.toString()}::bigint,last_seq) FROM owned WHERE true
-                ON CONFLICT (user_id, thread_id) DO UPDATE SET seen_seq = greatest(thread_reads.seen_seq, EXCLUDED.seen_seq),
-                  marked_unread = false, seen_at = now()
-                 WHERE thread_reads.seen_seq < EXCLUDED.seen_seq OR thread_reads.marked_unread
-                RETURNING seen_seq
-              ) SELECT EXISTS(SELECT 1 FROM owned) AS found,EXISTS(SELECT 1 FROM saved) AS changed`;
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const owned =
+            yield* sql`SELECT id FROM threads WHERE id=${threadId} AND owner_user_id=${ownerUserId} AND deleted_at IS NULL`;
 
-        if (!rows[0]?.found) return yield* Effect.fail(new NotFound("thread not found"));
+          if (!owned.length) return yield* Effect.fail(new NotFound("thread not found"));
 
-        return rows[0].changed;
-      }),
+          const saved = yield* sql`INSERT INTO thread_reads(user_id,thread_id,seen_seq)
+          SELECT owner_user_id,id,${isSqlite(sql) ? sql`min` : sql`least`}(${upToSeq},last_seq)
+          FROM threads WHERE id=${threadId} AND owner_user_id=${ownerUserId} AND deleted_at IS NULL
+          ON CONFLICT(user_id,thread_id) DO UPDATE SET seen_seq=${isSqlite(sql) ? sql`max` : sql`greatest`}(thread_reads.seen_seq,excluded.seen_seq),
+          marked_unread=false,seen_at=${databaseNow(sql)} WHERE thread_reads.seen_seq<excluded.seen_seq OR thread_reads.marked_unread RETURNING thread_id`;
 
-    listThreads: (ownerUserId, projectId, includeArchived = false, sidebarOnly = false, memoryAudiences = []) =>
-      sql.unsafe<ThreadRow>(
-        listThreadSelect(`WHERE t.owner_user_id = $1::uuid AND ($2::uuid IS NULL OR t.project_id = $2::uuid)
-              AND t.deleted_at IS NULL AND (cardinality($5::text[]) = 0 OR (t.moved_to IS NULL AND t.memory_audience = ANY($5)))
-              AND (CASE WHEN $4::boolean THEN ((t.archived_at IS NULL AND NOT EXISTS
+          return saved.length > 0;
+        }),
+      ),
+    listThreads: (
+      ownerUserId,
+      projectId,
+      includeArchived = false,
+      sidebarOnly = false,
+      memoryAudiences = [],
+      delegatedThreads = [],
+    ) =>
+      sql<ThreadRow>`${threadHeader(sql, true)} WHERE t.owner_user_id=${ownerUserId} ${projectId ? sql`AND t.project_id=${projectId}` : sql``}
+              AND t.deleted_at IS NULL ${
+                memoryAudiences.length
+                  ? sql`AND t.moved_to IS NULL AND (t.memory_audience IN (${textSet(sql, memoryAudiences)}) OR t.id IN (${uuidSet(sql, delegatedThreads)}))`
+                  : sql``
+              }
+              AND (CASE WHEN ${sidebarOnly} THEN ((t.archived_at IS NULL AND NOT EXISTS
                 (SELECT 1 FROM threads parent WHERE parent.id = t.parent_thread_id AND parent.archived_at IS NOT NULL)) OR
                 (t.remote_parent_kind = 'thread' AND t.remote_parent_ref IS NOT NULL AND NOT t.remote_parent_detached) OR
                 (t.kind = 'side' AND EXISTS (SELECT 1 FROM threads parent WHERE parent.id = t.parent_thread_id
                   AND parent.owner_user_id = t.owner_user_id AND parent.archived_at IS NULL AND parent.deleted_at IS NULL)))
-                ELSE ($3::boolean OR t.archived_at IS NULL) END)
-              AND EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived_at IS NULL) ORDER BY t.created_at`),
-        [ownerUserId, projectId || null, includeArchived, sidebarOnly, memoryAudiences],
+                ELSE (${includeArchived} OR t.archived_at IS NULL) END)
+              AND EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived_at IS NULL) ORDER BY t.created_at`.pipe(
+        threadRows(sql),
       ),
 
     listArchivedThreads: (ownerUserId, request) => archivedThreads(sql, ownerUserId, request),
     searchThreads: (ownerUserId, query, excludeThreadId, limit) =>
       searchThreads(sql, ownerUserId, query, excludeThreadId, limit),
 
-    threadSpec,
+    threadSpec: (row) => threadSpec(row, isSqlite(sql)),
 
     setThreadStatus: (threadId, status, detail) =>
-      sql`UPDATE threads SET status = ${status}, status_detail = ${detail} WHERE id = ${threadId}::uuid AND deleted_at IS NULL AND archived_at IS NULL`.pipe(
+      sql`UPDATE threads SET status = ${status}, status_detail = ${detail} WHERE id = ${threadId} AND deleted_at IS NULL AND archived_at IS NULL`.pipe(
         Effect.asVoid,
       ),
 
-    updateThreadSettings: (threadId, settings, autoArchiveOnMerge) =>
-      sql`
-              UPDATE threads SET auto_archive_on_merge = CASE WHEN ${autoArchiveOnMerge !== undefined} THEN ${autoArchiveOnMerge ?? null}::boolean ELSE auto_archive_on_merge END,
-                permission_mode_selected = permission_mode_selected OR ${Boolean(settings.permissionMode)},
-                settings = settings || ${JSON.stringify({ ...settings, ...(settings.permissionMode && { permissionModeNote: "" }) })}::jsonb
-              WHERE id = ${threadId}::uuid AND archived_at IS NULL`.pipe(Effect.andThen(store.thread(threadId))),
+    updateThreadSettings: (threadId, settings, autoArchiveOnMerge) => {
+      const changes = { ...settings, ...(settings.permissionMode && { permissionModeNote: "" }) };
+      const fields = Object.entries(changes).filter(([, v]) => v !== undefined);
 
+      const updated = isSqlite(sql)
+        ? fields.length
+          ? sql`json_set(settings,${sql.csv(fields.map(([key, value]) => sql`${"$." + key},json(${JSON.stringify(value)})`))})`
+          : sql`settings`
+        : sql`settings || ${JSON.stringify(changes)}::jsonb`;
+
+      return sql`UPDATE threads SET auto_archive_on_merge=CASE WHEN ${autoArchiveOnMerge !== undefined} THEN ${autoArchiveOnMerge ?? null} ELSE auto_archive_on_merge END,
+        permission_mode_selected=permission_mode_selected OR ${Boolean(settings.permissionMode)},settings=${updated}
+        WHERE id=${threadId} AND archived_at IS NULL`.pipe(Effect.andThen(store.thread(threadId)));
+    },
     renameThread: (threadId, title) =>
       sql`UPDATE threads SET title = ${title}, title_source = 'user', title_revision = title_revision + 1
-                 WHERE id = ${threadId}::uuid AND archived_at IS NULL`.pipe(Effect.andThen(store.thread(threadId))),
+                 WHERE id = ${threadId} AND archived_at IS NULL`.pipe(Effect.andThen(store.thread(threadId))),
 
     beginTitle: (threadId, automatic, context, provisional) =>
       sql<ThreadRow>`UPDATE threads SET title_revision = title_revision + 1, title_requested = true,
                   title_context = CASE WHEN title_context = '' THEN ${context ?? ""} ELSE title_context END,
                   title = CASE WHEN ${automatic} THEN ${provisional ?? "New thread"} ELSE title END
-                WHERE id = ${threadId}::uuid AND archived_at IS NULL
+                WHERE id = ${threadId} AND archived_at IS NULL
                   AND ${ownerModule(sql, sql`threads.owner_user_id`, "threads")}
                   AND (NOT ${automatic} OR (title_source = 'provisional' AND NOT title_requested))
-                RETURNING *`.pipe(Effect.map((rows) => rows[0])),
+                RETURNING *${isSqlite(sql) ? sql`,CAST(last_seq AS TEXT) AS last_seq,CAST(title_revision AS TEXT) AS title_revision,CAST(pull_request_revision AS TEXT) AS pull_request_revision` : sql``}`.pipe(
+        threadRows(sql),
+        Effect.map((rows) => rows[0]),
+      ),
 
     finishTitle: (threadId, revision, title) =>
       sql`UPDATE threads SET title = ${storageText(title)}, title_source = 'generated'
-                 WHERE id = ${threadId}::uuid AND title_revision = ${revision} AND archived_at IS NULL
+                 WHERE id = ${threadId} AND title_revision = ${revision} AND archived_at IS NULL
                    AND ${ownerModule(sql, sql`threads.owner_user_id`, "threads")}
                  RETURNING id`.pipe(Effect.map((rows) => rows.length > 0)),
   };

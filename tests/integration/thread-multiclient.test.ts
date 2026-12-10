@@ -11,7 +11,7 @@ import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { coalesceDeltas } from "../../apps/web/src/lib/server/coalesce.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { eventually, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 async function follow(
   source: AsyncIterable<ui.ThreadUpdate>,
@@ -78,7 +78,7 @@ describe.skipIf(!dockerAvailable)("independent desktop and paired phone thread s
       host: "127.0.0.1",
     });
     gateway.core.network = network;
-    unmount = mountMobileNetwork(gateway.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gateway.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const routes = gateway.core.mobile.networkRoutes();

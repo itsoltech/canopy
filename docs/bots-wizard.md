@@ -1,10 +1,14 @@
 # Tworzenie bota i edycja wyglądu
 
-Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego; wizard nie tworzy bota przez własne API i nie wymaga workera. Pickery modelu i effortu pochodzą z `features/models` i korzystają z kontekstu standardowej powłoki aplikacji (m.in. ulubione modele).
+Status (2026-12-09, kod źródłowy). W webie i Desktopie kreator i edycja wyglądu przyjmują obraz referencyjny do generowania kształtu. Podgląd używa tych samych kolorów, oczu i animacji co gotowy awatar.
+
+Status (2026-12-07, kod źródłowy). Maskotki mają kierunkowe światło z góry po lewej i głębszy cień po przeciwnej stronie. W kreatorze i edycji kontur nadal płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
+
+Komponenty w `apps/web/src/lib/features/bots/wizard` są prezentacyjne. Integracja z backendem należy do wywołującego. Pickery pochodzą z `features/models` i korzystają z kontekstu powłoki aplikacji (m.in. ulubione modele).
 
 Produkcyjna sekcja `/bots` podłącza `CreateBotWizard` do `CreateBot` przez BFF.
-Adapter instancji i modeli jest w `features/bots/live.ts`; szczegóły runtime'u i API:
-[bots.md](bots.md). Adapter zachowuje ID modeli i aliasy harnessu (`default`, `opus`…),
+Adapter instancji i modeli jest w `features/bots/live.ts`. Wykonanie tur opisuje
+[dokumentacja botów](bots.md). Adapter zachowuje ID modeli i aliasy harnessu (`default`, `opus`…),
 oferuje native i proxy dla Claude, Codex i Groka. Wykonanie tury wymaga workera
 z włączoną instancją; bez przypięcia pierwsza tura stosuje regułę domyślnego wyboru.
 
@@ -30,12 +34,11 @@ z włączoną instancją; bez przypięcia pierwsza tura stosuje regułę domyśl
 <CreateBotWizard bind:open {instances} {existingNames} oncreate={create} />
 ```
 
-`BotProviderInstance` ma pola `{ id, name, provider, models, modelsByWorker? }`.
-`provider` to `ProviderKey` (`CODEX | CLAUDE | GROK`), a `models` to istniejące
-`readonly ModelOption[]`. `id` jest identyfikatorem instancji zwracanym w szkicu;
-nie wynika z etykiety ani modelu. Adapter odpowiada za spójność modeli z instancją.
-Device login i proxy są równoprawne. `modelsByWorker` zawęża modele po wyborze Runs on.
-Instancja bez modeli jest widoczna, ale nie pozwala utworzyć bota.
+`BotProviderInstance` przekazuje modele instancji, katalogi poszczególnych workerów i listę dla opcji **Automatic**.
+`id` to klucz dostawcy i profilu z opcji modelu, np. `CODEX:native`.
+Kreator zwraca go wraz z modelem w szkicu. Device login i proxy są równoprawne.
+`modelsByWorker` zawęża katalog po wyborze workera, a `automaticModels` dla opcji Automatic.
+Przy tworzeniu `botCreationInstances` uzupełnia katalog o `readyModelsByWorker` i `readyAutomaticModels`. Formularz preferuje model obsługiwany przez wszystkie dostępne lokalne workery danej instancji. Przy rozłącznych katalogach dobiera konkretną parę worker–model. W **Advanced options** można sprawdzić i zmienić ten wybór. Jeśli model jest znany, ale worker jest offline, formularz informuje, że na odpowiedź trzeba poczekać.
 
 Opcjonalne `loading`, `loadError` i `onreload` obsługują ładowanie oraz ponowienie pobrania.
 Podczas ładowania i błędu pobrania wybór providerów jest zastąpiony odpowiednim stanem,
@@ -48,12 +51,13 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
 ```ts
 {
   name: string;                  // trim + Unicode NFC
-  shape: MascotShapeId;           // stabilny id z mascotShapes
+  shape: string;                  // id z mascotShapes albo zweryfikowany kontur z GenerateBotMascot
   color: string;                 // nieprzezroczysty #rrggbb
   providerInstanceId: string;
   workerId: string;              // "" = automatyczny wybór przy pierwszej turze
   model: string;                 // ModelOption.model, także "" = domyślny model
   effort: string | undefined;    // undefined = domyślny effort modelu
+  serviceTier?: string | undefined; // prędkość wybrana dla modelu
 }
 ```
 
@@ -72,18 +76,24 @@ workera i resynchronizacji strumienia. Dopiero zakończone pobranie może pokaza
 
 ## Wygląd i interakcje
 
-Tworzenie zaczyna się od gotowości modelu i wyboru instancji oraz modelu/effortu. Brak dostępnego modelu pokazuje od razu jeden komunikat i link do Settings → Providers; stopka wyjaśnia blokadę tworzenia. Instancje z modelami są pierwsze. Wybór „Runs on” zawęża listę do instancji dostępnych na wybranym workerze; kontrakt wyglądu się nie zmienia.
+Picker modelu ma zakładki instancji dostawców, ulubione i wyszukiwanie. Kliknięcie zakładki zmienia widok listy. Wybranie modelu ustawia też jego instancję. Poziom rozumowania i prędkość mają własne kontrolki, gdy model je obsługuje. Wybór „Runs on” zawęża katalog do wybranego workera. Przy pustym katalogu formularz pokazuje link do Settings → Providers i blokuje utworzenie bota.
 
-Podgląd 64 px sąsiaduje z nazwą. Tworzenie ukrywa 14 kształtów, 11 kolorów i picker HSV/HEX za „Customise appearance”; edycja samego wyglądu pokazuje je od razu, bez pól modelu. Niepoprawny kolor przy zatwierdzeniu rozwija sekcję i kieruje fokus do pola HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Stopka z akcjami pozostaje przy dolnej krawędzi. Telefon używa istniejącego bottom sheet `Dialog`; własne wrappery kontrolują odstępy bez nadpisywania pozycjonowania/paddingu pickerów.
+Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edycja wyglądu ma mniejszy podgląd przy nazwie. W obu widokach kształty i kolory są widoczne od razu. Opcja własnego koloru otwiera picker HSV/HEX. Siatka kształtów ma pięć kolumn na telefonie i siedem od `sm`. Na telefonie formularz otwiera się w dolnym panelu ze stopką z akcjami.
 
-`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. Sekcje korzystają z kitowego `Disclosure`, jego tokenów ruchu i obsługi reduced motion. `MascotFace` renderuje te same ścieżki SVG w podglądzie i `BotAvatar` (opcjonalny prop `appearance`). Stary hash oraz siedem dotychczasowych kształtów pozostają niezmienione, więc istniejące generowane awatary zachowują tożsamość.
+W webie i Desktopie **Shape** przełącza między **Presets** i **Generate**. **Add reference image** dołącza jeden obraz PNG, JPEG lub WebP do 5 MiB. Formularz pokazuje miniaturę i nazwę pliku oraz pozwala wymienić lub usunąć obraz. **Generate shape** przyjmuje opis, sam obraz albo oba naraz i pokazuje wynik w podglądzie. Można go wygenerować ponownie, wybrać kształt z palety lub zmienić kolor. **Cancel** zatrzymuje oczekiwanie, a zapis używa aktualnego podglądu.
 
-Podgląd używa crossfade ze skalą według przepisu icon swap z `transitions-dev` i istniejących tokenów ruchu. Kolor przechodzi płynnie; wpisanie nazwy powoduje małe podbicie; oczy mrugają co 5,5 s. `prefers-reduced-motion` wyłącza te animacje. Oczy wybierają biały lub ciemny kolor według kontrastu luminancji sRGB, niezależnie od motywu.
+W aplikacji mobilnej **Generate mascot** otwiera osobny podgląd kształtu generowanego z opisu. **Use mascot** przenosi go do formularza. Zmiana trafia do konfiguracji dopiero przy utworzeniu bota lub zapisie ustawień.
+
+Tworzenie używa dostawcy, instancji, modelu i workera z bieżącego szkicu. Edycja używa zapisanej konfiguracji bota. W webie i Desktopie przed generowaniem trzeba zapisać zmiany modelu lub workera. Niedostępny worker nie blokuje wyboru kształtu z palety. [Wykonanie generowania](bots.md#generowanie-kształtu-maskotki)
+
+`AppearanceFields`, `ChoiceGrid`, `CustomColorPicker` i `MascotPreview` są współdzielone przez tworzenie i edycję. Wspólne gradienty z `packages/ui/src/mascot-glass.ts` rozświetlają górną lewą część maskotki i cieniują dolną prawą. Web, Desktop, wzmianki i Activity Notch rysują refleks i cień wewnątrz konturu SVG. W aplikacjach mobilnych krawędź wykorzystuje gradient kierunkowy, dzięki czemu animowane awatary mogą ją rysować bez filtra bitmapowego.
+
+Po wybraniu innego kształtu kontur maskotki i położenie oczu zmieniają się płynnie. Przy domyślnej prędkości trwa to 400 ms. Kolejny wybór w trakcie animacji rozpoczyna przejście od widocznej sylwetki. W spoczynku maskotka delikatnie się kołysze, oddycha i mruga. Animuje się też miniatura wybranego kształtu. Ograniczenie ruchu lub wyłączenie animacji maskotek daje statyczny podgląd. Oczy są białe lub ciemne zależnie od kontrastu z kolorem maskotki.
 
 Każda siatka radiowa ma jeden tab stop. Lewo/prawo przechodzi po opcjach, góra/dół odpowiada liczbie widocznych kolumn, Home/End przechodzi do krańców. Enter w nazwie, HEX lub siatce zatwierdza formularz; wewnątrz pickerów zachowuje ich własną obsługę. Suwaki HSV obsługują strzałki, Shift+strzałka, PageUp/PageDown, Home/End oraz przeciąganie. Nie ma natywnych `select`, `color`, `range` ani `radio`.
 
 ## Weryfikacja i galeria
 
-`/dev/bots` zawiera tworzenie, edycję, scenariusz błędu zapisu, instancję bez modeli i pustą listę providerów. Mocki zapisują dane tylko w pamięci galerii. Trasa jest nadal dostępna wyłącznie w development.
+`/dev/bots` zawiera tworzenie, edycję, przykładowy wynik generowania, scenariusz błędu zapisu, instancję bez modeli i pustą listę providerów. Dane pozostają w pamięci galerii. Trasa jest dostępna wyłącznie w development.
 
 Testy UI nie są utrzymywane w repozytorium (zasada: testy tylko dla integracji gateway↔worker i krytycznej logiki); widok sprawdza się w przeglądarce podczas pracy nad nim.

@@ -50,6 +50,15 @@
   let row = $state<HTMLDivElement>();
   const splitControlClasses = `${menuControlClasses} focus-visible:outline-solid`;
 
+  $effect(() => {
+    if (!open) menu.openSub = undefined;
+  });
+
+  function setOpen(value: boolean) {
+    if (value) parent.openSub = id;
+    else if (parent.openSub === id) parent.openSub = undefined;
+  }
+
   function triggerKeydown(event: KeyboardEvent, panelId: string) {
     if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -69,7 +78,7 @@
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       event.stopPropagation();
-      parent.openSub = undefined;
+      setOpen(false);
     }
   }
 
@@ -81,7 +90,7 @@
 </script>
 
 <Popover
-  bind:open={() => open, (value) => (parent.openSub = value ? id : undefined)}
+  bind:open={() => open, setOpen}
   {label}
   anchor={primary ? row : undefined}
   placement="right-start"
@@ -92,7 +101,7 @@
     panelKeydown(event);
     if (!event.defaultPrevented) navigate(event);
   }}
-  onclose={() => (menu.openSub = undefined)}
+  onHoverExit={() => setOpen(false)}
   class="min-w-44 p-1"
 >
   {#snippet trigger(props)}

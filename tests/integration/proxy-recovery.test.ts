@@ -98,7 +98,12 @@ test.skipIf(!dockerAvailable).each([
       if (!duringDiscovery) proxy.restore();
       const request = { threadId: thread.id, text: "Continue", clientRequestId: "retry" };
       const pending = [f.gw.api.sendMessage(request), f.gw.api.sendMessage(request)] as const;
-      const [first, duplicate] = await Promise.all(pending).finally(() => Promise.allSettled(pending));
+
+      const [first, duplicate] = await Promise.all(pending).catch(async (error) => {
+        await Promise.allSettled(pending);
+        throw error;
+      });
+
       expect(first.turn?.id).toBe(duplicate.turn?.id);
       expect(await f.finished(thread.id, first.turn!.id)).toMatchObject({
         status: "completed",

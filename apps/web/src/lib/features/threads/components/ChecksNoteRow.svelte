@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
-  import { checksNoteLine } from "@canopy/domain/pr-check-display";
+  import { checksNoteLine } from "@canopy/client-state/pr-check-display";
   import Icon from "#lib/shared/ui/Icon.svelte";
 
   /**

@@ -1,12 +1,13 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
+import { auditOwner, ownerSshKey, pinnedSshHost, type SshKeyRow } from "../store/worker-ssh.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { createHash } from "node:crypto";
 import { Client } from "ssh2";
-import { decryptSecret, encryptSecret, loadSecretsKey, SECRETS_KEY_ID } from "../store/secrets.ts";
+import { decryptSecret, encryptSecret, loadSecretsKey } from "@canopy/db/secrets";
 import type { CoreRuntime } from "./core.ts";
 import type { WorkerAdministration } from "./worker-administration.ts";
 import { ed25519KeyPair } from "./ssh-keys.ts";
@@ -36,8 +37,6 @@ export function sshTarget(value: string): SshTarget {
 export const sshFingerprint = (key: Buffer) =>
   `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
 
-type KeyRow = { public_key: string; private_key: Uint8Array };
-
 /** No arbitrary command API. Host verification always precedes SSH authentication. */
 export class WorkerSsh {
   #active = false;
@@ -51,69 +50,27 @@ export class WorkerSsh {
     },
   ) {}
 
-  async #key(rotate = false): Promise<KeyRow> {
+  async #key(rotate = false): Promise<SshKeyRow> {
     const { runtime, userId } = this.options;
     const master = this.options.secretsKey ?? loadSecretsKey(Bun.env);
 
-    return runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    return runDatabase(
+      runtime,
+      ownerSshKey(userId, rotate, () => {
+        const pair = ed25519KeyPair("canopy-worker-install");
 
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
-
-            const existing =
-              yield* sql<KeyRow>`SELECT public_key, private_key FROM worker_ssh_keys WHERE owner_user_id = ${userId}::uuid`;
-
-            if (existing[0] && !rotate) return existing[0];
-            const pair = ed25519KeyPair("canopy-worker-install");
-            const encrypted = encryptSecret(master, pair.private);
-            yield* sql`INSERT INTO worker_ssh_keys (owner_user_id, public_key, private_key, key_id)
-          VALUES (${userId}::uuid, ${pair.public}, ${encrypted}, ${SECRETS_KEY_ID})
-          ON CONFLICT (owner_user_id) DO UPDATE SET public_key = excluded.public_key, private_key = excluded.private_key,
-          key_id = excluded.key_id, created_at = now()`;
-            yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${rotate ? "worker.ssh.key.rotate" : "worker.ssh.key.create"}, 'user', ${userId}::uuid)`;
-
-            return { public_key: pair.public, private_key: encrypted };
-          }),
-        );
+        return { public_key: pair.public, private_key: encryptSecret(master, pair.private) };
       }),
     );
   }
   async #pin(target: SshTarget, fingerprint?: string): Promise<string | undefined> {
     const { runtime, userId } = this.options;
 
-    return runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        if (fingerprint) {
-          const inserted = yield* sql`INSERT INTO worker_ssh_hosts (owner_user_id, host, port, fingerprint)
-          VALUES (${userId}::uuid, ${target.host}, ${target.port}, ${fingerprint}) ON CONFLICT DO NOTHING RETURNING host`;
-
-          if (inserted.length)
-            yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, 'worker.ssh.host.trust', 'user', ${userId}::uuid)`;
-        }
-
-        const rows = yield* sql<{ fingerprint: string }>`SELECT fingerprint FROM worker_ssh_hosts
-        WHERE owner_user_id = ${userId}::uuid AND host = ${target.host} AND port = ${target.port}`;
-
-        return rows[0]?.fingerprint;
-      }),
-    );
+    return runDatabase(runtime, pinnedSshHost(userId, target, fingerprint));
   }
   async #audit(action: string) {
     const { runtime, userId } = this.options;
-    await runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
-        VALUES (${Bun.randomUUIDv7()}::uuid, ${userId}::uuid, ${action}, 'user', ${userId}::uuid)`;
-      }),
-    );
+    await runDatabase(runtime, auditOwner(userId, action));
   }
   async *run(request: ui.WorkerSshRequest, signal: AbortSignal): AsyncIterable<ui.WorkerSshEvent> {
     if (this.#active)
@@ -200,8 +157,10 @@ export class WorkerSsh {
         fail("SSH connection closed before installation completed");
     });
     client.on("ready", () => {
-      void installWorker(session, fail).catch((cause: unknown) =>
-        fail(cause instanceof ConnectError ? cause.rawMessage : "SSH installation failed"),
+      void detachDatabaseScope(() =>
+        installWorker(session, fail).catch((cause: unknown) =>
+          fail(cause instanceof ConnectError ? cause.rawMessage : "SSH installation failed"),
+        ),
       );
     });
 
@@ -214,7 +173,8 @@ export class WorkerSsh {
         keepaliveInterval: 10_000,
         keepaliveCountMax: 3,
         hostVerifier: (raw: Buffer, verify: (valid: boolean) => void) => {
-          session.fingerprint = sshFingerprint(raw);
+          const fingerprint = sshFingerprint(raw);
+          session.fingerprint = fingerprint;
 
           // Probe deliberately stops before authentication; the user sees this fingerprint first.
           if (request.action !== "install" || session.fingerprint !== (pinned ?? request.fingerprint)) {
@@ -223,9 +183,11 @@ export class WorkerSsh {
             return;
           }
 
-          void this.#pin(target, session.fingerprint).then(
-            (saved) => verify(!signal.aborted && saved === session.fingerprint),
-            () => verify(false),
+          void detachDatabaseScope(() =>
+            this.#pin(target, fingerprint).then(
+              (saved) => verify(!signal.aborted && saved === session.fingerprint),
+              () => verify(false),
+            ),
           );
         },
       });
@@ -237,10 +199,15 @@ export class WorkerSsh {
       client.destroy();
       events.close();
 
-      if (session.invitationId) await this.options.workers.revokeEnrollment(session.invitationId).catch(() => {});
+      if (session.invitationId)
+        await this.options.workers
+          .revokeEnrollment(session.invitationId)
+          .catch(backgroundFailure("Could not revoke the SSH worker enrollment"));
 
       if (!session.finished && request.action === "install")
-        await this.#audit("worker.ssh.install.interrupted").catch(() => {});
+        await this.#audit("worker.ssh.install.interrupted").catch(
+          backgroundFailure("Could not audit the interrupted SSH worker installation"),
+        );
       session.token = "";
     }
   }

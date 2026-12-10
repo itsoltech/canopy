@@ -61,7 +61,7 @@ const SEARCH_MAX_AGE_MS = 8000;
 /**
  * What the mention list offers for a trigger (docs/ui-api.md, "Wzmianki"): "/" commands and "$" skills and plugins
  * from the thread's catalog (listed once), "@" the project's agent roles and files searched as you type.
- * `roles`: the checkout whose roles "@" offers; none where the agent does not delegate to roles.
+ * `roles`: the project whose roles "@" offers; none where the agent does not delegate to roles.
  */
 export function useMentionSuggestions(
   scope: ui.MentionScope | undefined,
@@ -89,7 +89,7 @@ export function useMentionSuggestions(
     // Composers of one scope share a listing for a minute; skill changes invalidate it sooner.
     const listed = await queries.read(
       `ListMentionCatalog:${scopeKey}`,
-      () => client.api.listMentionCatalog({ scope }, { timeoutMs: 50_000 }),
+      (signal) => client.api.listMentionCatalog({ scope }, { signal, timeoutMs: 50_000 }),
       CATALOG_MAX_AGE_MS,
     );
 
@@ -113,12 +113,17 @@ export function useMentionSuggestions(
   }, [needsCatalog, scopeKey]);
 
   // Reads the current scope and trigger; the effect below runs again only when the search key changes.
-  const search = useEffectEvent(async (): Promise<MentionOption[]> => {
+  const search = useEffectEvent(async (cancel: AbortSignal): Promise<MentionOption[]> => {
     if (!client || !scope || trigger?.char !== "@") return [];
+    const queryKey = `SearchFiles:${scopeKey}:${trigger.query}`;
 
     const { result } = await searches.read(
-      `SearchFiles:${scopeKey}:${trigger.query}`,
-      () => client.api.searchFiles({ scope, query: trigger.query, limit: LIMIT }, { timeoutMs: 25_000 }),
+      queryKey,
+      (cacheSignal) =>
+        client.api.searchFiles(
+          { scope, query: trigger.query, limit: LIMIT },
+          { signal: AbortSignal.any([cacheSignal, cancel]), timeoutMs: 25_000 },
+        ),
       SEARCH_MAX_AGE_MS,
     );
 
@@ -137,18 +142,21 @@ export function useMentionSuggestions(
 
   useEffect(() => {
     if (!searchKey) return;
-    let active = true;
+    const controller = new AbortController();
 
     const timer = setTimeout(
       () =>
-        void search()
-          .then((options) => active && setFound({ key: searchKey, options }))
-          .catch((cause: unknown) => active && setFound({ key: searchKey, options: [], error: failure(cause) })),
+        void search(controller.signal)
+          .then((options) => !controller.signal.aborted && setFound({ key: searchKey, options }))
+          .catch(
+            (cause: unknown) =>
+              !controller.signal.aborted && setFound({ key: searchKey, options: [], error: failure(cause) }),
+          ),
       searchKey.endsWith("|") ? 0 : 120,
     );
 
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [searchKey]);
@@ -171,9 +179,12 @@ export function useMentionSuggestions(
   // Roles come first and never wait for the file search; a failed role read leaves files usable.
   const agents = wantsRoles ? roleOptions(roles.data?.roles ?? [], trigger.query) : [];
 
+  const files = ready ? found.options : agents.length ? [] : previous;
+  const pendingRoles = wantsRoles && !roles.loaded && roles.loading;
+
   return {
-    options: [...agents, ...(ready ? found.options : previous)],
-    loading: !ready,
-    error: ready ? found.error : undefined,
+    options: [...agents, ...files],
+    loading: !agents.length && (!ready || (!files.length && pendingRoles)),
+    error: (ready && found.error) || (wantsRoles && roles.error) || undefined,
   };
 }

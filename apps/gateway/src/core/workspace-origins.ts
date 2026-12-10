@@ -3,29 +3,30 @@ import { coreState } from "./core-context.ts";
 import { coreRun } from "./core-broadcast.ts";
 import type { GatewayCore } from "./core.ts";
 
-export const ORIGIN_CACHE_MS = 30_000;
+export const ORIGIN_CACHE_MS = 5 * 60_000;
 const CACHE_LIMIT = 500;
+
+export function cacheWorkspaceOrigin(core: GatewayCore, workspace: ui.Workspace, origin: Promise<string | undefined>) {
+  const cache = core[coreState].workspaceOrigins;
+  const entry = { rootPath: workspace.rootPath, at: Date.now(), origin };
+  cache.set(workspace.id, entry);
+
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value ?? "");
+
+  return entry;
+}
 
 /** A worker status report can also discover an origin change after a cached probe expires. */
 export function workspaceOriginsDue(core: GatewayCore): boolean {
-  const { workspaceOrigins: cache, pendingOriginProjects: pending } = core[coreState];
+  const { workspaceOrigins: cache, replayOriginProjects } = core[coreState];
 
   // At capacity some live workspaces may already have been evicted.
-  if (!pending || pending.size || cache.size >= CACHE_LIMIT) return true;
+  if (replayOriginProjects || cache.size >= CACHE_LIMIT) return true;
   const now = Date.now();
 
   for (const entry of cache.values()) if (now - entry.at >= ORIGIN_CACHE_MS) return true;
 
   return false;
-}
-
-export function rememberUnpublishedOrigin(core: GatewayCore, projectId: string): void {
-  const pending = core[coreState].pendingOriginProjects;
-
-  if (!pending) return;
-  pending.add(projectId);
-
-  if (pending.size > CACHE_LIMIT) core[coreState].pendingOriginProjects = undefined;
 }
 
 /** Owner-scoped workspace records only. Cached metadata survives offline workers and gateway restarts. */
@@ -41,20 +42,18 @@ export async function decorateOrigins(
       const connection = core.link.connections.get(workspace.workerId);
 
       if (!connection?.isOpen || !connection.hello.capabilities.includes("workspace_origin")) return;
-      const key = `${workspace.id}:${workspace.rootPath}`;
-      let cached = cache.get(key);
+      let cached = cache.get(workspace.id);
 
-      if (!cached || Date.now() - cached.at >= ORIGIN_CACHE_MS) {
-        cached = {
-          at: Date.now(),
-          origin: connection
+      if (!cached || cached.rootPath !== workspace.rootPath || Date.now() - cached.at >= ORIGIN_CACHE_MS) {
+        cached = cacheWorkspaceOrigin(
+          core,
+          workspace,
+          connection
             .sendCommand({ case: "readWorkspaceOrigin", value: { repoPath: workspace.rootPath } }, 2_500)
             .then((result) => (result.ok ? result.workspaceOrigin : undefined))
+            // Retain the stored origin when the worker cannot confirm a replacement.
             .catch(() => undefined),
-        };
-        cache.set(key, cached);
-
-        if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value ?? "");
+        );
       }
 
       const origin = await cached.origin;

@@ -1,4 +1,6 @@
+import { createContext, useContext } from "react";
 import { Linking, Text, type TextStyle } from "react-native";
+import { router } from "expo-router";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import type { InlineElements } from "../../ui/markdown";
@@ -23,6 +25,9 @@ function issueLabel(mention: Mention) {
 }
 
 export type BadgeTone = "uploading" | "failed" | undefined;
+
+/** Foreground of an inverted message bubble, shared by plain text and markdown mentions. */
+export const BubbleMentionColor = createContext<string | undefined>(undefined);
 
 /**
  * A message's text with each mention drawn as a badge in place ("[photo.png]" on a tinted ground). Children of a
@@ -77,11 +82,12 @@ export function MentionBadge({
   role?: "link" | undefined;
 }) {
   const c = useColors();
+  const bubbleColor = useContext(BubbleMentionColor);
 
   const style: TextStyle = {
     fontFamily: font.medium,
-    color: tone === "failed" ? c.danger : tone === "uploading" ? c.muted : c.accent,
-    backgroundColor: tone === "failed" ? c.inset : c.softAccent,
+    color: tone === "failed" ? c.danger : tone === "uploading" ? c.muted : (bubbleColor ?? c.accent),
+    backgroundColor: tone === "failed" ? c.inset : bubbleColor ? `${bubbleColor}1a` : c.softAccent,
   };
 
   return (
@@ -117,6 +123,17 @@ export function mentionElements(
 
       if (!mention) return null;
       const marker = text.slice(mention.start, mention.end);
+
+      if (mention.kind === MentionKind.THREAD && mention.name) {
+        return (
+          <MentionBadge
+            text={marker}
+            role="link"
+            onPress={() => router.push({ pathname: "/thread/[id]", params: { id: mention.name } })}
+          />
+        );
+      }
+
       const href = mention.kind === MentionKind.ISSUE ? parseIssueUrl(mention.path)?.href : undefined;
 
       return (

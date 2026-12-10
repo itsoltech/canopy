@@ -31,8 +31,8 @@ export class ImageError extends Error {
 }
 
 /** An image a model can take: at most MAX_EDGE px, under MAX_MODEL_BYTES (smaller sizes until it fits). */
-export async function forModel(source: Uint8Array): Promise<NormalizedImage> {
-  return withDecodedImage(source, modelImage);
+export async function forModel(source: Uint8Array, limitInputPixels = MAX_PIXELS): Promise<NormalizedImage> {
+  return withDecodedImage(source, modelImage, limitInputPixels);
 }
 
 async function modelImage(input: Sharp, meta: Metadata): Promise<NormalizedImage> {
@@ -84,9 +84,10 @@ async function transcriptImage(input: Sharp, meta: Metadata): Promise<Normalized
 async function withDecodedImage(
   source: Uint8Array,
   encode: (image: Sharp, meta: Metadata) => Promise<NormalizedImage>,
+  limitInputPixels = MAX_PIXELS,
 ): Promise<NormalizedImage> {
-  const meta = await metadata(source);
-  const image = sharp(source, { limitInputPixels: MAX_PIXELS, animated: false }).rotate();
+  const meta = await metadata(source, limitInputPixels);
+  const image = sharp(source, { limitInputPixels, animated: false }).rotate();
 
   try {
     return await encode(image, meta);
@@ -94,13 +95,13 @@ async function withDecodedImage(
     // libheif reports error 11.6003 when the HEVC decoder plugin is unavailable.
     if (meta.compression !== "hevc" || !(error instanceof Error) || !error.message.includes("11.6003")) throw error;
 
-    return encode(await heicImage(source, meta, MAX_PIXELS), meta);
+    return encode(await heicImage(source, meta, limitInputPixels), meta);
   }
 }
 
-async function metadata(source: Uint8Array) {
+async function metadata(source: Uint8Array, limitInputPixels: number) {
   try {
-    const meta = await sharp(source, { limitInputPixels: MAX_PIXELS }).metadata();
+    const meta = await sharp(source, { limitInputPixels }).metadata();
 
     if (!meta.width || !meta.height) throw new ImageError("the file has no image dimensions");
 

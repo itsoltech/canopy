@@ -18,6 +18,11 @@ export const GITHUB_WRITE = "github_pr_write_v1";
 
 /** Routing-only marker for account lists and sign-in before an account exists. */
 export const GITHUB_HOME = "00000000-0000-4000-8000-000000000001";
+export const MODULE_LIST_HOME = GITHUB_HOME;
+export const PROJECT_PR_LIST_CAPABILITY = "project_pr_list_v1";
+export const OWNER_ISSUE_LIST_CAPABILITY = "owner_issue_list_v1";
+export const PROJECT_PR_LIST_V2_CAPABILITY = "project_pr_list_v2";
+export const OWNER_ISSUE_LIST_V2_CAPABILITY = "owner_issue_list_v2";
 export const REMOTE_WORKTREES = "remote_worktrees";
 export const REMOTE_GIT_STATUS = "remote_git_status_v1";
 export const REMOTE_BRANCH_SWITCH = "remote_branch_switch_v1";
@@ -29,6 +34,9 @@ export const THREAD_RANGES = "thread_ranges_v1";
 export const THREAD_WATCH_LIVENESS = "thread_watch_liveness";
 export const THREAD_WATCH_COALESCE = "thread_watch_coalesce";
 export const REMOTE_BOTS = "remote_bots";
+
+/** Summarize on the home gateway and preserve the session boundary when moving the bot. */
+export const BOT_HISTORY_RESET = "bot_history_reset_v1";
 
 /** Durable bot drafts and image messages; every forwarding computer must understand the fields. */
 export const REMOTE_BOT_COMPOSER = "remote_bot_composer_v1";

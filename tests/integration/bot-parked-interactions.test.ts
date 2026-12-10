@@ -157,10 +157,18 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
   test("a parked question ends the run, keeps the chat free and its answer starts a continuation", async () => {
     const id = await add();
-    const { r, card, snapshot } = await parkWith(id, "ask_user", { question: "Ship 2.1?" }, "Asked about 2.1");
 
+    // An older client's free-form answer can refer to a choice past the ordinary 8000-character preview.
+    const questions = ["Which release?", "Which target?", "Who should review?", "When?"].map((question, index) => ({
+      question: question.padEnd(2000, "."),
+      options: index === 3 ? ["Ship tomorrow", "Hold the release"] : ["First", "Second"],
+    }));
+
+    const { r, card, snapshot } = await parkWith(id, "ask_user", { questions }, "Asked about 2.1");
+    expect(card.questions.map((q) => q.question)).toEqual(questions.map((q) => q.question));
     expect(card.kind).toBe("question");
     expect(card.status).toBe("pending");
+    expect(card.expiresAt).toBeUndefined();
     expect(card.routineTitle).toBe(r.title);
     expect(snapshot.statusLine).toBe("");
 
@@ -171,6 +179,11 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
     expect(parkedRun.map((t) => t.status)).toEqual(["completed"]);
     expect(JSON.stringify(parkedRun[0]!.checkpoint)).toContain('\\"status\\":\\"parked\\"');
+
+    // Older gateways stored a deadline on parked questions.
+    await query("UPDATE bot_approvals SET expires_at = now() - interval '1 minute' WHERE id = $1", [card.id]);
+    await idle(id);
+    expect((await read(id)).approvals.find((a) => a.id === card.id)?.expiresAt).toBeUndefined();
 
     // The owner's private message runs while the card is still open.
     model = async () => reply("Private answer");
@@ -185,9 +198,9 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
       return reply("Continued");
     };
 
-    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship it" });
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship tomorrow" });
     // A retried decision returns the stored one and queues nothing new.
-    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship it" });
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "Yes, ship tomorrow" });
     await idle(id);
 
     const next = await continuations(id);
@@ -195,7 +208,8 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     expect(next[0]!.routine_id).toBe(r.id);
     expect(next[0]!.status).toBe("completed");
     expect(next[0]!.resume_approval_id).toBeNull();
-    expect(inputOf(seen[0]!)).toContain("The owner answered: Yes, ship it");
+    expect(inputOf(seen[0]!)).toContain("Hold the release");
+    expect(inputOf(seen[0]!)).toContain("The owner answered: Yes, ship tomorrow");
     expect(inputOf(seen[0]!)).toContain("Asked about 2.1");
     expect(seen[0]!.instructions).toContain("HIDDEN BACKGROUND RUN");
   });
@@ -203,9 +217,16 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
   test("an approved parked action runs once, in its continuation, and its result reaches the model", async () => {
     const id = await add();
     const runAt = new Date(Date.now() + 3600_000).toISOString();
-    const { card, seen } = await parkWith(id, "schedule_wakeup", { prompt: "Check 2.1", run_at: runAt }, "Proposed");
+
+    const { card, seen, snapshot } = await parkWith(
+      id,
+      "schedule_wakeup",
+      { prompt: "Check 2.1", run_at: runAt },
+      "Proposed",
+    );
 
     expect(card.kind).toBe("approval");
+    expect(snapshot.routines[0]!.lastOutcome).toBe("Waiting for approval");
     const wakeups = () => query("SELECT id FROM bot_wakeups WHERE bot_id = $1", [id]);
     expect(await wakeups()).toHaveLength(0);
     expect(seen.some((i) => inputOf(i).includes("Continuation"))).toBe(false);
@@ -217,8 +238,14 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
       return reply("Continued");
     };
 
+    clock = timestampDate(snapshot.routines[0]!.nextRunAt!);
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Waiting for approval");
+    expect(inputOf(after[0]!)).toContain("Previous outcome: Waiting for approval");
+    expect(await wakeups()).toHaveLength(0);
+    after.length = 0;
     await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
-    await idle(id);
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true, answer: "" });
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Completed background actions");
     await core.bots.tick();
 
     expect(await wakeups()).toHaveLength(1);
@@ -235,7 +262,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
     const { card } = await parkWith(id, "schedule_wakeup", { prompt: "Check 2.1", run_at: runAt }, "Proposed");
 
     await gw.api.answerBotApproval({ approvalId: card.id, approve: false, answer: "" });
-    await idle(id);
+    expect((await idle(id)).routines[0]!.lastOutcome).toBe("Action declined");
 
     expect(await query("SELECT id FROM bot_wakeups WHERE bot_id = $1", [id])).toHaveLength(0);
     const [next] = await continuations(id);
@@ -245,7 +272,7 @@ describe.skipIf(!dockerAvailable)("bot parked interactions: background runs neve
 
   test("an expired parked card reports back once; a disabled routine discards its cards", async () => {
     const id = await add();
-    const { r, card } = await parkWith(id, "ask_user", { question: "Ship 2.1?" }, "Asked");
+    const { r, card } = await parkWith(id, "create_bot", { name: "Release helper" }, "Proposed");
 
     // However large the card, its continuation fits the queue.
     await query(

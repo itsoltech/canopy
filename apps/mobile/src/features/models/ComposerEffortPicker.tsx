@@ -1,21 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type ComponentRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type ComponentRef } from "react";
 import { AccessibilityInfo, Pressable, Text, View } from "react-native";
-import { cancelAnimation, Easing, useSharedValue, withTiming } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
 import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
 import { IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
+import { useAnchoredMorph } from "../../ui/useAnchoredMorph";
 import { styles, useColors } from "../../ui/theme";
 import { useEffortLabel } from "../settings/display";
 import { ComposerPill } from "../threads/ComposerBox";
 import { effortLabel, providerName, type ModelChoice } from "./catalog";
-import { EffortMorphSurface } from "./EffortMorphSurface";
+import { AnchoredMorphSurface } from "../../ui/AnchoredMorphSurface";
 import { EffortSlider } from "./EffortSlider";
-
-// The shared web popover's --ease-spring.
-const openEase = Easing.bezierFn(0.34, 1.25, 0.64, 1);
 
 interface PickerProps {
   choice: ModelChoice;
@@ -26,6 +21,9 @@ interface PickerProps {
   onSelect: (effort: string) => void;
   defaultEffort?: string;
   hasOverride?: boolean;
+  disabled?: boolean;
+  /** Only the bulb, for a single-line toolbar that also shows context use. */
+  iconOnly?: boolean;
 }
 
 export function ComposerEffortPicker({
@@ -37,6 +35,8 @@ export function ComposerEffortPicker({
   onSelect,
   defaultEffort: fallback = choice.defaultEffort,
   hasOverride,
+  disabled,
+  iconOnly = false,
 }: PickerProps) {
   const label = useEffortLabel();
   const title = compactEffortName(label(value));
@@ -44,8 +44,6 @@ export function ComposerEffortPicker({
   // Keep the toolbar and the return destination still while dragging.
   const [frozenTitle, freeze] = useState<string>();
   const [positioned, setPositioned] = useState(false);
-  const progress = useSharedValue(0);
-  const reduced = useReducedMotion();
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const slider = useRef<ComponentRef<typeof View>>(null);
   const currentOpen = useRef(open);
@@ -82,23 +80,7 @@ export function ComposerEffortPicker({
   );
 
   const present = frozenTitle !== undefined || open;
-  useEffect(() => {
-    if (!present || (open && !positioned)) return;
-    progress.set(
-      withTiming(
-        open ? 1 : 0,
-        {
-          duration: reduced ? 0 : open ? motion.fast : motion.quick,
-          easing: open ? openEase : smoothOut,
-        },
-        (done) => {
-          if (done) scheduleOnRN(finish, open);
-        },
-      ),
-    );
-
-    return () => cancelAnimation(progress);
-  }, [open, present, positioned, reduced, progress, finish]);
+  const progress = useAnchoredMorph(open, present, positioned, finish);
 
   const close = () => {
     if (!currentOpen.current) return false;
@@ -119,14 +101,16 @@ export function ComposerEffortPicker({
           toolbar
           icon="light-bulb"
           title={frozenTitle ?? title}
+          iconOnly={iconOnly}
           triggerRef={trigger}
           expanded={open}
+          disabled={disabled ?? false}
           accessibilityLabel={`Reasoning effort: ${effortLabel(value)}${defaultEffort && value === defaultEffort ? " (default)" : ""}`}
           onPress={() => onOpenChange(!open)}
         />
       }
       renderSurface={(props) => (
-        <EffortMorphSurface {...props} open={open} progress={progress} didPosition={didPosition} />
+        <AnchoredMorphSurface {...props} open={open} progress={progress} didPosition={didPosition} />
       )}
     >
       <EffortPanel

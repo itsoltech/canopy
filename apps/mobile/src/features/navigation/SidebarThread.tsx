@@ -1,7 +1,6 @@
 import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { useState } from "react";
 import { ThreadActionsSheet } from "../threads/ThreadActionsSheet";
-import { useGlobalSearchParams, usePathname } from "expo-router";
 import { useLayout } from "../../state/layout";
 import type { ui } from "@canopy/contracts";
 import { threadRowMarks } from "@canopy/ui/thread-row";
@@ -35,6 +34,7 @@ const rowStyle: ViewStyle = {
 
 interface SidebarThreadProps {
   thread: ui.Thread;
+  active?: boolean;
   project?: ui.Project;
   worker?: ui.Worker;
   style?: StyleProp<ViewStyle>;
@@ -46,7 +46,16 @@ interface SidebarThreadProps {
 }
 
 export function SidebarThread(props: SidebarThreadProps) {
-  const { thread, project, style, subagentsNeedingInput = [], reorder = false, snoozed = false } = props;
+  const {
+    thread,
+    active = false,
+    project,
+    style,
+    subagentsNeedingInput = [],
+    reorder = false,
+    snoozed = false,
+  } = props;
+
   const c = useColors();
   const [actions, setActions] = useState<boolean>();
   const [focused, setFocused] = useState(false);
@@ -54,10 +63,6 @@ export function SidebarThread(props: SidebarThreadProps) {
   const ordering = useSidebarDragContext();
   const home = useComputerHome(thread.nodeId);
   const layout = useLayout();
-  const pathname = usePathname();
-  const { id } = useGlobalSearchParams<{ id?: string }>();
-  // Wide windows show the open thread beside the list: mark it.
-  const active = layout.wide && pathname.startsWith("/thread/") && id === thread.id;
   const needs = !snoozed && !home.away && (needsYou(thread) || subagentsNeedingInput.length > 0);
   const emphasized = active || actions || focused || hovered;
   const unread = !snoozed && thread.markedUnread;

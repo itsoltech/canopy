@@ -9,7 +9,9 @@ import type { RequestHandler } from "./$types";
 const response = (value: ui.UpdatesSnapshot) =>
   json(encode(ui.UpdatesSnapshotSchema, value), { headers: { "cache-control": "no-store" } });
 
-// Progress polls need a new read even when the gateway has not pushed an invalidation.
+// Several windows may poll progress just after the overview feed refreshed the shared snapshot.
+const POLL_MAX_AGE_MS = 1000;
+
 export const GET: RequestHandler = async ({ url }) =>
   response(
     await call((api) =>
@@ -17,7 +19,11 @@ export const GET: RequestHandler = async ({ url }) =>
         "GetUpdates",
         ui.UpdatesSnapshotSchema,
         () => api.getUpdates({}),
-        url.searchParams.get("refresh") === "1" ? -1 : undefined,
+        url.searchParams.get("refresh") === "1"
+          ? -1
+          : url.searchParams.get("poll") === "1"
+            ? POLL_MAX_AGE_MS
+            : undefined,
       ),
     ),
   );

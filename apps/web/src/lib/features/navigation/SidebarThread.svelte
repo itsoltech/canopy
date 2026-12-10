@@ -25,6 +25,8 @@
   import { showsWorker } from "#lib/features/overview/workers.ts";
   import { needsYou, workState } from "#lib/features/threads/activity.ts";
   import { formatCount } from "#lib/shared/format.ts";
+  import { goto } from "$app/navigation";
+  import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
    * One thread in the inbox: project and status, title, then where it runs (computer, place, branch),
@@ -97,6 +99,13 @@
 
   const acpAgent = $derived(threadAcpAgent(thread, worker));
   const providerName = $derived(acpAgent?.label || providerLabel(thread.provider));
+
+  function pluginAction(action: string) {
+    if (action !== "thread.open") return false;
+    void goto(`/threads/${encodeURIComponent(thread.id)}`);
+
+    return true;
+  }
 </script>
 
 {#snippet providerMark()}
@@ -136,7 +145,7 @@
     text={thread.title}
     live={thread.titleGenerating}
     class={[
-      "sidebar-row-title h-5.5 min-w-0 flex-1 overflow-hidden text-base/5.5 sm:h-5 sm:text-sm/5",
+      "sidebar-row-title h-5.5 min-w-0 flex-1 overflow-hidden text-base/5.5 sm:h-(--sidebar-title-line) sm:text-sm/(--sidebar-title-line)",
       thread.titleGenerating
         ? "text-zinc-500 dark:text-zinc-400"
         : "text-zinc-800 group-aria-[current=page]:text-zinc-950 group-data-result:text-zinc-950 dark:text-zinc-200 dark:group-aria-[current=page]:text-white dark:group-data-result:text-white",
@@ -144,93 +153,100 @@
   />
 {/snippet}
 
-<SidebarThreadLink
-  {thread}
-  {current}
-  {snoozed}
-  quickArchive
-  {groupedWorktree}
-  {inlineProvider}
-  dense={groupedProject}
-  needsAttention={needsYou(thread) || subagentsNeedingInput.length > 0}
-  class={[
-    "sidebar-row-padding grid gap-0.5",
-    groupedProject
-      ? "sidebar-group-thread rounded-lg py-1.5 sm:py-1 pointer-fine:py-[calc(var(--theme-space)*1.5)] sm:pointer-fine:py-(--theme-space)"
-      : "rounded-xl py-2 pointer-fine:py-[calc(var(--theme-space)*2)]",
-  ]}
+<PluginPoint
+  target="threads.listRow"
+  model={{ title: thread.title, current, activity: activityState }}
+  instance={thread.id}
+  onaction={pluginAction}
 >
-  <span class={["relative flex min-w-0 items-center", groupedProject ? "gap-2" : "gap-1"]}>
-    <span class={groupedProject ? "sidebar-group-activity" : "flex shrink-0"}>
-      {#if away}
-        <span class="grid size-5 shrink-0 place-items-center">
-          <Icon name="link" class="fill-zinc-400 dark:fill-zinc-500" />
-        </span>
-      {:else if snoozed}
-        <span class="grid size-5 shrink-0 place-items-center">
-          <ProjectMark
-            name={project?.name ?? "?"}
-            kind={project?.kind}
-            color={project?.color}
-            imageBase64={project?.imageBase64}
-          />
-        </span>
-      {:else if showActivity}
-        <ThreadActivityMark thread={activity} class="sidebar-row-activity">
-          {#snippet idle()}
-            {#if !groupedProject}<ProjectMark
-                name={project?.name ?? "?"}
-                kind={project?.kind}
-                color={project?.color}
-                imageBase64={project?.imageBase64}
-              />{/if}
-          {/snippet}
-        </ThreadActivityMark>
-      {/if}
-    </span>
-    {#if groupedProject}
-      {@render title()}
-    {:else}<span class="min-w-0 flex-1 truncate text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400"
-        >{project?.name ?? "Unknown project"}</span
-      >{/if}
-    <SidebarThreadStatus
-      {thread}
-      {snoozed}
-      compact={inlineProvider}
-      label={!needsYou(thread) && subagentsNeedingInput.length
-        ? subagentsNeedingInput.length === 1
-          ? "Subagent needs input"
-          : `${formatCount(subagentsNeedingInput.length)} subagents need input`
-        : undefined}
-    />
-    {#if inlineProvider && hasMarks}<span
-        class="flex shrink-0 items-center gap-1.5 text-sm text-zinc-500 sm:text-xs dark:text-zinc-400"
-        >{@render marks()}</span
-      >{/if}
-    {#if inlineProvider}{@render providerMark()}{/if}
-  </span>
-  {#if !groupedProject}<div
-      class="flex min-w-0 items-center gap-1 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
-    >
-      {@render title()}
-      <DraftMarker threadId={thread.id} />
-    </div>{/if}
-  {#if !inlineProvider}
-    <span class="flex min-w-0 items-center gap-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
-      {#if showWorker}<Icon
-          name="computer-desktop"
-          class="size-3.5 {worker?.online ? 'fill-zinc-400 dark:fill-zinc-500' : 'fill-zinc-300 dark:fill-zinc-700'}"
-        />{/if}
-      {#if showWorker || place}<span class={["min-w-0 truncate", branch ? "max-w-2/5" : "flex-1"]}
-          >{#if showWorker}{worker?.name ?? "Unknown worker"}{#if place}<span class="text-zinc-400 dark:text-zinc-600"
-                >{" · "}</span
-              >{/if}{/if}{place}</span
-        >{/if}
-      {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} class="flex-1" />{/if}
-      <span class="ml-auto flex shrink-0 items-center gap-2">
-        {@render marks()}
-        {@render providerMark()}
+  <SidebarThreadLink
+    {thread}
+    {current}
+    {snoozed}
+    quickArchive
+    {groupedWorktree}
+    {inlineProvider}
+    dense={groupedProject}
+    needsAttention={needsYou(thread) || subagentsNeedingInput.length > 0}
+    class={[
+      "sidebar-row-padding grid gap-0.5",
+      groupedProject
+        ? "sidebar-group-thread rounded-lg py-[calc(var(--theme-space)*1.5)] sm:py-(--theme-space) pointer-coarse:py-1.5 sm:pointer-coarse:py-1"
+        : "rounded-xl py-[calc(var(--theme-space)*2)] pointer-coarse:py-2",
+    ]}
+  >
+    <span class={["relative flex min-w-0 items-center", groupedProject ? "gap-2" : "gap-1"]}>
+      <span class={groupedProject ? "sidebar-group-activity" : "flex shrink-0"}>
+        {#if away}
+          <span class="grid size-5 shrink-0 place-items-center">
+            <Icon name="link" class="fill-zinc-400 dark:fill-zinc-500" />
+          </span>
+        {:else if snoozed}
+          <span class="grid size-5 shrink-0 place-items-center">
+            <ProjectMark
+              name={project?.name ?? "?"}
+              kind={project?.kind}
+              color={project?.color}
+              imageBase64={project?.imageBase64}
+            />
+          </span>
+        {:else if showActivity}
+          <ThreadActivityMark thread={activity} class="sidebar-row-activity">
+            {#snippet idle()}
+              {#if !groupedProject}<ProjectMark
+                  name={project?.name ?? "?"}
+                  kind={project?.kind}
+                  color={project?.color}
+                  imageBase64={project?.imageBase64}
+                />{/if}
+            {/snippet}
+          </ThreadActivityMark>
+        {/if}
       </span>
+      {#if groupedProject}
+        {@render title()}
+      {:else}<span class="min-w-0 flex-1 truncate text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400"
+          >{project?.name ?? "Unknown project"}</span
+        >{/if}
+      <SidebarThreadStatus
+        {thread}
+        {snoozed}
+        compact={inlineProvider}
+        label={!needsYou(thread) && subagentsNeedingInput.length
+          ? subagentsNeedingInput.length === 1
+            ? "Subagent needs input"
+            : `${formatCount(subagentsNeedingInput.length)} subagents need input`
+          : undefined}
+      />
+      {#if inlineProvider && hasMarks}<span
+          class="flex shrink-0 items-center gap-1.5 text-sm text-zinc-500 sm:text-xs dark:text-zinc-400"
+          >{@render marks()}</span
+        >{/if}
+      {#if inlineProvider}{@render providerMark()}{/if}
     </span>
-  {/if}
-</SidebarThreadLink>
+    {#if !groupedProject}<div
+        class="flex min-w-0 items-center gap-1 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
+      >
+        {@render title()}
+        <DraftMarker threadId={thread.id} />
+      </div>{/if}
+    {#if !inlineProvider}
+      <span class="flex min-w-0 items-center gap-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
+        {#if showWorker}<Icon
+            name="computer-desktop"
+            class="size-3.5 {worker?.online ? 'fill-zinc-400 dark:fill-zinc-500' : 'fill-zinc-300 dark:fill-zinc-700'}"
+          />{/if}
+        {#if showWorker || place}<span class={["min-w-0 truncate", branch ? "max-w-2/5" : "flex-1"]}
+            >{#if showWorker}{worker?.name ?? "Unknown worker"}{#if place}<span class="text-zinc-400 dark:text-zinc-600"
+                  >{" · "}</span
+                >{/if}{/if}{place}</span
+          >{/if}
+        {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} class="flex-1" />{/if}
+        <span class="ml-auto flex shrink-0 items-center gap-2">
+          {@render marks()}
+          {@render providerMark()}
+        </span>
+      </span>
+    {/if}
+  </SidebarThreadLink>
+</PluginPoint>

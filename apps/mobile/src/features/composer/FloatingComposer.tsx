@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
-import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { keyboardLift, useKeyboardFrame } from "../../ui/KeyboardWindow";
 import { useMotion } from "../../ui/motion";
 import { useColors } from "../../ui/theme";
@@ -18,6 +18,7 @@ export function FloatingComposer({
   onLatest,
   motion,
   overlay,
+  shortcuts,
   accessory,
   tray,
   onAccessoryLayout,
@@ -27,9 +28,11 @@ export function FloatingComposer({
   children: ReactNode;
   /** Popovers never participate in the measured composer or the feed's reserve. */
   overlay?: ReactNode;
+  /** Optional shortcut lane immediately above the dock. */
+  shortcuts?: ReactNode;
   /** Status rows float outside the input measurement; empty slots never enlarge the fade or feed reserve. */
   accessory?: ReactNode;
-  /** The panels attached to the composer's top edge (ComposerTray), under the status rows. */
+  /** The full-width tray above the dock, under the status rows. */
   tray?: ReactNode;
   /** The height the status rows and the tray take above the composer, for the feed's reserve. */
   onAccessoryLayout?: (height: number) => void;
@@ -42,61 +45,48 @@ export function FloatingComposer({
   coverage?: SharedValue<number>;
   resizeInset?: boolean;
 }) {
-  const c = useColors();
   const insets = useContentStyleInsets();
   const keyboard = useKeyboardFrame();
-  const [block, setBlock] = useState(0);
+  const accessoryHeight = useSharedValue(0);
 
-  // Keep the overlay's top below the fixed header as its bottom follows the keyboard. The safe-area padding
-  // sits outside the measured composer; its proportional sticky offset cancels it without resizing the reserve.
-  const bounds = useAnimatedStyle(() => {
-    const lift = keyboardLift(keyboard, insets.bottom);
-
-    return { top: insets.top + lift, transform: [{ translateY: -lift }] };
-  });
+  // Move the layout edge with the keyboard so Pressable measures its target where the button is drawn.
+  const bounds = useAnimatedStyle(() => ({ bottom: keyboardLift(keyboard, insets.bottom) }));
 
   return (
     <ComposerMotionContext.Provider value={motion}>
       <ComposerViewport>
         <Animated.View
           pointerEvents="box-none"
-          style={[{ position: "absolute", bottom: 0, left: 0, right: 0, justifyContent: "flex-end" }, bounds]}
+          style={[{ position: "absolute", top: insets.top, left: 0, right: 0, justifyContent: "flex-end" }, bounds]}
         >
-          <View
-            pointerEvents="box-none"
-            style={{ height: 0, zIndex: 2, marginLeft: 12 + insets.left, marginRight: 12 + insets.right }}
-          >
-            {overlay}
-          </View>
           <ComposerCoverage
             value={coverage}
+            accessoryHeight={accessoryHeight}
             resizeInset={resizeInset}
             fade={<Fade />}
             latest={onLatest && <LatestButton onPress={onLatest} />}
           >
-            <View pointerEvents="box-none" style={{ zIndex: 1, flexShrink: 1, minHeight: 0 }}>
-              {/* Status rows and the tray share the composer's canvas and fade, so the feed passes under them. */}
+            <View
+              pointerEvents="box-none"
+              onLayout={onAccessoryLayout && ((event) => onAccessoryLayout(event.nativeEvent.layout.height))}
+              style={{
+                zIndex: 1,
+                flexShrink: 1,
+                minHeight: 0,
+                paddingLeft: 12 + insets.left,
+                paddingRight: 12 + insets.right,
+              }}
+            >
               <View
                 pointerEvents="box-none"
-                onLayout={(event) => {
-                  setBlock(event.nativeEvent.layout.height);
-                  onAccessoryLayout?.(event.nativeEvent.layout.height);
-                }}
-                style={{
-                  flexShrink: 1,
-                  minHeight: 0,
-                  gap: 8,
-                  paddingLeft: 12 + insets.left,
-                  paddingRight: 12 + insets.right,
-                  backgroundColor: block > 0 ? c.background : undefined,
-                }}
+                onLayout={(event) => accessoryHeight.set(event.nativeEvent.layout.height)}
+                style={{ gap: 8 }}
               >
-                {block > 0 && <Fade />}
                 {accessory}
-                {tray}
               </View>
+              {tray}
             </View>
-            <View style={{ paddingBottom: insets.bottom, backgroundColor: c.background }}>
+            <View style={{ paddingBottom: insets.bottom }}>
               <View
                 onLayout={onLayout}
                 onTouchStart={onExpand}
@@ -106,12 +96,20 @@ export function FloatingComposer({
                   paddingRight: 12 + insets.right,
                   paddingTop: 8,
                   paddingBottom: 12,
-                  gap: 8,
-                  backgroundColor: c.background,
                 }}
               >
-                <Fade />
-                {children}
+                {shortcuts}
+                <View pointerEvents="box-none" style={{ gap: 8 }}>
+                  {overlay && (
+                    <View
+                      pointerEvents="box-none"
+                      style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 2 }}
+                    >
+                      {overlay}
+                    </View>
+                  )}
+                  {children}
+                </View>
               </View>
             </View>
           </ComposerCoverage>
@@ -156,7 +154,7 @@ function LatestButton({ onPress }: { onPress: () => void }) {
           boxShadow: "0px 2px 8px #0000001a",
         }}
       >
-        <IconButton icon="arrow-down" label="Show latest messages" onPress={onPress} style={{ borderRadius: 20 }} />
+        <IconButton icon="arrow-down" label="Show latest messages" onPress={onPress} round />
       </View>
     </Animated.View>
   );

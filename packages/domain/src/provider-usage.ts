@@ -1,6 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { ProviderUsageSnapshotSchema, type ProviderUsageSnapshot, type ProviderUsageWindow } from "@canopy/contracts";
+import {
+  Provider,
+  ProviderUsageSnapshotSchema,
+  type ProviderUsageSnapshot,
+  type ProviderUsageWindow,
+} from "@canopy/contracts";
+import { accountText } from "./provider-accounts.ts";
 
 const names = new Map([
   ["usage", "Usage"],
@@ -57,8 +63,51 @@ export function usageWindowName(key: string, minutes = 0): string {
   return names.get(key) ?? "Usage";
 }
 
+export const isAntigravityQuota = (key: string) => /^antigravity_quota_[a-f0-9]{24}$/.test(key);
+
+const limitKeys = new Set([
+  "five_hour",
+  "one_day",
+  "seven_day",
+  "thirty_day",
+  "usage",
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_overage_included",
+]);
+
+export function generalWindowLimitKey(minutes: number): string {
+  return codexPeriods.get(minutes) ?? `duration:${minutes}`;
+}
+
+export function isValidProviderLimitKey(key: string, provider?: Provider): boolean {
+  if (limitKeys.has(key)) return true;
+
+  if (isAntigravityQuota(key)) return provider === undefined || provider === Provider.ANTIGRAVITY;
+  const duration = /^duration:([1-9]\d{0,5})$/.exec(key);
+
+  if (!duration) return false;
+  const minutes = Number(duration[1]);
+
+  return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 525600;
+}
+
+export function usageLimitKeyName(key: string): string {
+  const duration = /^duration:([1-9]\d{0,5})$/.exec(key);
+
+  if (duration) return usageWindowName("duration", Number(duration[1]));
+
+  if (isAntigravityQuota(key)) return "Quota pool";
+
+  return names.get(key) ?? "Usage";
+}
+
+export function usageWindowLabel(window: ProviderUsageWindow): string {
+  return window.label || usageWindowName(window.key, window.windowMinutes);
+}
+
 /** Allowlist at both transport boundaries; unavailable percentages remain absent. */
-function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
+function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[], allowAntigravity = false) {
   const seen = new Set<string>();
 
   return windows
@@ -66,7 +115,9 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
       const identity = `${w.key}:${w.windowMinutes}`;
 
       if (
-        (!names.has(w.key) && !(w.key === "duration" && w.windowMinutes > 0 && w.windowMinutes <= 525600)) ||
+        (!names.has(w.key) &&
+          !(w.key === "duration" && w.windowMinutes > 0 && w.windowMinutes <= 525600) &&
+          !(allowAntigravity && isAntigravityQuota(w.key) && w.windowMinutes === 0)) ||
         seen.has(identity)
       )
         return false;
@@ -77,6 +128,7 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
     .slice(0, 8)
     .map((w) => ({
       key: w.key,
+      label: isAntigravityQuota(w.key) ? accountText(w.label).slice(0, 80) : "",
       windowMinutes: w.windowMinutes,
       usedPercent:
         w.usedPercent !== undefined && Number.isFinite(w.usedPercent) && w.usedPercent >= 0
@@ -91,12 +143,12 @@ function sanitizeUsageWindows(windows: readonly ProviderUsageWindow[]) {
 const validDate = (date: ProviderUsageWindow["resetsAt"]) =>
   date && date.seconds > 0n && date.seconds < 253402300800n && date.nanos >= 0 && date.nanos < 1e9 ? date : undefined;
 
-export function sanitizeProviderUsage(value: ProviderUsageSnapshot): ProviderUsageSnapshot {
+export function sanitizeProviderUsage(value: ProviderUsageSnapshot, provider?: Provider): ProviderUsageSnapshot {
   const quota = value.codexQuota;
 
   return create(ProviderUsageSnapshotSchema, {
     observedAt: validDate(value.observedAt),
-    windows: sanitizeUsageWindows(value.windows),
+    windows: sanitizeUsageWindows(value.windows, provider === Provider.ANTIGRAVITY),
     creditsAvailable: value.creditsAvailable,
     unlimitedCredits: value.unlimitedCredits,
     usingExtraUsage: value.usingExtraUsage,
@@ -115,6 +167,10 @@ export function sanitizeProviderUsage(value: ProviderUsageSnapshot): ProviderUsa
 
 export function activeUsageWindows(snapshot: Pick<ProviderUsageSnapshot, "windows"> | undefined, now = Date.now()) {
   return snapshot?.windows.filter((w) => !w.resetsAt || timestampDate(w.resetsAt).getTime() > now) ?? [];
+}
+
+export function usageWarningWindows(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()) {
+  return activeUsageWindows(snapshot, now).filter((w) => w.reached || w.warning || (w.usedPercent ?? 0) >= 90);
 }
 
 const windowDurations = new Map([
@@ -169,30 +225,27 @@ export function usageReset(window: Pick<ProviderUsageWindow, "resetsAt">, relati
   return `resets ${date.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
 }
 
-export function usageWarnings(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()): string[] {
-  if (!snapshot) return [];
-  const windows = activeUsageWindows(snapshot, now);
+const warningPercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
-  const warnings = windows
-    .filter((w) => w.reached || w.warning || (w.usedPercent ?? 0) >= 90)
-    .map((w) => {
-      const left = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(100 - (w.usedPercent ?? 0));
+export function usageWarningSummary(window: ProviderUsageWindow) {
+  if (window.reached || (window.usedPercent ?? 0) >= 100) return "Usage limit reached";
 
-      const title =
-        w.reached || (w.usedPercent ?? 0) >= 100
-          ? `${usageWindowName(w.key, w.windowMinutes)} limit reached`
-          : w.usedPercent === undefined
-            ? `${usageWindowName(w.key, w.windowMinutes)} limit is close`
-            : `${usageWindowName(w.key, w.windowMinutes)} limit ${left}% left`;
+  if (window.usedPercent === undefined) return "Usage limit almost reached";
 
-      return [title, usageReset(w)].filter(Boolean).join(" · ");
-    });
+  const remaining = (100 - window.usedPercent) / 100;
 
-  const billing = usageBillingNotice(snapshot, now);
+  return remaining < 0.01
+    ? `Less than ${warningPercent.format(0.01)} left`
+    : `${warningPercent.format(remaining)} left`;
+}
 
-  if (billing) warnings.unshift(billing);
+export function usageWarningLabel(window: ProviderUsageWindow) {
+  const label = usageWindowLabel(window);
 
-  return warnings;
+  if (window.label)
+    return label.replace(/\bFive Hour Limit Remaining$/i, "5-hour limit").replace(/\bLimit Remaining$/i, "limit");
+
+  return label.endsWith(" limit") ? label : `${label} limit`;
 }
 
 export function usageBillingNotice(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()): string | undefined {
@@ -209,9 +262,38 @@ export function usageBillingNotice(snapshot: ProviderUsageSnapshot | undefined, 
 
 /** Stable machine-readable failure code; reset time survives persistence and later account changes. */
 export function usageLimitCode(snapshot: ProviderUsageSnapshot | undefined, fallback = "usage_limit"): string {
-  const window = activeUsageWindows(snapshot).find((w) => w.reached || (w.usedPercent ?? 0) >= 100);
+  const exhausted = exhaustedUsageWindows(snapshot);
+
+  // Antigravity buckets can belong to different models. Attach a bucket only when there's a single candidate.
+  if (exhausted.some((w) => isAntigravityQuota(w.key)) && exhausted.length !== 1) return fallback;
+  const window = exhausted.sort((a, b) => resetMs(b) - resetMs(a))[0];
 
   return window ? `usage_limit:${window.key}:${window.resetsAt?.seconds ?? ""}` : fallback;
+}
+
+export function exhaustedUsageWindows(snapshot: ProviderUsageSnapshot | undefined, now = Date.now()) {
+  return activeUsageWindows(snapshot, now).filter((w) => w.reached || (w.usedPercent ?? 0) >= 100);
+}
+
+export function hasUsageCapacity(window: Pick<ProviderUsageWindow, "reached" | "usedPercent">): boolean {
+  return !window.reached && window.usedPercent !== undefined && window.usedPercent < 100;
+}
+
+export function resetMs(window: Pick<ProviderUsageWindow, "resetsAt">): number {
+  return window.resetsAt ? timestampDate(window.resetsAt).getTime() : 0;
+}
+
+export function usageLimitFailure(code: string, now = Date.now()) {
+  const match = /^usage_limit:([a-z0-9_]+):(\d{1,12})$/.exec(code);
+
+  if (!match) return;
+  const [, key = "", seconds = ""] = match;
+  const resetAt = Number(seconds) * 1000;
+
+  if ((names.has(key) || key === "duration" || isAntigravityQuota(key)) && isUsageResetPlausible(resetAt, now))
+    return { key, resetAt };
+
+  return undefined;
 }
 
 export function usageFailureHeading(code: string): string | undefined {

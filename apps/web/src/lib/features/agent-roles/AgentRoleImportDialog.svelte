@@ -8,16 +8,12 @@
   import DialogActions from "#lib/shared/ui/DialogActions.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
-  import { importAgentRole, type RoleScope } from "./api.ts";
+  import { importAgentRole } from "./api.ts";
   import { PROJECT_AGENT_ROLE_SLUG } from "@canopy/domain/project-agent-role-slug";
   import { roleName } from "./roles.ts";
 
-  /**
-   * Copies Markdown agent definitions into the project's roles (docs/ui-api.md, "Role agentów"): a plugin's
-   * `agents/*.md` files or a folder of them. The worker reads each file's front matter and writes
-   * `.agents/agents/<name>.md`; each file succeeds or fails on its own.
-   */
-  let { scope, onimported }: { scope: RoleScope; onimported: (role: ui.ProjectAgentRole) => void } = $props();
+  /** Import Markdown files or pasted front matter into this project's catalogue. */
+  let { projectId, onimported }: { projectId: string; onimported: (role: ui.ProjectAgentRole) => void } = $props();
 
   type Row = {
     readonly path: string;
@@ -26,7 +22,7 @@
   };
 
   /** Plugin definitions are plain Markdown files of a few kilobytes. */
-  const MAX_BYTES = 256 * 1024;
+  const MAX_BYTES = 64 * 1024;
 
   let open = $state(false);
   let busy = $state(false);
@@ -41,10 +37,10 @@
     open = true;
   }
 
-  /** Imports one definition into `row`; a role the worker keeps but cannot start says why. */
+  /** Show each import result, including any requirements that prevent the role from starting. */
   async function importOne(row: Row, markdown: string, slug: string) {
     try {
-      const role = await importAgentRole(scope, markdown, slug);
+      const role = await importAgentRole(projectId, markdown, slug);
 
       Object.assign(
         row,
@@ -107,11 +103,15 @@
       const row = rows[index]!;
 
       if (file.size > MAX_BYTES) {
-        Object.assign(row, { status: "skipped", detail: "Skipped because it is larger than 256 KB." });
+        Object.assign(row, { status: "skipped", detail: "Skipped because it is larger than 64 KiB." });
         continue;
       }
 
-      await importOne(row, await file.text(), slugOf(row.path));
+      try {
+        await importOne(row, await file.text(), slugOf(row.path));
+      } catch {
+        Object.assign(row, { status: "failed", detail: "Could not read this file. Choose it again." });
+      }
     }
 
     busy = false;
@@ -124,7 +124,7 @@
   bind:open
   dismissible={!busy}
   title="Import roles"
-  description="Choose agent definitions in Markdown, for example a plugin’s agents directory. Each file becomes a role in .agents/agents."
+  description="Import Markdown definitions from files or paste one below. Each definition adds a role to this project."
 >
   <div
     class="grid gap-4"

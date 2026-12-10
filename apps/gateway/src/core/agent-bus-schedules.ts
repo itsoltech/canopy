@@ -5,7 +5,7 @@ import { AgentBusStore, truncate, type CallSource, type ThreadRow } from "../sto
 import { BusRefusal, busState } from "./agent-bus-context.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { busAnnounced } from "./agent-bus-tools.ts";
-import { cronProblem, nextCronRun } from "./cron.ts";
+import { cronProblem, nextCronRun } from "../store/cron.ts";
 
 export async function busScheduleTool(
   hostContext: AgentBus,
@@ -101,7 +101,7 @@ export async function busScheduleTool(
     }
 
     case "cancel_schedule":
-      await store((s) => s.cancelSchedule(call.args.schedule_id));
+      await store((s) => s.cancelSchedule(call.args.schedule_id, caller.id));
       await hostContext[busState].host.scheduleChanged(call.args.schedule_id);
 
       return { schedule_id: call.args.schedule_id, cancelled: true };

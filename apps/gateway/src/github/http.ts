@@ -1,10 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import { redactConnector } from "../connectors/oauth.ts";
+import { GitHubHttpFailure } from "./http-failure.ts";
 import { jobLogHttp } from "./log-http.ts";
 import { avatarUrl } from "./avatar-url.ts";
 import { imageHttp } from "./image-http.ts";
 import { setTimeout } from "node:timers/promises";
+
+export { GitHubHttpFailure, githubFailure } from "./http-failure.ts";
 
 export interface GitHubOptions {
   readonly clientId?: string;
@@ -22,21 +25,11 @@ export function githubConfig(options: GitHubOptions = {}) {
   return { clientId, slug, configured: /^[A-Za-z0-9_.-]{1,100}$/.test(clientId) && /^[a-z0-9-]{1,100}$/.test(slug) };
 }
 
-export class GitHubHttpFailure extends Error {
-  constructor(
-    readonly status: number,
-    readonly retryAt: number,
-    readonly headers = new Headers(),
-  ) {
-    super("GitHub request failed");
-  }
-}
-
 /** Bound the decoded response before JSON parsing; never retain vendor error bodies. */
 async function bodyText(response: Response) {
   const reader = response.body?.getReader();
 
-  if (!reader) throw new Error("Empty GitHub response");
+  if (!reader) throw new GitHubHttpFailure(200, 0, undefined, "invalid_response");
   let size = 0;
   const parts: Uint8Array[] = [];
 
@@ -47,7 +40,7 @@ async function bodyText(response: Response) {
       if (part.done) break;
       size += part.value.byteLength;
 
-      if (size > 2 * 1024 * 1024) throw new Error("GitHub response exceeds limit");
+      if (size > 2 * 1024 * 1024) throw new GitHubHttpFailure(200, 0, undefined, "response_too_large");
       parts.push(part.value);
     }
   } finally {
@@ -103,8 +96,10 @@ export class GitHubHttp {
     if (response.status === 204) return { status: 204, headers, value: {} };
 
     if (!response.ok) {
+      // The HTTP status and retry headers suffice if the body cannot be read.
       const message = await bodyText(response).catch(() => "");
-      const retry = Number(response.headers.get("retry-after"));
+      const retryAfter = response.headers.get("retry-after") ?? "";
+      const retry = Number(retryAfter) || Math.max(0, ((Date.parse(retryAfter) || 0) - this.now()) / 1000);
       const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
 
       const limited =
@@ -112,10 +107,17 @@ export class GitHubHttp {
         (response.status === 403 &&
           (response.headers.get("x-ratelimit-remaining") === "0" || retry > 0 || /rate limit|abuse/i.test(message)));
 
+      const ambiguous =
+        response.status === 403 &&
+        !limited &&
+        !headers.has("x-github-sso") &&
+        !/resource not accessible|permission|forbidden|insufficient scope/i.test(message);
+
       throw new GitHubHttpFailure(
         response.status,
         limited ? Math.max(this.now() + (retry || 60) * 1000, reset) : 0,
         headers,
+        ambiguous ? "repository_not_found_or_inaccessible" : undefined,
       );
     }
 
@@ -124,13 +126,17 @@ export class GitHubHttp {
     if (!text.trim() && emptyActionsResponse(path, init.method, response.status))
       return { status: response.status, headers, value: {} };
 
-    const decoded = Schema.decodeUnknownSync(Schema.Json)(
-      JSON.parse(secrets.length ? redactConnector(text, {}, secrets) : text),
-    );
+    try {
+      const decoded = Schema.decodeUnknownSync(Schema.Json)(
+        JSON.parse(secrets.length ? redactConnector(text, {}, secrets) : text),
+      );
 
-    const value = Schema.decodeUnknownSync(Schema.JsonObject)(Array.isArray(decoded) ? { items: decoded } : decoded);
+      const value = Schema.decodeUnknownSync(Schema.JsonObject)(Array.isArray(decoded) ? { items: decoded } : decoded);
 
-    return { status: response.status, headers, value };
+      return { status: response.status, headers, value };
+    } catch {
+      throw new GitHubHttpFailure(response.status, 0, headers, "invalid_response");
+    }
   }
   async image(value: string, etag: string, signal: AbortSignal) {
     const response = await this.#fetch(avatarUrl(value), {
@@ -180,7 +186,7 @@ export class GitHubHttp {
   async request(path: string, init: RequestInit, secrets: readonly string[] = []) {
     const result = await this.detailed(path, init, secrets);
 
-    if (!result.value) throw new Error("Empty GitHub response");
+    if (!result.value) throw new GitHubHttpFailure(200, 0, undefined, "invalid_response");
 
     return result.value;
   }
@@ -197,22 +203,4 @@ export class GitHubHttp {
       ...secrets,
     ]);
   }
-}
-
-export function githubFailure(cause: unknown): ConnectError {
-  if (cause instanceof ConnectError) return cause;
-
-  if (cause instanceof GitHubHttpFailure && cause.retryAt)
-    return new ConnectError(
-      `GitHub's request limit is reached. Retry after ${new Date(cause.retryAt).toLocaleTimeString("en-US")}.`,
-      Code.ResourceExhausted,
-    );
-
-  if (cause instanceof GitHubHttpFailure && [403, 404].includes(cause.status))
-    return new ConnectError(
-      "GitHub access is unavailable. Check the installation and repository permissions.",
-      Code.PermissionDenied,
-    );
-
-  return new ConnectError("Could not reach GitHub. Check the connection, then retry.", Code.Unavailable);
 }

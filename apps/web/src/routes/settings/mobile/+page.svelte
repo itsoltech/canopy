@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { applicationName } from "#lib/application-name.ts";
   import { onMount } from "svelte";
   import { create } from "@bufbuild/protobuf";
   import { toJsonString } from "@bufbuild/protobuf";
@@ -191,7 +190,6 @@
   }
 </script>
 
-<svelte:head><title>Devices · Settings · {applicationName}</title></svelte:head>
 {#if request.error}<ConnectionRequestError
     title="Could not load paired devices"
     error={request.error}

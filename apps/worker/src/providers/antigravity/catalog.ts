@@ -6,7 +6,9 @@ import { withAntigravitySession } from "./probe.ts";
 /** Query the same authenticated ACP session configuration used to start a turn,
  * without sending a prompt. agy returns the thinking levels for the selected
  * model only. Selection writes to the probe's disposable CLI settings. */
-export function listAntigravityModels(instance: AntigravityInstance): Promise<{ models: ModelInit[] }> {
+export function listAntigravityModels(
+  instance: AntigravityInstance,
+): Promise<{ models: ModelInit[]; supportsSteer: boolean }> {
   return withAntigravitySession(instance, async (client, session) => {
     const select = sessionSelect(session, "model");
 
@@ -31,6 +33,6 @@ export function listAntigravityModels(instance: AntigravityInstance): Promise<{ 
       });
     }
 
-    return { models };
+    return { models, supportsSteer: client.canSteer };
   });
 }

@@ -1,3 +1,4 @@
+import { messageRows, isSqlite, uuidSet } from "./storage.ts";
 import { createHash } from "node:crypto";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
@@ -16,7 +17,8 @@ export function botExchange(sql: SqlClient.SqlClient, core: BotCore) {
         Effect.gen(function* () {
           const { exchangeId: id, pageSize, beforeSeq } = request;
           const cursor = request.incremental ? request.cursor : undefined;
-          yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+
+          if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
 
           const checkpoint =
             cursor !== undefined ? yield* botViewCursor(sql, owner, `exchange:${id}`, cursor) : undefined;
@@ -26,20 +28,23 @@ export function botExchange(sql: SqlClient.SqlClient, core: BotCore) {
           const selection = beforeSeq > 0n ? undefined : checkpoint?.selection;
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
-          const messages = yield* sql<MessageRow>`SELECT * FROM (SELECT m.*,t.status AS turn_status FROM bot_messages m
+          const messages =
+            yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq,t.status AS turn_status FROM bot_messages m
         JOIN bots b ON b.id=m.bot_id JOIN bot_turns t ON t.id=m.turn_id
-        WHERE m.exchange_id=${id}::uuid AND b.owner_user_id=${owner}::uuid AND b.deleted_at IS NULL
+        WHERE m.exchange_id=${id} AND b.owner_user_id=${owner} AND b.deleted_at IS NULL
           AND (t.reply_to_bot_id IS NOT NULL OR t.remote_recipient_ref IS NOT NULL) AND m.message_key IN ('input','answer')
-          AND (${!selection} OR m.id=ANY(${selection?.ids ?? []}::uuid[])
-            OR m.turn_id=ANY(${selection?.turns ?? []}::uuid[]))
-          AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC LIMIT ${limit ? limit + 1 : null}) recent ORDER BY seq`;
+          AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
+            OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))
+          AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC ${limit ? sql`LIMIT ${limit + 1}` : sql``}) recent ORDER BY seq`.pipe(
+              messageRows(sql),
+            );
 
           const hasMore = !!limit && messages.length > limit;
           const rows = hasMore ? messages.slice(1) : messages;
 
           const ids = yield* sql<{ bot_id: string }>`SELECT DISTINCT m.bot_id FROM bot_messages m
-            JOIN bots b ON b.id=m.bot_id WHERE m.exchange_id=${id}::uuid
-            AND b.owner_user_id=${owner}::uuid AND b.deleted_at IS NULL ORDER BY m.bot_id`;
+            JOIN bots b ON b.id=m.bot_id WHERE m.exchange_id=${id}
+            AND b.owner_user_id=${owner} AND b.deleted_at IS NULL ORDER BY m.bot_id`;
 
           const participants: bots.Bot[] = [];
 
@@ -58,7 +63,7 @@ export function botExchange(sql: SqlClient.SqlClient, core: BotCore) {
 
           return create(bots.ReadBotExchangeResponseSchema, {
             messages: rows.map(messageView),
-            historyBeforeSeq: rows[0] ? BigInt(rows[0].seq) : 0n,
+            historyBeforeSeq: rows[0] ? BigInt(rows[0].message_seq ?? rows[0].seq) : 0n,
             historyHasMore: hasMore,
             historyReset: reset,
             cursor: checkpoint ? `${checkpoint.cursor}:${digest}` : "",

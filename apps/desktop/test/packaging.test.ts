@@ -136,6 +136,15 @@ test("packaging verifies the notices supplied by the runtime revision", async ()
   );
 });
 
+test("packaging retains the SQLite bootstrap capability with the gateway that supplied it", async () => {
+  const { context, runtime } = await packed();
+  const marker = JSON.stringify({ target: "linux-x64", databaseBootstrap: "sqlite-v1" });
+  writeFileSync(join(context.packager.projectDir, "build/runtime", "target.json"), marker);
+  await expect(verify(context)).rejects.toThrow("Packaged database bootstrap differs from the built runtime");
+  writeFileSync(join(runtime, "target.json"), marker);
+  await expect(verify(context)).resolves.toBeUndefined();
+});
+
 test("packaging preserves the built sidebar icon and its compressed variants", async () => {
   const { context, runtime } = await packed(false, generatedNotices, "win32");
   const directory = "web/client/channels/nightly";
@@ -168,7 +177,9 @@ test("packaging rejects bundled agent CLIs and a bundled database", async () => 
   await expect(verify(first.context)).rejects.toThrow("Agent CLI must not be packaged");
   const second = await packed();
   mkdirSync(join(second.runtime, "postgres"));
-  await expect(verify(second.context)).rejects.toThrow("PostgreSQL must be downloaded only for local mode");
+  await expect(verify(second.context)).rejects.toThrow(
+    "Keep the PostgreSQL upgrade runtime out of the application package",
+  );
 });
 
 async function verifyMacPackaging(arch: "x64" | "arm64") {

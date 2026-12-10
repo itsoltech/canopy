@@ -1,6 +1,18 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-05, kod źródłowy). Nightly ze zmianami wyłącznie w Mobile
+przechodzi Push CI, rezerwuje wspólny numer i trafia do Expo. Joby Desktopu,
+binarek i obrazów serwera są wtedy pomijane. [Wydania mobilne](#wydania-aplikacji-mobilnej)
+
+Status (2026-12-03, kod źródłowy). Oba etapy publikacji mogą podpisywać manifest kluczem Ed25519 środowiska `release-publication`. Podpisy pojawią się w kanałach po skonfigurowaniu klucza i publikacji wydania. [Podpis wydawcy](#podpis-wydawcy)
+
 Status: opis zaimplementowanego workflow (2026-11-24). Push CI weryfikuje dokładny commit źródłowy.
+Aktualizacja (2026-12-03). Testy PR-a na Linux x64 kompilują rozszerzenie SQLite do przerywania odczytów dla Linux ARM64 i Windows x64 oraz sprawdzają typ i architekturę obu bibliotek.
+Aktualizacja (2026-12-02). Rulesety gałęzi wydaniowych wymagają akceptacji `@nixuuu` dla PR-ów innych autorów, gdy gałąź docelowa zawiera `CODEOWNERS`. PR-y wystawione przez `@nixuuu` mogą scalić się bez review po spełnieniu pozostałych wymagań.
+Aktualizacja (2026-12-01). Gateway na macOS zawiera przypiętą kompilację SQLite. Pełne CI PR-a sprawdza na macOS 15 start, ponowne otwarcie i aktualizację bazy oraz uruchamia skompilowany gateway.
+Aktualizacja (2026-12-01). Na gałęzi migracji testy binarek i obrazu gatewaya sprawdzają SQLite. Wydania z tym formatem bazy czekają na publikację. [Stan migracji](migracja-sqlite.md)
+Aktualizacja (2026-11-30). Blokady od poprawek wymagają stopki `Blocks-Promotion`
+lub standardowej wiadomości revertu i wygasają po 4 godzinach od kwalifikacji blokowanej zmiany.
 Aktualizacja (2026-11-29). Raport Push CI wskazuje nieudane kroki i odróżnia brak logu od braku błędu testu w logu.
 Natywne CI instaluje przypiętego Electrona z cache przed uruchomieniem testu.
 Smoke binarek ponawia przerwany transfer artefaktu i wymaga zgodnej sumy kontrolnej.
@@ -171,12 +183,18 @@ bez kompresji. Zawartość:
 
 - cały JavaScript zbundlowany; migracje SQL to importy tekstowe (`packages/db`), kontrakty proto
   to wygenerowany TS — nic nie jest czytane z dysku w runtime,
-- **sharp** (jedyny natywny moduł) osadzony razem z libvips dla danego celu. Przy starcie pliki
+- **sharp** osadzony razem z libvips dla danego celu. Przy starcie pliki
   trafiają do `CANOPY_NATIVE_DIR`, domyślnie `~/.cache/canopy/native/<hash>` (macOS
   `~/Library/Caches/…`, Windows `%LOCALAPPDATA%\canopy\native`), z układem katalogów
   zachowującym rpath sharp; przy braku zapisu — unikalny katalog w `TMPDIR`.
   Pakiety sharp innych platform pobierane są z rejestru npm i weryfikowane `dist.integrity`
   (cache w `.tmp/release-native`),
+- gateway na każdej z pięciu platform osadza rozszerzenie do przerywania odczytów SQLite.
+  Kompilacja korzysta z nagłówków C dostarczanych przez kompilator (`-ffreestanding`), a SQLite przekazuje rozszerzeniu tablicę funkcji przy ładowaniu.
+- gateway dla macOS osadza SQLite z FTS5 z przypiętego archiwum źródłowego weryfikowanego sumą SHA3-256.
+  Przy operacji na bazie ładuje bibliotekę z prywatnego katalogu tymczasowego. Na macOS kompiluje ją `cc` z Xcode Command Line Tools.
+  Budowanie gatewaya dla macOS na innym systemie wymaga `zig` 0.15.2 w `PATH`. CI instaluje tę wersję przed kompilacją dla wielu platform.
+  Do uruchomienia gatewaya ze źródeł na macOS 15 ustaw `CANOPY_SQLITE_LIBRARY` na ścieżkę zwróconą przez `bun scripts/macos-sqlite.ts`,
 - worker uruchamia CLI agentów (`claude`, `codex`, `grok`) z `PATH` (albo ścieżek z konfiguracji);
   nie są częścią binarki. Claude Agent SDK jest zbundlowany jako JS i dostaje ścieżkę `claude`,
 - gateway z `--web <katalog>` osadza wynik `scripts/build-web.ts` tej samej wersji
@@ -261,7 +279,8 @@ Dev używa neutralnej szarości z kryciem 8%, 3% i 0%. W Stable tło pod drzewem
 
 `bun scripts/icons/channel-icons.ts` odtwarza zasoby w
 `apps/web/static/channels/{stable,beta,nightly,development}` i domyślne ikony Stable
-w katalogu `static`. Opcja `--previews <katalog>` zapisuje plansze, małe rozmiary
+w katalogu `static`. Kafelki 256 px dla Metro zapisuje w `apps/mobile/assets/channels`.
+Opcja `--previews <katalog>` zapisuje plansze, małe rozmiary
 na jasnym i ciemnym pasku oraz podglądy pod maskami iOS i Androida.
 Repozytorium zawiera gotowe SVG, PNG, ICO, ekrany startowe i warstwy ikon
 adaptacyjnych. Wydania macOS i iOS kompilują [projekty Icon Composer](../design/brand/apple)
@@ -285,7 +304,7 @@ użytkownika wraz z instalacją kolejnego IPA lub APK. [Ikony mobilne](mobile.md
 Wymaga tagu wydania na HEAD albo jawnych `CANOPY_VERSION` i `CANOPY_RELEASE_TAG`.
 Kanał wynika z tagu; sprzeczny `CANOPY_CHANNEL` lub numer wersji zatrzymuje publikację.
 
-- `checksums.txt`: linie `sha256  nazwa` dla wszystkich assetów (bez samych `checksums.txt`/`manifest.json`),
+- `checksums.txt`: linie `sha256  nazwa` dla wszystkich assetów (z pominięciem generowanych `checksums.txt`, `manifest.json` i `manifest.json.sig`),
 - `manifest.json`:
 
 ```json
@@ -313,6 +332,43 @@ Format manifestu i zamrożony protokół aktualizacji gatewaya/workera pozostaj�
 Ukryty draft dostaje oba pliki dwukrotnie: najpierw z samymi binariami (`publish-server`), potem
 przeliczone z assetami desktop (`publish-desktop`); wpisy serwerowe w obu wersjach są identyczne.
 Publiczny release od początku zawiera komplet assetów i feedów wszystkich wymaganych platform.
+
+### Podpis wydawcy
+
+Opcjonalny asset `manifest.json.sig` zawiera JSON z polami `schema: 1`, `algorithm: "ed25519"`,
+`key_id` oraz `signature` (64 bajty podpisu w standardowym base64 z dopełnieniem).
+Wiadomość podpisywana przez Ed25519 składa się z bajtów UTF-8 tekstu
+`canopy-release-manifest-v1`, pojedynczego bajtu LF i całej zawartości `manifest.json`,
+włącznie z końcowym LF. Podpis powstaje od nowa i przechodzi samoweryfikację zarówno
+dla plików serwera, jak i dla końcowego manifestu z instalatorami desktopu.
+
+1. W prywatnym katalogu poza repozytorium utwórz parę Ed25519 i wyeksportuj klucz publiczny SPKI.
+
+   ```sh
+   umask 077
+   openssl genpkey -algorithm ED25519 -out publisher-private.pem
+   openssl pkey -in publisher-private.pem -pubout -out publisher-public.pem
+   ```
+
+2. Wybierz stabilny identyfikator (1–128 liter ASCII, cyfr, kropek, podkreśleń lub łączników).
+   Dodaj parę identyfikator i treść `publisher-public.pem` do mapy `PUBLISHER_MANIFEST_KEYS`
+   w `packages/updater/src/manifest-signature.ts`. Wydaj updater z tym wpisem.
+3. Dla środowiska GitHub Actions `release-publication` ustaw zmienną
+   `CANOPY_RELEASE_SIGNING_KEY_ID` na ten identyfikator. Zawartość prywatnego PEM
+   zapisz jako sekret bez wypisywania jej w terminalu. Skrypt przyjmuje również base64 całego pliku PEM.
+
+   ```sh
+   gh secret set CANOPY_RELEASE_SIGNING_KEY --env release-publication < publisher-private.pem
+   ```
+
+Bez obu ustawień workflow publikuje zwykły manifest. Ustawienie wyłącznie jednego
+z nich zatrzymuje generowanie. Przy wznowieniu draftu publikacja zastępuje podpis aktualnym
+albo usuwa poprzedni podpis, jeśli końcowy manifest powstał bez klucza. Przy rotacji najpierw wydaj updater z oboma kluczami i poczekaj na jego wdrożenie.
+Następnie zmień klucz i identyfikator w publikacji. Zachowaj stary klucz publiczny tak długo,
+jak długo updater ma weryfikować wydania nim podpisane.
+
+Etap 1 domyślnie obsługuje wydania bez podpisu. Etap 2 przewiduje włączenie
+`requireSignature: true` po adopcji. [Weryfikacja podczas aktualizacji](updates.md#podpis-manifestu)
 
 ## Workflowy GitHub Actions
 
@@ -348,9 +404,10 @@ Push CI uruchamia smoke artefaktów dla tego samego SHA.
   darwin-x64 i windows-x64 smoke sprawdza `--version` gatewaya i workera, eksport obrazu
   w `canopy-worker self-check` i wersję zwracaną przez
   `/api/health` wbudowanego web. System przydziela wolny port na `127.0.0.1`.
-  Na linux-x64 test uruchamia również cały gateway z supervisorem i PostgreSQL.
+  Na każdym z tych systemów test tworzy bazę SQLite i sprawdza jej tożsamość po ponownym otwarciu.
+  Na linux-x64 uruchamia również cały gateway z supervisorem.
 - **Obrazy.** `artifact-smoke.yml` buduje własne obrazy równolegle z `builds`.
-  Na linux/amd64 test startuje obraz gatewaya z PostgreSQL i sprawdza dostęp do web.
+  Na linux/amd64 test startuje obraz gatewaya ze świeżą bazą SQLite i sprawdza dostęp do web.
   Relay musi odpowiedzieć przez HTTPS i odrzucić żądanie bez poświadczeń.
 
 Końcowy job **Typecheck, tests, builds** wymaga powodzenia wszystkich wybranych części.
@@ -383,7 +440,7 @@ są wyłączone z tego przebiegu. Dla zmian źródeł TS/Svelte CI dołącza tes
 czytają pliki aplikacji z dysku i sprawdzają reguły dostępu do modeli oraz do sekretów BFF.
 Przykładowo zmiana koloru w `shared/ui/button.ts` uruchamia build web. CI pomija wtedy
 shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
-Kontroler desktopu, katalogi `runtime/` i `sidecars/`, pakowanie, kod natywny, wspólne
+Kontroler desktopu, katalog `runtime/` i punkty wejścia procesów gatewaya i workera, pakowanie, kod natywny, wspólne
 pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia kodu wybierają pełne CI.
 Kontroler uruchamia osobne procesy i ładuje gotowy BFF. Te zależności wykraczają poza graf importów.
 
@@ -519,10 +576,11 @@ pominąć zamknięte rezerwacje i zastosować granice wersji przed jej weryfikac
 generowaniem notatek i tagowaniem. Plan i release używają tych samych narzędzi i przypiętej
 zależności z rewizji workflow.
 
-Po checkach semantic-release tworzy tag i notes w lustrze; wrapper atomowo wysyła do origin
-wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Następnie API GitHuba tworzy
+Po checkach semantic-release tworzy tag i notes w lustrze. Wrapper atomowo wysyła do origin
+wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Dla pełnego wydania API GitHuba tworzy
 ukryty draft z tym samym tytułem, notatkami i flagą prerelease, wskazujący przypięty SHA.
-Artefakt Actions `release-revision` przekazuje ten SHA i gałąź kanału do promocji oraz osobnego workflow Mobile release;
+Artefakt Actions `release-revision` przekazuje ten SHA, gałąź kanału i zakres wydania do osobnego workflow Mobile release.
+Promocja korzysta z SHA i gałęzi kanału.
 `workflow_run.head_sha` może być inne przy dispatchu starszego commita. Mobile pobiera artefakt
 wyłącznie z zakończonego przebiegu z zielonym jobem `release`, przed swoim checkoutem.
 Promocja rozpoznaje również recovery dispatch uruchomiony z nowszym toolingiem na `dev`
@@ -648,12 +706,12 @@ flowchart LR
 | Job Release | Wynik |
 | --- | --- |
 | `verify` | Sprawdza chroniony ref, pełne SHA i przynależność do historii gałęzi wydania. |
-| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
+| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
 | `checks` (Verified CI) | Dla zaplanowanego wydania sprawdza wcześniejszy wynik CI po pushu na chronioną gałąź. |
 | `binaries` | Buduje web i osadza go w binariach gatewaya. Kompiluje binaria gatewaya i workera dla wszystkich celów. |
 | `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją. |
 | `desktop` | Dla każdego celu buduje runtime i pakuje go w dwóch jobach. Podpisy i notaryzacja wymagają udanej bramki CI. Windows sprawdza instalator przed wysłaniem artefaktu. |
-| `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft. |
+| `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft dla pełnego wydania. |
 | `images` | Kopiuje archiwa OCI do GHCR pod niezmiennym tagiem wydania. |
 | `publish-server` | Wgrywa binaria, `checksums.txt` i `manifest.json` na draft. |
 | `publish-desktop` | Dodaje instalatory, scala feedy, aktualizuje manifest i weryfikuje assety. Publikuje kompletny release i przesuwa aliasy obrazów. |
@@ -698,7 +756,7 @@ commity zbiera następny cykl godzinowy lub dispatch, nie sam push.
    sam workflow, bez publikowania pustych kopii ani przełączania istniejących wydań.
 2. `publish-server` wgrywa binaria i pliki zbiorcze wyłącznie na draft. Nie udostępnia jeszcze
    aktualizacji gatewaya/workera, instalatora workera ani nowych aliasów obrazów.
-3. Kolejność uploadu: binaria/instalatory/blockmapy → feedy `*.yml` → `checksums.txt` → `manifest.json`.
+3. Kolejność uploadu: binaria/instalatory/blockmapy i opcjonalny podpis → feedy `*.yml` → `checksums.txt` → `manifest.json`.
    Skrypt odczytuje identyfikator draftu z paginowanej listy wydań i wysyła pliki przez REST
    bezpośrednio pod ten identyfikator. Przy ponowieniu pomija pasujące pliki, a pozostałe
    zastępuje wyłącznie na drafcie. Po przejściowym błędzie uploadu sprawdza stan i sumę pliku
@@ -765,8 +823,8 @@ publiczny release i nie zmienia już jego assetów. Przejściowe błędy odczytu
 z retry z #320; wyczerpanie retry przerywa publikację, zamiast udawać brak release.
 Zapisów nie ponawiamy automatycznie — ich skutek sprawdza ponowiony job.
 `promote.ts` nadal wymaga zielonego Release i liczy burn-in od późniejszego z `published_at`
-oraz `manifest.json.updated_at`. Mobile uruchamia osobny pipeline EAS/TestFlight/OTA dopiero po
-zielonym Release; nie pobiera instalatorów ani feedów desktopu z GitHuba. Opcjonalny krótszy retry
+oraz `manifest.json.updated_at`. Mobile uruchamia osobny pipeline EAS/TestFlight/OTA po
+zielonym Release, który dla Nightly wyłącznie mobilnego kończy się po rezerwacji tagu. Opcjonalny krótszy retry
 desktopu pominięto: nowy przepływ usuwa stan „publiczny release bez feedu”, a zmiana trwałego
 harmonogramu sprawdzeń wymagałaby osobnej polityki.
 
@@ -948,7 +1006,7 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
    `Verify macOS signatures and notarization`. Ich błąd blokuje publikację całego release,
    przesunięcie aliasów obrazów i promocję; binaria pozostają na drafcie.
 2. Pobierz dmg i zip z GitHuba na czystego Maca z quarantine. Uruchom app bez `xattr`,
-   sprawdź lokalny start PostgreSQL, gatewaya, workera i web oraz zamknięcie procesów.
+   sprawdź utworzenie lokalnej bazy SQLite, start gatewaya, workera i web oraz zamknięcie procesów.
    Sprawdź `codesign -d --entitlements :-` dla app, helpera i jednego `runtime/bun`.
    Usługi są plikami JS; w app nie może być PostgreSQL ani CLI agentów.
 3. Potwierdź jedną `Canopy.app`, `app.canopy.desktop`, wspólne userData i `canopy://`.
@@ -972,22 +1030,21 @@ Po zmianie układu runtime i pobieraniu PostgreSQL sprawdź dodatkowo:
    jeden Bun, brak PG/CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
    Test integracyjny spakowanego runtime można uruchomić, wskazując katalog
    `Contents/Resources/runtime` przez `CANOPY_DESKTOP_RUNTIME` i wykonując
-   `bun test apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
-   Test pobiera pakiet PG z lokalnego rejestru HTTP i sprawdza enrollment,
-   start, stop oraz recovery bazy.
+   `bun run check:tmp ./apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
+   Test sprawdza rejestrację workera, start, zatrzymanie i ponowne otwarcie bazy.
 2. Na czystych Macach Intel i Apple Silicon **bez Xcode/CLT** pobierz notarized dmg/zip w przeglądarce
-   z quarantine i uruchom normalnie z Findera. Pierwszy local ma pokazać postęp,
-   pobrać przypięty npm PG i uruchomić usługi bez obchodzenia Gatekeepera. Nie używaj
+   z quarantine i uruchom normalnie z Findera. Nowy profil Local ma uruchomić usługi z SQLite.
+   Na osobnej kopii profilu PostgreSQL sprawdź automatyczny import, również gdy trzeba pobrać przypięty pakiet PG. Nie używaj
    `xattr -d`, wyłączania zabezpieczeń ani ręcznych podpisów. Zapisz ewentualny błąd
    polityki; test pod Bun w terminalu CI nie rozstrzyga śledzenia pochodzenia plików.
-3. W cache PG potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
+3. W cache PG użytym przy imporcie potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
    `codesign --verify --strict` wszystkich Mach-O oraz `postgres --version`.
    Zmierz osobno rozmiar app, instalatora i cache PG; oszacowania z Linuxa nie są
-   pomiarem macOS. Wyłącz sieć: ponowny lokalny start ma działać z cache.
+   pomiarem macOS. Po imporcie wyłącz sieć i sprawdź ponowny start z SQLite.
 4. Na świeżym katalogu danych remote nie może utworzyć cache ani pobierać PG.
    Brak zainstalowanego `claude` ma pokazać jasny status; własna ścieżka/PATH i login
    mają działać bez pobierania CLI. Osobno sprawdź Codex i Grok oraz zwykłe tury.
-5. Przerwij pobieranie i zamknij app: ponowienie ma wznowić instalację, bez użycia
+5. Podczas aktualizacji starszego profilu przerwij pobieranie pakietu PG i zamknij app. Ponowienie ma wznowić instalację, bez użycia
    częściowych plików i bez procesów sierot. Na kopii danych testuj major mismatch:
    odmowa startu, brak pobrania/usuwania danych i starych binariów. Po aktualizacji
    tej samej głównej wersji stare cache mają zniknąć dopiero po poprawnym starcie.
@@ -1019,26 +1076,24 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    z `release.published_at` i `manifest.json.updated_at`. Dopisanie desktopu do manifestu
    zaczyna obserwację tej bety ponownie. Poprawka na `next` tworzy następną betę. Automat
    czeka na jej publikację, udany Release i pełny okres obserwacji nowego SHA.
-2. **Poprawki i hold.** Każdy `fix`/`perf`/revert po cutoffie może zatrzymać powiązaną zmianę
-   w `(target, C]`. Cofamy cutoff przed najwcześniejszą taką zmianę, potem powtarzamy sprawdzenie
-   do punktu stałego. Etykieta `promotion-hold` na scalonym PR zatrzymuje jego squash i cały suffix.
-   Ponownie sprawdzamy również poprawki wykluczone przez hold lub wybór starszego zielonego CI,
-   nawet jeżeli są już starsze niż soak, z uwzględnieniem limitu automatycznych holdów.
-   Stable sprawdza dodatkowo poprawki na dev, których nie ma jeszcze w next: znana naprawa
-   bety zatrzymuje stable, dopóki nie wejdzie do bety i nie przejdzie jej burn-in, z limitem opisanym poniżej.
-   Commity tylko na `dev` są sygnałami o poprawkach. Kandydat stable pochodzi z `next`.
-   Jeżeli funkcja i poprawka są już po soak i obie mieszczą się w cutoffie, idą razem.
-   Automatyczny hold z powiązania (jawny link, revert lub blame) wygasa, gdy od kwalifikacji czasowej
-   wstrzymanej zmiany (`since`) minęło **więcej niż 24 h**. Dla bety kwalifikacja następuje
-   6 h od daty commitera, a dla stable po okresie obserwacji najwcześniejszej gotowej bety
-   zawierającej zmianę. Kolejne poprawki i ich
-   łańcuchy nie przesuwają tego początku. Po wygaśnięciu zmiana może wejść bez oczekującej
-   naprawy; naprawa wejdzie w późniejszej promocji. Limity skryptu można nadpisać przez env
-   `DEV_NEXT_HOLD_CAP_DAYS` i `NEXT_MAIN_HOLD_CAP_DAYS` (całkowite 0–365 dni).
-   Nigdy nie wygasają: etykieta `promotion-hold`, otwarte `release-blocker`, pauza
-   `AUTO_PROMOTION=off`, wymaganie udanego Release dokładnie dla C, sam burn-in bety ani
-   wymóg wspólnej promocji oryginału i jego revertu, gdy oba są w czasowym cutoffie C0.
-   Ręczny Promote i override zachowują dotychczasowe zasady.
+2. **Poprawki i hold.** `fix` lub `perf` z odwołaniem `Blocks-Promotion` oraz revert
+   mogą zatrzymać wskazaną zmianę w `(target, C]`. Cofamy cutoff przed najwcześniejszą
+   taką zmianę i ponownie sprawdzamy wykluczone poprawki, także po wyborze starszego
+   zielonego CI. Etykieta `promotion-hold` na scalonym PR zatrzymuje jego squash i wszystkie
+   późniejsze commity. Jeżeli oryginał i poprawka mieszczą się w cutoffie, idą razem.
+   Dla stable sprawdzamy także poprawki na `dev`, których nie ma jeszcze w `next`.
+   Zatrzymują one promocję istniejącej bety, jeśli wskazują zawartą w niej zmianę.
+   Aby uwzględnić poprawkę w stable, trzeba najpierw opublikować betę na SHA z poprawką
+   i odczekać jej okres obserwacji.
+   Blokada od poprawki wygasa po **4 h od kwalifikacji czasowej wskazanej zmiany**,
+   zarówno w automacie, jak i w ręcznym Promote. Dla bety kwalifikacja następuje po
+   6 h od daty commitera, a dla stable po okresie obserwacji najwcześniejszej gotowej bety,
+   która zawiera zmianę. Każdy commit ma własny termin, którego kolejne powiązane poprawki
+   nie przesuwają. Po upływie blokady najbliższy cykl może promować kandydata bez poprawki.
+   Etykieta `promotion-hold`, otwarte zgłoszenie `release-blocker` i pauza `AUTO_PROMOTION=off`
+   obowiązują do odwołania. Wymagania okresu obserwacji, gotowości Release dla C i wspólnej
+   promocji oryginału oraz revertu, gdy oba mieszczą się w czasowym cutoffie C0,
+   obowiązują niezależnie od limitu blokad od poprawek.
 3. **Gotowość C.** Najnowszy przebieg Release **dokładnie dla C** na gałęzi źródłowej musi być
    zakończony sukcesem. Późniejszy zielony commit nie dowodzi poprawności wcześniejszego drzewa.
    Promocja do bety wybiera SHA z opublikowanym nightly otwartej serii. Oczekujące zmiany,
@@ -1063,8 +1118,8 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    skrypt nie wykonuje dispatchu po udanym pushu. Poprawka scalona do `next` uruchamia Release bety.
    `C == target`, brak bootstrapu stable lub zakres bez zmiany wersji oznacza no-op; docs-only
    nie tworzy bety. Każdy przebieg zapisuje C0, C, wersję oczekiwaną, listę włączoną i wykluczoną
-   oraz przyczyny hold w job summary, w tym pominięte blokady jako `hold expired after 1 d: <reason>`
-   przy domyślnym limicie. Prognoza wersji korzysta z tego samego analyzera Angular
+   oraz przyczyny i terminy blokad w job summary, w tym wygasłe blokady jako
+   `hold expired after 4 h: <reason>`. Prognoza wersji korzysta z tego samego analyzera Angular
    i granicy wynikającej z publicznych prereleases w historii kandydata.
    Release wyznacza wersję ponownie. Issue `Promotion history: <path>` przechowuje historię planów
    przed pushem (nie stanowi dowodu udanej publikacji; dowodem jest przebieg Release).
@@ -1072,7 +1127,7 @@ Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawd
    pełnego raportu w przebiegu promocji. Pozostałe miejsce mieści potwierdzenie pushu.
 5. **Brak postępu.** Jeśli nadal aktywny hold lub `release-blocker` zatrzymuje zmianę przez co najmniej
    **7 dni od jej kwalifikacji czasowej**, tworzymy/aktualizujemy `Promotion stalled: <path>`
-   z SHA i powodem (konkretna poprawka oraz PR/SHA/pliki albo etykieta/bloker). Wygasłe holdy
+   z SHA i powodem (konkretna poprawka oraz PR/SHA albo etykieta/bloker). Wygasłe holdy
    nie wywołują tego alertu; etykiet i blokerów nie obchodzimy automatycznie.
 
 **Publikacja stable.** Release weryfikuje zgodność SHA z najnowszą publiczną betą dla tej wersji bazowej
@@ -1093,57 +1148,23 @@ filtruje lokalnie, aby nie obciąć historii na limicie 1000 wyników filtrowane
 Actions. Artefakt rewizji pobiera tylko dla dispatchów z zaufanych gałęzi wydania.
 Dla rozważanego kandydata może pobrać joby Release, by sprawdzić bramkę CI i publikację.
 Obsługuje również historyczne przebiegi z testami smoke w Release.
-Recheck ponownie odczytuje publikacje, PR-y, CI i blokery. Wykorzystuje wyłącznie niezmienne
-dane git z pierwszego odczytu; zmianę jawnych linków w body PR uwzględnia także w atrybucji.
-Pusty zakres nie pobiera publikacji, PR-ów ani przebiegów. Limit workflow pozostaje 10 minut.
+Recheck ponownie odczytuje publikacje, PR-y, CI i blokery oraz używa ponownie niezmiennych
+danych git z pierwszego odczytu. Limit workflow wynosi 10 minut.
 
-**Konwencja linkowania.** Poprawiając wcześniejszą scaloną zmianę, autor `fix`/`perf`/revert
-podaje oryginalny PR lub SHA squasha w osobnej linii body PR/commita i zachowuje ją w squashu:
+**Oznaczanie blokującej poprawki.** Dodaj osobną linię w treści commita lub opisie PR-a.
 
 ```text
 fix(worker): handle reconnect after suspend
 
-Fixes: #68
+Blocks-Promotion: #68
 ```
 
-Alternatywy: `Refs: abc1234567890`, `Refs: #68`, `Refs #68`, `follow-up to #68`.
-Szablon PR udostępnia `Fixes an earlier change: #68`. Revert zachowuje
-`This reverts commit abc1234567890.`. Akceptujemy SHA hex 7–40 znaków (preferowane pełne)
-i słowa GitHuba `fix`/`fixes`/`fixed`, `close`/`closes`/`closed`,
-`resolve`/`resolves`/`resolved`, z opcjonalnym dwukropkiem, np. `Fixes #68`.
-Link musi zajmować osobną linię; przypadkowe numery PR i hashe w zdaniu nie wiążą zmian.
-Numery odnoszą się do PR-ów tego repozytorium. Jawny link ustala powiązanie bez ograniczenia wieku
-i plików; automatyczny hold nadal podlega opisanemu wyżej limitowi.
-
-**Heurystyka awaryjna (SZZ).** Przy braku jawnego linku przypisujemy zmienione/usunięte
-linie do commitów, które je wprowadziły. `git diff -w --ignore-blank-lines -U0 F^ F`
-wyznacza zakresy pre-image; `git blame --porcelain -w -M -C -L start,end F^ -- <file>`
-sprawdza tylko te zakresy, ignorując whitespace i śledząc przeniesienia/kopie linii.
-Blame pomija też rewizje wymienione w wersji `.git-blame-ignore-revs` z `F^`, żeby
-repozytoryjne formatowanie z przełamaniem linii nie przejmowało autorstwa naprawianego kodu.
-Brakujące rewizje sprzed squasha pomija po cichym sprawdzeniu ich istnienia; pełny checkout
-(`fetch-depth: 0` w obu workflowach) nie przywraca obiektów, które nigdy nie trafiły do historii.
-Zmiana samego whitespace nie tworzy powiązania. Dla hunków będących wyłącznie dopiskiem
-sprawdzamy bezpośrednią linię przed i po wstawieniu: obie muszą wskazywać ten sam commit.
-Na początku/końcu pliku wystarcza jedyny istniejący sąsiad. Przy różnych właścicielach,
-nowym lub pustym pliku nie przypisujemy dopisku do nikogo. Powiązanie zatrzymuje promocję
-tylko dla oryginału w `(target, C]`, gdy poprawka trafiła na gałąź 0–7 dni po nim;
-blame wskazujący już wydany commit lub commit poza prefiksem nie zatrzymuje prefiksu.
-Blame nie wskazuje commitów `docs`, `test`, `ci`, `chore` ani `style`: nie zmieniają one
-działania wydania, więc nie mogą być zmianą, którą poprawka naprawia (jawny link nadal działa).
-Raport pokazuje SHA właściciela, plik i numery linii sprzed poprawki. Pomijamy:
-
-- `packages/contracts/src/gen/**`, `packages/codex-protocol/src/gen/**`;
-- `packages/db/src/migrations/index.ts`, `packages/db/test/schema.test.ts`;
-- `docs/**` oraz `AGENTS.md`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md` w katalogu głównym;
-- pliki o nazwach `bun.lock`, `bun.lockb`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`,
-  `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `uv.lock` w dowolnym katalogu;
-- nazwy `CHANGELOG`, `CHANGES`, `HISTORY`, `RELEASE-NOTES` (bez względu na wielkość liter),
-  również z sufiksem po kropce/myślniku. Migracje SQL i źródłowe proto nadal wiążą zmiany.
-
-Dotknięcie tego samego pliku nie wystarcza do powiązania. Blame jest przybliżeniem przyczyny
-błędu: naprawa może dotyczyć logiki w innym miejscu albo mieć niejednoznaczny kontekst dopisku.
-Jawne stopki pozostają podstawową konwencją i mają pierwszeństwo przed atrybucją linii.
+Stopka wskazuje PR z tego repozytorium albo SHA squasha, np. `Blocks-Promotion: abc1234567890`.
+Akceptuje 7–40 znaków hex. Revert zachowuje standardową linię `This reverts commit <sha>.`.
+`Fixes`, `Refs`, `Related` i wcześniejsza linia szablonu `Fixes an earlier change` nie blokują
+promocji. Automat nie wyciąga powiązań z edytowanych linii ani z `git blame`.
+Aby wstrzymać wydania niezależnie od limitu 4 h, użyj otwartego zgłoszenia z etykietą
+`release-blocker`.
 
 Automat korzysta z wyniku CI po pushu, które obejmuje testy updatera i uruchomienie
 binariów na czterech celach serwerowych. Release potwierdza ten wynik dla wydawanego SHA
@@ -1156,9 +1177,10 @@ self-update/rollback na realnej instalacji pozostają opcjonalne.
 przewidywanie następnego terminu w dry-runie zmienia wyłącznie czas na tym samym snapshotcie
 historii/CI/etykiet: podaje próg soak, najbliższy cykl o :17 UTC i SHA. Nie zakłada przyszłego
 powodzenia CI ani nie gwarantuje publikacji, jeśli stan repozytorium się zmieni. Parametr
-`override=true` pozwala maintainerowi pominąć soak, pauzę i `promotion-hold`; nie pomija
-powiązanych wykluczonych poprawek, zielonego CI, ukończonej bety na SHA kandydata stable,
-aktywnej linii beta, blockerów ani FF.
+`override=true` pozwala maintainerowi pominąć soak, pauzę i `promotion-hold`.
+Termin wygaśnięcia blokady od poprawki jest nadal liczony od końca zwykłego okresu
+obserwacji. Promote weryfikuje też zielone CI, ukończoną betę na SHA kandydata stable,
+aktywną linię beta, blokery i fast-forward.
 Stare wejścia `live_smoke`/`update_smoke` zachowano dla kompatybilności dispatchu, ale nie są
 już bramkami. Zmienne `AUTO_PROMOTE_DEV_TO_NEXT` i `NIGHTLY_SMOKE_SHA` nie są używane.
 Odczyt lokalny: `GITHUB_REPOSITORY=itsoltech/canopy bun scripts/promote.ts --automatic --dry-run`.
@@ -1257,17 +1279,20 @@ do pushu, nie do usuwania). Bez tego job zgłasza `GHCR canopy-…: no access to
 
 Maintainer konfiguruje rulesety poza repozytorium. Aktywny ruleset
 **Release branches: no deletion or force-push** chroni `dev`, `next`, `main` przed usunięciem
-i force-pushem. Po scaleniu obsługi deploy key włącz dodatkowo:
+i force-pushem. Ruleset **dev: pull requests with green checks** zachowuje na `dev`
+obydwa wymagane checki i squash. Ruleset **next and main: code owner review** obejmuje
+gałęzie beta i stable. Oba rulesety PR mają te same ustawienia review:
 
-- `dev`: `pull_request`, squash, **0 approvals**, wymagane oba checki wymienione wyżej;
-  bypass **DeployKey / always** dla klucza automatyzacji wydań.
-- `next` i `main`: ograniczenie aktualizacji (**update restricted**), bypass tego samego
-  **DeployKey / always** oraz roli **repository admin / pull_request**.
+- [`.github/CODEOWNERS`](../.github/CODEOWNERS) przypisuje wszystkie pliki do `@nixuuu`.
+  GitHub wymaga akceptacji code ownera od PR-ów innych autorów i unieważnia ją po zmianie diffu.
+- Liczba ogólnych akceptacji wynosi zero. GitHub pomija wymóg akceptacji code ownera,
+  gdy jedyny code owner sam wystawił PR. Auto-merge nadal czeka na wymagane checki.
+- Bypass **DeployKey / always** obsługuje pushe promocji i back-merge.
+  Administratorzy repozytorium podlegają wymaganiom PR przy scalaniu.
 
-Przed włączeniem nowych ograniczeń aktualizacji doprowadź promocjami commit zawierający
-obsługę klucza na `next` i `main`. Release wywołuje lokalny workflow Back-merge z commita
-wydania; starsza kopia nadal używa `GITHUB_TOKEN` i zostałaby zablokowana. Sama zmiana `ci`
-nie tworzy wydania — musi wejść w promowany prefiks z kolejną zmianą wpływającą na wersję.
+GitHub czyta `CODEOWNERS` z gałęzi docelowej. `next` i `main` zaczną wymagać tej
+akceptacji, gdy plik dotrze na nie w zwykłej promocji. Dla stosów bazujących na
+`dev` operacja `gh stack merge` kieruje scalenie do chronionego `dev`.
 
 GitHub nie przyjmuje GitHub Actions (`GITHUB_TOKEN`) jako aktora bypass rulesetu. Zapis gałęzi
 wykonują przez SSH joby `promote`, `review` i `backmerge` z write deploy key
@@ -1303,10 +1328,21 @@ obserwacji. Publikacja stable wymaga dokładnego SHA bety tej samej wersji bazow
 
 ### Wydania aplikacji mobilnej
 
-Po publikacji `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
-kanały: `dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`. Wymaga sukcesu
-joba `release` i właściwego tagu na SHA; kolejne przebiegi bez publikacji niczego nie wysyłają.
-Zachowuje filtr zmian ścieżek mobile oraz zależnych workspace'ów. Wersja marketingowa pochodzi
+Po zakończeniu `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
+kanały (`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
+joba `release` i właściwego tagu na SHA. Dla pełnego wydania wymaga też udanego `publish-desktop`.
+
+Jeśli różnica względem najnowszego pełnego Nightly w historii ogranicza się do zmian w `apps/mobile/`
+i ewentualnie `docs/mobile.md`, `Release` po Verified CI rezerwuje tag oraz notes bez tworzenia
+GitHub Release. Mobile publikuje tę wersję w Expo według zwykłych reguł zgodności runtime.
+Instalatory, binaria serwera, obrazy, feedy i indeks pobrań pozostają przy poprzednim pełnym Nightly.
+Pełne wydania są podstawą promocji. Zmiany w pakietach współdzielonych, lockfile albo brak
+pełnego punktu odniesienia uruchamiają pełny Nightly. Aby opublikować pełne wydanie,
+ustaw `SHA_NIGHTLY` na pełne SHA i uruchom
+`gh workflow run release.yml --ref dev -f expected_sha="$SHA_NIGHTLY" -f full_release=true`.
+Jeśli ten SHA ma zarezerwowany tag Nightly, Release wznawia tę samą wersję.
+
+Mobile release filtruje zmiany ścieżek mobile oraz zależnych workspace'ów. Wersja marketingowa pochodzi
 z tagu bez prerelease (`v0.2.0-beta.1` → `0.2.0`), a numer natywny zwiększa EAS.
 Wspólny krok `scripts/mobile-version.sh <tag>` zapisuje równocześnie pełną wersję Canopy
 do modułu JSON bundlowanego z JS (`0.2.0-beta.1`). Settings pokazuje wersję działającego

@@ -49,7 +49,10 @@ moments, we allow ourselves a warm, human sentence (§6). Inspiration: ASD-STE10
     labels, menu items and short statuses have none. Use the ellipsis `…` (one
     character) only for an ongoing action (`Starting Canopy…`). Use typographic quotes
     `“…”` around names the user chose. Settings paths look like
-    `Settings → Network access`.
+    `Settings → Network access`. Paths in a view outside Settings start with the
+    view's name: `Connectors → GitHub`, `Projects`, `Skills`. On iOS and Android,
+    Projects, Connectors, GitHub and Agent environment stay in Settings, so mobile
+    text keeps `Settings → …`.
 12. **Give each explanation once.** When a heading says “Up to date”, omit a sentence
     that repeats that status. A second cue can serve a different task. A progress bar
     shows movement, and a count tells the reader how many items remain.
@@ -72,10 +75,15 @@ appear only as the literal name used by an external tool).
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
-| automatic review | a consultation that starts when the thread has a plan or file changes ready for its advisor | watchdog, second pass |
+| automatic review | a consultation that starts when a plan, file changes or a final answer is ready for the advisor | watchdog, second pass |
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
+| desktop widget | a plugin's floating display over other apps, placed by the owner from the plugin's settings | desktop app, visual |
+| reference | a link to an issue, pull request or thread inserted from the composer | citation (a quotation) |
+| reference image | an image the model uses to generate a bot's shape | avatar upload |
+| base branch | the local or remote branch used to start a new worktree | base ref (except when accepting a commit or another Git ref) |
+| Agent options | the mobile New thread sheet for model, agent role, speed and advisor | advanced settings |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
 | agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |
@@ -90,7 +98,8 @@ appear only as the literal name used by an external tool).
 | usage ping | daily signal that helps estimate active Canopy installations and app versions | activity log, usage tracking |
 | context | the model's context window; variant labels use `1M context` | context length |
 | task list | the steps an agent plans for its current work and marks done as it goes, from `update_tasks` or the agent's own plan (`Tasks` in titles); background work is a `background task` | todo list, to do, checklist |
-| issue | a task selected from Jira, Linear or GitHub Issues in a thread's composer | ticket, work item |
+| issue | a task from Jira, Linear or GitHub Issues, listed in the Issues view or selected in a thread's composer | ticket, work item |
+| tracker | the service an issue comes from: GitHub, Linear or Jira, as in the Issues filter **Tracker** | provider, source (for issues) |
 | pull request | a proposed GitHub change. Use `Pull requests` for the result group and `PR` on compact chips. | merge request |
 | legacy model | an older model version kept in the collapsible `Legacy models` group | deprecated model (unless the provider declares it deprecated) |
 | agent CLI | the provider's tool installed on a worker | provider CLI, binary, tool |
@@ -99,7 +108,7 @@ appear only as the literal name used by an external tool).
 | instance | configured access to a provider (Settings → Providers) | account, connection |
 | provider account | the account an agent CLI is signed in with on a worker; its action is `Sign in` (no login), `Sign in again` (expired or rejected login) or `Change account` (signed in) | switch account, sign in again (while the login is fine) |
 | profile | how an agent reaches its model | config, preset |
-| user configuration | personal Claude settings and optional global instructions, skills and hooks | user profile |
+| user configuration | personal Claude settings and optional global instructions, skills and hooks. In web and desktop settings, use `Personal settings` for the section and `Settings and history` for the choice that also controls where Canopy stores new thread history. | user profile |
 | proxy | a CLIProxyAPI instance from Settings → Proxies | relay, tunnel |
 | proxy account | an upstream provider account a proxy sends requests through (Settings → Proxies → Accounts) | auth file, credential, upstream |
 | pace | reported limit use compared with even use until reset; differences use percentage points (pp) | burn rate, velocity |
@@ -114,8 +123,10 @@ appear only as the literal name used by an external tool).
 | project | a set of directories (workspaces) on workers | repo, repository |
 | No project | the choice for threads that run in a private scratch directory on a worker | unassigned project, scratch project |
 | workspace | a project's directory on one worker | folder, path |
-| directory | a directory on disk | folder (exception: a "skill folder" picked in the file manager) |
+| directory | a directory on disk. Use `folder` for paths in Claude settings and for a skill folder picked in the file manager. | folder (outside those exceptions) |
 | worktree | a git worktree, managed by Canopy or created outside it | branch copy, checkout |
+| group | a shared conversation between the owner and selected bots | project room, group thread, bot channel |
+| finish check | checks a delivered reply against the request and its evidence | completion judge, watchdog |
 | bot | a conversational partner on the gateway that remembers the conversation | assistant, agent |
 | Activity notch | the optional desktop status indicator for threads and bots: a notch at the top, a tab on a screen edge or a floating pill | |
 | display | a monitor connected to the computer, as in the Activity notch **Display** setting | monitor (in UI text) |
@@ -124,17 +135,24 @@ appear only as the literal name used by an external tool).
 | Slack Bot | a Slack app connection that receives and replies to messages as the app’s bot | Slack messages |
 | Telegram Bot | a Telegram bot connected with its BotFather token that receives and replies to messages | Telegram account |
 | Discord Bot | a Discord bot connected with its bot token that receives and replies to messages | Discord app, Discord account |
-| messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Settings → Connectors → Messaging | connector, MCP account |
+| messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Connectors → Messaging | connector, MCP account |
 | message route | a bot’s allowed senders, channels and response destination for a connected messenger account | subscription, webhook |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
-| connected account | an external app account from Settings → Connectors | integration, service, app login |
+| connected account | an external app account from Connectors | integration, service, app login |
+| public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |
+| MCP endpoint | the complete URL an app uses to connect to the Canopy MCP server | public origin, listen address |
+| reverse proxy | an HTTPS proxy the owner configures to forward traffic to the MCP listener | proxy (on its own) |
+| Tailscale Serve | the Tailscale service that shares the MCP endpoint over HTTPS with devices in the same tailnet | Funnel |
+| listen interface | the local network address selected for the MCP listener | public origin |
 | Tool accounts | the section for connected accounts that provide tools to agents and bots | Your accounts (when distinguishing from Slack Bot accounts) |
 | allowed action | a standing bot approval rule explicitly saved by the owner | trusted prompt, automatic grant |
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |
 | schedule | a scheduled message or wake-up | cron, job, timer |
 | custom theme | a named theme with its own light and dark colors, saved on the device | user theme, personal palette |
 | theme editor | the Appearance → Themes view that creates or edits a custom theme | theme builder, style editor, theme generator |
+| Interface density | the Appearance → Interface choice between Standard and Compact | |
 | skill, plugin, marketplace | items in Agent environment | extension, add-on |
+| plugin, plugin package | a frontend extension or its local ZIP in Settings → Plugins | add-on, mod |
 | update channel | Stable, Beta, Nightly | track, ring, branch |
 | rewind | return the conversation to an earlier message in the same thread | rollback, reset |
 
@@ -198,7 +216,7 @@ disappears or stops working, what stays, and whether it can be undone. One effec
 sentence. The button uses the same verb and object, `danger` variant; focus starts on
 `Cancel`.
 
-- Good: `This deletes “Fix login” and 2 side threads. Running turns stop and their schedules are cancelled. You can undo this for a few seconds.`
+- Good: `This permanently deletes “Fix login” and 2 side threads. Running turns stop and their schedules are cancelled. Workspace files stay on disk.`
 - Bad: `Are you sure? This action cannot be undone and may have consequences.`
 
 ### 4.6 Loading and progress
@@ -218,7 +236,7 @@ is `now`. Keep the status in its reserved slot with tabular digits.
 
 ### 4.7 Toasts
 
-One short past-tense sentence about what happened (`Thread deleted`), optionally one
+One short past-tense sentence about what happened (`Thread archived`), optionally one
 action (`Undo`). Errors that need a decision don't go into a toast.
 
 ### 4.8 Tooltips
@@ -233,11 +251,18 @@ An example of the format, not an instruction: `https://gateway.example.com`,
 `my-project`. Instructions go in the label or the field description, because a
 placeholder disappears as soon as the user types.
 
-The one exception is the empty thread composer. On web, its second line lists the
-trigger characters (`/ commands · $ skills · @ files · # threads · ! shell`), because
-they are the input format and each app uses them differently. On mobile, that hint
-is the entire placeholder: one line with tail truncation, unchanged when the composer
-compacts or expands. Mobile composers without triggers keep their own placeholder.
+The empty web thread composer lists the trigger characters on its second line
+(`/ commands · $ skills · @ files · # threads · ! shell`). On mobile, use
+`Describe a task` in New thread and New side thread, and `Message` in an open
+thread and in thread preparation. Use the same text as the accessible input name
+where the field is editable.
+
+Mobile New thread shows the shortcut chips before and during editing. An open
+thread shows them while the input has focus and there is room above the keyboard.
+The chips name the action alongside the trigger character: `Mention files` or
+`Mention roles or files`, `Find references`, `Insert command`, `Insert skill` and
+`Start shell command`. The shell action requires an empty draft and an available
+shell. Bot composers keep their conversation-specific placeholders.
 
 ### 4.10 First run (onboarding)
 
@@ -300,7 +325,7 @@ marks and justifies each one. When in doubt, write it plainly.
 | `Your agents, on your terms` (first run) | `Let’s get this party started!` | cliché |
 | `Nothing new in that thread.` | `It’s quiet… too quiet.` | quoted cliché |
 | `Could not reach the provider. Check the connection, then retry.` | `The internet ate your request 🍝` | humour in an error that costs time |
-| `This deletes “Fix login”. You can undo this for a few seconds.` | `Poof! Gone forever (well, almost)` | humour in a destructive action |
+| `This permanently deletes “Fix login”.` | `Poof! Gone forever (well, almost)` | humour in a destructive action |
 | `Up to date` | `Fresher than your morning coffee` | frequent status, forced joke |
 
 ## 7. Accessibility and translation readiness

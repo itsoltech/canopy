@@ -1,3 +1,5 @@
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -19,6 +21,7 @@ export class EnvironmentMarketplaces {
   preview(request: ui.PreviewMarketplaceRequest) {
     const pending = this.fetch(request);
     this.#pending.add(pending);
+    // The caller receives pending; only this cleanup branch needs a rejection observer.
     void pending.finally(() => this.#pending.delete(pending)).catch(() => {});
 
     return pending;
@@ -69,10 +72,10 @@ export class EnvironmentMarketplaces {
       await this.environment.db.run(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM agent_marketplace_previews WHERE owner_user_id = ${owner}::uuid AND expires_at < now()`;
-          yield* sql`DELETE FROM agent_marketplace_previews WHERE id IN (SELECT id FROM agent_marketplace_previews WHERE owner_user_id = ${owner}::uuid ORDER BY expires_at DESC OFFSET 3)`;
+          yield* sql`DELETE FROM agent_marketplace_previews WHERE owner_user_id = ${owner} AND expires_at < ${databaseNow(sql)}`;
+          yield* sql`DELETE FROM agent_marketplace_previews WHERE id IN (SELECT id FROM agent_marketplace_previews WHERE owner_user_id = ${owner} ORDER BY expires_at DESC ${isSqlite(sql) ? sql`LIMIT -1` : sql``} OFFSET 3)`;
           const json = JSON.stringify(toJson(ui.MarketplacePreviewSchema, preview));
-          yield* sql`INSERT INTO agent_marketplace_previews (id, owner_user_id, preview, expires_at) VALUES (${preview.id}::uuid, ${owner}::uuid, ${json}::jsonb, ${preview.expiresAt}::timestamptz)`;
+          yield* sql`INSERT INTO agent_marketplace_previews (id, owner_user_id, preview, expires_at) VALUES (${preview.id}, ${owner}, ${json}, ${new Date(preview.expiresAt)})`;
         }),
       );
 
@@ -94,7 +97,9 @@ export class EnvironmentMarketplaces {
 
         const rows = yield* sql<{
           preview: JsonValue;
-        }>`SELECT preview FROM agent_marketplace_previews WHERE id = ${request.previewId}::uuid AND owner_user_id = ${owner}::uuid AND expires_at > now()`;
+        }>`SELECT preview FROM agent_marketplace_previews WHERE id = ${request.previewId} AND owner_user_id = ${owner} AND expires_at > ${databaseNow(sql)}`.pipe(
+          Effect.map(jsonRows(sql, "preview")),
+        );
 
         if (!rows[0])
           return yield* Effect.fail(new ConnectError("Marketplace preview expired or not found.", Code.NotFound));
@@ -132,7 +137,7 @@ export class EnvironmentMarketplaces {
             previous ? "environment.marketplace.update" : "environment.marketplace.add",
             marketplace.id,
           );
-          yield* sql`DELETE FROM agent_marketplace_previews WHERE id = ${preview.id}::uuid AND owner_user_id = ${owner}::uuid`;
+          yield* sql`DELETE FROM agent_marketplace_previews WHERE id = ${preview.id} AND owner_user_id = ${owner}`;
         }),
       receipt,
     );
@@ -154,7 +159,7 @@ export class EnvironmentMarketplaces {
             return yield* Effect.fail(
               new ConnectError("Remove this marketplace's enabled plugins first.", Code.FailedPrecondition),
             );
-          yield* sql`DELETE FROM agent_marketplaces WHERE id = ${request.id}::uuid AND owner_user_id = ${owner}::uuid`;
+          yield* sql`DELETE FROM agent_marketplaces WHERE id = ${request.id} AND owner_user_id = ${owner}`;
           yield* audit(sql, owner, "environment.marketplace.delete", request.id);
         }),
       receipt,

@@ -1,13 +1,24 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { detachDatabaseScope, runDatabase } from "../database-runner.ts";
 import { create } from "@bufbuild/protobuf";
+import { BOT_MASCOT_REFERENCE_IMAGE } from "@canopy/domain/bot-mascot";
 import {
   MIRROR_PAUSED,
   AGENT_MEMORY_AUDIENCE,
   AGENT_START_THREAD,
+  LINKED_BOT_PERMISSION,
+  BOT_MASCOT_GENERATION,
   BOT_THREAD_ACCESS,
   AGENT_PREVIEW_CLIENT_ACK,
   PROJECT_CONNECTOR_ACCESS,
+  PROJECT_ROLE_CATALOG,
+  QUEUED_PROMPT_EDIT,
   ISSUE_SEARCH,
   GITHUB_AGENT_ACCESS,
+  OWNER_ISSUE_LIST_CAPABILITY,
+  OWNER_ISSUE_LIST_V2_CAPABILITY,
+  PROJECT_PR_LIST_CAPABILITY,
+  PROJECT_PR_LIST_V2_CAPABILITY,
   DIAGNOSTICS_LOGS,
   LINKED_DRAFT_SANDBOX_SNAPSHOT,
   LINKED_SCHEDULE_SANDBOX_PROFILES,
@@ -27,6 +38,7 @@ import {
   ACP_THREADS_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
   COMPUTER_LINK_PROTOCOL,
   MIN_COMPUTER_LINK_PROTOCOL,
   PROVIDER_SETTINGS_CAPABILITY,
@@ -36,6 +48,7 @@ import {
 
 import {
   AGENT_BUS,
+  BOT_HISTORY_RESET,
   BOT_PROJECT_SCOPE,
   GITHUB_ACCOUNTS,
   GITHUB_PR,
@@ -70,7 +83,7 @@ import {
   STEER_ATTACHMENTS,
 } from "@canopy/domain/computers";
 
-import { certificateIdentity, computerName, linkAddress } from "./identity.ts";
+import { certificateIdentity, computerName, linkAddress } from "@canopy/transport/computer-identity";
 
 import { computersBroadcast, computersPulse, computersTick } from "./runtime-connection.ts";
 import { computersState } from "./runtime-context.ts";
@@ -138,7 +151,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
               "remote_worktrees",
               THREAD_MIRROR,
               THREAD_MIRROR_DELTA,
-              ...(this.options.core ? [THREAD_RANGES] : []),
+              ...(this.options.gateway ? [THREAD_RANGES] : []),
               THREAD_WATCH_LIVENESS,
               THREAD_WATCH_COALESCE,
               REMOTE_BOTS,
@@ -157,11 +170,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
           ? [REMOTE_THREAD_PANEL, REMOTE_BRANCH_STASH, REMOTE_WORKSPACE_BRANCH_SWITCH, REMOTE_GIT_STATUS]
           : []),
         ...(this.options.serve
-          ? ["thread_files_watch_v1", AGENT_PREVIEW_CLIENT_ACK, AGENT_PREVIEW_FOLLOW_CAPABILITY]
+          ? [
+              "thread_files_watch_v1",
+              THREAD_EXACT_FILE_PATH_CAPABILITY,
+              AGENT_PREVIEW_CLIENT_ACK,
+              AGENT_PREVIEW_FOLLOW_CAPABILITY,
+            ]
           : []),
-        ...(this.options.core?.diagnostics.collector.enabled ? ["diagnostics_v1"] : []),
-        ...(this.options.core?.diagnostics.logs.enabled ? [DIAGNOSTICS_LOGS] : []),
-        ...(this.options.core?.diagnostics.collector.enabled ? ["diagnostics_trace_v1"] : []),
+        ...(this.options.gateway?.diagnostics.collector.enabled ? ["diagnostics_v1"] : []),
+        ...(this.options.gateway?.diagnostics.logs.enabled ? [DIAGNOSTICS_LOGS] : []),
+        ...(this.options.gateway?.diagnostics.collector.enabled ? ["diagnostics_trace_v1"] : []),
         // Batched, resumable workspace copies (docs/workspace-copy.md); peers with the 32-entry guard never see it.
         ...(this.options.serve ? [WORKSPACE_COPY_CAPABILITY] : []),
         ...(this.options.serve ? ["thread_creation_progress_v1", BOT_THREAD_ACCESS, REMOTE_CLI_UPGRADE_ONLY] : []),
@@ -176,6 +194,10 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
               PROJECT_CONNECTOR_ACCESS,
               ISSUE_SEARCH,
               GITHUB_AGENT_ACCESS,
+              OWNER_ISSUE_LIST_CAPABILITY,
+              PROJECT_PR_LIST_CAPABILITY,
+              OWNER_ISSUE_LIST_V2_CAPABILITY,
+              PROJECT_PR_LIST_V2_CAPABILITY,
               LINKED_SANDBOX_PROFILES,
               THREAD_PROVIDER_SWITCH_CAPABILITY,
               LINKED_DRAFT_SANDBOX_SNAPSHOT,
@@ -183,7 +205,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
             ]
           : []),
         // Moving a thread with its session and files (docs/thread-transfers.md); past the 32-entry guard.
-        ...(this.moves && this.options.core ? [MOVE_NATIVE_SESSIONS] : []),
+        ...(this.moves && this.options.gateway ? [MOVE_NATIVE_SESSIONS] : []),
         // Peers with the 32-entry guard never see it, so they never receive a bot with event triggers.
         ...(this.moves ? [MOVE_BOT_TRIGGERS, MOVE_BOT_SKILLS] : []),
       ],
@@ -193,7 +215,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       if (this.mirrorModules[module].signal.aborted) hello.capabilities.push(MIRROR_PAUSED[module]);
 
     if (this.options.serve && !this.options.capabilities)
-      hello.capabilities.push(PROJECT_AGENT_ROLES_CAPABILITY, BOT_PROJECT_SCOPE);
+      hello.capabilities.push(
+        PROJECT_AGENT_ROLES_CAPABILITY,
+        BOT_PROJECT_SCOPE,
+        BOT_HISTORY_RESET,
+        BOT_MASCOT_GENERATION,
+        BOT_MASCOT_REFERENCE_IMAGE,
+        PROJECT_ROLE_CATALOG,
+        QUEUED_PROMPT_EDIT,
+        LINKED_BOT_PERMISSION,
+      );
 
     return hello;
   },
@@ -201,18 +232,23 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
   async start(this: LinkedComputers) {
     this[computersState].identity = await this.store.identity();
 
-    const settings = await this.store.runtime.runPromise(SettingsStore.use((s) => s.user(this.store.owner)));
+    const settings = await runDatabase(
+      this.store.runtime,
+      SettingsStore.use((s) => s.user(this.store.owner)),
+    );
+
     this.setMirrorModules(settings);
 
     for (const peer of await this.store.peers()) this[computersState].capabilities.set(peer.node_id, peer.capabilities);
     await this.config?.start();
 
-    if (this.config && this.options.core)
-      this[computersState].workerRecords = followWorkerRecords(this.config, this.options.core.hub);
+    if (this.config && this.options.gateway)
+      this[computersState].workerRecords = followWorkerRecords(this.config, this.options.gateway.hub);
     await refreshConfigGroup(this);
     // A process restart never claims an old connection is still alive.
-    await this.store.query(
-      "UPDATE computer_peers SET status='unreachable',status_since=now() WHERE owner_user_id=$1::uuid AND status IN ('connected','needs_update','inactive')",
+    await this.store.dialectQuery(
+      (d) =>
+        `UPDATE computer_peers SET status='unreachable',status_since=${d.now} WHERE owner_user_id=$1 AND status IN ('connected','needs_update','inactive')`,
       [this.store.owner],
     );
     await this.relay.load();
@@ -223,7 +259,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     this[computersState].ready = true;
     this[computersState].timer = setInterval(() => {
       computersPulse(this);
-      void computersTick(this).catch(() => {});
+      void detachDatabaseScope(() => computersTick(this).catch(backgroundFailure("Linked computer heartbeat failed")));
     }, this.options.heartbeatMs ?? PEER_HEARTBEAT_MS);
     await computersTick(this);
   },
@@ -319,14 +355,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
     await this.store.remember(response.hello, certificate, address, latency);
     await this.store.query(
       `UPDATE computer_peers SET share_config=$3,peer_share_config=$4,share_config_revision=0,peer_share_config_revision=0
-      WHERE owner_user_id=$1::uuid AND node_id=$2`,
+      WHERE owner_user_id=$1 AND node_id=$2`,
       [this.store.owner, response.hello.nodeId, shareConfig, response.shareConfig ?? true],
     );
     this[computersState].retry.delete(response.hello.nodeId);
     this[computersState].identityChecks.delete(response.hello.nodeId);
     this.reads.connected(response.hello.nodeId);
-    void this[computersState].lan?.refresh().catch(() => {});
-    void computersTick(this).catch(() => {});
+    void detachDatabaseScope(() =>
+      this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery")),
+    );
+    void detachDatabaseScope(() => computersTick(this).catch(backgroundFailure("Linked computer heartbeat failed")));
 
     return this.snapshot();
   },
@@ -344,18 +382,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       const name = computerName(request.name);
 
       if (!nodeId || nodeId === this[computersState].identity.node_id) {
-        await this.store.query("UPDATE computer_identity SET name=$2 WHERE owner_user_id=$1::uuid", [
-          this.store.owner,
-          name,
-        ]);
+        await this.store.query("UPDATE computer_identity SET name=$2 WHERE owner_user_id=$1", [this.store.owner, name]);
         this[computersState].identity.name = name;
         computersBroadcast(this, { body: { case: "hello", value: wireHello(this.hello()) } });
       } else {
         if (!(await this.store.peer(nodeId))) throw new ConnectError("Computer not found", Code.NotFound);
-        await this.store.query(
-          "UPDATE computer_peers SET display_name=$3 WHERE owner_user_id=$1::uuid AND node_id=$2",
-          [this.store.owner, nodeId, name],
-        );
+        await this.store.query("UPDATE computer_peers SET display_name=$3 WHERE owner_user_id=$1 AND node_id=$2", [
+          this.store.owner,
+          nodeId,
+          name,
+        ]);
         this[computersState].names.set(nodeId, name);
         computersEmit(this, nodeId);
       }
@@ -377,14 +413,16 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       for (const connection of this[computersState].active.get(nodeId) ?? []) connection.close();
       this[computersState].dialing.get(nodeId)?.abort();
       this[computersState].retry.delete(nodeId);
-      void this[computersState].lan?.refresh().catch(() => {});
+      void detachDatabaseScope(() =>
+        this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery")),
+      );
     } else if (action === "revoke_pairing") {
-      await this.store.query(
-        "UPDATE computer_pairings SET revoked_at=now() WHERE owner_user_id=$1::uuid AND used_at IS NULL",
+      await this.store.dialectQuery(
+        (d) => `UPDATE computer_pairings SET revoked_at=${d.now} WHERE owner_user_id=$1 AND used_at IS NULL`,
         [this.store.owner],
       );
     } else if (action === "lan_discovery") {
-      await this.store.query("UPDATE computer_identity SET lan_discovery=$2 WHERE owner_user_id=$1::uuid", [
+      await this.store.query("UPDATE computer_identity SET lan_discovery=$2 WHERE owner_user_id=$1", [
         this.store.owner,
         request.enabled,
       ]);

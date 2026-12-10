@@ -1,5 +1,5 @@
 import { createHash, type Hash } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, realpath, rename, rmdir } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rename, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   WorkspaceCopyBatch,
@@ -12,7 +12,7 @@ import { COPY_FRAME_BYTES, COPY_FRAME_FILES, COPY_IDLE_MS } from "@canopy/domain
 import { newDirectory } from "../git/project-sources.ts";
 import { freshGit, git } from "../git/git.ts";
 import { rebuildCopyGitMetadata } from "./git-metadata.ts";
-import { copyError, checkedPath, sameIdentity } from "./safety.ts";
+import { copyError, checkedPath, removeReservation, sameIdentity } from "./safety.ts";
 import { CopyReceipts, type CopyReceipt } from "./receipts.ts";
 import { mapLimit } from "./limit.ts";
 import {
@@ -73,7 +73,7 @@ export class CopyTargets {
     const targetInfo = await lstat(target);
 
     const stage = await mkdtemp(join(parent, ".canopy-copy-")).catch(async (error) => {
-      if (await sameIdentity(target, targetInfo.dev, targetInfo.ino)) await rmdir(target);
+      await removeReservation(target, targetInfo.dev, targetInfo.ino);
       throw error;
     });
 
@@ -277,6 +277,9 @@ export class CopyTargets {
       !(await sameIdentity(receipt.stage, receipt.stageDev, receipt.stageIno))
     )
       throw copyError("The destination changed while copying. Choose another directory.");
+
+    if ((await readdir(receipt.target)).length)
+      throw copyError("The destination is no longer empty. Choose another directory.");
     receipt.state = "committing";
     receipt.digest = digest;
     await this.receipts.save(receipt);

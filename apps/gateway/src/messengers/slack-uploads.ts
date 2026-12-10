@@ -1,3 +1,5 @@
+import { slackFileId } from "./slack-files.ts";
+import { formatSlackMessage } from "./slack-format.ts";
 import { slackRequest, SlackMessengerError, type SlackCredentials, type SlackTransport } from "./slack-http.ts";
 import type { OutboundFile } from "./types.ts";
 
@@ -13,7 +15,7 @@ function uploadTarget(value: string | undefined, transport: SlackTransport | und
     // Reported below with a fixed code; the URL itself is never logged.
   }
 
-  throw new SlackMessengerError("unknown_write", "invalid_upload_url");
+  throw new SlackMessengerError("retryable", "invalid_upload_url");
 }
 
 /**
@@ -37,7 +39,8 @@ export async function uploadSlackFiles(
       transport,
     );
 
-    if (!reserved.file_id) throw new SlackMessengerError("retryable", "invalid_upload_reservation");
+    if (!reserved.file_id || !slackFileId(reserved.file_id) || uploaded.some((file) => file.id === reserved.file_id))
+      throw new SlackMessengerError("retryable", "invalid_upload_reservation");
     const target = uploadTarget(reserved.upload_url, transport);
     let response: Response;
 
@@ -71,18 +74,28 @@ export async function shareSlackFiles(
   threadId: string,
   signal: AbortSignal,
   transport?: SlackTransport,
+  text?: string,
 ) {
-  await slackRequest(
+  const comment = text && formatSlackMessage(text);
+
+  const result = await slackRequest(
     "files.completeUploadExternal",
     credentials.botToken,
     new URLSearchParams({
       files: JSON.stringify(files),
       channel_id: channelId,
       ...(threadId && { thread_ts: threadId }),
+      ...(comment &&
+        (comment.blocks.length ? { blocks: JSON.stringify(comment.blocks) } : { initial_comment: comment.text })),
     }),
     signal,
     transport,
   );
+
+  const confirmed = new Set(result.files?.map((file) => file.id));
+
+  if (result.files?.length !== files.length || !files.every((file) => confirmed.has(file.id)))
+    throw new SlackMessengerError("unknown_write", "invalid_send_response");
 
   return "";
 }

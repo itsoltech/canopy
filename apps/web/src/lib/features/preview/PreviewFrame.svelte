@@ -76,7 +76,8 @@
   });
 </script>
 
-<canvas bind:this={canvas} {...attributes}></canvas>
+<canvas bind:this={canvas} {...attributes} style:visibility={!scope || scope !== paintedScope ? "hidden" : undefined}
+></canvas>
 {#if cursor && scope === paintedScope}
   <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden" style:color={agentCursor.fill}>
     <div

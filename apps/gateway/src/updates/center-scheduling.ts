@@ -8,6 +8,25 @@ export function succeedUpdate(step: ui.UpdateStep) {
   step.finishedAt = new Date().toISOString();
 }
 
+export function finishUpdateRun(run: ui.UpdateRun) {
+  const cancelled = run.steps.some((step) => step.state === "cancelled");
+  const failed = run.steps.find((step) => ["failed", "blocked"].includes(step.state));
+  run.state = failed?.state ?? (cancelled ? "cancelled" : "succeeded");
+  run.reason = failed ? "Some updates failed. Retry the failed items." : "";
+}
+
+export function cancelQueuedSteps(run: ui.UpdateRun, gateway: ui.UpdateStep) {
+  const now = new Date().toISOString();
+
+  for (const step of run.steps) {
+    if (step !== gateway && step.state !== "queued") continue;
+    step.state = "cancelled";
+    step.finishedAt = now;
+  }
+
+  if (!run.steps.some(pendingUpdate)) finishUpdateRun(run);
+}
+
 export function updateDependencies(step: ui.UpdateStep, steps: ui.UpdateStep[]): ui.UpdateStep[] {
   return steps.filter((item) => {
     if (item === step || item.state === "skipped") return false;

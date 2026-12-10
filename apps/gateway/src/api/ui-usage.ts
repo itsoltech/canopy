@@ -1,23 +1,17 @@
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import type { GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
-import { getUsageStats, usageWindow } from "../usage/query.ts";
+import { ownerUsageStats, usageWindow } from "../usage/query.ts";
+import { ownerActivity } from "../usage/owner-activity-report.ts";
 import type { UiHandlers } from "./ui-service.ts";
+import { actorUserId } from "./actor.ts";
 
-export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStats"> {
+export function usageHandlers(core: GatewayCore): Pick<UiHandlers, "getUsageStats" | "getOwnerActivity"> {
   return {
-    getUsageStats: (request) => {
+    getUsageStats: (request, context) => {
       usageWindow(request);
-      const { runtime, userId } = core[coreState].options;
 
-      return runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          return yield* getUsageStats(sql, userId, request);
-        }),
-      );
+      return core[coreState].actions.run(ownerUsageStats(actorUserId(core, context), request));
     },
+    getOwnerActivity: (_request, context) => core[coreState].actions.run(ownerActivity(actorUserId(core, context))),
   };
 }

@@ -6,7 +6,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
-import { serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
+import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -52,7 +52,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
-    fixture.close();
+    await fixture.close();
   });
 
   test("failed/all/single-job use only Actions rerun endpoints; a job includes its dependents", async () => {
@@ -246,7 +246,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
         client,
       )[0]!.client_binding;
 
-      expect((await restarted.github.mutations.run(abandoned, binding)).state).toBe("uncertain");
+      expect((await restarted.github.accounts.mutations.run(abandoned, binding)).state).toBe("uncertain");
     } finally {
       await restarted.stopSweep();
     }
@@ -383,7 +383,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
 
     const grpc = await startGrpcServer({
       routes: uiRoutes(core),
-      interceptors: [serviceTokenAuth(SERVICE_TOKEN)],
+      interceptors: [serviceTokenAuth(SERVICE_TOKEN, ownerUserId(core))],
       host: "127.0.0.1",
       port: 0,
     });

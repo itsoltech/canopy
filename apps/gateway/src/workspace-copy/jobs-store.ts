@@ -1,3 +1,4 @@
+import { databaseNow, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
 import { ownerModule } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -10,6 +11,11 @@ export const OPEN_STATUSES = ["queued", "copying", "finishing", "waiting"] as co
 
 export type JobStatus = (typeof OPEN_STATUSES)[number] | "completed" | "failed" | "cancelled";
 
+const hashes = z.union([
+  z.array(z.string()),
+  z.string().transform((json) => z.array(z.string()).parse(JSON.parse(json))),
+]);
+
 const rowSchema = z.object({
   id: z.string(),
   source_ref: z.string(),
@@ -18,8 +24,8 @@ const rowSchema = z.object({
   parent_path: z.string(),
   name: z.string(),
   target_name: z.string(),
-  ignored_hashes: z.array(z.string()),
-  secret_hashes: z.array(z.string()),
+  ignored_hashes: hashes,
+  secret_hashes: hashes,
   status: z.enum([...OPEN_STATUSES, "completed", "failed", "cancelled"]),
   bytes: z.coerce.bigint(),
   total_bytes: z.coerce.bigint(),
@@ -54,10 +60,16 @@ export interface JobProgress {
   skipped: number;
 }
 
-const COLUMNS = `id::text, source_ref, target_ref, project_ref, parent_path, name, target_name, ignored_hashes,
-  secret_hashes, status, bytes::text, total_bytes::text, files, total_files, skipped, workspace_ref, error,
-  (extract(epoch from created_at) * 1000)::bigint::text AS created_ms,
-  (extract(epoch from updated_at) * 1000)::bigint::text AS updated_ms`;
+function columns(sql: SqlClient.SqlClient) {
+  const millis = (column: "created_at" | "updated_at") =>
+    isSqlite(sql)
+      ? sql`CAST(round(unixepoch(${sql(column)},'subsec')*1000) AS INTEGER)`
+      : sql`CAST(extract(epoch from ${sql(column)})*1000 AS bigint)`;
+
+  return sql`id,source_ref,target_ref,project_ref,parent_path,name,target_name,ignored_hashes,secret_hashes,status,
+    CAST(bytes AS TEXT) AS bytes,CAST(total_bytes AS TEXT) AS total_bytes,files,total_files,skipped,workspace_ref,error,
+    ${millis("created_at")} AS created_ms,${millis("updated_at")} AS updated_ms`;
+}
 
 type Run = <A, E>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) => Promise<A>;
 
@@ -68,24 +80,27 @@ export class CopyJobStore {
     private readonly owner: () => string,
   ) {}
 
+  /** Returns whether this call created the job; a job with the same id already stored stays as it is. */
   async insert(job: NewJob) {
-    await this.run(
+    const rows = await this.run(
       (sql) => sql`
       INSERT INTO workspace_copy_jobs (id, owner_user_id, source_ref, target_ref, project_ref, parent_path, name,
         target_name, ignored_hashes, secret_hashes)
-      VALUES (${job.id}::uuid, ${this.owner()}::uuid, ${job.sourceRef}, ${job.targetRef}, ${job.projectRef},
-        ${job.parentPath}, ${job.name}, ${job.targetName}, ${JSON.stringify(job.ignoredHashes)}::jsonb,
-        ${JSON.stringify(job.secretHashes)}::jsonb)
-      ON CONFLICT (id) DO NOTHING`,
+      VALUES (${job.id}, ${this.owner()}, ${job.sourceRef}, ${job.targetRef}, ${job.projectRef},
+        ${job.parentPath}, ${job.name}, ${job.targetName}, ${JSON.stringify(job.ignoredHashes)},
+        ${JSON.stringify(job.secretHashes)})
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`,
     );
+
+    return rows.length > 0;
   }
 
   async get(id: string): Promise<JobRow | undefined> {
     if (!z.uuid().safeParse(id).success) return undefined;
 
     const rows = await this.run(
-      (sql) =>
-        sql`SELECT ${sql.literal(COLUMNS)} FROM workspace_copy_jobs WHERE id=${id}::uuid AND owner_user_id=${this.owner()}::uuid`,
+      (sql) => sql`SELECT ${columns(sql)} FROM workspace_copy_jobs WHERE id=${id} AND owner_user_id=${this.owner()}`,
     );
 
     return rows[0] ? rowSchema.parse(rows[0]) : undefined;
@@ -95,9 +110,9 @@ export class CopyJobStore {
   async list(): Promise<JobRow[]> {
     const rows = await this.run(
       (sql) => sql`
-      SELECT ${sql.literal(COLUMNS)} FROM workspace_copy_jobs
-       WHERE owner_user_id=${this.owner()}::uuid
-         AND (status IN ('queued','copying','finishing','waiting','failed') OR updated_at > now() - interval '1 day')
+      SELECT ${columns(sql)} FROM workspace_copy_jobs
+       WHERE owner_user_id=${this.owner()}
+         AND (status IN ('queued','copying','finishing','waiting','failed') OR updated_at > ${secondsFromNow(sql, -86400)})
        ORDER BY created_at DESC LIMIT 50`,
     );
 
@@ -107,8 +122,8 @@ export class CopyJobStore {
   async open(queuedOnly = false): Promise<JobRow[]> {
     const rows = await this.run(
       (sql) => sql`
-      SELECT ${sql.literal(COLUMNS)} FROM workspace_copy_jobs
-       WHERE owner_user_id=${this.owner()}::uuid AND status IN ('queued','copying','finishing','waiting')
+      SELECT ${columns(sql)} FROM workspace_copy_jobs
+       WHERE owner_user_id=${this.owner()} AND status IN ('queued','copying','finishing','waiting')
          AND (NOT ${queuedOnly} OR status='queued')
        ORDER BY created_at`,
     );
@@ -122,16 +137,14 @@ export class CopyJobStore {
     status: JobStatus,
     details: { error?: string; workspaceRef?: string; from?: JobStatus[] } = {},
   ) {
-    const from = details.from?.join(",") ?? null;
-
     const rows = await this.run(
       (sql) => sql`
       UPDATE workspace_copy_jobs SET status=${status}, error=${details.error ?? ""},
         workspace_ref=CASE WHEN ${details.workspaceRef ?? ""}='' THEN workspace_ref ELSE ${details.workspaceRef ?? ""} END,
-        updated_at=now()
-       WHERE id=${id}::uuid AND owner_user_id=${this.owner()}::uuid
+        updated_at=${databaseNow(sql)}
+       WHERE id=${id} AND owner_user_id=${this.owner()}
          AND (${status} <> 'copying' OR ${ownerModule(sql, this.owner(), "threads")})
-         AND (${from}::text IS NULL OR status = ANY(string_to_array(${from}::text, ',')))
+         ${details.from ? sql`AND ${sql.in("status", details.from)}` : sql``}
        RETURNING id`,
     );
 
@@ -141,17 +154,17 @@ export class CopyJobStore {
   async progress(id: string, progress: JobProgress) {
     await this.run(
       (sql) => sql`
-      UPDATE workspace_copy_jobs SET bytes=${progress.bytes.toString()}::bigint,
-        total_bytes=${progress.totalBytes.toString()}::bigint, files=${progress.files}, total_files=${progress.totalFiles},
-        skipped=${progress.skipped}, updated_at=now()
-       WHERE id=${id}::uuid AND owner_user_id=${this.owner()}::uuid`,
+      UPDATE workspace_copy_jobs SET bytes=${progress.bytes.toString()},
+        total_bytes=${progress.totalBytes.toString()}, files=${progress.files}, total_files=${progress.totalFiles},
+        skipped=${progress.skipped}, updated_at=${databaseNow(sql)}
+       WHERE id=${id} AND owner_user_id=${this.owner()}`,
     );
   }
 
   async remove(id: string) {
     const rows = await this.run(
       (sql) => sql`
-      DELETE FROM workspace_copy_jobs WHERE id=${id}::uuid AND owner_user_id=${this.owner()}::uuid
+      DELETE FROM workspace_copy_jobs WHERE id=${id} AND owner_user_id=${this.owner()}
         AND status IN ('completed','failed','cancelled') RETURNING id`,
     );
 
@@ -162,8 +175,8 @@ export class CopyJobStore {
   async prune() {
     await this.run(
       (sql) => sql`
-      DELETE FROM workspace_copy_jobs WHERE owner_user_id=${this.owner()}::uuid
-        AND status IN ('completed','cancelled') AND updated_at < now() - interval '7 days'`,
+      DELETE FROM workspace_copy_jobs WHERE owner_user_id=${this.owner()}
+        AND status IN ('completed','cancelled') AND updated_at < ${secondsFromNow(sql, -604800)}`,
     );
   }
 }

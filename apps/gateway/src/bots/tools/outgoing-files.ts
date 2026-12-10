@@ -1,4 +1,4 @@
-import { sendBotAttachment } from "../../core/bot-send-attachment.ts";
+import { sendBotAttachment } from "./send-attachment.ts";
 import { botFileCommand } from "./workspace.ts";
 import { define, object, str } from "./shared.ts";
 
@@ -17,7 +17,7 @@ export const outgoingFileTools = [
   ),
   define(
     "send_attachment",
-    "Send a file to the current conversation. Provide attachment_id to share an existing message attachment from this conversation, or path with a filename from its workspace. In a private Canopy conversation the optional caption appears with the file. For Slack, Telegram or Discord, the file goes with your final reply, where you can describe it. The owner's attachment limits and the provider's file size limit apply.",
+    "Send a file to the current chat. Provide attachment_id from list_attachments or path with a filename from this chat's workspace. In Canopy the optional caption appears with the file. For Slack, Telegram or Discord, the file goes with your final reply, where you can describe it. The owner's attachment limits and the provider's file size limit apply.",
     object({ path: str, attachment_id: str, caption: str }),
     "Sending an attachment",
     sendBotAttachment,

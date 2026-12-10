@@ -73,7 +73,8 @@ const BINARY_PHASES = new Map<string, { status: UpdateStatus; detail: string }>(
 
 export const binaryUpdateStatus = (state: string): UpdateStatus | undefined => BINARY_PHASES.get(state)?.status;
 
-export const binaryUpdateDetail = (state: string): string => BINARY_PHASES.get(state)?.detail ?? "";
+export const binaryUpdateDetail = (state: string, reason = ""): string =>
+  (state === "waiting_idle" && reason) || BINARY_PHASES.get(state)?.detail || "";
 
 export function gatewayRowTarget(snapshot: ui.UpdatesSnapshot): string {
   if (gatewayUpdateLifecycle(snapshot.gatewayState)) return "";
@@ -199,7 +200,7 @@ export function updateRunSummary(
   now = Date.now(),
 ): { text: string; tone: "ink" | "rose"; progress: number | undefined } | undefined {
   if (!run || ["superseded", "dismissed"].includes(run.state)) return undefined;
-  const steps = run.steps.filter((step) => !["skipped", "dismissed"].includes(step.state));
+  const steps = run.steps.filter((step) => !["skipped", "dismissed", "cancelled"].includes(step.state));
   const succeeded = steps.filter((step) => step.state === "succeeded").length;
   const failed = steps.filter((step) => ["failed", "blocked"].includes(step.state)).length;
   const done = succeeded + failed;
@@ -210,6 +211,14 @@ export function updateRunSummary(
       tone: "ink",
       progress: steps.length ? (done / steps.length) * 100 : 0,
     };
+
+  if (run.state === "cancelled") {
+    const cancellation = run.steps.find((step) => step.kind === "gateway" && step.state === "cancelled");
+
+    return cancellation && fresh(cancellation.finishedAt, now)
+      ? { text: "Updates cancelled", tone: "ink", progress: undefined }
+      : undefined;
+  }
 
   if (failed)
     return {

@@ -12,7 +12,7 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { SERVICE_TOKEN, eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
 const tempDir = tempDirs();
 
@@ -74,7 +74,7 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     gw.worker.holdTurns = true;
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
-    unmount = mountMobileNetwork(gw.core, network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, network);
     await network.start();
     await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     projectId = (await gw.api.createProject({ name: "Phone secrets" })).project!.id;

@@ -12,14 +12,14 @@ import { Result } from "effect";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel, startGrpcServer } from "@canopy/transport";
-import { generateIdentity } from "../../gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import { tempDir } from "@canopy/testing";
 import { DesktopRuntime, type RuntimePaths, type Secrets } from "../src/runtime/runtime.ts";
 import { controllerEntry, runtimePaths } from "../src/runtime/launch.ts";
 import { until } from "../src/runtime/process.ts";
 import { postgresArchive, postgresRegistry } from "./postgres-fixture.ts";
 import { pairDesktop, remoteWorkerDirectory, type DesktopClientCredential } from "../src/remote-client.ts";
-import { parseLocalConfig } from "../../worker/src/config/local.ts";
+import { parseLocalConfig } from "@canopy/domain/worker-local-config";
 
 const webToken = randomBytes(32).toString("hex");
 
@@ -38,12 +38,15 @@ const available = existsSync(join(source, "canopy-gateway.js"));
 
 if (available) cpSync(source, runtime, { recursive: true, dereference: false, verbatimSymlinks: true });
 
-const fixture = postgresArchive(tempDir("canopy-desktop-postgres-registry-"));
-const registry = await postgresRegistry(fixture.bytes);
+const sqlite =
+  available && JSON.parse(readFileSync(join(runtime, "target.json"), "utf8")).databaseBootstrap === "sqlite-v1";
+
+const fixture = available && !sqlite ? postgresArchive(tempDir("canopy-desktop-postgres-registry-")) : undefined;
+const registry = await postgresRegistry(fixture?.bytes ?? Buffer.alloc(0));
 
 afterAll(() => registry.close());
 
-if (available) copyFileSync(fixture.manifest, join(runtime, "postgres.json"));
+if (fixture) copyFileSync(fixture.manifest, join(runtime, "postgres.json"));
 
 const guardianEnvironment = { ...process.env, NODE_ENV: "test", CANOPY_TEST_POSTGRES_REGISTRY: registry.registry };
 const paths: RuntimePaths = runtimePaths(runtime);
@@ -124,8 +127,8 @@ test.skipIf(!existsSync(paths.web))(
 
     const desktop: DesktopRuntime = new DesktopRuntime(
       directory,
-      { ...paths, postgres: join(directory, "missing-manifest") },
-      secrets(),
+      paths,
+      null,
       (status) => {
         if (status.mode === "local" && status.phase === "starting")
           enteringLocal.resolve({
@@ -185,7 +188,9 @@ test.skipIf(!existsSync(paths.web))(
       expect(starting.gatewayUrl).toBeUndefined();
       expect(starting.bffMode).toBe("offline");
       await starting.sleep;
-      expect(await configured).toBeInstanceOf(Error);
+      expect(await configured).toEqual(
+        expect.objectContaining({ message: expect.stringContaining("Restore secrets.enc") }),
+      );
       await streamClosed.promise;
       expect(desktop.status.phase).toBe("error");
       expect(() => desktop.client()).toThrow("local gateway is offline");
@@ -222,7 +227,13 @@ test.skipIf(!existsSync(paths.gateway))(
       await local.configure({ mode: "local", allowNetwork: false, bindHost: "127.0.0.1" });
       local.pids.forEach((pid) => owned.add(pid));
       expect(local.status.worker).toBe("online");
-      expect(local.pids).toHaveLength(3); // PostgreSQL, gateway, worker; the web runs in this process
+      expect(local.pids).toHaveLength(sqlite ? 2 : 3); // gateway + worker; older runtimes also supervise PostgreSQL
+
+      if (sqlite) {
+        expect(registry.ranges.length).toBe(0);
+        expect(existsSync(join(data, "postgres"))).toBe(false);
+      }
+
       const pidsBeforeSave = local.pids;
       const configBeforeSave = statSync(join(data, "desktop.json")).mtimeMs;
       await local.configure({ mode: "local", allowNetwork: false, bindHost: "127.0.0.1" });
@@ -246,34 +257,37 @@ test.skipIf(!existsSync(paths.gateway))(
       const bundled = readLocal();
       expect(bundled.gateway_url).toMatch(/^https:\/\/127\.0\.0\.1:/);
       expect(bundled.gateway_fingerprint).toMatch(/^[a-f0-9]{64}$/);
-      const port = readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[3]!.trim();
 
-      const sql = new SQL(
-        `postgres://canopy_runtime:${encodeURIComponent(keys.runtimeDatabasePassword)}@127.0.0.1:${port}/canopy`,
-      );
+      if (!sqlite) {
+        const port = readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[3]!.trim();
 
-      try {
-        const flags = await sql`
-          SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
-          FROM pg_roles WHERE rolname = current_user
-        `;
+        const sql = new SQL(
+          `postgres://canopy_runtime:${encodeURIComponent(keys.runtimeDatabasePassword)}@127.0.0.1:${port}/canopy`,
+        );
 
-        expect(flags[0]).toMatchObject({
-          rolsuper: false,
-          rolcreatedb: false,
-          rolcreaterole: false,
-          rolreplication: false,
-          rolbypassrls: false,
-        });
+        try {
+          const flags = await sql`
+            SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
+            FROM pg_roles WHERE rolname = current_user
+          `;
 
-        const peers = await sql`
-          SELECT 1 FROM pg_stat_activity
-          WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid()
-        `;
+          expect(flags[0]).toMatchObject({
+            rolsuper: false,
+            rolcreatedb: false,
+            rolcreaterole: false,
+            rolreplication: false,
+            rolbypassrls: false,
+          });
 
-        expect(peers.length).toBeGreaterThan(0);
-      } finally {
-        await sql.close();
+          const peers = await sql`
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid()
+          `;
+
+          expect(peers.length).toBeGreaterThan(0);
+        } finally {
+          await sql.close();
+        }
       }
 
       const project = (await api.createProject({ name: "Desktop persistence" })).project!;
@@ -338,6 +352,7 @@ test.skipIf(!existsSync(paths.gateway))(
       );
       expect(registry.ranges.length).toBe(beforeRemote);
       expect(existsSync(join(remoteData, "postgres"))).toBe(false);
+      expect(existsSync(join(remoteData, "gateway.sqlite.authority"))).toBe(false);
       remote.pids.forEach((pid) => owned.add(pid));
       expect(remote.pids).toHaveLength(1); // the worker; no gateway or DB, the frontend/BFF runs in this process
       await until(() => remote.drainWorker(true));
@@ -406,17 +421,20 @@ test.skipIf(!existsSync(paths.gateway))(
       expect(upgraded.gateway_fingerprint !== bundled.gateway_fingerprint).toBe(true);
       expect(upgraded.gateway_fallback).toBeUndefined();
       expect(restarted.projects.some((candidate) => candidate.id === project.id)).toBe(true);
-      // Crash the tracked PostgreSQL parent: native stale PID validation and WAL recovery keep data.
-      const postgresPid = Number(readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[0]);
-      process.kill(postgresPid, "SIGKILL");
-      await until(async () => {
-        local.pids.forEach((pid) => owned.add(pid));
 
-        return (await local.client().getOverview({})).projects.some((candidate) => candidate.id === project.id);
-      }, 45_000);
-      expect(Number(readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[0])).not.toBe(
-        postgresPid,
-      );
+      if (!sqlite) {
+        // Crash the tracked PostgreSQL parent: native stale PID validation and WAL recovery keep data.
+        const postgresPid = Number(readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[0]);
+        process.kill(postgresPid, "SIGKILL");
+        await until(async () => {
+          local.pids.forEach((pid) => owned.add(pid));
+
+          return (await local.client().getOverview({})).projects.some((candidate) => candidate.id === project.id);
+        }, 45_000);
+        expect(Number(readFileSync(join(data, "postgres/data/postmaster.pid"), "utf8").split("\n")[0])).not.toBe(
+          postgresPid,
+        );
+      }
 
       // The UI is not a child of the gateway: while the gateway restarts, the shell keeps answering and the BFF
       // reports the gateway as unavailable until it is back.
@@ -448,6 +466,7 @@ test.skipIf(!existsSync(paths.gateway))(
       expect(remote.status.phase).toBe("running");
       expect(performance.now() - reconnectStarted).toBeLessThan(5000);
       expect(existsSync(join(remoteData, "postgres"))).toBe(false);
+      expect(existsSync(join(remoteData, "gateway.sqlite.authority"))).toBe(false);
       expect((await webFetch(`${remote.origin}/desktop`)).ok).toBe(true);
       expect((await webFetch(remote.origin)).ok).toBe(true);
       expect((await webFetch(`${remote.origin}/api/overview`)).status).toBe(503);
@@ -477,7 +496,7 @@ test.skipIf(!existsSync(paths.web))(
 
     const desktop = new DesktopRuntime(
       directory,
-      { ...paths, postgres: join(directory, "missing-manifest") },
+      { ...paths, gateway: join(directory, "missing-runtime", "gateway.js") },
       secrets(),
     );
 
@@ -543,7 +562,7 @@ test.skipIf(!existsSync(paths.gateway))(
       pids = (
         await request(2, "configure", { configuration: { mode: "local", allowNetwork: false, bindHost: "127.0.0.1" } })
       ).pids;
-      expect(pids).toHaveLength(3);
+      expect(pids).toHaveLength(sqlite ? 2 : 3);
       expect(readFileSync(join(directory, "logs", "web.log"), "utf8")).toContain("gateway call failed");
       const savedAt = statSync(join(directory, "desktop.json")).mtimeMs;
       expect((await request(3, "configure", { configuration: { mode: "local" } })).pids).toEqual(pids);
@@ -565,7 +584,7 @@ test.skipIf(!existsSync(paths.gateway))(
   120_000,
 );
 
-test.skipIf(!existsSync(paths.gateway))(
+test.skipIf(!available || sqlite)(
   "a postmaster orphaned by a killed guardian is stopped on the next start, so only one runs",
   async () => {
     const directory = tempDir("canopy-desktop-orphan-");

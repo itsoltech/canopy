@@ -1,5 +1,13 @@
 import { HttpError } from "#lib/shared/http.ts";
-import { readThreadDiff, ThreadDiffError, type ThreadDiffFile, type ThreadDiffLine } from "./diff-api.ts";
+import {
+  isInvalidDiffSnapshot,
+  readThreadDiff,
+  ThreadDiffError,
+  type InvalidDiffSnapshot,
+  type ThreadDiffFile,
+  type ThreadDiffLine,
+} from "./diff-api.ts";
+import { highlightDiffPage, type DiffPageTokens } from "./diff-highlight.ts";
 
 export const DIFF_PAGE_LINES = 128;
 const MAX_PAGES = 128;
@@ -17,7 +25,12 @@ const pageKey = (target: DiffPageTarget) => `${target.path}\0${target.offset}`;
 export class DiffPages {
   revision = $state(0);
   error = $state("");
+  #invalidSnapshot = $state<InvalidDiffSnapshot>();
+  #highlightRevision = $state(0);
   #cache = new Map<string, { lines: ThreadDiffLine[]; bytes: number }>();
+  #highlights = new WeakMap<ThreadDiffLine[], DiffPageTokens>();
+  #highlightWanted = new Map<ThreadDiffLine[], string>();
+  #highlighting = false;
   #running = new Map<string, AbortController>();
   #wanted = new Map<string, DiffPageTarget>();
   #failed = new Set<string>();
@@ -30,18 +43,66 @@ export class DiffPages {
     readonly accessEnded: () => void,
   ) {}
 
-  line(path: string, offset: number): ThreadDiffLine | undefined {
-    void this.revision;
-    const start = Math.floor(offset / DIFF_PAGE_LINES) * DIFF_PAGE_LINES;
+  get invalidSnapshot() {
+    return this.#invalidSnapshot;
+  }
 
-    return this.#cache.get(`${path}\0${start}`)?.lines[offset - start];
+  row(path: string, offset: number) {
+    void this.revision;
+    void this.#highlightRevision;
+    const start = Math.floor(offset / DIFF_PAGE_LINES) * DIFF_PAGE_LINES;
+    const lines = this.#cache.get(`${path}\0${start}`)?.lines;
+    const index = offset - start;
+
+    return { line: lines?.[index], tokens: lines ? this.#highlights.get(lines)?.[index] : undefined };
+  }
+
+  highlight(targets: readonly DiffPageTarget[], canPublish: () => boolean): void {
+    const wanted = new Map<ThreadDiffLine[], string>();
+
+    for (const target of targets) {
+      const page = this.#cache.get(pageKey(target));
+
+      if (page) wanted.set(page.lines, target.path);
+    }
+
+    this.#highlightWanted = wanted;
+
+    if (!this.#highlighting) void this.#highlightVisible(canPublish);
+  }
+
+  async #highlightVisible(canPublish: () => boolean): Promise<void> {
+    this.#highlighting = true;
+
+    try {
+      for (;;) {
+        const candidate = [...this.#highlightWanted].find(([lines]) => !this.#highlights.has(lines));
+
+        if (!candidate) return;
+        const [lines, path] = candidate;
+        const wanted = () => this.#highlightWanted.has(lines);
+        const tokens = await highlightDiffPage(path, lines, wanted);
+
+        if (!canPublish()) return;
+
+        if (!tokens || !wanted()) continue;
+        this.#highlights.set(lines, tokens);
+
+        if (tokens.length) this.#highlightRevision++;
+      }
+    } finally {
+      this.#highlighting = false;
+    }
   }
 
   window(snapshot: string, targets: DiffPageTarget[]): void {
     if (snapshot !== this.#snapshot) {
       this.clear();
       this.#snapshot = snapshot;
+      this.#invalidSnapshot = undefined;
     }
+
+    if (this.#invalidSnapshot) return;
 
     this.#wanted = new Map(targets.map((target) => [pageKey(target), target]));
     this.#failed = new Set([...this.#failed].filter((key) => this.#wanted.has(key)));
@@ -63,6 +124,8 @@ export class DiffPages {
   }
 
   private pump(): void {
+    if (this.#invalidSnapshot) return;
+
     for (const [key, target] of this.#wanted) {
       if (this.#running.size >= 3) break;
 
@@ -91,11 +154,14 @@ export class DiffPages {
 
         if (controller.signal.aborted || generation !== this.#generation) return;
 
-        if (page.error !== ThreadDiffError.UNSPECIFIED) {
-          this.error = "These changes are no longer available. Refresh changes to continue.";
-          this.#failed.add(key);
+        if (isInvalidDiffSnapshot(page.error)) {
+          this.invalidate(snapshot, page.error);
 
           return;
+        }
+
+        if (page.error !== ThreadDiffError.UNSPECIFIED) {
+          throw new Error("Could not read diff lines");
         }
 
         if (!page.lines.length) throw new Error("No diff lines returned.");
@@ -108,17 +174,16 @@ export class DiffPages {
       this.trim();
       this.revision++;
     } catch (cause) {
-      if (cause instanceof HttpError && [401, 403, 404].includes(cause.status) && generation === this.#generation) {
-        this.clear();
+      if (controller.signal.aborted || generation !== this.#generation) return;
+
+      if (cause instanceof HttpError && [401, 403, 404].includes(cause.status)) {
         this.accessEnded();
 
         return;
       }
 
-      if (!controller.signal.aborted && generation === this.#generation) {
-        this.#failed.add(key);
-        this.error = "Changes could not be loaded. Check the connection, then retry.";
-      }
+      this.#failed.add(key);
+      this.error = "Changes could not be loaded. Check the connection, then retry.";
     } finally {
       if (this.#running.get(key) === controller) this.#running.delete(key);
 
@@ -145,6 +210,19 @@ export class DiffPages {
     this.pump();
   }
 
+  invalidate(snapshot: string, reason: InvalidDiffSnapshot): void {
+    if (snapshot !== this.#snapshot || this.#invalidSnapshot) return;
+
+    this.#invalidSnapshot = reason;
+    this.pause();
+  }
+
+  reset(): void {
+    this.pause();
+    this.#snapshot = "";
+    this.#invalidSnapshot = undefined;
+  }
+
   pause(): void {
     this.#wanted.clear();
     this.clear();
@@ -152,6 +230,7 @@ export class DiffPages {
 
   clear(): void {
     this.#generation++;
+    this.#highlightWanted.clear();
 
     for (const controller of this.#running.values()) controller.abort();
     this.#running.clear();

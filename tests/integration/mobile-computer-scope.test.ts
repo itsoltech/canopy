@@ -3,12 +3,12 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { generateIdentity } from "../../apps/gateway/src/computers/identity.ts";
+import { generateIdentity } from "@canopy/transport/computer-identity";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { failure, SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 describe.skipIf(!dockerAvailable)("phone administration of linked computers is owner-scoped", () => {
   let gw: TestGateway;
@@ -27,7 +27,7 @@ describe.skipIf(!dockerAvailable)("phone administration of linked computers is o
     });
     gw.core.computers = computers;
     gw.core.network = computers.options.network;
-    unmount = mountMobileNetwork(gw.core, computers.options.network, SERVICE_TOKEN);
+    unmount = mountMobileNetwork(gw.core, computers.options.network);
     await computers.start();
   }, 60_000);
   afterAll(async () => {

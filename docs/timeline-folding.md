@@ -1,5 +1,25 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-06, kod źródłowy). W aplikacji na iOS i Androida przesunięcie
+wątku w lewo odsłania godziny widocznych wiadomości do chwili puszczenia palca.
+W przeglądarce bez najeżdżania kursorem data i godzina są widoczne pod wiadomością.
+Własne wiadomości używają czasu przyjęcia do kolejki, a dopiski do trwającej
+tury czasu ich zgłoszenia. Przy skończonej wypowiedzi agenta, także w rozwiniętej
+sekcji pracy, widnieje czas ukończenia tej wypowiedzi. Dane pochodzą z zapisu
+wiadomości i są wyświetlane w strefie urządzenia z jego ustawieniem **Time format**.
+Gdy brakuje zapisanego czasu, etykieta się nie pojawia. W webie z myszą godzina
+własnej wiadomości nadal odsłania się wraz z akcjami, po najechaniu lub uzyskaniu fokusu.
+
+Status (2026-12-04, kod źródłowy). Nagłówki grup narzędzi na webie, desktopie
+i mobile pokazują rodzaj i liczbę czynności. Błędy widać na wierszach
+konkretnych wywołań po rozwinięciu grupy. Zakończone polecenie pokazuje kod
+wyjścia, z neutralną etykietą dla kodu różnego od zera. Wiersz z błędem
+wykonania pokazuje sam status `Failed`.
+
+Status (2026-12-02, gałąź rozwojowa). W web i desktopie wiersze odsłaniane
+ręcznie w sekcji pracy lub grupie narzędzi własnej tury stopniowo zwiększają wysokość.
+Kliknięty nagłówek zachowuje położenie, także przy otwieraniu ostatniej tury.
+
 Status (2026-11-29). W web i desktopie nagłówek wywołania narzędzia mieści się
 w jednej linii. Długi podgląd kończy się wielokropkiem. W pytaniach liczba
 dodatkowych pytań pozostaje obok podglądu. W wierszu węższym niż 32 rem
@@ -166,7 +186,7 @@ w jednoliniowym podglądzie. Ma własną, słabszą powierzchnię i ciągłą kr
 po rozwinięciu. Tło i krawędź aktywności pozostają
 neutralne także po błędzie, odrzuceniu i przerwaniu. Kolor ma tylko ikona lub status.
 Zwarta etykieta grupy podaje liczbę elementów ze statusem o najwyższym priorytecie
-(błąd, odrzucenie, przerwanie, działanie); pozostałe stany widać po rozwinięciu.
+(odrzucenie, przerwanie, działanie). Po rozwinięciu widać stany poszczególnych wywołań.
 Na telefonie widoczna jest ikona i liczba, pełna etykieta pozostaje dostępna dla czytnika.
 Wcięcia i krawędzie nie zależą od stanu. Reguły grupowania,
 klucze wierszy, pamięć rozwinięcia i kotwiczenie pozostają wspólne. Szczegóły web
@@ -215,7 +235,7 @@ położenie czytanej wiadomości, a dopiero potem sprawdza, czy dotarł do końc
 
 Rozwinięcie albo zwinięcie foldu, grupy narzędzi czy itemu ręcznie trzyma kliknięty nagłówek w tym samym miejscu ekranu: rośnie i maleje to, co jest pod nim, a treść nad nim się nie przesuwa. Dotyczy to także ostatniej tury przy czytelniku na końcu. Granicą jest dostępny zakres przewijania, np. zwinięcie całej treści poniżej wysokości viewportu. „Jump to latest” ponownie włącza śledzenie końca.
 
-- Web: `FeedRowView` podaje klucz wiersza nagłówka, strona wątku woła `VirtualFeed.keep(key)` przed `WorkFolds.toggle`, także dla ostatniego foldu. Ten sam kontrakt ma fixture długiego wątku. Automatyczne zmiany (odpowiedź wychodzi z foldu, nowy segment, koniec tury) trzymają dotychczasową kotwicę `VirtualFeed` i `hold(key)`.
+- Web: `FeedRowView` podaje klucz wiersza nagłówka, strona wątku woła `VirtualFeed.keep(key, { unfold: true })` przed przełączeniem foldu lub grupy. Nowo odsłonięte wiersze rosną na tym samym przejściu wysokości `expand` co zwijanie, także przy szybkim odwróceniu ruchu. Przy ograniczonym ruchu zmiana wysokości jest natychmiastowa. Ten sam kontrakt ma fixture długiego wątku. Automatyczne zmiany (odpowiedź wychodzi z foldu, nowy segment, koniec tury) trzymają dotychczasową kotwicę `VirtualFeed` i `hold(key)`.
 - Mobile: oś jest odwróconą `FlatList`, w której wiersz tury rośnie w stronę starszej
   treści. `ui/feed-anchor.tsx` przed zmianą zapisuje położenie dotkniętego nagłówka.
   Tylko ten nagłówek uruchamia callback klatki. Gest przewijania, dotknięcie innego

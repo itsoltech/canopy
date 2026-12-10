@@ -1,10 +1,11 @@
+import { messageTimestamp, jsonRows } from "../sql-values.ts";
 import { isHarness } from "@canopy/domain/harnesses";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { addTotals } from "./totals.ts";
 import { bucketMessage, ensureUsageState, type BucketRow } from "./storage.ts";
 import { isUsageBotId, readActivityKey } from "./activity.ts";
@@ -16,8 +17,8 @@ interface SourceRow {
   via_node_id: string | null;
   has_more: boolean | null;
   capabilities: string[];
-  tracking_since: Date | null;
-  updated_at: Date | null;
+  tracking_since: string | null;
+  updated_at: string | null;
 }
 
 export function usageWindow(request: ui.GetUsageStatsRequest, now = new Date()) {
@@ -28,7 +29,10 @@ export function usageWindow(request: ui.GetUsageStatsRequest, now = new Date()) 
   if (request.provider && !isHarness(request.provider))
     throw new ConnectError("Choose an available provider", Code.InvalidArgument);
 
-  if (request.activityKind && !["thread", "bot", "generation", "unattributed"].includes(request.activityKind))
+  if (
+    request.activityKind &&
+    !["thread", "advisor", "bot", "generation", "unattributed"].includes(request.activityKind)
+  )
     throw new ConnectError("Choose an available activity", Code.InvalidArgument);
 
   if (request.botId && (!isUsageBotId(request.botId) || (request.activityKind && request.activityKind !== "bot")))
@@ -89,6 +93,10 @@ function accumulateNamed(
   addTotals(row.totals, amounts);
 }
 
+/** `getUsageStats` for callers outside the database layer. */
+export const ownerUsageStats = (owner: string, request: ui.GetUsageStatsRequest) =>
+  SqlClient.SqlClient.use((sql) => getUsageStats(sql, owner, request));
+
 /** Local database only: peer snapshots are refreshed independently by linked-computer sync. */
 export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: ui.GetUsageStatsRequest) {
   return Effect.gen(function* () {
@@ -96,7 +104,7 @@ export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: 
     const state = yield* ensureUsageState(sql, owner);
 
     const identity = (yield* sql<{ node_id: string; name: string }>`SELECT node_id,name FROM computer_identity
-      WHERE owner_user_id=${owner}::uuid`)[0];
+      WHERE owner_user_id=${owner}`)[0];
 
     const localId = identity?.node_id ?? state.computer_id;
 
@@ -107,14 +115,16 @@ export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: 
         local: true,
         online: true,
         status: "ready",
-        trackingSince: timestampFromDate(state.tracking_since),
+        trackingSince: messageTimestamp(state.tracking_since),
         updatedAt: timestampFromDate(end),
       }),
     ];
 
     const peers = yield* sql<SourceRow>`SELECT p.node_id,coalesce(nullif(p.display_name,''),p.name) AS name,
-      p.status,p.via_node_id,p.capabilities,s.has_more,s.tracking_since,s.updated_at FROM computer_peers p LEFT JOIN remote_usage_state s
-      ON s.owner_user_id=p.owner_user_id AND s.node_id=p.node_id WHERE p.owner_user_id=${owner}::uuid`;
+      p.status,p.via_node_id,p.capabilities,s.has_more,CAST(s.tracking_since AS text) AS tracking_since,CAST(s.updated_at AS text) AS updated_at FROM computer_peers p LEFT JOIN remote_usage_state s
+      ON s.owner_user_id=p.owner_user_id AND s.node_id=p.node_id WHERE p.owner_user_id=${owner}`.pipe(
+      Effect.map(jsonRows(sql, "capabilities")),
+    );
 
     for (const peer of peers)
       sources.push(
@@ -123,8 +133,8 @@ export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: 
           name: peer.name,
           online: peer.status === "connected",
           status: sourceStatus(peer, end),
-          ...(peer.tracking_since && { trackingSince: timestampFromDate(peer.tracking_since) }),
-          ...(peer.updated_at && { updatedAt: timestampFromDate(peer.updated_at) }),
+          ...(peer.tracking_since && { trackingSince: messageTimestamp(peer.tracking_since) }),
+          ...(peer.updated_at && { updatedAt: messageTimestamp(peer.updated_at) }),
         }),
       );
     const selected = sources.filter((source) => !request.computerId || source.computerId === request.computerId);
@@ -134,28 +144,32 @@ export function getUsageStats(sql: SqlClient.SqlClient, owner: string, request: 
     const buckets: ui.UsageBucket[] = [];
 
     if (!request.computerId || request.computerId === localId) {
-      const rows = yield* sql<BucketRow>`SELECT * FROM usage_activity_buckets WHERE owner_user_id=${owner}::uuid
+      const rows = yield* sql<BucketRow>`SELECT * FROM usage_activity_buckets WHERE owner_user_id=${owner}
         AND bucket_start>=${start} AND bucket_start<=${end}
         ${request.provider ? sql`AND provider=${request.provider}` : sql``}
-        ${request.requestedServiceTier !== undefined ? sql`AND requested_service_tier=${request.requestedServiceTier}` : sql``}`;
+        ${request.requestedServiceTier !== undefined ? sql`AND requested_service_tier=${request.requestedServiceTier}` : sql``}`.pipe(
+        Effect.provideService(SqlClient.SafeIntegers, true),
+      );
 
       buckets.push(...rows.map((row) => bucketMessage(row, localId)));
     }
 
     const remote = yield* sql<{ payload: JsonValue }>`SELECT b.payload FROM remote_usage_buckets b
       JOIN computer_peers p ON p.owner_user_id=b.owner_user_id AND p.node_id=b.node_id
-      WHERE b.owner_user_id=${owner}::uuid AND p.via_node_id IS NULL
+      WHERE b.owner_user_id=${owner} AND p.via_node_id IS NULL
         AND b.bucket_start>=${start} AND b.bucket_start<=${end}
         ${request.provider ? sql`AND b.provider=${request.provider}` : sql``}
         ${request.requestedServiceTier !== undefined ? sql`AND b.requested_service_tier=${request.requestedServiceTier}` : sql``}
-        ${request.computerId ? sql`AND b.node_id=${request.computerId}` : sql``}`;
+        ${request.computerId ? sql`AND b.node_id=${request.computerId}` : sql``}`.pipe(
+      Effect.map(jsonRows(sql, "payload")),
+    );
 
     buckets.push(...remote.map((row) => fromJson(ui.UsageBucketSchema, row.payload)));
 
     const incomplete = peers.some(
       (peer) =>
         (!request.computerId || request.computerId === peer.node_id) &&
-        (peer.via_node_id !== null || peer.has_more !== false),
+        (peer.via_node_id !== null || peer.has_more === null || Boolean(peer.has_more)),
     );
 
     const result = summarizeUsage(request, buckets, sources, selected, start, end);
@@ -246,7 +260,7 @@ function summarizeUsage(
   return create(ui.GetUsageStatsResponseSchema, {
     totals,
     days: [...days].map(([day, values]) => ({
-      day: timestampFromDate(new Date(day)),
+      day: messageTimestamp(day),
       totals: values,
       providers: breakdown(dayProviders.get(day) ?? new Map()),
     })),
@@ -273,9 +287,9 @@ function sourceStatus(peer: SourceRow, end: Date): string {
 
   if (peer.status !== "connected") return "offline";
 
-  if (peer.has_more !== false || !peer.tracking_since) return "syncing";
+  if (peer.has_more === null || Boolean(peer.has_more) || !peer.tracking_since) return "syncing";
 
-  if (!peer.updated_at || end.getTime() - peer.updated_at.getTime() > 120_000) return "stale";
+  if (!peer.updated_at || end.getTime() - new Date(peer.updated_at).getTime() > 120_000) return "stale";
 
   return "ready";
 }

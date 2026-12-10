@@ -4,7 +4,7 @@ import { RunAgentToolSchema, type AgentPreviewInput, type AgentPreviewTarget, ty
 import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
-import { emptyPreview, NativePreviewSession, type PreviewSnapshot } from "./preview-session";
+import { emptyPreview, NativePreviewSession, type PreviewFrame, type PreviewSnapshot } from "./preview-session";
 
 export function useAgentPreview({
   threadId,
@@ -21,7 +21,7 @@ export function useAgentPreview({
   enabled: boolean;
   shared: boolean;
 }) {
-  const { client, ready, online, epoch } = useSession();
+  const { client, ready, online, epoch, pathEpoch } = useSession();
   const active = useAppActive();
   const [attempt, setAttempt] = useState(0);
   const platform = target?.platform ?? "";
@@ -41,7 +41,7 @@ export function useAgentPreview({
   const connection = useMemo(
     () =>
       enabled && active && ready && online && client && threadId
-        ? { client, threadId, scope, epoch, attempt, remoteDevice, deviceWorkerId, deviceLeaseId }
+        ? { client, threadId, scope, pathEpoch, attempt, remoteDevice, deviceWorkerId, deviceLeaseId }
         : undefined,
     [
       client,
@@ -51,7 +51,7 @@ export function useAgentPreview({
       active,
       ready,
       online,
-      epoch,
+      pathEpoch,
       attempt,
       remoteDevice,
       deviceWorkerId,
@@ -102,11 +102,19 @@ export function useAgentPreview({
 
   const shown = current?.connection === connection ? current : undefined;
   const input = useCallback((value: AgentPreviewInput) => shown?.session.input(value), [shown?.session]);
+  const imageFailed = useCallback((frame: PreviewFrame) => shown?.session.imageFailed(frame), [shown?.session]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+
+  const recover = useEffectEvent(() => {
+    if (shown?.snapshot.state === "error") retry();
+  });
+
+  useEffect(() => recover(), [epoch]);
 
   return {
     ...(connection ? (shown?.snapshot ?? emptyPreview("connecting")) : emptyPreview()),
     input,
+    imageFailed,
     retry,
   };
 }

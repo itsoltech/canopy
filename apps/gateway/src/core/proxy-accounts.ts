@@ -1,3 +1,5 @@
+import { coreBackgroundFailure } from "./core-broadcast.ts";
+import { detachDatabaseScope } from "../database-runner.ts";
 import { create, equals } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { GatewayCore } from "./core.ts";
@@ -55,8 +57,20 @@ export class ProxyAccountsMonitor {
   /** The first check follows startup shortly, so the sidebar has proxy accounts without opening settings. */
   start(intervalMs = PROXY_CHECK_MS): void {
     if (this.#timer) return;
-    this.#timer = setInterval(() => void this.check().catch(() => {}), intervalMs);
-    this.#first = setTimeout(() => void this.check().catch(() => {}), Math.min(intervalMs, FIRST_CHECK_MS));
+    this.#timer = setInterval(
+      () =>
+        void detachDatabaseScope(() =>
+          this.check().catch(coreBackgroundFailure(this.core, "Could not check managed proxy accounts")),
+        ),
+      intervalMs,
+    );
+    this.#first = setTimeout(
+      () =>
+        void detachDatabaseScope(() =>
+          this.check().catch(coreBackgroundFailure(this.core, "Could not check managed proxy accounts")),
+        ),
+      Math.min(intervalMs, FIRST_CHECK_MS),
+    );
     this.#timer.unref?.();
     this.#first.unref?.();
   }
@@ -120,7 +134,8 @@ export class ProxyAccountsMonitor {
     const owner = this.core[coreState].options.userId;
     const ids = await coreInstances(this.core, (s) => s.managedProxies(owner));
 
-    for (const id of ids) await this.refresh(id).catch(() => {});
+    for (const id of ids)
+      await this.refresh(id).catch(coreBackgroundFailure(this.core, "Could not refresh a managed proxy account"));
   }
 
   /** How old a read may be before an automatic one: fresh after success, backing off after failures. */

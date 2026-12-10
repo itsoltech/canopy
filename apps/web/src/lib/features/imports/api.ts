@@ -5,8 +5,11 @@ import { decode, encode } from "#lib/shared/wire.ts";
 
 /** Browser side of Settings → Import (docs/import.md): BFF routes under /api/imports. */
 
-export async function scanImport(workerId: string): Promise<ui.ScanImportResponse> {
-  const body = encode(ui.ScanImportRequestSchema, create(ui.ScanImportRequestSchema, { workerId }));
+export async function scanImport(
+  workerId: string,
+  directories?: MessageInitShape<typeof ui.ImportDirectoryUpdateSchema>,
+): Promise<ui.ScanImportResponse> {
+  const body = encode(ui.ScanImportRequestSchema, create(ui.ScanImportRequestSchema, { workerId, directories }));
 
   return decode(ui.ScanImportResponseSchema, await requestJson("POST", "/api/imports/scan", body, 135_000));
 }

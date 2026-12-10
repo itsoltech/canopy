@@ -42,7 +42,14 @@ describe("desktop BFF origin boundary", () => {
     for (const destination of ["", "empty", "iframe", "image", "script"])
       expect(allowed(callback, "GET", { "sec-fetch-dest": destination })).toBe(false);
 
-    for (const path of ["/", "/api/connectors", "/settings/connectors", `${callback}/`, `${callback}/__data.json`])
+    for (const path of [
+      "/",
+      "/api/connectors",
+      "/connectors",
+      "/settings/connectors",
+      `${callback}/`,
+      `${callback}/__data.json`,
+    ])
       expect(allowed(path)).toBe(false);
   });
 
@@ -93,7 +100,9 @@ describe("desktop BFF origin boundary", () => {
     expect(html).not.toContain("untrusted");
     expect(html).toContain("Account connected");
     expect(html).toContain('history.replaceState(null, "", "/api/connectors/oauth/callback")');
-    expect(html).toContain("canopy://connectors");
+    expect(html).toContain('location.replace("/connectors")');
+    expect(html).toContain('href="canopy://connectors"');
+    expect(html).toContain('location.href = "canopy://connectors"');
     expect(result.headers.get("cache-control")).toBe("no-store");
     expect(result.headers.get("referrer-policy")).toBe("no-referrer");
     expect(result.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
@@ -101,5 +110,6 @@ describe("desktop BFF origin boundary", () => {
     const failure = await connectorOAuthResult(undefined, false).text();
     expect(failure).toContain("Sign-in could not finish");
     expect(failure).toContain("reconnect the account to try again");
+    expect(failure).toContain('href="/connectors"');
   });
 });

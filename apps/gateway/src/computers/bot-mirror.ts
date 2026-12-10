@@ -1,3 +1,5 @@
+import { runDatabase } from "../database-runner.ts";
+import { rowLock } from "../store/storage-sql.ts";
 import { createHash } from "node:crypto";
 import { clone, create, fromBinary, toBinary, type Message } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -16,16 +18,41 @@ export class BotMirror {
     return (
       (
         await this.store.query<{ cursor: string }>(
-          "SELECT cursor FROM computer_bot_mirror_state WHERE owner_user_id=$1::uuid AND origin_node_id=$2",
+          "SELECT cursor FROM computer_bot_mirror_state WHERE owner_user_id=$1 AND origin_node_id=$2",
           [this.store.owner, node],
         )
       )[0]?.cursor ?? ""
     );
   }
 
+  async matchesGeneration(node: string, bot: bots.Bot) {
+    const [row] = await this.store.query<{ snapshot: Uint8Array }>(
+      "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1 AND origin_node_id=$2 AND bot_id=$3",
+      [this.store.owner, node, bot.id],
+    );
+
+    return row && fromBinary(bots.BotConversationSchema, row.snapshot).bot?.historyGeneration === bot.historyGeneration;
+  }
+
+  discard(node: string, botId: string) {
+    const { owner, runtime } = this.store;
+
+    return runDatabase(
+      runtime,
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM computer_mirror_bots WHERE owner_user_id=${owner} AND origin_node_id=${node} AND bot_id=${botId}`;
+            yield* sql`DELETE FROM computer_bot_mirror_state WHERE owner_user_id=${owner} AND origin_node_id=${node}`;
+          }),
+        ),
+      ).pipe(queryFamily("mirrors.write"), queryRpc),
+    );
+  }
+
   async conversations(node: string): Promise<bots.BotConversation[]> {
     const rows = await this.store.query<{ snapshot: Uint8Array }>(
-      "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1::uuid AND origin_node_id=$2 ORDER BY bot_id",
+      "SELECT snapshot FROM computer_mirror_bots WHERE owner_user_id=$1 AND origin_node_id=$2 ORDER BY bot_id",
       [this.store.owner, node],
     );
 
@@ -59,7 +86,7 @@ export class BotMirror {
             await first<bots.BotConversation>(
               serve(
                 methodNamed("WatchBotConversation")!,
-                create(bots.WatchBotConversationRequestSchema, { botId: bot.id }),
+                create(bots.WatchBotConversationRequestSchema, { botId: bot.id, incremental: true }),
                 signal,
               ),
             ),
@@ -78,7 +105,9 @@ export class BotMirror {
       if (conversations.length === list.bots.length) {
         const hash = createHash("sha256");
 
-        for (const c of conversations) hash.update(toBinary(bots.BotConversationSchema, c));
+        // An unrelated bot can advance the owner-wide clock without changing this projection.
+        for (const c of conversations)
+          hash.update(toBinary(bots.BotConversationSchema, { ...c, cursor: c.cursor.replace(/:\d+:/, ":") }));
         const next = hash.digest("hex");
 
         if (cursor !== next) {
@@ -160,7 +189,8 @@ export class BotMirror {
       if (conversation) throw new ConnectError("Incomplete bot mirror", Code.DataLoss);
       const ready = batch;
       const { owner, runtime } = this.store;
-      await runtime.runPromise(
+      await runDatabase(
+        runtime,
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
@@ -168,16 +198,16 @@ export class BotMirror {
               // Serialize replacement and unlink. A late subscription cannot recreate an unlinked peer
               // or a revoked relay home that remains only as a callback-only origin.
               const peer =
-                yield* sql`SELECT node_id FROM computer_peers WHERE owner_user_id=${owner}::uuid AND node_id=${node}
-                AND (via_node_id IS NULL OR relay_role IN ('home','both')) FOR UPDATE`;
+                yield* sql`SELECT node_id FROM computer_peers WHERE owner_user_id=${owner} AND node_id=${node}
+                AND (via_node_id IS NULL OR relay_role IN ('home','both')) ${rowLock(sql)}`;
 
               if (!peer.length || signal.aborted) return;
-              yield* sql`DELETE FROM computer_mirror_bots WHERE owner_user_id=${owner}::uuid AND origin_node_id=${node}`;
+              yield* sql`DELETE FROM computer_mirror_bots WHERE owner_user_id=${owner} AND origin_node_id=${node}`;
 
               for (const c of ready)
                 yield* sql`INSERT INTO computer_mirror_bots(owner_user_id,origin_node_id,bot_id,snapshot)
-            VALUES (${owner}::uuid,${node},${c.bot!.id}::uuid,${toBinary(bots.BotConversationSchema, c)})`;
-              yield* sql`INSERT INTO computer_bot_mirror_state(owner_user_id,origin_node_id,cursor) VALUES (${owner}::uuid,${node},${cursor})
+            VALUES (${owner},${node},${c.bot!.id},${toBinary(bots.BotConversationSchema, c)})`;
+              yield* sql`INSERT INTO computer_bot_mirror_state(owner_user_id,origin_node_id,cursor) VALUES (${owner},${node},${cursor})
             ON CONFLICT(owner_user_id,origin_node_id) DO UPDATE SET cursor=excluded.cursor`;
             }),
           );

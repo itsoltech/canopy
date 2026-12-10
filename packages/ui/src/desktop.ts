@@ -1,13 +1,11 @@
 /** Optional, capability-limited Electron bridge. No filesystem, secrets or generic IPC. */
 import type { ProviderKey } from "./providers.ts";
 import type { ThemeAccent, ThemeName } from "./themes.ts";
-import type { DesktopHtmlStart, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
+import type { DesktopHtmlMount, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
 
 export type {
   DesktopHtmlTheme,
-  DesktopHtmlStart,
-  DesktopHtmlModifier,
-  DesktopHtmlInput,
+  DesktopHtmlMount,
   DesktopHtmlHostMessage,
   DesktopHtmlCommand,
   DesktopHtmlEvent,
@@ -66,6 +64,27 @@ export interface ActivityNotchDisplay {
   width: number;
   height: number;
   main: boolean;
+}
+
+export const desktopPluginWidgetSize = 96;
+export const desktopPluginWidgetRasterSize = 192;
+export const desktopPluginWidgetFrameMaxLength = 200_000;
+export const maxDesktopPluginWidgets = 4;
+
+export interface DesktopPluginWidgetPlacement {
+  enabled: boolean;
+  display?: number;
+  /** Position between the leftmost and rightmost points in the display's work area. */
+  x: number;
+  /** Position between the topmost and bottommost points in the display's work area. */
+  y: number;
+}
+
+export interface DesktopPluginWidgetFrame {
+  /** Lowercase SHA-256 digest of the installed package. */
+  id: string;
+  png: string;
+  placement: DesktopPluginWidgetPlacement;
 }
 
 /** The notch fits the menu bar on a Mac. Windows has no camera to wrap, so its tab sits on the right edge. */
@@ -257,18 +276,19 @@ export interface DesktopBridge {
   onFileDownload?(listener: (event: DesktopFileDownload) => void): () => void;
   /** Opens untrusted HTML in a separate, network-denied session. Never runs in the app renderer. */
   openAgentHtml?(specJson: string, title: string): Promise<void>;
-  /** Inline pixels from the same isolated browser process; replaces any separate viewer. */
-  startAgentHtml?(input: DesktopHtmlStart): Promise<void>;
+  /** Prepares a one-use guest for a webview in the calling application window. */
+  mountAgentHtml?(input: DesktopHtmlMount): Promise<{ url: string; partition: string }>;
   commandAgentHtml?(id: string, command: DesktopHtmlCommand): Promise<void>;
   stopAgentHtml?(id: string): Promise<void>;
   onAgentHtml?(listener: (event: DesktopHtmlEvent) => void): () => void;
   /** Read-only family enumeration; main validates the application origin and main frame. */
   listFonts?(): Promise<string[]>;
   history?: {
+    generation?(): Promise<string>;
     read(key: string): Promise<{ generation: string; bytes?: Uint8Array }>;
     write(generation: string, key: string, bytes: Uint8Array): Promise<void>;
     remove(key: string): Promise<void>;
-    reconcileBots?(generation: string, availableIds: string[]): Promise<void>;
+    reconcileBots?(generation: string, availableIds: string[], histories?: Record<string, string>): Promise<void>;
     clear(): Promise<void>;
   };
   /**
@@ -293,6 +313,12 @@ export interface DesktopBridge {
   /** Connected displays; main reports each change, such as a display plugged in or a new resolution. */
   activityNotchDisplays?(): Promise<ActivityNotchDisplay[]>;
   onActivityNotchDisplays?(listener: (displays: ActivityNotchDisplay[]) => void): () => void;
+  /** Replaces the click-through desktop widgets using trusted Canvas rasters. */
+  pluginWidgets?: {
+    setFrames(frames: readonly DesktopPluginWidgetFrame[]): Promise<void>;
+    displays(): Promise<ActivityNotchDisplay[]>;
+    onDisplays(listener: (displays: ActivityNotchDisplay[]) => void): () => void;
+  };
   /** macOS notification authorization for this app bundle. */
   notificationPermission?: DesktopNotificationPermission;
   /** The path of a clicked notification, after main has focused this window. */

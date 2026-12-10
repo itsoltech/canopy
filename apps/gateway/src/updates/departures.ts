@@ -1,3 +1,7 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { runDatabase } from "../database-runner.ts";
+import { jsonRows } from "../sql-values.ts";
+import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { DEPARTURE_WINDOW_MS } from "@canopy/domain/computer-presence";
@@ -38,12 +42,13 @@ export class GatewayDepartures {
   async snapshot(): Promise<ui.GatewayDeparture | undefined> {
     const owner = this.owner;
 
-    const rows = await this.runtime.runPromise(
+    const rows = await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{ value: JsonValue | null }>`SELECT settings->'gatewayDeparture' AS value
-        FROM user_settings WHERE user_id = ${owner}::uuid`;
+        FROM user_settings WHERE user_id = ${owner}`.pipe(Effect.map(jsonRows(sql, "value")));
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
 
@@ -71,6 +76,25 @@ export class GatewayDepartures {
 
       await this.write(value);
       await this.presence(state);
+    });
+  }
+
+  /** Clear the restart notice in the same commit that frees the run's queued steps. */
+  cancelUpdate(target: string, persist: (departure?: ui.GatewayDeparture) => Promise<void>) {
+    return this.serialize(async () => {
+      const previous = await this.snapshot();
+
+      const departure =
+        previous?.state === "updating" && previous.targetVersion === target
+          ? create(ui.GatewayDepartureSchema, { ...previous, state: "cancelled", reason: "" })
+          : undefined;
+
+      await persist(departure);
+
+      if (departure) {
+        this.publish(departure);
+        await this.presence("connected").catch(backgroundFailure("Could not publish reconnection after update"));
+      }
     });
   }
 
@@ -117,11 +141,12 @@ export class GatewayDepartures {
   private async write(value: ui.GatewayDeparture) {
     const owner = this.owner;
     const json = JSON.stringify({ gatewayDeparture: toJson(ui.GatewayDepartureSchema, value) });
-    await this.runtime.runPromise(
+    await runDatabase(
+      this.runtime,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}::uuid, ${json}::jsonb, 1)
-        ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = now()`;
+        yield* sql`INSERT INTO user_settings (user_id, settings, version) VALUES (${owner}, ${json}, 1)
+        ON CONFLICT (user_id) DO UPDATE SET settings = ${isSqlite(sql) ? sql`json_set(user_settings.settings,'$.gatewayDeparture',excluded.settings->'gatewayDeparture')` : sql`user_settings.settings || EXCLUDED.settings`}, updated_at = ${databaseNow(sql)}`;
       }).pipe(queryFamily("updates.store"), queryRpc),
     );
     this.publish(value);
@@ -129,6 +154,7 @@ export class GatewayDepartures {
 
   private serialize(run: () => Promise<void>) {
     const next = this.queue.then(run);
+    // The caller receives next; keep the queue available after a failed operation.
     this.queue = next.catch(() => {});
 
     return next;

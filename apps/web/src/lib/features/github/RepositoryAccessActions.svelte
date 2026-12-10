@@ -11,7 +11,7 @@
 <div class="flex flex-wrap items-center gap-2">
   {#if read.data?.accounts.some((a) => a.status === "connected")}
     <ButtonLink
-      href={read.data.installUrl || "/settings/github"}
+      href={read.data.installUrl || "/connectors/github"}
       target={read.data.installUrl ? "_blank" : undefined}
       rel="noreferrer"
       size="sm">Manage access</ButtonLink

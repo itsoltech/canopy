@@ -9,6 +9,8 @@ let ordinal = 0;
 let previous = "";
 let instructions = "";
 const nativeAnswer = Promise.withResolvers<JsonObject>();
+const spawnAnswer = Promise.withResolvers<JsonObject>();
+let agentBus = false;
 
 function turn(id: string, status = "inProgress"): JsonObject {
   return { id, status, items: [], error: null };
@@ -22,6 +24,20 @@ function message(threadId: string, turnId: string, text: string) {
   });
 }
 
+function spawn(threadId: string, turnId: string) {
+  send({
+    id: "spawn-request",
+    method: "item/tool/call",
+    params: {
+      threadId,
+      turnId,
+      callId: "spawn-item",
+      tool: "spawn_thread",
+      arguments: { title: "Helper", prompt: "Check the turn" },
+    },
+  });
+}
+
 async function start(id: JsonObject[string], params: JsonObject) {
   const threadId = jsonString(params["threadId"])!;
   const parts = params["input"];
@@ -32,8 +48,18 @@ async function start(id: JsonObject[string], params: JsonObject) {
   if (early) {
     const wakeId = `wake-${ordinal}`;
     notify("turn/started", { threadId, turn: turn(wakeId) });
-    message(threadId, wakeId, "Landing page rebuilt (background report)");
-    notify("turn/completed", { threadId, turn: turn(wakeId, "completed") });
+
+    if (text === "WAKE: Spawn a helper") {
+      spawn(threadId, wakeId);
+      void spawnAnswer.promise.then((reply) => {
+        message(threadId, wakeId, JSON.stringify(reply));
+        notify("turn/completed", { threadId, turn: turn(wakeId, "completed") });
+      });
+    } else {
+      message(threadId, wakeId, "Landing page rebuilt (background report)");
+      notify("turn/completed", { threadId, turn: turn(wakeId, "completed") });
+    }
+
     // Force notification handling before the response, independently of process scheduling.
     await Bun.sleep(30);
   }
@@ -97,6 +123,8 @@ async function start(id: JsonObject[string], params: JsonObject) {
     reply = JSON.stringify(await nativeAnswer.promise);
   }
 
+  if (text === "Spawn a helper") reply = JSON.stringify(await spawnAnswer.promise);
+
   message(threadId, turnId, reply);
 
   if (!previous)
@@ -140,6 +168,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
 
+  if (id === "spawn-request") {
+    spawnAnswer.resolve(jsonObject(request["result"]) ?? {});
+    continue;
+  }
+
   const params = jsonObject(request["params"]) ?? {};
 
   switch (request["method"]) {
@@ -148,13 +181,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "thread/start":
       instructions = jsonString(params["developerInstructions"]) ?? "";
+      agentBus =
+        Array.isArray(params["dynamicTools"]) &&
+        params["dynamicTools"].some((tool) => jsonObject(tool)?.["name"] === "spawn_thread");
       send({ id, result: { thread: { id: "fixture-thread", path: null } } });
       break;
     case "thread/resume":
       instructions = jsonString(params["developerInstructions"]) ?? "";
 
       if (params["threadId"] === "missing-rollout") send({ id, error: { code: -32600, message: "no rollout found" } });
-      else send({ id, result: { thread: { id: "fixture-thread", path: null } } });
+      else send({ id, result: { thread: { id: params["threadId"] ?? "", path: null } } });
       break;
     case "thread/inject_items":
       send({ id, result: {} });
@@ -165,12 +201,28 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "mcpServerStatus/list":
       send({
         id,
-        result: { data: [{ name: "canopy_connectors", runtimeStatus: "connected", tools: {} }], nextCursor: null },
+        result: {
+          data: [
+            {
+              name: "canopy_connectors",
+              runtimeStatus: "connected",
+              tools: agentBus ? { list_agents: {}, start_thread: {} } : {},
+            },
+          ],
+          nextCursor: null,
+        },
       });
       break;
     case "turn/start":
       void start(id, params);
       break;
+    case "turn/steer": {
+      const turnId = jsonString(params["expectedTurnId"]) ?? "";
+      spawn(jsonString(params["threadId"]) ?? "", turnId);
+      send({ id, result: { turnId } });
+      break;
+    }
+
     default:
       send({ id, result: {} });
   }

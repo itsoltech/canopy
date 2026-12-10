@@ -1,7 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
+import { copySafePath, copySecret } from "@canopy/domain/workspace-copy";
 import type { FileChange, Plan } from "@canopy/contracts";
-
-const HIDDEN_FILE = /(^|\/)(?:\.[^/]+|.*\.(?:key|pem|pfx|p12)|credentials[^/]*|secrets?[^/]*)($|\/)/i;
 
 export const compactAdvisorText = (text: string, limit = 11_000) => {
   const clean = text.trim();
@@ -20,18 +19,28 @@ interface ObservedChange {
 export class AdvisorChanges {
   readonly #items = new Map<string, ObservedChange[]>();
 
+  constructor(readonly redact: (text: string) => string) {}
+
   record(cwd: string, itemId: string, file: FileChange): void {
-    const changes = file.changes.flatMap(({ path, kind, movePath, diff }) => {
+    if (!this.#items.has(itemId) && this.#items.size >= 24) return;
+    const changes: ObservedChange[] = [];
+
+    for (const { path, kind, movePath, diff } of file.changes) {
       const name = relativeFile(cwd, path);
       const moved = movePath ? relativeFile(cwd, movePath) : "";
 
-      return name && (!movePath || moved)
-        ? [{ path: name, movePath: moved, change: kind, patch: compactAdvisorText(diff, 3500) }]
-        : [];
-    });
+      if (!name || (movePath && !moved)) continue;
+      changes.push({
+        path: this.redact(name),
+        movePath: this.redact(moved),
+        change: kind,
+        patch: compactAdvisorText(this.redact(diff), 3500),
+      });
 
-    if (changes.length && (this.#items.has(itemId) || this.#items.size < 24))
-      this.#items.set(itemId, changes.slice(0, 12));
+      if (changes.length === 12) break;
+    }
+
+    if (changes.length) this.#items.set(itemId, changes);
   }
 
   get hasChanges(): boolean {
@@ -57,10 +66,17 @@ export class AdvisorChanges {
   }
 }
 
-function relativeFile(cwd: string, path: string) {
+export function relativeFile(cwd: string, path: string) {
   const name = relative(cwd, resolve(cwd, path)).replaceAll("\\", "/");
 
-  return name && !isAbsolute(name) && !name.startsWith("../") && name !== ".." && !HIDDEN_FILE.test(name) ? name : "";
+  return !isAbsolute(name) &&
+    copySafePath(name) &&
+    !copySecret(name) &&
+    !name
+      .split("/")
+      .some((part) => part.startsWith(".") || /^(?:thread-secrets|auth\.json|tokens?\.json)$/iu.test(part))
+    ? name
+    : "";
 }
 
 export function advisorPlan(plan: Plan): string {

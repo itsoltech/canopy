@@ -1,3 +1,4 @@
+import { rowLock, uuidSet } from "./storage.ts";
 import { Effect, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -48,19 +49,19 @@ function localTargetProjects(
   const { threads, workspaces, request, schedule } = targets;
 
   return sql<{ project_id: string }>`
-    SELECT project_id::text FROM threads
-      WHERE owner_user_id=${owner}::uuid AND deleted_at IS NULL AND moved_to IS NULL AND id=ANY(${threads}::uuid[])
+    SELECT CAST(project_id AS TEXT) AS project_id FROM threads
+      WHERE owner_user_id=${owner} AND deleted_at IS NULL AND moved_to IS NULL AND id IN (${uuidSet(sql, threads)})
     UNION ALL
-    SELECT w.project_id::text FROM project_workspaces w JOIN projects p ON p.id=w.project_id
-      WHERE p.owner_user_id=${owner}::uuid AND w.id=ANY(${workspaces}::uuid[])
+    SELECT CAST(w.project_id AS TEXT) AS project_id FROM project_workspaces w JOIN projects p ON p.id=w.project_id
+      WHERE p.owner_user_id=${owner} AND w.id IN (${uuidSet(sql, workspaces)})
     UNION ALL
-    SELECT t.project_id::text FROM interaction_requests q JOIN threads t ON t.id=q.thread_id
-      WHERE t.owner_user_id=${owner}::uuid AND t.deleted_at IS NULL AND t.moved_to IS NULL AND q.id=${request || null}::uuid
+    SELECT CAST(t.project_id AS TEXT) AS project_id FROM interaction_requests q JOIN threads t ON t.id=q.thread_id
+      WHERE t.owner_user_id=${owner} AND t.deleted_at IS NULL AND t.moved_to IS NULL AND q.id=${request || null}
     UNION ALL
-    SELECT project_id::text FROM (
+    SELECT CAST(project_id AS TEXT) AS project_id FROM (
       SELECT s.project_id FROM schedules s JOIN projects p ON p.id=s.project_id
-      WHERE p.owner_user_id=${owner}::uuid AND s.id=${schedule || null}::uuid
-      ${lockSchedule ? sql`FOR UPDATE OF s` : sql``}
+      WHERE p.owner_user_id=${owner} AND s.id=${schedule || null}
+      ${lockSchedule ? rowLock(sql, sql`FOR UPDATE OF s`) : sql``}
     ) target_schedule`;
 }
 
@@ -91,8 +92,7 @@ export function checkLocalBotProjectTargets(
       call.arguments["scope"] !== "platform" &&
       (call.arguments["scope"] === "wakeup" ||
         (!splitId(targets.schedule).node &&
-          (yield* sql`SELECT 1 FROM bot_wakeups WHERE bot_id=${botId}::uuid AND id=${targets.schedule}::uuid`).length >
-            0));
+          (yield* sql`SELECT 1 FROM bot_wakeups WHERE bot_id=${botId} AND id=${targets.schedule}`).length > 0));
 
     const local = (ids: string[]) =>
       ids.flatMap((id) => {
@@ -135,7 +135,7 @@ export function checkBotProjectMutation(
 ) {
   return Effect.gen(function* () {
     if (!usesBotProjectScope(call)) return;
-    const [bot] = yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM bots WHERE id=${turn.bot_id}::uuid`;
+    const [bot] = yield* sql<{ owner_user_id: string }>`SELECT owner_user_id FROM bots WHERE id=${turn.bot_id}`;
 
     if (!bot) return yield* Effect.fail(new Invalid("Bot is unavailable."));
     const scope = yield* readBotProjectIds(sql, bot.owner_user_id, turn.bot_id);

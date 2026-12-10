@@ -6,8 +6,11 @@ import { SqlClient, type SqlError } from "effect/sql";
 import { toUiQuote, type StoredQuote } from "./quotes.ts";
 import { Invalid, NotFound, toUiSender, type SenderColumns, type TurnRow } from "./store.ts";
 import { toUiAttachment } from "./attachments.ts";
+import { readSteers, steerRows } from "./steer-select.ts";
+import { insertTurn, turnRows } from "./turn-record.ts";
+import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
 import { createSteer } from "./steer-create.ts";
-import { mentionsFromJson, type StoredMentions } from "../core/mentions.ts";
+import { mentionsFromJson, type StoredMentions } from "./mentions.ts";
 import { storedShellResult } from "./shell-input.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
@@ -80,26 +83,6 @@ export interface SteerRow {
 
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | NotFound | Invalid>;
 
-// An answer comes from whoever answered, which can be a parent thread, a bot or the owner.
-const source = `CASE WHEN s.notification_call_id IS NOT NULL THEN c.target_thread_id
-  WHEN c.tool = 'ask_user' THEN (SELECT q.answered_by_thread_id FROM interaction_requests q WHERE q.question_call_id = c.id)
-  ELSE c.source_thread_id END`;
-
-const select = `
-  SELECT s.*, ${source} AS source_thread_id,
-         st.title AS source_title, st.provider AS source_provider, st.provider_profile_id AS source_profile_id,
-         coalesce(nullif(su.model, ''), st.settings ->> 'model', '') AS source_model, st.project_id AS source_project_id,
-         st.worker_id AS source_worker_id,
-         b.id AS source_bot_id, b.configuration ->> 'name' AS source_bot_name,
-         b.configuration ->> 'shape' AS source_bot_shape, b.configuration ->> 'color' AS source_bot_color,
-         CASE WHEN s.background_note THEN ARRAY(SELECT n.item_id FROM background_task_notes n WHERE n.steer_id = s.id ORDER BY n.ended_at, n.item_id) END AS background_item_ids
-    FROM turn_steers s LEFT JOIN agent_bus_calls c ON c.id = coalesce(s.agent_call_id, s.notification_call_id)
-    LEFT JOIN threads st ON st.id = ${source}
-    LEFT JOIN turns su ON su.id = CASE WHEN s.notification_call_id IS NOT NULL THEN c.target_turn_id ELSE c.source_turn_id END
-    LEFT JOIN bot_tool_calls bc ON bc.id = s.bot_call_id
-    LEFT JOIN bot_turns bt ON bt.id = bc.turn_id
-    LEFT JOIN bots b ON b.id = bt.bot_id`;
-
 export class SteerStore extends Context.Service<
   SteerStore,
   {
@@ -143,20 +126,16 @@ export class SteerStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       const one = (id: string) =>
-        sql
-          .unsafe<SteerRow>(`${select} WHERE s.id = $1::uuid`, [id])
-          .pipe(
-            Effect.flatMap((rows) =>
-              rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("steer not found")),
-            ),
-          );
+        readSteers(sql, sql`WHERE s.id=${id}`).pipe(
+          Effect.flatMap((rows) => (rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new NotFound("steer not found")))),
+        );
 
       const store: SteerStore["Service"] = {
         whilePending: (id, action) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`SELECT id FROM threads WHERE id = (SELECT thread_id FROM turn_steers WHERE id = ${id}::uuid) FOR UPDATE`;
-              const rows = yield* sql`SELECT id FROM turn_steers WHERE id = ${id}::uuid AND status = 'pending'`;
+              yield* sql`SELECT id FROM threads WHERE id = (SELECT thread_id FROM turn_steers WHERE id = ${id}) ${rowLock(sql)}`;
+              const rows = yield* sql`SELECT id FROM turn_steers WHERE id = ${id} AND status = 'pending'`;
 
               return rows.length > 0 ? yield* action : undefined;
             }),
@@ -165,28 +144,26 @@ export class SteerStore extends Context.Service<
 
         byClientRequest: (threadId, clientRequestId) =>
           clientRequestId
-            ? sql
-                .unsafe<SteerRow>(`${select} WHERE s.thread_id = $1::uuid AND s.client_request_id = $2`, [
-                  threadId,
-                  clientRequestId,
-                ])
-                .pipe(Effect.map((rows) => rows[0]))
+            ? readSteers(sql, sql`WHERE s.thread_id=${threadId} AND s.client_request_id=${clientRequestId}`).pipe(
+                Effect.map((rows) => rows[0]),
+              )
             : Effect.succeed(undefined),
 
         steer: one,
 
         ofThread: (threadId, ids) =>
-          sql.unsafe<SteerRow>(
-            `${select} WHERE s.thread_id = $1::uuid AND ($2::uuid[] IS NULL OR s.id=ANY($2::uuid[])) ORDER BY s.created_at`,
-            [threadId, ids ?? null],
+          readSteers(
+            sql,
+            sql`WHERE s.thread_id=${threadId}
+            ${ids === undefined ? sql`` : sql`AND s.id IN (${uuidSet(sql, ids)})`} ORDER BY s.created_at`,
           ),
 
         accepted: (id) =>
-          sql`UPDATE turn_steers SET status = 'accepted', updated_at = now() WHERE id = ${id}::uuid AND status = 'pending'`.pipe(
+          sql`UPDATE turn_steers SET status = 'accepted', updated_at = ${databaseNow(sql)} WHERE id = ${id} AND status = 'pending'`.pipe(
             Effect.andThen(one(id)),
           ),
         failed: (id, reason) =>
-          sql`UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = now() WHERE id = ${id}::uuid AND status NOT IN ('delivered', 'queued')`.pipe(
+          sql`UPDATE turn_steers SET status = 'failed', reason = ${reason}, updated_at = ${databaseNow(sql)} WHERE id = ${id} AND status NOT IN ('delivered', 'queued')`.pipe(
             Effect.andThen(one(id)),
           ),
 
@@ -194,7 +171,7 @@ export class SteerStore extends Context.Service<
           sql<{
             id: string;
           }>`SELECT s.id FROM turn_steers s JOIN turns u ON u.id = s.turn_id
-              WHERE s.thread_id = ${threadId}::uuid
+              WHERE s.thread_id = ${threadId}
                 AND (s.status = 'dropped' OR (s.status IN ('pending', 'accepted')
                   AND u.status IN ('completed', 'interrupted', 'failed', 'cancelled')))
               ORDER BY s.created_at, s.id`.pipe(Effect.map((rows) => rows.map((r) => r.id))),
@@ -202,8 +179,12 @@ export class SteerStore extends Context.Service<
         queue: (id, reason) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`SELECT id FROM threads WHERE id = (SELECT thread_id FROM turn_steers WHERE id = ${id}::uuid) FOR UPDATE`;
-              const locked = yield* sql<SteerRow>`SELECT * FROM turn_steers WHERE id = ${id}::uuid FOR UPDATE`;
+              yield* sql`SELECT id FROM threads WHERE id = (SELECT thread_id FROM turn_steers WHERE id = ${id}) ${rowLock(sql)}`;
+
+              const locked = yield* sql<SteerRow>`SELECT * FROM turn_steers WHERE id = ${id} ${rowLock(sql)}`.pipe(
+                steerRows(sql),
+              );
+
               const steer = locked[0];
 
               if (!steer) return yield* Effect.fail(new NotFound("steer not found"));
@@ -213,7 +194,7 @@ export class SteerStore extends Context.Service<
 
               const calls = yield* sql<{
                 tool: string;
-              }>`SELECT tool FROM agent_bus_calls WHERE id = ${steer.agent_call_id}::uuid`;
+              }>`SELECT tool FROM agent_bus_calls WHERE id = ${steer.agent_call_id}`;
 
               if (calls[0]?.tool === "send_message" && steer.input.note && !steer.input.note.includes("queued while")) {
                 const note = `${steer.input.note.slice(0, -1)}, queued while your previous turn was running:`;
@@ -223,9 +204,9 @@ export class SteerStore extends Context.Service<
               // A message steered from the queue goes back to its place there.
               const back = steer.from_turn_id
                 ? yield* sql<TurnRow>`
-                    UPDATE turns SET status = 'queued', withdrawn = NULL, completed_at = NULL, input = ${JSON.stringify(steer.input)}::jsonb
-                     WHERE id = ${steer.from_turn_id}::uuid AND status = 'cancelled' AND withdrawn = 'steered'
-                    RETURNING *`
+                    UPDATE turns SET status = 'queued', withdrawn = NULL, completed_at = NULL, input = ${JSON.stringify(steer.input)}
+                     WHERE id = ${steer.from_turn_id} AND status = 'cancelled' AND withdrawn = 'steered'
+                    RETURNING *`.pipe(turnRows(sql))
                 : [];
 
               // Like the message would have been queued: a user's turn, or the agent's (same call, same hops).
@@ -234,32 +215,37 @@ export class SteerStore extends Context.Service<
 
               const rows = back[0]
                 ? back
-                : yield* sql<TurnRow>`
+                : yield* insertTurn(
+                    sql,
+                    sql`
                 INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, agent_call_id, bot_call_id, linked_call_id, hops, input, model, effort, service_tier, permission_mode)
-                SELECT ${Bun.randomUUIDv7()}::uuid, ${steer.thread_id}::uuid, coalesce(max(ordinal), 0) + 1, ${steer.linked_call_id ? "linked_agent" : bot ? "bot" : agent ? "agent_bus" : "user"},
-                       ${steer.author_user_id}::uuid, ${steer.agent_call_id ?? steer.notification_call_id ?? null}::uuid, ${steer.bot_call_id ?? null}::uuid, ${steer.linked_call_id ?? null}::uuid, ${steer.hops}, ${JSON.stringify(steer.input)}::jsonb,
+                SELECT ${Bun.randomUUIDv7()}, ${steer.thread_id}, coalesce(max(ordinal), 0) + 1, ${steer.linked_call_id ? "linked_agent" : bot ? "bot" : agent ? "agent_bus" : "user"},
+                       ${steer.author_user_id}, ${steer.agent_call_id ?? steer.notification_call_id ?? null}, ${steer.bot_call_id ?? null}, ${steer.linked_call_id ?? null}, ${steer.hops}, ${JSON.stringify(steer.input)},
                        ${steer.model}, ${steer.effort}, ${steer.service_tier ?? ""}, ${steer.permission_mode}
-                  FROM turns WHERE thread_id = ${steer.thread_id}::uuid
-                RETURNING *`;
+                  FROM turns WHERE thread_id = ${steer.thread_id}`,
+                  );
 
               const turn = rows[0]!;
 
               if (steer.input.attachments?.length)
-                yield* sql`UPDATE attachments SET turn_id = ${turn.id}::uuid
-                  WHERE thread_id = ${steer.thread_id}::uuid AND id = ANY(${steer.input.attachments.map((a) => a.id)}::uuid[])`;
+                yield* sql`UPDATE attachments SET turn_id = ${turn.id}
+                  WHERE thread_id = ${steer.thread_id} AND id IN (${uuidSet(
+                    sql,
+                    steer.input.attachments.map((a) => a.id),
+                  )})`;
 
               if (steer.linked_call_id)
-                yield* sql`UPDATE computer_agent_calls SET target_turn_id=${turn.id}::uuid WHERE target_steer_id=${id}::uuid AND direction='incoming' AND NOT detached`;
+                yield* sql`UPDATE computer_agent_calls SET target_turn_id=${turn.id} WHERE target_steer_id=${id} AND direction='incoming' AND NOT detached`;
               yield* sql`
-                UPDATE turn_steers SET status = 'queued', queued_turn_id = ${turn.id}::uuid, reason = ${reason}, updated_at = now()
-                 WHERE id = ${id}::uuid`;
+                UPDATE turn_steers SET status = 'queued', queued_turn_id = ${turn.id}, reason = ${reason}, updated_at = ${databaseNow(sql)}
+                 WHERE id = ${id}`;
 
               // The agent hears back when this turn finishes (its source shows the message).
               if (steer.notification_call_id) {
-                yield* sql`UPDATE agent_bus_calls SET notify_status = 'delivered', notified_turn_id = ${turn.id}::uuid
-                  WHERE id = ${steer.notification_call_id}::uuid AND notify_status = 'steering'`;
+                yield* sql`UPDATE agent_bus_calls SET notify_status = 'delivered', notified_turn_id = ${turn.id}
+                  WHERE id = ${steer.notification_call_id} AND notify_status = 'steering'`;
               } else if (agent)
-                yield* sql`UPDATE agent_bus_calls SET target_turn_id = ${turn.id}::uuid WHERE id = ${steer.agent_call_id}::uuid`;
+                yield* sql`UPDATE agent_bus_calls SET target_turn_id = ${turn.id} WHERE id = ${steer.agent_call_id}`;
 
               return { steer: yield* one(id), turn };
             }),

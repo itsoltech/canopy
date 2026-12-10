@@ -173,12 +173,13 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
     expect((await reopened.workers()).find((w) => w.id === gateway.workerId)?.status.reason).toBe("Rollback");
   });
   test.skipIf(process.platform === "win32")(
-    "GetUpdates exposes partial progress during the current worker download",
+    "GetUpdates exposes changing blockers and partial download progress for the current worker update",
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "canopy-download-progress-"));
       const binaryPath = join(directory, "worker");
       const remaining = Promise.withResolvers<void>();
       const bytes = new TextEncoder().encode("abcdefghij");
+      const work = { admissions: 0, turns: 1, generations: 0, backgroundTasks: 2 };
 
       const command = create(update.UpdateCommandSchema, {
         id: "progress-command",
@@ -207,9 +208,9 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
       const client = createClient(update.UpdateService, createGrpcClientTransport({ baseUrl: gateway.grpcUrl }));
       const row = async () => (await gateway.api.getUpdates({})).workers.find((w) => w.workerId === gateway.workerId);
 
-      const report = (reason: string, commandId = command.id) =>
+      const report = (reason: string, commandId = command.id, state = "downloading") =>
         client.report(
-          { workerId: gateway.workerId, version: command.version, commandId, state: "downloading", reason },
+          { workerId: gateway.workerId, version: command.version, commandId, state, reason },
           { headers: { authorization: `Bearer ${gateway.workerCredential}` } },
         );
 
@@ -221,7 +222,7 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
         kind: "binary",
         binaryPath,
         signal: new AbortController().signal,
-        idle: () => true,
+        activeWork: () => work,
         drain: () => {},
         restart: async () => {},
         source: {
@@ -246,6 +247,15 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
         const applying = worker.apply(command);
 
         try {
+          expect(await eventually(row, (value) => value?.state === "waiting_idle", 3_000)).toMatchObject({
+            reason: "Waiting for 1 active turn to finish. The worker stops 2 background tasks before restarting.",
+          });
+          work.backgroundTasks = 1;
+          expect(
+            await eventually(row, (value) => value?.reason.includes("1 background task") === true, 3_000),
+          ).toMatchObject({ state: "waiting_idle" });
+          work.turns = 0;
+
           const progress = await Promise.race([
             applying,
             eventually(row, (value) => value?.downloadProgress === 30, 3_000),
@@ -255,8 +265,10 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
           expect(await readFile(binaryPath, "utf8")).toBe("installed");
           await report("20%");
           await report("99%", "older-command");
-          expect((await row())?.downloadProgress).toBe(30);
+          await report("Waiting for 2 background tasks to finish.", command.id, "waiting_idle");
+          expect(await row()).toMatchObject({ state: "downloading", downloadProgress: 30, reason: "" });
         } finally {
+          work.turns = 0;
           remaining.resolve();
           await applying;
         }

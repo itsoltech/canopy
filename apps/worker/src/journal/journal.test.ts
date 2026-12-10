@@ -1,7 +1,12 @@
+import { claudeSessionHome, hasClaudeSessionHistory } from "../providers/claude/session-state.ts";
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
+  AdvisorSeverity,
+  AdvisorTrigger,
+  ItemSchema,
   Provider,
   ThreadTransferSessionSchema,
   ThreadSpecSchema,
@@ -55,6 +60,63 @@ describe("Journal", () => {
         expect(yield* j.openTurns()).toEqual([]);
         expect(yield* j.pending(new Map())).toEqual([]);
         expect(yield* j.commandResult("turn")).toBeUndefined();
+      }),
+    );
+  });
+
+  test("a downgraded worker receives only actionable advisor notes it still owns", async () => {
+    const path = freshPath();
+    const thread = "reviewed-thread";
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        const save = (turnId: string, trigger: AdvisorTrigger, severity: AdvisorSeverity, gatewayFollowup = false) =>
+          Effect.gen(function* () {
+            const itemId = turnId + "/" + trigger;
+
+            const item = create(ItemSchema, {
+              itemId,
+              status: ItemStatus.IN_PROGRESS,
+              content: {
+                case: "advisorConsultation",
+                value: { trigger, severity, question: "Evaluate", advice: itemId, gatewayFollowup },
+              },
+            });
+
+            yield* j.startAdvisor(thread, itemId, turnId, item);
+            item.status = ItemStatus.COMPLETED;
+            yield* j.completeAdvisor(thread, itemId, item);
+          });
+
+        for (const turnId of ["clean", "minor", "gateway", "local"])
+          yield* j.append(thread, { turnId, body: { case: "turnStarted", value: {} } });
+
+        yield* save("clean", AdvisorTrigger.PLAN_REVIEW, AdvisorSeverity.CONCERN);
+        yield* save("clean", AdvisorTrigger.DIFF_REVIEW, AdvisorSeverity.NONE);
+        yield* save("minor", AdvisorTrigger.FINAL_REVIEW, AdvisorSeverity.NIT);
+        yield* save("gateway", AdvisorTrigger.FINAL_REVIEW, AdvisorSeverity.BLOCKER, true);
+        yield* save("local", AdvisorTrigger.FINAL_REVIEW, AdvisorSeverity.CONCERN);
+      }),
+    );
+
+    // This is the pending-note query understood by workers that cannot interpret severity or FINAL_REVIEW.
+    using db = new Database(path, { readonly: true });
+
+    const legacy = db
+      .query<{ turn_id: string }, [string]>(`
+      SELECT a.turn_id FROM advisor_consultations a WHERE a.thread_id=? AND a.completed=1 AND a.automatic=1
+        AND NOT EXISTS (SELECT 1 FROM started_turns s WHERE s.thread_id=a.thread_id AND s.turn_id=a.delivery_turn)
+    `)
+      .all(thread);
+
+    expect(legacy).toEqual([{ turn_id: "local" }]);
+
+    await withJournal(path, (j) =>
+      Effect.gen(function* () {
+        const expected = "local/" + AdvisorTrigger.FINAL_REVIEW;
+        expect((yield* j.advisorNotes(thread, "next", () => true)).map((item) => item.itemId)).toEqual([expected]);
+        expect(yield* j.legacyAdvisorReview(thread, "clean/" + AdvisorTrigger.DIFF_REVIEW)).toBeUndefined();
+        expect(yield* j.legacyAdvisorReview(thread, expected)).toEqual({ question: "Evaluate", advice: expected });
       }),
     );
   });
@@ -172,8 +234,8 @@ describe("Journal", () => {
         expect(yield* j.providerMatches({ ...next, cwd: old.cwd })).toBe(false);
         expect(yield* j.providerMatches({ ...next, providerThreadId: "other-native" })).toBe(false);
         expect(yield* j.providerMatches(next)).toBe(true);
-        expect(yield* j.claudeSessionHome(next.threadId, next.providerThreadId)).toBe("target-home");
-        expect(yield* j.hasClaudeSessionHistory(next.threadId, next.providerThreadId)).toBe(true);
+        expect(yield* claudeSessionHome(j, next.threadId, next.providerThreadId)).toBe("target-home");
+        expect(yield* hasClaudeSessionHistory(j, next.threadId, next.providerThreadId)).toBe(true);
         expect(yield* j.committedTransferBinding("move")).toBe(true);
         expect(yield* j.providerMatches(old)).toBe(false);
       }),

@@ -1,6 +1,5 @@
-import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/domain/thread-scroll";
+import { restoreThreadAnchor, threadAnchorOffset, type ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
 import type { FeedAnchor } from "./feed-anchor.ts";
-import type { SizeIndex } from "./size-index.ts";
 
 export const FEED_POSITION_TIMEOUT_MS = 2000;
 
@@ -34,21 +33,19 @@ export class FeedScrollOpening {
   place(
     scroller: HTMLElement,
     elements: ReadonlyMap<string, HTMLElement>,
-    index: SizeIndex,
     positions: ReadonlyMap<string, number>,
-    visible: readonly string[],
     ready: boolean,
     viewport: number,
     setTop: (top: number) => void,
   ): FeedAnchor | false | undefined {
-    if (!this.#expired && (!ready || viewport === 0 || visible.some((key) => !index.isMeasured(key)))) return false;
+    if (!this.#expired && (!ready || viewport === 0)) return false;
     const target = restoreThreadAnchor(this.target, [...positions.keys()]);
     let anchor: FeedAnchor | undefined;
 
     if (target) {
       const element = elements.get(target.key);
 
-      if (element && (this.#expired || index.isMeasured(target.key))) {
+      if (element) {
         const offset = threadAnchorOffset(target.offset, element.getBoundingClientRect().height, viewport / 2);
         anchor = {
           key: target.key,

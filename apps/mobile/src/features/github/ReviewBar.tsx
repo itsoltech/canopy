@@ -13,6 +13,10 @@ export function ReviewBar({ snapshot, draft }: { snapshot: github.PullRequestSna
 
   const [open, setOpen] = useState(false);
 
+  async function openReview() {
+    if (await draft.refresh()) setOpen(true);
+  }
+
   return (
     <>
       <View
@@ -43,9 +47,7 @@ export function ReviewBar({ snapshot, draft }: { snapshot: github.PullRequestSna
           size="sm"
           variant="primary"
           disabled={draft.busy}
-          onPress={async () => {
-            if (await draft.refresh()) setOpen(true);
-          }}
+          onPress={() => void openReview()}
         />
       </View>
       <Sheet title="Review changes" visible={open} onClose={() => setOpen(false)}>
