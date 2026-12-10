@@ -296,6 +296,14 @@ function pendingDevFixes(
     .map((sha) => readCommit(sha, prs.get(sha) ?? [], adapters, previous.get(sha)));
 }
 
+export function promotionBlockers(repo: string, adapters: Pick<PromotionAdapters, "pages">): number[] {
+  return adapters
+    .pages(`repos/${repo}/issues?state=open&labels=release-blocker&per_page=100`)
+    .map(object)
+    .filter((issue) => !issue["pull_request"])
+    .map((issue) => number(issue["number"]));
+}
+
 export async function loadPromotion(
   repo: string,
   path: PromotionInput["path"],
@@ -312,12 +320,6 @@ export async function loadPromotion(
   const releaseState = await promotionReleaseState(path, sourceSha, targetSha, publicReleaseTags, adapters.git);
   const floor = path === "dev-next" ? firstNightlyAfterRelease(publicReleaseTags) : undefined;
 
-  const blockers = adapters
-    .pages(`repos/${repo}/issues?state=open&labels=release-blocker&per_page=100`)
-    .map(object)
-    .filter((issue) => !issue["pull_request"])
-    .map((issue) => number(issue["number"]));
-
   const input: PromotionInput = {
     path,
     target: targetSha,
@@ -325,7 +327,7 @@ export async function loadPromotion(
     now,
     soakMs,
     paused: false,
-    blockers,
+    blockers: promotionBlockers(repo, adapters),
     publicReleaseTags,
     ...(floor && { nightlyFloor: `v${floor}` }),
     ...releaseState,

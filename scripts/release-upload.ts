@@ -10,7 +10,7 @@ import { api, git, pages, repository, transientGitHubError } from "./release-git
 import { NIGHTLY_DESKTOP_FEED, resolveVersion } from "./version.ts";
 import { limitReleaseBody } from "./release-body.mjs";
 import { githubDraft } from "./release-draft.mjs";
-import { requireBetaPublication, requireNightlyPublication, requireStableBeta } from "./release-publication.ts";
+import { requireBetaPublication, requireNightlyPublication, requireStableSource } from "./release-publication.ts";
 
 const GENERATED = ["checksums.txt", "manifest.json"];
 const UPLOAD_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
@@ -78,14 +78,14 @@ export interface ReleaseUploadAdapters {
   assets: (repo: string, id: number) => UploadedAsset[];
   deleteAsset: (repo: string, id: number) => void;
   upload: (repo: string, id: number, path: string) => void;
-  requireStableBeta: (repo: string, tag: string, sha: string) => void;
+  requireStableSource: (repo: string, tag: string, sha: string) => void;
   requireBetaPublication: (repo: string, tag: string) => void;
   requireNightlyPublication: (repo: string, tag: string, sha: string) => void;
   publish: (repo: string, id: number, stable: boolean) => void;
 }
 
 const github: ReleaseUploadAdapters = {
-  requireStableBeta,
+  requireStableSource,
   requireBetaPublication,
   requireNightlyPublication,
   find: (repo, tag) => {
@@ -331,7 +331,7 @@ export async function uploadRelease(
 
   // The only visibility change. All files, including channel aliases and manifest.json, already exist.
   if (options.publish) {
-    if (channel === "stable") adapters.requireStableBeta(repo, tag, sha);
+    if (channel === "stable") adapters.requireStableSource(repo, tag, sha);
 
     if (channel === "beta") adapters.requireBetaPublication(repo, tag);
 
