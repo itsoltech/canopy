@@ -5,6 +5,7 @@ import { freePort } from "./config.ts";
 import { prepareLocalDatabase, type LocalDatabaseOptions } from "./local-database.ts";
 import { localGatewayClient, localGatewayEnvironment, localGatewayTarget } from "./gateway-env.ts";
 import { gatewayLiveness } from "./liveness.ts";
+import { retireImportedPostgresLater } from "./postgres-retirement.ts";
 import { until } from "./process.ts";
 
 interface LocalServices extends LocalDatabaseOptions {
@@ -41,6 +42,8 @@ export async function startLocalServices(options: LocalServices) {
     60_000,
     () => !signal.aborted,
   );
+
+  if (database.engine === "sqlite") retireImportedPostgresLater(directory, options);
   const workerDirectory = join(directory, "local-worker");
   let token: string | undefined;
 

@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status gałęzi rozwojowej (2026-12-10). Klaster PostgreSQL zachowany po imporcie do SQLite
+i cache jego binariów są usuwane 14 dni po publikacji importu. Usunięcie odracza
+trwająca relokacja. [Cykl życia i katalogi](#cykl-życia-i-katalogi)
+
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza górne paski, lewą szynę
 i domyślną szerokość sidebara. Windows i Linux dopasowują własne przyciski okna
 do niższego paska. W oknie macOS rezerwa pod przyciskami systemowymi uwzględnia
@@ -817,9 +821,20 @@ Gdy w profilu istnieje `postgres/data`, kontroler uruchamia przypięty PostgreSQ
 na losowym porcie loopback. Importer łączy się przy użyciu zapisanego hasła
 administratora i zachowuje identyfikatory oraz zaszyfrowane wartości. Po weryfikacji
 kopii publikuje plik SQLite w katalogu profilu. Kontroler zatrzymuje postmastera
-przed uruchomieniem gatewaya. Klaster, cache jego binariów, `secrets.enc` i dane
-workera zostają na dysku. Rozpoczęta wcześniej relokacja PostgreSQL zachowuje swój
+przed uruchomieniem gatewaya. `secrets.enc` i dane workera zostają na dysku.
+Rozpoczęta wcześniej relokacja PostgreSQL zachowuje swój
 protokół aż do zakończenia lub wycofania operacji.
+
+Po publikacji importu klaster jest zablokowany dla gatewaya i służy już tylko jako
+ręczna kopia awaryjna. Kontroler usuwa go razem z cache binariów 14 dni po
+publikacji, liczonych od ostatniego zapisu `gateway.sqlite.postgres-import`.
+Sprawdza to w tle przy każdym starcie lokalnego gatewaya na SQLite. Usunięcie odracza
+działający postmaster (`postmaster.pid`), zapis relokacji `gateway-migration.json`
+lub niepotwierdzona publikacja. Pod blokadą importu kontroler zmienia nazwę całego katalogu
+`postgres` na `postgres.retired-<id>` i dopiero wtedy usuwa pliki. Przerwane usuwanie
+nie zostawia więc częściowego klastra, a kolejny start je dokończy. Profil bez
+zachowanego klastra nadal odmawia startu, gdy brakuje zatwierdzonej bazy SQLite.
+[Kod](../apps/desktop/src/runtime/postgres-retirement.ts) · [Test](../apps/desktop/test/database-upgrade.integration.test.ts)
 
 Po przerwaniu importu kolejne uruchomienie wznawia pracę z tym samym źródłem.
 Blokada systemowa serializuje kontrolery, również gdy Electron został zamknięty w trakcie
@@ -955,9 +970,10 @@ window-state.json           # pozycja, rozmiar, maksymalizacja, pełny ekran i e
 gateway.sqlite              # aktywna lokalna baza gatewaya
 gateway.sqlite.authority    # trwała tożsamość zatwierdzonej bazy
 gateway.sqlite.postgres-import # potwierdzenie importu z PostgreSQL, jeśli go wykonano
-postgres/data/              # zachowany klaster starszej instalacji
+postgres/data/              # klaster starszej instalacji; usuwany 14 dni po imporcie
 postgres/versions/<pin>/    # zweryfikowany runtime; installed.json oznacza pełną instalację
 postgres/versions/*.download/ # częściowe pobranie do wznowienia; nigdy nie służy do startu
+postgres.retired-<id>/      # katalog postgres w trakcie usuwania; kolejny start kończy usuwanie
 local-worker/worker.json    # credential; 0600 na POSIX
 remote-workers/<hash>/      # osobna tożsamość dla każdego gatewaya
 logs/                       # redakcja sekretów; 5 MiB + 3 rotacje na usługę

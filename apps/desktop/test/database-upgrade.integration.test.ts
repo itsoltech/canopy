@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SQL } from "bun";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDirs } from "@canopy/testing";
@@ -11,6 +11,7 @@ import { serviceEnvironment } from "../src/runtime/config.ts";
 import { Logs } from "../src/runtime/log.ts";
 import { prepareLocalDatabase, type LocalDatabaseOptions } from "../src/runtime/local-database.ts";
 import { MigrationJournalFile } from "../src/runtime/migration-state.ts";
+import { retireImportedPostgres } from "../src/runtime/postgres-retirement.ts";
 import { Supervisor } from "../src/runtime/process.ts";
 import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { postgresArchive, postgresRegistry } from "./postgres-fixture.ts";
@@ -76,7 +77,7 @@ test("a fresh SQLite desktop and its restart need no PostgreSQL runtime", async 
   }
 }, 30_000);
 
-test("upgrading a desktop preserves its cluster and imports the original rows after interrupted startup", async () => {
+test("upgrading a desktop imports the original rows after interrupted startup and retires its cluster after 14 days", async () => {
   const directory = temp("canopy-desktop-sqlite-upgrade-");
   const { manifest, logs, options } = setup(directory);
   const fixture = postgresArchive(join(directory, "registry"));
@@ -163,6 +164,30 @@ test("upgrading a desktop preserves its cluster and imports the original rows af
     await expect(prepareLocalDatabase(options)).rejects.toThrow("SQLite database");
     expect(existsSync(path)).toBe(false);
     expect(options.supervisor.pids).toEqual([]);
+
+    // The fenced cluster stays for 14 days after publication and while a relocation may still export it.
+    renameSync(path + ".kept", path);
+    const due = statSync(path + ".postgres-import").mtimeMs + 14 * 24 * 60 * 60 * 1000;
+
+    const retire = (now: number) =>
+      retireImportedPostgres(directory, { signal: options.signal, log: options.log, now });
+
+    await retire(due - 60_000);
+    expect(existsSync(join(data, "PG_VERSION"))).toBe(true);
+    relocation.save({ version: 1, runId: randomUUID(), kind: "move", phase: "prepared", target: "fixture.invalid" });
+    await retire(due);
+    expect(existsSync(join(data, "PG_VERSION"))).toBe(true);
+    relocation.clear();
+    // An interrupted earlier removal is finished; a user's similarly named copy is not ours to delete.
+    mkdirSync(join(directory, `postgres.retired-${randomUUID()}`, "data"), { recursive: true });
+    mkdirSync(join(directory, "postgres.retired-backup"));
+    await retire(due);
+    expect(readdirSync(directory).filter((entry) => entry.startsWith("postgres"))).toEqual(["postgres.retired-backup"]);
+    expect((await prepareLocalDatabase(options)).engine).toBe("sqlite");
+    // Without the cluster, a missing database must still stop startup instead of creating an empty one.
+    renameSync(path, path + ".kept");
+    await expect(prepareLocalDatabase(options)).rejects.toThrow("SQLite database");
+    expect(existsSync(path)).toBe(false);
   } finally {
     await options.supervisor.stop();
     await registry.close();

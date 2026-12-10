@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 /** Electron's instance lock belongs to main. An old controller may still be copying or stopping its
  * source after main exits. Hold an OS-backed lock across the status check, postgres startup and stop. */
-export async function serializePostgresImport(directory: string, signal: AbortSignal, work: () => Promise<void>) {
+export async function serializePostgresImport<T>(directory: string, signal: AbortSignal, work: () => Promise<T>) {
   const path = desktopImportLockPath(directory);
   closeSync(openSync(path, "a", 0o600));
   using lock = new Database(path, { readwrite: true });
@@ -24,5 +24,5 @@ export async function serializePostgresImport(directory: string, signal: AbortSi
   }
 
   // Closing this connection releases its transaction even if the controller dies.
-  await work();
+  return await work();
 }
