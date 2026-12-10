@@ -5,7 +5,7 @@ on:
       promotion:
         description: Fast-forward promotion
         type: choice
-        options: [dev-next, next-main]
+        options: [dev-next, next-main, nightly-main]
         required: true
       burn_in_days:
         description: Minimum beta age in days
@@ -65,6 +65,7 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-bun
       - name: Verify and fast-forward
+        if: inputs.promotion != 'nightly-main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROMOTION_PATH: ${{ inputs.promotion }}
@@ -73,3 +74,9 @@ jobs:
           PROMOTION_OVERRIDE: ${{ inputs.override }}
           AUTO_PROMOTION: ${{ vars.AUTO_PROMOTION }}
         run: bun scripts/promote.ts
+      - name: Promote the pinned nightly to stable
+        if: inputs.promotion == 'nightly-main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun scripts/promote-nightly.ts

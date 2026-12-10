@@ -167,7 +167,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/nightly-release-scope.ts
-      - name: Check the stable commit against the public beta of its series
+      - name: Verify the stable release source
         if: steps.plan.outputs.published == 'true' && steps.plan.outputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ github.token }}

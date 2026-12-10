@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { writeReleaseFiles } from "./release-manifest.ts";
-import { requireBetaPublication, requireNightlyPublication, requireStableBeta } from "./release-publication.ts";
+import { requireBetaPublication, requireNightlyPublication, requireStableSource } from "./release-publication.ts";
 import {
   uploadRelease,
   type Release,
@@ -24,8 +24,9 @@ afterEach(() => {
 function fixture(
   channel: DesktopChannel = "nightly",
   existing = true,
-  requireStableBeta: ReleaseUploadAdapters["requireStableBeta"] = () => {},
+  requireStableSource: ReleaseUploadAdapters["requireStableSource"] = () => {},
   version = channel === "stable" ? "0.2.0" : `0.2.0-${channel}.1`,
+  sha = "abc123456789",
 ) {
   const directory = mkdtempSync(join(tmpdir(), "canopy-release-upload-unit-"));
   directories.push(directory);
@@ -35,7 +36,7 @@ function fixture(
     tag: `v${version}`,
     version,
     channel,
-    sha: "abc123456789",
+    sha,
     publish: false,
     macIntel: true,
   };
@@ -121,7 +122,7 @@ function fixture(
         throw new Error("HTTP 502: Error creating policy");
       }
     },
-    requireStableBeta,
+    requireStableSource,
     requireBetaPublication: () => {},
     requireNightlyPublication: () => {},
     publish: (_repo, _id, stable) => {
@@ -264,9 +265,9 @@ test("stable can publish after the next nightly series opens and requires the te
   const f = fixture("stable", true, undefined, "0.6.0");
   let betaSha = "first-beta-sha";
 
-  f.adapters.requireStableBeta = (repo, tag, sha) => {
+  f.adapters.requireStableSource = (repo, tag, sha) => {
     expect(f.uploaded.has("manifest.json")).toBe(true);
-    requireStableBeta(repo, tag, sha, {
+    requireStableSource(repo, tag, sha, {
       pages: () => releases,
       git: (...args) => {
         expect(args.at(-1)).toContain("refs/tags/v0.6.0-beta.1");
@@ -283,6 +284,40 @@ test("stable can publish after the next nightly series opens and requires the te
   expect(new Set(f.observed)).toEqual(new Set([f.previous.tag_name]));
 
   betaSha = f.options.sha;
+  await f.publish();
+  expect(f.release.draft).toBe(false);
+});
+
+test("direct stable 0.13.0 stays hidden until its published nightly tag resolves to the pinned commit", async () => {
+  const sha = "440d78a751e84de9339e4bb0deb9dea7eebb2c29";
+
+  const nightly = {
+    tag_name: "v0.13.0-nightly.96",
+    draft: false,
+    prerelease: true,
+    assets: [{ name: "manifest.json", state: "uploaded", size: 125 }],
+  };
+
+  const releases = [{ tag_name: "v0.11.0", draft: false, prerelease: false }, nightly];
+  const f = fixture("stable", true, undefined, "0.13.0", sha);
+  let nightlySha = "a".repeat(40);
+
+  f.adapters.requireStableSource = (repo, tag, candidateSha) =>
+    requireStableSource(repo, tag, candidateSha, {
+      pages: () => releases,
+      git: (...args) => {
+        expect(args.at(-1)).toContain("refs/tags/v0.13.0-nightly.96");
+
+        return nightlySha;
+      },
+    });
+
+  f.desktop();
+  await f.generate();
+  await expect(f.publish()).rejects.toThrow("requires a public beta");
+  expect(f.release.draft).toBe(true);
+
+  nightlySha = sha;
   await f.publish();
   expect(f.release.draft).toBe(false);
 });
@@ -353,6 +388,22 @@ test("a public beta closes its nightly series before stable and the active beta 
   expect(() => requireNightlyPublication("fixture/canopy", "v0.7.0-nightly.5", "sha", adapters)).toThrow(
     "nightly requires 0.8.0-nightly.1 or later",
   );
+});
+
+test("publishing beta 0.14 prevents a 0.15 nightly from becoming public", () => {
+  const beta = { tag_name: "v0.14.0-beta.1", draft: true, prerelease: true };
+
+  const adapters = {
+    pages: () => [{ tag_name: "v0.13.0", draft: false, prerelease: false }, beta],
+    git: () => "",
+  };
+
+  requireNightlyPublication("fixture/canopy", "v0.14.0-nightly.1", "sha", adapters);
+  beta.draft = false;
+  expect(() => requireNightlyPublication("fixture/canopy", "v0.15.0-nightly.1", "sha", adapters)).toThrow(
+    "nightly requires 0.16.0-nightly.1 or later",
+  );
+  requireNightlyPublication("fixture/canopy", "v0.16.0-nightly.1", "sha", adapters);
 });
 
 test("interrupted uploads resume the draft; a lost publish response never clobbers public files", async () => {

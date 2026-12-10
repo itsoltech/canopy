@@ -2,10 +2,12 @@ import { git, pages, repository } from "./release-github.ts";
 import { compareTags } from "./version.ts";
 import {
   closedBetaCores,
+  directStablePromotion,
   firstNightlyAfterRelease,
   latestBetaTag,
   latestStableTag,
   publishedReleaseTags,
+  stableVersionForNightly,
 } from "./release-version-policy.mjs";
 
 const github = { git, pages };
@@ -17,11 +19,21 @@ function tagCommit(tag: string, runGit: typeof git): string {
   return runGit("rev-parse", `${ref}^{commit}`);
 }
 
-export function requireStableBeta(repo: string, tag: string, sha: string, adapters = github): void {
-  const tags = publishedReleaseTags(adapters.pages(`repos/${repo}/releases?per_page=100`));
+export function requireStableSource(repo: string, tag: string, sha: string, adapters = github): void {
+  const releases = adapters.pages(`repos/${repo}/releases?per_page=100`);
+  const tags = publishedReleaseTags(releases);
 
   // An already visible tag can be retried to finish unrelated publication jobs.
   if (tags.includes(tag)) return;
+  const nightly = directStablePromotion.nightlyTag;
+
+  if (
+    tag === directStablePromotion.tag &&
+    stableVersionForNightly(releases, [nightly], sha) &&
+    tagCommit(nightly, adapters.git) === sha
+  )
+    return;
+
   const beta = latestBetaTag(tags.filter((candidate) => candidate.startsWith(`${tag}-beta.`)));
 
   if (!beta) throw new Error(`Stable ${tag} requires a public beta of the same version`);
@@ -78,5 +90,5 @@ if (import.meta.main) {
   const [sha, tag] = process.argv.slice(2);
 
   if (!sha || !tag) throw new Error("Usage: bun scripts/release-publication.ts <commit SHA> <planned stable tag>");
-  requireStableBeta(repository(), tag, sha);
+  requireStableSource(repository(), tag, sha);
 }

@@ -102,6 +102,8 @@ export async function releasePinned({
 
   const { stableVersion, keepReservation, options } = releaseVersionPolicy({
     branch,
+    sha,
+    releases,
     publicTags,
     gitTags: tags(),
     reachableTags,
@@ -140,7 +142,7 @@ export async function releasePinned({
   if (recovered !== undefined) return recovered;
 
   if (branch === "main" && !stableVersion) {
-    console.log("Stable requires the latest public beta of its core at this commit; no new version is released.");
+    console.log("No public beta or authorized nightly matches this commit; no new version is released.");
 
     return false;
   }

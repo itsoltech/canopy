@@ -4,6 +4,12 @@ const STABLE_TAG = /^v\d+\.\d+\.\d+$/;
 const NIGHTLY_TAG = /^v\d+\.\d+\.\d+-nightly\.\d+$/;
 const BETA_TAG = /^v\d+\.\d+\.\d+-beta\.\d+$/;
 
+export const directStablePromotion = Object.freeze({
+  tag: "v0.13.0",
+  nightlyTag: "v0.13.0-nightly.96",
+  sha: "440d78a751e84de9339e4bb0deb9dea7eebb2c29",
+});
+
 const core = (tag) => tag.slice(1).split("-")[0];
 
 function latestTag(tags, predicate) {
@@ -30,17 +36,27 @@ export function latestBetaTag(tags) {
   return latestTag(tags, (tag) => BETA_TAG.test(tag));
 }
 
+export function latestNightlyTag(tags) {
+  return latestTag(tags, (tag) => NIGHTLY_TAG.test(tag));
+}
+
 export function firstNightlyAfterRelease(tags) {
   const bases = [latestStableTag(tags), latestBetaTag(tags)].flatMap((tag) => (tag ? [core(tag)] : [])).sort(rcompare);
 
-  return bases.length ? `${inc(bases[0], "minor")}-nightly.1` : undefined;
+  const [base] = bases;
+
+  if (!base) return undefined;
+  // Keep the 0.14 beta series and reserve 0.16 for subsequent Nightlies.
+  const next = base.startsWith("0.14.") ? "0.16.0" : inc(base, "minor");
+
+  return `${next}-nightly.1`;
 }
 
 export function nightlyBaseTag(reachableTags, publicTags, isAncestor) {
   const published = new Set(publicTags);
   const tags = reachableTags.filter((tag) => published.has(tag));
   const floor = firstNightlyAfterRelease(publicTags);
-  const nightly = latestTag(tags, (tag) => NIGHTLY_TAG.test(tag));
+  const nightly = latestNightlyTag(tags);
   let base = nightly && (!floor || !lt(nightly, floor)) ? nightly : undefined;
 
   // A Nightly published while Beta was building can be ahead of the promoted SHA.
@@ -75,11 +91,30 @@ export function stableVersionForBeta(publicTags, exactTags) {
   return beta === latest && (!stable || gt(version, stable)) ? version : undefined;
 }
 
+export function stableVersionForNightly(releases, exactTags, sha) {
+  const { tag, nightlyTag, sha: pinnedSha } = directStablePromotion;
+
+  if (sha !== pinnedSha || !exactTags.includes(nightlyTag)) return undefined;
+  const stable = latestStableTag(publishedReleaseTags(releases));
+
+  if (!stable || !gt(tag, stable)) return undefined;
+
+  const ready = releases.some(
+    (release) =>
+      release?.tag_name === nightlyTag &&
+      release.draft === false &&
+      release.prerelease === true &&
+      release.assets?.some((asset) => asset.name === "manifest.json" && asset.state === "uploaded" && asset.size > 0),
+  );
+
+  return ready ? core(tag) : undefined;
+}
+
 export function nextBetaVersion(analyzedVersion, reachableTags, publicTags, closed) {
   const previous = latestBetaTag(reachableTags);
   const stable = latestStableTag(publicTags);
   const published = new Set(publicTags);
-  const nightly = latestTag(reachableTags, (tag) => NIGHTLY_TAG.test(tag) && published.has(tag));
+  const nightly = latestNightlyTag(reachableTags.filter((tag) => published.has(tag)));
   const previousCore = previous && core(previous);
 
   if (previousCore && (!stable || !lt(previousCore, stable))) {
@@ -99,9 +134,23 @@ export function nextBetaVersion(analyzedVersion, reachableTags, publicTags, clos
   return promoted && gt(promoted, analyzedVersion) ? promoted : analyzedVersion;
 }
 
-export function releaseVersionPolicy({ branch, publicTags, gitTags, reachableTags, exactTags, mainHeadTags, baseTag }) {
+export function releaseVersionPolicy({
+  branch,
+  sha,
+  releases,
+  publicTags,
+  gitTags,
+  reachableTags,
+  exactTags,
+  mainHeadTags,
+  baseTag,
+}) {
   const floor = firstNightlyAfterRelease(publicTags);
-  const stableVersion = branch === "main" ? stableVersionForBeta(publicTags, exactTags) : undefined;
+  const nightlyStableVersion = branch === "main" ? stableVersionForNightly(releases, exactTags, sha) : undefined;
+
+  const stableVersion =
+    branch === "main" ? (nightlyStableVersion ?? stableVersionForBeta(publicTags, exactTags)) : undefined;
+
   const closed = branch === "next" ? closedBetaCores(gitTags, publicTags, mainHeadTags) : new Set();
   const published = new Set(publicTags);
   const keepNightly = (version) => !floor || !lt(version, floor);
@@ -122,6 +171,9 @@ export function releaseVersionPolicy({ branch, publicTags, gitTags, reachableTag
       prereleaseBaseTag: baseTag,
       filterReleaseTags: ({ tags }) =>
         tags.filter(({ gitTag }) => {
+          // Include changes since the last public stable when the previous stable draft is skipped.
+          if (nightlyStableVersion) return STABLE_TAG.test(gitTag) && published.has(gitTag);
+
           if (branch === "dev") {
             if (NIGHTLY_TAG.test(gitTag)) return gitTag === baseTag || keepReservation(gitTag);
 

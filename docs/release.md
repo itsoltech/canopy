@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-10, kod źródłowy). Ręczne Promote obsługuje jednorazową promocję
+`v0.13.0-nightly.96` do stable `v0.13.0`. Publiczne wydanie serii `0.14.x`
+otwiera kolejne nightly od `0.16.0-nightly.1`. [Ręczna promocja](#promocja-i-okres-stabilizacji-burn-in)
+
 Status (2026-12-05, kod źródłowy). Nightly ze zmianami wyłącznie w Mobile
 przechodzi Push CI, rezerwuje wspólny numer i trafia do Expo. Joby Desktopu,
 binarek i obrazów serwera są wtedy pomijane. [Wydania mobilne](#wydania-aplikacji-mobilnej)
@@ -1192,6 +1196,23 @@ wynik publikacji pozostaje w Release. Po potwierdzonym pushu bez przebiegu Relea
 albo w przypadku zastąpionej rezerwacji bety automat może uruchomić jedną próbę wznowienia
 z `dev`, z wybraną gałęzią i dokładnym SHA. Aktywny przebieg odkłada wznowienie.
 Nieudane testy i pozostałe awarie Release wymagają usunięcia przyczyny przed publikacją.
+
+**Bezpośrednia promocja `v0.13.0`.** Ręczny Promote na `dev` z `promotion=nightly-main`
+sprawdza opublikowany `v0.13.0-nightly.96` i udane Release oraz Push CI dla SHA
+`440d78a751e84de9339e4bb0deb9dea7eebb2c29`. Przy `dry_run=false` i braku otwartych
+`release-blocker` wykonuje fast-forward `main` do tego commita. Ukończenie poprzedniej
+bety i publikacja bety na SHA kandydata są pomijane dla tego jednego wydania.
+Po potwierdzeniu pushu uruchom aktualny Release z chronionego `dev`:
+
+```sh
+gh workflow run release.yml --ref dev -f release_branch=main \
+  -f expected_sha=440d78a751e84de9339e4bb0deb9dea7eebb2c29
+```
+
+Wydanie używa pełnego podpisywania i weryfikacji artefaktów stable.
+Pierwsze zmiany po `v0.13.0` otwierają serię nightly `0.14.0`, z której
+powstaje `0.14.0-beta.1`. Po publikacji bety kolejne nightly zaczynają się
+od `0.16.0-nightly.1`.
 
 Po publikacji bety **Back-merge** przenosi jej opublikowany SHA z `next` do `dev`.
 Po stable zachowuje ścieżkę `main` → `next` → `dev` dla poprawek z `main`.
