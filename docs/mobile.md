@@ -1,17 +1,26 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-11). Pigułka modelu w kompozytorze nowego,
+otwartego i bocznego wątku otwiera jeden arkusz z wyszukiwarką modeli, paskiem
+instancji dostawców, suwakiem rozumowania oraz uprawnieniami i szybkością
+dostępną dla wybranego modelu. Podczas pisania pasek instancji, suwak i stopka
+ustępują miejsca wynikom. Po zmianie modelu arkusz zostaje otwarty. Sekcje
+szybkości i uprawnień płynnie rozwijają się i zwijają nad stopką.
+Systemowe ograniczenie animacji wyłącza te przejścia. Pełny dostęp wymaga
+potwierdzenia po zamknięciu arkusza.
+
 Status (2026-12-08, kod źródłowy). W czacie grupowym awatar bota jest wyrównany do dolnej krawędzi dymka po lewej stronie. [Grupy botów](pokoje-botow.md)
 
 Status (2026-12-08, kod źródłowy). **Generate mascot** w formularzu bota pokazuje podgląd kształtu opisanego jednym promptem. **Use mascot** przenosi go do szkicu wyglądu. [Kreator i edycja wyglądu](bots-wizard.md)
 
 Status (2026-12-07, kod źródłowy). **New thread**, przygotowanie i otwarty wątek
 korzystają ze wspólnej obudowy kompozytora. **New thread** i otwarty wątek używają
-tych samych kapsuł modelu i uprawnień oraz skrótów wstawiania podczas pisania.
+tych samych kontrolek agenta oraz skrótów wstawiania podczas pisania.
 Zasobnik otwartego wątku jest domkniętą kartą o szerokości obudowy kompozytora.
 Przy zmianie między **Stop**, **Steer** i **Queue** pasek narzędzi zachowuje
 miejsce na akcję, a sugestie otwierają się przy górnej krawędzi doku.
 Pasek otwartego wątku ma zawsze jeden wiersz. Przy włączonym wskaźniku kontekstu
-kapsuła modelu i wybór wysiłku pokazują same ikony, a pełne nazwy zostają
+wspólna pigułka modelu pokazuje ikonę, a pełne nazwy zostają
 w etykietach dostępności (2026-12-08).
 Podczas pisania zasobnik i chip zadań w tle zwijają się, zostawiając miejsce na rozmowę.
 Projekt nowego wątku wybiera się w nagłówku, a **Workspace and branch** łączy
@@ -2852,10 +2861,9 @@ odczytuje bieżący wybór z gatewaya, uwzględniając archiwa pozostałych komp
 Brak modelu w katalogu wybiera oferowany model domyślny; aliasy są akceptowane.
 Poziom rozumowania wraca tylko dla tego samego dostawcy i profilu, jeśli model go obsługuje.
 Uprawnienia pochodzą wyłącznie ze szkicu albo ustawień konta/projektu.
-Picker modeli nowego wątku otwiera „Favorites”, jeśli wybrany worker oferuje ulubione;
-„All” pokazuje wszystkie dostępne modele. Ręczna zmiana filtra pozostaje podczas
-kolejnych otwarć na tym ekranie. Bez ulubionych od razu widać wszystkie modele.
-Wpisanie wyszukiwania obejmuje wszystkie oferowane modele, również poza ulubionymi.
+Panel modeli nowego wątku otwiera „Favorites”, jeśli wybrany worker oferuje
+ulubione. W pozostałych przypadkach otwiera kartę instancji wybranego modelu.
+Wpisanie zapytania przeszukuje wszystkie instancje, również poza ulubionymi.
 Picker workera pokazuje płaską listę jak w web: dostępne workery najpierw, potem pozostałe,
 w obu grupach po nazwie. Kropka i opis pokazują stan oraz system, a cichy sufiks komputera
 rozróżnia tylko powtarzające się nazwy. Zamknięta kontrolka pokazuje samą nazwę workera.

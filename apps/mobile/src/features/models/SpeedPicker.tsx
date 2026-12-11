@@ -17,6 +17,14 @@ export function speedLabel(choice: ModelChoice | undefined, value: string, inher
     : choice?.serviceTierOptions.find((option) => option.id === tier)?.name || "Default";
 }
 
+export function speedOptions(choice: ModelChoice | undefined) {
+  return [
+    { id: "", name: "Default" },
+    { id: "default", name: "Standard" },
+    ...(choice?.serviceTierOptions ?? []).filter((tier) => tier.id !== "default"),
+  ];
+}
+
 /** Every mode keeps the same icon slot, including the compound double-bolt glyph. */
 export function SpeedIcon({ value }: { value: string }) {
   const accelerated = Boolean(value && value !== "default");
@@ -55,17 +63,11 @@ export function SpeedPickerSheet({
       onSelect={onSelect}
       sections={[
         {
-          options: [
-            { value: "", label: "Default", leading: <SpeedIcon value="" /> },
-            { value: "default", label: "Standard", leading: <SpeedIcon value="default" /> },
-            ...(choice?.serviceTierOptions ?? [])
-              .filter((tier) => tier.id !== "default")
-              .map((tier) => ({
-                value: tier.id,
-                label: tier.name,
-                leading: <SpeedIcon value={tier.id} />,
-              })),
-          ],
+          options: speedOptions(choice).map((tier) => ({
+            value: tier.id,
+            label: tier.name,
+            leading: <SpeedIcon value={tier.id} />,
+          })),
         },
       ]}
     />

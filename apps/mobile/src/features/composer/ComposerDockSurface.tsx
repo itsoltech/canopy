@@ -1,12 +1,8 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View, type ViewStyle } from "react-native";
-import type { PermissionMode, Provider, SandboxProfileBinding } from "@canopy/contracts";
+import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../ui/Icon";
 import { Skeleton } from "../../ui/Skeleton";
-import { font, styles, useColors } from "../../ui/theme";
-import { useTone } from "../../ui/tone";
-import { permissionLabel, permissionLook } from "../threads/permissions";
-import { sandboxProfileLabel } from "../threads/sandbox";
+import { styles, useColors } from "../../ui/theme";
 import { ComposerFold, useComposerMotion } from "./ComposerFold";
 import { composerGeometry } from "./geometry";
 
@@ -100,77 +96,6 @@ export function ComposerWorkerButton({
           </Text>
         </View>
       ) : null}
-    </Pressable>
-  );
-}
-
-export function ComposerPermissionCapsule({
-  mode,
-  provider,
-  sandbox,
-  disabled,
-  onPress,
-}: {
-  mode: PermissionMode | undefined;
-  provider?: Provider | undefined;
-  sandbox?: SandboxProfileBinding | undefined;
-  disabled?: boolean | undefined;
-  onPress: () => void;
-}) {
-  const c = useColors();
-  const look = permissionLook(mode, provider);
-
-  const tone = useTone(
-    sandbox || look.tone === "warning" ? "amber" : look.tone === "danger" ? "rose" : "neutral",
-  ).badge;
-
-  const title = sandbox ? sandboxProfileLabel(sandbox) : permissionLabel(mode);
-
-  const style: ViewStyle[] = [
-    styles.row,
-    {
-      flexShrink: 1,
-      minHeight: 28,
-      paddingLeft: 8,
-      paddingRight: 10,
-      gap: 4,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: tone.ring,
-    },
-  ];
-
-  const content = (
-    <>
-      <Icon name={sandbox ? "shield-exclamation" : look.icon} size={13} color={tone.text} />
-      <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: tone.text, flexShrink: 1 }]}>
-        {title}
-      </Text>
-    </>
-  );
-
-  if (sandbox)
-    return (
-      <View
-        accessible
-        accessibilityLabel={title}
-        style={[style, { maxWidth: "56%", backgroundColor: tone.background }]}
-      >
-        {content}
-      </View>
-    );
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Choose permissions, ${title}`}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      hitSlop={{ top: 10, bottom: 10, left: 3, right: 3 }}
-      onPress={onPress}
-      style={({ pressed }) => [style, { maxWidth: "48%", backgroundColor: pressed ? c.pressed : tone.background }]}
-    >
-      {content}
     </Pressable>
   );
 }

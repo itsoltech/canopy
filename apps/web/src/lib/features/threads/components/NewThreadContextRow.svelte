@@ -15,8 +15,7 @@
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
   import ComposerContextRow from "./ComposerContextRow.svelte";
-  import PermissionPicker from "./PermissionPicker.svelte";
-  import SandboxProfileMenu from "./SandboxProfileMenu.svelte";
+  import NewThreadPermissionPicker from "./NewThreadPermissionPicker.svelte";
 
   /** Where a new thread runs: its project, worker, workspace and branch, and its permissions. */
   let {
@@ -37,7 +36,7 @@
     workspace: ui.Workspace | undefined;
     worker: ui.Worker | undefined;
     place: WorkspaceDraft;
-    permissions: NewThreadPermissions;
+    permissions?: NewThreadPermissions | undefined;
     workerNote: string | undefined;
     workspaceNote: string | undefined;
     /** The permissions are locked (sending, or the draft is being moved). */
@@ -65,6 +64,7 @@
 <ComposerContextRow
   hasWorkspace={Boolean(observedBranch || place.gitRefs || (worker?.worktrees && project.kind !== "scratch"))}
   stackPlacement
+  permissionControl={permissions ? fallbackPermissions : undefined}
 >
   {#snippet projectControl()}
     <ProjectPicker
@@ -141,22 +141,8 @@
       <RefPicker branch={observedBranch} editable={false} />
     {/if}
   {/snippet}
-  {#snippet permissionControl()}
-    <PermissionPicker
-      provider={permissions.provider}
-      value={permissions.mode}
-      fullAuto={permissions.fullAuto}
-      {disabled}
-      sandboxProfileName={permissions.sandboxProfile?.name}
-      onselect={permissions.pickPermissions}
-    >
-      {#snippet sandboxProfiles()}
-        <SandboxProfileMenu
-          options={permissions.sandboxPicker.options}
-          value={permissions.sandboxPicker.value}
-          onselect={permissions.pickSandboxProfile}
-        />
-      {/snippet}
-    </PermissionPicker>
-  {/snippet}
 </ComposerContextRow>
+
+{#snippet fallbackPermissions()}
+  {#if permissions}<NewThreadPermissionPicker {permissions} {disabled} />{/if}
+{/snippet}

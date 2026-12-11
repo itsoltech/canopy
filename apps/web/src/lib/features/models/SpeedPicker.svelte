@@ -11,11 +11,13 @@
     value = $bindable(),
     inherited,
     adaptive = false,
+    compact = false,
   }: {
     option: ModelOption;
     value?: string | undefined;
     inherited?: string | undefined;
     adaptive?: boolean;
+    compact?: boolean;
   } = $props();
 
   const chosen = $derived(supportedServiceTier(option, value));
@@ -27,18 +29,23 @@
 
   const inheritedLabel = $derived(option.serviceTiers.find((tier) => tier.id === fallback)?.name);
   const speedLabel = $derived(`Execution speed: ${label}${!chosen && inheritedLabel ? ` (${inheritedLabel})` : ""}`);
+  const activeTier = $derived(chosen || fallback);
+  const accelerated = $derived(Boolean(activeTier && activeTier !== "default"));
 </script>
 
 <DropdownMenu label="Execution speed" placement="top-end" class="w-[min(12rem,calc(100vw-1rem))]">
   {#snippet trigger(props)}
     <PillButton
       {...props}
-      class="max-w-32 shrink-0"
+      class={[
+        "max-w-32 shrink-0",
+        compact && (accelerated ? "bg-amber-500/10 text-amber-800 dark:text-amber-300" : "bg-subtle"),
+      ]}
       aria-label={speedLabel}
       title={adaptive || (!chosen && inheritedLabel) ? speedLabel : undefined}
       chevronClass={adaptive ? "@max-[22rem]/model-controls:hidden" : undefined}
     >
-      <SpeedIcon tier={chosen || fallback} />
+      <SpeedIcon tier={activeTier} />
       <span class={["truncate", adaptive && "@max-[18rem]/model-controls:hidden"]}>{label}</span>
     </PillButton>
   {/snippet}

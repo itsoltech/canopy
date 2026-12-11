@@ -5,11 +5,60 @@ import { Segmented } from "../../ui/Segmented";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { effortLabel as effortName, type ModelChoice } from "./catalog";
 import { useEffortLabel } from "../settings/display";
+import { ModelInstanceBar } from "./ModelInstanceBar";
 
 const CHOICE = "choice:";
 
 type PickerModel = Pick<ModelChoice, "key" | "provider" | "model" | "name"> &
   Partial<Pick<ModelChoice, "favorite" | "isDefault">>;
+
+type ModelGroup<T> = { key: string; title: string; choices: T[]; agentId?: string };
+
+type ExtraChoice = { key: string; label: string; description?: string };
+
+function pickerSections<T extends PickerModel>(
+  sections: ModelGroup<T>[],
+  choices: readonly ExtraChoice[],
+  {
+    showGroups,
+    showProfile,
+    multiple,
+    showDefault,
+  }: {
+    showGroups: boolean;
+    showProfile: boolean;
+    multiple: boolean;
+    showDefault: boolean;
+  },
+) {
+  const grouped = sections.map((section) => ({
+    id: section.key,
+    title:
+      showGroups && (showProfile || section.choices[0]?.provider === Provider.ACP || multiple)
+        ? section.title
+        : undefined,
+    wrapTitle: showProfile,
+    options: section.choices.map((c) => ({
+      value: c.key,
+      label: c.name,
+      wrapLabel: showProfile,
+      accessibilityLabel: showProfile ? `${c.name}, ${section.title}` : undefined,
+      badge: showDefault && c.isDefault && c.model ? "Default" : undefined,
+      leading: <ProviderIcon provider={c.provider} agentId={section.agentId} size={18} />,
+      keywords: `${c.model} ${section.title}`,
+    })),
+  }));
+
+  if (!choices.length) return grouped;
+
+  return [
+    {
+      id: "choices",
+      options: choices.map((c) => ({ value: CHOICE + c.key, label: c.label, description: c.description })),
+    },
+    ...grouped,
+  ];
+}
 
 /**
  * Models grouped by provider instance, with search once the list gets long. `choices` lead the list and are not
@@ -18,6 +67,7 @@ type PickerModel = Pick<ModelChoice, "key" | "provider" | "model" | "name"> &
 export function ModelPickerSheet<T extends PickerModel>({
   visible,
   onClose,
+  onDismiss,
   sections,
   value,
   onSelect,
@@ -29,10 +79,12 @@ export function ModelPickerSheet<T extends PickerModel>({
   choice,
   onChoice,
   closeOnSelect = !footer,
+  instanceTabs = false,
 }: {
   visible: boolean;
   onClose: () => void;
-  sections: { key: string; title: string; choices: T[]; agentId?: string }[];
+  onDismiss?: () => void;
+  sections: ModelGroup<T>[];
   /** `ModelChoice.key` of the current model. */
   value: string | undefined;
   onSelect: (choice: T) => void;
@@ -40,22 +92,37 @@ export function ModelPickerSheet<T extends PickerModel>({
   showProfile?: boolean;
   title?: string;
   footer?: ReactNode;
-  choices?: readonly { key: string; label: string; description?: string }[];
+  choices?: readonly ExtraChoice[];
   choice?: string | undefined;
   onChoice?: (key: string) => void;
   /** Defaults to closing unless a footer holds settings. */
   closeOnSelect?: boolean;
+  instanceTabs?: boolean;
 }) {
   const models = sections.flatMap((s) => s.choices);
   const hasFavorites = models.some((model) => model.favorite);
   const [filter, setFilter] = useState<"favorites" | "all">();
   const [query, setQuery] = useState("");
+  const [instance, setInstance] = useState<string>();
   const activeFilter = hasFavorites ? (filter ?? (preferFavorites ? "favorites" : "all")) : "all";
 
-  const shown = sections
+  const activeTab =
+    instance ??
+    (preferFavorites && hasFavorites
+      ? "favorites"
+      : (sections.find((s) => s.choices.some((c) => c.key === value))?.key ?? sections[0]?.key));
+
+  const searching = Boolean(query.trim());
+
+  const visibleSections =
+    instanceTabs && !searching && activeTab !== "favorites" ? sections.filter((s) => s.key === activeTab) : sections;
+
+  const favoritesOnly = instanceTabs ? activeTab === "favorites" : activeFilter === "favorites";
+
+  const shown = visibleSections
     .map((section) => ({
       ...section,
-      choices: section.choices.filter((choice) => query.trim() || activeFilter === "all" || choice.favorite),
+      choices: section.choices.filter((choice) => searching || !favoritesOnly || choice.favorite),
     }))
     .filter((section) => section.choices.length);
 
@@ -64,13 +131,23 @@ export function ModelPickerSheet<T extends PickerModel>({
       title={title}
       closeOnSelect={closeOnSelect}
       footer={footer}
+      focusOnSearchResults={instanceTabs}
       visible={visible}
-      onClose={onClose}
-      search={models.length > 6 ? "Search models" : undefined}
+      onClose={() => {
+        setInstance(undefined);
+        onClose();
+      }}
+      onDismiss={() => {
+        setQuery("");
+        setInstance(undefined);
+        onDismiss?.();
+      }}
+      search={instanceTabs || models.length > 6 ? "Search models" : undefined}
       onQueryChange={setQuery}
+      query={query}
       value={choice !== undefined ? CHOICE + choice : value}
       header={
-        hasFavorites ? (
+        hasFavorites && !instanceTabs ? (
           <Segmented
             compact
             style={{ marginHorizontal: 16, marginVertical: 8 }}
@@ -83,6 +160,23 @@ export function ModelPickerSheet<T extends PickerModel>({
           />
         ) : undefined
       }
+      belowSearch={
+        instanceTabs && visible ? (
+          <ModelInstanceBar
+            instances={sections.flatMap((s) => {
+              const provider = s.choices[0]?.provider;
+
+              return provider === undefined ? [] : [{ key: s.key, label: s.title, provider, agentId: s.agentId }];
+            })}
+            current={searching ? undefined : activeTab}
+            hasFavorites={hasFavorites}
+            onPick={(next) => {
+              setQuery("");
+              setInstance(next);
+            }}
+          />
+        ) : undefined
+      }
       onSelect={(key) => {
         if (key.startsWith(CHOICE)) return onChoice?.(key.slice(CHOICE.length));
         const picked = models.find((c) => c.key === key);
@@ -90,33 +184,12 @@ export function ModelPickerSheet<T extends PickerModel>({
         if (picked) onSelect(picked);
       }}
       note={models.length ? undefined : "The worker has not listed its models yet."}
-      sections={[
-        ...(choices.length
-          ? [
-              {
-                id: "choices",
-                options: choices.map((c) => ({ value: CHOICE + c.key, label: c.label, description: c.description })),
-              },
-            ]
-          : []),
-        ...shown.map((section) => ({
-          id: section.key,
-          title:
-            showProfile || section.choices[0]?.provider === Provider.ACP || sections.length > 1
-              ? section.title
-              : undefined,
-          wrapTitle: showProfile,
-          options: section.choices.map((c) => ({
-            value: c.key,
-            label: c.name,
-            wrapLabel: showProfile,
-            accessibilityLabel: showProfile ? `${c.name}, ${section.title}` : undefined,
-            badge: c.isDefault && c.model ? "Default" : undefined,
-            leading: <ProviderIcon provider={c.provider} agentId={section.agentId} size={18} />,
-            keywords: `${c.model} ${section.title}`,
-          })),
-        })),
-      ]}
+      sections={pickerSections(shown, choices, {
+        showGroups: !instanceTabs || searching || favoritesOnly,
+        showProfile,
+        multiple: sections.length > 1,
+        showDefault: !instanceTabs,
+      })}
     />
   );
 }

@@ -199,6 +199,8 @@
           {#if option}
             <ModelControls
               adaptive
+              unified
+              permissionMode={mode}
               options={offer.options}
               bind:option={
                 () => option,
@@ -215,7 +217,9 @@
               inherited={main.effort || undefined}
               workerId={main.workerId}
               class="flex-1 justify-end"
-            />
+            >
+              {#snippet permissions()}{@render permissionControl(true)}{/snippet}
+            </ModelControls>
           {/if}
         {/snippet}
         {#snippet meta()}
@@ -235,13 +239,7 @@
               label="Computer offline"
               text="This computer is offline. The side thread starts when it reconnects."
             />{/if}
-          <PermissionPicker
-            provider={main.provider}
-            value={mode}
-            {fullAuto}
-            onselect={(next) => (saved.choices = { ...saved.choices, permissionMode: PermissionMode[next] })}
-            class="-mr-1.5 shrink-0"
-          />
+          {#if !option}{@render permissionControl(false)}{/if}
         {/snippet}
       </ComposerBox>
       <PendingDraft draft={saved} />
@@ -249,3 +247,14 @@
     </form>
   </CenteredContent>
 </div>
+
+{#snippet permissionControl(compact: boolean)}
+  <PermissionPicker
+    {compact}
+    provider={main.provider}
+    value={mode}
+    {fullAuto}
+    onselect={(next) => (saved.choices = { ...saved.choices, permissionMode: PermissionMode[next] })}
+    class={compact ? undefined : "-mr-1.5 shrink-0"}
+  />
+{/snippet}

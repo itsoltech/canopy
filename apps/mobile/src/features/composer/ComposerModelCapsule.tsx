@@ -1,10 +1,14 @@
 import { Pressable, Text, View } from "react-native";
-import type { Provider } from "@canopy/contracts";
-import { compactModelName } from "@canopy/domain/model-name";
+import type { PermissionMode, Provider, SandboxProfileBinding } from "@canopy/contracts";
+import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { Skeleton } from "../../ui/Skeleton";
 import { font, styles, useColors } from "../../ui/theme";
+import { effortLabel } from "../models/catalog";
+import { useEffortLabel } from "../settings/display";
+import { permissionLabel, permissionLook } from "../threads/permissions";
+import { sandboxProfileLabel } from "../threads/sandbox";
 
 export interface ComposerModel {
   name?: string | undefined;
@@ -14,6 +18,9 @@ export interface ComposerModel {
   accessibilityName?: string | undefined;
   loading?: boolean | undefined;
   speed?: { value: string; label: string } | undefined;
+  effort?: string | undefined;
+  permission?: PermissionMode | undefined;
+  sandbox?: SandboxProfileBinding | undefined;
 }
 
 export function ComposerModelCapsule({
@@ -29,21 +36,30 @@ export function ComposerModelCapsule({
   onPress: () => void;
 }) {
   const c = useColors();
-  const { name, profile, provider, agentId, accessibilityName, loading, speed } = model;
+  const effortDisplay = useEffortLabel();
+  const { name, profile, provider, agentId, accessibilityName, loading, speed, effort, permission, sandbox } = model;
 
   const label = name
     ? `Choose model, ${accessibilityName ?? (profile ? `${profile}, ${name}` : name)}`
     : "Choose a model";
 
   const title = name ? [profile, compactModelName(name)].filter(Boolean).join(" · ") : label;
+  const reasoning = effort !== undefined ? effortLabel(effort) : undefined;
+  const look = permissionLook(permission, provider);
+  const permissionColor = sandbox || look.tone === "warning" ? c.warning : look.tone === "danger" ? c.danger : c.muted;
+
+  const summary = [
+    reasoning && `Reasoning effort: ${reasoning}`,
+    speed && `Speed: ${speed.label}`,
+    permission !== undefined && `Permissions: ${sandbox ? sandboxProfileLabel(sandbox) : permissionLabel(permission)}`,
+  ].filter(Boolean);
 
   return (
     <Skeleton loading={loading} style={{ maxWidth: "100%", minWidth: 44, flexShrink: 1 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={[label, ...summary].join(", ")}
         accessibilityState={{ disabled }}
-        accessibilityHint={speed ? `Speed: ${speed.label}.` : undefined}
         disabled={disabled}
         hitSlop={{ top: 6, bottom: 6 }}
         onPress={onPress}
@@ -70,7 +86,22 @@ export function ComposerModelCapsule({
         {!iconOnly && (
           <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
             {title}
+            {effort !== undefined && (
+              <Text style={{ color: c.muted }}> {compactEffortName(effortDisplay(effort))}</Text>
+            )}
           </Text>
+        )}
+        {permission !== undefined && (!iconOnly || sandbox || look.tone) && (
+          <View
+            pointerEvents="none"
+            style={
+              iconOnly
+                ? { position: "absolute", bottom: -3, right: 0, backgroundColor: c.recess, borderRadius: 8 }
+                : undefined
+            }
+          >
+            <Icon name={sandbox ? "shield-exclamation" : look.icon} size={13} color={permissionColor} />
+          </View>
         )}
         {speed && (
           <View

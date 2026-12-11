@@ -192,10 +192,11 @@
   }
 </script>
 
-{#snippet permissionControl()}
+{#snippet permissionControl(compact: boolean)}
   <ComposerPermissions
     state={permissions}
     {disabled}
+    {compact}
     onmanage={onpermissions}
     onconfirmfullaccess={() => (fullAccessTarget = { threadId: thread.id, turnId: permissions.liveTurnId })}
   />
@@ -251,7 +252,7 @@
       class="relative flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface p-2 text-sm/5 text-zinc-500 dark:text-zinc-400"
     >
       <p class="mr-auto">Approval needed</p>
-      {@render permissionControl()}
+      {@render permissionControl(false)}
       <Button
         size="sm"
         variant="ghost"
@@ -289,6 +290,7 @@
         {onconsultation}
         permissions={permissionControl}
         permissionMode={permissions.messageMode}
+        permissionDisplayMode={permissions.value}
         savingPermissions={permissions.busy}
         {connection}
         {disabled}
@@ -301,6 +303,10 @@
       />
     </PluginPoint>
   </div>
+  {#if permissions.busy}<p class="sr-only" role="status">Changing permissions…</p>{/if}
+  {#if permissions.error}
+    <p class="justify-self-end text-xs/4 text-rose-700 dark:text-rose-300" role="alert">{permissions.error}</p>
+  {/if}
   <!-- The editor is hidden and the tray can unmount while this dialog is open. -->
   <FullAccessConfirm
     provider={permissions.provider}

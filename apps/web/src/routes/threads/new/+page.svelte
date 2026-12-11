@@ -362,6 +362,7 @@
               {workerId}
               {role}
               choice={modelChoice}
+              {permissions}
               draft={saved}
               {advisorDefault}
               disabled={busy || saved.locked}
@@ -374,7 +375,7 @@
               {workspace}
               {worker}
               {place}
-              {permissions}
+              permissions={workspace && modelChoice.selected ? undefined : permissions}
               workerNote={blockers.workerNote}
               workspaceNote={blockers.workspaceNote}
               disabled={busy || saved.locked}

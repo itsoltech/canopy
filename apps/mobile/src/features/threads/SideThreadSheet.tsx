@@ -1,10 +1,9 @@
-import { availablePermission } from "./permissions";
 import { supportsSessionFork } from "@canopy/domain/harnesses";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { ui } from "@canopy/contracts";
 import { useComposerSettings } from "./useComposerSettings";
 import { ComposerControls, ComposerPickers } from "./ComposerModelControls";
 import { useOverview } from "../../state/overview";
@@ -60,7 +59,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
   );
 
   const worker = useOverview().workers.find((worker) => worker.id === main.workerId);
-  const settings = useComposerSettings(main, worker, message.persistent);
+  const settings = useComposerSettings(main, worker, message.persistent, { sideThread: true });
 
   const canFork = supportsSessionFork(main.provider);
   const [fork, setFork] = useState(true);
@@ -91,11 +90,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
           model: settings.override.model ?? main.model,
           effort: settings.effort,
           serviceTier: settings.serviceTier,
-          permissionMode: availablePermission(
-            main.provider,
-            draft?.choices.permissionMode ??
-              (main.permissionMode === PermissionMode.FULL_ACCESS ? PermissionMode.FULL_AUTO : main.permissionMode),
-          ),
+          permissionMode: settings.permissionMode,
           initialMessage: outgoing.text,
           initialAttachmentIds: outgoing.attachmentIds,
           initialMentions: outgoing.mentions,
@@ -136,7 +131,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
         busy={busy}
         readonly={Boolean(message.persistent?.pendingCreate)}
         files={message.files.ids.length}
-        controls={<ComposerControls state={settings} thread={main} />}
+        controls={<ComposerControls state={settings} thread={main} sideThread />}
         top={<AttachmentChips files={message.files.files} onRemove={message.remove} />}
         attachment={<AttachButton draft={message.files} onFindReference={message.findReference} disabled={locked} />}
       />

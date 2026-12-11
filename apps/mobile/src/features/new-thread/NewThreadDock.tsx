@@ -4,15 +4,9 @@ import { Icon } from "../../ui/Icon";
 import { useColors } from "../../ui/theme";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { PasteTarget } from "../attachments/FileIntake";
-import {
-  ComposerDockSurface,
-  ComposerEnvironment,
-  ComposerPermissionCapsule,
-  ComposerWorkerButton,
-} from "../composer/ComposerDockSurface";
+import { ComposerDockSurface, ComposerEnvironment, ComposerWorkerButton } from "../composer/ComposerDockSurface";
 import { ComposerModelCapsule } from "../composer/ComposerModelCapsule";
 import { DraftActions } from "../drafts/DraftActions";
-import { ComposerEffortPicker } from "../models/ComposerEffortPicker";
 import { effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { ComposerBox } from "../threads/ComposerBox";
 import { hasActiveAgentOverrides, hasNewThreadAgentOptions } from "./NewThreadAgentSheet";
@@ -29,21 +23,15 @@ export type NewThreadSheetKind =
   | "role"
   | "model"
   | "agent-model"
-  | "role-effort"
-  | "effort"
-  | "speed"
   | "advisor"
-  | "agent"
-  | "permission";
+  | "agent";
 
 export function NewThreadDock({
   state,
-  picker,
   onPick,
   onCreate,
 }: {
   state: State;
-  picker: NewThreadSheetKind | null;
   onPick: (next: NewThreadSheetKind | null) => void;
   onCreate: () => void;
 }) {
@@ -77,7 +65,7 @@ export function NewThreadDock({
                 disabled={locked}
               />
             }
-            controls={<NewThreadToolbar state={state} picker={picker} onPick={onPick} />}
+            controls={<NewThreadToolbar state={state} onPick={onPick} />}
           />
           <NewThreadEnvironmentRow state={state} onPick={onPick} />
         </ComposerDockSurface>
@@ -86,17 +74,9 @@ export function NewThreadDock({
   );
 }
 
-function NewThreadToolbar({
-  state,
-  picker,
-  onPick,
-}: {
-  state: State;
-  picker: NewThreadSheetKind | null;
-  onPick: (next: NewThreadSheetKind | null) => void;
-}) {
+function NewThreadToolbar({ state, onPick }: { state: State; onPick: (next: NewThreadSheetKind | null) => void }) {
   const c = useColors();
-  const { selected, effort, role } = state;
+  const { role } = state;
   const waitingForBranch = state.workspaceDraft.branchSwitch.busy;
   const showOptions = hasNewThreadAgentOptions(state);
   const activeOverrides = hasActiveAgentOverrides(state);
@@ -104,21 +84,6 @@ function NewThreadToolbar({
   return (
     <>
       <NewThreadModelButton state={state} disabled={waitingForBranch} onPress={() => onPick("model")} />
-
-      {selected?.efforts.length ? (
-        <View style={{ flexShrink: 1, maxWidth: "36%" }}>
-          <ComposerEffortPicker
-            choice={selected}
-            value={effort}
-            hasOverride={Boolean(state.message.persistent?.choices.effort)}
-            open={picker === "effort"}
-            disabled={waitingForBranch}
-            onOpenChange={(open) => onPick(open ? "effort" : null)}
-            onModel={() => onPick("model")}
-            onSelect={state.setEffort}
-          />
-        </View>
-      ) : null}
 
       {showOptions && (
         <Pressable
@@ -186,6 +151,8 @@ function NewThreadModelButton({ state, disabled, onPress }: { state: State; disa
         name: selected?.name,
         profile: selected?.provider === Provider.ACP ? instance?.profileName : undefined,
         provider: selected?.provider,
+        effort: selected?.efforts.length ? state.effort : undefined,
+        permission: state.permissionMode,
         agentId: instance?.agentId,
         speed: speed && speed !== "default" ? { value: speed, label: speedLabel(selected, serviceTier) } : undefined,
       }}
@@ -196,7 +163,7 @@ function NewThreadModelButton({ state, disabled, onPress }: { state: State; disa
 }
 
 function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: (next: NewThreadSheetKind) => void }) {
-  const { worker, workspaceDraft, permissionMode } = state;
+  const { worker, workspaceDraft } = state;
   const workerOnline = state.workerPresence.online;
   const busy = workspaceDraft.branchSwitch.busy;
   const branch = busy ? "Switching branch…" : workspaceDraft.branch;
@@ -223,12 +190,6 @@ function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: (nex
           workspaceDraft.refresh();
           onPick("workspace");
         }}
-      />
-      <ComposerPermissionCapsule
-        mode={permissionMode}
-        provider={state.selected?.provider}
-        disabled={busy}
-        onPress={() => onPick("permission")}
       />
     </ComposerEnvironment>
   );

@@ -10,16 +10,18 @@
     details,
     hasFavorites,
     hotkey,
-    refreshing,
+    refreshing = false,
     onrefresh,
+    statusOnly = false,
   }: {
     configure?: Snippet | undefined;
     notice?: string | undefined;
     details: readonly string[];
     hasFavorites: boolean;
     hotkey: string;
-    refreshing: boolean;
+    refreshing?: boolean;
     onrefresh?: (() => void) | undefined;
+    statusOnly?: boolean;
   } = $props();
 </script>
 
@@ -36,30 +38,34 @@
   {/if}
 {/snippet}
 
-<div
-  class="shrink-0 border-t border-zinc-950/5 text-sm/5 text-zinc-500 sm:text-xs/4 dark:border-white/8 dark:text-zinc-400"
->
-  {#if configure && (notice || details.length)}
-    <div class="px-2.5 pt-1.5">{@render catalogStatus()}</div>
+{#if statusOnly}
+  {#if notice || details.length}
+    <div class="shrink-0 px-3 py-1 text-xs/4 text-muted">{@render catalogStatus()}</div>
   {/if}
-  <div class={["flex items-center gap-2 py-1 pr-1", configure ? "pl-1" : "pl-2.5"]}>
-    {#if configure}
-      <div class="min-w-0 flex-1">{@render configure()}</div>
-    {:else if notice || details.length > 0}
-      {@render catalogStatus()}
-    {:else}
-      <p class="min-w-0 flex-1 truncate">{hasFavorites ? "Favorites have shortcuts" : "Star models you use often"}</p>
+{:else}<div
+    class="shrink-0 border-t border-zinc-950/5 text-sm/5 text-zinc-500 sm:text-xs/4 dark:border-white/8 dark:text-zinc-400"
+  >
+    {#if configure && (notice || details.length)}
+      <div class="px-2.5 pt-1.5">{@render catalogStatus()}</div>
     {/if}
-    <span class="flex shrink-0 items-center gap-1.5 pointer-coarse:hidden"><Kbd {hotkey} />star</span>
-    {#if onrefresh}
-      <IconButton
-        icon="arrow-path"
-        size="sm"
-        label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
-        disabled={refreshing}
-        spin={refreshing}
-        onclick={onrefresh}
-      />
-    {/if}
-  </div>
-</div>
+    <div class={["flex items-center gap-2 py-1 pr-1", configure ? "pl-1" : "pl-2.5"]}>
+      {#if configure}
+        <div class="min-w-0 flex-1">{@render configure()}</div>
+      {:else if notice || details.length > 0}
+        {@render catalogStatus()}
+      {:else}
+        <p class="min-w-0 flex-1 truncate">{hasFavorites ? "Favorites have shortcuts" : "Star models you use often"}</p>
+      {/if}
+      <span class="flex shrink-0 items-center gap-1.5 pointer-coarse:hidden"><Kbd {hotkey} />star</span>
+      {#if onrefresh}
+        <IconButton
+          icon="arrow-path"
+          size="sm"
+          label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
+          disabled={refreshing}
+          spin={refreshing}
+          onclick={onrefresh}
+        />
+      {/if}
+    </div>
+  </div>{/if}

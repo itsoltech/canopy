@@ -16,6 +16,7 @@
     current,
     searching,
     onpick,
+    horizontal = false,
     class: className,
   }: {
     instances: readonly PickerInstance[];
@@ -24,6 +25,7 @@
     /** A search shows every instance: no tab is pressed. */
     searching: boolean;
     onpick: (target: string) => void;
+    horizontal?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -33,9 +35,9 @@
     const index = targets.indexOf(current);
 
     const next =
-      event.key === "ArrowDown"
+      event.key === (horizontal ? "ArrowRight" : "ArrowDown")
         ? (index + 1) % targets.length
-        : event.key === "ArrowUp"
+        : event.key === (horizontal ? "ArrowLeft" : "ArrowUp")
           ? (index - 1 + targets.length) % targets.length
           : event.key === "Home"
             ? 0
@@ -51,7 +53,7 @@
   }
 
   const keepInView = (pressed: boolean) => (node: HTMLElement) => {
-    if (pressed) node.scrollIntoView({ block: "nearest" });
+    if (pressed) node.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 </script>
 
@@ -60,7 +62,10 @@
   role="group"
   aria-label="Show models"
   class={[
-    "flex shrink-0 scroll-py-1 [scrollbar-width:none] flex-col items-center gap-0.5 overflow-y-auto overscroll-contain border-r border-zinc-950/5 p-1 dark:border-white/8",
+    "flex [scrollbar-width:none] items-center gap-0.5 overscroll-contain",
+    horizontal
+      ? "min-w-0 flex-1 scroll-px-1 overflow-x-auto"
+      : "shrink-0 scroll-py-1 flex-col overflow-y-auto border-r border-zinc-950/5 p-1 dark:border-white/8",
     className,
   ]}
   {onkeydown}
@@ -69,11 +74,16 @@
     {@const pressed = !searching && current === target}
     <button
       type="button"
-      class="relative grid size-9 shrink-0 place-items-center rounded-lg focus-ring hover:bg-zinc-950/5 aria-pressed:bg-zinc-950/6 sm:size-7 dark:hover:bg-white/5 dark:aria-pressed:bg-white/10"
+      class={[
+        "relative grid size-9 shrink-0 place-items-center rounded-lg focus-ring sm:size-7",
+        horizontal
+          ? "hover:bg-subtle aria-pressed:bg-brand-500/10 aria-pressed:inset-ring aria-pressed:inset-ring-brand-500/20 dark:aria-pressed:bg-brand-500/15"
+          : "hover:bg-zinc-950/5 aria-pressed:bg-zinc-950/6 dark:hover:bg-white/5 dark:aria-pressed:bg-white/10",
+      ]}
       aria-label={label}
       aria-pressed={pressed}
       onclick={() => onpick(target)}
-      {@attach tooltip(label, { placement: "right" })}
+      {@attach tooltip(label, { placement: horizontal ? "bottom" : "right" })}
       {@attach keepInView(pressed)}
     >
       {#if !instance}

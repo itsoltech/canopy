@@ -11,7 +11,6 @@ import { AdvisorEffortRow } from "../advisor/AdvisorEffortRow";
 import { AdvisorReviewSwitches } from "../advisor/AdvisorReviewSwitches";
 import { advisorChoice, advisorName, advisorOn } from "../advisor/advisor";
 import { roleName, slugName } from "../agent-roles/roles";
-import { SpeedIcon, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
 import { ThreadPanelSection } from "../threads/ThreadPanelSection";
 import type { useNewThread } from "./useNewThread";
 
@@ -23,23 +22,18 @@ function optionAvailability(state: State) {
   );
 
   const hasRole = Boolean(state.role.roles.length || state.role.value || state.role.error);
-  const hasSpeed = Boolean(state.selected && (state.selected.serviceTiers.length || state.hasConfiguredSpeed));
 
-  return { hasAdvisor, hasRole, hasSpeed };
+  return { hasAdvisor, hasRole };
 }
 
 export function hasNewThreadAgentOptions(state: State) {
-  const { hasAdvisor, hasRole, hasSpeed } = optionAvailability(state);
+  const { hasAdvisor, hasRole } = optionAvailability(state);
 
-  return hasAdvisor || hasRole || hasSpeed;
+  return hasAdvisor || hasRole;
 }
 
 export function hasActiveAgentOverrides(state: State) {
-  const speed = effectiveSpeed(state.selected, state.serviceTier);
-
-  return Boolean(
-    state.role.value || advisorOn(state.advisor ?? state.inheritedAdvisor) || (speed && speed !== "default"),
-  );
+  return Boolean(state.role.value || advisorOn(state.advisor ?? state.inheritedAdvisor));
 }
 
 export function NewThreadAgentSheet({
@@ -49,7 +43,6 @@ export function NewThreadAgentSheet({
   onClose,
   onChooseModel,
   onOpenRole,
-  onOpenSpeed,
   onOpenAdvisor,
 }: {
   state: State;
@@ -58,14 +51,13 @@ export function NewThreadAgentSheet({
   onClose: () => void;
   onChooseModel: () => void;
   onOpenRole: () => void;
-  onOpenSpeed: () => void;
   onOpenAdvisor: () => void;
 }) {
   return (
     <Sheet title="Agent options" visible={visible} onClose={onClose} snap compact>
       {visible && (
         <>
-          <AgentExecutionSection {...{ state, onOpenRole, onOpenSpeed, onChooseModel }} />
+          <AgentExecutionSection {...{ state, onOpenRole, onChooseModel }} />
           <AgentAdvisorSection {...{ state, advisorDisabled, onOpenAdvisor }} />
         </>
       )}
@@ -76,15 +68,13 @@ export function NewThreadAgentSheet({
 function AgentExecutionSection({
   state,
   onOpenRole,
-  onOpenSpeed,
   onChooseModel,
 }: {
   state: State;
   onOpenRole: () => void;
-  onOpenSpeed: () => void;
   onChooseModel: () => void;
 }) {
-  const { selected, serviceTier, role } = state;
+  const { selected, role } = state;
 
   const instance =
     selected &&
@@ -92,13 +82,13 @@ function AgentExecutionSection({
       (section) => section.provider === selected.provider && section.profileId === selected.profileId,
     );
 
-  const { hasRole, hasSpeed } = optionAvailability(state);
+  const { hasRole } = optionAvailability(state);
   const roleLabel = role.role ? roleName(role.role) : role.value ? slugName(role.value) : "No role";
   const profile = selected?.provider === Provider.ACP && instance?.profileName;
   const modelName = selected ? compactModelName(selected.name) : "";
   const fullName = selected && (profile ? `${profile}, ${selected.name}` : selected.name);
 
-  if (!selected && !hasRole && !hasSpeed) return null;
+  if (!selected && !hasRole) return null;
 
   return (
     <ThreadPanelSection>
@@ -121,14 +111,6 @@ function AgentExecutionSection({
         />
       )}
       {role.problem && <Notice>{role.problem}</Notice>}
-      {hasSpeed && (
-        <AgentOptionRow
-          label="Speed"
-          value={speedLabel(selected, serviceTier)}
-          icon={<SpeedIcon value={effectiveSpeed(selected, serviceTier)} />}
-          onPress={onOpenSpeed}
-        />
-      )}
     </ThreadPanelSection>
   );
 }

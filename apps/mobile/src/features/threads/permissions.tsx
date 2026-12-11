@@ -29,6 +29,16 @@ export const availablePermission = (provider: Provider | undefined, mode: Permis
 export const permissionLabel = (mode: PermissionMode | undefined) =>
   permissionModes.find((m) => m.mode === mode)?.label ?? "Ask first";
 
+export function permissionDescription(mode: PermissionMode, provider?: Provider): string | undefined {
+  if (provider === Provider.ACP)
+    return mode === PermissionMode.FULL_ACCESS ? acpFullAccessDescription : acpAskDescription;
+
+  return permissionModes.find((option) => option.mode === mode)?.description;
+}
+
+export const supportsPermission = (mode: PermissionMode, provider?: Provider) =>
+  !provider || supportsThreadPermission(provider, mode);
+
 /** Full auto: amber with a warning shield. Full access has no sandbox either: rose with a crossed-out shield. */
 export interface PermissionLook {
   icon: IconName;
@@ -105,18 +115,13 @@ export function PermissionPickerSheet({
       sections={[
         {
           options: permissionModes.flatMap((m) =>
-            provider && !supportsThreadPermission(provider, m.mode)
+            !supportsPermission(m.mode, provider)
               ? []
               : [
                   {
                     value: m.mode,
                     label: m.label,
-                    description:
-                      provider === Provider.ACP
-                        ? m.mode === PermissionMode.FULL_ACCESS
-                          ? acpFullAccessDescription
-                          : acpAskDescription
-                        : m.description,
+                    description: permissionDescription(m.mode, provider),
                     ...permissionLook(m.mode, provider),
                   },
                 ],

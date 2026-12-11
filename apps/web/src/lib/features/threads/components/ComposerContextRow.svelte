@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
 
-  /** Pack location controls on wide composers; reserve paired slots when wrapped. Permission stays separate. */
+  /** Pack location controls on wide composers; reserve paired slots when wrapped. */
   let {
     projectControl,
     computerControl,
@@ -17,7 +17,7 @@
     computerControl: Snippet;
     workspaceControl?: Snippet;
     branchControl?: Snippet;
-    permissionControl: Snippet;
+    permissionControl?: Snippet | undefined;
     hasWorkspace?: boolean;
     /** Give the project and worker their own rows in a narrow new-thread composer. */
     stackPlacement?: boolean;
@@ -29,9 +29,10 @@
   <div
     class={[
       "grid items-start gap-x-2",
-      stackPlacement
-        ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
-        : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]",
+      permissionControl &&
+        (stackPlacement
+          ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
+          : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]"),
     ]}
   >
     <div class="grid min-w-0 items-center gap-x-1 gap-y-1 @min-[44rem]/context:flex pointer-coarse:gap-y-4">
@@ -63,7 +64,9 @@
         </div>
       {/if}
     </div>
-    <div class="flex min-h-8 min-w-0 items-center justify-end">{@render permissionControl()}</div>
+    {#if permissionControl}
+      <div class="flex min-h-8 min-w-0 items-center justify-end">{@render permissionControl()}</div>
+    {/if}
   </div>
 </div>
 

@@ -129,7 +129,7 @@ function useThreadState(id: string) {
   const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
   const home = useComputerHome(thread?.nodeId || splitId(id).node);
   const worker = workers.find((w) => w.id === thread?.workerId);
-  const settings = useComposerSettings(thread, worker, draft, true);
+  const settings = useComposerSettings(thread, worker, draft, { allowSwitch: true });
 
   const { send, busy, waiting, error, setError, replies } = useThreadSend({
     id,

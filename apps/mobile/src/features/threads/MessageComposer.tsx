@@ -9,12 +9,7 @@ import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { PasteTarget } from "../attachments/FileIntake";
 import type { MessageDraft } from "../composer/useMessageDraft";
 import { Skeleton } from "../../ui/Skeleton";
-import {
-  ComposerDockSurface,
-  ComposerEnvironment,
-  ComposerPermissionCapsule,
-  ComposerWorkerButton,
-} from "../composer/ComposerDockSurface";
+import { ComposerDockSurface, ComposerEnvironment, ComposerWorkerButton } from "../composer/ComposerDockSurface";
 import { useWorkerPresence } from "../computers/presence";
 import { composerGeometry } from "../composer/geometry";
 import type { useQuoteDraft } from "../quotes/useQuoteDraft";
@@ -118,14 +113,14 @@ export function MessageComposer({
                 <AttachButton draft={message.files} onFindReference={message.findReference} disabled={locked} />
               }
               contextUsage={showContext ? <ThreadContextUsage usage={thread?.contextUsage} /> : undefined}
-              controls={<ComposerControls state={state} thread={thread} compactSpeed iconOnly={showContext} />}
+              controls={<ComposerControls state={state} thread={thread} iconOnly={showContext} />}
             />
-            <ThreadEnvironment {...{ compact, worker, thread, message, state, onDetails }} />
+            <ThreadEnvironment {...{ compact, worker, thread, message, onDetails }} />
           </ComposerDockSurface>
         </View>
       </PasteTarget>
       {message.persistent && <PendingDraft draft={message.persistent} />}
-      <ComposerPickers state={state} allowPermission={!sandbox} />
+      <ComposerPickers state={state} sandbox={sandbox} />
     </>
   );
 }
@@ -157,14 +152,12 @@ function ThreadEnvironment({
   worker,
   thread,
   message,
-  state,
   onDetails,
 }: {
   compact: boolean;
   worker?: ui.Worker;
   thread?: ui.Thread;
   message: MessageDraft;
-  state: ReturnType<typeof useComposerSettings>;
   onDetails: () => void;
 }) {
   const presence = useWorkerPresence()(worker);
@@ -191,13 +184,6 @@ function ThreadEnvironment({
           <Skeleton style={{ flex: 1, maxWidth: 100, height: composerGeometry.secondary }} />
         )}
       </DraftMoveNotice>
-      <ComposerPermissionCapsule
-        mode={state.permissionMode}
-        provider={state.section?.provider ?? thread?.provider}
-        sandbox={thread?.sandboxProfile}
-        disabled={!thread}
-        onPress={() => state.setPicker("permission")}
-      />
     </ComposerEnvironment>
   );
 }
