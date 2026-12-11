@@ -46,6 +46,7 @@
     onkeydown: extraKeydown,
     class: className,
     listClass,
+    belowSearch,
     option,
     empty,
   }: {
@@ -80,6 +81,8 @@
     onkeydown?: ((event: KeyboardEvent, active: T | undefined) => void) | undefined;
     class?: ClassValue;
     listClass?: ClassValue;
+    /** Controls between the search and results of an inline combobox. */
+    belowSearch?: Snippet | undefined;
     option?: Snippet<[T, { active: boolean; selected: boolean }]> | undefined;
     empty?: Snippet<[string]> | undefined;
   } = $props();
@@ -329,6 +332,7 @@
         {@attach focusOnMount}
       />
     </div>
+    {@render belowSearch?.()}
     <!-- Scroll the inset list, not a padded viewport: sticky headings must meet the search divider. -->
     <div data-listbox-scroll class="min-h-0 flex-1 scroll-py-1 overflow-y-auto overscroll-contain">
       {@render list()}

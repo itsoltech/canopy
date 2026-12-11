@@ -24,7 +24,7 @@
   import { interruptThread, type Delivery } from "../api.ts";
   import { sendComposerMessage } from "../send-composer-message.ts";
   import { confirmComposerSend } from "#lib/features/drafts/pending-message.ts";
-  import { providerLabel } from "../labels.ts";
+  import { providerLabel, type PermissionModeKey } from "../labels.ts";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import QueuedMessageComposer from "./QueuedMessageComposer.svelte";
   import ComposerBox from "./ComposerBox.svelte";
@@ -55,7 +55,7 @@
    * (Mod+Enter or the send button's menu), and the empty box offers Stop. Between turns it offers
    * Continue. `onsent` gets the queued turn or the steer so the page shows it before the stream does.
    * The model picker edits the draft. A send to another profile queues its turn at the session boundary.
-   * Under the box: where the thread runs (hover for the worker) and its permission control.
+   * Under the box: where the thread runs (hover for the worker).
    * Attachments (paperclip, drop, paste): badges in the text, uploaded as they are added, sent with the message at
    * their places. Files reach the worker before the message enters a turn, including when steered.
    * Mentions ("/", "$", "@", "#"; docs/ui-api.md "Wzmianki") come from the thread's worker and folder; "/goal" is
@@ -72,6 +72,7 @@
     permissions,
     savingPermissions,
     permissionMode,
+    permissionDisplayMode,
     worker,
     running,
     recoveryQueued,
@@ -91,9 +92,10 @@
   }: QueuedComposerProps & {
     thread: ui.Thread;
     saved: WebComposerDraft;
-    permissions: Snippet;
+    permissions: Snippet<[boolean]>;
     savingPermissions: boolean;
     permissionMode: PermissionMode;
+    permissionDisplayMode: PermissionModeKey;
     worker: ui.Worker | undefined;
     running: boolean;
     recoveryQueued: boolean;
@@ -610,6 +612,9 @@
         {#if option || offer.options.length}
           <ModelControls
             adaptive
+            unified
+            permissions={panelPermissions}
+            permissionMode={permissionDisplayMode}
             disabled={disabled || saved.locked}
             options={offer.options}
             bind:option={() => option, pickModel}
@@ -633,7 +638,7 @@
         <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
       {/snippet}
       {#snippet meta()}
-        <ComposerContextRow>
+        <ComposerContextRow permissionControl={option || offer.options.length ? undefined : fallbackPermissions}>
           {#snippet computerControl()}
             <DraftMoveNotice draft={saved}>
               <!-- Delivery feedback shares the location slot so it never adds a blank row below the composer. -->
@@ -652,11 +657,6 @@
               </div>
             </DraftMoveNotice>
           {/snippet}
-          {#snippet permissionControl()}
-            <fieldset disabled={disabled || sending} class="contents">
-              {@render permissions()}
-            </fieldset>
-          {/snippet}
         </ComposerContextRow>
       {/snippet}
     </ComposerBox>
@@ -670,3 +670,11 @@
   />
 {/if}
 <AccountConfigNotices section="composer" />
+
+{#snippet panelPermissions()}
+  <fieldset disabled={disabled || sending} class="contents">{@render permissions(true)}</fieldset>
+{/snippet}
+
+{#snippet fallbackPermissions()}
+  <fieldset disabled={disabled || sending} class="contents">{@render permissions(false)}</fieldset>
+{/snippet}

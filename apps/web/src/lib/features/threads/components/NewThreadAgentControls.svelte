@@ -9,6 +9,8 @@
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import type { NewThreadModelChoice } from "#lib/features/models/new-thread-model-choice.svelte.ts";
+  import type { NewThreadPermissions } from "../new-thread-permissions.svelte.ts";
+  import NewThreadPermissionPicker from "./NewThreadPermissionPicker.svelte";
 
   /** The agent of a new thread in its composer: role, model, effort, speed and advisor. */
   let {
@@ -21,6 +23,7 @@
     draft,
     advisorDefault,
     disabled,
+    permissions: permissionState,
     modelOpen = $bindable(),
   }: {
     project: ProjectChoice;
@@ -33,6 +36,7 @@
     /** The advisor the defaults give the thread until one is chosen here. */
     advisorDefault: AdvisorConfig | undefined;
     disabled: boolean;
+    permissions: NewThreadPermissions;
     modelOpen: boolean;
   } = $props();
 
@@ -60,6 +64,8 @@
 {#if hasWorkspace && choice.selected}
   <ModelControls
     adaptive
+    unified
+    permissionMode={permissionState.mode}
     options={choice.options}
     bind:modelOpen
     bind:option={
@@ -84,6 +90,7 @@
     {workerId}
     class="flex-1 justify-end"
   >
+    {#snippet permissions()}<NewThreadPermissionPicker permissions={permissionState} {disabled} compact />{/snippet}
     {#snippet after()}
       <AdvisorPicker
         variant="pill"

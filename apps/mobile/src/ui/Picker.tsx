@@ -1,5 +1,6 @@
 import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { TextInput } from "./TextInput";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "./Icon";
@@ -9,6 +10,7 @@ import { font, styles, useColors, useTypography, weightedFont, type Colors } fro
 import { Skeleton } from "./Skeleton";
 import { StatusDot } from "./Badge";
 import { useMinimumTouchTarget, useSettingsDensity } from "./density";
+import { useKeyboardFrame } from "./KeyboardWindow";
 
 export interface PickerOption<T> {
   value: T;
@@ -64,7 +66,10 @@ export function PickerSheet<T>({
   search,
   note,
   header,
+  belowSearch,
   footer,
+  focusOnSearchResults = false,
+  query: controlledQuery,
   onQueryChange,
   closeOnSelect = true,
 }: {
@@ -82,13 +87,18 @@ export function PickerSheet<T>({
   search?: string;
   note?: string;
   header?: ReactNode;
+  belowSearch?: ReactNode;
   footer?: ReactNode;
+  /** While the software keyboard is up, give the list the space used by secondary controls. */
+  focusOnSearchResults?: boolean;
+  query?: string;
   /** Observe search text when the caller needs to expand the search scope. */
   onQueryChange?: (query: string) => void;
   closeOnSelect?: boolean;
 }) {
   const c = useColors();
-  const [query, setQuery] = useState("");
+  const [localQuery, setQuery] = useState("");
+  const query = controlledQuery ?? localQuery;
   const words = query.trim().toLowerCase();
 
   const shown = sections
@@ -105,7 +115,7 @@ export function PickerSheet<T>({
     .filter((section) => section.options.length > 0);
 
   function changeQuery(next: string) {
-    setQuery(next);
+    if (controlledQuery === undefined) setQuery(next);
     onQueryChange?.(next);
   }
 
@@ -123,6 +133,7 @@ export function PickerSheet<T>({
       </SheetDragArea>
       {header}
       {search && <SearchField value={query} onChange={changeQuery} placeholder={search} />}
+      {focusOnSearchResults && belowSearch ? <HideWithKeyboard>{belowSearch}</HideWithKeyboard> : belowSearch}
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 4 }}
@@ -168,9 +179,16 @@ export function PickerSheet<T>({
         )}
         {note ? <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>{note}</Text> : null}
       </ScrollView>
-      {footer}
+      {focusOnSearchResults && footer ? <HideWithKeyboard>{footer}</HideWithKeyboard> : footer}
     </Overlay>
   );
+}
+
+function HideWithKeyboard({ children }: { children: ReactNode }) {
+  const keyboard = useKeyboardFrame();
+  const style = useAnimatedStyle(() => ({ display: keyboard.height.get() < -60 ? "none" : "flex" }));
+
+  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 function toneColor(c: Colors, tone: PickerOption<unknown>["tone"]) {

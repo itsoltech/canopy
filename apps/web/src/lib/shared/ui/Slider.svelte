@@ -24,6 +24,7 @@
     unsetLabel = "Not set",
     name,
     variant = "line",
+    showLabels = false,
     disabled = false,
     autofocus = false,
     onchange,
@@ -36,6 +37,8 @@
     unsetLabel?: string;
     name?: string | undefined;
     variant?: "line" | "pill";
+    /** Show stop labels beneath a pill track. */
+    showLabels?: boolean;
     disabled?: boolean;
     /** Take the first focus of a surrounding popover. */
     autofocus?: boolean;
@@ -49,6 +52,11 @@
   const unset = $derived(index < 0);
   const last = $derived(Math.max(steps.length - 1, 1));
   const at = (i: number) => `${(i / last) * 100}%`;
+
+  // The end labels align with the edges; the wider interior columns center on their stops.
+  const labelColumns = $derived(
+    steps.map((_, i) => (i === 0 || i === last ? "minmax(0, 1fr)" : "minmax(0, 2fr)")).join(" "),
+  );
 
   function set(i: number) {
     const step = steps[Math.max(0, Math.min(i, steps.length - 1))];
@@ -168,6 +176,19 @@
         unset ? "ring-2 ring-zinc-950/15 dark:ring-white/30" : "ring-1 ring-zinc-950/5 dark:ring-0",
       ])}
     </div>
+    {#if showLabels}
+      <div
+        class="mt-2 grid text-center text-xs/4 text-muted sm:mt-1.5"
+        style:grid-template-columns={labelColumns}
+        aria-hidden="true"
+      >
+        {#each steps as step, i (step.value)}
+          <span class={[i === 0 ? "text-left" : i === last && "text-right", i === index && "font-semibold text-ink"]}
+            >{step.label}</span
+          >
+        {/each}
+      </div>
+    {/if}
   {:else}
     <div bind:this={track} class="relative h-5">
       <div class="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-zinc-950/10 dark:bg-white/10"></div>

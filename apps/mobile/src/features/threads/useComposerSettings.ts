@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { ui } from "@canopy/contracts";
+import { PermissionMode, type ui } from "@canopy/contracts";
 import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
 import { composerChoices, composerMessagePermission } from "@canopy/client-state/composer-choices";
 import { availablePermission } from "./permissions";
@@ -8,16 +8,14 @@ import type { ComposerChoices } from "../composer/draft-snapshot";
 import type { MobileComposerState } from "../drafts/store";
 import { activeInstance, sameInstance, threadModelSections } from "./provider-switch";
 
-type Picker = "model" | "effort" | "speed" | "permission";
-
 /** Leave the active thread and its last turn untouched until a draft is sent. */
 export function useComposerSettings(
   thread: ui.Thread | undefined,
   worker: ui.Worker | undefined,
   draft: MobileComposerState,
-  allowSwitch = false,
+  { allowSwitch = false, sideThread = false }: { allowSwitch?: boolean; sideThread?: boolean } = {},
 ) {
-  const [picker, setPicker] = useState<Picker | null>(null);
+  const [picker, setPicker] = useState<"model" | null>(null);
   const catalog = useModelCatalog(thread?.workerId);
 
   const sections = useMemo(
@@ -48,19 +46,27 @@ export function useComposerSettings(
   const section = instance && sections.find((s) => sameInstance(s, instance));
   const selected = composerChoices(switching ? undefined : defaults, section?.choices ?? [], pick);
   const unavailable = switching && (!section || !findChoice(section, pick.model ?? ""));
-
   const inheritedEffort = switching ? "" : (defaults?.effort ?? "");
 
   const defaultEffort = selected.option?.efforts.includes(inheritedEffort)
     ? inheritedEffort
     : (selected.option?.defaultEffort ?? "");
 
+  const permissionProvider = section?.provider ?? thread?.provider;
+
   const permissionOverride = availablePermission(
-    section?.provider,
+    permissionProvider,
     composerMessagePermission(thread, pick.permissionMode),
   );
 
-  const permissionMode = permissionOverride || thread?.permissionMode || selected.permissionMode;
+  const inheritedPermission =
+    sideThread && thread?.permissionMode === PermissionMode.FULL_ACCESS
+      ? PermissionMode.FULL_AUTO
+      : thread?.permissionMode;
+
+  const permissionMode = sideThread
+    ? availablePermission(permissionProvider, pick.permissionMode ?? inheritedPermission ?? selected.permissionMode)
+    : permissionOverride || inheritedPermission || selected.permissionMode;
 
   function update(patch: Partial<ComposerChoices>) {
     if (!thread) return;
@@ -106,8 +112,7 @@ export function useComposerSettings(
     queueOnly: Boolean(switching || queued || !canSteer),
     unavailable,
     effort: selected.effort,
-    defaultEffort,
-    hasEffortOverride: Boolean(pick.effort),
+    canResetEffort: Boolean(pick.effort) || selected.effort !== defaultEffort,
     serviceTier: selected.serviceTier,
     inheritedServiceTier: switching ? "" : (defaults?.serviceTier ?? ""),
     hasConfiguredSpeed: Boolean(
@@ -116,6 +121,7 @@ export function useComposerSettings(
       (!switching && (defaults?.serviceTier || defaults?.lastUserTurnChoices?.serviceTier)),
     ),
     permissionMode,
+    permissionProvider,
     override: {
       model: selected.option?.model,
       effort: selected.effort,

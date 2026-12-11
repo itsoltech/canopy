@@ -1,19 +1,19 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import type { ModelOption } from "./catalog.ts";
+  import { permissionLabel, permissionLook, type PermissionModeKey } from "#lib/features/threads/labels.ts";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import { effectiveEffort, type ModelOption } from "./catalog.ts";
   import EffortPicker from "./EffortPicker.svelte";
   import { useModelCatalog } from "./model-catalog.svelte.ts";
+  import ModelEffortSection from "./ModelEffortSection.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import SpeedPicker from "./SpeedPicker.svelte";
   import { supportedServiceTier } from "./service-tier.ts";
 
   /**
-   * The composer's model and effort pills, wired together: the effort pill names the effort in force, the
-   * effort popover's model line opens the model picker. A model without efforts has no effort pill. A
-   * chosen effort the new model does not support falls back to that model's default. The chosen option
-   * stays listed even when `options` lacks it (a custom model id). The picker refreshes the worker's
-   * model list (`workerId`). Shared by the new-thread and the thread composer and the thread's defaults.
+   * Combine the turn controls in the composer, or show separate pills in settings. When a model changes,
+   * reset unsupported effort and speed choices. Keep a custom model selectable and refresh the worker catalog.
    */
   let {
     options,
@@ -30,6 +30,9 @@
     preferFavorites = false,
     adaptive = false,
     disabled = false,
+    unified = false,
+    permissions,
+    permissionMode,
     after,
     class: className,
   }: {
@@ -55,6 +58,10 @@
     adaptive?: boolean;
     /** Disable model, effort and speed while leaving supplemental controls available. */
     disabled?: boolean;
+    /** Put the model, effort, speed and permissions in one composer panel. */
+    unified?: boolean;
+    permissions?: Snippet | undefined;
+    permissionMode?: PermissionModeKey | undefined;
     /** More pills in the same container (such as the advisor), so they collapse with these. */
     after?: Snippet;
     class?: ClassValue;
@@ -71,6 +78,8 @@
 
   // Reserve room for the icon-only controls before the composer toolbar wraps.
   const minimum = $derived(after && speedVisible ? "min-w-36" : after || speedVisible ? "min-w-28" : "min-w-21");
+  const effortId = $derived(effort ?? (option && effectiveEffort(option, inherited)));
+  const effortLabel = $derived(option?.efforts.find((level) => level.id === effortId)?.label);
 
   const listed = $derived.by(() => {
     const current = option;
@@ -87,16 +96,28 @@
   }
 </script>
 
-<div class={["flex items-center gap-1", adaptive ? ["@container/model-controls", minimum] : "min-w-0", className]}>
+<div
+  class={[
+    "flex items-center gap-1",
+    adaptive ? ["@container/model-controls", unified ? "min-w-0" : minimum] : "min-w-0",
+    className,
+  ]}
+>
   <fieldset {disabled} class="contents">
     <span
       class={adaptive ? "justify-[inherit] @container/model-effort flex min-w-0 flex-1 items-center gap-1" : "contents"}
     >
-      <span class="flex max-w-48 min-w-0 shrink items-center">
+      <span class={["flex min-w-0 shrink items-center", unified ? "max-w-60" : "max-w-48"]}>
         <ModelPicker
           bind:open={modelOpen}
           options={listed}
           value={option?.key}
+          effort={unified ? effortLabel : undefined}
+          {unified}
+          extra={unified ? turnControls : undefined}
+          summary={unified && permissionMode ? permissionSummary : undefined}
+          summaryLabel={unified && permissionMode ? `Permissions: ${permissionLabel(permissionMode)}` : undefined}
+          closeOnSelect={!unified}
           catalog={workerId ? models.of(workerId) : undefined}
           {allowCustom}
           {preferFavorites}
@@ -108,7 +129,7 @@
           class="max-w-full"
         />
       </span>
-      {#if option && option.efforts.length > 0}
+      {#if !unified && option && option.efforts.length > 0}
         <span class={["flex shrink-0 items-center", adaptive && "max-w-[45%]"]}>
           <EffortPicker
             bind:open={effortOpen}
@@ -122,7 +143,7 @@
         </span>
       {/if}
     </span>
-    {#if speedVisible && option}
+    {#if !unified && speedVisible && option}
       <span class="flex shrink-0 items-center">
         <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} {adaptive} />
       </span>
@@ -130,3 +151,33 @@
   </fieldset>
   {#if after}<span class={["flex min-w-0 shrink items-center", adaptive && "max-w-[40%]"]}>{@render after()}</span>{/if}
 </div>
+
+{#snippet permissionSummary()}
+  {#if permissionMode}
+    {@const look = permissionLook(permissionMode)}
+    <span class="flex shrink-0" title={permissionLabel(permissionMode)}>
+      <Icon name={look.icon} class={["size-3.5", look.iconClass]} />
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet turnControls()}
+  {#if option && option.efforts.length > 0}
+    <ModelEffortSection {option} {inherited} automatic={automaticEffort} bind:value={effort} />
+  {/if}
+  {#if (speedVisible && option) || permissions}
+    <div
+      class={[
+        "flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5",
+        option?.efforts.length && "border-t border-divider",
+      ]}
+    >
+      <div class="min-w-0">
+        {#if speedVisible && option}
+          <SpeedPicker bind:value={serviceTier} {option} inherited={inheritedServiceTier} compact />
+        {/if}
+      </div>
+      {#if permissions}<div class="flex min-w-0 justify-end">{@render permissions()}</div>{/if}
+    </div>
+  {/if}
+{/snippet}

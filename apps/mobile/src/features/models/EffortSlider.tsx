@@ -1,8 +1,8 @@
-import { useRef, useState, type ComponentRef, type RefObject } from "react";
-import { StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { motion, useTween } from "../../ui/motion";
-import { useColors } from "../../ui/theme";
+import { font, styles, useColors } from "../../ui/theme";
 import { effortLabel } from "./catalog";
 
 const rail = 28;
@@ -12,15 +12,13 @@ const inset = rail / 2;
 interface EffortSliderProps {
   steps: string[];
   value: string;
-  preview: string | undefined;
-  onPreview: (effort: string | undefined) => void;
   onSelect: (effort: string) => void;
-  sliderRef: RefObject<ComponentRef<typeof View> | null>;
 }
 
 /** Pointer movement previews the nearest stop; only release or an accessibility action commits it. */
-export function EffortSlider({ steps, value, preview, onPreview, onSelect, sliderRef }: EffortSliderProps) {
+export function EffortSlider({ steps, value, onSelect }: EffortSliderProps) {
   const c = useColors();
+  const [preview, onPreview] = useState<string>();
   const [width, setWidth] = useState(0);
   const lastPreview = useRef<string | undefined>(undefined);
   const index = steps.indexOf(preview ?? value);
@@ -49,7 +47,6 @@ export function EffortSlider({ steps, value, preview, onPreview, onSelect, slide
 
   return (
     <View
-      ref={sliderRef}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Reasoning effort"
@@ -78,7 +75,7 @@ export function EffortSlider({ steps, value, preview, onPreview, onSelect, slide
       onResponderRelease={({ nativeEvent }) => commit(stepAt(nativeEvent.locationX))}
       onResponderTerminate={() => updatePreview(undefined)}
       onResponderTerminationRequest={() => false}
-      style={{ minHeight: 48, justifyContent: "center" }}
+      style={{ paddingVertical: 8, gap: 8 }}
     >
       <View pointerEvents="none" style={[s.rail, { backgroundColor: c.rule }]}>
         {index >= 0 && (
@@ -101,6 +98,28 @@ export function EffortSlider({ steps, value, preview, onPreview, onSelect, slide
             position,
           ]}
         />
+      </View>
+      <View pointerEvents="none" style={{ flexDirection: "row" }} importantForAccessibility="no-hide-descendants">
+        {steps.map((step, i) => {
+          const end = i === 0 || i === last;
+
+          return (
+            <Text
+              key={step}
+              style={[
+                styles.overlayMeta,
+                {
+                  flex: end ? 1.4 : 2,
+                  color: i === index ? c.text : c.muted,
+                  fontFamily: i === index ? font.semibold : font.regular,
+                  textAlign: i === 0 ? "left" : i === last ? "right" : "center",
+                },
+              ]}
+            >
+              {effortLabel(step)}
+            </Text>
+          );
+        })}
       </View>
     </View>
   );

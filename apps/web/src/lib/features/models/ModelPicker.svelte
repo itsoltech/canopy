@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { compactModelName } from "@canopy/domain/model-name";
+  import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
   import AccentDot from "./AccentDot.svelte";
   import EffortLabel from "./EffortLabel.svelte";
   import type { ui } from "@canopy/contracts";
@@ -7,6 +7,7 @@
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import Popover, { type PopoverTriggerProps } from "#lib/shared/ui/Popover.svelte";
   import type { Snippet } from "svelte";
@@ -40,6 +41,9 @@
     allowCustom = true,
     preferFavorites = false,
     adaptive = false,
+    unified = false,
+    summary,
+    summaryLabel,
     notice,
     refreshing = false,
     onrefresh,
@@ -69,6 +73,10 @@
     allowCustom?: boolean;
     preferFavorites?: boolean;
     adaptive?: boolean;
+    /** Composer layout with an instance bar above the results and turn controls below. */
+    unified?: boolean;
+    summary?: Snippet | undefined;
+    summaryLabel?: string | undefined;
     /** Note in the footer (e.g. why the last refresh failed). */
     notice?: string | undefined;
     refreshing?: boolean;
@@ -110,7 +118,12 @@
 
   let query = $state("");
   let showSettings = $state(false);
-  const panelHeight = "h-[min(24rem,var(--float-available-height,24rem))] overflow-clip in-data-sheet:h-[70dvh]";
+
+  const panelHeight = $derived(
+    unified
+      ? "max-h-[min(29rem,var(--float-available-height,29rem))] overflow-y-auto in-data-sheet:max-h-[min(34rem,72dvh)]"
+      : "h-[min(24rem,var(--float-available-height,24rem))] overflow-clip in-data-sheet:h-[70dvh]",
+  );
 
   /** "favorites" or the key of an instance (`instanceKeyOf`). */
   let section = $state<string>();
@@ -120,7 +133,7 @@
 
   const modelLabel = $derived(
     selected
-      ? `Model: ${selected.name} · ${selected.profileName} · ${selected.model}${effort ? `, ${effort} effort` : ""}`
+      ? `Model: ${selected.name} · ${selected.profileName} · ${selected.model}${effort ? `, ${effort} effort` : ""}${summaryLabel ? `, ${summaryLabel}` : ""}`
       : pillName,
   );
 
@@ -306,7 +319,7 @@
     section = undefined;
     expandedLegacy = new Map();
   }}
-  class="w-[min(24rem,calc(100vw-1rem))]"
+  class={unified ? "w-[min(25rem,calc(100vw-1rem))]" : "w-[min(24rem,calc(100vw-1rem))]"}
 >
   {#snippet trigger(props)}
     {#if customTrigger}{@render customTrigger(props)}{:else}<PillButton
@@ -336,13 +349,16 @@
               >&nbsp;· {selectedInstance.profileName}</span
             >{/if}</span
         >
-        {#if effort}<span class="shrink-0 text-zinc-500 dark:text-zinc-400"
+        {#if effort}<span
+            class={["shrink-0 text-zinc-500 dark:text-zinc-400", unified && "@max-[8rem]/model-effort:hidden"]}
             ><EffortLabel
               label={effort}
-              rank={Math.max(0, selected?.efforts.findIndex((e) => e.id === effort) ?? 0)}
+              compact={unified ? compactEffortName(effort) : undefined}
+              rank={Math.max(0, selected?.efforts.findIndex((e) => e.label === effort) ?? 0)}
               total={selected?.efforts.length ?? 5}
             /></span
           >{/if}
+        {@render summary?.()}
       </PillButton>{/if}
   {/snippet}
 
@@ -354,9 +370,9 @@
 </Popover>
 
 {#snippet browse(configure?: Snippet)}
-  <ModelPickerRail {instances} {current} {searching} onpick={pickTab} />
+  {#if !unified}<ModelPickerRail {instances} {current} {searching} onpick={pickTab} />{/if}
 
-  <div class="flex min-w-0 flex-1 flex-col">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col">
     <Combobox
       inline
       autofocus
@@ -375,7 +391,9 @@
       placeholder="Search models…"
       onselect={choose}
       {onkeydown}
-      class="min-h-0 flex-1"
+      class={unified ? "min-h-36 flex-1" : "min-h-0 flex-1"}
+      listClass={unified ? "py-1.5" : undefined}
+      belowSearch={unified ? instanceBar : undefined}
     >
       {#snippet option(o, state)}
         {#if o.key.startsWith(CHOICE)}
@@ -395,6 +413,7 @@
             shortcut={shortcutOf(o.key)}
             instance={rowInstance(o)}
             onstar={() => favorites.toggle(o)}
+            showProvider={unified}
           />{/if}
       {/snippet}
       {#snippet empty(q)}
@@ -410,17 +429,36 @@
         {/if}
       {/snippet}
     </Combobox>
-    {#if extra}<div class="shrink-0 border-t border-zinc-950/5 px-2.5 py-2 dark:border-white/8">
+    {#if unified}<ModelPickerFooter {notice} {details} hasFavorites={false} hotkey="" statusOnly />{/if}
+    {#if extra}<div class={["shrink-0 border-t border-divider", !unified && "px-2.5 py-2"]}>
         {@render extra()}
       </div>{/if}
-    <ModelPickerFooter
-      {configure}
-      {notice}
-      {details}
-      hasFavorites={favoriteOptions.length > 0}
-      hotkey={FAVORITE_HOTKEY}
-      {refreshing}
-      {onrefresh}
-    />
+    {#if !unified}
+      <ModelPickerFooter
+        {configure}
+        {notice}
+        {details}
+        hasFavorites={favoriteOptions.length > 0}
+        hotkey={FAVORITE_HOTKEY}
+        {refreshing}
+        {onrefresh}
+      />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet instanceBar()}
+  <div class="flex shrink-0 items-center gap-2 border-b border-divider px-2.5 py-1.5">
+    <ModelPickerRail horizontal {instances} {current} {searching} onpick={pickTab} />
+    {#if onrefresh}
+      <IconButton
+        icon="arrow-path"
+        size="sm"
+        label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
+        disabled={refreshing}
+        spin={refreshing}
+        onclick={onrefresh}
+      />
+    {/if}
   </div>
 {/snippet}

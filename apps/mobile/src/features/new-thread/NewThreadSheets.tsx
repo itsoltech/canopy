@@ -3,9 +3,7 @@ import { ProjectMark } from "../../ui/ProjectMark";
 import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
 import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
 import { useProjectDetails } from "../computers/project-details";
-import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
-import { SpeedPickerSheet } from "../models/SpeedPicker";
-import { PermissionPickerSheet } from "../threads/permissions";
+import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
 import { NewThreadAgentSheet } from "./NewThreadAgentSheet";
 import { NewThreadWorkspaceSheet } from "./NewThreadWorkspaceSheet";
 import { WorkerPickerSheet } from "./WorkerPickerSheet";
@@ -76,30 +74,27 @@ export function NewThreadSheets({
         sections={sections}
         current={selected}
         onChooseModel={() => open("agent-model")}
-        onChooseEffort={() => open("role-effort")}
+        onChooseEffort={() => open("agent-model")}
       />
-      <ModelPickerSheet
+      <ComposerAgentSheet
         preferFavorites
         visible={modelPicker}
         onClose={picker === "agent-model" ? returnToAgent : close}
-        sections={modelPicker ? sections : []}
-        value={selected?.key}
-        onSelect={(choice) => state.pickModel(choice.key)}
-      />
-      <EffortPickerSheet
-        visible={picker === "role-effort"}
-        onClose={returnToAgent}
+        onCloseForConfirmation={close}
+        sections={sections}
         choice={selected}
-        value={state.effort}
-        onSelect={state.setEffort}
-      />
-      <SpeedPickerSheet
-        visible={picker === "speed"}
-        onClose={returnToAgent}
-        choice={selected}
-        value={serviceTier}
-        configured={state.hasConfiguredSpeed}
-        onSelect={state.setServiceTier}
+        onModel={(choice) => state.pickModel(choice.key)}
+        effort={state.effort}
+        canResetEffort={
+          Boolean(state.message.persistent?.choices.effort) || state.effort !== (selected?.defaultEffort ?? "")
+        }
+        onEffort={state.setEffort}
+        serviceTier={serviceTier}
+        hasConfiguredSpeed={state.hasConfiguredSpeed}
+        onSpeed={state.setServiceTier}
+        permission={permissionMode}
+        provider={selected?.provider}
+        onPermission={state.setPermission}
       />
       <AdvisorPickerSheet
         visible={picker === "advisor"}
@@ -117,15 +112,7 @@ export function NewThreadSheets({
         onClose={close}
         onChooseModel={() => open("agent-model")}
         onOpenRole={() => open("role")}
-        onOpenSpeed={() => open("speed")}
         onOpenAdvisor={() => open("advisor")}
-      />
-      <PermissionPickerSheet
-        provider={selected?.provider}
-        visible={picker === "permission"}
-        onClose={close}
-        value={permissionMode}
-        onSelect={state.setPermission}
       />
     </>
   );

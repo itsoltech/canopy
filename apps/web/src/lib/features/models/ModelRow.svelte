@@ -7,6 +7,7 @@
   import { duration } from "#lib/shared/ui/motion.ts";
   import { providerName, type ModelOption } from "./catalog.ts";
   import InstanceTag from "./InstanceTag.svelte";
+  import ProviderIcon from "./ProviderIcon.svelte";
 
   /**
    * One model in the picker's list: its concrete name, favorite shortcut, star and selection check.
@@ -22,6 +23,7 @@
     shortcut,
     instance,
     onstar,
+    showProvider = false,
     class: className,
   }: {
     option: ModelOption;
@@ -33,6 +35,7 @@
     /** Show the instance (accent dot and name) after the model's name. */
     instance?: { readonly name: string; readonly accent: string } | undefined;
     onstar: () => void;
+    showProvider?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -58,6 +61,7 @@
       ></span
     >
   {:else}
+    {#if showProvider}<ProviderIcon provider={option.provider} agentId={option.agentId} class="size-4 shrink-0" />{/if}
     <span class="flex min-w-0 flex-1 flex-col">
       <TruncatedText text={option.name} hint={option.model || undefined} class="font-medium" />
       {#if instance}<InstanceTag name={instance.name} accent={instance.accent} class="text-sm/5 sm:text-xs/4" />{/if}

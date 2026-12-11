@@ -199,6 +199,9 @@
       {#if offer.current}
         <ModelControls
           adaptive
+          unified
+          permissions={panelPermissions}
+          permissionMode={permissionKey(permissionMode || thread.permissionMode)}
           options={offer.options}
           bind:option={() => offer.current, (next) => (model = next?.model ?? "")}
           bind:effort={() => effort || undefined, (next) => (effort = next ?? "")}
@@ -213,21 +216,27 @@
       {/if}
     {/snippet}
     {#snippet meta()}
-      <ComposerContextRow>
+      <ComposerContextRow permissionControl={offer.current ? undefined : fallbackPermissions}>
         {#snippet computerControl()}<WorkerHoverCard {worker} {note} class="max-w-full" />{/snippet}
-        {#snippet permissionControl()}
-          <PermissionPicker
-            scope="message"
-            value={permissionKey(permissionMode || thread.permissionMode)}
-            provider={defaults.provider}
-            fullAuto={fullAutoAvailable(defaults.provider, worker?.os)}
-            fixed={Boolean(thread.sandboxProfile)}
-            sandboxProfileName={thread.sandboxProfile?.profile?.name}
-            disabled={disabled || saving || Boolean(thread.sandboxProfile)}
-            onselect={(mode) => (permissionMode = PermissionMode[mode])}
-          />
-        {/snippet}
       </ComposerContextRow>
     {/snippet}
   </ComposerBox>
 </form>
+
+{#snippet permissionControl(compact: boolean)}
+  <PermissionPicker
+    {compact}
+    scope="message"
+    value={permissionKey(permissionMode || thread.permissionMode)}
+    provider={defaults.provider}
+    fullAuto={fullAutoAvailable(defaults.provider, worker?.os)}
+    fixed={Boolean(thread.sandboxProfile)}
+    sandboxProfileName={thread.sandboxProfile?.profile?.name}
+    disabled={disabled || saving || Boolean(thread.sandboxProfile)}
+    onselect={(mode) => (permissionMode = PermissionMode[mode])}
+  />
+{/snippet}
+
+{#snippet panelPermissions()}{@render permissionControl(true)}{/snippet}
+
+{#snippet fallbackPermissions()}{@render permissionControl(false)}{/snippet}
