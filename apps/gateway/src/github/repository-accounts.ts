@@ -6,7 +6,7 @@ import type { GitHubAccounts } from "./accounts.ts";
 import type { GitHubClient } from "./client.ts";
 import { accountView, uuid } from "./records.ts";
 import { Repository } from "./schemas.ts";
-import { refreshRepositoryAccounts, resolveRepository } from "./repository-resolution.ts";
+import { refreshRepositoryAccounts, resolveRepository, type RepositoryResolution } from "./repository-resolution.ts";
 
 export const repositoryName = (name: string) => {
   if (
@@ -34,8 +34,8 @@ export class GitHubRepositoryAccounts {
     readonly client: GitHubClient,
     readonly changed: (repo?: string) => Promise<void>,
   ) {}
-  async get(name: string) {
-    const { mapping, candidates } = await this.resolve(name);
+  async get(name: string, refreshAccess = false) {
+    const { mapping, candidates } = await this.resolve(name, refreshAccess ? "refresh" : "normal");
 
     return create(github.GitHubRepositoryAccountResponseSchema, {
       repositoryId: mapping?.repository_id ?? "",
@@ -49,21 +49,21 @@ export class GitHubRepositoryAccounts {
     return refreshRepositoryAccounts(this.accounts);
   }
   resolveNonblocking(name: string) {
-    return this.resolve(name, true);
+    return this.resolve(name, "cached");
   }
   async cached(name: string) {
-    const { mapping, candidates } = await this.resolve(name, true);
+    const { mapping, candidates } = await this.resolve(name, "cached");
     const row = candidates.find((candidate) => candidate.id === mapping?.account_id);
 
     return mapping && row ? { mapping, row } : undefined;
   }
-  private async resolve(value: string, cachedOnly = false) {
+  private async resolve(value: string, mode: RepositoryResolution = "normal") {
     const name = repositoryName(value).toLowerCase();
-    const key = `${name}:${cachedOnly}`;
+    const key = `${name}:${mode}`;
     const previous = this.#resolutions.get(key);
 
     if (previous) return previous;
-    const flight = resolveRepository(this.accounts, name, this.changed, cachedOnly);
+    const flight = resolveRepository(this.accounts, name, this.changed, mode);
     this.#resolutions.set(key, flight);
 
     try {

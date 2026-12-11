@@ -150,10 +150,22 @@ export const chooseAccount = async (
 export const pullRequests = async (threadId: string, pageSize = 20, offset = 0) =>
   decode(github.ThreadPullRequestsResponseSchema, await post("pull-requests", { threadId, pageSize, offset }));
 
-export const repositoryPullRequests = async (threadId: string, query = "", includeClosed = false, cursor = "") =>
+export const repositoryPullRequests = async (
+  threadId: string,
+  query = "",
+  includeClosed = false,
+  cursor = "",
+  refreshAccess = false,
+) =>
   decode(
     github.RepositoryPullRequestsResponseSchema,
-    await post("repository-pull-requests", { threadId, query, includeClosed, cursor }),
+    await post("repository-pull-requests", {
+      threadId,
+      query,
+      includeClosed,
+      cursor,
+      ...(refreshAccess && { refreshAccess }),
+    }),
   );
 
 export const link = async (threadId: string, url: string, expectedRevision: bigint) =>

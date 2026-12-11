@@ -307,6 +307,8 @@ message RepositoryPullRequestsRequest {
   string query = 2;
   bool include_closed = 3;
   string cursor = 4;
+  // On the first page, recheck GitHub App installations before resolving repository access.
+  bool refresh_access = 5;
 }
 message RepositoryPullRequest {
   uint32 number = 1;

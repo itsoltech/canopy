@@ -35,7 +35,7 @@ export async function repositoryPullRequests(prs: GitHubPullRequests, r: github.
   if (r.query.length > 200) throw new ConnectError("Use at most 200 characters to search.", Code.InvalidArgument);
 
   try {
-    const selection = await prs.repositories.get(response.repositoryName);
+    const selection = await prs.repositories.get(response.repositoryName, r.refreshAccess && !r.cursor);
     response.selection = selection;
 
     if (!selection.accountId || !selection.candidates.some((a) => a.id === selection.accountId)) {

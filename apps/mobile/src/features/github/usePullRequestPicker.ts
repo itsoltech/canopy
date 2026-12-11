@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Linking } from "react-native";
 import type { github } from "@canopy/contracts";
 import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
-import type { PullRequestPickerItem } from "@canopy/client-state/github-pr-picker";
+import { pullRequestPickerAccess, type PullRequestPickerItem } from "@canopy/client-state/github-pr-picker";
 import { useSession } from "../../state/session";
+import { useAppActive } from "../../ui/active";
 
 export function usePullRequestPicker(
   threadId: string,
@@ -13,51 +15,19 @@ export function usePullRequestPicker(
   const { client } = useSession();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("open");
-  const [data, setData] = useState<github.RepositoryPullRequestsResponse>();
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  // A failed direct link can continue through the repository access form.
-  const [url, setUrl] = useState("");
-  const [retry, setRetry] = useState(0);
-  const epoch = useRef(0);
   const linking = useRef(false);
   const paging = useRef(false);
   const node = splitId(threadId).node;
   const homeId = node ? `${GITHUB_HOME}~${node}` : "";
-  const reload = () => setRetry((value) => value + 1);
 
-  useEffect(() => {
-    const current = ++epoch.current;
-
-    if (!client || !visible) return;
-    setLoading(true);
-    setError("");
-    setUrl("");
-    setData((previous) => previous && { ...previous, items: [], nextCursor: "" });
-
-    const timer = setTimeout(
-      () => {
-        void pickerRead(client, threadId, query, filter)
-          .then((value) => {
-            if (epoch.current === current) setData(value);
-          })
-          .catch(() => {
-            if (epoch.current === current) setError("Could not load pull requests. Check the connection, then retry.");
-          })
-          .finally(() => {
-            if (epoch.current === current) setLoading(false);
-          });
-      },
-      query ? 250 : 0,
-    );
-
-    return () => {
-      clearTimeout(timer);
-
-      if (epoch.current === current) epoch.current++;
-    };
-  }, [client, threadId, visible, query, filter, retry]);
+  const { data, setData, loading, setLoading, error, setError, url, setUrl, epoch, actions } = usePickerResults(
+    client,
+    threadId,
+    visible,
+    query,
+    filter,
+  );
 
   async function more() {
     if (!client || !data?.nextCursor || loading || paging.current) return;
@@ -99,7 +69,7 @@ export function usePullRequestPicker(
 
       if (!item.pr && current === epoch.current) {
         setQuery("");
-        reload();
+        actions.reload();
       } else
         setData((previous) =>
           previous && epoch.current === current
@@ -130,7 +100,7 @@ export function usePullRequestPicker(
         accountId,
         expectedRevision: data.selection.revision,
       });
-      reload();
+      actions.reload();
     } catch {
       setError("Could not choose this account. Check repository access, then retry.");
     } finally {
@@ -138,7 +108,107 @@ export function usePullRequestPicker(
     }
   }
 
-  return { data, query, setQuery, filter, setFilter, loading, busy, error, url, reload, more, link, choose, homeId };
+  return {
+    data,
+    query,
+    setQuery,
+    filter,
+    setFilter,
+    loading,
+    busy,
+    error,
+    url,
+    more,
+    link,
+    choose,
+    homeId,
+    ...actions,
+  };
+}
+
+function usePickerResults(
+  client: ReturnType<typeof useSession>["client"],
+  threadId: string,
+  visible: boolean,
+  query: string,
+  filter: string,
+) {
+  const [data, setData] = useState<github.RepositoryPullRequestsResponse>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  // A failed direct link can continue through the repository access form.
+  const [url, setUrl] = useState("");
+  const epoch = useRef(0);
+  const { access, retry, actions } = usePickerAccess(threadId, visible, data?.installUrl);
+
+  useEffect(() => {
+    const current = ++epoch.current;
+
+    if (!client || !visible) return;
+    setLoading(true);
+    setError("");
+    setUrl("");
+    setData((previous) => previous && { ...previous, items: [], nextCursor: "" });
+
+    const timer = setTimeout(
+      () => {
+        const isCurrent = () => epoch.current === current;
+        void access
+          .read(threadId, (refresh) => pickerRead(client, threadId, query, filter, "", refresh), isCurrent)
+          .then((value) => {
+            if (isCurrent() && value) setData(value);
+          })
+          .catch(() => {
+            if (epoch.current === current) setError("Could not load pull requests. Check the connection, then retry.");
+          })
+          .finally(() => {
+            if (isCurrent()) setLoading(false);
+          });
+      },
+      query ? 250 : 0,
+    );
+
+    return () => {
+      clearTimeout(timer);
+
+      if (epoch.current === current) epoch.current++;
+    };
+  }, [client, threadId, visible, query, filter, retry, access]);
+
+  return { data, setData, loading, setLoading, error, setError, url, setUrl, epoch, actions };
+}
+
+function usePickerAccess(threadId: string, visible: boolean, installUrl: string | undefined) {
+  const foreground = useAppActive();
+  const [access] = useState(pullRequestPickerAccess);
+  const [retry, setRetry] = useState(0);
+  const waitingForAccess = useRef("");
+  const reload = () => setRetry((value) => value + 1);
+
+  function retryAccess() {
+    access.request(threadId);
+    reload();
+  }
+
+  function manageAccess() {
+    if (!installUrl) return;
+    waitingForAccess.current = threadId;
+    void Linking.openURL(installUrl).catch(() => {
+      waitingForAccess.current = "";
+    });
+  }
+
+  const returnFromGitHub = useEffectEvent(() => {
+    if (waitingForAccess.current !== threadId) return;
+    waitingForAccess.current = "";
+    retryAccess();
+  });
+
+  useEffect(() => {
+    if (foreground && visible) returnFromGitHub();
+  }, [foreground, visible]);
+
+  return { access, retry, actions: { reload, retryAccess, manageAccess } };
 }
 
 function pickerRead(
@@ -147,11 +217,13 @@ function pickerRead(
   query: string,
   filter: string,
   cursor = "",
+  refreshAccess = false,
 ) {
   return client.api.listRepositoryPullRequests({
     threadId,
     query: query.trim().startsWith("https://") ? "" : query,
     includeClosed: filter === "all",
     cursor,
+    refreshAccess,
   });
 }

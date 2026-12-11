@@ -82,6 +82,47 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
     expect(result.items.length).toBeGreaterThan(0);
   });
 
+  test("retry discovers new installation access before catalogue expiry and keeps ungranted repositories inaccessible", async () => {
+    const other = await githubThread(gw);
+    await origin(other, "github.com/example-fixture/ungranted");
+    fixture.catalogue(0);
+
+    try {
+      const empty = await gw.api.listGitHubInstallations({ accountId: account, refresh: true });
+      expect(empty.totalCount).toBe(0);
+      expect((await page()).state).toBe("installation_required");
+
+      fixture.catalogue(1);
+      // Simulate granting access in GitHub while the same gateway still has a fresh empty catalogue.
+      expect((await page()).state).toBe("installation_required");
+      const retried = await gw.api.listRepositoryPullRequests({ threadId: thread, refreshAccess: true });
+      expect(retried.state).toBe("ready");
+      expect(retried.selection?.accountId).toBe(account);
+      expect(retried.items[0]?.number).toBe(42);
+
+      const accounts = await gw.api.listGitHubAccounts({});
+      expect(accounts.accounts.find((row) => row.id === account)).toMatchObject({
+        status: "connected",
+        installationCount: 1,
+        repositoryCount: 1,
+      });
+      const installations = await gw.api.listGitHubInstallations({ accountId: account });
+      expect(installations.installations.map((i) => i.installationId)).toEqual(["101"]);
+      const repositories = await gw.api.listGitHubRepositories({ accountId: account, installationId: "101" });
+      expect(repositories.repositories.map((repo) => repo.repositoryId)).toEqual(["777"]);
+
+      const calls = fixture.pickerCalls;
+      const denied = await gw.api.listRepositoryPullRequests({ threadId: other, refreshAccess: true });
+      expect(denied.state).toBe("installation_required");
+      expect(denied.selection?.candidates).toEqual([]);
+      expect(denied.items).toEqual([]);
+      expect(fixture.pickerCalls).toBe(calls);
+    } finally {
+      fixture.catalogue(1);
+      await gw.api.listGitHubInstallations({ accountId: account, refresh: true });
+    }
+  });
+
   test("a late Git response cannot replace the current checkout’s PR evidence", async () => {
     const stale = create(GitPrContextSchema, { branch: "stale-branch" });
     await expect(
