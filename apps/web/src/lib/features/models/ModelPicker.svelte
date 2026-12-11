@@ -121,7 +121,7 @@
 
   const panelHeight = $derived(
     unified
-      ? "max-h-[min(29rem,var(--float-available-height,29rem))] overflow-y-auto in-data-sheet:max-h-[min(34rem,72dvh)]"
+      ? "h-[min(29rem,var(--float-available-height,29rem))] overflow-y-auto in-data-sheet:h-[min(34rem,72dvh)]"
       : "h-[min(24rem,var(--float-available-height,24rem))] overflow-clip in-data-sheet:h-[70dvh]",
   );
 
