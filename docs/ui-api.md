@@ -2,6 +2,7 @@
 
 Status gałęzi rozwojowej (2026-12-11). Kompozytor wątku w webie i Desktopie
 otwiera jeden panel wyboru modelu, poziomu rozumowania, szybkości i uprawnień.
+Panel zachowuje wysokość przy przełączaniu dostawcy i filtrowaniu listy.
 Dotyczy nowych i istniejących wątków, nowych wątków bocznych i edycji wiadomości w kolejce.
 [Panel modelu w kompozytorze](#panel-modelu-w-kompozytorze)
 
@@ -3689,7 +3690,8 @@ użycia `SwapText` zachowują domyślne wyrównanie do początku wiersza.
 #### Panel modelu w kompozytorze
 
 Pigułka modelu otwiera wyszukiwarkę, poziomy pasek ulubionych i instancji
-dostawców oraz przewijaną listę modeli. Wybór modelu pozostawia panel otwarty.
+dostawców oraz przewijaną listę modeli. Wysokość panelu zależy od dostępnego miejsca
+na ekranie i pozostaje stała niezależnie od liczby wyników. Wybór modelu pozostawia panel otwarty.
 Pod listą widać podpisane stopnie rozumowania dla wybranego modelu oraz reset
 do wartości domyślnej. Stopka mieści szybkość, jeśli model ją obsługuje, oraz
 przycisk bieżącego trybu uprawnień. Otwiera on osobny widok trybów w tym samym
