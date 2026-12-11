@@ -144,6 +144,11 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* The menu can return focus as soon as it closes, even with no hover or exit animation. */
+  .sidebar-thread-actions .sidebar-swap-action {
+    visibility: visible;
+  }
+
   .sidebar-swap-action,
   .sidebar-swap-resting {
     transition:

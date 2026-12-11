@@ -70,6 +70,8 @@
   $effect(() => selection?.register(thread.id, () => thread));
 
   const away = $derived(thread.nodeId ? awayReason(overview.computer(thread.nodeId)) : undefined);
+  const showQuickArchive = $derived(quickArchive && !groupedWorktree);
+  const inlineActions = $derived(compact || dense);
   let open = $state(false);
   let archiving = $state(false);
 
@@ -141,6 +143,16 @@
     }
   }
 </script>
+
+{#snippet archiveButton()}
+  <SidebarQuickArchive
+    archived={thread.status === "archived"}
+    label="{thread.status === 'archived' ? 'Unarchive' : 'Archive'} thread {thread.title}"
+    disabled={Boolean(away || thread.deletedAt)}
+    loading={archiving}
+    onclick={(event) => void archive(event)}
+  />
+{/snippet}
 
 <DropdownMenu
   bind:open={() => open, (value) => (value ? openMenu() : (open = false))}
@@ -220,50 +232,41 @@
           </a>
         {/snippet}
       </ThreadHoverCard>
-      <!-- Floats over the row's time on hover, positioned by its own box: IconButton's `relative` would
-     beat an `absolute` passed in `class`. -->
-      <span
-        {...via === "button" ? anchorOnly(menu) : {}}
+      <!-- Compact rows share the status slot; taller rows keep Archive in the provider slot. -->
+      <div
         class={[
-          "sidebar-swap-action absolute right-[calc(var(--sidebar-row-padding)-(--spacing(1.5)))] flex rounded-lg bg-white shadow-xs ring-1 ring-zinc-950/10 dark:bg-zinc-800 dark:shadow-none dark:ring-white/10 pointer-coarse:hidden",
-          inlineProvider ? "top-0.5 sm:top-0" : compact || dense ? "top-1.5 sm:top-1" : "top-2",
+          "sidebar-thread-actions pointer-events-none absolute right-[calc(var(--sidebar-row-padding)-(--spacing(1.5)))] flex items-center pointer-coarse:hidden",
+          inlineActions
+            ? [inlineProvider ? "top-0.5 sm:top-0" : "top-1.5 sm:top-1", "gap-1"]
+            : "top-2 bottom-1 flex-col justify-between sm:bottom-2",
         ]}
       >
-        <IconButton
-          icon="ellipsis-horizontal"
-          label="Actions for {thread.title}"
-          size="sm"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={menu["aria-controls"]}
-          onclick={() => {
-            via = "button";
+        {#if showQuickArchive && inlineActions}{@render archiveButton()}{/if}
+        <span
+          class="sidebar-swap-action flex rounded-lg bg-white shadow-xs ring-1 ring-zinc-950/10 dark:bg-zinc-800 dark:shadow-none dark:ring-white/10"
+        >
+          <IconButton
+            {...via === "button" ? anchorOnly(menu) : {}}
+            icon="ellipsis-horizontal"
+            label="Actions for {thread.title}"
+            size="sm"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={menu["aria-controls"]}
+            onclick={() => {
+              via = "button";
 
-            if (open) open = false;
-            else openMenu();
-          }}
-          onkeydown={(event) => {
-            via = "button";
-            menu.onkeydown?.(event);
-          }}
-        />
-      </span>
-      {#if quickArchive && !groupedWorktree}
-        <SidebarQuickArchive
-          archived={thread.status === "archived"}
-          label="{thread.status === 'archived' ? 'Unarchive' : 'Archive'} thread {thread.title}"
-          disabled={Boolean(away || thread.deletedAt)}
-          loading={archiving}
-          onclick={(event) => void archive(event)}
-          class={inlineProvider
-            ? "top-[0.5625rem] right-(--sidebar-row-padding) sm:top-1.5"
-            : compact
-              ? "inset-y-0 right-11 my-auto"
-              : dense
-                ? "right-(--sidebar-row-padding) bottom-[0.5625rem] sm:bottom-1.5"
-                : "right-(--sidebar-row-padding) bottom-[0.6875rem] sm:bottom-2.5"}
-        />
-      {/if}
+              if (open) open = false;
+              else openMenu();
+            }}
+            onkeydown={(event) => {
+              via = "button";
+              menu.onkeydown?.(event);
+            }}
+          />
+        </span>
+        {#if showQuickArchive && !inlineActions}{@render archiveButton()}{/if}
+      </div>
     </div>
   {/snippet}
   {#if group}
