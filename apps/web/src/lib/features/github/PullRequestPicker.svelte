@@ -2,7 +2,11 @@
   import { untrack } from "svelte";
   import type { github } from "@canopy/contracts";
   import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
-  import { pullRequestPickerItems, type PullRequestPickerItem } from "@canopy/client-state/github-pr-picker";
+  import {
+    pullRequestPickerAccess,
+    pullRequestPickerItems,
+    type PullRequestPickerItem,
+  } from "@canopy/client-state/github-pr-picker";
   import type { ClassValue } from "svelte/elements";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
@@ -38,9 +42,22 @@
   let retry = $state(0);
   let accessUrl = $state("");
   let epoch = 0;
+  let waitingForAccess = "";
+  const access = pullRequestPickerAccess();
   const homeId = $derived(splitId(threadId).node ? `${GITHUB_HOME}~${splitId(threadId).node}` : "");
 
   const items = $derived(pullRequestPickerItems(query, data));
+
+  function retryAccess() {
+    access.request(threadId);
+    retry++;
+  }
+
+  function returnFromGitHub() {
+    if (waitingForAccess !== threadId || document.hidden) return;
+    waitingForAccess = "";
+    retryAccess();
+  }
 
   $effect(() => {
     const search = query,
@@ -56,16 +73,22 @@
 
     const timer = setTimeout(
       () => {
-        void api
-          .repositoryPullRequests(id, search.trim().startsWith("https://") ? "" : search, all)
+        const isCurrent = () => current === epoch;
+        void access
+          .read(
+            id,
+            (refresh) =>
+              api.repositoryPullRequests(id, search.trim().startsWith("https://") ? "" : search, all, "", refresh),
+            isCurrent,
+          )
           .then((value) => {
-            if (current === epoch) data = value;
+            if (isCurrent() && value) data = value;
           })
           .catch(() => {
             if (current === epoch) error = "Could not load pull requests. Check the connection, then retry.";
           })
           .finally(() => {
-            if (current === epoch) loading = false;
+            if (isCurrent()) loading = false;
           });
       },
       search ? 250 : 0,
@@ -153,6 +176,9 @@
     }
   }
 </script>
+
+<svelte:window onfocus={returnFromGitHub} />
+<svelte:document onvisibilitychange={returnFromGitHub} />
 
 <div
   class={[
@@ -252,13 +278,16 @@
           href={data.installUrl || "/connectors/github"}
           target={data.installUrl ? "_blank" : undefined}
           rel="noreferrer"
+          onclick={() => (waitingForAccess = data?.installUrl ? threadId : "")}
           size="sm">Manage access</ButtonLink
         >
       {:else if data.state === "rate_limited"}<p>Reset: {formatEnglishDateTime(data.retryAt)}</p>{/if}
-      {#if data.state !== "not_github"}<Button size="sm" variant="ghost" onclick={() => retry++}>Retry</Button>{/if}
+      {#if data.state !== "not_github"}<Button size="sm" variant="ghost" disabled={loading} onclick={retryAccess}
+          >Retry</Button
+        >{/if}
     </div>{/if}
   {#if error}<div role="alert" class="grid gap-2 p-3 text-sm/5 text-amber-700 dark:text-amber-400">
-      {error}<Button size="sm" onclick={() => retry++}>Retry</Button>
+      {error}<Button size="sm" disabled={loading} onclick={retryAccess}>Retry</Button>
     </div>{/if}
   {#if data?.nextCursor || accessUrl}
     <div class="grid shrink-0 gap-2 overflow-y-auto border-t border-zinc-950/5 p-2 dark:border-white/8">

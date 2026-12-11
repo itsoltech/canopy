@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status gałęzi rozwojowej (2026-12-11). **Retry** w selektorze **Link pull
+request** sprawdza aktualny dostęp w GitHub. Otwarty selektor robi to też po
+powrocie z **Manage access**. [Selektor repozytorium](#picker-repozytorium-przy-linkowaniu)
+
 Status gałęzi rozwojowej (2026-12-07). Gateway i BFF udostępniają listę pull
 requestów z aktywnych workspace’ów oraz otwieranie PR-u bez wątku. Kontrakt
 listy w wersji 2 filtruje po stronie gatewaya (zaangażowanie, review, checki,
@@ -522,6 +526,12 @@ do wątku. Weryfikuje właściciela przed odczytem konta/cache i ponownie sprawd
 dostępu przed odpowiedzią. Klient nie podaje konta, instalacji ani endpointu GitHub.
 Konto rozwiązuje wspólny resolver opisany powyżej. Kilka dopasowań pokazuje kompaktowy
 przełącznik konta u góry. Token użytkownika GitHub App zostaje w gatewayu.
+
+**Retry** i powrót z **Manage access** do otwartego selektora zlecają odświeżenie
+katalogu instalacji i repozytoriów połączonych kont GitHub App na pierwszej
+stronie, także przed upływem 15 minut. Gateway zachowuje limity i przerwy po
+błędach, a dostęp rozstrzyga według katalogu zwróconego przez GitHub. Zwykłe
+otwarcie, wyszukiwanie i doczytywanie stron korzystają z odczytu z cache.
 
 Picker pokazuje domyślnie otwarte PR według ostatniej aktualizacji: najpierw pasujące
 head refs (również z forków), potem PR wybranego użytkownika, następnie pozostałe.

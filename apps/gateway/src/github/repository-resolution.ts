@@ -2,11 +2,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { catalogueFresh } from "./catalogue.ts";
 import type { GitHubAccounts } from "./accounts.ts";
 
-/** Refreshes only expired catalogues; the catalogue client deduplicates concurrent refreshes. */
-export async function refreshRepositoryAccounts(accounts: GitHubAccounts) {
+/** Normal requests refresh only expired catalogues; the catalogue client deduplicates concurrent refreshes. */
+export async function refreshRepositoryAccounts(accounts: GitHubAccounts, force = false) {
   await accounts.pat.invalidate();
   const rows = await accounts.run((s) => s.connectedGitHubAccounts(accounts.owner));
-  const results = await Promise.allSettled(rows.map((row) => accounts.catalogue.refresh(row.id)));
+  const results = await Promise.allSettled(rows.map((row) => accounts.catalogue.refresh(row.id, force)));
 
   return {
     verified: new Set(rows.filter((_row, index) => results[index]?.status === "fulfilled").map((row) => row.id)),
@@ -28,18 +28,21 @@ export function compareRepositoryAccounts(a: RepositoryAccountOrder, b: Reposito
   );
 }
 
+export type RepositoryResolution = "normal" | "cached" | "refresh";
+
 /** The indexed intersection belongs to this owner. Remembered choices win while access remains valid. */
 export async function resolveRepository(
   accounts: GitHubAccounts,
   name: string,
   changed: (repo?: string) => Promise<void>,
-  cachedOnly = false,
+  mode: RepositoryResolution,
 ) {
   const { run, owner } = accounts;
 
-  const { verified, failure } = cachedOnly
-    ? await nonblockingRepositoryAccounts(accounts)
-    : await refreshRepositoryAccounts(accounts);
+  const { verified, failure } =
+    mode === "cached"
+      ? await nonblockingRepositoryAccounts(accounts)
+      : await refreshRepositoryAccounts(accounts, mode === "refresh");
 
   const candidates = (await run((s) => s.repositoryAccess(owner, name)))
     .filter((row) => verified.has(row.id))

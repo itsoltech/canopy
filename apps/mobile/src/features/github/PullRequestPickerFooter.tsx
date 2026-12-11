@@ -1,4 +1,4 @@
-import { Linking, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Button, Notice } from "../../ui/components";
@@ -34,27 +34,22 @@ export function PullRequestPickerFooter({
             <ConnectGitHub homeId={p.homeId} configured={p.data.configured} onconnected={p.reload} />
           )}
           {p.data.state === "installation_required" && (
-            <Button
-              size="sm"
-              title="Manage access"
-              disabled={!p.data.installUrl}
-              onPress={() => {
-                if (p.data?.installUrl) void Linking.openURL(p.data.installUrl);
-              }}
-            />
+            <Button size="sm" title="Manage access" disabled={!p.data.installUrl} onPress={p.manageAccess} />
           )}
           {p.data.retryAt && (
             <Text style={[styles.overlayMeta, { color: c.muted }]}>
               Reset: {timestampDate(p.data.retryAt).toLocaleString()}
             </Text>
           )}
-          {p.data.state !== "not_github" && <Button size="sm" title="Retry" onPress={p.reload} />}
+          {p.data.state !== "not_github" && (
+            <Button size="sm" title="Retry" disabled={p.loading} onPress={p.retryAccess} />
+          )}
         </>
       )}
       {!!p.error && (
         <>
           <Notice error>{p.error}</Notice>
-          <Button title="Retry" onPress={p.reload} />
+          <Button title="Retry" disabled={p.loading} onPress={p.retryAccess} />
         </>
       )}
       {!!p.data?.nextCursor && (

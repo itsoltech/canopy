@@ -8,6 +8,45 @@ export interface PullRequestPickerItem {
   pr?: github.RepositoryPullRequest;
 }
 
+/** A search that starts during an access refresh waits for it before reading the catalogue. */
+export function pullRequestPickerAccess() {
+  let requested = "";
+  let pending: { threadId: string; result: Promise<github.RepositoryPullRequestsResponse> } | undefined;
+
+  return {
+    request(threadId: string) {
+      requested = threadId;
+    },
+    async read(
+      threadId: string,
+      load: (refreshAccess: boolean) => Promise<github.RepositoryPullRequestsResponse>,
+      isCurrent: () => boolean,
+    ) {
+      if (requested === threadId) {
+        requested = "";
+        const refresh = { threadId, result: load(true) };
+        pending = refresh;
+
+        try {
+          return await refresh.result;
+        } finally {
+          if (pending === refresh) pending = undefined;
+        }
+      }
+
+      if (pending?.threadId === threadId) {
+        const refreshed = await pending.result;
+
+        if (refreshed.state !== "ready") return refreshed;
+
+        if (!isCurrent()) return undefined;
+      }
+
+      return load(false);
+    },
+  };
+}
+
 /** Direct links share the list's pointer and keyboard selection, including other repositories. */
 export function pullRequestPickerItems(
   query: string,
