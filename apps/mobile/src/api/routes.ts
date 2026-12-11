@@ -1,9 +1,10 @@
 import { ui } from "@canopy/contracts";
 import { MAX_ATTACHMENT_RPC_BYTES } from "@canopy/domain";
+import { mobileRoutesFromNetwork } from "@canopy/domain/mobile-routes";
 import { mobileClient } from "./client";
 import { routeFailure } from "./route-diagnostics";
 import { ProbeError } from "./route-probe";
-import { normalizedRoutes, RouteSelector } from "./route-selector";
+import { RouteSelector } from "./route-selector";
 import { observeResponse } from "./stream-response";
 import { MobileDeparture, plannedDeparture } from "./departure";
 
@@ -17,9 +18,13 @@ const ATTACHMENT_PATHS = new Set(
 export interface MobileConnection {
   fingerprint: string;
   addresses: string[];
+  detectedTailscaleAddresses?: string[];
   lastAddress?: string;
   departure?: string | undefined;
 }
+
+export type MobileRouteAnnouncement = Pick<ui.MobileRoutes, "fingerprint" | "addresses"> &
+  Partial<Pick<ui.MobileRoutes, "detectedTailscaleAddresses" | "disconnectedTailscalePort">>;
 
 export interface PinnedTransport {
   /** TLS handshake only; never sends an HTTP request or credential. Includes DNS in the deadline. */
@@ -99,13 +104,8 @@ export function routedMobileClient(options: {
     fetch,
   });
 
-  function update(routes: MobileConnection) {
-    if (routes.fingerprint !== fingerprint || !routes.addresses.length) return;
-    const next = normalizedRoutes(routes.addresses);
-
-    if (next.join() === selector.addresses.join()) return;
-    selector.update(next);
-    options.changed?.(connection());
+  function update(routes: MobileRouteAnnouncement) {
+    if (selector.update(routes)) options.changed?.(connection());
   }
 
   return {
@@ -114,7 +114,7 @@ export function routedMobileClient(options: {
       ...client.api,
       async updateNetworkAccess(request, callOptions?) {
         const status = await client.api.updateNetworkAccess(request, callOptions);
-        update({ fingerprint: status.fingerprint, addresses: status.addresses.map((address) => address.origin) });
+        update(mobileRoutesFromNetwork(status));
 
         return status;
       },

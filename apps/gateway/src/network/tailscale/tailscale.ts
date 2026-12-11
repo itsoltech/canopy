@@ -12,7 +12,7 @@ export type TailscaleOptions = TailscaleLookup & {
 /** Read-only view of this host's Tailscale (docs/tailscale.md). Missing, stopped or logged-out
  * Tailscale is a state, never an error: Docker and server gateways simply report "not installed". */
 export class Tailscale {
-  #snapshot: TailscaleSnapshot = { ...NOT_INSTALLED, checkedAt: 0 };
+  #snapshot: TailscaleSnapshot = { ...NOT_INSTALLED, state: "starting", checkedAt: 0 };
   #access: TailscaleAccess | undefined;
   #reading: Promise<TailscaleSnapshot> | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;

@@ -115,12 +115,12 @@ describe("sticky mobile route policy", () => {
     const { selector, probes, resets } = policy();
     const route = await selector.select();
     selector.succeeded(route);
-    selector.update([second, first]);
+    selector.update({ fingerprint, addresses: [second, first] });
     expect(await selector.select()).toBe(route);
     expect(selector.diagnostics.snapshot().active).toBe(first);
     expect(resets()).toBe(0);
 
-    selector.update([second]);
+    selector.update({ fingerprint, addresses: [second] });
     expect(selector.connection().lastAddress).toBeUndefined();
     expect((await selector.select()).address).toBe(second);
     expect(probes).toEqual([first, second]);

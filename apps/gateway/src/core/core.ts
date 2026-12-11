@@ -291,7 +291,7 @@ export class GatewayCore {
     this.mobile = new MobileDevices({
       runtime: options.runtime,
       userId: options.userId,
-      network: () => this.network,
+      networkStatus: () => this.network?.status(),
       publish: (update) => this.hub.publishOverview(update),
     });
     this.mobilePush = MobilePush.forGateway(options);
