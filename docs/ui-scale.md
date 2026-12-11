@@ -382,8 +382,10 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   i Bots zachowują 0,25 rem insetu z lewej i mają 0,125 rem z prawej. Pasek przewijania
   rezerwuje stałe miejsce po prawej. W Chromium i Safari jego obszar ma 6 px,
   a widoczny uchwyt zachowuje 4 px szerokości.
-  Wspólne klasy `sidebar-swap-resting` / `sidebar-swap-action` zamieniają status/czas
-  na „…” oraz znak dostawcy/licznik na Archive. Oba sloty używają tego samego
+  Wspólne klasy `sidebar-swap-resting` / `sidebar-swap-action` zamieniają status lub czas
+  na menu „…”. Krótkie wiersze w Threads mieszczą dostępny skrót Archive lub Unarchive
+  obok menu. W pełnym wierszu wątku oraz w Bots Archive zajmuje niższy slot znaku
+  dostawcy albo licznika. Oba widoki używają tego samego
   przenikania, skali i rozmycia (`--duration-fast`, `--ease-in-out`, `--scale-large`,
   `--blur-small`), bez opóźnienia ruchu w obie strony. Hover, fokus wewnątrz wiersza
   i otwarte menu utrzymują ten sam stan. Ograniczenie ruchu wyłącza przejścia.

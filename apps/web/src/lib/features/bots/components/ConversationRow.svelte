@@ -184,7 +184,7 @@
         : 'bot'} {title}"
       loading={archiving}
       onclick={(event) => void archive(event)}
-      class="right-(--sidebar-row-padding) bottom-[0.6875rem] sm:bottom-2.5"
+      class="absolute right-(--sidebar-row-padding) bottom-[0.6875rem] size-3.5 sm:bottom-2.5"
     />
   {/if}
 
