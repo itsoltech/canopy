@@ -5,13 +5,19 @@ import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { Provider, ConfigAppliedSchema } from "@canopy/contracts";
 import { Match } from "effect";
 import { providerOf } from "@canopy/domain/harnesses";
-import { type DeviceHomes } from "../config/remote.ts";
+import type { AppliedConfig, DeviceHomes } from "../config/remote.ts";
 import { classifyInstanceCatalogs } from "../providers/model-metadata.ts";
 
 import { acpHarness, CommandError, type ProfileModelsInit } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 
 export class HostCatalog {
+  #run = 0;
+  readonly #snapshots = new WeakMap<
+    AppliedConfig,
+    { fullRun: number; rows: Map<string, { run: number; row: ProfileModelsInit }> }
+  >();
+
   constructor(readonly ctx: HostContext) {}
   /** Where instances live on this device (shadow homes, the device owner's logins). */
   homes(): DeviceHomes {
@@ -48,22 +54,23 @@ export class HostCatalog {
     const config = this.ctx.state.config;
 
     if (config?.version !== configVersion) return;
-    const run = ++this.ctx.state.catalogRun;
-    const profiles = await this.ctx.ops.listModels(Provider.UNSPECIFIED, "");
+    await this.listModels(Provider.UNSPECIFIED, "");
 
-    if (run !== this.ctx.state.catalogRun || config !== this.ctx.state.config) return;
-    this.ctx.state.catalog = { configVersion, profiles };
-    this.ctx.ops.send({ case: "modelCatalog", value: this.ctx.state.catalog });
+    const catalog = this.ctx.state.catalog;
+
+    if (!catalog || config !== this.ctx.state.config) return;
+    this.ctx.ops.send({ case: "modelCatalog", value: catalog });
     this.ctx.ops.log(
-      `model catalog: ${profiles.map((p) => `${Provider[p.provider ?? 0]?.toLowerCase()}/${p.profileId} ${p.models?.length ?? 0}${p.detail ? " (incomplete)" : ""}`).join(", ")}`,
+      `model catalog: ${catalog.profiles.map((p) => `${Provider[p.provider ?? 0]?.toLowerCase()}/${p.profileId} ${p.models?.length ?? 0}${p.detail ? " (incomplete)" : ""}`).join(", ")}`,
     );
   }
 
   /** Models of the enabled providers' usable profiles; a failing pair reports its problem instead. */
-  async listModels(provider: Provider, profileId: string): Promise<ProfileModelsInit[]> {
+  async listModels(provider: Provider, profileId: string, refresh = false): Promise<ProfileModelsInit[]> {
     const config = this.ctx.state.config;
 
     if (!config) return [];
+    const run = ++this.#run;
     const pairs: { provider: Provider; profile: string }[] = [];
 
     for (const status of config.profiles) {
@@ -97,7 +104,7 @@ export class HostCatalog {
               ? await this.ctx.ops.runClaude((threads) => threads.listModels(profile), profile)
               : await this.ctx.ops.runCodex(
                   Provider.CODEX,
-                  (threads) => threads.listModels(profile),
+                  (threads) => threads.listModels(profile, refresh),
                   this.ctx.ops.codexGroupOf(profile),
                 );
 
@@ -110,17 +117,78 @@ export class HostCatalog {
             listedAt: timestampNow(),
           };
         } catch (error) {
+          const previous = this.#snapshots.get(config)?.rows.get(`${p}/${profile}`)?.row;
+          const detail = error instanceof Error ? error.message : String(error);
+
+          if (refresh && provider && profileId && !previous?.models?.length)
+            throw new CommandError("MODEL_LIST_FAILED", detail, false);
+
           return {
             provider: p,
             profileId: profile,
-            models: [],
-            detail: error instanceof Error ? error.message : String(error),
+            models: previous?.models ?? [],
+            supportsSteer: previous?.supportsSteer ?? false,
+            detail,
             listedAt: timestampNow(),
           };
         }
       }),
     );
 
-    return classifyInstanceCatalogs(lists);
+    if (config !== this.ctx.state.config) {
+      if (refresh)
+        throw new CommandError(
+          "CONFIG_CHANGED",
+          "The worker configuration changed during model discovery. Refresh again.",
+          false,
+        );
+
+      return [];
+    }
+
+    return this.#remember(config, provider, profileId, run, classifyInstanceCatalogs(lists));
+  }
+
+  /** A slow full listing can finish after a scoped refresh. Keep the newest read of each pair. */
+  #remember(config: AppliedConfig, provider: Provider, profileId: string, run: number, lists: ProfileModelsInit[]) {
+    let snapshot = this.#snapshots.get(config);
+
+    if (!snapshot) {
+      snapshot = { fullRun: 0, rows: new Map() };
+      this.#snapshots.set(config, snapshot);
+    }
+
+    const { rows } = snapshot;
+    const full = !provider && !profileId;
+    const key = (p: ProfileModelsInit) => `${p.provider}/${p.profileId}`;
+
+    if (full && run > snapshot.fullRun) {
+      const listed = new Set(lists.map(key));
+
+      for (const [id, entry] of rows) {
+        if (entry.run < run && !listed.has(id)) rows.delete(id);
+      }
+
+      snapshot.fullRun = run;
+    }
+
+    const selected: ProfileModelsInit[] = [];
+
+    for (const row of lists) {
+      const id = key(row);
+      const previous = rows.get(id);
+
+      if (run >= (previous?.run ?? snapshot.fullRun)) {
+        rows.set(id, { run, row });
+        selected.push(row);
+      } else if (previous) selected.push(previous.row);
+    }
+
+    const profiles = Array.from(rows.values(), ({ row }) => row);
+
+    // Before the first full list, siblings are still unknown. Only complete snapshots may be replayed.
+    if (snapshot.fullRun) this.ctx.state.catalog = { configVersion: config.version, profiles };
+
+    return full ? profiles : selected;
   }
 }

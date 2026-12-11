@@ -1,4 +1,7 @@
 import { ui, type ModelInfo } from "@canopy/contracts";
+import { SvelteSet } from "svelte/reactivity";
+import { profileCatalog } from "#lib/features/models/catalog.ts";
+import { refreshWorkerModels } from "#lib/features/models/model-catalog.svelte.ts";
 import { requestJson } from "#lib/shared/http.ts";
 import { decode } from "#lib/shared/wire.ts";
 import {
@@ -22,6 +25,7 @@ export class ProvidersState {
   /** When the workers were last asked to check again (Refresh). */
   checkedAt = $state.raw<Date | undefined>();
   refreshing = $state(false);
+  readonly refreshingModels = new SvelteSet<string>();
   /** Why the last refresh skipped workers. */
   skipped = $state.raw<readonly string[]>([]);
   private readonly definitionWrites = new Map<string, Promise<ui.ProviderInstance>>();
@@ -138,6 +142,24 @@ export class ProvidersState {
       await this.reloadModels().catch(() => {});
     } finally {
       this.refreshing = false;
+    }
+  }
+
+  /** Refresh this instance and keep the worker's full unfiltered catalog, including partial results. */
+  async refreshModels(worker: ui.Worker, instance: ui.ProviderInstance): Promise<string> {
+    this.refreshingModels.add(worker.id);
+
+    try {
+      const fresh = await refreshWorkerModels(worker.id, { provider: instance.harness, profileId: instance.id }, true);
+      this.catalogs = [...this.catalogs.filter((c) => c.workerId !== worker.id), fresh];
+      const profile = profileCatalog(fresh, harnessKey(instance.harness), instance.id);
+      const detail = profile?.detail ?? "The worker did not report this instance.";
+
+      return detail ? `${worker.name} — ${detail}` : "";
+    } catch (error) {
+      return `${worker.name} — ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      this.refreshingModels.delete(worker.id);
     }
   }
 

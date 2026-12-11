@@ -9,6 +9,22 @@ import { decode } from "#lib/shared/wire.ts";
 import { instanceValue, providerKeyOf, profileIdValue } from "#lib/features/threads/providers.ts";
 import { modelOptions, profileCatalog, threadModelOptions, type ModelOption } from "./catalog.ts";
 
+export type ModelRefreshTarget = Pick<ui.ListModelsRequest, "provider" | "profileId">;
+
+/** The gateway waits up to 90 s for this worker to list its models. Settings also need hidden models. */
+export async function refreshWorkerModels(
+  workerId: string,
+  target?: ModelRefreshTarget,
+  unfiltered = false,
+): Promise<ui.WorkerModels> {
+  const json = await requestJson("POST", "/api/models", { workerId, ...target, unfiltered }, 100_000);
+  const worker = decode(ui.ListModelsResponseSchema, json).workers.find((w) => w.workerId === workerId);
+
+  if (!worker) throw new Error("The worker did not report a model list. Check its connection, then retry.");
+
+  return worker;
+}
+
 /**
  * The model catalog of every worker (`ListModels`): per provider and profile the models it offers, as the
  * worker last reported them. Loaded through the BFF, kept current by `OverviewUpdate.models` (sent after
@@ -42,19 +58,13 @@ export class ModelCatalogState {
   }
 
   /** Lists the worker's models again (it must be online); the result also arrives through the stream. */
-  async refresh(workerId: string): Promise<void> {
+  async refresh(workerId: string, target?: ModelRefreshTarget): Promise<void> {
     if (this.refreshing.has(workerId)) return;
     this.refreshing = new Set(this.refreshing).add(workerId);
     this.errors = without(this.errors, workerId);
 
     try {
-      // The gateway waits for the worker (up to 90 s).
-      const response = decode(
-        ui.ListModelsResponseSchema,
-        await requestJson("POST", "/api/models", { workerId }, 100_000),
-      );
-
-      for (const worker of response.workers) this.#set(worker);
+      this.#set(await refreshWorkerModels(workerId, target));
     } catch (cause) {
       this.errors = new Map(this.errors).set(
         workerId,

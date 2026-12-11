@@ -10,6 +10,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 let gw: TestGateway;
 let projectId = "";
@@ -64,6 +65,51 @@ async function runningThread(title: string) {
 
   return { thread, turnId: turn!.id };
 }
+
+test("refreshing an instance updates its saved models and preserves sibling catalogs", async () => {
+  const native = { provider: Provider.CODEX, profileId: "native" };
+  const alternate = { provider: Provider.CODEX, profileId: "alternate" };
+  const claude = { provider: Provider.CLAUDE, profileId: "native" };
+
+  const gateway = await startScriptedSqliteTestGateway({
+    worker: {
+      models: [
+        { ...native, profileId: "", models: [{ id: "original" }] },
+        { ...alternate, models: [{ id: "alternate-original" }] },
+        { ...claude, models: [{ id: "claude-original" }] },
+      ],
+    },
+  });
+
+  try {
+    const request = { workerId: gateway.workerId, refresh: true, unfiltered: true };
+    const ids = (worker: ui.WorkerModels) => worker.profiles.map((p) => p.models.map((m) => m.id));
+    gateway.worker.models = [
+      { ...native, models: [{ id: "new-model" }] },
+      { ...alternate, models: [{ id: "alternate-new" }] },
+      { ...claude, models: [{ id: "claude-new" }] },
+    ];
+    const refreshed = await gateway.api.listModels({ ...request, ...native });
+    expect(gateway.worker.commands.filter((c) => c.case === "listModels").at(-1)?.value).toMatchObject(native);
+    expect(ids(refreshed.workers[0]!)).toEqual([["new-model"], ["alternate-original"], ["claude-original"]]);
+
+    gateway.worker.handlers.set("listModels", (_, reply) =>
+      reply(false, { errorMessage: "model service unavailable" }),
+    );
+    expect(await failure(gateway.api.listModels({ ...request, ...native }))).toContain("model service unavailable");
+    const retained = (await gateway.api.listModels({ workerId: gateway.workerId })).workers[0]!;
+    expect(ids(retained)).toEqual([["new-model"], ["alternate-original"], ["claude-original"]]);
+    gateway.worker.handlers.delete("listModels");
+
+    gateway.worker.models[0] = { ...native, models: [], detail: "freshness unconfirmed" };
+    await Promise.all([native, alternate].map((target) => gateway.api.listModels({ ...request, ...target })));
+    const saved = (await gateway.api.listModels({ workerId: gateway.workerId })).workers[0]!;
+    expect(saved.profiles[0]!.detail).toBe("freshness unconfirmed");
+    expect(ids(saved)).toEqual([[], ["alternate-new"], ["claude-original"]]);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
 
 describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + scripted worker)", () => {
   beforeAll(async () => {

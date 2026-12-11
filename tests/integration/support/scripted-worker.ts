@@ -492,7 +492,13 @@ export class ScriptedWorker {
         }
 
         case "listModels":
-          reply(true, { models: this.#catalog() });
+          reply(true, {
+            models: this.#catalog().filter(
+              (p) =>
+                (!kind.value.provider || p.provider === kind.value.provider) &&
+                (!kind.value.profileId || p.profileId === kind.value.profileId),
+            ),
+          });
           break;
         case "steerTurn": {
           const { threadId, turnId, inputId, input } = kind.value;

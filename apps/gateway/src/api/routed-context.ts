@@ -26,6 +26,8 @@ export const UNARY_TIMEOUT_MS = PEER_MUTATION_TIMEOUT_MS;
 
 /** Calls that may outlast the usual limit at their home: a clone waits for git (docs/linked-computers.md). */
 export function unaryTimeout(method: DescMethod, request?: Message): number {
+  if (isMessage(request, ui.ListModelsRequestSchema) && request.refresh) return 100_000;
+
   if (
     method.name === "ContinueThreadInWorktree" ||
     (method.name === "CreateThread" &&

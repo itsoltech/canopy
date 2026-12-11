@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import {
   GetProviderAccountsSchema,
+  ListModelsSchema,
   Provider,
   ProviderConfigurationMode,
   ProviderProfileKind,
   WorkerConfigSchema,
 } from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
-import { ManagedRuntime } from "effect";
+import { Effect, ManagedRuntime } from "effect";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyWorkerConfig, systemProbe } from "../config/remote.ts";
@@ -49,6 +50,11 @@ if (isStatus) {
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id } = JSON.parse(line);
   if (id === undefined) continue;
+  if (method === "model/list" && process.env.FIXTURE_CATALOG_URL) {
+    const response = await fetch(process.env.FIXTURE_CATALOG_URL);
+    console.log(JSON.stringify({ id, ...await response.json() }));
+    continue;
+  }
   const result = method === "initialize" ? { userAgent: "codex-fixture/0.171.0" }
     : method === "account/read" ? { account: { type: "chatgpt", email: "cli@example.test", planType: "plus" } } : {};
   console.log(JSON.stringify({ id, result }));
@@ -174,3 +180,110 @@ test.each(["native", "direct"])(
   verifyCliHome,
   15_000,
 );
+
+test("a scoped ListModels result survives a slower full report and a failed refresh", async () => {
+  const { root, cliHome, state, ctx, config, runtime } = fixture("native");
+  const siblingStarted = Promise.withResolvers<void>();
+  const nativeStarted = Promise.withResolvers<void>();
+  const releaseSibling = Promise.withResolvers<void>();
+  let nativeModel = "";
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const sibling = new URL(request.url).pathname === "/sibling";
+      const model = sibling ? "other-model" : nativeModel;
+
+      if (sibling) {
+        siblingStarted.resolve();
+        await releaseSibling.promise;
+      } else if (model === "earlier") nativeStarted.resolve();
+
+      if (model === "empty") return Response.json({ result: { data: [], nextCursor: null } });
+
+      return Response.json(
+        model
+          ? {
+              result: {
+                data: [{ id: model, model, displayName: model, supportedReasoningEfforts: [] }],
+                nextCursor: null,
+              },
+            }
+          : { error: { code: -32000, message: "catalog offline" } },
+      );
+    },
+  });
+
+  let background: Promise<void> | undefined;
+
+  try {
+    const base = config.profiles[0]!;
+    const siblingHome = join(root, "sibling");
+    mkdirSync(siblingHome);
+
+    const profiles = ["native", "sibling"].map((id) => ({
+      id,
+      providers: base.providers,
+      kind: base.kind,
+      executablePath: base.executablePath,
+      homePath: id === "sibling" ? siblingHome : base.homePath,
+      shadowHomePath: id === "sibling" ? join(root, "sibling-private") : base.shadowHomePath,
+      userConfiguration: { mode: ProviderConfigurationMode.SHARED },
+      env: [{ name: "FIXTURE_CATALOG_URL", value: new URL(id, server.url).href }],
+    }));
+
+    const applied = applyWorkerConfig(
+      create(WorkerConfigSchema, { version: config.version, codex: config.codex, profiles }),
+      {
+        ...systemProbe,
+        which: () => null,
+        version: () => "0.171.0",
+      },
+      ctx.ops.homes(),
+    );
+
+    if (!applied.applied) throw new Error("Expected config to apply.");
+    state.config = applied.config;
+    await ctx.ops.reconcileRuntimes();
+
+    const refresh = () =>
+      ctx.ops.listModelsCommand({
+        case: "listModels",
+        value: create(ListModelsSchema, { provider: Provider.CODEX, profileId: "native" }),
+      });
+
+    await expect(refresh()).rejects.toThrow("catalog offline");
+    nativeModel = "earlier";
+    background = ctx.ops.publishCatalog(config.version);
+    await Effect.runPromise(
+      Effect.promise(() => Promise.all([siblingStarted.promise, nativeStarted.promise])).pipe(
+        Effect.timeout("8 seconds"),
+      ),
+    );
+    nativeModel = "new-model";
+
+    expect((await refresh()).models).toMatchObject([{ profileId: "native", models: [{ id: "new-model" }] }]);
+    releaseSibling.resolve();
+    await background;
+    expect(state.catalog?.profiles.map((p) => [p.profileId, p.models?.[0]?.id]).sort()).toEqual([
+      ["native", "new-model"],
+      ["sibling", "other-model"],
+    ]);
+    nativeModel = "";
+    expect((await refresh()).models).toMatchObject([
+      { detail: expect.stringContaining("catalog offline"), supportsSteer: true, models: [{ id: "new-model" }] },
+    ]);
+    nativeModel = "empty";
+    writeFileSync(join(cliHome, "models_cache.json"), "custom catalog");
+    expect((await refresh()).models).toMatchObject([{ detail: expect.stringContaining("cached"), models: [] }]);
+  } finally {
+    releaseSibling.resolve();
+    await Promise.allSettled([background]);
+
+    for (const group of state.codex.keys()) await ctx.ops.stopCodex(group);
+    await state.accounts.close();
+    await runtime.dispose();
+    await server.stop(true);
+  }
+}, 15_000);

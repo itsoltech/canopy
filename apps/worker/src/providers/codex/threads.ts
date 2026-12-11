@@ -77,7 +77,10 @@ export class CodexThreads extends Context.Service<
       settings?: Pick<TurnSettings, "serviceTier">,
     ): Effect.Effect<void, SteerError>;
     /** Models a profile offers (model/list, plus the proxy's models for a CLIProxyAPI profile). */
-    listModels(profileId: string): Effect.Effect<{ models: ModelInit[]; detail?: string }, CodexThreadError>;
+    listModels(
+      profileId: string,
+      refresh?: boolean,
+    ): Effect.Effect<{ models: ModelInit[]; detail?: string }, CodexThreadError>;
     /** Skills, plugins and apps for the composer in a folder (codex/catalog.ts); refresh = re-scan skills. */
     listMentionCatalog(
       cwd: string,

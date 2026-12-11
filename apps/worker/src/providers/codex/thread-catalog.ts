@@ -1,10 +1,11 @@
 import type { v2 } from "@canopy/codex-protocol";
 import type { ThreadSpec } from "@canopy/contracts";
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { pickDefaultEffort } from "../default-effort.ts";
 import { codexModel, codexProxyModels, proxyModels } from "../models.ts";
 import type { TurnSettings } from "../turn-input.ts";
 import { codexTurnPermissions } from "./permissions.ts";
+import { expireModelCache, modelRefreshDetail } from "./model-cache.ts";
 
 import { CodexThreadError, fail, type CodexThreadContext } from "./thread-types.ts";
 
@@ -12,9 +13,9 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   const { options, codex } = ctx;
   // One instance process has its own account-aware catalog.
   let catalog: v2.Model[] | undefined;
+  const loading = Semaphore.makeUnsafe(1);
 
-  const loadCatalog = Effect.gen(function* () {
-    if (catalog) return catalog;
+  const readCatalog = Effect.gen(function* () {
     const models: v2.Model[] = [];
     let cursor: string | null = null;
 
@@ -33,6 +34,8 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
     return models;
   });
 
+  const loadCatalog = Effect.suspend(() => (catalog ? Effect.succeed(catalog) : readCatalog.pipe(loading.withPermit)));
+
   const configuredEffort = (profileId: string) => {
     const appEffort = options.profile(profileId)?.runtime.codexSettings?.model_reasoning_effort;
 
@@ -44,7 +47,7 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   return {
     loadCatalog,
     configuredEffort,
-    listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string) {
+    listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string, refresh = false) {
       const profile = options.profile(profileId);
 
       if (!profile)
@@ -53,15 +56,33 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
           operation: "model/list",
           message: `provider profile "${profileId || "native"}" is not available`,
         });
-      // A fresh list: model/list again, not the process's cached catalog.
-      catalog = undefined;
       const configured = yield* configuredEffort(profileId);
 
-      const models = (yield* loadCatalog.pipe(Effect.mapError(fail("", "model/list")))).map((m) =>
+      const { entries, detail } = yield* Effect.gen(function* () {
+        const cache =
+          refresh && profile.kind === "native"
+            ? yield* Effect.promise(() => expireModelCache(options.launch.env["CODEX_HOME"]))
+            : undefined;
+
+        const entries = yield* readCatalog.pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              catalog = undefined;
+            }),
+          ),
+          Effect.mapError(fail("", "model/list")),
+        );
+
+        const detail = cache && (yield* Effect.promise(() => modelRefreshDetail(cache)));
+
+        return { entries, detail };
+      }).pipe(loading.withPermit);
+
+      const models = entries.map((m) =>
         codexModel(profile.kind === "cliproxyapi" ? { ...m, serviceTiers: [] } : m, configured),
       );
 
-      if (profile.kind !== "cliproxyapi") return { models };
+      if (profile.kind !== "cliproxyapi") return { models, ...(detail && { detail }) };
 
       return yield* Effect.tryPromise(() => proxyModels(profile)).pipe(
         Effect.map((served) => ({ models: codexProxyModels(models, served) })),

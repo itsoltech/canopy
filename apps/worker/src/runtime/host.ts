@@ -300,6 +300,8 @@ export class WorkerHost {
     if (result.applied) {
       state.received = message;
       state.config = result.config;
+      // Re-probing the same version can change the login or the set of available instances.
+      state.catalog = undefined;
 
       const hasAcpProfiles = this.cli.configure(
         message.version,

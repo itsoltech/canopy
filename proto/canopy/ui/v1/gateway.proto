@@ -2556,6 +2556,10 @@ message ListModelsRequest {
   string worker_id = 1;
   // Lista od nowa z workera (musi być online); bez tego ostatni zapisany raport.
   bool refresh = 2;
+  // Przy refresh jednego workera: odśwież tylko tę instancję. Oba pola podaje się razem.
+  // Odpowiedź nadal zawiera katalog wszystkich instancji workera.
+  canopy.worker.v1.Provider provider = 3;
+  string profile_id = 4;
   // Pełny katalog bez wyborów modeli instancji (ekran ustawień). Domyślnie modele ukryte w instancji mają hidden, własne dochodzą, ulubione są pierwsze.
   bool unfiltered = 100;
 }
