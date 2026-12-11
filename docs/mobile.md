@@ -14,6 +14,14 @@ szybkości i uprawnień płynnie rozwijają się i zwijają nad stopką.
 Systemowe ograniczenie animacji wyłącza te przejścia. Pełny dostęp wymaga
 potwierdzenia po zamknięciu arkusza.
 
+Status gałęzi rozwojowej (2026-12-11). W **Settings → Providers** arkusz
+**Models → Manage models** ma przycisk **Refresh models**. Dla wybranego workera
+odświeża modele tej instancji, jeśli jest na nim włączona i worker jest online.
+W zakresie **All workers** odpytuje wszystkie takie workery. Arkusz od razu
+pokazuje zwrócone modele, także z niepełnej odpowiedzi. Przy błędzie szczegóły
+wskazują workera. Katalogi workerów offline i ustawienia ulubionych, widoczności
+oraz własnych modeli pozostają dostępne.
+
 Status (2026-12-08, kod źródłowy). W czacie grupowym awatar bota jest wyrównany do dolnej krawędzi dymka po lewej stronie. [Grupy botów](pokoje-botow.md)
 
 Status (2026-12-08, kod źródłowy). **Generate mascot** w formularzu bota pokazuje podgląd kształtu opisanego jednym promptem. **Use mascot** przenosi go do szkicu wyglądu. [Kreator i edycja wyglądu](bots-wizard.md)

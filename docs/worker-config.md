@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Status gałęzi rozwojowej (2026-12-11). W ustawieniach dostawcy można ponownie pobrać modele wybranej instancji na workerach online. [Modele w pickerach](#93-modele-w-pickerach)
+
 Aktualizacja (2026-12-05, kod źródłowy). Worker rozwija tyldę w katalogu logowania Claude i sprawdza ten sam magazyn poświadczeń, którego używa CLI. [Konfiguracja użytkownika Claude](#konfiguracja-użytkownika-claude)
 
 Aktualizacja (2026-12-04, kod źródłowy). Gdy `sharp` zgłasza brak dekodera HEVC, worker odczytuje HEIC przez `libheif-js` w osobnym wątku. Wątek sprawdza limit pikseli przed alokacją bufora RGBA i zwalnia uchwyty dekodera po odczycie.
@@ -612,6 +614,8 @@ sequenceDiagram
 - Instancji, której używają wątki, nie da się usunąć (`FailedPrecondition`); można ją wyłączyć albo zmienić jej połączenie, z zachowaniem id i katalogu sesji.
 
 ### 9.3. Modele w pickerach
+
+W webie i Desktopie akcja **Refresh models** w **Settings → Providers → wybrana instancja → Models** pobiera katalog na wybranym workerze. W zakresie **All workers** odpytuje każdy połączony worker, na którym instancja jest włączona. Wybory widoczności i ulubione nadal obowiązują po aktualizacji katalogu.
 
 Wybór modeli jest globalny dla instancji i nie zmienia wersji konfiguracji: model jest widoczny, gdy jest w `shown_models` albo dostawca go nie ukrywa i nie ma go w `hidden_models`; `custom_models` dochodzą do listy (bez danych o wysiłku, walidacja je przyjmuje); ulubione idą pierwsze, w kolejności użytkownika (`applyInstanceModels`). Gateway oznacza modele jako `hidden`, nie usuwa ich (wątek na ukrytym modelu działa dalej). `ListModelsRequest.unfiltered` daje pełny katalog (ekran ustawień). Gwiazdka w pickerze zmienia ulubione instancji (`SetInstanceModelsRequest.favorites_only`); dotychczasowe ulubione z ustawień użytkownika (`UserSettings.model_favorites`) przeniosła migracja.
 

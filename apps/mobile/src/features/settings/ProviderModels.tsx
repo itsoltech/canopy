@@ -5,12 +5,20 @@ import { Button, Field, Sheet } from "../../ui/components";
 import { SettingsGroup, SettingToggle } from "./SettingsGroup";
 import { SettingsInput } from "./SettingsInput";
 import { ResourceState, useSettingsResource } from "./resource";
+import { instanceCatalog, ProviderModelRefresh, UNFILTERED_MODELS } from "./ProviderModelRefresh";
 
-export function ProviderModels({ instance, onChanged }: { instance: ui.ProviderInstance; onChanged: () => void }) {
+interface ProviderModelsProps {
+  instance: ui.ProviderInstance;
+  worker: ui.Worker | undefined;
+  workers: readonly ui.Worker[];
+  onChanged: () => void;
+}
+
+export function ProviderModels({ instance, worker, workers, onChanged }: ProviderModelsProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const resource = useSettingsResource("ListModels:unfiltered", (api) => api.listModels({ unfiltered: true }));
+  const resource = useSettingsResource(UNFILTERED_MODELS, (api) => api.listModels({ unfiltered: true }));
 
   const [draft, setDraft] = useState<ui.InstanceModels>();
   const models = draft ?? instance.models ?? create(ui.InstanceModelsSchema);
@@ -33,13 +41,9 @@ export function ProviderModels({ instance, onChanged }: { instance: ui.ProviderI
 
   const catalog = [
     ...new Set([
-      ...(resource.data?.workers.flatMap((w) =>
-        w.profiles
-          .filter(
-            (p) => p.provider === instance.harness && p.profileId === (instance.id === "native" ? "" : instance.id),
-          )
-          .flatMap((p) => p.models.map((m) => m.id)),
-      ) ?? []),
+      ...(resource.data?.workers
+        .filter((w) => !worker || w.workerId === worker.id)
+        .flatMap((w) => instanceCatalog(w, instance)?.models.map((m) => m.id) ?? []) ?? []),
       ...models.custom,
     ]),
   ];
@@ -51,6 +55,7 @@ export function ProviderModels({ instance, onChanged }: { instance: ui.ProviderI
       <Button title="Manage models" onPress={() => setOpen(true)} />
       <Sheet title="Models" visible={open} onClose={() => setOpen(false)}>
         <ResourceState resource={resource}>
+          <ProviderModelRefresh instance={instance} worker={worker} workers={workers} />
           <Field label="Search models" value={query} onChangeText={setQuery} />
           <SettingsInput
             title="Custom model IDs"

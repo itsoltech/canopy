@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Status gałęzi rozwojowej (2026-12-11). Ręczne odświeżenie modeli działa na uruchomionym app-serverze, również podczas tury. Worker oznacza znacznik czasu w rozpoznanym pliku `models_cache.json` w `CODEX_HOME` natywnej instancji jako wygasły i ponawia stronicowane `model/list`. Dane poprzedniego katalogu pozostają w pliku do chwili, gdy Codex zapisze nową listę. Przy współdzielonym katalogu CLI z tego samego pliku korzysta CLI na urządzeniu. Pliki niestandardowe i dowiązania pozostają na miejscu, a Canopy sygnalizuje, że lista może pochodzić z pamięci podręcznej.
+
+W Codex CLI 0.164.0 i 0.177.1 samo `model/list` akceptuje katalog z ostatnich pięciu minut. O pobraniu z sieci decyduje CLI według konfiguracji i dostępu danego konta. Przy błędzie sieci CLI może zwrócić poprzedni katalog. Jeśli sprawdzany plik nadal ma wygasły znacznik czasu, Canopy pokazuje wynik jako niepełny. Test adaptera z lokalnym dostawcą dodaje model podczas aktywnej tury i sprawdza jego odkrycie oraz zakończenie tej samej tury. [Obsługa model/list](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/request_processors/catalog_processor.rs#L308-L322) · [Odczyt katalogu](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/models-manager/src/manager.rs)
+
 Aktualizacja (2026-12-09, kod źródłowy). Codex na Windows obsługuje pliki
 sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu. Kolejna tura
 zachowuje sesję, gdy worker nadal może maskować jej historię.

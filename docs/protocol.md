@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-11). Ręczne odświeżenie katalogu może objąć jeden profil dostawcy. Gateway scala wynik z katalogiem workera i publikuje go w `OverviewUpdate.models`. [Modele, effort i steer](#modele-effort-i-steer)
+
 Status (2026-12-09, kod źródłowy). Worker zgłasza `generate_text_image_v1` dla obrazu referencyjnego w izolowanym `GenerateText`. [Generowanie kształtu maskotki](bots.md#generowanie-kształtu-maskotki)
 
 Status (2026-12-09, kod źródłowy). Worker Codexa zachowuje powiązanie sesji po przydziale sekretu jako pliku. [Sekrety projektu w Codexie](codex-adapter.md#sekrety-projektu)
@@ -1141,7 +1143,7 @@ Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do 
 
 **Katalog modeli.** Po każdej zastosowanej konfiguracji (i ponownie po połączeniu) worker wysyła `ModelCatalog`: dla każdej pary dostawca + profil listę `ModelInfo` (`id`, `resolved_model`, nazwa, `hidden`, `legacy`, `is_default`, `efforts`, `default_effort`) albo `detail`, gdy lista jest niepełna. Bez tury modelu:
 
-- Codex: `model/list` app-servera (katalog wbudowany, ten sam dla każdego dostawcy modeli, ze stronicowaniem i `includeHidden`). Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą bez danych o wysiłku.
+- Codex pobiera katalog konta przez `model/list` app-servera ze stronicowaniem i `includeHidden`. Przy ręcznym odświeżeniu natywnego profilu worker unieważnia pamięć podręczną katalogu CLI. Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą bez danych o wysiłku. [Adapter Codexa](codex-adapter.md)
 - Claude: `Query.supportedModels()` zapytania bez promptu (Claude Code startuje i odpowiada na żądania sterujące, model nie jest wołany, ok. 0,5 s). Z profilem CLIProxyAPI Claude Code sam dołącza modele pośrednika (`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`).
 - Grok: ACP `initialize`, `_meta.modelState.availableModels`; nazwy i wysiłki pochodzą z CLI. Profil CLIProxyAPI przecina listę z `GET /v1/models` i dołącza pozostałe zgodne modele Grok bez zgadywania wysiłku.
 
@@ -1170,6 +1172,7 @@ Modele czatu zgodne z harnessem pozostają także bez danych o wysiłku (puste `
 Nieczytane, bo zależą od folderu wątku, a katalog jest per worker: projektowy `.codex/config.toml`, ustawienia projektu i lokalne Claude (`.claude/settings*.json`), a także warstwy systemowe i zarządzane (`/etc/codex`, managed settings Claude, `maxEffortLevel`). Nieczytelny plik = brak ustawienia. Profil workera (native albo CLIProxyAPI) nie zmienia tego wyboru: ustawienie harnessu dotyczy wszystkich jego profili.
 
 Gateway zapisuje ostatni katalog workera (`worker_model_catalogs`) i odświeża go komendą `ListModels`.
+Pola `provider` i `profile_id` wskazują instancję. Gateway scala odpowiedź w jednej transakcji z katalogiem tej samej wersji konfiguracji. Worker zachowuje scalony katalog do ponownego połączenia. Błąd polecenia pozostawia zapisany katalog. Udana odpowiedź zastępuje listę wskazanej instancji także wtedy, gdy dostawca zwrócił pustą listę.
 Odczyt katalogów wymaga właściciela z kontekstu gatewaya i obejmuje tylko jego
 niezarchiwizowane workery oraz workery współdzielone (bez właściciela). Dotyczy to
 także powiadomień o zmianach modeli instancji i konfiguracji dostawców. W magazynie

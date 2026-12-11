@@ -124,7 +124,7 @@
           {adaptive}
           notice={workerId ? models.errors.get(workerId) : undefined}
           refreshing={workerId ? models.refreshing.has(workerId) : false}
-          onrefresh={workerId ? () => void models.refresh(workerId) : undefined}
+          onrefresh={workerId ? (target) => void models.refresh(workerId, target) : undefined}
           onselect={select}
           class="max-w-full"
         />

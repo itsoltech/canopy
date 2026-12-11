@@ -128,7 +128,6 @@ export class HostState {
   >();
   /** Last model catalog (ModelCatalog), re-sent after a reconnect. */
   catalog: { configVersion: bigint; profiles: ProfileModelsInit[] } | undefined;
-  catalogRun = 0;
   /** Taken at start: the Claude runtime points this process's CLAUDE_CONFIG_DIR at the isolated home. */
   readonly deviceHomes: NonNullable<WorkerHostOptions["deviceHomes"]>;
   /** Claude's mention catalogs (a listing starts Claude Code); Codex answers skills/list from its own cache. */

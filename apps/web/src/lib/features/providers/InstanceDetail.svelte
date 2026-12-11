@@ -8,6 +8,8 @@
   import Badge from "#lib/shared/ui/Badge.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import { toast } from "#lib/shared/ui/toast.svelte.ts";
+  import CliProblem from "#lib/features/workers/CliProblem.svelte";
   import DefinitionForm from "./DefinitionForm.svelte";
   import InstanceMark from "./InstanceMark.svelte";
   import InstanceModels from "./InstanceModels.svelte";
@@ -66,6 +68,29 @@
   ]);
 
   const enabledWorkers = $derived(instance.workers.filter((w) => w.enabled));
+  const modelWorkers = $derived((worker ? [worker] : workers).filter((w) => w.online && onByWorker.get(w.id)?.enabled));
+  const refreshingModels = $derived(modelWorkers.some((w) => providers.refreshingModels.has(w.id)));
+
+  const refreshScope = $derived.by(() => {
+    if (worker && !worker.online) return "Bring this worker online to refresh its models.";
+
+    if (!modelWorkers.length) return "To refresh models, turn on this instance for an online worker.";
+
+    return worker
+      ? "Refresh checks this provider instance on the selected worker."
+      : "Refresh checks this provider instance on each online worker where it’s enabled.";
+  });
+
+  let modelFailure = $state("");
+
+  async function refreshModels() {
+    if (refreshingModels || !modelWorkers.length) return;
+    modelFailure = "";
+    const problems = await Promise.all(modelWorkers.map((w) => providers.refreshModels(w, instance)));
+    modelFailure = problems.filter(Boolean).join("\n");
+
+    if (!modelFailure) toast("Models refreshed");
+  }
 
   function proxyOn(on?: ui.InstanceOnWorker): string {
     const overrides = on?.overrides;
@@ -259,7 +284,25 @@
 {/snippet}
 
 {#snippet models()}
-  <SettingsSection title="Models" description="What the model picker offers for this instance, on every worker.">
+  <SettingsSection title="Models" description="Model choices for this instance apply to every worker.">
+    {#snippet actions()}
+      <Button
+        size="sm"
+        icon="arrow-path"
+        loading={refreshingModels}
+        disabled={!modelWorkers.length}
+        onclick={refreshModels}
+      >
+        Refresh models
+      </Button>
+    {/snippet}
+    <p class="text-base/6 text-muted sm:text-sm/6">{refreshScope}</p>
+    {#if modelFailure}
+      <CliProblem
+        message="Could not refresh every model list. Check the provider and worker connections, then retry."
+        detail={modelFailure}
+      />
+    {/if}
     <InstanceModels catalog={providers.models(instance, worker?.id)} models={instance.models} onchange={setModels} />
   </SettingsSection>
 {/snippet}

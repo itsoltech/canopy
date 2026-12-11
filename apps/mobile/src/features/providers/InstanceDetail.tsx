@@ -138,7 +138,7 @@ export function InstanceDetail({
                 title="Models"
                 description="What the model picker offers for this instance, on every worker."
               >
-                <ProviderModels instance={instance} onChanged={onChanged} />
+                <ProviderModels instance={instance} worker={worker} workers={workers} onChanged={onChanged} />
               </SettingsSection>
             ),
           },

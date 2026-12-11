@@ -2,17 +2,18 @@
   import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
   import AccentDot from "./AccentDot.svelte";
   import EffortLabel from "./EffortLabel.svelte";
-  import type { ui } from "@canopy/contracts";
+  import { Provider, type ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import Combobox from "#lib/shared/ui/Combobox.svelte";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
   import Popover, { type PopoverTriggerProps } from "#lib/shared/ui/Popover.svelte";
   import type { Snippet } from "svelte";
   import { instanceKeyOf, modelOption, providerName, searchText, type ModelOption } from "./catalog.ts";
   import { useFavoriteModels } from "./favorites.ts";
+  import type { ModelRefreshTarget } from "./model-catalog.svelte.ts";
   import { instanceTitle, pickerInstances } from "./picker-instances.ts";
   import ModelPickerFooter from "./ModelPickerFooter.svelte";
   import ModelPickerPages from "./ModelPickerPages.svelte";
@@ -80,8 +81,8 @@
     /** Note in the footer (e.g. why the last refresh failed). */
     notice?: string | undefined;
     refreshing?: boolean;
-    /** Read the worker's model list again (no button without it). */
-    onrefresh?: (() => void) | undefined;
+    /** Read the visible instance again, or the worker's catalog when several instances are in view. */
+    onrefresh?: ((target?: ModelRefreshTarget) => void) | undefined;
     onselect: (option: ModelOption) => void;
     /** Accessible name of the panel. */
     label?: string;
@@ -156,6 +157,20 @@
   );
 
   const searching = $derived(query.trim().length > 0);
+
+  const refreshInstance = $derived(
+    searching || current === "favorites" ? undefined : instances.find((i) => i.key === current),
+  );
+
+  const refreshLabel = $derived(refreshInstance ? "Refresh models" : "Refresh worker models");
+
+  function refreshModels() {
+    onrefresh?.(
+      refreshInstance
+        ? { provider: Provider[refreshInstance.provider], profileId: refreshInstance.profileId || "native" }
+        : undefined,
+    );
+  }
 
   // A typed model id becomes an option of the instance in view (else the selected model's, else the first).
   const custom = $derived.by(() => {
@@ -441,7 +456,8 @@
         hasFavorites={favoriteOptions.length > 0}
         hotkey={FAVORITE_HOTKEY}
         {refreshing}
-        {onrefresh}
+        {refreshLabel}
+        onrefresh={onrefresh && refreshModels}
       />
     {/if}
   </div>
@@ -451,14 +467,9 @@
   <div class="flex shrink-0 items-center gap-2 border-b border-divider px-2.5 py-1.5">
     <ModelPickerRail horizontal {instances} {current} {searching} onpick={pickTab} />
     {#if onrefresh}
-      <IconButton
-        icon="arrow-path"
-        size="sm"
-        label={refreshing ? "Refreshing the model list…" : "Refresh the model list"}
-        disabled={refreshing}
-        spin={refreshing}
-        onclick={onrefresh}
-      />
+      <Button variant="ghost" icon="arrow-path" size="sm" loading={refreshing} onclick={refreshModels}
+        >{refreshLabel}</Button
+      >
     {/if}
   </div>
 {/snippet}
