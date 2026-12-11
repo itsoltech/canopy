@@ -1,5 +1,10 @@
 # Dostęp sieciowy (Network access)
 
+Status gałęzi rozwojowej (2026-12-11). Ogłoszenia dla telefonów oznaczają
+automatyczne adresy Tailscale. Podczas rozłączenia tunelu gateway podaje port,
+na którym telefon może ponowić próbę przez wcześniej zapisaną trasę.
+[Zapamiętywanie tras na telefonie](mobile.md#tailscale-na-telefonie)
+
 Aktualizacja (2026-12-03, kod źródłowy): interceptor każdego listenera ustawia niezmienny
 `ActorContext` żądania, a metody `localServiceOnly` sprawdza wspólna warstwa przed handlerem
 ([Uwierzytelnianie](#uwierzytelnianie-na-listenerze)).
@@ -236,6 +241,8 @@ Nazwy z końcówką `.local` domyślnie należą do LAN, pozostałe nazwy do sie
 Zmiana listy jest ogłaszana od razu partnerom (ramka `routes`, [etap 6](linked-computers.md#ogłaszanie-adresów-przez-łącze)).
 Nowe QR oraz odpowiedzi `UpdateNetworkAccess` i ogłoszenia `mobile_routes` korzystają z tej samej
 przefiltrowanej listy. Telefon zapisuje niepustą listę tras bez ponownego parowania.
+Gdy Tailscale jest chwilowo rozłączony i nadal dozwolony, telefon może zachować
+także wcześniej ogłoszone automatyczne trasy Tailscale na bieżącym porcie listenera.
 Przy pustej liście zachowuje znane adresy do ponowienia połączenia, gdy gateway znów je udostępni.
 
 Lista adresów **nie jest zaufaniem**: każde połączenie i tak sprawdza przypięty certyfikat.

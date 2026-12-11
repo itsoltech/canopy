@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { tempDir } from "@canopy/testing";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener, type Listener } from "../../apps/gateway/src/network/listener.ts";
@@ -440,6 +443,69 @@ describe("phone route selection", () => {
     await client.api.getOverview({});
     expect(probes).toEqual([ip]);
     expect(client.diagnostics.snapshot().active).toBe(ip);
+  });
+
+  test("a phone outside the LAN reconnects after restart using a previously detected tailnet route", async () => {
+    const port = computer.port;
+    const ip = `https://100.64.0.9:${port}`;
+    const dns = `https://computer.tailnet.ts.net:${port}`;
+    const manual = `https://alias.tailnet.ts.net:${port}`;
+    const addresses = [alive, ip, dns, manual];
+    const file = join(tempDir("canopy-phone-routes-"), "routes.json");
+
+    const client = routedMobileClient({
+      connection: { fingerprint, addresses, lastAddress: alive },
+      transport: nodePinnedTransport(),
+      changed: (routes) => writeFileSync(file, JSON.stringify(routes)),
+    });
+
+    // The address list in an older pairing can already match the first annotated announcement.
+    client.update({ fingerprint, addresses, detectedTailscaleAddresses: [ip, dns] });
+    const discovered: MobileConnection = await Bun.file(file).json();
+    expect(discovered.detectedTailscaleAddresses?.toSorted()).toEqual([ip, dns].toSorted());
+    client.update({ fingerprint, addresses: [alive], disconnectedTailscalePort: port });
+    const saved: MobileConnection = await Bun.file(file).json();
+    expect(saved.addresses.toSorted()).toEqual([alive, ip, dns].toSorted());
+
+    // On the phone's new network only the tailnet IP leads to the pinned listener.
+    const pinned = nodePinnedTransport();
+    const endpoint = (origin: string) => (origin === ip ? alive : refused);
+
+    const restarted = routedMobileClient({
+      connection: saved,
+      transport: {
+        ...pinned,
+        probe: (origin, pin, signal, timeout) => pinned.probe(endpoint(origin), pin, signal, timeout),
+        fetch: (input, init, pin) => {
+          const url = new URL(input);
+
+          return pinned.fetch(endpoint(url.origin) + url.pathname + url.search, init, pin);
+        },
+      },
+    });
+
+    const before = requests;
+    await restarted.api.getOverview({});
+    expect(requests).toBe(before + 1);
+    expect(restarted.connection().lastAddress).toBe(ip);
+  });
+
+  test.each(["policy withdrawal", "port change"])("%s removes remembered tailnet routes", (change) => {
+    const ip = `https://100.64.0.9:${computer.port}`;
+
+    const client = routedMobileClient({
+      connection: { fingerprint, addresses: [alive, ip], detectedTailscaleAddresses: [ip], lastAddress: ip },
+      transport: nodePinnedTransport(),
+    });
+
+    const lan = change === "port change" ? refused : alive;
+    client.update({
+      fingerprint,
+      addresses: [lan],
+      ...(change === "port change" && { disconnectedTailscalePort: Number(new URL(lan).port) }),
+    });
+    expect(client.connection().addresses).toEqual([lan]);
+    expect(client.connection().lastAddress).toBeUndefined();
   });
 
   test("a pin mismatch and refusal identify their routes without retrying the pin", async () => {

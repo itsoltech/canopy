@@ -53,6 +53,10 @@ function isDeviceSession(value: unknown): value is DeviceSession {
     /^[a-f0-9]{64}$/.test(value.fingerprint) &&
     "addresses" in value &&
     Array.isArray(value.addresses) &&
+    (!("detectedTailscaleAddresses" in value) ||
+      (Array.isArray(value.detectedTailscaleAddresses) &&
+        value.detectedTailscaleAddresses.length <= 32 &&
+        value.detectedTailscaleAddresses.every(isGatewayAddress))) &&
     value.addresses.length > 0 &&
     value.addresses.length <= 32 &&
     value.addresses.every(isGatewayAddress)

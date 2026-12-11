@@ -20,6 +20,7 @@
     "./agent-tool-settings": "./src/agent-tool-settings.ts",
     "./remote-device-tools": "./src/remote-device-tools.ts",
     "./device-inventory": "./src/device-inventory.ts",
+    "./mobile-routes": "./src/mobile-routes.ts",
     "./memory-tools": "./src/memory-tools.ts",
     "./project-logins": "./src/project-logins.ts",
     "./project-agent-role-slug": "./src/project-agent-role-slug.ts",

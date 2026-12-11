@@ -112,7 +112,7 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
     await gw?.close();
   }, 15_000);
 
-  test("the owner's paired phone reads Tailscale and asks for a new reading", async () => {
+  test("a paired phone refreshes Tailscale and keeps disconnected routes until access is withdrawn", async () => {
     interfaces = [{ host: "127.0.0.1", kind: "lan", interfaceName: "lo-test" }];
     await network.refresh();
     await gw.api.updateNetworkAccess(update("set_enabled", { enabled: true }));
@@ -128,11 +128,11 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
     });
 
     fake.setStatus({ dnsName: MAGIC });
-    const phone = routedMobileClient({ connection, transport, token: paired.deviceToken }).api;
+    const phone = routedMobileClient({ connection, transport, token: paired.deviceToken });
 
-    expect((await phone.getNetworkAccess({})).fingerprint).toBe(network.fingerprint);
+    expect((await phone.api.getNetworkAccess({})).fingerprint).toBe(network.fingerprint);
 
-    const owner = await phone.updateNetworkAccess(update("refresh_tailscale"));
+    const owner = await phone.api.updateNetworkAccess(update("refresh_tailscale"));
     expect(owner.tailscale).toMatchObject({
       state: "connected",
       dnsName: MAGIC,
@@ -141,6 +141,53 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
       magicDns: true,
       httpsCertificates: true,
     });
+    const detected = [`https://${MAGIC}:${owner.port}`, `https://192.0.2.10:${owner.port}`];
+    const lan = `https://127.0.0.1:${owner.port}`;
+    const controller = new AbortController();
+
+    // A separate subscriber receives pushes even after the policy excludes the test's loopback socket.
+    async function* announcements() {
+      for await (const { change } of gw.api.watchOverview(
+        { includeSnapshot: true },
+        { signal: controller.signal, timeoutMs: 10_000 },
+      )) {
+        if (change.case === "mobileRoutes") yield change.value;
+      }
+    }
+
+    const stream = announcements();
+
+    try {
+      expect((await stream.next()).value).toMatchObject({ detectedTailscaleAddresses: detected });
+      fake.setStatus({ backend: "Stopped" });
+      await phone.api.updateNetworkAccess(update("refresh_tailscale"));
+      expect((await stream.next()).value).toMatchObject({
+        addresses: [lan],
+        detectedTailscaleAddresses: [],
+        disconnectedTailscalePort: owner.port,
+      });
+      // The phone consumes only its own settings response, independently of the observer.
+      expect(phone.connection().addresses.toSorted()).toEqual([lan, ...detected].toSorted());
+      await phone.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: ["lan"] });
+      expect((await stream.next()).value).toMatchObject({
+        addresses: [lan],
+        detectedTailscaleAddresses: [],
+        disconnectedTailscalePort: 0,
+      });
+      expect(phone.connection().addresses).toEqual([lan]);
+
+      await gw.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: owner.allowedNetworks });
+      expect((await stream.next()).value).toMatchObject({ addresses: [lan], disconnectedTailscalePort: owner.port });
+      fake.setStatus({ backend: "NeedsLogin" });
+      await gw.api.updateNetworkAccess(update("refresh_tailscale"));
+      // Logging out changes only the retention hint. The LAN origin, port and network policy are identical.
+      expect((await stream.next()).value).toMatchObject({ addresses: [lan], disconnectedTailscalePort: 0 });
+    } finally {
+      controller.abort();
+      await stream.return(undefined);
+      await gw.api.updateNetworkAccess({ action: "set_allowed_networks", allowedNetworks: owner.allowedNetworks });
+    }
+
     expect(fake.calls().every((args) => args.join(" ") === "status --json")).toBe(true);
   }, 30_000);
 

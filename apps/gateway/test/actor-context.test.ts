@@ -131,7 +131,11 @@ describe("per-request ActorContext on the process and Network access listeners",
       runtime,
       userId: owner,
       publish: () => {},
-      network: () => ({ origins: () => ["https://127.0.0.1:1"], fingerprint: "a".repeat(64) }),
+      networkStatus: () =>
+        create(ui.NetworkAccessSchema, {
+          addresses: [{ origin: "https://127.0.0.1:1" }],
+          fingerprint: "a".repeat(64),
+        }),
     });
 
     const serve = async (interceptors: Parameters<typeof startGrpcServer>[0]["interceptors"]) => {

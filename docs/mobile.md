@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-11). Sparowany telefon zachowuje poznane
+adresy Tailscale laptopa na czas rozłączenia VPN. Po ponownym włączeniu tunelu
+może połączyć się przez sieć komórkową także po zamknięciu procesu aplikacji.
+[Warunki zapisu i odzyskania trasy](#tailscale-na-telefonie)
+
 Status gałęzi rozwojowej (2026-12-11). Pigułka modelu w kompozytorze nowego,
 otwartego i bocznego wątku otwiera jeden arkusz z wyszukiwarką modeli, paskiem
 instancji dostawców, suwakiem rozumowania oraz uprawnieniami i szybkością
@@ -1270,7 +1275,8 @@ Details zachowuje wyniki ostatniego wyścigu i trasę „In use” bez nowych sp
 Starsze zapisy parowania i ogłoszenia są filtrowane także w telefonie: prywatne IPv4 kończące się `.0`
 są pomijane jako prawdopodobne adresy sieci wirtualnych /24. Bez maski podsieci w kontrakcie to heurystyka:
 może pominąć poprawny prywatny adres `.0` w większej podsieci; publiczne i Tailscale `.0` zostają.
-Aktualne, przefiltrowane adresy gatewaya zastępują zapis telefonu przez `mobile_routes` i `UpdateNetworkAccess`.
+Telefon aktualizuje zapis z ogłoszeń `mobile_routes` i odpowiedzi `UpdateNetworkAccess`.
+Wyjątek dla chwilowo rozłączonego Tailscale opisano [poniżej](#tailscale-na-telefonie).
 Przegrane i anulowane probe zamykają natywne sockety. Na Androidzie `probe` działa na własnych wątkach: Expo wykonuje
 `AsyncFunction` wszystkich modułów na jednym wątku, a blokujący connect wstrzymywał inne wywołania.
 
@@ -1388,6 +1394,21 @@ Planowy koniec offline watcha po odzyskaniu obecności domu zachowuje kategorię
 `computer_unreachable` i nie zużywa budżetu błędów samego wątku.
 
 ### Tailscale na telefonie
+
+Gateway oznacza automatycznie wykryte adresy Tailscale w ogłoszeniu tras.
+Telefon zapisuje te oznaczenia razem z adresami. Gdy gateway ogłasza np. sam LAN
+i podaje port dozwolonego, chwilowo rozłączonego Tailscale, telefon zachowuje
+wcześniej oznaczone adresy z tym samym portem i odciskiem certyfikatu.
+Kolejne niepuste ogłoszenie usuwa nieaktualne adresy po zmianie portu, wylogowaniu
+z Tailscale lub wykluczeniu go z **Allowed networks**. Starsze gatewaye ogłaszają
+samą listę tras, która zastępuje poprzednią.
+
+Po aktualizacji telefonu i gatewaya telefon musi raz odebrać ogłoszenie z włączonym
+Tailscale, żeby zapamiętać, które adresy gateway wykrył automatycznie.
+Jeśli w telefonie został tylko LAN, połącz go z Wi-Fi laptopa przy włączonym
+Tailscale na obu urządzeniach. Otwórz Canopy i poczekaj, aż w **Details → Routes**
+pojawi się adres Tailscale. Możesz wtedy wyłączyć Wi-Fi i sprawdzić połączenie
+na danych komórkowych bez ponownego parowania telefonu.
 
 Na Androidzie w ustawieniach VPN włącz **Always-on VPN** dla Tailscale, a w ustawieniach
 baterii aplikacji Tailscale wybierz **Unrestricted**. Nazwy i położenie opcji zależą od
