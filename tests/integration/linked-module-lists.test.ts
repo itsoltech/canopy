@@ -591,20 +591,23 @@ test("Issues merge tied rows in both directions and fence remote source and proj
     expect(await eventually(async () => b.links.reachable().includes(a.nodeId), Boolean, 15_000)).toBe(true);
     expect(a.links.capabilities(b.nodeId)).toContain(OWNER_ISSUE_LIST_CAPABILITY);
     const canonical = [local.projectId, remote.projectId].sort()[0]!;
+
+    // A project mapping can exist before the peer's first configuration batch commits.
+    // Applying that batch between pages legitimately invalidates the cursor.
+    const mapped = async (from: Desktop, peer: Desktop, projectId: string) => {
+      if (from.links.config?.syncing.get(peer.nodeId) !== false) return false;
+
+      const [row] = await from.links.store.query<{ local_id: string }>(
+        "SELECT local_id FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2 AND unsupported=''",
+        [from.gateway.userId, canonical],
+      );
+
+      return row?.local_id === projectId;
+    };
+
     expect(
       await eventually(
-        async () => {
-          const maps = await Promise.all(
-            [a, b].map(({ links, gateway }) =>
-              links.store.query(
-                "SELECT local_id FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2 AND unsupported=''",
-                [gateway.userId, canonical],
-              ),
-            ),
-          );
-
-          return maps.every((rows) => rows.length === 1);
-        },
+        async () => (await mapped(a, b, local.projectId)) && (await mapped(b, a, remote.projectId)),
         Boolean,
         15_000,
       ),

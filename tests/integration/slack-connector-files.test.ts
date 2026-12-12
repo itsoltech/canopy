@@ -143,11 +143,20 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
 
     expect(forwarded?.subarray(1, 4).toString()).toBe("PNG");
 
+    await f.waitForThreadReport(bot.id, thread.id);
     await f.tool(bot.id, "send_attachment", { attachment_id: imported[0]!.id, caption: "Slack image" });
-    const sent = (await f.settled(bot.id)).messages.find((m) => m.senderId === bot.id && m.text === "Slack image");
-    const copy = sent?.attachments[0];
+
+    const copy = await eventually(
+      async () =>
+        (await f.read(bot.id)).messages.find((m) => m.senderId === bot.id && m.text === "Slack image")?.attachments[0],
+      Boolean,
+      10_000,
+    );
+
     expect(copy).toMatchObject({ name: "screen.png", sha256: imported[0]!.sha256 });
     expect(copy!.id).not.toBe(imported[0]!.id);
+
+    expect((await f.settled(bot.id)).working).toBe(false);
 
     const projectGrant = await api.setConnectorAccess({
       accountId: account.id,
@@ -172,10 +181,12 @@ describe.skipIf(!dockerAvailable)("Slack connector attachments through the gatew
       permissionMode: PermissionMode.READ_ONLY,
     });
 
-    await eventually(
+    const running = await eventually(
       () => f.query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn.turn!.id]),
       (rows) => rows[0]?.status === "running",
     );
+
+    expect(running[0]?.status).toBe("running");
 
     const call = create(AgentToolCallSchema, {
       callId: Bun.randomUUIDv7(),

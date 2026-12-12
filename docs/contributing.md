@@ -1,6 +1,6 @@
 # Współpraca przy Canopy
 
-Status (2026-11-22): obowiązujący proces pracy i weryfikacji, w tym formularze
+Status (2026-12-12): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
 testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisania i przeglądu
@@ -189,6 +189,14 @@ prawdziwa, nawet jeśli CI opóźni następny krok. Przykłady z testów integra
   wysyłki na serwerze do klienta wciąż mogą dotrzeć ramki z bufora.
 - Gdy proces potomny dopisuje zdarzenia do pliku JSONL, parsuj tylko rekordy
   zakończone znakiem nowej linii. Ostatni rekord może być jeszcze w trakcie zapisu.
+- Po przekazaniu pliku do wątku bot może chwilowo nie mieć pracy, zanim otrzyma
+  raport. Przed kolejnym poleceniem poczekaj na raport z tego wątku i zakończenie
+  jego obsługi. Jeśli wątek wysyła też prośby o zgodę, sam nadawca nie rozróżnia
+  tych zdarzeń. Sprawdzając brak nowych wiadomości, porównaj ich identyfikatory
+  sprzed badanego zdarzenia i po nim.
+- Zamknięcie strumienia wyjściowego może wyprzedzić zakończenie procesu.
+  Po sygnale sprawdź stan procesu w ograniczonym czasie. Na Linuksie
+  `waitForProcessStopped` uwzględnia też stan zombie.
 - Po zamknięciu połączenia poczekaj, aż pętla odbioru i uruchomione przez nią
   operacje zakończą pracę, zanim zwolnisz używany przez nie dziennik lub bazę.
 
@@ -213,13 +221,15 @@ według pełnego ID. Wiek i nazwa kontenera nie służą do ustalania własnośc
 Awaria hosta, demona Docker lub samego procesu sprzątającego może wymagać
 ręcznego sprzątania.
 
-Przegląd awarii CI na PR-ach obejmuje także zielone przebiegi po ponowieniu.
-Ostatnie nieudane lub ponawiane przebiegi można znaleźć poleceniem:
+Przegląd awarii obejmuje CI na PR-ach i po wypchnięciu zmian, także zielone
+przebiegi po ponowieniu. Poniższe polecenie wyszukuje awarie i ponowienia
+wśród 100 ostatnich przebiegów każdego workflow.
 
 ```sh
-gh run list --workflow ci.yml --event pull_request --limit 100 \
-  --json databaseId,attempt,conclusion,headBranch \
-  --jq '.[] | select(.conclusion == "failure" or .attempt > 1)'
+for workflow in ci.yml push-ci.yml; do
+  gh api "repos/{owner}/{repo}/actions/workflows/$workflow/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.conclusion == "failure" or .run_attempt > 1) | [.id, .run_attempt, .conclusion, .head_branch] | @tsv'
+done
 ```
 
 Log konkretnej próby pokazuje `gh run view RUN_ID --attempt NUMER --log-failed`.

@@ -335,7 +335,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
     await a.sharing(b.node, false);
     await a.update({ timezone: "Europe/Rome" });
     await wait(async () => (await b.settings()).timezone === "Europe/Rome");
-    expect((await a.links.snapshot()).configGroup.length).toBe(3);
+    await wait(async () => (await a.links.snapshot()).configGroup.length === 3);
     await a.sharing(b.node, true);
     await synced([a, b]);
   }, 30_000);
