@@ -1793,6 +1793,13 @@ message InterruptThreadRequest {
 
 message InterruptThreadResponse {}
 
+// Reuse the owner's Windows input decision only inside Canopy.
+enum DesktopInputScope {
+  DESKTOP_INPUT_SCOPE_UNSPECIFIED = 0; // One request.
+  DESKTOP_INPUT_SCOPE_TURN = 1;
+  DESKTOP_INPUT_SCOPE_THREAD = 2;
+}
+
 message AnswerInteractionRequest {
   string request_id = 1;
   bool allow = 2;
@@ -1802,6 +1809,7 @@ message AnswerInteractionRequest {
   bool cancelled = 6;
   // Linked agent read or action across the Bots and Threads modules.
   bool bot_thread_access = 7;
+  DesktopInputScope desktop_input_scope = 8;
 }
 
 message AnswerInteractionResponse {

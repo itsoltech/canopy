@@ -1,7 +1,11 @@
 import { Text, View } from "react-native";
 import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
 import { prettyJson } from "@canopy/domain/format";
-import { elevatedInputPermission, permissionSubject } from "@canopy/client-state/permission-request";
+import {
+  desktopInputAttribution,
+  elevatedInputPermission,
+  permissionSubject,
+} from "@canopy/client-state/permission-request";
 import { answerText, parseQuestions } from "@canopy/domain/questions";
 import { statusLook } from "@canopy/domain/status-look";
 import { Badge } from "../../../ui/Badge";
@@ -43,7 +47,7 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
     : prompt.answeredByThreadId
       ? `answered by ${answeredBy?.title || "the parent agent"}`
       : prompt.answeredByUserId
-        ? "answered by you"
+        ? (desktopInputAttribution(prompt) ?? "answered by you")
         : prompt.routedTo === "parent" && !prompt.outcome
           ? "for the parent agent"
           : "";

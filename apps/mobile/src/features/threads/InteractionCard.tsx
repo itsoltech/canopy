@@ -1,6 +1,10 @@
 import { Text, View } from "react-native";
 import { InteractionKind, type Item, type ui } from "@canopy/contracts";
-import { elevatedInputPermission } from "@canopy/client-state/permission-request";
+import {
+  desktopInputOptions,
+  desktopInputScopeLabel,
+  elevatedInputPermission,
+} from "@canopy/client-state/permission-request";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { parseObject, str } from "@canopy/domain/json";
 import { Button, Notice } from "../../ui/components";
@@ -33,7 +37,7 @@ export function InteractionCard({ interaction, related }: { interaction: ui.Inte
             <PermissionDetails interaction={interaction} related={related} />
           )}
           <Button
-            title="Allow"
+            title={elevated ? "Allow once" : "Allow"}
             variant="primary"
             disabled={answer.disabled || elevated?.complete === false}
             busy={answer.busy}
@@ -45,6 +49,19 @@ export function InteractionCard({ interaction, related }: { interaction: ui.Inte
             disabled={answer.disabled}
             onPress={() => void answer.respond({ allow: false, message: "Denied by the user" })}
           />
+          {elevated?.scopes && (
+            <>
+              <Text style={[styles.label, { color: c.text }]}>{desktopInputScopeLabel}</Text>
+              {desktopInputOptions.map((option) => (
+                <Button
+                  key={option.scope}
+                  title={option.label}
+                  disabled={answer.disabled}
+                  onPress={() => void answer.respond({ allow: true, desktopInputScope: option.scope })}
+                />
+              ))}
+            </>
+          )}
           {!elevated && (
             <Button
               title="Allow for this session"

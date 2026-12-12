@@ -12,6 +12,7 @@ import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-ac
 import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
+import { desktopConsent, desktopScopeAllowed, type DesktopConsentContext } from "./desktop-consent.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
@@ -24,7 +25,11 @@ export interface InteractionStore {
   expireInteraction(requestId: string, threadId: string): Fx<ui.Interaction | undefined>;
   /** Pending interactions of the thread's finished turns expire (nothing can answer them any more). */
   expireEndedInteractions(threadId: string): Fx<ui.Interaction[]>;
-  recordInteraction(request: InteractionRequest, connectorFingerprint?: string): Fx<ui.Interaction>;
+  recordInteraction(
+    request: InteractionRequest,
+    connectorFingerprint?: string,
+    desktop?: DesktopConsentContext,
+  ): Fx<ui.Interaction>;
   /** Answered by the user, or by the parent thread's agent (answer_interaction on the agent bus). */
   answerInteraction(
     requestId: string,
@@ -119,7 +124,12 @@ function interactionExpiry(
   };
 }
 
-function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest, connectorFingerprint?: string) {
+function recordInteraction(
+  sql: SqlClient.SqlClient,
+  request: InteractionRequest,
+  connectorFingerprint?: string,
+  desktop?: DesktopConsentContext,
+) {
   const elevation = request.toolName === DESKTOP_ELEVATION_PERMISSION;
 
   return sql.withTransaction(
@@ -170,12 +180,19 @@ function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest
         return toInteraction(known);
       }
 
+      const consent = elevation && desktop ? yield* desktopConsent(sql, desktop, request) : undefined;
+
+      const decision =
+        consent && desktop
+          ? sql`'allowed', ${desktop.owner}, ${databaseNow(sql)}, ${JSON.stringify(consent)}`
+          : sql`'pending', NULL, NULL, NULL`;
+
       const rows = yield* sql<InteractionRow>`
-            INSERT INTO interaction_requests (id, thread_id, turn_id, item_id, kind, tool_name, request, routed_to, expires_at, connector_fingerprint)
+            INSERT INTO interaction_requests (id, thread_id, turn_id, item_id, kind, tool_name, request, routed_to, expires_at, connector_fingerprint, status, answered_by, answered_at, response)
             VALUES (${request.requestId.toLowerCase()}, ${thread.id},
                     (SELECT id FROM turns WHERE id = ${request.turnId || null} AND thread_id = ${request.threadId}),
                     ${request.itemId || null}, ${interactionKind(request.kind)}, ${request.toolName}, ${request.requestJson || "{}"},
-                    ${elevation ? "human" : thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null})
+                    ${elevation ? "human" : thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null}, ${decision})
             ON CONFLICT (id) DO UPDATE SET request = interaction_requests.request
             WHERE interaction_requests.thread_id = EXCLUDED.thread_id
               AND EXCLUDED.tool_name <> ${DESKTOP_ELEVATION_PERMISSION}
@@ -201,10 +218,32 @@ function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest
   );
 }
 
+function validateDesktopAnswer(current: InteractionRow, by: InteractionAnswerer, answer: ui.AnswerInteractionRequest) {
+  if (
+    answer.desktopInputScope &&
+    (current.tool_name !== DESKTOP_ELEVATION_PERMISSION ||
+      current.kind !== "permission" ||
+      !current.turn_id ||
+      !answer.allow ||
+      answer.cancelled ||
+      !desktopScopeAllowed(answer.desktopInputScope))
+  )
+    return new Invalid("Invalid desktop access scope. Choose Allow once or Deny.");
+
+  if (current.tool_name === DESKTOP_ELEVATION_PERMISSION) {
+    if (!("userId" in by) || !by.ownerDecision || by.bot || answer.botThreadAccess)
+      return new Invalid("Only the owner can answer this request. Open the thread in Canopy.");
+
+    if (answer.allowForSession) return new Invalid("Session access is unavailable. Choose a desktop access option.");
+  }
+
+  return undefined;
+}
+
 export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
   return {
     ...interactionExpiry(sql),
-    recordInteraction: (request, fingerprint) => recordInteraction(sql, request, fingerprint),
+    recordInteraction: (request, fingerprint, desktop) => recordInteraction(sql, request, fingerprint, desktop),
 
     answerInteraction: (requestId, by, answer) =>
       sql
@@ -241,15 +280,9 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             if (current.status !== "pending")
               return yield* Effect.fail(new Invalid(`interaction is already ${current.status}`));
 
-            if (current.tool_name === DESKTOP_ELEVATION_PERMISSION) {
-              if (!("userId" in by) || !by.ownerDecision || by.bot || answer.botThreadAccess)
-                return yield* Effect.fail(
-                  new Invalid("Only the owner can answer this request. Open the thread in Canopy."),
-                );
+            const invalid = validateDesktopAnswer(current, by, answer);
 
-              if (answer.allowForSession)
-                return yield* Effect.fail(new Invalid("Access lasts for this turn only. Choose Allow or Deny."));
-            }
+            if (invalid) return yield* Effect.fail(invalid);
 
             const ended = yield* sql`SELECT id FROM turns WHERE id = ${current.turn_id}
             AND status IN ('completed', 'interrupted', 'failed', 'cancelled')`;
@@ -289,6 +322,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             const response = {
               allow: answer.allow,
               allowForSession: answer.allowForSession,
+              ...(answer.desktopInputScope && { desktopInputScope: answer.desktopInputScope }),
               message: answer.message,
               answerJson: answer.answerJson,
               cancelled: answer.cancelled,
