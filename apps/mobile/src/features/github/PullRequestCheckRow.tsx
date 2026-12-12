@@ -8,6 +8,8 @@ import { Icon } from "../../ui/Icon";
 import { Button } from "../../ui/components";
 import { Markdown } from "../../ui/markdown/Markdown";
 import { useColors, useTypography } from "../../ui/theme";
+import { attemptsUnavailable } from "@canopy/client-state/job-attempts";
+import { JobAttemptsSheet } from "./JobAttempts";
 import { PullRequestJobs } from "./PullRequestJobs";
 import { CheckStateIcon } from "./CheckStateIcon";
 import { toast } from "../../ui/Toast";
@@ -25,6 +27,7 @@ export function PullRequestCheckRow({
   const type = useTypography();
   const look = checkLook(check.state);
   const [open, setOpen] = useState(false);
+  const [attempts, setAttempts] = useState(false);
 
   return (
     <View style={{ gap: 8 }}>
@@ -77,9 +80,23 @@ export function PullRequestCheckRow({
       {open && (
         <>
           {check.runId ? (
-            <PullRequestJobs snapshot={snapshot} runId={check.runId} />
+            <>
+              <Button size="sm" title="View attempts" onPress={() => setAttempts(true)} />
+              {attempts && (
+                <JobAttemptsSheet
+                  key={`${snapshot.accountId}:${snapshot.accessRevision}:${snapshot.summary?.ref?.id}:${snapshot.summary?.headSha}:${check.runId}:${check.name}`}
+                  snapshot={snapshot}
+                  check={check}
+                  onClose={() => setAttempts(false)}
+                />
+              )}
+              <PullRequestJobs snapshot={snapshot} runId={check.runId} />
+            </>
           ) : (
-            !!check.output && <Markdown text={check.output} />
+            <>
+              <Text style={[type.small, { color: c.muted }]}>{attemptsUnavailable}</Text>
+              {!!check.output && <Markdown text={check.output} />}
+            </>
           )}
           {!!safeHref(check.url) && (
             <Button

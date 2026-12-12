@@ -5,6 +5,9 @@
   import { safeHref } from "@canopy/domain/markdown";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
+  import { attemptsUnavailable } from "@canopy/client-state/job-attempts";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import JobAttempts from "./JobAttempts.svelte";
   import PullRequestJobs from "./PullRequestJobs.svelte";
   import CheckStateIcon from "./CheckStateIcon.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
@@ -18,6 +21,7 @@
   }: { snapshot: github.PullRequestSnapshot; check: github.PullRequestCheck; class?: ClassValue } = $props();
 
   let open = $state(false);
+  let attempts = $state(false);
   const look = $derived(checkLook(check.state));
   const providerUrl = $derived(safeHref(check.url));
 </script>
@@ -35,7 +39,7 @@
       <span class="flex shrink-0" {@attach tooltip(look.label)}><CheckStateIcon {look} /></span>
       <p class="min-w-0 flex-1 truncate font-medium" title={check.name}>{check.name}</p>
       <p class="max-w-24 truncate text-zinc-500 max-sm:hidden dark:text-zinc-400">{check.provider}</p>
-      <Icon name={open ? "chevron-down" : "chevron-right"} />
+      <Icon name="chevron-right" class={["t-acc-chevron", open && "rotate-90"]} />
     </button>
     <CiActions
       {snapshot}
@@ -53,12 +57,24 @@
         : undefined}
     />
   </div>
-  {#if open && (check.runId || check.output || providerUrl)}
+  {#if open}
     <div
       class="mx-3 mt-1 mb-3 grid min-w-0 gap-2 border-s border-zinc-950/15 ps-3 sm:ms-5 sm:ps-4 dark:border-white/15"
     >
-      {#if check.runId}<PullRequestJobs {snapshot} runId={check.runId} />
-      {:else if check.output}<Markdown text={check.output} />{/if}
+      {#if check.runId}
+        <Button size="sm" class="justify-self-start" aria-haspopup="dialog" onclick={() => (attempts = true)}
+          >View attempts</Button
+        >
+        {#if attempts}
+          {#key `${snapshot.accountId}:${snapshot.accessRevision}:${snapshot.summary?.ref?.id}:${snapshot.summary?.headSha}:${check.runId}:${check.name}`}
+            <JobAttempts {snapshot} {check} onclose={() => (attempts = false)} />
+          {/key}
+        {/if}
+        <PullRequestJobs {snapshot} runId={check.runId} />
+      {:else}
+        <p class="text-zinc-500 dark:text-zinc-400">{attemptsUnavailable}</p>
+        {#if check.output}<Markdown text={check.output} />{/if}
+      {/if}
       {#if providerUrl}<a
           href={providerUrl}
           target="_blank"

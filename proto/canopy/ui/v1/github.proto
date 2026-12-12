@@ -371,6 +371,9 @@ message PullRequestPageRequest {
   string resource_id = 9;
   string path = 10;
   bool refresh = 11;
+  // GetPullRequestJobLog with kind "first_error" requires the selected job's run and attempt.
+  string run_id = 12;
+  uint32 run_attempt = 13;
 }
 message PullRequestPageInfo {
   string next_cursor = 1;
@@ -471,11 +474,16 @@ message PullRequestJob {
   string url = 6;
   string head_sha = 7;
   repeated PullRequestJobStep steps = 8;
+  google.protobuf.Timestamp started_at = 9;
+  google.protobuf.Timestamp completed_at = 10;
+  string attempt_url = 11;
 }
 message PullRequestJobsPage {
   repeated PullRequestJob jobs = 1;
   PullRequestPageInfo page = 2;
   PullRequestWorkflowRun run = 3;
+  // Only true for the "attempts" query. Older gateways return the current attempt alone.
+  bool includes_attempts = 4;
 }
 message PullRequestWorkflowRun {
   string id = 1;
@@ -495,6 +503,9 @@ message PullRequestJobLogPage {
   uint32 first_line = 2;
   bool truncated = 3;
   PullRequestPageInfo page = 4;
+  // "first_error" returns only a redacted excerpt and its source or availability.
+  string first_error = 5;
+  string error_source = 6;
 }
 message PullRequestFile {
   string path = 1;

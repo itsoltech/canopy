@@ -4,6 +4,11 @@ Status gałęzi rozwojowej (2026-12-12). W **Settings → App updates** administ
 może wybrać **Update now** przy lokalnym workerze, który czeka na zakończenie pracy.
 [Aktualizacja workera z przerwaniem pracy](#kanały-i-uruchamianie-aktualizacji)
 
+Status gałęzi rozwojowej (2026-12-12). W podsumowaniu PR-a po rozwinięciu checka
+GitHub Actions opcja **View attempts** otwiera arkusz porównania prób jednego
+zadania dla bieżącego SHA. **Show first error** pobiera pierwszy błąd wybranego
+wykonania. [Zakres historii i limity logów](github.md#jobs-i-logi-ci)
+
 Status gałęzi rozwojowej (2026-12-12). Wybór modelu, projektu i workera otwiera
 się przy przycisku i zachowuje klawiaturę oraz pozycję kursora w szkicu.
 Tego samego przejścia używają m.in. filtry i akcje wątków, listy w zasobniku,

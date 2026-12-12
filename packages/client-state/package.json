@@ -28,6 +28,7 @@
     "./owner-activity": "./src/owner-activity.ts",
     "./pending-send": "./src/pending-send.ts",
     "./permission-request": "./src/permission-request.ts",
+    "./job-attempts": "./src/job-attempts.ts",
     "./pr-check-display": "./src/pr-check-display.ts",
     "./retained-threads": "./src/retained-threads.ts",
     "./room-activity": "./src/room-activity.ts",

@@ -34,16 +34,21 @@ async function logText(response: Response, secrets: readonly string[]) {
     await reader.cancel();
   }
 
-  const lines = parts.join("").split("\n");
+  const lines = parts.join("").split("\n", 50_001);
   truncated ||= lines.length > 50_000;
 
-  const clean = stripVTControlCharacters(lines.slice(0, 50_000).join("\n"))
+  return { text: redactJobOutput(lines.slice(0, 50_000).join("\n"), secrets), truncated };
+}
+
+/** Apply the same redaction to decoded annotations and logs before caching any excerpt. */
+export function redactJobOutput(text: string, secrets: readonly string[]) {
+  const clean = stripVTControlCharacters(text)
     // oxlint-disable-next-line no-control-regex -- Log bytes are untrusted; remove terminal and C0/C1 controls before caching.
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[redacted]")
     .replace(/(authorization\s*[:=]\s*(?:bearer|token)\s+)\S+/gi, "$1[redacted]");
 
-  return { text: redactConnector(clean, {}, secrets), truncated };
+  return redactConnector(clean, {}, secrets);
 }
 
 /** API auth is used once. Storage redirects never carry headers, cookies or the signed URL back to callers. */

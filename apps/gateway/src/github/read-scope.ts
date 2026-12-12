@@ -146,6 +146,7 @@ export async function readScope(
     position,
     cursor,
     page,
+    validateAccess,
     read,
     fresh: async () => {
       await freshPage(prs, pr.repository_name, pr.number, head, snapshot.baseSha);

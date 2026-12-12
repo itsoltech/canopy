@@ -5,6 +5,11 @@ odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
 wyniki można przeglądać podczas odświeżania w tle.
 [Lista pull requestów projektów](#lista-pull-requestów-projektów)
 
+Status gałęzi rozwojowej (2026-12-12). **View attempts** w szczegółach checka
+GitHub Actions pozwala porównać wykonania zadania dla tego samego SHA.
+Pierwszy błąd można odczytać osobno dla wybranej próby.
+[Jobs i logi CI](#jobs-i-logi-ci)
+
 Status gałęzi rozwojowej (2026-12-11). **Retry** w selektorze **Link pull
 request** sprawdza aktualny dostęp w GitHub. Otwarty selektor robi to też po
 powrocie z **Manage access**. [Selektor repozytorium](#picker-repozytorium-przy-linkowaniu)
@@ -1111,7 +1116,7 @@ Integracja używa istniejącego **`canopy.ui.v1.GatewayService`**, z wiadomości
 | `AddPullRequestReviewComment`, `SubmitPullRequestReview`, `DiscardPullRequestReview`, `SetPullRequestFileViewed` | Inline z path/startSide/startLine/endSide/endLine/commit OID, pending review ID oraz event Comment/Approve/Request changes; Viewed wywołuje GitHub |
 | `CreatePullRequest`, `SetPullRequestDraft`, `MergePullRequest`, `SetPullRequestAutoMerge`, `UpdatePullRequestBranch`, `SetPullRequestOpen` | Jawna akcja użytkownika, oczekiwany head/base i dozwolona metoda; create z thread ID; receipt również dla accepted/uncertain |
 | `UpdatePullRequestDetails`, `RequestPullRequestReviewers`, `SetPullRequestAssignees`, `SetPullRequestLabels` | Tytuł/opis z rewizją, walidowane request/re_request/remove z rozróżnieniem user/team, zmiana przypisań w obrębie jednego repo |
-| `ListPullRequestCheckJobs`, `GetPullRequestJobLog`, `RerunPullRequestChecks`, `CancelPullRequestCheckRun` | Run/job/attempt przypisane przez gateway do repo i SHA PR; stronicowane jobs/logi, enum failed_jobs/all_jobs/single_job, bez dowolnego URL/workflow dispatch |
+| `ListPullRequestCheckJobs`, `GetPullRequestJobLog`, `RerunPullRequestChecks`, `CancelPullRequestCheckRun` | Run/job/attempt przypisane przez gateway do repo i SHA PR, stronicowane jobs/logi, historia prób i pierwszy błąd na żądanie, enum failed_jobs/all_jobs/single_job, bez dowolnego URL/workflow dispatch |
 | `PreparePullRequestMutation`, `GetPullRequestMutation`, `PreparePullRequestContext`, `PreparePullRequestDraftContext` | Preflight/receipt i potwierdzenie związane z akcją; context zwraca zwykłe Attachment DTO, nie wysyła tury. DraftContext przyjmuje thread ID i oczekiwany kontekst gałęzi, bez wymogu istniejącego PR |
 
 Wspólne typy: `PullRequestRef`, `PullRequestSummary`, `PullRequestSnapshot`, `PullRequestLink`,
@@ -1227,8 +1232,9 @@ odczyt jobs i logów wymaga zgodnego identyfikatora run w checkach bieżącego c
 Jawna lista PR-ów musi zawierać numer bieżącego PR-a. Web/desktop pokazuje rozwinięte
 zadania pod checkiem, a otwarty log pod jego zadaniem, z osobnym komunikatem i ponowieniem
 dla każdej sekcji. W wąskim widoku lista checków przewija się razem z podsumowaniem PR-a.
-Jobs: strony po 30 (maks. 100); logi dopiero po
-**View logs** przy checku/jobie. GitHub zwraca plik logu joba przez krótkotrwały redirect,
+Bieżące zadania mają strony po 30 (maks. 100). **View logs** otwiera log bieżącej
+próby. **Show first error** w historii może pobrać log wybranego wykonania.
+GitHub zwraca plik logu joba przez krótkotrwały redirect,
 nie strony tekstu. Gateway pobiera go strumieniowo do ograniczonego cache, a API Canopy
 wydaje strony do 64 KiB lub 1000 linii z kursorem związanym z owner/account/job/attempt/snapshot.
 Limit pobrania i rozkodowanego tekstu: 8 MiB lub 50 000 linii/job, czas 20 s; przekroczenie
@@ -1238,6 +1244,33 @@ bez obietnicy live tail. Nowy attempt nie dopisuje się do starego snapshotu.
 Odpowiedź jobs zachowuje również numer, nazwę i stan każdego kroku z `steps[]`.
 Widoczny Summary doczytuje bieżące strony jobs dla powiązanych workflowów, aby policzyć
 postęp kroków bez rozwijania każdego checka; odświeżenie trwa co 15 s podczas pracy.
+
+W **Summary** po rozwinięciu checka GitHub Actions web, desktop i mobile udostępniają
+**View attempts**. Porównanie obejmuje jeden workflow run, aktualny head SHA PR-a
+i pełną nazwę zadania wraz z parametrami macierzy. Gdy nazwa checka nie pasuje,
+można wybrać zadanie. Widok pokazuje numery prób workflow, wyniki, czas rozpoczęcia
+i czas trwania, jeśli GitHub je podał. **Open run on GitHub** prowadzi do konkretnej
+próby. Domyślna para to dwa ostatnie wykonania. **Compare** i **With** pozwalają
+wybrać inne, gdy jest ich więcej. Po ponowieniu wybranych zadań numery mogą mieć luki.
+Anulowanie ma osobny wynik. Zmiana wyniku nie przesądza o niestabilności testu.
+Historia nie uruchamia zadań i nie zmienia automatycznych notatek CI.
+
+`ListPullRequestCheckJobs` z `kind=attempts`, ID run i head SHA czyta metadane
+`jobs?filter=all` dopiero po otwarciu widoku (cache 15 s, do 30 stron po 100).
+Każda następna strona wymaga **Load more jobs**. Kursor wiąże też numer ostatniej
+próby i liczbę zadań. Klient wymaga `includes_attempts`, aby rozpoznać starszy gateway.
+Niepełna historia lub kilka zadań o tej samej nazwie w jednej próbie wyłącza
+automatyczne parowanie. Przy kolizji nazw można otworzyć każdy job osobno.
+
+**Show first error** wywołuje `GetPullRequestJobLog` z `kind=first_error` dla
+jednego nieudanego zadania. Gateway sprawdza powiązanie ID joba z run, numerem
+próby, PR-em i SHA. Przegląda do 100 adnotacji checka i pomija ostrzeżenia oraz
+ogólny kod wyjścia. Jeśli brakuje konkretnego błędu, szuka go w ograniczonym
+logu tego joba. Do klienta trafia źródło i jeden zredagowany wiersz (do 512 znaków)
+albo informacja o braku wyniku, odmowie dostępu, wygaśnięciu (410) lub niedostępności
+(404). Odmowa i limit GitHub przerywają odczyt. Adnotacje podlegają tej samej
+redakcji, limitowi cache logów i audytowi odczytu. Zmiana konta, uprawnień lub SHA
+oddziela historię od poprzedniego widoku.
 
 Signed URL pozostaje w gatewayu, jest traktowany jak sekret i nie trafia do DTO, logów ani modeli.
 Do GitHub API idzie token, do zweryfikowanego HTTPS storage wskazanego przez GitHub — żadne

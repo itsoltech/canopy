@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
+import { jobAttempts } from "./job-attempts.ts";
 import { graphPage } from "./timeline-query.ts";
 import { graphErrors, jsonMessage, readScope, type ReadScope } from "./read-scope.ts";
 
@@ -219,6 +220,14 @@ export const job = Schema.Struct({
 });
 
 export async function jobs(scope: ReadScope) {
+  if (scope.request.kind === "attempts") {
+    using fence = scope.prs.client.memory.capture(scope.prs.accounts.owner, scope.row.id, scope.repoScope);
+    const run = await checkedRun(scope, scope.request.resourceId);
+    fence.check();
+
+    return await jobAttempts(scope, run, fence.check);
+  }
+
   const run = await checkedRun(scope, scope.request.resourceId);
   const index = scope.position ? Number(scope.position) : 1;
 
