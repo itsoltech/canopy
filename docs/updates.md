@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-12, kod źródłowy). Administrator może przerwać aktywne tury przy oczekującej aktualizacji binarnego workera. [Update now](#update-now) działa w webie, Desktopie i na telefonie.
+
 Status (2026-12-12, kod źródłowy). Gateway zatrzymuje sprawdzanie poświadczeń
 po zamknięciu strumienia aktualizacji i ogranicza kolejkę wolnego odbiorcy.
 
@@ -222,6 +224,22 @@ i potwierdza wynik aktualizacji. Dołączony gateway i worker aktualizują się 
 Serwerowy gateway zachowuje własny updater.
 Na telefonie potwierdzenie otwiera się nad ustawieniami aktualizacji. Po zatwierdzeniu
 widok pokazuje przyjęcie żądania, postęp, wynik lub błąd.
+
+### Update now
+
+W widoku Updates i w Settings → App updates akcja **Update now** pojawia się przy
+binarnym workerze tego gatewaya, gdy czeka na zakończenie aktywnych wątków.
+Dotyczy też oczekiwania w ramach **Update all**. Domyślnie Canopy nadal czeka.
+Administrator potwierdza przerwanie tur i ich subagentów, także na innych workerach
+tego gatewaya. Niedokończone zmiany mogą pozostać na dysku. Worker nadal sprawdza,
+czy zakończyły się operacje w toku przyjmowania, generacje i pozostałe aktywne zadania.
+Zasady zatrzymywania zadań w tle pozostają bez zmian.
+
+Po udanej aktualizacji Canopy wysyła do kwalifikujących się wątków użytkownika
+[wiadomość o przerwaniu](durability.md#wznowienie-po-aktualizacji-workera).
+Jeśli aktualizacja się nie powiedzie, wątek pozostaje przerwany. Przed ręcznym
+wznowieniem sprawdź stan pracy. Polecenia powłoki, automatyzacje i zlecenia
+subagentów nie są automatycznie powtarzane.
 
 ### App updates
 
@@ -1042,8 +1060,8 @@ pozwala przedstawić wydanie jako niepodpisane.
    które zatrzyma przed restartem. Raport nie zawiera treści poleceń.
    Opóźniony raport oczekiwania nie cofa zapisanego etapu pobierania lub restartu.
    Limit domyślny to 30 minut. Przekroczenie limitu
-   odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Tylko jawne `force`
-   w administracyjnym `ManageUpdates` omija oczekiwanie na aktywne tury. Po błędzie
+   odracza aktualizację, odblokowuje pracę i wymaga ponowienia. Akcja [Update now](#update-now)
+   przerywa tury, zachowując kontrolę bezczynności przed instalacją. Po błędzie
    worker odtwarza niepotwierdzone polecenia przez ponowne połączenie WorkerLink.
    Jeśli gateway był niedostępny podczas wysyłania raportu o błędzie aktualizacji,
    worker ponawia sam raport na kanale aktualizacji, z identyfikatorem tej samej próby.

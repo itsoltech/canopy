@@ -1,6 +1,6 @@
 # Model danych gatewaya
 
-Status (2026-12-01). Na gałęzi migracji gateway tworzy bazę SQLite w wersji schematu 2. Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. Przełączenie oczekuje na wydanie. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji](migracja-sqlite.md)
+Status (2026-12-12, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 19. Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
 
 Gateway aktualizuje istniejącą bazę SQLite w wersji 1 po sprawdzeniu jej tożsamości i katalogu. Zatrzymuje się, jeśli poprzedni gateway nadal posiada blokadę pliku. Zmiany kont Atlassian, historii kanałów Telegram i wpisów rozmów botów zatwierdza w jednej transakcji razem z numerem schematu. Błąd pozostawia bazę w wersji 1 do ponowienia aktualizacji. `migrate --sqlite-status` pozwala sprawdzić tożsamość bez aktualizacji schematu. [Aktualizacja SQLite](../packages/db/src/sqlite-schema/upgrade.ts)
 
@@ -746,6 +746,7 @@ Pozostałe tabele:
 | `users`, `workers`, `enrollment_tokens` | tożsamości; status online wynika z `worker_connections`, unieważnienie z `revoked_at` |
 | `worker_connections` | która instancja gateway trzyma strumień workera; `epoch` do fencingu ([durability.md](durability.md#42-outbox-komend)) |
 | `worker_commands` | outbox komend (protobuf `Command` w `payload`), `status`, `expires_at`, `client_request_id` |
+| `worker_update_interrupts` | lokalne powiązanie aktualizacji (`command_id`, `worker_id`) z turą w wątku właściciela i poleceniem przerwania (`interrupt_id`). Usunięcie tury lub wątku usuwa powiązanie. Czyszczenie outboxa go nie usuwa. |
 | `interaction_requests` | zgody, pytania i formularze MCP; z tury, subagenta albo zadania w tle (`turn_id` może być pusty); `routed_to` i autor odpowiedzi: użytkownik albo agent rodzica |
 | `goals` | cele harnessu ([goals.md](goals.md)): objective, status, budżet i zużycie według harnessu, iteracje, ostatni werdykt, autor (`user` z UI albo `provider`), ostatni raport (`native_status`, `native_state`), błąd ostatniej komendy celu (`error`, `error_at`); najwyżej jeden otwarty cel na wątek |
 | `schedules` | harmonogram platformy (jednorazowy / cron): cel `thread` albo `new_thread`, projekt, konfiguracja nowego wątku (`new_thread`), współbieżność, trwały kursor round robin, następne uruchomienie, limity, autor, `hops`, dzierżawa (`0027_schedules_new_thread`) |
@@ -853,6 +854,7 @@ w `composer_drafts`; obejmuje to `/goal` bez tury ani steera i nie ponawia komen
 - `turns.error_source` (`platform` | `harness`, tylko przy `failed`), `turns.error_code`, `turns.interrupt_source` (`user` | `system`, tylko przy `interrupted`); migracja 0013, stany: [durability.md](durability.md#47-stany-tury-i-wątku). Zdarzenie z `thread_events.origin = 'gateway'` to zamknięcie itemu przez siatkę bezpieczeństwa gateway (powód w `raw`).
 - `turns (thread_id) WHERE status = 'running'` unikalny, `turns (thread_id, ordinal) WHERE status = 'queued'` — kolejka tur.
 - `worker_commands (worker_id, created_at) WHERE status IN ('pending', 'delivered')` — outbox.
+- `turns (resumes_turn_id) WHERE trigger = 'recovery' AND resume_reason = 'worker_update'` — najwyżej jedna kontynuacja po aktualizacji workera dla danej tury, niezależnie od kontynuacji po przekroczeniu limitu lub braku pamięci.
 - `agent_bus_calls (target_turn_id) WHERE notify_status = 'pending'` — powiadomienia czekające na koniec tury.
 - `schedules (next_run_at) WHERE status = 'active'` — zaległe harmonogramy.
 

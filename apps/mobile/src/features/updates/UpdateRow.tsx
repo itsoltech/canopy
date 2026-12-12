@@ -49,6 +49,7 @@ export function UpdateRow({
   busy = false,
   progress,
   action,
+  children,
   errorActions,
   style,
 }: {
@@ -61,6 +62,7 @@ export function UpdateRow({
   busy?: boolean;
   progress?: number | undefined;
   action?: UpdateRowAction | undefined;
+  children?: ReactNode;
   errorActions?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -120,6 +122,7 @@ export function UpdateRow({
               <Text style={[styles.overlayMeta, { color: c.muted }]}>{line}</Text>
             </Reanimated.View>
           ) : null}
+          {children}
         </View>
         <View style={{ width: 44, alignItems: "flex-end" }}>
           {action && (

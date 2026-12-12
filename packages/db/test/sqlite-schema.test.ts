@@ -84,6 +84,53 @@ describe("SQLite database baseline", () => {
     });
   });
 
+  test("worker update interrupts belong to the turn and its owner independently of the outbox", () => {
+    using db = new Database();
+    createSqliteSchema(db);
+    const owner = user(db);
+    const otherOwner = user(db);
+    const worker = crypto.randomUUID();
+    const project = crypto.randomUUID();
+    const thread = crypto.randomUUID();
+    const otherThread = crypto.randomUUID();
+    const turn = crypto.randomUUID();
+    const otherTurn = crypto.randomUUID();
+    const command = crypto.randomUUID();
+    db.query("INSERT INTO workers(id,name,credential_hash) VALUES(?,'Worker','test')").run(worker);
+    db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'Project','p')").run(project, owner);
+
+    const addThread =
+      db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+      VALUES(?,?,?,?,'main','gateway','openai','idle')`);
+
+    addThread.run(thread, project, thread, owner);
+    addThread.run(otherThread, project, otherThread, owner);
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
+      VALUES(?,?,1,'user','interrupted','{}',?),(?,?,1,'user','interrupted','{}',?)`).run(
+      turn,
+      thread,
+      owner,
+      otherTurn,
+      otherThread,
+      owner,
+    );
+
+    const insert =
+      db.query(`INSERT INTO worker_update_interrupts(command_id,worker_id,owner_user_id,thread_id,turn_id,interrupt_id)
+      VALUES(?,?,?,?,?,?)`);
+
+    const interrupt = (userId: string, threadId: string, turnId: string) =>
+      insert.run(command, worker, userId, threadId, turnId, crypto.randomUUID());
+
+    expect(() => interrupt(otherOwner, thread, turn)).toThrow("FOREIGN KEY");
+    expect(() => interrupt(owner, otherThread, turn)).toThrow("FOREIGN KEY");
+    interrupt(owner, thread, turn);
+    interrupt(owner, otherThread, otherTurn);
+    expect(() => interrupt(owner, thread, turn)).toThrow("UNIQUE");
+    db.query("DELETE FROM turns WHERE id=?").run(turn);
+    expect(db.query("SELECT turn_id FROM worker_update_interrupts").values()).toEqual([[otherTurn]]);
+  });
+
   test("keeps NULLS NOT DISTINCT scopes and binary values intact", () => {
     using db = new Database();
     createSqliteSchema(db);

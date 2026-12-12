@@ -9,7 +9,7 @@ import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { type WorkerConnection, createWorkerLink } from "../worker-link/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
 import { coreState, describeError } from "./core-context.ts";
-import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
+import { WORKER_RESTARTED } from "../store/worker-recovery.ts";
 import { coreEndLostTurns } from "./core-work-loop.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreReceiveBlob, coreSendBlob } from "./core-attachments.ts";

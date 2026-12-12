@@ -31,7 +31,7 @@ import { corePublishSteer, coreQueueSteer, coreSteers } from "./core-messages.ts
 import { coreProfileModels } from "./core-models.ts";
 import { queueAdmissionState, resumeModuleGoal, pumpResumedThreads } from "./thread-module-runtime.ts";
 import { recoverThreadCreation } from "./thread-creation-recovery.ts";
-import { cancelStaleOomRecovery } from "../store/worker-oom-recovery.ts";
+import { cancelStaleWorkerRecovery } from "../store/worker-recovery.ts";
 import { checkQuotaAdmission } from "../store/quota-recovery.ts";
 import { startTurnCommand } from "./turn-start-command.ts";
 import { takeBranchNote } from "../store/thread-branches.ts";
@@ -342,9 +342,9 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
 function checkStartAdmission(core: GatewayCore, thread: ThreadRow, turn: TurnRow) {
   return Effect.gen(function* () {
     if (
-      turn.resume_reason === "worker_oom" &&
+      (turn.resume_reason === "worker_oom" || turn.resume_reason === "worker_update") &&
       turn.resumes_turn_id &&
-      (yield* cancelStaleOomRecovery(thread.id, turn.resumes_turn_id, turn.id))
+      (yield* cancelStaleWorkerRecovery(thread.id, turn.resumes_turn_id, turn.id, turn.resume_reason))
     )
       return "cancelled";
 

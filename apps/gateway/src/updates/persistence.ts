@@ -1,3 +1,4 @@
+import { waitingWorkerCommand } from "../store/worker-update-interrupt.ts";
 import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
@@ -26,6 +27,7 @@ export interface WorkerUpdateRow {
     downloadProgress?: number;
   };
   command?: update.UpdateCommand;
+  waitingCommandId?: string;
 }
 
 /** Uses existing JSONB fields. No schema migration or collision with 0046_mobile_devices. */
@@ -88,9 +90,10 @@ export class UpdatePersistence {
           version: string;
           os: string;
           arch: string;
+          waiting_command: string | null;
           capabilities: { update?: WorkerUpdateRow["status"]; updateCommand?: JsonValue; desktopBundled?: boolean };
         }>`
-        SELECT id, name, version, os, arch,
+        SELECT id, name, version, os, arch, ${waitingWorkerCommand(sql, userId)} AS waiting_command,
           ${isSqlite(sql) ? sql`json_object` : sql`jsonb_build_object`}('update',capabilities->'update','desktopBundled',capabilities->'desktopBundled',
             'updateCommand',CASE WHEN ${includeCommands} THEN capabilities->'updateCommand' END) AS capabilities
           FROM workers WHERE archived_at IS NULL AND revoked_at IS NULL
@@ -105,6 +108,7 @@ export class UpdatePersistence {
           os: r.os,
           arch: r.arch,
           bundled: r.capabilities.desktopBundled === true,
+          ...(r.waiting_command && { waitingCommandId: r.waiting_command }),
           status: r.capabilities.update ?? {},
           ...(r.capabilities.updateCommand && {
             command: fromJson(update.UpdateCommandSchema, r.capabilities.updateCommand),
@@ -179,6 +183,9 @@ export class UpdatePersistence {
             : sql`jsonb_set(capabilities, '{update}', (coalesce(capabilities->'update', '{}'::jsonb) - 'downloadProgress') || ${status}::jsonb)`
         }
         WHERE id = ${workerId} AND revoked_at IS NULL AND archived_at IS NULL AND capabilities->'updateCommand'->>'id' = ${report.commandId}
+        AND (capabilities->'update'->>'interruptedCommandId' IS DISTINCT FROM ${report.commandId}
+          OR (capabilities->'update'->>'state' NOT IN ('failed','managed_externally','succeeded')
+            AND capabilities->'updateCommand'->>'version'=${report.version}))
         AND (${report.state} <> 'waiting_idle' OR capabilities->'update'->>'state' IN ('queued', 'preparing', 'waiting_idle'))
         AND (CAST(${progress ?? null} AS INTEGER) IS NULL OR (
           capabilities->'update'->>'state' = 'downloading'
