@@ -1,5 +1,7 @@
 # Dostęp sieciowy (Network access)
 
+Status gałęzi rozwojowej (2026-12-12). Listener stosuje wspólne [okna odbioru HTTP/2](protocol.md#transport-http2) po 2 MiB dla sesji i strumienia. Limit 16 równoczesnych strumieni na sesję pozostaje bez zmian.
+
 Status (2026-12-12, kod źródłowy). Domyślny limit załącznika użytkownika wynosi 40 MiB. Zapisane limity właściciela pozostają w mocy.
 
 Status gałęzi rozwojowej (2026-12-11). Ogłoszenia dla telefonów oznaczają

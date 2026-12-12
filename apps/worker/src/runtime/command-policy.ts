@@ -146,6 +146,7 @@ export function rememberSuccess(command: Command): boolean {
 
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
   if (
+    command.kind.case === "readFile" ||
     command.kind.case === "previewLocalSkill" ||
     command.kind.case === "projectAgentRoles" ||
     command.kind.case === "remoteDevice" ||

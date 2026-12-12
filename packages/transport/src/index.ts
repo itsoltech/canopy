@@ -4,6 +4,8 @@ export { SyncMetrics, syncMetrics, syncCpu, syncCpuMicros } from "./sync-metrics
 
 export { startConnectHttpServer } from "./http-server.ts";
 
+export { configureHttp2Session, GrpcSessionManager, HTTP2_RECEIVE_WINDOW_BYTES } from "./http2.ts";
+
 export { createGrpcClientTransport, type GrpcClientOptions } from "./client.ts";
 
 export { pinnedCertificate } from "./pinned.ts";

@@ -31,8 +31,8 @@ export type Connection = {
   ) => Promise<void>;
   close: (reason?: ConnectError) => void;
   seen: number;
-  /** When this link last wrote the peer's last_seen. */
-  stored?: number;
+  lastSeenWriteAt?: number;
+  lastSeenWritePending?: boolean;
   ready: boolean;
   /** An intentional wake/address rotation must not count as a failed liveness probe. */
   retiring?: boolean;

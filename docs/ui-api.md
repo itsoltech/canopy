@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop [pobierają pliki wątku](#pliki-wątku) z ograniczonym wyprzedzeniem. BFF oddziela ruch zakresów od interaktywnych wywołań gRPC.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop wyświetlają siatki STL, OBJ i 3MF oraz sceny GLB, glTF i FBX w [karcie pliku](#pliki-wątku), w rozmowie i w bocznym panelu 3D. Limit podglądu wynosi 100 MiB łącznie z zasobami modelu. Większe modele z katalogu wątku korzystają ze strumienia z kontrolą rewizji.
 
 Status gałęzi rozwojowej (2026-12-12). Widoczne listy Issues i Pull requests
@@ -4107,8 +4109,9 @@ focus ani ręczne ponowienie nie cofają go do Reconnecting…. Widok błędu tr
 stosuje początkowe okno 12 s. Otwarcie SSE overview czeka na gotowy model BFF,
 zamiast powtarzać agregację; pełny overview i lista wątków mają deadline 10 sekund,
 ale czytają wyłącznie lokalne rekordy, zatwierdzone lustra i cache. Żaden lokalny
-odczyt nie czeka na I/O partnera. Pule HTTP/2 lokalnych i zdalnych unary oraz lokalnych i zdalnych streamów
-są oddzielone. BFF loguje nazwę nieudanego RPC i czas, bez danych żądania.
+odczyt nie czeka na I/O partnera. BFF rozdziela pule HTTP/2 dla zwykłych wywołań
+unary, zakresów plików i strumieni. Każda z tych grup ma osobne połączenia
+dla własnego domu i połączonych komputerów. BFF loguje nazwę nieudanego RPC i czas, bez danych żądania.
 Błąd RPC z `canopy-error-scope: computer` (oraz starsze `UNAVAILABLE` z końcówką
 „… disconnected”) daje HTTP 409 z zakresem komputera albo SSE `away`, bez globalnej
 awarii. UI zachowuje ostatnie dane, a powód pokazuje przy komputerze zgodnie z tabelą
@@ -4659,12 +4662,24 @@ otwiera jawną ścieżkę od razu w domyślnej aplikacji, ale tylko gdy plik le�
 
 Przeglądarka czyta plik przez `GET /api/threads/:id/files?path=&itemId=` (`ReadThreadFile`, do 2 MiB).
 Pobieranie pełnego pliku używa `GET /api/threads/:id/files/download?path=&itemId=`.
-BFF strumieniuje surowe bajty w porcjach do 1 MiB z `ReadThreadFile`, po jednej
-na żądanie odbiorcy. Każdą porcję sprawdza pod kątem rozmiaru, offsetu, ścieżki
-i rewizji. Odpowiedź ma zadeklarowany pełny rozmiar, bezpieczną nazwę w
+BFF strumieniuje surowe bajty w porcjach do 1 MiB z `ReadThreadFile`.
+Pierwsza porcja ustala ścieżkę, rozmiar i rewizję. Po przekazaniu jej odbiorcy
+BFF może czytać do czterech następnych porcji równolegle. Każdą sprawdza pod
+kątem rozmiaru, offsetu, ścieżki i rewizji. Wysyła je w kolejności pliku.
+Łącznie w procesie BFF na odczyt z wyprzedzeniem przypada do 12 porcji,
+w tym gotowe odpowiedzi czekające na odbiorcę. Po wyczerpaniu puli odczyty
+na żądanie nadal działają. Jeśli którykolwiek odczyt potrwa co najmniej 5 s,
+BFF przestaje zlecać porcje z wyprzedzeniem dla tego pobrania. Błąd porcji
+lub anulowanie strumienia przerywa pozostałe wywołania. Podglądy wideo
+i modeli nadal pobierają porcje na żądanie.
+
+Dla znanych rozszerzeń skompresowanych archiwów i multimediów oraz zakresów
+z `accept_gzip` BFF pomija dodatkową kompresję odpowiedzi gRPC.
+Odpowiedź HTTP ma zadeklarowany pełny rozmiar, bezpieczną nazwę w
 `Content-Disposition: attachment`, typ `application/octet-stream` i
-`Cache-Control: private, no-store`. Wariant `check=1` sprawdza pierwszą porcję
-i zwraca JSON `{}`. Niejednoznaczne lub niepełne wyszukiwanie daje 409 z prośbą
+`Cache-Control: private, no-store`. Wariant `check=1` prosi o jeden bajt,
+akceptuje też pełną pierwszą porcję starszego workera i zwraca JSON `{}`.
+Niejednoznaczne lub niepełne wyszukiwanie daje 409 z prośbą
 o pełną ścieżkę. Starszy dom lub worker bez obsługi pobierania wymaga aktualizacji.
 
 `GET /api/threads/:id/files/video?path=&itemId=` udostępnia wideo z tego samego

@@ -151,9 +151,10 @@ export async function* computersServeRemote(
     [nodeId, hostContext[computersState].identity.node_id].includes(route.targetNodeId)
   )
     throw new ConnectError("Relay hop limit reached or loop detected", Code.PermissionDenied);
-  const target = await hostContext.store.peer(route.targetNodeId);
+  const target = route.targetNodeId;
 
-  if (!target) throw new ConnectError("Relay targets must be direct partners (one hop)", Code.PermissionDenied);
+  if (!(await hostContext.store.hasPeer(target)))
+    throw new ConnectError("Relay targets must be direct partners (one hop)", Code.PermissionDenied);
   const callback = relayCallback(method, request);
 
   let feature = botFeature(method, request) ?? (method.name === "WatchThreadMirror" ? THREAD_MIRROR : REMOTE_THREADS);
@@ -164,24 +165,23 @@ export async function* computersServeRemote(
 
   if (method.name === "CallAgentBus") feature = AGENT_BUS;
 
-  if (!connection.capabilities?.has(feature) || !hostContext.capabilities(target.node_id).includes(feature))
+  if (!connection.capabilities?.has(feature) || !hostContext.capabilities(target).includes(feature))
     throw new ConnectError("All computers need an update for this linked action", Code.FailedPrecondition);
 
   const allowed = () =>
-    hostContext.relay.allowed(nodeId, target.node_id) ||
-    (callback && hostContext.relay.allowed(target.node_id, nodeId));
+    hostContext.relay.allowed(nodeId, target) || (callback && hostContext.relay.allowed(target, nodeId));
 
   if (!allowed()) throw new ConnectError("Share onward is not enabled for this computer", Code.PermissionDenied);
-  const remote = computersRelayChannel(hostContext, target.node_id);
+  const remote = computersRelayChannel(hostContext, target);
 
-  if (!remote) throw await hostContext.unavailable(target.node_id);
+  if (!remote) throw await hostContext.unavailable(target);
   yield* hostContext.relay.guard(
     () =>
       allowed() &&
       Boolean(computersRelayChannel(hostContext, nodeId)) &&
-      Boolean(computersRelayChannel(hostContext, target.node_id)),
+      Boolean(computersRelayChannel(hostContext, target)),
     signal,
-    (s) => remote.call(method, request, s, { targetNodeId: target.node_id, originNodeId: nodeId, relayHops: 1 }),
+    (s) => remote.call(method, request, s, { targetNodeId: target, originNodeId: nodeId, relayHops: 1 }),
   );
 }
 

@@ -1,7 +1,8 @@
-import { create, ScalarType, type DescMessage, type Message } from "@bufbuild/protobuf";
+import { create, isMessage, ScalarType, type DescMessage, type Message } from "@bufbuild/protobuf";
 import { reflect } from "@bufbuild/protobuf/reflect";
+import { ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
-import { Code, ConnectError, type Transport } from "@connectrpc/connect";
+import { Code, ConnectError, type Interceptor, type Transport } from "@connectrpc/connect";
 
 /** Routing ids only; request contents never enter diagnostics. Separate pools prevent peer actions or subscriptions consuming local unary slots. */
 export function targetsLinkedComputer(desc: DescMessage, message: Message): boolean {
@@ -27,14 +28,40 @@ export function targetsLinkedComputer(desc: DescMessage, message: Message): bool
   return false;
 }
 
-export function isolatedGatewayTransport(factory: () => Transport): Transport {
-  const local = factory();
-  const linked = factory();
-  const subscriptions = factory();
-  const linkedSubscriptions = factory();
+// Connect adds this header after merging call options. Skip a second compression pass on
+// archives, encoded media and gzip members, but keep compression for text and raw models.
+const fileEncoding: Interceptor = (next) => (request) => {
+  if (!request.stream && isMessage(request.message, ui.ThreadFileRequestSchema)) {
+    const { path, downloadRange } = request.message;
 
-  const unary: Transport["unary"] = (...args) =>
-    (targetsLinkedComputer(args[0].input, create(args[0].input, args[4])) ? linked : local).unary(...args);
+    if (
+      downloadRange?.acceptGzip ||
+      /\.(zip|gz|bz2|xz|zst|7z|rar|3mf|png|jpe?g|webp|avif|mp4|mov|webm|mp3|m4a|ogg|flac)$/i.test(path)
+    )
+      request.header.delete("grpc-accept-encoding");
+  }
+
+  return next(request);
+};
+
+export function isolatedGatewayTransport(factory: (interceptors: Interceptor[]) => Transport): Transport {
+  const local = factory([]);
+  const linked = factory([]);
+  const subscriptions = factory([]);
+  const linkedSubscriptions = factory([]);
+  // Keep the HTTP/2 connection window and stream slots available for interactive RPCs.
+  const files = factory([fileEncoding]);
+  const linkedFiles = factory([fileEncoding]);
+
+  const unary: Transport["unary"] = (...args) => {
+    const message = create(args[0].input, args[4]);
+    const remote = targetsLinkedComputer(args[0].input, message);
+
+    if (isMessage(message, ui.ThreadFileRequestSchema) && message.downloadRange)
+      return (remote ? linkedFiles : files).unary(...args);
+
+    return (remote ? linked : local).unary(...args);
+  };
 
   const stream: Transport["stream"] = async (...args) => {
     // GatewayService server streams have one request. Inspect it before choosing an HTTP/2 pool.

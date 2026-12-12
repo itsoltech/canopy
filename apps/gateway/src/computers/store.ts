@@ -156,6 +156,22 @@ export class ComputerStore {
       peerColumns,
     );
   }
+  /** Routing needs only the matching node id. A second result makes the suffix ambiguous. */
+  matchingHomes(ref: string) {
+    return this.query<Pick<PeerRow, "node_id">>(
+      `SELECT node_id FROM computer_peers WHERE owner_user_id=$1 AND relay_role<>'origin'
+       AND substr(node_id,1,$3)=$2 LIMIT 2`,
+      [this.owner, ref, ref.length],
+    );
+  }
+  async hasPeer(nodeId: string) {
+    const rows = await this.query(
+      "SELECT 1 FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2 AND via_node_id IS NULL",
+      [this.owner, nodeId],
+    );
+
+    return rows.length > 0;
+  }
   async computer(nodeId: string) {
     return (
       await this.dialectQuery<PeerRow>(

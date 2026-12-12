@@ -85,7 +85,7 @@ export function worktreesHandlers(
 
         return {};
       }),
-    readThreadFile: (request) => guard(() => files.read(request)),
+    readThreadFile: (request, context) => guard(() => files.read(request, context.signal)),
     listThreadDiff: (request) => guard(() => diff.list(request)),
     readThreadDiff: (request) => guard(() => diff.read(request)),
     listThreadDirectory: (request) => guard(() => directory.list(request)),

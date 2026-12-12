@@ -108,17 +108,20 @@ export class ThreadFiles {
     workerId: string,
     kind: Parameters<typeof coreWorkerQuery>[2],
     requiredCapability?: string,
+    signal?: AbortSignal,
   ): Promise<CommandResult> {
-    return coreWorkerQuery(
-      this.core,
-      workerId,
-      kind,
-      TIMEOUT_MS,
-      requiredCapability ? { requiredCapability } : undefined,
-    );
+    try {
+      return await coreWorkerQuery(this.core, workerId, kind, TIMEOUT_MS, {
+        ...(requiredCapability && { requiredCapability }),
+        signal,
+      });
+    } catch (cause) {
+      if (signal?.aborted) throw new ConnectError("File read cancelled.", Code.Canceled);
+      throw cause;
+    }
   }
 
-  async read(request: ui.ThreadFileRequest): Promise<ui.ThreadFile> {
+  async read(request: ui.ThreadFileRequest, signal: AbortSignal): Promise<ui.ThreadFile> {
     const target = await this.#target(request.threadId, request.path);
     const download = request.downloadRange;
 
@@ -154,6 +157,7 @@ export class ThreadFiles {
         },
       },
       target.exact ? THREAD_EXACT_FILE_PATH_CAPABILITY : undefined,
+      signal,
     );
 
     const file = threadFile(result);

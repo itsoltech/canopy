@@ -1,5 +1,6 @@
 import type { Interceptor, Transport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
+import { GrpcSessionManager } from "./http2.ts";
 import { certificatePin } from "./pinned.ts";
 
 export interface GrpcClientOptions {
@@ -26,18 +27,15 @@ export function createGrpcClientTransport(options: GrpcClientOptions): Transport
 
   const { ca, fingerprint, ...transport } = options;
 
-  return createGrpcTransport({
-    ...transport,
-    ...(ca !== undefined && {
-      nodeOptions: {
-        ca,
-        ...(fingerprint && {
-          checkServerIdentity: (_host: string, cert: import("node:tls").PeerCertificate) =>
-            certificatePin(cert.raw) === fingerprint.toLowerCase()
-              ? undefined
-              : new Error("Gateway certificate changed; enroll again"),
-        }),
-      },
+  const sessionManager = new GrpcSessionManager(transport.baseUrl, transport, {
+    ...(ca !== undefined && { ca }),
+    ...(fingerprint && {
+      checkServerIdentity: (_host, cert) =>
+        certificatePin(cert.raw) === fingerprint.toLowerCase()
+          ? undefined
+          : new Error("Gateway certificate changed; enroll again"),
     }),
   });
+
+  return createGrpcTransport({ ...transport, sessionManager });
 }
