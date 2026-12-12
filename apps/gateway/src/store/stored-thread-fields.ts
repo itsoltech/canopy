@@ -38,6 +38,18 @@ export class StoredThreadFields {
     return value;
   }
 
+  /** Assemble just one selected entity from bounded reads. */
+  async entity(key: { start: number; length: number }) {
+    if (key.length <= 24 * 1024) return this.bytes(key.start, key.length);
+    const out = new Uint8Array(key.length);
+
+    for (let at = 0; at < key.length; at += 24 * 1024) {
+      out.set(await this.bytes(key.start + at, Math.min(24 * 1024, key.length - at)), at);
+    }
+
+    return out;
+  }
+
   async field(offset: number, end: number) {
     const reader = new BinaryReader(await this.bytes(offset, Math.min(20, end - offset)));
     const [number, wire] = reader.tag();

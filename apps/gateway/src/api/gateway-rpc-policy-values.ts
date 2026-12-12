@@ -26,3 +26,7 @@ export function policyByMethod(policy: Record<Methods, RpcPolicy>) {
     }),
   );
 }
+
+export type CustomRoutes<P extends Record<string, RpcPolicy>> = {
+  [K in keyof P]: P[K]["routing"] extends "customHome" | "customLocal" ? K : never;
+}[keyof P];

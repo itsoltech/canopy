@@ -1,3 +1,4 @@
+import { messageExcerpt } from "../sqlite-client/message-excerpt.ts";
 import { applyRawRefs, restoreEventRaw } from "./transcript-raw.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "bun:sqlite";
@@ -114,6 +115,11 @@ export function registerSqliteSchemaFunctions(db: Database, currentSetting?: (na
     value === null ? null : createHash("sha256").update(value).digest("hex"),
   );
   db.function("canopy_lower", deterministic, (text: string | null) => text?.toLowerCase() ?? null);
+  db.function("canopy_message_excerpt", deterministic, (value: string | null, phrase: string) => {
+    const excerpt = messageExcerpt(value, phrase);
+
+    return excerpt ? JSON.stringify(excerpt) : null;
+  });
   db.function("canopy_utf16_length", deterministic, (text: string | null) => text?.length ?? null);
   db.function("regexp", deterministic, regexp);
   db.function("canopy_valid_array", deterministic, validArray);
