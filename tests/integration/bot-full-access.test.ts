@@ -263,9 +263,11 @@ describe("bot full access approval policy through gateway", () => {
       });
 
     const [a, b] = await Promise.all([answer("Yes"), answer("No")]);
-    expect(a.approval?.status).toBe("approved");
-    expect(["Yes", "No"]).toContain(a.approval?.answer);
-    expect(b.approval?.answer).toBe(a.approval?.answer);
+
+    if (!a.approval || !b.approval) throw new Error("Both clients must receive the saved decision");
+    expect(a.approval.status).toBe("approved");
+    expect(["Yes", "No"]).toContain(a.approval.answer);
+    expect(b.approval).toMatchObject({ id: first.id, status: "approved", answer: a.approval.answer });
     expect((await settled(botId)).messages.filter((message) => message.text === "Resumed")).toHaveLength(1);
     expect((await requests())?.approvals.map((card) => card.id)).toEqual([cards[1]!.id]);
     await api.answerBotApproval({ approvalId: cards[1]!.id, botApprovalsOnly: true, approve: false });
