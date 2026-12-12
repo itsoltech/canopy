@@ -26,7 +26,7 @@ export function withKnownPaths(trees: readonly GitWorktree[], paths: readonly st
 }
 
 /** -z preserves spaces, quotes, backslashes and newlines in paths without Git's quoted-path syntax. */
-function parseWorktrees(output: string): GitWorktree[] {
+export function parseWorktrees(output: string): GitWorktree[] {
   return output.split("\0\0").flatMap((record) => {
     const fields = record.split("\0");
     const path = fields.find((field) => field.startsWith("worktree "))?.slice(9);

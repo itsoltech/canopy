@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** Codex wire fixture with real durable session files and independently releasable turns. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
@@ -267,6 +267,21 @@ async function turn(
     await releaseProbe("HOLD:background");
     notify("item/completed", { threadId, turnId, item: { ...command, status: "completed", exitCode: 0 } });
   } else {
+    if (text === "Update notes.txt") {
+      const path = join(params.cwd ?? workspaces.get(threadId)!.cwd, "notes.txt");
+      appendFileSync(path, "Updated\n");
+      notify("item/completed", {
+        threadId,
+        turnId,
+        item: {
+          id: `edit-${turnId}`,
+          type: "fileChange",
+          status: "completed",
+          changes: [{ path, kind: { type: "update", move_path: null }, diff: "+Updated" }],
+        },
+      });
+    }
+
     if (text.includes("HOLD:provider-warnings"))
       notify("item/completed", {
         threadId,

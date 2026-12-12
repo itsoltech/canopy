@@ -114,6 +114,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "readFile",
   "listThreadDirectory",
   "listThreadDiff",
+  "checkThreadOverlap",
   "readThreadDiff",
   "getThreadFileHighlight",
   "watchThreadFiles",

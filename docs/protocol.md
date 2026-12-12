@@ -1,5 +1,8 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-12, kod źródłowy). Worker obsługuje ograniczone [porównanie zmian wątków](#porównanie-zmian-wątków)
+przez addytywną capability `thread_overlap_v1`.
+
 Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-w-api-ui) może zwrócić powiązane wątki. Kontrakt workera pozostaje bez zmian.
 
 Status (2026-12-12, kod źródłowy). Po zakończeniu sprzątania worker zwalnia
@@ -1908,6 +1911,16 @@ a raportowane CPU dotyczy wyłącznie wyznaczonego okna. Próbki w `.cpuprofile`
 lokalizacji stosów; sekundy w raporcie Markdown profilera nie zastępują procesowego CPU,
 zwłaszcza przy długim oczekiwaniu na I/O. Uruchamiaj pliki wielogatewayowe kolejno i usuń
 profile po analizie. Nie zapisuj ich ani wyników pomiaru w repozytorium.
+
+## Porównanie zmian wątków
+
+`CheckThreadOverlap` (pole 263 polecenia) przyjmuje wybrany wątek, listę
+kandydatów z katalogami i termin ważności. `CommandResult.thread_overlap`
+(pole 263) zwraca `ThreadOverlapSnapshot` z nazwami plików bez zawartości
+i diffów. Gateway wysyła zapytanie po aktywnym łączu bez wpisu w outboxie.
+Worker nie zapisuje wyniku w dzienniku i przerywa skan po rozłączeniu.
+Obie strony sprawdzają rozmiar danych. `WORKER_LINK_PROTOCOL` i schemat
+bazy pozostają bez zmian. [Kontrakt UI](ui-api.md#porównanie-zmian-wątków)
 
 ## Migawki zmian Git wątku
 

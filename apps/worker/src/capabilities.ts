@@ -28,6 +28,7 @@ import {
   PROVIDER_SETTINGS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
   THREAD_WORKTREE_SWITCH_CAPABILITY,
+  THREAD_OVERLAP_CAPABILITY,
   THREAD_VISUALS_CAPABILITY,
   THREAD_HTML_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
@@ -160,6 +161,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     THREAD_FILE_DOWNLOAD_CAPABILITY,
     "thread_directory_v1",
     "thread_diff_v1",
+    THREAD_OVERLAP_CAPABILITY,
     "thread_file_highlight_v1",
     "thread_files_watch_v1",
     // thread_visuals_v1: render_visual is offered to every harness; the gateway validates and stores it.

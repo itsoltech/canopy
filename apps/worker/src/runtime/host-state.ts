@@ -39,6 +39,7 @@ import { AccountStatuses } from "../providers/account-status.ts";
 import { resolveWorktreeRoots, type WorktreeRoots } from "../git/worktree-roots.ts";
 import { HostVoice } from "./host-voice.ts";
 import { ThreadAdmissions } from "./thread-admissions.ts";
+import { ThreadOverlapReader } from "./thread-overlap.ts";
 import { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
 import { AntigravityPricing } from "../providers/antigravity/pricing.ts";
 
@@ -70,6 +71,7 @@ export class HostState {
   agentTools!: AgentTools;
   /** The live branch of the threads' checkouts (GitHeads, docs/worktrees.md). */
   heads!: HeadTracker;
+  readonly overlaps = new ThreadOverlapReader();
   /** Provider per thread (from the commands' ThreadSpec): running turns per provider. */
   readonly threadProviders = new Map<string, Provider>();
   /** Turns being admitted per provider (between StartTurn and turnStarted). */

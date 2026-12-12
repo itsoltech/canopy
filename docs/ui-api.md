@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web i Desktop pobierają [porównanie zmian wątków](#porównanie-zmian-wątków)
+na żądanie dla widocznej rozmowy.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
@@ -4891,6 +4894,21 @@ podczas odczytu oznacza najwyżej jeden odczyt po jego zakończeniu, bez nakład
 Mutacja zapisuje nowy wynik do tego samego cache. Worker dodatkowo współdzieli odczyt całego checkoutu
 między różnymi wątkami i oknami. Szczegóły:
 [worktrees.md](worktrees.md#status-zmian-i-pull-z-origin).
+
+## Porównanie zmian wątków
+
+`POST /api/threads/:id/overlap` bez cache wywołuje `GetThreadOverlap(ThreadBranchesRequest)`
+w `ThreadService` i odpowiadające mu RPC `GatewayService`. Klient podaje wyłącznie
+identyfikator wątku. Gateway w domu wątku wyznacza katalogi oraz innych kandydatów
+w zakresie właściciela i modułu Threads. Worker oraz połączony dom muszą ogłosić
+`thread_overlap_v1`. UI sprawdza obsługę metody i pole `Worker.thread_overlap`.
+Odsyłacze do wątków na innym komputerze zachowują kwalifikowane identyfikatory.
+
+`ThreadOverlapSnapshot` zawiera identyfikatory wątków oraz ścieżki względne.
+`shared_directory` odróżnia wspólny katalog od osobnych worktree, a `both_edited`
+wskazuje indeksy ścieżek z potwierdzeniem obu wątków. `truncated` dotyczy jednej
+listy, `incomplete` całego odczytu, `no_common_base` braku wspólnego commitu.
+[Widok i zakres danych](worktrees.md#wspólne-pliki-aktywnych-wątków)
 
 ## API zmian Git w workspace wątku
 

@@ -350,6 +350,7 @@ export const GATEWAY_RPC_POLICY = {
   switchWorkspaceBranch: forwardHome,
   listThreadBranches: forwardHome,
   getThreadGitStatus: forwardHome,
+  getThreadOverlap: forwardHome,
   pullThreadOrigin: forwardHome,
   switchThreadBranch: forwardHome,
   revealThreadDirectory: localOnly,

@@ -576,6 +576,8 @@ message Command {
     // Transient, thread_diff_v1; immutable disk-backed pages, never queued or replayed.
     ListThreadDiff list_thread_diff = 234;
     ReadThreadDiff read_thread_diff = 235;
+    // Transient read, capability thread_overlap_v1. Never journaled or queued.
+    CheckThreadOverlap check_thread_overlap = 263;
     // Transient, thread_file_reveal_v1; select an authorized file in the native file manager.
     FileRequest reveal_file = 236;
     // Ponowienie sprzątania dokładnej lokalnej gałęzi po usunięciu worktree.
@@ -1060,6 +1062,7 @@ message CommandResult {
   ThreadDirectoryPage thread_directory = 228;
   ThreadDiffSnapshot thread_diff = 234;
   ThreadDiffPage thread_diff_page = 235;
+  ThreadOverlapSnapshot thread_overlap = 263;
   ThreadFileHighlight thread_file_highlight = 229;
   ThreadImageExport thread_image_export = 231;
   ProviderAccountsReport provider_accounts = 810;
@@ -2850,4 +2853,32 @@ message ModelChange {
 message AsyncUserQuestion {
   string title = 1;
   repeated string options = 2;
+}
+
+// A read scoped by the gateway to the owner's current thread placements on one worker.
+message ThreadOverlapTarget {
+  string thread_id = 1;
+  string cwd = 2;
+}
+
+message CheckThreadOverlap {
+  ThreadOverlapTarget target = 1;
+  repeated ThreadOverlapTarget peers = 2;
+  int64 expires_at_ms = 3;
+}
+
+message ThreadOverlapMatch {
+  string thread_id = 1;
+  bool shared_directory = 2;
+  // Relative to the selected thread. In a shared directory these are local changes, without attribution.
+  repeated string paths = 3;
+  bool truncated = 4;
+  // For a shared directory only, indices into paths with recent completed edits reported by both threads.
+  repeated uint32 both_edited = 5;
+}
+
+message ThreadOverlapSnapshot {
+  repeated ThreadOverlapMatch matches = 1;
+  bool incomplete = 2;
+  bool no_common_base = 3;
 }

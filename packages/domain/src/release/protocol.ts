@@ -139,6 +139,7 @@ export const THREAD_FILE_DOWNLOAD_CAPABILITY = "thread_file_download_v1";
 
 /** Bounded, nonrecursive cwd/worktree enumeration; additive to WorkerLink protocol 1. */
 export const THREAD_DIFF_CAPABILITY = "thread_diff_v1";
+export const THREAD_OVERLAP_CAPABILITY = "thread_overlap_v1";
 
 export const THREAD_DIRECTORY_CAPABILITY = "thread_directory_v1";
 export const THREAD_FILE_HIGHLIGHT_CAPABILITY = "thread_file_highlight_v1";

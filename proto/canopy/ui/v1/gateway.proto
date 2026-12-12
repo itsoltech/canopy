@@ -433,6 +433,7 @@ service GatewayService {
   rpc ListThreadBranches(ThreadBranchesRequest) returns (ListGitRefsResponse);
   // git_status_v1 worker and remote_git_status_v1 home; explicit, bounded reads and safe fast-forward.
   rpc GetThreadGitStatus(ThreadBranchesRequest) returns (ThreadGitStatusResponse);
+  rpc GetThreadOverlap(ThreadBranchesRequest) returns (canopy.worker.v1.ThreadOverlapSnapshot);
   rpc PullThreadOrigin(ThreadBranchesRequest) returns (ThreadGitStatusResponse);
   rpc SwitchThreadBranch(SwitchThreadBranchRequest) returns (SwitchThreadBranchResponse);
   // Otwiera katalog wątku menedżerem plików na komputerze workera (capability reveal_path).
@@ -768,6 +769,7 @@ message Worker {
   // Bieżący checkout można bezpiecznie przełączyć (git_branch_switch_v1).
   bool branch_switch = 808;
   bool git_status = 863;
+  bool thread_overlap = 880;
   bool branch_stash = 871;
   bool workspace_branch_switch = 872;
   // Capability thread_file_reveal_v1; the gateway separately requires its own bundled desktop worker.

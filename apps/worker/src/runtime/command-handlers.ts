@@ -51,6 +51,7 @@ export class CommandHandlers {
 
     for (const controller of this.#registryRequests.values()) controller.abort();
     this.#filesWatcher.close();
+    this.ctx.state.overlaps.clear();
     this.#highlights.close();
 
     return Promise.all([this.#directories.close(), this.#diffs.close(), this.#skillInstallers.closeAll(permanent)]);
@@ -58,6 +59,7 @@ export class CommandHandlers {
 
   async closeThreadResources(threadId: string): Promise<void> {
     this.#highlights.closeThread(threadId);
+    this.ctx.state.overlaps.forget(threadId);
     await Promise.all([
       this.ctx.remoteDevices.closeThread(threadId),
       this.#filesWatcher.closeThread(threadId),
@@ -202,6 +204,9 @@ export class CommandHandlers {
     }
 
     if (kind.case === "listThreadDiff" || kind.case === "readThreadDiff") return this.#diff(kind);
+
+    if (kind.case === "checkThreadOverlap")
+      return { threadOverlap: await this.ctx.state.overlaps.read(this.ctx, kind.value) };
 
     if (kind.case === "getThreadFileHighlight") {
       this.ctx.ops.checkCwd(kind.value.workspace);

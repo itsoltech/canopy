@@ -14,6 +14,7 @@ import {
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
+  THREAD_OVERLAP_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
   workerLinkCompatible,
@@ -54,6 +55,7 @@ interface WorkerListRow {
     cliImport?: boolean;
     branchSwitch?: boolean;
     gitStatus?: boolean;
+    threadOverlap?: boolean;
     branchStash?: boolean;
     workspaceBranchSwitch?: boolean;
     desktopBundled?: boolean;
@@ -100,6 +102,7 @@ function listedWorker(r: WorkerListRow, online: ReadonlySet<string>) {
     cliImport: r.capabilities?.cliImport === true,
     branchSwitch: r.capabilities?.branchSwitch === true,
     gitStatus: r.capabilities?.gitStatus === true,
+    threadOverlap: r.capabilities?.threadOverlap === true,
     branchStash: r.capabilities?.branchStash === true,
     workspaceBranchSwitch: r.capabilities?.workspaceBranchSwitch === true,
     desktopBundled: r.capabilities?.desktopBundled === true,
@@ -164,6 +167,7 @@ const workerConnected = (sql: SqlClient.SqlClient, workerId: string, instanceId:
         cliImport: hello.capabilities.includes("cli_import_v1"),
         branchSwitch: hello.capabilities.includes("git_branch_switch_v1"),
         gitStatus: hello.capabilities.includes("git_status_v1"),
+        threadOverlap: hello.capabilities.includes(THREAD_OVERLAP_CAPABILITY),
         branchStash: hello.capabilities.includes("git_branch_stash_v1"),
         workspaceBranchSwitch: hello.capabilities.includes("workspace_branch_switch_v1"),
         diagnosticsV1: hello.capabilities.includes("diagnostics_v1"),
@@ -264,6 +268,7 @@ export function workerStore(sql: SqlClient.SqlClient): WorkerStore {
                          'cloneProgress',w.capabilities->'cloneProgress',
                          'cliImport',w.capabilities->'cliImport','branchSwitch',w.capabilities->'branchSwitch',
                          'gitStatus',w.capabilities->'gitStatus',
+                         'threadOverlap',w.capabilities->'threadOverlap',
                          'branchStash',w.capabilities->'branchStash','workspaceBranchSwitch',w.capabilities->'workspaceBranchSwitch',
                          'desktopBundled',w.capabilities->'desktopBundled',
                          'fileReveal',w.capabilities->'fileReveal',

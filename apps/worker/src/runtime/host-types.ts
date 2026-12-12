@@ -76,6 +76,7 @@ export interface CommandOutput {
   readonly skillInstaller?: MessageInitShape<typeof CommandResultSchema>["skillInstaller"];
   readonly file?: MessageInitShape<typeof CommandResultSchema>["file"];
   readonly threadDiff?: MessageInitShape<typeof CommandResultSchema>["threadDiff"];
+  readonly threadOverlap?: CommandResultInit["threadOverlap"];
   readonly threadDiffPage?: MessageInitShape<typeof CommandResultSchema>["threadDiffPage"];
   readonly threadDirectory?: MessageInitShape<typeof CommandResultSchema>["threadDirectory"];
   readonly threadFileHighlight?: MessageInitShape<typeof CommandResultSchema>["threadFileHighlight"];
@@ -130,6 +131,7 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.skillInstaller && { skillInstaller: output.skillInstaller }),
     ...(output.file && { file: output.file }),
     ...(output.threadDiff && { threadDiff: output.threadDiff }),
+    ...(output.threadOverlap && { threadOverlap: output.threadOverlap }),
     ...(output.threadDiffPage && { threadDiffPage: output.threadDiffPage }),
     ...(output.threadDirectory && { threadDirectory: output.threadDirectory }),
     ...(output.threadFileHighlight && { threadFileHighlight: output.threadFileHighlight }),

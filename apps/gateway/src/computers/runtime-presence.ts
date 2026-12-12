@@ -39,6 +39,7 @@ import {
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
+  THREAD_OVERLAP_CAPABILITY,
   COMPUTER_LINK_PROTOCOL,
   MIN_COMPUTER_LINK_PROTOCOL,
   PROVIDER_SETTINGS_CAPABILITY,
@@ -224,6 +225,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
         PROJECT_ROLE_CATALOG,
         QUEUED_PROMPT_EDIT,
         LINKED_BOT_PERMISSION,
+        THREAD_OVERLAP_CAPABILITY,
       );
 
     return hello;
@@ -232,10 +234,8 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
   async start(this: LinkedComputers) {
     this[computersState].identity = await this.store.identity();
 
-    const settings = await runDatabase(
-      this.store.runtime,
-      SettingsStore.use((s) => s.user(this.store.owner)),
-    );
+    const userSettings = SettingsStore.use((s) => s.user(this.store.owner));
+    const settings = await runDatabase(this.store.runtime, userSettings);
 
     this.setMirrorModules(settings);
 

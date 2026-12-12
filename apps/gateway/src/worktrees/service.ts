@@ -19,6 +19,7 @@ import type { WorktreeHost } from "./ports.ts";
 import { getWorktreeSettings, updateWorktreeSettings } from "./settings-scope.ts";
 import { switchAgentWorktree } from "./switch-agent-worktree.ts";
 import { ThreadBranches } from "./thread-branches.ts";
+import { threadOverlap } from "./thread-overlap.ts";
 import { WorkspaceBranches } from "./workspace-branches.ts";
 import { createWorktree, listGitRefs, ownWorkspace, prepareWorkspace, resolveWorkspaceMode } from "./workspace.ts";
 
@@ -42,6 +43,10 @@ export class WorktreeService {
   }
 
   // ------------------------------------------------------------------ UI operations
+
+  overlap(threadId: string, signal: AbortSignal) {
+    return threadOverlap(this.host, threadId, signal);
+  }
 
   getWorktreeSettings(request: ui.GetWorktreeSettingsRequest) {
     return getWorktreeSettings(this.host, request);

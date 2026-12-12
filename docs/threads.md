@@ -1,5 +1,8 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie **Thread details** ostrzega
+o pracy we wspólnym katalogu i zmianach tych samych plików w różnych worktree.
+
 Status (2026-12-12, kod źródłowy). W [szczegółach zgłoszenia](#historia-pracy-przy-zgłoszeniu) można wrócić do powiązanych wątków, również po archiwizacji.
 
 Status (2026-12-12, kod źródłowy). W webie i Desktopie można [wyszukać wypowiedź w projekcie](#wyszukiwanie-wiadomości-w-projekcie)
@@ -1245,15 +1248,19 @@ wątek źródłowy i może odesłać mu raport. [Szyna agentów](agent-bus.md#ur
 - Agent globalny użyty w wątku nie daje innym użytkownikom wglądu w ten wątek.
 - Workspace może wskazywać tylko worker, do którego właściciel projektu ma dostęp (własny albo współdzielony). Sprawdza to gateway.
 
-## 8. Decyzje do podjęcia
+## 8. Współbieżna praca wątków
 
-1. **Współbieżny zapis w jednym katalogu.** Wątki boczne dzielą katalog, więc dwie tury mogą jednocześnie zmieniać te same pliki. Opcje:
-   - (a) bez ograniczeń, odpowiedzialność użytkownika,
-   - (b) **dzierżawa zapisu per katalog:** w danej chwili tylko jedna tura w trybie zapisu, pozostałe tylko do odczytu albo w kolejce (propozycja),
-   - (c) wątki boczne domyślnie tylko do odczytu, zapis na żądanie.
-2. **Czy projekt może być współdzielony** (członkowie projektu), czy na razie tylko właściciel.
-3. **Agenci czatowi w projektach:** czy wątki czatowe zawsze należą do projektu (obecny schemat: tak), czy potrzebny jest kontekst „bez projektu”.
-4. **Izolacja przez `git worktree`** — działa, opis w sekcji 9.
+Wątki mogą pracować równocześnie. **Shared directory** wskazuje wspólny
+katalog także wtedy, gdy nie wiadomo, kto zmienił pliki. **Overlapping files**
+wskazuje wspólne ścieżki z różnych worktree albo edycje zgłoszone przez oba
+wątki we wspólnym katalogu. W szczegółach wątku można sprawdzić pliki
+i przejść do drugiej rozmowy. Ostrzeżenie nie zmienia uprawnień do zapisu.
+[Zasady porównywania](worktrees.md#wspólne-pliki-aktywnych-wątków)
+
+### Decyzje do podjęcia
+
+1. **Czy projekt może być współdzielony** (członkowie projektu), czy na razie tylko właściciel.
+2. **Agenci czatowi w projektach:** czy wątki czatowe zawsze należą do projektu (obecny schemat: tak), czy potrzebny jest kontekst „bez projektu”.
 
 ## 9. Git worktrees
 

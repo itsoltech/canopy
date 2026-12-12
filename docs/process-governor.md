@@ -1,5 +1,8 @@
 # Ograniczanie procesów
 
+Status (2026-12-12, kod źródłowy). Porównanie zmian wątków korzysta z istniejącego budżetu
+Git z priorytetem `background` tylko dla widocznej rozmowy.
+
 Status (2026-12-04, kod źródłowy). Worker na Windowsie wstrzymuje dopuszczanie
 nowych tur i poleceń powłoki przy niskim zapasie pamięci hosta. Polecenia
 kompozytora `!` mają osobny limit pamięci zatwierdzonej i sprzątanie drzewa w Job Object.
@@ -89,6 +92,7 @@ sites przechodzą przez współdzielony pakiet `@canopy/process-governor`.
 | Miejsce | Wyzwalacz i możliwa multiplikacja | Ochrona |
 | --- | --- | --- |
 | worker `workspace-copy` | Lista plików, podsumowanie Git i końcowe `git fsck`; porcje plików nie uruchamiają procesów. | Git przez wspólny governor; najwyżej cztery podglądy i dwa cele. Skan pomija ignorowane katalogi zależności/builda przed odczytem ich zawartości. Gateway: dwie kopie, jedna potwierdzana porcja 128 KiB i 8 MiB/s na kopię. Asynchroniczne I/O nie blokuje pętli streamingu wątków. |
+| worker `git/thread-overlap-git.ts` | Widoczna rozmowa względem maksymalnie 16 innych wątków w repozytorium. Worker współdzieli równoczesne identyczne odczyty, a w obrębie skanu powtarzające się odczyty katalogu i bazy. | Najwyżej 2 skany, po jednym procesie na skan. Łącznie 12 s, do 3,5 s na polecenie odczytu, 512 KiB na wynik Git i 4 MiB na wyniki w skanie. Osobny odczyt konfiguracji przed statusem korzysta z limitów `runGitScan` i wspólnego terminu. Do 4000 ścieżek w pojedynczej liście Git i 128 KiB w odpowiedzi. |
 | worker `git/git.ts` | Ref picker, tworzenie/rename, status i cleanup. `scanWorktree` wykonuje kilkanaście odczytów plus detekcję merged: do kilkudziesięciu git/worktree. 50 worktree oznacza setki–tysiące procesów na pełny skan, nawet jeśli pojedyncza pętla jest sekwencyjna. Niezależne żądania UI i cleanup mogą się nakładać. | git ≤4, wspólna kolejka, single-flight odczytów, TTL 1 s. Usuwanie działa w `freshGit`: bez cache i bez łączenia z wcześniejszym skanem. Mutacje unieważniają cache przed i po zakończeniu. |
 | worker `git/clone.ts` | Jawny klon projektu/workspace'u; stderr strumieniowane przez `runProcess.onStderr`, bez narastającego capture. | Ten sam budżet git ≤4; brak cache/dedupe, unieważnienie przed i po. Parser trzyma 30 linii po 500 znaków i do 8192 znaków niezamkniętej linii. Aktualizacje co ≥250 ms, 2 min bez zmiany liczników lub fazy, 60 min łącznie. Abort zabija własne drzewo procesów i sprząta częściowy katalog. |
 | worker `runtime/git-commands.ts` | Reveal folderu na kliknięcie; status per target. | utility ≤2 / 5 s; skany harmonogramu mają priorytet background przenoszony w addytywnym polu proto. |

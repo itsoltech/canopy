@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-12-12, kod źródłowy). Web i Desktop pokazują w szczegółach wątku
+[ostrzeżenie o wspólnych plikach](#wspólne-pliki-aktywnych-wątków).
+
 Status (2026-12-12, kod źródłowy). Worker sprawdza właścicieli trwających
 zadań przed zmianą checkoutu również po zwolnieniu sesji wątku.
 
@@ -372,6 +375,54 @@ Szczegółowy ahead/behind pozostaje w „Manage worktree”; panel odczytuje lo
   z zapisem komendy tury. Wejście `! shell` zachowuje ją przed wynikiem polecenia; jeśli polecenie
   zakończy się przed startem agenta błędem lub przerwaniem, notatka wraca do następnego wejścia.
   Zmiany płyną istniejącymi strumieniami i lustrem komputerów.
+
+### Wspólne pliki aktywnych wątków
+
+W **Thread details** pod **Local changes** widać wątek bieżący, odsyłacze do
+pozostałych wątków i ścieżki względem bieżącego katalogu. Zwijanie panelu
+zostawia przy gałęzi **Overlapping files** lub **Shared directory**. Po wybraniu
+ścieżki Canopy otwiera plik w bieżącym wątku, jeżeli można go wskazać dokładną
+ścieżką. Usunięty plik może już nie być dostępny. Przycisk **Refresh thread
+comparison** ponawia odczyt. Wspólna ścieżka sygnalizuje ryzyko. Zmiany mogą
+dotyczyć innych wierszy. Canopy nie przewiduje wyniku scalania, nie zmienia
+plików i nie wstrzymuje tur.
+
+Gateway wybiera aktywne wątki tego właściciela na tym samym workerze.
+Uwzględnia otwarty wątek, trwające i zakolejkowane tury, pracę w tle oraz
+wątki z aktywnością w ciągu ostatnich 24 godzin. Pomija archiwum, usunięte
+worktree, trwające przenoszenie i przygotowywanie katalogu. Daje pierwszeństwo
+temu samemu workspace, repozytorium lub źródłu. Worker sprawdza rzeczywiste
+katalogi, listę worktree i wspólny katalog Git. Osobne klony o tym samym
+adresie origin pozostają niezależne.
+
+- **Różne worktree.** Dla obu bieżących HEAD worker szuka jednego wspólnego
+  przodka przez `git merge-base --all`. Po każdej stronie łączy nazwy ze zmian
+  od tego commitu do HEAD z wynikiem lokalnego statusu Git (indeks, drzewo
+  robocze i nieignorowane nowe pliki). Zmiana nazwy obejmuje obie ścieżki.
+  Zbiory przecina po nazwach względem korzenia repozytorium, w granicach
+  katalogów wątków. Brak bazy ma osobny komunikat. Przy kilku równorzędnych
+  bazach wynik jest niepełny.
+- **Wspólny katalog.** Wystarczy wspólny checkout i pokrywający się zakres
+  katalogów, nawet przy czystym statusie. Lokalne pliki są wspólne. Canopy
+  wyróżnia tylko te, dla których oba wątki zgłosiły zakończoną pomyślnie
+  edycję `fileChange` w ciągu 10 minut na tej samej gałęzi. Samo polecenie
+  powłoki nie daje takiej informacji. Worker przechowuje tylko skróty ścieżek
+  i czas ważności w pamięci, do 128 wpisów na każdy ze 128 wątków. Zmiana
+  obserwowanego HEAD, zwolnienie wątku i utrata połączenia unieważniają dane.
+
+Porównanie dotyczy widocznej rozmowy. Zmiany położenia, gałęzi lub aktywności
+wyzwalają ponowny odczyt ze scalaniem zdarzeń i odstępem co najmniej 5 s.
+W trakcie pracy wątku lub innego wątku projektu widok ponawia odczyt po 30 s.
+Po 90 s bez nowego wyniku szczegóły tracą ważność. Zmiana gałęzi albo utrata
+łączności usuwa poprzednie ostrzeżenie. Gateway przed odesłaniem nazw ponownie
+sprawdza uprawnienia, położenie wątków i tożsamość połączenia. Worker sprawdza
+HEAD oraz rzeczywiste katalogi po skanie.
+
+Gateway przekazuje do 64 kandydatów, worker porównuje do 16 wątków w repozytorium.
+Wynik zawiera do 30 ścieżek na wątek. Przy skróceniu listy wspólnych zmian
+pierwszeństwo mają zgłoszenia obu wątków. Widok sygnalizuje skrócenie listy
+lub niepełny odczyt. [Limity skanu](process-governor.md) i
+[API porównania](ui-api.md#porównanie-zmian-wątków).
 
 ### Status zmian i pull z origin
 

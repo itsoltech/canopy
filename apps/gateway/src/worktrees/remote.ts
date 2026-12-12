@@ -1,5 +1,6 @@
 import type { DescMethod, Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { THREAD_OVERLAP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Match } from "effect";
 import { linkedMessage } from "../computers/remote-policy.ts";
@@ -11,6 +12,9 @@ import {
 } from "@canopy/domain/computers";
 
 export function refuseRemoteBranchSwitch(method: DescMethod, capabilities: readonly string[], request: Message): void {
+  if (method.name === "GetThreadOverlap" && !capabilities.includes(THREAD_OVERLAP_CAPABILITY))
+    throw new ConnectError("Update the home computer to compare thread changes.", Code.Unimplemented);
+
   if (["GetThreadGitStatus", "PullThreadOrigin"].includes(method.name) && !capabilities.includes(REMOTE_GIT_STATUS))
     throw new ConnectError(
       "Update the thread's home computer to read changes and pull from origin.",

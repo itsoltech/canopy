@@ -74,6 +74,8 @@ appear only as the literal name used by an external tool).
 | turn | one request and the agent's answer in a thread | run, request, round |
 | Sandbox | the thread permission mode that runs commands within the agent's sandbox | Full auto |
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
+| overlapping files | paths changed in separate worktrees, or files both threads report editing in a shared directory | merge conflicts (unless Git confirms them) |
+| shared directory | a directory that multiple threads can work in | shared workspace (when only the directory is shared) |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
 | automatic review | a consultation that starts when a plan, file changes or a final answer is ready for the advisor | watchdog, second pass |

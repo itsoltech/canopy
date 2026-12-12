@@ -119,6 +119,13 @@ export class HeadTracker {
     return binding.pending;
   }
 
+  /** Identity changes on branch switch, detach or a new watch, even when the branch name is reused. */
+  current(threadId: string, cwd: string): GitHead | undefined {
+    const binding = this.#threads.get(threadId);
+
+    return binding?.cwd === cwd && binding.gitDir ? this.#checkouts.get(binding.gitDir)?.head : undefined;
+  }
+
   /** A turn of the thread ended: read its HEAD now. */
   async check(threadId: string): Promise<void> {
     await this.#threads.get(threadId)?.pending;
@@ -180,7 +187,8 @@ export class HeadTracker {
 
     checkout.retries = 0;
     const changed = head.branch !== checkout.head?.branch || head.detachedCommit !== checkout.head?.detachedCommit;
-    checkout.head = head;
+
+    if (changed) checkout.head = head;
 
     if (changed || always) this.send(this.#messages(checkout, head));
   }

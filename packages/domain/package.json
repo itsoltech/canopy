@@ -65,6 +65,7 @@
     "./github-agent-draft": "./src/github-agent-draft.ts",
     "./diff-anchors": "./src/diff-anchors.ts",
     "./thread-diff-limits": "./src/thread-diff-limits.ts",
+    "./thread-overlap": "./src/thread-overlap.ts",
     "./coalesce": "./src/coalesce.ts",
     "./attachment-preview": "./src/attachments/preview.ts",
     "./new-thread-choices": "./src/new-thread-choices.ts",

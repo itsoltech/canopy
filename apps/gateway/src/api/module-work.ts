@@ -55,6 +55,7 @@ const threadWork = new Set<string>([
   "switchThreadBranch",
   "listThreadBranches",
   "getThreadGitStatus",
+  "getThreadOverlap",
   "revealThreadDirectory",
   "readThreadFile",
   "listThreadDirectory",

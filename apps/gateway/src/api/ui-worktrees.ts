@@ -25,6 +25,7 @@ export function worktreesHandlers(
   | "listThreadBranches"
   | "switchThreadBranch"
   | "getThreadGitStatus"
+  | "getThreadOverlap"
   | "pullThreadOrigin"
   | "listWorktrees"
   | "cleanupWorktrees"
@@ -59,6 +60,7 @@ export function worktreesHandlers(
     switchWorkspaceBranch: (request) => guard(() => workspaceBranches.switch(request)),
     listThreadBranches: (request) => guard(() => branches.list(request)),
     getThreadGitStatus: (request) => guard(() => branches.status(request)),
+    getThreadOverlap: (request, context) => guard(() => worktrees.overlap(request.threadId, context.signal)),
     pullThreadOrigin: (request) => guard(() => branches.pull(request)),
     switchThreadBranch: (request) => guard(() => branches.switch(request)),
     getWorktreeSettings: (request) => guard(() => worktrees.getWorktreeSettings(request)),

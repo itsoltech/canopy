@@ -3,7 +3,11 @@ import { textSet } from "../bots/storage.ts";
 import { rowLock } from "../store/storage-sql.ts";
 import { create, type DescMethod, type Message } from "@bufbuild/protobuf";
 import { RESTART_PRESENCE } from "@canopy/domain/computer-presence";
-import { AGENT_PREVIEW_FOLLOW_CAPABILITY, THREAD_EXACT_FILE_PATH_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  AGENT_PREVIEW_FOLLOW_CAPABILITY,
+  THREAD_EXACT_FILE_PATH_CAPABILITY,
+  THREAD_OVERLAP_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link } from "@canopy/contracts";
 import {
@@ -40,6 +44,7 @@ const FEATURES = new Set([
   "diagnostics_v1",
   "diagnostics_logs_v1",
   "thread_files_watch_v1",
+  THREAD_OVERLAP_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
   AGENT_PREVIEW_CLIENT_ACK,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,

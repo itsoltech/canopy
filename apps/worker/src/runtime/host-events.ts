@@ -85,6 +85,7 @@ export class HostEvents {
     const { markdownImages: images, secrets } = this.ctx.state;
     const { body, threadId, turnId } = event;
     this.ctx.advisors.observe(event);
+    this.ctx.state.overlaps.observe(this.ctx.state, event);
 
     // Image uploads may delay publication of turn_finished, but the harness turn has already ended.
     if (body.case === "turnStarted") secrets.beginProjectTurn(threadId, turnId);

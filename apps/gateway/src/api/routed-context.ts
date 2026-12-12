@@ -99,6 +99,7 @@ export const READS = new Set([
   "ListGitRefs",
   "ListThreadBranches",
   "GetThreadGitStatus",
+  "GetThreadOverlap",
   "ListWorkspaceBranches",
   "ListWorktrees",
   "ListBots",

@@ -15,6 +15,8 @@
   import type { Item } from "@canopy/contracts";
   import { useThreadDirectory } from "../thread-directory.ts";
   import ThreadPlacement from "./ThreadPlacement.svelte";
+  import ThreadOverlap from "../overlap/ThreadOverlap.svelte";
+  import type { ThreadOverlapState } from "../overlap/thread-overlap.svelte.ts";
   import ThreadPullRequests from "#lib/features/github/ThreadPullRequests.svelte";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { useThreadPanel } from "../thread-panel.svelte.ts";
@@ -33,6 +35,8 @@
    */
   let {
     thread,
+    overlap,
+    onopenfile,
     tree,
     worker,
     schedules,
@@ -50,6 +54,8 @@
     class: className,
   }: {
     thread: ui.Thread;
+    overlap: ThreadOverlapState;
+    onopenfile: () => void;
     tree: ThreadTree;
     worker: ui.Worker | undefined;
     /** Active and paused schedules of the thread. */
@@ -114,6 +120,7 @@
       {:else}{away || `Thread details on ${homeName} are unreachable.`} Showing last known details.{/if}
     </p>{/if}
   <ThreadPlacement {thread} {worker} {onworktree} />
+  <ThreadOverlap {thread} {overlap} onopen={onopenfile} />
   {#if thread.permissionModeNote}<p class="px-3 py-2 text-sm text-pretty text-zinc-600 sm:text-xs dark:text-zinc-400">
       {thread.permissionModeNote}
     </p>{/if}

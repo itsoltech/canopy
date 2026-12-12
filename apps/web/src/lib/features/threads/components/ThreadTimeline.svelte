@@ -34,6 +34,8 @@
   import ThreadFeedFooter from "./ThreadFeedFooter.svelte";
   import ThreadFeedTop from "./ThreadFeedTop.svelte";
   import ThreadPanel from "./ThreadPanel.svelte";
+  import { observeActivity } from "#lib/shared/activity.ts";
+  import { useThreadOverlap } from "../overlap/thread-overlap.svelte.ts";
   import TimelineSkeleton from "./TimelineSkeleton.svelte";
 
   /**
@@ -124,6 +126,16 @@
 
   const fileTab = $derived(workspaceState.current);
 
+  const overlap = useThreadOverlap(
+    () => (fileTab || closed || preparing ? undefined : thread),
+    () => worker,
+  );
+
+  const watchTimeline = (element: HTMLElement) =>
+    observeActivity(element, (visible) => {
+      overlap.visible = visible;
+    });
+
   const previews = $state({
     active: "",
     reveal(element: HTMLElement) {
@@ -192,6 +204,7 @@
   class:invisible={Boolean(fileTab)}
   inert={Boolean(fileTab)}
   bind:this={region}
+  {@attach watchTimeline}
   bind:borderBoxSize={summary.areaSize}
   style:--sidebar-width={workspaceState.sidebarWidth}
   style:--chat-pill-space={summary.docked ? `calc(${summary.pillWidth}px + 2rem)` : undefined}
@@ -209,6 +222,7 @@
     {#if thread}<ThreadSummary
         {thread}
         {tree}
+        warning={overlap.warning}
         floating={summary.floating}
         docked={summary.docked}
         bind:pillWidth={summary.pillWidth}
@@ -340,6 +354,8 @@
 {#snippet threadPanel(closeOverlay: () => void)}
   {#if thread && tree}
     <ThreadPanel
+      {overlap}
+      onopenfile={closeOverlay}
       onworktree={actions.manageWorktree}
       {thread}
       {tree}

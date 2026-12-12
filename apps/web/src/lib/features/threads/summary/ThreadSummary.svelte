@@ -24,6 +24,7 @@
    */
   let {
     thread,
+    warning,
     tree,
     floating,
     docked,
@@ -32,6 +33,7 @@
     pillWidth = $bindable(0),
   }: {
     thread: ui.Thread;
+    warning: string;
     tree: ThreadTree | undefined;
     /** The area fits the card as a popover; otherwise the pill opens a sheet. */
     floating: boolean;
@@ -190,6 +192,7 @@
   }
 >
   <ThreadSummaryPill
+    {warning}
     {thread}
     {subagents}
     expanded={open || sheet}

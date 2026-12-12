@@ -1,5 +1,8 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie można otworzyć plik
+z ostrzeżenia w **Thread details** w karcie bieżącego wątku.
+
 Status (2026-12-12, kod źródłowy). W webie i Desktopie `Report a bug` w
 [Preview](#panel-filespreview) dodaje oznaczony zrzut do edytowalnego szkicu wątku.
 
@@ -443,6 +446,11 @@ worktree zachowują istniejące potwierdzenia i autoryzację. Podsumowanie nie p
 tytułu, modelu, uprawnień, kosztu ani statusu obecnych w nagłówku i przy composerze.
 
 ### Diff i review dla agenta
+
+[Porównanie wątków](worktrees.md#wspólne-pliki-aktywnych-wątków) obejmuje też
+commity od wspólnej bazy. Plik wymieniony w ostrzeżeniu może więc nie mieć
+lokalnych zmian w panelu `Diff`. Kliknięcie nazwy otwiera dokładną ścieżkę
+w bieżącym katalogu. Aby zobaczyć drugą wersję, przejdź do wskazanego wątku.
 
 Panel `Diff` pokazuje zmiany w katalogu wątku względem `HEAD`: łącznie staged,
 unstaged oraz nieignorowane nowe pliki. Bez pierwszego commita punktem wyjścia jest

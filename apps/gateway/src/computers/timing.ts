@@ -33,6 +33,7 @@ export const PEER_LONG_CALL_TIMEOUTS = new Map([
   ["ReadThreadFile", 35_000],
   ["SwitchThreadBranch", 150_000],
   ["GetThreadGitStatus", 35_000],
+  ["GetThreadOverlap", 17_000],
   ["PullThreadOrigin", 150_000],
   ["SwitchWorkspaceBranch", 150_000],
   ["SummarizeBotConversation", botSummaryTimeoutMs + 5_000],
