@@ -410,6 +410,7 @@ service GatewayService {
   rpc RefreshAgentTools(RefreshAgentToolsRequest) returns (RefreshAgentToolsResponse);
   rpc RunAgentTool(RunAgentToolRequest) returns (RunAgentToolResponse);
   rpc SetAgentToolEnabled(SetAgentToolEnabledRequest) returns (WorkerOperationResponse);
+  rpc WatchCodexVoice(WatchCodexVoiceRequest) returns (stream canopy.worker.v1.CodexVoiceEvent);
   rpc WatchAgentPreview(WatchAgentPreviewRequest) returns (stream canopy.worker.v1.AgentPreviewEvent);
   rpc AckAgentPreview(AckAgentPreviewRequest) returns (WorkerOperationResponse);
   rpc SendAgentPreviewInput(SendAgentPreviewInputRequest) returns (WorkerOperationResponse);
@@ -3237,6 +3238,12 @@ message RunAgentToolRequest {
 
 message RunAgentToolResponse {
   canopy.worker.v1.AgentToolOutput result = 1;
+}
+
+message WatchCodexVoiceRequest {
+  string thread_id = 1;
+  string bot_id = 2;
+  string sdp = 3;
 }
 
 message WatchAgentPreviewRequest {

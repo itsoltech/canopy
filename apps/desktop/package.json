@@ -136,7 +136,8 @@
       "preAutoEntitlements": false,
       "strictVerify": true,
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "Canopy finds your linked computers on this network to connect to them directly."
+        "NSLocalNetworkUsageDescription": "Canopy finds your linked computers on this network to connect to them directly.",
+        "NSMicrophoneUsageDescription": "Canopy uses your microphone so you can talk to Codex in voice mode."
       }
     },
     "win": {

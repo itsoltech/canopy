@@ -1,6 +1,7 @@
 import type { RunBotTurn, ProviderUsageSnapshot } from "@canopy/contracts";
 import type { ThreadEventInit, TurnHarness } from "../journal/index.ts";
 import type { ResolvedProfile } from "../providers/profiles.ts";
+import type { VoiceCall } from "../runtime/voice-call.ts";
 import type { CodexBotAuthRoute } from "../providers/codex/bot-auth-route.ts";
 import type { CodexBotLogin, CodexBotLoginScope } from "../providers/codex/profile-auth.ts";
 import type { BotSession } from "./session.ts";
@@ -23,6 +24,7 @@ export interface BotHarnessContext {
   pricing?: OpenAiPricingCatalog;
   xaiPricing?: XaiPricingCatalog;
   steering?: BotSteering;
+  voice?: VoiceCall;
   onUsage?: ((snapshot: ProviderUsageSnapshot) => void) | undefined;
   usageSnapshot?: ProviderUsageSnapshot | undefined;
   input: RunBotTurn;

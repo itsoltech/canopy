@@ -78,6 +78,7 @@ export interface ModelReply {
 }
 
 export interface ModelInput {
+  voiceSessionId?: string;
   ownerAccess?: boolean;
   turn?: BotTurn;
   memoryContext?: string;

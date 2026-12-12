@@ -2,7 +2,7 @@ import { operationRecoveryText } from "./store-operations.ts";
 import { operationHistoryKey } from "./operation-history.ts";
 import { markOwnerContext } from "../messengers/run-context-grant.ts";
 import { uuidSet, rowLock, jsonObjectFunction, databaseNow } from "./storage.ts";
-import type { RunBotTurn } from "@canopy/contracts";
+import { Provider, type RunBotTurn } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { activeChannelTurn, lockChannelAccount } from "../messengers/conversation-access.ts";
@@ -55,6 +55,18 @@ function currentFiles(sql: SqlClient.SqlClient, turn: AdmissionTurn, input: RunB
       )}) AND NOT ${botSourceFileAvailable(sql)} LIMIT 1`.pipe(Effect.map((rows) => rows.length === 0));
 }
 
+/** A change of profile or worker during context assembly must not redirect a live call. */
+function currentVoice(sql: SqlClient.SqlClient, input: RunBotTurn) {
+  if (input.provider !== Provider.CODEX || input.conversationId || input.room) return Effect.succeed(false);
+
+  return sql`SELECT 1 FROM bot_turns t JOIN bots b ON b.id=t.bot_id JOIN bot_harness_turns h ON h.turn_id=t.id
+    WHERE t.id=${input.turnId} AND t.client_request_id='voice:' || t.id AND t.conversation_id IS NULL
+      AND t.status='running' AND t.lease_until>${databaseNow(sql)} AND b.provider='codex'
+      AND b.provider_instance=${input.profileId} AND b.configuration->>'workerId'=CAST(h.worker_id AS TEXT)`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+}
+
 /** Called under a transaction before marking the first attempt and again at the actual link handoff.
  * A declined first attempt can rebuild. An attempted command has an unknown outcome and cannot be replayed as new. */
 export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, input: RunBotTurn, handoff: boolean) {
@@ -98,6 +110,7 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
 
     if (
       valid &&
+      (!input.voiceSessionId || (ownerContext && (yield* currentVoice(sql, input)))) &&
       (!ownerContext || input.configurationKey.startsWith(ownerKey)) &&
       (!input.sharedSession ||
         input.configurationKey === (ownerContext ? ownerKey + turn.id : `${turn.id}/${accessKey}`) + operationKey) &&

@@ -181,3 +181,6 @@ export function workerLinkCompatible(min: number, max: number): boolean {
 
 /** Tool-free, journaled finish checks under a source-specific visibility and time fence. */
 export const FINISH_CHECK_CAPABILITY = "finish_check_v1";
+
+/** Ephemeral WebRTC signaling with Codex app-server. */
+export const CODEX_VOICE_CAPABILITY = "codex_voice_v1";

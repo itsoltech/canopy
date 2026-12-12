@@ -88,6 +88,7 @@ export interface Entry {
   serviceTier: string;
   readonly sandboxProfile: SandboxEvidence | undefined;
   sandboxProfileInvalid?: boolean;
+  voicePermissionsConfirmed?: boolean;
   readonly platformId: string;
   readonly cwd: string;
   readonly codexId: string;

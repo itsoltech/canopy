@@ -115,6 +115,7 @@ appear only as the literal name used by an external tool).
 | management key | the CLIProxyAPI key that lets Canopy read a proxy's accounts | admin key, management password |
 | gateway | Canopy's central service that the UI connects to | server, backend, hub |
 | push relay | the service that sends mobile push notifications from a gateway | proxy, tunnel |
+| voice mode | a live call with a Codex agent or bot using the microphone | audio mode, realtime session |
 | worker | the Canopy process that runs agents on a computer | runner, agent host, node |
 | physical input | permission for Agent Desktop to move the pointer, change window focus and send keystrokes | headed mode, mouse mode |
 | computer | a physical machine running Canopy or a worker | machine, host, box, node |

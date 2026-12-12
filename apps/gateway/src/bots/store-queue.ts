@@ -41,6 +41,7 @@ type EnqueueOptions = RoutineOrigin & {
   attachmentLimits?: AttachmentLimits | undefined;
   draftRevision?: bigint | undefined;
   steer?: boolean;
+  voiceTurnId?: string;
   resumeApprovalId?: string;
 };
 
@@ -169,7 +170,7 @@ function botEnqueue(
           );
         }
 
-        const turnId = uuid();
+        const turnId = options.voiceTurnId ?? uuid();
 
         const target =
           options.steer && !checked.length && !quotes.length && !images.length

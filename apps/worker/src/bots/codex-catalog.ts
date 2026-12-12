@@ -29,6 +29,7 @@ export async function codexModelEntry(
   launch: CodexAppServerLaunch,
   model: string,
   timeoutMs = 10_000,
+  signal?: AbortSignal,
 ): Promise<JsonObject | undefined> {
   const executable = launch.command[0];
 
@@ -52,7 +53,9 @@ export async function codexModelEntry(
       ),
     );
 
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const stop = () => child.kill();
+    const timer = setTimeout(stop, timeoutMs);
+    signal?.addEventListener("abort", stop, { once: true });
 
     try {
       const output = await new Response(child.stdout).text();
@@ -62,6 +65,7 @@ export async function codexModelEntry(
       return Option.getOrUndefined(decodeCatalog(output))?.models.find((m) => m["slug"] === model);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   } catch {
     return undefined;

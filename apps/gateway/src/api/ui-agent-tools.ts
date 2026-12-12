@@ -10,6 +10,7 @@ export function agentToolsHandlers(
   | "refreshAgentTools"
   | "runAgentTool"
   | "setAgentToolEnabled"
+  | "watchCodexVoice"
   | "watchAgentPreview"
   | "ackAgentPreview"
   | "sendAgentPreviewInput"
@@ -19,6 +20,13 @@ export function agentToolsHandlers(
     refreshAgentTools: (request) => guard(() => core.refreshAgentTools(request)),
     runAgentTool: (request) => guard(() => core.runAgentTool(request)),
     setAgentToolEnabled: (request) => guard(() => core.setAgentToolEnabled(request)),
+    watchCodexVoice: async function* (request, context) {
+      try {
+        yield* core.voice.watch(request, context.signal);
+      } catch (cause) {
+        throw toConnectError(cause);
+      }
+    },
     watchAgentPreview: async function* (request, context) {
       try {
         yield* core.agentPreviews.watch(request, context.signal);

@@ -1,3 +1,5 @@
+import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { Invalid } from "../store/errors.ts";
 import { operationHistoryKey } from "../bots/operation-history.ts";
 import { BotHistoryChanged } from "../bots/harness-admission.ts";
 import { SUPERSEDED, TriggerSuperseded } from "../bots/trigger-current.ts";
@@ -51,37 +53,57 @@ export async function workerJournalWelcome(core: GatewayCore, workerId: string, 
   };
 }
 
+async function pickBotWorker(core: GatewayCore, config: ModelInput["configuration"], voice: boolean): Promise<string> {
+  const workers = await coreWorkers(core);
+
+  const candidates = workers.filter((w) => {
+    const link = core.link.connections.get(w.id);
+    const capabilities = link?.hello.capabilities ?? [];
+
+    if (
+      voice &&
+      ((config.workerId && w.id !== config.workerId) ||
+        !link?.isOpen ||
+        !capabilities.includes(CODEX_VOICE_CAPABILITY) ||
+        !capabilities.includes("bot_web_v1") ||
+        !capabilities.includes("bot_workspace_v1"))
+    )
+      return false;
+
+    return (
+      w.online &&
+      capabilities.includes("bot_harness_v1") &&
+      supportsServiceTier(capabilities, config.serviceTier) &&
+      w.providerInstances.some(
+        (i) => i.harness === config.provider && i.id === config.providerInstance && i.enabled && i.available,
+      )
+    );
+  });
+
+  if (core.role === "desktop")
+    candidates.sort(
+      (a, b) =>
+        Number(core.link.connections.get(b.id)?.hello.environmentKind === "desktop") -
+        Number(core.link.connections.get(a.id)?.hello.environmentKind === "desktop"),
+    );
+
+  return candidates[0]?.id || "";
+}
+
+export async function voiceBotWorker(core: GatewayCore, config: ModelInput["configuration"]) {
+  const workerId = await pickBotWorker(core, config, true);
+
+  if (!workerId) throw new Invalid("Connect a worker that supports Codex voice mode.");
+
+  return workerId;
+}
+
 async function botWorker(core: GatewayCore, input: ModelInput, turn: BotTurn, workerId: string): Promise<string> {
   let waited = false;
 
   while (!workerId) {
     input.signal.throwIfAborted();
-    const workers = await coreWorkers(core);
-
-    const candidates = workers.filter(
-      (w) =>
-        w.online &&
-        core.link.connections.get(w.id)?.hello.capabilities.includes("bot_harness_v1") &&
-        supportsServiceTier(
-          core.link.connections.get(w.id)?.hello.capabilities ?? [],
-          input.configuration.serviceTier,
-        ) &&
-        w.providerInstances.some(
-          (i) =>
-            i.harness === input.configuration.provider &&
-            i.id === input.configuration.providerInstance &&
-            i.enabled &&
-            i.available,
-        ),
-    );
-
-    if (core.role === "desktop")
-      candidates.sort(
-        (a, b) =>
-          Number(core.link.connections.get(b.id)?.hello.environmentKind === "desktop") -
-          Number(core.link.connections.get(a.id)?.hello.environmentKind === "desktop"),
-      );
-    workerId = candidates[0]?.id || "";
+    workerId = await pickBotWorker(core, input.configuration, false);
 
     if (!workerId) {
       core.bots.waiting(turn.id, true);
@@ -350,6 +372,8 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
         ? (await run((s) => s.slackTurnContext(core[coreState].options.userId, turn))).background
         : (input.memoryContext ?? "");
 
+    if (input.voiceSessionId) input.signal.throwIfAborted();
+
     const command = await run((s) =>
       s.harnessCommand(
         turn,
@@ -362,6 +386,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
             value: {
               botId: turn.bot_id,
               turnId: turn.id,
+              voiceSessionId: input.voiceSessionId ?? "",
               provider: input.configuration.provider,
               profileId: input.configuration.providerInstance,
               model: input.configuration.model,
@@ -389,10 +414,17 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
 
   let lastStatus = "";
   let removedAt = 0;
+  let closingAt = 0;
 
   try {
     for (;;) {
-      input.signal.throwIfAborted();
+      // Stop tools and further delivery immediately. Allow the worker to flush its final transcript and outcome.
+      if (input.voiceSessionId && input.signal.aborted && !core.bots.stopping) {
+        // Allow for native shutdown, the usage snapshot and journal delivery.
+        closingAt ||= performance.now() + 7500;
+
+        if (performance.now() >= closingAt) input.signal.throwIfAborted();
+      } else input.signal.throwIfAborted();
       job = await run((s) => s.harnessTurn(turn.id));
 
       if (job?.outcome !== null && job?.outcome !== undefined) return harnessReply(job);
@@ -422,7 +454,12 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
   } finally {
     job = await run((s) => s.harnessTurn(turn.id));
 
-    if (input.signal.aborted && !core.bots.stopping && job?.outcome !== TurnOutcome.INTERRUPTED)
+    if (
+      input.signal.aborted &&
+      !core.bots.stopping &&
+      job?.outcome !== TurnOutcome.INTERRUPTED &&
+      (!input.voiceSessionId || job?.outcome === null)
+    )
       await coreDispatch(
         core,
         workerId,

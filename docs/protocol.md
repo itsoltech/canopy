@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). Worker zgłasza `codex_voice_v1` dla [połączeń głosowych Codexa](#połączenia-głosowe-codexa).
+
 Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)
 
 Status gałęzi rozwojowej (2026-12-12). Nagrania audio zachowują `kind = file`
@@ -1144,6 +1146,26 @@ Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do 
 - Po `Welcome` gateway wysyła `WorkerConfig`, jeśli `Hello.config_version` jest inna (po starcie procesu zawsze 0). Zmiany wysyła na żywo (`pushConfig`).
 - Worker waliduje na urządzeniu i odpowiada `ConfigApplied` (`applied`, `issues`, wykryci dostawcy, dostępność profili). Błąd krytyczny = worker zostaje przy poprzedniej konfiguracji.
 - Lokalnie worker ma tylko połączenie z gateway. Szczegóły: [worker-config.md](worker-config.md).
+
+## Połączenia głosowe Codexa
+
+Strumień `WatchCodexVoice` wskazuje jeden cel przez `thread_id` albo `bot_id`.
+Gateway sprawdza właściciela, moduł, dostawcę i dostępność workera. Jedno połączenie zajmuje
+jeden wątek lub prywatny czat bota. Worker może obsłużyć do czterech takich połączeń naraz.
+
+Gateway przypisuje losowy `session_id` do bieżącego WorkerLink. `CodexVoiceCommand`
+przenosi `start` z ofertą SDP, `heartbeat` i `stop`. `CodexVoiceEvent` zwraca
+`connecting`, `answer` z odpowiedzią SDP, `closed` lub `error`. Ramki są ulotne.
+Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie bota `RunBotTurn`
+wiąże turę z połączeniem przez `voice_session_id`. Worker przyjmie je tylko raz
+dla aktywnej sesji tego bota na tym samym łączu.
+
+Na odpowiedź SDP gateway czeka do 45 s. Co 4 s ponownie sprawdza cel i łącze,
+odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozmowę
+po 15 s bez odnowienia. Zamknięcie strumienia, utrata łącza lub zmiana przypisania
+kończy rozmowę. Ponowne połączenie wymaga nowej oferty.
+
+[Szczegóły adaptera Codex](codex-adapter.md#rozmowy-głosowe) · [Kolejka bota](bots.md#rozmowa-głosowa-z-botem-codex)
 
 ## Modele, effort i steer
 

@@ -29,7 +29,7 @@ import { AgentTools } from "../agent-tools/index.ts";
 import { WorktreeDiscovery } from "../git/discovery.ts";
 import type { HeadTracker } from "../git/heads.ts";
 import { CatalogCache } from "../mentions/catalog.ts";
-import { AttachmentFiles } from "../attachments/files.ts";
+import { AttachmentFiles, AttachmentError } from "../attachments/files.ts";
 import { PreviewStore } from "../images/index.ts";
 import { ThreadImageExports } from "../images/exports.ts";
 import { windowsLocalTempRoot } from "../images/export-local-temp.ts";
@@ -37,6 +37,7 @@ import { MarkdownImageImports } from "../images/markdown-imports.ts";
 import { WorkerImport } from "../import/service.ts";
 import { AccountStatuses } from "../providers/account-status.ts";
 import { resolveWorktreeRoots, type WorktreeRoots } from "../git/worktree-roots.ts";
+import { HostVoice } from "./host-voice.ts";
 import { ThreadAdmissions } from "./thread-admissions.ts";
 import { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
 import { AntigravityPricing } from "../providers/antigravity/pricing.ts";
@@ -116,6 +117,7 @@ export class HostState {
   readonly unloadingThreads = new Set<string>();
   readonly threadCleanup = new Map<string, Promise<void>>();
   readonly rewindingThreads = new Set<string>();
+  readonly voice = new HostVoice();
   readonly turnAdmissions = new ThreadAdmissions();
   updateDraining = false;
   updateNativeTurnFence = false;
@@ -231,6 +233,18 @@ export class HostState {
       }),
       config: () => this.config,
     });
+  }
+
+  cancelLinkRequests() {
+    // These transient commands can only report to the link that requested them.
+    for (const abort of this.generationRequests.values()) abort.abort();
+    this.voice.close();
+
+    // The redelivered StartTurn asks again on the next link.
+    for (const [id, fetch] of this.fetches) {
+      this.fetches.delete(id);
+      fetch.reject(new AttachmentError("the gateway link closed while an attachment was on its way", false));
+    }
   }
 
   get memoryPressure(): boolean {

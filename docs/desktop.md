@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status gałęzi rozwojowej (2026-12-12). W trybie lokalnym i zdalnym główne okno
+może korzystać z mikrofonu do rozmowy głosowej z Codexem przez WebRTC.
+[Dostęp do mikrofonu](#dostęp-do-mikrofonu)
+
 Status gałęzi rozwojowej (2026-12-10). Klaster PostgreSQL zachowany po imporcie do SQLite
 i cache jego binariów są usuwane 14 dni po publikacji importu. Usunięcie odracza
 trwająca relokacja. [Cykl życia i katalogi](#cykl-życia-i-katalogi)
@@ -294,7 +298,8 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    (`clipboard-sanitized-write`, potrzebne dla `navigator.clipboard.writeText`)
    i wyświetlać powiadomienia (`notifications`). Główna ramka z originu web UI
    może także odczytać lokalne fonty (`local-fonts`). Poza stroną setupu może
-   przejść na pełny ekran (`fullscreen`) po akcji użytkownika. Pozostałe uprawnienia
+   przejść na pełny ekran (`fullscreen`) po akcji użytkownika. Tylko główne okno
+   ma też [dostęp do mikrofonu](#dostęp-do-mikrofonu). Pozostałe uprawnienia
    przeglądarki, w tym automatyczny pełny ekran, są zablokowane (`window-permissions.ts`).
    Wklejanie plików tego nie potrzebuje: zdarzenie `paste` po akcji użytkownika niesie pliki
    skopiowane w systemie, bez IPC do plików ([ui-api.md](ui-api.md#wklejanie-i-upuszczanie-plików)).
@@ -366,6 +371,23 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    nie zmieniają protokołu aktualizacji gatewaya/workera.
 
 ## Granice i zgodność
+
+### Dostęp do mikrofonu
+
+W obu trybach Electron zezwala na `getUserMedia` tylko dla dźwięku z mikrofonu.
+Sprawdza tożsamość głównego okna, główną ramkę, adres dokumentu i bieżący origin
+lokalnego BFF. Usługi muszą być w stanie `running`, a w trybie zdalnym
+parowanie musi być ważne.
+Ekran konfiguracji, osobne okna ustawień i Preview oraz osadzone ramki nie mają
+dostępu do mikrofonu. Electron odrzuca próby przechwycenia ekranu i żądania
+dostępu do kamery, także w połączeniu z mikrofonem.
+
+Na macOS dopiero pierwsze dozwolone żądanie uruchamia systemowe pytanie o zgodę.
+Po odpowiedzi Electron ponownie sprawdza okno i dokument. Po odmowie trzeba
+zezwolić Canopy na dostęp do mikrofonu w ustawieniach prywatności systemu
+i ponownie uruchomić aplikację.
+
+### Okna i sesja
 
 **Osobne okno Preview.** Główne okno może otworzyć samodzielny Preview bieżącego
 wątku w trybie lokalnym i zdalnym. Electron dopuszcza wyłącznie trasę Preview
@@ -1397,7 +1419,11 @@ instalatora, feedów i blockmap są w `checksums.txt`.
 Hardened runtime jest włączony. `resources/entitlements.mac.plist` i
 `entitlements.inherit.plist` nadają app/helpers/sidecarom uprawnienia JIT,
 unsigned executable memory i ładowania bibliotek natywnych. Nie włączają debugowania
-ani sandboxu App Store. `afterPack` wykrywa po nagłówku wszystkie Mach-O w
+ani sandboxu App Store. Tylko główna aplikacja dostaje uprawnienie
+`com.apple.security.device.audio-input`. `Info.plist` zawiera opis użycia
+mikrofonu (`NSMicrophoneUsageDescription`). Skrypt `verify-macos.cjs` sprawdza opis
+oraz uprawnienia aplikacji i środowiska Bun po podpisaniu.
+`afterPack` wykrywa po nagłówku wszystkie Mach-O w
 `Contents/Resources/runtime` i przekazuje je do `mac.binaries` przed podpisaniem:
 Bun oraz natywne moduły sharp/libvips. Usługi JS, PG i CLI nie dodają kolejnych
 kopii runtime do aplikacji. Symlinki wskazują na podpisane pliki; rozszerzenie i bit executable

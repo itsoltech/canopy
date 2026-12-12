@@ -71,6 +71,9 @@ export async function serveLink(
   try {
     for await (const message of link.messages) {
       switch (message.payload.case) {
+        case "codexVoice":
+          host.voice(message.payload.value, link);
+          break;
         case "agentPreview":
           host.previews.accept(message.payload.value, link);
           break;

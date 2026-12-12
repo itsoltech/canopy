@@ -1,3 +1,5 @@
+import { backgroundFailure } from "../background-failure.ts";
+import { classifyFailure, ProviderFailure, safeFailureDetail } from "@canopy/domain";
 import { runDatabase } from "../database-runner.ts";
 import { SqlClient } from "effect/sql";
 import { botConversationAccess } from "./conversation-access-key.ts";
@@ -129,4 +131,34 @@ export async function botModelReply(
     ),
     instructions: `${input.instructions}\n\n${privateContext}\n\n${identity} ${instance} Earlier messages may have been written by other models. When asked which model is answering, report this current model id and provider; do not infer your identity from conversation history.`,
   });
+}
+
+export async function failBotTurn(
+  runtime: BotsRuntime,
+  options: BotRuntimeOptions,
+  turn: BotTurn,
+  abort: AbortController,
+  error: Error | undefined,
+) {
+  const known =
+    error && (error instanceof ProviderFailure || /limit reached|incomplete response/.test(error.message))
+      ? error
+      : undefined;
+
+  const errorCode = classifyFailure(known?.message ?? "", error instanceof ProviderFailure ? error.code : "");
+  const errorSource = error instanceof ProviderFailure ? error.source : "platform";
+
+  // The stored reason is shown in the chat; logs contain only closed diagnostic categories.
+  if (!abort.signal.aborted) options.log?.(`bots: turn failed source ${errorSource} class ${errorCode}`);
+  await runtime
+    .run((s) =>
+      s.finish(
+        turn,
+        abort.signal.aborted ? "interrupted" : "failed",
+        known ? safeFailureDetail(known.message) : "Bot could not finish this turn",
+        errorCode,
+        errorSource,
+      ),
+    )
+    .catch(backgroundFailure("Could not record the bot turn outcome", options.log));
 }

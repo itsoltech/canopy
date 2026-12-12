@@ -65,6 +65,7 @@
    */
   let {
     thread,
+    voice,
     editing,
     onsave,
     oncancel,
@@ -91,6 +92,7 @@
     class: className,
   }: QueuedComposerProps & {
     thread: ui.Thread;
+    voice: Snippet<[boolean]>;
     saved: WebComposerDraft;
     permissions: Snippet<[boolean]>;
     savingPermissions: boolean;
@@ -635,6 +637,9 @@
         {/if}
       {/snippet}
       {#snippet context()}
+        {#if !selected.switching}{@render voice(
+            !composerAvailable || sending || savingPermissions || savingAdvisor || Boolean(sandboxRefusal),
+          )}{/if}
         <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
       {/snippet}
       {#snippet meta()}

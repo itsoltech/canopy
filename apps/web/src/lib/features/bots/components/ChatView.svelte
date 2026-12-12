@@ -48,6 +48,7 @@
     onstop,
     composerDraft,
     composerDisabledReason,
+    voiceEnabled = false,
     exchangeHref,
     onsend,
     onanswer,
@@ -86,6 +87,7 @@
     composerDraft?: BotComposerDraft | undefined;
     /** Set when you cannot write right now (e.g. the bot is unavailable); shown in the box. */
     composerDisabledReason?: string | undefined;
+    voiceEnabled?: boolean;
     exchangeHref?: ((segment: ExchangeSegment) => string) | undefined;
     onsend: (
       text: string,
@@ -309,6 +311,7 @@
                   }
                 }
                 botId={conversation.id}
+                voiceEnabled={voiceEnabled && direct && !conversation.archived}
                 {quoteKey}
                 placeholder={conversation.bots.length === 1 ? `Message ${conversation.bots[0]!.name}` : "Message"}
                 sending={sending || composerDraft?.sending}

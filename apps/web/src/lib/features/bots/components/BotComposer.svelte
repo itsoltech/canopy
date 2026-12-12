@@ -15,6 +15,9 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
+  import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import BotMessageComposer from "./BotMessageComposer.svelte";
   import RoundButton from "./RoundButton.svelte";
   import type { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
@@ -34,6 +37,7 @@
     value = $bindable(""),
     mentions = $bindable([]),
     botId,
+    voiceEnabled = false,
     quoteKey,
     placeholder = "Message",
     disabled = false,
@@ -51,6 +55,7 @@
     value?: string;
     mentions?: Mention[];
     botId: string;
+    voiceEnabled?: boolean;
     quoteKey: string;
     placeholder?: string;
     disabled?: boolean;
@@ -66,6 +71,7 @@
     class?: ClassValue;
   } = $props();
 
+  const voice = useVoiceSession("bot", () => (voiceEnabled ? botId : undefined));
   let box = $state<HTMLDivElement>();
   let editor = $state<EditorControls>();
   let intake = $state<ReturnType<typeof BotImageIntake>>();
@@ -131,6 +137,7 @@
   }
 </script>
 
+{#if voice.session}<VoiceBar session={voice.session} class="mb-2" />{/if}
 <BotMessageComposer
   bind:root={box}
   bind:value
@@ -188,6 +195,8 @@
             onclick={onstop}
           />
         </div>
+      {:else if voice.session}
+        <VoiceButton session={voice.session} disabled={disabled || sending} />
       {/if}
     </div>
   {/snippet}

@@ -1,7 +1,7 @@
-import type { ServerNotification } from "@canopy/codex-protocol";
-import { TurnEndSource, TurnOutcome } from "@canopy/contracts";
+import type { ServerNotification, v2 } from "@canopy/codex-protocol";
+import { ItemStatus, TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { Effect } from "effect";
-import { Journal } from "../../journal/index.ts";
+import { Journal, type ThreadEventInit } from "../../journal/index.ts";
 import { reconcileTurn } from "../reconcile.ts";
 
 import type { Entry, CodexThreadContext } from "./thread-types.ts";
@@ -122,7 +122,9 @@ export function threadEvents(ctx: CodexThreadContext) {
         const mapped =
           next === notification && next.method === "rawResponseItem/completed" && entry.rollout
             ? [{ rawJson: JSON.stringify(next) }]
-            : entry.mapper.map(next);
+            : next.method === "thread/realtime/transcript/done"
+              ? voiceTranscript(next.params)
+              : entry.mapper.map(next);
 
         const inits = mapped.map((init) => withUserMentions(init, entry.mentions));
 
@@ -260,4 +262,20 @@ export function threadExit(ctx: CodexThreadContext) {
     });
 
   return settleAfterExit;
+}
+
+/** Speech has no native turn ID. Delegated work has its own ordinary provider turn. */
+function voiceTranscript({ role, text }: v2.ThreadRealtimeTranscriptDoneNotification): ThreadEventInit[] {
+  if ((role !== "user" && role !== "assistant") || !text.trim() || text.length > 100_000) return [];
+
+  const item = {
+    itemId: Bun.randomUUIDv7(),
+    status: ItemStatus.COMPLETED,
+    content:
+      role === "user"
+        ? { case: "userMessage" as const, value: { text } }
+        : { case: "agentMessage" as const, value: { text } },
+  };
+
+  return [{ body: { case: "itemCompleted", value: { item } } }];
 }

@@ -1,0 +1,88 @@
+import { beforeNavigate } from "$app/navigation";
+import { tick } from "svelte";
+import { VoiceCall, type VoiceTarget } from "./voice-client.ts";
+
+let current: VoiceCall | undefined;
+
+export class VoiceSession {
+  #call?: VoiceCall;
+  #trigger?: HTMLButtonElement;
+  state = $state<"idle" | "permission" | "connecting" | "live">("idle");
+  muted = $state(false);
+  error = $state<string>();
+
+  constructor(private readonly target: VoiceTarget) {}
+
+  start(trigger: HTMLButtonElement) {
+    if (this.#call) return;
+
+    if (current) {
+      this.error = "Voice mode is already on. End the other call first.";
+
+      return;
+    }
+
+    this.error = undefined;
+    this.#trigger = trigger;
+    this.state = "permission";
+
+    const call = new VoiceCall(
+      () => (this.state = "connecting"),
+      () => (this.state = "live"),
+      (error) => {
+        this.#call = undefined;
+        current = undefined;
+        this.state = "idle";
+        this.muted = false;
+        this.error = error;
+      },
+    );
+
+    this.#call = call;
+    current = call;
+    void call.start(this.target);
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.#call?.mute(this.muted);
+  }
+
+  close(restoreFocus = false) {
+    this.#call?.end();
+    this.error = undefined;
+    const trigger = this.#trigger;
+    this.#trigger = undefined;
+
+    if (restoreFocus) void tick().then(() => trigger?.focus({ preventScroll: true }));
+  }
+}
+
+/** Keep the call alive across feed updates and incoming questions, independent of the text editor. */
+export function useVoiceSession(kind: "thread" | "bot", getId: () => string | undefined) {
+  const id = $derived(getId());
+  const session = $derived(id ? new VoiceSession(kind === "thread" ? { threadId: id } : { botId: id }) : undefined);
+
+  beforeNavigate(({ from, to }) => {
+    if (from?.url.pathname !== to?.url.pathname) session?.close();
+  });
+
+  $effect(() => {
+    const active = session;
+
+    if (!active) return;
+    const close = () => active.close();
+    window.addEventListener("pagehide", close);
+
+    return () => {
+      window.removeEventListener("pagehide", close);
+      close();
+    };
+  });
+
+  return {
+    get session() {
+      return session;
+    },
+  };
+}

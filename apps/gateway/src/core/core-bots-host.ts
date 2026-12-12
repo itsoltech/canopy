@@ -15,7 +15,7 @@ import {
   type BotPlatformHost,
 } from "../bots/index.ts";
 import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
-import { runBotHarness } from "./bot-harness.ts";
+import { runBotHarness, voiceBotWorker } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { answerBotThreadApproval } from "./bot-thread-approval.ts";
 import { publishStoredEvent } from "./core-work-loop.ts";
@@ -37,6 +37,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     draining: () => options.relocation?.draining || (core.updates?.draining ?? false),
     connectors: core.connectors,
     harness: (input) => runBotHarness(core, input),
+    voiceWorker: (config) => voiceBotWorker(core, config),
     deliverInterrupt: (workerId) => coreRedeliver(core, workerId),
     deliverSteer: (input) => deliverBotSteer(core, input),
     settingsChanged: (settings) =>

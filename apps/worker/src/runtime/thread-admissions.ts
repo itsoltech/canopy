@@ -2,6 +2,7 @@ import { CommandError } from "./host-types.ts";
 
 /** Archive and rewind invalidate queued work immediately and drain preparation before releasing a session. */
 export class ThreadAdmissions {
+  readonly #stopVoice = new Map<string, () => void>();
   readonly #tails = new Map<string, Promise<void>>();
   readonly #generations = new Map<string, number>();
 
@@ -11,7 +12,11 @@ export class ThreadAdmissions {
     return () => (this.#generations.get(threadId) ?? 0) === generation;
   }
 
-  async start<A>(threadId: string, run: (current: () => boolean) => Promise<A>): Promise<A> {
+  async start<A>(threadId: string, run: (current: () => boolean) => Promise<A>, stopVoice?: () => void): Promise<A> {
+    // Voice holds admission while Codex can autonomously delegate. A new command first hangs up.
+    this.#stopVoice.get(threadId)?.();
+
+    if (stopVoice) this.#stopVoice.set(threadId, stopVoice);
     const current = this.current(threadId);
     const previous = this.#tails.get(threadId) ?? Promise.resolve();
     const next = previous.then(() => run(current));
@@ -26,11 +31,14 @@ export class ThreadAdmissions {
     try {
       return await next;
     } finally {
+      if (stopVoice && this.#stopVoice.get(threadId) === stopVoice) this.#stopVoice.delete(threadId);
+
       if (this.#tails.get(threadId) === settled) this.#tails.delete(threadId);
     }
   }
 
   invalidate(threadId: string): void {
+    this.#stopVoice.get(threadId)?.();
     this.#generations.set(threadId, (this.#generations.get(threadId) ?? 0) + 1);
   }
 

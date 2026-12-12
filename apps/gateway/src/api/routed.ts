@@ -217,7 +217,7 @@ export function remoteServe(local: UiHandlers, core?: GatewayCore): RemoteServe 
 
   return async function* (method, request, signal, peerNodeId) {
     const requestSignal =
-      core && method.methodKind !== "unary" ? moduleStreamSignal(core, method.localName, signal) : signal;
+      core && method.methodKind !== "unary" ? moduleStreamSignal(core, method.localName, signal, request) : signal;
 
     if (peerNodeId) refuseRemoteBranchSwitch(method, core?.computers?.hello().capabilities ?? [], request);
 

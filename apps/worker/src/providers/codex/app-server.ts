@@ -77,6 +77,8 @@ export interface CodexMethods {
   "mcpServerStatus/list": { params: v2.ListMcpServerStatusParams; result: v2.ListMcpServerStatusResponse };
   "account/read": { params: v2.GetAccountParams; result: v2.GetAccountResponse };
   "thread/read": { params: v2.ThreadReadParams; result: v2.ThreadReadResponse };
+  "thread/realtime/start": { params: v2.ThreadRealtimeStartParams; result: v2.ThreadRealtimeStartResponse };
+  "thread/realtime/stop": { params: v2.ThreadRealtimeStopParams; result: v2.ThreadRealtimeStopResponse };
   "thread/start": { params: v2.ThreadStartParams; result: v2.ThreadStartResponse };
   "thread/resume": { params: v2.ThreadResumeParams; result: v2.ThreadResumeResponse };
   "thread/inject_items": { params: v2.ThreadInjectItemsParams; result: v2.ThreadInjectItemsResponse };
