@@ -65,8 +65,15 @@ export interface TurnStore {
     source: "platform" | "harness",
     code?: string,
   ): Fx<Pick<TurnRow, "thread_id" | "trigger"> | undefined>;
+  /** Codex commands acknowledged before the current connection, still waiting for turn_started. */
+  unstartedCodexTurns(
+    workerId: string,
+    journalId: string,
+    epoch: bigint,
+  ): Fx<readonly { id: string; thread_id: string; acked: string }[]>;
   /**
    * Ends running worker turns that no longer run on their worker (docs/durability.md, 3.4): the given turns,
+   * including accepted starts from an earlier process when coldStartEpoch is set,
    * or every running turn of the worker's threads except `keep` (its Hello.running_turns). The turn ends as
    * interrupted by the system with the reason and the thread is idle again; its pending interactions expire and
    * its steers that did not join it are dropped (pump queues them). A late turn_finished from the worker (e.g. the
@@ -74,7 +81,7 @@ export interface TurnStore {
    */
   endLostTurns(
     input: { workerId: string; reason: string } & (
-      | { turnIds: readonly string[] }
+      | { turnIds: readonly string[]; coldStartEpoch?: bigint }
       | { keep: readonly { threadId: string; turnId: string }[] }
     ),
   ): Fx<{
@@ -201,6 +208,17 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
                WHERE id = ${turnId} AND status IN ('queued', 'running')
                RETURNING thread_id, trigger`.pipe(Effect.map((rows) => rows[0])),
 
+    unstartedCodexTurns: (workerId, journalId, epoch) =>
+      sql<{ id: string; thread_id: string; acked: string }>`
+        SELECT u.id, u.thread_id, CAST(coalesce(j.acked_seq,0) AS TEXT) AS acked
+        FROM threads t JOIN turns u ON u.thread_id=t.id JOIN worker_connections w ON w.worker_id=t.worker_id
+        LEFT JOIN worker_journal_cursors j ON j.worker_id=w.worker_id AND j.thread_id=t.id AND j.journal_id=${journalId}
+        WHERE t.worker_id=${workerId} AND w.epoch=${epoch} AND t.runtime='worker'
+          AND u.status='queued' AND u.provider='codex' AND u.started_at IS NULL AND u.rewind_id IS NULL
+          AND EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.turn_id=u.id
+            AND c.worker_id=t.worker_id AND c.kind='startTurn' AND c.status='completed'
+            AND c.delivered_epoch < w.epoch AND c.completed_at < w.connected_at)`,
+
     endLostTurns: (input) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -208,15 +226,21 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
           const keep = "keep" in input ? input.keep.map((t) => t.turnId).filter((id) => UUID.test(id)) : [];
           const only = "turnIds" in input ? [...input.turnIds] : null;
 
+          const lost =
+            "turnIds" in input && input.coldStartEpoch !== undefined
+              ? sql`u.status IN ('queued','running') AND u.provider='codex' AND u.rewind_id IS NULL
+                AND EXISTS (SELECT 1 FROM worker_connections w WHERE w.worker_id=t.worker_id AND w.epoch=${input.coldStartEpoch})`
+              : sql`u.status = 'running'`;
+
           const selected = sql`${only === null ? sql`` : sql`AND u.id IN (${uuidSet(sql, only)})`} AND u.id NOT IN (${uuidSet(sql, keep)})`;
           yield* sql`SELECT t.id FROM threads t WHERE t.worker_id = ${input.workerId} AND t.runtime = 'worker'
-            AND EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running' ${selected})
+            AND EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND ${lost} ${selected})
             ORDER BY t.id ${rowLock(sql)}`;
 
           const turns = yield* sql<{ id: string; thread_id: string; trigger: string }>`
                   UPDATE turns AS u SET status = 'interrupted', interrupt_source = 'system', interrupt_reason = ${input.reason}, completed_at = ${databaseNow(sql)}
                     FROM threads t
-                   WHERE t.id = u.thread_id AND t.worker_id = ${input.workerId} AND t.runtime = 'worker' AND u.status = 'running'
+                   WHERE t.id = u.thread_id AND t.worker_id = ${input.workerId} AND t.runtime = 'worker' AND ${lost}
                      ${selected}
                   RETURNING ${isSqlite(sql) ? sql`id,thread_id,trigger` : sql`u.id,u.thread_id,u.trigger`}`;
 

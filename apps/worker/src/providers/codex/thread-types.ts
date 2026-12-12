@@ -93,8 +93,8 @@ export interface Entry {
   readonly cwd: string;
   readonly codexId: string;
   readonly mapper: CodexEventMapper;
-  /** Platform turn ids awaiting the authoritative turn/start response. */
-  readonly pendingTurns: string[];
+  /** Pending turn/start bindings, including the release of their buffered notifications. */
+  readonly pendingTurns: Set<Promise<void>>;
   /** Notifications wait for admission to bind command turns, without blocking other threads. */
   readonly pendingNotifications: ServerNotification[];
   readonly turnStartPublication: TurnStartPublication;

@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status gałęzi rozwojowej (2026-12-12). Worker zapisuje przyjęcie polecenia przez Codexa przed powiadomieniem o starcie. Po restarcie workera gateway może też odblokować kolejkę starszego wątku w stanie „Starting”. [Start po awarii](#34-start-po-awarii)
+
 Status (2026-12-06, kod źródłowy). Gdy w buforze workera czeka kilka kolejnych potwierdzeń `EventAck`, worker usuwa potwierdzone zdarzenia w jednej transakcji SQLite. Paczka obejmuje najwyżej 32 potwierdzenia i kończy się przed następną ramką innego rodzaju. Dopiero po zatwierdzeniu transakcji worker zwalnia miejsce w oknie wysyłki.
 
 Status (2026-12-04, kod źródłowy). Dziennik workera zachowuje powód zatrzymania zadań w tle przy aktualizacji i odtwarza ich koniec na łączu nowego procesu.
@@ -161,8 +163,11 @@ Nowy worker ze starym gatewayem po pierwszym drainie ingestu trwale wstrzymuje
 niepotwierdzone journale, zamiast powtarzać pętlę. Aktualizacja gatewaya wznawia
 je automatycznie. Szczegóły: [protocol.md](protocol.md#dostarczanie-transkryptu-at-least-once--idempotencja).
 
-`started_turns` zapisuje receipt `(thread_id, turn_id)` w tej samej transakcji co
-`turn_started`. Receipt przeżywa koniec tury i ACK transkryptu. Zamyka okno awarii
+Worker zapisuje w `started_turns` potwierdzenie `(thread_id, turn_id)` razem z
+`turn_started`. Dla polecenia Codexa robi to już po udanym `turn/start`, w jednej
+transakcji z `open_turns` i dostępnymi danymi rolloutu w `turn_harness`. Zdarzenie
+startu nadal pochodzi od dostawcy. Potwierdzenie pozostaje po końcu tury i ACK
+transkryptu. Zamyka okno awarii
 przed zapamiętaniem `CommandResult`: ponowione `StartTurn`, także z nowym
 `command_id`, nie uruchamia drugi raz tej samej tury po restarcie workera.
 Tura przerwana restartem nadal podlega rekoncyliacji i polityce sekcji 3.4.
@@ -256,6 +261,8 @@ sequenceDiagram
 4. Po potwierdzonym OOM zwykła tura użytkownika pozostaje w historii jako `interrupted`. Jeśli poprzednia sesja dostawcy nadal jest przypisana do wątku, zapisane uprawnienia tury odpowiadają bieżącym uprawnieniom wątku i nie ma nowszej pracy, gateway kolejkuje w tym samym wątku jedną nową turę `recovery`. Zapisuje `resumes_turn_id` i `resume_reason=worker_oom` w transakcji rozliczającej przerwanie. Agent dostaje polecenie sprawdzenia zapisanych wyników przed dalszą pracą. Nowa tura korzysta ze zwykłej kolejki, więc wznowienie działa również przy zamkniętej aplikacji. Ponowna dostawa zdarzenia lub kolejny OOM tej kontynuacji nie tworzą następnej próby. Stop, archiwizacja i wyłączenie modułu mają pierwszeństwo. Polecenia `!`, zlecenia subagentów i tury automatyzacji pozostają przy swoich zasadach rozliczania.
 5. **Gateway** po `Hello` (najpierw odczyt outboxu, potem to): tury `running` wątków tego workera spoza `running_turns` kończą się `interrupted` przez system z powodem `worker restarted` (`ui.Turn.interrupt_source`, `interrupt_reason`). Zaraz potem przychodzi z dziennika wynik rekoncyliacji workera i zastępuje ten tymczasowy koniec prawdziwym (spóźniony `turn_finished`). To łapie także tury, których dziennik nie zna (stary proces bez śledzenia tur, nowy dziennik). Ich oczekujące interakcje wygasają, steery `pending`/`accepted` są `dropped` (pump kolejkuje je z powodem), kolejka wątku rusza. `InterruptTurn` dla tury, której worker nie prowadzi (`TURN_NOT_RUNNING`), kończy ją tak samo.
 6. Wątek Codexa bez żadnej tury nie ma rolloutu, więc nowy proces nie może go wznowić (`thread/resume: no rollout found`): worker zaczyna nowy wątek Codexa z tym samym `thread_id` platformy i zgłasza go w `thread_ready.replaces_provider_thread_id` ([codex-adapter.md](codex-adapter.md#runtime-wątków)).
+
+**Starszy wątek Codexa w stanie „Starting”.** Po aktualizacji gatewaya i workera pierwsze połączenie nowego procesu workera pozwala rozliczyć także turę `queued`, jeśli gateway zapisał pomyślne potwierdzenie jej `StartTurn` przed tym połączeniem. Worker musi zgłosić `worker_cold_start_v1` i `running_turns`, a tury nie może być na liście aktywnych. Gateway czeka na zapis zaległych zdarzeń wątku do kursora z `Hello`. Jeśli nadal brakuje końca, oznacza tę turę jako przerwaną przez system i sprawdza kolejkę. Zachowuje historię i kolejność wiadomości, bez ponawiania przerwanego polecenia. Nadal obowiązują limity dostawcy. Zwykłe wznowienie łącza i przełączenie profilu nie dają tego potwierdzenia.
 
 ### 3.5 Rekoncyliacja z transkryptu harnessu
 

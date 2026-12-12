@@ -47,6 +47,10 @@ function nativeTurnFence({ options, codex }: CodexThreadContext) {
     });
 }
 
+export function turnHarness(entry: Entry, providerTurn: string, transcript: string) {
+  return { harness: "codex" as const, transcript, sessionId: entry.codexId, offset: 0, providerTurn };
+}
+
 export function threadEvents(ctx: CodexThreadContext) {
   const { options, journal } = ctx;
   const suppressNativeTurn = nativeTurnFence(ctx);
@@ -135,13 +139,7 @@ export function threadEvents(ctx: CodexThreadContext) {
 
           if (turnId) {
             yield* journal
-              .noteHarness(entry.platformId, turnId, {
-                harness: "codex",
-                transcript: entry.rolloutPath,
-                sessionId: entry.codexId,
-                offset: 0,
-                providerTurn: codexTurn,
-              })
+              .noteHarness(entry.platformId, turnId, turnHarness(entry, codexTurn, entry.rolloutPath))
               .pipe(Effect.ignore);
           }
         }
@@ -177,7 +175,7 @@ export function threadEvents(ctx: CodexThreadContext) {
         Effect.gen(function* () {
           if (notification) entry.pendingNotifications.push(notification);
 
-          if (entry.pendingTurns.length > 0) return [];
+          if (entry.pendingTurns.size > 0) return [];
           const pending = entry.pendingNotifications.splice(0);
 
           const recorded = yield* Effect.forEach(pending, (next) =>
@@ -213,7 +211,13 @@ export function threadExit(ctx: CodexThreadContext) {
    */
   const settleAfterExit = (code: number | null) =>
     Effect.gen(function* () {
-      for (const entry of byPlatform.values()) entry.turnStartPublication.close();
+      for (const entry of byPlatform.values()) {
+        // The RPC response can be the final frame. Its continuation also drains any events
+        // that arrived before we knew which provider turn belonged to this command.
+        if (entry.pendingTurns.size) yield* Effect.promise(() => Promise.all(entry.pendingTurns));
+        yield* entry.recording.withPermit(Effect.void);
+        entry.turnStartPublication.close();
+      }
 
       const protectedSession =
         ctx.projectSecrets?.sawProjectSecret() ||
@@ -234,7 +238,6 @@ export function threadExit(ctx: CodexThreadContext) {
             .at(-1)
             ?.slice(0, 500);
 
-      ctx.failure = `codex app-server exited (code ${code ?? "?"})${stderr ? `: ${stderr}` : ""}`;
       const running = new Set<string>();
 
       for (const entry of byPlatform.values()) {
@@ -259,6 +262,7 @@ export function threadExit(ctx: CodexThreadContext) {
         for (const codexTurn of entry.codexToPlatform.keys()) entry.finishedTurns.add(codexTurn);
 
       for (const entry of byPlatform.values()) entry.suppressedNativeTurns?.clear();
+      ctx.failure = `codex app-server exited (code ${code ?? "?"})${stderr ? `: ${stderr}` : ""}`;
     });
 
   return settleAfterExit;
