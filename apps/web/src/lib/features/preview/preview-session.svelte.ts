@@ -46,7 +46,7 @@ export class PreviewSession {
   #acknowledge: ((previewId: string, frameId: bigint) => Promise<void>) | undefined;
   #fail: (() => void) | undefined;
 
-  #setNotice(detail: string): void {
+  setNotice(detail: string): void {
     clearTimeout(this.#noticeTimer);
     this.notice = detail;
     this.#noticeTimer = detail
@@ -87,7 +87,7 @@ export class PreviewSession {
         this.images.invalidate();
       }
 
-      if (event.detail) this.#setNotice(event.detail);
+      if (event.detail) this.setNotice(event.detail);
       this.url = event.url;
       this.title = event.title;
       this.mode = event.mode;
@@ -110,7 +110,7 @@ export class PreviewSession {
   #reset(state: string, detail = ""): void {
     this.state = state;
     this.detail = detail;
-    this.#setNotice("");
+    this.setNotice("");
     this.previewId = "";
     this.url = "";
     this.title = "";
