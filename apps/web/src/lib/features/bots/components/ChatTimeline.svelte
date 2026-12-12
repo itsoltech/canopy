@@ -10,6 +10,7 @@
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { layoutChat, type ExchangeSegment } from "../chat-timeline.ts";
+  import type { BotAction } from "../actions.ts";
   import type { ChatHistory } from "../chat-history.ts";
   import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import ApprovalCard, { type ApprovalAnswer, type ApprovalPolicy } from "./ApprovalCard.svelte";
@@ -45,6 +46,7 @@
     onchangemodel,
     onchangeworker,
     onreact,
+    onroutine,
     onreply,
     history,
     loading,
@@ -71,6 +73,7 @@
     onretry?: (() => void) | undefined;
     onchangemodel?: (() => void) | undefined;
     onchangeworker?: (() => void) | undefined;
+    onroutine?: ((message: ChatMessageView) => void) | undefined;
     onreact?: ((messageId: string, emoji: string, active: boolean) => void) | undefined;
     onreply?: ((message: ChatMessageView) => void) | undefined;
     history?: ChatHistory | undefined;
@@ -195,6 +198,28 @@
   export const reveal = (id: string) => feed?.reveal(id) ?? Promise.resolve(false);
   export const followLatest = () => feed?.jumpToLatest();
 
+  function messageActions(message: ChatMessageView): BotAction[] {
+    if (
+      !onroutine ||
+      conversation.kind !== "direct" ||
+      conversation.archived ||
+      message.senderId !== conversation.id ||
+      message.messengerDirection ||
+      message.id.startsWith("stream:") ||
+      !message.text.trim()
+    )
+      return [];
+
+    return [
+      {
+        label: "Turn into routine",
+        icon: "arrow-path-rounded-square",
+        disabled: syncing,
+        onselect: () => onroutine?.(message),
+      },
+    ];
+  }
+
   const approvalAnswering = (value: string | undefined) =>
     value === "approve" || value === "discard" || value === "edit" ? value : undefined;
 </script>
@@ -300,6 +325,7 @@
           {reactions}
           {onreact}
           onreply={watching ? undefined : onreply}
+          more={messageActions(row.message)}
         />
         {#each findings().filter((finding) => finding.originalEntryId === row.message.id) as finding (finding.id)}
           <div class="mt-2"><FinishFinding {finding} /></div>

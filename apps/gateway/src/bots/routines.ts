@@ -2,6 +2,7 @@ import { botTime, rowLock, databaseNow } from "./storage.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots } from "@canopy/contracts";
+import { ROUTINE_REQUEST_PREFIX } from "@canopy/domain/bot-chat";
 import cronstrue from "cronstrue";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
@@ -237,6 +238,14 @@ export function routineStore(sql: SqlClient.SqlClient, hooks: Hooks) {
     createRoutine: (user: string, turn: BotTurn, id: string, patch: RoutinePatch, now: Date) =>
       Effect.gen(function* () {
         yield* hooks.owned(user, turn.bot_id, true);
+
+        if (turn.client_request_id.startsWith(ROUTINE_REQUEST_PREFIX)) {
+          // A routine keeps its creating call's ID even after deletion.
+          const created = yield* sql`SELECT 1 FROM bot_tool_calls c JOIN bot_routines r ON r.id=c.id
+            WHERE c.turn_id=${turn.id} AND r.bot_id=${turn.bot_id} AND r.kind='routine' LIMIT 1`;
+
+          if (created.length) return yield* Effect.fail(new Invalid("This request already created a routine."));
+        }
 
         if ((yield* rows(turn.bot_id)).length >= ROUTINE_LIMIT)
           return yield* Effect.fail(new Invalid(`at most ${ROUTINE_LIMIT} routines per bot`));

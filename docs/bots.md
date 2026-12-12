@@ -4,6 +4,9 @@ Status (2026-12-12, kod źródłowy). Powiadomienia CI dołączone do trwającej
 tury nie blokują już pytań ani raportu dla bota, który zlecił pracę z komunikatora.
 [Połączenie z wątkami](#połączenie-z-wątkami)
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie właściciel może przygotować
+[rutynę na podstawie odpowiedzi bota](#rutyna-z-odpowiedzi-bota) w prywatnym czacie.
+
 Status (2026-12-12, kod źródłowy). Właściciel może wybrać głos i rozmawiać z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
 
 Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
@@ -1722,6 +1725,27 @@ zgodach i pytaniach botów opisuje [notifications.md](notifications.md#push-na-i
 przypomnienia. Zmiana rewizji aktualizuje istniejący strumień `/api/bots/:id/events`,
 bez przeładowania i bez technicznego wpisu w czacie. UI API wystawia tylko włącz/wyłącz,
 usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez rozmowę.
+
+### Rutyna z odpowiedzi bota
+
+Przy zapisanej odpowiedzi tekstowej w prywatnym czacie wybierz **More → Turn into routine**.
+Na ekranie dotykowym przytrzymaj odpowiedź. Akcja pomija odpowiedzi w trakcie pisania,
+wiadomości z komunikatorów i rozmowy archiwalne. Szkic zawiera cytat z początku
+odpowiedzi jako przykład. Doprecyzuj zadanie, źródło aktualnych danych i warunek
+powiadomienia w Canopy. Wybierz godzinę, strefę czasową oraz powtarzanie codziennie,
+w dni robocze lub w wybrany dzień tygodnia. Początkowo formularz proponuje codzienny
+raport o 9:00 w strefie urządzenia i powiadomienie po każdym przebiegu.
+
+**Preview request** pokazuje pełny tekst prośby. Zamknięcie okna porzuca wyłącznie
+szkic rutyny. Dopiero **Send request** upoważnia bota do utworzenia rutyny przez
+`create_routine`. Narzędzie nie pyta ponownie o zgodę na utworzenie. Cytat nie udziela
+uprawnień, a kolejne przebiegi korzystają z aktualnych reguł bota bez jednorazowych
+zgód z wcześniejszej rozmowy. Warunek powiadomienia jest instrukcją dla bota.
+
+Potwierdzenie wysłania dotyczy wiadomości. Po utworzeniu rutyny jej faktyczny
+harmonogram i kolejny termin widać w **Bot details → Automation → Routines**.
+Jeżeli bot przetworzy prośbę po terminie z podglądu, gateway wyznaczy kolejne
+przyszłe wystąpienie. [Wysyłka i ochrona przed duplikatami](ui-api.md#szkice-i-załączniki-botów)
 
 ### Panel rozmowy
 

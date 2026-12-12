@@ -2,6 +2,9 @@
 
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop wysyłają [prośbę o rutynę z cytatem](#szkice-i-załączniki-botów)
+bez zmiany szkicu wiadomości właściciela.
+
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
 również agentów zarchiwizowanych wcześniej osobno.
@@ -2848,6 +2851,26 @@ przychodzi przez `WatchBotConversation`, również w przyrostowej aktualizacji p
 obsługiwanych wiadomościach. `BotMessage.reactions` zawiera wybrane emoji.
 
 ### Szkice i załączniki botów
+
+**Turn into routine** otwiera osobne okno w prywatnym czacie. `PreviewSchedule`
+oblicza następny termin dla pięciopolowego crona i strefy IANA. Klient pokazuje
+go w wybranej strefie, pomija spóźnione odpowiedzi i odświeża podgląd po upływie
+terminu. Wysyłka czeka na prawidłowy podgląd i dostępność rozmowy.
+
+**Send request** wysyła `SendBotMessage` z jednym cytatem `agent_message_markdown`
+ze wskazaniem bota i odpowiedzi. Pomija `draft_revision`, wzmianki i załączniki.
+Wartość `client_request_id` ma przedrostek `routine-request:` i skrót SHA-256
+identyfikatorów bota i odpowiedzi, tekstu prośby oraz identyfikatora poprzedniej
+identycznej prośby (pusty przy pierwszym wysłaniu). Ponowienie po utracie
+potwierdzenia trafia do tej samej tury. Gdy historia pokazuje już taką prośbę,
+nowa wymaga zaznaczenia **Send this request again**.
+
+Przedrostek wyłącznie ogranicza liczbę utworzeń. W transakcji narzędzia po
+sprawdzeniu właściciela gateway łączy `bot_tool_calls` z `bot_routines` po ID
+i odrzuca drugie utworzenie w tej samej turze, także po usunięciu pierwszej rutyny.
+Zwykłe wiadomości zachowują możliwość zlecenia kilku rutyn. Starszy gateway
+obsłuży wiadomość i jej ponowienie, ale nie ograniczy różnych wywołań narzędzia.
+[Obsługa w czacie](bots.md#rutyna-z-odpowiedzi-bota)
 
 W czacie bota web/desktop można wysłać kolejną wiadomość w trakcie odpowiedzi
 przyciskiem „Send” albo klawiszem Enter na klawiaturze fizycznej. Obie akcje
