@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
-import { isMediaTool } from "../../../apps/worker/src/media/index.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
 import { codexBotReply } from "./bot-reply.ts";
@@ -61,6 +60,9 @@ const ephemeralAuth = process.argv.includes('cli_auth_credentials_store="ephemer
 const botServers = new Map<string, ReturnType<typeof codexBotConfig>>();
 const instructions = new Map<string, string>();
 const catalogs = new Map<string, string[]>();
+
+// The standalone fixture must not load the worker's native media dependencies.
+const mediaTools = new Set(["media_info", "listen_audio", "view_video"]);
 const workspaces = new Map<string, { cwd: string; server: typeof HttpMcp.Type | undefined }>();
 const interrupted = new Set<string>();
 const send = (message: JsonObject) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -437,7 +439,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
     // The external connector is missing, but the platform's built-in tools still attach.
     const attached = attachFailed
-      ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name) || isMediaTool(name))
+      ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name) || mediaTools.has(name))
       : names;
 
     send({
