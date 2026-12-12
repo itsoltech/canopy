@@ -95,6 +95,7 @@ export function useSidebarThreads(query: string) {
   return useMemo(
     () => ({
       query,
+      threads,
       activeThreadId: id,
       current,
       choices,
@@ -105,6 +106,6 @@ export function useSidebarThreads(query: string) {
       projectName,
       setProjectId,
     }),
-    [query, id, current, choices, projectAway, settings, sortMode, filtered, projectName, setProjectId],
+    [query, threads, id, current, choices, projectAway, settings, sortMode, filtered, projectName, setProjectId],
   );
 }

@@ -204,7 +204,7 @@ function useManageUpdates({
         confirmUpdate(
           request,
           currentSnapshot,
-          threads.snapshot(),
+          threads.latest(),
           (confirmed) => {
             if (current === generation.current) void manageUpdate(confirmed, target);
           },

@@ -2,56 +2,11 @@ import { createContext, useCallback, useContext, useMemo, useRef, useSyncExterna
 import type { ui } from "@canopy/contracts";
 import { retain, sameItems } from "@canopy/domain/same-items";
 import { useVisibility } from "../ui/viewport";
+import { OverviewThreads } from "./overview-thread-store";
+
+export { OverviewThreads };
 
 const noopSubscribe = () => () => {};
-
-/** The pairing's sidebar rows. A single thread update keeps the other rows' identities. */
-export class OverviewThreads {
-  private rows: ui.Thread[] = [];
-  private positions = new Map<string, number>();
-  private listeners = new Set<() => void>();
-
-  snapshot = () => this.rows;
-  thread = (id: string | undefined) => {
-    const index = id ? this.positions.get(id) : undefined;
-
-    return index === undefined ? undefined : this.rows[index];
-  };
-
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-
-    return () => this.listeners.delete(listener);
-  };
-
-  update = (apply: (rows: ui.Thread[]) => ui.Thread[]) => {
-    const rows = apply(this.rows);
-
-    if (rows === this.rows) return;
-    this.positions = new Map(rows.map((thread, index) => [thread.id, index]));
-    this.publish(rows);
-  };
-
-  upsert = (thread: ui.Thread) => {
-    const index = this.positions.get(thread.id);
-
-    if (index !== undefined && this.rows[index] === thread) return;
-    const rows = this.rows.slice();
-
-    if (index === undefined) {
-      this.positions.set(thread.id, rows.length);
-      rows.push(thread);
-    } else rows[index] = thread;
-
-    this.publish(rows);
-  };
-
-  private publish(rows: ui.Thread[]) {
-    this.rows = rows;
-
-    for (const listener of this.listeners) listener();
-  }
-}
 
 export const OverviewThreadsContext = createContext<OverviewThreads | null>(null);
 

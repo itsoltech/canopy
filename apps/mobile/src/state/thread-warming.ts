@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { usePathname } from "expo-router";
 import type { ui } from "@canopy/contracts";
@@ -9,12 +9,43 @@ import { expandProjectIds, projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
 import { useAppearance } from "./appearance";
 import { useOverviewEvents, useOverviewHeadSelection } from "./overview-bus";
-import { useOverviewThreads } from "./overview-threads";
+import { useOverviewThreadStore } from "./overview-threads";
 import { useLowPowerMode } from "./low-power";
 import { mobileMeasurements } from "../features/settings/client-diagnostics";
 import { whileForeground } from "./foreground-work";
 
 const limits = { recent: 10, count: 16, intervalMs: 5000, retryMs: 30_000 };
+
+/** Group changes to background candidates. Navigation still reads the latest selection immediately. */
+function useWarmCandidates(enabled: boolean) {
+  const store = useOverviewThreadStore();
+
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!enabled) return () => {};
+
+      let current = store.snapshot();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const unsubscribe = store.subscribe(() => {
+        if (current === store.snapshot() || timer !== undefined) return;
+        timer = setTimeout(() => {
+          timer = undefined;
+          current = store.snapshot();
+          notify();
+        }, 500);
+      });
+
+      return () => {
+        unsubscribe();
+        clearTimeout(timer);
+      };
+    },
+    [store, enabled],
+  );
+
+  return useSyncExternalStore(subscribe, store.snapshot);
+}
 
 /** Creates the pairing's ThreadWarmer instance without subscribing OverviewSession to threads or pathname. */
 export function useThreadWarmerInstance() {
@@ -52,9 +83,9 @@ export function ThreadWarmingController({
   live: boolean;
   query: string;
 }) {
-  const threads = useOverviewThreads();
   const { threadCache, active, online } = useSession();
   const { sidebar, threadsEnabled } = useAppearance();
+  const threads = useWarmCandidates(threadsEnabled);
   const setHeadIds = useOverviewHeadSelection();
   const lowPower = useLowPowerMode();
   const pathname = usePathname();
