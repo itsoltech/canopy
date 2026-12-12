@@ -116,6 +116,7 @@ export class QuoteDrafts {
   }
 
   #set(threadId: string, quotes: readonly QuoteDraft[]): void {
+    if (!quotes.length && !this.#byThread.has(threadId)) return;
     const next = new Map(this.#byThread);
 
     if (quotes.length > 0) next.set(threadId, quotes);

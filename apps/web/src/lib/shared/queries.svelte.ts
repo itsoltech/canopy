@@ -48,8 +48,8 @@ export class SharedRead<T> {
 /** A GET of the BFF decoded into its message. */
 export const getMessage =
   <D extends DescMessage>(schema: D, path: string): QueryFetch<MessageShape<D>> =>
-  async () =>
-    decode(schema, await requestJson("GET", path));
+  async (signal) =>
+    decode(schema, await requestJson("GET", path, undefined, undefined, signal));
 
 /** The tab's shared reads. The SPA serves one owner per tab; a new gateway or sign-in reloads the page. */
 export const queries = new QueryCache();

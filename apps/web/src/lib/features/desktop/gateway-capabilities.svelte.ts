@@ -1,3 +1,4 @@
+import { sameItems } from "@canopy/domain/same-items";
 import { getContext, setContext } from "svelte";
 import { rendererDestinations, settingsSectionMethods } from "@canopy/ui/settings";
 import { isJsonObject, isString } from "#lib/shared/json.ts";
@@ -47,17 +48,19 @@ function requiredMethods(path: string): readonly string[] {
 }
 
 /** Capabilities read again while visible, besides connection changes (ms). */
-const FALLBACK_MS = 60_000;
+const RESUME_MS = 60_000;
+const FALLBACK_MS = 5 * RESUME_MS;
 
 export class GatewayCapabilities {
   state = $state("checking");
   verified = $state(false);
   migration = $state.raw<ServerSqliteMigration>();
+  #lastReady = 0;
   #generation = 0;
   #scopeGeneration = 0;
   #pending?: Promise<boolean>;
   message = $state("");
-  methods = $state<string[]>();
+  methods = $state.raw<readonly string[]>();
   /** A negotiation answered; `methods` stays unset afterwards only for a gateway that lists none. */
   negotiated = $state(false);
   gatewayRole = $state("");
@@ -190,7 +193,11 @@ export class GatewayCapabilities {
         this.pushRelaySettings = value["pushRelaySettings"];
 
       if (this.state !== "unavailable") {
-        this.methods = value["legacyCapabilities"] === true ? undefined : value["methods"].filter(isString);
+        const methods = value["legacyCapabilities"] === true ? undefined : value["methods"].filter(isString);
+
+        if (!methods || !this.methods || !sameItems(this.methods, methods)) this.methods = methods;
+
+        if (state === "ready") this.#lastReady = Date.now();
         this.negotiated = true;
         this.gatewayRole = isString(value["gatewayRole"]) ? value["gatewayRole"] : "";
         this.linkedComputers = value["linkedComputers"] === true;
@@ -218,12 +225,27 @@ export class GatewayCapabilities {
       void this.reload(fresh).then(() => {
         if (!active) return;
         clearTimeout(timer);
-        timer = setTimeout(refreshVisible, this.state === "unavailable" ? 3000 : this.migration ? 30_000 : FALLBACK_MS);
+        timer = setTimeout(
+          refreshVisible,
+          this.state === "unavailable"
+            ? 3000
+            : this.migration
+              ? 30_000
+              : this.state === "ready"
+                ? FALLBACK_MS
+                : RESUME_MS,
+        );
       });
     };
 
     const refreshVisible = () => {
       if (!document.hidden) refresh();
+      else this.#lastReady = 0;
+    };
+
+    const resume = () => {
+      if (this.state !== "ready" || !this.verified || this.migration || Date.now() - this.#lastReady >= RESUME_MS)
+        refreshVisible();
     };
 
     const blocked = () => {
@@ -235,8 +257,8 @@ export class GatewayCapabilities {
     refresh();
     window.addEventListener(migrationEvent, blocked);
     window.addEventListener("online", refreshVisible);
-    window.addEventListener("focus", refreshVisible);
-    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
 
     return () => {
       active = false;
@@ -245,8 +267,8 @@ export class GatewayCapabilities {
       clearTimeout(timer);
       window.removeEventListener(migrationEvent, blocked);
       window.removeEventListener("online", refreshVisible);
-      window.removeEventListener("focus", refreshVisible);
-      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }
 }

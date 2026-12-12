@@ -18,6 +18,8 @@ export interface WorkspaceFileTarget {
 }
 
 export interface WorkspaceFileApi {
+  /** Drop client state tied to the loaded contents, even if the tab stays open. */
+  onRelease?(document: WorkspaceFile): void;
   watchFiles?(
     request: MessageInitShape<typeof ui.WatchThreadFilesRequestSchema>,
     signal: AbortSignal,
@@ -396,6 +398,7 @@ export class WorkspaceFile {
     this.diskText = undefined;
     this.changedOnDisk = false;
     this.removedOnDisk = false;
+    this.api.onRelease?.(this);
   }
 
   /** Revocation fences late mutations and clears bytes even while an old view still holds this object. */
@@ -406,6 +409,7 @@ export class WorkspaceFile {
     this.text = this.draft = "";
     this.diskText = undefined;
     this.error = "File access ended. Reopen the thread to check access.";
+    this.api.onRelease?.(this);
   }
 }
 

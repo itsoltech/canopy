@@ -108,12 +108,24 @@ export function followOverview({ overview, settings, models, capabilities, botsE
 
   $effect(() => updateCenter.follow(overview, capabilities));
 
-  // connect() negotiates initially; genuine stream gaps renegotiate after recovery.
+  let wasLive = false;
+
+  // The initial snapshot increments resyncs just before the stream goes live. Plugin setup already
+  // checks the scope on each live connection. Keep a fallback when that check cannot run.
   $effect(() => {
+    const connection = overview.connection;
     const resyncs = overview.resyncs;
 
-    if (resyncs > 1 || overview.connection === "unavailable" || (resyncs > 0 && overview.connection !== "live"))
-      untrack(() => void capabilities.reload());
+    untrack(() => {
+      if (connection === "live") {
+        wasLive = true;
+
+        if (capabilities.state === "ready" && capabilities.clientPreferencesScope) return;
+      }
+
+      if (connection === "unavailable" || (connection === "reconnecting" && wasLive) || resyncs > 1)
+        void capabilities.reload();
+    });
   });
 
   // Shared reads (worker records, agent environment, …) follow the stream's events and its gaps.

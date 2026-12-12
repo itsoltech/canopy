@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop wykorzystują bieżący indeks wątków przy nawigacji, anulują zastąpione wyszukiwania archiwum i pomijają odświeżenia listy szkiców po własnych zapisach bez luki. Szczegóły w [opisie wydajności klientów](client-performance.md).
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop [pobierają pliki wątku](#pliki-wątku) z ograniczonym wyprzedzeniem. BFF oddziela ruch zakresów od interaktywnych wywołań gRPC.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop wyświetlają siatki STL, OBJ i 3MF oraz sceny GLB, glTF i FBX w [karcie pliku](#pliki-wątku), w rozmowie i w bocznym panelu 3D. Limit podglądu wynosi 100 MiB łącznie z zasobami modelu. Większe modele z katalogu wątku korzystają ze strumienia z kontrolą rewizji.
@@ -907,7 +909,7 @@ konwersja końców linii na CRLF w `multipart/form-data` nie przesuwa tych zakre
 | `ListComposerDrafts` | szkice innych urządzeń właściciela; opcjonalnie jeden wątek; strony domyślnie 20, maksymalnie 50; keyset token i `change_revision`; `source_draft_ids` (do 100) zwraca receipty przejęcia, `thread_ids` daje komplet znaczników bez tekstu |
 | `ContinueComposerDraft` | ID, rewizja, urządzenie docelowe i mutacja; blokada wiersza, jeden zwycięzca, odzyskanie wyniku na tym samym urządzeniu |
 | `DeleteComposerDraft` | ID, rewizja i urządzenie bieżącego posiadacza; usunięcie treści i referencji plików |
-| `WatchComposerDrafts` | tylko zmieniona rewizja właściciela, bez treści i pełnych snapshotów; po zatwierdzeniu zapisu hub budzi subskrybentów, bez pollingu DB; reconnect podaje `after_revision` i odczytuje trwały licznik |
+| `WatchComposerDrafts` | rewizja właściciela i opcjonalny identyfikator urządzenia, bez treści i pełnych snapshotów; po zatwierdzeniu zapisu hub budzi subskrybentów, bez pollingu DB; reconnect podaje `after_revision` i odczytuje trwały licznik |
 | `GetComposerDraftDelivery` | ID szkicu, `client_request_id` i cel; owner-scoped odczyt `confirmed` / `in_flight`, z routingiem do domu zdalnego wątku; nie ponawia wysyłki |
 
 Zakładka `Drafts` z licznikiem jest przyłączona do górnej krawędzi kompozytora.
@@ -920,7 +922,10 @@ dodaje go do istniejącej treści, przesuwając zakresy
 wzmianek i cytatów. `Replace local draft` jest jawną alternatywą. Po przejęciu źródło
 znika z pozostałych list. Zakładka zastępuje osobny wskaźnik `Draft from …`.
 Załączniki przechodzą po ID. Współdzielony cache domyka strony do limitu 100 szkiców,
-aby licznik uwzględniał również cele poza pierwszą stroną; watch unieważnia go po zmianie.
+aby licznik uwzględniał również cele poza pierwszą stroną. BFF prosi o pierwszą
+rewizję także przy zgodnym kursorze. Web pomija rewizję już wczytaną oraz przesuwa
+kursor listy bez odczytu, gdy następna rewizja dotyczy wyłącznie zapisu z tego
+urządzenia. Luka, przejęcie lub zmiana z innego urządzenia odświeża listę.
 Oba klienty rezerwują stały slot 32 px/punkty na zakładkę. Web rozwija istniejący
 niemodalny popover w warstwie wierzchniej, mobile używa portalu zakotwiczonego
 w ramce; bez szczeliny i bez zmiany wysokości osi przy rozwijaniu.
@@ -1027,7 +1032,7 @@ Desktop w obu trybach używa dołączonego lokalnego BFF. W remote uwierzytelnia
 owner-scoped poświadczeniem desktopu przez przypięty TLS Network access, bez
 tokenu usługi zdalnego webu. `GetClientCapabilities` negocjuje protokół oraz metody;
 brakujące funkcje są ukryte lub pokazują stan aktualizacji. SPA negocjuje przy starcie, przy każdej
-zmianie połączenia overview (restart, aktualizacja, odwołanie), po powrocie karty ukrytej ponad minutę
+zmianie połączenia overview (restart, aktualizacja, odwołanie), po powrocie do karty, jeśli od ostatniej udanej negocjacji minęła minuta
 i co 5 min jako rezerwa. BFF trybu remote używa udanej negocjacji przez 60 s i negocjuje od razu po
 wywołaniu zakończonym Unavailable, Unimplemented lub Unauthenticated; każde RPC pozostaje
 uwierzytelnione. Gateway podaje nazwę z tożsamości, bez pełnego snapshotu komputerów. Różnica numerów buildów
