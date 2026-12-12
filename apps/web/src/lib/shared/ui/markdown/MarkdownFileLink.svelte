@@ -33,7 +33,7 @@
   }
 </script>
 
-<DropdownMenu bind:open label="File actions" sheet>
+<DropdownMenu bind:open label="File actions" sheet class="whitespace-normal">
   {#snippet trigger(menu)}
     <InlineLink
       {...anchorOnly(menu)}

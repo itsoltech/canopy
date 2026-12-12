@@ -2,6 +2,9 @@
 
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
 
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
+wyświetla akcje bez pustych wierszy, niezależnie od formatowania wiadomości.
+
 Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
 zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
 
