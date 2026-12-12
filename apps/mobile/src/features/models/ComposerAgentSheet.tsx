@@ -1,13 +1,15 @@
 import { useRef } from "react";
 import { Keyboard } from "react-native";
-import { PermissionMode, Provider, type SandboxProfileBinding } from "@canopy/contracts";
+import { PermissionMode, Provider, type ui, type SandboxProfileBinding } from "@canopy/contracts";
 import { acpFullAccessConfirmation } from "@canopy/ui/acp-agent";
 import { pickPermission } from "../threads/permissions";
 import type { ModelChoice, ModelSection } from "./catalog";
 import { ComposerAgentFooter } from "./ComposerAgentFooter";
+import { ModelRefreshButton } from "./ModelRefreshButton";
 import { ModelPickerSheet } from "./ModelPicker";
 
 export function ComposerAgentSheet({
+  worker,
   visible,
   onClose,
   onCloseForConfirmation = onClose,
@@ -27,6 +29,7 @@ export function ComposerAgentSheet({
   onPermission,
   preferFavorites,
 }: {
+  worker: ui.Worker | undefined;
   visible: boolean;
   onClose: () => void;
   /** From Agent options, dismiss to the composer so the system confirmation can open. */
@@ -80,6 +83,9 @@ export function ComposerAgentSheet({
       }}
       sections={visible ? sections : []}
       value={choice?.key}
+      searchAction={(key) =>
+        worker && <ModelRefreshButton key={worker.id} worker={worker} section={sections.find((s) => s.key === key)} />
+      }
       instanceTabs
       showProfile
       preferFavorites={preferFavorites}

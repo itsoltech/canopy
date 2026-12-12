@@ -54,6 +54,7 @@ export function ComposerPickers({ state, sandbox }: { state: State; sandbox?: ui
 
   return (
     <ComposerAgentSheet
+      worker={state.worker}
       visible={picker === "model"}
       onClose={() => setPicker(null)}
       sections={state.sections}

@@ -14,10 +14,18 @@ szybkości i uprawnień płynnie rozwijają się i zwijają nad stopką.
 Systemowe ograniczenie animacji wyłącza te przejścia. Pełny dostęp wymaga
 potwierdzenia po zamknięciu arkusza.
 
-Status gałęzi rozwojowej (2026-12-11). W **Settings → Providers** arkusz
-**Models → Manage models** ma przycisk **Refresh models**. Dla wybranego workera
-odświeża modele tej instancji, jeśli jest na nim włączona i worker jest online.
-W zakresie **All workers** odpytuje wszystkie takie workery. Arkusz od razu
+Status gałęzi rozwojowej (2026-12-12). W arkuszu **Model and permissions**
+nowego, otwartego i bocznego wątku przycisk obok wyszukiwarki odświeża modele
+aktywnej instancji na bieżącym workerze. W ulubionych i podczas wyszukiwania
+odświeża wszystkie instancje tego workera. Gdy worker jest offline, przycisk
+jest nieaktywny.
+
+Status gałęzi rozwojowej (2026-12-12). W **Settings → Providers** zakładka
+**Models** instancji pokazuje listę modeli i przycisk **Refresh models** bez
+pośredniego arkusza. Modele można wyszukać po nazwie lub identyfikatorze.
+Dotknięcie wiersza otwiera ustawienia ulubionych i widoczności danego modelu.
+Dla wybranego workera przycisk odświeża modele tej instancji, jeśli jest na nim włączona i worker jest online.
+W zakresie **All workers** odpytuje wszystkie takie workery. Lista od razu
 pokazuje zwrócone modele, także z niepełnej odpowiedzi. Przy błędzie szczegóły
 wskazują workera. Katalogi workerów offline i ustawienia ulubionych, widoczności
 oraz własnych modeli pozostają dostępne.

@@ -77,6 +77,7 @@ export function NewThreadSheets({
         onChooseEffort={() => open("agent-model")}
       />
       <ComposerAgentSheet
+        worker={worker}
         preferFavorites
         visible={modelPicker}
         onClose={picker === "agent-model" ? returnToAgent : close}

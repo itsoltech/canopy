@@ -12,7 +12,7 @@ const CHOICE = "choice:";
 type PickerModel = Pick<ModelChoice, "key" | "provider" | "model" | "name"> &
   Partial<Pick<ModelChoice, "favorite" | "isDefault">>;
 
-type ModelGroup<T> = { key: string; title: string; choices: T[]; agentId?: string };
+type ModelGroup<T> = { key: string; title: string; choices: T[]; provider?: Provider; agentId?: string };
 
 type ExtraChoice = { key: string; label: string; description?: string };
 
@@ -60,6 +60,27 @@ function pickerSections<T extends PickerModel>(
   ];
 }
 
+interface ModelPickerSheetProps<T extends PickerModel> {
+  visible: boolean;
+  onClose: () => void;
+  onDismiss?: () => void;
+  sections: ModelGroup<T>[];
+  /** `ModelChoice.key` of the current model. */
+  value: string | undefined;
+  onSelect: (choice: T) => void;
+  preferFavorites?: boolean;
+  showProfile?: boolean;
+  title?: string;
+  footer?: ReactNode;
+  choices?: readonly ExtraChoice[];
+  choice?: string | undefined;
+  onChoice?: (key: string) => void;
+  /** Defaults to closing unless a footer holds settings. */
+  closeOnSelect?: boolean;
+  searchAction?: (sectionKey: string | undefined) => ReactNode;
+  instanceTabs?: boolean;
+}
+
 /**
  * Models grouped by provider instance, with search once the list gets long. `choices` lead the list and are not
  * models ("Off", "Use my default"); `choice` is the chosen one of them.
@@ -79,26 +100,9 @@ export function ModelPickerSheet<T extends PickerModel>({
   choice,
   onChoice,
   closeOnSelect = !footer,
+  searchAction,
   instanceTabs = false,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  onDismiss?: () => void;
-  sections: ModelGroup<T>[];
-  /** `ModelChoice.key` of the current model. */
-  value: string | undefined;
-  onSelect: (choice: T) => void;
-  preferFavorites?: boolean;
-  showProfile?: boolean;
-  title?: string;
-  footer?: ReactNode;
-  choices?: readonly ExtraChoice[];
-  choice?: string | undefined;
-  onChoice?: (key: string) => void;
-  /** Defaults to closing unless a footer holds settings. */
-  closeOnSelect?: boolean;
-  instanceTabs?: boolean;
-}) {
+}: ModelPickerSheetProps<T>) {
   const models = sections.flatMap((s) => s.choices);
   const hasFavorites = models.some((model) => model.favorite);
   const [filter, setFilter] = useState<"favorites" | "all">();
@@ -106,11 +110,11 @@ export function ModelPickerSheet<T extends PickerModel>({
   const [instance, setInstance] = useState<string>();
   const activeFilter = hasFavorites ? (filter ?? (preferFavorites ? "favorites" : "all")) : "all";
 
-  const activeTab =
-    instance ??
-    (preferFavorites && hasFavorites
+  const activeTab = (instance === "favorites" ? hasFavorites : sections.some((s) => s.key === instance))
+    ? instance
+    : preferFavorites && hasFavorites
       ? "favorites"
-      : (sections.find((s) => s.choices.some((c) => c.key === value))?.key ?? sections[0]?.key));
+      : (sections.find((s) => s.choices.some((c) => c.key === value))?.key ?? sections[0]?.key);
 
   const searching = Boolean(query.trim());
 
@@ -143,6 +147,7 @@ export function ModelPickerSheet<T extends PickerModel>({
         onDismiss?.();
       }}
       search={instanceTabs || models.length > 6 ? "Search models" : undefined}
+      searchAction={searchAction?.(searching || favoritesOnly ? undefined : activeTab)}
       onQueryChange={setQuery}
       query={query}
       value={choice !== undefined ? CHOICE + choice : value}
@@ -164,7 +169,7 @@ export function ModelPickerSheet<T extends PickerModel>({
         instanceTabs && visible ? (
           <ModelInstanceBar
             instances={sections.flatMap((s) => {
-              const provider = s.choices[0]?.provider;
+              const provider = s.provider ?? s.choices[0]?.provider;
 
               return provider === undefined ? [] : [{ key: s.key, label: s.title, provider, agentId: s.agentId }];
             })}

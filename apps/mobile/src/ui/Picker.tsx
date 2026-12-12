@@ -48,6 +48,32 @@ export interface PickerSection<T> {
   options: PickerOption<T>[];
 }
 
+interface PickerSheetProps<T> {
+  title: string;
+  visible: boolean;
+  onClose: () => void;
+  /** Use for actions that present native UI after this picker closes. */
+  onDismiss?: () => void;
+  sections: PickerSection<T>[];
+  value?: T;
+  /** Checklist mode: the checked values. */
+  selected?: readonly T[];
+  onSelect: (value: T) => void;
+  /** Placeholder of the search field; without it there is no search. */
+  search?: string;
+  searchAction?: ReactNode;
+  note?: string;
+  header?: ReactNode;
+  belowSearch?: ReactNode;
+  footer?: ReactNode;
+  /** While the software keyboard is up, give the list the space used by secondary controls. */
+  focusOnSearchResults?: boolean;
+  query?: string;
+  /** Observe search text when the caller needs to expand the search scope. */
+  onQueryChange?: (query: string) => void;
+  closeOnSelect?: boolean;
+}
+
 /**
  * One picker for every choice in the app: a compact sheet (centered card on wide windows) with optional
  * search, section headers and a check on the current value. Choosing closes it. Without `value` it is an
@@ -64,6 +90,7 @@ export function PickerSheet<T>({
   selected,
   onSelect,
   search,
+  searchAction,
   note,
   header,
   belowSearch,
@@ -72,30 +99,7 @@ export function PickerSheet<T>({
   query: controlledQuery,
   onQueryChange,
   closeOnSelect = true,
-}: {
-  title: string;
-  visible: boolean;
-  onClose: () => void;
-  /** Use for actions that present native UI after this picker closes. */
-  onDismiss?: () => void;
-  sections: PickerSection<T>[];
-  value?: T;
-  /** Checklist mode: the checked values. */
-  selected?: readonly T[];
-  onSelect: (value: T) => void;
-  /** Placeholder of the search field; without it there is no search. */
-  search?: string;
-  note?: string;
-  header?: ReactNode;
-  belowSearch?: ReactNode;
-  footer?: ReactNode;
-  /** While the software keyboard is up, give the list the space used by secondary controls. */
-  focusOnSearchResults?: boolean;
-  query?: string;
-  /** Observe search text when the caller needs to expand the search scope. */
-  onQueryChange?: (query: string) => void;
-  closeOnSelect?: boolean;
-}) {
+}: PickerSheetProps<T>) {
   const c = useColors();
   const [localQuery, setQuery] = useState("");
   const query = controlledQuery ?? localQuery;
@@ -132,7 +136,7 @@ export function PickerSheet<T>({
         </Text>
       </SheetDragArea>
       {header}
-      {search && <SearchField value={query} onChange={changeQuery} placeholder={search} />}
+      {search && <SearchField value={query} onChange={changeQuery} placeholder={search} action={searchAction} />}
       {focusOnSearchResults && belowSearch ? <HideWithKeyboard>{belowSearch}</HideWithKeyboard> : belowSearch}
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -283,7 +287,9 @@ function SearchField({
   value,
   onChange,
   placeholder,
+  action,
 }: {
+  action?: ReactNode;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -321,8 +327,9 @@ function SearchField({
           <Icon name="x-circle" color={c.faint} />
         </Pressable>
       ) : (
-        <View style={{ width: 12 }} />
+        !action && <View style={{ width: 12 }} />
       )}
+      {action}
     </View>
   );
 }
