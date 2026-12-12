@@ -21,13 +21,17 @@ export interface ViewedImage extends NormalizedImage {
   readonly path: string;
 }
 
-export async function viewImage(path: string, scope: ViewImageScope): Promise<ViewedImage> {
+export async function viewImage(path: string, scope: ViewImageScope, original = false): Promise<ViewedImage> {
   const { data, real } = readScopedImage(path, scope);
 
-  return { ...(await forModel(data)), path: real };
+  return { ...(await forModel(data, undefined, original)), path: real };
 }
 
 export function readScopedImage(path: string, scope: ViewImageScope) {
+  return readScopedFile(path, scope, MAX_SOURCE_BYTES);
+}
+
+export function readScopedFile(path: string, scope: ViewImageScope, maxBytes: number) {
   const requested = isAbsolute(path) ? path : resolve(scope.cwd, path);
   let real: string;
 
@@ -59,14 +63,14 @@ export function readScopedImage(path: string, scope: ViewImageScope) {
     if (!stat.regular || stat.links !== 1 || !within(file.path(), root.canonical))
       throw new ImageError(`${path} is not a regular file in the workspace`);
 
-    if (stat.size <= 0 || stat.size > MAX_SOURCE_BYTES)
-      throw new ImageError(`${path} exceeds the supported image size`);
+    if (stat.size <= 0 || stat.size > maxBytes)
+      throw new ImageError(`${path} is empty or exceeds the supported size of ${maxBytes / 1024 ** 2} MiB`);
     const data = Buffer.alloc(stat.size);
 
     for (let offset = 0; offset < data.length;) {
       const size = file.read(data, offset, data.length - offset, offset);
 
-      if (!size) throw new ImageError("The image changed while it was being read");
+      if (!size) throw new ImageError("The file changed while it was being read");
       offset += size;
     }
 
@@ -74,7 +78,7 @@ export function readScopedImage(path: string, scope: ViewImageScope) {
     root.verify();
 
     if (after.size !== stat.size || after.version !== stat.version || !within(file.path(), root.canonical))
-      throw new ImageError("The image changed while it was being read");
+      throw new ImageError("The file changed while it was being read");
 
     return { data, real };
   } finally {

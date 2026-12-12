@@ -8,29 +8,82 @@ import { VIDEO_CONTROLS_IDLE_MS } from "@canopy/ui/video-controls";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { motion, useTween } from "../../ui/motion";
 import { VideoControlBar, VideoGlyph, videoInk, type PlaybackGlyph } from "./VideoControlBar";
+import { AudioControls } from "./AudioControls";
 import { VideoPoster } from "./VideoPoster";
 
 export function VideoSurface({
   uri,
   file,
+  audio,
+  autoPlay,
   expanded,
   onExpandedChange,
   onError,
 }: {
   uri: string;
   file: ui.Attachment;
+  audio: boolean;
+  autoPlay: boolean;
   expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  onExpandedChange?: ((expanded: boolean) => void) | undefined;
   onError: () => void;
 }) {
-  const video = useVideoPlayback(uri, (file.durationMs ?? 0) / 1000, onError);
-  const controls = useVideoControls(video.isPlaying);
+  const video = useVideoPlayback(uri, (file.durationMs ?? 0) / 1000, onError, audio, autoPlay);
+  const controls = useVideoControls(!audio && video.isPlaying);
   const [firstFrame, setFirstFrame] = useState(false);
 
   function togglePlayback() {
     video.togglePlayback();
     controls.wake();
   }
+
+  if (audio)
+    return (
+      <AudioControls
+        file={file}
+        playback={video.playback}
+        waiting={video.waiting}
+        time={video.time}
+        duration={video.duration}
+        muted={video.muted}
+        onTogglePlayback={video.togglePlayback}
+        onSeek={video.seek}
+        onToggleMute={() => {
+          video.player.muted = !video.player.muted;
+        }}
+      />
+    );
+
+  const bar = (
+    <VideoControlBar
+      playback={video.playback}
+      time={video.time}
+      duration={video.duration}
+      buffered={video.buffered}
+      muted={video.muted}
+      expanded={expanded}
+      captions={video.captions}
+      onFocusChange={controls.setFocused}
+      onScrubbingChange={controls.setScrubbing}
+      onTogglePlayback={togglePlayback}
+      onSeek={(next) => {
+        video.seek(next);
+        controls.wake();
+      }}
+      onToggleMute={() => {
+        video.player.muted = !video.player.muted;
+        controls.wake();
+      }}
+      onToggleExpanded={() => {
+        onExpandedChange?.(!expanded);
+        controls.wake();
+      }}
+      onToggleCaptions={() => {
+        video.toggleCaptions();
+        controls.wake();
+      }}
+    />
+  );
 
   return (
     <View style={layout.frame}>
@@ -71,42 +124,21 @@ export function VideoSurface({
         importantForAccessibility={controls.shown ? "auto" : "no-hide-descendants"}
         style={[layout.overlay, controls.opacity]}
       >
-        <VideoControlBar
-          playback={video.playback}
-          time={video.time}
-          duration={video.duration}
-          buffered={video.buffered}
-          muted={video.muted}
-          expanded={expanded}
-          captions={video.captions}
-          onFocusChange={controls.setFocused}
-          onScrubbingChange={controls.setScrubbing}
-          onTogglePlayback={togglePlayback}
-          onSeek={(next) => {
-            video.seek(next);
-            controls.wake();
-          }}
-          onToggleMute={() => {
-            video.player.muted = !video.player.muted;
-            controls.wake();
-          }}
-          onToggleExpanded={() => {
-            onExpandedChange(!expanded);
-            controls.wake();
-          }}
-          onToggleCaptions={() => {
-            video.toggleCaptions();
-            controls.wake();
-          }}
-        />
+        {bar}
       </Animated.View>
     </View>
   );
 }
 
-function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => void) {
+function useVideoPlayback(
+  uri: string,
+  fallbackDuration: number,
+  onError: () => void,
+  audio: boolean,
+  autoPlay: boolean,
+) {
   const player = useVideoPlayer({ uri, contentType: "progressive", useCaching: false }, (value) => {
-    value.muted = true;
+    value.muted = !audio;
     value.staysActiveInBackground = false;
     value.showNowPlayingNotification = false;
     value.bufferOptions = { preferredForwardBufferDuration: 5 };
@@ -133,6 +165,13 @@ function useVideoPlayback(uri: string, fallbackDuration: number, onError: () => 
     player.pause();
     setPlayRequested(false);
   }, [player]);
+
+  useEffect(() => {
+    if (autoPlay && AppState.currentState === "active") {
+      setPlayRequested(true);
+      player.play();
+    }
+  }, [autoPlay, player]);
 
   useFocusEffect(useCallback(() => pause, [pause]));
   useEffect(() => {

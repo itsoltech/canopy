@@ -54,6 +54,7 @@ export function registerThread(
     advisorPolicy,
     builtinReadScope: localReadScope(spec.cwd, response),
     // A native goal can start a turn after loading the session, before any platform turn/start.
+    ...ctx.mediaForModel?.(response.model || spec.model),
     serviceTier: spec.serviceTier || "default",
     sandboxProfile,
     platformId,
@@ -87,7 +88,7 @@ export function registerThread(
 /**
  * Codex echoes the input as a userMessage item with the platform's client id; the transcript keeps its mentions so the
  * UI shows them as chips. The echo's text is the input text the ranges point into: Codex joins split text parts
- * (placed images between them) with line breaks, so the text as sent replaces it.
+ * (placed images or recordings between them) with line breaks, so the text as sent replaces it.
  */
 export function withUserMentions(
   init: ThreadEventInit,

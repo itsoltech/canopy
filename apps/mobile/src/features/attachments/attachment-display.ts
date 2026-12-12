@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import { attachmentPreviewKind, isHeicAttachment } from "@canopy/domain/attachment-preview";
+import { attachmentAudioType, attachmentPreviewKind, isHeicAttachment } from "@canopy/domain/attachment-preview";
 import type { IconName } from "@canopy/ui/icons";
 
 export type AttachmentKind = "image" | "video" | "file";
@@ -19,6 +19,8 @@ export function attachmentKind(name: string, mimeType = ""): AttachmentKind {
   if (mimeType.startsWith("image/")) return "image";
 
   if (mimeType.startsWith("video/")) return "video";
+
+  if (attachmentAudioType({ name, mimeType })) return "file";
 
   if (images.test(name)) return "image";
 
@@ -42,7 +44,7 @@ export function fileFormat(name: string, mimeType = ""): FileFormat {
   if (/spreadsheet|excel|csv|tab-separated/i.test(mimeType) || /\.(csv|ods|tsv|xlsx?)$/i.test(name))
     return { icon: "table-cells", label: "Spreadsheet" };
 
-  if (mimeType.startsWith("audio/") || /\.(aac|aiff?|flac|m4a|mp3|oga|ogg|opus|wav|wma)$/i.test(name))
+  if (mimeType.startsWith("audio/") || attachmentAudioType({ name, mimeType }) || /\.(aiff?|wma)$/i.test(name))
     return { icon: "musical-note", label: "Audio" };
 
   if (

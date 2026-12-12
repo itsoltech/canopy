@@ -99,7 +99,7 @@ LABEL org.opencontainers.image.title="canopy-worker" \
       org.opencontainers.image.version="${CANOPY_VERSION}" \
       org.opencontainers.image.revision="${CANOPY_REVISION}"
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client procps tini \
+ && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg git openssh-client procps tini \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --user-group --shell /bin/bash canopy
 COPY --from=worker-build /out/canopy-worker /usr/local/bin/canopy-worker

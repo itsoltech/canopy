@@ -1,8 +1,12 @@
+import { attachmentAudioType } from "./audio.ts";
+
+export { attachmentAudioType, INLINE_AUDIO_TYPES } from "./audio.ts";
+
 /** Shared preview limits and file classification. File contents never become HTML. */
 export const ATTACHMENT_PREVIEW_BYTES = 128 * 1024;
 export const MAX_ATTACHMENT_IMAGE_PIXELS = 100_000_000;
 
-export type AttachmentPreviewKind = "image" | "video" | "markdown" | "text" | "file";
+export type AttachmentPreviewKind = "image" | "video" | "audio" | "markdown" | "text" | "file";
 
 /** Original HEIF photos are stored as files, including uploads from older gateways. */
 export function isHeicAttachment(mimeType: string): boolean {
@@ -11,6 +15,8 @@ export function isHeicAttachment(mimeType: string): boolean {
 
 export function attachmentPreviewKind(file: { name: string; mimeType: string; kind?: string }): AttachmentPreviewKind {
   if (/^video\/(mp4|webm|quicktime)$/.test(file.mimeType)) return "video";
+
+  if (attachmentAudioType(file)) return "audio";
 
   if (file.kind === "image" || file.mimeType === "image/svg+xml" || isHeicAttachment(file.mimeType)) return "image";
 

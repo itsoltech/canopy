@@ -5,6 +5,7 @@ import { Provider, type ThreadSpec } from "@canopy/contracts";
 import type { McpToolsListed } from "../../agent-tools-mcp/index.ts";
 import { threadSecretOutputGuard } from "../../runtime/thread-secrets.ts";
 import { platformMcp } from "../mcp-bus.ts";
+import { scopedMedia } from "../mcp-media.ts";
 import type { AcpThreadOptions } from "./thread-types.ts";
 
 interface ThreadCalls {
@@ -17,17 +18,18 @@ export function acpThreadBus(
   spec: ThreadSpec,
   current: () => ThreadCalls | undefined,
   toolsListed: McpToolsListed,
+  mediaAudio: boolean,
 ) {
   if (
     !spec.enableAgentBus &&
     !spec.enableMemory &&
     !advisorEnabled(spec) &&
     !spec.connectorTools.length &&
-    !options.viewImage
+    !options.viewImage &&
+    !options.readMedia
   )
     return undefined;
   const { redact } = threadSecretOutputGuard(spec.threadId);
-  const viewImage = options.viewImage;
   const tools = agentBusToolsFor(spec.depth, spec.hasDelegatingBot, false, spec.enablePluginProposal);
 
   return platformMcp({
@@ -49,15 +51,8 @@ export function acpThreadBus(
     },
     connectorTools: spec.connectorTools,
     record: (event) => options.record(spec.threadId, event),
-    ...(viewImage && {
-      viewImage: async (path: string) => {
-        const result = await viewImage(spec.threadId, spec.cwd, path);
-
-        return result.ok
-          ? { ...result, summary: redact(result.summary) }
-          : { ...result, message: redact(result.message) };
-      },
-    }),
+    ...scopedMedia(options, spec.threadId, spec.cwd),
+    mediaAudio,
     toolUseId: (name, args) => {
       const entry = current();
 

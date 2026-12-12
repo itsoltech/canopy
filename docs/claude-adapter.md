@@ -1,5 +1,11 @@
 # Adapter Claude (Agent SDK)
 
+Aktualizacja (2026-12-12, kod źródłowy). Serwer MCP `canopy` udostępnia
+`media_info` i `view_video` niezależnie od szyny agentów. Worker odczytuje
+pliki z katalogu pracy i załączniki wątku. Claude dostaje metadane nagrania
+lub klatki z oznaczeniem czasu, bez dźwięku. Narzędzie `view_image` przyjmuje
+`original: true`, aby zachować wymiary obrazu, gdy mieści się w limicie bajtów.
+
 Aktualizacja (2026-12-05, kod źródłowy). Picker `$` pokazuje nazwę osobistego
 skilla bez prefiksu `canopy-user:`. Nazwa przekazywana przy wywołaniu skilla
 nadal zawiera przestrzeń nazw pluginu.

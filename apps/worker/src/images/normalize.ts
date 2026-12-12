@@ -31,14 +31,23 @@ export class ImageError extends Error {
 }
 
 /** An image a model can take: at most MAX_EDGE px, under MAX_MODEL_BYTES (smaller sizes until it fits). */
-export async function forModel(source: Uint8Array, limitInputPixels = MAX_PIXELS): Promise<NormalizedImage> {
-  return withDecodedImage(source, modelImage, limitInputPixels);
+export async function forModel(
+  source: Uint8Array,
+  limitInputPixels = MAX_PIXELS,
+  fullSize = false,
+): Promise<NormalizedImage> {
+  return withDecodedImage(source, (image, meta) => modelImage(image, meta, fullSize), limitInputPixels);
 }
 
-async function modelImage(input: Sharp, meta: Metadata): Promise<NormalizedImage> {
+async function modelImage(input: Sharp, meta: Metadata, fullSize: boolean): Promise<NormalizedImage> {
   const alpha = meta.hasAlpha === true;
 
-  for (const edge of [MAX_EDGE, 1600, 1200, 800]) {
+  const edges = [MAX_EDGE, 1600, 1200, 800];
+  const longest = Math.max(meta.width, meta.height);
+
+  if (fullSize && longest > MAX_EDGE && longest <= 65535) edges.unshift(longest);
+
+  for (const edge of edges) {
     const image = input.clone().resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true });
 
     const encoded = alpha

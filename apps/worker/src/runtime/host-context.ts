@@ -34,7 +34,7 @@ export type HostOperations = HostHooks &
   Pick<RewindCommands, "rewindThread"> &
   Pick<BranchCommands, "switchThreadBranch" | "getThreadGitStatus" | "pullThreadOrigin"> &
   Pick<HostCatalog, "homes" | "probe" | "publishCatalog" | "listModels"> &
-  Pick<HostFiles, "checkCwd" | "listDirectory" | "ensureAttachments" | "fetchBlob" | "viewImage"> &
+  Pick<HostFiles, "checkCwd" | "listDirectory" | "ensureAttachments" | "fetchBlob" | "viewImage" | "readMedia"> &
   Pick<
     CodexRuntimes,
     | "runCodex"
@@ -130,6 +130,7 @@ export class HostContext {
       ensureAttachments: files.ensureAttachments.bind(files),
       fetchBlob: files.fetchBlob.bind(files),
       viewImage: files.viewImage.bind(files),
+      readMedia: files.readMedia.bind(files),
       runCodex: codex.runCodex.bind(codex),
       codexGroupOf: codex.codexGroupOf.bind(codex),
       codexGroupWith: codex.codexGroupWith.bind(codex),

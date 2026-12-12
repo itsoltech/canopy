@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). Nagrania audio zachowują `kind = file`
+i rozpoznany MIME. Worker może dołączyć krótkie nagrania bezpośrednio do
+wejścia obsługującego je modelu. [Załączniki w tekście](#załączniki-w-tekście)
+
 Status gałęzi rozwojowej (2026-12-11). Ręczne odświeżenie katalogu może objąć jeden profil dostawcy. Gateway scala wynik z katalogiem workera i publikuje go w `OverviewUpdate.models`. [Modele, effort i steer](#modele-effort-i-steer)
 
 Status (2026-12-09, kod źródłowy). Worker zgłasza `generate_text_image_v1` dla obrazu referencyjnego w izolowanym `GenerateText`. [Generowanie kształtu maskotki](bots.md#generowanie-kształtu-maskotki)
@@ -1341,7 +1345,13 @@ polami `FetchBlob.bot_tool_call_id` i `FetchBlob.attachment_id`. Gateway sprawdz
 zakres rozmowy i uprawnienia do oryginału przy pobraniu.
 Szczegóły: [bots-harness.md](bots-harness.md#obrazy-użytkownika).
 
-Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załączniki)). Gateway trzyma bajty (blob), worker pobiera je, zanim przekaże turę harnessowi.
+Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załączniki)).
+Gateway trzyma bajty (blob), worker pobiera je przed przekazaniem tury do adaptera.
+Domyślnie użytkownik może wysłać 40 MiB na plik i 100 MiB na wiadomość.
+Zapisane limity właściciela nadal obowiązują. Dźwięk ma `kind = file`
+i rozpoznany `mime_type`, bez zmiany kontraktu i transportu. Przy nagraniach
+notatka wymienia `media_info` i `listen_audio`, przy filmach także `view_video`.
+Dostępność narzędzi zależy od workera i możliwości modelu.
 
 - `Hello.attachments_root` (+ capability `attachments`): katalog załączników na urządzeniu, `<data_dir>/attachments` (ścieżka absolutna). Gateway zapisuje go z raportem workera (`workers.capabilities.attachmentsRoot`). Pusty = worker bez załączników: `SendMessage` / `CreateThread` z załącznikami do jego wątku są odrzucane z powodem.
 - Plik: `<attachments_root>/<thread_id>/<attachment_id>/<nazwa>` (separator według systemu workera, nazwa bez katalogów i znaków sterujących, `safeFileName`). Gateway liczy tę ścieżkę przy przyjęciu wiadomości i wpisuje ją do notatki platformy w tekście tury.
@@ -1352,20 +1362,24 @@ Pliki, które użytkownik dołącza do wiadomości ([ui-api.md](ui-api.md#załą
   4. sprawdza sha256 i rozmiar, zapisuje atomowo (`.part` + rename, pliki `0600`, katalogi `0700`).
   Brak pliku u gateway: `ATTACHMENT_UNAVAILABLE`, ostateczny (tura `failed` z powodem). Zerwane połączenie, uszkodzone bajty, przekroczony czas (120 s na plik): nieostateczny, gateway dostarcza `StartTurn` ponownie.
 - Worker offline: wiadomość czeka w kolejce razem z załącznikami (bajty są w gateway), transfer nastąpi przy starcie tury po połączeniu workera. Nowego wątku na workerze offline UI i tak nie wysyła.
-- Steer z załącznikami wymaga capability workera `steer_attachments_v1` (rozszerzenie addytywne, `WORKER_LINK_PROTOCOL = 1`). Gateway zapisuje pełne wejście z notatką ścieżek, cytatami i wzmiankami oraz `SteerTurn` w outboxie w jednej transakcji. Worker pobiera i sprawdza pliki przez ten sam `FetchBlob` co przy `StartTurn`, zapisuje je atomowo w katalogu wątku, po czym ponownie sprawdza dokładne id trwającej tury i dopiero wtedy wywołuje steer harnessu. Notatka ścieżek jest zawsze obecna; Codex może dodatkowo dostać natywne obrazy, Claude dostaje tekst ze ścieżkami do `view_image`.
+- Steer z załącznikami wymaga capability workera `steer_attachments_v1` (rozszerzenie addytywne, `WORKER_LINK_PROTOCOL = 1`). Gateway zapisuje pełne wejście z notatką ścieżek, cytatami i wzmiankami oraz `SteerTurn` w outboxie w jednej transakcji. Worker pobiera i sprawdza pliki przez ten sam `FetchBlob` co przy `StartTurn`, zapisuje je atomowo w katalogu wątku, po czym ponownie sprawdza dokładne id trwającej tury i dopiero wtedy wywołuje steer harnessu. Notatka ścieżek jest zawsze obecna; Codex może dodatkowo dostać natywne obrazy i audio, Claude dostaje tekst ze ścieżkami do `view_image`.
 - Koniec tury podczas transferu, odmowa harnessu i brak capability starszego workera zamieniają steer w jedną turę kolejki z tymi samymi plikami i powodem. Steer z kolejki wraca do tej samej tury na swoim miejscu. Ponowienie `client_request_id` zwraca zapisany wynik; outbox i journal obsługują reconnect i restart workera. Grok ACP nie obsługuje wejścia w trakcie tury, więc również z plikami korzysta z tego fallbacku.
 
 ### Załączniki w tekście
 
 Użytkownik może umieścić plik w tekście wiadomości (plakietka w kompozytorze, [ui-api.md](ui-api.md#załączniki-w-tekście)). Pozycja to wzmianka `MentionKind.ATTACHMENT` (8): `name` = `attachment_id`, `label` = nazwa pliku, zakres w tekście. Gateway numeruje pliki w kolejności w tekście (umieszczone najpierw, potem reszta), notatka platformy podaje każdy jako `Attachment N: <ścieżka>`, a znacznik w dostarczonym tekście ma postać `[Attachment N: nazwa]`. `UserInput.attachments` mają tę samą kolejność, `UserInput.mentions` zakresy znaczników.
 
-Worker dzieli tekst za znacznikiem każdego umieszczonego obrazu i wstawia tam obraz (`attachments/inline.ts`):
+Worker dzieli tekst za znacznikiem każdego obsługiwanego obrazu lub nagrania
+i wstawia tam treść załącznika (`attachments/inline.ts`). Krótkie audio bez
+znacznika trafia za tekst. Do bezpośredniego wejścia audio kwalifikują się WAV,
+MP3, M4A, Ogg i WebM z dźwiękiem do 2 MiB na plik. Pozostałe pliki zachowują
+ścieżki w notatce.
 
 | Harness | Kolejność treści | Obraz | Inny plik |
 |---|---|---|---|
 | Claude | bloki `text` i `image` jednej wiadomości użytkownika | base64, przeskalowany jak `view_image` (najwyżej 2000 px, poniżej 5 MB base64); nieczytelny zostaje znacznikiem | znacznik + ścieżka w notatce (`Read`) |
-| Codex | itemy `text` (każdy z własnymi `text_elements`) i `localImage {path}` w `turn/start` | Codex czyta plik sam | znacznik + ścieżka |
-| Grok | bloki ACP `text` i `image` w `session/prompt` | tylko z capability `promptCapabilities.image`, inaczej znacznik | znacznik + ścieżka |
+| Codex | itemy `text` (każdy z własnymi `text_elements`), `localImage` i `localAudio` w `turn/start` | Codex czyta plik sam | audio przy obsłudze przez model i zgodnym rozszerzeniu, poza tym znacznik + ścieżka |
+| ACP | bloki `text`, `image` i `audio` w `session/prompt` | tylko z capability `promptCapabilities.image`, inaczej znacznik | audio z `promptCapabilities.audio`, poza tym znacznik + ścieżka |
 
 Na żywo Claude (SDK stream-json) i Codex (`turn/start`) poprawnie wskazały liczbę z obrazu „Attachment 2” i „Attachment 1”, gdy dwa obrazy stały między fragmentami tekstu. Grok ma test na skryptowanym CLI. Echo `userMessage` Codexa łączy fragmenty tekstu nowymi liniami, więc worker zastępuje jego tekst tekstem wysłanym (zakresy wzmianek zostają poprawne).
 

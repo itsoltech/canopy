@@ -5,6 +5,7 @@
   import { CHIP_ICON_CLASS, attachmentIcon } from "#lib/features/mentions/kinds.ts";
   import MentionChip from "#lib/features/mentions/MentionChip.svelte";
   import { attachmentChipClass } from "./inline-chip.ts";
+  import AudioPlayer from "./AudioPlayer.svelte";
   import AttachmentPreview from "./AttachmentPreview.svelte";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
   import { attachmentUrl } from "./preview.ts";
@@ -36,7 +37,7 @@
   {#if file?.durationMs}<span class="shrink-0 tabular-nums">{formatVideoDuration(file.durationMs)}</span>{/if}
 {/snippet}
 
-{#if file && previewKind !== "file"}
+{#if file && previewKind === "audio"}{#key file.id}<AudioPlayer {file} />{/key}{:else if file && previewKind !== "file"}
   <InlineLink bind:element={anchor} class={interactiveClass} aria-label="Open {name}" onactivate={() => (open = true)}
     >{@render body()}</InlineLink
   >
@@ -50,7 +51,7 @@
   >
 {:else}
   <MentionChip {mention} />
-{/if}<!-- No whitespace after the chip: the message's own space separates it from the next. -->{#if file}<AttachmentPreview
+{/if}<!-- No whitespace after the chip: the message's own space separates it from the next. -->{#if file && previewKind !== "audio"}<AttachmentPreview
     {file}
     {anchor}
     bind:open

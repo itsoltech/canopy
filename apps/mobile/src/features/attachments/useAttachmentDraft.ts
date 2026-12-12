@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import type { ui } from "@canopy/contracts";
+import { DEFAULT_ATTACHMENT_LIMITS } from "@canopy/domain";
 import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
 import { attachmentKind, storedAttachmentKind, type AttachmentKind } from "./attachment-display";
@@ -33,9 +34,6 @@ export interface IntakeFile {
   size: number;
   mimeType?: string;
 }
-
-// The gateway's DEFAULT_ATTACHMENT_LIMITS (@canopy/domain) until GetSettings reports its own.
-const fallback = { maxFileBytes: 20 * 1024 ** 2, maxMessageBytes: 50 * 1024 ** 2, maxFiles: 10 };
 
 export const fileSize = (bytes: number) =>
   bytes < 1024
@@ -216,7 +214,7 @@ function attachmentBlocker(files: DraftFile[]) {
   return files.some((f) => f.error) ? "Remove the files that could not be attached." : undefined;
 }
 
-function preparedFile(attachment: ui.Attachment, rows: DraftFile[], max: typeof fallback): DraftFile {
+function preparedFile(attachment: ui.Attachment, rows: DraftFile[], max: typeof DEFAULT_ATTACHMENT_LIMITS): DraftFile {
   const total = rows.reduce((sum, f) => sum + f.size, 0) + Number(attachment.sizeBytes);
 
   if (
@@ -274,5 +272,5 @@ function draftLimits(limits: ui.AttachmentLimits | undefined) {
         maxMessageBytes: Number(limits.maxMessageBytes),
         maxFiles: limits.maxFiles,
       }
-    : fallback;
+    : DEFAULT_ATTACHMENT_LIMITS;
 }

@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`.
+
 Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
 
 Status (2026-12-03, kod źródłowy). Gateway przygotowuje worktree dla lokalnego i połączonego `start_thread` oraz połączonego `spawn_thread` poza transakcją bazy. Przed zapisem ponownie sprawdza uprawnienia wywołującego lub powiązanie komputerów. Wątek, pierwsza tura, wynik wywołania i polecenie uruchomienia zapisują się razem. Gdy zapis się nie powiedzie, gateway zleca usunięcie nieużywanego checkoutu, o ile nie ma w nim zmian.
@@ -906,6 +908,26 @@ Regresja `tests/integration/agent-bus-whitespace.test.ts` obejmuje oba adaptery,
 wiadomość dziecka do rodzica (kolejka i steer), zapis PostgreSQL, dostarczenie przez
 gRPC oraz odtworzenie tekstu z delt przez klienta z koalescencją i serializacją JSON.
 
+### Odczyt nagrań
+
+Narzędzia korzystają z lokalnego FFmpeg i ffprobe na workerze. Ścieżka `path`
+podlega tym samym ograniczeniom co w `view_image`. Worker sprawdza zwykły plik
+do 128 MiB i na czas odczytu zapisuje jego kopię w prywatnym katalogu tymczasowym.
+Dekoder akceptuje lokalne kontenery z dozwolonej listy, bez list odtwarzania i adresów sieciowych.
+Worker wykonuje najwyżej dwa odczyty równocześnie, z limitem 20 s na każdy proces.
+[Uprawnienia botów](bots-harness.md#obsługa-nagrań) ograniczają źródła do załączników bieżącej wiadomości.
+
+- `media_info` odczytuje czas trwania, wymiary, średni klatkaż oraz kodeki pierwszej ścieżki obrazu i dźwięku, jeśli są dostępne.
+- `listen_audio` zwraca fragment audio lub dźwięku z filmu w WAV mono 16 kHz. Domyślnie czyta do 60 s od początku.
+- `view_video` zwraca klatki JPEG ze znacznikami czasu i, gdy model przyjmuje audio,
+  również dźwięk. `audio: false` pomija ścieżkę dźwiękową. Domyślnie analizuje do 15 s przy 2 klatkach na sekundę.
+  Parametr `fps` dopuszcza 0,1–30 klatek na sekundę, `maxEdge` 128–2000 px (domyślnie 768).
+  Na odczyt przypada do 32 klatek i 4 MiB danych obrazu. Przy przekroczeniu budżetu można skrócić odcinek lub zmniejszyć rozdzielczość.
+
+W obu narzędziach `start` i `end` podaje się w sekundach od początku nagrania.
+Jeden odcinek może trwać do 60 s. Kolejne wywołania pozwalają obejrzeć inny fragment lub sprawdzić ruch z większą dokładnością.
+Codex zapisuje zestaw narzędzi przy zakładaniu sesji. Starsze sesje mogą wymagać nowego wątku.
+
 ### view_image
 
 Narzędzie platformy, które worker wykonuje sam (nie jest wywołaniem szyny, nie trafia do gateway ani do `agent_bus_calls`). Dostaje je każdy wątek workera, także bez szyny:
@@ -913,7 +935,8 @@ Narzędzie platformy, które worker wykonuje sam (nie jest wywołaniem szyny, ni
 - **Claude:** `mcp__canopy__view_image` w tym samym serwerze MCP co szyna, w `allowedTools` (każdy tryb uprawnień).
 - **Codex:** narzędzie dynamiczne w przestrzeni nazw `canopy` (`view_image`), bo Codex ma wbudowane narzędzie o tej nazwie. Jak szyna: tylko w `thread/start`, więc wątki utworzone przed tą zmianą go nie mają (mają natywne `view_image` Codexa). Na żywo model wywołał je przez tryb kodu (`tools.view_image(...)`).
 - Argument `path`: ścieżka absolutna albo względna do `cwd` wątku. Ścieżka jest rozwiązywana (`realpath`, także dowiązania) i musi leżeć w `cwd` wątku albo w jego katalogu załączników; plik najwyżej 50 MB.
-- Wynik: obraz (Claude: treść MCP `image`; Codex: `inputImage` z adresem `data:`) i linijka z wymiarami. Obraz jest obrócony według EXIF, bez metadanych, zmniejszony do 2000 px dłuższego boku i do ~3,75 MB (PNG dla przezroczystości, inaczej JPEG; mniejsze rozmiary, aż się zmieści), więc działa dla każdego modelu niezależnie od jego limitów. Czyta PNG, JPEG, GIF (pierwsza klatka), WebP, AVIF, TIFF i HEIC. Gdy libvips odczyta nagłówek HEIC, ale brakuje mu dekodera HEVC, worker dekoduje zdjęcie do pikseli dołączonym modułem WebAssembly. Działa to także dla starszych załączników zapisanych jako plik.
+- Wynik: obraz (Claude: treść MCP `image`; Codex: `inputImage` z adresem `data:`) i linijka z wymiarami. Obraz jest obrócony według EXIF, bez metadanych, domyślnie zmniejszony do 2000 px dłuższego boku i do ~3,75 MB (PNG dla przezroczystości, inaczej JPEG; mniejsze rozmiary, aż się zmieści), więc działa dla każdego modelu niezależnie od jego limitów. Czyta PNG, JPEG, GIF (pierwsza klatka), WebP, AVIF, TIFF i HEIC. Gdy libvips odczyta nagłówek HEIC, ale brakuje mu dekodera HEVC, worker dekoduje zdjęcie do pikseli dołączonym modułem WebAssembly. Działa to także dla starszych załączników zapisanych jako plik.
+- Przy `original: true` worker próbuje zachować oryginalne wymiary. Gdy obraz przekracza limit bajtów, zmniejsza go i podaje wynikowe wymiary.
 - Błąd (poza katalogami, brak pliku, nie obraz) wraca do modelu jako błąd narzędzia z powodem.
 - Na osi czasu: item `image` (`source = view_image`, `path`, `width`/`height` tego, co zobaczył model, `original_width`/`original_height`, przy błędzie `detail`) z podglądem (`Image.blob`) — dokładnie bajty, które dostał model.
 

@@ -115,3 +115,25 @@ export async function modelRefreshDetail(refresh: Refresh): Promise<string | und
     return unconfirmed;
   }
 }
+
+const originalImage = Schema.is(
+  Schema.Struct({
+    slug: Schema.String,
+    supports_image_detail_original: Schema.Literal(true),
+  }),
+);
+
+/** model/list reports image input but only the native catalog distinguishes original detail. */
+export async function originalImageModels(home: string | undefined): Promise<Set<string>> {
+  if (!home || !isAbsolute(home)) return new Set();
+
+  try {
+    return await withCacheFile(join(home, "models_cache.json"), constants.O_RDONLY, async (file, stat) => {
+      const cache = await readCache(file, stat);
+
+      return new Set(cache.models.filter(originalImage).map((m) => m.slug));
+    });
+  } catch {
+    return new Set();
+  }
+}

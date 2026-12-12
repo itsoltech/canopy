@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
+z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
+wynoszą 40 MiB na plik i 100 MiB na wiadomość. [Załączniki](#załączniki)
+
 Status gałęzi rozwojowej (2026-12-11). Web i Desktop pozwalają odświeżyć modele dostawcy z ustawień instancji oraz z jej zakładki w panelu wyboru modelu. **Refresh models** pyta o wybraną instancję. **Refresh worker models** w ulubionych i podczas wyszukiwania odświeża cały katalog wybranego workera. [Modele instancji](worker-config.md#93-modele-w-pickerach)
 
 Status gałęzi rozwojowej (2026-12-11). Kompozytor wątku w webie i Desktopie
@@ -316,7 +320,7 @@ Web, desktop i mobile oznaczają bota jako nadawcę wiadomości dołączanej do 
 web i desktop udostępniają Settings → Memory do przeglądania
 i edycji notatek agentów i botów, z wyszukiwaniem, filtrami i datą utworzenia.
 Web, desktop i mobile obsługują usypianie wątków oraz załączniki
-do 40 MiB na plik po zmianie ustawienia. Dostęp wątków do konektorów wynika
+do 40 MiB na plik. Dostęp wątków do konektorów wynika
 z grantów projektów.
 Pasek wątków w web i desktop ma osobne przyciski sortowania i filtrowania po projektach i workerach.
 Web i desktop pokazują automatyczne powitanie tylko po potwierdzeniu przez gateway,
@@ -2850,6 +2854,14 @@ natywnie, klient odczytuje piksele w osobnym workerze i rysuje je na canvasie.
 Pobieranie zawsze zwraca zapisany plik. Podgląd w aplikacji natywnej opisuje
 [dokumentacja mobilna](mobile.md).
 
+Gateway rozpoznaje WAV, MP3 (także po ID3), M4A, Ogg z dźwiękiem, FLAC i AAC
+po sygnaturach. W MP4 i WebM sprawdza typy ścieżek, aby odróżnić nagranie
+dźwiękowe od filmu. Dźwięk zachowuje oryginalne bajty, `kind = file`
+i odpowiedni typ `audio/*`. Starszy plik z ogólnym typem binarnym może
+dostać odtwarzacz na podstawie rozszerzenia. Samo rozszerzenie nie włącza
+wyświetlania inline w odpowiedzi BFF. Pobranie oryginału jest dostępne
+również wtedy, gdy przeglądarka nie obsługuje kodeka.
+
 Filmy MP4 (marki ISO/AVC), MOV i WebM są rozpoznawane z nagłówka kontenera jako
 `kind = video`; rozszerzenie i MIME klienta nie nadają tego rodzaju. HTML i SVG
 pozostają plikami. Odtwarzalność kodeka zależy od platformy (typowo H.264/AAC
@@ -2860,14 +2872,24 @@ plakat WebP 320×180 przez istniejący sharp, bez uruchamiania dekodera wideo.
 
 Chipy wiadomości, kolejki i composera pokazują ikonę filmu i znany czas.
 Hover pokazuje plakat i Play video; kliknięcie otwiera wspólny `Lightbox`.
-Natywny `<video controls playsinline preload="metadata">` nie uruchamia filmu
-automatycznie, zaczyna wyciszony i zatrzymuje się po zamknięciu, wyjściu poza
-ekran lub ukryciu karty. Space przełącza odtwarzanie, strzałki przewijają o 5 s.
-Nie ma gracza inline w historii: ukryte wiadomości nie utrzymują dekoderów.
+Audio ma odtwarzacz w wiadomości, w miejscu załącznika. Widać nazwę, czas,
+przebieg nagrania i przycisk pobierania. Przycisk głośnika otwiera pionowy
+suwak z poziomem w procentach i przyciskiem wyciszenia. W szkicu odtwarzacz otwiera się przy
+plakietce pliku. Rozpoczęcie odsłuchu wstrzymuje poprzednie nagranie.
+Oba odtwarzacze czekają na polecenie użytkownika. Film zaczyna wyciszony,
+audio z dźwiękiem. Zamknięcie, wyjście poza ekran lub ukrycie karty zatrzymuje
+odtwarzanie. Suwak pozwala wybrać fragment i pokazuje czas pod wskaźnikiem.
+Strzałki na suwaku przewijają o 5 s, a z klawiszem Shift o 0,1 s.
+
+Dla widocznych nagrań do 10 minut odtwarzacz oblicza lokalnie szczytową amplitudę
+ze wszystkich kanałów. Pobiera dodatkową kopię z niskim priorytetem, dla plików
+powyżej 4 MiB dopiero po naciśnięciu Play. Kliknięcie lub przeciągnięcie na
+przebiegu zmienia pozycję odsłuchu. Podczas analizy, dla dłuższych nagrań oraz
+po błędzie dekodowania działają odtwarzanie strumieniowe i standardowy suwak.
 
 `GetAttachment` przyjmuje `offset` (801), `limit` (802, do 1 MiB) oraz
 `metadata_only` (803). Odpowiedź ma `total_size` (801) i `offset` (802).
-Każdy odczyt sprawdza właściciela przed pobraniem wycinka z PostgreSQL.
+Każdy odczyt sprawdza właściciela przed pobraniem wycinka z bazy.
 BFF strumieniuje pełne pobranie oraz pojedynczy HTTP Range porcjami po 256 KiB,
 z backpressure i anulowaniem RPC. Zwraca Accept-Ranges, 206/Content-Range,
 416 dla nieprawidłowego zakresu, obsługuje suffix/open ranges, HEAD i If-Range.
@@ -2876,9 +2898,9 @@ pobrania obowiązują również filmy. Starszy dom ignorujący pola zakresu moż
 zwrócić pełny plik: BFF wykorzystuje tę jedną odpowiedź, zamiast pobierać ją
 ponownie dla każdego fragmentu. Pełne strumieniowanie wymaga aktualnego domu.
 
-Filmy mają wspólny limit z pozostałymi plikami (domyślnie 20 MiB,
-maksymalnie 40 MiB na plik). Upload i dostarczenie do workera przenoszą
-oryginał, a notatka dla agenta wymienia film i znany czas.
+Filmy i audio mają wspólny limit z pozostałymi plikami. Gateway przekazuje
+workerowi oryginał. Notatka dla agenta wymienia dostępne sposoby analizy
+nagrania oraz znany czas filmu.
 
 Niezmienne bajty załączników i blobów wątku mają `Cache-Control: private,
 max-age=31536000, immutable` oraz ETag SHA256 faktycznie wysłanego wariantu.
@@ -2900,7 +2922,11 @@ Pliki dołączone do wiadomości (obrazy, zrzuty ekranu, tekst, kod, PDF, archiw
 | `Turn.attachments` (110) | pliki wiadomości (bez ścieżek); UI pokazuje je zamiast notatki |
 | `GetSettingsResponse.attachment_limits` (110) | `max_file_bytes`, `max_message_bytes`, `max_files` |
 
-Limity: Settings → Network access → Attachments; domyślnie 20 MiB na plik, 50 MiB na wiadomość i 10 plików.
+Limity: Settings → Network access → Attachments; domyślnie 40 MiB na plik, 100 MiB na wiadomość i 10 plików.
+Wartości zapisane przez właściciela mają pierwszeństwo. Domyślne limity
+publikacji przez agenta i transferów narzędzi konektorów pozostają na poziomie
+20 MiB na plik i 50 MiB na wiadomość. Narzędzia `show_images` i `show_video`
+mają dodatkowo własne [limity publikacji](protocol.md#trwałe-odpowiedzi-obrazami).
 `UserSettings.attachment_limits` i `UpdateUserSettingsRequest.attachment_limits` (**701**) zapisują je
 w JSON ustawień właściciela, z istniejącą kontrolą wersji. Zakres: 1 bajt–40 MiB na plik,
 do 1 GiB na wiadomość (nie mniej niż limit pliku), 1–100 plików; UI podaje MiB.
@@ -2912,7 +2938,7 @@ Web i desktop mieszczą się w domyślnym limicie ciała żądania BFF (`50M`).
 **Notatka platformy.** Gateway składa wejście tury przy przyjęciu wiadomości: `input_text` = notatka + pusta linia + wiadomość (sama notatka, gdy tekstu nie ma), `platform_note` = notatka, `message_text` = wiadomość. UI bierze notatkę i wiadomość osobno (`platform_note`, `message_text`); z cytatami notatka ma też ich blok (niżej, „Cytaty”):
 
 ```text
-[canopy] The user attached 2 files to this message, saved on this machine. Read them as needed; view_image shows you an image:
+[canopy] The user attached 2 files to this message, saved on this machine. Read them as needed. If available, use view_image for images.
 - <worker-data-dir>/attachments/<thread>/<attachment>/image.png (image/png, 245.3 KB, 1920×1080 px)
 - <worker-data-dir>/attachments/<thread>/<attachment>/notes.txt (text/plain, 2.0 KB)
 
@@ -3824,7 +3850,7 @@ Wklejenie w dowolnym miejscu okna wątku i nowego wątku (oś czasu, nagłówek,
 
 Upuszczanie działa na tym samym obszarze (`FileIntake.zone`): oś czasu, nagłówek i kompozytor, bez sidebaru i panelu szczegółów. Gdy pliki spoza strony wiszą nad obszarem, `FileDropOverlay` przykrywa go przerywaną ramką w kolorze marki z etykietą „Drop files to attach”. Nakładka leży absolutnie w obszarze (`relative`), nie zajmuje miejsca i przepuszcza zdarzenia wskaźnika, więc upuszczenie na kompozytor nadal wstawia plakietki w punkcie upuszczenia; upuszczenie gdzie indziej wstawia je w miejscu kursora. Pojawia się na `--duration-fast`, znika na `--duration-quick`, a etykieta dochodzi ze skali modala (`t-drop` w `motion.css`; przy ograniczonym ruchu zostaje samo przenikanie). Nakładkę trzyma `dragover` (przychodzi co najmniej co ~350 ms), a `dragleave` chowa ją dopiero po 120 ms, więc przejścia między elementami nie migają; bez `dragleave` znika 600 ms po ostatnim `dragover`. Przeciągnięcia zaczęte na stronie (zaznaczony tekst, obrazy z osi czasu) nie pokazują nakładki; kolejka zmienia kolejność wskaźnikiem, nie przez drag and drop. Bez widocznego kompozytora nakładka się nie pojawia. Root layout (`holdFileDrops`) blokuje upuszczenie pliku poza celem na każdej stronie: przeglądarka nie otworzy pliku w miejscu aplikacji, a okno desktopu i tak nie nawiguje do `file://` (`will-navigate`).
 
-Pliki nie zmieniają wybranego trybu wysyłania ani domyślnej preferencji: wiadomość może wejść do trwającej tury przez kompozytor albo „Steer now” w kolejce, także na mobile. Starszy worker lub dom oraz odmowa harnessu oznaczają kolejkę z rzeczywistym powodem; koniec tury oznacza następną turę. Grok ACP korzysta z kolejki, bo nie obsługuje wejścia w trakcie tury. Wiadomość użytkownika na osi czasu (także steer) pokazuje umieszczone pliki jako te same plakietki w tych samych miejscach (`AttachmentChip`: obrazy i pliki tekstowe otwierają podgląd z pobieraniem, pozostałe pliki się pobierają), a pozostałe pliki (wiadomości bez pozycji) jako miniatury i chipy pod tekstem jak dotąd; pełny tekst z notatką platformy jest zwinięty pod „Full text the agent received”. Item `image` pokazuje podgląd tego, co zobaczył model („Viewed image” dla `view_image`, „Image” dla natywnego odczytu, „Generated image”), z wymiarami oryginału, gdy obraz był zmniejszony; nieudany `view_image` pokazuje powód. Item narzędzia z obrazami w wyniku (np. `Read` Claude) pokazuje je pod wejściem.
+Pliki nie zmieniają wybranego trybu wysyłania ani domyślnej preferencji: wiadomość może wejść do trwającej tury przez kompozytor albo „Steer now” w kolejce, także na mobile. Starszy worker lub dom oraz odmowa harnessu oznaczają kolejkę z rzeczywistym powodem; koniec tury oznacza następną turę. Grok ACP korzysta z kolejki, bo nie obsługuje wejścia w trakcie tury. Wiadomość użytkownika na osi czasu (także steer) pokazuje umieszczone pliki w tych samych miejscach (`AttachmentChip`). Audio ma odtwarzacz, obrazy, filmy i pliki tekstowe otwierają podgląd z pobieraniem, a pozostałe pliki się pobierają. Załączniki bez pozycji mają osobne miniatury, odtwarzacze lub plakietki obok tekstu. Pełny tekst z notatką platformy jest zwinięty pod „Full text the agent received”. Item `image` pokazuje podgląd tego, co zobaczył model („Viewed image” dla `view_image`, „Image” dla natywnego odczytu, „Generated image”), z wymiarami oryginału, gdy obraz był zmniejszony; nieudany `view_image` pokazuje powód. Item narzędzia z obrazami w wyniku (np. `Read` Claude) pokazuje je pod wejściem.
 
 Strona wątku przewija historię w jednym kontenerze (`VirtualFeed`): wirtualizowana oś `role="feed"` (artykuły z `aria-posinset` / `aria-setsize`). Nakładka kompozytora, gradient i „Jump to latest” są poza nim. `ResizeObserver` mierzy zamontowane wiersze, viewport i stałą rezerwę zwiniętego pola. Do pierwszego snapshotu SSE w miejscu wiadomości stoi `TimelineSkeleton`; snapshot montuje ostatnie wiersze i przypina dół przed malowaniem. Nie ma serwerowego pobrania końca wątku ani skryptu przed hydratacją. Gradient ma geometrię nakładki bez opóźnienia pomiaru. Nowe wiersze animują transform/przezroczystość; wiersze spoza widoku i dołożone na początku nie animują, a wstawione pośrodku tylko według `inserted` (`t-unfold`). Dół pozostaje przypięty podczas strumieniowania i zmiany viewportu przez klawiaturę; wzrost kompozytora nie przesuwa osi, a czytanie wyżej kotwiczy pierwszy widoczny wiersz. Page Up/Down przewijają obszar lub przechodzą między artykułami. Home/End przy fokusie obszaru montują docelowe okno bez animacji przewijania. Ctrl+End przenosi fokus do kompozytora. `/dev/long-thread` (tylko development) dostarcza syntetyczną historię i pomiary.
 

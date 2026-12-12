@@ -5,7 +5,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import VideoControlIcon from "./VideoControlIcon.svelte";
-  import VideoSlider from "./VideoSlider.svelte";
+  import VideoSlider, { previewClock } from "./VideoSlider.svelte";
   import "./video-player.css";
 
   let {
@@ -154,7 +154,8 @@
 
   function seek(position: number) {
     if (!video || !duration) return;
-    video.currentTime = Math.max(0, Math.min(duration, position));
+    time = Math.max(0, Math.min(duration, position));
+    video.currentTime = time;
     wake();
   }
 
@@ -308,7 +309,7 @@
           step={5}
           buffered={loaded}
           changed={seek}
-          format={videoClock}
+          format={previewClock}
           previewTime
         />
         <div class="video-player-row">

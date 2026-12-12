@@ -1,3 +1,4 @@
+import type { JsonValue } from "@canopy/domain";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ServerNotification } from "@canopy/codex-protocol";
 import {
@@ -8,6 +9,7 @@ import {
   type ThreadEvent,
   type ThreadSpec,
 } from "@canopy/contracts";
+import type { MediaPart } from "../../media/index.ts";
 import type { ViewImageResult } from "../../images/index.ts";
 import { Predicate, Schema, type Semaphore } from "effect";
 import { Journal, type ThreadEventInit } from "../../journal/index.ts";
@@ -63,7 +65,8 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
   /** The device owner's default reasoning effort (their config.toml, default-effort.ts); read on every use. */
   configuredEffort?(): string | undefined;
   /** The platform's view_image (worker-side; docs/agent-bus.md), offered to every new thread as a dynamic tool. */
-  viewImage?(threadId: string, path: string): Promise<ViewImageResult>;
+  viewImage?(threadId: string, path: string, original?: boolean): Promise<ViewImageResult>;
+  readMedia?(threadId: string, name: string, args: JsonValue, audio: boolean): Promise<MediaPart[]>;
   /** Prepares image previews and writes the event to the journal. */
   recordEvent?(
     journal: Journal["Service"],
@@ -75,6 +78,8 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
 }
 
 export interface Entry {
+  audioInput?: boolean;
+  originalImage?: boolean;
   builtinReadScope: boolean;
   advisorPolicy: (() => boolean) | undefined;
   advisorReadTurn?: import("./advisor-permissions.ts").AdvisorReadTurn;
@@ -119,6 +124,7 @@ export interface Entry {
 }
 
 export interface CodexThreadContext {
+  mediaForModel?(model: string): { audioInput: boolean; originalImage: boolean };
   options: CodexThreadsOptions;
   codex: CodexAppServer["Service"];
   journal: Journal["Service"];

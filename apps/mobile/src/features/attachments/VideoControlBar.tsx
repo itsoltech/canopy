@@ -122,7 +122,7 @@ export function VideoControlBar({
   );
 }
 
-function VideoButton({
+export function VideoButton({
   icon,
   label,
   active,
@@ -133,7 +133,7 @@ function VideoButton({
   label: string;
   active?: boolean;
   onPress: () => void;
-  onFocusChange: (focused: boolean) => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const [focused, setFocused] = useState(false);
 
@@ -144,11 +144,11 @@ function VideoButton({
       accessibilityState={active === undefined ? undefined : { checked: active }}
       onFocus={() => {
         setFocused(true);
-        onFocusChange(true);
+        onFocusChange?.(true);
       }}
       onBlur={() => {
         setFocused(false);
-        onFocusChange(false);
+        onFocusChange?.(false);
       }}
       onPress={onPress}
       style={({ pressed }) => [layout.button, pressed && layout.pressed, focused && layout.focused]}

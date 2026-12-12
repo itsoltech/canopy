@@ -1,3 +1,4 @@
+import { DEFAULT_PUBLICATION_LIMITS } from "@canopy/domain";
 import { createGroupForBot } from "../bot-rooms/bot-management.ts";
 import { tickBotRooms } from "../bot-rooms/runtime.ts";
 import { FinishChecks } from "../finish-check/runtime.ts";
@@ -84,7 +85,7 @@ export function coreBotPlatformHost(
     userId: options.userId,
     runtime: options.runtime,
     messengerTransport: options.messengerTransport,
-    defaultAttachmentLimits: options.attachmentLimits,
+    defaultAttachmentLimits: options.attachmentLimits ?? DEFAULT_PUBLICATION_LIMITS,
     get actions() {
       return core[coreState].actions;
     },
@@ -97,7 +98,7 @@ export function coreBotPlatformHost(
     get linkedAgents() {
       return core.linkedAgents;
     },
-    attachmentLimits: () => core.attachmentLimits,
+    attachmentLimits: () => core.publicationLimits,
     connection: (workerId) => core.link.connections.get(workerId),
     draining: () => core.updates.draining,
     localNodeId: () => core.computers?.hello().nodeId,

@@ -1,6 +1,10 @@
 # Adapter Codex (app-server)
 
-Status gałęzi rozwojowej (2026-12-11). Ręczne odświeżenie modeli działa na uruchomionym app-serverze, również podczas tury. Worker oznacza znacznik czasu w rozpoznanym pliku `models_cache.json` w `CODEX_HOME` natywnej instancji jako wygasły i ponawia stronicowane `model/list`. Dane poprzedniego katalogu pozostają w pliku do chwili, gdy Codex zapisze nową listę. Przy współdzielonym katalogu CLI z tego samego pliku korzysta CLI na urządzeniu. Pliki niestandardowe i dowiązania pozostają na miejscu, a Canopy sygnalizuje, że lista może pochodzić z pamięci podręcznej.
+Status gałęzi rozwojowej (2026-12-12). Adapter przekazuje krótkie nagrania
+do modeli obsługujących dźwięk. Modele mogą też odczytać fragment filmu
+z klatkami i ścieżką dźwiękową. [Załączniki i obrazy](#załączniki-i-obrazy)
+
+Aktualizacja (2026-12-11, kod źródłowy). Ręczne odświeżenie modeli działa na uruchomionym app-serverze, również podczas tury. Worker oznacza znacznik czasu w rozpoznanym pliku `models_cache.json` w `CODEX_HOME` natywnej instancji jako wygasły i ponawia stronicowane `model/list`. Dane poprzedniego katalogu pozostają w pliku do chwili, gdy Codex zapisze nową listę. Przy współdzielonym katalogu CLI z tego samego pliku korzysta CLI na urządzeniu. Pliki niestandardowe i dowiązania pozostają na miejscu, a Canopy sygnalizuje, że lista może pochodzić z pamięci podręcznej.
 
 W Codex CLI 0.164.0 i 0.177.1 samo `model/list` akceptuje katalog z ostatnich pięciu minut. O pobraniu z sieci decyduje CLI według konfiguracji i dostępu danego konta. Przy błędzie sieci CLI może zwrócić poprzedni katalog. Jeśli sprawdzany plik nadal ma wygasły znacznik czasu, Canopy pokazuje wynik jako niepełny. Test adaptera z lokalnym dostawcą dodaje model podczas aktywnej tury i sprawdza jego odkrycie oraz zakończenie tej samej tury. [Obsługa model/list](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/request_processors/catalog_processor.rs#L308-L322) · [Odczyt katalogu](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/models-manager/src/manager.rs)
 
@@ -302,7 +306,33 @@ uzupełnić tylko trwały zapis pierwotnej tury.
   dopiero po wzbogaceniu itemu `raw_json` zastępuje inline URI obiektem
   `{canopyBlob: {sha256, sizeBytes, mimeType}, dataUrlPrefix}`. Szczegóły audytu,
   fallbacku i ochrony plików przed sprzątaniem: [transcript.md](transcript.md#obrazy).
-- Obrazy umieszczone w tekście wiadomości: tekst dzieli się za znacznikiem `[Attachment N: nazwa]`, a tam idzie `localImage {path}` (`codex/input.ts`, [protocol.md](protocol.md#załączniki-w-tekście)). Echo `userMessage` dostaje z powrotem tekst wysłany.
+- Worker sprawdza `inputModalities` w stronicowanym `model/list` instancji.
+  Przy każdej turze, także po wznowieniu, liczy się wybrany model. Dalsze
+  wiadomości w `turn/steer` i wyniki narzędzi korzystają z możliwości aktywnej
+  tury. Adapter uwzględnia też `thread/settings/updated` i `model/rerouted`.
+  Brak danych o obsłudze audio wyłącza wysyłkę dźwięku.
+- Przy `image` i `supports_image_detail_original: true` dla tego samego modelu
+  w rozpoznanym `models_cache.json` worker dodaje `detail: "original"` do
+  `localImage` (załączniki w tekście i wzmianki o plikach). W pozostałych
+  przypadkach szczegółowość wybiera Codex. CLI 0.177.3 pomija tę flagę w
+  `model/list`.
+- Przy `audio` worker przekazuje jako `localAudio` pliki do 2 MiB każdy
+  (`.wav`, `.mp3`, `.m4a`, `.ogg`, `.webm` z typem audio). Przy ogólnym
+  typie MIME sprawdza też nazwę. To limit rozmiaru pliku, a długość nagrania
+  i koszt jego przetworzenia zależą od kodeka. Pozostałe pliki można odczytać
+  ze ścieżek w notatce o załącznikach.
+- Za znacznikiem `[Attachment N: nazwa]` adapter wstawia obraz lub dźwięk.
+  Nagrania bez znacznika trafiają na koniec wejścia. Echo `userMessage`
+  zachowuje wysłany tekst i zakresy wzmianek
+  ([protocol.md](protocol.md#załączniki-w-tekście)).
+- Nowe sesje dostają w przestrzeni `canopy` dynamiczne narzędzia workera
+  `media_info`, `listen_audio` i `view_video`. Codex zachowuje zestaw narzędzi
+  sesji przy wznowieniu i forku, więc starsze sesje mogą go nie mieć.
+  Worker zwraca opis, klatki z czasem i dźwięk w blokach `inputText`,
+  `inputImage` i `inputAudio`. Bez obsługi audio model dostaje same klatki
+  filmu, a `listen_audio` zwraca informację o ograniczeniu. Wyniki w trybie
+  kodu zachowują w rolloucie bloki `input_audio` z `audio_url` lub `file_id`.
+  Tekst wyniku zawiera znacznik zamiast danych nagrania.
 
 ## Wzmianki
 

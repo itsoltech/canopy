@@ -1,38 +1,35 @@
 import { useState } from "react";
-import { Platform, Text, View } from "react-native";
+import { Platform, ScrollView, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
-import { MAX_ATTACHMENT_FILE_BYTES, formatSize, formatVideoDuration } from "@canopy/domain";
-import { useSession } from "../../state/session";
+import { formatSize, formatVideoDuration } from "@canopy/domain";
+import { useMediaExport } from "./useMediaExport";
 import { FullScreenViewer } from "../../ui/FullScreenViewer";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
-import { exportFile } from "./export-file";
-import { attachmentFailure } from "./failure";
 import { NativeVideo } from "./NativeVideo";
 
-export function VideoSummary({ file, onClose }: { file: ui.Attachment; onClose: () => void }) {
-  const { client } = useSession();
+export function VideoSummary({ file, audio, onClose }: { file: ui.Attachment; audio: boolean; onClose: () => void }) {
   const c = useColors();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const { busy, error, save, disabled, medium } = useMediaExport(file, audio);
 
-  async function save() {
-    if (!client || busy) return;
-    setBusy(true);
-    setError("");
-
-    try {
-      const response = await client.api.getAttachment({ attachmentId: file.id });
-
-      if (response.data.length > MAX_ATTACHMENT_FILE_BYTES) throw new Error("Video exceeds the viewing limit");
-      await exportFile(file.name, response.data, response.mimeType);
-    } catch (cause) {
-      setError(attachmentFailure(cause, "Could not export the video. Check the connection, then retry."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const content = (
+    <View style={expanded ? { flex: 1 } : { padding: 16, gap: 12 }}>
+      <NativeVideo file={file} audio={audio} expanded={expanded} onExpandedChange={setExpanded} />
+      {expanded ? null : (
+        <Text style={[styles.caption, { color: c.muted }]}>
+          {[audio && "Audio", formatSize(file.sizeBytes), formatVideoDuration(file.durationMs)]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" style={[styles.body, { color: c.danger, padding: expanded ? 16 : 0 }]}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
 
   return (
     <FullScreenViewer
@@ -42,27 +39,15 @@ export function VideoSummary({ file, onClose }: { file: ui.Attachment; onClose: 
       supportedOrientations={["portrait", "landscape"]}
       actions={
         <Button
-          title={Platform.OS === "android" ? "Save video" : "Share video"}
+          title={Platform.OS === "android" ? `Save ${medium}` : `Share ${medium}`}
           busy={busy}
-          disabled={!client}
+          disabled={disabled}
           onPress={() => void save()}
           size="sm"
         />
       }
     >
-      <View style={expanded ? { flex: 1 } : { padding: 16, gap: 12 }}>
-        <NativeVideo file={file} expanded={expanded} onExpandedChange={setExpanded} />
-        {expanded ? null : (
-          <Text style={[styles.caption, { color: c.muted }]}>
-            {[formatSize(file.sizeBytes), formatVideoDuration(file.durationMs)].filter(Boolean).join(" · ")}
-          </Text>
-        )}
-        {error ? (
-          <Text accessibilityRole="alert" style={[styles.body, { color: c.danger, padding: expanded ? 16 : 0 }]}>
-            {error}
-          </Text>
-        ) : null}
-      </View>
+      {audio ? <ScrollView>{content}</ScrollView> : content}
     </FullScreenViewer>
   );
 }

@@ -318,7 +318,12 @@ interface InlineImage {
  * - Grok ACP tool updates: wrapped `content` blocks or MCP `rawOutput`, scoped by `toolCallId`.
  */
 export function inlineImages(rawJson: string, itemId: string): InlineImage[] {
-  if (!rawJson || !rawJson.includes("image")) return [];
+  return inlineToolMedia(rawJson, itemId, false);
+}
+
+/** Bot journals omit both types of binary MCP result. Image previews only consume image blocks. */
+export function inlineToolMedia(rawJson: string, itemId: string, includeAudio: boolean): InlineImage[] {
+  if (!rawJson.includes("image") && !(includeAudio && rawJson.includes("audio"))) return [];
   let raw: JsonObject;
 
   try {
@@ -342,6 +347,8 @@ export function inlineImages(rawJson: string, itemId: string): InlineImage[] {
 
     if (b["type"] === "image" && source?.["type"] === "base64" && isString(source["data"])) {
       append({ mimeType: String(source["media_type"] ?? "image/png"), base64: source["data"] });
+    } else if (includeAudio && b["type"] === "audio" && isString(b["data"])) {
+      append({ mimeType: String(b["mimeType"] ?? "audio/wav"), base64: b["data"] });
     } else if (b["type"] === "image" && isString(b["data"])) {
       append({ mimeType: String(b["mimeType"] ?? "image/png"), base64: b["data"] });
     } else if (b["type"] === "inputImage" || b["type"] === "input_image") {

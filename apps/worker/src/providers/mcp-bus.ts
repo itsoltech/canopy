@@ -11,13 +11,15 @@ import {
 import type { ThreadEventInit } from "../journal/index.ts";
 import {
   type AgentBusToolName,
+  type ToolJsonSpec,
   agentBusToolSpecs,
   agentBusToolsFor,
   PLATFORM_SERVER,
   viewImageSpec,
   VIEW_IMAGE_TOOL,
 } from "@canopy/domain";
-import type { ViewImageResult } from "../images/index.ts";
+import { mediaSpecs } from "../media/index.ts";
+import { mediaToolResult, type McpMediaOptions, type McpAttachmentResult } from "./mcp-media.ts";
 import type { McpToolsListed } from "../agent-tools-mcp/index.ts";
 import type { McpServer } from "@canopy/acp";
 import { advisorTool, ASK_ADVISOR } from "./advisor-tool.ts";
@@ -47,15 +49,10 @@ export interface PlatformMcp {
   close(): void;
 }
 
-export type McpAttachmentContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-
-export interface McpAttachmentResult {
-  content: McpAttachmentContent[];
-  isError: boolean;
-}
+export type { McpAttachmentContent, McpAttachmentResult } from "./mcp-media.ts";
 
 /** Stateless Streamable HTTP MCP bound to loopback, authenticated and scoped to a single thread. */
-export interface PlatformMcpOptions {
+export interface PlatformMcpOptions extends McpMediaOptions {
   threadId: string;
   depth: number;
   agentBus?: false | readonly AgentBusToolName[];
@@ -64,7 +61,8 @@ export interface PlatformMcpOptions {
   toolsListed?: McpToolsListed;
   connectorTools?: readonly ConnectorTool[];
   record?(event: ThreadEventInit): Promise<ThreadEvent | void>;
-  viewImage?(path: string): Promise<ViewImageResult>;
+  mediaAudio?: boolean;
+  mediaTools?(): readonly ToolJsonSpec[];
   toolUseId?(tool: string, args: JsonValue): string | undefined;
   turnId(): string;
   callTool(call: AgentToolCall, signal?: AbortSignal): Promise<AgentToolResult>;
@@ -73,6 +71,10 @@ export interface PlatformMcpOptions {
     signal: AbortSignal,
     call: AgentToolCall,
   ): Promise<McpAttachmentResult>;
+}
+
+function registeredMedia(options: PlatformMcpOptions) {
+  return options.readMedia ? (options.mediaTools?.() ?? mediaSpecs(options.mediaAudio === true)) : [];
 }
 
 export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
@@ -89,6 +91,7 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
       inputSchema: decodeJsonObject(JSON.parse(t.inputSchemaJson)),
     })),
     ...(options.viewImage ? [viewImageSpec()] : []),
+    ...registeredMedia(options),
   ];
 
   const server = Bun.serve({
@@ -215,17 +218,19 @@ async function callTool(
 
   try {
     if (rpc.params?.name === VIEW_IMAGE_TOOL && options.viewImage) {
-      const path = jsonString(jsonObject(rpc.params.arguments)?.["path"]);
-      const image = await options.viewImage(path);
+      const args = jsonObject(rpc.params.arguments);
+      const path = jsonString(args?.["path"]);
+      const image = await options.viewImage(path, args?.["original"] === true);
+      const { redact } = threadSecretOutputGuard(options.threadId);
 
       const result = image.ok
         ? {
             content: [
               { type: "image", data: image.base64, mimeType: image.mimeType },
-              { type: "text", text: image.summary },
+              { type: "text", text: redact(image.summary) },
             ],
           }
-        : { content: [{ type: "text", text: image.message }], isError: true };
+        : { content: [{ type: "text", text: redact(image.message) }], isError: true };
 
       await options.record?.({
         turnId,
@@ -243,6 +248,20 @@ async function callTool(
       });
 
       return reply(result);
+    }
+
+    if (!connector && options.readMedia && registeredMedia(options).some(({ name }) => name === toolName)) {
+      const result = await mediaToolResult(
+        options.readMedia,
+        options.threadId,
+        toolName,
+        rpc.params?.arguments ?? {},
+        options.mediaAudio === true,
+      );
+
+      await recordMedia(options, result, { turnId, itemId, toolName, argumentsJson });
+
+      return reply({ content: result.content, isError: result.isError });
     }
 
     await record(ItemStatus.IN_PROGRESS);
@@ -281,4 +300,43 @@ async function callTool(
 
     return reply({ content: [{ type: "text", text: "Platform tool failed" }], isError: true });
   }
+}
+
+async function recordMedia(
+  options: PlatformMcpOptions,
+  result: McpAttachmentResult,
+  {
+    turnId,
+    itemId,
+    toolName,
+    argumentsJson,
+  }: { turnId: string; itemId: string; toolName: string; argumentsJson: string },
+) {
+  if (!options.record) return;
+  const output = result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const frames = result.content.filter((part) => part.type === "image").slice(0, 8);
+
+  await options.record({
+    turnId,
+    ...(frames.length && { rawJson: JSON.stringify({ result: { content: frames } }) }),
+    body: {
+      case: "itemCompleted",
+      value: {
+        item: {
+          itemId,
+          status: result.isError ? ItemStatus.FAILED : ItemStatus.COMPLETED,
+          content: {
+            case: "toolCall",
+            value: {
+              server: PLATFORM_SERVER,
+              name: toolName,
+              inputJson: argumentsJson,
+              output,
+              isError: result.isError,
+            },
+          },
+        },
+      },
+    },
+  });
 }

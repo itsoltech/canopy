@@ -1,3 +1,4 @@
+import { scopedMedia } from "../mcp-media.ts";
 import { advisorEnabled, advisorToolAllowed } from "../advisor-tool.ts";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeConnectorRefresh } from "./connector-mcp.ts";
@@ -37,7 +38,7 @@ export function claudeSessionMcp(
       turnId,
       toolUseId: (tool, args) => calls.get(callKey(tool, args))?.shift(),
       callTool: options.callTool,
-      ...(options.viewImage && { viewImage: (path: string) => options.viewImage!(spec.threadId, spec.cwd, path) }),
+      ...scopedMedia(options, spec.threadId, spec.cwd),
     }),
     ...Object.fromEntries(
       (automation?.servers ?? []).map((server) => [

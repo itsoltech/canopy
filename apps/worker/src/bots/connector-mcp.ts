@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider, type InputAttachment, type RunBotTurn } from "@canopy/contracts";
 import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
+import { botMedia } from "./media.ts";
+import { inlineAudioMime } from "../attachments/inline.ts";
 import { verifyAttachment } from "../attachments/files.ts";
 import { forModel, MAX_SOURCE_BYTES } from "../images/normalize.ts";
 import { platformMcp, type McpAttachmentResult } from "../providers/mcp-bus.ts";
@@ -16,7 +18,14 @@ export function botConnectorMcp(
 ) {
   const results = input.provider === Provider.CLAUDE && input.tools.length ? claudeToolResults() : undefined;
 
-  return platformMcp({
+  const media = botMedia(input, turnSignal);
+
+  const bus = platformMcp({
+    mediaTools: media.tools,
+    get mediaAudio() {
+      return media.audio;
+    },
+    readMedia: media.read,
     threadId: input.botId,
     depth: 0,
     agentBus: false,
@@ -49,9 +58,12 @@ export function botConnectorMcp(
             readAttachment ? { callId: call.callId, attachmentId } : undefined,
           ),
         active,
+        media.audio,
       );
     },
   });
+
+  return { ...bus, media };
 }
 
 /** Decode gateway-bound tool attachments in memory; their paths are irrelevant to a bot session. */
@@ -59,6 +71,7 @@ async function botConnectorAttachments(
   attachments: readonly InputAttachment[],
   fetch: (attachment: InputAttachment) => Promise<Uint8Array>,
   signal: AbortSignal,
+  audio: boolean,
 ): Promise<McpAttachmentResult> {
   const content: McpAttachmentResult["content"] = [];
   let remaining = BOT_ATTACHMENT_TEXT_LIMIT;
@@ -92,6 +105,16 @@ async function botConnectorAttachments(
 
       if (image)
         content.push({ type: "image", mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") });
+      continue;
+    }
+
+    const mime = audio && inlineAudioMime(attachment);
+
+    if (mime) {
+      content.push(
+        { type: "text", text: label },
+        { type: "audio", mimeType: mime, data: Buffer.from(data).toString("base64") },
+      );
       continue;
     }
 

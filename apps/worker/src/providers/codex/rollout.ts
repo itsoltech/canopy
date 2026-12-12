@@ -21,6 +21,7 @@ const OutputBody = Schema.Union([
           detail: Schema.optionalKey(Schema.Literals(["auto", "low", "high", "original"])),
         }),
         Schema.Struct({ type: Schema.Literal("input_audio"), audio_url: Schema.String }),
+        Schema.Struct({ type: Schema.Literal("input_audio"), file_id: Schema.String }),
         Schema.Struct({ type: Schema.Literal("encrypted_content"), encrypted_content: Schema.String }),
       ]),
     ),
@@ -55,9 +56,9 @@ export function decodeResponseItem(raw: JsonObject): ResponseItem {
     case "custom_tool_call_output":
     case "function_call":
     case "function_call_output":
-      if (Schema.is(ToolResponseItem)(raw)) return raw;
-
-      return Schema.decodeUnknownSync(ToolResponseItem)(raw);
+      // SAFETY: 0.177.3 also writes file_id for input_audio. The mapper only reads the audio
+      // block's validated type and keeps the original fields for the audit record.
+      return (Schema.is(ToolResponseItem)(raw) ? raw : Schema.decodeUnknownSync(ToolResponseItem)(raw)) as ResponseItem;
     default:
       // SAFETY: The mapper ignores every other raw response type. Preserve the original JSON for
       // consumers instead of inventing fields from the generated, broader app-server union.

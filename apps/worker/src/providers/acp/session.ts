@@ -69,7 +69,6 @@ export async function openAcpSession(
 
   try {
     automation = automationMcp(options, spec, () => entry?.turnId ?? "", toolsListed);
-    bus = acpThreadBus(options, spec, () => entry, toolsListed);
     client = new AcpClient({
       ...launch.options,
       onToolCall: (sessionId, tool) => {
@@ -99,6 +98,15 @@ export async function openAcpSession(
     preparing(dispose);
     const info = await client.initialize();
     launch.validate?.(info);
+
+    if (disposed) throw new Error("ACP session closed during initialization");
+    bus = acpThreadBus(
+      options,
+      spec,
+      () => entry,
+      toolsListed,
+      info.agentCapabilities?.promptCapabilities?.audio === true,
+    );
 
     const servers = acpMcpServers(
       info,

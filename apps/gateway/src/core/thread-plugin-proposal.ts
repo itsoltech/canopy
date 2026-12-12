@@ -24,7 +24,7 @@ export async function publishThreadPluginProposal(
     throw new Invalid(PLUGIN_PROPOSAL_TURN_REQUIRED);
 
   const archive = buildPluginProposal(args);
-  const limits = await core.attachmentLimits;
+  const limits = await core.publicationLimits;
   let file: PreparedAttachment;
 
   try {

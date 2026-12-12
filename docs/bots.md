@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
+
 Status (2026-12-08, kod źródłowy). Gdy prywatny raport od agenta proponuje aktualizację zgłoszenia rozpoczętego na Slacku, bot może przygotować odpowiedź w oryginalnym wątku. Właściciel zatwierdza tekst i miejsce wysyłki na karcie w Canopy. [Połączenie z wątkami](#połączenie-z-wątkami)
 
 Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym czacie bota oraz parkowane pytania przebiegów w tle czekają na odpowiedź bez limitu czasu. Odpowiedź uruchamia kontynuację, także po restarcie gatewaya. [Parkowane pytania i zgody](#parkowane-pytania-i-zgody)
@@ -1210,8 +1212,8 @@ audyt i wynik narzędzia są atomowe i deduplikowane po call id; reconnect nie
 wysyła drugiej kopii. Zwykła polityka zgód pozostaje egzekwowana w gatewayu.
 
 Załącznik pojawia się jako wiadomość bota w web, desktop i mobile. Wspólny
-widok otwiera obsługiwane obrazy, odtwarza obsługiwane wideo i pokazuje ograniczony
-podgląd tekstu. Inne pliki są dostępne do pobrania. Odczyt z poziomu modelu
+widok otwiera obrazy, odtwarza obsługiwane nagrania audio i wideo oraz pokazuje
+ograniczony podgląd tekstu. Inne pliki są dostępne do pobrania. Odczyt z poziomu modelu
 zależy od typu i możliwości harnessu. W rozmowie Slack, Telegram
 lub Discord plik dołącza do odpowiedzi tury przez adapter komunikatora
 ([Pliki w odpowiedziach](#pliki-w-odpowiedziach)), a jego podgląd zależy od
@@ -1371,7 +1373,7 @@ Bot przyjmuje wszystkie typy obsługiwane przez wątki: obrazy, tekst, kod, PDF,
 archiwa i inne pliki binarne. Programy wykonywalne są odrzucane. Web/desktop
 przyjmują je przez wklejenie, upuszczenie i **Attach files**; mobile przez
 istniejący intake zdjęć i plików. Upload używa tych samych blobów, miniaturek,
-podglądów i limitów co wątki (domyślnie 20 MiB na plik, 50 MiB i 10 plików
+podglądów i limitów co wątki (domyślnie 40 MiB na plik, 100 MiB i 10 plików
 na wiadomość; ustawienia właściciela mogą je zmienić). Typ rozpoznajemy z bajtów.
 Wiadomość może składać się z samych plików. Bot nie ma dostępu do dysku hosta;
 narzędzia Files obsługują wyłącznie prywatny scratch rozmowy.
@@ -1381,7 +1383,13 @@ narzędzia Files obsługują wyłącznie prywatny scratch rozmowy.
 | PNG, JPEG, GIF, WebP oraz obrazy po wspólnej konwersji | natywne bloki `image` | natywne wejście `image` | natywne części `image`; CLI musi ogłaszać obsługę obrazów |
 | Markdown, tekst, kod, JSON, CSV, HTML/SVG jako tekst i pozostałe UTF-8 | tekst w wejściu tury | tekst w wejściu tury | tekst w wejściu tury |
 | PDF | natywny blok `document` z bajtami PDF | tekst wydobyty przez parser PDF | tekst wydobyty przez parser PDF |
+| Nagrania audio | metadane i referencja | natywne wejście `audio` do 2 MiB na obsługiwany plik, z **Files** także odsłuch fragmentów | tak jak w Codexie, jeśli CLI ogłasza obsługę audio |
+| Filmy | z **Files** klatki | z **Files** klatki i opcjonalnie dźwięk | z **Files** klatki i opcjonalnie dźwięk zgodnie z deklaracją CLI |
 | Archiwa i inne pliki binarne | metadane i referencja do przekazania | metadane i referencja do przekazania | metadane i referencja do przekazania |
+
+W Codexie decydują możliwości modelu. Analiza fragmentów wymaga FFmpeg i ffprobe
+na workerze oraz dostępu do `read_attachment`. Dotyczy nagrań z bieżącej wiadomości.
+[Szczegóły obsługi nagrań](bots-harness.md#obsługa-nagrań)
 
 Tekst pliku jest oznaczony jako niezaufane dane: do 64 000 znaków na plik
 i 128 000 łącznie na wejście. PDF w Codex/Grok: najwyżej 50 pierwszych stron,
@@ -1393,8 +1401,8 @@ wiadomości, oznaczone jej identyfikatorem i czasem UTC. Gateway wysyła zawarto
 wcześniejszego pliku na żądanie narzędzia.
 Bot może znaleźć referencje przez `read_conversation_history` lub `list_attachments`.
 Przy włączonym **Files** narzędzie `read_attachment` otwiera dozwolony plik według
-identyfikatora. Model otrzymuje obraz jako wynik narzędzia, a dla obsługiwanego PDF
-lub tekstu otrzymuje ograniczony wyciąg. Pozostałe pliki można przekazać do wątku.
+identyfikatora. Model otrzymuje obraz, a w Codexie i Groku z obsługą dźwięku także obsługiwane nagranie audio do 2 MiB.
+Dla obsługiwanego PDF lub tekstu otrzymuje ograniczony wyciąg. Pozostałe pliki można przekazać do wątku.
 Gateway sprawdza bieżący dostęp do oryginału przy wywołaniu i pobraniu bajtów.
 W turze z uprawnieniami prywatnego czatu bot może otworzyć udostępniony załącznik
 ze wspólnej historii. Dotyczy to także zweryfikowanych zadań właściciela w tle
