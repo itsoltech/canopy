@@ -1,5 +1,13 @@
 # Canopy na iOS i Android
 
+Status (2026-12-12, kod źródłowy). Flaga **Save for later** przy odpowiedzi i lista
+**Review later** pod wyszukiwarką w **Threads** korzystają z [zapisów właściciela](threads.md#odpowiedzi-do-sprawdzenia).
+Wybór odpowiedzi otwiera kartę rozmowy i doczytuje historię do właściwego elementu.
+**Mark as reviewed** usuwa oznaczenie również na pozostałych urządzeniach.
+**Request changes** wstawia cytat do szkicu na tym telefonie. Telefon pobiera
+listę ponownie po wznowieniu połączenia. Na starszym gatewayu bez tej metody
+aplikacja ukrywa akcje.
+
 Status gałęzi rozwojowej (2026-12-12). W **Settings → App updates** administrator
 może wybrać **Update now** przy lokalnym workerze, który czeka na zakończenie pracy.
 [Aktualizacja workera z przerwaniem pracy](#kanały-i-uruchamianie-aktualizacji)

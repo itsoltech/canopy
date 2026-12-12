@@ -68,6 +68,7 @@ appear only as the literal name used by an external tool).
 | module | Threads or Bots, which the owner can turn on or off | mode, product |
 | thread | a conversation with an agent in a project directory | chat, conversation (those are bot words), session |
 | draft | an unsent prompt, including its citations, files and explicit choices; the `Drafts` tab lists prompts from other devices for the current composer | message in progress, synced prompt |
+| saved reply | an agent’s answer the owner marked with `Save for later` and can find in `Review later` | unread reply, pending approval |
 | suggested reply | an optional user message proposed by the agent; clicking it sends its full text | quick action, command |
 | side thread | a thread branched off another thread | sub-thread, child thread, branch |
 | snooze, wake | move a thread to `Snoozed` and mute its alerts, or bring it back | pause, resume, unarchive |

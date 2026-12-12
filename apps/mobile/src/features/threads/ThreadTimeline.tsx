@@ -1,3 +1,4 @@
+import { useSavedReplyVisit } from "../saved/visit";
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
@@ -191,6 +192,8 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const rewind = useRewindTimeline(turns);
   const latestFirst = useMemo(() => (staging ? [] : [...rewind.shown].reverse()), [rewind.shown, staging]);
 
+  const requested = useSavedReplyVisit(state, composer.expand);
+
   const memory = useThreadScrollMemory(
     state.id,
     latestFirst,
@@ -199,6 +202,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     composer.listProps.onScroll,
     composer.restoreReading,
     Boolean(creation?.preparationAnchor),
+    requested,
   );
 
   useThreadSeen(state, memory.positioned);

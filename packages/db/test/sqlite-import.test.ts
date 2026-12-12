@@ -281,6 +281,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT thread_id,account_id,issue_key FROM issue_thread_mentions").values()).toEqual([
         [thread, issueAccount, "APP-3"],
       ]);
+      expect(db.query("SELECT item_id FROM saved_replies").values()).toEqual([]);
       expect(db.query("SELECT turn_id FROM worker_update_interrupts").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);

@@ -1,3 +1,4 @@
+import { SaveReplyAction } from "../saved/SavedReplies";
 import { Text, View } from "react-native";
 import { Provider, type ui } from "@canopy/contracts";
 import { formatDuration } from "@canopy/domain/format";
@@ -95,7 +96,7 @@ export function TurnEnd({
 }
 
 /** The ended turn's answer, fork point and elapsed time (web: TurnDetails). */
-export function TurnDetails({ turn, answer }: { turn: ui.Turn; answer: string }) {
+export function TurnDetails({ turn, answer, itemId }: { turn: ui.Turn; answer: string; itemId: string }) {
   const c = useColors();
   const start = turn.startedAt ? Number(turn.startedAt.seconds) * 1000 + turn.startedAt.nanos / 1e6 : undefined;
   const end = turn.completedAt ? Number(turn.completedAt.seconds) * 1000 + turn.completedAt.nanos / 1e6 : undefined;
@@ -104,10 +105,13 @@ export function TurnDetails({ turn, answer }: { turn: ui.Turn; answer: string })
   const duration = took !== undefined && took >= 0 ? formatDuration(took) : "";
 
   return (
-    <View accessibilityLabel="Turn details" style={[styles.row, { minHeight: 48, marginLeft: -16 }]}>
+    <View accessibilityLabel="Turn details" style={[styles.row, { minHeight: 48, marginLeft: -16, flexWrap: "wrap" }]}>
       {answer.trim() ? <CopyAction text={answer} label="Copy answer" style={answerAction} /> : null}
       {answer.trim() ? <QuoteAction text={answer} kind="agent_message" style={answerAction} /> : null}
       <ForkAction turn={turn} style={answerAction} />
+      {itemId && !turn.inherited && !turn.withdrawn && !turn.rewindId ? (
+        <SaveReplyAction turn={turn} itemId={itemId} />
+      ) : null}
       <Text
         accessibilityLabel={duration ? `Time the turn ran: ${duration}` : undefined}
         style={[styles.meta, { minHeight: styles.meta.lineHeight, color: c.muted, fontVariant: ["tabular-nums"] }]}

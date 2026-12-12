@@ -280,6 +280,7 @@ export class BffOverview {
           includeSnapshot: true,
           threadHeadIds: this.#selectedHeads(heads),
           watchMemoryHabits: true,
+          watchSavedReplies: true,
         });
 
         for await (const update of this.#api.watchOverview(request, { signal: upstream.signal, timeoutMs: 0 })) {

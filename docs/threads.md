@@ -1,5 +1,8 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-12, kod źródłowy). Właściciel może [odłożyć odpowiedź na później](#odpowiedzi-do-sprawdzenia)
+i wrócić do niej w webie, Desktopie lub na telefonie połączonym z tym samym gatewayem.
+
 Status (2026-12-12, kod źródłowy). W [szczegółach zgłoszenia](#historia-pracy-przy-zgłoszeniu) można wrócić do powiązanych wątków, również po archiwizacji.
 
 Status (2026-12-12, kod źródłowy). W webie i Desktopie można [wyszukać wypowiedź w projekcie](#wyszukiwanie-wiadomości-w-projekcie)
@@ -623,6 +626,30 @@ sekcjami Pinned, Needs attention i Working. Uśpienie rodzica obejmuje jego wąt
 boczne. Wątek boczny uśpiony osobno zostaje w **Snoozed** do własnego wybudzenia.
 Alerty są wyciszone przez cały okres uśpienia. Po wybudzeniu pozostają stan odczytu
 i oczekujące interakcje. [Powiadomienia](notifications.md#kiedy-powiadamiamy)
+
+## Odpowiedzi do sprawdzenia
+
+Pod odpowiedzią agenta wybierz flagę **Save for later**. W panelu **Threads** otwórz
+**Review later**. Licznik obejmuje zapisane odpowiedzi ze wszystkich projektów tego
+gatewaya. Na górze widać ostatnio zapisane. Wybór fragmentu otwiera konkretną
+wiadomość, także gdy trzeba doczytać starsze tury.
+
+- Przeczytanie wątku pozostawia zapis. Możesz zachować kilka odpowiedzi w jednej rozmowie.
+  Przy wcześniejszej pojawia się **Newer reply**, gdy agent udzielił kolejnej odpowiedzi.
+- **Mark as reviewed** usuwa z listy tylko ten zapis na wszystkich urządzeniach.
+- **Request changes** dodaje cytat z komentarzem do bieżącego szkicu w wątku źródłowym.
+  Możesz poprawić komentarz i dopisać szczegóły. Samodzielnie wysyłasz wiadomość
+  i decydujesz, kiedy oznaczyć odpowiedź jako sprawdzoną.
+- Po archiwizacji pozostaje podgląd **Archived**, przejście do wiadomości i oznaczenie
+  jako sprawdzonej. Aby poprosić o zmianę, przywróć wątek. Historia importowana tylko
+  do odczytu i wątek z usuniętym worktree również nie oferują tej akcji.
+- Usunięcie wątku, wycofanie tury lub usunięcie wiadomości usuwa powiązany zapis.
+  Przywrócenie historii nie odtwarza oznaczenia.
+
+Oznaczenie jest prywatną decyzją właściciela. Nie zmienia stanu odczytu,
+nie rozstrzyga próśb o zgodę i nie uruchamia weryfikacji wyniku.
+Zakres obejmuje odpowiedzi przechowywane przez ten gateway. W wątku bocznym
+zapisuje się własne odpowiedzi, a do odziedziczonych wraca się w źródle.
 
 ## Wyszukiwanie wiadomości w projekcie
 

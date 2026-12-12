@@ -214,6 +214,8 @@ service ThreadService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  rpc ListSavedReplies(ListSavedRepliesRequest) returns (ListSavedRepliesResponse);
+  rpc SetSavedReply(SetSavedReplyRequest) returns (SetSavedReplyResponse);
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
   rpc CreateThreadWithProgress(CreateThreadRequest) returns (stream CreateThreadProgress);
   rpc ContinueThreadInWorktree(ContinueThreadInWorktreeRequest) returns (CreateThreadResponse);

@@ -16,6 +16,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import SavedReplies from "#lib/features/threads/saved/SavedReplies.svelte";
   import SidebarFilters from "./SidebarFilters.svelte";
   import { sidebarQueries } from "./sidebar-search.svelte.ts";
   import SidebarSearch from "./SidebarSearch.svelte";
@@ -120,6 +121,7 @@
   </div>
 </div>
 
+<SavedReplies class="sidebar-foreground sidebar-inset shrink-0 pb-1" />
 <nav class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3" aria-label="Threads">
   {#if query.trim() && capabilities?.methods?.includes("SearchProjectMessages") && searchProjectId}
     <button

@@ -75,10 +75,13 @@
 
     if (key && controls)
       return untrack(() =>
-        useQuoteDrafts().connect(key, (quote, shouldEdit) => {
-          const chip = controls.insertQuote(quote);
+        useQuoteDrafts().connect(key, (quote, shouldEdit, append) => {
+          if (append && !controls.root?.isContentEditable) return false;
+          const chip = controls.insertQuote(quote, append);
 
           if (shouldEdit && chip) edit(chip);
+
+          return !!chip;
         }),
       );
   });

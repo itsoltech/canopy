@@ -320,6 +320,8 @@ service GatewayService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  rpc ListSavedReplies(ListSavedRepliesRequest) returns (ListSavedRepliesResponse);
+  rpc SetSavedReply(SetSavedReplyRequest) returns (SetSavedReplyResponse);
   // Local, owner-scoped activity with optional reply text for the trusted plugin host.
   rpc GetPluginActivity(GetPluginActivityRequest) returns (GetPluginActivityResponse);
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
@@ -1285,6 +1287,7 @@ message WatchOverviewRequest {
   repeated string thread_head_ids = 830;
   // Clients that can decode the Habits invalidation.
   bool watch_memory_habits = 834;
+  bool watch_saved_replies = 835;
 }
 
 message WatchThreadHeadsRequest {
@@ -1380,6 +1383,8 @@ message OverviewUpdate {
     string workspace_copy_job_removed = 833;
     // This gateway's Habits suggestions changed. Read GetMemoryHabits again.
     bool memory_habits_changed = 834;
+    // The owner's saved replies on this gateway changed. Read ListSavedReplies again.
+    bool saved_replies_changed = 835;
   }
 }
 
@@ -3916,3 +3921,33 @@ message SearchProjectMessagesResponse {
   repeated ProjectMessageMatch matches = 1;
   string next_page_token = 2;
 }
+
+message SavedReply {
+  // Identifies this save, so reviewing an earlier save cannot clear a later one.
+  string id = 1;
+  string thread_id = 2;
+  string turn_id = 3;
+  string item_id = 4;
+  string thread_title = 5;
+  string preview = 6;
+  bool archived = 7;
+  bool has_newer_reply = 8;
+  google.protobuf.Timestamp saved_at = 9;
+  bool can_request_changes = 10;
+}
+
+message ListSavedRepliesRequest {}
+message ListSavedRepliesResponse {
+  // Most recently saved first, including replies in archived threads.
+  repeated SavedReply replies = 1;
+}
+
+message SetSavedReplyRequest {
+  string thread_id = 1;
+  string turn_id = 2;
+  string item_id = 3;
+  bool saved = 4;
+  // Required when clearing a save.
+  string id = 5;
+}
+message SetSavedReplyResponse {}

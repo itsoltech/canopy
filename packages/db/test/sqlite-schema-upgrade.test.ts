@@ -13,6 +13,7 @@ import {
   createSqliteSchemaV17,
   createSqliteSchemaV18,
   createSqliteSchemaV19,
+  createSqliteSchemaV20,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -487,4 +488,22 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toHaveLength(1);
   db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
   expect(rows()).toEqual([]);
+});
+
+test("v20 adds private saves for existing replies and clears them on thread deletion", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV20(db);
+  const { thread, source } = recoveryQueue(db, "interrupted");
+  db.query(`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+    VALUES(?,'reply',?,'agent_message','completed','{}',1,1)`).run(thread, source);
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  db.exec("PRAGMA foreign_keys=ON");
+  const save = db.query("INSERT INTO saved_replies(owner_user_id,thread_id,item_id) VALUES(?,?,'reply')");
+  expect(() => save.run(randomUUID(), thread)).toThrow("FOREIGN KEY");
+  db.exec("INSERT INTO saved_replies(owner_user_id,thread_id,item_id) SELECT owner_user_id,id,'reply' FROM threads");
+  const saved = db.query("SELECT item_id FROM saved_replies");
+  expect(saved.values()).toEqual([["reply"]]);
+  db.query("UPDATE threads SET deleted_at=?, archived_at=?, status='archived' WHERE id=?").run(time, time, thread);
+  expect(saved.values()).toEqual([]);
 });

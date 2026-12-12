@@ -290,7 +290,7 @@ function TurnFooter({
         historical={historical}
       />
       <QuoteItem.Provider value={itemId}>
-        <TurnDetails turn={turn} answer={answerText} />
+        <TurnDetails turn={turn} answer={answerText} itemId={itemId} />
       </QuoteItem.Provider>
     </View>
   );

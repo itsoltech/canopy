@@ -276,6 +276,8 @@ export const GATEWAY_RPC_POLICY = {
   listThreads: customHome,
   listArchivedThreads: customLocal,
   getThread: forwardHome,
+  listSavedReplies: localOnly,
+  setSavedReply: localOnly,
   getPluginActivity: serveHere,
   createThread: forwardHome,
   createThreadWithProgress: forwardHome,

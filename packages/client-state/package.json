@@ -34,6 +34,7 @@
     "./room-composer": "./src/room-composer.ts",
     "./room-members": "./src/room-members.ts",
     "./room-view": "./src/room-view.ts",
+    "./saved-replies": "./src/saved-replies.ts",
     "./schedule-display": "./src/schedule-display.ts",
     "./sidebar-rows": "./src/sidebar-rows.ts",
     "./sidebar-threads": "./src/sidebar-threads.ts",

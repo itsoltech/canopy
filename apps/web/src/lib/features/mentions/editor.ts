@@ -262,7 +262,7 @@ export interface EditorControls {
   insertChips(chips: readonly MentionData[], point?: { readonly x: number; readonly y: number }, prefix?: string): void;
   /** Takes out the chips `which` picks (undoable). */
   removeChips(which: (mention: MentionData) => boolean): void;
-  insertQuote(quote: QuoteDraft): HTMLElement | undefined;
+  insertQuote(quote: QuoteDraft, append?: boolean): HTMLElement | undefined;
   replaceQuote(chip: HTMLElement, quote?: QuoteDraft): void;
   readonly root: HTMLElement | undefined;
 }

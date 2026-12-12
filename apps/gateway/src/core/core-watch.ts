@@ -36,6 +36,7 @@ export interface CoreWatchMethods {
     includeSnapshot?: boolean,
     headIds?: readonly string[],
     watchMemoryHabits?: boolean,
+    watchSavedReplies?: boolean,
   ): AsyncGenerator<ui.OverviewUpdate>;
 }
 
@@ -209,6 +210,7 @@ export const coreWatchMethods: CoreWatchMethods = {
     includeSnapshot = false,
     headIds: readonly string[] = [],
     watchMemoryHabits = false,
+    watchSavedReplies = false,
   ): AsyncGenerator<ui.OverviewUpdate> {
     const subscription = this.hub.subscribeOverview();
 
@@ -259,6 +261,8 @@ export const coreWatchMethods: CoreWatchMethods = {
 
       for await (const update of subscription.updates) {
         if (signal.aborted) return;
+
+        if (update.change.case === "savedRepliesChanged" && !watchSavedReplies) continue;
 
         if (update.change.case === "memoryHabitsChanged" && !watchMemoryHabits) continue;
 

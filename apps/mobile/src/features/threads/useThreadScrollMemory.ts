@@ -65,6 +65,7 @@ export function useThreadScrollMemory(
   onScroll: ScrollHandlerProcessed,
   readHistory: () => void,
   preparingReader = false,
+  requested?: ThreadScrollPosition,
 ) {
   const preferences = useDevicePreferences();
   const latest = useRef({ preferences, turns, loaded, following, readHistory, preparingReader });
@@ -72,7 +73,8 @@ export function useThreadScrollMemory(
     latest.current = { preferences, turns, loaded, following, readHistory, preparingReader };
   });
   const [items] = useState(() => new Map<string, ScrollItem>());
-  const [initial] = useState(() => preferences.readThreadScroll(id));
+  const [remembered] = useState(() => preferences.readThreadScroll(id));
+  const initial = requested ?? remembered;
   const [positioned, setPositioned] = useState(false);
   const done = useRef(false);
   const retries = useRef(0);
@@ -161,6 +163,14 @@ export function useThreadScrollMemory(
     [initial, items, finish],
   );
 
+  useLayoutEffect(() => {
+    if (!requested) return;
+    cancelAnimationFrame(frame.current);
+    done.current = false;
+    retries.current = 0;
+    captureVersion.current++;
+  }, [requested]);
+
   // A short thread fills the viewport-high content container both before and after it loads, so no layout or
   // content size event reports its arrival (a new thread's first message).
   useEffect(() => {
@@ -169,22 +179,7 @@ export function useThreadScrollMemory(
 
   useScrollLifecycle(capture, active, frame);
 
-  const memoryScroll = useAnimatedScrollHandler({
-    onEndDrag: () => scheduleOnRN(capture),
-    onMomentumEnd: () => scheduleOnRN(capture),
-  });
-
-  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<ui.Turn>["onViewableItemsChanged"]>>(
-    (info) => {
-      const next = new Set<string>();
-
-      for (const entry of info.viewableItems) if (entry.key) next.add(entry.key);
-      viewableTurns.current = next;
-
-      if (done.current) capture();
-    },
-    [capture],
-  );
+  const { memoryScroll, onViewableItemsChanged } = useReadingCapture(capture, done, viewableTurns);
 
   const onScrollToIndexFailed: FlatListProps<ui.Turn>["onScrollToIndexFailed"] = (info) => {
     if (done.current) return;
@@ -215,4 +210,29 @@ function useScrollLifecycle(capture: () => void, active: RefObject<boolean>, fra
     }, [capture, active, frame]),
   );
   useBackgroundCapture(capture);
+}
+
+function useReadingCapture(
+  capture: () => void,
+  done: RefObject<boolean>,
+  viewableTurns: RefObject<ReadonlySet<string>>,
+) {
+  const memoryScroll = useAnimatedScrollHandler({
+    onEndDrag: () => scheduleOnRN(capture),
+    onMomentumEnd: () => scheduleOnRN(capture),
+  });
+
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<ui.Turn>["onViewableItemsChanged"]>>(
+    (info) => {
+      const next = new Set<string>();
+
+      for (const entry of info.viewableItems) if (entry.key) next.add(entry.key);
+      viewableTurns.current = next;
+
+      if (done.current) capture();
+    },
+    [capture, done, viewableTurns],
+  );
+
+  return { memoryScroll, onViewableItemsChanged };
 }

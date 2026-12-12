@@ -210,6 +210,7 @@ export function createItemReveal(threadId: () => string, read: () => ItemRevealC
     if (signal.aborted) return true;
     destination.scrollIntoView({ block: "nearest" });
     highlightCitation(destination);
+    search?.onRevealed?.(view);
 
     return true;
   }

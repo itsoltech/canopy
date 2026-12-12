@@ -40,7 +40,13 @@ export function projectsHandlers(
     getOverview: () => guard(() => core.overview()),
 
     watchOverview: (request, context) =>
-      core.watchOverview(context.signal, request.includeSnapshot, request.threadHeadIds, request.watchMemoryHabits),
+      core.watchOverview(
+        context.signal,
+        request.includeSnapshot,
+        request.threadHeadIds,
+        request.watchMemoryHabits,
+        request.watchSavedReplies,
+      ),
 
     watchThreadHeads: (request, context) => watchThreadHeads(core, request.threadIds, context.signal),
 

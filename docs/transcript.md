@@ -1,5 +1,13 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-12, kod źródłowy). Pod zakończoną turą właściciel może zapisać jej odpowiedź
+w [Review later](threads.md#odpowiedzi-do-sprawdzenia). Akcja dotyczy głównej wiadomości
+agenta w fazie końcowej lub bez fazy. Komentarze o postępie i wyniki narzędzi są pomijane.
+Po powrocie klient sprawdza wątek, turę i identyfikator elementu, a do cytatu pobiera
+treść wiadomości, w razie potrzeby także z `contentRef`. Pomija końcowe sugestie
+odpowiedzi i stosuje limit cytatu 20 000 jednostek UTF-16. Zapis nie kopiuje
+transkryptu ani nie dopisuje zdarzeń do rozmowy.
+
 Status (2026-12-12, kod źródłowy). [Wyszukiwanie w projekcie](threads.md#wyszukiwanie-wiadomości-w-projekcie)
 korzysta z treści rozmów zapisanych przed wdrożeniem i po nim.
 

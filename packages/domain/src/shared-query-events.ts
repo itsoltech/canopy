@@ -11,6 +11,7 @@ type ManagedKey = (key: string) => boolean;
 
 /** Shared reads (by request name) that an overview update makes stale. Keys are `Method` or `Method:scope`. */
 const STALE: Partial<Record<Change, readonly string[]>> = {
+  savedRepliesChanged: ["ListSavedReplies"],
   workerRecordsChanged: ["ListWorkerRecords"],
   // Names, presence and sharing decide which linked workers can be edited.
   computer: ["ListWorkerRecords", "GetComputers", "GetThreadPanel"],
@@ -108,6 +109,15 @@ export class OverviewInvalidation {
 
     if (change.case === "thread") {
       const thread = change.value;
+      const saved = this.queries.snapshot<ui.ListSavedRepliesResponse | null>("ListSavedReplies");
+
+      // The list also projects the title, archive state and newer answers. An initial read
+      // can race the first thread update before we know which replies belong to this list.
+      if (!thread.nodeId && (saved.loading || saved.data?.replies.some((reply) => reply.threadId === thread.id))) {
+        if (thread.deletedAt) this.queries.forget("ListSavedReplies");
+        else this.queries.invalidate("ListSavedReplies");
+      }
+
       const previous = this.#pullRequests.get(thread.id)?.revision;
       this.#rememberRevision(thread);
 
@@ -177,5 +187,6 @@ export class OverviewInvalidation {
     for (const thread of threads) this.#rememberRevision(thread);
 
     if (gap) this.#invalidate();
+    else this.queries.invalidate("ListSavedReplies");
   }
 }

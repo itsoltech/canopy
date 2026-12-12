@@ -5,7 +5,10 @@ import { untrack } from "svelte";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
 
-export type MessageTarget = Pick<ui.ProjectMessageMatch, "threadId" | "sourceThreadId" | "turnId" | "itemId">;
+export type MessageTarget = Pick<ui.ProjectMessageMatch, "threadId" | "sourceThreadId" | "turnId" | "itemId"> & {
+  onRevealed?: (view: ThreadState) => void;
+  onUnavailable?: () => void;
+};
 
 // Keep the query, excerpt and opaque item IDs out of URLs, history and persistent storage.
 let pending = $state.raw<MessageTarget>();
@@ -15,7 +18,14 @@ function unavailable() {
   toast("Could not open this message. Search again to see the latest results.", { tone: "error" });
 }
 
-export async function openProjectMessage({ threadId, sourceThreadId, turnId, itemId }: MessageTarget) {
+export async function openProjectMessage({
+  threadId,
+  sourceThreadId,
+  turnId,
+  itemId,
+  onRevealed,
+  onUnavailable = unavailable,
+}: MessageTarget) {
   const request = ++sequence;
   pending = undefined;
 
@@ -23,9 +33,23 @@ export async function openProjectMessage({ threadId, sourceThreadId, turnId, ite
     await goto(`/threads/${encodeURIComponent(threadId)}`);
 
     if (request !== sequence || page.params.threadId !== threadId) return;
-    pending = { threadId, sourceThreadId, turnId, itemId };
+
+    if (page.error) return onUnavailable();
+
+    pending = {
+      threadId,
+      sourceThreadId,
+      turnId,
+      itemId,
+      onUnavailable,
+      ...(onRevealed && {
+        onRevealed(view: ThreadState) {
+          if (request === sequence && page.params.threadId === threadId) onRevealed(view);
+        },
+      }),
+    };
   } catch {
-    if (request === sequence) unavailable();
+    if (request === sequence) onUnavailable();
   }
 }
 
@@ -53,7 +77,7 @@ export function watchProjectMessage(
 
     if (current.connection === "error") {
       pending = undefined;
-      unavailable();
+      target.onUnavailable?.();
 
       return;
     }
@@ -65,7 +89,7 @@ export function watchProjectMessage(
       void reveal(target.itemId, target)
         .catch(() => false)
         .then((found) => {
-          if (!found && request === sequence && page.params.threadId === target.threadId) unavailable();
+          if (!found && request === sequence && page.params.threadId === target.threadId) target.onUnavailable?.();
         });
     });
   });

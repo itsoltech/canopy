@@ -168,7 +168,11 @@ export class GatewayCapabilities {
 
       if (isString(value["clientPreferencesScope"])) {
         // Another gateway, or none: lists and a new-thread seed from the previous one must not show, page on or land.
-        if (this.clientPreferencesScope !== value["clientPreferencesScope"]) newThreadSeed.drop();
+        if (this.clientPreferencesScope !== value["clientPreferencesScope"]) {
+          queries.forget("ListSavedReplies");
+          newThreadSeed.drop();
+        }
+
         setTrackedScope(value["clientPreferencesScope"]);
         this.clientPreferencesScope = value["clientPreferencesScope"];
 
@@ -178,6 +182,7 @@ export class GatewayCapabilities {
       if (this.state !== "unavailable") this.webLag = isString(value["webLag"]) ? value["webLag"] : "";
 
       if (this.state === "pairing") {
+        queries.forget("ListSavedReplies", false);
         queries.forget((key) => key.startsWith("GetPullRequest:") || key.startsWith("ListThreadPullRequests:"));
         threadCache.clear();
         botCache.clear();

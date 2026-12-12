@@ -1,3 +1,4 @@
+import { SavedReplies } from "../saved/SavedReplies";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Text, View, type TextInputInstance } from "react-native";
 import type { bots, ui } from "@canopy/contracts";
@@ -250,6 +251,7 @@ function SidebarControls({
           </>
         )}
       </View>
+      {section === "threads" && <SavedReplies />}
     </>
   );
 }

@@ -44,6 +44,7 @@ function useOverviewBusState() {
                 includeSnapshot: true,
                 threadHeadIds: overviewHeadIds ? overviewHeadIds.split(",") : [],
                 watchMemoryHabits: true,
+                watchSavedReplies: true,
               },
               { signal },
             );

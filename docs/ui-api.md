@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web, Desktop i aplikacja mobilna udostępniają [wspólną listę
+odpowiedzi do sprawdzenia](#zapisywanie-odpowiedzi). Dostępność w kanałach wydań
+opisuje [polityka wydań](release.md).
+
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
@@ -489,6 +493,31 @@ Sekcja Working uwzględnia ponownie pracujące wątki i ignoruje wyniki zakończ
 BFF materializuje overview, indeks wątków i ustawienia ze wspólnego strumienia gRPC,
 aktualizuje wczytane odczyty oraz dogrzewa ogony historii bez cyklicznych HTTP renderera.
 Opis dotyczy kodu, nie wdrożenia; dostępność kanałów według [release.md](release.md).
+
+## Zapisywanie odpowiedzi
+
+`GatewayService` i `ThreadService` udostępniają dwie metody lokalne dla uwierzytelnionego
+właściciela. BFF wystawia `GET` i `PUT /api/threads/saved-replies`. Klient mobilny
+korzysta z Connect. Gateway odczytuje tożsamość z kontekstu wywołania. Nie przekazuje
+zapisów po łączu między komputerami.
+
+- `ListSavedReplies` zwraca wpisy od ostatnio zapisanego, z aktualnym tytułem, fragmentem
+  do 240 znaków, czasem zapisu i stanem archiwizacji. `hasNewerReply` porównuje
+  kolejność odpowiedzi w tym samym wątku. `canRequestChanges` określa, czy pokazać
+  akcję szkicu. Klient sprawdza też bieżący stan edytora.
+- `SetSavedReply` przyjmuje `threadId`, `turnId`, `itemId` i żądany stan `saved`.
+  Ponowny zapis zachowuje identyfikator i datę. Przy `saved=false` wymagane jest
+  również `id` zapisu. Powtórzenie starego żądania nie usuwa nowszego oznaczenia.
+- Po zmianie gateway wysyła `OverviewUpdate.savedRepliesChanged` wyłącznie klientom,
+  które podały `watchSavedReplies` w `WatchOverviewRequest`. Sygnał nie zawiera treści.
+  Klienci odświeżają odczyt również po zmianach wskazanego wątku i ponownej synchronizacji.
+  Nawigacja i żądanie cytatu są jednorazowe. Adres strony nie zawiera fragmentu odpowiedzi
+  ani polecenia edycji szkicu.
+
+SQLite v21 dodaje `saved_replies` z kluczami obcymi do wątku właściciela i elementu
+transkryptu. Nowa instalacja, aktualizacja z v20 i import z PostgreSQL zaczynają z pustą
+listą. Triggery usuwają zapis po usunięciu wątku, wycofaniu tury lub zmianie przypisania
+wiadomości do tury.
 
 ## Wyszukiwanie wiadomości projektu
 

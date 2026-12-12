@@ -12,6 +12,7 @@ import { readRangeContent } from "../computers/range-content-read.ts";
 import { watchSequenceThread } from "../core/sequence-thread-watch.ts";
 import { watchThreadRequests } from "../core/thread-request-watch.ts";
 import { switchThreadProvider } from "../core/core-switch-provider.ts";
+import { listSavedReplies, setSavedReply } from "../store/saved-replies.ts";
 import { rewindHandlers } from "./ui-rewinds.ts";
 
 const threadResponse = (load: () => Promise<ui.Thread>) =>
@@ -33,13 +34,34 @@ const sendSwitch = (core: GatewayCore, request: ui.SwitchThreadProviderRequest, 
     create(ui.SendMessageResponseSchema, await switchThreadProvider(core, request, protocol !== "canopy.link")),
   );
 
-export function threadsHandlers(
-  core: GatewayCore,
-): Pick<
+function savedReplyHandlers(core: GatewayCore): Pick<UiHandlers, "listSavedReplies" | "setSavedReply"> {
+  return {
+    listSavedReplies: (_, context) =>
+      guard(() => core[coreState].actions.run(listSavedReplies(actorUserId(core, context)))),
+
+    setSavedReply: (request, context) =>
+      guard(async () => {
+        const changed = await core[coreState].actions.run(setSavedReply(actorUserId(core, context), request));
+
+        if (changed)
+          core.hub.publishOverview(
+            create(ui.OverviewUpdateSchema, {
+              change: { case: "savedRepliesChanged", value: true },
+            }),
+          );
+
+        return create(ui.SetSavedReplyResponseSchema);
+      }),
+  };
+}
+
+type ThreadHandlers = Pick<
   UiHandlers,
   | "listThreads"
   | "listArchivedThreads"
   | "getThread"
+  | "listSavedReplies"
+  | "setSavedReply"
   | "reorderThread"
   | "createThread"
   | "switchThreadProvider"
@@ -64,9 +86,12 @@ export function threadsHandlers(
   | "rewindThread"
   | "restoreThreadRewind"
   | "getThreadRewind"
-> {
+>;
+
+export function threadsHandlers(core: GatewayCore): ThreadHandlers {
   return {
     ...rewindHandlers(core),
+    ...savedReplyHandlers(core),
     reorderThread: (request) => threadResponse(() => core.reorderThread(request)),
     listThreads: (request) =>
       guard(async () =>

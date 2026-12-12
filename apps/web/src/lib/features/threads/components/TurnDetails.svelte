@@ -8,6 +8,8 @@
   import { useThreadDirectory } from "../thread-directory.ts";
   import type { TurnResult } from "../thread-state.svelte.ts";
   import ForkButton from "./ForkButton.svelte";
+  import ReplyActions from "../saved/ReplyActions.svelte";
+  import { useSavedReplies } from "../saved/saved-replies.svelte.ts";
   import MessageActionRow from "./MessageActionRow.svelte";
 
   /**
@@ -28,9 +30,25 @@
 
   const directory = useThreadDirectory();
   const canFork = $derived(Boolean(directory.canFork && directory.currentId) && forkable(turn));
+  const thread = $derived(directory.thread(directory.currentId));
+
+  const itemId = $derived(
+    answer && !turn.inherited && !turn.withdrawn && !turn.rewindId && !thread?.nodeId
+      ? directory.replySource?.(turn.id)?.itemId
+      : undefined,
+  );
+
+  const read = useSavedReplies();
+
+  const saved = $derived(
+    itemId &&
+      read()?.data?.replies.some(
+        (reply) => reply.threadId === thread?.id && reply.turnId === turn.id && reply.itemId === itemId,
+      ),
+  );
 </script>
 
-<div class={className} role="group" aria-label="Turn details">
+<div class={className} role="group" aria-label="Turn details" data-shown={saved || undefined}>
   {#if turn.status === "completed"}<span class="sr-only">Completed</span>{/if}
   <MessageActionRow class="-ml-2 sm:-ml-1.5">
     {#if answer}<CopyButton text={answer} label="Copy answer" />{/if}
@@ -39,5 +57,6 @@
         class="shrink-0 pl-1.5 text-zinc-500 tabular-nums dark:text-zinc-400"
         title="Time the turn ran">{formatDuration(took)}</span
       >{/if}
+    {#if itemId && thread}<ReplyActions {thread} {turn} {itemId} class="ml-1" />{/if}
   </MessageActionRow>
 </div>

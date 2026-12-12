@@ -1,5 +1,5 @@
 import { isQuoteSourceKind, QUOTE_LIMITS } from "@canopy/domain";
-import { toWire, type QuoteDraft, type WireQuote } from "./quote.ts";
+import { draftOf, toWire, type QuoteDraft, type WireQuote } from "./quote.ts";
 import type { QuoteSource } from "./selection.ts";
 import type { ui } from "@canopy/contracts";
 
@@ -16,7 +16,7 @@ import type { ui } from "@canopy/contracts";
  */
 export class QuoteDrafts {
   #byThread = $state.raw<ReadonlyMap<string, readonly QuoteDraft[]>>(new Map());
-  #editors = new Map<string, (quote: QuoteDraft, edit: boolean) => void>();
+  #editors = new Map<string, (quote: QuoteDraft, edit: boolean, append?: boolean) => boolean>();
 
   #additionTargets = new Map<string, string>();
 
@@ -29,7 +29,7 @@ export class QuoteDrafts {
     };
   }
 
-  connect(threadId: string, insert: (quote: QuoteDraft, edit: boolean) => void): () => void {
+  connect(threadId: string, insert: (quote: QuoteDraft, edit: boolean, append?: boolean) => boolean): () => void {
     this.#editors.set(threadId, insert);
     const pending = this.list(threadId).filter((q) => q.start === undefined);
 
@@ -38,6 +38,13 @@ export class QuoteDrafts {
     return () => {
       if (this.#editors.get(threadId) === insert) this.#editors.delete(threadId);
     };
+  }
+
+  /** A change request belongs only to the mounted regular editor, never a queued message. */
+  append(threadId: string, quote: ui.Quote): boolean {
+    if (this.#additionTargets.has(threadId)) return false;
+
+    return this.#editors.get(threadId)?.(draftOf(quote), true, true) ?? false;
   }
 
   place(threadId: string, quotes: readonly QuoteDraft[]): void {

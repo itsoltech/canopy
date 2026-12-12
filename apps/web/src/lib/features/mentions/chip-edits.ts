@@ -53,14 +53,15 @@ export class ChipEdits {
       },
       insertChips: (chips, point, prefix) => this.insertChips(chips, point, prefix),
       removeChips: (which) => this.removeChips(which),
-      insertQuote: (quote) => {
+      insertQuote: (quote, append) => {
         const node = root();
 
         if (!node) return;
         const focused = document.activeElement === node;
         node.focus({ preventScroll: true });
 
-        if (!focused || !rangeIn(node)) restoreCaret(node, this.#last);
+        if (append) restoreCaret(node, undefined);
+        else if (!focused || !rangeIn(node)) restoreCaret(node, this.#last);
         ensureCaret(node);
 
         return this.insertMarked(`${marked(citationHtml(quote))}&nbsp;`);
