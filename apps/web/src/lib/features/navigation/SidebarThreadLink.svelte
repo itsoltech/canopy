@@ -184,6 +184,10 @@
             aria-expanded={open}
             aria-controls={menu["aria-controls"]}
             oncontextmenu={context}
+            ontouchend={(event) => {
+              // A long press can open the sheet under the finger before the browser synthesizes a click.
+              if (open && event.cancelable) event.preventDefault();
+            }}
             onkeydown={(event) => {
               if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) context(event);
             }}

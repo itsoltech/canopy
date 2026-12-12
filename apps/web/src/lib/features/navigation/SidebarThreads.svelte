@@ -24,6 +24,7 @@
   import { sidebarDrag } from "./sidebar-drag.ts";
   import SidebarOrderFeedback from "./SidebarOrderFeedback.svelte";
   import SidebarGroupHeading from "./SidebarGroupHeading.svelte";
+  import SidebarToday from "./SidebarToday.svelte";
   import SidebarThreadDisclosure from "./SidebarThreadDisclosure.svelte";
   import { SidebarSelection, provideSidebarSelection } from "./sidebar-selection.svelte.ts";
 
@@ -252,6 +253,7 @@
 
 <div class={["flex min-h-full min-w-0 flex-col", className]}>
   <SidebarOrderFeedback {ordering} />
+  {#if !query.trim()}<SidebarToday {currentThreadId} class="pb-1" />{/if}
   {#if filtered.roots.length === 0 && filtered.snoozed.length === 0}
     <div class="sidebar-row-padding grid justify-items-start gap-2 py-2">
       <p class="text-sm/6 text-pretty text-zinc-500 dark:text-zinc-400">

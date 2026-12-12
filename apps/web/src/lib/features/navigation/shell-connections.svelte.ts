@@ -12,6 +12,7 @@ import { connectRecentThreadProject } from "#lib/features/projects/recent-thread
 import { appearanceState } from "#lib/features/settings/appearance-state.svelte.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
+import { todayPlan } from "#lib/features/today/plan.svelte.ts";
 import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
 import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
 import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
@@ -51,10 +52,12 @@ export function connectClientPreferences(capabilities: GatewayCapabilities, sett
     if (scope)
       return untrack(() => {
         const offView = devicePreferences.connectView(scope);
+        const offPlan = todayPlan.connect(scope);
         const offWorkspace = connectWorkspace(scope);
 
         return () => {
           offView();
+          offPlan();
           offWorkspace();
         };
       });
@@ -134,6 +137,8 @@ export function followOverview({ overview, settings, models, capabilities, botsE
   $effect(() =>
     overview.subscribe((update) => {
       invalidation.apply(update);
+
+      if (update.change.case === "thread" && update.change.value.deletedAt) todayPlan.forget(update.change.value.id);
 
       if (update.change.case === "workerRecordsChanged") forgetWorkspaceRefs();
     }),
