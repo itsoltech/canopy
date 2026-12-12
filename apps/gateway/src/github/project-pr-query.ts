@@ -274,13 +274,13 @@ interface NativePrRead {
   scope: string;
   access: ProjectPrNativeAccess;
   force: boolean;
+  background?: boolean;
   authorize: () => Promise<void>;
 }
 
-export interface NativePrWave {
-  signal: AbortSignal;
-  deadline: number;
-}
+export type NativePrWave =
+  | { signal: AbortSignal; cacheOnly: true }
+  | { signal: AbortSignal; cacheOnly?: false; deadline: number };
 
 export interface NativePrBrowse extends NativePrRead {
   state: ProjectPrBrowseState;
@@ -293,7 +293,8 @@ export interface NativePrLinked extends NativePrRead {
 
 export function batchControl(read: NativePrRead, control: NativePrWave) {
   return {
-    ...control,
+    signal: control.signal,
+    ...(!control.cacheOnly && { deadline: control.deadline }),
     force: read.force,
     accountId: read.access.account_id,
     accessRevision: BigInt(read.access.account_revision),
@@ -320,6 +321,7 @@ export function nativeWaveGroups<T extends NativePrBrowse | NativePrLinked>(read
       read.access.account_id,
       read.access.account_revision,
       read.force,
+      read.background,
       batchScope(read, "state" in read ? read.state : `linked:${read.numbers.length}`),
     ]),
   );

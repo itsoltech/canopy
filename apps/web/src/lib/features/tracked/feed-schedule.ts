@@ -61,7 +61,8 @@ export function feedSignal(statuses: Statuses): FeedSignal {
 }
 
 /** Waits between silent reads while the gateway is still reading, then every `STEADY_MS`, for `WINDOW_MS` at most. */
-const BACKOFF_MS = [2000, 4000, 8000];
+const BACKOFF_MS = [500, 1000, 2000, 4000, 8000];
+const VISIBLE_REFRESH_MS = 120_000;
 const STEADY_MS = 15_000;
 const WINDOW_MS = 120_000;
 
@@ -80,7 +81,8 @@ export interface ScheduleClock {
 /**
  * When a feed reads again without being asked: one timer, armed only while the document is visible.
  *
- * - While the gateway is still reading (`refreshing`): after 2 s, 4 s, 8 s, then every 15 s, for at most 2 minutes.
+ * - While the gateway is still reading (`refreshing`): quick checks, backing off to 15 s for at most 2 minutes.
+ * - A settled visible list rechecks its cached view every two minutes unless waiting on a rate limit.
  * - After the earliest `retryAt` of a rate-limited source: 1 s later plus a little jitter, once per `retryAt`, and
  *   never less than 5 s after the previous read it started.
  *
@@ -92,6 +94,7 @@ export class FeedSchedule {
   readonly #clock: ScheduleClock;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #due: number | undefined;
+  #paused = false;
   #attempt = 0;
   #windowStart: number | undefined;
   #lastRun = 0;
@@ -123,6 +126,12 @@ export class FeedSchedule {
       due = least(due, Math.max(after, this.#lastRun + MIN_GAP_MS));
     }
 
+    if (due === undefined && this.#retryAt === undefined) {
+      this.#windowStart = undefined;
+      this.#attempt = 0;
+      due = now + VISIBLE_REFRESH_MS;
+    }
+
     this.#due = due;
     this.#arm();
   }
@@ -133,11 +142,18 @@ export class FeedSchedule {
     this.#answered = undefined;
   }
 
+  /** A next-page request owns the cursor until it settles. Keep an overdue refresh queued. */
+  paging(active: boolean): void {
+    this.#paused = active;
+    this.#arm();
+  }
+
   /** Drops the planned read; the next `plan()` arms it again. */
   stop(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#due = undefined;
+    this.#paused = false;
   }
 
   /** Pauses the timer while the document is hidden; returns the release, which also stops it. */
@@ -156,7 +172,7 @@ export class FeedSchedule {
     clearTimeout(this.#timer);
     this.#timer = undefined;
 
-    if (this.#due === undefined || document.hidden) return;
+    if (this.#due === undefined || this.#paused || document.hidden) return;
     this.#timer = setTimeout(() => this.#fire(), Math.max(0, this.#due - this.#clock.now()));
   }
 

@@ -64,7 +64,7 @@ function deniedSlice(slice: Slice, cause: unknown): never {
   throw new BatchAuthorizationError(slice, cause instanceof Error ? cause : new GitHubHttpFailure(403, 0));
 }
 
-function cacheKey(request: RepositoryBatch, repo: BatchRepository) {
+export function repositoryBatchKey(request: RepositoryBatch, repo: BatchRepository) {
   const shape = [
     request.scopeKey,
     request.operation,
@@ -196,7 +196,7 @@ export async function readRepositoryBatch(
   const all = request.repositories.map((repo, index) => ({
     repo,
     index,
-    key: cacheKey(request, repo),
+    key: repositoryBatchKey(request, repo),
     lease: Bun.randomUUIDv7(),
     fence: client.memory.capture(access.owner, row.id, repo),
   }));

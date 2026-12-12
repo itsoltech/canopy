@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { clone, create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { detachDatabaseScope } from "../database-runner.ts";
 import type { GitHubAccounts } from "../github/accounts.ts";
 import { diagnostic } from "../module-lists/diagnostics.ts";
 import { ModuleListRefresh, ModuleRefreshCapacityError, type ModuleRefreshOptions } from "../module-lists/refresh.ts";
@@ -13,17 +14,18 @@ import {
   type SourceCollectionKey,
 } from "../module-lists/source-collections.ts";
 import {
+  afterIssueFailure,
   cacheable,
+  IssueBackoff,
   denied,
   hasData,
   partialRetryAt,
-  reasons,
   retainable,
   transient,
   transientFailure,
   type IssueCoverage,
 } from "./issue-list-cache.ts";
-import { CollectionFences, RepositoryFence, withoutRepositories } from "./issue-list-fences.ts";
+import { CollectionFences, RepositoryFence, SavedIssueFences, withoutRepositories } from "./issue-list-fences.ts";
 import { issueFilterBinding, issueListFilters, type IssueListFilters } from "./issue-list-filters.ts";
 import {
   issueStatuses,
@@ -37,8 +39,12 @@ import {
   coalescedCheck,
   inactiveSourcePage,
   IssueReadPermits,
+  hasSourceRotations,
+  sourceFingerprint,
   narrowIssueSource,
   readIssueSource,
+  savedIssueSource,
+  type SavedIssueSource,
   sourceLimitPage,
 } from "./issue-list-sources.ts";
 import { revalidateIssuePage, type IssueAccess } from "./issue-list-validation.ts";
@@ -71,6 +77,7 @@ interface ListContext {
   authority: string;
   filters: IssueListFilters;
   allProjects: boolean;
+  saved: SavedIssueFences;
 }
 
 interface SourceResult {
@@ -78,30 +85,12 @@ interface SourceResult {
   verifiedAt?: number | undefined;
 }
 
-function hasSourceRotations(before: IssueScope, after: IssueScope, github: GitHubAccounts) {
-  return (
-    issueScopeRevision(before, false) === issueScopeRevision(after, false) &&
-    before.sources.every((source, i) => {
-      const current = after.sources[i];
-
-      return (
-        current &&
-        (current.revision === source.revision ||
-          (source.source.kind === "native" &&
-            github.access.rotated(source.source.accountId, source.revision, current.revision)))
-      );
-    })
-  );
-}
-
-function sourceFingerprint(entry: IssueSource) {
-  return JSON.stringify([entry.source, entry.status, entry.login, entry.repositories, entry.selectedProjects]);
-}
-
 export class OwnerIssueList {
   readonly #snapshots;
+  readonly #backoff = new IssueBackoff();
   readonly #cache: SourceCollectionCache<IssuePage, IssueCoverage>;
   readonly #fences = new CollectionFences();
+  readonly #previous = new Map<string, { fence: RepositoryFence; pages: IssuePage[]; verifiedAt: number }>();
   readonly #refresh: ModuleListRefresh<SourceResult>;
   readonly #permits = new IssueReadPermits(4);
   readonly #foregroundMs: number;
@@ -116,7 +105,7 @@ export class OwnerIssueList {
     this.#snapshots = new ModuleSnapshots<connectors.IssueListItem, connectors.IssueSourceStatus>(now);
     this.#cache = new SourceCollectionCache({ ...options.cache, now });
     this.#refresh = new ModuleListRefresh(options.refresh);
-    this.#foregroundMs = options.foregroundMs ?? HOME_BUDGET_MS;
+    this.#foregroundMs = options.foregroundMs ?? 1_000;
     this.#collectionMs = options.collectionMs ?? 20_000;
   }
 
@@ -164,7 +153,8 @@ export class OwnerIssueList {
       return this.#response(page, selected);
     }
 
-    const context = { owner, project, selectedId, authority, filters, allProjects: !projectId };
+    using saved = new SavedIssueFences();
+    const context = { saved, owner, project, selectedId, authority, filters, allProjects: !projectId };
     let pages = await this.#collect(context, selected, caller);
     const current = await scope();
     const currentRevision = issueScopeRevision(current);
@@ -190,6 +180,7 @@ export class OwnerIssueList {
     const rows = mergeIssues(matching, selected.workspaces, new Map(selected.repositoryIds));
     const statuses = issueStatuses(pages, rowLimitOmissions(rows.slice(ROW_LIMIT)));
     await check();
+    saved.check();
     const page = this.#snapshots.start(owner, binding, revision, rows.slice(0, ROW_LIMIT), statuses, limit);
 
     return this.#response(page, selected);
@@ -289,21 +280,63 @@ export class OwnerIssueList {
 
     if (cached && !cached.stale && !due && !forced) return fromCache(this.#refresh.isRefreshing(flightKey));
 
+    const restore = () =>
+      savedIssueSource(
+        this.github,
+        context.saved,
+        {
+          entry,
+          filters: context.filters,
+          signal: caller,
+          check: () => this.#current(context, entry),
+        },
+        this.#previous.get(flightKey),
+      );
+
+    const saved = !cached && !forced ? await restore() : undefined;
+    const running = this.#refresh.isRefreshing(flightKey);
+    const failed = !forced && !running && this.#backoff.get(flightKey, now());
+
+    if (failed) {
+      const notes = failed.flatMap((page) => page.diagnostics ?? []);
+
+      if (cached) return fromCache(false, cached.coverage.retryAt ? [] : notes);
+
+      return afterIssueFailure(failed, saved);
+    }
+
+    if (saved && !saved.meta.refreshing) return { ...saved, meta: { ...saved.meta, refreshing: running } };
+
     let flight: Promise<SourceResult>;
 
     try {
-      flight = this.#refresh.start(flightKey, (signal) => this.#load(context, entry, key, signal, forced));
+      flight = detachDatabaseScope(() =>
+        this.#refresh.start(flightKey, async (signal) => {
+          const result = await this.#load(context, entry, key, signal, {
+            force: forced,
+            background: !forced && !!(cached || saved),
+            flightKey,
+            saved,
+          });
+
+          this.#backoff.record(flightKey, result.pages, now());
+
+          return result;
+        }),
+      );
     } catch (cause) {
       if (!(cause instanceof ModuleRefreshCapacityError)) throw cause;
       const busy = diagnostic("capacity_busy");
 
       if (cached) return fromCache(false, [busy]);
 
-      return { pages: [{ items: [], state: "unavailable", diagnostics: [busy] }], meta: noSourceMeta };
+      return afterIssueFailure([{ items: [], state: "unavailable", diagnostics: [busy] }], saved);
     }
 
     // Stale data is served at once while one refresh runs for every reader.
     if (cached && !forced) return fromCache(true);
+
+    if (saved) return saved;
 
     const budget = Math.max(0, Math.round(until - performance.now()));
     let outcome;
@@ -323,10 +356,12 @@ export class OwnerIssueList {
 
     if (outcome.status === "refreshing") {
       if (cached) return fromCache(true);
-      const pending = diagnostic("deadline_exceeded");
+      const progress = await restore();
+
+      if (progress) return { ...progress, meta: { ...progress.meta, refreshing: true } };
 
       return {
-        pages: [{ items: [], state: "partial", diagnostics: [pending] }],
+        pages: [{ items: [], state: "partial", diagnostics: [] }],
         meta: { ...noSourceMeta, refreshing: true },
       };
     }
@@ -337,7 +372,7 @@ export class OwnerIssueList {
     if (cached && transientFailure(pages) && (cached.coverage.retryAt === undefined || !retainable(pages)))
       return fromCache(
         false,
-        reasons(pages).flatMap((reason) => (transient.has(reason) ? [diagnostic(reason)] : [])),
+        pages.flatMap((page) => page.diagnostics ?? []).filter((note) => transient.has(note.reason)),
       );
 
     const meta: IssueSourceMeta = { verifiedAt, cachedAt: verifiedAt, stale: false, refreshing: false };
@@ -346,7 +381,18 @@ export class OwnerIssueList {
   }
 
   /** Runs under the refresh's own lifetime; access is re-read from the owner's inventory, not the caller. */
-  async #load(context: ListContext, entry: IssueSource, key: SourceCollectionKey, flight: AbortSignal, force: boolean) {
+  async #load(
+    context: ListContext,
+    entry: IssueSource,
+    key: SourceCollectionKey,
+    flight: AbortSignal,
+    {
+      force,
+      background,
+      flightKey,
+      saved,
+    }: { force: boolean; background: boolean; flightKey: string; saved: SavedIssueSource },
+  ) {
     const signal = AbortSignal.any([flight, AbortSignal.timeout(this.#collectionMs)]);
     const current = coalescedCheck(() => this.#current(context, entry));
 
@@ -355,16 +401,19 @@ export class OwnerIssueList {
       await current();
     };
 
-    return this.#permits.run(flight, async (): Promise<SourceResult> => {
-      const read = { ...context, entry, check, signal, force };
-      const now = () => this.github.http.now();
-      const native = entry.source.kind === "native";
-      const repositories = native ? entry.repositories : [];
-      const memory = this.github.prs.client.memory;
+    const read = { ...context, entry, check, signal, force, background };
+    const now = () => this.github.http.now();
+    const native = entry.source.kind === "native";
+    const repositories = native ? entry.repositories : [];
+    const memory = this.github.prs.client.memory;
 
-      const fence = new RepositoryFence(memory, context.owner, entry.source.accountId, repositories);
+    const fence = new RepositoryFence(memory, context.owner, entry.source.accountId, repositories);
 
-      try {
+    if (saved && !saved.incomplete && saved.fence.current())
+      this.#previous.set(flightKey, { fence, pages: saved.pages, verifiedAt: saved.meta.verifiedAt });
+
+    try {
+      return await this.#permits.run(flight, async (): Promise<SourceResult> => {
         const found = await readIssueSource(this, read).catch((cause) => [
           failurePage(cause instanceof Error ? cause : undefined, now()),
         ]);
@@ -383,11 +432,13 @@ export class OwnerIssueList {
         if (!kept) fence.release();
 
         return { pages, verifiedAt: pages.some(hasData) ? at : undefined };
-      } catch (cause) {
-        fence.release();
-        throw cause;
-      }
-    });
+      });
+    } catch (cause) {
+      fence.release();
+      throw cause;
+    } finally {
+      if (this.#previous.get(flightKey)?.fence === fence) this.#previous.delete(flightKey);
+    }
   }
 
   /** Stores reusable data and evicts what lost access; returns whether the collection was stored. */
@@ -413,7 +464,7 @@ export class OwnerIssueList {
 
     return this.#cache.set(key, {
       rows: pages,
-      coverage: partial ? { retryAt: partialRetryAt(at) } : {},
+      coverage: partial ? { retryAt: partialRetryAt(at, pages) } : {},
       diagnostics: [],
       accessGeneration: entry.revision,
       cachedAt: at,

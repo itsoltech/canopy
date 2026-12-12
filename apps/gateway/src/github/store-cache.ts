@@ -52,6 +52,24 @@ export const lockGitHubCache = (sql: SqlClient.SqlClient, owner: string) =>
 export function githubCache(sql: SqlClient.SqlClient) {
   return {
     cachePrune: (owner: string, reserve = 0) => pruneGitHubCache(sql, owner, reserve),
+    // A cold list reads its last verified pages together, without taking a write lease or renewing their age.
+    modulePages: (
+      owner: string,
+      account: string,
+      revision: bigint,
+      keys: string[],
+      since: Date,
+      catalogueAfter: Date,
+    ) =>
+      sql<Pick<StoredCacheRow, "serialized_payload" | "generation" | "verified_at"> & { cache_key: string }>`
+        SELECT c.cache_key,CAST(c.payload AS TEXT) AS serialized_payload,c.generation,c.verified_at
+        FROM github_pr_cache c JOIN github_accounts a ON a.owner_user_id=c.owner_user_id AND a.id=c.account_id
+          AND a.revision=c.access_revision AND a.status='connected'
+        WHERE c.owner_user_id=${owner} AND c.account_id=${account} AND c.access_revision=CAST(${revision} AS BIGINT)
+          AND (a.auth_kind='pat' OR a.catalog_verified_at>${catalogueAfter})
+          AND c.cache_key IN ${sql.in(keys)} AND c.payload IS NOT NULL AND c.verified_at>=${since}`.pipe(
+        githubRows(sql),
+      ),
     cacheRead: (row: AccountRow, key: string) =>
       sql<StoredCacheRow>`UPDATE github_pr_cache AS c SET last_read_at=${databaseNow(sql)} WHERE owner_user_id=${row.owner_user_id}
         AND account_id=${row.id} AND access_revision=CAST(${row.revision} AS BIGINT) AND cache_key=${key}

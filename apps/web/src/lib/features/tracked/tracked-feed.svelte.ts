@@ -170,7 +170,7 @@ export class TrackedFeed<Row, Source, Filters extends object> {
 
   /** A read runs while rows stay shown: a refresh, a silent re-read or the answer to a filter change. */
   get syncing(): boolean {
-    return this.refreshing;
+    return this.refreshing || (this.freshness.refreshing && !this.lastError);
   }
 
   /** Keeps the list loaded until the returned release; call it from an effect. */
@@ -276,7 +276,16 @@ export class TrackedFeed<Row, Source, Filters extends object> {
 
   /** Reads the next page. An expired cursor starts the list again from the first page. */
   async more(): Promise<void> {
-    if (!this.nextCursor || this.#controller || this.pending || held()) return;
+    if (!this.nextCursor || this.pending || held()) return;
+
+    if (this.#controller) {
+      // A click during a background read belongs to its new cursor.
+      if (this.refreshing) this.loadingMore = true;
+
+      return;
+    }
+
+    this.#schedule.paging(true);
     const controller = this.#start();
     const { filters, nextCursor } = this;
     const current = this.#guard(controller);
@@ -301,7 +310,9 @@ export class TrackedFeed<Row, Source, Filters extends object> {
       if (statusOf(cause) === 409) return await this.#read({ retry: false, restart: true });
       this.lastError = { message: userMessage(cause), at: Date.now() };
     } finally {
-      this.#finish(controller);
+      if (current()) this.#finish(controller);
+
+      if (!this.#controller) this.#schedule.paging(false);
     }
   }
 
@@ -335,8 +346,13 @@ export class TrackedFeed<Row, Source, Filters extends object> {
       // Saved filters name something this gateway no longer has: the defaults replace them.
       if (this.#restored && statusOf(cause) === 400) return await this.#forget();
       this.#fail(cause);
+
+      if (this.#users && this.rows.length) this.#schedule.plan(feedSignal(this.#statuses()));
     } finally {
+      const queued = current() && this.loadingMore;
       this.#finish(controller);
+
+      if (queued) await this.more();
     }
   }
 
@@ -391,9 +407,9 @@ export class TrackedFeed<Row, Source, Filters extends object> {
     this.rows = this.#base;
     this.error = "";
     this.lastError = undefined;
-    this.status = "ready";
     this.pending = false;
     this.freshness = feedFreshness(this.#statuses(), loadedAt);
+    this.status = !this.rows.length && this.freshness.refreshing ? "loading" : "ready";
   }
 
   #fail(cause: unknown): void {
