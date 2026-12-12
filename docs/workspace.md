@@ -1,5 +1,7 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
+
 Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
 zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
 
@@ -985,7 +987,7 @@ z wymiarami i rozmiarem w stopce. Limit dekodowania: 16 megapikseli i jedna akty
 bitmapa; nie animujemy GIF w tle. Przekroczenie daje metadane i instrukcję
 otwarcia na komputerze wątku, bez próby dekodowania. Zwalniamy object URL i bitmapę
 przy dezaktywacji. Dla SVG i HTML pokazujemy źródło, nigdy aktywny dokument.
-Archiwa, PDF i inne binaria mają stan metadanych, bez Edit i bez automatycznego
+Pozostałe archiwa, PDF i inne binaria poza modelami 3D mają stan metadanych, bez Edit i bez automatycznego
 pobierania zasobów. Nie rozszerzamy podglądu do przeglądarki dokumentów.
 
 Tekst ponad 2 MiB ma jawny napis `Showing the first 2 MB` i pozostaje read-only.
@@ -994,6 +996,127 @@ z akcją `Go to line` w dostępnym zakresie. Odczyt dowolnego okna wielkiego pli
 pełne pobieranie i nowy indeks linii pozostają poza v1, zamiast skanować gigabajty
 dla jednego linku. Lokalne `Open in default app` działa tylko przy istniejącym
 `onThisComputer`; nigdy nie otwiera aplikacji na odległym komputerze.
+
+### Modele 3D
+
+Pliki `.stl` (binarne i ASCII), `.obj`, `.3mf`, `.glb`, `.gltf` i `.fbx` otwiera się w **Files**
+lub przez link z wiadomości agenta, np. `[gear.stl](./gear.stl)`.
+Web i Desktop używają tej samej karty. Natywne aplikacje mobilne zachowują
+dotychczasową obsługę tekstu i plików binarnych.
+
+W [rozmowie](transcript.md#6-frontend) **Preview 3D** rozwija model pod
+wiadomością, a **Hide preview** zamyka go. Zwykłe kliknięcie linku nadal
+otwiera plik zgodnie z ustawieniem urządzenia. Dla ścieżek z wiadomości
+Canopy odczytuje bieżącą wersję z dysku. Po kolejnym zapisie w katalogu wątku
+rozwinięty podgląd sygnalizuje zmianę. **Refresh model** wczytuje nową
+wersję. Dla siatek do druku zachowuje ustawienie kamery. Załącznik pokazuje wersję z chwili
+wysłania i ma osobną akcję pobierania.
+
+- Przeciągnięcie obraca model, Shift z przeciągnięciem przesuwa widok,
+  a gest szczypania i przyciski powiększenia zmieniają skalę. Kółko myszy
+  w karcie pliku zmienia skalę, a w rozmowie przewija wątek. Po ustawieniu fokusu
+  na modelu działają strzałki, `+`, `-` i `Home` (jak **Reset view**).
+- **Solid** pokazuje powierzchnię, **Wireframe** krawędzie trójkątów.
+  W trybie **Solid** oświetlenie jest domyślnie włączone. Wyłączenie **Lighting**
+  nadaje całej powierzchni jednolity kolor bez cieniowania. Siatka nie korzysta
+  z oświetlenia. Po powrocie do **Solid** przywracamy poprzednie ustawienie.
+  Zmiana oświetlenia zachowuje położenie kamery i nie wymaga pobierania modelu.
+  Wymiary to rozpiętość wzdłuż X, Y, Z przed obrotem kamery. 3MF podaje
+  jednostkę modelu (domyślnie mm). STL i OBJ nie określają jednostki.
+  Dla OBJ dzielimy wielokąty, także wklęsłe, na trójkąty.
+  Dla 3MF składamy obiekty i transformacje z sekcji `build`, również z części
+  wewnątrz archiwum. Wybór **Materials** wczytuje kolory powierzchni
+  i osadzone tekstury PNG lub JPEG. Dla OBJ wczytuje lokalne biblioteki MTL,
+  kolor `Kd` i mapę `map_Kd` z koordynatami UV. Materiały nie zmieniają
+  wymiarów siatki. Podgląd pomija ustawienia druku.
+- Dla tekstu **Source** otwiera dotychczasowy edytor lub podgląd do 2 MiB.
+  Link do linii i niezapisane zmiany otwierają źródło. **3D** pokazuje także
+  szkic przed zapisem. Po zmianie na dysku obserwacja pliku odświeża czysty
+  model w karcie pliku. Szkic zachowuje ochronę przed konfliktem.
+
+#### Sceny, szkielet i animacje
+
+GLB, glTF i FBX otwierają się w trybie **Materials**. Dla modeli z teksturami
+i animacją najłatwiej przesłać samodzielny GLB. Importer glTF obsługuje
+materiały PBR i używa dołączonych dekoderów Draco, Meshopt i KTX2.
+W FBX wygląd zależy od obsługi materiałów przez Three.js. Odczyt dużego
+FBX może na chwilę zająć główny wątek przeglądarki.
+
+- **Scene** otwiera hierarchię i wyszukiwanie. Kliknięcie obiektu na modelu
+  albo jego nazwy wybiera węzeł. **Focus** kadruje zaznaczenie, **Isolate**
+  pokazuje je osobno, a **Show all** przywraca widoczność ukrytych części.
+- **Rig** nakłada na model połączenia i stawy. W trybie **Weights** wybór
+  kości pokazuje jej wpływ na wierzchołki w skali od 0 do 1. Bez wybranej
+  kości widoczna jest największa waga dla każdego wierzchołka.
+- **Lighting** steruje cieniowaniem, odbiciami studyjnymi, cieniami i mocą
+  światła w trybach **Materials** i **Solid**. Podgląd korzysta z własnych lamp.
+- Dla sceny z animacjami pasek pod modelem pozwala wybrać klip, uruchomić
+  lub zatrzymać odtwarzanie, zmienić prędkość i zapętlenie. Przeciągnięcie
+  suwaka zatrzymuje ruch na wybranym czasie. Przyciski obok odtwarzania
+  przesuwają czas o 1/30 s niezależnie od częstotliwości klatek źródła.
+  Samo otwarcie pliku pokazuje pierwszy klip w pauzie. Gdy widok znika
+  z ekranu, odtwarzanie wstrzymuje się do jego powrotu.
+
+#### Panel 3D i rysunek wymiarowy
+
+Ikona panelu przy modelu w wiadomości lub w karcie zapisanego pliku otwiera
+podgląd obok rozmowy. Na wąskim ekranie panel zajmuje całe okno.
+Można też wybrać **3D** obok **Files**, **Diff** i **Preview**.
+Po pierwszym wywołaniu [`show_model`](agent-bus.md#podgląd-modelu-3d-show_model)
+przez agenta przycisk **3D** w nagłówku wątku otwiera ostatni widok.
+
+**Follow agent** jest domyślnie wyłączone. Po włączeniu panel przechodzi do
+ostatniego widoku agenta, a następnie reaguje na jego kolejne polecenia,
+również po wysłaniu nowej wiadomości w tym wątku. Agent może zmienić model,
+rzut, obrót, powiększenie, oświetlenie i opis. W scenach może też wybrać
+węzeł, pokazać szkielet i sterować odtwarzaniem. Po zapisie pliku może zlecić
+odświeżenie. Wyłączenie śledzenia pozostawia bieżący widok. Zamykanie panelu,
+przejście do innego panelu lub zmiana wątku kończy śledzenie. Samo otwarcie
+historii nie pobiera modeli. Włączone ograniczenie ruchu pomija animację obrotu.
+
+Dla STL, OBJ i 3MF **CAD** we wszystkich trzech miejscach pokazuje rzut prostokątny z liniami
+wymiarowymi. Dostępnych jest sześć kierunków, domyślnie widok z góry.
+Wymiary X, Y i Z wynikają z granic geometrii. Dla STL i OBJ zakładamy mm
+(`assumed`), chyba że agent podał jednostkę (`agent`). To interpretacja liczb
+z pliku, bez przeskalowania geometrii. W 3MF zawsze obowiązuje jednostka pliku.
+
+- **Mesh** pokazuje wynik z siatki, **Target** wartość z planu agenta,
+  a **Difference** wynik pomniejszony o cel. Domyślna tolerancja bezwzględna
+  wynosi 0,1 jednostki. Porównujemy wartości przed zaokrągleniem do wyświetlenia.
+- Agent może też wskazać do sześciu punktów w układzie modelu i osie pomiaru.
+  Wybór nazwy w tabeli zaznacza odcinek na rysunku i w razie potrzeby zmienia rzut.
+  Mierzymy od najbliższego przecięcia siatki po jednej stronie punktu do
+  najbliższego po drugiej. Brak jednoznacznego wyniku daje **Unknown**.
+  Jeden odcinek mierzy szerokość otworu lub grubość ścianki tylko w tym miejscu.
+  Nie potwierdza kształtu całego otworu, drożności ani dokładności wydruku.
+- Podgląd używa bieżącego pliku i planu z wczytanej historii. Po zmianie geometrii
+  warto zweryfikować położenie punktów. Rzut i tabela nie edytują modelu.
+
+#### Zasoby podglądu
+
+Three.js ładuje się dopiero po otwarciu widoku 3D. Łączny limit źródła i plików
+towarzyszących wynosi 64 MiB. Klient pobiera do 48 różnych plików z katalogu
+modelu lub jego podkatalogów, najwyżej cztery naraz. Obsługuje bufory BIN,
+biblioteki MTL i obrazy. Pomija ścieżki bezwzględne, przejścia przez `..`
+i adresy sieciowe. Załączniki muszą zawierać wszystkie zasoby. Zmiana samej
+tekstury wymaga odświeżenia modelu. Brak tekstury może pozostawić widoczną
+geometrię, a brak wymaganego bufora uniemożliwia otwarcie sceny.
+
+Web Worker czyta STL, OBJ i 3MF, sprawdza granice i przekazuje bufory
+geometrii bez kopiowania. Limit siatki indeksowanej wynosi 1 500 000
+wierzchołków, a całego widoku 1 350 000 trójkątów. Ściana OBJ może mieć
+do 4096 wierzchołków. W 3MF rozpakowujemy pliki modeli, relacje główne
+i używane tekstury (łącznie do 96 MiB). Głębokość złożeń ograniczamy do 32,
+a liczbę instancji do 10 000. Dla scen obowiązują też limity 10 000 węzłów,
+256 klipów i 128 obrazów. Jeden obraz może mieć do 16 777 216 pikseli,
+a wszystkie tekstury razem do 33 554 432 pikseli.
+
+Widok rysuje klatki podczas ruchu i po zmianie ustawień lub rozmiaru.
+Zamknięcie zwalnia zasoby GPU i przerywa odczyt. W pamięci klienta może
+zostać ostatnia geometria do druku z początkiem tekstu lub plik główny sceny
+(do 16 MiB, dla tej samej rewizji). Canopy nie zapisuje kopii modeli
+ani wygenerowanych podglądów na dysku.
+[Przesyłanie modelu](ui-api.md#pliki-wątku)
 
 ### Linie, zakresy i ponowne otwarcie
 

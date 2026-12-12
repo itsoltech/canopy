@@ -1,3 +1,4 @@
+import { ModelPanel, provideModelPanel } from "#lib/features/files/model/model-panel.svelte.ts";
 import { untrack } from "svelte";
 import type { AgentPreviewTarget, AgentTool, ui } from "@canopy/contracts";
 import type { PreviewSelection } from "#lib/features/preview/automatic-preview.svelte.ts";
@@ -28,8 +29,17 @@ export class ThreadWorkspace {
   #closingIds: string[] = [];
   readonly #shell = useShell();
 
+  readonly models = $derived.by(
+    () =>
+      new ModelPanel(this.threadId(), () => {
+        this.view.select("thread");
+        this.panelMode = "model";
+      }),
+  );
+
   constructor(readonly threadId: () => string) {
     provideWorkspace(() => this.view);
+    provideModelPanel(() => this.models);
     $effect(() => {
       const id = threadId();
       const view = untrack(() => workspaceStore.view(id));
@@ -59,17 +69,28 @@ export class ThreadWorkspace {
   }
 
   get panelOpen(): boolean {
-    return this.view.panel.open;
+    return this.models.opened || this.view.panel.open;
   }
   set panelOpen(open: boolean) {
+    if (!open) this.models.close();
     this.view.panel.open = open;
     workspaceStore.notify(true);
   }
   get panelMode() {
-    return this.view.panel.mode;
+    return this.models.opened ? "model" : this.view.panel.mode;
   }
-  set panelMode(mode: "files" | "diff" | "preview") {
-    this.view.panel.mode = mode;
+  set panelMode(mode: "files" | "diff" | "preview" | "model") {
+    if (mode === "model") {
+      if (!this.models.source && this.models.latest) this.models.present();
+      this.models.opened = true;
+      this.view.panel.open = false;
+    } else {
+      this.models.close();
+      this.view.panel.mode = mode;
+      this.view.panel.open = true;
+    }
+
+    this.panelDraft = undefined;
     workspaceStore.notify(true);
   }
   get previewTool(): AgentTool {
@@ -131,30 +152,34 @@ export class ThreadWorkspace {
     return this.wide && this.panelOpen && !(this.panelMode === "preview" && this.previewTabActive);
   }
 
+  get visualPanel() {
+    return this.panelMode === "preview" || this.panelMode === "model";
+  }
+
   get panelMax(): number {
     return Math.min(
-      this.panelMode === "preview" ? 1100 : FILES_PANEL_WIDTH.max,
-      Math.max(this.panelMin, this.width - (this.panelMode === "preview" ? 26 : 30) * this.rem),
+      this.visualPanel ? 1100 : FILES_PANEL_WIDTH.max,
+      Math.max(this.panelMin, this.width - (this.visualPanel ? 26 : 30) * this.rem),
     );
   }
 
   get panelMin(): number {
-    return this.panelMode === "preview" ? 320 : FILES_PANEL_WIDTH.min;
+    return this.visualPanel ? 320 : FILES_PANEL_WIDTH.min;
   }
   get panelDefault(): number {
-    return this.panelMode === "preview" ? 520 : FILES_PANEL_WIDTH.default;
+    return this.visualPanel ? 520 : FILES_PANEL_WIDTH.default;
   }
 
   /** Width of the selected side panel when open, px. */
   get panelSize(): number {
     return Math.min(
-      this.panelDraft ?? (this.panelMode === "preview" ? this.previewWidth : devicePreferences.view.filesPanelWidth),
+      this.panelDraft ?? (this.visualPanel ? this.previewWidth : devicePreferences.view.filesPanelWidth),
       this.panelMax,
     );
   }
 
   setPanelWidth(value: number): void {
-    if (this.panelMode === "preview") this.previewWidth = value;
+    if (this.visualPanel) this.previewWidth = value;
     else devicePreferences.setView({ filesPanelWidth: value });
     this.panelDraft = undefined;
   }
@@ -169,6 +194,7 @@ export class ThreadWorkspace {
     }
 
     const same = this.panelMode === mode;
+    this.models.close();
     this.view.panel = { ...this.view.panel, mode, open: same ? !this.panelOpen : true };
     this.panelDraft = undefined;
     workspaceStore.notify(true);
@@ -188,6 +214,7 @@ export class ThreadWorkspace {
       choice.target = selection.target;
     choice.workerId = workerId;
     choice.selection = selection;
+    this.models.close();
     this.view.panel = { open: true, mode: "preview", tool: selection.tool };
     this.panelDraft = undefined;
     workspaceStore.notify(true);

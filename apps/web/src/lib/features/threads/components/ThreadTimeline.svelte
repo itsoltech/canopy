@@ -26,6 +26,8 @@
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
   import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
+  import { feedRowKey } from "#lib/shared/ui/virtual/feed-keys.ts";
+  import { provideModelPreviews } from "./items/message-models.ts";
   import BackgroundTasksChip from "./BackgroundTasksChip.svelte";
   import type { ComposerFold } from "./composer-fold.svelte.ts";
   import FeedRowView from "./FeedRowView.svelte";
@@ -121,6 +123,24 @@
   provideThreadFindings(() => (thread && !thread.nodeId && !thread.archivedAt ? thread.projectId : undefined));
 
   const fileTab = $derived(workspaceState.current);
+
+  const previews = $state({
+    active: "",
+    reveal(element: HTMLElement) {
+      const key = feedRowKey(element);
+
+      if (!key) return;
+      element.scrollIntoView({ block: "nearest", behavior: "instant" });
+      feed?.keep(key);
+    },
+  });
+
+  provideModelPreviews(previews);
+
+  $effect(() => {
+    if (fileTab || workspaceState.models.opened) previews.active = "";
+  });
+
   const automaticPreview = new AutomaticPreview(() => view);
 
   const previewOpen = $derived(

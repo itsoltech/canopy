@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status gałęzi rozwojowej (2026-12-12). [`show_model`](#podgląd-modelu-3d-show_model) zapisuje w wątku ustawienia widoku 3D, animacji i plan pomiarów. Web i Desktop mogą śledzić te zmiany podczas pracy agenta. Dostępność w kanałach wynika z [promocji wydań](release.md).
+
 Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`. W Codexie narzędzia nagrań są dostępne również po wznowieniu starszej sesji.
 
 Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
@@ -259,6 +261,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `ask_user` / `get_answers` | ✓ | ✓ | trwały zestaw 1–4 pytań do człowieka albo rodzica; `wait: true` czeka, `false` pozwala pracować dalej; odczyt odpowiedzi tylko we własnym wątku |
 | `list_project_secrets` | ✓ | ✓ | nazwy zapisanych sekretów dostępnych w projekcie bieżącego wątku |
 | `update_tasks` | ✓ | ✓ | lista zadań wątku: `tasks` (≤ 50, `title`, `status` `pending`/`in_progress`/`completed`) zastępuje poprzednią; pusta lista ją czyści ([lista zadań](#lista-zadań-update_tasks)) |
+| `show_model` | ✓ | ✓ | [Podgląd modelu 3D](#podgląd-modelu-3d-show_model) z tego wątku. Agent może zmieniać ustawienie kamery, sterować animacją i wskazywać wymiary do sprawdzenia. |
 | `request_secret` | ✓ | ✓ | `project_secret` wskazuje nazwę zapisaną w projekcie. Ręczna prośba do człowieka przyjmuje `label`, `description` oraz opcjonalne `placeholder`, `name`. Oczekiwanie można odnowić przez `request_id`. Po potwierdzeniu wynik zawiera ścieżkę pliku i termin ważności ([sekrety](secrets.md)) |
 | `schedule_wakeup` | ✓ | ✓ | jednorazowo później (`delay_seconds` albo `at`, do 7 dni) |
 | `schedule_recurring` | ✓ | ✓ | cron (min. 5 min), wymagane `until` (do 30 dni) albo `max_runs` |
@@ -319,6 +322,69 @@ każdego zadania od razu po wykonaniu.
   dotknięcie otwiera arkusz z całą listą.
 - Codex: wątki utworzone przed tą zmianą nie mają `update_tasks` (zestaw narzędzi jest ustalany przy `thread/start`),
   ale ich natywne `update_plan` trafia do tego samego panelu.
+
+### Podgląd modelu 3D (show_model)
+
+Agent może wywoływać `show_model` wielokrotnie w jednej turze i w kolejnych turach.
+Wymagana jest tylko dokładna ścieżka `path` do pliku STL, OBJ, 3MF, GLB, glTF lub FBX w katalogu
+roboczym własnego wątku. Musi zaczynać się od `./`, np. `./części/tuleja A.stl`.
+Spacje zapisuje się dosłownie. Gateway sprawdza składnię ścieżki, format i parametry
+według [wspólnej definicji](../packages/domain/src/agent-bus/model.ts).
+Odrzuca też nieznane pola, w tym identyfikator innego wątku.
+
+Wynik `{"updated":true}` potwierdza zapis żądania. Szyna nie otwiera pliku ani
+nie sprawdza, czy plik istnieje i czy ktoś ogląda model. Nie zwraca też pomiarów.
+Worker przekazuje argumenty i wynik w zwykłym elemencie transkryptu `agentBusCall`.
+Gdy użytkownik włączy **Follow agent** w bocznym panelu 3D, klient odczytuje
+[plik wątku](workspace.md#modele-3d) osobno. Zmiana kamery dla tego samego pliku
+korzysta z wczytanej geometrii. Po zapisaniu nowej wersji agent może zlecić
+ponowny odczyt przez `refresh: true`.
+
+- `mode` wybiera bryłę (`solid`), siatkę (`wire`) lub dla STL, OBJ i 3MF rzut prostokątny (`cad`).
+  Dla CAD służą rzuty `top` (domyślny), `bottom`, `front`, `back`, `left` i `right`.
+  Dla bryły i siatki `view` przyjmuje też `iso` (kamera od strony `(3.6, -5, 3.2)`).
+  Oś +Z wskazuje górę. Kąt `azimuth` (od −360° do 360°) liczymy od −Y ku +X,
+  a `elevation` wynosi od −90° do 90°. `zoom` ma zakres 0,25–10,
+  `lighting` przełącza oświetlenie, a `caption` mieści do 160 znaków.
+- `mode: "material"` pokazuje materiały OBJ i 3MF oraz jest domyślnym widokiem
+  scen GLB, glTF i FBX. W scenach `rig` włącza szkielet, a `mode: "weights"`
+  pokazuje wagi wpływu kości. `studio` steruje odbiciami, `shadows` cieniami,
+  a `intensity` mocą światła od 0,1 do 3.
+- `select` wskazuje pierwszy węzeł lub kość o dokładnie tej nazwie. Pusty ciąg
+  usuwa zaznaczenie. `focus: true` kadruje wybór, a `isolate` przełącza izolację.
+  `hidden` zastępuje listę ukrytych nazw (do 64). Pusta lista przywraca ukryte części.
+- `animation` zmienia wyłącznie podane ustawienia. `clip` wybiera klip po nazwie,
+  `time` to czas w sekundach, `playing` uruchamia albo zatrzymuje ruch, `speed`
+  to mnożnik prędkości (0,1–4), a `loop` przełącza powtarzanie. Nowy klip
+  zaczyna się od zera, o ile agent nie poda czasu. Przykładowe kolejne wywołania
+  uruchamiają gest, obracają kamerę bez przewijania i zatrzymują gest, żeby pokazać wpływ wybranej kości.
+
+  ```jsonl
+  {"path":"./robot.glb","animation":{"clip":"Wave","playing":true,"speed":0.5}}
+  {"path":"./robot.glb","azimuth":25,"elevation":10,"shadows":true}
+  {"path":"./robot.glb","rig":true,"mode":"weights","select":"Elbow_L","animation":{"playing":false,"time":1.1}}
+  ```
+
+- `unit` określa jednostkę STL lub OBJ (`mm` domyślnie, `cm` albo `in`).
+  Dla 3MF obowiązuje jednostka z modelu. `expected` podaje oczekiwane wymiary
+  całego modelu wzdłuż wybranych osi `x`, `y`, `z`. Bezwzględna tolerancja
+  `tolerance` jest nieujemna i domyślnie wynosi 0,1 jednostki modelu.
+- `checks` zawiera do 6 pomiarów. Każdy podaje nazwę `label` (do 48 znaków),
+  oś `axis` (`x`, `y` lub `z`), współrzędne punktu `x`, `y`, `z` w układzie modelu
+  i oczekiwaną długość `expected`. Podgląd mierzy odległość między najbliższymi
+  przecięciami siatki po obu stronach punktu wzdłuż wybranej osi. Punkt w środku
+  otworu pozwala sprawdzić jego szerokość, a punkt wewnątrz ścianki jej grubość.
+  Pierwszy pomiar widoczny w danym rzucie trafia na rysunek.
+- Przy tej samej ścieżce panel zachowuje pominięte pola `expected`, `checks`,
+  `tolerance` i `unit`. Nowe `expected` zastępuje cały zestaw osi, a nowe `checks`
+  całą listę pomiarów. Puste `{}` i `[]` odpowiednio je czyszczą.
+
+`modelViewOf` z `@canopy/domain/model-view` ponownie sprawdza argumenty i odczytuje
+tylko zakończone powodzeniem wywołania `show_model` na głównym poziomie transkryptu
+z wynikiem `updated: true`. Boty nie dostają narzędzia. W Codexie obowiązuje
+[katalog ustalony przy starcie wątku](#9-udostępnienie-narzędzi-dostawcom).
+[Schemat SQLite v18](../packages/db/src/sqlite-schema/v18-show-model.sql)
+dopuszcza nazwę narzędzia w `agent_bus_calls` dla nowych i aktualizowanych baz.
 
 ### Checki CI
 

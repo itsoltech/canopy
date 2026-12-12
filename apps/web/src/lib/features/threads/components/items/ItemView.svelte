@@ -27,6 +27,8 @@
   import LazyItemContent from "./LazyItemContent.svelte";
   import { useLazyContent } from "./lazy-content.ts";
   import ImageGallery from "#lib/features/attachments/ImageGallery.svelte";
+  import { modelViewOf } from "@canopy/domain/model-view";
+  import MessageModel from "./MessageModel.svelte";
   import { taskListOf } from "@canopy/domain/task-list";
   import PublishedVideoView from "#lib/features/attachments/PublishedVideoView.svelte";
   import PluginProposalCard from "#lib/features/plugins/proposals/PluginProposalCard.svelte";
@@ -41,6 +43,7 @@
   // update_tasks reads as the checklist it set, like the harnesses' own lists.
   const busTasks = $derived(content.case === "agentBusCall" ? taskListOf(item) : undefined);
   const directory = useThreadDirectory();
+  const model = $derived(modelViewOf(item));
 
   provideThreadFileLinks(
     () => directory.currentId || undefined,
@@ -59,7 +62,7 @@
 </script>
 
 {#if content.case === "userMessage"}
-  <UserMessageView message={content.value} />
+  <UserMessageView message={content.value} itemId={item.itemId} />
 {:else if content.case === "agentMessage"}
   <AgentMessageView message={content.value} itemId={item.itemId} {streaming} />
 {:else if content.case === "reasoning"}
@@ -87,6 +90,8 @@
   <BackgroundTaskView task={content.value} itemId={item.itemId} status={item.status} />
 {:else if content.case === "agentBusCall" && busTasks}
   <ChecklistView title="Tasks" steps={busTasks.steps} status={item.status} />
+{:else if model && directory.item?.(item.itemId) === item}
+  <MessageModel path={model.path} itemId={item.itemId} command={model} />
 {:else if content.case === "agentBusCall"}
   <AgentBusCallView call={content.value} status={item.status} />
 {:else if content.case === "image"}

@@ -52,6 +52,9 @@ export async function busExecute(
     case "update_tasks":
       // The call itself is the record: its transcript item carries the list to every client.
       return { updated: true, ...taskProgress(call.args.tasks) };
+    case "show_model":
+      // Clients following this thread load the workspace file separately.
+      return { updated: true };
     case "switch_worktree":
       return hostContext[busState].host.switchWorktree(source, caller, call.args, hops);
     case "show_images":
