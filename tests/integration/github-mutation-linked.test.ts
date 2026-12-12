@@ -12,6 +12,7 @@ import {
   THREAD_MIRROR,
   qualifyId,
 } from "@canopy/domain/computers";
+import { reviewCheckpointRequest } from "@canopy/domain/github-read";
 import { mutationRequest } from "@canopy/domain/github-mutations";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -118,6 +119,21 @@ test.skipIf(!dockerAvailable)(
       );
 
       expect(aRows[0]?.count).toBe("0");
+
+      // Access denied while saving a private marker must revoke verified pages on this peer too.
+      const files = {
+        pullRequestId: id,
+        baseSha: snapshot.baseSha,
+        headSha: snapshot.summary!.headSha,
+        sinceReview: true,
+      };
+
+      expect((await a.api.listPullRequestFiles(files)).comparisonState).toBe("first");
+      fixture.status(403);
+      expect(await failure(a.api.markPullRequestReviewed(reviewCheckpointRequest(snapshot, "")))).toContain(
+        "permission_denied",
+      );
+      fixture.status(200);
       await la.options.network.update(
         create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
       );
@@ -125,6 +141,7 @@ test.skipIf(!dockerAvailable)(
         create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
       );
       await eventually(async () => !la.reachable().length && !lb.reachable().length, Boolean);
+      expect(await failure(a.api.listPullRequestFiles(files))).toContain("Connect to load");
       const before = fixture.writes;
       expect(
         await failure(

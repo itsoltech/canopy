@@ -343,7 +343,9 @@ Id kwalifikowane domem działają jak identyfikatory wątków.
 Mirror wątku zawiera małe podsumowanie PR; strony szczegółów pobrane online mogą pozostać
 w ograniczonym cache odczytu partnera, z domem i właścicielem w kluczu.
 Po utracie B można przeczytać dostępne dane z datą aktualizacji, lecz komentarze, link/unlink,
-Viewed i odświeżanie wymagają domu. Nic nie czeka w kolejce do ponownego połączenia.
+Viewed, zapis sprawdzonej wersji i odświeżanie wymagają domu. Nic nie czeka w kolejce do ponownego połączenia.
+Zapis wersji wymaga bezpośredniego łącza z obsługą `github_pr_review_v1`.
+Gdy dom odmówi dostępu przy zapisie, partner usuwa zachowane strony GitHuba z tego domu.
 Unlink komputerów usuwa projekcje i cache partnera.
 
 To świadomie inna własność niż istniejący GitHub MCP: `config-sync/connector-records.ts`

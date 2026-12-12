@@ -22,7 +22,9 @@ const reads = new Set([
 export function forgetGitHub(computers: LinkedComputers | undefined, node: string, method: DescMethod) {
   if (
     reads.has(method.name) ||
-    ["WatchPullRequest", "GetPullRequestJobLog", "PreparePullRequestContext"].includes(method.name)
+    ["WatchPullRequest", "GetPullRequestJobLog", "PreparePullRequestContext", "MarkPullRequestReviewed"].includes(
+      method.name,
+    )
   )
     computers?.reads.forget(node, reads);
 }
