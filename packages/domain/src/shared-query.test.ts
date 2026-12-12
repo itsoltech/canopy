@@ -207,6 +207,16 @@ describe("shared session reads", () => {
     await settle();
     expect(["a", "b", "c", "d"].filter((key) => cache.snapshot(key).loaded)).toEqual(["c", "d"]);
     expect(cache.snapshot("e").loaded).toBe(true);
+
+    // All three screens leave before their reads finish. The oldest request completes last.
+    const pending = controlled<string>();
+
+    for (const key of ["f", "g", "h"]) cache.watch(key, pending.fetch, () => {})();
+    pending.calls[2]!.resolve("h");
+    pending.calls[1]!.resolve("g");
+    pending.calls[0]!.resolve("f");
+    await settle();
+    expect(["c", "d", "e", "f", "g", "h"].filter((key) => cache.snapshot(key).loaded)).toEqual(["e", "g", "h"]);
   });
 });
 

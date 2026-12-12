@@ -127,7 +127,8 @@ export class RetainedThreads<T extends RetainedThread> {
 
       if (entry.shown || this.#entries.get(id) !== entry) return;
 
-      if (snapshot?.thread && snapshot.cursor) {
+      // A reset clears the cursor before it replaces the visible history. That history still occupies memory.
+      if (snapshot?.thread) {
         let bytes = this.options.cachedBytes?.(snapshot);
         let encoded: Uint8Array | undefined;
 
@@ -139,7 +140,7 @@ export class RetainedThreads<T extends RetainedThread> {
         entry.bytes = bytes;
 
         // An idle leave may finish after a warm fallback; never roll that cache copy back to this old cursor.
-        if (!entry.behind) this.options.settled?.(snapshot, bytes, encoded);
+        if (snapshot.cursor && !entry.behind) this.options.settled?.(snapshot, bytes, encoded);
       }
 
       this.#trim();

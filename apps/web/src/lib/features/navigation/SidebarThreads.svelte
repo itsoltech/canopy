@@ -49,26 +49,34 @@
       (fetchedCurrent?.id === currentThreadId ? fetchedCurrent : undefined),
   );
 
+  // Only a missing row needs its own read. Other overview events replace the Map, but not this ID.
+  const missingId = $derived(currentThreadId && !overview.threads.has(currentThreadId) ? currentThreadId : undefined);
+
   $effect(() => {
-    const id = currentThreadId;
+    const id = missingId;
+
+    if (!id) {
+      fetchedCurrent = undefined;
+
+      return;
+    }
+
     void overview.resyncs;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     // An archived main is intentionally absent from the active overview, including on a direct URL. The copy
     // fetched before stays until this one answers (`current` ignores another thread's): a refetch after a
     // resync would otherwise drop the archived card for a moment and bring it back.
-    if (id)
-      void requestJson("GET", `/api/threads/${encodeURIComponent(id)}`)
-        .then((response) => {
-          if (!cancelled) fetchedCurrent = decode(ui.GetThreadResponseSchema, response).thread;
-        })
-        .catch(() => {
-          if (!cancelled) fetchedCurrent = undefined;
-        });
+    void requestJson("GET", `/api/threads/${encodeURIComponent(id)}`, undefined, undefined, signal)
+      .then((response) => {
+        if (!signal.aborted) fetchedCurrent = decode(ui.GetThreadResponseSchema, response).thread;
+      })
+      .catch(() => {
+        if (!signal.aborted) fetchedCurrent = undefined;
+      });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   });
 
   const selection = new SidebarSelection(

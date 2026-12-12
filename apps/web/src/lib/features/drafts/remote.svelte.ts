@@ -6,9 +6,10 @@ import { subscribeDraftChanges } from "./invalidation.ts";
 
 /** One bounded list and one refresh per client, shared by composer tabs and sidebar markers. */
 class RemoteDrafts {
-  rows = $state<ui.ComposerDraft[]>([]);
+  rows = $state.raw<ui.ComposerDraft[]>([]);
   next = $state("");
-  threadIds = $state<string[]>([]);
+  threadIds = $state.raw<ReadonlySet<string>>(new Set());
+  #revision: bigint | undefined;
   #scope = "";
   #loaded = false;
   #pending: Promise<void> | undefined;
@@ -20,7 +21,9 @@ class RemoteDrafts {
     if (this.#scope !== webDrafts.scope) {
       this.#scope = webDrafts.scope;
       this.rows = [];
-      this.threadIds = [];
+      this.threadIds = new Set();
+      this.#revision = undefined;
+      this.#pending = undefined;
       this.next = "";
       this.#loaded = false;
     }
@@ -33,14 +36,24 @@ class RemoteDrafts {
 
     if (!more && this.#loaded) return;
     const scope = this.#scope;
-    const sourceIds = webDrafts.local.sourceDraftIds();
-    this.#pending = loadComposerDraftPages(
-      (token) => listDrafts(webDrafts.deviceId, "", token, sourceIds),
+    const store = webDrafts.local;
+    const sourceIds = store.sourceDraftIds();
+    const device = webDrafts.deviceId;
+
+    const pending = loadComposerDraftPages(
+      (token) => {
+        if (store !== webDrafts.local) throw new DOMException("Draft scope changed", "AbortError");
+
+        return listDrafts(device, "", token, sourceIds);
+      },
       more ? this.next : "",
     ).then((page) => {
-      if (scope !== webDrafts.scope) return;
+      if (scope !== webDrafts.scope || store !== webDrafts.local) return;
       webDrafts.acceptMoves(page.moves);
-      this.threadIds = page.threadIds;
+      this.#revision = page.changeRevision;
+
+      if (this.threadIds.size !== page.threadIds.length || page.threadIds.some((id) => !this.threadIds.has(id)))
+        this.threadIds = new Set(page.threadIds);
       this.rows = more
         ? [...new Map([...this.rows, ...page.drafts].map((row) => [row.id, row])).values()].slice(0, 100)
         : page.drafts;
@@ -48,21 +61,40 @@ class RemoteDrafts {
       this.#loaded = true;
     });
 
+    this.#pending = pending;
+
     try {
-      await this.#pending;
+      await pending;
     } finally {
-      this.#pending = undefined;
+      if (this.#pending === pending) this.#pending = undefined;
     }
   }
   subscribe() {
     this.#users++;
 
     if (this.#users === 1)
-      this.#stop = subscribeDraftChanges(() => {
+      this.#stop = subscribeDraftChanges((change) => {
         const pending = this.#pending;
         void Promise.resolve(pending)
           .catch(() => {})
           .then(() => {
+            // The initial event can race a list read that already includes this revision.
+            if (change && this.#loaded && this.#scope === webDrafts.scope && this.#revision !== undefined) {
+              if (change.revision === this.#revision) return;
+
+              // Only this device's own, consecutive saves leave the remote list unchanged. A gap
+              // may include another device or a failed refresh, even if the latest save was ours.
+              if (
+                change.deviceId &&
+                change.deviceId === webDrafts.deviceId &&
+                change.revision === this.#revision + 1n
+              ) {
+                this.#revision = change.revision;
+
+                return;
+              }
+            }
+
             this.#loaded = false;
 
             return this.load();

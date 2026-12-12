@@ -201,6 +201,8 @@ export function formatInlineCode(root: HTMLElement): boolean {
   let changed = false;
 
   for (const run of runsOf(root)) {
+    // Plain text needs no masks. Existing markup still needs checking when a delimiter was deleted.
+    if (!/[`*_]/.test(run.text) && run.nodes.every((node) => node.nodeType === Node.TEXT_NODE)) continue;
     const actual = actualMask(run);
     const desired = desiredMask(run.text);
     let first = -1;

@@ -5,10 +5,12 @@ import { WorkspaceFileConflict, WorkspaceAccessRevoked } from "@canopy/domain/wo
 import { HttpError } from "#lib/shared/http.ts";
 import { readFile, writeFile, deleteFile } from "#lib/features/files/api.ts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
+import { forgetEditor } from "./editor-memory.ts";
 import { connectDiffDrafts } from "./diff-drafts.svelte.ts";
 
 export const workspaceStore = new WorkspaceStore(
   {
+    onRelease: forgetEditor,
     watchFiles: async (request, signal, receive) =>
       fileMutation(async () => (await import("./watch-api.ts")).watchFiles(request, signal, receive)),
     listDirectory: async (request, signal) =>

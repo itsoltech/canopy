@@ -169,6 +169,19 @@
   function keepToggled(rowKey: string) {
     feed?.keep(rowKey, { unfold: true });
   }
+
+  // The first history snapshot invalidates the artifact index. Give it a head start on a cold open,
+  // but leave the independent index available if the watch stalls or fails.
+  let timeoutThread = $state("");
+  const waitForHistory = $derived(!view.loaded && view.connection === "connecting" && timeoutThread !== threadId);
+
+  $effect(() => {
+    if (!waitForHistory) return;
+    const id = threadId;
+    const timer = setTimeout(() => (timeoutThread = id), 250);
+
+    return () => clearTimeout(timer);
+  });
 </script>
 
 <div
@@ -336,10 +349,12 @@
       {backgroundTasks}
       {items}
       onbackground={openOutput}
-      onshowartifact={(item) => {
-        closeOverlay();
-        void showArtifact(item);
-      }}
+      onshowartifact={waitForHistory
+        ? undefined
+        : (item) => {
+            closeOverlay();
+            void showArtifact(item);
+          }}
       onschedule={actions.canSchedule ? actions.openSchedule : undefined}
       onschedulechange={(schedule) => view.upsertSchedule(schedule)}
       secrets={view.secrets}

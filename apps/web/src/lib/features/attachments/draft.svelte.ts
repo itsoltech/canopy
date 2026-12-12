@@ -25,7 +25,7 @@ export interface DraftFile {
   /** The browser says it is an image: a local preview while it uploads. */
   readonly image: boolean;
   readonly video?: boolean;
-  /** Object URL of the local file (images only); revoked on removal. */
+  /** Local image preview, revoked when the upload finishes or the draft is cleared. */
   readonly localUrl: string | undefined;
   /** Read directly for the decoder while uploading. Desktop only allows HTTP fetches to its own origin. */
   readonly localHeic?: File | undefined;
@@ -216,10 +216,24 @@ export class AttachmentDraft {
   clear(): void {
     for (const file of this.files) if (file.localUrl) URL.revokeObjectURL(file.localUrl);
 
+    this.files = [];
+
     for (const upload of this.#uploads.values()) upload.abort();
     this.#uploads.clear();
-    this.files = [];
     this.notice = undefined;
+  }
+
+  #finishUpload(key: string) {
+    this.#uploads.delete(key);
+    const index = this.files.findIndex((file) => file.key === key);
+    const draft = this.files[index];
+
+    if (!draft?.localUrl) return draft;
+    URL.revokeObjectURL(draft.localUrl);
+    // Keep the badge for Undo. Replace the proxy so its original target cannot retain the HEIC file.
+    this.files = this.files.with(index, { ...draft, localUrl: undefined, localHeic: undefined });
+
+    return this.files[index];
   }
 
   #start(file: File, name: string): DraftFile {
@@ -247,7 +261,6 @@ export class AttachmentDraft {
     };
 
     this.files.push(added);
-    const entry = () => this.files.find((f) => f.key === key);
     const request = new XMLHttpRequest();
     this.#uploads.set(key, request);
     request.open("POST", "/api/attachments");
@@ -258,14 +271,13 @@ export class AttachmentDraft {
     request.setRequestHeader("content-type", "application/octet-stream");
     request.responseType = "json";
     request.upload.onprogress = (event) => {
-      const draft = entry();
+      const draft = this.file(key);
 
       if (draft && event.lengthComputable) draft.progress = event.loaded / event.total;
     };
 
     request.onload = () => {
-      this.#uploads.delete(key);
-      const draft = entry();
+      const draft = this.#finishUpload(key);
 
       if (!draft) return;
 
@@ -283,13 +295,15 @@ export class AttachmentDraft {
       }
     };
 
-    request.onerror = () => {
-      this.#uploads.delete(key);
-      const draft = entry();
+    const failed = () => {
+      const draft = this.#finishUpload(key);
 
       if (draft) Object.assign(draft, { status: "failed", error: "Upload failed: the connection was lost." });
     };
 
+    request.onabort = failed;
+    request.ontimeout = failed;
+    request.onerror = failed;
     request.send(file);
 
     return added;

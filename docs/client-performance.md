@@ -1,6 +1,10 @@
 # Pomiar wydajności klientów
 
-Status (2026-11-28). Web/desktop doczytuje starszą pracę w pobliżu widocznego obszaru
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop pomijają budowanie zwiniętej
+historii źródłowej i ograniczają odczyty BFF przy zmianie wątku oraz edycji szkicu.
+Klienci stosują limity pamięci również po zakończeniu odczytu w tle i po resecie kursora.
+
+Web/desktop doczytuje starszą pracę w pobliżu widocznego obszaru
 i ogranicza pamięć podręczną rozwiniętych treści osi czasu. Klienci ponownie
 wykorzystują znany rozmiar historii przy opuszczaniu wątku.
 Web/desktop ma współdzielony model odczytu w pamięci BFF,
@@ -17,7 +21,9 @@ Szkice kompozytora są lokalne: zapis dyskowy jest ograniczony do 100 wpisów/4 
 i opóźniony o 250 ms. Synchronizacja publikuje po 1,5 s bez edycji, przy utracie
 fokusu, opuszczeniu kompozytora i przejściu w tło. Seria znaków daje jeden zapis,
 niezmieniona treść nie ponawia zapisu. Lista Drafts pobiera strony
-20 rekordów (serwer maksymalnie 50), a powiadomienia przenoszą tylko rewizję.
+20 rekordów (serwer maksymalnie 50), a powiadomienia przenoszą rewizję i opcjonalny identyfikator urządzenia.
+Web pomija odczyt dla znanej rewizji i pojedynczego własnego zapisu bez luki.
+Po zmianie listy sprawdza członkostwo w zbiorze ID przed aktualizacją znaczników.
 Web współdzieli jeden EventSource między zakładką kompozytora i znacznikami; mobile ma jedną
 subskrypcję na sesję. Oba zatrzymują strumień w tle. Nie dołączamy treści szkiców do
 overview, luster, diagnostyki ani snapshotów historii. Lista ma jeden współdzielony
@@ -94,6 +100,13 @@ Podczas pomiaru można pozostawić zwykłą stronę wątku, by oglądać ten sam
 
 ## Web i renderer desktopu
 
+Po zakończeniu lub przerwaniu wysyłania obrazu kompozytor zwalnia lokalny URL
+i plik do dekodowania HEIC. Cofnięcie usunięcia znacznika nadal korzysta z danych
+przesłanego załącznika. W edytorze zwolnienie treści dokumentu usuwa też zapamiętany
+stan CodeMirror, nawet gdy zakładka pozostaje otwarta. Zmienione dokumenty pozostają
+chronione. Współdzielony cache odczytów stosuje limit 48 bezczynnych wpisów także
+po zakończeniu żądań, których obserwatorzy zdążyli opuścić ekran.
+
 Przy pracy w tle główny wątek ma pozostawać wolny dla wejścia użytkownika:
 
 - Ciągłe animacje używają wyłącznie `transform`/`opacity`. Shimmer to nieruchomy
@@ -145,6 +158,12 @@ wiarygodnie odtworzyć z samej liczby zdarzeń `Animation` w cudzym śladzie.
 
 ### Strumieniowanie osi czasu
 
+Dla zwiniętej historii źródłowej odgałęzienia renderer zbiera identyfikatory
+wątków. Buduje ich wiersze dopiero po rozwinięciu. Przy zmianie stanu pracy
+mierzy położenie czytanych wierszy tylko wtedy, gdy coś się zwija.
+W kompozytorze zwykły tekst bez znaczników formatowania pomija tworzenie masek
+Markdown. Usuwanie formatowania nadal wymaga sprawdzenia istniejących elementów.
+
 W bezczynnym wątku gateway co około 5 s przesyła stan sekretów i harmonogramów
 oraz partię potwierdzającą kursor. Po pierwszym wczytaniu web/desktop aktualizuje
 z takiego stanu tylko sekrety i harmonogramy. Jeśli ich treść i kolejność są takie
@@ -189,6 +208,8 @@ Otwarcie z zachowaną historią zawsze wznawia własny kursor i dosyła brakują
 nie zastępuje wczytanych stron ogonem BFF. Zimne otwarcie może dostać ogon BFF
 jako pierwszy snapshot, po którym watch kontynuuje od jego kursora.
 Widoczny wątek nie jest usuwany z LRU.
+Historia pozostawiona po resecie kursora wlicza się do budżetu, ale trafia do
+pamięci podręcznej do wznowienia dopiero z prawidłowym kursorem.
 Po opuszczeniu wątku web, desktop i mobile sprawdzają rozmiar konkretnej
 wersji historii w pamięci podręcznej. Dołączenie starszych wiadomości tworzy
 nową wersję nawet przy tym samym kursorze. Jeśli trzeba ją zakodować, mobile
@@ -410,6 +431,14 @@ prawdziwym filesystemie. Wnioski o pamięci obrazów, płynności UI i energii w
 tych pomiarów; harness Bun ich nie zastępuje.
 
 ## Pasek boczny i indeks wątków na żywo
+
+Pasek korzysta z wątku obecnego w indeksie. Dodatkowy odczyt jest potrzebny,
+gdy go brakuje, np. przy bezpośrednim wejściu do archiwum. Lokalne filtrowanie
+działa od razu. Wyszukiwanie archiwum czeka 250 ms po zmianie tekstu, a usunięcie
+filtra działa natychmiast. Zmiana zapytania przerywa poprzedni odczyt aż do gRPC.
+Przy pierwszym otwarciu wątku panel czeka do 250 ms na historię, która i tak
+unieważnia indeks artefaktów. Jeśli strumień się opóźnia, panel pobiera indeks
+niezależnie. Powrót do zapamiętanej historii nadal odświeża indeks.
 
 BFF współdzieli jeden `WatchOverview(includeSnapshot: true)` między oknami i kartami
 danego procesu oraz celu gatewaya. Materializuje overview, indeks wątków i ustawienia;

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { ui } from "@canopy/contracts";
   import { expandProjectIds } from "@canopy/domain/projects";
+  import { retain, sameItems } from "@canopy/domain/same-items";
   import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -49,8 +50,25 @@
     ),
   );
 
+  // Let the pager clear obsolete rows immediately. Only the network read waits for typing to stop.
+  let search = untrack(() => query);
+  let searchReadyAt = 0;
+
   const pager = new ArchivedThreadsPager(
-    async (request) => {
+    async (request, signal) => {
+      if (request.query !== search) {
+        search = request.query;
+        searchReadyAt = search.trim() ? performance.now() + 250 : 0;
+      }
+
+      // A newer revision or disclosure change during the wait uses the same deadline.
+      const delay = searchReadyAt - performance.now();
+
+      if (delay > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        signal?.throwIfAborted();
+      }
+
       const params = new URLSearchParams({
         q: request.query,
         pageToken: request.pageToken,
@@ -64,9 +82,10 @@
 
       const page = decode(
         ui.ListArchivedThreadsResponseSchema,
-        await requestJson("GET", `/api/threads/archived?${params}`),
+        await requestJson("GET", `/api/threads/archived?${params}`, undefined, undefined, signal),
       );
 
+      signal?.throwIfAborted();
       overview.remember([...page.threads, ...page.sideThreads], before);
 
       return page;
@@ -76,8 +95,10 @@
 
   let pageState: ArchivedPageState = $state.raw(pager.state);
 
+  const retainRoots = retain<ui.Thread[]>(sameItems);
+
   const roots = $derived(
-    pageState.threads.map((thread) => overview.liveThread(thread)).filter(isArchivedSidebarThread),
+    retainRoots(pageState.threads.map((thread) => overview.liveThread(thread)).filter(isArchivedSidebarThread)),
   );
 
   let revision = $state(0);
