@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Item } from "@canopy/contracts";
+  import type { ElevatedInputPermission } from "@canopy/client-state/permission-request";
   import { parseObject, str } from "#lib/shared/json.ts";
   import { structure, structureJson } from "#lib/shared/structure.ts";
   import { languageOfPath } from "#lib/shared/ui/code/languages.ts";
@@ -7,8 +8,17 @@
   import StructuredView from "../items/tools/StructuredView.svelte";
 
   /** What a permission request asks for: a command, a file change (with its diff) or extra permissions. */
-  let { toolName, requestJson, related }: { toolName: string; requestJson: string; related: Item | undefined } =
-    $props();
+  let {
+    toolName,
+    requestJson,
+    related,
+    elevated,
+  }: {
+    toolName: string;
+    requestJson: string;
+    related: Item | undefined;
+    elevated: ElevatedInputPermission | undefined;
+  } = $props();
 
   const request = $derived(parseObject(requestJson));
   const command = $derived(str(request["command"]));
@@ -19,8 +29,15 @@
 </script>
 
 <div class="grid gap-2">
-  {#if reason}<p class="text-base/6 text-pretty text-zinc-800 sm:text-sm/6 dark:text-zinc-200">{reason}</p>{/if}
-  {#if command || relatedCommand}
+  {#if !elevated && reason}<p class="text-base/6 text-pretty text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
+      {reason}
+    </p>{/if}
+  {#if elevated}
+    <p class="text-base/6 wrap-anywhere whitespace-pre-wrap text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
+      {elevated.before}<strong class="font-semibold text-zinc-950 dark:text-white">{elevated.target}</strong
+      >{elevated.after}
+    </p>
+  {:else if command || relatedCommand}
     <!-- Wrapped, never cut off: the person approving must see the whole command. -->
     <pre
       class="rounded-lg bg-zinc-950 p-3 font-mono text-[0.8125rem]/5 break-all whitespace-pre-wrap text-zinc-100 dark:bg-black/40"><span

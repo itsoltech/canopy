@@ -10,6 +10,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { abortable, MAX_BYTES, requestDeadline, STDIO_TIMEOUT_MS } from "./protocol.ts";
 import { desktopDefaultApp } from "./desktop-policy.ts";
+import type { InputChannel } from "./elevated-input.ts";
 import { automationCatalog } from "./policy.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 
@@ -18,6 +19,7 @@ export interface LocalAutomationServer {
   command: string;
   args: readonly string[];
   readonly scope?: AutomationScope;
+  readonly openInput?: ((hwnd: string) => InputChannel) | undefined;
   /** Bind native session state access to the same environment that the child actually receives. */
   readonly configure?: (env: Readonly<Record<string, string>>) => Pick<LocalAutomationServer, "prepare" | "managed">;
   readonly prepare?: (tool: string, signal: AbortSignal) => Promise<void>;

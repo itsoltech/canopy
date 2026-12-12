@@ -10,6 +10,7 @@ import { coreAnswer } from "./core-interactions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
+import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
 import { permissionChanges, permissionsChanged, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -19,7 +20,12 @@ export async function allowFullAccessPermission(
   interaction: ui.Interaction,
   sandboxedAutomation = false,
 ): Promise<void> {
-  if (interaction.kind !== InteractionKind.PERMISSION || interaction.status !== "pending" || !interaction.turnId)
+  if (
+    interaction.kind !== InteractionKind.PERMISSION ||
+    interaction.status !== "pending" ||
+    !interaction.turnId ||
+    interaction.toolName === DESKTOP_ELEVATION_PERMISSION
+  )
     return;
 
   // Ingress must remain free to ingest the journal event awaited by the switching operation.

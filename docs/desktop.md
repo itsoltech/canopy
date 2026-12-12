@@ -1,5 +1,15 @@
 # Canopy Desktop
 
+Status gałęzi rozwojowej (2026-12-12). Paczka Windows x64 zawiera
+`CanopyDesktopInput.exe`. Tylko ten pomocniczy proces może poprosić Windows o
+podniesienie uprawnień do [sterowania zatwierdzonym oknem](automation-tools.md#sterowanie-oknem-administratora-na-windows).
+Worker, terminal, serwer MCP i kontroler zachowują swoje uprawnienia.
+Kompilacja wymaga MSVC z narzędziami C++ dla x64 i Windows SDK.
+Weryfikacja wydania sprawdza podpis Authenticode i wydawcę. Niepodpisany plik
+odmawia działania. Oba procesy pomocnicze korzystają z lokalnego potoku nazwanego
+i sprawdzają PID drugiej strony. Proces podniesiony kończy pracę po utracie
+procesu uruchamiającego, zamknięciu okna lub przekroczeniu własnego limitu czasu.
+
 Status gałęzi rozwojowej (2026-12-12). W trybie lokalnym i zdalnym główne okno
 może korzystać z mikrofonu do rozmowy głosowej z Codexem przez WebRTC.
 [Dostęp do mikrofonu](#dostęp-do-mikrofonu)

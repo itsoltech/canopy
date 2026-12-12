@@ -7,6 +7,11 @@ czytanego wiersza, jeśli nadal jest na liście.
 
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można rozpocząć nowy wątek Codexa w [trybie głosowym](#tryb-głosowy) bez wysyłania wiadomości tekstowej. Kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kartę **Allow control of this app?**
+z nazwą programu, PID i ostrzeżeniem o sterowaniu myszą i klawiaturą.
+[Zgoda na sterowanie oknem administratora](automation-tools.md#sterowanie-oknem-administratora-na-windows)
+zawsze wymaga odpowiedzi właściciela.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
 wynoszą 40 MiB na plik i 100 MiB na wiadomość. [Załączniki](#załączniki)
@@ -3660,6 +3665,8 @@ opis przy akcjach wyjaśnia różnicę. Zgoda utrzymuje Allow, Deny i Allow for 
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
+Wyjątkiem jest `agent-desktop · desktop_request_elevated_input`. Dostępne są
+wyłącznie **Allow** i **Deny**. Brak danych aplikacji blokuje **Allow**.
 Gdy czeka kilka zgód lub formularzy, widoczny jest licznik i jedno żądanie;
 Previous i Next request pozwalają przejrzeć pozostałe bez rozstrzygania bieżącego.
 

@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status gałęzi rozwojowej (2026-12-12). Agent Desktop w podpisanej aplikacji
+Canopy Desktop na Windows x64 obsługuje [sterowanie oknem administratora](#sterowanie-oknem-administratora-na-windows).
+Właściciel zatwierdza dostęp do jednego okna w rozmowie. Windows osobno obsługuje UAC.
+Dostępność w wydaniach określają [zasady wydań](release.md) i GitHub Releases.
+
 Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
 desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worker
 uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
@@ -284,6 +289,47 @@ rozstrzyga oczekujące zgody automatyzacji tej tury, nadal sprawdzając aktualny
 grant, właściciela i żywe łącze. `FULL_AUTO` również zwalnia taką zgodę przez
 bridge po ponownym sprawdzeniu trybu i grantu. Nie rozstrzyga pytań ani formularzy.
 Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#modele-effort-i-steer).
+
+## Sterowanie oknem administratora na Windows
+
+Wymagany jest aktywny pulpit Windows z działającym workerem podpisanej aplikacji
+Canopy Desktop i włączonym Agent Desktop. Zwykłe sterowanie zachowuje dotychczasowe
+ustawienia. Odmowa `POLICY_DENIED` przy wyłączonym **Allow physical input** sama
+w sobie nie oznacza, że aplikacja wymaga uprawnień administratora. Gdy Windows
+blokuje wejście do podniesionego okna (`PERM_DENIED` z UIPI), narzędzie wskazuje
+agentowi, jak poprosić o dostęp. Żadna akcja nie ponawia się automatycznie.
+
+1. Użytkownik otwiera aplikację jako administrator i w razie potrzeby loguje się
+   w niej. Agent wybiera widoczne okno z `desktop_list_windows` i podaje jego
+   `window_id` w `desktop_request_elevated_input`. Lokalny proces odczytuje nazwę
+   pliku wykonywalnego, PID i czas utworzenia procesu. Agent nie podaje tych danych.
+2. Gateway sprawdza aktualny grant, wątek, turę i połączenie. W trybie
+   `READ_ONLY` odrzuca prośbę. W pozostałych trybach, także `FULL_AUTO` i
+   `FULL_ACCESS`, decyzja należy do właściciela. Agent nadrzędny, bot i zmiana
+   trybu tury nie mogą wyrazić tej zgody. **Allow** obejmuje współdzieloną mysz
+   i klawiaturę dla tego okna również przy wyłączonym domyślnym sterowaniu fizycznym.
+   Nie zmienia ustawień pozostałych narzędzi ani przyszłych tur.
+3. Po **Allow** Windows obsługuje podniesienie uprawnień osobnego procesu
+   **Canopy Desktop Input**. Monit UAC wymaga lokalnej decyzji użytkownika.
+   Agent nie obsługuje chronionego pulpitu. Odrzucenie kończy próbę.
+4. Użytkownik pozostawia zatwierdzone okno na pierwszym planie. Agent używa
+   `desktop_screenshot` do obserwacji, `desktop_elevated_click` do pojedynczego,
+   podwójnego lub prawego kliknięcia (piksele fizyczne od lewego górnego rogu okna)
+   i `desktop_elevated_press` do klawiszy i skrótów, np. `ctrl+o`, `down`, `enter`.
+   Działa dotychczasowa kontrola każdego wywołania, w tym zgody w trybach
+   `ASK` i `ACCEPT_EDITS`. Inne okno, także nowy dialog, wymaga odrębnej zgody.
+5. Użytkownik może wybrać **Stop** na pulpicie workera lub zatrzymać turę.
+   Agent kończy dostęp przez `desktop_end_elevated_input`. Uprawnienie wygasa
+   po pięciu minutach od decyzji lub wcześniej z końcem tury albo połączenia.
+   Cofnięcie grantu workera unieważnia zgodę także po ponownym włączeniu narzędzia.
+
+**Ryzyko.** Działania wewnątrz aplikacji mogą mieć skutki administracyjne.
+Windows dostarcza `SendInput` do wspólnego strumienia zdarzeń. Proces sprawdza
+aktywny pulpit, tożsamość okna i procesu, fokus oraz odbiorcę kliknięcia.
+Zmiana fokusu w trakcie dostarczania zdarzeń lub globalny skrót nadal mogą
+wpłynąć na inne aplikacje. W trakcie sterowania nie używaj myszy ani klawiatury.
+Jeśli system odmawia identyfikacji procesu albo przycisk **Stop** jest zasłonięty,
+sterowanie nie jest dostępne.
 
 ## Wspólny bridge MCP na workerze
 

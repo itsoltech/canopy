@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { InteractionKind, type Item, type ui } from "@canopy/contracts";
+import { elevatedInputPermission } from "@canopy/client-state/permission-request";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { parseObject, str } from "@canopy/domain/json";
 import { Button, Notice } from "../../ui/components";
@@ -7,27 +8,34 @@ import { RequestCountdown } from "../../ui/RequestCountdown";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { useInteractionAnswer } from "./useInteractionAnswer";
 import { ElicitationForm } from "./ElicitationForm";
+import { ElevatedInputDetails } from "./ElevatedInputDetails";
 
-/** Permission decisions use the same gateway-enforced session grant as the web. */
 export function InteractionCard({ interaction, related }: { interaction: ui.Interaction; related?: Item }) {
   const c = useColors();
   const answer = useInteractionAnswer(interaction);
   const permission = interaction.kind === InteractionKind.PERMISSION;
+  const elevated = elevatedInputPermission(interaction);
 
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header" style={[styles.label, { color: c.text }]}>
-        {permission ? `Allow ${humanizeToolName(interaction.toolName)}?` : "The agent needs some details"}
+        {permission
+          ? (elevated?.title ?? `Allow ${humanizeToolName(interaction.toolName)}?`)
+          : "The agent needs some details"}
       </Text>
       <RequestCountdown expiresAt={interaction.expiresAt} pending={!answer.ended && interaction.status === "pending"} />
       {interaction.routedTo === "parent" && <Notice>The parent agent can answer. You can step in.</Notice>}
       {permission ? (
         <>
-          <PermissionDetails interaction={interaction} related={related} />
+          {elevated ? (
+            <ElevatedInputDetails request={elevated} />
+          ) : (
+            <PermissionDetails interaction={interaction} related={related} />
+          )}
           <Button
             title="Allow"
             variant="primary"
-            disabled={answer.disabled}
+            disabled={answer.disabled || elevated?.complete === false}
             busy={answer.busy}
             onPress={() => void answer.respond({ allow: true })}
           />
@@ -37,11 +45,13 @@ export function InteractionCard({ interaction, related }: { interaction: ui.Inte
             disabled={answer.disabled}
             onPress={() => void answer.respond({ allow: false, message: "Denied by the user" })}
           />
-          <Button
-            title="Allow for this session"
-            disabled={answer.disabled}
-            onPress={() => void answer.respond({ allow: true, allowForSession: true })}
-          />
+          {!elevated && (
+            <Button
+              title="Allow for this session"
+              disabled={answer.disabled}
+              onPress={() => void answer.respond({ allow: true, allowForSession: true })}
+            />
+          )}
         </>
       ) : (
         <ElicitationForm requestJson={interaction.requestJson} answer={answer} />

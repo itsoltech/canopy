@@ -1,3 +1,4 @@
+import { revokeDesktopInput } from "./automation-permissions.ts";
 import { AgentTools } from "./agent-tools.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { coreBroadcastWorkers } from "./core-broadcast.ts";
@@ -10,6 +11,7 @@ export const createCoreAgentTools = (core: GatewayCore, options: GatewayCoreOpti
     userId: options.userId,
     instanceId: options.instanceId,
     link: core.link,
+    desktopRevoked: (workerId) => revokeDesktopInput(core.link.connections.get(workerId)),
     deviceGrantChanged: (workerId) => getRemoteDevices(core).invalidateWorker(workerId),
     changed: (workerId) => coreBroadcastWorkers(core, "status", workerId),
   });

@@ -12,10 +12,13 @@ import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-ac
 import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
+import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
 
-export type InteractionAnswerer = { userId: string; bot?: InteractionBotAnswerer } | { threadId: string };
+export type InteractionAnswerer =
+  | { userId: string; bot?: InteractionBotAnswerer; ownerDecision?: boolean }
+  | { threadId: string };
 
 export interface InteractionStore {
   expireInteraction(requestId: string, threadId: string): Fx<ui.Interaction | undefined>;
@@ -32,7 +35,7 @@ export interface InteractionStore {
   interactionAnswer(
     requestId: string,
     scope?: { threadId: string; workerId: string },
-  ): Fx<{ threadId: string; answer: ui.AnswerInteractionRequest } | undefined>;
+  ): Fx<{ threadId: string; answer: ui.AnswerInteractionRequest; answeredAt?: number } | undefined>;
   interactionEvent(requestId: string): Fx<{ seq: bigint; event: ThreadEvent } | undefined>;
 }
 
@@ -42,7 +45,9 @@ function interactionAnswer(
   requestId: string,
   scope?: { threadId: string; workerId: string },
 ) {
-  return sql<InteractionRow>`SELECT q.* FROM interaction_requests q WHERE q.id = ${requestId} AND q.status <> 'pending'
+  return sql<
+    InteractionRow & { answered_at: Date | string }
+  >`SELECT q.* FROM interaction_requests q WHERE q.id = ${requestId} AND q.status <> 'pending'
     ${
       scope
         ? sql`AND q.thread_id = ${scope.threadId} AND EXISTS (
@@ -66,6 +71,7 @@ function interactionAnswer(
 
       return {
         threadId: row.thread_id,
+        answeredAt: new Date(row.answered_at).getTime(),
         answer: create(ui.AnswerInteractionRequestSchema, { requestId, ...row.response }),
       };
     }),
@@ -114,6 +120,8 @@ function interactionExpiry(
 }
 
 function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest, connectorFingerprint?: string) {
+  const elevation = request.toolName === DESKTOP_ELEVATION_PERMISSION;
+
   return sql.withTransaction(
     Effect.gen(function* () {
       const thread = yield* one(
@@ -127,6 +135,9 @@ function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest
       >`SELECT * FROM interaction_requests WHERE id = ${request.requestId}`.pipe(interactionRows(sql));
 
       if (known) {
+        // The worker call ID doubles as the elevation ID. Never reuse its durable decision on another link.
+        if (elevation) return yield* Effect.fail(new Invalid("Desktop elevation ID already used"));
+
         if (known.thread_id !== thread.id)
           return yield* Effect.fail(new Invalid("interaction belongs to another thread"));
 
@@ -164,9 +175,10 @@ function recordInteraction(sql: SqlClient.SqlClient, request: InteractionRequest
             VALUES (${request.requestId.toLowerCase()}, ${thread.id},
                     (SELECT id FROM turns WHERE id = ${request.turnId || null} AND thread_id = ${request.threadId}),
                     ${request.itemId || null}, ${interactionKind(request.kind)}, ${request.toolName}, ${request.requestJson || "{}"},
-                    ${thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null})
+                    ${elevation ? "human" : thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null})
             ON CONFLICT (id) DO UPDATE SET request = interaction_requests.request
             WHERE interaction_requests.thread_id = EXCLUDED.thread_id
+              AND EXCLUDED.tool_name <> ${DESKTOP_ELEVATION_PERMISSION}
               AND interaction_requests.connector_fingerprint IS NOT DISTINCT FROM EXCLUDED.connector_fingerprint
             RETURNING *`.pipe(interactionRows(sql));
 
@@ -228,6 +240,16 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
 
             if (current.status !== "pending")
               return yield* Effect.fail(new Invalid(`interaction is already ${current.status}`));
+
+            if (current.tool_name === DESKTOP_ELEVATION_PERMISSION) {
+              if (!("userId" in by) || !by.ownerDecision || by.bot || answer.botThreadAccess)
+                return yield* Effect.fail(
+                  new Invalid("Only the owner can answer this request. Open the thread in Canopy."),
+                );
+
+              if (answer.allowForSession)
+                return yield* Effect.fail(new Invalid("Access lasts for this turn only. Choose Allow or Deny."));
+            }
 
             const ended = yield* sql`SELECT id FROM turns WHERE id = ${current.turn_id}
             AND status IN ('completed', 'interrupted', 'failed', 'cancelled')`;

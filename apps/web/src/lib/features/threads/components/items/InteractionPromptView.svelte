@@ -1,7 +1,7 @@
 <script lang="ts">
   import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
   import { parseObject } from "#lib/shared/json.ts";
-  import { humanizeToolName } from "@canopy/domain/humanize";
+  import { elevatedInputPermission, permissionSubject } from "@canopy/client-state/permission-request";
   import { isEmptyNode, structureJson } from "#lib/shared/structure.ts";
   import StatusBadge from "#lib/shared/ui/StatusBadge.svelte";
   import PermissionRequest from "../interactions/PermissionRequest.svelte";
@@ -29,17 +29,11 @@
         : "Form",
   );
 
+  const elevated = $derived(elevatedInputPermission(prompt));
+
   // A question says itself in the body; a permission names what it is about.
   const subject = $derived(
-    prompt.kind !== InteractionKind.PERMISSION
-      ? ""
-      : prompt.toolName === "shell"
-        ? "Run a command"
-        : prompt.toolName === "apply_patch"
-          ? "Apply a change"
-          : prompt.toolName === "permissions"
-            ? "Extra permissions"
-            : humanizeToolName(prompt.toolName),
+    prompt.kind === InteractionKind.PERMISSION ? permissionSubject(prompt.toolName, elevated) : "",
   );
 
   const questions = $derived(prompt.kind === InteractionKind.QUESTION ? parseQuestions(prompt.requestJson) : []);
@@ -104,7 +98,7 @@
   {/snippet}
   {@render attribution("flex text-sm/5 @lg/item:hidden")}
   {#if prompt.kind === InteractionKind.PERMISSION}
-    <PermissionRequest toolName={prompt.toolName} requestJson={prompt.requestJson} related={undefined} />
+    <PermissionRequest toolName={prompt.toolName} requestJson={prompt.requestJson} related={undefined} {elevated} />
   {:else if questions.length > 0}
     <dl class="grid gap-2 text-base/6 wrap-anywhere sm:text-sm/6">
       {#each questions as question (question.id)}

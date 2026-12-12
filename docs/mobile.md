@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). Właściciel może w rozmowie na telefonie zatwierdzić
+[sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows).
+Monit UAC wymaga osobnego potwierdzenia na komputerze workera.
+
 Status gałęzi rozwojowej (2026-12-12). Nagranie można odtworzyć i przewijać
 po wykresie bezpośrednio w wiadomości. [Wybór i odtwarzanie plików](#wklejanie-i-upuszczanie)
 
@@ -2784,6 +2788,8 @@ ważność i kontrakt odpowiedzi. Oś czasu pokazuje odpowiedzi, pominięcia i o
 Ten sam arkusz obsługuje zgody: Allow, Deny oraz Allow for this session przez
 `AnswerInteraction.allow_for_session`, egzekwowane przez gateway i harness.
 Pokazuje pełną komendę, katalog albo proponowaną zmianę z dostępnego itemu.
+Wyjątkiem jest `agent-desktop · desktop_request_elevated_input`. Dostępne są
+wyłącznie **Allow** i **Deny**. Brak danych aplikacji blokuje **Allow**.
 Formularze MCP obsługują płaski schemat string/number/integer/boolean, wymagane
 pola, Submit i Decline. Pytania nie mają osobnego limitu liczby kroków ani listy
 dozwolonych nazw narzędzi: używają dokładnie parsera web, także dla prostego promptu.
