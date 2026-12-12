@@ -1,5 +1,9 @@
 # Statystyki użycia Canopy
 
+Status (2026-12-12, kod źródłowy). **Compare answers** w webie i Desktopie
+pokazuje czas tury i koszt z jej końcowego raportu.
+[Zakres danych](#czas-i-koszt-w-porównaniu-odpowiedzi)
+
 Status (2026-12-12, kod źródłowy). Worker odczytuje stawki tekstowe dla
 `gpt-6.3-astra` i innych modeli, których cennik w models.dev zawiera też
 mnożniki audio i Batch. Jeśli w katalogu brakuje modelu, worker sprawdza
@@ -159,6 +163,20 @@ Nowe stawki dotyczą kolejnych odpowiedzi. Worker zachowuje wcześniejsze
 wyceny i nie przelicza historii.
 Gateway nie pobiera cenników i przechowuje wynik obliczenia workera. Koszt zgłoszony
 i szacunek mają niezależne pokrycie; późniejszy raport jednego nie usuwa drugiego.
+
+## Czas i koszt w porównaniu odpowiedzi
+
+W [porównaniu odpowiedzi](threads.md#porównywanie-odpowiedzi) **Turn duration**
+mierzy czas od rozpoczęcia do zakończenia wybranej tury, w tym oczekiwanie.
+Brak którejkolwiek daty lub koniec wcześniejszy niż początek daje **Unknown**.
+Jednakowe daty dają zero.
+
+**Cost in final report (USD)** pokazuje kwotę z pola `usage` tury, tylko dla
+`Usage.scope = TURN`. Dotyczy licznika modelu w tym raporcie. Suma w **Usage**
+może obejmować też inne modele i konsultacje doradcy. Pierwszeństwo ma kwota
+`reported_cost_usd` (**reported**), następnie `estimated_cost_usd` (**estimated**).
+Jawne zero w każdym z tych pól pozostaje zerem. Gdy brakuje obu kwot lub
+wiarygodnego zakresu, widok pokazuje **Unknown**, także dla starego `cost_usd`.
 
 ## Żądana szybkość wykonania
 

@@ -7,15 +7,25 @@ import type { ThreadState } from "./thread-state.svelte.ts";
 
 export type MessageTarget = Pick<ui.ProjectMessageMatch, "threadId" | "sourceThreadId" | "turnId" | "itemId">;
 
+type Origin = "search" | "comparison";
+
 // Keep the query, excerpt and opaque item IDs out of URLs, history and persistent storage.
-let pending = $state.raw<MessageTarget>();
+let pending = $state.raw<MessageTarget & { origin: Origin }>();
 let sequence = 0;
 
-function unavailable() {
-  toast("Could not open this message. Search again to see the latest results.", { tone: "error" });
+function unavailable(origin: Origin) {
+  const message =
+    origin === "comparison"
+      ? "Could not open this item. Return to the comparison and check the answer."
+      : "Could not open this message. Search again to see the latest results.";
+
+  toast(message, { tone: "error" });
 }
 
-export async function openProjectMessage({ threadId, sourceThreadId, turnId, itemId }: MessageTarget) {
+export async function openProjectMessage(
+  { threadId, sourceThreadId, turnId, itemId }: MessageTarget,
+  origin: Origin = "search",
+) {
   const request = ++sequence;
   pending = undefined;
 
@@ -23,9 +33,9 @@ export async function openProjectMessage({ threadId, sourceThreadId, turnId, ite
     await goto(`/threads/${encodeURIComponent(threadId)}`);
 
     if (request !== sequence || page.params.threadId !== threadId) return;
-    pending = { threadId, sourceThreadId, turnId, itemId };
+    pending = { threadId, sourceThreadId, turnId, itemId, origin };
   } catch {
-    if (request === sequence) unavailable();
+    if (request === sequence) unavailable(origin);
   }
 }
 
@@ -53,7 +63,7 @@ export function watchProjectMessage(
 
     if (current.connection === "error") {
       pending = undefined;
-      unavailable();
+      unavailable(target.origin);
 
       return;
     }
@@ -65,7 +75,7 @@ export function watchProjectMessage(
       void reveal(target.itemId, target)
         .catch(() => false)
         .then((found) => {
-          if (!found && request === sequence && page.params.threadId === target.threadId) unavailable();
+          if (!found && request === sequence && page.params.threadId === target.threadId) unavailable(target.origin);
         });
     });
   });

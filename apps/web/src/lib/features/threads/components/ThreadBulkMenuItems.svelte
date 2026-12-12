@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CompareMenuItem from "../compare/CompareMenuItem.svelte";
   import type { ui } from "@canopy/contracts";
   import { snoozeDeadline, snoozePresets } from "@canopy/domain/thread-snooze";
   import MenuGroup from "#lib/shared/ui/MenuGroup.svelte";
@@ -32,6 +33,9 @@
 </script>
 
 <MenuGroup label="{threadCount(threads.length)} selected">
+  {#if threads.length === 2 && editable[0] && editable[1]}
+    <CompareMenuItem first={editable[0]} second={editable[1]} {done} />
+  {/if}
   <MenuItem icon="star" disabled={!editable.length} onselect={() => run(() => bulk.pin(editable))}
     >{allPinned ? "Unpin threads" : "Pin threads"}</MenuItem
   >

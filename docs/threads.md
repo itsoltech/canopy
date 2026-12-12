@@ -7,6 +7,10 @@ i przejść do niej także w starszej części rozmowy.
 
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie **Compare answers**
+pozwala ocenić dwie odpowiedzi z różnych wątków projektu według własnych
+kryteriów i wrócić do wybranego wątku. [Porównywanie odpowiedzi](#porównywanie-odpowiedzi)
+
 Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
 tytuły wątków są wyrównane do nazw grup. Krótkie wiersze pokazują skrót Archive lub Unarchive obok menu, z osobnymi polami kliknięcia.
 Gałąź ma pierwszeństwo przed nazwą komputera. Gdy brakuje miejsca, zostaje ikona
@@ -591,6 +595,48 @@ kropka „wymaga Ciebie”. Niezobaczone wyniki są oznaczone przy wątkach na l
 oznaczenie nie przesuwa etykiety. W sidebarze węższym niż 272 dp zostaje sam spinner.
 Liczba pozostaje w tekście dla czytnika ekranu („Threads, 2 working”).
 Oznaczenie pojawia się i znika animacją pop, z samą zmianą krycia przy ograniczonym ruchu.
+
+## Porównywanie odpowiedzi
+
+W menu wątku wybierz **Compare answers**, a następnie **Choose answer B**.
+Możesz też zaznaczyć dwa wątki tego samego projektu i otworzyć **Compare answers**
+z menu zaznaczenia. Rozmowy z **No project** nie wchodzą do porównania.
+Przy pierwszym otwarciu widok proponuje najnowszą odpowiedź z ostatniej
+strony historii każdego wybranego wątku. **Change** pozwala zmienić wątek
+lub turę. **Include archived threads** dołącza archiwum, a **Load earlier answers**
+sięga do starszej historii, także gdy całą stronę zajęła praca w jednej turze.
+Lista obejmuje własne odpowiedzi z zakończonych sukcesem tur. Pomija postępy
+prac, wpisy odziedziczone, tury wycofane i cofnięte.
+
+Każda kolumna pokazuje pełną odpowiedź i [dane tury](usage.md#czas-i-koszt-w-porównaniu-odpowiedzi).
+**Open turn** otwiera tę odpowiedź w wątku. **Changes** prowadzi do wpisów
+o edycjach, a **Evidence** między innymi do poleceń, obrazów i wyników wyszukiwania.
+Odnośniki wskazują wpisy z tej tury. Porównanie nie odczytuje bieżącego diffu
+jako dowodu historycznej zmiany. Przy długiej turze widok pobiera do trzech
+dodatkowych stron wpisów i wskazuje, kiedy wcześniejszą aktywność trzeba
+sprawdzić w wątku. Na wąskim ekranie przełączaj **Answer A** i **Answer B**.
+Każda odpowiedź zachowuje pozycję przewijania.
+
+W **Criteria** dodaj kryteria. Przy każdym wskaż **A**, **B**, remis (**Tie**)
+lub pomiń ocenę (**Skip**). Decyzję podejmujesz osobno przyciskiem **Choose A**
+lub **Choose B**. Ponowne kliknięcie cofa wybór. **Continue in A** lub
+**Continue in B** otwiera oryginalny wątek w jego aktualnym stanie.
+Dla wątku tylko do odczytu dostępne jest **Open thread**. Wybór nie wysyła
+wiadomości, nie kopiuje zmian i nie scala kodu.
+
+Porównanie wskazuje wątek, turę, wpis i wersję odpowiedzi (`historyVersion`
+oraz `lastSeq` wpisu). Nowa tura nie zastępuje wskazanej wersji. Przy otwarciu,
+wyborze i kontynuacji klient ponownie pobiera dane przez historię dostępną
+bieżącemu właścicielowi. Jeśli wersja zniknęła, zmieniła się lub nie udało
+się jej odnaleźć w ośmiu stronach od zapamiętanego miejsca, trzeba wskazać
+odpowiedź ponownie. Zmiana odpowiedzi zachowuje nazwy kryteriów i czyści
+oceny oraz wybór.
+
+W tej samej karcie można wrócić przez **Wstecz** albo ponownie otworzyć
+porównanie z menu wątku. W `sessionStorage` zostaje do 10 ostatnich porównań
+na projekt i połączenie z gatewayem. Zapis obejmuje odwołania do wersji,
+kryteria, oceny i decyzję. Treść odpowiedzi i dowody są pobierane z historii.
+Przy zablokowanym zapisie oceny pozostają tylko w otwartym widoku.
 
 ## Usypianie
 
