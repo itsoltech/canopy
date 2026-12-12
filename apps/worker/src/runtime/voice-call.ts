@@ -1,3 +1,4 @@
+import type { CodexVoice } from "@canopy/domain/codex-voices";
 import { Deferred, Effect, Stream } from "effect";
 import type { CodexAppServer } from "../providers/codex/app-server.ts";
 
@@ -21,8 +22,9 @@ export class VoiceCall {
   constructor(
     readonly id: string,
     readonly offer: string,
-    readonly send: (state: string, sdp?: string) => void,
+    readonly send: (state: string, sdp?: string, voice?: CodexVoice) => void,
     readonly release: () => void,
+    readonly voice?: CodexVoice,
   ) {}
 
   close(failed = false) {
@@ -43,6 +45,8 @@ export class VoiceCall {
       if (this.signal.aborted) return;
 
       if (unsettled.get(server)?.has(threadId)) return yield* Effect.fail(unavailable());
+      // Codex 0.174 removed the per-call voice field. The WebRTC client handles selection there.
+      const voice = Bun.semver.satisfies(version, "<0.174.0") ? this.voice : undefined;
       let rejected = false;
       const done = yield* Deferred.make<void, Error>();
       const closed = yield* Deferred.make<void>();
@@ -58,7 +62,7 @@ export class VoiceCall {
               case "thread/realtime/sdp":
                 if (this.signal.aborted || this.#answered) return Effect.void;
                 this.#answered = true;
-                this.send("answer", event.params.sdp);
+                this.send("answer", event.params.sdp, voice);
 
                 return Effect.void;
               case "thread/realtime/transcript/done": {
@@ -96,6 +100,7 @@ export class VoiceCall {
         .request("thread/realtime/start", {
           threadId,
           voiceSessionId: this.id,
+          ...(voice && { voice }),
           outputModality: "audio",
           transport: { type: "webrtc", sdp: this.offer },
           includeStartupContext: false,

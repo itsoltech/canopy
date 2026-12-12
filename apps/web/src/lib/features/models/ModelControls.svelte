@@ -77,7 +77,12 @@
   );
 
   // Reserve room for the icon-only controls before the composer toolbar wraps.
-  const minimum = $derived(after && speedVisible ? "min-w-36" : after || speedVisible ? "min-w-28" : "min-w-21");
+  const minimum = $derived.by(() => {
+    if (unified) return after ? "min-w-21 pointer-coarse:min-w-24" : "min-w-0";
+
+    return after && speedVisible ? "min-w-36" : after || speedVisible ? "min-w-28" : "min-w-21";
+  });
+
   const effortId = $derived(effort ?? (option && effectiveEffort(option, inherited)));
   const effortLabel = $derived(option?.efforts.find((level) => level.id === effortId)?.label);
 
@@ -96,13 +101,7 @@
   }
 </script>
 
-<div
-  class={[
-    "flex items-center gap-1",
-    adaptive ? ["@container/model-controls", unified ? "min-w-0" : minimum] : "min-w-0",
-    className,
-  ]}
->
+<div class={["flex items-center gap-1", adaptive ? ["@container/model-controls", minimum] : "min-w-0", className]}>
   <fieldset {disabled} class="contents">
     <span
       class={adaptive ? "justify-[inherit] @container/model-effort flex min-w-0 flex-1 items-center gap-1" : "contents"}

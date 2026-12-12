@@ -1,8 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
+  import { deviceChoices, devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import DisabledControlHint from "#lib/shared/ui/DisabledControlHint.svelte";
+  import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import MenuCheckItem from "#lib/shared/ui/MenuCheckItem.svelte";
+  import MenuGroup from "#lib/shared/ui/MenuGroup.svelte";
   import type { VoiceSession } from "./voice-session.svelte.ts";
 
   let {
@@ -26,6 +30,11 @@
 
   const active = $derived(session && session.state !== "idle");
   const unavailable = $derived(disabled || active || busy || !!reason);
+  const selected = $derived(devicePreferences.values.codexVoice);
+
+  function voiceName(voice: string) {
+    return voice.charAt(0).toUpperCase() + voice.slice(1);
+  }
 
   function startWhenReady(trigger: HTMLButtonElement) {
     if (!session || !takeStart || unavailable) return;
@@ -34,16 +43,37 @@
   }
 </script>
 
-<DisabledControlHint
-  label="Voice mode unavailable"
-  reason={active ? undefined : busy ? "Wait for the current task to finish before starting voice mode." : reason}
->
-  <IconButton
-    icon="microphone"
-    label="Start voice mode"
-    disabled={unavailable}
-    {@attach startWhenReady}
-    class={[active && "invisible", className]}
-    onclick={(event) => (session ? session.start(event.currentTarget) : onstart?.(event.currentTarget))}
-  />
-</DisabledControlHint>
+<div class={["flex shrink-0 items-center pointer-coarse:gap-4.5", active && "invisible", className]}>
+  <DisabledControlHint
+    label="Voice mode unavailable"
+    reason={active ? undefined : busy ? "Wait for the current task to finish before starting voice mode." : reason}
+  >
+    <IconButton
+      icon="microphone"
+      label="Start voice mode"
+      disabled={unavailable}
+      {@attach startWhenReady}
+      onclick={(event) => (session ? session.start(event.currentTarget) : onstart?.(event.currentTarget))}
+    />
+  </DisabledControlHint>
+  <DropdownMenu label="Codex voice" placement="top-start" sheet>
+    {#snippet trigger(props)}
+      <IconButton
+        {...props}
+        icon="chevron-down"
+        size="xs"
+        class="pointer-coarse:mr-1.5"
+        label="Choose voice"
+        aria-description={voiceName(selected)}
+        disabled={active}
+      />
+    {/snippet}
+    <MenuGroup label="Codex voice">
+      {#each deviceChoices.codexVoice as voice (voice)}
+        <MenuCheckItem checked={voice === selected} onselect={() => devicePreferences.set("codexVoice", voice)}>
+          {voiceName(voice)}
+        </MenuCheckItem>
+      {/each}
+    </MenuGroup>
+  </DropdownMenu>
+</div>

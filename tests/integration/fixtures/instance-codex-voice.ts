@@ -11,6 +11,7 @@ const offer = Schema.decodeUnknownSync(
       sdp: Schema.Literal("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:voice-offer\r\n"),
     }),
     outputModality: Schema.Literal("audio"),
+    voice: Schema.optionalKey(Schema.String),
     includeStartupContext: Schema.Literal(false),
     flushTranscriptTailOnSessionEnd: Schema.Literal(true),
   }),
@@ -34,7 +35,9 @@ export function instanceCodexVoice(
     return;
   }
 
-  offer(params);
+  const { voice } = offer(params);
+
+  if (voice) recordProbe("codex", `voice/${voice}`, threadId);
   send({ id, result: {} });
   notify("thread/realtime/sdp", { threadId: crypto.randomUUID(), sdp: "other session" });
   notify("thread/realtime/sdp", {

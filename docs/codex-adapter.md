@@ -1,6 +1,6 @@
 # Adapter Codex (app-server)
 
-Status gałęzi rozwojowej (2026-12-12). Web i Desktop obsługują [rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex.
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop obsługują [rozmowy głosowe](#rozmowy-głosowe) z wyborem głosu w wątkach i prywatnych czatach z botami Codex.
 
 Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
 rozlicza również polecenia przyjęte przez `turn/start`, dla których nie dotarło
@@ -315,6 +315,19 @@ Rozmowa korzysta z eksperymentalnego [protokołu Realtime](https://github.com/op
 i [obsługi WebRTC oraz delegowania zadań](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/tests/suite/v2/realtime_conversation.rs).
 Worker wymaga Codex CLI od 0.164.0. Dostęp zależy od konta i usługi obsługującej Realtime.
 Obsługa plików audio przez model tekstowy nie przesądza o dostępności rozmów.
+
+WebRTC korzysta domyślnie z Realtime V1. Canopy udostępnia dziewięć głosów z listy
+`voices.v1` zwracanej przez `thread/realtime/listVoices`. Wybór dotyczy jednej sesji
+i nie zmienia ustawień konta. **Default** pomija wybór głosu na obu ścieżkach.
+
+- W Codex CLI od 0.164 do 0.173 worker podaje `voice` w [żądaniu startu](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs).
+- Od [0.174](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)
+  app-server nie przyjmuje tego pola. Klient prosi o zmianę `audio.output.voice` przez
+  `session.update` w kanale WebRTC `oai-events`. Wymaga to obsługi aktualizacji przez usługę
+  Realtime. Klient czeka do 15 s na `session.updated` z wybraną nazwą, ponieważ
+  [początkowa aktualizacja Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/codex-api/src/endpoint/realtime_websocket/methods_v1.rs)
+  może wskazywać inny głos. Błąd wyboru, brak potwierdzenia lub późniejsza zmiana głosu
+  przez usługę kończy próbę i pozwala wrócić do **Default**.
 
 1. Worker ładuje wątek w wybranej instancji Codexa. Przed rozmową odświeża ustawienia
    otwartej sesji, bo poprzednia tura mogła używać innych uprawnień. Sprawdza politykę

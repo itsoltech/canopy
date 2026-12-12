@@ -1,5 +1,7 @@
 import { beforeNavigate } from "$app/navigation";
+import { codexVoice } from "@canopy/domain/codex-voices";
 import { tick } from "svelte";
+import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import { VoiceCall, type VoiceTarget } from "./voice-client.ts";
 
 let current: VoiceCall | undefined;
@@ -44,6 +46,7 @@ export class VoiceSession {
         this.muted = false;
         this.error = error;
       },
+      codexVoice(devicePreferences.values.codexVoice),
     );
 
     this.#call = call;

@@ -138,6 +138,7 @@ message CodexVoiceCommand {
   string sdp = 3;
   ThreadSpec thread = 4;
   string bot_id = 5;
+  string voice = 6; // Requested output voice on start only.
 }
 
 message CodexVoiceEvent {
@@ -145,6 +146,7 @@ message CodexVoiceEvent {
   string state = 2; // connecting | answer | closed | error | heartbeat
   string sdp = 3;
   string detail = 4;
+  string voice = 5; // On answer, the voice set at session creation. Empty leaves selection to the client.
 }
 
 message NetworkRoutes {

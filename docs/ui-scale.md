@@ -1,5 +1,9 @@
 # Skala typografii i gęstości UI
 
+Status gałęzi rozwojowej (2026-12-12). W wąskim kompozytorze web i Desktopu
+przyciski modelu i doradcy przechodzą razem do kolejnego wiersza, gdy obok
+mikrofonu i [wyboru głosu](ui-api.md#tryb-głosowy) brakuje miejsca na obie ikony.
+
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Settings → Appearance →
 Interface → Interface density** pozwala przełączać tryby Standard i Compact. Compact
 zmniejsza odstępy w ustawieniach, wierszach wątków, dymkach i treści wiadomości. Od

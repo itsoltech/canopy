@@ -184,9 +184,16 @@
     {/if}
   {/snippet}
   {#snippet beforeSend()}
-    <div class="grid size-9 place-items-center sm:size-8">
+    <div class="grid h-9 min-w-9 place-items-center sm:h-8 sm:min-w-8">
+      {#if voice.session}
+        <VoiceButton
+          session={voice.session}
+          disabled={disabled || sending || running}
+          class={["col-start-1 row-start-1", running && "invisible"]}
+        />
+      {/if}
       {#if running}
-        <div in:iconSwap>
+        <div class="col-start-1 row-start-1" in:iconSwap>
           <RoundButton
             icon="stop"
             label="Stop reply"
@@ -196,8 +203,6 @@
             onclick={onstop}
           />
         </div>
-      {:else if voice.session}
-        <VoiceButton session={voice.session} disabled={disabled || sending} />
       {/if}
     </div>
   {/snippet}

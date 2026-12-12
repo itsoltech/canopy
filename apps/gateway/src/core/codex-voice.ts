@@ -6,6 +6,7 @@ import {
   type ThreadSpec,
   type ui,
 } from "@canopy/contracts";
+import { codexVoice } from "@canopy/domain/codex-voices";
 import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -75,11 +76,20 @@ export class CodexVoice {
 
   async *watch(input: ui.WatchCodexVoiceRequest, signal: AbortSignal): AsyncIterable<CodexVoiceEvent> {
     const request = { ...input, threadId: input.threadId.toLowerCase(), botId: input.botId.toLowerCase() };
-    const { botId, threadId, sdp } = request;
+    const { botId, threadId, sdp, voice } = request;
     const key = threadId || botId;
 
     if (Boolean(botId) === Boolean(threadId) || !AGENT_WORKER_ID.test(key) || !validOffer(sdp))
       throw new ConnectError("Invalid voice request", Code.InvalidArgument);
+
+    if (voice && !codexVoice(voice)) {
+      yield create(CodexVoiceEventSchema, {
+        state: "error",
+        detail: "Codex doesn’t support this voice. Choose another voice and try again.",
+      });
+
+      return;
+    }
 
     const destination = await this.#destination(request);
     const worker = this.core.link.connections.get(destination.workerId);
@@ -124,8 +134,8 @@ export class CodexVoice {
       overflow: () => new Error("Voice stream stalled"),
     });
 
-    const emit = (state: string, detail = "", sdp = "") =>
-      events.push(create(CodexVoiceEventSchema, { sessionId, state, sdp, detail }));
+    const emit = (state: string, detail = "", sdp = "", voice = "") =>
+      events.push(create(CodexVoiceEventSchema, { sessionId, state, sdp, detail, voice }));
 
     const stop = () => {
       if (lifetime.signal.aborted) return;
@@ -165,7 +175,7 @@ export class CodexVoice {
       } else if (!connecting && !answered && event.state === "answer" && event.sdp && event.sdp.length <= 65536) {
         answered = true;
         clearTimeout(deadline);
-        emit("answer", "", event.sdp);
+        emit("answer", "", event.sdp, event.voice === request.voice ? request.voice : "");
       }
     });
     let checking = false;
@@ -200,7 +210,14 @@ export class CodexVoice {
     try {
       worker.send({
         case: "codexVoice",
-        value: { sessionId, action: "start", sdp: request.sdp, botId: request.botId, thread: destination.thread },
+        value: {
+          sessionId,
+          action: "start",
+          sdp: request.sdp,
+          voice: request.voice,
+          botId: request.botId,
+          thread: destination.thread,
+        },
       });
       yield* events;
     } finally {

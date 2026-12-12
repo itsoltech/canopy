@@ -12,7 +12,7 @@ wątkiem i tożsamością okna. Zapisanej decyzji nie można odtworzyć po resta
 
 Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
 
-Status gałęzi rozwojowej (2026-12-12). Worker zgłasza `codex_voice_v1` dla [połączeń głosowych Codexa](#połączenia-głosowe-codexa).
+Status gałęzi rozwojowej (2026-12-12). Worker zgłasza `codex_voice_v1` dla [połączeń głosowych Codexa](#połączenia-głosowe-codexa). Przy starcie rozmowy klient może przekazać wybrany głos.
 
 Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)
 
@@ -1166,11 +1166,17 @@ Gateway sprawdza właściciela, moduł, dostawcę i dostępność workera. Jedno
 jeden wątek lub prywatny czat bota. Worker może obsłużyć do czterech takich połączeń naraz.
 
 Gateway przypisuje losowy `session_id` do bieżącego WorkerLink. `CodexVoiceCommand`
-przenosi `start` z ofertą SDP, `heartbeat` i `stop`. `CodexVoiceEvent` zwraca
+przenosi `start` z ofertą SDP i opcjonalnym polem `voice` z żądania, `heartbeat` i `stop`. `CodexVoiceEvent` zwraca
 `connecting`, `answer` z odpowiedzią SDP, `closed` lub `error`. Ramki są ulotne.
 Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie bota `RunBotTurn`
 wiąże turę z połączeniem przez `voice_session_id`. Worker przyjmie je tylko raz
 dla aktywnej sesji tego bota na tym samym łączu.
+
+Gateway dopuszcza nazwy głosów Realtime V1. Puste pole `voice` w żądaniu pozostawia
+ustawienia Codexa bez zmian. Jeśli worker ustawił głos przy tworzeniu sesji, zwraca
+jego nazwę w `answer.voice`. Gateway przekazuje ją tylko wtedy, gdy zgadza się z żądaniem.
+Przy braku potwierdzenia, także na starszym łączu, klient może ustawić wybrany głos
+przez kanał danych WebRTC.
 
 Na odpowiedź SDP gateway czeka do 45 s. Co 4 s ponownie sprawdza cel i łącze,
 odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozmowę

@@ -224,7 +224,7 @@
         thread.status === "waiting_input" ||
         thread.turnStarting ||
         thread.backgroundTasks > 0}
-      class="pointer-coarse:mx-2.5"
+      class="pointer-coarse:mr-1.5 pointer-coarse:ml-2.5"
     />
   {/if}
 {/snippet}

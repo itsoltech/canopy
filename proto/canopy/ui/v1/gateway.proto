@@ -3244,6 +3244,7 @@ message WatchCodexVoiceRequest {
   string thread_id = 1;
   string bot_id = 2;
   string sdp = 3;
+  string voice = 4; // Optional Realtime V1 voice. Empty keeps the Codex default.
 }
 
 message WatchAgentPreviewRequest {
