@@ -1,15 +1,23 @@
+import type { BoundTurn } from "./thread-types.ts";
+
 const TURN_START_TIMEOUT_MS = 10_000;
 
 /** Codex requests can arrive while the notification consumer is still recording the turn start. */
 export class TurnStartPublication {
-  readonly #settled = new Map<string, string | undefined>();
+  /** Suppressed native wake-ups have no binding on which to mark the start unavailable. */
+  readonly #suppressed = new Set<string>();
   readonly #waiting = new Map<string, PromiseWithResolvers<string | undefined>>();
   #closed = false;
 
+  constructor(private readonly turn: (id: string) => Partial<BoundTurn> | undefined) {}
+
   wait(nativeTurnId: string): string | Promise<string | undefined> | undefined {
     if (this.#closed || !nativeTurnId) return;
+    const published = this.turn(nativeTurnId)?.publishedTurnId;
 
-    if (this.#settled.has(nativeTurnId)) return this.#settled.get(nativeTurnId);
+    if (published !== undefined) return published ?? undefined;
+
+    if (this.#suppressed.has(nativeTurnId)) return;
     const pending = this.#waiting.get(nativeTurnId);
 
     if (pending) return pending.promise;
@@ -27,13 +35,19 @@ export class TurnStartPublication {
   }
 
   published(nativeTurnId: string, turnId: string) {
-    this.#settled.set(nativeTurnId, turnId);
+    const turn = this.turn(nativeTurnId);
+
+    if (turn) turn.publishedTurnId = turnId;
     this.#waiting.get(nativeTurnId)?.resolve(turnId);
   }
 
   unavailable(nativeTurnId: string) {
-    if (this.#settled.has(nativeTurnId)) return;
-    this.#settled.set(nativeTurnId, undefined);
+    const turn = this.turn(nativeTurnId);
+
+    if (turn?.publishedTurnId !== undefined) return;
+
+    if (turn) turn.publishedTurnId = null;
+    else this.#suppressed.add(nativeTurnId);
     this.#waiting.get(nativeTurnId)?.resolve(undefined);
   }
 
@@ -43,7 +57,7 @@ export class TurnStartPublication {
 
   close() {
     this.#closed = true;
-    this.#settled.clear();
+    this.#suppressed.clear();
     this.cancelPending();
   }
 }

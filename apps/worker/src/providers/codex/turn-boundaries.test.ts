@@ -5,6 +5,7 @@ import {
   AgentToolResultSchema,
   InteractionKind,
   InteractionResponseSchema,
+  MentionKind,
   PermissionMode,
   Provider,
   ThreadSpecSchema,
@@ -269,6 +270,76 @@ test("a completed Codex turn rejects late Stop and steer locally without interru
       expect(events.some((e) => e.body.case === "notice")).toBe(false);
     }).pipe(Effect.provide(fixture(events, [])), Effect.scoped),
   );
+});
+
+test("Codex keeps the original prompt and steer through a failed journal append and late echo replays", async () => {
+  const events: ThreadEvent[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  const inputId = Bun.randomUUIDv7();
+  const prompt = create(UserInputSchema, { text: "Wait for a steer" });
+
+  const steer = create(UserInputSchema, {
+    text: "Read @file",
+    mentions: [{ kind: MentionKind.FILE, name: "file", start: 5, end: 10 }],
+  });
+
+  let failed = false;
+
+  const layer = fixture(events, [], {
+    recordEvent: (journal, threadId, init) => {
+      const content = init.body?.case === "itemCompleted" && init.body.value.item?.content;
+
+      if (!failed && content && content.case === "userMessage" && content.value.clientId === inputId) {
+        failed = true;
+
+        return Effect.fail(new JournalError({ operation: "append", cause: "fixture write failure" }));
+      }
+
+      return journal.append(threadId, init);
+    },
+  });
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+
+      const native = yield* threads.startTurn(thread, turnId, prompt, {
+        model: "",
+        effort: "",
+        connectorNote: "[canopy] Connector is now available.",
+      });
+
+      yield* threads.steer(thread.threadId, turnId, inputId, steer);
+
+      // The fixture sends the idle notification after the last duplicate.
+      while (!events.some((event) => event.body.case === "activity")) yield* Effect.sleep("5 millis");
+      expect(threads.running(thread.threadId)).toBe(false);
+      expect(yield* threads.startTurn(thread, turnId, prompt)).toBe(native);
+      yield* threads.steer(thread.threadId, turnId, inputId, steer);
+    }).pipe(Effect.provide(layer), Effect.scoped, Effect.timeout("5 seconds")),
+  );
+
+  const echoes = events.flatMap((event) => {
+    const body = event.body;
+
+    if (body.case !== "itemStarted" && body.case !== "itemCompleted") return [];
+    const content = body.value.item?.content;
+
+    return content?.case === "userMessage" ? [{ turnId: event.turnId, kind: body.case, ...content.value }] : [];
+  });
+
+  expect(failed).toBe(true);
+  const original = { turnId, clientId: turnId, text: prompt.text, mentions: [] };
+  const steered = { turnId, clientId: inputId, text: steer.text, mentions: steer.mentions };
+  expect(echoes).toHaveLength(4);
+  expect(echoes).toMatchObject([
+    { ...original, kind: "itemStarted" },
+    { ...steered, kind: "itemStarted" },
+    { ...original, kind: "itemCompleted" },
+    { ...steered, kind: "itemCompleted" },
+  ]);
 });
 
 for (const lost of [false, true])

@@ -18,19 +18,28 @@ export interface DiffDraft {
   pending?: DiffBatch;
 }
 
+type PrivateState = { dispose(): void };
+
 const EMPTY: DiffDraft = { comments: [], summary: "" };
 const MAX_BYTES = 2 * 1024 * 1024;
 let records = $state.raw<ReadonlyMap<string, DiffDraft>>(new Map());
 let storageKey = "";
 let scopeRevision = 0;
-const privateStates = new Set<WeakRef<{ dispose(): void }>>();
+const privateStates = new Set<WeakRef<PrivateState>>();
+const collected = new FinalizationRegistry<WeakRef<PrivateState>>((reference) => privateStates.delete(reference));
 
-export function registerDiffState(state: { dispose(): void }): void {
-  privateStates.add(new WeakRef(state));
+export function registerDiffState(state: PrivateState): void {
+  const reference = new WeakRef(state);
+  privateStates.add(reference);
+  collected.register(state, reference, reference);
 }
 
 function clearPrivateState(): void {
-  for (const reference of privateStates) reference.deref()?.dispose();
+  for (const reference of privateStates) {
+    collected.unregister(reference);
+    reference.deref()?.dispose();
+  }
+
   privateStates.clear();
 }
 

@@ -35,14 +35,15 @@ export class PreviewSession {
   mode = $state("");
   targetId = $state("");
   targets = $state.raw<AgentPreviewTarget[]>([]);
-  readonly images = new PreviewImages((event) => void this.#acknowledge?.(event));
+  // Pass only the IDs so a pending ACK cannot keep the image bytes alive.
+  readonly images = new PreviewImages((event) => void this.#acknowledge?.(event.previewId, event.frameId));
   get frame(): AgentPreviewEvent | undefined {
     return this.images.frame;
   }
   #queue: PreviewInputQueue | undefined;
   #stop: (() => void) | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  #acknowledge: ((frame: AgentPreviewEvent) => Promise<void>) | undefined;
+  #acknowledge: ((previewId: string, frameId: bigint) => Promise<void>) | undefined;
   #fail: (() => void) | undefined;
 
   #setNotice(detail: string): void {
@@ -215,22 +216,21 @@ export class PreviewSession {
 
     this.#queue = queue;
     this.#fail = () => fail(new Error("Could not display the preview image. Retry to reconnect."));
-    this.#acknowledge = async (frame) => {
-      if (signal.aborted || frame.previewId !== this.previewId || frame.frameId <= acknowledged) return;
-      acknowledged = frame.frameId;
+    this.#acknowledge = async (previewId, frameId) => {
+      if (signal.aborted || previewId !== this.previewId || frameId <= acknowledged) return;
+      acknowledged = frameId;
 
       // A newer frame proves this ACK arrived even if its POST response was lost.
       // Otherwise the gateway accepts a duplicate, so retry once without restarting the watch.
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          await acknowledgePreviewFrame(threadId, frame, signal);
+          await acknowledgePreviewFrame(threadId, previewId, frameId, signal);
 
           return;
         } catch (cause) {
           const retryable = transient(cause);
 
-          const obsolete =
-            received > frame.frameId && (retryable || (cause instanceof HttpError && cause.status === 400));
+          const obsolete = received > frameId && (retryable || (cause instanceof HttpError && cause.status === 400));
 
           if (signal.aborted || obsolete) return;
 

@@ -180,7 +180,7 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
         create(InteractionRequestSchema, {
           requestId: Bun.randomUUIDv7(),
           threadId: entry.platformId,
-          turnId: params.turnId ? (entry.codexToPlatform.get(params.turnId) ?? "") : "",
+          turnId: params.turnId ? (entry.platformTurn(params.turnId) ?? "") : "",
           itemId: params.itemId ?? "",
           kind,
           toolName,
@@ -251,9 +251,7 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
 
         const delegates = call.tool === "spawn_thread" && !connectorAccountId;
 
-        const turnId = delegates
-          ? await entry.turnStartPublication.wait(call.turnId)
-          : entry.codexToPlatform.get(call.turnId);
+        const turnId = delegates ? await entry.turnStartPublication.wait(call.turnId) : entry.platformTurn(call.turnId);
 
         if (delegates && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedSpawnTurn;
 

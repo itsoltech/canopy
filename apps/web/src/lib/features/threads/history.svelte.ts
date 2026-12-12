@@ -18,15 +18,15 @@ import { invalidateArtifacts } from "./artifacts/artifact-read.ts";
 export class ThreadHistory {
   loading = $state(false);
   error = $state("");
-  #restart = () => {};
-  #abort = new AbortController();
+  #restart: (() => void) | undefined;
+  #abort: AbortController | undefined;
   #page: Promise<void> | undefined;
   #recovery = new ThreadWatchRecovery();
   #smaller = false;
   #reportedGap = false;
   retry() {
     this.#recovery.reset();
-    this.#restart();
+    this.#restart?.();
   }
   loadFromScratch() {
     this.reset();
@@ -48,7 +48,8 @@ export class ThreadHistory {
 
     if (this.read()?.thread) opening?.paint();
     let first = true;
-    this.#abort = new AbortController();
+    const controller = new AbortController();
+    this.#abort = controller;
     let stop = () => {};
 
     const open = () => {
@@ -158,8 +159,13 @@ export class ThreadHistory {
       clearInterval(timer);
       opening?.cancel();
       stop();
-      this.#abort.abort();
-      this.#restart = () => {};
+      // An aborted signal can retain the disposing render batch through its AbortError stack.
+      controller.abort();
+
+      if (this.#abort === controller) {
+        this.#abort = undefined;
+        this.#restart = undefined;
+      }
     };
   }
 
@@ -194,7 +200,9 @@ export class ThreadHistory {
   async #loadPage() {
     const base = this.read();
 
-    if (!base?.thread || (!base.historyHasMore && !base.historyItemsHasMore)) return;
+    const signal = this.#abort?.signal;
+
+    if (!signal || !base?.thread || (!base.historyHasMore && !base.historyItemsHasMore)) return;
     this.loading = true;
     this.error = "";
     const started = performance.now();
@@ -203,8 +211,6 @@ export class ThreadHistory {
       this.#reportedGap = true;
       timelineRecovery("history_window");
     }
-
-    const signal = this.#abort.signal;
 
     try {
       const query = new URLSearchParams({
@@ -235,7 +241,7 @@ export class ThreadHistory {
         merged = mergeThreadHistoryPage(base, current, page);
       } catch {
         this.reset();
-        this.#restart();
+        this.#restart?.();
 
         return;
       }
@@ -243,7 +249,7 @@ export class ThreadHistory {
       if (merged.snapshot === current) return;
       this.view.apply(create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: merged.snapshot } }));
 
-      if (merged.resume) this.#restart();
+      if (merged.resume) this.#restart?.();
       await tick();
       requestAnimationFrame(() => {
         if (!signal.aborted && !document.hidden) clientMeasurements.record(17, performance.now() - started);

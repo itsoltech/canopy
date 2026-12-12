@@ -18,7 +18,7 @@ export const GET: RequestHandler = async ({ url }) =>
       bffSession().reads.read(
         "GetUpdates",
         ui.UpdatesSnapshotSchema,
-        () => api.getUpdates({}),
+        (signal) => api.getUpdates({}, { signal }),
         url.searchParams.get("refresh") === "1"
           ? -1
           : url.searchParams.get("poll") === "1"

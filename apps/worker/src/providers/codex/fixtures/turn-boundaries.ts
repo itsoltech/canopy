@@ -8,6 +8,7 @@ const notify = (method: string, params: JsonObject) => send({ method, params });
 let ordinal = 0;
 let previous = "";
 let instructions = "";
+let pendingEcho: JsonObject | undefined;
 const nativeAnswer = Promise.withResolvers<JsonObject>();
 const spawnAnswer = Promise.withResolvers<JsonObject>();
 let agentBus = false;
@@ -96,7 +97,7 @@ async function start(id: JsonObject[string], params: JsonObject) {
     notify("turn/completed", { threadId, turn: turn(previous, "completed") });
   }
 
-  notify("item/completed", {
+  const echo = {
     threadId,
     turnId,
     item: {
@@ -105,7 +106,16 @@ async function start(id: JsonObject[string], params: JsonObject) {
       clientId: jsonString(params["clientUserMessageId"]) ?? "",
       content: [{ type: "text", text, text_elements: [] }],
     },
-  });
+  };
+
+  if (text.startsWith("Wait for a steer\n")) {
+    pendingEcho = echo;
+    notify("item/started", echo);
+
+    return;
+  }
+
+  notify("item/completed", echo);
   let reply = text === "Continue" && instructions ? `Context: ${instructions}` : `Echo: ${text}`;
 
   if (text === "Ask for a format") {
@@ -232,6 +242,36 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "turn/steer": {
       const turnId = jsonString(params["expectedTurnId"]) ?? "";
+
+      if (pendingEcho) {
+        const threadId = jsonString(params["threadId"]) ?? "";
+
+        const steer = {
+          threadId,
+          turnId,
+          item: {
+            id: "steer-echo",
+            type: "userMessage",
+            clientId: jsonString(params["clientUserMessageId"]) ?? "",
+            content: params["input"] ?? [],
+          },
+        };
+
+        send({ id, result: { turnId } });
+        notify("item/started", steer);
+        notify("item/completed", pendingEcho);
+        notify("item/completed", steer);
+        notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
+        // The first steer completion failed in the journal. Both inputs are replayed after the turn.
+        notify("item/started", pendingEcho);
+        notify("item/completed", pendingEcho);
+        notify("item/completed", steer);
+        notify("item/completed", steer);
+        notify("thread/status/changed", { threadId, status: { type: "idle" } });
+        pendingEcho = undefined;
+        break;
+      }
+
       spawn(jsonString(params["threadId"]) ?? "", turnId);
       send({ id, result: { turnId } });
       break;

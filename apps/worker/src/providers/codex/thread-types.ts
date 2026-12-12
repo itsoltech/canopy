@@ -77,6 +77,19 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
   readonly connectors?: boolean;
 }
 
+export interface BoundTurn {
+  platformId: string;
+  command: boolean;
+  interrupting?: boolean;
+  /** Undefined while awaiting the start, null if unavailable, otherwise the ID actually published. */
+  publishedTurnId?: string | null;
+}
+
+/** Codex can send a completion from a previous session, without a local binding. */
+export interface FinishedTurn extends Partial<BoundTurn> {
+  warnedLate?: boolean;
+}
+
 export interface Entry {
   audioInput?: boolean;
   originalImage?: boolean;
@@ -100,24 +113,22 @@ export interface Entry {
   readonly turnStartPublication: TurnStartPublication;
   readonly recording: Semaphore.Semaphore;
   recordingNotifications: boolean;
-  /** Warn at most once per completed turn about unexpected late model events. */
-  readonly warnedLateTurns: Set<string>;
-  readonly codexToPlatform: Map<string, string>;
-  readonly platformToCodex: Map<string, string>;
-  readonly commandTurns: Set<string>;
+  readonly activeTurns: ReadonlyMap<string, BoundTurn>;
+  readonly finishedTurns: ReadonlyMap<string, FinishedTurn>;
+  readonly platformToCodex: ReadonlyMap<string, string>;
+  platformTurn(codexTurn: string): string | undefined;
+  bindCommandTurn(codexTurn: string, platformTurn: string): void;
+  finishTurn(codexTurn: string): void;
   /** Codex's rollout of the thread: items app-server does not notify about (docs/codex-adapter.md, "Code mode"). */
   readonly rollout: { readonly tail: RolloutTail; turn?: string | undefined; readonly ended: Set<string> } | undefined;
-  /** Codex turns that completed: a steer for them falls back to the queue. */
-  readonly finishedTurns: Set<string>;
   /** Native wakes interrupted during an update, awaiting the provider's end event. */
   suppressedNativeTurns?: Set<string>;
   /** Steered inputs (SteerTurn.input_id) accepted by Codex. */
   readonly steered: Set<string>;
-  /** Mentions of the platform's inputs by client id (turn id, steer input id), put on Codex's userMessage echo. */
-  /** Input text and mentions by client id: the userMessage echo shows the text as sent (one text, its ranges). */
-  readonly mentions: Map<string, { readonly text: string; readonly mentions: readonly Mention[] }>;
-  /** Codex turns the platform asked to interrupt (their interruption is the user's). */
-  readonly interrupting: Set<string>;
+  /** Original text and ranges until the completed userMessage echo is durable. */
+  readonly mentions: Map<string, { readonly text: string; readonly mentions: readonly Mention[]; requests: number }>;
+  /** Client IDs only. A replay must not replace the enriched item with the provider's text. */
+  readonly completedMentions: Set<string>;
   readonly rolloutPath: string | null;
   /** Set while releasing an out-of-home rollout through unsubscribe and immediate idle unload. */
   onClosed?: () => void;

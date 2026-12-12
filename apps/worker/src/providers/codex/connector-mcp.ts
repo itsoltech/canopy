@@ -44,6 +44,14 @@ const catalogKey = (spec: ThreadSpec) =>
     automationMcpKey(spec),
   ]);
 
+function latestActiveTurn(entry: Entry | undefined) {
+  let latest = "";
+
+  if (entry) for (const turn of entry.activeTurns.values()) latest = turn.platformId;
+
+  return latest;
+}
+
 /** A private transport per thread; external credentials and authorization remain in the gateway. */
 export function codexConnectorMcp(ctx: CodexThreadContext) {
   const bridges = new Map<string, PlatformMcp>();
@@ -94,12 +102,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
         get connectorTools() {
           return ctx.mcpSpecs.get(spec.threadId)?.connectorTools ?? [];
         },
-        turnId: () => {
-          const entry = ctx.byPlatform.get(spec.threadId);
-          const turn = [...(entry?.codexToPlatform ?? [])].findLast(([id]) => !entry?.finishedTurns.has(id));
-
-          return turn?.[1] ?? "";
-        },
+        turnId: () => latestActiveTurn(ctx.byPlatform.get(spec.threadId)),
         callTool: ctx.options.callTool,
         record: (init) =>
           Effect.runPromise(
@@ -121,11 +124,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
       retire(spec.threadId, local?.bridge);
       local = {
         key,
-        bridge: automationMcp(ctx.options, spec, () => {
-          const entry = ctx.byPlatform.get(spec.threadId);
-
-          return [...(entry?.codexToPlatform ?? [])].findLast(([id]) => !entry?.finishedTurns.has(id))?.[1] ?? "";
-        }),
+        bridge: automationMcp(ctx.options, spec, () => latestActiveTurn(ctx.byPlatform.get(spec.threadId))),
       };
       automation.set(spec.threadId, local);
     }

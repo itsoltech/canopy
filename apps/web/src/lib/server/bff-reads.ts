@@ -8,7 +8,7 @@ import {
 } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { nodeRef } from "@canopy/domain/computers";
-import { QueryCache, QueryCacheDisposed } from "@canopy/domain/shared-query";
+import { QueryCache, QueryCacheDisposed, type QueryFetch } from "@canopy/domain/shared-query";
 import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
 import { workerUpdateSignature } from "@canopy/domain/update-checks";
 
@@ -60,12 +60,13 @@ export class BffReads {
   async read<D extends DescMessage>(
     key: string,
     schema: D,
-    fetch: () => Promise<MessageShape<D>>,
+    fetch: QueryFetch<MessageShape<D>>,
     maxAgeMs?: number,
   ): Promise<MessageShape<D>> {
     if (this.#closed) throw new QueryCacheDisposed();
 
-    const uncached = this.#uncached(key);
+    // QueryCache owns the shared RPC and every refresh. Only reads outside it need their own controller.
+    const uncached = this.#uncached(key) ? new AbortController() : undefined;
 
     if (!uncached && this.#queries.snapshot<MessageShape<D>>(key).error) this.#queries.invalidate(key);
 
@@ -75,14 +76,14 @@ export class BffReads {
     const cancel = () => {
       cancelled = true;
       reject(new QueryCacheDisposed());
+      uncached?.abort();
     };
 
     this.#pendingReads.set(cancel, key);
 
     try {
-      // Scope cancellation to this request without retaining it for the life of the session.
-      const read = async () => (uncached ? fetch() : this.#queries.read(key, fetch, maxAgeMs));
-      void read().then(resolve, reject);
+      const read = uncached ? fetch(uncached.signal) : this.#queries.read(key, fetch, maxAgeMs);
+      void read.then(resolve, reject);
       const result = await promise;
 
       if (cancelled) throw new QueryCacheDisposed();
@@ -134,13 +135,17 @@ export class BffReads {
       this.#broadcast({ key, refresh: true });
   }
 
-  /** Subscribes to read-model changes; ready projections replay immediately. */
-  listen(listener: Listener): () => void {
+  /** A delayed replay must skip projections superseded or revoked before delivery. */
+  current(frame: BffReadProjection): boolean {
+    return this.#entries.get(frame.key)?.frame === frame;
+  }
+
+  listen(listener: Listener, replay = listener): () => void {
     if (this.#closed) return () => {};
 
     this.#listeners.add(listener);
 
-    for (const entry of this.#entries.values()) if (entry.frame) this.#emit(listener, entry.frame);
+    for (const entry of this.#entries.values()) if (entry.frame) this.#emit(replay, entry.frame);
 
     return () => this.#listeners.delete(listener);
   }
@@ -161,7 +166,7 @@ export class BffReads {
     this.#encodedBytes = 0;
   }
 
-  #watch<D extends DescMessage>(key: string, schema: D, fetch: () => Promise<MessageShape<D>>): Entry | undefined {
+  #watch<D extends DescMessage>(key: string, schema: D, fetch: QueryFetch<MessageShape<D>>): Entry | undefined {
     const existing = this.#entries.get(key);
 
     if (existing) {
@@ -172,7 +177,7 @@ export class BffReads {
 
     const entry: Entry = { key, stop: () => {}, bytes: 0, serialized: "", frame: undefined };
     const listener = () => this.#publishSnapshot(entry, schema);
-    entry.stop = this.#queries.watch<MessageShape<D>>(key, () => fetch(), listener);
+    entry.stop = this.#queries.watch(key, fetch, listener);
     this.#entries.set(key, entry);
     this.#transient.delete(key);
     this.#touch(entry);

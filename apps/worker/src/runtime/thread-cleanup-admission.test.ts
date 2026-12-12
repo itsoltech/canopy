@@ -8,8 +8,10 @@ import {
   CommandSchema,
   GoalDirective,
   InteractionResponseSchema,
+  ItemStatus,
   Provider,
   SetGoalSchema,
+  StartTurnSchema,
   SteerTurnSchema,
   ThreadLifecycleSchema,
   ThreadSpecSchema,
@@ -40,8 +42,102 @@ function fixture() {
   const ctx = new HostContext(state, { applyConfig: async () => ({}), sendPreviews: () => {} });
   ctx.ops.reconcileRuntimes = async () => {};
 
-  return { root, runtime, state, ctx };
+  const close = async () => {
+    state.heads.close();
+    await ctx.ops.closeBots();
+    await state.agentTools.close();
+    state.secrets.close();
+    await runtime.dispose();
+  };
+
+  return { root, runtime, state, ctx, close };
 }
+
+test("late background work after unload cannot be moved to another checkout by a new assignment", async () => {
+  const f = fixture();
+  const threadId = crypto.randomUUID();
+  const thread = create(ThreadSpecSchema, { threadId, provider: Provider.CLAUDE, cwd: join(f.root, "old") });
+  const next = { ...thread, cwd: join(f.root, "next") };
+  mkdirSync(thread.cwd);
+  mkdirSync(next.cwd);
+  const { ops } = f.ctx;
+
+  try {
+    ops.assignThreadWorkspace(thread);
+    await ops.releaseThread(threadId);
+    await f.runtime.runPromise(
+      Journal.use((journal) =>
+        journal.append(threadId, {
+          body: {
+            case: "itemStarted",
+            value: {
+              item: {
+                itemId: "bg:late",
+                status: ItemStatus.IN_PROGRESS,
+                content: { case: "backgroundTask", value: { taskId: "late" } },
+              },
+            },
+          },
+        }),
+      ),
+    );
+    await ops.prepareThread(threadId);
+    expect(() => ops.assignThreadWorkspace(next)).toThrow("Finish work in the previous worktree");
+    expect(f.state.cwds.has(threadId)).toBe(false);
+
+    await ops.releaseThread(threadId);
+    await ops.prepareThread(threadId);
+    ops.assignThreadWorkspace(next);
+    expect(f.state.cwds.get(threadId)).toBe(next.cwd);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a start waiting for its receipt cannot reclaim the workspace after unload and reassignment", async () => {
+  const f = fixture();
+  const threadId = crypto.randomUUID();
+  const thread = create(ThreadSpecSchema, { threadId, provider: Provider.CODEX, cwd: f.root });
+  const next = join(f.root, "next");
+  mkdirSync(next);
+  f.ctx.ops.assignThreadWorkspace(thread);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const journal = await f.runtime.runPromise(Journal);
+  const lookup = journal.hasStartedTurn;
+  journal.hasStartedTurn = (id, turnId) =>
+    Effect.promise(async () => {
+      entered.resolve();
+      await release.promise;
+    }).pipe(Effect.flatMap(() => lookup(id, turnId)));
+
+  const pending = f.ctx.ops.startTurn(
+    {
+      case: "startTurn",
+      value: create(StartTurnSchema, { thread, turnId: crypto.randomUUID(), input: { text: "Old request" } }),
+    },
+    crypto.randomUUID(),
+  );
+
+  try {
+    await entered.promise;
+    await f.ctx.ops.releaseThread(threadId);
+    expect(f.state.cwds.has(threadId)).toBe(false);
+    expect(f.state.threadProviders.has(threadId)).toBe(false);
+    expect(f.state.threadInstances.has(threadId)).toBe(false);
+    await f.ctx.ops.prepareThread(threadId);
+    f.ctx.ops.assignThreadWorkspace({ ...thread, cwd: next, provider: Provider.CLAUDE, providerProfileId: "new" });
+    release.resolve();
+    await pending;
+    expect(f.state.cwds.get(threadId)).toBe(next);
+    expect(f.state.threadProviders.get(threadId)).toBe(Provider.CLAUDE);
+    expect(f.state.threadInstances.get(threadId)).toBe("claude/new");
+  } finally {
+    release.resolve();
+    await Promise.allSettled([pending]);
+    await f.close();
+  }
+});
 
 test("a steer shell waiting for its journal lookup cannot start after archive and reopen", async () => {
   const f = fixture();
@@ -92,9 +188,7 @@ test("a steer shell waiting for its journal lookup cannot start after archive an
   } finally {
     release.resolve();
     await pending;
-    f.state.heads.close();
-    f.state.secrets.close();
-    await f.runtime.dispose();
+    await f.close();
   }
 });
 
@@ -158,17 +252,18 @@ test("a goal waiting for runtime acquisition is fenced across archive and reopen
     f.state.closedThreads.add(threadId);
     const closing = f.ctx.ops.releaseThread(threadId);
     f.state.closedThreads.delete(threadId);
+    const opening = f.ctx.ops.prepareThread(threadId);
+    const drainingWorkspace = f.state.cwds.get(threadId);
     release.resolve();
-    await Promise.all([closing, pending]);
-    await f.ctx.ops.prepareThread(threadId);
+    await Promise.all([closing, pending, opening]);
+    expect(drainingWorkspace).toBe(f.root);
+    expect(f.state.cwds.has(threadId)).toBe(false);
     expect(existsSync(trace) ? readFileSync(trace, "utf8") : "").not.toContain("thread/goal/set");
   } finally {
     release.resolve();
     await pending;
-    f.state.heads.close();
-    f.state.secrets.close();
     await Effect.runPromise(Scope.close(scope, Exit.void));
-    await f.runtime.dispose();
+    await f.close();
   }
 });
 
@@ -239,14 +334,20 @@ test("worker reconnect and shutdown clean matching native sessions and retry onl
   const healthy = crypto.randomUUID();
   const archived = [failed, managed, ...Array.from({ length: 64 }, () => crypto.randomUUID())];
   const snapshot = create(ThreadLifecycleSchema, { replace: true, closedThreadIds: archived });
+  const { state, ops } = host.storage.ctx;
   f.state(AgentTool.BROWSER, { sessions: { [failed]: [], [healthy]: [] }, failClose: true });
   f.state(AgentTool.DESKTOP, { sessions: { [managed]: [], [healthy]: [] } });
   f.state(AgentTool.DEVICE, { running: true, sessions: { [managed]: [], [healthy]: [] } });
 
   try {
+    for (const threadId of [failed, managed, healthy])
+      ops.assignThreadWorkspace(create(ThreadSpecSchema, { threadId, provider: Provider.CLAUDE, cwd: f.dir }));
     host.applyThreadLifecycle(snapshot);
     await failedCleanup.promise;
     expect(host.threadClosed(failed)).toBe(true);
+    expect(state.cwds.get(failed)).toBe(f.dir);
+    expect(state.threadProviders.get(failed)).toBe(Provider.CLAUDE);
+    expect(state.threadInstances.get(failed)).toBe("claude/native");
     expect(f.read(AgentTool.DEVICE).sessions).toEqual({ [healthy]: [] });
     expect(f.calls().filter(({ args }) => args.includes("--version"))).toHaveLength(3);
     expect(f.calls().filter(({ args }) => args.includes("list"))).toHaveLength(3);
@@ -273,11 +374,16 @@ test("worker reconnect and shutdown clean matching native sessions and retry onl
       ),
     ).toMatchObject({ ok: true });
 
+    expect(state.cwds.has(managed)).toBe(false);
+    expect(state.cwds.get(healthy)).toBe(f.dir);
     const beforeReconnect = f.calls().length;
     f.state(AgentTool.BROWSER, { sessions: { [failed]: [], [healthy]: [] } });
     host.applyThreadLifecycle(snapshot);
     // Update shutdown waits for any cleanup that the repeated snapshot schedules.
     await host.shutdown();
+    expect(state.cwds.has(failed)).toBe(false);
+    expect(state.threadProviders.has(failed)).toBe(false);
+    expect(state.threadInstances.has(failed)).toBe(false);
     expect(f.read(AgentTool.BROWSER).sessions).toEqual({ [healthy]: [] });
     const retry = f.calls().slice(beforeReconnect);
     expect(retry.filter(({ args }) => args.includes("--version"))).toHaveLength(3);

@@ -23,8 +23,14 @@ export interface UpdateServiceOptions {
   authIntervalMs?: number;
 }
 
+interface UpdateConnection {
+  channel: AsyncChannel<update.UpdateEvent>;
+  hello: update.CheckRequest;
+  stop(): void;
+}
+
 export class GatewayUpdateService {
-  readonly connections = new Map<string, { channel: AsyncChannel<update.UpdateEvent>; hello: update.CheckRequest }>();
+  readonly connections = new Map<string, UpdateConnection>();
   #epoch = 0;
   #healthy = true;
   constructor(readonly options: UpdateServiceOptions) {}
@@ -98,54 +104,75 @@ export class GatewayUpdateService {
     this.#validate(hello);
     await this.options.hello(hello.workerId, hello);
 
+    if (!this.#healthy) throw new ConnectError("Update service unavailable", Code.Unavailable);
+
     if (epoch !== this.#epoch || ctx.signal.aborted)
       throw new ConnectError("Worker credentials changed; reconnect", Code.Unauthenticated);
-    const channel = new AsyncChannel<update.UpdateEvent>();
-    const connection = { channel, hello };
-    this.connections.get(hello.workerId)?.channel.close();
-    this.connections.set(hello.workerId, connection);
-    this.options.changed?.();
-    channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
-    // Release lookup may need the internet; the compatibility verdict never waits for it.
-    void detachDatabaseScope(() =>
-      this.options
-        .command(hello.workerId, hello)
-        .then((command) => {
-          if (command && this.connections.get(hello.workerId) === connection && epoch === this.#epoch)
-            this.push(hello.workerId, command);
-        })
-        .catch(backgroundFailure("Could not look up the worker update command")),
-    );
-    const abort = () => channel.close();
-    ctx.signal.addEventListener("abort", abort, { once: true });
+
+    // A reconnect replays the worker's outstanding durable command.
+    const channel = new AsyncChannel<update.UpdateEvent>({
+      maxItems: 8,
+      overflow: () => new ConnectError("Worker update stream fell behind", Code.Unavailable),
+    });
+
+    // A paused transport may never resume the generator to run its finally block.
+    const stop = (error?: ConnectError) => {
+      clearInterval(heartbeat);
+      ctx.signal.removeEventListener("abort", abort);
+      // Preserve the terminal error while discarding commands queued before revocation.
+      channel.close(error);
+      channel.discard();
+
+      if (this.connections.get(hello.workerId)?.channel === channel) {
+        this.connections.delete(hello.workerId);
+
+        if (this.#healthy) this.options.changed?.();
+      }
+    };
+
+    const abort = () => stop();
     let checking = false;
 
     const heartbeat = setInterval(() => {
-      if (checking) return;
+      if (checking || channel.closed) return;
       checking = true;
       void detachDatabaseScope(async () => {
         if ((await this.options.authenticate(credential)) !== hello.workerId) {
-          channel.close(new ConnectError("Worker credential revoked", Code.Unauthenticated));
+          stop(new ConnectError("Worker credential revoked", Code.Unauthenticated));
 
           return;
         }
 
-        channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
+        // Every queued event already carries a compatibility verdict.
+        if (!channel.closed && !channel.queuedItems)
+          channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
       })
-        .catch(() => channel.close(new ConnectError("Update channel unavailable", Code.Unavailable)))
+        .catch(() => stop(new ConnectError("Update channel unavailable", Code.Unavailable)))
         .finally(() => (checking = false));
     }, this.options.authIntervalMs ?? 15_000);
 
+    const connection = { channel, hello, stop };
+    const previous = this.connections.get(hello.workerId);
+    this.connections.set(hello.workerId, connection);
+    previous?.stop();
+    ctx.signal.addEventListener("abort", abort, { once: true });
+
     try {
+      channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(hello) }));
+      this.options.changed?.();
+      // Release lookup may need the internet; the compatibility verdict never waits for it.
+      void detachDatabaseScope(() =>
+        this.options
+          .command(hello.workerId, hello)
+          .then((command) => {
+            if (command && this.connections.get(hello.workerId) === connection && epoch === this.#epoch)
+              this.push(hello.workerId, command);
+          })
+          .catch(backgroundFailure("Could not look up the worker update command")),
+      );
       yield* channel;
     } finally {
-      clearInterval(heartbeat);
-      ctx.signal.removeEventListener("abort", abort);
-
-      if (this.connections.get(hello.workerId) === connection) {
-        this.connections.delete(hello.workerId);
-        this.options.changed?.();
-      }
+      stop();
     }
   }
   async *#fetch(request: update.FetchArtifactRequest, ctx: HandlerContext): AsyncIterable<update.ArtifactChunk> {
@@ -182,19 +209,20 @@ export class GatewayUpdateService {
   }
   push(workerId: string, command: update.UpdateCommand): void {
     const connection = this.connections.get(workerId);
-    connection?.channel.push(create(update.UpdateEventSchema, { gateway: this.verdict(connection.hello), command }));
+
+    if (!connection) return;
+    const event = create(update.UpdateEventSchema, { gateway: this.verdict(connection.hello), command });
+
+    if (!connection.channel.push(event)) connection.stop();
   }
   disconnect(workerId: string): void {
     this.#epoch++;
-    this.connections.get(workerId)?.channel.close();
-
-    if (this.connections.delete(workerId)) this.options.changed?.();
+    this.connections.get(workerId)?.stop();
   }
   close(): void {
     this.#healthy = false;
 
-    for (const connection of this.connections.values()) connection.channel.close();
-    this.connections.clear();
+    for (const connection of this.connections.values()) connection.stop();
   }
 }
 

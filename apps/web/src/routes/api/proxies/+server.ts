@@ -10,7 +10,9 @@ export const GET: RequestHandler = async () =>
     encode(
       ui.ListProxiesResponseSchema,
       await call((api) =>
-        bffSession().reads.read("ListProxies", ui.ListProxiesResponseSchema, () => api.listProxies({})),
+        bffSession().reads.read("ListProxies", ui.ListProxiesResponseSchema, (signal) =>
+          api.listProxies({}, { signal }),
+        ),
       ),
     ),
   );

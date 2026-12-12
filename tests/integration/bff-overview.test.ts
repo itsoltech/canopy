@@ -7,6 +7,7 @@ import { AsyncChannel, startGrpcServer } from "@canopy/transport";
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { BffOverview } from "../../apps/web/src/lib/server/bff-overview.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 let gateway: TestGateway | undefined;
@@ -212,6 +213,60 @@ test("materializes and replays an overview snapshot with many project thumbnails
   }
 });
 
+test("BFF sidebar releases an archived family and replays previous agents after a cold restore", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+  let bff = new BffOverview(gw.api);
+
+  try {
+    const projectId = (await gw.api.createProject({ name: "Archive" })).project!.id;
+
+    const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/archive" }))
+      .workspace!.id;
+
+    const start = async (parentThreadId = "") => {
+      const thread = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX, parentThreadId }))
+        .thread!;
+
+      const ready = await eventually(
+        () => gw.api.getThread({ threadId: thread.id }),
+        (response) => response.thread?.status === "idle",
+      );
+
+      expect(ready.thread?.status).toBe("idle");
+
+      return thread.id;
+    };
+
+    const parent = await start();
+    const previous = await start(parent);
+    const active = await start(parent);
+    const family = [parent, previous, active].sort();
+    const visible = async () => (await bff.threads(projectId)).threads.map((t) => t.id).sort();
+    expect(await visible()).toEqual(family);
+    await gw.api.setThreadArchived({ threadId: previous, archived: true });
+    expect(
+      (
+        await eventually(
+          () => bff.thread(previous),
+          (t) => t?.status === "archived",
+        )
+      )?.archivedBy,
+    ).toBe("user");
+    await gw.api.setThreadArchived({ threadId: parent, archived: true });
+    expect(await eventually(visible, (ids) => ids.length === 0)).toEqual([]);
+    bff.close();
+    bff = new BffOverview(gw.api);
+    expect(await visible()).toEqual([]);
+    await gw.api.setThreadArchived({ threadId: parent, archived: false });
+    expect(await eventually(visible, (ids) => ids.length === 3)).toEqual(family);
+    expect(bff.currentThread(previous)?.status).toBe("archived");
+    expect(bff.currentThread(active)?.status).toBe("idle");
+  } finally {
+    bff.close();
+    await gw.close();
+  }
+}, 30_000);
+
 test.skipIf(!dockerAvailable)("shares one overview stream and serves materialized reads", async () => {
   gateway = await startTestGateway();
   let watchCalls = 0;
@@ -406,6 +461,7 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
   const remoteWorker = qualifyId(crypto.randomUUID(), nodeId);
   const remoteProject = qualifyId(crypto.randomUUID(), nodeId);
   const remoteThread = qualifyId(crypto.randomUUID(), nodeId);
+  const previous = qualifyId(crypto.randomUUID(), nodeId);
   const remoteWorkspace = qualifyId(crypto.randomUUID(), nodeId);
 
   const snapshot = create(ui.OverviewUpdateSchema, {
@@ -442,6 +498,23 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
     await bff.overview();
     publish();
     expect((await eventually(() => bff.thread(remoteThread), Boolean))?.id).toBe(remoteThread);
+    // A linked child can precede its parent on another computer, but cannot outlive revocation.
+    gw.core.hub.publishOverview(
+      create(ui.OverviewUpdateSchema, {
+        change: {
+          case: "thread",
+          value: {
+            nodeId,
+            id: previous,
+            projectId: remoteProject,
+            kind: ui.ThreadKind.SIDE,
+            parentThreadId: crypto.randomUUID(),
+            status: "archived",
+          },
+        },
+      }),
+    );
+    expect((await eventually(() => bff.thread(previous), Boolean))?.id).toBe(previous);
     expect(
       (await bff.overview()).projects.find((row) => row.id === project.id)?.workspaces.map((row) => row.id),
     ).toEqual([workspace.id, remoteWorkspace]);
@@ -456,6 +529,7 @@ test.skipIf(!dockerAvailable)("authenticated linked snapshots prune revoked rows
         (row) => !row,
       ),
     ).toBeUndefined();
+    expect(bff.currentThread(previous)).toBeUndefined();
     expect((await bff.overview()).workers.some((row) => row.id === remoteWorker)).toBe(false);
     expect((await bff.overview()).projects.some((row) => row.id === remoteProject)).toBe(false);
     expect(

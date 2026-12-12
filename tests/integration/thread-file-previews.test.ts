@@ -8,6 +8,7 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +21,7 @@ import { THREAD_EXACT_FILE_PATH_CAPABILITY, THREAD_FILE_DOWNLOAD_CAPABILITY } fr
 import { fileLinkHrefOf } from "@canopy/domain/file-references";
 import { isToken, lexMarkdown } from "@canopy/domain/markdown";
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
+import { WorkspaceStore } from "@canopy/domain/workspace";
 import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -309,10 +311,39 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
   test("a linked model streams compressed ranges at source offsets without a duplicate preview", async () => {
     const target = { threadId: q(), path: "./part.OBJ" };
     const source = Buffer.from("v 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 2 3\n".repeat(75_000));
-    put("part.OBJ", source);
-    const preview = await caller.api.readThreadFile({ ...target, omitLargeModelContent: true });
-    expect(preview).toMatchObject({ binary: false, size: BigInt(source.length), truncated: true });
+    const path = put("part.OBJ", source);
+
+    const store = new WorkspaceStore(
+      {
+        read: ({ threadId }, path, expectedSha256, signal) =>
+          caller.api.readThreadFile({ threadId, path, expectedSha256, omitLargeModelContent: true }, { signal }),
+        write: async () => {
+          throw new Error("Unexpected write");
+        },
+        remove: async () => {
+          throw new Error("Unexpected delete");
+        },
+      },
+      16 * 1024 * 1024,
+    );
+
+    const view = store.view(target.threadId);
+    view.open(target);
+    const document = view.currentFile!.document;
+    await document.load();
+    const preview = document.file!;
+    expect(preview).toMatchObject({ binary: false, size: BigInt(source.length), truncated: true, sha256: "" });
     expect(preview.content).toHaveLength(0);
+
+    // The viewer keys its import on this object. An explicit reload must refresh sidecars.
+    document.stale = true;
+    await document.revalidate();
+    expect(document.stale).toBe(false);
+    expect(document.file).toBe(preview);
+    await document.load();
+    expect(document.file).not.toBe(preview);
+    expect(document.file?.modelRevision).toBe(preview.modelRevision);
+
     const first = await caller.api.readThreadFile({ ...target, downloadRange: { acceptGzip: true } });
     expect(first.downloadChunk?.revision).toBe(preview.modelRevision);
     expect(first.downloadChunk?.gzipOriginalBytes).toBe(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
@@ -334,8 +365,19 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     const data = await caller.api.readThreadFile({ ...resolved, downloadRange: { acceptGzip: true, maxBytes: 258 } });
     expect(data.downloadChunk?.revision).toBe(metadata.modelRevision);
     expect(gunzipSync(data.content).equals(source.subarray(0, 258))).toBe(true);
+
+    utimesSync(path, 1_700_000_000, 1_700_000_000);
+    await document.revalidate();
+    expect(document.file?.modelRevision).toHaveLength(64);
+    expect(document.file?.modelRevision).not.toBe(preview.modelRevision);
+
     put("part.OBJ", "v 1 2 3\n");
-    expect(text(await caller.api.readThreadFile({ ...target, omitLargeModelContent: true }))).toBe("v 1 2 3\n");
+    await document.revalidate();
+    expect(document.text).toBe("v 1 2 3\n");
+    const small = document.file;
+    await document.revalidate();
+    expect(document.file).toBe(small);
+    store.clear();
   });
 
   test("a linked download resolves a same-turn hint and carries the exact binary beyond the preview limit", async () => {

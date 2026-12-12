@@ -82,12 +82,15 @@ export class ThreadCommands {
 
   async startTurn(kind: Extract<Command["kind"], { case: "startTurn" }>, commandId: string): Promise<CommandOutput> {
     const threadId = kind.value.thread?.threadId ?? "";
+    const admitted = this.ctx.state.turnAdmissions.current(threadId);
 
     // Durable receipts must also acknowledge replays while the thread remains archived.
     if (kind.value.thread && kind.value.input && (await this.#recordedTurn(threadId, kind.value.turnId))) return {};
+
+    if (!admitted()) return {};
     await this.ctx.ops.prepareThread(threadId);
 
-    if (this.ctx.state.rewindingThreads.has(threadId)) return {};
+    if (!admitted() || this.ctx.state.rewindingThreads.has(threadId)) return {};
 
     return this.ctx.state.turnAdmissions.start(threadId, async (current) => {
       // The gateway outbox retains this unacknowledged command across restarts/reconnects.
@@ -145,6 +148,8 @@ export class ThreadCommands {
     const legacy = Boolean(advisorReviewItemId && !advisorReviewDelivery?.review);
     const mode = legacy ? PermissionMode.READ_ONLY : permissionMode || spec.permissionMode;
     const delivery = await this.#advisorDelivery(spec.threadId, kind.value);
+
+    if (!current()) return {};
     const reportOnly = mode === PermissionMode.READ_ONLY && Boolean(delivery?.review);
 
     if (reportOnly) requireAdvisorReadOnly(spec, this.ctx.state.config?.nativeTools);

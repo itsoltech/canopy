@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-12, kod źródłowy). Po zakończeniu sprzątania worker zwalnia
+przypisania katalogu, dostawcy i instancji wątku. Zmiana zachowuje format
+wiadomości i wersję protokołu.
+
 Status gałęzi rozwojowej (2026-12-12). [Transport HTTP/2](#transport-http2) używa większych okien odbioru w obu kierunkach. [Pobieranie plików wątku](#folder-i-pliki-wątku) obsługuje równoległe zakresy bez zmiany formatu wiadomości i wersji protokołu.
 
 Status gałęzi rozwojowej (2026-12-12). [Odczyt plików wątku](#folder-i-pliki-wątku) obsługuje podgląd siatek i animowanych scen 3D z rewizją i opcjonalną kompresją zakresów.
@@ -1104,6 +1108,11 @@ Zasady:
   Oczekujące sprzątanie nie wygasa i blokuje nowe starty oraz purge historii,
   także po szybkim przywróceniu. Przywrócenie nie odtwarza zasobów; dopiero
   kolejna wiadomość może ponownie załadować sesję z zachowaną historią.
+  Worker usuwa przypisania wątku dopiero po powodzeniu wszystkich etapów.
+  Spóźniony start sprzed zwolnienia nie przejmuje nowego przypisania.
+  Przed zmianą katalogu lub operacją Git worker sprawdza też, czy dziennik
+  wskazuje trwające tury lub zadania w tle. Odczyt obejmuje identyfikatory
+  właścicieli pracy i pomija treści zadań.
   Nie wymaga to zmiany wersji protokołu:
   stary worker korzysta z ochrony ingestu gatewaya, a nowy worker ze starym
   gatewayem korzysta z trwałego wstrzymania journali po drainie ingestu.
@@ -1791,7 +1800,9 @@ Status (2026-11-16): zaimplementowane; dostępność według [release.md](releas
 
 Capability `thread_storage_cleanup_v1` oznacza addytywną obsługę wiadomości
 `GatewayMessage.thread_storage_cleanup = 844`. Gateway wysyła do połączonego workera
-partię do 128 dokładnych zakresów po zakończeniu trwałego purge. Zakres ma UUID wątku,
+partię do 32 dokładnych zakresów po zakończeniu trwałego purge. Worker nadal
+przyjmuje do 128 zakresów. [Postęp sprzątania](database-retention.md#pliki-workera-po-purge)
+dotyczy bieżącego połączenia. Zakres ma UUID wątku,
 dostawcę, profil i listę identyfikatorów sesji; nie przenosi ścieżek ani decyzji o wieku.
 Worker odpowiada tym samym `request_id` dopiero po zatrzymaniu bezczynnych runtime'ów,
 sprawdzeniu journala i usunięciu lokalnych plików, a przy częściowej gotowości zachowuje

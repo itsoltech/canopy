@@ -1,5 +1,8 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-12, kod źródłowy). Automatyczne sprawdzenie niezmienionego modelu
+zachowuje widok 3D. Po zamknięciu pliku parser FBX zwalnia dane sceny.
+
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Model wraz z plikami towarzyszącymi może zajmować do 100 MiB. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
 
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
@@ -786,6 +789,10 @@ wymaga osobnego projektu ochrony lokalnych danych. Tło aplikacji nie oznacza di
 
 ### Limity i zwalnianie pamięci
 
+Rejestr prywatnych widoków Diff usuwa martwe odwołania po zebraniu obiektów
+przez środowisko uruchomieniowe. Zmiana zakresu dostępu od razu czyści rejestr
+i zamyka wszystkie nadal żywe widoki.
+
 | Zasób | Proponowany limit i zachowanie |
 | --- | --- |
 | Zakładki na wątek | 12 łącznie z `Thread` i pojedynczym podglądem, tak samo na telefonie; przy limicie picker wskazuje kartę do zamknięcia, bez cichego usuwania utrwalonych kart |
@@ -1001,6 +1008,12 @@ dla jednego linku. Lokalne `Open in default app` działa tylko przy istniejącym
 `onThisComputer`; nigdy nie otwiera aplikacji na odległym komputerze.
 
 ### Modele 3D
+
+Po powiadomieniu o zmianie karta pliku ponownie sprawdza dostęp i metadane.
+Jeśli źródło, wersja i parametry podglądu pozostały takie same, zachowuje
+bieżącą scenę i kamerę. Jawne przeładowanie nadal odświeża pliki towarzyszące,
+w tym tekstury. Parser FBX przechowuje drzewo pliku, powiązania i scenę tylko
+w obrębie pojedynczego importu, także gdy import kończy się błędem.
 
 Pliki `.stl` (binarne i ASCII), `.obj`, `.3mf`, `.glb`, `.gltf` i `.fbx` otwiera się w **Files**
 lub przez link z wiadomości agenta, np. `[gear.stl](./gear.stl)`.

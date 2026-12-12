@@ -292,10 +292,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
   });
 
 function runningTurn(entry: Entry | undefined) {
-  return (
-    !!entry &&
-    (entry.pendingTurns.size > 0 || [...entry.codexToPlatform.keys()].some((turn) => !entry.finishedTurns.has(turn)))
-  );
+  return !!entry && (entry.pendingTurns.size > 0 || entry.activeTurns.size > 0);
 }
 
 function threadVoice(

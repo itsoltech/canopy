@@ -8,7 +8,7 @@ const archived = (url: URL) => url.searchParams.get("archived") === "1";
 export const GET: RequestHandler = rpcRoute({
   reply: messageReply(bots.ListBotsResponseSchema),
   read: ({ url }) => listKeys[archived(url) ? 1 : 0],
-  call: (domains, { url }) => domains.bots.listBots({ includeArchived: archived(url) }),
+  call: (domains, { url }, signal) => domains.bots.listBots({ includeArchived: archived(url) }, { signal }),
 });
 
 export const POST: RequestHandler = rpcRoute({

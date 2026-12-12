@@ -13,6 +13,7 @@ export class BffWarming {
   readonly warmer: ThreadWarmer;
   #closed = false;
   #authorizedIds: Set<string> | undefined;
+  #archiveChanged = false;
   generation = 0;
 
   constructor(
@@ -57,13 +58,18 @@ export class BffWarming {
 
       this.#authorizedIds = next;
 
-      if (removed) this.#reset();
+      // Archived ids need not stay in memory to fence older watches on the next snapshot.
+      if (removed || this.#archiveChanged) this.#reset();
+      this.#archiveChanged = false;
     }
 
     if (change.case === "thread") {
       if (change.value.deletedAt) {
         this.#authorizedIds?.delete(change.value.id);
         this.#reset();
+      } else if (change.value.status === "archived") {
+        this.#authorizedIds?.delete(change.value.id);
+        this.#archiveChanged = true;
       } else (this.#authorizedIds ??= new Set()).add(change.value.id);
     }
 

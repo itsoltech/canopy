@@ -1,7 +1,60 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { clone, create } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import { Code, createClient, createRouterTransport } from "@connectrpc/connect";
+import { ui, update } from "@canopy/contracts";
+import { ReleaseMirror, ReleaseSource } from "@canopy/updater";
 import { UpdateCenter, type UpdateCenterOptions } from "../../apps/gateway/src/updates/center.ts";
+import { GatewayUpdateService } from "../../apps/gateway/src/updates/service.ts";
+
+test("a paused update watch coalesces heartbeats and discards queued commands on revocation", async () => {
+  const checking = Promise.withResolvers<void>();
+  const revoke = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  let checks = 0;
+
+  const service = new GatewayUpdateService({
+    version: "2.0.0",
+    mirror: new ReleaseMirror("", "2.0.0", new ReleaseSource()),
+    authIntervalMs: 5,
+    authenticate: async () => {
+      // Complete the handshake and two heartbeats, then hold the next credential check.
+      if (++checks <= 3) return "worker";
+      checking.resolve();
+      await revoke.promise;
+
+      return undefined;
+    },
+    hello: async () => {},
+    command: async () => undefined,
+    report: async () => {},
+    changed: () => {
+      if (!service.connections.size) disconnected.resolve();
+    },
+  });
+
+  const client = createClient(update.UpdateService, createRouterTransport(service.routes));
+
+  const watch = client
+    .watch({ workerId: "worker" }, { headers: { authorization: "Bearer fixture" } })
+    [Symbol.asyncIterator]();
+
+  try {
+    expect((await watch.next()).value?.gateway?.healthy).toBe(true);
+    await checking.promise;
+    service.push("worker", create(update.UpdateCommandSchema, { id: "first" }));
+    expect((await watch.next()).value?.command).toBeUndefined();
+    expect((await watch.next()).value?.command?.id).toBe("first");
+
+    service.push("worker", create(update.UpdateCommandSchema, { id: "pending" }));
+    revoke.resolve();
+    await disconnected.promise;
+    await expect(watch.next()).rejects.toMatchObject({ code: Code.Unauthenticated });
+  } finally {
+    revoke.resolve();
+    service.close();
+    await watch.return?.();
+  }
+});
 
 /** Fake targets report their new versions independently of the launch acknowledgement. */
 function fleet(workers = 1, automatic?: UpdateCenterOptions["automatic"]) {

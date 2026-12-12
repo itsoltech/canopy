@@ -101,6 +101,7 @@ export interface OpenTurn {
 export class Journal extends Context.Service<
   Journal,
   ReturnType<typeof journalOutbox> &
+    ReturnType<typeof openWork> &
     ReturnType<typeof providerSwitchJournal> &
     ReturnType<typeof advisorJournal> & {
       readonly journalId: string;
@@ -214,6 +215,24 @@ function botAdmission(db: Database, append: (botId: string, event: ThreadEventIn
   });
 }
 
+/** Workspace guards need ownership, without loading transcripts or task payloads. */
+function openWork(db: Database, attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>) {
+  const active = db.query(
+    `SELECT 1 FROM open_turns WHERE thread_id = $thread
+     UNION ALL SELECT 1 FROM background_tasks WHERE thread_id = $thread LIMIT 1`,
+  );
+
+  const owners = db.query<{ threadId: string; turnId: string | null }, []>(
+    `SELECT thread_id AS threadId, turn_id AS turnId FROM open_turns
+     UNION ALL SELECT thread_id, NULL FROM background_tasks`,
+  );
+
+  return {
+    hasOpenWork: (threadId: string) => attempt("hasOpenWork", () => active.get({ thread: threadId }) !== null),
+    openWorkOwners: () => attempt("openWorkOwners", () => owners.all()),
+  };
+}
+
 function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: string): Journal["Service"] {
   let shutdownReason: "worker_shutdown" | "worker_update" | undefined;
 
@@ -303,6 +322,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
       attempt("append", () => measuredAppend(appendTx(threadId, redact(threadId, event)))),
     ),
     ...journalOutbox(db, attempt),
+    ...openWork(db, attempt),
     prunePreviews: (prune) => attempt("prunePreviews", () => prune(pendingPreviewHashes(db))),
     openBackgroundTasks: Effect.fn("Journal.openBackgroundTasks")(() =>
       attempt("openBackgroundTasks", () =>

@@ -53,9 +53,7 @@ export class BffOverview {
   readonly #listeners = new Set<Listener>();
   readonly #subscribers = new Set<Subscriber>();
   readonly #state = new BffOverviewState();
-  #ready: Promise<void>;
-  #resolveReady!: () => void;
-  #rejectReady!: (cause: unknown) => void;
+  readonly #waiters = new Set<PromiseWithResolvers<void>>();
   #run: Promise<void> | undefined;
   #upstream: AbortController | undefined;
   #retryWake: AbortController | undefined;
@@ -77,7 +75,6 @@ export class BffOverview {
 
   constructor(api: Gateway) {
     this.#api = api;
-    this.#ready = this.#newReady();
     this.#headStream = new BffThreadHeads(
       api,
       (heads) => this.#receiveHeads(heads),
@@ -94,22 +91,16 @@ export class BffOverview {
     return this.#revision;
   }
 
-  async overview(): Promise<ui.GetOverviewResponse> {
-    await this.#readyState();
-
-    return this.#state.overview();
+  overview(): Promise<ui.GetOverviewResponse> {
+    return this.#read(() => this.#state.overview());
   }
 
-  async threads(projectId = ""): Promise<ui.ListThreadsResponse> {
-    await this.#readyState();
-
-    return this.#state.threads(projectId);
+  threads(projectId = ""): Promise<ui.ListThreadsResponse> {
+    return this.#read(() => this.#state.threads(projectId));
   }
 
-  async thread(id: string): Promise<ui.Thread | undefined> {
-    await this.#readyState();
-
-    return this.#state.thread(id);
+  thread(id: string): Promise<ui.Thread | undefined> {
+    return this.#read(() => this.#state.thread(id));
   }
 
   currentThread(id: string): ui.Thread | undefined {
@@ -120,10 +111,8 @@ export class BffOverview {
     return this.#state.heads();
   }
 
-  async settings(): Promise<ui.GetSettingsResponse> {
-    await this.#readyState();
-
-    return this.#state.settings();
+  settings(): Promise<ui.GetSettingsResponse> {
+    return this.#read(() => this.#state.settings());
   }
 
   /** A browser subscription gets the current materialized snapshot before live changes. */
@@ -218,7 +207,7 @@ export class BffOverview {
     this.#retryWake?.abort();
     this.#upstream = undefined;
     this.#retryWake = undefined;
-    this.#rejectReady(new Error("BFF overview is closed"));
+    this.#wakeReaders(new Error("BFF overview is closed"));
     this.#listeners.clear();
 
     for (const subscriber of this.#subscribers) subscriber.close();
@@ -227,27 +216,45 @@ export class BffOverview {
     this.#state.reset();
   }
 
-  async #readyState(): Promise<void> {
+  async #read<T>(read: () => T): Promise<T> {
     if (this.#closed) throw new Error("BFF overview is closed");
     this.#start();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let waiter: PromiseWithResolvers<void> | undefined;
 
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ConnectError("Gateway overview unavailable", Code.Unavailable)), 10_000);
-    });
-
+    // A stream can drop before a reader resumes. Keep its original deadline across restarts.
     try {
-      for (;;) {
-        const ready = this.#ready;
-        await Promise.race([ready, timeout]);
+      do {
+        // A shared pending promise would retain every timed-out reader until the gateway recovered.
+        if (!this.#state.hasSnapshot) {
+          waiter = Promise.withResolvers<void>();
+          this.#waiters.add(waiter);
+          timer ??= setTimeout(
+            () => waiter?.reject(new ConnectError("Gateway overview unavailable", Code.Unavailable)),
+            10_000,
+          );
+        }
+
+        await waiter?.promise;
 
         if (this.#closed) throw new Error("BFF overview is closed");
+      } while (!this.#state.hasSnapshot);
 
-        if (this.#state.hasSnapshot && ready === this.#ready) return;
-      }
+      return read();
     } finally {
       clearTimeout(timer);
+
+      if (waiter) this.#waiters.delete(waiter);
     }
+  }
+
+  #wakeReaders(error?: Error): void {
+    for (const waiter of this.#waiters) {
+      if (error) waiter.reject(error);
+      else waiter.resolve();
+    }
+
+    this.#waiters.clear();
   }
 
   #start(): void {
@@ -286,10 +293,7 @@ export class BffOverview {
         this.#retryMs = RETRY_MIN_MS;
       } catch (cause) {
         // Wake pending route loads immediately so a deep link can mount the migration notice.
-        if (serverMigrationRequired(cause)) {
-          this.#rejectReady(cause);
-          this.#ready = this.#newReady();
-        }
+        if (serverMigrationRequired(cause)) this.#wakeReaders(cause);
       } finally {
         if (this.#upstream === upstream) this.#upstream = undefined;
       }
@@ -317,7 +321,6 @@ export class BffOverview {
   }
 
   #beginEpoch(): void {
-    const hadSnapshot = this.#state.hasSnapshot;
     const releasing = this.#headRelease !== undefined;
     clearTimeout(this.#headRelease);
     this.#headRelease = undefined;
@@ -327,8 +330,6 @@ export class BffOverview {
     this.#state.reset();
     this.#pending = [];
     this.#pendingBytes = 0;
-
-    if (hadSnapshot) this.#ready = this.#newReady();
   }
 
   async #completeSnapshotSettings(
@@ -346,17 +347,6 @@ export class BffOverview {
     if (completed.change.case === "mobileSnapshot") completed.change.value.settings = settings;
 
     return completed;
-  }
-
-  #newReady(): Promise<void> {
-    const ready = new Promise<void>((resolve, reject) => {
-      this.#resolveReady = resolve;
-      this.#rejectReady = reject;
-    });
-
-    ready.catch(() => {});
-
-    return ready;
   }
 
   #receive(update: ui.OverviewUpdate, epoch: number): void {
@@ -398,7 +388,7 @@ export class BffOverview {
     const wasSnapshot = this.#state.hasSnapshot;
     this.#state.apply(update);
 
-    if (!wasSnapshot && this.#state.hasSnapshot) this.#resolveReady();
+    if (!wasSnapshot && this.#state.hasSnapshot) this.#wakeReaders();
     this.#emit(update);
 
     if (update.change.case === "linkedReadCompleted" && ["GetOverview", "ListThreads"].includes(update.change.value)) {

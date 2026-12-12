@@ -3,20 +3,27 @@ import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, InteractionResponseSchema, type ThreadSpec } from "@canopy/contracts";
 import { harnessOf } from "@canopy/domain/harnesses";
 import { Context, Effect } from "effect";
+import { Journal } from "../journal/index.ts";
 import { instanceKey } from "./instance-runtimes.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { CodexThreads } from "../providers/codex/threads.ts";
 import { CommandError } from "./host-types.ts";
 import type { HostContext } from "./host-context.ts";
 
+const cleanupPending = () =>
+  new CommandError("THREAD_CLEANUP_PENDING", "This thread is still closing. Wait a moment, then try again.", false);
+
 /** Archive fences admission immediately; the durable unload command acknowledges only completed cleanup. */
 export class ThreadResources {
   constructor(readonly ctx: HostContext) {}
 
   assignThreadWorkspace(spec: ThreadSpec): void {
-    requireCurrentProvider(this.ctx, spec);
     const { state, ops } = this.ctx;
     const id = spec.threadId;
+
+    // Admission may have yielded between prepareThread and binding the workspace.
+    if (state.closedThreads.has(id) || state.unloadingThreads.has(id)) throw cleanupPending();
+    requireCurrentProvider(this.ctx, spec);
     const next = state.nextWorkspaces.get(id);
 
     if (next && next !== spec.cwd)
@@ -29,9 +36,12 @@ export class ThreadResources {
     const instance = instanceKey(harness, spec.providerProfileId);
     const previous = state.cwds.get(id);
 
-    if (previous && previous !== spec.cwd) {
+    if (previous !== spec.cwd) {
+      // Rebinding after unload must not attribute late work in the old checkout to the new one.
       const busy =
+        state.options.runtime.runSync(Journal.use((journal) => journal.hasOpenWork(id))) ||
         [...state.running].some((key) => key.startsWith(`${id}/`)) ||
+        [...state.interactions.values()].some(({ request }) => request.threadId === id) ||
         [...state.claude.values()].some((handle) =>
           Context.get(handle.context, ClaudeThreads).backgroundTasks().has(id),
         ) ||
@@ -65,20 +75,11 @@ export class ThreadResources {
         true,
       );
 
-    if (!current() || this.ctx.state.unloadingThreads.has(threadId))
-      throw new CommandError(
-        "THREAD_CLEANUP_PENDING",
-        "This thread is still closing. Wait a moment, then try again.",
-        false,
-      );
+    if (!current() || this.ctx.state.unloadingThreads.has(threadId)) throw cleanupPending();
     await this.ctx.state.agentTools.threadOpened(threadId);
 
     if (!current() || this.ctx.state.closedThreads.has(threadId) || this.ctx.state.unloadingThreads.has(threadId))
-      throw new CommandError(
-        "THREAD_CLEANUP_PENDING",
-        "This thread is still closing. Wait a moment, then try again.",
-        false,
-      );
+      throw cleanupPending();
     this.ctx.state.secrets.openThread(threadId);
   }
 
@@ -95,19 +96,20 @@ export class ThreadResources {
     state.markdownImages.closeThread(threadId);
     state.imageExports.closeThread(threadId);
     state.secrets.closeThread(threadId);
-    state.nextWorkspaces.delete(threadId);
     this.#cancelRequests(threadId);
 
     const closing = this.#release(threadId)
       .then(() => {
+        // Git and runtime admission still need these bindings until the last cleanup step succeeds.
+        if (state.threadCleanup.get(threadId) !== closing) return;
+        state.cwds.delete(threadId);
+        state.nextWorkspaces.delete(threadId);
+        state.threadProviders.delete(threadId);
+        state.threadInstances.delete(threadId);
         state.unloadingThreads.delete(threadId);
       })
       .catch(() => {
-        throw new CommandError(
-          "THREAD_CLEANUP_PENDING",
-          "This thread is still closing. Wait a moment, then try again.",
-          false,
-        );
+        throw cleanupPending();
       })
       .finally(() => {
         if (state.threadCleanup.get(threadId) === closing) state.threadCleanup.delete(threadId);
