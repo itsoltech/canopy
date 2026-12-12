@@ -29,7 +29,7 @@
   import PluginPoint from "#lib/features/plugins/host/PluginPoint.svelte";
 
   /**
-   * One thread in the inbox: project and status, title, then where it runs (computer, place, branch),
+   * One thread in the inbox: project and status, title, then where it runs (branch, computer, place),
    * its marks (task list progress, goal, side threads, started by an agent, linked pull requests) and provider.
    * Project headings supply project identity. Worktree headings also supply the directory and branch;
    * local-only worktree cards keep the title, status and provider together, with marks below.
@@ -84,10 +84,18 @@
   const inlineProvider = $derived(groupedWorktree && !showWorker);
   const draft = threadDraftPresence(() => thread.id);
 
+  const tasks = $derived(unfinishedThreadTasks(thread));
+  const tasksByTitle = $derived(Boolean(branch && !groupedProject && tasks));
+  const compactWorker = $derived(Boolean(branch && showWorker));
+
+  const locationLabel = $derived(
+    [showWorker ? (worker?.name ?? "Unknown worker") : "", place].filter(Boolean).join(" · "),
+  );
+
   const hasMarks = $derived(
     Boolean(
       thread.goalStatus ||
-      unfinishedThreadTasks(thread) ||
+      (!tasksByTitle && tasks) ||
       thread.scheduleId ||
       thread.spawnedByAgent ||
       thread.pullRequestCount ||
@@ -124,7 +132,7 @@
 {/snippet}
 
 {#snippet marks()}
-  <ThreadTasksMark {thread} />
+  {#if !tasksByTitle}<ThreadTasksMark {thread} />{/if}
   <ThreadGoalMark {thread} />
   <ScheduleOrigin {thread} compact />
   {#if sides > 0}<span class="flex items-center gap-0.5" title="{sides} side {sides === 1 ? 'thread' : 'threads'}"
@@ -222,25 +230,41 @@
         class="flex min-w-0 items-center gap-1 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
       >
         {@render title()}
-        <DraftMarker threadId={thread.id} />
+        {#if tasksByTitle}<ThreadTasksMark {thread} />{/if}
+        {#if !tasksByTitle || draft.current}<DraftMarker threadId={thread.id} />{/if}
       </div>{/if}
     {#if !inlineProvider || hasMarks || draft.current}
       <span class="flex min-w-0 items-start gap-2 text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">
-        <span class="flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5" class:flex-wrap={groupedProject}>
-          {#if showWorker || place || branch}
-            <span class={groupedProject ? "flex min-w-0 items-center gap-2" : "contents"}>
-              {#if showWorker}<Icon
-                  name="computer-desktop"
-                  class="size-3.5 {worker?.online
-                    ? 'fill-zinc-400 dark:fill-zinc-500'
-                    : 'fill-zinc-300 dark:fill-zinc-700'}"
-                />{/if}
-              {#if showWorker || place}<span class={["min-w-0 truncate", branch ? "max-w-2/5" : "flex-1"]}
-                  >{#if showWorker}{worker?.name ?? "Unknown worker"}{#if place}<span
-                        class="text-zinc-400 dark:text-zinc-600">{" · "}</span
-                      >{/if}{/if}{place}</span
-                >{/if}
-              {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} class="flex-1" />{/if}
+        <span
+          class={["flex min-w-0 flex-1 items-center gap-y-0.5", groupedProject ? "flex-wrap gap-x-2" : "gap-x-1.5"]}
+        >
+          <!-- Size the branch first. The worker label uses only the space remaining beside it. -->
+          {#if locationLabel || branch}
+            <span
+              class={[
+                "flex min-w-0 items-center gap-1",
+                groupedProject ? compactWorker && "flex-auto" : "@container/checkout flex-1",
+              ]}
+            >
+              {#if branch}<SidebarThreadBranch {branch} label={row.branchLabel} />{/if}
+              {#if locationLabel}
+                <span
+                  class={[
+                    "flex items-center gap-1",
+                    compactWorker ? "@container/worker min-w-3.5 flex-1" : "min-w-0",
+                    branch && !showWorker && "max-w-2/5",
+                  ]}
+                  title={locationLabel}
+                >
+                  {#if showWorker}<Icon
+                      name="computer-desktop"
+                      class="size-3.5 {worker?.online
+                        ? 'fill-zinc-400 dark:fill-zinc-500'
+                        : 'fill-zinc-300 dark:fill-zinc-700'}"
+                    />{/if}
+                  <span class={["truncate", compactWorker && "@max-[3.5rem]/worker:sr-only"]}>{locationLabel}</span>
+                </span>
+              {/if}
             </span>
           {/if}
           {#if hasMarks}
