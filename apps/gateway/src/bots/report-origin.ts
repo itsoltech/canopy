@@ -35,7 +35,15 @@ function parentChildMessage(
   )`;
 }
 
-/** Every turn of the child through the replying turn, and every steer on it, came only from the watched parent turn. */
+/** A gateway CI update for this thread adds no new audience. Other background notes may come from earlier work. */
+function prCheckSteer(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
+  return sql`(${steer}.background_note AND EXISTS (
+    SELECT 1 FROM pr_check_notes n WHERE n.thread_id=${steer}.thread_id AND n.steer_id=${steer}.id
+      AND n.status IN ('steering','delivered')
+  ))`;
+}
+
+/** Every turn of the child through the replying turn has only the watched parent's audience. */
 function cleanChildPrefix(sql: SqlClient.SqlClient) {
   return sql`EXISTS (
       SELECT 1 FROM turns first
@@ -66,6 +74,7 @@ function cleanChildPrefix(sql: SqlClient.SqlClient) {
             SELECT 1 FROM turn_steers extra
             WHERE extra.thread_id=side.id AND extra.turn_id=u.id
               AND extra.status IN ('pending','accepted','delivered')
+              AND NOT ${prCheckSteer(sql, sql`extra`)}
               AND NOT (
                 extra.author_user_id IS NULL
                 AND extra.bot_call_id IS NULL
@@ -142,6 +151,7 @@ export function canReportBotTurn(
       UNION SELECT steer.thread_id,steer.author_user_id,${steerCall},steer.linked_call_id
         FROM turn_steers steer ${answer}
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
+          AND NOT ${prCheckSteer(sql, sql`steer`)}
           AND NOT ${inheritedChildSteer(sql)}
       UNION SELECT watch.target_thread_id,NULL,watch.call_id,NULL FROM bot_thread_watches watch
         WHERE watch.target_thread_id=${thread} AND watch.target_turn_id=${turn}
