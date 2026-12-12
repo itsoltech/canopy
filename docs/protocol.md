@@ -1,5 +1,13 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
+korzysta z `authorize_local_automation`. Po zgodzie właściciela gateway zwraca
+`desktop-elevation-approved-v1` w `AgentToolResult.content`. Zwykła odpowiedź
+starszego gatewaya nie uruchamia UAC. Worker przekazuje identyfikator zaakceptowanego
+wywołania w `elevationId` obok `tool`, `name` i `arguments` przy każdym kolejnym
+poleceniu sterowania i przy zakończeniu. Gateway wiąże go z żywym łączem, turą,
+wątkiem i tożsamością okna. Zapisanej decyzji nie można odtworzyć po restarcie.
+
 Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
 
 Status gałęzi rozwojowej (2026-12-12). Worker zgłasza `codex_voice_v1` dla [połączeń głosowych Codexa](#połączenia-głosowe-codexa).

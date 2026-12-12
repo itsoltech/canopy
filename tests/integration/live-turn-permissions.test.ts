@@ -1,12 +1,13 @@
 /** Owner-only live changes cross the UI RPC, worker link, ordered journal and gateway authorization. */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { fromJson } from "@bufbuild/protobuf";
+import { create, fromJson } from "@bufbuild/protobuf";
 import { AgentTool, InteractionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { fakeConnector } from "./support/connector.ts";
+import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-permissions.ts";
 import { busState } from "../../apps/gateway/src/core/agent-bus-context.ts";
 import { checkScope, readScope } from "../../apps/gateway/src/remote-devices/access.ts";
 import { eventually, failure, startTestGateway, type CommandHandler, type TestGateway } from "./support/gateway.ts";
@@ -367,6 +368,196 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
         await query("SELECT status FROM interaction_requests WHERE thread_id=$1::uuid", [asking.threadId]),
       ).toEqual([{ status: "allowed" }]);
     }
+  }, 30_000);
+
+  const target = { window_id: "w-123", app: "Mag.exe", pid: 123, created: "133760088124123456" };
+  const request = "desktop_request_elevated_input";
+  const click = "desktop_elevated_click";
+  const press = "desktop_elevated_press";
+  const end = "desktop_end_elevated_input";
+
+  async function enableDesktop() {
+    gw.worker.link.send({
+      case: "agentToolsReport",
+      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, version: "1.3.1" }] },
+    });
+    expect(
+      await eventually(
+        async () =>
+          (await gw.api.getOverview({})).workers
+            .find((w) => w.id === gw.workerId)
+            ?.agentTools.some((info) => info.tool?.tool === AgentTool.DESKTOP && info.tool.ready),
+        Boolean,
+      ),
+    ).toBe(true);
+    await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled: true });
+  }
+
+  function desktop(
+    scope: { threadId: string; turnId: string },
+    name: string,
+    id: string,
+    input: Record<string, string | number> = target,
+  ) {
+    return gw.worker.callTool({
+      ...scope,
+      ...(name === request && { callId: id }),
+      tool: "authorize_local_automation",
+      args: {
+        tool: AgentTool.DESKTOP,
+        name,
+        arguments: JSON.stringify(input),
+        ...(name !== request && id && { elevationId: id }),
+      },
+      expiresAt: new Date(Date.now() + 15_000),
+    });
+  }
+
+  async function card(scope: { threadId: string }) {
+    const rows = await eventually(
+      () => pending(scope),
+      (current) => current.length === 1,
+    );
+
+    expect(rows).toHaveLength(1);
+
+    return rows[0]!;
+  }
+
+  test("desktop elevation in a side thread waits for the owner even across Sandbox and Full access", async () => {
+    await enableDesktop();
+    const parent = await running(PermissionMode.FULL_AUTO);
+
+    const spawn = await gw.worker.callTool({
+      ...parent,
+      tool: "spawn_thread",
+      args: { title: "Desktop", prompt: "Inspect the window", notify: false },
+    });
+
+    expect(spawn.isError).toBe(false);
+
+    const [scope] = await eventually(
+      () =>
+        query<{ threadId: string; turnId: string }>(
+          `SELECT t.id AS "threadId", u.id AS "turnId" FROM threads t JOIN turns u ON u.thread_id=t.id WHERE t.parent_thread_id=$1 AND t.interaction_route='parent' AND u.status='running'`,
+          [parent.threadId],
+        ),
+      (rows) => rows.length === 1,
+    );
+
+    if (!scope) throw new Error("The agent’s side thread did not start");
+    const id = crypto.randomUUID();
+    const result = desktop(scope, request, id);
+    const prompt = await card(scope);
+    expect(prompt).toMatchObject({
+      kind: InteractionKind.PERMISSION,
+      routedTo: "human",
+      toolName: "agent-desktop · desktop_request_elevated_input",
+    });
+    expect(JSON.parse(prompt.requestJson)).toMatchObject({
+      input: target,
+      description: expect.stringContaining("Mag.exe"),
+    });
+    await change(scope, PermissionMode.FULL_ACCESS);
+    expect((await pending(scope)).map((row) => row.requestId)).toEqual([prompt.requestId]);
+
+    const attempt = await gw.worker.callTool({
+      ...parent,
+      tool: "answer_interaction",
+      args: { request_id: prompt.requestId, response: "allow" },
+    });
+
+    expect(attempt.content).toBe("this interaction is answered by the user");
+    const approval = create(ui.AnswerInteractionRequestSchema, { requestId: prompt.requestId, allow: true });
+    expect(await failure(gw.core.answerInteraction(approval, { linkedBotId: crypto.randomUUID() }))).toContain(
+      "Only the owner",
+    );
+    expect(
+      await failure(gw.api.answerInteraction({ requestId: prompt.requestId, allow: true, allowForSession: true })),
+    ).toContain("this turn only");
+    expect((await desktop(scope, click, id)).isError).toBe(true);
+    await gw.api.answerInteraction({ requestId: prompt.requestId, allow: true });
+    expect(await result).toMatchObject({ isError: false, content: "desktop-elevation-approved-v1" });
+    gw.worker.link.send({ case: "localAutomationFinished", value: { callId: id } });
+    expect((await desktop(scope, click, id, { ...target, x: 10, y: 20 })).isError).toBe(false);
+    expect((await desktop(parent, click, id)).isError).toBe(true);
+    expect((await desktop(scope, press, "", { ...target, elevationId: id })).isError).toBe(true);
+    expect((await desktop(scope, press, crypto.randomUUID())).isError).toBe(true);
+
+    for (const mismatch of [
+      { window_id: "w-124" },
+      { pid: 124 },
+      { app: "Other.exe" },
+      { created: "133760088124123457" },
+    ])
+      expect((await desktop(scope, click, id, { ...target, ...mismatch })).isError).toBe(true);
+    expect((await desktop(scope, press, id, { ...target, combo: "enter" })).isError).toBe(false);
+
+    await change(scope, PermissionMode.ASK);
+    const queued = desktop(scope, click, id);
+    expect((await card(scope)).toolName).toContain(click);
+    expect((await desktop(scope, end, id)).isError).toBe(false);
+    expect((await queued).isError).toBe(true);
+    expect(await pending(scope)).toEqual([]);
+    await change(scope, PermissionMode.FULL_ACCESS);
+    expect((await desktop(scope, press, id)).isError).toBe(true);
+  }, 30_000);
+
+  test("an owner approval during a switch to Read only cannot enable desktop input", async () => {
+    await enableDesktop();
+    const scope = await running(PermissionMode.FULL_ACCESS);
+    const id = crypto.randomUUID();
+    const waiting = desktop(scope, request, id);
+    const prompt = await card(scope);
+    const gate = hold();
+    const switching = change(scope, PermissionMode.READ_ONLY);
+    await gate.received;
+
+    try {
+      await gw.api.answerInteraction({ requestId: prompt.requestId, allow: true });
+    } finally {
+      gate.complete();
+      gate.restore();
+      await switching;
+    }
+
+    expect((await waiting).isError).toBe(true);
+    await change(scope, PermissionMode.FULL_ACCESS);
+    expect((await desktop(scope, press, id)).isError).toBe(true);
+  }, 30_000);
+
+  test("desktop elevation respects Read only, grant withdrawal, the five-minute deadline and single-use IDs", async () => {
+    await enableDesktop();
+    const scope = await running(PermissionMode.READ_ONLY);
+    expect((await desktop(scope, request, crypto.randomUUID())).isError).toBe(true);
+    await change(scope, PermissionMode.FULL_ACCESS);
+    const denied = desktop(scope, request, crypto.randomUUID());
+    await gw.api.answerInteraction({ requestId: (await card(scope)).requestId, allow: false });
+    expect((await denied).isError).toBe(true);
+
+    const id = crypto.randomUUID();
+    const allowed = desktop(scope, request, id);
+    await gw.api.answerInteraction({ requestId: (await card(scope)).requestId, allow: true });
+    expect((await allowed).content).toBe("desktop-elevation-approved-v1");
+
+    const grant = (enabled: boolean) =>
+      gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled });
+
+    await grant(false);
+    expect((await desktop(scope, press, id)).isError).toBe(true);
+    await grant(true);
+    expect((await desktop(scope, press, id)).isError).toBe(true);
+    const freshId = crypto.randomUUID();
+    const fresh = desktop(scope, request, freshId);
+    await gw.api.answerInteraction({ requestId: (await card(scope)).requestId, allow: true });
+    expect((await fresh).content).toBe("desktop-elevation-approved-v1");
+    const connection = gw.core.link.connections.get(gw.workerId)!;
+    expireLocalAutomationLeases(gw.core, connection, Date.now() + 290_000);
+    expect((await desktop(scope, press, freshId)).isError).toBe(false);
+    expireLocalAutomationLeases(gw.core, connection, Date.now() + 300_000);
+    expect((await desktop(scope, press, freshId)).isError).toBe(true);
+    expect((await desktop(scope, request, freshId)).isError).toBe(true);
+    expect(await pending(scope)).toEqual([]);
   }, 30_000);
 
   test("a connector write approved after a live downgrade is rejected before the MCP call", async () => {

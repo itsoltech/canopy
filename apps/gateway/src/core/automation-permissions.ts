@@ -25,9 +25,21 @@ import { readTurnPermissions } from "./turn-permission-state.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
+import {
+  DESKTOP_ELEVATION_PERMISSION,
+  desktopElevation,
+  matchesDesktopElevation,
+  type DesktopElevation,
+  type ElevatedAction,
+} from "../store/desktop-elevation.ts";
 
 const Arguments = Schema.fromJsonString(
-  Schema.Struct({ tool: Schema.Number, name: Schema.String, arguments: Schema.String }),
+  Schema.Struct({
+    tool: Schema.Number,
+    name: Schema.String,
+    arguments: Schema.String,
+    elevationId: Schema.optionalKey(Schema.String),
+  }),
 );
 
 const inputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
@@ -42,6 +54,7 @@ const LOGIN_TOOLS = new Set([
 ]);
 
 const MAX_LEASE_MS = 310_000;
+const ELEVATION_MS = 5 * 60_000;
 
 const TOOLS = new Map([
   [AgentTool.BROWSER, "agent-browser"],
@@ -59,6 +72,9 @@ interface Authorization {
   finished: boolean;
   /** The admitted Agent Browser call that may lease project logins (see loginAuthorized). */
   admitted?: { tool: AgentTool; name: string; input: JsonObject };
+  /** Outlives completion of the UAC request, but never this WorkerLink. */
+  elevation?: DesktopElevation;
+  isElevation?: boolean;
   permissionId?: string;
   activity?: { threadId: string; value: ui.ThreadAutomationActivity; expires: number };
 }
@@ -66,9 +82,26 @@ interface Authorization {
 // Leases are live connection state, never durable permissions or replayable agent-bus results.
 const leases = new WeakMap<WorkerConnection, Map<string, Authorization>>();
 
+/** Toggling the worker grant back on must never reactivate a previous approval. */
+export function revokeDesktopInput(connection: WorkerConnection | undefined) {
+  const current = connection && leases.get(connection);
+
+  if (!current) return;
+
+  for (const lease of current.values()) {
+    if (lease.isElevation) lease.cancelled = true;
+    delete lease.elevation;
+  }
+}
+
 function releaseLeases(core: GatewayCore, current: Map<string, Authorization>, expiredAt?: number): void {
   for (const [id, lease] of current) {
-    if (expiredAt !== undefined && (!lease.finished || (lease.activity?.expires ?? lease.expires) > expiredAt))
+    if (
+      expiredAt !== undefined &&
+      (!lease.finished ||
+        (lease.activity?.expires ?? lease.expires) > expiredAt ||
+        (lease.elevation?.expires ?? 0) > expiredAt)
+    )
       continue;
     current.delete(id);
 
@@ -122,12 +155,6 @@ function ensureLive(core: GatewayCore, lease: Authorization): void {
     throw new Error("Automation authorization is no longer live");
 }
 
-async function active(core: GatewayCore, request: AgentToolCall, lease: Authorization) {
-  return readTurnPermissions(core[coreState].options.runtime, request.threadId, request.turnId, () =>
-    activeMode(core, request, lease),
-  );
-}
-
 async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Authorization) {
   ensureLive(core, lease);
   const { runtime, userId } = core[coreState].options;
@@ -164,9 +191,9 @@ async function expirePermission(core: GatewayCore, request: AgentToolCall, lease
 export async function waitForAutomationApproval(
   core: GatewayCore,
   request: AgentToolCall,
-  prompt: { toolName: string; input: JsonObject; permissionId: string },
+  prompt: { toolName: string; input: JsonObject; permissionId: string; description?: string },
   check: () => Promise<void>,
-): Promise<void> {
+): Promise<number | undefined> {
   const interaction = await coreRun(core, (store) =>
     store.recordInteraction(
       create(InteractionRequestSchema, {
@@ -176,7 +203,10 @@ export async function waitForAutomationApproval(
         itemId: request.itemId,
         kind: InteractionKind.PERMISSION,
         toolName: prompt.toolName,
-        requestJson: JSON.stringify({ description: "Allow this automation action?", input: prompt.input }),
+        requestJson: JSON.stringify({
+          description: prompt.description ?? "Allow this automation action?",
+          input: prompt.input,
+        }),
         expiresAt: request.expiresAt,
       }),
     ),
@@ -195,11 +225,26 @@ export async function waitForAutomationApproval(
     if (answer) {
       if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
 
-      return;
+      return answer.answeredAt;
     }
 
     await Bun.sleep(100);
   }
+}
+
+function elevatedRequest(lease: Authorization, elevation: ElevatedAction): Authorization {
+  const approval = leases.get(lease.connection)?.get(elevation.id);
+
+  if (
+    !approval ||
+    approval.cancelled ||
+    approval.threadId !== lease.threadId ||
+    approval.turnId !== lease.turnId ||
+    !matchesDesktopElevation(approval.elevation, elevation.target)
+  )
+    throw new Error("Desktop elevation is no longer live for this window");
+
+  return approval;
 }
 
 async function execute(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<AgentToolResult> {
@@ -213,42 +258,77 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       throw new Error("Invalid automation arguments");
     const input = inputOf(args.arguments);
     const workerId = lease.connection.workerId;
+    const elevation = desktopElevation(args, input);
 
-    const authorizeGrant = async () => {
-      await core.agentTools.authorizePreview(workerId, args.tool);
+    if (elevation?.kind === "end") {
+      // Stopping cannot send input and must still work after an owner disables access.
+      ensureLive(core, lease);
+      const approval = elevatedRequest(lease, elevation);
+      delete approval.elevation;
+
+      return create(AgentToolResultSchema, { callId: request.callId, content: "allowed" });
+    }
+
+    lease.isElevation = elevation?.kind === "request";
+
+    const check = async () => {
+      const mode = await readTurnPermissions(
+        core[coreState].options.runtime,
+        request.threadId,
+        request.turnId,
+        async () => {
+          const current = await activeMode(core, request, lease);
+          await core.agentTools.authorizePreview(workerId, args.tool);
+
+          return current;
+        },
+      );
+
+      if (mode === "READ_ONLY") throw new Error("Read-only threads cannot control automation tools");
 
       if (args.tool === AgentTool.DEVICE && getRemoteDevices(core).isRouting(request.threadId))
         throw new Error("This thread is using a routed Device reservation");
+      ensureLive(core, lease);
+
+      if (elevation?.kind === "action") elevatedRequest(lease, elevation);
+
+      return mode === "FULL_AUTO" || mode === "FULL_ACCESS";
     };
 
-    await authorizeGrant();
-    const mode = await active(core, request, lease);
+    const automatic = await check();
+    const prompt = elevation?.kind === "request" ? elevation : undefined;
+    let grant: DesktopElevation | undefined;
 
-    if (mode === "READ_ONLY") throw new Error("Read-only threads cannot control automation tools");
+    if (prompt || !automatic) {
+      // Elevation IDs are single-use in the store. Other actions get a fresh independent decision ID.
+      const permissionId = prompt ? request.callId.toLowerCase() : Bun.randomUUIDv7();
 
-    if (mode !== "FULL_AUTO" && mode !== "FULL_ACCESS") {
-      // Independent IDs ensure a retried call can never inherit an old interaction's decision.
-      const permissionId = Bun.randomUUIDv7();
-      lease.permissionId = permissionId;
-
-      await waitForAutomationApproval(
+      const approvedAt = await waitForAutomationApproval(
         core,
         request,
-        { permissionId, toolName: `${label} · ${args.name}`, input },
+        {
+          permissionId,
+          toolName: prompt ? DESKTOP_ELEVATION_PERMISSION : `${label} · ${args.name}`,
+          input,
+          ...(prompt && { description: prompt.description }),
+        },
         async () => {
-          await active(core, request, lease);
-          await authorizeGrant();
-          ensureLive(core, lease);
+          // Only expire an interaction we actually inserted, never a conflicting request.
+          lease.permissionId = permissionId;
+          await check();
         },
       );
+
+      if (prompt) {
+        if (!approvedAt) throw new Error("Missing desktop approval time");
+        grant = { target: prompt.target, expires: approvedAt + ELEVATION_MS };
+      }
     }
 
-    if ((await active(core, request, lease)) === "READ_ONLY")
-      throw new Error("Read-only threads cannot control automation tools");
-    await authorizeGrant();
-    ensureLive(core, lease);
-    allowed = true;
-    lease.admitted = { tool: args.tool, name: args.name, input };
+    if (!(await check()) && !lease.permissionId) throw new Error("Automation now requires permission");
+
+    if (grant && grant.expires <= Date.now()) throw new Error("Desktop elevation expired");
+
     const activity = automationActivity(request, workerId, args.tool, args.name, input);
 
     if (activity) {
@@ -264,7 +344,15 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       );
     }
 
-    return create(AgentToolResultSchema, { callId: request.callId, content: "allowed" });
+    if (grant) lease.elevation = grant;
+
+    allowed = true;
+    lease.admitted = { tool: args.tool, name: args.name, input };
+
+    return create(AgentToolResultSchema, {
+      callId: request.callId,
+      content: grant ? "desktop-elevation-approved-v1" : "allowed",
+    });
   } catch {
     return refusal(request.callId);
   } finally {

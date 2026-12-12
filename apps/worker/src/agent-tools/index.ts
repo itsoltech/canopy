@@ -23,6 +23,7 @@ import { AgentToolDiscoveryCache } from "./cache.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
 import { AgentToolCleanup, closeBrowserSession } from "./cleanup.ts";
 import { DeviceAutomation } from "./device-automation.ts";
+import { windowsInput } from "../agent-tools-mcp/windows-input.ts";
 import { DesktopCursors } from "./desktop-cursor.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import type { DesktopTarget } from "./desktop-window.ts";
@@ -178,6 +179,7 @@ export class AgentTools {
                 name: localMcpName(tool),
                 ...(session &&
                   tool === AgentTool.DESKTOP && {
+                    openInput: windowsInput(),
                     configure: (nativeEnv: ToolEnv) =>
                       this.#desktopCursors.configure(session, nativeEnv, Boolean(headed), this.#lifecycle),
                   }),

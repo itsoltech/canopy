@@ -1,6 +1,7 @@
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
+import { elevatedTools, type ElevatedInput } from "./elevated-input.ts";
 import { bindAutomationCall } from "./policy.ts";
 import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
 import type { AutomationContext, AutomationScope } from "./session-policy.ts";
@@ -25,6 +26,7 @@ export type McpToolsListed = (server: string, tools: readonly { name: string }[]
 export interface LocalAutomationMcpOptions {
   servers: readonly LocalAutomationServer[];
   routedDevice?: RoutedDeviceMcp;
+  elevatedInput?: ElevatedInput | undefined;
   env: Record<string, string>;
   toolsListed?: McpToolsListed;
   /**
@@ -118,9 +120,11 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       url: `http://127.0.0.1:${server.port}${path}`,
       headers: { Authorization: `Bearer ${endpoint.token}` },
       ...("routed" in endpoint.backend && { timeoutMs: REMOTE_DEVICE_TRANSFER_MS }),
+      ...(endpoint.name === "agent_desktop" && options.elevatedInput && { timeoutMs: 305_000 }),
     })),
     close() {
       stopped.abort();
+      options.elevatedInput?.close();
       closing ??= Promise.all([
         server.stop(true),
         ...[...endpoints.values()].flatMap(({ backend }) => ("stdio" in backend ? [backend.stdio.close()] : [])),
@@ -181,6 +185,11 @@ async function handle(
           ? await endpoint.backend.stdio.list(signal)
           : { tools: endpoint.backend.routed.tools };
 
+      if (endpoint.name === "agent_desktop" && options.elevatedInput) {
+        catalog.tools = catalog.tools.filter((item) => !elevatedTools.some((tool) => tool.name === item.name));
+        catalog.tools.push(...elevatedTools);
+      }
+
       options.toolsListed?.(endpoint.name, catalog.tools);
 
       return reply(rpc.id, catalog);
@@ -202,6 +211,13 @@ async function handle(
 
     try {
       effective = bindAutomationCall(params.data, scope);
+
+      if (endpoint.name === "agent_desktop" && elevatedTools.some((tool) => tool.name === effective.name)) {
+        if (!options.elevatedInput) return failure(rpc.id, -32601, "Elevated input unavailable");
+
+        return reply(rpc.id, await options.elevatedInput.call(effective, signal));
+      }
+
       effective = await stdio.bindDefaults(effective, signal);
     } catch (error) {
       return failure(rpc.id, -32602, error instanceof Error ? error.message : "Invalid automation arguments");
@@ -232,6 +248,20 @@ async function handle(
     }
 
     const result = await stdio.call(effective, signal, options.context?.(authorization));
+
+    if (
+      endpoint.name === "agent_desktop" &&
+      options.elevatedInput &&
+      result?.isError &&
+      result.content.some(
+        (block) => block.type === "text" && block.text.includes("UIPI") && block.text.includes("PERM_DENIED"),
+      )
+    ) {
+      result.content.push({
+        type: "text",
+        text: "For this elevated Windows app, use desktop_request_elevated_input with its window_id to ask the owner. Never retry a denial.",
+      });
+    }
 
     return result ? reply(rpc.id, result) : failure(rpc.id, -32601, "Unknown tool");
   } catch {

@@ -114,6 +114,15 @@ jobs:
         run: bun test ./apps/worker/src/agent-tools/desktop-pointer-macos.test.ts
       - name: Tailscale CLI detection on the native filesystem
         run: bun test ./tests/integration/tailscale-desktop-detection.test.ts
+      - name: Windows desktop input refuses unsigned helpers
+        if: matrix.target == 'windows-x64'
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'canopy-input')
+          & ./apps/desktop/native/windows-input/build.cmd $out.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Windows input build failed' }
+          $check = Start-Process -FilePath (Join-Path $out.FullName 'CanopyDesktopInput.exe') -ArgumentList 'verify' -PassThru -Wait
+          if ($check.ExitCode -ne 3) { throw 'Expected an unsigned helper to reject its signature' }
       - name: Remote Desktop worker recovers from losing its saved route on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/desktop/test/remote-worker-route.integration.test.ts

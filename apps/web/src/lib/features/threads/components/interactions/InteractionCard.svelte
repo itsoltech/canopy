@@ -1,5 +1,6 @@
 <script lang="ts">
   import { InteractionKind, type Item, type ui } from "@canopy/contracts";
+  import { elevatedInputPermission } from "@canopy/client-state/permission-request";
   import { humanizeToolName } from "@canopy/domain/humanize";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -26,11 +27,14 @@
   let error = $state<string | undefined>(undefined);
   const id = $props.id();
   let expired = $state(false);
+  const elevated = $derived(elevatedInputPermission(interaction));
 
   const title = $derived.by(() => {
     if (interaction.kind === InteractionKind.QUESTION) return "The agent has a question";
 
     if (interaction.kind === InteractionKind.ELICITATION) return "The agent needs some details";
+
+    if (elevated) return elevated.title;
 
     if (interaction.toolName === "shell") return "Run this command?";
 
@@ -102,7 +106,7 @@
   {#if interaction.kind === InteractionKind.PERMISSION}
     <DecisionContent label="Permission request details">
       <div class="px-3 pb-3">
-        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} />
+        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} {elevated} />
       </div>
       {#snippet actions()}
         {#if expired || interaction.status === "expired"}
@@ -114,18 +118,25 @@
           </p>
         {:else}
           <div class="grid grid-cols-2 gap-2 p-3">
-            <Button variant="primary" icon="check" loading={busy} onclick={() => respond({ allow: true })}>Allow</Button
+            <Button
+              variant="primary"
+              icon="check"
+              disabled={elevated?.complete === false}
+              loading={busy}
+              onclick={() => respond({ allow: true })}>Allow</Button
             >
             <Button
               variant="danger"
               disabled={busy}
               onclick={() => respond({ allow: false, message: "Denied by the user" })}>Deny</Button
             >
-            <div class="col-span-2 grid">
-              <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
-                >Allow for this session</Button
-              >
-            </div>
+            {#if !elevated}
+              <div class="col-span-2 grid">
+                <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
+                  >Allow for this session</Button
+                >
+              </div>
+            {/if}
           </div>
         {/if}
         {#if error}<Alert tone={expired ? "info" : "error"} class="mx-3 mb-3">{error}</Alert>{/if}

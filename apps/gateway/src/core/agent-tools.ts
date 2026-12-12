@@ -43,6 +43,7 @@ export interface AgentToolsOptions {
   readonly instanceId: string;
   readonly link: WorkerLink;
   readonly changed: (workerId: string) => Promise<void>;
+  readonly desktopRevoked: (workerId: string) => void;
   readonly deviceGrantChanged: (workerId: string) => void;
 }
 
@@ -303,6 +304,8 @@ export class AgentTools {
     const result = await this.#run(saveToolEnabled(this.#options.userId, id, request.tool, request.enabled));
 
     if (sharingChanged(result) && request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
+
+    if (!request.enabled && request.tool === AgentTool.DESKTOP) this.#options.desktopRevoked(id);
     // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
     await this.#options.changed(id);
   }

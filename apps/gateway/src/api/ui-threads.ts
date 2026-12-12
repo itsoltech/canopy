@@ -7,6 +7,7 @@ import { actorUserId } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { watchLocalThread } from "../core/local-thread-watch.ts";
 import { coreState } from "../core/core-context.ts";
+import { coreAnswer } from "../core/core-interactions.ts";
 import { readRangeContent } from "../computers/range-content-read.ts";
 import { watchSequenceThread } from "../core/sequence-thread-watch.ts";
 import { watchThreadRequests } from "../core/thread-request-watch.ts";
@@ -93,9 +94,11 @@ export function threadsHandlers(
         return create(ui.InterruptThreadResponseSchema, {});
       }),
 
-    answerInteraction: (request) =>
+    answerInteraction: (request, context) =>
       guard(async () =>
-        create(ui.AnswerInteractionResponseSchema, { interaction: await core.answerInteraction(request) }),
+        create(ui.AnswerInteractionResponseSchema, {
+          interaction: await coreAnswer(core, { userId: actorUserId(core, context), ownerDecision: true }, request),
+        }),
       ),
 
     // Never log, echo or attach the request/cause to errors from the secret boundary.

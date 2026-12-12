@@ -204,7 +204,7 @@ export class HostEvents {
   async callTool(
     call: AgentToolCall,
     signal?: AbortSignal,
-    admitted?: (finish: () => void) => void,
+    admitted?: (finish: () => void, live?: () => boolean) => void,
   ): Promise<AgentToolResult> {
     const link = this.ctx.state.link;
     const result = await this.#requestTool(call, signal);
@@ -215,9 +215,12 @@ export class HostEvents {
 
       if (automation === "authorize_local_automation") {
         const { callId } = call;
-        admitted?.(() => {
-          if (this.ctx.state.link === link) this.send({ case: "localAutomationFinished", value: { callId } });
-        });
+        admitted?.(
+          () => {
+            if (this.ctx.state.link === link) this.send({ case: "localAutomationFinished", value: { callId } });
+          },
+          () => this.ctx.state.link === link && this.ctx.state.running.has(`${call.threadId}/${call.turnId}`),
+        );
       }
     }
 

@@ -67,6 +67,18 @@ async function run(args: string[], cwd = root, env: NodeJS.ProcessEnv = process.
   if ((await child.exited) !== 0) throw new Error(`Build command failed: ${args[1] ?? args[0]}`);
 }
 
+if (process.platform === "win32") {
+  const output = mkdtempSync(join(tmpdir(), "canopy-desktop-input-"));
+
+  try {
+    await run(["cmd.exe", "/d", "/c", "build.cmd", output], join(desktop, "native/windows-input"));
+    const helper = "CanopyDesktopInput.exe";
+    copyFileSync(join(output, helper), join(runtime, helper));
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+}
+
 const desktopLicenses = join(runtime, ".desktop-licenses.json");
 
 await run([process.execPath, "scripts/build-shell.ts"], desktop, {

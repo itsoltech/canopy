@@ -7,7 +7,8 @@ $installers = @(Get-ChildItem "$release/Canopy-*-windows-x64.exe" -File)
 if ($installers.Count -ne 1) { throw 'Expected exactly one Windows installer' }
 $application = Join-Path $release 'win-unpacked/canopy.exe'
 $runtime = Join-Path $release 'win-unpacked/resources/runtime/bun.exe'
-foreach ($required in @($application, $runtime)) {
+$inputHelper = Join-Path $release 'win-unpacked/resources/runtime/CanopyDesktopInput.exe'
+foreach ($required in @($application, $runtime, $inputHelper)) {
   if (-not (Test-Path $required -PathType Leaf)) { throw "Missing packaged executable: $required" }
 }
 
@@ -22,3 +23,6 @@ foreach ($executable in $executables) {
   if ($signer -cne $publisher) { throw "Unexpected publisher on $($executable.Name): $signer" }
   Write-Output "Valid signature: $($executable.Name), publisher: $signer"
 }
+
+$verification = Start-Process -FilePath $inputHelper -ArgumentList 'verify' -PassThru -Wait
+if ($verification.ExitCode -ne 0) { throw 'Canopy Desktop Input did not accept its release signature' }
