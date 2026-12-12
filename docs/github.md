@@ -2,6 +2,9 @@
 
 Status (2026-12-12, kod źródłowy). Issues pokazuje powiązane z wątkiem pull requesty i ich CI. Odczyt historii nie uruchamia wykrywania PR-ów.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop pozwalają właścicielowi [odebrać wynik wątku przy powiązanym PR](#odbiór-pracy-w-wątku).
+Kryteria, historia i decyzje pozostają w Canopy. Dostępność w kanałach publikacji opisują [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
 odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
 wyniki można przeglądać podczas odświeżania w tle.
@@ -1285,6 +1288,48 @@ bez awaryjnego odpytywania GitHub przez przeglądarkę. Przez pośrednika przeka
 przecinające się capability i istniejące zgody udostępniania; nie dodajemy dodatkowego hopa.
 
 ## 7. Interfejs web i desktop
+
+### Odbiór pracy w wątku
+
+Otwórz powiązany pull request w wątku. Na karcie **Summary** w sekcji
+**Acceptance criteria** wybierz **Add criterion**, wpisz wymaganie i wskaż
+dowód. Możesz zapisać wymaganie bez dowodu i uzupełnić je później.
+Ołówek otwiera edycję i pozwala usunąć kryterium. Lista mieści 32 wymagania,
+każde w jednym wierszu do 300 znaków. Po zmianie treści wybierz dowód ponownie.
+
+- **CI checks** zawiera konkretne wyniki z bieżącego commitu. Gateway czyta te
+  same strony GitHuba co obserwacja CI, do 6 stron po 50 wyników. O rozpoznaniu
+  checku decyduje identyfikator węzła, dostawca i identyfikator uruchomienia,
+  jeśli występuje. Sama nazwa może się powtarzać. Karta pozwala otworzyć
+  bezpieczny odnośnik do źródła, gdy jest dostępny.
+- **Thread artifacts** zawiera [opublikowane materiały](agent-visuals.md)
+  z tego wątku. Otwórz podgląd i potwierdź, że materiał sprawdza wymaganie
+  dla wskazanego SHA. To oświadczenie właściciela. Sam czas publikacji
+  nie dowodzi, który commit pokazano na nagraniu lub obrazie.
+
+| Stan | Znaczenie |
+|---|---|
+| **Confirmed** | Check ma wynik `success` albo właściciel potwierdził dostępny materiał dla tego SHA. |
+| **Failed** | Check zakończył się błędem, przekroczył czas, został anulowany lub wymaga działania. |
+| **In progress** | Check trwa albo czeka na rozpoczęcie. |
+| **No evidence** | Brakuje przypisania lub rozstrzygającego wyniku. Dotyczy też pominiętych i neutralnych checków oraz niepełnego odczytu. |
+| **Outdated** | Gateway zobaczył inny SHA, check zniknął lub został zastąpiony, materiał zniknął albo zmieniła się jego wersja. |
+
+**Refresh pull request** wczytuje wyniki ponownie. Zmiana wyniku lub listy kryteriów
+unieważnia bieżącą decyzję. Nowy SHA zachowuje wymagania. Wybierz na nowo
+checki i materiały, których dotyczy zmiana. Powrót do poprzedniego SHA po zaobserwowanej
+zmianie nie odnawia weryfikacji, także przy zamkniętym panelu. **Acceptance history**
+zawiera wcześniejsze rewizje, przypisania, wyniki i decyzje wraz z datą.
+Przy braku aktualnego dostępu lub nieudanej weryfikacji PR karta nie przedstawia
+poprzedniego przyjęcia jako bieżącego.
+
+**Accept work** zapisuje przyjęcie, gdy lista zawiera co najmniej jedno kryterium
+i wszystkie są potwierdzone. **Return for changes** pozwala zaznaczyć braki.
+Po potwierdzeniu Canopy zapisuje wybór i dopisuje tylko te pozycje, PR oraz SHA
+do szkicu wiadomości w tym wątku. Właściciel może go zmienić, wysłać albo usunąć.
+Żadna z tych decyzji nie uruchamia modelu, nie publikuje recenzji na GitHubie
+i nie scala PR. [Kontrakt API](ui-api.md#odbiór-pull-requestu) opisuje kontrolę
+dostępu i obsługę równoczesnych zmian.
 
 ### Widok Pull requests
 

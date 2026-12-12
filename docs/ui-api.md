@@ -8,6 +8,8 @@ Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki 
 Status (2026-12-12, kod źródłowy). Web i Desktop używają [SearchProjectMessages](#wyszukiwanie-wiadomości-projektu)
 dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu się nie pojawia.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop korzystają z `SyncPullRequestAcceptance` do [odbioru pull requestu](#odbiór-pull-requestu) w wątku.
+
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop wysyłają [prośbę o rutynę z cytatem](#szkice-i-załączniki-botów)
@@ -1572,6 +1574,25 @@ Re-request review jest osobną akcją przy wykonanym review.
 Receipt accepted potwierdza zlecenie, a watch/polling odczytuje późniejsze queued/in-progress.
 Nie ma dispatch/debug/force-cancel ani automatycznego replay po uncertain.
 Szczegóły i kontrakty: [GitHub](github.md).
+
+### Odbiór pull requestu
+
+BFF obsługuje `POST /api/github/acceptance`. Addytywne RPC `SyncPullRequestAcceptance`
+w `GatewayService` i `GitHubService` zwraca bieżącą rewizję, do 5 wcześniejszych
+rewizji z wyłącznym kursorem `before_revision` i listę checków dla edytora.
+Bez pola `change` gateway uzgadnia dowody z danymi PR i publikacjami wątku.
+Zapisuje nową rewizję tylko przy zmianie. Operacje `save`, `remove_id`, `accept`
+i `return_for_changes` wymagają zgodnego `expected_revision` i odświeżenia źródeł.
+Gateway odrzuca konflikt. Po odświeżeniu właściciel może ponownie ocenić wynik.
+
+Obowiązują moduł Threads, tożsamość właściciela, aktualne powiązanie wątku z PR,
+wybrane konto GitHub, rewizja dostępu i SHA. W transakcji gateway sprawdza te warunki,
+generacje stron checków i publikacje. Tytuły i wyniki ustala po stronie serwera.
+Historia zawiera referencje do źródeł bez kopii plików, logów i wyjścia checków.
+Wywołanie trafia do gatewaya wątku, na łączu bezpośrednim wymaga `github_pr_review_v1`.
+Przekazywanie przez pośredni komputer jest wyłączone. Klient ukrywa kartę, jeśli
+gateway nie obsługuje metody. Treść zwrotu trafia do edytora wątku przez mechanizm
+szkicu kontekstu PR. [Obsługa karty](github.md#odbiór-pracy-w-wątku).
 
 ### Lista pull requestów projektów
 

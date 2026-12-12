@@ -16,6 +16,8 @@
   import { contextDraft } from "./context-draft.svelte.ts";
   import { invalidations } from "./invalidations.ts";
   import PullRequestHeader from "./PullRequestHeader.svelte";
+  import AcceptanceCard from "./acceptance/AcceptanceCard.svelte";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import PullRequestSummary from "./PullRequestSummary.svelte";
   import CommentComposer from "./CommentComposer.svelte";
   import * as api from "./api.ts";
@@ -62,6 +64,7 @@
   let visible = $state(false);
   const prefix = $props.id();
   const drafts = useQuoteDrafts();
+  const capabilities = useGatewayCapabilities();
 
   provideWritesOff(() => writesOff);
 
@@ -75,6 +78,19 @@
     // Navigation restores focus when it completes. Insert only after that restoration.
     await closed;
     await tick();
+  }
+
+  // A deep link can keep ?pr= in the URL after switching back to the thread tab.
+  async function addToDraft(targetThread: string, context: github.PullRequestContextResponse) {
+    await beforeinsert();
+    contextDraft.pending = { threadId: targetThread, context };
+  }
+
+  function draftChanges(prompt: string) {
+    if (!threadId || !prompt) return;
+    void addToDraft(threadId, create(github.PullRequestContextResponseSchema, { prompt })).catch(() =>
+      toast("Couldn’t open the draft. Reopen the pull request and try again.", { tone: "error" }),
+    );
   }
 
   providePrCitationTarget(
@@ -140,14 +156,14 @@
   async function prepare(action: string) {
     if (!threadId || busy) return;
     busy = true;
+    const targetThread = threadId;
 
     try {
       const context = await api.context(
         create(github.PreparePullRequestContextRequestSchema, { pullRequestId: id, threadId, action }),
       );
 
-      contextDraft.pending = { threadId, context };
-      onclose?.();
+      if (threadId === targetThread) await addToDraft(targetThread, context);
     } catch {
       error = "Could not prepare PR context. Check access and attachment limits, then retry.";
     } finally {
@@ -292,7 +308,22 @@
       </p>{/if}
     {#if data}
       {#key `${data.accountId}:${data.accessRevision}:${id}`}
-        <div hidden={tab !== "summary"}><PullRequestSummary snapshot={data} /></div>
+        <div hidden={tab !== "summary"}>
+          {#if threadId && data.summary?.ref && data.summary.headSha && !writesOff && capabilities?.supportsMethod("SyncPullRequestAcceptance") !== false}
+            {#key `${threadId}:${data.summary.headSha}`}
+              <AcceptanceCard
+                {threadId}
+                snapshot={data}
+                pr={data.summary.ref}
+                available={!data.stale && !read.snapshot.error && !error}
+                onrefresh={refresh}
+                ondraft={draftChanges}
+                class="mb-5"
+              />
+            {/key}
+          {/if}
+          <PullRequestSummary snapshot={data} />
+        </div>
         {#if view.visited.includes("timeline")}<div hidden={tab !== "timeline"}>
             <PullRequestTimeline {id} snapshot={data} />
           </div>{/if}

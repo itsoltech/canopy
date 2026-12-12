@@ -1,4 +1,4 @@
-import { isSqlite } from "./storage-sql.ts";
+import { isSqlite, textSet } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { create, fromBinary, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, ui, type Item } from "@canopy/contracts";
@@ -41,7 +41,7 @@ export function snapshotArtifacts(snapshot: ui.ThreadSnapshot) {
   return items.reverse();
 }
 
-export function localThreadArtifacts(owner: string, thread: string) {
+export function localThreadArtifacts(owner: string, thread: string, itemIds?: readonly string[]) {
   return SqlClient.SqlClient.use((sql) =>
     sql.withTransaction(
       Effect.gen(function* () {
@@ -59,11 +59,14 @@ export function localThreadArtifacts(owner: string, thread: string) {
             OR (i.type='agent_message' AND i.content->'agentMessage'->'images'->0 IS NOT NULL))
             AND u.status IN ('completed','failed','interrupted','cancelled')
             AND u.rewind_id IS NULL
+            ${itemIds ? sql`AND i.item_id IN (${textSet(sql, itemIds)})` : sql``}
           ORDER BY i.first_seq DESC,i.item_id DESC`.pipe(Effect.map(jsonRows(sql, "content")));
 
         const items = rows.flatMap(
           (row) => artifactManifest(fromJson(ItemSchema, row.content, { ignoreUnknownFields: true })) ?? [],
         );
+
+        if (itemIds && itemIds.every((id) => items.some((item) => item.itemId === id))) return items;
 
         // The prefix brought from a previous home is immutable and precedes the local sequence.
         const moved = isSqlite(sql)
@@ -81,7 +84,9 @@ export function localThreadArtifacts(owner: string, thread: string) {
           moved.length === 1 ? moved[0]!.chunk : Buffer.concat(moved.map((row) => row.chunk)),
         );
 
-        return items.concat(snapshotArtifacts(snapshot));
+        const prefix = snapshotArtifacts(snapshot);
+
+        return items.concat(itemIds ? prefix.filter((item) => itemIds.includes(item.itemId)) : prefix);
       }),
     ),
   );

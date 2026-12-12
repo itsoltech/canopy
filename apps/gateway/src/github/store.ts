@@ -4,6 +4,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { decryptSecret, encryptSecret, SECRETS_KEY_ID } from "@canopy/db/secrets";
 import { accountView, notFound, TokenPair, type AccountRow } from "./records.ts";
+import { githubAcceptance } from "./store-acceptance.ts";
 import { githubAttempts } from "./store-attempts.ts";
 import { githubAgentAccessStore } from "./store-agent-access.ts";
 import { githubCatalogue } from "./store-catalogue.ts";
@@ -123,6 +124,7 @@ export function githubStore(sql: SqlClient.SqlClient, key: Buffer) {
     ...githubCatalogue(sql),
     ...queryMethods("github.cache", githubCache(sql)),
     ...queryMethods("github.pull_requests", githubPullRequests(sql)),
+    ...queryMethods("github.pull_requests", githubAcceptance(sql)),
     ...queryMethods("github.cache", githubRepositoryAccess(sql)),
     ...queryMethods("github.pull_requests", githubCitations(sql)),
     ...githubDetectionStore(sql),

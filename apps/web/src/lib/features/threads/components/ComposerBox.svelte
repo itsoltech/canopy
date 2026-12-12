@@ -29,12 +29,13 @@
   import { isWorkspaceFileDrag, workspaceFileDrag } from "#lib/features/workspace/file-drag.ts";
 
   export async function acceptContext(context: github.PullRequestContextResponse) {
-    if (!draft || !context.attachment) return;
-    const file = draft.accept(context.attachment, context.scope);
+    if (!draft && context.attachment) return;
+    const file = draft && context.attachment ? draft.accept(context.attachment, context.scope) : undefined;
 
     if (context.prompt) value = `${value}${value ? "\n\n" : ""}${context.prompt}`;
     await tick();
-    editor?.insertChips([chipOf(file)]);
+
+    if (file) editor?.insertChips([chipOf(file)]);
     editor?.focus();
   }
 

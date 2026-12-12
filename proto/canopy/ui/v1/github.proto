@@ -751,3 +751,90 @@ message ResolveProjectPullRequestResponse {
     string external_url = 2;
   }
 }
+
+// An owner decision in Canopy. No GitHub review or message is sent.
+message SyncPullRequestAcceptanceRequest {
+  string thread_id = 1;
+  string pull_request_id = 2;
+  string account_id = 3;
+  uint64 access_revision = 4;
+  string head_sha = 5;
+  uint64 expected_revision = 6;
+  // Exclusive history cursor. Zero starts just before the current revision.
+  uint64 before_revision = 7;
+  bool refresh = 8;
+  // Omit to reconcile existing evidence with the current PR and thread.
+  oneof change {
+    AcceptanceEdit save = 9;
+    string remove_id = 10;
+    bool accept = 11;
+    AcceptanceReturn return_for_changes = 12;
+  }
+}
+
+message AcceptanceEdit {
+  // Empty for a new criterion. Changing the requirement requires a new selection.
+  string id = 1;
+  string requirement = 2;
+  oneof evidence {
+    string check_node_id = 3;
+    AcceptanceArtifact artifact = 4;
+  }
+}
+
+message AcceptanceArtifact {
+  string item_id = 1;
+  // One published image or video, or the exact version of a visual.
+  string attachment_id = 2;
+  string visual_id = 3;
+  uint32 version = 4;
+  // The gateway supplies both presentation fields.
+  string title = 5;
+  string kind = 6;
+}
+
+message AcceptanceReturn {
+  repeated string criterion_ids = 1;
+}
+
+enum AcceptanceState {
+  ACCEPTANCE_STATE_UNSPECIFIED = 0;
+  ACCEPTANCE_STATE_CONFIRMED = 1;
+  ACCEPTANCE_STATE_FAILED = 2;
+  ACCEPTANCE_STATE_IN_PROGRESS = 3;
+  ACCEPTANCE_STATE_MISSING = 4;
+  ACCEPTANCE_STATE_OUTDATED = 5;
+}
+
+message AcceptanceCriterion {
+  string id = 1;
+  string requirement = 2;
+  AcceptanceState state = 3;
+  // The head for which the owner selected this evidence, even when outdated.
+  string head_sha = 4;
+  google.protobuf.Timestamp linked_at = 5;
+  oneof evidence {
+    PullRequestCheck check = 6;
+    AcceptanceArtifact artifact = 7;
+  }
+}
+
+message AcceptanceRevision {
+  uint64 revision = 1;
+  string head_sha = 2;
+  repeated AcceptanceCriterion criteria = 3;
+  google.protobuf.Timestamp recorded_at = 4;
+  oneof decision {
+    bool accepted = 5;
+    AcceptanceReturn returned = 6;
+  }
+}
+
+message PullRequestAcceptance {
+  AcceptanceRevision current = 1;
+  repeated AcceptanceRevision history = 2;
+  uint64 next_before_revision = 3;
+  // Check identifiers and results for this head. No log or output text.
+  repeated PullRequestCheck checks = 4;
+  bool checks_incomplete = 5;
+}

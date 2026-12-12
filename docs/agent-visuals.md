@@ -4,6 +4,13 @@ Status (2026-12-12, kod źródłowy). W webie i Desktopie użytkownik może
 [dołączyć oznaczoną klatkę Preview](automation-tools.md#zgłaszanie-błędu-z-preview)
 do własnego szkicu.
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie właściciel może wskazać obraz, nagranie lub wersję visuala
+jako [dowód przy odbiorze PR](github.md#odbiór-pracy-w-wątku). Z galerii wybiera jeden
+obraz. Gateway sprawdza widoczność publikacji w tym samym wątku oraz dostępność pliku
+lub zgodność wersji visuala. Po zmianie visuala poprzednie przypisanie staje się nieaktualne.
+Podgląd w historii dotyczy zapisanej wersji. Dostęp zależy od widoczności materiału
+i zachowania danej wersji w gatewayu.
+
 Status (2026-12-06, kod źródłowy). Canopy Desktop osadza interaktywny
 `render_html` jako natywny widok Chromium w miejscu karty. Obie formy
 podglądu i zakres blokady DNS opisuje [§9](#desktop-osobna-sesja).

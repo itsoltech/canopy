@@ -71,6 +71,7 @@ service GatewayService {
   rpc ResolveProjectPullRequest(ResolveProjectPullRequestRequest) returns (ResolveProjectPullRequestResponse);
   rpc LinkThreadPullRequest(LinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
   rpc UnlinkThreadPullRequest(UnlinkThreadPullRequestRequest) returns (ThreadPullRequestsResponse);
+  rpc SyncPullRequestAcceptance(SyncPullRequestAcceptanceRequest) returns (PullRequestAcceptance);
   rpc GetPullRequest(PullRequestRequest) returns (PullRequestSnapshot);
   rpc GetPullRequestAvatar(PullRequestAvatarRequest) returns (PullRequestAvatar);
   rpc GetPullRequestImage(PullRequestImageRequest) returns (PullRequestImage);

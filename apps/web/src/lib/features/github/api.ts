@@ -10,6 +10,12 @@ import { importPullRequestDraft } from "@canopy/domain/github-lifecycle";
 
 const post = (operation: string, body: JsonBody) => requestJson("POST", `/api/github/${operation}`, body, 125_000);
 
+export const syncAcceptance = async (request: github.SyncPullRequestAcceptanceRequest) =>
+  decode(
+    github.PullRequestAcceptanceSchema,
+    await post("acceptance", toJson(github.SyncPullRequestAcceptanceRequestSchema, request)),
+  );
+
 export const image = async (pullRequestId: string, contentId: string, url: string) =>
   decode(github.PullRequestImageSchema, await post("image", { pullRequestId, contentId, url }));
 

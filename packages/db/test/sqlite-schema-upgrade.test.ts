@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
+  createSqliteSchema,
   createSqliteSchemaV1,
   createSqliteSchemaV5,
   createSqliteSchemaV6,
@@ -13,6 +14,7 @@ import {
   createSqliteSchemaV17,
   createSqliteSchemaV18,
   createSqliteSchemaV19,
+  createSqliteSchemaV20,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -85,6 +87,84 @@ test("v18 keeps existing recoveries and allows one worker update continuation pe
     ["worker_update"],
   ]);
 });
+
+test.each(["v20", "fresh"])(
+  "%s scopes PR acceptance history to the linked thread and its owner's account",
+  (source) => {
+    using db = new Database(":memory:", { safeIntegers: true });
+
+    if (source === "v20") createSqliteSchemaV20(db);
+    else createSqliteSchema(db);
+    const owner = randomUUID();
+    const otherOwner = randomUUID();
+    const account = randomUUID();
+    const second = randomUUID();
+    const foreign = randomUUID();
+    const project = randomUUID();
+    const thread = randomUUID();
+    const pr = randomUUID();
+    const another = randomUUID();
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?1,?1,'Owner','user'),(?2,?2,'Other','user')").run(
+      owner,
+      otherOwner,
+    );
+    db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+    db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+    VALUES(?,?,?,?,'main','gateway','openai','idle')`).run(thread, project, thread, owner);
+    db.query(`INSERT INTO github_accounts(id,owner_user_id,github_user_id,login,auth_kind,status)
+    VALUES(?1,?2,'1','one','device','connected'),(?3,?2,'2','two','device','connected'),
+      (?4,?5,'3','other','device','connected')`).run(account, owner, second, foreign, otherOwner);
+    db.query(`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
+    VALUES(?1,?2,'12','org/repo',1,'PR1',?3),(?4,?2,'12','org/repo',2,'PR2',?3)`).run(pr, owner, time, another);
+
+    const link = db.query(`INSERT INTO thread_pull_requests(owner_user_id,thread_id,pull_request_id,source,evidence)
+    VALUES(?,?,?,'manual','manual')`);
+
+    link.run(owner, thread, pr);
+
+    if (source === "v20") {
+      expect(sqliteArchiveVersion(db)).toBe(20);
+      upgradeSqliteSchema(db);
+    }
+
+    expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(db.query("SELECT revision FROM github_pr_acceptance_history").values()).toEqual([]);
+
+    const append = db.query(`INSERT INTO github_pr_acceptance_history
+    (owner_user_id,thread_id,pull_request_id,account_id,revision,payload) VALUES(?,?,?,?,?,?)`);
+
+    const revision = 9_007_199_254_740_993n;
+    const payload = JSON.stringify({ headSha: "a".repeat(40) });
+    expect(() => append.run(owner, thread, pr, foreign, revision, payload)).toThrow("FOREIGN KEY");
+    expect(() => append.run(owner, thread, another, account, revision, payload)).toThrow("FOREIGN KEY");
+    append.run(owner, thread, pr, account, revision, payload);
+    expect(() => append.run(owner, thread, pr, account, revision, payload)).toThrow("UNIQUE");
+    append.run(owner, thread, pr, second, revision, payload);
+    link.run(owner, thread, another);
+    append.run(owner, thread, another, account, revision, payload);
+    db.query(`INSERT INTO github_pr_cache(owner_user_id,account_id,access_revision,cache_key)
+      VALUES(?,?,1,'summary:12:1')`).run(owner, account);
+    const header = db.query("UPDATE github_pr_cache SET payload=? WHERE account_id=?");
+
+    for (const sha of ["a", "b", "a"]) {
+      header.run(JSON.stringify({ summary: { ref: { id: pr }, headSha: sha.repeat(40) }, stale: true }), account);
+    }
+
+    const pointers = db.query("SELECT pull_request_id,account_id FROM github_pr_acceptance_heads").values();
+    expect(pointers).toHaveLength(2);
+    expect(pointers).toContainEqual([another, account]);
+    expect(pointers).toContainEqual([pr, second]);
+    db.query("UPDATE github_accounts SET revision=revision+1 WHERE id=?").run(account);
+    upgradeSqliteSchema(db);
+    db.query("DELETE FROM github_accounts WHERE id=?").run(second);
+    db.query("DELETE FROM thread_pull_requests WHERE pull_request_id=?").run(another);
+    expect(
+      db.query("SELECT pull_request_id,account_id,revision,payload FROM github_pr_acceptance_history").values(),
+    ).toEqual([[pr, account, revision, payload]]);
+    db.query("UPDATE threads SET deleted_at=?1,purged_at=?1 WHERE id=?2").run(time, thread);
+    expect(db.query("SELECT revision FROM github_pr_acceptance_history").values()).toEqual([]);
+  },
+);
 
 test("v6 backfills retained activity once, ignoring moved thread creation", () => {
   using db = new Database(":memory:");

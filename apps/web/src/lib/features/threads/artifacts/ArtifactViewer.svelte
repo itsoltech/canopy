@@ -28,7 +28,7 @@
     threadId: string;
     onselect: (itemId: string) => void;
     onclose: () => void;
-    onshow: (item: Item) => void;
+    onshow?: (item: Item) => void;
   } = $props();
 
   provideDensity("standard");
@@ -60,7 +60,7 @@
     const timer = setTimeout(() => {
       dialog.close();
 
-      if (reveal) onshow(reveal);
+      if (reveal && onshow) onshow(reveal);
       else onclose();
     }, exitDuration(dialog));
 
@@ -158,43 +158,44 @@
           {/if}
         </div>
       {/key}
-      <footer
-        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface px-3 pt-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:px-4"
-        data-artifact-navigation
-      >
-        <Button
-          icon="chat-bubble-left-right"
-          size="sm"
-          variant="ghost"
-          onclick={() => {
-            reveal = item;
-            open = false;
-          }}>Show in thread</Button
+      {#if onshow || items.length > 1}<footer
+          class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface px-3 pt-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:px-4"
+          data-artifact-navigation
         >
-        {#if items.length > 1}
-          <div class="flex items-center gap-2">
-            <p role="status" class="text-sm text-muted tabular-nums sm:text-xs">
-              <span class="sr-only">Artifact </span>{number.format(index + 1)} / {number.format(items.length)}<span
-                class="sr-only">, {artifactTitle(item)}</span
-              >
-            </p>
-            <IconButton
-              icon="chevron-left"
-              label="Previous artifact"
+          {#if onshow}<Button
+              icon="chat-bubble-left-right"
               size="sm"
-              disabled={index <= 0}
-              onclick={() => move(-1)}
-            />
-            <IconButton
-              icon="chevron-right"
-              label="Next artifact"
-              size="sm"
-              disabled={index + 1 >= items.length}
-              onclick={() => move(1)}
-            />
-          </div>
-        {/if}
-      </footer>
+              variant="ghost"
+              onclick={() => {
+                reveal = item;
+                open = false;
+              }}>Show in thread</Button
+            >
+          {/if}
+          {#if items.length > 1}
+            <div class="flex items-center gap-2">
+              <p role="status" class="text-sm text-muted tabular-nums sm:text-xs">
+                <span class="sr-only">Artifact </span>{number.format(index + 1)} / {number.format(items.length)}<span
+                  class="sr-only">, {artifactTitle(item)}</span
+                >
+              </p>
+              <IconButton
+                icon="chevron-left"
+                label="Previous artifact"
+                size="sm"
+                disabled={index <= 0}
+                onclick={() => move(-1)}
+              />
+              <IconButton
+                icon="chevron-right"
+                label="Next artifact"
+                size="sm"
+                disabled={index + 1 >= items.length}
+                onclick={() => move(1)}
+              />
+            </div>
+          {/if}
+        </footer>{/if}
     {/if}
   </div>
 </dialog>

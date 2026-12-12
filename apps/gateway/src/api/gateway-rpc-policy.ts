@@ -52,6 +52,7 @@ export const GATEWAY_RPC_POLICY = {
   resolveProjectPullRequest: forwardHome,
   linkThreadPullRequest: forwardHome,
   unlinkThreadPullRequest: forwardHome,
+  syncPullRequestAcceptance: forwardHome,
   getPullRequest: forwardHome,
   getPullRequestAvatar: forwardHome,
   getPullRequestImage: forwardHome,

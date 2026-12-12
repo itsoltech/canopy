@@ -1,6 +1,7 @@
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { actorUserId } from "./actor.ts";
 import { githubFailure, repositoryPullRequests } from "../github/index.ts";
+import { syncPullRequestAcceptance } from "../github/acceptance.ts";
 import { projectPrList } from "../github/project-pr-list.ts";
 import { resolveProjectPr } from "../github/resolve-project-pr.ts";
 import { moduleListAudience } from "../module-lists/audience.ts";
@@ -27,6 +28,7 @@ export function pullRequestHandlers(
   | "resolveProjectPullRequest"
   | "linkThreadPullRequest"
   | "unlinkThreadPullRequest"
+  | "syncPullRequestAcceptance"
   | "getPullRequest"
   | "refreshPullRequest"
 > {
@@ -66,6 +68,8 @@ export function pullRequestHandlers(
     listThreadPullRequests: (r) => guard(() => core.github.listThreadPullRequests(r)),
     linkThreadPullRequest: (r) => guard(() => prs.link(r)),
     unlinkThreadPullRequest: (r) => guard(() => prs.unlink(r)),
+    syncPullRequestAcceptance: (r, context) =>
+      guard(() => syncPullRequestAcceptance(prs, owner(context), r, context.signal)),
     getPullRequest: (r) => guard(() => prs.get(r.pullRequestId, r.refresh)),
     refreshPullRequest: (r) => guard(() => prs.get(r.pullRequestId, true)),
   };

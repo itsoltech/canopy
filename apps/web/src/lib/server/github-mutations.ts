@@ -4,6 +4,13 @@ import { readMessage } from "./body.ts";
 import type { gateway } from "./gateway.ts";
 import { encode } from "#lib/shared/wire.ts";
 
+async function syncAcceptance(api: ReturnType<typeof gateway>, request: Request) {
+  const change = await readMessage(request, github.SyncPullRequestAcceptanceRequestSchema);
+  const review = await api.syncPullRequestAcceptance(change, { timeoutMs: 120_000, signal: request.signal });
+
+  return encode(github.PullRequestAcceptanceSchema, review);
+}
+
 export async function githubMutation(
   api: ReturnType<typeof gateway>,
   operation: string,
@@ -11,6 +18,8 @@ export async function githubMutation(
   binding: string,
 ) {
   const options = { headers: { "canopy-github-client": binding }, timeoutMs: 120_000 };
+
+  if (operation === "acceptance") return syncAcceptance(api, request);
 
   if (operation === "agent-draft") {
     const r = await readMessage(request, github.PullRequestCreateContextRequestSchema);

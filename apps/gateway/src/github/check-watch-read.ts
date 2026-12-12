@@ -8,19 +8,15 @@ import { readScope } from "./read-scope.ts";
 /** Pages read per poll: 50 checks each (checks.ts), so up to 300 checks of one commit. */
 const MAX_PAGES = 6;
 
-/**
- * Every check of the snapshot's head, through the checks page reads the panel uses (same cache, budgets and
- * validation that the page still belongs to that head). Agent CI watches only (github/pr-check-watches.ts).
- */
-export async function readWatchCheckPages(
+/** Watchers and acceptance use the same validated pages, cache, limits and cursors as the PR panel. */
+export async function* pullRequestCheckPages(
   prs: GitHubPullRequests,
   pullRequestId: string,
   snapshot: github.PullRequestSnapshot,
   refresh = false,
-): Promise<{ checks: WatchedCheck[]; complete: boolean }> {
-  const found: WatchedCheck[] = [];
+  signal?: AbortSignal,
+) {
   let cursor = "";
-  let complete = true;
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const request = create(github.PullRequestPageRequestSchema, {
@@ -31,8 +27,26 @@ export async function readWatchCheckPages(
       refresh,
     });
 
-    const result = await checks(await readScope(prs, request, "checks", true, snapshot));
+    const scope = await readScope(prs, request, "checks", true, snapshot);
+    const result = await checks(scope, signal);
+    yield { scope, result };
+    cursor = result.page?.nextCursor ?? "";
 
+    if (!cursor) break;
+  }
+}
+
+export async function readWatchCheckPages(
+  prs: GitHubPullRequests,
+  pullRequestId: string,
+  snapshot: github.PullRequestSnapshot,
+  refresh = false,
+): Promise<{ checks: WatchedCheck[]; complete: boolean }> {
+  const found: WatchedCheck[] = [];
+  let cursor = "";
+  let complete = true;
+
+  for await (const { result } of pullRequestCheckPages(prs, pullRequestId, snapshot, refresh)) {
     for (const check of result.checks)
       found.push({
         key: check.nodeId || `${check.provider}:${check.name}`,
@@ -45,8 +59,6 @@ export async function readWatchCheckPages(
 
     cursor = result.page?.nextCursor ?? "";
     complete &&= result.page?.completeness === "complete" && !result.page.stale;
-
-    if (!cursor) break;
   }
 
   return { checks: found, complete: complete && !cursor };

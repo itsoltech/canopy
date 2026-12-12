@@ -1,5 +1,10 @@
 # Kontrola zakończenia zlecenia
 
+Status (2026-12-12, kod źródłowy). Właściciel może osobno [odebrać pracę przy PR wątku](github.md#odbiór-pracy-w-wątku)
+w webie i Desktopie. Ręczny odbiór korzysta z wyników CI i materiałów wątku
+bez wywołania modelu. Działa również przy wyłączonej automatycznej kontroli zakończenia.
+Decyzja właściciela nie zmienia polityki kontroli ani jej wcześniejszych ocen.
+
 Status (2026-12-06, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida udostępniają ustawienia kontroli oddzielnie dla projektu, grupy oraz prywatnego bota. Mechanizm wymaga gatewaya z SQLite i workera obsługującego izolowaną ocenę. Dostępność w kanałach publikacji podają [wydania Canopy](release.md).
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie ustalenia kontroli pozostają

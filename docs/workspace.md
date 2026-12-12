@@ -6,6 +6,8 @@ Status (2026-12-12, kod źródłowy). W webie i Desktopie `Report a bug` w
 Status (2026-12-12, kod źródłowy). Automatyczne sprawdzenie niezmienionego modelu
 zachowuje widok 3D. Po zamknięciu pliku parser FBX zwalnia dane sceny.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop udostępniają [odbiór pracy](github.md#odbiór-pracy-w-wątku) w podsumowaniu PR otwartego z wątku.
+
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Model wraz z plikami towarzyszącymi może zajmować do 100 MiB. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
 
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
@@ -510,6 +512,11 @@ Funkcja dotyczy web/desktop; natywny mobile zachowuje dotychczasowe moduły.
 Dostępność nightly/beta/stable wynika z [promocji wydań](release.md).
 
 ### Podsumowanie wątku
+
+Otwórz powiązaną pozycję w **Pull requests** i przejdź do **Summary → Acceptance criteria**.
+Przyjęcie dotyczy bieżącego SHA. Po **Return for changes** wybierz braki i potwierdź.
+Canopy wróci do wątku i dopisze wybrane pozycje do istniejącego szkicu.
+Dopiero wysłanie wiadomości zleca agentowi poprawki.
 
 **Artifacts** pojawia się po pierwszej publikacji w bieżącym wątku, nad sekcją
 pull requestów. Nagłówek zwija listę i podaje jej liczność. W skróconym widoku

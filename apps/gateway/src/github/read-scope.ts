@@ -12,6 +12,11 @@ import type { GitHubRead } from "./client.ts";
 import { githubFailure } from "./http.ts";
 import { uuid } from "./records.ts";
 
+interface PageRead {
+  key: string;
+  generation?: bigint;
+}
+
 const Cursor = Schema.Struct({ binding: Schema.String, position: Schema.String, snapshot: Schema.String });
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export const invalidCursor = () => new ConnectError("This page changed. Refresh to continue.", Code.FailedPrecondition);
@@ -85,8 +90,10 @@ export async function readScope(
       throw invalidCursor();
   }
 
+  const key = `${kind}:${pr.repository_id}:${pr.number}:${binding}:${digest(position)}`;
+  const pageRead: PageRead = { key };
+
   async function read<D extends DescMessage>(schema: D, options: Omit<GitHubRead, "key">): Promise<MessageShape<D>> {
-    const key = `${kind}:${pr.repository_id}:${pr.number}:${binding}:${digest(position)}`;
     using fence = client.memory.capture(accounts.owner, row.id, repoScope);
     const cached = await client.cached(row, key);
     fence.check();
@@ -105,6 +112,8 @@ export async function readScope(
       const value = await client.read(row.id, { ...options, key, seen, repoScope }, request.refresh);
       await validateAccess();
       fence.check();
+
+      pageRead.generation = value.generation;
 
       return fromJsonString(schema, JSON.stringify(value.payload));
     } catch (cause) {
@@ -147,6 +156,7 @@ export async function readScope(
     cursor,
     page,
     read,
+    pageRead,
     fresh: async () => {
       await freshPage(prs, pr.repository_name, pr.number, head, snapshot.baseSha);
       await validateAccess();

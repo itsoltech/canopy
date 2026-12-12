@@ -31,7 +31,6 @@
   import type { TimelineEntry } from "../thread-types.ts";
   import { contextDraft } from "#lib/features/github/context-draft.svelte.ts";
   import { tick, untrack, type Snippet } from "svelte";
-  import { page } from "$app/state";
   import type { ComposerActivity } from "./composer-compaction.ts";
   import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
   import ComposerContextRow from "./ComposerContextRow.svelte";
@@ -162,8 +161,8 @@
   $effect(() => {
     const pending = contextDraft.pending;
 
-    // Native modal focus makes the thread editor inert until the PR sheet is removed.
-    if (!box || pending?.threadId !== thread.id || page.url.searchParams.has("pr")) return;
+    // The PR panel releases its focus trap before handing over the draft.
+    if (!box || pending?.threadId !== thread.id || sending || saved.locked) return;
     const composer = box;
     untrack(() => {
       contextDraft.pending = undefined;

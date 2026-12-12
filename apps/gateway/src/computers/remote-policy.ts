@@ -71,6 +71,7 @@ export const GITHUB_LIFECYCLE_METHODS = new Set([
 ]);
 
 export const GITHUB_REVIEW_METHODS = new Set([
+  "SyncPullRequestAcceptance",
   "GetPullRequestReviewDraft",
   "AddPullRequestReviewComment",
   "SubmitPullRequestReview",

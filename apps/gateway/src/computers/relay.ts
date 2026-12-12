@@ -71,6 +71,7 @@ const FEATURES = new Set([
 export const RELAY_METHODS = new Set(
   [...SERVED].filter(
     (name) =>
+      name !== "SyncPullRequestAcceptance" &&
       name !== "WatchConfig" &&
       name !== "GetConfigBlob" &&
       name !== "GenerateBotMascot" &&

@@ -73,6 +73,7 @@ const threadWork = new Set<string>([
   "watchPullRequest",
   // Project PR listing and resolution stay available when this module is suspended.
   "linkThreadPullRequest",
+  "syncPullRequestAcceptance",
   "preparePullRequestContext",
   "preparePullRequestMutation",
   "createPullRequestComment",
