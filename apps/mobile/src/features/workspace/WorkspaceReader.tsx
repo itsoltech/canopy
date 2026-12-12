@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { CopyAction } from "../viewers/copy-action";
+import { GoToLine } from "./GoToLine";
 import { WorkspaceText } from "./WorkspaceText";
 import { isMarkdownFile, WorkspaceMarkdown } from "./WorkspaceMarkdown";
 
@@ -13,13 +14,11 @@ export function WorkspaceReader({
   name,
   actions,
   onKeep,
-  onLocate,
 }: {
   tab: WorkspaceTab;
   name: string;
   actions: ReactNode;
   onKeep: () => void;
-  onLocate: () => void;
 }) {
   const document = tab.document;
   const c = useColors();
@@ -34,14 +33,7 @@ export function WorkspaceReader({
         {actions}
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           {tab.preview && <Button size="sm" title="Keep tab" onPress={onKeep} />}
-          <Button
-            size="sm"
-            title="Go to line"
-            onPress={() => {
-              setSource(true);
-              onLocate();
-            }}
-          />
+          <GoToLine document={document} onOpen={() => setSource(true)} />
           {markdown && (
             <Button
               size="sm"

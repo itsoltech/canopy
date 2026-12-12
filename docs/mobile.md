@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). Wybór modelu, projektu i workera otwiera
+się przy przycisku i zachowuje klawiaturę oraz pozycję kursora w szkicu.
+Tego samego przejścia używają m.in. filtry i akcje wątków, listy w zasobniku,
+selektory ustawień, menu botów i grup, GitHub, karty plików i Preview.
+Pełne formularze, szczegóły i potwierdzenia nadal mają osobne okna.
+
 Status gałęzi rozwojowej (2026-12-12). Właściciel może w rozmowie na telefonie zatwierdzić
 [sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows).
 Monit UAC wymaga osobnego potwierdzenia na komputerze workera.
@@ -12,16 +18,7 @@ adresy Tailscale laptopa na czas rozłączenia VPN. Po ponownym włączeniu tune
 może połączyć się przez sieć komórkową także po zamknięciu procesu aplikacji.
 [Warunki zapisu i odzyskania trasy](#tailscale-na-telefonie)
 
-Status gałęzi rozwojowej (2026-12-11). Pigułka modelu w kompozytorze nowego,
-otwartego i bocznego wątku otwiera jeden arkusz z wyszukiwarką modeli, paskiem
-instancji dostawców, suwakiem rozumowania oraz uprawnieniami i szybkością
-dostępną dla wybranego modelu. Podczas pisania pasek instancji, suwak i stopka
-ustępują miejsca wynikom. Po zmianie modelu arkusz zostaje otwarty. Sekcje
-szybkości i uprawnień płynnie rozwijają się i zwijają nad stopką.
-Systemowe ograniczenie animacji wyłącza te przejścia. Pełny dostęp wymaga
-potwierdzenia po zamknięciu arkusza.
-
-Status gałęzi rozwojowej (2026-12-12). W arkuszu **Model and permissions**
+Status gałęzi rozwojowej (2026-12-12). W menu **Model and permissions**
 nowego, otwartego i bocznego wątku przycisk obok wyszukiwarki odświeża modele
 aktywnej instancji na bieżącym workerze. W ulubionych i podczas wyszukiwania
 odświeża wszystkie instancje tego workera. Gdy worker jest offline, przycisk
@@ -168,10 +165,10 @@ Status (2026-12-03, kod źródłowy). Porcje strumienia z przypiętego transport
 z base64 przez `Uint8Array.fromBase64` albo blokowo, bez pętli po łańcuchu `atob`.
 [Transport](#transport-czy-react-native-obsługuje-grpc)
 
-Status (2026-12-03, kod źródłowy). Po odmowie **Steer** arkusz kolejki
+Status (2026-12-03, kod źródłowy). Po odmowie **Steer** panel kolejki
 pokazuje, że wiadomość czeka. Różnicę szybkości wyjaśnia tekst pod wiadomością.
 
-Status (2026-12-03, kod źródłowy). Arkusz **Provider limits** pokazuje jeden
+Status (2026-12-03, kod źródłowy). Panel **Provider limits** pokazuje jeden
 pasek Antigravity z najniższym pozostałym limitem zgłoszonym przez workery.
 
 Status (2026-12-02, kod źródłowy). W ustawieniach doradcy można wybrać poziom
@@ -349,10 +346,10 @@ na telefonie, gatewayu, workerach i połączonych komputerach. Dostępność w k
 Aktualizacja (2026-11-25). Desktop Preview pokazuje animowany kursor agenta przy
 akcjach w obserwowanym oknie. [Kursor agenta](automation-tools.md#kursor-agenta)
 
-Status (2026-11-25): pełnoekranowy Preview ma dolny pasek nawigacji, arkusz wyboru
+Status (2026-11-25). Pełnoekranowy Preview ma dolny pasek nawigacji, menu wyboru
 źródła oraz edycję adresu i tekstu na żądanie. Obraz obsługuje lokalne gesty dwoma
 palcami, a Inspect preview / Control app przełącza działanie jednego palca.
-Preview i jego arkusze obracają się zgodnie z orientacją systemu.
+Preview i jego menu obracają się zgodnie z orientacją systemu.
 
 Status (2026-11-25): filmy publikowane przez agenta pojawiają się pod odpowiedzią
 po zakończeniu tury. Filmy agenta i zwykłe załączniki otwierają wspólny odtwarzacz
@@ -379,7 +376,7 @@ Uśpione wątki mają przygaszone tytuły i znaki projektów. Przełącznik Thre
 liczby pracujących wątków i botów, a pasek wyszukiwania udostępnia Add project.
 
 Status (2026-11-24): w prywatnym czacie długie przytrzymanie zapisanej odpowiedzi bota
-otwiera arkusz z reakcjami emoji. Dotknięcie reakcji w arkuszu dodaje ją lub usuwa.
+otwiera menu z reakcjami emoji. Dotknięcie reakcji w menu dodaje ją lub usuwa.
 Własną reakcję można też usunąć pod wiadomością. Pod wiadomościami użytkownika
 telefon pokazuje reakcje bota.
 
@@ -527,8 +524,8 @@ Propozycje odpowiedzi pomijają wpisy kolejki zużyte przez odczyt agenta lub st
 starsze, porzucone notatki platformy nie blokują późniejszych propozycji ([ui-api.md](ui-api.md#proponowane-odpowiedzi)).
 Pole nie powiększa się od kolejnych cykli fokusu i chowania klawiatury.
 Na iOS pierwsze tapnięcie przycisku po wpisaniu tekstu uruchamia jego akcję także przy otwartej klawiaturze.
-Subagenci i kolejka otwierają wspólne arkusze z przewijaną listą zamiast małych popoverów;
-akcja „Steer” ma widoczną etykietę obok ikony.
+Subagenci i kolejka otwierają przewijane listy przy swoich nagłówkach.
+Akcja „Steer” ma widoczną etykietę obok ikony.
 Nad wątkiem tło nagłówka płynnie przechodzi w rozmowę, a powrót do listy używa strzałki.
 Switch tab pozwala zamykać karty plików i podglądów bezpośrednio z listy.
 Wątek z usuniętym worktree pozostaje tylko do odczytu i pozwala kontynuować w nowym worktree.
@@ -599,7 +596,7 @@ W **Settings → Appearance → Interface** opcja **Context display** określa s
 wyświetlania ostatniego pomiaru dostawcy przy kompozytorze. Domyślnie jest wyłączona.
 **Circle** pokazuje pierścień, **Text** liczbę użytych tokenów i limit w skróconym
 zapisie, **Bar** pasek z procentem, a **Percentage** sam procent użycia zaokrąglony
-w dół. Dotknięcie wskaźnika otwiera arkusz z tym samym procentem i dokładną liczbą
+w dół. Dotknięcie wskaźnika otwiera popover z tym samym procentem i dokładną liczbą
 tokenów. Do pierwszego pomiaru kompozytor rezerwuje miejsce na wybrany wskaźnik.
 W **Text** i **Percentage** cyfry zmieniają się od razu przy systemowym ograniczeniu ruchu.
 
@@ -750,16 +747,16 @@ wyszukiwanie odnośników przez menu załączników.
 Kompozytor **New thread** jest zakotwiczony u dołu okna. Pole **Describe a task**
 ma pod sobą jednorzędowy pasek załączników, modelu, dostępnego wysiłku,
 **Agent options** i wysyłki. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
-pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi oraz przycisk
-uprawnień. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
+pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi.
+Uprawnienia można zmienić w menu modelu. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
 pojawia się ikona worktree. Długie nazwy gałęzi skracają się od środka, a etykieta
 dostępności zachowuje pełną wartość. W spoczynku nad polem widać aktywną rolę i doradcę.
 Pasek skrótów zajmuje to samo miejsce nad dokiem przed pisaniem i podczas pisania.
-Wiersz środowiska zwija się przy pisaniu. Sugestie przykrywają skróty na czas wyboru. Skrót polecenia powłoki
+Wiersz środowiska jest dostępny również podczas pisania. Sugestie przykrywają skróty na czas wyboru. Skrót polecenia powłoki
 jest dostępny przy pustym szkicu bez załączników, wzmianek i cytatów.
 
 Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
-workera i katalogu. Otwarcie kompozytora lub arkusza **Workspace and branch**
+workera i katalogu. Otwarcie kompozytora lub menu **Workspace and branch**
 sprawdza go w tle. Przy pierwszym odczycie w znanym repozytorium pole gałęzi
 pokazuje szkielet, a wysyłka czeka na wynik. Wcześniej aplikacja może znać HEAD
 z istniejącego wątku w tym katalogu. Zapis ustawień worktree na telefonie usuwa
@@ -772,16 +769,16 @@ workspace.
 obsługiwanym repozytorium pokazuje **Current checkout**, **New worktree** i, gdy są
 dostępne zapisane pozycje, **Worktrees**. Zakładka **Worktrees** pokazuje listę,
 a wybór katalogu wymaga dotknięcia wiersza. Dla nowego worktree wybór lokalnej
-lub zdalnej gałęzi bazowej zamyka arkusz. Dla bieżącego checkoutu i istniejącego
+lub zdalnej gałęzi bazowej zamyka menu. Dla bieżącego checkoutu i istniejącego
 worktree **Switch branch** otwiera osobny selektor. Powrót z listy prowadzi do
 **Workspace and branch**. Wybór gałęzi zamyka listę przed zmianą checkoutu.
 Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywrócenie
 na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
 [Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
 
-**Agent options** pokazuje wybrany model i dostępne opcje roli, szybkości i
-doradcy. Osobne selektory wracają do arkusza po zamknięciu. Przy aktywnym doradcy
-arkusz pozwala zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
+**Agent options** pokazuje wybrany model i dostępne opcje roli i doradcy.
+Po zamknięciu zagnieżdżonego wyboru wraca się do tego samego panelu. Przy aktywnym
+doradcy można zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
 innego modelu lub wysiłku, selektor roli kieruje do odpowiedniego wyboru.
 Przy braku opcji dodatkowych przycisk **Agent options** znika.
 
@@ -789,23 +786,24 @@ Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna w
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
 tur zachowuje ich uprawnienia.
 
-Kompozytory wątku i wątku bocznego pokazują zwarty wybór **Speed** przy modelu
-i wysiłku, gdy katalog modelu i instancji udostępnia przyspieszone tryby. W otwartym
-wątku **Speed** jest przyciskiem z ikoną i nazwą aktualnej szybkości dla czytnika
-ekranu. Pasek narzędzi rezerwuje szerokość dla największego wariantu przycisku
-wysyłki. Na wąskim ekranie kontrolki mogą zajmować więcej niż jeden wiersz, lecz
-liczba wierszy nie zmienia się przy wpisaniu lub wysłaniu wiadomości. Wiersz środowiska
-pozostaje zwinięty w trakcie potwierdzania wysyłki i podczas przejścia z arkusza
-**How to send** do wysyłki. W nowym wątku wybór szybkości znajduje się w
-**Agent options**, a ikona na pigułce modelu wskazuje
-bieżący tryb przyspieszony. Arkusz używa nazw z katalogu workera, bez opisów opcji;
-nie dopisuje trybów dla innych kont ani modeli. `Default` dziedziczy ustawienie
+W nowym, otwartym i bocznym wątku pigułka modelu otwiera **Model and permissions**.
+Wyszukiwarka, zakładki instancji i lista modeli przewijają się razem. Wybór modelu
+aktualizuje ustawienia bez zamykania menu. W stopce można zmienić poziom rozumowania
+suwakiem lub przywrócić domyślną wartość. Na niskich ekranach pod suwakiem widać
+nazwę wybranego poziomu. **Permissions** i **Speed** otwierają osobne listy nad
+menu modelu. Po wybraniu **Full access** aplikacja prosi o potwierdzenie.
+W wątku z przypisanym profilem sandboxa można tylko odczytać nazwę profilu.
+
+Pasek narzędzi rezerwuje szerokość dla największego wariantu przycisku wysyłki.
+W otwartym wątku wiersz środowiska pozostaje zwinięty podczas przejścia z menu
+**How to send** do wysyłki. Ikona na pigułce modelu wskazuje przyspieszony tryb.
+Lista **Speed** pokazuje tryby dostępne dla wybranego modelu i konta na workerze. `Default` dziedziczy ustawienie
 wątku lub dostawcy, a `Standard` jawnie wybiera zwykłą szybkość (`default`).
 Zmiana modelu usuwa nieobsługiwany przyspieszony wybór; zmiana instancji nowego
 wątku rozpoczyna wybór szybkości od `Default`. Wybór trafia do tworzenia wątku
 i wysyłki tury oraz odtwarza się z ostatniej tury użytkownika. Szkic lokalny,
 przekazanie między urządzeniami i kopia do zamiany szkiców zachowują szybkość.
-Ustawienia modelu bota korzystają z tego samego arkusza i zapisują szybkość
+Ustawienia modelu bota korzystają z tego samego menu i zapisują szybkość
 w konfiguracji bota. Gdy konto przestaje udostępniać wybraną szybkość,
 kontrolka pozostaje dostępna dla skonfigurowanego wątku lub bota: oferuje
 `Default` i `Standard`, bez niedostępnych trybów, aby umożliwić powrót
@@ -993,13 +991,13 @@ Czytnik ekranu udostępnia powiększenie, pomniejszenie i powrót do dopasowania
 Zmiana narzędzia lub celu przywraca dopasowanie.
 
 Dolny pasek udostępnia nawigację właściwą dla danego źródła i `Type text`. Przycisk
-źródła otwiera jeden arkusz z wyborem Browser/Desktop/Device oraz kartą, oknem lub
+źródła otwiera menu z wyborem Browser/Desktop/Device oraz kartą, oknem lub
 urządzeniem. W Browser adres otwiera pole edycji, a obok znajduje się `Reload page`.
 `More controls` udostępnia klawisze Enter/Escape i dodatkowe akcje urządzenia.
 Browser i Desktop mają przewijanie bezpośrednio na pasku.
 Na szerokim, niskim ekranie pasek mieści się w jednym wierszu.
 Podczas edycji jeden wiersz z polem i akcją zastępuje pasek i podąża za klawiaturą.
-Obrócenie telefonu zmienia układ Preview i otwartego arkusza. Zachowuje bieżący
+Obrócenie telefonu zmienia układ Preview i otwartego menu. Zachowuje bieżący
 cel, transmisję oraz powiększenie. Systemowa blokada orientacji nadal obowiązuje.
 
 Belka nad obrazem zawiera status, `Close preview`, przełącznik inspekcji oraz
@@ -1029,9 +1027,8 @@ funkcjami web/desktop; mobile udostępnia ręcznie otwierany pełny ekran.
 Wskaźniki limitów w sidebarze mają 40 dp w stałym slocie 56 dp; nadejście odczytu
 nie przesuwa przycisków stopki. W wąskiej stopce licznik workerów i tekst stanu
 połączenia są dostępne dla czytnika ekranu, a widoczne pozostają ikona i kropka.
-Osobny arkusz **Provider limits** zachowuje pełną szerokość
-telefonu i kartę do 420 dp na tablecie, kompaktowy tekst zgodny z preferencjami
-fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty kont mają
+Panel **Provider limits** otwiera się przy wskaźnikach w stopce. Zachowuje
+kompaktowy tekst zgodny z preferencjami fontu i rozmiaru interfejsu oraz zawijanie statusów i resetu. Segmenty kont mają
 statyczne etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
 [Stany i proporcje pasków](provider-accounts.md#limity-planu-i-dodatkowe-użycie). Konta proxy pokazują
 pace i steady-use target tak jak web. Limit osiągnięty oznacza 0% pozostałego
@@ -1040,7 +1037,7 @@ limitu również bez liczby użytego procentu.
 ## Transport: czy React Native obsługuje gRPC?
 
 W otwartym wątku pliki zajmują lokalne zakładki obok rozmowy. Kapsułka łączy
-sygnet projektu i nazwę aktywnej karty. Na telefonie dotknięcie dowolnego miejsca w kapsułce otwiera arkusz Switch tab.
+sygnet projektu i nazwę aktywnej karty. Na telefonie dotknięcie dowolnego miejsca w kapsułce otwiera menu Switch tab.
 Kartą rozmowy jest tytuł wątku, także na liście kart. Tło nagłówka obejmuje pasek
 stanu i stopniowo odsłania przewijane wiadomości.
 Na telefonie `Back to threads` ma ikonę strzałki w lewo i wraca do listy;
@@ -1048,8 +1045,8 @@ hamburger pozostaje przełącznikiem sidebara w szerokim układzie.
 Telefon pokazuje aktywną kartę,
 a od 600 dp rzeczywistej szerokości nagłówka obok otwartego pliku widać również
 kartę rozmowy. Długie tytuły i ścieżki mają ellipsis oraz pełne dostępne nazwy;
-wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Wiersze arkusza kart mają cele 48 dp.
-Arkusz obsługuje Keep tab, Move up/down i zamykanie z potwierdzeniem szkicu.
+wskaźnik niezapisanej zmiany ma zarezerwowane miejsce. Wiersze menu kart mają cele 48 dp.
+Menu obsługuje Keep tab, Move up/down i zamykanie z potwierdzeniem szkicu.
 Każda karta pliku lub modułu ma osobny przycisk `Close tab` (×) w wierszu
 Switch tab. Zamykanie nie wybiera karty ani nie zamyka listy; usunięcie aktywnej
 przywraca ostatnio używaną kartę. Niezapisany plik otwiera potwierdzenie zapisu,
@@ -2328,7 +2325,7 @@ z dwóch wartości: wysokość widocznej klawiatury lub dolny inset safe area. W
 wchodzi osobno do układu rozmowy. Na Androidzie `ChatKeyboard` przekazuje ją do
 natywnego `KeyboardGestureArea`.
 Zmiany klawiatury nie liczą się jako gest zwijający kompozytor. Formularze Pair i Settings korzystają z `KeyboardViewport`, którego padding także śledzi klatki na UI, natomiast New thread dzieli z rozmowami `FloatingComposer` i `ChatKeyboard`.
-Pełne arkusze i pickery mają własny provider w natywnym oknie. Settings → Appearance
+Pełne arkusze mają własny provider w natywnym oknie. Menu korzystają z providera bieżącego okna. Settings → Appearance
 przechowuje schemat kolorów (System, Light, Dark), osobne palety Light i Dark oraz
 szerokość wątku w pliku `device-appearance.json` w katalogu dokumentów aplikacji.
 Wybory obowiązują w tej instalacji po restarcie, aktualizacji i zmianie parowania.
@@ -2387,18 +2384,30 @@ Settings stosuje tę samą regułę do własnych kolumn:
 nawigacja ma 256 dp użytecznej szerokości, a długie etykiety przy większym rozmiarze tekstu
 kończą się wielokropkiem. W obu układach brak wyboru otwiera General. Nagłówek
 wąskiego okna otwiera wyszukiwalny wybór sekcji, a prawy inset chroni przycisk zamknięcia.
-Pełne arkusze mierzą safe area we własnym `SafeAreaProvider`; dolne pickery chronią
-akcje insetem dolnym i bocznymi, także w poziomie. Zawias: Expo nie udostępnia
+Pełne arkusze mierzą safe area we własnym `SafeAreaProvider`. Menu uwzględniają
+insety bieżącego okna i wysokość klawiatury także w poziomie. Expo nie udostępnia
 `FoldingFeature`; zawias Galaxy Z Fold po rozłożeniu nie zasłania ekranu, więc nie omijamy go.
 Urządzenie z zasłaniającym zawiasem wymagałoby modułu natywnego (Jetpack WindowManager). Panele
-szczegółów są sheetami. Wybór modelu, uprawnień, projektu, workera i instancji
-dostawcy oraz menu akcji korzystają z `PickerSheet` (`src/ui/Picker.tsx`): kompaktowy dolny arkusz
-z zaokrąglonymi rogami, wierszami ≥ 48 dp, nagłówkami sekcji, wyszukiwaniem przy długich listach
-i znacznikiem wyboru; na oknach od 600 dp otwiera się jako karta na środku. Teksty nakładek
-biorą stopnie `contextType` z `packages/ui` (docs/ui-scale.md), ruch tokeny `motion`;
-przy ograniczeniu ruchu arkusze zmieniają położenie natychmiast (sekcja „Ruch”). Full access wymaga potwierdzenia
-przy każdym wyborze, jak w web. Feed wątku i czat bota są odwróconymi listami: otwierają się
-na ostatniej wiadomości, podążają za nowymi na dole i trzymają pozycję podczas czytania historii. Nazwy komponentów odpowiadają web, m.in. SidebarThread,
+szczegółów pozostają arkuszami.
+
+`PickerSheet` w `src/ui/Picker.tsx` wyświetla listę z nagłówkami sekcji,
+wyszukiwaniem przy długich listach i znacznikiem wyboru. Przy znanym przycisku
+otwierającym używa `PickerPopover` w lokalnym `AnchoredOverlayHost`. W przeciwnym
+razie może wyświetlić arkusz lub kartę na szerokim ekranie. Popover rozwija się
+z przycisku i wraca do niego po zamknięciu. `AnchoredMorphSurface` zmienia położenie,
+rozmiar i zaokrąglenie na wątku UI. Przy ograniczeniu ruchu pomija zmianę kształtu.
+Panel dopasowuje się do treści i dostępnego miejsca. Ma do 560 dp wysokości.
+Długa lista i rozbudowana stopka przewijają się niezależnie.
+
+Każde otwarte menu ma własny host dla kolejnego wyboru. Dotknięcie poza listą,
+przycisk zamknięcia, gest dostępności lub Android Back przekazany aplikacji zamykają
+najwyższy panel. Formularz lub podgląd pełnoekranowy pod nim pozostaje otwarty.
+Teksty nakładek korzystają ze skali `contextType` z `packages/ui` (docs/ui-scale.md),
+a animacje z tokenów `motion`. Przy ograniczeniu ruchu arkusze zmieniają położenie
+natychmiast (sekcja „Ruch”). Włączenie Full access wymaga potwierdzenia.
+
+Oś czasu wątku i czat bota używają odwróconych list. Otwierają się na ostatniej wiadomości,
+podążają za nowymi na dole i trzymają pozycję podczas czytania historii. Nazwy komponentów odpowiadają web, m.in. SidebarThread,
 ThreadHeader, MessageComposer/ComposerBox, ThreadPanel, AppearanceSettings,
 BotAvatar, ChatBubble i BotDetailsPanel. Brand assety pochodzą z `apps/web/static`.
 
@@ -2476,22 +2485,22 @@ wybranego przycisku, a przeciąganie uchwytów zaznaczenia nadal należy do pola
 Poprawka dla React Native 0.88.1 dotyczy wszystkich pól tekstowych
 ([zgłoszenie w React Native](https://github.com/react/react-native/issues/58445)).
 
-Podczas pisania (fokus pola) dolny pasek jest widoczny: przycisk załączników, model,
-effort oraz wysyłanie/stop. Chowa się tylko dodatkowy wiersz z workerem, celem i trybem
-uprawnień (`motion.fast`, przy ograniczeniu ruchu od razu). Pole przejmuje wyłącznie jego
-zmierzoną wysokość, więc kompozytor zachowuje wysokość, a tekst ma więcej miejsca.
-Dolny pasek zachowuje własną wysokość i miejsce na wysyłanie/stop; podglądy dodanych załączników też zostają.
-Wybory i załączniki zostają, bo kontrolki pozostają zamontowane. Po utracie fokusu albo
-zamknięciu klawiatury dodatkowy wiersz wraca w rozwiniętym kompozytorze. Android po
-zamknięciu klawiatury zostawia fokus w polu, więc kompozytor sam go wtedy zdejmuje.
-Na iOS i Androidzie każdy modal (np. wybór modelu) najpierw czeka na
-`KeyboardController.dismiss()`, a następnie prezentuje własne okno. Nie ma stałego timeoutu.
-Wyszukiwanie w pickerze otwiera nową klawiaturę, śledzoną przez provider jego okna.
+Podczas pisania pasek z załącznikami, modelem i wysyłaniem pozostaje widoczny.
+W otwartym wątku dodatkowy wiersz środowiska zwija się na czas pisania.
+Pole przejmuje jego zmierzoną wysokość. Po utracie fokusu albo zamknięciu klawiatury
+wiersz wraca w rozwiniętym kompozytorze. Android po zamknięciu klawiatury zostawia
+fokus w polu, więc kompozytor sam go wtedy zdejmuje.
+
+Menu w tym samym oknie pozostawia fokus w polu szkicu. Dopiero dotknięcie
+wyszukiwarki przenosi go do menu. Przy zamykaniu menu poprzednie pole przejmuje
+fokus, o ile nadal istnieje i użytkownik nie schował klawiatury. Lista obsługuje
+dotknięcia przy otwartej klawiaturze. Osobne okno `Overlay` czeka na
+`KeyboardController.dismiss()` przed prezentacją.
 Scrim pokrywa pełne okno niezależnie od insetów klawiatury; dolny sheet nie skaluje się
 od krawędzi ekranu, więc nie odsłania bocznych ani dolnych szwów. Menu załączników
 nadal sprawdza typ schowka bez odczytu obrazu;
 „Paste image” czyta obraz dopiero po wybraniu tej akcji. Szkic i wybory pozostają zachowane.
-Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread używa dolnego `FloatingComposer`, który zawsze trzyma rozwinięte pole z jednorzędowym paskiem narzędzi i zwija dolny wiersz środowiska na czas pisania; formularz tworzenia wątku bocznego przewija arkusz.
+Bot zachowuje jednorzędową pigułkę z rosnącym polem tekstowym. New thread używa dolnego `FloatingComposer`, który zawsze trzyma rozwinięte pole z jednorzędowym paskiem narzędzi i zachowuje widoczny wybór workera. Formularz tworzenia wątku bocznego przewija arkusz.
 
 `Overlay` i pełny `SheetSurface` korzystają z tego samego przezroczystego okna Modal oraz
 `useOverlayTransition`: powierzchnia wjeżdża spod dolnej krawędzi i wyjeżdża samą translacją,
@@ -2581,7 +2590,7 @@ odczyt do 8 MiB; większa treść wyjaśnia limit i prosi o mniejszy fragment.
 Lista wirtualizuje fragmenty do 4096 znaków, także pojedyncze bardzo długie linie.
 Wynik, diff i bloki kodu mają akcję kopiowania.
 Pełny diff korzysta z tych samych preferencji układu, kolorów, białych znaków i zawijania
-co podgląd. Przytrzymanie wiadomości otwiera arkusz „Message actions” z akcją „Copy message”.
+co podgląd. Przytrzymanie wiadomości otwiera menu „Message actions” z akcją „Copy message”.
 W wiadomości agenta (także w „Working for”) i w rozwiniętym rozumowaniu „Select text”
 otwiera tekst widoczny w chwili przytrzymania. Można przytrzymać słowo i przeciągnąć
 uchwyty przez granice akapitów lub bloków kodu. „Copy” kopiuje dokładne zaznaczenie,
@@ -2592,7 +2601,7 @@ otwiera edytor całej wypowiedzi. Wiadomości pośrednie we foldzie nie mają rz
 Końcowa odpowiedź ma jeden rząd: „Copy answer”, „Quote passage”, „Fork from here” i czas
 tury. Przytrzymanie działa też na niej. Ikony mają etykiety dostępności, kopiowanie zmienia
 ikonę na check i ogłasza „Copied”, a cele dotyku mają 48 dp. Cytat ze stopki zachowuje
-identyfikator ostatniej wiadomości oraz wątek źródłowy; arkusz akcji zamyka się przed
+identyfikator ostatniej wiadomości oraz wątek źródłowy. Menu akcji zamyka się przed
 otwarciem edytora cytatu. Kopiowanie pozostaje dostępne w historii tylko do odczytu,
 cytowanie i fork zachowują dotychczasowe warunki dostępności. „Fork from here” używa
 `CreateThread`, z identycznymi warunkami dostępności jak web, i otwiera nowy wątek.
@@ -2706,13 +2715,10 @@ o użyciu i prośby o odpowiedź. Nagłówki mają co najmniej 48 dp wysokości,
 ma co najmniej jeden panel. Historia importu, wątki zarchiwizowane i wątki
 z usuniętym worktree pomijają zasobnik. W karcie widać nagłówki. Dotknięcie listy zadań
 ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks)), subagentów lub kolejki otwiera
-osobny arkusz `TraySheet` oparty o wspólne `Overlay`: pełna szerokość telefonu, karta od 600 dp,
-stały nagłówek z zamknięciem i przewijana lista. Wspólny korpus `OverlaySurface` może się
-kurczyć do limitu arkusza, dzięki czemu ostatni wiersz i jego akcje pozostają nad dolną
-safe area. Chevron w prawo oznacza otwarcie arkusza.
-Klawiatura zamyka się przed jego pokazaniem, a gest zamknięcia, safe area i ograniczenie ruchu
-pochodzą ze wspólnego kitu. Otwarcie nie zmienia wysokości zasobnika ani rezerwy feedu;
-zwykłe korekty po schowaniu klawiatury pozostają aktywne.
+przewijany popover zakotwiczony w nagłówku odpowiedniej listy. Strzałka zmienia
+kierunek przy otwarciu. Dotknięcie „…” lub podsumowania załączników w kolejce
+otwiera kolejny panel nad listą. Otwarcie nie zmienia wysokości zasobnika ani
+miejsca zarezerwowanego na rozmowę.
 Nagłówki działają także przy zwiniętym kompozytorze.
 Wysyłanie sygnalizuje wskaźnik w przycisku wysyłki. Przy oczekiwaniu na komputer
 komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” korzysta
@@ -2721,7 +2727,7 @@ Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki,
 i chip zadań w tle.
 Podczas pisania, ruchu klawiatury i wysyłania zasobnik oraz chip zadań w tle
 zwijają się, oddając miejsce rozmowie. Po zamknięciu klawiatury i zakończeniu
-wysyłki wracają nad dok. W arkuszu **How to send** pozostają ukryte. Komunikaty
+wysyłki wracają nad dok. W menu **How to send** pozostają ukryte. Komunikaty
 o błędach, prośby o sekrety i informacja o niedostępnym komputerze pozostają
 widoczne.
 Wiersze statusu, zasobnik i kompozytor leżą na wspólnym tle z jednym wygaszeniem
@@ -2736,9 +2742,9 @@ zasobnika i kolejki używają `rise` i `layout` przy zmianach listy.
 Panel subagentów (`SubagentsPanel`, web: `SubagentsPanel`) pokazuje tylko pracujących
 i czekających na odpowiedź (`subagentsOf` z `@canopy/domain/subagents`). Nagłówek liczy tylko
 aktywnych („2 subagents working · 1 needs you”, ten sam `subagentSummary` co web) i pokazuje ikony
-ich dostawców. Arkusz pokazuje wiersz na subagenta: kropkę stanu, tytuł do dwóch linii,
-osobną etykietę stanu i podgląd ostatniej wiadomości do dwóch linii. Dotknięcie zamyka arkusz,
-a po zakończeniu jego zamykania otwiera wątek z historią i możliwością dalszej wiadomości.
+ich dostawców. Dla każdego subagenta panel pokazuje kropkę stanu, tytuł do dwóch linii,
+osobną etykietę stanu i podgląd ostatniej wiadomości do dwóch linii. Dotknięcie wiersza zamyka panel,
+a następnie otwiera wątek z historią i możliwością dalszej wiadomości.
 Zakończeni znikają z zasobnika; pełna linia
 („N finished”, „Previous subagents”) jest w szczegółach wątku. Otwarcie jest lokalnym stanem
 panelu, bez zapisu preferencji urządzenia i bez aktualizacji całego feedu. Kolejka również
@@ -2746,8 +2752,7 @@ zaczyna od samego nagłówka. Chip zadań nadal otwiera kotwiczoną nakładkę z
 Chip zadań używa `TrayChevron`, wskazującego w górę przed otwarciem, a w dół po otwarciu.
 Jego nakładka używa `disclosure-motion`: wysokość, przenikanie i przesunięcie o
 `distance.micro`, otwarcie na `slow`, zamknięcie na `medium`, z `smoothOut`. Ograniczenie ruchu
-wyłącza te przejścia. Arkusze subagentów, kolejki i odpowiedzi mają chevron wskazujący
-przejście do osobnego widoku oraz wspólny ruch modalnych arkuszy.
+wyłącza te przejścia. Pytania i zgody zachowują własny arkusz.
 
 Szczegóły wątku pokazują linię subagentów z webowym grupowaniem z `@canopy/domain/subagents`:
 przy „Keep finished subagents in the list” = Off zakończeni, także archiwalni, są pod rozwijanym
@@ -2800,20 +2805,15 @@ wątku znika jak w web. Karta bota widziana w czasie oczekiwania zostaje do koń
 z „Expired. The bot no longer needs an answer.” bez akcji; spóźnioną odpowiedź gateway
 odrzuca, a karta pokazuje „This request expired. No answer was sent.”. Picker modeli
 pokazuje same nazwy, bez opisów modeli.
-Kompozytor oferuje wysyłanie, stop, wybór modelu/effort i permissions. Pasek zaczyna się od
-załączania. Kontrolki zajmują tyle miejsca, ile potrzebują ich etykiety, i przechodzą
-do kolejnego wiersza, gdy brakuje szerokości. Ostatni wiersz rezerwuje miejsce na wysyłanie.
-Model i wysiłek mają skrócone etykiety, np. `6.2 Astra` i `XHigh`. Czytnik ekranu
-podaje pełne nazwy. W widoku słupkowym przycisk wysiłku pokazuje słupki.
-Dotknięcie przycisku otwiera suwak z poziomami obsługiwanymi przez model.
-Można dotknąć pozycji lub przeciągnąć uchwyt, przywrócić domyślny poziom
-lub przejść do wyboru modelu. Zamknięcie panelu odwraca animację otwarcia.
-Przy włączonym ograniczeniu ruchu panel pojawia się i znika bez zmiany kształtu.
+Kompozytor oferuje wysyłanie, stop oraz wybór modelu, wysiłku i uprawnień.
+Pasek zaczyna się od załączania. Model i wysiłek mają skrócone etykiety, np.
+`6.2 Astra` i `XHigh`. Czytnik ekranu podaje pełne nazwy. W menu modelu można
+dotknąć pozycji suwaka lub przeciągnąć uchwyt.
 Tryb shell zastępuje te kontrolki komunikatem. W czacie bota dłuższy szkic zwiększa wysokość pola do 160 dp, a kolejne wiersze przewijają się wewnątrz. Podczas odpowiedzi obok wysyłania pojawia się przycisk zatrzymania.
 W wątku okrągły przycisk wysyłania ma kolor `action` jak w web. Puste pole podczas tury zamienia go w stop. Gdy tura trwa
 i jest wiadomość, przycisk dzieli się jak webowy `SteerSendButton`: główna część „Steer” albo
 „Queue” (według Settings → Threads → Conversation → Messages) wysyła w preferowany sposób, przytrzymanie
-w drugi, a chevron otwiera arkusz „How to send” z „Steer into this turn” i „Queue for the next
+w drugi, a chevron otwiera menu „How to send” z „Steer into this turn” i „Queue for the next
 turn” oraz opisem każdej drogi. Przycisk ma stałą minimalną szerokość, więc zmiana etykiety
 nie przesuwa pól. Wzmianki działają jak w web:
 `/` komendy, `$` skille i pluginy z `ListMentionCatalog` (raz na zakres), `@` pliki
@@ -2828,7 +2828,7 @@ na zwykłe delegowanie zadań przez agenta. Pasek skrótów mobilnego kompozytor
 reasoningu z definicji roli, selektor kieruje do wyboru obsługiwanego poziomu
 lub innego modelu.
 
-Listy sugestii w wątku (także bocznym), New thread i czacie bota oraz rozwinięcia zasobnika
+Listy sugestii w wątku (także bocznym), New thread i czacie bota oraz panel zadań w tle
 korzystają z `ui/AnchoredOverlay`. `ScreenFrame` ma host portalu w tym samym natywnym oknie;
 otwarcie nie przenosi fokusu pola do nowego `Modal` i nie zamyka klawiatury. Pomiar kotwicy
 na wątku UI śledzi klawiaturę, przewijanie i obrót. Powierzchnia jest nieprzezroczysta, ma
@@ -2952,12 +2952,12 @@ trafia za nią. Pole tekstowe nie pokazuje postępu, dlatego pliki wysyłane lub
 nad tekstem chip ze stanem i przyciskiem Remove; zapisany plik ma już tylko plakietkę. Wysłana
 wiadomość pokazuje plakietki w tych samych miejscach (`Turn.mentions`), a chipy tylko dla plików
 spoza tekstu. Kolejka ma stały nagłówek „N queued” w zasobniku (web: `QueuePanel`),
-a po dotknięciu pokazuje arkusz z wierszem na własną wiadomość użytkownika w kolejności startu (reguły
+a po dotknięciu pokazuje panel z wierszem na własną wiadomość użytkownika w kolejności startu (reguły
 `@canopy/domain/queue` wspólne z web), tekst do trzech linii z nazwami plakietek, ostrzeżenie,
 gdy steer nie wszedł do tury, oraz akcje: Steer z ikoną i widoczną etykietą (`SteerQueuedTurn`, tylko gdy tura trwa, także
 z plikami), Delete (`DeleteQueuedTurn`, toast z „Undo” przez 8 sekund, `RestoreQueuedTurn`)
 i „…”, w osobnym rzędzie pod tekstem. Cele akcji mają co najmniej 48 dp z hit slopem
-i nie nakładają się na siebie. Arkusz „…” otwiera się nad listą i po zamknięciu wraca
+i nie nakładają się na siebie. Menu „…” otwiera się nad listą i po zamknięciu wraca
 do kolejki; ma notę „Runs with …” z nadpisaniami (model, effort, uprawnienia, pliki,
 cytaty), Edit message, przesuwanie o jedno miejsce i na początek/koniec (`ReorderQueuedTurns`)
 oraz „Turn on/off queueing” (domyślne zachowanie podczas tury). Edit message zamyka menu
@@ -2996,13 +2996,14 @@ także po zamknięciu i ponownym otwarciu arkusza. Jawne odrzucenie żądania od
 wybór innej bazy i odświeżenie refów. Sukces otwiera utworzony wątek.
 Dostępność wymaga zgodnego gatewaya i workera; wydania przechodzą przez nightly, beta i stable.
 
-Nagłówek oraz przytrzymanie wiersza sidebara poza trybem Custom otwierają ten sam arkusz akcji wątku:
-pin/unpin, zmiana lub regeneracja tytułu, read/unread, archive/unarchive i delete;
-lokalny wątek zachowuje też „Move to a computer”.
+Menu akcji wątku można otworzyć w nagłówku, a poza trybem Custom również przez
+przytrzymanie wiersza w panelu bocznym. Pozwala przypiąć lub odpiąć wątek, zmienić
+lub ponownie wygenerować tytuł, zmienić stan przeczytania, zarchiwizować, przywrócić
+lub usunąć wątek. Lokalny wątek zachowuje też „Move to a computer”.
 Potwierdzenia korzystają z preferencji użytkownika. Na gałęzi rozwojowej (2026-12-01)
 Delete od razu trwale usuwa wątek wraz z jego wątkami bocznymi. Po usunięciu nie ma akcji „Undo”.
 Przesunięcie wiersza w lewo archiwizuje wątek, a w archiwum przywraca go tą samą akcją
-co arkusz. Gest działa też dla wątków bocznych; krótkie lub anulowane przesunięcie wraca
+co menu. Gest działa też dla wątków bocznych. Krótkie lub anulowane przesunięcie wraca
 do początku. Pionowe przewijanie i dotknięcie zachowują swoje działanie.
 Swipe archiwizacji zawsze wymaga potwierdzenia, niezależnie od preferencji „Confirm archive”;
 brak połączenia blokuje skrót tak samo jak menu. Toast „Thread archived"
@@ -3046,8 +3047,8 @@ odpinania i archiwizacji botów oraz rozwiązywanie konfliktów tych ustawień.
 
 Obok wyszukiwania „Sort threads” otwiera wybór kolejności, a „Filter by project”
 otwiera wybór jednego projektu. „All projects” czyści filtr. Przy więcej niż sześciu
-projektach arkusz filtra udostępnia „Search projects”. Bieżący wybór w każdym
-arkuszu ma znacznik wyboru. Na szerokich oknach wybory otwierają się w kartach.
+projektach menu filtra udostępnia „Search projects”. Oba menu otwierają się
+przy swoich przyciskach i oznaczają bieżący wybór.
 
 Karty pod projektem nie powtarzają jego nazwy ani znaku. Pod worktree pomijają też
 katalog i gałąź. Nazwa i ikona workera znikają wyłącznie dla jedynego niezrewokowanego
@@ -3075,7 +3076,7 @@ subagenta zostają wewnątrz wątku, a pytanie do użytkownika wywołuje jeden a
 znaczniki odpowiedzi i klucze kolejności pochodzą ze wspólnego `thread-order`.
 W Custom przytrzymanie przez 350 ms i ruch co najmniej 6 dp rozpoczynają przeciąganie.
 Chwyt obejmuje tylko główny wiersz: zagnieżdżony wątek boczny nie podnosi rodzica.
-Wiersz ma wtedy osobny przycisk „Thread actions”; arkusz oferuje Move up/down/to top/to
+Wiersz ma wtedy osobny przycisk „Thread actions”. Menu oferuje Move up/down/to top/to
 bottom, a akcje dostępności increment/decrement przesuwają w dół/górę.
 Przesuwanie pozostaje w sekcji oraz projekcie; wyjątek to Pinned. Górna strefa
 pokazuje „Drop here to pin” / „Release to pin”, a wyciągnięcie przypiętego wątku

@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { ui } from "@canopy/contracts";
+import type { PickerAnchor } from "../../../ui/PickerPopover";
 import { PickerSheet, type PickerSection } from "../../../ui/Picker";
 
 type Action = "edit" | "up" | "down" | "top" | "bottom" | "steer" | "queue";
@@ -7,9 +8,10 @@ type Action = "edit" | "up" | "down" | "top" | "bottom" | "steer" | "queue";
 /**
  * "…" of a queued message (web: QueueRowMenu): edit it, move it, and the composer's default while a turn runs —
  * queueing on (Send queues, holding it steers) or off (Send steers). The note says what the message runs with
- * instead of the thread's defaults; the row has no room for it. Edit opens once this sheet has closed.
+ * instead of the thread's defaults; the row has no room for it. Edit opens once this menu has closed.
  */
 export function QueueMenu({
+  anchor,
   turn,
   index,
   count,
@@ -21,6 +23,7 @@ export function QueueMenu({
   onMove,
   onDelivery,
 }: {
+  anchor: PickerAnchor;
   turn: ui.Turn | undefined;
   index: number;
   count: number;
@@ -77,6 +80,7 @@ export function QueueMenu({
 
   return (
     <PickerSheet
+      anchor={anchor}
       title="Queued message"
       visible={Boolean(turn)}
       onClose={onClose}

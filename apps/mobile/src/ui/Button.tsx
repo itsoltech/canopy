@@ -1,3 +1,4 @@
+import type { PickerAnchor } from "./PickerPopover";
 import { useContext } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { IconName } from "@canopy/ui/icons";
@@ -48,6 +49,7 @@ export function raised(c: Colors): ViewStyle {
 
 /** Web: Button. `busy` swaps the icon for a spinner and disables the button; the label stays. */
 export function Button({
+  ref,
   title,
   onPress,
   variant = "secondary",
@@ -61,6 +63,7 @@ export function Button({
   multiline = false,
   reserveTouchTarget = false,
 }: {
+  ref?: PickerAnchor;
   title: string;
   onPress: () => void;
   variant?: ButtonVariant;
@@ -92,6 +95,7 @@ export function Button({
   return (
     <Skeleton style={settings ? { maxWidth: "100%", alignSelf: alignSelf ?? alignment } : undefined}>
       <Pressable
+        ref={ref}
         accessibilityRole="button"
         accessibilityLabel={label ?? title}
         accessibilityHint={hint}
@@ -150,6 +154,7 @@ export function Button({
 
 /** Web: IconButton. Ghost by default: the icon rests a step lighter and darkens while pressed. */
 export function IconButton({
+  ref,
   icon,
   iconSize,
   label,
@@ -162,6 +167,7 @@ export function IconButton({
   color,
   round = false,
 }: {
+  ref?: PickerAnchor;
   icon: IconName;
   iconSize?: number;
   label: string;
@@ -192,6 +198,7 @@ export function IconButton({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy || loading, busy }}

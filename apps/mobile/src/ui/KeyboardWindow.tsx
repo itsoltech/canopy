@@ -49,18 +49,22 @@ function KeyboardFrames({ children }: { children: ReactNode }) {
 }
 
 /** Each native window owns its provider and frame stream, including searchable modal windows. */
-export function KeyboardWindow({ children, preload = true }: { children: ReactNode; preload?: boolean }) {
+export function KeyboardWindow({
+  children,
+  preload = true,
+  gestureRoot = !ios,
+}: {
+  children: ReactNode;
+  preload?: boolean;
+  gestureRoot?: boolean;
+}) {
   const window = (
     <KeyboardProvider statusBarTranslucent navigationBarTranslucent preload={preload}>
       <KeyboardFrames>{children}</KeyboardFrames>
     </KeyboardProvider>
   );
 
-  return Platform.OS === "android" ? (
-    <GestureHandlerRootView style={{ flex: 1 }}>{window}</GestureHandlerRootView>
-  ) : (
-    window
-  );
+  return gestureRoot ? <GestureHandlerRootView style={{ flex: 1 }}>{window}</GestureHandlerRootView> : window;
 }
 
 export function useKeyboardFrame() {

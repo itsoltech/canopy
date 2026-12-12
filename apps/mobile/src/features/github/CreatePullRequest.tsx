@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { Button, Field, Notice, Sheet, IconButton } from "../../ui/components";
 import { Checkbox } from "../../ui/Checkbox";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { MarkdownEditor } from "../../ui/MarkdownEditor";
 import { useColors, useTypography } from "../../ui/theme";
 import { useCreateForm, type CreateForm, type CreateProps } from "./useCreateForm";
@@ -97,6 +98,10 @@ export function CreatePullRequest(props: CreateProps) {
 }
 
 function CreateTarget({ form: f }: { form: CreateForm }) {
+  const repositoryAnchor = usePickerAnchor();
+  const baseAnchor = usePickerAnchor();
+  const accountAnchor = usePickerAnchor();
+
   const context = f.context,
     c = useColors(),
     type = useTypography();
@@ -116,6 +121,7 @@ function CreateTarget({ form: f }: { form: CreateForm }) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
         {context.repositories.length > 1 ? (
           <Button
+            ref={repositoryAnchor}
             title={context.repositoryName}
             size="sm"
             variant="ghost"
@@ -136,6 +142,7 @@ function CreateTarget({ form: f }: { form: CreateForm }) {
         </Text>
         {context.accountId && context.baseRef ? (
           <Button
+            ref={baseAnchor}
             title={`${context.baseRef} ⌄`}
             label="Base branch"
             size="sm"
@@ -148,6 +155,7 @@ function CreateTarget({ form: f }: { form: CreateForm }) {
         )}
         {(f.selection?.candidates.length ?? 0) > 1 && (
           <Button
+            ref={accountAnchor}
             title={context.viewerLogin}
             label="GitHub account"
             size="sm"
@@ -163,6 +171,7 @@ function CreateTarget({ form: f }: { form: CreateForm }) {
       {!!context.detail && <Notice>{context.detail}</Notice>}
       {!context.accountId && <RepositoryAccessActions homeId={f.homeId} onconnected={() => void f.load()} />}
       <PickerSheet
+        anchor={f.picker === "account" ? accountAnchor : f.picker === "base" ? baseAnchor : repositoryAnchor}
         title={f.picker === "account" ? "GitHub account" : f.picker === "base" ? "Base branch" : "Base repository"}
         visible={!!f.picker}
         onClose={() => f.setPicker("")}

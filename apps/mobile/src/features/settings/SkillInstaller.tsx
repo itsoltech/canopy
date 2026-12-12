@@ -4,6 +4,7 @@ import type { SkillArtifact, ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
 import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { SkillInstallerConsole } from "./SkillInstallerConsole";
 import { SkillInstallerSession, type SkillInstallerState } from "./skill-installer-session";
@@ -225,22 +226,26 @@ function InstallerChoice({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean>();
+  const anchor = usePickerAnchor();
 
   return (
     <>
       <SelectField
+        ref={anchor}
         label={label}
         value={options.find((item) => item.value === value)?.label ?? placeholder}
-        expanded={open}
+        expanded={!!open}
         disabled={disabled}
         onPress={() => setOpen(true)}
       />
-      {open && (
+      {open !== undefined && (
         <PickerSheet
+          anchor={anchor}
           title={label}
           visible={open}
           onClose={() => setOpen(false)}
+          onDismiss={() => setOpen((visible) => visible || undefined)}
           value={value ?? ""}
           sections={[{ options }]}
           onSelect={onChange}

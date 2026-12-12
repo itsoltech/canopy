@@ -1,13 +1,24 @@
-import { useLayoutEffect, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Modal, StyleSheet, Text, type ModalProps } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { AnchoredOverlayHost } from "./AnchoredOverlay";
+import { KeyboardWindow } from "./KeyboardWindow";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { IconButton } from "./Button";
 import { CompactControls } from "./density";
 import { useMotion } from "./motion";
 import { OverlayOrientations, registerFullScreenViewer } from "./overlay-stack";
 import { styles, useColors } from "./theme";
+
+function ViewerHost({ dismissRef, children }: { dismissRef: RefObject<(() => boolean) | null>; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <AnchoredOverlayHost insets={insets} dismissRef={dismissRef}>
+      <SafeAreaView style={{ flex: 1 }}>{children}</SafeAreaView>
+    </AnchoredOverlayHost>
+  );
+}
 
 /**
  * Mounted only while open. Full opacity covers the underlying timeline, including every safe-area edge. With
@@ -33,6 +44,7 @@ export function FullScreenViewer({
   children: ReactNode;
 }) {
   const c = useColors();
+  const dismissPanel = useRef<(() => boolean) | null>(null);
   const { reveal } = useMotion();
   const opacity = useAnimatedStyle(() => ({ opacity: fade ? fade.get() : 1 }));
   useLayoutEffect(registerFullScreenViewer, []);
@@ -43,13 +55,15 @@ export function FullScreenViewer({
       transparent={!!fade}
       animationType="none"
       presentationStyle={fade ? "overFullScreen" : "fullScreen"}
-      onRequestClose={onRequestClose}
+      onRequestClose={() => {
+        if (!dismissPanel.current?.()) onRequestClose();
+      }}
       supportedOrientations={supportedOrientations}
     >
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <SafeAreaProvider>
+      <SafeAreaProvider>
+        <KeyboardWindow preload={false} gestureRoot>
           <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.background }, opacity]} />
-          <SafeAreaView style={{ flex: 1 }}>
+          <ViewerHost dismissRef={dismissPanel}>
             <Animated.View entering={reveal.entering} accessibilityViewIsModal style={{ flex: 1 }}>
               <Animated.View
                 style={[
@@ -66,9 +80,9 @@ export function FullScreenViewer({
               </Animated.View>
               <OverlayOrientations.Provider value={supportedOrientations}>{children}</OverlayOrientations.Provider>
             </Animated.View>
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
+          </ViewerHost>
+        </KeyboardWindow>
+      </SafeAreaProvider>
     </Modal>
   );
 }

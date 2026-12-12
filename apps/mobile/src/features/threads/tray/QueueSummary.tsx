@@ -1,20 +1,22 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { queuePreview } from "@canopy/domain/queue";
 import { Icon } from "../../../ui/Icon";
-import { Overlay } from "../../../ui/Overlay";
-import { SheetCloseButton, SheetDragArea } from "../../../ui/SheetDragArea";
+import { PickerPopover, usePickerAnchor } from "../../../ui/PickerPopover";
 import { styles, useColors } from "../../../ui/theme";
 import { TRAY_ROW } from "./TrayHeader";
 
-/** Muted counts in the queue; names stay in a scrollable sheet instead of changing row height. */
+/** Muted counts in the queue; names stay in a scrollable popover instead of changing row height. */
 export function QueueSummary({ preview }: { preview: ReturnType<typeof queuePreview> }) {
   const c = useColors();
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
 
   return (
     <>
       <Pressable
+        ref={anchor}
+        accessibilityState={{ expanded: open }}
         accessibilityRole="button"
         accessibilityLabel={`Show message content: ${preview.summary}`}
         onPress={() => setOpen(true)}
@@ -36,14 +38,8 @@ export function QueueSummary({ preview }: { preview: ReturnType<typeof queuePrev
           {preview.summary}
         </Text>
       </Pressable>
-      <Overlay visible={open} onClose={() => setOpen(false)} label="Message content">
-        <SheetDragArea style={[styles.row, { paddingHorizontal: 12, paddingTop: 4 }]}>
-          <Text accessibilityRole="header" style={[styles.overlayHeading, { flex: 1, color: c.muted }]}>
-            Message content
-          </Text>
-          <SheetCloseButton label="Close message content" />
-        </SheetDragArea>
-        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ padding: 12, gap: 12 }}>
+      <PickerPopover anchor={anchor} visible={open} onClose={() => setOpen(false)} title="Message content">
+        <View style={{ padding: 8, gap: 12 }}>
           {preview.items.map((item, index) => (
             <View key={index} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
               <Icon
@@ -64,8 +60,8 @@ export function QueueSummary({ preview }: { preview: ReturnType<typeof queuePrev
               </Text>
             </View>
           ))}
-        </ScrollView>
-      </Overlay>
+        </View>
+      </PickerPopover>
     </>
   );
 }

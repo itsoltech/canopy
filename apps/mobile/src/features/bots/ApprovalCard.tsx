@@ -9,6 +9,7 @@ import { Button, Field, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { RequestCountdown } from "../../ui/RequestCountdown";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
 import Animated from "react-native-reanimated";
 import { useMotion } from "../../ui/motion";
@@ -67,7 +68,6 @@ function useApprovalResponse({ approval, readOnly = false, onAnswer }: ApprovalC
 export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalCardProps) {
   const c = useColors();
   const { answer, setAnswer, busy, error, late, respond } = useApprovalResponse({ approval, readOnly, onAnswer });
-  const [rules, setRules] = useState(false);
   const question = approval.kind === "question";
   const expired = late || approval.status === "expired";
   const { rise } = useMotion();
@@ -143,14 +143,12 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
         />
       )}
       {!expired && approval.ruleOptions.length > 0 && (
-        <Button title="Always allow…" disabled={readOnly || busy} onPress={() => setRules(true)} />
+        <ApprovalRulePicker
+          approval={approval}
+          disabled={readOnly || busy}
+          onSelect={(id) => void respond(true, "", id)}
+        />
       )}
-      <ApprovalRulePicker
-        approval={approval}
-        visible={rules}
-        onClose={() => setRules(false)}
-        onSelect={(id) => void respond(true, "", id)}
-      />
       <ApprovalActions
         expired={expired}
         question={question}
@@ -233,30 +231,35 @@ function ApprovalActions({
 
 function ApprovalRulePicker({
   approval,
-  visible,
-  onClose,
+  disabled,
   onSelect,
 }: {
   approval: bots.BotApproval;
-  visible: boolean;
-  onClose: () => void;
+  disabled: boolean;
   onSelect: (id: string) => void;
 }) {
+  const anchor = usePickerAnchor();
+  const [visible, setVisible] = useState(false);
+
   return (
-    <PickerSheet
-      title="Always allow an action"
-      visible={visible}
-      onClose={onClose}
-      sections={[
-        {
-          options: approval.ruleOptions.map((rule) => ({
-            value: rule.id,
-            label: `Always allow ${rule.label}`,
-            wrapLabel: true,
-          })),
-        },
-      ]}
-      onSelect={onSelect}
-    />
+    <>
+      <Button ref={anchor} title="Always allow…" disabled={disabled} onPress={() => setVisible(true)} />
+      <PickerSheet
+        anchor={anchor}
+        title="Always allow an action"
+        visible={visible}
+        onClose={() => setVisible(false)}
+        sections={[
+          {
+            options: approval.ruleOptions.map((rule) => ({
+              value: rule.id,
+              label: `Always allow ${rule.label}`,
+              wrapLabel: true,
+            })),
+          },
+        ]}
+        onSelect={onSelect}
+      />
+    </>
   );
 }

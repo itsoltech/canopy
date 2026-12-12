@@ -112,8 +112,8 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
         )}
         <QuestionPanel requests={requests} items={snapshot?.items} disabled={disabled} />
       </ComposerTray>
-      {queued.sheet}
-      {subagents.sheet}
+      {queued.menu}
+      {subagents.menu}
     </>
   );
 }

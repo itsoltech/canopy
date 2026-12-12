@@ -4,6 +4,7 @@ import { acpScheduledFullAccessConfirmation } from "@canopy/ui/acp-agent";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { scheduledFullAccessDescription } from "@canopy/client-state/schedule-display";
 import { Button } from "../../ui/components";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { PermissionPickerSheet, permissionLabel } from "../threads/permissions";
 import { SettingChoice } from "./SettingsGroup";
 import type { ScheduleSandboxChoices } from "./schedule-sandbox";
@@ -18,6 +19,7 @@ export function SchedulePermissions({
   sandbox?: ScheduleSandboxChoices;
 }) {
   const [permission, setPermission] = useState(false);
+  const anchor = usePickerAnchor();
 
   function pickPermission(permissionMode: PermissionMode) {
     const sandboxProfileId =
@@ -28,17 +30,23 @@ export function SchedulePermissions({
 
   return (
     <>
-      <Button title={`Permissions: ${permissionLabel(draft.permissionMode)}`} onPress={() => setPermission(true)} />
-      <PermissionPickerSheet
-        provider={draft.provider}
-        visible={permission}
-        onClose={() => setPermission(false)}
-        value={draft.permissionMode}
-        onSelect={pickPermission}
-        fullAccessDescription={
-          draft.provider === Provider.ACP ? acpScheduledFullAccessConfirmation : scheduledFullAccessDescription
-        }
+      <Button
+        ref={anchor}
+        title={`Permissions: ${permissionLabel(draft.permissionMode)}`}
+        onPress={() => setPermission(true)}
       />
+      <PickerAnchorContext value={anchor}>
+        <PermissionPickerSheet
+          provider={draft.provider}
+          visible={permission}
+          onClose={() => setPermission(false)}
+          value={draft.permissionMode}
+          onSelect={pickPermission}
+          fullAccessDescription={
+            draft.provider === Provider.ACP ? acpScheduledFullAccessConfirmation : scheduledFullAccessDescription
+          }
+        />
+      </PickerAnchorContext>
       {sandbox && (sandbox.value || supportsThreadPermission(draft.provider, PermissionMode.FULL_AUTO)) ? (
         <SettingChoice
           title="Sandbox profile"

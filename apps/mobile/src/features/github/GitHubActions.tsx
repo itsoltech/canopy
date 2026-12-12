@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { IconButton } from "../../ui/components";
 import { PickerSheet, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import type { IconName } from "@canopy/ui/icons";
 
 export interface GitHubAction {
@@ -22,12 +23,20 @@ export function GitHubActions({
   canopyActions?: GitHubAction[];
 }) {
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const pending = useRef<(() => void) | undefined>(undefined);
 
   return (
     <>
-      <IconButton icon="ellipsis-horizontal" label={`Actions for ${name}`} size="sm" onPress={() => setOpen(true)} />
+      <IconButton
+        ref={anchor}
+        icon="ellipsis-horizontal"
+        label={`Actions for ${name}`}
+        size="sm"
+        onPress={() => setOpen(true)}
+      />
       <PickerSheet
+        anchor={anchor}
         title={name}
         visible={open}
         onClose={() => setOpen(false)}

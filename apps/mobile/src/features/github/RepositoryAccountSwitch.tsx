@@ -5,6 +5,7 @@ import { useSession } from "../../state/session";
 import { useSharedQuery } from "../../state/queries";
 import { Button, Notice } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 
 export function RepositoryAccountSwitch({
   repositoryName,
@@ -19,6 +20,7 @@ export function RepositoryAccountSwitch({
 }) {
   const { client, queries } = useSession();
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const node = splitId(accountId).node;
@@ -55,6 +57,7 @@ export function RepositoryAccountSwitch({
   return (
     <View style={{ gap: 4 }}>
       <Button
+        ref={anchor}
         title={read.data.candidates.find((a) => a.id === read.data?.accountId)?.login ?? "GitHub account"}
         label="GitHub account"
         size="sm"
@@ -64,6 +67,7 @@ export function RepositoryAccountSwitch({
       />
       {!!error && <Notice error>{error}</Notice>}
       <PickerSheet
+        anchor={anchor}
         title="GitHub account"
         visible={open}
         onClose={() => setOpen(false)}

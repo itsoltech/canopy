@@ -4,6 +4,7 @@ import { ui } from "@canopy/contracts";
 import type { ChatMessageView, ParticipantView } from "@canopy/domain/bot-chat";
 import { Icon } from "../../ui/Icon";
 import { MessageSwipe } from "../../ui/MessageSwipe";
+import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useAppearance } from "../../state/appearance";
 import { Markdown } from "../../ui/markdown";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
@@ -67,7 +68,7 @@ export const ChatBubble = memo(function ChatBubble({
   const c = useColors();
   const clock = useClock();
   const [actions, setActions] = useState(false);
-  const rose = useTone("rose").text;
+  const anchor = usePickerAnchor();
   const sentAt = message.delivery ? undefined : message.at;
   const reply = onReply ? () => onReply(message) : undefined;
   const end = side === "end";
@@ -125,6 +126,7 @@ export const ChatBubble = memo(function ChatBubble({
         )}
         {message.messengerDirection ? (
           <MessengerMessage
+            ref={anchor}
             width={bubbleWidth}
             message={message}
             direction={message.messengerDirection}
@@ -135,6 +137,7 @@ export const ChatBubble = memo(function ChatBubble({
           </MessengerMessage>
         ) : (
           <TextBubble
+            ref={anchor}
             message={message}
             sender={sender}
             mine={mine}
@@ -148,21 +151,18 @@ export const ChatBubble = memo(function ChatBubble({
         )}
       </View>
       {!message.messengerDirection && supplements}
-      <ChatMessageActions
-        message={message}
-        mine={mine}
-        onSetReaction={onSetReaction}
-        visible={actions}
-        onClose={() => setActions(false)}
-        onReply={reply}
-      />
+      <PickerAnchorContext value={anchor}>
+        <ChatMessageActions
+          message={message}
+          mine={mine}
+          onSetReaction={onSetReaction}
+          visible={actions}
+          onClose={() => setActions(false)}
+          onReply={reply}
+        />
+      </PickerAnchorContext>
       {!swipe && sentAt && <MessageTime text={clock.messageTime(sentAt)} end={end} />}
-      {message.delivery === "failed" && (
-        <View style={[styles.row, { gap: 4, paddingHorizontal: 12 }]}>
-          <Icon name="exclamation-circle" size={14} color={rose} />
-          <Text style={[styles.meta, { color: rose }]}>Not sent</Text>
-        </View>
-      )}
+      {message.delivery === "failed" && <DeliveryFailure />}
     </View>
   );
 
@@ -174,6 +174,17 @@ export const ChatBubble = memo(function ChatBubble({
     bubble
   );
 });
+
+function DeliveryFailure() {
+  const rose = useTone("rose").text;
+
+  return (
+    <View style={[styles.row, { gap: 4, paddingHorizontal: 12 }]}>
+      <Icon name="exclamation-circle" size={14} color={rose} />
+      <Text style={[styles.meta, { color: rose }]}>Not sent</Text>
+    </View>
+  );
+}
 
 function BubbleSupplements({ message, end }: { message: ChatMessageView; end: boolean }) {
   return (
@@ -191,6 +202,7 @@ function BubbleSupplements({ message, end }: { message: ChatMessageView; end: bo
 }
 
 function TextBubble({
+  ref,
   message,
   sender,
   mine,
@@ -201,6 +213,7 @@ function TextBubble({
   canReact,
   onActions,
 }: {
+  ref: PickerAnchor;
   message: ChatMessageView;
   sender: ParticipantView | undefined;
   mine: boolean;
@@ -226,6 +239,7 @@ function TextBubble({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityLabel={`${mine ? "You" : (sender?.name ?? "Unknown")}: ${accessibleText}`}
       accessibilityState={{ busy: message.id.startsWith("stream:") || message.delivery === "sending" }}
       accessibilityHint={canReact ? "Long press to react or open message actions" : "Long press for message actions"}

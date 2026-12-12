@@ -1,9 +1,13 @@
-import type { ReactNode } from "react";
+import { PickerAnchorContext, PickerPopover, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
+import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
+import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
+import { NewThreadModelPicker } from "./NewThreadPickers";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Provider } from "@canopy/contracts";
 import { compactModelName } from "@canopy/domain/model-name";
 import { advisorCopy } from "@canopy/ui/advisor";
-import { Notice, Sheet } from "../../ui/components";
+import { Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
 import { styles, useColors, useTypography } from "../../ui/theme";
@@ -38,42 +42,30 @@ export function hasActiveAgentOverrides(state: State) {
 
 export function NewThreadAgentSheet({
   state,
+  anchor,
   visible,
   advisorDisabled,
   onClose,
-  onChooseModel,
-  onOpenRole,
-  onOpenAdvisor,
 }: {
   state: State;
+  anchor: PickerAnchor;
   visible: boolean;
   advisorDisabled: boolean;
   onClose: () => void;
-  onChooseModel: () => void;
-  onOpenRole: () => void;
-  onOpenAdvisor: () => void;
 }) {
   return (
-    <Sheet title="Agent options" visible={visible} onClose={onClose} snap compact>
-      {visible && (
-        <>
-          <AgentExecutionSection {...{ state, onOpenRole, onChooseModel }} />
-          <AgentAdvisorSection {...{ state, advisorDisabled, onOpenAdvisor }} />
-        </>
-      )}
-    </Sheet>
+    <PickerPopover title="Agent options" anchor={anchor} visible={visible} onClose={onClose} triggerRadius={18}>
+      <AgentExecutionSection state={state} />
+      <AgentAdvisorSection state={state} advisorDisabled={advisorDisabled} />
+    </PickerPopover>
   );
 }
 
-function AgentExecutionSection({
-  state,
-  onOpenRole,
-  onChooseModel,
-}: {
-  state: State;
-  onOpenRole: () => void;
-  onChooseModel: () => void;
-}) {
+function AgentExecutionSection({ state }: { state: State }) {
+  const [picker, setPicker] = useState<"role" | "model">();
+  const modelAnchor = usePickerAnchor();
+  const roleAnchor = usePickerAnchor();
+  const chooseModel = () => setPicker("model");
   const { selected, role } = state;
 
   const instance =
@@ -98,7 +90,8 @@ function AgentExecutionSection({
           value={profile ? `${profile} · ${modelName}` : modelName}
           fullValue={fullName}
           icon={<ProviderIcon provider={selected.provider} agentId={instance?.agentId} size={16} />}
-          onPress={onChooseModel}
+          ref={modelAnchor}
+          onPress={chooseModel}
         />
       )}
       {hasRole && (
@@ -107,23 +100,32 @@ function AgentExecutionSection({
           value={roleLabel}
           icon={<Icon name="user" />}
           hint={role.problem}
-          onPress={onOpenRole}
+          ref={roleAnchor}
+          onPress={() => setPicker("role")}
         />
       )}
       {role.problem && <Notice>{role.problem}</Notice>}
+      <PickerAnchorContext value={roleAnchor}>
+        <AgentRolePickerSheet
+          visible={picker === "role"}
+          onClose={() => setPicker(undefined)}
+          role={role}
+          sections={state.sections}
+          current={selected}
+          onChooseModel={chooseModel}
+          onChooseEffort={chooseModel}
+        />
+      </PickerAnchorContext>
+      <PickerAnchorContext value={selected ? modelAnchor : roleAnchor}>
+        <NewThreadModelPicker state={state} visible={picker === "model"} onClose={() => setPicker(undefined)} />
+      </PickerAnchorContext>
     </ThreadPanelSection>
   );
 }
 
-function AgentAdvisorSection({
-  state,
-  advisorDisabled,
-  onOpenAdvisor,
-}: {
-  state: State;
-  advisorDisabled: boolean;
-  onOpenAdvisor: () => void;
-}) {
+function AgentAdvisorSection({ state, advisorDisabled }: { state: State; advisorDisabled: boolean }) {
+  const anchor = usePickerAnchor();
+  const [open, setOpen] = useState(false);
   const effectiveAdvisor = state.advisor ?? state.inheritedAdvisor;
   const chosenAdvisor = advisorChoice(effectiveAdvisor, state.advisorSections);
   const currentAdvisorName = advisorName(effectiveAdvisor, chosenAdvisor) || advisorCopy.off;
@@ -140,8 +142,20 @@ function AgentAdvisorSection({
         valueIcon={advisorOn(effectiveAdvisor) && <ProviderIcon provider={effectiveAdvisor.provider} size={16} />}
         hint={advisorCopy.hint}
         disabled={advisorDisabled}
-        onPress={onOpenAdvisor}
+        ref={anchor}
+        onPress={() => setOpen(true)}
       />
+      <PickerAnchorContext value={anchor}>
+        <AdvisorPickerSheet
+          visible={open}
+          onClose={() => setOpen(false)}
+          sections={open ? state.advisorSections : []}
+          value={state.advisor}
+          inherited={state.inheritedAdvisor}
+          disabled={advisorDisabled}
+          onChange={state.setAdvisor}
+        />
+      </PickerAnchorContext>
       {advisorOn(effectiveAdvisor) && (
         <>
           <AdvisorEffortRow
@@ -158,6 +172,7 @@ function AgentAdvisorSection({
 }
 
 function AgentOptionRow({
+  ref,
   label,
   value,
   fullValue,
@@ -167,6 +182,7 @@ function AgentOptionRow({
   disabled,
   onPress,
 }: {
+  ref: PickerAnchor;
   label: string;
   value: string | undefined;
   fullValue?: string | undefined;
@@ -181,6 +197,7 @@ function AgentOptionRow({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={`Choose ${label.toLowerCase()}, ${fullValue ?? value}`}
       accessibilityHint={hint}

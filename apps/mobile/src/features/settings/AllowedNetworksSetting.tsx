@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Button, Notice } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SettingsRow } from "./SettingsGroup";
 
 const options = [
@@ -22,6 +23,7 @@ export function AllowedNetworksSetting({
 }) {
   const [draft, setDraft] = useState<{ initial: string[]; selected: string[] }>();
   const [failed, setFailed] = useState(false);
+  const anchor = usePickerAnchor();
   const allowed = options.filter((option) => value.includes(option.value));
   const summary = allowed.length === options.length ? "All networks" : allowed.map((option) => option.label).join(", ");
 
@@ -64,6 +66,7 @@ export function AllowedNetworksSetting({
         inlineControl
         control={
           <Button
+            ref={anchor}
             title="Change"
             label="Change allowed networks"
             disabled={busy}
@@ -75,6 +78,7 @@ export function AllowedNetworksSetting({
         }
       />
       <PickerSheet
+        anchor={anchor}
         title="Allowed networks"
         visible={!!draft}
         onClose={close}

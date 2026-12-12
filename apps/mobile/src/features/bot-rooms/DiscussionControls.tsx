@@ -5,6 +5,7 @@ import type { ParticipantView } from "@canopy/domain/bot-chat";
 import type { MissedReply } from "@canopy/client-state/room-activity";
 import { Button } from "../../ui/Button";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { font, styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { MascotAvatar } from "../bots/BotAvatar";
@@ -46,6 +47,7 @@ export function DiscussionControls({
 }) {
   const c = useColors();
   const [choosing, setChoosing] = useState(false);
+  const anchor = usePickerAnchor();
   const resting = busy || !writable;
   const [selectedLead, setSelectedLead] = useState("");
   const lead = selectedLead || discussion.leadBotId;
@@ -73,6 +75,7 @@ export function DiscussionControls({
             />
           )}
           <SelectField
+            ref={anchor}
             label="Synthesis lead"
             value={lead ? author(lead) : "Choose a lead"}
             disabled={resting}
@@ -88,6 +91,7 @@ export function DiscussionControls({
             )}
           </View>
           <PickerSheet
+            anchor={anchor}
             title="Synthesis lead"
             visible={choosing}
             onClose={() => setChoosing(false)}

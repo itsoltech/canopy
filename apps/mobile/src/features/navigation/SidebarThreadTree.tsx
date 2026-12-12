@@ -19,6 +19,7 @@ import { useComputerHome } from "../computers/presence";
 import { SidebarUnread } from "./SidebarUnread";
 import { useSidebarTypography } from "./sidebar-scale";
 import { ThreadArchiveSwipe } from "./ThreadArchiveSwipe";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { ThreadActionsSheet } from "../threads/ThreadActionsSheet";
 
 interface TreeProps {
@@ -196,6 +197,7 @@ function SidebarSideThread({
   const type = useSidebarTypography();
   const home = useComputerHome(thread.nodeId);
   const layout = useLayout();
+  const anchor = usePickerAnchor();
   const [actions, setActions] = useState<boolean>();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -217,6 +219,7 @@ function SidebarSideThread({
         accessibilityRole="button"
         accessibilityLabel={`${thread.title || "Untitled thread"}${label ? `, ${label}` : ""}${home.away ? `, ${home.reason}` : ""}${unread ? ", Unread" : ""}`}
         accessibilityState={{ selected: active }}
+        ref={anchor}
         onPress={() => void layout.openThread(thread.id)}
         onLongPress={previous ? undefined : () => setActions(true)}
         onFocus={snoozed ? () => setFocused(true) : undefined}
@@ -281,7 +284,9 @@ function SidebarSideThread({
         )}
       </Pressable>
       {actions !== undefined && (
-        <ThreadActionsSheet thread={thread} visible={actions} onClose={() => setActions(false)} />
+        <PickerAnchorContext value={anchor}>
+          <ThreadActionsSheet thread={thread} visible={actions} onClose={() => setActions(false)} />
+        </PickerAnchorContext>
       )}
     </>
   );

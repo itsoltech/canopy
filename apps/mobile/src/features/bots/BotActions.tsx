@@ -6,13 +6,24 @@ import { useSession } from "../../state/session";
 import { useRefreshBots } from "../../state/bot-list";
 import { useComputerHome } from "../computers/presence";
 import { PickerSheet } from "../../ui/Picker";
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import { Button, Notice, Sheet } from "../../ui/components";
 import { confirm } from "../../ui/Confirm";
 import { BotSettings } from "./BotSettings";
 import { ItemComputerMove } from "../settings/ItemComputerMove";
 import { useDeleteBot } from "./useDeleteBot";
 
-export function BotActions({ bot, visible, onClose }: { bot: bots.Bot; visible: boolean; onClose: () => void }) {
+export function BotActions({
+  bot,
+  anchor,
+  visible,
+  onClose,
+}: {
+  bot: bots.Bot;
+  anchor: PickerAnchor;
+  visible: boolean;
+  onClose: () => void;
+}) {
   const settings = useAppearance();
   const { client, online } = useSession();
   const refreshBots = useRefreshBots();
@@ -59,6 +70,7 @@ export function BotActions({ bot, visible, onClose }: { bot: bots.Bot; visible: 
   return (
     <>
       <PickerSheet
+        anchor={anchor}
         title={bot.configuration?.name || "Bot actions"}
         visible={visible}
         onClose={onClose}

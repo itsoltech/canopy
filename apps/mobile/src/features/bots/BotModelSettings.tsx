@@ -6,6 +6,7 @@ import { Provider, type bots, type ui } from "@canopy/contracts";
 import { splitId, nodeRef } from "@canopy/domain/computers";
 import { useOverview } from "../../state/overview";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { useModelCatalog, modelSections, type ModelChoice, type ModelSection } from "../models/catalog";
 import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
 import { SpeedIcon, SpeedPickerSheet, effectiveSpeed, speedLabel } from "../models/SpeedPicker";
@@ -50,7 +51,9 @@ export function BotModelFields({
   creating?: boolean;
 }) {
   const workerOptions = useWorkerOptions();
-  const [picker, setPicker] = useState("");
+  const [picker, setPicker] = useState<"worker" | "model">();
+  const workerAnchor = usePickerAnchor();
+  const modelAnchor = usePickerAnchor();
   const worker = homeWorkers.find((item) => item.id === config.workerId);
 
   const choice = sections
@@ -64,15 +67,18 @@ export function BotModelFields({
 
   const workerField = (
     <SelectField
+      ref={workerAnchor}
       label="Runs on"
       value={config.workerId ? worker?.name || "Worker unavailable" : "Automatic"}
       disabled={disabled}
+      expanded={picker === "worker"}
       onPress={() => setPicker("worker")}
     />
   );
 
   const modelField = (
     <SelectField
+      ref={modelAnchor}
       label="Model"
       value={choice?.name || config.model || (creating ? "Choose a model" : "Default model")}
       leading={creating && config.provider ? <ProviderIcon provider={config.provider} size={18} /> : undefined}
@@ -82,17 +88,16 @@ export function BotModelFields({
     />
   );
 
-  const tuning = <BotTuningFields config={config} choice={choice} disabled={disabled} onPick={setPicker} />;
-
   return (
     <View style={{ gap: 12 }}>
       {workerField}
       {modelField}
-      {tuning}
+      <BotTuningFields config={config} choice={choice} disabled={disabled} onChange={onChange} />
       <PickerSheet
+        anchor={workerAnchor}
         title="Runs on"
         visible={picker === "worker"}
-        onClose={() => setPicker("")}
+        onClose={() => setPicker(undefined)}
         value={config.workerId}
         sections={[
           {
@@ -101,27 +106,15 @@ export function BotModelFields({
         ]}
         onSelect={(workerId) => onChange(workerConfiguration(config, workerId, creating))}
       />
-      <ModelPickerSheet
-        visible={picker === "model"}
-        onClose={() => setPicker("")}
-        sections={sections}
-        value={choice?.key}
-        onSelect={(m) => onChange(selectBotModel(config, m))}
-      />
-      <SpeedPickerSheet
-        visible={picker === "speed"}
-        onClose={() => setPicker("")}
-        choice={choice}
-        value={config.serviceTier}
-        onSelect={(serviceTier) => onChange({ ...config, serviceTier })}
-      />
-      <EffortPickerSheet
-        visible={picker === "effort"}
-        onClose={() => setPicker("")}
-        choice={choice}
-        value={config.effort}
-        onSelect={(effort) => onChange({ ...config, effort })}
-      />
+      <PickerAnchorContext value={modelAnchor}>
+        <ModelPickerSheet
+          visible={picker === "model"}
+          onClose={() => setPicker(undefined)}
+          sections={sections}
+          value={choice?.key}
+          onSelect={(m) => onChange(selectBotModel(config, m))}
+        />
+      </PickerAnchorContext>
     </View>
   );
 }
@@ -146,30 +139,56 @@ function BotTuningFields({
   config,
   choice,
   disabled,
-  onPick,
+  onChange,
 }: {
   config: bots.BotConfiguration;
   choice: ModelChoice | undefined;
   disabled: boolean;
-  onPick: (picker: "effort" | "speed") => void;
+  onChange: (config: bots.BotConfiguration) => void;
 }) {
+  const [picker, setPicker] = useState<"effort" | "speed">();
+  const effortAnchor = usePickerAnchor();
+  const speedAnchor = usePickerAnchor();
+
   return (
     <>
       <SelectField
+        ref={effortAnchor}
         label="Reasoning effort"
         value={config.effort || "Default"}
         disabled={disabled || !choice?.efforts.length}
-        onPress={() => onPick("effort")}
+        expanded={picker === "effort"}
+        onPress={() => setPicker("effort")}
       />
       {choice?.serviceTiers.length || config.serviceTier ? (
         <SelectField
+          ref={speedAnchor}
           label="Speed"
           value={speedLabel(choice, config.serviceTier)}
           leading={<SpeedIcon value={effectiveSpeed(choice, config.serviceTier)} />}
           disabled={disabled}
-          onPress={() => onPick("speed")}
+          expanded={picker === "speed"}
+          onPress={() => setPicker("speed")}
         />
       ) : null}
+      <PickerAnchorContext value={speedAnchor}>
+        <SpeedPickerSheet
+          visible={picker === "speed"}
+          onClose={() => setPicker(undefined)}
+          choice={choice}
+          value={config.serviceTier}
+          onSelect={(serviceTier) => onChange({ ...config, serviceTier })}
+        />
+      </PickerAnchorContext>
+      <PickerAnchorContext value={effortAnchor}>
+        <EffortPickerSheet
+          visible={picker === "effort"}
+          onClose={() => setPicker(undefined)}
+          choice={choice}
+          value={config.effort}
+          onSelect={(effort) => onChange({ ...config, effort })}
+        />
+      </PickerAnchorContext>
     </>
   );
 }

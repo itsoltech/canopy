@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { SettingsButtonAlignment } from "../../ui/density";
 import { Badge } from "../../ui/Badge";
@@ -129,6 +129,7 @@ export function SettingsRowContent({
 }
 
 export function SettingsRow({
+  ref,
   title,
   description,
   children,
@@ -141,6 +142,7 @@ export function SettingsRow({
   inlineControl,
   controlWidth = 240,
 }: {
+  ref?: ComponentProps<typeof Pressable>["ref"];
   title: string;
   description?: string;
   children?: ReactNode;
@@ -182,6 +184,7 @@ export function SettingsRow({
 
   return onPress ? (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityState={{ disabled: loading || soon }}
       disabled={loading || soon}
@@ -194,6 +197,8 @@ export function SettingsRow({
       {body}
     </Pressable>
   ) : (
-    <View style={rowStyle}>{body}</View>
+    <View ref={ref} style={rowStyle}>
+      {body}
+    </View>
   );
 }
