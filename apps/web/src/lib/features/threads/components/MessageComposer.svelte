@@ -1,6 +1,6 @@
 <script lang="ts">
   import { clone, create, equals } from "@bufbuild/protobuf";
-  import { ui } from "@canopy/contracts";
+  import { type PermissionMode, Provider, ui } from "@canopy/contracts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
   import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
@@ -14,7 +14,6 @@
   import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
   import { type ModelOption } from "#lib/features/models/catalog.ts";
   import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
-  import { type PermissionMode, Provider } from "@canopy/contracts";
   import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { useModelCatalog, useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
@@ -157,6 +156,8 @@
   }
 
   let box = $state<ComposerBox>();
+
+  export const focusEnd = () => box?.focus(true);
 
   $effect(() => {
     const pending = contextDraft.pending;

@@ -3,6 +3,8 @@
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
+
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
@@ -4931,7 +4933,7 @@ i powtarzalne `refreshSourceId`. Odpowiedź ma dodatkowo `listContractVersion`,
   (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
   `assigneeKey`, `assigneeLabel`, `authorKey`, `authorLabel`, `repositoryName`,
   `repositoryKey`, opcjonalne `viewerIsAuthor`, `source`, `otherSources[]`,
-  `workspaces[]` i `homeId`.
+  `workspaces[]`, `homeId` i opcjonalne `threadHistory` z [kontraktu ListIssues](protocol.md#lista-zgłoszeń-w-api-ui).
 - Źródło składa się z `sourceId`, `accountId`, `provider` (`linear`, `atlassian`,
   `github`), `kind` (`mcp`, `native`), `label`, `tenantKey` i `tenantLabel`.
   Dopasowanie workspace'u ma `sourceId`, `reason` (`repository`, `linear_project`,
@@ -5063,8 +5065,14 @@ szeroka strona bez wyboru pokazuje wtedy **Issues may be missing** z grupami
 diagnoz i ich akcjami, a przy samych filtrach **No issues match these filters**
 z **Clear filters**.
 
-Wybór otwiera `IssueDetail`: tytuł, status, przypisanie, czas aktualizacji,
-opis jako zwykły tekst, sekcję **Start a thread** z workspace'ami z
+Wybór otwiera `IssueDetail`. Pod tytułem, statusem, przypisaniem, czasem
+aktualizacji i opisem pojawia się **Linked threads**, jeśli są dostępne
+[powiązane wątki](threads.md#historia-pracy-przy-zgłoszeniu).
+BFF prosi o historię na każdej stronie. Widok przechowuje ją osobno od
+zapamiętanych filtrów i wierszy. Po wyjściu z Issues usuwa ją, po powrocie
+odczytuje ponownie. Nie pokazuje historii dla wiersza zachowanego po błędzie.
+
+Dalej widać sekcję **Start a thread** z workspace'ami z
 `workspaces[]` (jeden wiersz na workspace z powodami dopasowania; worker
 offline, nieznany projekt, wyłączone Threads albo konto lub komputer
 zgłoszenia, których ostatni odczyt nie objął, blokują wiersz z podanym

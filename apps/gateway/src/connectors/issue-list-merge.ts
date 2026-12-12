@@ -1,10 +1,11 @@
-import { create } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import { diagnostic, toProtoSourceState } from "../module-lists/diagnostics.ts";
 import { compareModuleRows } from "../module-lists/source-pages.ts";
 import { issueDate, type IssuePage, type ListedIssue } from "./issue-providers/list-common.ts";
 import { matchIssueWorkspaces, type IssueWorkspace } from "./issue-workspaces.ts";
-import type { IssueSource } from "./owner-issue-sources.ts";
+import type { ModuleSnapshots } from "../module-lists/snapshot.ts";
+import { availableIssueRepositories, type IssueScope, type IssueSource } from "./owner-issue-sources.ts";
 
 /** Freshness of the data a source contributed. Pending and failed reads have no verified time. */
 export interface IssueSourceMeta {
@@ -160,4 +161,19 @@ function projection(
     source,
     workspaces,
   });
+}
+
+/** History is attached only to the response copy, never to the rows retained by a cursor. */
+export function issueListResponse(
+  page: ReturnType<ModuleSnapshots<connectors.IssueListItem, connectors.IssueSourceStatus>["start"]>,
+  scope: IssueScope,
+) {
+  return clone(
+    connectors.ListIssuesResponseSchema,
+    create(connectors.ListIssuesResponseSchema, {
+      ...page,
+      listContractVersion: 2,
+      availableRepositories: availableIssueRepositories(scope),
+    }),
+  );
 }

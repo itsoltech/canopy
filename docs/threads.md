@@ -1,5 +1,7 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-12, kod źródłowy). W [szczegółach zgłoszenia](#historia-pracy-przy-zgłoszeniu) można wrócić do powiązanych wątków, również po archiwizacji.
+
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
 Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
@@ -384,11 +386,12 @@ Przy kilku dostępnych workspace'ach akcja jest menu **Start thread in**,
 a sekcja **Start a thread** ma przycisk w każdym wierszu. Zgłoszenie bez
 dopasowania ma **Choose project**, które otwiera `/threads/new` bez projektu.
 
-Zgłoszenie z lokalnego gatewaya trafia do wiadomości jako `Work on ` i
+Zgłoszenie trafia do wiadomości jako `Work on ` i
 wzmianka z `accountId` źródła, które dopasowało workspace (`source` albo
 `otherSources`), bo gateway sprawdza przy tworzeniu wątku dostęp tym kontem.
-Zgłoszenie z połączonego komputera, źródło bez konta oraz **Choose project**
-dają edytowalny tekst `Work on <klucz>: <tytuł> (<adres>)` (`useSeedText`).
+Na połączonym komputerze konto i workspace muszą wskazywać ten sam dom
+co zgłoszenie. Gdy nie można wybrać takiego konta lub użytkownik wybiera
+**Choose project**, kompozytor wstawia edytowalny tekst `Work on <klucz>: <tytuł> (<adres>)` (`useSeedText`).
 Worker offline, projekt nieznany temu gatewayowi, wyłączony moduł Threads
 albo konto lub komputer zgłoszenia, których ostatni odczyt listy nie objął,
 blokują start i podają powód.
@@ -399,6 +402,21 @@ bierze go tylko przy tym samym zakresie i tych samych parametrach adresu.
 Zasiew znika przy zmianie lub utracie zakresu, parowaniu, nawigacji
 zakończonej poza `/threads/new` oraz po opuszczeniu tej strony przed jego
 użyciem.
+
+## Historia pracy przy zgłoszeniu
+
+Wybierz zgłoszenie w **Issues**, użyj **Start thread** w pasującym projekcie
+i wyślij wiadomość ze wzmianką. Możesz też wybrać zgłoszenie przez `#`
+w istniejącym wątku. Po przyjęciu wiadomości przez gateway sekcja **Linked
+threads** pokazuje wątek, jego stan, projekt, znaną gałąź i powiązane PR-y
+z wynikiem CI. **Continue** otwiera tę samą rozmowę. **View thread** otwiera
+archiwum, skąd **Unarchive** przywraca możliwość pisania.
+
+Kolejne wzmianki w tym samym wątku dają jeden wiersz. Zwykły tekst, adres,
+wzmianka o PR, niewysłany szkic i anulowana wiadomość nie tworzą powiązania.
+Usunięcie ostatniej wzmianki z kolejki usuwa wiersz, o ile nie ma innej
+wiadomości z tą wzmianką. Canopy nie zmienia zgłoszenia w trackerze.
+[Zakres dostępu](connectors.md#lista-zgłoszeń-właściciela)
 
 ## No project — rozmowy na maszynie
 

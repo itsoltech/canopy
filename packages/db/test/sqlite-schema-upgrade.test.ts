@@ -12,6 +12,7 @@ import {
   createSqliteSchemaV16,
   createSqliteSchemaV17,
   createSqliteSchemaV18,
+  createSqliteSchemaV19,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -437,4 +438,53 @@ test("v17 preserves existing room job relations and enables bounded peer replies
 
   db.query("DELETE FROM bot_room_jobs WHERE id=?").run(job);
   expect(db.query("SELECT id FROM finish_checks WHERE id=?").all(finish)).toEqual([]);
+});
+
+test("v19 indexes retained issue chips once per message and follows queue and steer changes", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV19(db);
+  const { thread, source } = recoveryQueue(db, "interrupted");
+  const account = randomUUID();
+
+  const issue = {
+    kind: "MENTION_KIND_ISSUE",
+    name: "APP-5",
+    source: account,
+    path: "https://linear.app/team/issue/APP-5",
+    issue: { provider: "linear", title: "Bug" },
+  };
+
+  const input = JSON.stringify({
+    message: "APP-5",
+    mentions: [
+      issue,
+      issue,
+      {
+        ...issue,
+        name: "org/repo#5",
+        path: "https://github.com/org/repo/pull/5",
+        issue: { provider: "github", pullRequest: true },
+      },
+    ],
+  });
+
+  db.query("UPDATE turns SET input=? WHERE id=?").run(input, source);
+  db.query("UPDATE turns SET input=? WHERE status='queued'").run(JSON.stringify({ message: issue.path }));
+  upgradeSqliteSchema(db);
+
+  const rows = () =>
+    db.query("SELECT thread_id,turn_id,steer_id,account_id,issue_key FROM issue_thread_mentions").values();
+
+  expect(rows()).toEqual([[thread, source, null, account, "APP-5"]]);
+  const steer = randomUUID();
+  db.query(`INSERT INTO turn_steers(id,thread_id,turn_id,input,author_user_id)
+    SELECT ?,thread_id,id,?,author_user_id FROM turns WHERE id=?`).run(steer, input, source);
+  db.query("UPDATE turns SET input='{}' WHERE id=?").run(source);
+  expect(rows()).toEqual([[thread, source, steer, account, "APP-5"]]);
+  db.query("UPDATE turn_steers SET status='dropped' WHERE id=?").run(steer);
+  expect(rows()).toEqual([]);
+  db.query("UPDATE turns SET input=? WHERE status='queued'").run(input);
+  expect(rows()).toHaveLength(1);
+  db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
+  expect(rows()).toEqual([]);
 });

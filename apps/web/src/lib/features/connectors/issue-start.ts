@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { splitId } from "@canopy/domain/computers";
 import { ui } from "@canopy/contracts";
 import { newThreadSeed } from "#lib/features/threads/new-thread-seed.ts";
 import { issueSources } from "./issue-feed.svelte.ts";
@@ -91,13 +92,15 @@ export function issuePlaces(item: IssueRow, lookup: PlaceLookup): IssuePlace[] {
 }
 
 /**
- * The issue as a mention: only for this gateway's issues and an account that matched the workspace, since the gateway
- * checks the mention's access through that account.
+ * The account and workspace must route to the issue's home. Shared project IDs can be local on both computers.
  */
 function mention(item: IssueRow, place: IssuePlace | undefined): ui.IssueSearchMatch | undefined {
   const source = place && issueSources(item).find((candidate) => candidate.sourceId === place.sourceId);
 
-  if (item.homeId || !source?.accountId) return undefined;
+  if (!place || !source?.accountId) return undefined;
+  const home = splitId(item.homeId).node;
+
+  if (splitId(source.accountId).node !== home || splitId(place.workspaceId).node !== home) return undefined;
 
   return create(ui.IssueSearchMatchSchema, {
     accountId: source.accountId,

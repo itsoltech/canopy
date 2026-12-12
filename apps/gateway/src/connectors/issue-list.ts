@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { clone, create } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { detachDatabaseScope } from "../database-runner.ts";
@@ -28,6 +27,7 @@ import {
 import { CollectionFences, RepositoryFence, SavedIssueFences, withoutRepositories } from "./issue-list-fences.ts";
 import { issueFilterBinding, issueListFilters, type IssueListFilters } from "./issue-list-filters.ts";
 import {
+  issueListResponse,
   issueStatuses,
   mergeIssues,
   noSourceMeta,
@@ -49,17 +49,11 @@ import {
 } from "./issue-list-sources.ts";
 import { revalidateIssuePage, type IssueAccess } from "./issue-list-validation.ts";
 import { failurePage, type IssuePage } from "./issue-providers/list-common.ts";
-import {
-  availableIssueRepositories,
-  issueScopeRevision,
-  type IssueScope,
-  type IssueSource,
-} from "./owner-issue-sources.ts";
+import { issueScopeRevision, type IssueScope, type IssueSource } from "./owner-issue-sources.ts";
 
 const SOURCE_BUDGET = 24;
 const ROW_LIMIT = 1500;
 const HOME_BUDGET_MS = 8_000;
-const LIST_CONTRACT_VERSION = 2;
 
 export interface OwnerIssueListOptions {
   /** Foreground wait for sources without usable data. Pending sources are reported as refreshing. */
@@ -148,9 +142,12 @@ export class OwnerIssueList {
       const page = this.#snapshots.resume(owner, binding, revision, cursor, limit);
       const signal = AbortSignal.any([caller, AbortSignal.timeout(HOME_BUDGET_MS)]);
       await revalidateIssuePage(this.github, this.access, owner, selected, page, check, signal);
+      const result = issueListResponse(page, selected);
+
+      if (request.includeThreads) await this.access.threads(owner, project, result);
       await check();
 
-      return this.#response(page, selected);
+      return result;
     }
 
     using saved = new SavedIssueFences();
@@ -179,25 +176,14 @@ export class OwnerIssueList {
 
     const rows = mergeIssues(matching, selected.workspaces, new Map(selected.repositoryIds));
     const statuses = issueStatuses(pages, rowLimitOmissions(rows.slice(ROW_LIMIT)));
+    const page = this.#snapshots.start(owner, binding, revision, rows.slice(0, ROW_LIMIT), statuses, limit);
+    const result = issueListResponse(page, selected);
+
+    if (request.includeThreads) await this.access.threads(owner, project, result);
     await check();
     saved.check();
-    const page = this.#snapshots.start(owner, binding, revision, rows.slice(0, ROW_LIMIT), statuses, limit);
 
-    return this.#response(page, selected);
-  }
-
-  #response(
-    page: ReturnType<ModuleSnapshots<connectors.IssueListItem, connectors.IssueSourceStatus>["start"]>,
-    scope: IssueScope,
-  ) {
-    return clone(
-      connectors.ListIssuesResponseSchema,
-      create(connectors.ListIssuesResponseSchema, {
-        ...page,
-        listContractVersion: LIST_CONTRACT_VERSION,
-        availableRepositories: availableIssueRepositories(scope),
-      }),
-    );
+    return result;
   }
 
   async #collect(context: ListContext, scope: IssueScope, caller: AbortSignal): Promise<ReadIssuePage[]> {

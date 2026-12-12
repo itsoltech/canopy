@@ -11,6 +11,7 @@
     event,
     previewId,
     enabled = true,
+    paused = false,
     emptyText = "Waiting for the first live frame…",
     notice = "",
     browser = false,
@@ -25,6 +26,7 @@
     event?: AgentPreviewEvent;
     previewId: string;
     enabled?: boolean;
+    paused?: boolean;
     emptyText?: string;
     notice?: string;
     browser?: boolean;
@@ -38,6 +40,19 @@
   } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
+  let painted = $state.raw<Pick<AgentPreviewEvent, "targetId" | "viewportWidth" | "viewportHeight">>();
+
+  // The next event can arrive while its image is still decoding. Only pair pixels with their own dimensions.
+  export function visibleFrame() {
+    if (canvas && painted && event?.targetId === painted.targetId) return { canvas, ...painted };
+
+    return undefined;
+  }
+
+  $effect.pre(() => {
+    if (paused || !event || event.targetId !== painted?.targetId) painted = undefined;
+  });
+
   let surface = $state<HTMLDivElement>();
   let surfaceBounds = $state<DOMRectReadOnly>();
   let keyboard = $state<HTMLTextAreaElement>();
@@ -224,8 +239,12 @@
     >
       <PreviewFrame
         bind:canvas
-        frame={event}
-        {onpaint}
+        frame={paused ? undefined : event}
+        onpaint={(frame) => {
+          const { targetId, viewportWidth, viewportHeight } = frame;
+          painted = { targetId, viewportWidth, viewportHeight };
+          onpaint(frame);
+        }}
         {onframeerror}
         class={[
           "block size-full rounded-sm bg-white shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-zinc-900",

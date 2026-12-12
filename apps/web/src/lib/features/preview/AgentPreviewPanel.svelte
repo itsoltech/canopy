@@ -14,6 +14,7 @@
   import { isPreviewReady } from "./preview-readiness.ts";
   import { openPreviewWindow, previewWindowPath } from "./preview-window.ts";
   import AgentPreviewCanvas from "./AgentPreviewCanvas.svelte";
+  import PreviewReport from "./PreviewReport.svelte";
   import PreviewSourceMenu from "./PreviewSourceMenu.svelte";
   import PreviewStatusBar, { type PreviewStatus } from "./PreviewStatusBar.svelte";
   import PreviewToolbar from "./PreviewToolbar.svelte";
@@ -34,6 +35,7 @@
     onmove,
     projectId,
     sharedDevice = false,
+    reportWindow,
   }: {
     threadId: string;
     worker?: ui.Worker;
@@ -49,9 +51,13 @@
     /** Enables filling the project's logins in Browser Preview. */
     projectId?: string | undefined;
     sharedDevice?: boolean;
+    reportWindow?: string;
   } = $props();
 
   const session = new PreviewSession();
+  let display = $state<AgentPreviewCanvas>();
+  let report = $state<PreviewReport>();
+  const paused = $derived(report?.paused() ?? false);
   let stopWatch: (() => void) | undefined;
   let watchingKey = "";
   let foreground = $state(false);
@@ -255,6 +261,23 @@
       />
     {/if}
     <div class="ml-auto flex shrink-0 items-center gap-0.5">
+      <PreviewReport
+        bind:this={report}
+        {display}
+        {session}
+        {threadId}
+        workerId={worker?.id ?? ""}
+        {reportWindow}
+        {tool}
+        active={active && allowed && visible && foreground && interactive}
+        onadded={() => {
+          if (location === "window") session.setNotice("Report added to the thread’s draft");
+          else {
+            if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => {});
+            expanded = false;
+          }
+        }}
+      />
       <IconButton
         size="sm"
         icon={fit === "fit" ? "arrows-pointing-out" : "arrows-pointing-in"}
@@ -314,9 +337,11 @@
     {:else}
       {#key session.previewId}
         <AgentPreviewCanvas
+          bind:this={display}
           event={session.frame}
+          {paused}
           previewId={session.previewId}
-          enabled={interactive}
+          enabled={interactive && !paused}
           emptyText={session.detail || "Waiting for the first live frame…"}
           notice={session.frame ? session.notice : ""}
           bind:fit

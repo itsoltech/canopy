@@ -1,5 +1,8 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie `Report a bug` w
+[Preview](#panel-filespreview) dodaje oznaczony zrzut do edytowalnego szkicu wątku.
+
 Status (2026-12-12, kod źródłowy). Automatyczne sprawdzenie niezmienionego modelu
 zachowuje widok 3D. Po zamknięciu pliku parser FBX zwalnia dane sceny.
 
@@ -679,6 +682,22 @@ zwalnia klawisze i wskaźnik. Wybór narzędzia/celu przetrwa przełączenie na 
 i powrót z innego wątku. Cel pozostaje wyłącznie w pamięci workspace’u danego wątku;
 klatki nie są zachowywane. Preview może działać obok karty pliku lub PR.
 Współrzędne myszy i gestów liczymy względem obrazu, z pominięciem pustych marginesów.
+
+W panelu, karcie i osobnym oknie `Report a bug` zatrzymuje klatkę do
+[oznaczenia problemu i zasłonięcia danych](automation-tools.md#zgłaszanie-błędu-z-preview).
+`Add to draft` dopisuje źródło, wymiary obrazu, dostępne wymiary viewportu,
+uwagę i gotowy PNG do szkicu tego wątku. Zachowuje wcześniejszy tekst,
+cytowania i załączniki. Użytkownik może dalej edytować wiadomość i sam
+decyduje o wysłaniu. Canopy pokazuje kartę wątku, pozostawiając kartę
+Preview do ponownego wyboru. Na wąskim ekranie zamyka arkusz podglądu.
+
+Osobne okno przekazuje gotowy raport do okna, które je otworzyło.
+Oba okna muszą mieć ten sam zakres klienta, wątek i worker. Identyfikator
+okna źródłowego trafia do usuwanego po odczycie fragmentu adresu. Przed
+przekazaniem obrazu przez `BroadcastChannel` okno źródłowe potwierdza
+dostępność szkicu. Po przełączeniu wątku wróć w nim do pierwotnej rozmowy
+i ponów dodawanie. Po przeładowaniu okna źródłowego zamknij osobne okno
+i otwórz je ponownie z wątku.
 
 Przycisk `Open in sidebar` przekazuje ten sam wątek, narzędzie, bezpieczny cel i
 sesję wątku do większego interaktywnego Preview i ustawia fokus na jego pasku

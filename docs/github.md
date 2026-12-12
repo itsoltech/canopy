@@ -1,5 +1,7 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-12, kod źródłowy). Issues pokazuje powiązane z wątkiem pull requesty i ich CI. Odczyt historii nie uruchamia wykrywania PR-ów.
+
 Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
 odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
 wyniki można przeglądać podczas odświeżania w tle.
@@ -400,6 +402,15 @@ wiersza otwiera menu PR. **Open on GitHub** otwiera PR w przeglądarce. **Refres
 pobiera aktualny stan PR i checków. **Unlink from thread** usuwa powiązanie wybranego PR
 z tym wątkiem i blokuje ponowne automatyczne powiązanie tej pary. **Link pull request**
 pozwala ją przywrócić ręcznie.
+
+W [historii pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
+gateway czyta wyłącznie aktywne relacje `thread_pull_requests`. Wymaga
+bieżącego przypisania repozytorium, potwierdzonego dostępu przez instalację
+lub PAT i podsumowania z cache tego konta dla bieżącej rewizji dostępu.
+Sprawdza też tożsamość repozytorium i PR-a. Po upływie terminu ważności
+podsumowania widok oznacza wynik jako `(cached)`. Po utracie dostępu lub
+braku zweryfikowanego podsumowania pomija PR. Otwarcie PR-a prowadzi do
+jego szczegółów w wątku.
 
 Lista powiązanych PR nie zależy wyłącznie od cache bieżącej rewizji dostępu: rotacja tokenu
 (co 8 h) i retencja go unieważniają. Gateway zapisuje ostatnie znane podsumowanie (tytuł, stan,
