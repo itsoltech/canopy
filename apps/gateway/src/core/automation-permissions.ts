@@ -3,19 +3,32 @@ import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-acces
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { AgentTool, AgentToolResultSchema, type AgentToolCall, type AgentToolResult, ui } from "@canopy/contracts";
-import { Schema } from "effect";
+import {
+  AgentTool,
+  AgentToolResultSchema,
+  InteractionKind,
+  InteractionRequestSchema,
+  type AgentToolCall,
+  type AgentToolResult,
+  ui,
+} from "@canopy/contracts";
+import type { JsonObject } from "@canopy/domain/json";
 import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { coreRun } from "./core-broadcast.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { coreState } from "./core-context.ts";
-import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
+import { AGENT_WORKER_ID, parseAutomationArguments } from "./agent-tools-validation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
 import { automationActivity } from "./automation-activity.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
-import { waitForAutomationApproval } from "./automation-approval.ts";
-import { rememberDesktopConsent, desktopScopeAllowed, desktopConsentContext } from "../store/desktop-consent.ts";
+import { allowFullAccessPermission } from "./live-turn-permissions.ts";
+import {
+  rememberDesktopConsent,
+  desktopScopeAllowed,
+  desktopConsentContext,
+  type DesktopConsentContext,
+} from "../store/desktop-consent.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 import {
@@ -26,19 +39,6 @@ import {
   type ElevatedAction,
 } from "../store/desktop-elevation.ts";
 
-const Arguments = Schema.fromJsonString(
-  Schema.Struct({
-    tool: Schema.Number,
-    name: Schema.String,
-    arguments: Schema.String,
-    elevationId: Schema.optionalKey(Schema.String),
-  }),
-);
-
-const inputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
-
-type JsonObject = ReturnType<typeof inputOf>;
-
 // Browser tools that enter a project login named by their `login` argument.
 const LOGIN_TOOLS = new Set([
   "agent_browser_fill_login",
@@ -48,12 +48,6 @@ const LOGIN_TOOLS = new Set([
 
 const MAX_LEASE_MS = 310_000;
 const ELEVATION_MS = 5 * 60_000;
-
-const TOOLS = new Map([
-  [AgentTool.BROWSER, "agent-browser"],
-  [AgentTool.DESKTOP, "agent-desktop"],
-  [AgentTool.DEVICE, "agent-device"],
-]);
 
 interface Authorization {
   readonly signature: string;
@@ -180,6 +174,67 @@ async function expirePermission(core: GatewayCore, request: AgentToolCall, lease
   if (expired) await corePublishInteraction(core, expired);
 }
 
+/** A fresh interaction binds one action to its thread, turn and previously inspected grant. */
+export async function waitForAutomationApproval(
+  core: GatewayCore,
+  request: AgentToolCall,
+  prompt: {
+    toolName: string;
+    input: JsonObject;
+    permissionId: string;
+    description?: string;
+    desktop?: DesktopConsentContext;
+  },
+  check: () => Promise<void>,
+) {
+  const interaction = await coreRun(core, (store) =>
+    store.recordInteraction(
+      create(InteractionRequestSchema, {
+        requestId: prompt.permissionId,
+        threadId: request.threadId,
+        turnId: request.turnId,
+        itemId: request.itemId,
+        kind: InteractionKind.PERMISSION,
+        toolName: prompt.toolName,
+        requestJson: JSON.stringify({
+          description: prompt.description ?? "Allow this automation action?",
+          input: prompt.input,
+          ...(prompt.desktop && { desktopInputScopes: true }),
+        }),
+        expiresAt: request.expiresAt,
+      }),
+      undefined,
+      prompt.desktop,
+    ),
+  );
+
+  await check();
+  await corePublishInteraction(core, interaction);
+
+  if (interaction.status === "pending") {
+    await allowFullAccessPermission(core, interaction, true);
+    await core.bus.onInteraction(interaction);
+  }
+
+  for (;;) {
+    await check();
+    await allowFullAccessPermission(core, interaction, true);
+    const answer = await coreRun(core, (store) => store.interactionAnswer(interaction.requestId));
+
+    if (answer) {
+      if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
+
+      return {
+        answeredAt: answer.answeredAt,
+        scope: answer.answer.desktopInputScope,
+        automatic: interaction.status === "allowed",
+      };
+    }
+
+    await Bun.sleep(100);
+  }
+}
+
 function elevatedRequest(lease: Authorization, elevation: ElevatedAction): Authorization {
   const approval = leases.get(lease.connection)?.get(elevation.id);
 
@@ -199,12 +254,7 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
   let allowed = false;
 
   try {
-    const args = Schema.decodeUnknownSync(Arguments)(request.argumentsJson);
-    const label = TOOLS.get(args.tool);
-
-    if (!label || !/^[a-zA-Z0-9_-]{1,200}$/.test(args.name) || args.arguments.length > 80_000)
-      throw new Error("Invalid automation arguments");
-    const input = inputOf(args.arguments);
+    const { args, label, input } = parseAutomationArguments(request.argumentsJson);
     const workerId = lease.connection.workerId;
     const elevation = desktopElevation(args, input);
 
