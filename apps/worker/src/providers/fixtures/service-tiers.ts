@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /** Scripted provider transport: tiers are visible at the native process boundary. */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { Match } from "effect";
+import { Match, Schema } from "effect";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "../json.ts";
+import { HttpMcp, httpTools } from "../../../../../tests/integration/fixtures/instance-mcp.ts";
 
 const trace = process.env["TIER_TRACE"]!;
 const send = (message: JsonObject) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -31,6 +32,7 @@ const codexModel = {
 
 async function codex() {
   const inspection = Boolean(process.env["TIER_ADVISOR_INSPECT"]);
+  const catalogs = new Map<string, string[]>();
 
   for await (const line of createInterface({ input: process.stdin })) {
     const request = decodeJsonObject(JSON.parse(line));
@@ -70,6 +72,10 @@ async function codex() {
     } else if (method === "model/list") {
       send({ id, result: { data: [codexModel], nextCursor: null } });
     } else if (["thread/start", "thread/fork", "thread/resume"].includes(method)) {
+      const threadId = method === "thread/resume" ? jsonString(params["threadId"]) : crypto.randomUUID();
+      const servers = jsonObject(jsonObject(params["config"])?.["mcp_servers"]);
+      const bridge = Schema.decodeUnknownSync(Schema.optional(HttpMcp))(servers?.["canopy_connectors"]);
+      catalogs.set(threadId, await httpTools(bridge));
       send({
         id,
         result: {
@@ -80,7 +86,7 @@ async function codex() {
             sandbox: { type: "readOnly", networkAccess: false },
           }),
           thread: {
-            id: method === "thread/resume" ? (params["threadId"] ?? "") : crypto.randomUUID(),
+            id: threadId,
             path: null,
             ...(inspection && {
               environments: [
@@ -91,12 +97,12 @@ async function codex() {
         },
       });
     } else if (method === "mcpServerStatus/list") {
+      const names = catalogs.get(jsonString(params["threadId"])) ?? [];
+      const tools = Object.fromEntries(names.map((name) => [name, { name }]));
       send({
         id,
         result: {
-          data: [
-            { name: "canopy_connectors", runtimeStatus: "connected", tools: inspection ? { ask_advisor: {} } : {} },
-          ],
+          data: [{ name: "canopy_connectors", runtimeStatus: "connected", tools }],
           nextCursor: null,
         },
       });
