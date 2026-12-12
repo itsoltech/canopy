@@ -1,6 +1,6 @@
 # Skala typografii i gęstości UI
 
-Status gałęzi rozwojowej (2026-12-09). W webie i Desktopie **Settings → Appearance →
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Settings → Appearance →
 Interface → Interface density** pozwala przełączać tryby Standard i Compact. Compact
 zmniejsza odstępy w ustawieniach, wierszach wątków, dymkach i treści wiadomości. Od
 40 rem bez wskaźnika dotykowego zmniejsza też tekst, ikony i paski aplikacji.
@@ -106,13 +106,16 @@ tytuł ze statusem oraz metadane. Rezerwa wysokości przy pomijaniu renderowania
 niewidocznych kart wynosi 56 px na telefonie i 48 px na desktopie. Nagłówki grup
 mają 36 / 32 px, licznik po prawej i ucinanie długich nazw w jednej linii.
 
-W grupowaniu projektów nagłówek zachowuje znak projektu. Każdy poziom hierarchii
-(projekt → worktree → wątki) dodaje wcięcie 1,25 rem i pionową linię prowadzącą.
-Oczekiwanie i zadania w tle mają oznaczenia przy linii bez przesuwania tytułu;
-praca jest opisana statusem po prawej bez spinnera.
+W webie i Desktopie nagłówek projektu ma znak i pogrubioną nazwę. Nagłówek worktree
+jest wcięty o 0,5 rem. Tytuły wątków zaczynają się pod nazwą najbliższej grupy,
+a pojedyncza pionowa linia biegnie pod jej ikoną. Oznaczenie oczekiwania lub zadań
+w tle zastępuje fragment linii bez przesuwania tytułu. Bieżąca praca jest opisana statusem po prawej bez spinnera.
 Bezczynne wątki nie mają zastępczej ikony. Karty pod worktree z jedynym lokalnym
-workerem mają jedną linię (34 / 28 px). Dodatkowe oznaczenia, w tym cel i pull requesty,
-stoją po prawej za statusem, obok dostawcy, w tym samym wierszu.
+workerem mają jedną linię (34 / 28 px), jeśli nie mają dodatkowych oznaczeń.
+Oznaczenia, w tym postęp zadań i pull requesty, zaczynają się pod tytułem
+i mogą się zawijać. W grupach z widoczną nazwą gałęzi lub komputera oznaczenia
+stoją tuż za nazwą albo od lewej krawędzi w kolejnej linii. Znak dostawcy
+ma stałe miejsce po prawej w pierwszej linii metadanych.
 Wewnętrzny padding pionowy kart w grupie projektu wynosi 6 / 4 px.
 Dostawca pozostaje po prawej przy statusie (slot 72 px), a menu i archiwizacja mają osobne sloty.
 

@@ -2,8 +2,8 @@
 
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
-Status gałęzi rozwojowej (2026-12-11). W panelu Threads w webie i Desktopie
-krótkie wiersze pokazują skrót Archive lub Unarchive obok menu, z osobnymi polami kliknięcia.
+Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
+tytuły wątków są wyrównane do nazw grup. Krótkie wiersze pokazują skrót Archive lub Unarchive obok menu, z osobnymi polami kliknięcia.
 [Menu i archiwum](#filtr-menu-i-archiwum)
 
 Status gałęzi rozwojowej (2026-12-07). **Review in thread** na stronie
@@ -486,15 +486,18 @@ funkcją (`threadRowPlace`, `packages/domain/src/git-heads.ts`):
 
 Web/desktop pod nagłówkiem projektu pomija jego nazwę i logo w kartach. Zostają dwie
 linie: tytuł ze statusem oraz metadane ze znakiem dostawcy. Ikona projektu pozostaje
-w nagłówku. Wcięcia i pionowe linie pokazują hierarchię projekt → worktree → wątki;
-bez podziału worktree wątki są wcięte bezpośrednio pod projektem. Zwykły wątek nie
-ma ikony chmurki. Praca jest opisana statusem po prawej bez spinnera przy linii.
-Ikona oczekiwania lub pracy w tle i licznik zadań mieszczą się po wewnętrznej stronie
-prowadnicy. Zarezerwowane miejsce wyrównuje tytuły i metadane także w kartach bez oznaczenia.
+w nagłówku. Pogrubiona nazwa projektu i lekko wcięty nagłówek worktree rozróżniają
+poziomy grupowania. Tytuły wątków są wyrównane do nazwy worktree, a bez podziału
+na worktree do nazwy projektu. Pod ikoną grupy biegnie jedna pionowa linia.
+Oznaczenie oczekiwania lub pracy w tle z licznikiem zadań zastępuje fragment linii
+bez przesuwania tytułu i metadanych. Zwykły wątek nie ma ikony chmurki.
+Pracę sygnalizuje status po prawej bez spinnera przy linii.
 Przy podziale worktree karta pomija też katalog i gałąź, które określa nagłówek.
 Dla jedynego lokalnego workera tytuł, status i dostawca mieszczą się w jednej linii
-(34 / 28 px). Oznaczenia celu, pull requestów, szkicu, harmonogramu i wątków bocznych
-są w tej samej linii po prawej, za statusem i przy dostawcy; nie tworzą pustego wiersza pod tytułem.
+(34 / 28 px bez oznaczeń). Postęp zadań, cel, pull requesty, szkic, harmonogram i licznik
+wątków bocznych pojawiają się pod tytułem tylko wtedy, gdy dotyczą wątku. W grupach
+z widoczną gałęzią lub komputerem oznaczenia stoją tuż za nazwą. Jeśli brakuje
+miejsca, zaczynają kolejną linię pod ikoną gałęzi lub komputera. Menu po najechaniu nie zasłania oznaczeń.
 Pinned, Needs attention i Working zachowują nazwę projektu, bo ich nagłówki go nie
 identyfikują. Gdy jedynym niezrewokowanym workerem jest lokalny worker wbudowany
 w desktop i nie ma połączonych komputerów, wiersz pomija nazwę i ikonę komputera.

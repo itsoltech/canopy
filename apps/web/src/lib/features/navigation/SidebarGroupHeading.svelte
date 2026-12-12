@@ -34,13 +34,15 @@
   }
 </script>
 
-<div class={["relative min-w-0", isProject && "pt-2", newThread && "sidebar-group-row"]}>
+<div class={["relative min-w-0", isProject ? "pt-2" : "pl-2", newThread && "sidebar-group-row"]}>
   <h2 class="min-w-0">
     <button
       type="button"
       class={[
-        "sidebar-row-padding sidebar-group-heading flex h-9 w-full min-w-0 items-center rounded-lg text-left text-sm font-medium text-zinc-500 focus-ring hover:bg-zinc-950/4 sm:h-8 sm:text-xs dark:text-zinc-400 dark:hover:bg-white/4",
-        isProject ? "gap-1" : "gap-1.5",
+        "sidebar-row-padding sidebar-group-heading flex h-9 w-full min-w-0 items-center gap-1 rounded-lg text-left focus-ring hover:bg-zinc-950/4 sm:h-8 dark:hover:bg-white/4",
+        isProject
+          ? "text-base font-semibold text-zinc-900 sm:text-sm dark:text-zinc-100"
+          : "text-sm font-medium text-zinc-500 sm:text-xs dark:text-zinc-400",
       ]}
       aria-expanded={!collapsed}
       aria-label={`${entry.heading}, ${formatCount(entry.count ?? 0)} ${(entry.count ?? 0) === 1 ? "thread" : "threads"}`}
@@ -55,7 +57,7 @@
           color={entry.project?.color}
           imageBase64={entry.project?.imageBase64}
         />
-      {:else}<Icon name="git-branch" size="xs" />{/if}
+      {:else}<span class="grid w-5 shrink-0 place-items-center"><Icon name="git-branch" size="xs" /></span>{/if}
       <span class="min-w-0 flex-1 truncate">{entry.heading}</span>
       <span class="sidebar-group-meta flex shrink-0 items-center gap-1.5">
         <span class="text-xs font-normal text-zinc-400 tabular-nums dark:text-zinc-500"
