@@ -24,6 +24,7 @@ import { styles, useColors } from "../../ui/theme";
 import { SearchField } from "../../ui/SearchField";
 import { SettingsThreadList } from "./SettingsThreadList";
 import { useSidebarThreads } from "./useSidebarThreads";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
 import { useOpenSettingsSection } from "../settings/navigation";
 import { AddProjectSheet } from "../settings/AddProject";
@@ -34,6 +35,8 @@ function useSidebarState() {
   const { selectedModule: section, selectModule: setSection } = useLayout();
   const { modules, sidebar, updateSidebar } = useAppearance();
   const [queries, setQueries] = useState({ threads: "", bots: "" });
+  const sortAnchor = usePickerAnchor();
+  const filterAnchor = usePickerAnchor();
   const [threadPicker, setThreadPicker] = useState<"sort" | "filter" | null>(null);
   const selectedProjectId = sidebar.projectIds[0];
 
@@ -77,6 +80,8 @@ function useSidebarState() {
     botError,
     botsLoaded,
     botActivityLive,
+    sortAnchor,
+    filterAnchor,
     threadPicker,
     setThreadPicker,
     projectId,
@@ -215,12 +220,14 @@ function SidebarControls({
         ) : (
           <>
             <IconButton
+              ref={state.sortAnchor}
               icon="sort-descending"
               label="Sort threads"
               size={actionSize}
               onPress={() => setThreadPicker("sort")}
             />
             <IconButton
+              ref={state.filterAnchor}
               icon="funnel"
               label={filterLabel}
               size={actionSize}
@@ -361,6 +368,8 @@ export function AppSidebar() {
     session,
     workers,
     stream,
+    sortAnchor,
+    filterAnchor,
     threadPicker,
     setThreadPicker,
     choices,
@@ -393,10 +402,11 @@ export function AppSidebar() {
       {state.section === "threads" && (
         <>
           {pickersOpened.current.sort && (
-            <SidebarSort visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
+            <SidebarSort anchor={sortAnchor} visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
           )}
           {pickersOpened.current.filter && (
             <SidebarProjectFilter
+              anchor={filterAnchor}
               choices={choices}
               projectAway={projectAway}
               setProjectId={setProjectId}

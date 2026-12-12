@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { createSettingsViewState } from "./SettingsScroll";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
@@ -10,6 +11,7 @@ import { useOverviewThread, useOverviewThreads } from "../../state/overview-thre
 import { Badge } from "../../ui/Badge";
 import { Button, IconButton } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
+import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { Accordion } from "../../ui/Accordion";
 import { scheduledSandboxLabel } from "./schedule-sandbox";
@@ -26,15 +28,18 @@ const useTaskExpanded = createSettingsViewState(false);
 export function ScheduleTaskRow({
   schedule: s,
   reason,
-  onActions,
+  renderActions,
   onDuplicate,
 }: {
   schedule: ui.Schedule;
   reason?: string;
-  onActions: () => void;
+  renderActions: (close: () => void) => ReactNode;
   onDuplicate: () => void;
 }) {
   const [open, setOpen] = useTaskExpanded(s.id);
+  const anchor = usePickerAnchor();
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const closeActions = () => setActionsOpen(false);
   const { workers } = useOverview();
   const c = useColors();
   const type = useTypography();
@@ -60,12 +65,16 @@ export function ScheduleTaskRow({
         </Text>
         <Badge>{statuses.get(s.status) ?? s.status}</Badge>
         <IconButton
+          ref={anchor}
           icon="ellipsis-horizontal"
           label="Scheduled task actions"
           size="sm"
           disabled={!!reason}
-          onPress={onActions}
+          onPress={() => setActionsOpen(true)}
         />
+        <PickerPopover anchor={anchor} title="Scheduled task actions" visible={actionsOpen} onClose={closeActions}>
+          {actionsOpen && renderActions(closeActions)}
+        </PickerPopover>
       </View>
       {heading !== s.prompt && (
         <Text numberOfLines={1} style={[type.meta, { color: c.muted }]}>

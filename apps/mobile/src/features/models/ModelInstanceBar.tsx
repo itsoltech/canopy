@@ -1,4 +1,4 @@
-import { Keyboard, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type { Provider } from "@canopy/contracts";
 import { Icon } from "../../ui/Icon";
 import { ProviderIcon } from "../../ui/ProviderIcon";
@@ -44,10 +44,7 @@ export function ModelInstanceBar({
               accessibilityRole="tab"
               accessibilityLabel={tab.label}
               accessibilityState={{ selected }}
-              onPress={() => {
-                Keyboard.dismiss();
-                onPick(tab.key);
-              }}
+              onPress={() => onPick(tab.key)}
               style={({ pressed }) => [
                 styles.row,
                 {

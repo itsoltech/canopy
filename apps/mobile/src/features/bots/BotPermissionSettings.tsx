@@ -10,6 +10,7 @@ import {
   BOT_TRUSTED_RUN_PERMISSIONS,
 } from "@canopy/domain/bot-chat";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
 import { SettingToggle } from "../settings/SettingsGroup";
 import { BotCapabilitySettings } from "./BotCapabilitySettings";
@@ -28,19 +29,26 @@ export function BotPermissionSettings({
 }) {
   const c = useColors();
   const { threadsEnabled } = useAppearance();
-  const [picker, setPicker] = useState("");
+  const policyAnchor = usePickerAnchor();
+  const threadAnchor = usePickerAnchor();
+
+  const [picker, setPicker] = useState<{ kind: "policy" | "thread"; visible: boolean }>({
+    kind: "policy",
+    visible: false,
+  });
+
+  const isPolicy = picker.kind === "policy";
   const pendingConfirm = useRef<(() => void) | null>(null);
 
-  const options =
-    picker === "policy"
-      ? BOT_APPROVAL_OPTIONS.map((option) => ({
-          ...option,
-          ...(option.value === "full_access" && { tone: "danger" as const }),
-        }))
-      : BOT_THREAD_PERMISSION_OPTIONS.map((option) => ({
-          ...option,
-          ...(option.value === "full_access" && { tone: "danger" as const }),
-        }));
+  const options = isPolicy
+    ? BOT_APPROVAL_OPTIONS.map((option) => ({
+        ...option,
+        ...(option.value === "full_access" && { tone: "danger" as const }),
+      }))
+    : BOT_THREAD_PERMISSION_OPTIONS.map((option) => ({
+        ...option,
+        ...(option.value === "full_access" && { tone: "danger" as const }),
+      }));
 
   const currentPolicy = config.approvalPolicy || "safe";
 
@@ -75,33 +83,37 @@ export function BotPermissionSettings({
       </Text>
       {projectAccess}
       <SelectField
+        ref={policyAnchor}
         label="Ask for approval"
         value={BOT_APPROVAL_OPTIONS.find((o) => o.value === currentPolicy)?.label ?? "For actions that need care"}
         tone={currentPolicy === "full_access" ? "danger" : undefined}
         disabled={disabled}
-        onPress={() => setPicker("policy")}
+        expanded={isPolicy && picker.visible}
+        onPress={() => setPicker({ kind: "policy", visible: true })}
       />
       {threadsEnabled && (
         <>
           <SelectField
+            ref={threadAnchor}
             label="Threads started by this bot"
             value={BOT_THREAD_PERMISSION_OPTIONS.find((o) => o.value === threadPermission)?.label ?? "Inherit default"}
             tone={threadPermission === "full_access" ? "danger" : undefined}
             disabled={disabled}
-            onPress={() => setPicker("thread")}
+            expanded={!isPolicy && picker.visible}
+            onPress={() => setPicker({ kind: "thread", visible: true })}
           />
           <Text style={[styles.meta, { color: c.muted }]}>Thread tool requests also appear in this bot’s chat.</Text>
         </>
       )}
       <PickerSheet
-        title={picker === "policy" ? "Ask for approval" : "Threads started by this bot"}
-        visible={picker === "policy" || (picker === "thread" && threadsEnabled)}
-        onClose={() => setPicker("")}
+        anchor={isPolicy ? policyAnchor : threadAnchor}
+        title={isPolicy ? "Ask for approval" : "Threads started by this bot"}
+        visible={picker.visible && (isPolicy || threadsEnabled)}
+        onClose={() => setPicker({ ...picker, visible: false })}
         onDismiss={confirmAfterDismiss}
-        value={picker === "policy" ? currentPolicy : threadPermission}
+        value={isPolicy ? currentPolicy : threadPermission}
         sections={[{ options }]}
         onSelect={(value) => {
-          const isPolicy = picker === "policy";
           const current = isPolicy ? currentPolicy : threadPermission;
 
           const save = () => onChange({ ...config, [isPolicy ? "approvalPolicy" : "threadPermission"]: value });

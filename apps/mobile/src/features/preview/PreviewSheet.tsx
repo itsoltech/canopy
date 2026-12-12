@@ -6,7 +6,7 @@ import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
 import { canPreviewSharedDevice } from "@canopy/domain/agent-tool-settings";
 import { useOverview } from "../../state/overview";
 import { FullScreenViewer } from "../../ui/FullScreenViewer";
-import { KeyboardWindow, useKeyboardFrame } from "../../ui/KeyboardWindow";
+import { useKeyboardFrame } from "../../ui/KeyboardWindow";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { IconButton } from "../../ui/Button";
 import { useSession } from "../../state/session";
@@ -153,46 +153,44 @@ function PreviewBody({
         />
       }
     >
-      <KeyboardWindow preload={false}>
-        <PreviewLayout>
-          <View style={{ flex: 1, minHeight: 0 }}>
-            <PreviewStage
-              preview={preview}
-              unavailable={unavailable}
-              allowed={allowed}
-              failed={failed}
-              enabled={Boolean(item?.enabled)}
-              live={live}
-              inspecting={inspecting}
-              chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
-            />
-            <PreviewNotice text={preview.notice} />
-          </View>
-          <PreviewToolbar
+      <PreviewLayout>
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <PreviewStage
             preview={preview}
-            tool={tool}
-            targetId={targetId}
-            computer={bound || target?.deviceWorkerId ? undefined : worker?.name}
+            unavailable={unavailable}
+            allowed={allowed}
+            failed={failed}
+            enabled={Boolean(item?.enabled)}
             live={live}
-            compact={compact}
-            visible={controls}
-            editing={editing}
-            editorScope={editorScope}
-            onEdit={(kind) => setEditor({ kind, scope: editorScope })}
-            onCloseEditor={closeEditor}
-            onToolChange={(value) => {
-              if (value === tool) return;
-              setEditor(undefined);
-              setTool(value);
-              setTarget(undefined);
-            }}
-            onTargetChange={(value) => {
-              setEditor(undefined);
-              setTarget(value);
-            }}
+            inspecting={inspecting}
+            chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
           />
-        </PreviewLayout>
-      </KeyboardWindow>
+          <PreviewNotice text={preview.notice} />
+        </View>
+        <PreviewToolbar
+          preview={preview}
+          tool={tool}
+          targetId={targetId}
+          computer={bound || target?.deviceWorkerId ? undefined : worker?.name}
+          live={live}
+          compact={compact}
+          visible={controls}
+          editing={editing}
+          editorScope={editorScope}
+          onEdit={(kind) => setEditor({ kind, scope: editorScope })}
+          onCloseEditor={closeEditor}
+          onToolChange={(value) => {
+            if (value === tool) return;
+            setEditor(undefined);
+            setTool(value);
+            setTarget(undefined);
+          }}
+          onTargetChange={(value) => {
+            setEditor(undefined);
+            setTarget(value);
+          }}
+        />
+      </PreviewLayout>
     </FullScreenViewer>
   );
 }

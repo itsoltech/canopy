@@ -1,3 +1,4 @@
+import { usePickerAnchor, PickerAnchorContext } from "../../ui/PickerPopover";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AdvisorConfig, ui } from "@canopy/contracts";
@@ -22,6 +23,7 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
   const { workers, updateThread } = useOverview();
   const running = useRef(false);
   const [draft, setDraft] = useState<AdvisorConfig>();
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const worker = useMemo(() => workers.filter((w) => w.id === thread.workerId), [workers, thread.workerId]);
@@ -56,6 +58,7 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
       style={{ minWidth: 0, paddingHorizontal: 8, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: c.rule }}
     >
       <Pressable
+        ref={anchor}
         accessibilityRole="button"
         accessibilityLabel={`${advisorCopy.label}: ${name}`}
         accessibilityHint={advisorCopy.hint}
@@ -74,18 +77,20 @@ export function ThreadAdvisor({ thread, disabled }: { thread: ui.Thread; disable
       {advisorOn(value) && <AdvisorEffortRow value={value} choice={chosen} disabled={inactive} onChange={change} />}
       {advisorOn(value) && <AdvisorReviewSwitches value={value} disabled={inactive} onChange={change} />}
       {failed ? <Notice error>Could not save the advisor. Check the connection, then retry.</Notice> : null}
-      <ModelPickerSheet
-        title={advisorCopy.pick}
-        visible={open}
-        onClose={() => setOpen(false)}
-        sections={sections}
-        showProfile={sections.length > 1}
-        value={chosen?.key}
-        choices={[{ key: "off", label: advisorCopy.off, description: advisorCopy.offDetail }]}
-        choice={advisorOn(value) ? undefined : "off"}
-        onChoice={() => change(advisorConfig())}
-        onSelect={(next) => change(advisorConfig(next, value))}
-      />
+      <PickerAnchorContext value={anchor}>
+        <ModelPickerSheet
+          title={advisorCopy.pick}
+          visible={open}
+          onClose={() => setOpen(false)}
+          sections={sections}
+          showProfile={sections.length > 1}
+          value={chosen?.key}
+          choices={[{ key: "off", label: advisorCopy.off, description: advisorCopy.offDetail }]}
+          choice={advisorOn(value) ? undefined : "off"}
+          onChoice={() => change(advisorConfig())}
+          onSelect={(next) => change(advisorConfig(next, value))}
+        />
+      </PickerAnchorContext>
     </View>
   );
 }

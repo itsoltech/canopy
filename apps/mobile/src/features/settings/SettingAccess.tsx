@@ -25,8 +25,8 @@ export interface AccessOption {
 
 /**
  * Who may use something, as one settings row: a summary ("All workers", "3 of 12 workers") that opens a
- * checklist sheet with an "All" switch and a search for long lists. `onChange` gets the choice once, when the
- * sheet closes; the caller saves it. Same model as the web access picker.
+ * checklist with an "All" switch and a search for long lists. `onChange` gets the choice once when the
+ * picker closes. The caller saves it. Same model as the web access picker.
  */
 export function SettingAccess({
   title,

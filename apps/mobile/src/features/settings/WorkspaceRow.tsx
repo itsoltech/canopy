@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import type { ui } from "@canopy/contracts";
 import { Button, Field, IconButton, Notice, Sheet } from "../../ui/components";
 import { StatusDot } from "../../ui/Badge";
+import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
 import { font, useColors, useTypography } from "../../ui/theme";
 import { useOverview } from "../../state/overview";
 import { useWorkerPresence } from "../computers/presence";
@@ -17,6 +18,7 @@ export function WorkspaceRow({ workspace }: { workspace: ui.Workspace }) {
   const type = useTypography();
   const resource = useSettingsAction(workersFollowStream);
   const [actions, setActions] = useState(false);
+  const anchor = usePickerAnchor();
   const [editing, setEditing] = useState(false);
   const [path, setPath] = useState(workspace.rootPath);
   const [copied, setCopied] = useState(false);
@@ -55,13 +57,19 @@ export function WorkspaceRow({ workspace }: { workspace: ui.Workspace }) {
           </Text>
         </View>
         <IconButton
+          ref={anchor}
           icon="ellipsis-horizontal"
           label={`Workspace actions for ${name}`}
           onPress={() => setActions(true)}
         />
       </View>
-      <Sheet title="Workspace actions" visible={actions} onClose={() => !resource.busy && setActions(false)}>
-        <ResourceState resource={resource}>
+      <PickerPopover
+        anchor={anchor}
+        title="Workspace actions"
+        visible={actions}
+        onClose={() => !resource.busy && setActions(false)}
+      >
+        <ResourceState resource={resource} gap={8}>
           <Button
             title={copied ? "Copied" : "Copy path"}
             onPress={() =>
@@ -100,7 +108,7 @@ export function WorkspaceRow({ workspace }: { workspace: ui.Workspace }) {
             }
           />
         </ResourceState>
-      </Sheet>
+      </PickerPopover>
       <Sheet title="Edit path" visible={editing} onClose={() => !resource.busy && setEditing(false)}>
         <ResourceState resource={resource}>
           <Field label="Directory path" value={path} onChangeText={setPath} autoCapitalize="none" autoCorrect={false} />

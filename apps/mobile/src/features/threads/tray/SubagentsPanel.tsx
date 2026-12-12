@@ -11,16 +11,17 @@ import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
 import { TrayPanel } from "./ComposerTray";
 import { TrayHeader, TrayIcon } from "./TrayHeader";
-import { TraySheet } from "./TraySheet";
+import { PickerPopover, usePickerAnchor } from "../../../ui/PickerPopover";
 import { slugName } from "../../agent-roles/roles";
 
 /**
  * The thread's working subagents in the tray (web: SubagentsPanel): one line that sums active work ("2 subagents
- * working · 1 needs you") with their providers, opening a sheet of subagents. Finished
+ * working · 1 needs you") with their providers, opening a popover of subagents. Finished
  * subagents leave it; thread details keep the whole lineage. Opening is local to this panel.
  */
 export function useSubagentsPanel(subagents: readonly Subagent[]) {
   const c = useColors();
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const destination = useRef<string | undefined>(undefined);
   const summary = subagentSummary(subagents);
@@ -28,11 +29,11 @@ export function useSubagentsPanel(subagents: readonly Subagent[]) {
 
   if (!subagents.length && open) setOpen(false);
 
-  // Keep the sheet mounted when the tray empties: a selected thread still opens after dismissal.
+  // Keep the menu mounted when the tray empties: a selected thread still opens after dismissal.
   return {
     panel: subagents.length > 0 && (
       <TrayPanel>
-        <TrayHeader label={summary} opens="sheet" onPress={() => setOpen(true)}>
+        <TrayHeader label={summary} triggerRef={anchor} expanded={open} onPress={() => setOpen(true)}>
           <TrayIcon name="sparkles" color={c.dark ? palette.violet[400] : palette.violet[500]} />
           <Text
             numberOfLines={1}
@@ -49,8 +50,9 @@ export function useSubagentsPanel(subagents: readonly Subagent[]) {
         </TrayHeader>
       </TrayPanel>
     ),
-    sheet: (
-      <TraySheet
+    menu: (
+      <PickerPopover
+        anchor={anchor}
         visible={open}
         onClose={() => setOpen(false)}
         title="Subagents"
@@ -71,7 +73,7 @@ export function useSubagentsPanel(subagents: readonly Subagent[]) {
             }}
           />
         ))}
-      </TraySheet>
+      </PickerPopover>
     ),
   };
 }

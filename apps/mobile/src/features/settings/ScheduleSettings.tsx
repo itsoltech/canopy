@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { View } from "react-native";
 import { createSettingsViewState } from "./SettingsScroll";
 import { useLocalSearchParams } from "expo-router";
 import { create } from "@bufbuild/protobuf";
@@ -44,9 +45,7 @@ export function ScheduleSettings() {
   const [tab, setTab] = useScheduleTab();
   // Edit `schedule`, or create a task, empty or from `template` (Duplicate).
   const [editing, setEditing] = useState<{ schedule?: ui.Schedule; template?: ui.Schedule }>();
-  const [actionId, setActionId] = useState("");
   const schedules = resource.data?.schedules ?? [];
-  const actions = schedules.find((schedule) => schedule.id === actionId);
   const upcoming = schedules.filter((s) => !isFinished(s)).sort((a, b) => nextRun(a) - nextRun(b));
 
   const finished = schedules.filter(isFinished).sort((a, b) => created(b) - created(a));
@@ -92,30 +91,27 @@ export function ScheduleSettings() {
               key={s.id}
               schedule={s}
               reason={reason(s)}
-              onActions={() => setActionId(s.id)}
               onDuplicate={() => setEditing({ template: s })}
+              renderActions={(close) => (
+                <ScheduleActions
+                  schedule={s}
+                  resource={resource}
+                  disabled={Boolean(reason(s))}
+                  onChanged={close}
+                  onEdit={() => {
+                    close();
+                    setEditing({ schedule: s });
+                  }}
+                  onDuplicate={() => {
+                    close();
+                    setEditing({ template: s });
+                  }}
+                />
+              )}
             />
           ))}
         </SettingsGroup>
       )}
-      <Sheet title="Scheduled task actions" visible={!!actions} onClose={() => setActionId("")}>
-        {actions && (
-          <ScheduleActions
-            schedule={actions}
-            resource={resource}
-            disabled={Boolean(reason(actions))}
-            onChanged={() => setActionId("")}
-            onEdit={() => {
-              setActionId("");
-              setEditing({ schedule: actions });
-            }}
-            onDuplicate={() => {
-              setActionId("");
-              setEditing({ template: actions });
-            }}
-          />
-        )}
-      </Sheet>
       <Sheet
         title={editing?.schedule ? "Edit schedule" : editing?.template ? "Duplicate schedule" : "Add schedule"}
         visible={!!editing}
@@ -165,12 +161,13 @@ function ScheduleActions({
   const live = ["active", "paused"].includes(schedule.status);
 
   return (
-    <>
+    <View style={{ gap: 8 }}>
       {resource.error && <Notice error>{resource.error}</Notice>}
-      {live && <Button title="Edit schedule" disabled={disabled} onPress={onEdit} />}
-      <Button title="Duplicate schedule" disabled={disabled} onPress={onDuplicate} />
+      {live && <Button reserveTouchTarget title="Edit schedule" disabled={disabled} onPress={onEdit} />}
+      <Button reserveTouchTarget title="Duplicate schedule" disabled={disabled} onPress={onDuplicate} />
       {live && (
         <Button
+          reserveTouchTarget
           title={schedule.status === "paused" ? "Resume schedule" : "Pause schedule"}
           busy={resource.busy}
           disabled={disabled}
@@ -179,6 +176,7 @@ function ScheduleActions({
       )}
       {live && (
         <Button
+          reserveTouchTarget
           variant="danger"
           title="Cancel schedule"
           busy={resource.busy}
@@ -192,6 +190,6 @@ function ScheduleActions({
           }
         />
       )}
-    </>
+    </View>
   );
 }

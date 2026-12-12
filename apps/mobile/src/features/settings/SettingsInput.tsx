@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { View, type TextInputProps } from "react-native";
 import { Button, Field, IconButton, Notice } from "../../ui/components";
 import { PickerSheet, type PickerOption } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SettingsRow } from "./SettingsRow";
 
 export function SettingsInput({
@@ -30,6 +31,7 @@ export function SettingsInput({
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [choosing, setChoosing] = useState<boolean>();
+  const anchor = usePickerAnchor();
   const saving = useRef(false);
   const draft = edit ?? saved;
   const changed = draft !== saved;
@@ -97,7 +99,13 @@ export function SettingsInput({
             </View>
           </View>
           {!!suggestions?.length && (
-            <Button title="Choose a model" disabled={busy || pending} size="sm" onPress={() => setChoosing(true)} />
+            <Button
+              ref={anchor}
+              title="Choose a model"
+              disabled={busy || pending}
+              size="sm"
+              onPress={() => setChoosing(true)}
+            />
           )}
           {failed && <Notice error>Could not save. Check the value and connection, then retry.</Notice>}
         </View>
@@ -105,6 +113,7 @@ export function SettingsInput({
     >
       {!!suggestions?.length && choosing !== undefined && (
         <PickerSheet
+          anchor={anchor}
           title={title}
           visible={choosing}
           onClose={() => setChoosing(false)}

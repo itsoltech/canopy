@@ -3,6 +3,7 @@ import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { Notice } from "../../ui/components";
 import { PickerSheet, type PickerOption } from "../../ui/Picker";
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import { RoomEditor } from "./RoomEditor";
 import type { useRoomList } from "./room-lists";
 import { useRoomControl } from "./useRoomControl";
@@ -11,8 +12,8 @@ export function useRoomListMenu(
   { rooms, canEdit, canArchive }: Pick<ReturnType<typeof useRoomList>, "rooms" | "canEdit" | "canArchive">,
   onRefresh: () => void,
 ) {
-  const [selection, setSelection] = useState<{ id: string; visible: boolean }>();
-  const open = useCallback((id: string) => setSelection({ id, visible: true }), []);
+  const [selection, setSelection] = useState<{ id: string; anchor: PickerAnchor; visible: boolean }>();
+  const open = useCallback((id: string, anchor: PickerAnchor) => setSelection({ id, anchor, visible: true }), []);
 
   const close = useCallback(() => {
     setSelection((selected) => selected && { ...selected, visible: false });
@@ -27,6 +28,7 @@ export function useRoomListMenu(
       <RoomListActions
         key={room.id}
         room={room}
+        anchor={selection.anchor}
         visible={selection.visible}
         canEdit={canEdit}
         canArchive={canArchive}
@@ -39,6 +41,7 @@ export function useRoomListMenu(
 
 function RoomListActions({
   room,
+  anchor,
   visible,
   canEdit,
   canArchive,
@@ -46,6 +49,7 @@ function RoomListActions({
   onRefresh,
 }: {
   room: ui.BotRoom;
+  anchor: PickerAnchor;
   visible: boolean;
   canEdit: boolean;
   canArchive: boolean;
@@ -67,6 +71,7 @@ function RoomListActions({
   return (
     <>
       <PickerSheet
+        anchor={anchor}
         title={room.name}
         visible={visible}
         onClose={() => {

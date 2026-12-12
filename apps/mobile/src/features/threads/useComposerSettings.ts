@@ -1,3 +1,4 @@
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useMemo, useState } from "react";
 import { PermissionMode, type ui } from "@canopy/contracts";
 import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
@@ -15,6 +16,7 @@ export function useComposerSettings(
   draft: MobileComposerState,
   { allowSwitch = false, sideThread = false }: { allowSwitch?: boolean; sideThread?: boolean } = {},
 ) {
+  const modelAnchor = usePickerAnchor();
   const [picker, setPicker] = useState<"model" | null>(null);
   const catalog = useModelCatalog(thread?.workerId);
 
@@ -103,6 +105,7 @@ export function useComposerSettings(
       (i) => instance && i.harness === instance.provider && i.id === (instance.profileId || "native"),
     )?.usage,
     picker,
+    modelAnchor,
     setPicker,
     sections,
     section,

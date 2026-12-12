@@ -13,7 +13,6 @@ import { FilePreview } from "../files/FilePreview";
 import { FileLookup } from "../files/FileLookup";
 import { workspaceFileState } from "./file-state";
 import { WorkspaceReader } from "./WorkspaceReader";
-import { GoToLine } from "./GoToLine";
 import { WorkspaceText } from "./WorkspaceText";
 import { isMarkdownFile, WorkspaceMarkdown } from "./WorkspaceMarkdown";
 import { useAppActive } from "../../ui/active";
@@ -59,7 +58,6 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   const active = useAppActive();
   const padding = useContentPadding(0);
   const [confirmation, setConfirmation] = useState<FileConfirmationKind>();
-  const [go, setGo] = useState(false);
   const [mode, setMode] = useState<FileMode>("edit");
   const watchPath = document.file?.relativePath;
   useEffect(
@@ -131,13 +129,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
         }}
       >
         {textView ? (
-          <WorkspaceReader
-            tab={tab}
-            name={name}
-            actions={actions}
-            onKeep={() => view.keep(tab.id)}
-            onLocate={() => setGo(true)}
-          />
+          <WorkspaceReader tab={tab} name={name} actions={actions} onKeep={() => view.keep(tab.id)} />
         ) : !document.file && document.lookup && !document.loading ? (
           <FileLookup file={document.lookup} name={name} onSelect={(path) => void document.load(path)} />
         ) : (
@@ -173,7 +165,6 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
           }
         }}
       />
-      <GoToLine document={document} visible={go} onClose={() => setGo(false)} />
     </View>
   );
 }

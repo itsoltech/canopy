@@ -1,14 +1,8 @@
-import { PickerSheet } from "../../ui/Picker";
-import { ProjectMark } from "../../ui/ProjectMark";
-import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
-import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
-import { useProjectDetails } from "../computers/project-details";
-import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
+import { PickerAnchorContext } from "../../ui/PickerPopover";
+import { NewThreadModelPicker, ProjectPicker } from "./NewThreadPickers";
 import { NewThreadAgentSheet } from "./NewThreadAgentSheet";
 import { NewThreadWorkspaceSheet } from "./NewThreadWorkspaceSheet";
-import { WorkerPickerSheet } from "./WorkerPickerSheet";
-import { CheckoutBranchPicker, useCheckoutBranches } from "./WorkspaceBranchPill";
-import type { NewThreadSheetKind } from "./NewThreadDock";
+import type { NewThreadMenu } from "./NewThreadDock";
 import type { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
@@ -16,139 +10,28 @@ type State = ReturnType<typeof useNewThread>;
 export function NewThreadSheets({
   state,
   picker,
-  open,
   close,
   advisorDisabled,
 }: {
   state: State;
-  picker: NewThreadSheetKind | null;
-  open: (next: NewThreadSheetKind) => void;
+  picker: NewThreadMenu;
   close: () => void;
   advisorDisabled: boolean;
 }) {
-  const { workers, project, workspace, worker, sections, selected, serviceTier, permissionMode } = state;
-  const projectPicker = picker === "project" || picker === "workspace-project";
-  const modelPicker = picker === "model" || picker === "agent-model";
-  const showingWorkspace = picker === "workspace";
-  const branches = useCheckoutBranches(state.workspaceDraft, showingWorkspace, () => open("branch"));
-  const returnToWorkspace = () => open("workspace");
-  const returnToAgent = () => open("agent");
+  const { anchor, kind } = picker;
 
   return (
-    <>
-      <ProjectPicker
-        state={state}
-        visible={projectPicker}
-        onClose={picker === "workspace-project" ? returnToWorkspace : close}
-      />
-      <WorkerPickerSheet
-        visible={picker === "worker"}
-        onClose={returnToWorkspace}
-        project={project}
-        workers={picker === "worker" ? workers : []}
-        value={workspace?.id}
-        onSelect={state.pickWorkspace}
-      />
-      <NewThreadWorkspaceSheet
-        visible={showingWorkspace}
-        onClose={close}
-        project={project}
-        worker={worker}
-        workerOnline={state.workerPresence.online}
-        draft={state.workspaceDraft}
-        onOpenProject={() => open("workspace-project")}
-        onOpenWorker={() => open("worker")}
-        branchLoading={branches.loading}
-        onOpenBranches={branches.load}
-      />
-      <CheckoutBranchPicker
-        visible={picker === "branch"}
-        branches={branches}
-        onClose={close}
-        onCancel={returnToWorkspace}
-      />
-      <AgentRolePickerSheet
-        visible={picker === "role"}
-        onClose={returnToAgent}
-        role={state.role}
-        sections={sections}
-        current={selected}
-        onChooseModel={() => open("agent-model")}
-        onChooseEffort={() => open("agent-model")}
-      />
-      <ComposerAgentSheet
-        worker={worker}
-        preferFavorites
-        visible={modelPicker}
-        onClose={picker === "agent-model" ? returnToAgent : close}
-        onCloseForConfirmation={close}
-        sections={sections}
-        choice={selected}
-        onModel={(choice) => state.pickModel(choice.key)}
-        effort={state.effort}
-        canResetEffort={
-          Boolean(state.message.persistent?.choices.effort) || state.effort !== (selected?.defaultEffort ?? "")
-        }
-        onEffort={state.setEffort}
-        serviceTier={serviceTier}
-        hasConfiguredSpeed={state.hasConfiguredSpeed}
-        onSpeed={state.setServiceTier}
-        permission={permissionMode}
-        provider={selected?.provider}
-        onPermission={state.setPermission}
-      />
-      <AdvisorPickerSheet
-        visible={picker === "advisor"}
-        onClose={returnToAgent}
-        sections={picker === "advisor" ? state.advisorSections : []}
-        value={state.advisor}
-        inherited={state.inheritedAdvisor}
-        disabled={advisorDisabled}
-        onChange={state.setAdvisor}
-      />
+    <PickerAnchorContext value={anchor}>
+      <ProjectPicker state={state} visible={kind === "project"} onClose={close} />
+      <NewThreadWorkspaceSheet anchor={anchor} state={state} visible={kind === "workspace"} onClose={close} />
+      <NewThreadModelPicker state={state} visible={kind === "model"} onClose={close} />
       <NewThreadAgentSheet
+        anchor={anchor}
         state={state}
-        visible={picker === "agent"}
+        visible={kind === "agent"}
         advisorDisabled={advisorDisabled}
         onClose={close}
-        onChooseModel={() => open("agent-model")}
-        onOpenRole={() => open("role")}
-        onOpenAdvisor={() => open("advisor")}
       />
-    </>
-  );
-}
-
-function ProjectPicker({ state, visible, onClose }: { state: State; visible: boolean; onClose: () => void }) {
-  const { projects, project } = state;
-  const details = useProjectDetails();
-
-  const options = visible
-    ? projects.map((choice) => {
-        const away = state.projectAway(choice);
-
-        return {
-          value: choice.id,
-          label: choice.name,
-          leading: <ProjectMark project={choice} />,
-          badge: away ? "Offline" : choice.workspaces.length ? undefined : "Not on a worker",
-          description: [away, details.detail(choice)].filter(Boolean).join(" · "),
-          keywords: choice.aliases.join(" "),
-          disabled: Boolean(away),
-        };
-      })
-    : [];
-
-  return (
-    <PickerSheet
-      title="Project"
-      visible={visible}
-      onClose={onClose}
-      search={projects.length > 6 ? "Search projects" : undefined}
-      value={project?.id}
-      onSelect={state.pickProject}
-      note={projects.length ? undefined : "Add a project in Settings → Projects."}
-      sections={[{ options }]}
-    />
+    </PickerAnchorContext>
   );
 }

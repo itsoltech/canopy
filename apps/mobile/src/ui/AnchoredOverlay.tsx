@@ -40,6 +40,10 @@ const Portal = createContext<{
   remove: (id: string) => void;
 } | null>(null);
 
+export function useHasAnchoredHost() {
+  return useContext(Portal) !== null;
+}
+
 /** A portal in the current native window: it never dismisses or replaces the composer's keyboard. */
 export function AnchoredOverlayHost({
   children,
@@ -124,6 +128,7 @@ export function AnchoredOverlay({
   label,
   children,
   anchor,
+  externalAnchor,
   anchorHitSlop,
   anchorMotion,
   modal = true,
@@ -138,6 +143,8 @@ export function AnchoredOverlay({
   label: string;
   children: ReactNode;
   anchor?: ReactNode;
+  /** A picker can live separately from its trigger, without adding a view to the trigger's layout. */
+  externalAnchor?: RefObject<ComponentRef<typeof View> | null>;
   anchorHitSlop?: number;
   /** Optional UI-thread signal when the anchor moves without a local layout event. */
   anchorMotion?: SharedValue<number>;
@@ -160,6 +167,8 @@ export function AnchoredOverlay({
   if (!portal) throw new Error("Anchored overlays require a ScreenFrame.");
 
   useLayoutEffect(() => {
+    if (visible && externalAnchor?.current && externalAnchor.current !== ref.current) ref(externalAnchor.current);
+
     if (visible)
       portal.show(
         {
@@ -185,6 +194,7 @@ export function AnchoredOverlay({
     visible,
     id,
     ref,
+    externalAnchor,
     anchorLayout,
     anchorMotion,
     label,
@@ -224,6 +234,8 @@ export function AnchoredOverlay({
       cancelAnimationFrame(frame);
     };
   }, [visible, modal, triggerRef]);
+
+  if (externalAnchor) return null;
 
   return (
     <Animated.View

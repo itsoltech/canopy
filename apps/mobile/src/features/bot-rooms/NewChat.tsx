@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useLayout } from "../../state/layout";
 import { Button } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { CreateBot } from "../bots/CreateBot";
 import { RoomEditor } from "./RoomEditor";
 import { useRoomCapabilities } from "./room-lists";
@@ -10,6 +11,7 @@ import { useRoomCapabilities } from "./room-lists";
 export function NewChat({ landing = false }: { landing?: boolean }) {
   const { create } = useRoomCapabilities();
   const layout = useLayout();
+  const anchor = usePickerAnchor();
   const [dialog, setDialog] = useState<"menu" | "bot" | "room">();
   const close = () => setDialog(undefined);
 
@@ -22,6 +24,7 @@ export function NewChat({ landing = false }: { landing?: boolean }) {
         </View>
       ) : (
         <Button
+          ref={anchor}
           title={create ? "New chat" : "Create bot"}
           variant="ghost"
           icon="plus"
@@ -32,6 +35,7 @@ export function NewChat({ landing = false }: { landing?: boolean }) {
         />
       )}
       <PickerSheet
+        anchor={anchor}
         title="New chat"
         visible={dialog === "menu" && create}
         onClose={close}

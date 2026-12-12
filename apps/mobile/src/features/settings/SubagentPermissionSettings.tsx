@@ -21,49 +21,45 @@ export function SubagentPermissionSettings({ settings }: { settings: ReturnType<
   const disabled = !settings.user || settings.saving;
 
   return (
-    <>
-      <SettingsGroup
-        title="Subagents"
-        description="New subagents keep their mode when the parent’s permissions change."
+    <SettingsGroup title="Subagents" description="New subagents keep their mode when the parent’s permissions change.">
+      <SettingSelectRow
+        title="Permissions"
+        label="Subagent permissions"
+        description="A fixed mode can limit access, up to the parent’s current permissions."
+        accessory={
+          <ResetSetting
+            label="Reset subagent permissions"
+            changed={value !== PermissionMode.UNSPECIFIED}
+            disabled={disabled}
+            onReset={() => save(PermissionMode.UNSPECIFIED)}
+          />
+        }
+        value={value === PermissionMode.UNSPECIFIED ? "Same as parent" : permissionLabel(value)}
+        expanded={open}
+        onPress={() => setOpen(true)}
+        disabled={disabled}
       >
-        <SettingSelectRow
-          title="Permissions"
-          label="Subagent permissions"
-          description="A fixed mode can limit access, up to the parent’s current permissions."
-          accessory={
-            <ResetSetting
-              label="Reset subagent permissions"
-              changed={value !== PermissionMode.UNSPECIFIED}
-              disabled={disabled}
-              onReset={() => save(PermissionMode.UNSPECIFIED)}
-            />
-          }
-          value={value === PermissionMode.UNSPECIFIED ? "Same as parent" : permissionLabel(value)}
-          expanded={open}
-          onPress={() => setOpen(true)}
-          disabled={disabled}
+        <PickerSheet
+          title="Subagent permissions"
+          visible={open}
+          onClose={() => setOpen(false)}
+          value={value}
+          onSelect={(mode) => pickPermission(mode, value, save)}
+          sections={[
+            {
+              options: [
+                { value: PermissionMode.UNSPECIFIED, label: "Same as parent" },
+                ...permissionModes.map((mode) => ({
+                  value: mode.mode,
+                  label: mode.label,
+                  description: mode.description,
+                  ...permissionLook(mode.mode),
+                })),
+              ],
+            },
+          ]}
         />
-      </SettingsGroup>
-      <PickerSheet
-        title="Subagent permissions"
-        visible={open}
-        onClose={() => setOpen(false)}
-        value={value}
-        onSelect={(mode) => pickPermission(mode, value, save)}
-        sections={[
-          {
-            options: [
-              { value: PermissionMode.UNSPECIFIED, label: "Same as parent" },
-              ...permissionModes.map((mode) => ({
-                value: mode.mode,
-                label: mode.label,
-                description: mode.description,
-                ...permissionLook(mode.mode),
-              })),
-            ],
-          },
-        ]}
-      />
-    </>
+      </SettingSelectRow>
+    </SettingsGroup>
   );
 }

@@ -4,6 +4,7 @@ import type { bots } from "@canopy/contracts";
 import { plural } from "@canopy/domain/humanize";
 import { useOverview } from "../../state/overview";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { botProjectOptions } from "@canopy/domain/bot-project-scope";
 
@@ -31,6 +32,8 @@ export function BotProjectAccess({
   const type = useTypography();
   const { projects, computers } = useOverview();
   const [picker, setPicker] = useState<"mode" | "projects">();
+  const modeAnchor = usePickerAnchor();
+  const projectsAnchor = usePickerAnchor();
   const options = useMemo(() => botProjectOptions(projects, computers, nodeId), [projects, computers, nodeId]);
   const available = useMemo(() => new Set(options.map((project) => project.value)), [options]);
 
@@ -74,14 +77,23 @@ export function BotProjectAccess({
 
   return (
     <View style={{ gap: 6 }}>
-      <SelectField label="Project access" value={mode.label} disabled={disabled} onPress={() => setPicker("mode")} />
+      <SelectField
+        ref={modeAnchor}
+        label="Project access"
+        value={mode.label}
+        disabled={disabled}
+        expanded={picker === "mode"}
+        onPress={() => setPicker("mode")}
+      />
       <Text style={[styles.meta, { color: c.muted }]}>Choose which projects this bot can use.</Text>
       {!value.allProjects && (
         <>
           <SelectField
+            ref={projectsAnchor}
             label="Selected projects"
             value={selected.size ? `${plural(selected.size, "project")} selected` : "Choose projects"}
             disabled={disabled || !projectOptions.length}
+            expanded={picker === "projects"}
             onPress={() => setPicker("projects")}
           />
           {!selected.size && <Text style={[styles.meta, { color: c.muted }]}>No project access</Text>}
@@ -93,6 +105,7 @@ export function BotProjectAccess({
         </>
       )}
       <PickerSheet
+        anchor={modeAnchor}
         title="Project access"
         visible={picker === "mode" && !disabled}
         value={mode.value}
@@ -101,6 +114,7 @@ export function BotProjectAccess({
         onClose={() => setPicker(undefined)}
       />
       <PickerSheet
+        anchor={projectsAnchor}
         title="Choose projects"
         visible={picker === "projects" && !disabled && !value.allProjects}
         search="Find a project"
