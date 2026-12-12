@@ -1,6 +1,6 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
-Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele-3d) w formatach STL, OBJ, 3MF, GLB, glTF i FBX można oglądać w karcie pliku, bezpośrednio w rozmowie i w panelu bocznym. Model wraz z plikami towarzyszącymi może zajmować do 100 MiB. Widok CAD mierzy siatkę i porównuje wynik z planem. W scenach można oglądać materiały, szkielet i animacje. W panelu można włączyć śledzenie agenta.
 
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
 wyświetla akcje bez pustych wierszy, niezależnie od formatowania wiadomości.
@@ -1098,7 +1098,7 @@ z pliku, bez przeskalowania geometrii. W 3MF zawsze obowiązuje jednostka pliku.
 #### Zasoby podglądu
 
 Three.js ładuje się dopiero po otwarciu widoku 3D. Łączny limit źródła i plików
-towarzyszących wynosi 64 MiB. Klient pobiera do 48 różnych plików z katalogu
+towarzyszących wynosi 100 MiB. Klient pobiera do 48 różnych plików z katalogu
 modelu lub jego podkatalogów, najwyżej cztery naraz. Obsługuje bufory BIN,
 biblioteki MTL i obrazy. Pomija ścieżki bezwzględne, przejścia przez `..`
 i adresy sieciowe. Załączniki muszą zawierać wszystkie zasoby. Zmiana samej

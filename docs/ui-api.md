@@ -1,6 +1,6 @@
 # API dla UI i architektura frontendu
 
-Status gałęzi rozwojowej (2026-12-12). Web i Desktop wyświetlają siatki STL, OBJ i 3MF oraz sceny GLB, glTF i FBX w [karcie pliku](#pliki-wątku), w rozmowie i w bocznym panelu 3D. Większe modele z katalogu wątku korzystają ze strumienia z kontrolą rewizji.
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop wyświetlają siatki STL, OBJ i 3MF oraz sceny GLB, glTF i FBX w [karcie pliku](#pliki-wątku), w rozmowie i w bocznym panelu 3D. Limit podglądu wynosi 100 MiB łącznie z zasobami modelu. Większe modele z katalogu wątku korzystają ze strumienia z kontrolą rewizji.
 
 Status gałęzi rozwojowej (2026-12-12). Widoczne listy Issues i Pull requests
 odświeżają się w tle. Podczas pobierania kolejnych stron zachowują pozycję
@@ -4684,7 +4684,7 @@ plików pobiera metadane i otwiera `GET /api/threads/:id/files/model?path=&itemI
 Odczyt używa tej samej ścieżki, uprawnień i kontroli porcji co pobieranie pliku.
 Nagłówek `If-Match` z `modelRevision` wiąże pierwszą porcję z metadanymi.
 Niezgodność daje 412. Zmiana w trakcie transmisji przerywa strumień.
-Limit modelu wynosi 64 MiB. Zwykłe pobieranie pliku zachowuje swoje limity.
+BFF odrzuca pliki większe niż 100 MiB z kodem 413. Zwykłe pobieranie pliku zachowuje swoje limity.
 
 Podgląd w wiadomości uruchamia ten sam odczyt po wybraniu **Preview 3D**.
 Zachowuje kontekst wpisu agenta i ścisłą ścieżkę `./`. Powiadomienia z istniejącej
@@ -4702,7 +4702,7 @@ z geometrii klienta. Zmiana pliku lub `refresh: true` przy włączonym
 
 Klient pobiera zasoby sceny osobnym `GET /api/threads/:id/files/download?path=…`.
 Buduje ścisłą ścieżkę względem katalogu odczytanego modelu. Pliki zależne
-mają własne rewizje. Limit 64 MiB obejmuje plik główny i dodatkowe zasoby.
+mają własne rewizje. Limit 100 MiB obejmuje plik główny i dodatkowe zasoby.
 [Zasady importu i limity](workspace.md#zasoby-podglądu)
 
 BFF przekazuje skompresowane porcje STL, OBJ i glTF jako jeden plik `application/gzip`

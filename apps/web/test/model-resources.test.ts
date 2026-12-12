@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { MODEL_PREVIEW_BYTES } from "@canopy/domain/thread-files";
 import { ModelLimit } from "../src/lib/features/files/model/geometry.ts";
 import { resources } from "../src/lib/features/files/model/scene/resources.ts";
 
@@ -45,9 +44,9 @@ test("a model can read only local resources under its resolved workspace directo
   expect(results[1]).toBe(results[0]);
 });
 
-test("concurrent linked files share the model's byte limit and cancel excess streams", async () => {
+test("concurrent linked files share the model's 100 MiB limit and cancel excess streams", async () => {
   let cancelled = 0;
-  const file = { size: BigInt(MODEL_PREVIEW_BYTES - 3), sha256: "" };
+  const file = { size: 100n * 1024n * 1024n - 2n, sha256: "" };
 
   const read = resources(
     { threadId: "current", path: "./scene.gltf" },

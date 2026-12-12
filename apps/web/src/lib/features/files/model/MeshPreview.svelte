@@ -95,7 +95,7 @@
     error = "";
 
     if (current.size > BigInt(MODEL_PREVIEW_BYTES)) {
-      error = "This model exceeds the 64 MB preview limit. Open it in a 3D app.";
+      error = `This model exceeds the ${MODEL_PREVIEW_BYTES / 1024 ** 2} MB preview limit. Open it in a 3D app.`;
 
       return;
     }
