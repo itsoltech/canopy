@@ -4,7 +4,7 @@ import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
 import { botBusy, databaseNow, isSqlite, roomInterruptUnsent } from "./storage.ts";
 import type { BotCore } from "./store-queue.ts";
-import { botConfiguration, uuid } from "./store-views.ts";
+import { botConfiguration } from "./configuration.ts";
 import type { BotTurn } from "./types.ts";
 
 // Owner request IDs are arbitrary. Bind this marker to the gateway-generated turn UUID.
@@ -90,7 +90,7 @@ export function storeVoiceTranscript(sql: SqlClient.SqlClient, event: ThreadEven
   const user = entry.value.role === "user";
 
   return sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text)
-    SELECT ${uuid()},t.bot_id,t.id,${`voice:${event.eventId.toLowerCase()}`},
+    SELECT ${Bun.randomUUIDv7()},t.bot_id,t.id,${`voice:${event.eventId.toLowerCase()}`},
       CASE WHEN ${user} THEN 'user' ELSE CAST(t.bot_id AS TEXT) END,
       CASE WHEN ${user} THEN CAST(t.bot_id AS TEXT) ELSE 'user' END,'message',${text}
     FROM bot_turns t WHERE t.id=${event.turnId} AND t.bot_id=${event.threadId} AND t.status='running'
