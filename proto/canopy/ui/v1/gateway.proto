@@ -319,6 +319,7 @@ service GatewayService {
 
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
+  rpc GetThreadChanges(GetThreadChangesRequest) returns (GetThreadChangesResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
   // Local, owner-scoped activity with optional reply text for the trusted plugin host.
   rpc GetPluginActivity(GetPluginActivityRequest) returns (GetPluginActivityResponse);
@@ -3915,4 +3916,35 @@ message ProjectMessageMatch {
 message SearchProjectMessagesResponse {
   repeated ProjectMessageMatch matches = 1;
   string next_page_token = 2;
+}
+
+// Owner's thread history on this gateway. Reading never acknowledges results.
+message GetThreadChangesRequest {
+  // Inclusive, at millisecond precision. Absent selects the past 24 hours.
+  google.protobuf.Timestamp since = 1;
+}
+
+message GetThreadChangesResponse {
+  // Exclusive upper bound. Only an explicit save uses this as the next since.
+  google.protobuf.Timestamp through = 1;
+  repeated ThreadChange changes = 2;
+  bool truncated = 3;
+  google.protobuf.Timestamp since = 4;
+}
+
+message ThreadChange {
+  string project_id = 1;
+  string project_name = 2;
+  string thread_id = 3;
+  string thread_title = 4;
+  string kind = 5; // turn | thread | permission | question | goal
+  // Current outcome of the request, goal or turn. Turn summaries also distinguish
+  // resumed, failed_resumed and failed_recovered.
+  string status = 6;
+  google.protobuf.Timestamp changed_at = 7;
+  string preview = 8;
+  string id = 9; // Source identity within the kind.
+  uint32 count = 10;
+  bool archived = 11;
+  string goal_error = 12;
 }

@@ -10,6 +10,9 @@ dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu si�
 
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
+Status (2026-12-12, kod źródłowy). `GetThreadChanges` zasila widok
+[zmian w wątkach](#zmiany-w-wątkach) w webie i Desktopie. [Kanały wydań](release.md)
+
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
 również agentów zarchiwizowanych wcześniej osobno.
@@ -1061,6 +1064,33 @@ czyści wszystkie dokumenty i kursory; późna odpowiedź mutacji nie odtwarza c
 Zmiana tożsamości katalogu zachowuje stary szkic i blokuje zapis. Dopiero jawne
 porzucenie zmian oraz Reload akceptują plik z nowego korzenia. Skróty workspace'u
 nie przechwytują klawiszy podczas kompozycji IME.
+
+## Zmiany w wątkach
+
+Web i Desktop udostępniają [Thread changes](threads.md#zmiany-w-wątkach)
+pod `/threads/changes` po potwierdzeniu `GetThreadChanges` przez gateway.
+`POST /api/threads/changes` wykonuje odczyt bez buforowania i sprawdza
+`clientPreferencesScope` przed wywołaniem RPC i po jego zakończeniu.
+Zmiana zakresu odrzuca odpowiedź. RPC w `GatewayService` i `ThreadService`
+działa lokalnie z uprawnieniami właściciela (`ownerUi`, `localOnly`).
+
+Gateway wyznacza prawą granicę `through` w transakcji SQLite. Przedział
+`[since, through)` ma granice w milisekundach. Brak `since` wybiera ostatnie
+24 godziny. Zapytanie czyta projekcje zdarzeń z `turns`, `thread_items`,
+`interaction_requests`, `goals` i metadane wątków. Sprawdza właściciela
+wątku i projektu. Wybiera ostatni wynik lub wznowienie na wątek, błąd
+startu bez tury oraz ostatni stan każdego celu i każdej interakcji
+skierowanej do człowieka. `failed_resumed` i `failed_recovered` opisują
+odpowiednio wznowienie po błędzie i późniejszy sukces w tym okresie.
+Skróty tekstu przechodzą przez `noticePreview`. RPC pomija treść odpowiedzi
+użytkownika i nie zmienia potwierdzeń odczytu.
+
+Klient zapisuje wyłącznie czas `through` w IndexedDB na wyraźne polecenie.
+Porównanie i zapis w jednej transakcji chronią przed cofnięciem czasu przez
+starszą kartę. Przy `truncated = true` (ponad 500 scalonych wpisów) lub błędzie
+odczytu zestawienia zapis jest niedostępny. Nawigacja wstecz odtwarza zakres
+czasu i pobiera dane ponownie. Nie przechowuje listy ani podglądów w historii
+przeglądarki. Schemat SQLite i protokół połączenia z workerem pozostają bez zmian.
 
 ## Odczyty panelu
 

@@ -16,6 +16,7 @@ import { resetTrackedFeeds, setTrackedScope } from "../tracked/tracked-feed.svel
 import { newThreadSeed } from "../threads/new-thread-seed.ts";
 
 const sections = {
+  "/threads/changes": ["GetThreadChanges"],
   "/bots/rooms": ["GetBotRoom", "PostBotRoomMessage"],
   "/usage": ["GetUsageStats"],
   "/bots": ["ListBots", "GetBot", "SendBotMessage"],

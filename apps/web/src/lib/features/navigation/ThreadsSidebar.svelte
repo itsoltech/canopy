@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import type { Snippet } from "svelte";
   import { remoteDrafts } from "#lib/features/drafts/remote.svelte.ts";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
@@ -118,6 +119,18 @@
       </a>
     </div>
   </div>
+  {#if capabilities?.methods?.includes("GetThreadChanges")}
+    <div class="sidebar-foreground sidebar-inset pb-1">
+      <a
+        href="/threads/changes"
+        aria-current={page.route.id === "/threads/changes" ? "page" : undefined}
+        class="sidebar-row-padding flex h-9 min-w-0 items-center gap-2 rounded-lg text-base font-medium text-ink focus-ring hover:bg-zinc-950/4 aria-[current=page]:bg-zinc-950/6 sm:h-8 sm:text-sm dark:hover:bg-white/4 dark:aria-[current=page]:bg-white/8 desktop:cursor-default"
+      >
+        <Icon name="clock" />
+        <span class="truncate">Thread changes</span>
+      </a>
+    </div>
+  {/if}
 </div>
 
 <nav class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3" aria-label="Threads">

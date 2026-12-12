@@ -213,6 +213,7 @@ service ConnectorService {
 service ThreadService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ListArchivedThreads(ListArchivedThreadsRequest) returns (ListArchivedThreadsResponse);
+  rpc GetThreadChanges(GetThreadChangesRequest) returns (GetThreadChangesResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
   rpc CreateThreadWithProgress(CreateThreadRequest) returns (stream CreateThreadProgress);

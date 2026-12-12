@@ -7,6 +7,9 @@ i przejść do niej także w starszej części rozmowy.
 
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
+Status (2026-12-12, kod źródłowy). Web i Desktop pokazują [zmiany w wątkach](#zmiany-w-wątkach)
+od ostatniego zapisanego przeglądu lub wybranej chwili. [Kanały wydań](release.md)
+
 Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
 tytuły wątków są wyrównane do nazw grup. Krótkie wiersze pokazują skrót Archive lub Unarchive obok menu, z osobnymi polami kliknięcia.
 Gałąź ma pierwszeństwo przed nazwą komputera. Gdy brakuje miejsca, zostaje ikona
@@ -450,6 +453,36 @@ workera przez `list_projects` oraz `start_thread`.
 Przed wysłaniem pierwszej wiadomości katalog scratch jeszcze nie istnieje, więc lista plików
 we wzmiankach jest pusta. Katalog komend i umiejętności pochodzi wtedy z katalogu domowego
 workera; po utworzeniu wątku katalog i wyszukiwanie plików używają jego dokładnego cwd.
+
+## Zmiany w wątkach
+
+W panelu **Threads** otwórz **Thread changes**. Przy pierwszym wejściu
+zobaczysz ostatnie 24 godziny. W polu **Since** wybierz dzień i godzinę
+w swojej strefie czasowej, a następnie **Apply**. Możesz też wybrać
+**Show last 24 hours** lub wrócić do zapisanego czasu przez **Use saved time**.
+
+Widok grupuje zmiany według projektu. Najwyżej jest projekt z najnowszą
+zmianą. Jeden wynik wątku podaje stan ostatniej tury i liczbę tur z tego
+okresu. Po błędzie widać, czy praca ruszyła ponownie, czy kolejna tura
+zakończyła się powodzeniem. Każdy cel, pytanie i prośba o zgodę mają osobny
+wiersz z bieżącym stanem. Odpowiedź zastępuje status oczekiwania. Kliknięcie
+wiersza otwiera źródłową rozmowę, w której można odpowiedzieć na pytanie
+lub rozstrzygnąć prośbę. Powrót do listy przywraca wybrany okres, o ile
+punkt przeglądu się nie zmienił.
+
+**Save for next time** zapisuje czas pobrania zestawienia na tym urządzeniu.
+Zmiany powstałe w trakcie czytania pojawią się po odświeżeniu lub przy
+kolejnym wejściu. Samo otwarcie listy, zmiana okresu i zapis tego czasu
+pozostawiają stan przeczytania wątków bez zmian. Każdy profil przeglądarki
+lub Desktopu pamięta swój punkt dla danego gatewaya.
+
+Lista obejmuje dostępną historię na bieżącym gatewayu, w tym zarchiwizowane
+wątki w aktywnych projektach. Pomija usunięte i przeniesione rozmowy,
+zastąpione tury oraz wątki z połączonych komputerów. Gdy brakuje podglądu,
+pozostają stan i odnośnik. Jeśli po połączeniu wpisów zostało ponad 500 zmian,
+widok pokazuje 500 najnowszych i ostrzeżenie. Aby zapisać punkt, wybierz
+krótszy okres. Pustą listę i błąd pobierania widok zgłasza osobno.
+[Odczyt i granice okresu](ui-api.md#zmiany-w-wątkach)
 
 ## Wiersz wątku
 

@@ -67,6 +67,7 @@ appear only as the literal name used by an external tool).
 | Decisions | open questions, forms and approvals for the owner | inbox, notifications |
 | module | Threads or Bots, which the owner can turn on or off | mode, product |
 | thread | a conversation with an agent in a project directory | chat, conversation (those are bot words), session |
+| Thread changes | results, errors, questions, approvals and goal updates by project since a chosen time | activity feed, review |
 | draft | an unsent prompt, including its citations, files and explicit choices; the `Drafts` tab lists prompts from other devices for the current composer | message in progress, synced prompt |
 | suggested reply | an optional user message proposed by the agent; clicking it sends its full text | quick action, command |
 | side thread | a thread branched off another thread | sub-thread, child thread, branch |

@@ -275,6 +275,7 @@ export const GATEWAY_RPC_POLICY = {
   getWorkspaceCloneSource: forwardHome,
   listThreads: customHome,
   listArchivedThreads: customLocal,
+  getThreadChanges: localOnly,
   getThread: forwardHome,
   getPluginActivity: serveHere,
   createThread: forwardHome,

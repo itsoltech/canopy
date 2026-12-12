@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
@@ -13,6 +14,26 @@ import { watchSequenceThread } from "../core/sequence-thread-watch.ts";
 import { watchThreadRequests } from "../core/thread-request-watch.ts";
 import { switchThreadProvider } from "../core/core-switch-provider.ts";
 import { rewindHandlers } from "./ui-rewinds.ts";
+import { threadChanges } from "../store/thread-changes.ts";
+
+function reviewStart({ since }: ui.GetThreadChangesRequest) {
+  const now = Date.now();
+
+  if (!since) return new Date(now - 86_400_000);
+  const date = timestampDate(since);
+
+  if (
+    since.seconds < 0n ||
+    since.nanos < 0 ||
+    since.nanos >= 1e9 ||
+    since.nanos % 1e6 ||
+    !Number.isFinite(date.getTime()) ||
+    date.getTime() > now
+  )
+    throw new ConnectError("Choose a start time in the past.", Code.InvalidArgument);
+
+  return date;
+}
 
 const threadResponse = (load: () => Promise<ui.Thread>) =>
   guard(async () => create(ui.GetThreadResponseSchema, { thread: await load() }));
@@ -33,12 +54,11 @@ const sendSwitch = (core: GatewayCore, request: ui.SwitchThreadProviderRequest, 
     create(ui.SendMessageResponseSchema, await switchThreadProvider(core, request, protocol !== "canopy.link")),
   );
 
-export function threadsHandlers(
-  core: GatewayCore,
-): Pick<
+type ThreadHandlers = Pick<
   UiHandlers,
   | "listThreads"
   | "listArchivedThreads"
+  | "getThreadChanges"
   | "getThread"
   | "reorderThread"
   | "createThread"
@@ -64,7 +84,9 @@ export function threadsHandlers(
   | "rewindThread"
   | "restoreThreadRewind"
   | "getThreadRewind"
-> {
+>;
+
+export function threadsHandlers(core: GatewayCore): ThreadHandlers {
   return {
     ...rewindHandlers(core),
     reorderThread: (request) => threadResponse(() => core.reorderThread(request)),
@@ -76,6 +98,9 @@ export function threadsHandlers(
       ),
 
     listArchivedThreads: (request) => guard(() => core.listArchivedThreads(request)),
+
+    getThreadChanges: (request, context) =>
+      guard(() => core[coreState].actions.run(threadChanges(actorUserId(core, context), reviewStart(request)))),
 
     getThread: (request) => threadResponse(() => core.getThread(request.threadId)),
 
