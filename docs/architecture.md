@@ -2,7 +2,7 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-07. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2026-12-12. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
@@ -183,8 +183,9 @@ wynosi 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki to
 własny sidebar; od `lg` Mod+B i `SidebarToggle` zwijają go (w Connectors
 i Skills przełącznika nie ma, a Mod+B od `lg` nic nie robi), natomiast poniżej
 `lg` Mod+B otwiera szufladę nawigacji także w tych widokach. Dolna część
-szyny ma skróty Provider usage, Workers, Updates, Activity, Usage i Settings
-oraz kropkę stanu połączenia. Najechanie na Provider usage, Workers, Updates
+szyny ma skróty Provider usage, Workers, Updates, Decisions, Activity, Usage i Settings
+oraz kropkę stanu połączenia. [Decisions](execution.md#kolejka-decyzji-właściciela)
+zbiera pytania i zgody dla właściciela. Najechanie na Provider usage, Workers, Updates
 lub Usage pokazuje podsumowanie w popoverze, a Settings otwiera się
 w nakładce nad bieżącym widokiem. Poniżej `lg` szyna i sidebar widoku są
 w szufladzie. Mobile zachowuje zakładki modułów i stopkę sidebara.

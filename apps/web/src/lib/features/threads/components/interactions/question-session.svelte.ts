@@ -17,7 +17,10 @@ export class QuestionSession {
   done = $state(false);
   expired = $state(false);
   error = $state("");
-  constructor(interaction: ui.Interaction) {
+  constructor(
+    interaction: ui.Interaction,
+    private readonly send = answerInteraction,
+  ) {
     this.interaction = interaction;
     this.questions = parseQuestions(interaction.requestJson);
   }
@@ -46,7 +49,7 @@ export class QuestionSession {
         : [label];
   }
   async submit(skip = false) {
-    if (this.busy || this.expired) return;
+    if (this.busy || this.expired || this.done) return;
     const answer = skip ? { id: this.question.id, kind: "skipped" as const } : this.answer;
 
     if (!answer) return;
@@ -56,7 +59,7 @@ export class QuestionSession {
     else await this.finish();
   }
   async finish(skipAll = false, dismissed = false) {
-    if (this.busy || this.expired) return;
+    if (this.busy || this.expired || this.done) return;
 
     const answers = this.questions.map((q): UserAnswer =>
       skipAll ? { id: q.id, kind: "skipped" } : (this.responses[q.id] ?? { id: q.id, kind: "skipped" }),
@@ -66,7 +69,7 @@ export class QuestionSession {
     this.error = "";
 
     try {
-      await answerInteraction(
+      await this.send(
         this.interaction.requestId,
         dismissed
           ? { cancelled: true }

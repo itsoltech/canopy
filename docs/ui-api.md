@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
+Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
 
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
@@ -1260,6 +1263,24 @@ subagenta w wątku rodzica. Każdy snapshot zastępuje zestaw oczekujących inte
 tego subagenta i zawiera wyłącznie powiązane elementy potrzebne do zatwierdzenia
 komendy lub zmiany pliku. Pole `Thread.has_pending_requests` (1090) pozwala klientowi
 otworzyć subskrypcję także dla pytania asynchronicznego podczas pracy subagenta.
+
+Okno **Decisions** wybiera źródła z bieżącego indeksu wątków i zsynchronizowanej
+listy botów. Otwiera najwyżej cztery odczyty równocześnie, reaguje na zmiany
+indeksu i ponawia odczyt widocznej kolejki co 5 s. W ten sposób wykrywa także
+rozstrzygnięcie starszej karty, gdy najnowsza pozostaje bez zmian. Obie trasy
+BFF zwracają odpowiedzi `private, no-store`.
+
+- `GET /api/threads/:threadId/requests` odczytuje pierwszą migawkę
+  `WatchThread(requests_only: true)` i zamyka strumień. Przepuszcza tylko
+  oczekujące interakcje z `routed_to = human` oraz związane z nimi szczegóły zgód.
+- `GET /api/bots/:botId/requests` ustawia `GetBotRequest.include_pending_approvals`
+  (pole 2). `GetBotResponse.pending_approvals` (pole 2) zawiera `PendingBotApprovals`
+  z listą kart aktywnego bota dla właściciela. Pusta lista oznacza brak kart.
+  Brak pola na starszym gatewayu lub w lustrze offline oznacza niedostępny odczyt.
+
+Formularze korzystają z `AnswerInteraction` i `AnswerBotApproval`. Po utracie
+dostępu lub błędzie odczytu UI ukrywa nieaktualne formularze. Po niepewnym
+wyniku zapisu klient sprawdza stan bez automatycznego ponowienia odpowiedzi.
 
 Nowe web/desktop/mobile ustawiają `WatchThreadRequest.sequence` (811). Pierwszy
 odczyt to ograniczone okno: 24 ostatnie tury i do 128 itemów, maksymalnie 512 KiB

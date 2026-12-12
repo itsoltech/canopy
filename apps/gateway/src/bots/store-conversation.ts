@@ -1,4 +1,5 @@
 import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
+import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { create } from "@bufbuild/protobuf";
 import { triggerStore } from "./triggers.ts";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -13,6 +14,7 @@ import { botHistory } from "./history.ts";
 import { nextHop } from "./policy.ts";
 import type { BotTurn, McpConnection, StoredCall } from "./types.ts";
 import {
+  approvalDeadline,
   approvalView,
   botConfiguration,
   botView,
@@ -36,6 +38,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
 
   return {
     markRead: (user: string, id: string, throughSeq: bigint) => markBotRead(sql, core, user, id, throughSeq),
+    botWithPendingApprovals: (user: string, id: string) => botWithPendingApprovals(sql, core, user, id),
     conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -276,7 +279,27 @@ function ownerApprovalView(a: ApprovalRow & { source_context: string | null }) {
   return approvalView({ ...a, prompt: a.source_context ? `${a.source_context}${separator}${prompt}` : a.prompt });
 }
 
-function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
+function botWithPendingApprovals(sql: SqlClient.SqlClient, core: BotCore, user: string, id: string) {
+  return withReadSnapshot(
+    sql,
+    Effect.gen(function* () {
+      if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+      yield* core.requireEnabled(user);
+      const bot = yield* core.active(user, id);
+      const cards = yield* ownerApprovals(sql, bot.id, true);
+      // AnswerBotApproval checks the deadline even before the expiry sweep.
+      const now = Date.now();
+      const approvals = cards.filter((card) => (approvalDeadline(card)?.getTime() ?? Infinity) > now);
+
+      return create(bots.GetBotResponseSchema, {
+        bot: botView(bot),
+        pendingApprovals: { approvals: approvals.map(ownerApprovalView) },
+      });
+    }),
+  );
+}
+
+function ownerApprovals(sql: SqlClient.SqlClient, id: string, pendingOnly = false) {
   // Cards deliberately reach the owner; external messages and streaming remain conversation scoped.
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
               CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
@@ -292,5 +315,6 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string) {
         LEFT JOIN bot_routines rk ON rk.id = t.routine_id
         LEFT JOIN bot_channel_conversations x ON x.id=t.conversation_id
         LEFT JOIN bot_channel_routes r ON r.id=x.route_id LEFT JOIN messenger_accounts ma ON ma.id=r.account_id
-        WHERE a.bot_id = ${id} ORDER BY a.created_at, a.id`.pipe(approvalRows(sql));
+        WHERE a.bot_id = ${id} ${pendingOnly ? sql`AND a.status = 'pending'` : sql``}
+        ORDER BY a.created_at, a.id`.pipe(approvalRows(sql));
 }
