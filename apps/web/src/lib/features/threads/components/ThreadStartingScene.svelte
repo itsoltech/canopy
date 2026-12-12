@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasComposerContent } from "@canopy/domain/composer-drafts";
   import { untrack } from "svelte";
   import type { ThreadCreation } from "../thread-creation.svelte.ts";
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
@@ -131,7 +132,7 @@
           {#if key === "creation:start"}<div class="pb-1"><ThreadDay at={job.at} /></div>
           {:else}
             <div class="pb-3" data-creation-input>
-              {#if job.content}
+              {#if job.content && hasComposerContent(job.content)}
                 <UserMessageView
                   message={{
                     text: job.content.text,

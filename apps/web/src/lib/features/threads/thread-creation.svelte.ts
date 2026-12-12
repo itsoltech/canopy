@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { goto } from "$app/navigation";
+import { newThreadVoice } from "./new-thread-voice.svelte.ts";
 import { draftDelivery } from "#lib/features/drafts/api.ts";
 import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -108,6 +109,8 @@ export class ThreadCreation {
   #updateDraft() {
     const draft = this.#matchingDraft();
     const snapshot = this.snapshot;
+
+    if ((snapshot?.error || this.notice) && newThreadVoice.waitingFor(this)) newThreadVoice.cancel();
 
     if (snapshot?.threadId && this.current && !devicePreferences.view.onboardingSent)
       devicePreferences.setView({ onboardingSent: true });
@@ -385,6 +388,8 @@ class ThreadCreations {
     form.set("clientRequestId", requestId);
     const job = existing ?? this.#remember(new ThreadCreation(requestId, draft, form));
     const submit = !existing || existing.retryable;
+
+    if (submit && !draft.pendingForm && form.get("startMode") === "voice") newThreadVoice.request(job);
 
     // The send survives an interrupted navigation to the progress view.
     const opening = goto(startingPath(job.requestId));

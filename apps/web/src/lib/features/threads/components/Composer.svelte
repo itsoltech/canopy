@@ -9,6 +9,7 @@
   import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
   import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
   import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
+  import { newThreadVoice } from "../new-thread-voice.svelte.ts";
   import ComposerTop from "./ComposerTop.svelte";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
@@ -213,6 +214,7 @@
   {#if voice.session}
     <VoiceButton
       session={voice.session}
+      takeStart={() => thread.status === "idle" && newThreadVoice.take(thread.id)}
       disabled={disabled || unavailable || worker?.online === false || permissions.busy}
       reason={permissions.scope === "message"
         ? "Voice mode uses thread permissions. Choose a permission mode for this thread first."

@@ -1,5 +1,6 @@
 import { fail } from "@sveltejs/kit";
 import { AdvisorConfigSchema, PermissionMode, Provider, ui, type AdvisorConfig } from "@canopy/contracts";
+import { hasComposerContent } from "@canopy/domain/composer-drafts";
 import { supportsAdvisor } from "@canopy/domain/harnesses";
 import { mentionsFromWire } from "#lib/features/mentions/wire.ts";
 import { isProviderKey, providerKeyOf } from "../providers.ts";
@@ -38,9 +39,6 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
 
   if (!projectId) return fail(400, { action, error: "Choose a project" });
 
-  if (!parent && !String(form.get("message") ?? "").trim() && form.getAll("attachmentId").length === 0)
-    return fail(400, { action, error: "Tell the agent what to do" });
-
   if (!workspaceId) return fail(400, { action, error: "Choose a worker" });
   const mode = text(form, "permissionMode") || "ASK";
 
@@ -54,8 +52,14 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
   const message = String(form.get("message") ?? "").replaceAll("\r\n", "\n");
   const initialMessage = message.trimStart().startsWith("!") ? message.trimEnd() : message.trim();
 
-  if (parent && !initialMessage && form.getAll("attachmentId").length === 0)
-    return fail(400, { action, error: "Tell the side thread what to do" });
+  const voice = form.get("startMode") === "voice";
+  const hasMessage = Boolean(initialMessage || form.has("attachmentId"));
+
+  if (!voice && !hasMessage)
+    return fail(400, { action, error: parent ? "Tell the side thread what to do" : "Tell the agent what to do" });
+
+  if (voice && (parent || provider !== "CODEX" || hasMessage))
+    return fail(400, { action, error: "Start voice mode in an empty Codex thread." });
   const workspaceMode = text(form, "workspaceMode") || "CHECKOUT";
 
   if (!isWorkspaceModeName(workspaceMode)) return fail(400, { action, error: "Unknown workspace" });
@@ -77,6 +81,9 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
   } catch {
     return fail(400, { action, error: "The message's mentions could not be read" });
   }
+
+  if (voice && (initialMentions.length || hasComposerContent(content)))
+    return fail(400, { action, error: "Clear the draft before starting voice mode." });
 
   const sandboxProfileId = text(form, "sandboxProfileId");
   const profile = content.sandboxProfile;

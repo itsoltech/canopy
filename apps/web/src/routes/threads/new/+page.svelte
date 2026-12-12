@@ -22,6 +22,7 @@
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
   import { useNewThreadPlacement } from "#lib/features/projects/new-thread-placement.svelte.ts";
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
   import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
   import { useNewThreadSuggestion } from "#lib/features/threads/new-thread-suggestion.svelte.ts";
@@ -112,6 +113,7 @@
 
   let branchBusy = $state(false);
 
+  let creation = $state<NewThreadForm>();
   let composer = $state<ComposerBox>();
 
   focusComposerOnEntry(
@@ -223,17 +225,14 @@
   let busy = $state(false);
   const quotes = useQuoteDrafts();
 
+  const empty = $derived(
+    !saved.text.length && !saved.mentions.length && !draft.files.length && !quotes.list(saved.quoteKey).length,
+  );
+
   const suggestions = useNewThreadSuggestion(
     () => suggestionWorkspaceId,
     () => settings.projects.get(suggestionProject?.id ?? "")?.threadSuggestions,
-    () =>
-      webDrafts.ready &&
-      !busy &&
-      !saved.locked &&
-      !saved.text.length &&
-      !saved.mentions.length &&
-      !draft.files.length &&
-      !quotes.list(saved.quoteKey).length,
+    () => webDrafts.ready && !busy && !saved.locked && empty,
   );
 
   function useSuggestion(issue: ui.IssueSearchMatch) {
@@ -322,6 +321,7 @@
       </div>
     {:else}
       <NewThreadForm
+        bind:this={creation}
         draft={saved}
         projectId={workspace?.projectId ?? project.id}
         workspaceId={workspace?.id ?? ""}
@@ -354,6 +354,16 @@
           {draft}
         >
           {#snippet drafts()}<DraftActions draft={saved} disabled={busy} />{/snippet}
+          {#snippet context()}
+            {#if permissions.provider === Provider.CODEX && capabilities?.supportsMethod("WatchCodexVoice") !== false}
+              <VoiceButton
+                disabled={!webDrafts.ready || busy || saved.locked || !blockers.canSend}
+                reason={empty ? blockers.reason : "Clear the draft before starting voice mode."}
+                onstart={(trigger) => creation?.startVoice(trigger)}
+                class="pointer-coarse:mx-2.5"
+              />
+            {/if}
+          {/snippet}
           {#snippet controls()}
             <NewThreadAgentControls
               {project}
