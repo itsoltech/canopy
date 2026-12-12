@@ -86,7 +86,6 @@ export const TTL = {
   startTurn: 24 * 3600,
   interruptTurn: 60,
   steerTurn: 24 * 3600,
-  setGoal: 3600,
   stopTask: 300,
 } as const;
 

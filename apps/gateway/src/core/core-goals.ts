@@ -1,3 +1,4 @@
+import { codexGoalCommand, GOAL_COMMAND_TTL_SECONDS } from "../store/initial-codex-goal.ts";
 import { checkThreadCheckout, lockOwnerThread } from "../store/thread-lock.ts";
 import {
   recordGoalControlFailure,
@@ -57,26 +58,23 @@ export async function coreGoalToHarness(
     return;
   }
 
+  // Before threadReady the goal row is the durable intent. No native session can accept a command yet.
+  if (!thread.provider_thread_id) {
+    if (thread.status !== "creating" && directive === GoalDirective.RUN)
+      throw new InvalidError("Codex couldn’t start this thread. Start a new thread to run the goal.");
+
+    return;
+  }
+
   const spec = await coreRun(hostContext, (s) => Effect.succeed(s.threadSpec(thread)));
   await coreDispatch(
     hostContext,
     thread.worker_id ?? "",
     {
       ...(controlId && { commandId: controlId }),
-      kind: {
-        case: "setGoal",
-        value: {
-          threadId: thread.id,
-          goalId: goal.id,
-          objective,
-          directive,
-          nativeTokenBudget: tokenBudget,
-          resetForProviderSwitch,
-          thread: spec,
-        },
-      },
+      kind: codexGoalCommand(spec, goal.id, directive, objective, tokenBudget, resetForProviderSwitch),
     },
-    { threadId: thread.id, ttlSeconds: TTL.setGoal },
+    { threadId: thread.id, ttlSeconds: GOAL_COMMAND_TTL_SECONDS },
   );
 }
 

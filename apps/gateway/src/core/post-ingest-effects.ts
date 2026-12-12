@@ -3,6 +3,7 @@ import { isTaskListItem } from "@canopy/domain/task-list";
 import type { StoredEvent } from "../store/ingest.ts";
 import { coreBroadcastThread, coreBroadcastTurn, coreLog } from "./core-broadcast.ts";
 import { coreState, describeError, SETTLE_TURN_ENDED, steerOf } from "./core-context.ts";
+import { coreDeliver } from "./core-commands.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { corePublishSteer } from "./core-messages.ts";
@@ -74,6 +75,7 @@ async function threadEffects(
   let goal = false;
 
   for (const stored of events) {
+    if (stored.initialGoal) void coreDeliver(core, workerId, stored.initialGoal);
     const interaction = stored.interaction;
 
     if (interaction) {
