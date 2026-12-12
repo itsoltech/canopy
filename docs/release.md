@@ -529,7 +529,7 @@ bez osobnego przybliżania reguł commitów lub porównywania wyłącznie plikó
 | Zdarzenie / ref | Zachowanie |
 | --- | --- |
 | push do `dev` | pełne CI dla SHA pushu |
-| udany Push CI po pushu do `dev` | Release fallback po 30 minutach sprawdza, czy harmonogram objął aktualny SHA |
+| udany Push CI po pushu do `dev` | Release fallback po 30 minutach sprawdza, czy harmonogram objął najnowszy SHA z udanym Push CI |
 | schedule na domyślnej gałęzi `dev` | plan, a dla nowego nightly weryfikacja wyniku CI i budowa wydania |
 | dispatch na `dev` | wydanie od razu, przez tę samą bramkę; wymagany `expected_sha` z historii gałęzi |
 | push na `next` lub `main` | beta / stable dla SHA zdarzenia push, także po promocji i hotfix PR |
@@ -670,11 +670,13 @@ Joby ustalające wersję mają blokady per gałąź. Wspólna kolejka `release-b
 serializuje zapis na drafcie, końcową publikację i przesunięcia gałęzi przez promocję.
 GitHub uruchamia schedule wyłącznie z domyślnej gałęzi; musi nią pozostać `dev`.
 Guard nie pozwala schedule wydać beta/stable po zmianie gałęzi domyślnej.
-Cron może się opóźnić lub zostać pominięty. Dlatego `release-fallback.yml` po udanym
-Push CI dla bieżącego SHA `dev` uruchamia odliczanie 30 minut. Kolejny udany Push CI
-dla aktualnego `dev` rozpoczyna odliczanie od nowa. Nie przerywa trwającego Release.
-Po odliczeniu workflow sprawdza, czy chroniony `dev` nadal wskazuje ten sam SHA, wymaga udanego Push CI
-dla tego SHA i sprawdza ostatni zaplanowany Release dla niego. Jeśli ten przebieg trwa
+Cron może się opóźnić lub zostać pominięty. Dlatego pierwszy udany Push CI na `dev`
+uruchamia w `release-fallback.yml` odliczanie 30 minut. Kolejne sukcesy nie przesuwają
+terminu. W kolejce zostaje najwyżej jeden przebieg, który po zakończeniu bieżącego
+rozpocznie kolejne 30 minut. Timery promocji działają niezależnie.
+Po odliczeniu workflow wybiera najnowszy push na `dev` z udanym Push CI, nawet gdy
+testy kolejnego commita jeszcze trwają. Sprawdza ostatni zaplanowany Release dla
+wybranego SHA. Jeśli ten przebieg trwa
 lub się powiódł, kończy pracę. W przeciwnym razie wysyła dispatch Release na `dev`
 z tym SHA jako `expected_sha`. Dispatch może dotyczyć innej rewizji lub kanału, więc
 nie zastępuje harmonogramu w tym sprawdzeniu. W razie zbiegu zdarzeń blokada gałęzi
@@ -1320,7 +1322,7 @@ do gałęzi `dev` i ustaw **Wait timer** w minutach.
 
 | Środowisko | Minuty | Co sprawdza automat |
 | --- | ---: | --- |
-| `nightly-delay` | 30 | Czy uruchomić Release dla aktualnego `dev` |
+| `nightly-delay` | 30 | Czy uruchomić Release dla najnowszego commita na `dev` z udanym Push CI |
 | `beta-delay` | 360 | Czy można promować nightly |
 | `stable-delay` | 1440 | Czy można promować betę |
 

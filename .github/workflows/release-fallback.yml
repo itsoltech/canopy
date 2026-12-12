@@ -9,6 +9,15 @@ on:
 
 permissions: {}
 
+# Queue before entering the environment so each batch gets a full 30-minute window.
+# Only green dev pushes share a slot. Promotion timers run independently.
+concurrency:
+  group: >-
+    release-fallback-${{ github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'dev' &&
+    github.event.workflow_run.conclusion == 'success' && 'nightly' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   nightly:
     if: >-
@@ -17,46 +26,29 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/push-ci.yml' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'dev' &&
-      github.event.workflow_run.head_sha == github.sha &&
       github.event.workflow_run.conclusion == 'success'
-    # Restart only the fallback timer after the latest green push. Release has its own lock.
-    concurrency:
-      group: nightly-fallback
-      cancel-in-progress: true
     environment:
       name: nightly-delay
       deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
       actions: write
     steps:
       - name: Catch up on a missed Nightly
         env:
           GH_TOKEN: ${{ github.token }}
-          CI_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          repo="repos/$GITHUB_REPOSITORY"
-          sha=$(gh api "$repo/branches/dev" --jq 'select(.protected) | .commit.sha')
+          workflows="repos/$GITHUB_REPOSITORY/actions/workflows"
+          # dev may be moving faster than CI. Snapshot the newest green push, even
+          # if a newer commit is still being tested. Release rechecks ancestry and CI.
+          sha=$(gh api "$workflows/push-ci.yml/runs?branch=dev&event=push&status=success&per_page=1" --jq '
+            .workflow_runs[] | .head_sha')
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-
-          if [[ "$sha" != "$CI_SHA" ]]; then
-            echo "dev moved since Push CI passed for $CI_SHA. The new commit gets its own timer."
-            exit 0
-          fi
-
-          workflows="$repo/actions/workflows"
-          filter="branch=dev&head_sha=$sha"
-          ci=$(gh api "$workflows/push-ci.yml/runs?$filter&event=push&per_page=1" --jq '.workflow_runs[0].conclusion')
-          if [[ "$ci" != success ]]; then
-            echo "Push CI has not passed for $sha."
-            exit 0
-          fi
 
           # Dispatches can release a different SHA or channel from dev. Only a schedule
           # is guaranteed to have planned this exact snapshot.
-          scheduled=$(gh api "$workflows/release.yml/runs?$filter&event=schedule&per_page=1" --jq '
+          scheduled=$(gh api "$workflows/release.yml/runs?branch=dev&head_sha=$sha&event=schedule&per_page=1" --jq '
             .workflow_runs[] | select(.status != "completed" or .conclusion == "success") | .id')
           if [[ -n "$scheduled" ]]; then
             echo "Scheduled Release $scheduled already covers $sha."
