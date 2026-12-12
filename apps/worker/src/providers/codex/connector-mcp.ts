@@ -2,6 +2,7 @@ import { ADVISOR_TOOL_TIMEOUT_MS, advisorEnabled, ASK_ADVISOR } from "../advisor
 import type { ThreadSpec } from "@canopy/contracts";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { Effect } from "effect";
+import { mediaSpecs } from "../../media/index.ts";
 import { platformMcp, type PlatformMcp } from "../mcp-bus.ts";
 import type { CodexThreadContext } from "./thread-types.ts";
 import { CodexThreadError, fail, type Entry } from "./thread-types.ts";
@@ -9,6 +10,18 @@ import { connectorSessionCatalog } from "@canopy/domain/connector-session";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import type { threadSessions } from "./thread-sessions.ts";
 import { automationMcp, automationMcpKey } from "../local-automation.ts";
+
+// The MCP inventory is rebuilt on resume and fork. The active turn determines whether it can return sound.
+const recordingTools = mediaSpecs(true).map((tool) => {
+  if (tool.name === "media_info") return tool;
+
+  const usage =
+    tool.name === "listen_audio"
+      ? "When asked to listen, use this tool first. If listening fails, explain why. Only transcribe on request. In code mode, pass each audio block in result.content to audio(block)."
+      : "In code mode, forward blocks in result.content with image(block), audio(block) or text(block.text) according to type.";
+
+  return { ...tool, description: `${tool.description} ${usage}` };
+});
 
 // Codex inherits dynamic tools in forks. Conditional tools use the current platform thread’s MCP catalog.
 const sessionTools = (spec?: ThreadSpec) =>
@@ -57,7 +70,16 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
     let bridge = bridges.get(spec.threadId);
 
     if (!bridge) {
+      const { readMedia } = ctx.options;
+
       bridge = platformMcp({
+        ...(readMedia && {
+          mediaTools: () => recordingTools,
+          readMedia: (name, args, audio) => readMedia(spec.threadId, name, args, audio),
+        }),
+        get mediaAudio() {
+          return ctx.byPlatform.get(spec.threadId)?.audioInput === true;
+        },
         threadId: spec.threadId,
         depth: spec.depth,
         get enableAdvisor() {
@@ -80,7 +102,9 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
         },
         callTool: ctx.options.callTool,
         record: (init) =>
-          Effect.runPromise(ctx.journal.append(spec.threadId, init)).then((event) => {
+          Effect.runPromise(
+            ctx.options.recordEvent?.(ctx.journal, spec.threadId, init) ?? ctx.journal.append(spec.threadId, init),
+          ).then((event) => {
             ctx.options.publish(event);
 
             return event;
@@ -176,6 +200,7 @@ export const refreshCodexConnectors = (
     const server = inventory.data.find((s) => s.name === "canopy_connectors");
 
     const expected = [
+      ...(ctx.options.readMedia ? recordingTools.map((tool) => tool.name) : []),
       ...spec.connectorTools.map((t) => t.name),
       ...sessionTools(spec),
       ...(advisorEnabled(spec) ? [ASK_ADVISOR] : []),

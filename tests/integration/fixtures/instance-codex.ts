@@ -60,6 +60,9 @@ const ephemeralAuth = process.argv.includes('cli_auth_credentials_store="ephemer
 const botServers = new Map<string, ReturnType<typeof codexBotConfig>>();
 const instructions = new Map<string, string>();
 const catalogs = new Map<string, string[]>();
+
+// The standalone fixture must not load the worker's native media dependencies.
+const mediaTools = new Set(["media_info", "listen_audio", "view_video"]);
 const workspaces = new Map<string, { cwd: string; server: typeof HttpMcp.Type | undefined }>();
 const interrupted = new Set<string>();
 const send = (message: JsonObject) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -433,8 +436,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       !existsSync(join(dirname(process.env["INSTANCE_TRACE"]!), "release-attach"));
 
     const names = catalogs.get(params.threadId) ?? [];
+
     // The external connector is missing, but the platform's built-in tools still attach.
-    const attached = attachFailed ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name)) : names;
+    const attached = attachFailed
+      ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name) || mediaTools.has(name))
+      : names;
 
     send({
       id,

@@ -178,7 +178,7 @@ export function startThread(
     .request("thread/start", {
       ...params,
       experimentalRawEvents: true,
-      ...dynamicTools(spec, ctx.options.viewImage !== undefined, ctx.options.readMedia !== undefined),
+      ...dynamicTools(spec, ctx.options.viewImage !== undefined),
     })
     .pipe(
       Effect.mapError(fail(spec.threadId, operation)),

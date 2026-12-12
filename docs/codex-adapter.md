@@ -14,7 +14,8 @@ Status gałęzi rozwojowej (2026-12-12). Dla modeli CLIProxyAPI bez poziomów ro
 
 Status gałęzi rozwojowej (2026-12-12). Adapter przekazuje krótkie nagrania
 do modeli obsługujących dźwięk. Modele mogą też odczytać fragment filmu
-z klatkami i ścieżką dźwiękową. [Załączniki i obrazy](#załączniki-i-obrazy)
+z klatkami i ścieżką dźwiękową. Narzędzia nagrań działają też po wznowieniu
+starszego wątku i w jego forkach. [Załączniki i obrazy](#załączniki-i-obrazy)
 
 Aktualizacja (2026-12-11, kod źródłowy). Ręczne odświeżenie modeli działa na uruchomionym app-serverze, również podczas tury. Worker oznacza znacznik czasu w rozpoznanym pliku `models_cache.json` w `CODEX_HOME` natywnej instancji jako wygasły i ponawia stronicowane `model/list`. Dane poprzedniego katalogu pozostają w pliku do chwili, gdy Codex zapisze nową listę. Przy współdzielonym katalogu CLI z tego samego pliku korzysta CLI na urządzeniu. Pliki niestandardowe i dowiązania pozostają na miejscu, a Canopy sygnalizuje, że lista może pochodzić z pamięci podręcznej.
 
@@ -371,13 +372,20 @@ Obsługa plików audio przez model tekstowy nie przesądza o dostępności rozm�
   Nagrania bez znacznika trafiają na koniec wejścia. Echo `userMessage`
   zachowuje wysłany tekst i zakresy wzmianek
   ([protocol.md](protocol.md#załączniki-w-tekście)).
-- Nowe sesje dostają w przestrzeni `canopy` dynamiczne narzędzia workera
-  `media_info`, `listen_audio` i `view_video`. Codex zachowuje zestaw narzędzi
-  sesji przy wznowieniu i forku, więc starsze sesje mogą go nie mieć.
-  Worker zwraca opis, klatki z czasem i dźwięk w blokach `inputText`,
-  `inputImage` i `inputAudio`. Bez obsługi audio model dostaje same klatki
-  filmu, a `listen_audio` zwraca informację o ograniczeniu. Wyniki w trybie
-  kodu zachowują w rolloucie bloki `input_audio` z `audio_url` lub `file_id`.
+- Worker udostępnia `media_info`, `listen_audio` i `view_video` przez prywatny
+  MCP `canopy_connectors` przy tworzeniu, wznowieniu i forku wątku. Przed turą
+  sprawdza ich obecność w katalogu Codexa. Jeśli sesja zachowała wcześniejsze
+  narzędzia dynamiczne `canopy`, model widzi obie wersje i worker obsługuje
+  obie. Opis `listen_audio` w MCP zaleca bezpośredni odsłuch, zgłoszenie
+  problemów z odczytem i transkrypcję tylko na życzenie użytkownika.
+- Dłuższe nagrania, w tym załączniki Opus, model może odsłuchać bez transkrypcji
+  w odcinkach do 60 s. [Odczyt nagrań](agent-bus.md#odczyt-nagrań) wymaga FFmpeg
+  i ffprobe na workerze. Plik spoza katalogu pracy trzeba dołączyć do wątku.
+  Bez obsługi audio model dostaje same klatki filmu, a `listen_audio` zwraca
+  informację o ograniczeniu.
+- W trybie kodu model przekazuje bloki MCP z `result.content` do `audio(block)`
+  i `image(block)` według typu. W rolloucie Codex zapisuje bloki `input_audio`
+  z `audio_url` lub `file_id`.
   Tekst wyniku zawiera znacznik zamiast danych nagrania.
 
 ## Wzmianki
