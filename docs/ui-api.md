@@ -8,10 +8,10 @@ Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki 
 Status (2026-12-12, kod źródłowy). Web i Desktop używają [SearchProjectMessages](#wyszukiwanie-wiadomości-projektu)
 dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu się nie pojawia.
 
-Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
-
 Status (2026-12-12, kod źródłowy). `GetThreadChanges` zasila widok
 [zmian w wątkach](#zmiany-w-wątkach) w webie i Desktopie. [Kanały wydań](release.md)
+
+Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
