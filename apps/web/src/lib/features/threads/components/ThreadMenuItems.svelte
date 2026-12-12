@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ThreadPriority from "#lib/features/today/ThreadPriority.svelte";
   import { canGenerateTitle } from "../title-actions.ts";
   import { browser } from "$app/env";
   import type { ui } from "@canopy/contracts";
@@ -45,6 +46,7 @@
 <div role="group" aria-label="Thread" class={className}>
   {#each items as item, index (item.id)}
     {#if index > 0 && items[index - 1]?.group !== item.group}<MenuSeparator />{/if}
+    {#if item.id === "pin"}<ThreadPriority id={thread.id} />{/if}
     {#if item.id === "settings"}
       <MenuSub label="Copy" icon="document-duplicate">
         <MenuItem icon="link" onselect={() => void actions.copy(actions.link(thread))}>Link</MenuItem>

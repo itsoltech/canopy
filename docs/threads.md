@@ -603,6 +603,32 @@ boczne. Wątek boczny uśpiony osobno zostaje w **Snoozed** do własnego wybudze
 Alerty są wyciszone przez cały okres uśpienia. Po wybudzeniu pozostają stan odczytu
 i oczekujące interakcje. [Powiadomienia](notifications.md#kiedy-powiadamiamy)
 
+## Priorytety na dziś
+
+Status (2026-12-12, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
+wątków łączy osobiste priorytety ze wszystkich projektów. Filtry projektu i workera
+nie zawężają planu. Wpisanie frazy w wyszukiwarce wątków czasowo chowa sekcję.
+
+W menu pojedynczego aktywnego wątku wybierz **Add to today**. Menu jest dostępne
+również w nagłówku wątku na szerokim ekranie. Po przytrzymaniu wiersza na ekranie
+dotykowym podnieś palec i stuknij wybraną akcję. **Manage today’s priority**
+i menu przy pozycji w planie pozwalają zmienić kolejność, oznaczyć sprawę jako
+ukończoną lub cofnąć oznaczenie, usunąć ją z planu albo przenieść na jutro.
+**Move to tomorrow** otwiera sprawę ponownie i umieszcza ją na końcu listy
+**Tomorrow**. Można ją przywrócić przez **Move to today**.
+
+**Daily target** określa sugerowaną liczbę otwartych spraw (domyślnie 3, zakres 1–99).
+Po przekroczeniu celu nagłówek podaje liczbę spraw ponad limit. Nadal można dodawać
+wątki. Plan nie steruje agentem, listą jego zadań, przypięciami, uśpieniem,
+harmonogramami ani stanem przeczytania. Kliknięcie tytułu otwiera wątek na zwykłych zasadach.
+
+Po zmianie lokalnej daty pierwszeństwo mają sprawy odłożone na ten dzień.
+Niedokończone trafiają za nimi, a ukończone z poprzednich dni znikają.
+Wątki archiwalne i niedostępne pozostają w planie poza limitem. Można je usunąć
+z planu bez otwierania. Potwierdzone usunięcie wątku usuwa jego wpis.
+Plan pozostaje w profilu przeglądarki lub Desktopu dla danego gatewaya.
+[Zapis i dostępność wątków](ui-api.md#lokalny-plan-dnia)
+
 ## Filtr, menu i archiwum
 
 Szare tło zaznaczenia w sidebarze wskazuje wyłącznie otwarty wątek, także podczas pracy i najechania.

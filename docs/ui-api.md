@@ -2211,6 +2211,30 @@ i dostępność. Lista łączy git z rejestrem; wybór odkrytego id rejestruje w
 dopiero przy tworzeniu wątku. Wpisy zewnętrzne są tylko do odczytu w ustawieniach.
 Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](worktrees.md#worktree-utworzone-poza-canopy).
 
+## Lokalny plan dnia
+
+Status (2026-12-12, kod źródłowy). Web i Desktop przechowują [priorytety na dziś](threads.md#priorytety-na-dziś)
+w `localStorage` pod kluczem `canopy:daily-plan:v1:<clientPreferencesScope>`.
+Zakres połączenia jest taki jak dla lokalnych preferencji widoku. Plan nie synchronizuje
+się między urządzeniami. Zawiera cel oraz uporządkowane wpisy z identyfikatorem wątku
+(także kwalifikowanym), datą kalendarzową i stanem ukończenia. Tytuły i nazwy projektów
+pochodzą z bieżącego przeglądu właściciela. Karty odbierają zdarzenia `storage`,
+a przed zmianą klient wczytuje ostatni zapis. Po błędzie zapisu pokazuje ostrzeżenie
+i zachowuje zmiany w pamięci karty do kolejnej próby przy edycji.
+
+Klient przelicza datę według kalendarza urządzenia przy odczycie, edycji, wznowieniu
+widoku i na granicy minut. Po zmianie strefy daty późniejsze niż jutro mają własne
+nagłówki. Wpisy starsze od dzisiaj klient porządkuje od najnowszego dnia,
+z zachowaniem kolejności w jego obrębie.
+
+Gdy w rozwiniętej sekcji brakuje wątku w aktywnym indeksie, klient sprawdza jego
+metadane przez istniejący `GET /api/threads/:threadId` (`GetThread`). Wątek
+archiwalny można otworzyć. Brak dostępu, odłączenie komputera lub brak wątku
+po ponownym otwarciu nie ujawniają poprzedniego tytułu. Sam brak w indeksie
+lub błąd odczytu nie usuwa wpisu. Klient usuwa go po zdarzeniu `thread`
+z `deletedAt` albo po wybraniu **Remove from plan**. Zmiany planu nie wywołują
+operacji zapisu na wątku.
+
 ## Pasek boczny i cykl życia wątku
 
 W Settings → General → Modules właściciel włącza lub wyłącza Threads albo Bots.
