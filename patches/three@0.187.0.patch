@@ -1,0 +1,50 @@
+diff --git a/examples/jsm/loaders/FBXLoader.js b/examples/jsm/loaders/FBXLoader.js
+index fc155a4dfae3175309a6970659a7f37fa39356ea..3807ccc1c5388bb40bd99bcbf090f07163e6cda3 100644
+--- a/examples/jsm/loaders/FBXLoader.js
++++ b/examples/jsm/loaders/FBXLoader.js
+@@ -47,10 +47,6 @@ import {
+ import { unzlibSync } from '../libs/fflate.module.js';
+ import { NURBSCurve } from '../curves/NURBSCurve.js';
+
+-let fbxTree;
+-let connections;
+-let sceneGraph;
+-
+ /**
+  * A loader for the FBX format.
+  *
+@@ -158,3 +154,5 @@ class FBXLoader extends Loader {
+
+-		if ( isFbxFormatBinary( FBXBuffer ) ) {
++		let fbxTree;
++
++		if ( isFbxFormatBinary( FBXBuffer ) ) {
+
+@@ -188,3 +186,3 @@ class FBXLoader extends Loader {
+
+-		return new FBXTreeParser( textureLoader, this.manager, this.trimAnimationClips ).parse( fbxTree );
++		return parseFBXTree( fbxTree, textureLoader, this.manager, this.trimAnimationClips );
+
+@@ -192,5 +190,12 @@ class FBXLoader extends Loader {
+
+ }
+
++// Keep the tree, connections and scene local to this parse, including on failure.
++// Module-level references would retain the last scene after the preview closes.
++function parseFBXTree( fbxTree, textureLoader, manager, trimAnimationClips ) {
++
++	let connections;
++	let sceneGraph;
++
+ // Parse the FBXTree object returned by the BinaryParser or TextParser and return a Group
+ class FBXTreeParser {
+@@ -3452,5 +3457,9 @@ class AnimationParser {
+
+ }
+
++	return new FBXTreeParser( textureLoader, manager, trimAnimationClips ).parse();
++
++}
++
+ // parse an FBX file in ASCII format
+ class TextParser {

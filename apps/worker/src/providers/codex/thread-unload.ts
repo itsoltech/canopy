@@ -34,9 +34,8 @@ export function unloadCodexThread(ctx: CodexThreadContext, threadId: string) {
           .request("thread/goal/set", { threadId: entry.codexId, origin: "user", status: "paused" })
           .pipe(Effect.mapError(fail(threadId, "unload goal")), native);
 
-      for (const codexTurn of entry.codexToPlatform.keys()) {
-        if (entry.finishedTurns.has(codexTurn)) continue;
-        entry.interrupting.add(codexTurn);
+      for (const [codexTurn, turn] of entry.activeTurns) {
+        turn.interrupting = true;
         yield* ctx.codex
           .request("turn/interrupt", { threadId: entry.codexId, turnId: codexTurn })
           .pipe(Effect.mapError(fail(threadId, "unload interrupt")), native);
@@ -96,11 +95,7 @@ export function releaseCodexPlacement(ctx: CodexThreadContext, spec: ThreadSpec,
     if (spec.providerThreadId !== entry.codexId)
       return yield* blocked("The Codex session changed before the worktree switch.");
 
-    if (
-      entry.pendingTurns.size ||
-      entry.mapper.backgroundTasks.length ||
-      [...entry.codexToPlatform.keys()].some((id) => !entry.finishedTurns.has(id))
-    )
+    if (entry.pendingTurns.size || entry.mapper.backgroundTasks.length || entry.activeTurns.size)
       return yield* blocked("Wait for the previous worktree’s turns and background tasks to finish.");
 
     if (entry.privateRollout) yield* unsubscribeThread(ctx, entry);

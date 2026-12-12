@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
+z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
+również agentów zarchiwizowanych wcześniej osobno.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki wątków oraz przerywają pobieranie multimediów po usunięciu odtwarzacza. [Pamięć klientów](client-performance.md)
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop wykorzystują bieżący indeks wątków przy nawigacji, anulują zastąpione wyszukiwania archiwum i pomijają odświeżenia listy szkiców po własnych zapisach bez luki. Szczegóły w [opisie wydajności klientów](client-performance.md).
@@ -3620,6 +3624,16 @@ dotychczasowemu limitowi 12 s i przechodzi w niedostępność.
 Zerwanie gRPC zamyka subskrypcje SSE; frontend przechodzi przez zwykłe ponawianie.
 Limity cache i pomiary: [client-performance.md](client-performance.md).
 
+BFF przekazuje zdarzenia archiwizacji otwartym kartom. Przy nowej subskrypcji
+zwraca wątki aktywne i metadane potrzebne do listy **Previous agents**.
+Uwzględnia też relacje między komputerami, gdzie zdarzenie potomka może
+dotrzeć przed zdarzeniem rodzica. Pełne archiwum pozostaje dostępne przez
+stronicowane odczyty. Po przywróceniu rodzica gateway pobiera nagłówki
+agentów nadal znajdujących się w archiwum jednym zapytaniem poza transakcją
+zapisu. Zachowuje ich status i kolejność publikacji po rodzicu.
+Po zdarzeniu archiwizacji następna pełna migawka unieważnia poprzednią
+generację dogrzewania historii bez przechowywania identyfikatorów całego archiwum.
+
 Projekty, workery, modele, ustawienia i podobne katalogi zmieniają się tylko po znanych
 zdarzeniach albo akcjach użytkownika. Klient czyta je raz, trzyma w pamięci sesji i
 aktualizuje po zdarzeniu strumienia lub odpowiedzi własnej mutacji. `QueryCache`
@@ -3646,6 +3660,11 @@ pełny zestaw projektów, łącznie z dostępnymi katalogami scratch.
 `agentEnvironmentChanged` → `GetAgentEnvironment`; `models` → `ListModels`; nazwany
 `linked_read_completed` → jego RPC. `worker` unieważnia bibliotekę środowiska tylko, gdy zmienia się
 obecność, wersja lub stosowana konfiguracja; broadcast powtarzający niezmienione workery nic nie czyta.
+Indeks rewizji PR pomija rewizje zerowe i usuwa wpisy skasowanych wątków.
+Z archiwum zachowuje do 128 ostatnich niezerowych rewizji. Starsze wpisy
+można ponownie zweryfikować po nadejściu kolejnego zdarzenia.
+Odłączenie komputera czyści jego wpisy, a nowa migawka zastępuje je
+rewizjami dostępnymi w bieżącym zakresie udostępniania.
 Web trzyma jeden `QueryCache` na kartę (`lib/shared/queries.svelte.ts`): rekordy workerów
 i środowisko agentów są współdzielone przez strony i pickery. **Skills** subskrybuje
 `GetAgentEnvironment` przy renderowaniu, więc odczyt nie blokuje nawigacji do zakładek.

@@ -1,7 +1,7 @@
 import { finishProjectCheck } from "../git/finish-project-check.ts";
 import { FinishProjectCheck, WorktreeStatusSchema, type Command } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
-import { Journal } from "../journal/index.ts";
+import { checkoutInUse } from "./checkout-activity.ts";
 import { checkedWorktree, scanWorktree } from "../git/worktree-status.ts";
 import { cleanupRemovedBranch, recoverRemoval, removeWorktree } from "../git/remove-worktree.ts";
 import { existsSync, realpathSync } from "node:fs";
@@ -242,7 +242,8 @@ export class GitCommands {
           if (
             state.admitting ||
             [...state.switchingPaths].some((checkout) => overlaps(target, checkout)) ||
-            [...liveThreadPaths, ...state.cwds.values()].some((cwd) => isWithin(target, canonicalPath(cwd)))
+            [...liveThreadPaths, ...state.cwds.values()].some((cwd) => isWithin(target, canonicalPath(cwd))) ||
+            (expectedCleanupToken && checkoutInUse(state, new Set()))
           )
             throw new GitError("WORKTREE_BUSY", "A Canopy thread or Git operation is using this worktree.");
           assertAuthorized();
@@ -301,17 +302,7 @@ export class GitCommands {
             [...state.cwds].flatMap(([id, cwd]) => (existsSync(cwd) && isWithin(path, realpathSync(cwd)) ? [id] : [])),
           );
 
-          const tasks = await state.options.runtime.runPromise(Journal.use((j) => j.openBackgroundTasks()));
-          const turns = await state.options.runtime.runPromise(Journal.use((j) => j.openTurns()));
-
-          if (
-            state.admitting ||
-            state.switchingPaths.has(path) ||
-            tasks.some((t) => ids.has(t.threadId)) ||
-            turns.some((t) => ids.has(t.threadId)) ||
-            [...state.interactions.values()].some(({ request }) => ids.has(request.threadId)) ||
-            [...state.running].some((key) => ids.has(key.split("/")[0] ?? ""))
-          )
+          if (state.switchingPaths.has(path) || checkoutInUse(state, ids))
             throw new GitError("WORKTREE_BUSY", "a thread is still using this worktree");
         };
 

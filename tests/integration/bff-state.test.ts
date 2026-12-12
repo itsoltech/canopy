@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createClient } from "@connectrpc/connect";
+import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { startGrpcServer } from "@canopy/transport";
 import { create, fromJson } from "@bufbuild/protobuf";
@@ -78,6 +78,53 @@ test("thread navigation uses GetThread during overview recovery and the shared s
     stopped.resolve();
     session.close();
     await server.close();
+  }
+});
+
+test("a large sidebar snapshot replays cached PRs on demand and skips revoked private content", async () => {
+  const stopped = Promise.withResolvers<void>();
+
+  const transport = createRouterTransport((router) =>
+    router.service(ui.GatewayService, {
+      async *watchOverview(_input, context) {
+        context.signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+        yield create(ui.OverviewUpdateSchema, {
+          change: {
+            case: "mobileSnapshot",
+            value: { overview: { projects: [{ id: "project", imageBase64: "A".repeat(1024 * 1024) }] }, settings: {} },
+          },
+        });
+        await stopped.promise;
+      },
+    }),
+  );
+
+  const session = new BffSession(createClient(ui.GatewayService, transport));
+  const stream = session.subscribe([], "", AbortSignal.timeout(5000));
+
+  try {
+    await session.overview.overview();
+    const schema = github.ThreadPullRequestsResponseSchema;
+    const keys = ["first", "second", "revoked"].map((id) => threadPullRequestsKey(id, 0));
+
+    // The cached projections and the snapshot fit their separate budgets but not one 8 MiB queue.
+    for (const key of keys)
+      await session.reads.read(key, schema, async () => create(schema, { detail: "x".repeat(2560 * 1024) }));
+    expect((await stream.next()).value?.kind).toBe("subscription");
+    expect((await stream.next()).value?.kind).toBe("overview");
+
+    for (const key of keys.slice(0, 2)) {
+      const frame = (await stream.next()).value;
+      expect(frame?.kind === "read-model" && "value" in frame.projection && frame.projection.key).toBe(key);
+    }
+
+    session.reads.apply(create(ui.OverviewUpdateSchema, { change: { case: "computerRemoved", value: "removed" } }));
+    const reset = (await stream.next()).value;
+    expect(reset?.kind === "read-model" && "reset" in reset.projection).toBe(true);
+  } finally {
+    stopped.resolve();
+    await stream.return(undefined);
+    session.close();
   }
 });
 

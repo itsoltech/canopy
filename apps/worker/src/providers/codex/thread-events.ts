@@ -1,5 +1,5 @@
 import type { ServerNotification, v2 } from "@canopy/codex-protocol";
-import { ItemStatus, TurnEndSource, TurnOutcome } from "@canopy/contracts";
+import { ItemStatus, TurnEndSource, TurnOutcome, type Item } from "@canopy/contracts";
 import { Effect } from "effect";
 import { Journal, type ThreadEventInit } from "../../journal/index.ts";
 import { reconcileTurn } from "../reconcile.ts";
@@ -29,7 +29,7 @@ function nativeTurnFence({ options, codex }: CodexThreadContext) {
         return true;
       }
 
-      if (method !== "turn/started" || entry.codexToPlatform.has(turnId) || options.allowProviderTurn?.() !== false)
+      if (method !== "turn/started" || entry.platformTurn(turnId) || options.allowProviderTurn?.() !== false)
         return false;
 
       const interrupted = yield* codex.request("turn/interrupt", { threadId: entry.codexId, turnId }).pipe(
@@ -51,6 +51,17 @@ export function turnHarness(entry: Entry, providerTurn: string, transcript: stri
   return { harness: "codex" as const, transcript, sessionId: entry.codexId, offset: 0, providerTurn };
 }
 
+function itemJournaled(entry: Entry, notification: ServerNotification, item: Item | undefined) {
+  entry.mapper.rememberImages(item);
+
+  if (item?.content.case !== "userMessage" || notification.method !== "item/completed") return;
+  // The journal can redact the client ID. Use the original only after appending the matching item.
+  const echo = notification.params.item;
+
+  if (echo.type === "userMessage" && echo.id === item.itemId && echo.clientId && entry.mentions.delete(echo.clientId))
+    entry.completedMentions.add(echo.clientId);
+}
+
 export function threadEvents(ctx: CodexThreadContext) {
   const { options, journal } = ctx;
   const suppressNativeTurn = nativeTurnFence(ctx);
@@ -65,7 +76,7 @@ export function threadEvents(ctx: CodexThreadContext) {
     for (const line of rollout.tail.read()) {
       if (line.kind === "turn") {
         // Turns of other processes (forked or resumed history) are skipped.
-        rollout.turn = !line.ended && entry.codexToPlatform.has(line.turnId) ? line.turnId : undefined;
+        rollout.turn = !line.ended && entry.platformTurn(line.turnId) ? line.turnId : undefined;
 
         if (line.ended) rollout.ended.add(line.turnId);
       } else if (rollout.turn) {
@@ -110,7 +121,7 @@ export function threadEvents(ctx: CodexThreadContext) {
 
       // Stop/steer can race rollout reconciliation and journal enrichment. The provider has already ended.
       if (notification.method === "turn/completed") {
-        entry.finishedTurns.add(notification.params.turn.id);
+        entry.finishTurn(notification.params.turn.id);
         entry.turnStartPublication.unavailable(notification.params.turn.id);
       }
 
@@ -130,12 +141,12 @@ export function threadEvents(ctx: CodexThreadContext) {
               ? voiceTranscript(next.params)
               : entry.mapper.map(next);
 
-        const inits = mapped.map((init) => withUserMentions(init, entry.mentions));
+        const inits = mapped.map((init) => withUserMentions(init, entry.mentions, entry.completedMentions));
 
         // Mapping turn/started establishes its platform id before we record the recovery source.
         if (next.method === "turn/started" && entry.rolloutPath) {
           const codexTurn = next.params.turn.id;
-          const turnId = entry.codexToPlatform.get(codexTurn);
+          const turnId = entry.platformTurn(codexTurn);
 
           if (turnId) {
             yield* journal
@@ -149,7 +160,7 @@ export function threadEvents(ctx: CodexThreadContext) {
             (options.recordEvent?.(journal, entry.platformId, init) ?? journal.append(entry.platformId, init)).pipe(
               Effect.tap((event) =>
                 Effect.sync(() => {
-                  if (event.body.case === "itemCompleted") entry.mapper.rememberImages(event.body.value.item);
+                  if (event.body.case === "itemCompleted") itemJournaled(entry, next, event.body.value.item);
                   options.publish(event);
 
                   if (next.method === "turn/started" && event.body.case === "turnStarted")
@@ -217,6 +228,8 @@ export function threadExit(ctx: CodexThreadContext) {
         if (entry.pendingTurns.size) yield* Effect.promise(() => Promise.all(entry.pendingTurns));
         yield* entry.recording.withPermit(Effect.void);
         entry.turnStartPublication.close();
+        entry.mentions.clear();
+        entry.completedMentions.clear();
       }
 
       const protectedSession =
@@ -240,10 +253,8 @@ export function threadExit(ctx: CodexThreadContext) {
 
       const running = new Set<string>();
 
-      for (const entry of byPlatform.values()) {
-        for (const [codexTurn, turnId] of entry.codexToPlatform)
-          if (!entry.finishedTurns.has(codexTurn)) running.add(`${entry.platformId}/${turnId}`);
-      }
+      for (const entry of byPlatform.values())
+        for (const turn of entry.activeTurns.values()) running.add(`${entry.platformId}/${turn.platformId}`);
 
       const open = (yield* journal.openTurns()).filter((t) => running.has(`${t.threadId}/${t.turnId}`));
 
@@ -259,7 +270,7 @@ export function threadExit(ctx: CodexThreadContext) {
       }
 
       for (const entry of byPlatform.values())
-        for (const codexTurn of entry.codexToPlatform.keys()) entry.finishedTurns.add(codexTurn);
+        for (const codexTurn of entry.activeTurns.keys()) entry.finishTurn(codexTurn);
 
       for (const entry of byPlatform.values()) entry.suppressedNativeTurns?.clear();
       ctx.failure = `codex app-server exited (code ${code ?? "?"})${stderr ? `: ${stderr}` : ""}`;

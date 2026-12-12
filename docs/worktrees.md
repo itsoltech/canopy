@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-12-12, kod źródłowy). Worker sprawdza właścicieli trwających
+zadań przed zmianą checkoutu również po zwolnieniu sesji wątku.
+
 Status (2026-12-04, kod źródłowy). Kompozytor iOS i Android przełącza gałąź
 checkoutu projektu lub wybranego worktree przez te same operacje co web i desktop.
 
@@ -426,7 +429,13 @@ powód blokady; Canopy nie wymusza aktualizacji.
 Gateway używa tej samej blokady przyjęcia pracy checkoutu co przełączanie gałęzi,
 a worker rezerwuje checkout przed nową turą. Aktywne lub oczekujące tury,
 interakcje, zadania w tle i otwarte cele blokują mutację. Gateway wysyła oryginalną komendę raz, z terminem wykonania obejmującym oczekiwanie na procesy Git.
-Po potwierdzeniu kończy rezerwację pod warunkiem zgodności identyfikatora komendy.
+Worker sprawdza także wpisy dziennika po zwolnieniu sesji. Gdy pojawi się
+spóźniona aktywność bez znanego katalogu, do jej zakończenia wstrzymuje
+zmianę gałęzi, pull i usuwanie worktree na tym workerze. Zapobiega to
+przypisaniu starej pracy do nowego katalogu. Praca w innym znanym katalogu
+i tury prywatnych botów rozpoznane przez worker nie blokują tej operacji.
+
+Po potwierdzeniu gateway kończy rezerwację pod warunkiem zgodności identyfikatora komendy.
 Po utracie odpowiedzi lub restarcie odczyt outboxa przy połączeniu lub heartbeat
 podejmuje rezerwację po upływie terminu Git. Wysyła ten sam identyfikator z wygasłym terminem,
 więc worker może dołączyć do trwającej komendy, zwrócić zapisany wynik lub zgłosić wygaśnięcie.

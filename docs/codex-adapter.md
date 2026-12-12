@@ -1,5 +1,8 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
+po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop obsługują [rozmowy głosowe](#rozmowy-głosowe) z wyborem głosu w wątkach i prywatnych czatach z botami Codex.
 
 Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
@@ -177,7 +180,10 @@ Gotowe:
   przeniesienie w obie strony, jednoczesną obecność obu wersji, uszkodzony plik i dowiązanie.
 - **Wątek bez rolloutu:** Codex zapisuje rollout wątku dopiero z pierwszą turą, więc wątek utworzony tuż przed restartem workera i bez żadnej tury nie da się wznowić (`thread/resume` → `no rollout found for thread id …`). Worker zaczyna wtedy nowy wątek (`thread/start` z tymi samymi parametrami i narzędziami szyny), zapisuje go pod tym samym `thread_id` platformy i zgłasza `thread_ready` z `replaces_provider_thread_id` = stary id; gateway podmienia `provider_thread_id` (dozwolone tylko przed pierwszą turą). Nic nie ginie: stary wątek nie miał historii. Fork bez tury (z historią źródła) wznawia się normalnie. Potwierdzone na żywo (`threads.live.test.ts`, 2026-11-01): pusty wątek i pusty fork po restarcie, potem trzeci proces wznawia nowy wątek.
 - **Przerwanie tury spoza procesu:** `InterruptTurn` dla tury, której ten proces workera nie prowadzi, kończy się `TURN_NOT_RUNNING` (sprawdza `WorkerHost`, wspólnie dla Codexa i Claude).
-- **Wyścig końca z przerwaniem:** adapter sprawdza również `finishedTurns`, zanim wyśle `turn/interrupt`; ponowne Stop tej samej tury nie wysyła drugiego RPC. Otrzymane `turn/completed` oznacza koniec przed odczytem rolloutu i zapisem końcowych zdarzeń. Steer nadal używa wyłącznie `turn/steer`, także dla notatek zadań w tle. Odmowa RPC usuwa znacznik przerwania, aby można było ponowić Stop.
+- **Wyścig końca z przerwaniem:** adapter sprawdza rejestr aktywnych tur, zanim wyśle `turn/interrupt`.
+  Ten sam rejestr służy do obsługi steer i kierowania wywołań konektorów.
+  Powiązania identyfikatorów zakończonych tur pozostają dostępne do obsługi
+  spóźnionych zdarzeń. Ponowne Stop tej samej tury nie wysyła drugiego RPC. Otrzymane `turn/completed` oznacza koniec przed odczytem rolloutu i zapisem końcowych zdarzeń. Steer nadal używa wyłącznie `turn/steer`, także dla notatek zadań w tle. Odmowa RPC usuwa znacznik przerwania, aby można było ponowić Stop.
 - **Uprawnienia:**
 
   | Tryb | Polityka zgód | Sandbox |
@@ -385,6 +391,10 @@ i nie zmienia ustawień konta. **Default** pomija wybór głosu na obu ścieżka
   Nagrania bez znacznika trafiają na koniec wejścia. Echo `userMessage`
   zachowuje wysłany tekst i zakresy wzmianek
   ([protocol.md](protocol.md#załączniki-w-tekście)).
+  Sam koniec tury, utrata odpowiedzi RPC i nieudany zapis do dziennika
+  pozostawiają treść do obsługi opóźnionego echa. Po udanym zapisie adapter
+  zachowuje identyfikator wejścia do zwolnienia sesji. Powtórzone echo trafia
+  do surowej historii bez nadpisywania zapisanego tekstu i zakresów wzmianek.
 - Worker udostępnia `media_info`, `listen_audio` i `view_video` przez prywatny
   MCP `canopy_connectors` przy tworzeniu, wznowieniu i forku wątku. Przed turą
   sprawdza ich obecność w katalogu Codexa. Jeśli sesja zachowała wcześniejsze

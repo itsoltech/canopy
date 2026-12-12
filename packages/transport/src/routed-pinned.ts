@@ -1,5 +1,5 @@
 import { Code, ConnectError, type Interceptor, type Transport } from "@connectrpc/connect";
-import { createGrpcClientTransport } from "./client.ts";
+import { createRoutedGrpcClient } from "./client.ts";
 import { pinnedCertificate } from "./pinned.ts";
 
 export interface PinnedRoutes {
@@ -38,64 +38,77 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/**
- * Select a verified route before sending. Never replay an RPC that might have committed.
- * Probing every call cost each RPC fresh TLS handshakes to every address; the selected route is kept until a
- * call on it reports Unavailable or a background probe prefers another. Each new connection of a route's
- * transport still checks the pin (client.ts), so reuse never sends the token to an unverified peer.
- */
-export function routedPinnedTransport(initial: PinnedRoutes, token?: string, interceptors: Interceptor[] = []) {
+function pinnedPool(initial: PinnedRoutes, interceptors: Interceptor[]) {
   const fingerprint = initial.fingerprint.toLowerCase();
 
   if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error("Use the full SHA-256 gateway fingerprint");
-  let addresses = pinnedOrigins(initial.addresses);
+  const bootstrap = pinnedOrigins(initial.addresses);
+  let addresses = bootstrap;
   let last = "";
-  const transports = new Map<string, Transport>();
+  const transports = new Map<string, ReturnType<typeof createRoutedGrpcClient>>();
   let current: { address: string; transport: Transport; checked: number } | undefined;
   let probing: Promise<Transport> | undefined;
+  let pending: AbortController | undefined;
 
-  // Race only TLS probes. A stalled address must not prevent a reachable fallback.
-  const probe = () =>
-    (probing ??= (async () => {
-      const complete = new AbortController();
-      const deadline = AbortSignal.any([complete.signal, AbortSignal.timeout(PROBE_MS)]);
+  function activate(address: string, certificate: string) {
+    let client = transports.get(address);
 
-      try {
-        const selected = await Promise.any(
+    if (!client) {
+      client = createRoutedGrpcClient({
+        baseUrl: address,
+        ca: certificate,
+        fingerprint,
+        interceptors,
+        connectTimeoutMs: 1500,
+        // A failed PING ends a half-open session after sleep or a route change.
+        pingIntervalMs: 10_000,
+      });
+      transports.set(address, client);
+    }
+
+    last = address;
+    current = { address, transport: client.transport, checked: Date.now() };
+
+    return client.transport;
+  }
+
+  // Race only TLS probes. An announcement can replace the candidates while callers share this probe.
+  async function verify() {
+    const timeout = AbortSignal.timeout(PROBE_MS);
+
+    try {
+      while (!timeout.aborted) {
+        const complete = new AbortController();
+        pending = complete;
+        const deadline = AbortSignal.any([complete.signal, timeout]);
+
+        const race = Promise.any(
           addresses.map(async (address) => ({
             address,
             certificate: await pinnedCertificate(address, fingerprint, deadline),
           })),
         );
 
-        let transport = transports.get(selected.address);
+        const selected = await abortable(race, deadline).catch(() => undefined);
 
-        if (!transport) {
-          transport = createGrpcClientTransport({
-            baseUrl: selected.address,
-            ca: selected.certificate,
-            fingerprint,
-            interceptors,
-            connectTimeoutMs: 1500,
-            // Without PINGs a session left half-open by sleep or a route change looks alive forever:
-            // its streams stop silently and new ones queue on it. A failed PING ends the session.
-            pingIntervalMs: 10_000,
-          });
-          transports.set(selected.address, transport);
-        }
+        // Even a winning probe may have been withdrawn before this continuation runs.
+        if (complete.signal.aborted) continue;
 
-        last = selected.address;
-        current = { address: selected.address, transport, checked: Date.now() };
+        if (!selected) break;
 
-        return transport;
-      } catch {
-        // A failed background probe keeps a working route; only a failing call drops it.
-        throw new ConnectError("The gateway is not available over its pinned TLS connection", Code.Unavailable);
-      } finally {
-        complete.abort();
-        probing = undefined;
+        return activate(selected.address, selected.certificate);
       }
-    })());
+
+      // A failed background probe keeps a working route. Only a failing call drops it.
+      throw new ConnectError("The gateway is not available over its pinned TLS connection", Code.Unavailable);
+    } finally {
+      pending?.abort();
+      pending = undefined;
+      probing = undefined;
+    }
+  }
+
+  const probe = () => (probing ??= verify());
 
   async function select(signal?: AbortSignal, timeoutMs = PROBE_MS) {
     if (current) {
@@ -132,6 +145,36 @@ export function routedPinnedTransport(initial: PinnedRoutes, token?: string, int
     if (current?.transport === transport && (code === Code.Unavailable || (code === Code.Canceled && !signal?.aborted)))
       current = undefined;
   };
+
+  function update(routes: PinnedRoutes) {
+    if (routes.fingerprint.toLowerCase() !== fingerprint || !routes.addresses.length) return;
+    // Keep invitation addresses as a bootstrap fallback when network announcements change.
+    const next = [...new Set([...pinnedOrigins(routes.addresses), ...bootstrap])].slice(0, 32);
+
+    if (next.length === addresses.length && next.every((address, i) => address === addresses[i])) return;
+    addresses = next;
+    pending?.abort();
+
+    if (current && !addresses.includes(current.address)) current = undefined;
+
+    for (const [address, client] of transports) {
+      if (addresses.includes(address)) continue;
+      transports.delete(address);
+      client.retire();
+    }
+  }
+
+  return { select, failed, update, connection: () => ({ fingerprint, addresses: [...addresses], lastAddress: last }) };
+}
+
+/**
+ * Select a verified route before sending. Never replay an RPC that might have committed.
+ * Probing every call cost each RPC fresh TLS handshakes to every address; the selected route is kept until a
+ * call on it reports Unavailable or a background probe prefers another. Each new connection of a route's
+ * transport still checks the pin (client.ts), so reuse never sends the token to an unverified peer.
+ */
+export function routedPinnedTransport(initial: PinnedRoutes, token?: string, interceptors: Interceptor[] = []) {
+  const { select, failed, update, connection } = pinnedPool(initial, interceptors);
 
   const authorize = (init: ConstructorParameters<typeof Headers>[0]) => {
     const header = new Headers(init);
@@ -170,14 +213,8 @@ export function routedPinnedTransport(initial: PinnedRoutes, token?: string, int
 
   return {
     transport: { unary, stream } satisfies Transport,
-    update(routes: PinnedRoutes) {
-      if (routes.fingerprint.toLowerCase() !== fingerprint || !routes.addresses.length) return;
-      // Keep invitation addresses as a bootstrap fallback when network announcements change.
-      addresses = [...new Set([...pinnedOrigins(routes.addresses), ...initial.addresses])].slice(0, 32);
-
-      if (current && !addresses.includes(current.address)) current = undefined;
-    },
-    connection: () => ({ fingerprint, addresses: [...addresses], lastAddress: last }),
+    update,
+    connection,
   };
 }
 

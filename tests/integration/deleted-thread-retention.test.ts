@@ -153,16 +153,16 @@ describe.each(databases)("permanent thread deletion on %s", (database) => {
     await waitForUnload(deleted);
     await purge(deleted);
 
-    const scopes = (worker: string, completed: string[]) =>
-      gateway.runtime.runPromise(purgedWorkerStorage(gateway.userId, worker, completed));
+    const scopes = async (worker: string) =>
+      (await gateway.runtime.runPromise(purgedWorkerStorage(gateway.userId, worker))).scopes;
 
-    expect((await scopes(sourceWorker, [])).find((g) => g.threadId === deleted)).toEqual({
+    expect((await scopes(sourceWorker)).find((g) => g.threadId === deleted)).toEqual({
       threadId: deleted,
       provider: Provider.CLAUDE,
       providerProfileId: "acct",
       providerThreadIds: [],
     });
-    expect((await scopes(gateway.workerId, [])).find((g) => g.threadId === deleted)).toEqual({
+    expect((await scopes(gateway.workerId)).find((g) => g.threadId === deleted)).toEqual({
       threadId: deleted,
       provider: Provider.CODEX,
       providerProfileId: "native",

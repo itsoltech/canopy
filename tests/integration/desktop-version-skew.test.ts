@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import type { Http2Session } from "node:http2";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { createClient } from "@connectrpc/connect";
+import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { startGrpcServer, routedPinnedTransport } from "@canopy/transport";
 import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
@@ -125,6 +127,105 @@ describe("bundled desktop BFF protocol negotiation over real TLS", () => {
       } finally {
         await server.close(0);
       }
+    }
+  });
+
+  test("a route update during a shared TLS probe sends pending calls only to the new gateway address", async () => {
+    const identity = await generateIdentity();
+    const tls = { cert: identity.certificate, key: identity.privateKey };
+    const calls: string[] = [];
+
+    const listen = (name: string) =>
+      startGrpcServer({
+        tls,
+        routes: (router) =>
+          router.service(ui.GatewayService, {
+            getOverview() {
+              calls.push(name);
+
+              return {};
+            },
+          }),
+      });
+
+    const old = await listen("old");
+    const next = await listen("next");
+
+    try {
+      const { fingerprint } = identity;
+      const routed = routedPinnedTransport({ fingerprint, addresses: ["https://127.0.0.1:1"] });
+      const api = createClient(ui.GatewayService, routed.transport);
+      routed.update({ fingerprint, addresses: [old.url] });
+      const pending = api.getOverview({});
+      routed.update({ fingerprint, addresses: [next.url] });
+      await Promise.all([pending, api.getOverview({})]);
+      expect(calls).toEqual(["next", "next"]);
+      expect(routed.connection().lastAddress).toBe(next.url);
+    } finally {
+      await Promise.all([old.close(0), next.close(0)]);
+    }
+  });
+
+  test("a withdrawn address drains its stream and gets a fresh session if announced again", async () => {
+    const identity = await generateIdentity();
+    const resume = Promise.withResolvers<void>();
+    const drained = Promise.withResolvers<void>();
+    const idleClosed = Promise.withResolvers<void>();
+    const sessions = new Set<Http2Session>();
+
+    const adapter = connectNodeAdapter({
+      routes: (router) =>
+        router.service(ui.GatewayService, {
+          getOverview: () => ({}),
+          async *watchOverview() {
+            yield {};
+            await resume.promise;
+            yield {};
+          },
+        }),
+    });
+
+    const listener = await openListener({
+      host: "127.0.0.1",
+      port: 0,
+      identity,
+      route: () => (request, response) => {
+        const session = request.stream.session;
+
+        if (session && !sessions.has(session)) {
+          sessions.add(session);
+          session.once("close", sessions.size === 1 ? drained.resolve : idleClosed.resolve);
+        }
+
+        adapter(request, response);
+      },
+    });
+
+    const fallback = { fingerprint: identity.fingerprint, addresses: ["https://127.0.0.1:1"] };
+    const routes = { ...fallback, addresses: [`https://127.0.0.1:${listener.port}`] };
+    const routed = routedPinnedTransport(fallback);
+    const api = createClient(ui.GatewayService, routed.transport);
+    routed.update(routes);
+    const watch = api.watchOverview({})[Symbol.asyncIterator]();
+
+    try {
+      expect((await watch.next()).done).toBe(false);
+      routed.update(fallback);
+      routed.update(routes);
+      await api.getOverview({});
+      expect(sessions.size).toBe(2);
+      resume.resolve();
+      expect((await watch.next()).done).toBe(false);
+      expect((await watch.next()).done).toBe(true);
+      await drained.promise;
+      await api.getOverview({});
+      expect(sessions.size).toBe(2);
+      routed.update(fallback);
+      await idleClosed.promise;
+    } finally {
+      resume.resolve();
+      await watch.return?.();
+      await listener.close();
     }
   });
 

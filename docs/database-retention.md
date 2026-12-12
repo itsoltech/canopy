@@ -1,5 +1,9 @@
 # Retencja danych bazy
 
+Status (2026-12-12, kod źródłowy). Gateway zapisuje w pamięci połączenia
+postęp [sprzątania plików workera](#pliki-workera-po-purge) i pomija
+zakończone zakresy przy kolejnych sprawdzeniach.
+
 Status (2026-12-01): zaimplementowane sprzątanie techniczne i opcjonalne trwałe
 usuwanie historii zarchiwizowanych wątków, bezstratna kompakcja transkryptu, ograniczanie dziennika
 replikacji także dla starszych nieopublikowanych wpisów i GC nieużywanych uploadów.
@@ -218,6 +222,15 @@ Przed usunięciem wyklucza identyfikatory sesji nadal wskazywane przez dowolne
 powiązanie żywego wątku na tym workerze, również w innym profilu korzystającym ze
 wspólnego katalogu CLI. Starszy worker bez `thread_provider_switch_v1` sprząta
 wyłącznie wątki, które korzystały z jednego powiązania.
+
+Gateway przegląda po 32 wątki według czasu zakończenia purge i identyfikatora.
+W pamięci połączenia przechowuje granicę i liczbę starszych wątków, do 32
+ostatnich identyfikatorów oraz zakresy oczekujące na wysłanie lub ponowienie.
+Każdą kolejną parę dostawcy i profilu sprawdza ponownie przed wysłaniem.
+Heartbeat bez nowych wątków ani ponowień pomija historię powiązań dostawców.
+Jeśli za zapamiętaną granicą zmieni się liczba starszych rekordów, np. po
+cofnięciu zegara, gateway powtarza przegląd jak po ponownym połączeniu.
+Sprawdzenie postępu nie wymaga zapisu w bazie.
 
 Worker usuwa lokalne potwierdzenia zmiany dostawcy oraz dane wznowienia wraz z zakończeniem zlecenia.
 Powiązanie katalogu sesji Claude zastępuje utrwalonym katalogiem dla zatwierdzonych identyfikatorów sesji.

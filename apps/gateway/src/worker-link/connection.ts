@@ -23,6 +23,7 @@ import {
   type CodexVoiceEvent,
 } from "@canopy/contracts";
 import type { AsyncChannel } from "@canopy/transport";
+import type { StorageCursor } from "../store/worker-storage.ts";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
 import { turnNotRunning, workerIngress } from "./ingress.ts";
 import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
@@ -71,9 +72,10 @@ export class WorkerConnection {
   registrationEpoch: bigint | undefined;
   projectSecretLeasesReady = false;
   threadLifecycleRevision = 0;
-  readonly storageCleaned = new Set<string>();
-  /** Scopes the worker deferred (unresolved config/import root); excluded for one offer round to avoid LIMIT starvation. */
-  readonly storageCleanupDeferred = new Set<string>();
+  storageCursor: StorageCursor = { recent: [] };
+  /** Scope key to thread ID. Only unoffered profiles and unconfirmed work survive the current batch. */
+  readonly storageCleanupReady = new Map<string, string>();
+  readonly storageCleanupDeferred = new Map<string, string>();
   storageCleanupPending: { requestId: string; keys: Map<string, string>; sentAt: number } | undefined;
   networkRouteStatus: NetworkRouteStatus | undefined;
   memoryPressure: boolean;

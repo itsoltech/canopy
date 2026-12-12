@@ -41,7 +41,7 @@ export async function githubRead(api: ReturnType<typeof gateway>, operation: str
         await session.reads.read(
           key,
           github.ThreadPullRequestsResponseSchema,
-          () => api.listThreadPullRequests(requestMessage, options),
+          (signal) => api.listThreadPullRequests(requestMessage, { ...options, signal }),
           threadPullRequestsMaxAgeMs,
         ),
       );

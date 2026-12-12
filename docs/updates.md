@@ -1,5 +1,8 @@
 # Aktualizacje Canopy
 
+Status (2026-12-12, kod źródłowy). Gateway zatrzymuje sprawdzanie poświadczeń
+po zamknięciu strumienia aktualizacji i ogranicza kolejkę wolnego odbiorcy.
+
 Status (2026-12-12, kod źródłowy). Gdy GitHub pomija harmonogram, [Release fallback](release.md#opóźnienia-w-release-fallback) sprawdza dostępność zmian do wydania po Push CI i gotowość kanałów do promocji po publikacji.
 
 Status (2026-12-04, kod źródłowy). Worker binarny aktualizuje się po zakończeniu bieżących tur, operacji w toku przyjmowania i generacji. Po weryfikacji binarki daje pozostałym zadaniom w tle 30 s na zakończenie. Wątek dostaje informację o zatrzymaniu po restarcie. [App updates](#app-updates) pokazuje bieżący powód oczekiwania.
@@ -747,6 +750,12 @@ i firewalla. Worker inicjuje oba niezależne połączenia, również za NAT-em.
 
 `worker_id` musi odpowiadać credentialowi. Unieważnienie/rotacja credentialu lub
 archiwizacja workera zamyka kanał; heartbeat ponownie sprawdza uprawnienia.
+Gateway ponawia kontrolę także wtedy, gdy worker nie odbiera danych. Jeżeli
+w kolejce czeka już werdykt, kolejny heartbeat nie dodaje zdarzenia. Kolejka
+mieści osiem zdarzeń. Przy przepełnieniu strumień kończy się błędem
+`Unavailable`, a worker po ponownym połączeniu może odebrać trwałe polecenie.
+Anulowanie, zastąpienie połączenia i cofnięcie dostępu usuwają kolejkę
+i zatrzymują zegar także podczas oczekiwania na odbiorcę.
 Poświadczenia nie trafiają do manifestów, adresów pobierania ani plików usługi.
 
 `WORKER_LINK_PROTOCOL`, `MIN_WORKER_LINK_PROTOCOL` i `UPDATE_PROTOCOL` są w

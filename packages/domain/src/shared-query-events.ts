@@ -4,6 +4,9 @@ import type { QueryCache } from "./shared-query.ts";
 
 type Change = NonNullable<ui.OverviewUpdate["change"]["case"]>;
 
+// Only a hint to suppress duplicate invalidations. A miss revalidates the next nonzero revision.
+const ARCHIVED_PR_REVISIONS = 128;
+
 type ManagedKey = (key: string) => boolean;
 
 /** Shared reads (by request name) that an overview update makes stale. Keys are `Method` or `Method:scope`. */
@@ -40,7 +43,8 @@ const workerSignature = (worker: ui.Worker) =>
 /** Applies overview updates to one session's shared reads. One instance per session. */
 export class OverviewInvalidation {
   readonly #workers = new Map<string, string>();
-  readonly #pullRequests = new Map<string, bigint>();
+  readonly #pullRequests = new Map<string, { nodeId: string; revision: bigint }>();
+  readonly #archived = new Set<string>();
   readonly #computers = new Map<string, ui.LinkedComputer>();
 
   constructor(
@@ -53,6 +57,27 @@ export class OverviewInvalidation {
     const match = prefixes ? named(prefixes) : () => true;
     this.queries.invalidate((key) => !this.managed(key) && match(key));
     this.onInvalidate?.(prefixes);
+  }
+
+  #rememberRevision(thread: ui.Thread): void {
+    this.#archived.delete(thread.id);
+
+    if (thread.deletedAt || !thread.pullRequestRevision) {
+      this.#pullRequests.delete(thread.id);
+
+      return;
+    }
+
+    this.#pullRequests.set(thread.id, { nodeId: thread.nodeId, revision: thread.pullRequestRevision });
+
+    if (thread.status !== "archived") return;
+    this.#archived.add(thread.id);
+
+    if (this.#archived.size > ARCHIVED_PR_REVISIONS) {
+      const oldest = this.#archived.values().next().value!;
+      this.#archived.delete(oldest);
+      this.#pullRequests.delete(oldest);
+    }
   }
 
   apply(update: ui.OverviewUpdate, resetPrivate = true): void {
@@ -69,10 +94,22 @@ export class OverviewInvalidation {
 
     if (change.case === "computerRemoved") this.#computers.delete(change.value);
 
+    if (change.case === "computerRemoved" || change.case === "computerSnapshot") {
+      const nodeId = change.case === "computerRemoved" ? change.value : change.value.nodeId;
+
+      for (const [id, entry] of this.#pullRequests) {
+        if (entry.nodeId !== nodeId) continue;
+        this.#pullRequests.delete(id);
+        this.#archived.delete(id);
+      }
+
+      if (change.case === "computerSnapshot") for (const thread of change.value.threads) this.#rememberRevision(thread);
+    }
+
     if (change.case === "thread") {
       const thread = change.value;
-      const previous = this.#pullRequests.get(thread.id);
-      this.#pullRequests.set(thread.id, thread.pullRequestRevision);
+      const previous = this.#pullRequests.get(thread.id)?.revision;
+      this.#rememberRevision(thread);
 
       // Revision zero is the normal projection for a thread without PR links. A first event for it is not a PR
       // change, and a full overview seeds known revisions before live events arrive.
@@ -132,11 +169,12 @@ export class OverviewInvalidation {
   synced(workers: readonly ui.Worker[], threads: Iterable<ui.Thread>, gap: boolean): void {
     this.#workers.clear();
     this.#pullRequests.clear();
+    this.#archived.clear();
     this.#computers.clear();
 
     for (const worker of workers) this.#workers.set(worker.id, workerSignature(worker));
 
-    for (const thread of threads) this.#pullRequests.set(thread.id, thread.pullRequestRevision);
+    for (const thread of threads) this.#rememberRevision(thread);
 
     if (gap) this.#invalidate();
   }

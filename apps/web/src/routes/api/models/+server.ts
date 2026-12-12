@@ -25,7 +25,9 @@ export const GET: RequestHandler = async ({ url }) => {
     encode(
       ui.ListModelsResponseSchema,
       await call((api) =>
-        bffSession().reads.read(key, ui.ListModelsResponseSchema, () => api.listModels({ workerId, unfiltered })),
+        bffSession().reads.read(key, ui.ListModelsResponseSchema, (signal) =>
+          api.listModels({ workerId, unfiltered }, { signal }),
+        ),
       ),
     ),
   );

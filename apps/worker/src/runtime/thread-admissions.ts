@@ -4,12 +4,17 @@ import { CommandError } from "./host-types.ts";
 export class ThreadAdmissions {
   readonly #stopVoice = new Map<string, () => void>();
   readonly #tails = new Map<string, Promise<void>>();
-  readonly #generations = new Map<string, number>();
+  readonly #generations = new Map<string, () => boolean>();
 
   current(threadId: string): () => boolean {
-    const generation = this.#generations.get(threadId) ?? 0;
+    const known = this.#generations.get(threadId);
 
-    return () => (this.#generations.get(threadId) ?? 0) === generation;
+    if (known) return known;
+    // Reopening allocates a different guard. Old callers stay fenced without retaining a counter per release.
+    const current = (): boolean => this.#generations.get(threadId) === current;
+    this.#generations.set(threadId, current);
+
+    return current;
   }
 
   async start<A>(threadId: string, run: (current: () => boolean) => Promise<A>, stopVoice?: () => void): Promise<A> {
@@ -39,7 +44,7 @@ export class ThreadAdmissions {
 
   invalidate(threadId: string): void {
     this.#stopVoice.get(threadId)?.();
-    this.#generations.set(threadId, (this.#generations.get(threadId) ?? 0) + 1);
+    this.#generations.delete(threadId);
   }
 
   async drain(threadId: string): Promise<void> {

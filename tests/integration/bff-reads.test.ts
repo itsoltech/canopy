@@ -2,9 +2,61 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, github, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { QueryCacheDisposed } from "@canopy/domain/shared-query";
+import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { BffReads, type BffReadProjection } from "../../apps/web/src/lib/server/bff-reads.ts";
 import { BffOverviewState } from "../../apps/web/src/lib/server/bff-overview-state.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+
+test.each(["close", "revocation"])("BFF %s cancels a shared panel refresh at the gateway", async (reason) => {
+  const reads = new BffReads();
+  const started = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<ui.ThreadPanel>();
+  const threadId = crypto.randomUUID();
+  const key = `GetThreadPanel:${threadId}`;
+  let initial = true;
+
+  const transport = createRouterTransport((router) =>
+    router.service(ui.GatewayService, {
+      getThreadPanel(_input, context) {
+        if (initial) return {};
+        started.resolve(context.signal);
+
+        return release.promise;
+      },
+    }),
+  );
+
+  const api = createClient(ui.GatewayService, transport);
+  const calls: Promise<ui.ThreadPanel>[] = [];
+
+  const fetch = (signal: AbortSignal) => {
+    const call = api.getThreadPanel({ threadId }, { signal });
+    calls.push(call);
+
+    return call;
+  };
+
+  try {
+    await reads.read(key, ui.ThreadPanelSchema, fetch);
+    initial = false;
+    reads.invalidate(key);
+    const signal = await started.promise;
+    expect(signal.aborted).toBe(false);
+    const joined = reads.read(key, ui.ThreadPanelSchema, fetch);
+
+    if (reason === "close") reads.close();
+    else reads.apply(create(ui.OverviewUpdateSchema, { change: { case: "computerRemoved", value: "home" } }));
+
+    await expect(joined).rejects.toBeInstanceOf(QueryCacheDisposed);
+    expect(calls).toHaveLength(2);
+    expect(signal.aborted).toBe(true);
+  } finally {
+    release.resolve(create(ui.ThreadPanelSchema));
+    reads.close();
+    await Promise.allSettled(calls);
+  }
+});
 
 describe.skipIf(!dockerAvailable)("BFF shared reads", () => {
   let gateway: TestGateway;
@@ -379,12 +431,12 @@ describe.skipIf(!dockerAvailable)("BFF shared reads", () => {
           { key: panel, refresh: true },
         ]);
 
-        const started = Promise.withResolvers<void>();
+        const started = Promise.withResolvers<AbortSignal>();
         const release = Promise.withResolvers<void>();
         const fetched = Promise.withResolvers<void>();
 
-        const pending = reads.read(panel, ui.ThreadPanelSchema, async () => {
-          started.resolve();
+        const pending = reads.read(panel, ui.ThreadPanelSchema, async (signal) => {
+          started.resolve(signal);
           await release.promise;
 
           try {
@@ -395,9 +447,11 @@ describe.skipIf(!dockerAvailable)("BFF shared reads", () => {
         });
 
         try {
-          await started.promise;
+          const signal = await started.promise;
+          expect(signal.aborted).toBe(false);
           reads.apply(first);
           await expect(pending).rejects.toThrow("The session ended");
+          expect(signal.aborted).toBe(true);
         } finally {
           release.resolve();
           await fetched.promise;

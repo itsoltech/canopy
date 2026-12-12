@@ -1,5 +1,8 @@
 # Pomiar wydajności klientów
 
+Status (2026-12-12, kod źródłowy). BFF odtwarza pamięć podręczną odczytów
+w tempie odbiorcy SSE i przerywa trwające RPC przy zamykaniu sesji.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki
 niezależnie od czasu życia szkicu. BFF usuwa oczekujące odczyty po upływie ich
 terminu również podczas dłuższej awarii gatewaya.
@@ -452,6 +455,14 @@ niezależnie. Powrót do zapamiętanej historii nadal odświeża indeks.
 Odczyt czekający na pierwsze dane overview ma własny limit 10 s. Ponowienie
 połączenia w tym czasie zachowuje pierwotny termin. Po jego upływie BFF usuwa
 oczekujący odczyt, nawet jeśli gateway nadal jest niedostępny.
+
+Po pierwszej migawce SSE BFF odtwarza wyniki wprost z pamięci podręcznej.
+Lista oczekujących wyników przechowuje słabe referencje. Pomija wyniki
+wycofane lub zastąpione podczas odtwarzania. W ten sposób migawka i wyniki
+odczytów mają niezależne limity 8 MiB. Bieżące zdarzenia czekają w ograniczonej
+kolejce. Zamknięcie sesji anuluje również odświeżenia i odczyty poza cache.
+Cofnięcie dostępu przerywa odczyty prywatne w danym zakresie. Odłączenie jednej
+karty pozostawia współdzielone RPC dostępne dla pozostałych kart.
 
 BFF współdzieli jeden `WatchOverview(includeSnapshot: true)` między oknami i kartami
 danego procesu oraz celu gatewaya. Materializuje overview, indeks wątków i ustawienia;

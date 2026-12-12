@@ -197,6 +197,21 @@ export async function coreArchiveThread(
       ))
         coreAnnounceSchedule(hostContext, schedule);
     }
+
+    // Clients may have started while this family was archived. Independently archived
+    // children reappear in the sidebar without a lifecycle transition of their own.
+    if (!archived && ids.length) {
+      const previous = await coreRun(hostContext, (s) =>
+        s.previousAgents(hostContext[coreState].options.userId, threadId),
+      );
+
+      for (const row of previous)
+        hostContext.hub.publishOverview(
+          create(ui.OverviewUpdateSchema, {
+            change: { case: "thread", value: coreUiThread(hostContext, row) },
+          }),
+        );
+    }
   };
 
   if (!hostContext[coreState].actions.defer(publish)) await publish();

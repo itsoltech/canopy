@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { SteerError, type TurnSettings } from "../turn-input.ts";
 import { codexThreadCwd } from "./thread-params.ts";
 import { codexUserInput } from "./input.ts";
+import type { CodexAppServerError } from "./app-server.ts";
 
 import { CodexThreadError, fail, type CodexThreadContext, type Entry } from "./thread-types.ts";
 import type { threadSessions } from "./thread-sessions.ts";
@@ -47,6 +48,28 @@ function admitCommand(ctx: CodexThreadContext, entry: Entry, turnId: string, pro
     .admitTurn(entry.platformId, turnId, harness)
     .pipe(Effect.mapError(fail(entry.platformId, "record admission")));
 }
+
+/** Only a negative RPC response rejects the input. A lost response or failed journal admission can still echo. */
+const trackInput =
+  (entry: Entry, clientId: string, input: UserInput, connectorNote?: string) =>
+  <A>(request: Effect.Effect<A, CodexAppServerError>) => {
+    if ((!input.mentions.length && !connectorNote) || entry.completedMentions.has(clientId)) return request;
+    const pending = entry.mentions.get(clientId) ?? { text: input.text, mentions: input.mentions, requests: 0 };
+    pending.requests++;
+    entry.mentions.set(clientId, pending);
+
+    return request.pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          // A concurrent redelivery can still be accepted under the same client ID.
+          if (error.code === undefined || entry.mentions.get(clientId) !== pending) return;
+          pending.requests--;
+
+          if (!pending.requests) entry.mentions.delete(clientId);
+        }),
+      ),
+    );
+  };
 
 export function threadTurns(
   ctx: CodexThreadContext,
@@ -117,9 +140,6 @@ export function threadTurns(
           message: "The loaded Codex session lost its verified sandbox profile.",
         });
 
-      if (input.mentions.length > 0 || settings?.connectorNote)
-        entry.mentions.set(turnId, { text: input.text, mentions: input.mentions });
-
       const cwd = spec.enableWorktreeSwitch && !spec.sandboxProfile ? codexThreadCwd(spec.cwd) : undefined;
 
       const media = ctx.mediaForModel?.(chosen.model ?? "");
@@ -139,6 +159,7 @@ export function threadTurns(
           ...chosen,
         })
         .pipe(
+          trackInput(entry, turnId, input, settings?.connectorNote),
           Effect.mapError(fail(spec.threadId, "turn/start")),
           Effect.tapError(() => Effect.sync(() => workerDiagnostics.turns.finish(spec.threadId, turnId, true))),
           Effect.tap((response) =>
@@ -150,9 +171,7 @@ export function threadTurns(
               const codexTurn = response.turn.id;
               entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);
               entry.mapper.setModel(chosen.model ?? "", codexTurn);
-              entry.commandTurns.add(codexTurn);
-              entry.codexToPlatform.set(codexTurn, turnId);
-              entry.platformToCodex.set(turnId, codexTurn);
+              entry.bindCommandTurn(codexTurn, turnId);
             }),
           ),
           Effect.tap(({ turn }) => admitCommand(ctx, entry, turnId, turn.id)),
@@ -165,14 +184,19 @@ export function threadTurns(
     interrupt: Effect.fn("CodexThreads.interrupt")(function* (threadId: string, turnId: string) {
       const entry = byPlatform.get(threadId);
       const codexTurn = entry?.platformToCodex.get(turnId);
+      const active = codexTurn && entry?.activeTurns.get(codexTurn);
 
-      if (!entry || !codexTurn || entry.finishedTurns.has(codexTurn))
+      if (!entry || !codexTurn || !active)
         return yield* new CodexThreadError({ threadId, operation: "interrupt", message: "turn is not running here" });
 
-      if (entry.interrupting.has(codexTurn)) return;
-      entry.interrupting.add(codexTurn);
+      if (active.interrupting) return;
+      active.interrupting = true;
       yield* codex.request("turn/interrupt", { threadId: entry.codexId, turnId: codexTurn }).pipe(
-        Effect.tapError(() => Effect.sync(() => entry.interrupting.delete(codexTurn))),
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            delete active.interrupting;
+          }),
+        ),
         Effect.mapError(fail(threadId, "interrupt")),
       );
     }),
@@ -197,7 +221,7 @@ function threadSteering(ctx: CodexThreadContext) {
       if (entry?.steered.has(inputId)) return; // redelivered SteerTurn
       const codexTurn = entry?.platformToCodex.get(turnId);
 
-      if (!entry || !codexTurn || entry.finishedTurns.has(codexTurn)) {
+      if (!entry || !codexTurn || !entry.activeTurns.has(codexTurn)) {
         return yield* new SteerError({
           code: "STEER_NOT_RUNNING",
           message: "the turn is not running on this worker",
@@ -216,7 +240,6 @@ function threadSteering(ctx: CodexThreadContext) {
           message: "A speed change starts a new turn; queue this message.",
         });
 
-      if (input.mentions.length > 0) entry.mentions.set(inputId, { text: input.text, mentions: input.mentions });
       // expectedTurnId: Codex refuses when another turn (or none) is active by now.
       yield* codex
         .request("turn/steer", {
@@ -226,6 +249,7 @@ function threadSteering(ctx: CodexThreadContext) {
           input: codexUserInput(input, entry),
         })
         .pipe(
+          trackInput(entry, inputId, input),
           Effect.mapError((error) =>
             entry.finishedTurns.has(codexTurn)
               ? new SteerError({

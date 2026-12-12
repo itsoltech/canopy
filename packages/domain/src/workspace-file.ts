@@ -50,6 +50,23 @@ export class WorkspaceFileConflict extends Error {}
 
 export class WorkspaceAccessRevoked extends Error {}
 
+// A streamed model can have a revision without a complete hash. Keep the mounted
+// preview only while both version fields and the resolved source still match.
+function samePreview(base: ui.ThreadFile, file: ui.ThreadFile): boolean {
+  return (
+    Boolean(file.sha256 || file.modelRevision) &&
+    file.sha256 === base.sha256 &&
+    file.modelRevision === base.modelRevision &&
+    file.rootIdentity === base.rootIdentity &&
+    file.path === base.path &&
+    file.relativePath === base.relativePath &&
+    file.size === base.size &&
+    file.binary === base.binary &&
+    file.truncated === base.truncated &&
+    file.content.length <= base.content.length
+  );
+}
+
 /** A document survives tab switches. Only metadata is persisted; bytes and drafts stay in memory. */
 export class WorkspaceFile {
   file: ui.ThreadFile | undefined;
@@ -240,12 +257,11 @@ export class WorkspaceFile {
       this.stale = false;
       this.watchStatus = "";
       const found = file.resolution === FileResolution.FOUND || file.resolution === FileResolution.UNSPECIFIED;
+      const unchanged = this.dirty ? file.sha256 && file.sha256 === base.sha256 : samePreview(base, file);
 
-      if (found) this.file = { ...base, readOnly: file.readOnly };
+      if (found && file.readOnly !== base.readOnly) this.file = { ...base, readOnly: file.readOnly };
 
-      if (found && file.sha256 && file.sha256 === base.sha256) {
-        if (file.modelRevision && file.modelRevision !== base.modelRevision)
-          this.file = { ...base, readOnly: file.readOnly, modelRevision: file.modelRevision };
+      if (found && unchanged) {
         this.changedOnDisk = false;
         this.removedOnDisk = false;
         this.diskText = undefined;

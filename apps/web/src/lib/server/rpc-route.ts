@@ -2,6 +2,7 @@ import { json } from "@sveltejs/kit";
 import type { DescMessage, JsonValue, MessageShape } from "@bufbuild/protobuf";
 import type { Schema } from "effect";
 import type { UiDomainClients } from "@canopy/client-state/ui-services";
+import type { QueryFetch } from "@canopy/domain/shared-query";
 import { encode } from "#lib/shared/wire.ts";
 import { readBody, readMessage } from "./body.ts";
 import type { BffReads } from "./bff-reads.ts";
@@ -39,7 +40,7 @@ export const schemaBody = <S extends Schema.Codec<unknown>>(schema: S): BodyRead
 export interface Reply<R> {
   encode(value: R): JsonValue;
   /** A shared BFF read of the result under `key` (bff-reads.ts). */
-  shared?: (reads: BffReads, key: string, fetch: () => Promise<R>) => Promise<R>;
+  shared?: (reads: BffReads, key: string, fetch: QueryFetch<R>) => Promise<R>;
 }
 
 /** The result as protobuf JSON of its contract message; it can be a shared BFF read. */
@@ -60,12 +61,12 @@ interface RouteOptions<P, R> {
 
 type WithBody<P, B, R> = RouteOptions<P, R> & {
   body: BodyReader<NoInfer<P>, B>;
-  call: (domains: UiDomainClients, input: RpcEvent<P> & { body: B }) => Promise<R>;
+  call: (domains: UiDomainClients, input: RpcEvent<P> & { body: B }, signal: AbortSignal) => Promise<R>;
 };
 
 type WithoutBody<P, R> = RouteOptions<P, R> & {
   body?: undefined;
-  call: (domains: UiDomainClients, input: RpcEvent<P>) => Promise<R>;
+  call: (domains: UiDomainClients, input: RpcEvent<P>, signal: AbortSignal) => Promise<R>;
 };
 
 /**
@@ -84,17 +85,17 @@ export function rpcRoute<P, B, R>(route: WithBody<P, B, R> | WithoutBody<P, R>):
   if (read && !reply.shared) throw new Error("A shared BFF read needs a message reply");
 
   /** Decodes the body first, outside the gateway error mapping: a bad body stays a 4xx. */
-  async function bind(input: RpcEvent<P>): Promise<(domains: UiDomainClients) => Promise<R>> {
+  async function bind(input: RpcEvent<P>): Promise<(domains: UiDomainClients, signal: AbortSignal) => Promise<R>> {
     if (!route.body) {
       const { call } = route;
 
-      return (domains) => call(domains, input);
+      return (domains, signal) => call(domains, input, signal);
     }
 
     const { call } = route;
     const body = await route.body.read(input);
 
-    return (domains) => call(domains, { ...input, body });
+    return (domains, signal) => call(domains, { ...input, body }, signal);
   }
 
   return async (event) => {
@@ -104,10 +105,12 @@ export function rpcRoute<P, B, R>(route: WithBody<P, B, R> | WithoutBody<P, R>):
     const result = await callDomains(async (domains) => {
       // The session of this call: a target switch while it runs must not invalidate the next gateway's reads.
       const session = read || invalidates.length ? bffSession() : undefined;
-      const fetch = () => run(domains);
+      const fetch = (signal: AbortSignal) => run(domains, signal);
 
       const value =
-        read && session && reply.shared ? await reply.shared(session.reads, read(input), fetch) : await fetch();
+        read && session && reply.shared
+          ? await reply.shared(session.reads, read(input), fetch)
+          : await fetch(input.request.signal);
 
       for (const key of invalidates) session?.reads.invalidate(key);
 
