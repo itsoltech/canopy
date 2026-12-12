@@ -1,6 +1,8 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Stan na 2026-11-29. Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
+Stan kodu na 2026-12-12. Canopy rozpoznaje domyślną instalację Codex Standalone na macOS i po wykryciu nowszej wersji udostępnia **Update**. Dostępność w wydaniach zależy od promocji opisanych w [release.md](release.md).
+
+Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
 
 Skrót z Providers otwiera Agent CLIs dla wybranego workera albo całego konta.
 Worker aktualizuje globalne instalacje mise i pozwala ponowić aktualizację Groka,
@@ -8,7 +10,6 @@ gdy launcher nadal używa poprzedniej binarki. Na Windows obsługuje skrypty
 w katalogach ze spacjami oraz natywne instalacje Claude Code i Codex Standalone.
 Stan trwającej instalacji pochodzi z bieżącego łącza workera, a powtórzenie akcji
 dla tej samej wersji korzysta z wyniku aktywnej próby.
-Dostępność w nightly, beta i stable wynika z promocji opisanych w [release.md](release.md).
 
 Odczyt statusu konta przez oficjalne CLI, jego ograniczenia oraz zasady
 prywatności opisuje [provider-accounts.md](provider-accounts.md).
@@ -176,7 +177,7 @@ kolejności. Sam prefiks nie decyduje: `npm i -g` z node z Homebrew instaluje do
 | `DOCKER` | worker w kontenerze (`CANOPY_INSTALL_KIND=docker`, `/.dockerenv`, `/run/.containerenv`) | obraz |
 | `MISE` / `ASDF` | `…/mise/installs/<narzędzie>/…`, `…/mise/shims/…`, także `$MISE_DATA_DIR` (narzędzie z `mise which`), `~/.asdf/installs|shims` | przepis mise poniżej / ręcznie `asdf install …` |
 | `HOMEBREW` | `…/Cellar/<formuła>/…`, `…/Caskroom/<cask>/…` | `brew upgrade [--cask] <nazwa>` |
-| `NATIVE` | Claude: `~/.local/share/claude/versions/…` lub `~/.local/bin/claude.exe` na Windows; Codex: domyślny launcher Windows wskazujący wersję w `<CODEX_HOME>/packages/standalone/releases/…` (domyślnie `~/.codex`); Grok: `~/.grok/bin|downloads/…` | własny updater / skrypt |
+| `NATIVE` | Claude: `~/.local/share/claude/versions/…` lub `~/.local/bin/claude.exe` na Windows; Codex: domyślny launcher macOS lub Windows wskazujący wersję w `<CODEX_HOME>/packages/standalone/releases/…` (domyślnie `~/.codex`); Grok: `~/.grok/bin|downloads/…` | własny updater / skrypt |
 | `VOLTA` | link do `volta-shim`, `…/.volta/tools/image/…`, `$VOLTA_HOME/tools/image/…` | `volta install <pakiet>@<w>` |
 | `BUN` | `~/.bun/install/global/…`, `$BUN_INSTALL/install/global/…`, shim z tą ścieżką | `bun add -g <pakiet>@<w>` |
 | `PNPM` | `…/pnpm/global/…`, `…/.pnpm/…`, shim skryptowy w `$PNPM_HOME` z `global/5/node_modules/<pakiet>` | `pnpm add -g <pakiet>@<w>` |
@@ -228,7 +229,7 @@ tablica argv albo oficjalny skrypt instalatora pobrany z jego stałego adresu HT
 
 | Metoda | Claude Code | Codex | Grok |
 |---|---|---|---|
-| `NATIVE` | `claude install <wersja>` (własny updater) | Windows: oficjalny `https://chatgpt.com/codex/install.ps1` z `-Release <wersja>` w trybie nieinteraktywnym | `https://x.ai/cli/install.sh [wersja]` (POSIX) |
+| `NATIVE` | `claude install <wersja>` (własny updater) | macOS: `https://chatgpt.com/codex/install.sh --release <wersja>`, Windows: `https://chatgpt.com/codex/install.ps1` z `-Release <wersja>` w trybie nieinteraktywnym | `https://x.ai/cli/install.sh [wersja]` (POSIX) |
 | `NPM` | `<prefix>/bin/npm install --global --prefix <prefix> @anthropic-ai/claude-code@<w>` | to samo z `@openai/codex` | to samo z `@xai-official/grok` |
 | `BUN` | `<bun> add --global <pakiet>@<w>` (`bun` z PATH, `$BUN_INSTALL/bin`, `~/.bun/bin`) | jw. | jw. |
 | `VOLTA` | `<volta> install <pakiet>@<w>` (`volta` z PATH, `$VOLTA_HOME/bin`, `~/.volta/bin`) | jw. | jw. |
@@ -240,6 +241,12 @@ tablica argv albo oficjalny skrypt instalatora pobrany z jego stałego adresu HT
 | `ASDF` | brak przycisku: `asdf install <plugin> latest` | | |
 | `DOCKER` | brak przycisku: „Managed by the image” | | |
 | `OTHER` | brak przycisku: „Installed outside a known installer … Update it the way you installed it.” | | |
+
+Na macOS worker rozpoznaje `~/.local/bin/codex`, gdy prowadzi przez link `current` w katalogu
+`<CODEX_HOME>/packages/standalone` do wydania dla Apple Silicon lub Intela. Bezpośrednie wskazanie
+pliku wydania pomija ten mechanizm. Worker uruchamia oficjalny instalator bez interakcji
+i sprawdza wersję pod tym samym poleceniem. Przy nieudanej aktualizacji przywraca również
+poprzedni cel linku `current`. Instalacje z Homebrew nadal aktualizuje się w Homebrew.
 
 Windows: Canopy Desktop przekazuje systemową zmienną `OS` do workera, a worker do `powershell.exe`.
 Oficjalny instalator Codex Standalone sam sprawdza, czy zmienna ma wartość `Windows_NT`.
