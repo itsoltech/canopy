@@ -63,6 +63,7 @@ jobs:
         with:
           name: runtime-${{ inputs.target }}
           path: apps/desktop/desktop-runtime.tar.gz
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
           overwrite: true
@@ -222,6 +223,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ inputs.target }}
+          # Installers and update archives are already compressed.
+          compression-level: 0
           path: |
             apps/desktop/release/${{ inputs.channel }}/Canopy-*.AppImage
             apps/desktop/release/${{ inputs.channel }}/Canopy-*.deb

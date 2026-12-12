@@ -1,8 +1,16 @@
 const { existsSync, readFileSync, readdirSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
+const { join, sep } = require("node:path");
 const { listPackage } = require("@electron/asar");
 const { Arch } = require("electron-builder");
 const { packageMetrics } = require("./package-metrics.cjs");
+
+// osx-sign would request a separate timestamp for each binary-looking asset.
+// The enclosing app or framework signature seals these files as resources.
+const sealedResources = [
+  /\/Contents\/Resources\/runtime\/web\/.*\.(?:br|gz|woff2?|ttf|png|ico|icns)$/,
+  // osx-sign follows both framework symlinks as well as the versioned directory.
+  /\/Contents\/Frameworks\/Electron Framework\.framework\/(?:Versions\/[^/]+\/)?Resources\/.*\.pak$/,
+];
 
 function verifySidebarIcons(preparedRuntime, runtime) {
   const channels = "web/client/channels";
@@ -133,12 +141,20 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
       binaries.push(addon);
     }
 
-    for (const binary of machOFiles(application))
+    for (const binary of machOFiles(application)) {
+      const path = binary.split(sep).join("/");
+
+      if (sealedResources.some((pattern) => pattern.test(path)))
+        throw new Error(`Mach-O requires an individual signature: ${binary}`);
+
       if (machOArchitectures(binary).join() !== architecture)
         throw new Error(`Packaged Mach-O must be ${architecture} only: ${binary}`);
+    }
+
     const { prepareMacPresentation } = require("./macos-presentation.cjs");
     prepareMacPresentation(resources, packager.platformSpecificBuildOptions.extendInfo.CFBundleIconFile);
     packager.platformSpecificBuildOptions.binaries = binaries;
+    packager.platformSpecificBuildOptions.signIgnore = sealedResources.map((pattern) => pattern.source);
     console.info(`Signing ${binaries.length} runtime Mach-O files with inherited JIT entitlements`);
   }
 

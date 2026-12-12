@@ -20,6 +20,12 @@ import { savePlistFile } from "app-builder-lib/out/util/plist.js";
 
 const { createPackage } = require("@electron/asar") as { createPackage(source: string, output: string): Promise<void> };
 
+interface MacSigningOptions {
+  binaries: string[];
+  signIgnore: string[];
+  extendInfo: { CFBundleIconFile: string };
+}
+
 interface PackageContext {
   arch: Arch;
   appOutDir: string;
@@ -27,7 +33,7 @@ interface PackageContext {
   packager: {
     projectDir: string;
     appInfo?: { productFilename: string };
-    platformSpecificBuildOptions?: { binaries: string[]; extendInfo: { CFBundleIconFile: string } };
+    platformSpecificBuildOptions?: MacSigningOptions;
   };
 }
 
@@ -232,7 +238,7 @@ async function verifyMacPackaging(arch: "x64" | "arm64") {
   const nativeBinary = machO[arch];
   const otherArch = arch === "arm64" ? "x64" : "arm64";
   writeFileSync(join(runtime, "bun"), nativeBinary);
-  const signing = { binaries: [] as string[], extendInfo: mac.extendInfo };
+  const signing: MacSigningOptions = { binaries: [], extendInfo: mac.extendInfo, signIgnore: [] };
 
   const context = {
     arch: Arch[arch],
@@ -265,7 +271,30 @@ async function verifyMacPackaging(arch: "x64" | "arm64") {
   writeFileSync(join(runtime, "bun"), machO[otherArch]);
   await expect(verify(context)).rejects.toThrow(`Packaged Mach-O must be ${arch} only`);
   writeFileSync(join(runtime, "bun"), nativeBinary);
+  const asset = join(runtime, "web/client/_app/chunk.js.gz");
+  writeFileSync(asset, nativeBinary);
+  await expect(verify(context)).rejects.toThrow("Mach-O requires an individual signature");
+  writeFileSync(asset, Bun.gzipSync("export default 1"));
+  const framework = join(application, "Contents/Frameworks/Electron Framework.framework");
+  const packs = join(framework, "Versions/A/Resources/en.lproj");
+  mkdirSync(packs, { recursive: true });
+  writeFileSync(join(packs, "locale.pak"), nativeBinary);
+  await expect(verify(context)).rejects.toThrow("Mach-O requires an individual signature");
+  writeFileSync(join(packs, "locale.pak"), "locale data");
   await expect(verify(context)).resolves.toBeUndefined();
+
+  const ignored = (path: string) =>
+    signing.signIgnore.some((pattern) => new RegExp(pattern).test(path.replaceAll("\\", "/")));
+
+  expect(ignored(asset)).toBe(true);
+  expect(ignored(join(runtime, "web/client/icon.svg.br"))).toBe(true);
+  expect(ignored(join(runtime, "web/client/module.node"))).toBe(false);
+  expect(ignored(join(resources, "native/chunk.js.gz"))).toBe(false);
+
+  for (const prefix of ["", "Versions/A", "Versions/Current"])
+    expect(ignored(join(framework, prefix, "Resources/en.lproj/locale.pak"))).toBe(true);
+  expect(ignored(join(framework, "Versions/A/Electron Framework"))).toBe(false);
+  expect(signing.binaries.some(ignored)).toBe(false);
   expect(signing.binaries).toContain(adapter);
   expect(signing.binaries).toContain(permission);
   expect(signing.binaries).toContain(display);
