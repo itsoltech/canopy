@@ -10,9 +10,10 @@
   import LongText from "#lib/shared/ui/LongText.svelte";
   import ConnectorIcon from "./ConnectorIcon.svelte";
   import IssueActions from "./IssueActions.svelte";
-  import { issueFeed, issueSources, issueUnverified, providerName } from "./issue-feed.svelte.ts";
+  import { issueFeed, issueMemory, issueSources, issueUnverified, providerName } from "./issue-feed.svelte.ts";
   import { issueLook, issueStatus } from "./issue-look.ts";
   import { issuePlaces } from "./issue-start.ts";
+  import IssueThreadHistory from "./IssueThreadHistory.svelte";
   import IssueStartThread from "./IssueStartThread.svelte";
   import type { IssueRow } from "./issues-api.ts";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
@@ -36,6 +37,12 @@
       worker: (id) => overview.worker(id),
       machine: (nodeId) => overview.machine(nodeId),
     }),
+  );
+
+  const history = $derived(
+    threadsOn && !issueFeed.lastError && !issueFeed.pending && issueFeed.rows.includes(item)
+      ? issueMemory.histories.get(item)
+      : undefined,
   );
 
   const look = $derived(issueLook(item.state));
@@ -74,6 +81,7 @@
   </header>
   {#if description}<LongText text={description} />{/if}
 
+  {#if history?.threads.length}<IssueThreadHistory {history} />{/if}
   <IssueStartThread {item} {places} {threadsOn} />
 
   <SettingsGroup title="Accounts">

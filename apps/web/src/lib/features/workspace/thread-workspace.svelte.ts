@@ -2,6 +2,7 @@ import { ModelPanel, provideModelPanel } from "#lib/features/files/model/model-p
 import { untrack } from "svelte";
 import type { AgentPreviewTarget, AgentTool, ui } from "@canopy/contracts";
 import type { PreviewSelection } from "#lib/features/preview/automatic-preview.svelte.ts";
+import { provideReportDraft } from "#lib/features/preview/report-draft.ts";
 import { FILES_PANEL_WIDTH } from "@canopy/client-state/device-view";
 import { useShell } from "#lib/features/navigation/shell.ts";
 import type { Workspace, WorkspaceTab } from "@canopy/domain/workspace";
@@ -27,6 +28,7 @@ export class ThreadWorkspace {
   closing = $state<WorkspaceTab[]>([]);
   #closingView: Workspace | undefined;
   #closingIds: string[] = [];
+  #reportWide = $state<boolean>();
   readonly #shell = useShell();
 
   readonly models = $derived.by(
@@ -39,6 +41,21 @@ export class ThreadWorkspace {
 
   constructor(readonly threadId: () => string) {
     provideWorkspace(() => this.view);
+    provideReportDraft(
+      () => {
+        this.#reportWide = undefined;
+
+        if (!this.wide && this.panelMode === "preview") this.panelOpen = false;
+        this.view.select("thread");
+      },
+      () => {
+        // Switching between the sheet and the dock would destroy the editor mid-gesture on rotation.
+        if (this.previewTabActive || this.panelMode !== "preview" || !this.panelOpen) return;
+        this.#reportWide = this.wide;
+
+        return () => (this.#reportWide = undefined);
+      },
+    );
     provideModelPanel(() => this.models);
     $effect(() => {
       const id = threadId();
@@ -121,7 +138,7 @@ export class ThreadWorkspace {
   }
 
   get wide() {
-    return this.width >= 46 * this.rem;
+    return this.#reportWide ?? this.width >= 46 * this.rem;
   }
 
   /** Width of the thread and side panel together, at the sidebar's target. */

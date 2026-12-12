@@ -28,6 +28,7 @@ import sqliteV16 from "./v16-mobile-push.sql" with { type: "text" };
 import sqliteV17 from "./v17-room-replies.sql" with { type: "text" };
 import sqliteV18 from "./v18-show-model.sql" with { type: "text" };
 import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
+import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
@@ -56,13 +57,14 @@ export {
   sqliteV17,
   sqliteV18,
   sqliteV19,
+  sqliteV20,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 19;
+export const SQLITE_SCHEMA_VERSION = 20;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -95,8 +97,9 @@ const v15 = { ...v14, version: 15, derived: v14.derived + "\n" + sqliteV15 };
 const v16 = { ...v15, version: 16, derived: v15.derived + "\n" + sqliteV16 };
 const v17 = { ...v16, version: 17, derived: v16.derived + "\n" + sqliteV17 };
 const v18 = { ...v17, version: 18, derived: v17.derived + "\n" + sqliteV18 };
-const current = { ...v18, version: SQLITE_SCHEMA_VERSION, derived: v18.derived + "\n" + sqliteV19 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, current];
+const v19 = { ...v18, version: 19, derived: v18.derived + "\n" + sqliteV19 };
+const current = { ...v19, version: SQLITE_SCHEMA_VERSION, derived: v19.derived + "\n" + sqliteV20 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, current];
 
 type Schema = typeof current;
 
@@ -112,6 +115,8 @@ const internal = new Set([
   "canopy_replication_pending",
   "canopy_replication_adjustments",
   "canopy_slack_topic_keys",
+  // Derived from admitted turns and steers after import and on each local write.
+  "issue_thread_mentions",
   "slack_context_reply_sources",
   "slack_topics_dependencies",
   "thread_transfers_committed_family",
@@ -318,6 +323,10 @@ export function createSqliteSchemaV17(db: Database) {
 
 export function createSqliteSchemaV18(db: Database) {
   createSchema(db, v18);
+}
+
+export function createSqliteSchemaV19(db: Database) {
+  createSchema(db, v19);
 }
 
 export function createSqliteSchemaV12(db: Database) {

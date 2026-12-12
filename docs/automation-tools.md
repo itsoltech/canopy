@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie ręczny Preview pozwala
+[zgłosić błąd ze zrzutem](#zgłaszanie-błędu-z-preview) z Browser, Desktop lub Device.
+Oznaczony obraz trafia do szkicu po potwierdzeniu przez użytkownika.
+
 Status gałęzi rozwojowej (2026-12-12). Worker zwalnia poprzednie klatki podglądu
 okna na macOS w trakcie sesji. Do potwierdzenia odbioru klatki Web i Desktop
 przechowują tylko identyfikatory podglądu i klatki. [Obrazy i trwałość](#obrazy-i-trwałość)
@@ -581,7 +585,7 @@ narzędzi. Po lewej menu `Preview source` wybiera **Browser**, **Desktop** albo
 ikony od szerokości 42 rem, bo pasek adresu potrzebuje miejsca. Obok Browser ma `Back`/`Forward`/`Reload page`, adres i, przy kilku
 kartach, przycisk z liczbą kart otwierający ich listę. Desktop i Device mają
 wybór okna lub urządzenia dopasowany do długości nazwy, a Device także `Device home`.
-Po prawej stoją skala, menu `More preview actions` (`Open in tab`/`Open in sidebar`,
+Po prawej stoją `Report a bug`, skala, menu `More preview actions` (`Open in tab`/`Open in sidebar`,
 `Open in new window`) i pełny ekran. Gdy panel ma mniej niż 28 rem, nawigacja
 z adresem przechodzi do drugiego wiersza, a źródło i akcje zostają w pierwszym.
 Obraz wypełnia cały obszar pod paskiem, bez dodatkowej ramki; sterowanie
@@ -831,7 +835,37 @@ Ukrycie strony lub mini Preview, przejście offline, odebranie grantu, archiwiza
 wątku albo utrata właściwego połączenia zatrzymują watch i usuwają jego przejściową
 klatkę.
 
+## Zgłaszanie błędu z Preview
+
+W ręcznym Preview przycisk `Report a bug` staje się dostępny po narysowaniu
+pierwszej klatki. Otwiera edytor z kopią całego aktualnego obrazu. Rozmiar
+obrazu i dostępne wymiary viewportu pochodzą z tej samej klatki, nawet jeśli
+kolejna jest już w drodze. Podczas edycji klient wstrzymuje rysowanie i ACK
+kolejnej klatki. Gesty i klawisze w edytorze nie sterują zdalnym celem.
+
+1. W trybie `Highlight` przeciągnij myszą lub palcem wokół problemu. Możesz
+   zaznaczyć kilka miejsc. Z klawiatury ustaw punkt strzałkami i naciśnij Enter
+   w dwóch przeciwległych rogach. Shift zwiększa krok do 10 pikseli.
+2. W razie potrzeby wybierz `Redact` i zasłoń prywatne fragmenty. `Undo last mark`
+   cofa ostatni prostokąt. Oznaczenia zachowują współrzędne w pikselach obrazu
+   przy zmianie skali i obrocie ekranu.
+3. Opcjonalnie wpisz uwagę w `What went wrong?` (do 1000 znaków).
+   Po zaznaczeniu problemu wybierz `Add to draft`. Sprawdź zrzut w szkicu
+   przed wysłaniem wiadomości. `Cancel` wraca do Preview bez zmiany szkicu.
+
+Utrata dostępu, zatrzymanie podglądu lub zmiana celu unieważniają edycję.
+Błąd tworzenia PNG zatrzymuje dodawanie. Klient nigdy nie używa w zamian
+oryginalnej klatki. Zasady powrotu do wątku opisuje
+[panel Files/Preview](workspace.md#panel-filespreview).
+
 ## Obrazy i trwałość
+
+Po `Add to draft` klient tworzy osobny plik `preview.png`. Najpierw rysuje
+obrysy, a na końcu zastępuje wszystkie piksele zasłoniętych obszarów
+nieprzezroczystą czernią. Tylko ten spłaszczony PNG podlega zwykłym
+[limitom i przesyłaniu załączników](ui-api.md#załączniki) oraz synchronizacji
+szkicu. Raport nie dodaje adresu strony, tytułu okna ani identyfikatorów celu.
+Zawartość poza maskami i tekst uwagi pozostają widoczne.
 
 Klatki Preview są przejściowe: nie tworzą itemu, outboxa, journala, lustra
 ani trwałej galerii. Przechwycenie przez ScreenCaptureKit przekazuje JPEG
