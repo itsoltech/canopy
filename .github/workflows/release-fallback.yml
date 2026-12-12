@@ -17,11 +17,12 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/push-ci.yml' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_sha == github.sha &&
       github.event.workflow_run.conclusion == 'success'
-    # Keep one timer running through a burst of merges and one pending for the trailing push.
+    # Restart only the fallback timer after the latest green push. Release has its own lock.
     concurrency:
       group: nightly-fallback
-      cancel-in-progress: false
+      cancel-in-progress: true
     environment:
       name: nightly-delay
       deployment: false
@@ -34,12 +35,17 @@ jobs:
       - name: Catch up on a missed Nightly
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           sha=$(gh api "$repo/branches/dev" --jq 'select(.protected) | .commit.sha')
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
 
-          # A more recent push may still be in CI. Its own success will start another timer.
+          if [[ "$sha" != "$CI_SHA" ]]; then
+            echo "dev moved since Push CI passed for $CI_SHA. The new commit gets its own timer."
+            exit 0
+          fi
+
           workflows="$repo/actions/workflows"
           filter="branch=dev&head_sha=$sha"
           ci=$(gh api "$workflows/push-ci.yml/runs?$filter&event=push&per_page=1" --jq '.workflow_runs[0].conclusion')

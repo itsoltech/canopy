@@ -910,7 +910,7 @@ także są normalizowane do stable. Nie publikujemy już rolling GitHub release/
 ani buildów `X.Y.Z-main.<sha7>`. Settings → App updates → Update preferences pozwala wybrać trzy kanały
 lub wpisać stabilny pin. Nightly z dev, beta z next i stable z main opisuje [release.md](release.md).
 Harmonogram nightly przypada na minutę 40 każdej godziny UTC. Po udanym Push CI na `dev`
-automat dodatkowo sprawdza po godzinie, czy trzeba uruchomić Release. Możliwy jest też
+automat dodatkowo sprawdza po 30 minutach od ostatniego sukcesu, czy trzeba uruchomić Release. Możliwy jest też
 ręczny dispatch. Wydanie wymaga zmian wpływających na wersję. Kolejka i buildy mogą
 opóźnić dostępność aktualizacji. Nightly, beta i stable wydają SHA zapisane na początku przebiegu
 (lub `expected_sha` dispatchu), także gdy gałąź otrzyma kolejne commity podczas checków.
