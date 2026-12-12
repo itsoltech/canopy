@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-12, kod źródłowy). [Wyszukiwanie w projekcie](threads.md#wyszukiwanie-wiadomości-w-projekcie)
+korzysta z treści rozmów zapisanych przed wdrożeniem i po nim.
+
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Preview 3D**
 otwiera model STL, OBJ, 3MF, GLB, glTF lub FBX bezpośrednio pod wiadomością w wątku.
 Panel 3D może śledzić kamerę, animację i plan wymiarów agenta między turami.
@@ -289,6 +292,23 @@ harnessowi. Inne urządzenia, przeładowanie strony i replay po reconnect pokazu
 UI renderuje je jako komendę z akcentem rose, plakietką kodu i zwiniętym outputem, zamiast
 zwykłej wiadomości `!…`. Pełny tekst wejścia można rozwinąć. Nieudany albo przerwany wynik
 nie jest dostarczany agentowi. Limity i restart opisuje [protocol.md](protocol.md#komendy-powłoki-właściciela).
+
+### Wyszukiwanie wypowiedzi
+
+Gateway czyta tekst wejścia tury właściciela, w tym zaimportowane rozmowy,
+dostarczone wiadomości właściciela dołączone do tury, jawne wiadomości od innych
+wątków oraz tekst odpowiedzi agenta z głównej osi. Dla wejścia z rozszerzonym
+promptem używa pola wiadomości. Pomija echo tego samego wejścia, kolejkę, wycofane
+tury, prywatne logi dostawcy, rozumowanie, wywołania i wyniki narzędzi, polecenia
+powłoki oraz załączniki. Wątki przeniesione na ten gateway mają starszą część
+rozmowy w `computer_moved_threads.history`. Czytnik protobuf wybiera z niej
+wypowiedzi po położeniu pól i dekoduje po jednym elemencie.
+
+Dla forka granica każdej części historii pochodzi z numeracji zdarzeń jej źródła.
+Rewind ukrywa wycofane wiadomości w źródle. Starszy fork nadal może wyświetlać
+tę samą wiadomość, jeśli należała do jego historii w chwili rozgałęzienia.
+Przy przejściu z wyników klient czeka na aktualny stan wątku i nie rozwija
+wycofanej części rozmowy.
 
 ## 6. Frontend
 

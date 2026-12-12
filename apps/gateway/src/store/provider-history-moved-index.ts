@@ -10,6 +10,7 @@ export interface MovedKey {
   length: number;
   kind: "input" | "steer" | "item" | "end" | "goal";
   category: string;
+  itemId?: string;
 }
 
 async function fields(reader: StoredThreadFields, start: number, end: number) {
@@ -34,6 +35,7 @@ async function label(reader: StoredThreadFields, f?: Field) {
 
 const categories = new Map([
   [10, "user_message"],
+  [11, "agent_message"],
   [13, "tool"],
   [14, "tool"],
   [15, "tool"],
@@ -64,7 +66,7 @@ async function movedItem(reader: StoredThreadFields, f: Field, outer: Map<number
 
 /** Legacy moves are a packed protobuf. Index offsets and visibility fields; never decode the
  * snapshot or rely on a truncated preview for rewind/withdrawal or echoed steer markers. */
-export async function movedKeys(reader: StoredThreadFields, cutoff: bigint) {
+export async function movedKeys(reader: StoredThreadFields, cutoff: bigint, messagesOnly = false) {
   const turns: { key: MovedKey; hasInput: boolean }[] = [];
   const steers = new Map<string, MovedKey>();
   const items: NonNullable<Awaited<ReturnType<typeof movedItem>>>[] = [];
@@ -99,6 +101,8 @@ export async function movedKeys(reader: StoredThreadFields, cutoff: bigint) {
     if (f.number === 2) {
       if (outer.get(823)?.length || outer.get(160)?.length || (await label(reader, outer.get(3))) === "queued")
         continue;
+
+      if (messagesOnly && (await label(reader, outer.get(4))) === "advisor_review") continue;
       const hasInput = [5, 18, 110, 240].some((n) => outer.get(n)?.length);
       turns.push({ key: { ...size, id, turn: id, kind: "input", category: "input" }, hasInput });
     } else if (f.number === 40 && (await label(reader, outer.get(5))) === "delivered") {
@@ -117,7 +121,7 @@ export async function movedKeys(reader: StoredThreadFields, cutoff: bigint) {
       const steer = steers.get(item.client);
 
       if (steer?.turn === key.turn) {
-        keys.push(steer);
+        keys.push({ ...steer, itemId: item.key.id });
         steers.delete(steer.id);
       } else if (!hasInput || item.key.category !== "user_message") keys.push(item.key);
     }

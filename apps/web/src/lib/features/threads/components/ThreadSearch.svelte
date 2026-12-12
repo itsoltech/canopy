@@ -1,10 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { plural } from "@canopy/domain/humanize";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import type { ThreadState } from "../thread-state.svelte.ts";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import SearchField from "#lib/shared/ui/SearchField.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
+  import ProjectMessageResults from "./ProjectMessageResults.svelte";
 
   let {
     open = $bindable(false),
@@ -14,6 +17,16 @@
 
   let query = $state("");
   let searched = $state("");
+  const capabilities = useGatewayCapabilities();
+  const canSearchProject = $derived(!view.thread?.nodeId && capabilities?.methods?.includes("SearchProjectMessages"));
+
+  const scopes = [
+    { value: "thread", label: "This thread" },
+    { value: "project", label: "Project" },
+  ];
+
+  let scope = $state("thread");
+  const project = $derived(canSearchProject && scope === "project");
   const needle = $derived(query.trim().toLowerCase());
 
   const matches = $derived.by(() => {
@@ -36,18 +49,24 @@
   });
 
   $effect(() => {
+    if (!open || project || !needle) return;
     const key = `${needle}:${view.turns[0]?.id ?? ""}`;
 
-    if (!open || !needle || !view.hasMore || view.history.loading || searched === key) return;
+    if (!view.hasMore || view.history.loading || searched === key) return;
     searched = key;
     untrack(() => void view.history.load());
   });
 </script>
 
-<Dialog bind:open title="Search thread">
+<Dialog bind:open title="Search messages" onexited={() => (scope = "thread")}>
   <div class="space-y-3">
-    <SearchField label="Search messages" bind:value={query} data-autofocus />
-    {#if needle}
+    <SearchField name="query" label="Search messages" placeholder="Enter a phrase" bind:value={query} data-autofocus />
+    {#if canSearchProject}
+      <SegmentedChoice label="Search in" options={scopes} bind:value={scope} />
+    {/if}
+    {#if project}
+      <ProjectMessageResults {query} initialProjectId={view.thread?.projectId} onchoose={() => (open = false)} />
+    {:else if needle}
       <p class="text-sm text-zinc-500 dark:text-zinc-400" aria-live="polite">
         {#if view.history.loading}
           Searching earlier messages…

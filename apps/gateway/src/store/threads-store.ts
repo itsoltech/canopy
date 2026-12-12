@@ -9,6 +9,7 @@ import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "@cano
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
+import { searchProjectMessages } from "./project-message-search.ts";
 import { searchThreads } from "./thread-search.ts";
 import { archivedPage } from "./archived-pagination.ts";
 import { providerOf } from "./instance-config.ts";
@@ -58,6 +59,10 @@ export interface ThreadStore {
     request: ui.ListArchivedThreadsRequest,
   ): Fx<{ threads: ThreadRow[]; sideThreads: ThreadRow[]; totalCount: number; nextPageToken: string }>;
   searchThreads(ownerUserId: string, query: string, excludeThreadId: string, limit: number): Fx<ThreadRow[]>;
+  searchProjectMessages(
+    ownerUserId: string,
+    request: ui.SearchProjectMessagesRequest,
+  ): Fx<ui.SearchProjectMessagesResponse>;
   threadSpec(row: ThreadRow): ThreadSpec;
   setThreadStatus(threadId: string, status: string, detail: string | null): Fx<void>;
   /** The thread's default model, effort and permission mode (unset = unchanged). */
@@ -255,6 +260,7 @@ export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "create
     listArchivedThreads: (ownerUserId, request) => archivedThreads(sql, ownerUserId, request),
     searchThreads: (ownerUserId, query, excludeThreadId, limit) =>
       searchThreads(sql, ownerUserId, query, excludeThreadId, limit),
+    searchProjectMessages: (ownerUserId, request) => searchProjectMessages(sql, ownerUserId, request),
 
     threadSpec: (row) => threadSpec(row, isSqlite(sql)),
 

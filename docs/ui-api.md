@@ -5,6 +5,9 @@ Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
 
+Status (2026-12-12, kod źródłowy). Web i Desktop używają [SearchProjectMessages](#wyszukiwanie-wiadomości-projektu)
+dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu się nie pojawia.
+
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
@@ -483,6 +486,29 @@ Sekcja Working uwzględnia ponownie pracujące wątki i ignoruje wyniki zakończ
 BFF materializuje overview, indeks wątków i ustawienia ze wspólnego strumienia gRPC,
 aktualizuje wczytane odczyty oraz dogrzewa ogony historii bez cyklicznych HTTP renderera.
 Opis dotyczy kodu, nie wdrożenia; dostępność kanałów według [release.md](release.md).
+
+## Wyszukiwanie wiadomości projektu
+
+`POST /api/threads/search-messages` wywołuje `ThreadService.SearchProjectMessages`
+(dostępne również przez `GatewayService`). BFF zwraca odpowiedź z `no-store`.
+RPC wymaga właściciela, działa lokalnie i odrzuca identyfikatory innego gatewaya.
+Na każdej stronie gateway ponownie sprawdza właściciela i aktywny projekt
+w tej samej migawce SQLite co wyniki. Nie odpytuje workerów ani połączonych komputerów.
+
+`project_id` wskazuje jeden projekt, `query` to fraza po przycięciu (1–256 punktów
+kodowych Unicode po normalizacji NFC). `include_archived` domyślnie jest wyłączone. `limit`
+wynosi domyślnie 20, maksymalnie 50. Kolejne wywołanie przekazuje `next_page_token`
+jako `page_token` z tym samym projektem, frazą i filtrem. Kursor wiąże te parametry
+z właścicielem, czasem z dokładnością do mikrosekund i kluczem wiadomości.
+Wyniki są uporządkowane od najnowszych. Zmiana historii między stronami
+może zmienić widoczność wiadomości.
+
+`thread_id` wskazuje wątek do otwarcia. `source_thread_id` rozróżnia odziedziczone
+elementy o tym samym identyfikatorze dostawcy. Puste `item_id` wskazuje wejście
+tury `turn_id`. Dla odpowiedzi i wiadomości dołączonej do trwającej tury
+klient szuka konkretnego elementu. `before`, `match` i `after` są zwykłym tekstem.
+Identyfikatory celu pozostają w pamięci na czas przejścia. Fraza i fragmenty
+nie trafiają do adresu wątku.
 
 ## Szybkość wykonania
 
