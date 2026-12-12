@@ -215,3 +215,98 @@ for (const disabled of [false, true])
       await runtime.dispose();
     }
   }, 15_000);
+
+test("Codex uses proxy-only reasoning levels and restores the advertised default after an override", async () => {
+  const root = temporary("canopy-codex-efforts-");
+  const trace = join(root, "trace.jsonl");
+  const model = "gpt-6.3-astra";
+  let available = true;
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+
+      if (url.pathname !== "/v1/models") return new Response(null, { status: 404 });
+
+      if (!url.search) return Response.json({ data: [{ id: model, owned_by: "openai" }] });
+
+      if (!available || url.searchParams.get("client_version") !== "0.177.3")
+        return new Response(null, { status: 404 });
+
+      const metadata = {
+        supported_reasoning_levels: [{ effort: "medium" }, { effort: "ultra" }, { effort: "persistent" }],
+        default_reasoning_level: "medium",
+      };
+
+      return Response.json({
+        models: [
+          { slug: model, ...metadata },
+          { slug: "gpt-unserved", ...metadata },
+        ],
+      });
+    },
+  });
+
+  const profile = resolveProfiles([
+    { id: "proxy", kind: "cliproxyapi", baseUrl: server.url.href, apiKey: "fixture", providers: ["codex"] },
+  ]).find((p) => p.config.id === "proxy")!.resolved!;
+
+  const runtime = ManagedRuntime.make(
+    CodexThreads.layer({
+      launch: {
+        command: [process.execPath, join(import.meta.dir, "../fixtures/service-tiers.ts"), "--codex"],
+        env: { PATH: process.env["PATH"], TIER_TRACE: trace },
+      },
+      clientVersion: "test",
+      profile: () => profile,
+      publish: () => {},
+      interact: async () => create(InteractionResponseSchema),
+      callTool: async () => create(AgentToolResultSchema),
+    }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db")))),
+  );
+
+  try {
+    const threads = await runtime.runPromise(CodexThreads);
+    const catalog = await runtime.runPromise(threads.listModels("proxy"));
+    expect(catalog.models).toMatchObject([
+      { id: model, efforts: ["medium", "ultra", "persistent"], defaultEffort: "medium" },
+    ]);
+
+    const spec = create(ThreadSpecSchema, {
+      threadId: crypto.randomUUID(),
+      cwd: root,
+      model,
+      providerProfileId: "proxy",
+    });
+
+    await runtime.runPromise(threads.create(spec));
+
+    for (const effort of ["persistent", ""]) {
+      await runtime.runPromise(
+        threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: "Next" }), {
+          model,
+          effort,
+          serviceTier: "",
+        }),
+      );
+    }
+
+    expect(
+      records(trace)
+        .filter((row) => row["method"] === "turn/start")
+        .map((row) => row["params"]),
+    ).toMatchObject([
+      { model, effort: "persistent" },
+      { model, effort: "medium" },
+    ]);
+    available = false;
+    expect((await runtime.runPromise(threads.listModels("proxy", true))).models).toMatchObject([
+      { id: model, efforts: [] },
+    ]);
+  } finally {
+    await runtime.dispose();
+    await server.stop(true);
+  }
+});

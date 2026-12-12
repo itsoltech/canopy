@@ -2,7 +2,8 @@ import type { v2 } from "@canopy/codex-protocol";
 import type { ThreadSpec } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
 import { pickDefaultEffort } from "../default-effort.ts";
-import { codexModel, codexProxyModels, proxyModels } from "../models.ts";
+import { codexModel } from "../models.ts";
+import { listCodexProxyModels } from "./proxy-models.ts";
 import type { TurnSettings } from "../turn-input.ts";
 import { codexTurnPermissions } from "./permissions.ts";
 import { expireModelCache, modelRefreshDetail, originalImageModels } from "./model-cache.ts";
@@ -13,6 +14,7 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   const { options, codex } = ctx;
   // One instance process has its own account-aware catalog.
   let catalog: v2.Model[] | undefined;
+  const proxyDefaults = new Map<string, Map<string, string>>();
   let originals = new Set<string>();
 
   const mediaForModel = (model: string) => {
@@ -58,6 +60,7 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
 
   return {
     mediaForModel,
+    proxyDefault: (profileId: string, model: string) => proxyDefaults.get(profileId)?.get(model),
     loadCatalog,
     configuredEffort,
     listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string, refresh = false) {
@@ -97,8 +100,20 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
 
       if (profile.kind !== "cliproxyapi") return { models, ...(detail && { detail }) };
 
-      return yield* Effect.tryPromise(() => proxyModels(profile)).pipe(
-        Effect.map((served) => ({ models: codexProxyModels(models, served) })),
+      return yield* Effect.tryPromise(() => listCodexProxyModels(profile, models, codex.userAgent, configured)).pipe(
+        Effect.map((served) => ({ models: served })),
+        Effect.tapError(() => Effect.sync(() => proxyDefaults.delete(profileId))),
+        Effect.tap(({ models: served }) =>
+          Effect.sync(() => {
+            const defaults = new Map<string, string>();
+
+            for (const model of served) {
+              if (model.id && model.defaultEffort) defaults.set(model.id, model.defaultEffort);
+            }
+
+            proxyDefaults.set(profileId, defaults);
+          }),
+        ),
         Effect.catch((error) =>
           Effect.succeed({
             models,
@@ -112,7 +127,11 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
 
 export function threadTurnSettings(
   ctx: CodexThreadContext,
-  { loadCatalog, configuredEffort }: Pick<ReturnType<typeof threadCatalog>, "loadCatalog" | "configuredEffort">,
+  {
+    loadCatalog,
+    configuredEffort,
+    proxyDefault,
+  }: Pick<ReturnType<typeof threadCatalog>, "loadCatalog" | "configuredEffort" | "proxyDefault">,
 ) {
   const { options } = ctx;
 
@@ -136,6 +155,7 @@ export function threadTurnSettings(
             yield* configuredEffort(spec.providerProfileId),
             listed.defaultReasoningEffort,
           )) ||
+        proxyDefault(spec.providerProfileId, model) ||
         "";
 
       const serviceTier = settings?.serviceTier || spec.serviceTier || "default";

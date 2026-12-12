@@ -42,7 +42,7 @@ async function codex() {
     record({ method, params });
 
     if (method === "initialize") {
-      send({ id, result: { userAgent: "tier-fixture" } });
+      send({ id, result: { userAgent: "tier-fixture/0.177.3 (test)" } });
     } else if (inspection && method === "config/read") {
       send({
         id,
