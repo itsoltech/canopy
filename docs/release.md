@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-12, kod źródłowy). Gdy GitHub pomija godzinowe harmonogramy,
+**Release fallback** uruchamia nightly po udanym Push CI i ponawia ocenę promocji
+po pełnej publikacji nightly lub bety. [Konfiguracja opóźnień](#opóźnienia-w-release-fallback)
+
 Status (2026-12-10, kod źródłowy). Ręczne Promote obsługuje jednorazową promocję
 `v0.13.0-nightly.96` do stable `v0.13.0`. Publiczne wydanie serii `0.14.x`
 otwiera kolejne nightly od `0.16.0-nightly.1`. [Ręczna promocja](#promocja-i-okres-stabilizacji-burn-in)
@@ -513,7 +517,7 @@ procesu testowego. Każdy fixture dostaje osobną bazę. Gatewaye klonują niemo
 zmigrowany szablon; testy migracji nadal zaczynają od pustej bazy i wykonują prawdziwe migracje.
 Bezpośrednie `bun test <plik>` nadal działa z własnym kontenerem fixture'a.
 
-`.github/workflows/release.yml` uruchamia nightly z `dev` **co godzinę, całą dobę**, o :40 każdej godziny UTC
+`.github/workflows/release.yml` ma harmonogram nightly z `dev` na minutę 40 każdej godziny UTC
 (`40 * * * *`). Większość zmian trafia na telefony jako aktualizacja OTA, więc wychodzą wkrótce po scaleniu.
 Nietypowa minuta :40 omija zatłoczone pełne godziny i połówki na GitHubie. Najpierw `plan` wykonuje dry run semantic-release: brak nowych commitów lub
 wyłącznie commity bez wpływu na wersję (`docs`, `ci`, `chore`, `test`, `refactor`, `style`, `build`
@@ -525,6 +529,7 @@ bez osobnego przybliżania reguł commitów lub porównywania wyłącznie plikó
 | Zdarzenie / ref | Zachowanie |
 | --- | --- |
 | push do `dev` | pełne CI dla SHA pushu |
+| udany Push CI po pushu do `dev` | Release fallback po godzinie sprawdza, czy harmonogram objął aktualny SHA |
 | schedule na domyślnej gałęzi `dev` | plan, a dla nowego nightly weryfikacja wyniku CI i budowa wydania |
 | dispatch na `dev` | wydanie od razu, przez tę samą bramkę; wymagany `expected_sha` z historii gałęzi |
 | push na `next` lub `main` | beta / stable dla SHA zdarzenia push, także po promocji i hotfix PR |
@@ -665,7 +670,15 @@ Joby ustalające wersję mają blokady per gałąź. Wspólna kolejka `release-b
 serializuje zapis na drafcie, końcową publikację i przesunięcia gałęzi przez promocję.
 GitHub uruchamia schedule wyłącznie z domyślnej gałęzi; musi nią pozostać `dev`.
 Guard nie pozwala schedule wydać beta/stable po zmianie gałęzi domyślnej.
-Cron może się opóźnić lub zostać pominięty; następny cykl zbiera wszystkie niewydane zmiany.
+Cron może się opóźnić lub zostać pominięty. Dlatego `release-fallback.yml` po udanym
+Push CI dla pushu do `dev` uruchamia godzinne odliczanie. Kolejne scalenia nie resetują
+aktywnego odliczania. W kolejce zostaje jedno dodatkowe sprawdzenie dla końca serii.
+Po odliczeniu workflow odczytuje bieżący SHA chronionego `dev`, wymaga udanego Push CI
+dla tego SHA i sprawdza ostatni zaplanowany Release dla niego. Jeśli ten przebieg trwa
+lub się powiódł, kończy pracę. W przeciwnym razie wysyła dispatch Release na `dev`
+z tym SHA jako `expected_sha`. Dispatch może dotyczyć innej rewizji lub kanału, więc
+nie zastępuje harmonogramu w tym sprawdzeniu. W razie zbiegu zdarzeń blokada gałęzi
+i ponowne planowanie chronią przed podwójną publikacją.
 Godzina nie jest gwarancją czasu dostępności aktualizacji. Pilne wydanie uruchamia maintainer
 przez dispatch na `dev` z aktualnym SHA (również czeka na aktywny nightly).
 Desktop przywraca cache Electron/electron-builder przed instalacją zależności;
@@ -748,7 +761,7 @@ zobaczy istniejące `v0.2.0-nightly.147` i dla kolejnych releasowalnych commitó
 wydania. Tag nadal wskazuje SHA startowe. Jeśli rezerwacja wersji zawiedzie,
 np. z powodu przepisanej historii, `stop-builds` zatrzymuje rozpoczęte buildy i notaryzację. GitHub nadal
 zastępuje starszy oczekujący przebieg nowszym; aktywnego nie anuluje. Na `dev` późniejsze
-commity zbiera następny cykl godzinowy lub dispatch, nie sam push.
+commity zbiera następny cykl godzinowy lub dispatch, także z Release fallback.
 
 **Atomowa publikacja dla updaterów** (`scripts/release-upload.ts`, oba etapy można powtarzać):
 
@@ -857,7 +870,7 @@ i [późniejszego](https://github.com/itsoltech/canopy/actions/runs/45794390282)
 każdego celu po jego własnym buildzie skróciłby ścieżkę do publikacji w tych trzech przebiegach
 o około 2,5–4 minuty przy tych samych czasach pakowania. Wpływ osobnego cache i rzeczywisty
 czas publikacji po zmianie wymagają pomiaru kolejnego przebiegu na GitHubie.
-Merge do `dev` czeka na najbliższy cykl godzinowy, a nowy przebieg dodatkowo na zakończenie
+Merge do `dev` czeka na cykl godzinowy lub dispatch, a nowy przebieg dodatkowo na zakończenie
 całego aktywnego nightly. Ręczny dispatch omija oczekiwanie na cron, ale nie blokadę przebiegów.
 
 ### Ponowienia i błąd notaryzacji
@@ -1066,10 +1079,14 @@ Godzinowe grupowanie oznacza mniej commitów z własnym zielonym Release; promoc
 starszy ukończony nightly lub poczekać, aż cały nowszy prefiks dojrzeje i przejdzie Release.
 Wynik samego CI gałęzi nie potwierdza publikacji wydania.
 
-**Automatic promotion** (`promotion-review.yml`) działa **co godzinę**, o :17 UTC (`17 * * * *`).
+**Automatic promotion** (`promotion-review.yml`) ma harmonogram na minutę 17 każdej godziny UTC (`17 * * * *`).
 Najpierw wykonuje **next → main**, potem **dev → next**, w jednej grupie
 `release-branch-mutations`, wspólnej z ręcznym Promote, Back-merge i publikacją. Nie wymaga decyzji
-maintainera w zwykłym cyklu. Opóźnienia harmonogramu GitHub mogą wydłużyć oczekiwanie.
+maintainera w zwykłym cyklu. Po udanym Release z udanym jobem `publish-desktop`
+Release fallback odczytuje gałąź z artefaktu `release-revision`. Dla nightly po 6 h,
+a dla bety po 24 h od zakończenia przebiegu wywołuje Automatic promotion z `dry_run=false`.
+Takie sprawdzenie działa też bez kolejnego pushu. Nie zmienia początku ani wymaganej
+długości obserwacji. Automat ponownie ocenia oba kanały, ich blokady i aktualne SHA.
 Oba workflowy instalują zamrożone zależności, aby prognoza używała tego samego analyzera
 Angular co Release; nie uruchamiają `semantic-release --dry-run`, który sprawdzałby prawo pushu.
 
@@ -1295,6 +1312,22 @@ do pushu, nie do usuwania). Bez tego job zgłasza `GHCR canopy-…: no access to
 - GitHub „immutable releases” pozostaw wyłączone ze względu na retencję nightly, która usuwa
   stare wydania i zachowuje tagi. Upload kończy się przed publikacją; ponowienia nie zmieniają
   publicznych assetów. Zmiana ustawienia nie jest częścią tej procedury.
+
+### Opóźnienia w Release fallback
+
+W **Settings → Environments** utwórz trzy środowiska bez sekretów. Ogranicz każde
+do gałęzi `dev` i ustaw **Wait timer** w minutach.
+
+| Środowisko | Minuty | Co sprawdza automat |
+| --- | ---: | --- |
+| `nightly-delay` | 60 | Czy uruchomić Release dla aktualnego `dev` |
+| `beta-delay` | 360 | Czy można promować nightly |
+| `stable-delay` | 1440 | Czy można promować betę |
+
+GitHub odlicza czas bez zajmowania runnera. `deployment: false` pomija wpis
+w historii wdrożeń. Bez ustawionego timera job ruszy od razu. Przy zmianie
+`BETA_BURN_IN_DAYS` dostosuj też `stable-delay`, żeby dodatkowe sprawdzenie
+wypadło po okresie obserwacji. Godzinowy harmonogram pozostaje aktywny.
 
 ### Rulesety i deploy key
 

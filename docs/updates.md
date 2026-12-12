@@ -1,5 +1,7 @@
 # Aktualizacje Canopy
 
+Status (2026-12-12, kod źródłowy). Gdy GitHub pomija harmonogram, [Release fallback](release.md#opóźnienia-w-release-fallback) sprawdza dostępność zmian do wydania po Push CI i gotowość kanałów do promocji po publikacji.
+
 Status (2026-12-04, kod źródłowy). Worker binarny aktualizuje się po zakończeniu bieżących tur, operacji w toku przyjmowania i generacji. Po weryfikacji binarki daje pozostałym zadaniom w tle 30 s na zakończenie. Wątek dostaje informację o zatrzymaniu po restarcie. [App updates](#app-updates) pokazuje bieżący powód oczekiwania.
 
 Status (2026-12-03, kod źródłowy). Etap 1 dodaje opcjonalną weryfikację podpisu Ed25519 przy pobieraniu manifestu przez `ReleaseSource`. Uruchomienie jej w wydanych binarkach wymaga przypięcia klucza wydawcy. [Podpis manifestu](#podpis-manifestu)
@@ -907,9 +909,10 @@ starcie zapisuje jako `stable`. Zmienna środowiskowa `latest` i żądania stars
 także są normalizowane do stable. Nie publikujemy już rolling GitHub release/tagu `latest`
 ani buildów `X.Y.Z-main.<sha7>`. Settings → App updates → Update preferences pozwala wybrać trzy kanały
 lub wpisać stabilny pin. Nightly z dev, beta z next i stable z main opisuje [release.md](release.md).
-Nightly powstaje w cyklu godzinowym, o minucie 40 UTC, tylko dla zmian releasowalnych
-(lub po ręcznym dispatchu). Push do `dev` nie publikuje aktualizacji; cron, kolejka i buildy mogą
-opóźnić jej dostępność. Nightly, beta i stable wydają SHA zapisane na początku przebiegu
+Harmonogram nightly przypada na minutę 40 każdej godziny UTC. Po udanym Push CI na `dev`
+automat dodatkowo sprawdza po godzinie, czy trzeba uruchomić Release. Możliwy jest też
+ręczny dispatch. Wydanie wymaga zmian wpływających na wersję. Kolejka i buildy mogą
+opóźnić dostępność aktualizacji. Nightly, beta i stable wydają SHA zapisane na początku przebiegu
 (lub `expected_sha` dispatchu), także gdy gałąź otrzyma kolejne commity podczas checków.
 Tag, buildy i manifest wskazują ten sam commit; późniejsze zmiany zbiera kolejny przebieg.
 SHA usunięty z historii gałęzi przez force push jest odrzucany przed wydaniem.
