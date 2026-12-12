@@ -59,6 +59,7 @@
     onchangemodel,
     onchangeworker,
     onreact,
+    onroutine,
     onclose,
     onattach,
     actions,
@@ -104,6 +105,7 @@
     onprofile?: ((button: HTMLButtonElement) => void) | undefined;
     onchangemodel?: (() => void) | undefined;
     onchangeworker?: (() => void) | undefined;
+    onroutine?: ((message: ChatMessageView) => void) | undefined;
     onreact?: ((messageId: string, emoji: string, active: boolean) => void) | undefined;
     onclose?: (() => void) | undefined;
     onattach?: (() => void) | undefined;
@@ -275,6 +277,7 @@
         {onchangemodel}
         {onchangeworker}
         {onreact}
+        {onroutine}
         {history}
         {loading}
         {syncing}
