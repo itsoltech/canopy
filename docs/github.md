@@ -1,5 +1,10 @@
 # Konto GitHub i pull requesty
 
+Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
+odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
+wyniki można przeglądać podczas odświeżania w tle.
+[Lista pull requestów projektów](#lista-pull-requestów-projektów)
+
 Status gałęzi rozwojowej (2026-12-11). **Retry** w selektorze **Link pull
 request** sprawdza aktualny dostęp w GitHub. Otwarty selektor robi to też po
 powrocie z **Manage access**. [Selektor repozytorium](#picker-repozytorium-przy-linkowaniu)
@@ -625,6 +630,21 @@ pierwszą stronę, jeśli już jest, albo stan `refreshing`. Przejściowy błąd
 (limit, termin, sieć, zajęty planer) zachowuje poprzednie dane z diagnozą i
 blokuje ponowną próbę co najmniej na 5 s lub do `retry_at`. Utrata dostępu
 usuwa wpis tego zakresu.
+
+Po utracie wpisu w pamięci gateway odtwarza natywne strony GraphQL z
+`github_pr_cache`. Odczyt zbiorczy korzysta z kluczy używanych przy zapisie,
+zachowuje czas weryfikacji i obejmuje strony sprzed najwyżej 24 godzin.
+Wymaga bieżącej rewizji połączonego konta właściciela, aktualnego dostępu
+do repozytorium i ważnego katalogu GitHub App lub powiązania PAT. Po zmianie
+dostępu poprzednie dane nie wracają. Gdy w tle trwa zapis kolejnych stron,
+gateway zachowuje dla list Issues i Pull requests ostatni pełny wynik, o ile
+dostęp pozostaje ważny. Przy braku strony kontynuacji PR w zapisanych danych
+gateway uruchamia zwykły odczyt. [Zasady dla Issues](connectors.md#filtry-i-odświeżanie-listy-zgłoszeń)
+
+Odświeżenia starszych danych mają priorytet `background`. Planer wstrzymuje
+tło poniżej 20% pozostałego budżetu, sprawdza też lokalny limit godzinowy
+i termin ponowienia podany przez GitHub. Klienci czekający na ten sam odczyt
+współdzielą pracę gatewaya. [Odświeżanie w widoku](ui-api.md#wspólny-układ-list-pull-requests-i-issues)
 
 Status źródła (`ModuleSourceState`) zawiera do ośmiu ustrukturyzowanych
 diagnoz `ModuleSourceDiagnostic` uporządkowanych według pilności, z

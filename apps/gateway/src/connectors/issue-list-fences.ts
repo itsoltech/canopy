@@ -1,3 +1,4 @@
+import { changedModuleList } from "../module-lists/snapshot.ts";
 import type { IssueRepository } from "../github/issue-repository-identities.ts";
 import type { GitHubMemoryCache } from "../github/memory-cache.ts";
 import { diagnostic } from "../module-lists/diagnostics.ts";
@@ -20,6 +21,10 @@ export class RepositoryFence {
         ? [{ repo, capture: memory.capture(owner, account, { repositoryId: repo.id, repositoryName: repo.name }) }]
         : [],
     );
+  }
+
+  current() {
+    return !this.#released && this.#captures.every(({ capture }) => capture.current());
   }
 
   /** Repositories whose access changed since the fence was taken. */
@@ -96,7 +101,7 @@ export class CollectionFences {
   current(id: string): boolean {
     const held = this.#held.get(id);
 
-    return !!held && !held.fence.stale().length;
+    return !!held && held.fence.current();
   }
 
   drop(id: string) {
@@ -107,5 +112,26 @@ export class CollectionFences {
   dispose() {
     for (const { fence } of this.#held.values()) fence.release();
     this.#held.clear();
+  }
+}
+
+/** Hold a read fence across the SQLite lookup and the final inventory check, including other sources' waits. */
+export class SavedIssueFences {
+  readonly #held: RepositoryFence[] = [];
+  #disposed = false;
+
+  hold(fence: RepositoryFence) {
+    if (this.#disposed) fence.release();
+    else this.#held.push(fence);
+  }
+
+  check() {
+    if (this.#held.some((fence) => !fence.current())) throw changedModuleList();
+  }
+
+  [Symbol.dispose]() {
+    this.#disposed = true;
+
+    for (const fence of this.#held) fence.release();
   }
 }

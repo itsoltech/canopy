@@ -2,7 +2,6 @@ import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { connectorProjectPrPage, type ProjectPrConnect } from "../connectors/project-pr-provider.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
-import { diagnostic, type SourceDiagnostic } from "../module-lists/diagnostics.ts";
 import { ModuleListRefresh, ModuleRefreshCapacityError } from "../module-lists/refresh.ts";
 import {
   SourceCollectionCache,
@@ -11,20 +10,21 @@ import {
 } from "../module-lists/source-collections.ts";
 import { readSourcePages } from "../module-lists/source-pages.ts";
 import { githubDiagnosticReason } from "./http-failure.ts";
-import { ProjectPrConnectorEpochs, type ProjectPrFences, type RepositoryScope } from "./project-pr-access.ts";
+import { MODULE_PAGE_MAX_AGE_MS } from "./module-list-cache.ts";
+import { ProjectPrConnectorEpochs } from "./project-pr-access.ts";
+import { cachedNativePrPages, runNativePrJobs } from "./project-pr-batches.ts";
+import { mergePrPages, projectPrAccessLost, projectPrFailure, type ProjectPrPage } from "./project-pr-page.ts";
+import type { ProjectPrItem } from "./project-pr-query.ts";
 import {
-  mergePrPages,
-  runNativePrBrowse,
-  runNativePrLinked,
-  projectPrAccessLost,
-  projectPrFailure,
-  type ProjectPrPage,
-} from "./project-pr-page.ts";
-import { type NativePrBrowse, type NativePrLinked, type ProjectPrItem } from "./project-pr-query.ts";
-import { prBrowseState, type ProjectPrState } from "./project-pr-state.ts";
+  projectPrReads,
+  type ProjectPrSource,
+  type ReadOptions,
+  type ReadPage,
+  type SourceRead,
+} from "./project-pr-source-plan.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 
-type Fence = ReturnType<ProjectPrFences["capture"]>;
+export { projectPrSourceLimit, type ProjectPrSource } from "./project-pr-source-plan.ts";
 
 type PageCoverage = Omit<ProjectPrPage, "items" | "verifiedAt" | "diagnostics">;
 
@@ -32,41 +32,16 @@ type Collection = SourceCollection<ProjectPrItem, PageCoverage>;
 
 type LiveCollection = Collection & { stale: boolean };
 
-type ReadPage = ProjectPrPage & { cachedAt?: number; stale?: boolean; refreshing?: boolean };
-
 type Outcome = { page: ProjectPrPage; retry: number; access: string };
 
-export const projectPrSourceLimit = 24;
 const maxOutcomes = 512;
 const refreshTimeout = 8_000;
-const maxLinkedBatchSize = 10;
-
-export interface ProjectPrSource {
-  repository: string;
-  sourceId: string;
-  repositoryKey: string;
-  label: string;
-  workspaces: RepositoryScope["workspaces"];
-  generation: string;
-  access:
-    | { kind: "native"; read: NativePrBrowse; fence: Fence }
-    | { kind: "mcp"; id: string; revision: string; epoch: number }
-    | { kind: "unavailable"; diagnostic: SourceDiagnostic };
-  authorize: () => Promise<void>;
-}
-
-interface ReadOptions {
-  owner: string;
-  scope: string;
-  state: ProjectPrState;
-  refresh: boolean;
-  refreshSourceIds: readonly string[];
-  links?: ReadonlyMap<string, readonly { number: number }[]>;
-}
+const freshMs = 30_000;
 
 interface ReadJob {
   source: ProjectPrSource;
   force: boolean;
+  background: boolean;
   signal: AbortSignal;
   progress: (page: ProjectPrPage) => void;
   finish: (page: ProjectPrPage) => void;
@@ -74,30 +49,19 @@ interface ReadJob {
   numbers?: number[];
 }
 
-const setupStates: Partial<Record<SourceDiagnostic["reason"], string>> = {
-  source_limit: "partial",
-  catalogue_refreshing: "refreshing",
-  repository_not_installed: "installation_required",
-  repository_not_selected: "installation_required",
-  installation_suspended: "installation_required",
-  account_disconnected: "account_required",
-  account_selection_required: "account_required",
-};
-
-function setupPage(issue: SourceDiagnostic): ReadPage {
-  const reason = issue.reason;
-
-  const state = setupStates[reason] ?? "unavailable";
-
-  return { items: [], state, diagnostics: [issue], refreshing: state === "refreshing" };
-}
-
 export const prSourceKind = (source: ProjectPrSource) => (source.access.kind === "mcp" ? "mcp" : "native");
 
-function prCoverage(page: ProjectPrPage): PageCoverage {
+function collectionFor(source: ProjectPrSource, page: ProjectPrPage, verifiedAt: number): Collection {
   const { state, viewerLogin, supportedFilters } = page;
 
-  return { state, ...(viewerLogin && { viewerLogin }), ...(supportedFilters && { supportedFilters }) };
+  return {
+    rows: page.items,
+    coverage: { state, ...(viewerLogin && { viewerLogin }), ...(supportedFilters && { supportedFilters }) },
+    diagnostics: page.diagnostics ?? [],
+    verifiedAt,
+    cachedAt: verifiedAt,
+    accessGeneration: source.generation,
+  };
 }
 
 function present(collection: LiveCollection, refreshing: boolean, outcome?: Outcome): ReadPage {
@@ -128,6 +92,7 @@ function transient(page: ProjectPrPage) {
 }
 
 export class ProjectPrSources {
+  readonly #previous = new Map<string, LiveCollection>();
   readonly #refresh = new ModuleListRefresh<ProjectPrPage>();
   readonly #lifetime = new AbortController();
   readonly #cache;
@@ -146,13 +111,26 @@ export class ProjectPrSources {
     readonly prs: GitHubPullRequests,
     readonly connect: ProjectPrConnect,
   ) {
-    this.#cache = new SourceCollectionCache<ProjectPrItem, PageCoverage>({ now: () => prs.accounts.http.now() });
+    this.#cache = new SourceCollectionCache<ProjectPrItem, PageCoverage>({
+      freshMs,
+      now: () => prs.accounts.http.now(),
+    });
   }
 
   stop() {
     this.#lifetime.abort();
 
     return this.#refresh.dispose();
+  }
+
+  // While a background read writes its pages, SQLite may contain only part of the new cursor chain.
+  #pinned({ key, source }: SourceRead) {
+    if (source.access.kind !== "native" || !source.access.fence.scope.current()) return;
+    const previous = this.#previous.get(JSON.stringify([sourceCollectionKey(key), source.generation]));
+
+    return previous && this.prs.accounts.http.now() - previous.verifiedAt <= MODULE_PAGE_MAX_AGE_MS
+      ? previous
+      : undefined;
   }
 
   async read(sources: readonly ProjectPrSource[], options: ReadOptions, caller: AbortSignal) {
@@ -172,32 +150,31 @@ export class ProjectPrSources {
       });
     };
 
-    const selected = new Set(options.refreshSourceIds);
-    let candidates = 0;
+    const plans = projectPrReads(sources, options);
+
+    const missing = plans.flatMap((plan) => {
+      const { source } = plan;
+
+      if (
+        "page" in plan ||
+        source.access.kind !== "native" ||
+        this.#cache.get(plan.key, source.generation) ||
+        this.#pinned(plan)
+      )
+        return [];
+
+      return [{ read: source.access.read, numbers: plan.numbers }];
+    });
+
+    const saved = missing.length ? await cachedNativePrPages(this.prs, missing, caller) : undefined;
 
     const pages = await Promise.all(
-      sources.map(async (source) => {
-        let page: ReadPage;
+      plans.map(async (plan) => {
+        if ("page" in plan) return plan;
+        const { source } = plan;
+        const page = source.access.kind === "native" ? saved?.get(source.access.read) : undefined;
 
-        if (source.access.kind === "unavailable") page = setupPage(source.access.diagnostic);
-        else if ((source.access.kind !== "mcp" || !options.links) && candidates++ >= projectPrSourceLimit)
-          page = {
-            items: [],
-            state: "partial",
-            diagnostics: [
-              diagnostic("source_limit", {
-                subject: source.repository,
-                unit: "sources",
-                omittedCount: 1,
-              }),
-            ],
-          };
-        else {
-          const force = selected.size ? selected.has(source.sourceId) : options.refresh;
-          page = await this.#page(source, options, force, enqueue, caller);
-        }
-
-        return { source, page };
+        return { source, page: await this.#page(plan, page, enqueue, caller) };
       }),
     );
 
@@ -207,50 +184,23 @@ export class ProjectPrSources {
   }
 
   async #page(
-    source: ProjectPrSource,
-    options: ReadOptions,
-    force: boolean,
+    plan: SourceRead,
+    saved: ProjectPrPage | undefined,
     enqueue: (job: ReadJob) => void,
     caller: AbortSignal,
   ): Promise<ReadPage> {
-    const browse = source.access.kind === "native" ? prBrowseState(options.state) : options.state;
-    const account = source.access.kind === "native" ? source.access.read.access.account_id : source.sourceId;
-    const base = JSON.stringify([options.scope, source.sourceId, browse]);
-    const browseKey = { owner: options.owner, account, scopeKey: base };
-
-    const numbers =
-      options.links
-        ?.get(`${source.repository}:${source.repositoryKey}`)
-        ?.map((row) => row.number)
-        .sort((a, b) => a - b) ?? [];
-
-    const key = options.links
-      ? { ...browseKey, scopeKey: JSON.stringify([options.scope, source.sourceId, "linked", numbers]) }
-      : browseKey;
-
-    const linked = Boolean(options.links);
-
-    if (linked && source.access.kind === "mcp")
-      return {
-        state: "partial",
-        items: [],
-        diagnostics: [
-          diagnostic("filter_unsupported", {
-            subject: source.repository,
-            filters: ["linked_only"],
-          }),
-        ],
-      };
-
-    if (linked && !numbers.length)
-      return { state: "ready", items: [], supportedFilters: ["state", "query", "repository", "linked_only"] };
-
-    const cached = this.#cache.get(key, source.generation);
+    const { source, key, browseKey, force, numbers } = plan;
     const id = sourceCollectionKey(key);
     const flightId = JSON.stringify([id, source.generation]);
     const running = this.#refresh.isRefreshing(flightId);
     const previous = this.#outcomes.get(id);
     const currentFailure = previous?.access === this.#sourceAccess(source) ? previous : undefined;
+    const denied = currentFailure && projectPrAccessLost(currentFailure.page);
+
+    const cached = denied
+      ? undefined
+      : (this.#cache.get(key, source.generation) ?? this.#pinned(plan) ?? this.#restore(plan, saved));
+
     const now = this.prs.accounts.http.now();
 
     if (cached && !cached.stale && !force) return present(cached, running);
@@ -258,11 +208,11 @@ export class ProjectPrSources {
     if (!running && !force && currentFailure && currentFailure.retry > now)
       return cached ? present(cached, false, currentFailure) : currentFailure.page;
 
-    const reuse = linked && !force ? this.#cache.get(browseKey, source.generation) : undefined;
+    const reuse = numbers && !force && !denied ? this.#cache.get(browseKey, source.generation) : undefined;
     const linkedNumbers = new Set(numbers);
     const seedRows = reuse && !reuse.stale ? reuse.rows.filter((row) => linkedNumbers.has(row.number)) : [];
     const included = new Set(seedRows.map((row) => row.number));
-    const missing = linked ? numbers.filter((number) => !included.has(number)) : undefined;
+    const missing = numbers?.filter((number) => !included.has(number));
 
     const seed =
       reuse && seedRows.length
@@ -273,35 +223,43 @@ export class ProjectPrSources {
           }
         : undefined;
 
+    const background = !!cached?.stale && !force;
+
     try {
       const flight = detachDatabaseScope(() =>
         this.#refresh.start(flightId, async (signal) => {
           await source.authorize();
           signal.throwIfAborted();
 
-          const page = await this.#load(source, force, signal, enqueue, flightId, missing, seed).catch((cause) => {
-            if (scopeChanged(cause) || signal.aborted) throw cause;
+          if (background && cached && source.access.kind === "native") this.#previous.set(flightId, cached);
 
-            return projectPrFailure(cause, source.repository);
-          });
+          try {
+            const page = await this.#load(plan, background, signal, enqueue, flightId, missing, seed).catch((cause) => {
+              if (scopeChanged(cause) || signal.aborted) throw cause;
 
-          // A confirmed denial must revoke other views even if the flight has just ended.
-          if (!projectPrAccessLost(page)) {
-            await source.authorize();
-            signal.throwIfAborted();
+              return projectPrFailure(cause, source.repository);
+            });
+
+            // A confirmed denial must revoke other views even if the flight has just ended.
+            if (!projectPrAccessLost(page)) {
+              await source.authorize();
+              signal.throwIfAborted();
+            }
+
+            this.#remember(key, source, cached, page);
+
+            return page;
+          } finally {
+            if (this.#previous.get(flightId) === cached) this.#previous.delete(flightId);
           }
-
-          this.#remember(key, source, cached, page);
-
-          return page;
         }),
       );
 
-      if (cached?.stale && !force) return present(cached, true, currentFailure);
+      if (background && cached) return present(cached, true, currentFailure);
       const result = await this.#refresh.wait(flight, { signal: caller });
 
       if (result.status === "completed") {
-        const updated = this.#cache.get(key, source.generation);
+        const updated = this.#cache.get(key, source.generation) ?? (transient(result.value) ? cached : undefined);
 
         if (updated && !projectPrAccessLost(result.value)) return present(updated, false, this.#outcomes.get(id));
 
@@ -339,8 +297,8 @@ export class ProjectPrSources {
   readonly #progress = new Map<string, ProjectPrPage>();
 
   async #load(
-    source: ProjectPrSource,
-    force: boolean,
+    { source, force }: SourceRead,
+    background: boolean,
     signal: AbortSignal,
     enqueue: (job: ReadJob) => void,
     id: string,
@@ -352,6 +310,7 @@ export class ProjectPrSources {
     enqueue({
       source,
       force,
+      background,
       signal,
       ...(numbers && { numbers }),
       finish: (page) => resolve(seed ? mergePrPages(seed, page) : page),
@@ -366,6 +325,21 @@ export class ProjectPrSources {
     }
   }
 
+  #restore({ source, key }: SourceRead, page?: ProjectPrPage): LiveCollection | undefined {
+    if (!page?.verifiedAt || source.access.kind !== "native" || !source.access.fence.scope.current()) return;
+    const verifiedAt = timestampMs(page.verifiedAt);
+    const age = this.prs.accounts.http.now() - verifiedAt;
+
+    if (!Number.isFinite(age) || age < 0) return;
+
+    const collection = collectionFor(source, page, verifiedAt);
+
+    // SQLite retains verified pages longer than the in-memory collection. Never renew their age.
+    this.#cache.set(key, collection);
+
+    return { ...collection, stale: age >= freshMs };
+  }
+
   #remember(
     key: Parameters<typeof sourceCollectionKey>[0],
     source: ProjectPrSource,
@@ -373,7 +347,6 @@ export class ProjectPrSources {
     page: ProjectPrPage,
   ) {
     const id = sourceCollectionKey(key);
-    const generation = source.generation;
     const diagnostics = page.diagnostics ?? [];
 
     const keepPrevious =
@@ -413,16 +386,7 @@ export class ProjectPrSources {
     } else this.#outcomes.delete(id);
 
     if (!page.verifiedAt || keepPrevious || projectPrAccessLost(page)) return;
-    const verifiedAt = timestampMs(page.verifiedAt);
-
-    this.#cache.set(key, {
-      rows: page.items,
-      coverage: prCoverage(page),
-      diagnostics,
-      verifiedAt,
-      cachedAt: verifiedAt,
-      accessGeneration: generation,
-    });
+    this.#cache.set(key, collectionFor(source, page, timestampMs(page.verifiedAt)));
   }
 
   async #run(jobs: ReadJob[], options: ReadOptions) {
@@ -431,25 +395,16 @@ export class ProjectPrSources {
       deadline: this.prs.accounts.http.now() + refreshTimeout,
     };
 
-    const byJob = new Map<NativePrBrowse, ReadJob>();
-    const connector: ReadJob[] = [];
-    const linked: NativePrLinked[] = [];
-    const linkedJobs = new Map<NativePrLinked, ReadJob>();
+    const connector = jobs.filter((job) => job.source.access.kind === "mcp");
 
-    for (const job of jobs) {
-      if (job.source.access.kind === "mcp") connector.push(job);
-      else if (job.source.access.kind === "native") {
-        const read = { ...job.source.access.read, authorize: job.source.authorize, force: job.force };
+    const native = jobs.flatMap((job) => {
+      const { access } = job.source;
 
-        if (!job.numbers) byJob.set(read, job);
-        else
-          for (let i = 0; i < job.numbers.length; i += maxLinkedBatchSize) {
-            const chunk = { ...read, numbers: job.numbers.slice(i, i + maxLinkedBatchSize) };
-            linked.push(chunk);
-            linkedJobs.set(chunk, job);
-          }
-      }
-    }
+      if (access.kind !== "native") return [];
+      const read = { ...access.read, force: job.force, background: job.background };
+
+      return [{ ...job, read, numbers: job.numbers }];
+    });
 
     await Promise.all([
       readSourcePages(connector, async (job) => {
@@ -477,8 +432,7 @@ export class ProjectPrSources {
           job.fail(cause);
         }
       }),
-      runNativePrBrowse(this.prs, byJob, control),
-      runNativePrLinked(this.prs, linked, linkedJobs, control),
+      runNativePrJobs(this.prs, native, control),
     ]);
   }
 }

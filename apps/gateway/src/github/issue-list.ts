@@ -21,6 +21,8 @@ import {
 } from "../connectors/issue-providers/list-common.ts";
 import { diagnostic, type SourceDiagnostic } from "../module-lists/diagnostics.ts";
 import { readSourcePages } from "../module-lists/source-pages.ts";
+import { cachedRepositoryPages } from "./module-list-cache.ts";
+import type { RepositoryBatch } from "./module-repository-batch.ts";
 import type { GitHubAccounts } from "./accounts.ts";
 import { waitForRead } from "./client.ts";
 import { GitHubHttpFailure, githubDiagnosticReason, repositoryDenied } from "./http-failure.ts";
@@ -48,6 +50,7 @@ interface NativeIssueRead {
   check: () => Promise<void>;
   signal: AbortSignal;
   force: boolean;
+  background: boolean;
 }
 
 const now = (input: NativeIssueRead) => input.github.http.now();
@@ -60,6 +63,7 @@ export async function nativeIssuePages(
   check: () => Promise<void>,
   signal: AbortSignal,
   force = false,
+  background = false,
 ): Promise<IssuePage> {
   if (filters.state === "unknown") return issuePage([]);
 
@@ -72,6 +76,7 @@ export async function nativeIssuePages(
     check,
     signal,
     force,
+    background,
   };
 
   if (!input.account.repositories.length) return issuePage([]);
@@ -84,7 +89,50 @@ export async function nativeIssuePages(
   if (input.assignee === "none")
     return combineIssuePages(await readSourcePages(input.account.repositories, (repo) => readUnassigned(input, repo)));
 
-  return browse(input);
+  const { row } = await waitForRead(github.access.token(account.id), signal);
+
+  return browse(input, row.revision);
+}
+
+interface SavedBrowse {
+  oldest: number;
+  missing: boolean;
+}
+
+/** Rebuild only pages on the current cursor chain. Missing pages never count as a verified empty response. */
+export async function savedNativeIssues(
+  github: GitHubAccounts,
+  account: NativeIssueAccount,
+  revision: string,
+  filters: IssueFilters,
+  check: () => Promise<void>,
+  signal: AbortSignal,
+) {
+  const assignee = githubAssignee(filters.assignee, account.login);
+
+  if (filters.state === "unknown" || filters.query || assignee === "none") return;
+
+  const saved: SavedBrowse = { oldest: Infinity, missing: false };
+
+  const page = await browse(
+    {
+      github,
+      account,
+      filters,
+      assignee,
+      author: githubAuthor(filters.author, account.login),
+      check,
+      signal,
+      force: false,
+      background: false,
+    },
+    BigInt(revision),
+    saved,
+  );
+
+  if (!Number.isFinite(saved.oldest) || (saved.missing && !page.items.length)) return;
+
+  return { page, verifiedAt: saved.oldest, incomplete: saved.missing };
 }
 
 interface RepositoryProgress {
@@ -93,6 +141,7 @@ interface RepositoryProgress {
   diagnostics: SourceDiagnostic[];
   cursor: string;
   seen: Set<string>;
+  verifiedAt?: number;
   failure?: IssuePage;
   partial: boolean;
 }
@@ -116,9 +165,8 @@ function fail(input: NativeIssueRead, progress: RepositoryProgress, cause: unkno
 }
 
 /** GraphQL browse: up to four repositories per request, every first page before any continuation. */
-async function browse(input: NativeIssueRead): Promise<IssuePage> {
+async function browse(input: NativeIssueRead, accessRevision: bigint, saved?: SavedBrowse): Promise<IssuePage> {
   const { github, account, filters, assignee, author, check, signal, force } = input;
-  const { row } = await waitForRead(github.access.token(account.id), signal);
   const viewer = account.login.toLowerCase();
 
   const progress = account.repositories.map((repo): RepositoryProgress => ({
@@ -136,9 +184,9 @@ async function browse(input: NativeIssueRead): Promise<IssuePage> {
     let results;
 
     try {
-      results = await github.prs.client.readBatch({
+      const request: RepositoryBatch = {
         accountId: account.id,
-        accessRevision: row.revision,
+        accessRevision,
         scopeKey: "issues:browse:v1",
         operation: "CanopyIssueBrowse",
         fields: issueBrowseFields,
@@ -149,13 +197,17 @@ async function browse(input: NativeIssueRead): Promise<IssuePage> {
           variables: issueBrowseVariables(filters.state, assignee, author, cursor),
           authorize: check,
         })),
-        priority: page === 1 ? "listFirstPage" : "continuation",
+        priority: input.background ? "background" : page === 1 ? "listFirstPage" : "continuation",
         signal,
         force,
         ttl: 30_000,
-      });
+      };
+
+      results = saved
+        ? await cachedRepositoryPages(github.prs.client, request)
+        : await github.prs.client.readBatch(request);
     } catch (cause) {
-      if (page === 1) throw cause;
+      if (saved || page === 1) throw cause;
 
       // A deadline on a later page keeps every page already read.
       for (const entry of pending) fail(input, entry, cause);
@@ -168,10 +220,17 @@ async function browse(input: NativeIssueRead): Promise<IssuePage> {
       const result = results[index];
 
       try {
-        if (!result) throw new GitHubHttpFailure(200, 0, undefined, "invalid_response");
+        if (!result || (saved && result.ok && result.verifiedAt < (entry.verifiedAt ?? 0)))
+          throw new GitHubHttpFailure(200, 0, undefined, "invalid_response");
 
         if (!result.ok) throw result.error;
         const slice = issueBrowseSlice(result.source.payload, { repository: entry.repo, assignee, author, viewer });
+
+        if (saved) {
+          saved.oldest = Math.min(saved.oldest, result.verifiedAt);
+          entry.verifiedAt = result.verifiedAt;
+        }
+
         entry.items.push(...slice.items);
         entry.diagnostics.push(...slice.diagnostics);
 
@@ -190,7 +249,10 @@ async function browse(input: NativeIssueRead): Promise<IssuePage> {
           next.push(entry);
         }
       } catch (cause) {
-        fail(input, entry, cause);
+        if (saved) {
+          saved.missing = true;
+          entry.partial = true;
+        } else fail(input, entry, cause);
       }
     }
 
@@ -232,7 +294,7 @@ function readUnassigned(input: NativeIssueRead, repo: IssueRepository) {
             {
               path: `/repos/${repo.name}/issues?${params}`,
               repoScope: { repositoryId: repo.id, repositoryName: repo.name },
-              priority: page === 1 ? "listFirstPage" : "continuation",
+              priority: input.background ? "background" : page === 1 ? "listFirstPage" : "continuation",
               authorize: check,
             },
             signal,
@@ -312,7 +374,7 @@ async function searchBatch(input: NativeIssueRead, repositories: readonly IssueR
           account.id,
           {
             path: `/search/issues?${params}`,
-            priority: page === 1 ? "listFirstPage" : "continuation",
+            priority: input.background ? "background" : page === 1 ? "listFirstPage" : "continuation",
             authorize: check,
           },
           signal,

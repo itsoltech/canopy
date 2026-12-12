@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Widoczne listy Issues i Pull requests
+odświeżają się w tle. Podczas pobierania kolejnych stron zachowują pozycję
+czytanego wiersza, jeśli nadal jest na liście.
+[Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues)
+
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można rozpocząć nowy wątek Codexa w [trybie głosowym](#tryb-głosowy) bez wysyłania wiadomości tekstowej. Kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
@@ -4855,13 +4860,21 @@ jest linkiem `/pull-requests/open?repo=…&number=…` z opcjonalnymi `home`, `k
 i `source`; strona rozwiązuje go przez `POST /api/pull-requests/resolve`
 i zastępuje adres stroną PR-u albo pokazuje **Open on GitHub** dla pozycji z MCP.
 
-`FeedSchedule` (`features/tracked/feed-schedule.ts`) ponawia odczyt pierwszej
-strony bez udziału właściciela: gdy któreś źródło ma `refreshing` po 2, 4 i 8 s,
-potem co 15 s, najwyżej przez 2 min; po najwcześniejszym `retryAt` źródła z
-limitem po około 1 s z losowym opóźnieniem do 2 s, raz na `retryAt` i nie
-częściej niż co 5 s. Timer działa tylko przy widocznym dokumencie, a działanie
-właściciela (odświeżenie, filtr) zaczyna oczekiwania od nowa. Pasek stanu
-pokazuje wiek najstarszej części listy obsłużonej z cache gatewaya.
+`FeedSchedule` (`features/tracked/feed-schedule.ts`) sprawdza pierwszą stronę
+widocznej listy co 2 minuty. Przy `refreshing` klient sprawdza postęp po 0,5 s,
+potem po 1, 2, 4 i 8 s, dalej co 15 s przez maksymalnie 2 minuty. Te odczyty
+korzystają z cache gatewaya. Gdy obowiązuje limit, zamiast zwykłego odświeżenia
+klient planuje odczyt po najwcześniejszym `retryAt` z zapasem 1–3 s, raz na
+termin i co najmniej 5 s od poprzedniego automatycznego odczytu. Ukrycie
+dokumentu wstrzymuje timer, a wyjście z widoku kończy odpytywanie.
+
+**Load more** i odświeżenie czekają na siebie. Jeśli odświeżenie wypadło
+w trakcie pobierania strony, klient wznawia je po odpowiedzi, także po błędzie.
+W odwrotnej kolejności używa nowego kursora. W trakcie odczytu źródeł pasek
+stanu pokazuje synchronizację, a po niej wiek najstarszej części listy.
+Dopóki nie ma wierszy i źródła nadal pracują, widok pokazuje ładowanie.
+Przy zmianie grup klient koryguje przewinięcie względem wiersza pod kursorem,
+z fokusem albo pierwszego widocznego po przewinięciu.
 
 Na szerokim ekranie bez wybranego wiersza główny obszar pokazuje `ListHome`
 (`PullRequestsHome`, `IssuesHome`): jeden stan, pierwszy pasujący z kolejności
