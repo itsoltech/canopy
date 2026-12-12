@@ -14,6 +14,8 @@
   import { reviewerLook } from "@canopy/domain/github-pr";
   import CommentComposer from "./CommentComposer.svelte";
   import CommentActions from "./CommentActions.svelte";
+  import { useFixes } from "./fixes.svelte.ts";
+  import ReviewFix from "./ReviewFix.svelte";
   import ThreadResolution from "./ThreadResolution.svelte";
   import { anchorLabel } from "@canopy/domain/github-review";
   import ReviewThreadContext from "./ReviewThreadContext.svelte";
@@ -33,6 +35,8 @@
     class?: ClassValue;
   } = $props();
 
+  const fixes = useFixes();
+  const index = $derived(fixes?.index());
   const saved = untrack(() => commentDrafts.read(commentDrafts.key(snapshot, thread.id, ""), ""));
   let replying = $state(Boolean(saved.body || saved.receipt));
   let visible = $state(3);
@@ -172,8 +176,16 @@
           onclick={more}>{busy ? "Loading replies…" : "Show more replies"}</Button
         >{/if}
     </div>{/if}
+  {#if index && thread.comments[0]}
+    <ReviewFix {index} {thread} />
+  {/if}
   <div class="flex flex-wrap items-start gap-2">
     <Button size="sm" variant="ghost" aria-expanded={replying} onclick={() => (replying = !replying)}>Reply</Button>
+    {#if fixes?.prepare() && !thread.resolved}
+      <Button size="sm" variant="ghost" disabled={fixes.busy()} onclick={() => fixes?.prepare()?.(thread)}
+        >Fix this finding</Button
+      >
+    {/if}
     {#key `${snapshot.accountId}:${thread.id}:resolve`}<ThreadResolution {snapshot} thread={data} />{/key}
   </div>
   {#if replying}{#key `${snapshot.accountId}:${thread.id}`}<CommentComposer

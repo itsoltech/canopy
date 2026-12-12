@@ -12,6 +12,7 @@ import { PullRequestSummary } from "./PullRequestSummary";
 import { PullRequestHeader } from "./PullRequestHeader";
 import { PullRequestCode } from "./PullRequestCode";
 import { PullRequestTimeline } from "./PullRequestTimeline";
+import { FindingTarget } from "./fixes";
 import { putContext } from "./context-draft";
 import { CommentComposer } from "./CommentComposer";
 import { invalidations } from "./invalidations";
@@ -79,13 +80,13 @@ export function PullRequestScreen({
 
   useMetadataRefresh(id, refresh);
 
-  async function prepare(action: string) {
+  async function prepare(action: string, finding?: github.PullRequestReviewThread) {
     if (!client || !threadId || busy) return;
     setBusy(true);
 
     try {
       const context = await client.api.preparePullRequestContext(
-        { pullRequestId: id, threadId, action },
+        { pullRequestId: id, threadId, action, ...(finding && { findingIds: [finding.id], paths: [finding.path] }) },
         { timeoutMs: 120_000 },
       );
 
@@ -133,15 +134,22 @@ export function PullRequestScreen({
 
   return (
     <PullRequestView value={view}>
-      <PrCitationTarget value={prCitationSender(threadId, back)}>
-        {embedded ? (
-          <PullRequestContent id={id} tab={tab} data={data} header={header} failed={!!read.error} />
-        ) : (
-          <ScreenFrame header={<ScreenHeader title="Pull request" />}>
+      <FindingTarget
+        value={{
+          prepare: threadId ? (thread) => void prepare("findings", thread) : undefined,
+          busy: busy || !online || !!data?.stale,
+        }}
+      >
+        <PrCitationTarget value={prCitationSender(threadId, back)}>
+          {embedded ? (
             <PullRequestContent id={id} tab={tab} data={data} header={header} failed={!!read.error} />
-          </ScreenFrame>
-        )}
-      </PrCitationTarget>
+          ) : (
+            <ScreenFrame header={<ScreenHeader title="Pull request" />}>
+              <PullRequestContent id={id} tab={tab} data={data} header={header} failed={!!read.error} />
+            </ScreenFrame>
+          )}
+        </PrCitationTarget>
+      </FindingTarget>
     </PullRequestView>
   );
 }

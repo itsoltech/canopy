@@ -22,6 +22,7 @@
     "./failure-presentation": "./src/failure-presentation.ts",
     "./github-comment-drafts": "./src/github-comment-drafts.ts",
     "./github-create-drafts": "./src/github-create-drafts.ts",
+    "./github-fixes": "./src/github-fixes.ts",
     "./github-lifecycle-display": "./src/github-lifecycle-display.ts",
     "./github-pr-picker": "./src/github-pr-picker.ts",
     "./linked-snapshot": "./src/linked-snapshot.ts",

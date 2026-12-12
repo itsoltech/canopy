@@ -54,6 +54,7 @@
     "./thread-watch-liveness": "./src/thread-watch-liveness.ts",
     "./github-pr": "./src/github-pr.ts",
     "./github-read": "./src/github-read.ts",
+    "./github-fixes": "./src/github-fixes.ts",
     "./github-images": "./src/github-images.ts",
     "./github-watch": "./src/github-watch.ts",
     "./github-mutations": "./src/github-mutations.ts",

@@ -111,6 +111,7 @@ appear only as the literal name used by an external tool).
 | issue | a task from Jira, Linear or GitHub Issues, listed in the Issues view or selected in a thread's composer | ticket, work item |
 | tracker | the service an issue comes from: GitHub, Linear or Jira, as in the Issues filter **Tracker** | provider, source (for issues) |
 | pull request | a proposed GitHub change. Use `Pull requests` for the result group and `PR` on compact chips. | merge request |
+| proposed fix | a commit that mentions a review discussion. Only the reviewer can confirm the fix locally. | resolved finding, verified fix |
 | legacy model | an older model version kept in the collapsible `Legacy models` group | deprecated model (unless the provider declares it deprecated) |
 | agent CLI | the provider's tool installed on a worker | provider CLI, binary, tool |
 | CLI settings | native-format preferences for a provider instance, shared or overridden on one worker | CLI file, user configuration |

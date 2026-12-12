@@ -15,6 +15,7 @@ import type { github } from "@canopy/contracts";
 import { CommentComposer } from "./CommentComposer";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { Viewport, ViewportContext } from "../../ui/viewport";
+import { ReviewFixes, useFixIndex } from "./fixes";
 import { usePanelScroll } from "./panel-view";
 
 function useTimelineRead(id: string, kind: string, oldestFirst: boolean, scope: string, active: boolean) {
@@ -117,6 +118,7 @@ export function PullRequestTimeline({
     c = useColors(),
     type = useTypography();
 
+  const fixes = useFixIndex(snapshot);
   const [viewport] = useState(() => new Viewport());
   const scroll = usePanelScroll("timeline", viewport.refresh);
   const anchor = usePickerAnchor();
@@ -155,58 +157,60 @@ export function PullRequestTimeline({
 
   return (
     <>
-      <ViewportContext.Provider value={viewport}>
-        <FlatList
-          {...scroll}
-          data={rows}
-          keyExtractor={(row) => row.key}
-          initialNumToRender={10}
-          maxToRenderPerBatch={8}
-          windowSize={7}
-          updateCellsBatchingPeriod={32}
-          contentContainerStyle={padding}
-          ListHeaderComponent={
-            <View style={{ gap: 12 }}>
-              {header}
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  borderBottomWidth: 1,
-                  borderColor: c.line,
-                }}
-              >
-                <Button
-                  ref={anchor}
-                  title={activityFilters.find((f) => f.value === kind)?.label ?? "All activity"}
-                  variant="ghost"
-                  onPress={() => setPicker(true)}
-                />
-                <TimelineOrder {...{ oldestFirst }} onPress={() => setOldest(!oldestFirst)} />
+      <ReviewFixes value={fixes}>
+        <ViewportContext.Provider value={viewport}>
+          <FlatList
+            {...scroll}
+            data={rows}
+            keyExtractor={(row) => row.key}
+            initialNumToRender={10}
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            updateCellsBatchingPeriod={32}
+            contentContainerStyle={padding}
+            ListHeaderComponent={
+              <View style={{ gap: 12 }}>
+                {header}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    borderBottomWidth: 1,
+                    borderColor: c.line,
+                  }}
+                >
+                  <Button
+                    ref={anchor}
+                    title={activityFilters.find((f) => f.value === kind)?.label ?? "All activity"}
+                    variant="ghost"
+                    onPress={() => setPicker(true)}
+                  />
+                  <TimelineOrder {...{ oldestFirst }} onPress={() => setOldest(!oldestFirst)} />
+                </View>
               </View>
-            </View>
-          }
-          renderItem={({ item }) => <ActivityRow id={id} snapshot={snapshot} row={item} />}
-          ListEmptyComponent={
-            pages.current ? (
-              <Text style={[type.meta, { color: c.muted }]}>No matching activity</Text>
-            ) : !pages.error ? (
-              <ListSkeleton rows={3} avatar inset={false} />
-            ) : undefined
-          }
-          ListFooterComponent={
-            <TimelineFooter
-              id={id}
-              snapshot={snapshot}
-              pages={pages}
-              reviews={reviews}
-              includeThreads={includeThreads}
-              onMore={() => void more()}
-            />
-          }
-        />
-      </ViewportContext.Provider>
+            }
+            renderItem={({ item }) => <ActivityRow id={id} snapshot={snapshot} row={item} />}
+            ListEmptyComponent={
+              pages.current ? (
+                <Text style={[type.meta, { color: c.muted }]}>No matching activity</Text>
+              ) : !pages.error ? (
+                <ListSkeleton rows={3} avatar inset={false} />
+              ) : undefined
+            }
+            ListFooterComponent={
+              <TimelineFooter
+                id={id}
+                snapshot={snapshot}
+                pages={pages}
+                reviews={reviews}
+                includeThreads={includeThreads}
+                onMore={() => void more()}
+              />
+            }
+          />
+        </ViewportContext.Provider>
+      </ReviewFixes>
       <PickerSheet
         anchor={anchor}
         title="Activity filter"

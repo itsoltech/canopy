@@ -6,6 +6,9 @@ Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
 również agentów zarchiwizowanych wcześniej osobno.
 
+Status gałęzi rozwojowej (2026-12-12). [Konto GitHub](#konto-github) udostępnia
+wskazówki o powiązaniach commitów z dyskusjami w PR.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki wątków oraz przerywają pobieranie multimediów po usunięciu odtwarzacza. [Pamięć klientów](client-performance.md)
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop wykorzystują bieżący indeks wątków przy nawigacji, anulują zastąpione wyszukiwania archiwum i pomijają odświeżenia listy szkiców po własnych zapisach bez luki. Szczegóły w [opisie wydajności klientów](client-performance.md).
@@ -1479,6 +1482,14 @@ Revoke kończy otwarte streamy w procesie gatewaya. Starsze parowania wymagają 
 [Transport, model uprawnień, development builds i dokładne komendy](mobile.md).
 
 ## Konto GitHub
+
+`ListPullRequestCommits` zwraca w `PullRequestCommit.finding_ids` (pole 4)
+niezaufane identyfikatory dyskusji z końca opisu commitu. Starszy gateway
+zwraca pustą listę i nadal można wskazać zmianę ręcznie. BFF używa istniejących
+operacji `commits`, `files`, `diff` i `reviews`. Dla jednej uwagi `context`
+przekazuje do `PreparePullRequestContext` akcję `findings`, `finding_ids` i `paths`.
+[Decyzja recenzenta](github.md#poprawki-do-uwag) pozostaje na urządzeniu.
+Nie dodaje RPC zapisu do GitHuba ani zmian w protokole workera.
 
 `GetPullRequestImage` i BFF `POST /api/github/image` udostępniają obrazy z opisu PR,
 komentarzy i review. Gateway sprawdza właściciela, wybrane konto i przynależność

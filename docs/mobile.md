@@ -10,6 +10,11 @@ Tego samego przejścia używają m.in. filtry i akcje wątków, listy w zasobnik
 selektory ustawień, menu botów i grup, GitHub, karty plików i Preview.
 Pełne formularze, szczegóły i potwierdzenia nadal mają osobne okna.
 
+Status gałęzi rozwojowej (2026-12-12). **Timeline** w PR na iOS i Androidzie
+pokazuje [poprawki do uwag](github.md#poprawki-do-uwag). Wybór commitu, pliku
+i fragmentu oraz potwierdzenie recenzenta zostają na urządzeniu. Podgląd
+wyświetla po 40 wierszy. **Fix this finding** w powiązanym wątku przygotowuje szkic.
+
 Status gałęzi rozwojowej (2026-12-12). Właściciel może w rozmowie na telefonie zatwierdzić
 [sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows).
 Monit UAC wymaga osobnego potwierdzenia na komputerze workera.

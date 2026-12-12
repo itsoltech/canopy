@@ -20,6 +20,31 @@ const commit = Schema.Struct({
   commit: Schema.Struct({ message: Schema.String, author: Schema.NullOr(Schema.Struct({ name: Schema.String })) }),
 });
 
+const commitPageSize = 30;
+const commitLimit = 250;
+const commitPages = Math.ceil(commitLimit / commitPageSize);
+
+// Only inspect a final trailer block separated from the subject or body by a blank line.
+// The IDs are untrusted hints. Membership and permissions never depend on them.
+function findingIds(message: string) {
+  const lines = message.slice(-8192).split(/\r?\n/);
+
+  while (lines.at(-1) === "") lines.pop();
+  const separator = lines.lastIndexOf("");
+
+  if (separator < 1) return [];
+  const ids = new Set<string>();
+
+  for (const line of lines.slice(separator + 1)) {
+    if (!/^[A-Za-z0-9-]+: /.test(line)) return [];
+    const id = /^Canopy-Finding: ([A-Za-z0-9_-]{1,128})$/.exec(line)?.[1];
+
+    if (id && ids.size < 20) ids.add(id);
+  }
+
+  return [...ids];
+}
+
 const pageNumber = (value: string) => {
   const n = Number(value || "1");
 
@@ -71,10 +96,10 @@ async function commitAllowed(scope: ReadScope) {
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new ConnectError("Commit not found", Code.NotFound);
 
   // Membership is checked through the PR's own commit connection, never through an arbitrary ref.
-  for (let page = 1; page <= 100; page++) {
+  for (let page = 1; page <= commitPages; page++) {
     const result = await scope.prs.client.read(scope.row.id, {
       key: `commitsraw:${scope.pr.id}:${scope.snapshot.baseSha}:${scope.head}:${page}`,
-      path: `${scope.root}/pulls/${scope.pr.number}/commits?per_page=30&page=${page}`,
+      path: `${scope.root}/pulls/${scope.pr.number}/commits?per_page=${commitPageSize}&page=${page}`,
       ttl: 86_400_000,
       project: async (value) => {
         await scope.fresh();
@@ -87,7 +112,7 @@ async function commitAllowed(scope: ReadScope) {
 
     if (list.some((c) => c.sha === sha)) return;
 
-    if (list.length < 30) break;
+    if (list.length < commitPageSize) break;
   }
 
   throw new ConnectError("Commit not found in this pull request", Code.NotFound);
@@ -162,6 +187,20 @@ export async function files(scope: ReadScope) {
   });
 }
 
+// Context needs the patch, but never the viewer's state for every file in the PR.
+// Its caller verifies the snapshot again before creating the attachment.
+export async function* contextChanges(scope: ReadScope) {
+  await commitAllowed(scope);
+
+  for (let page = 1; page <= 100; page++) {
+    const raw = await rawFiles(scope, page);
+
+    for (const item of raw.items) yield { file: fileInfo(item, page), patch: item.patch ?? "" };
+
+    if (!raw.more) return;
+  }
+}
+
 export async function diff(scope: ReadScope) {
   const page = pageNumber(scope.request.resourceId);
   await commitAllowed(scope);
@@ -196,19 +235,31 @@ export async function commits(scope: ReadScope) {
   const page = pageNumber(scope.position);
 
   return scope.read(github.PullRequestCommitsPageSchema, {
-    path: `${scope.root}/pulls/${scope.pr.number}/commits?per_page=30&page=${page}`,
+    path: `${scope.root}/pulls/${scope.pr.number}/commits?per_page=${commitPageSize}&page=${page}`,
     project: async (value, headers) => {
       const items = Schema.decodeUnknownSync(Schema.Struct({ items: Schema.Array(commit) }))(value).items;
+      const more = (headers.get("link") ?? "").includes('rel="next"');
+      const remaining = commitLimit - (page - 1) * commitPageSize;
+      // GitHub may omit rel="next" at its REST limit even when more commits exist.
+      const limited = items.length >= remaining || (more && page >= commitPages);
+
+      // REST pages carry no base or head. Never cache a raced push under the old SHAs.
+      await scope.fresh();
 
       return jsonMessage(
         github.PullRequestCommitsPageSchema,
         create(github.PullRequestCommitsPageSchema, {
-          commits: items.map((c) => ({
+          commits: items.slice(0, remaining).map((c) => ({
             sha: c.sha,
-            subject: c.commit.message.split("\n")[0] ?? "",
+            subject: c.commit.message.split(/\r?\n/, 1)[0] ?? "",
             author: c.commit.author?.name ?? "Deleted user",
+            findingIds: findingIds(c.commit.message),
           })),
-          page: scope.page((headers.get("link") ?? "").includes('rel="next"') ? String(page + 1) : ""),
+          page: scope.page(
+            more && !limited ? String(page + 1) : "",
+            limited,
+            limited ? "GitHub lists up to 250 commits. Open the pull request on GitHub to check for more." : "",
+          ),
         }),
       );
     },

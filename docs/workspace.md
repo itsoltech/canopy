@@ -8,6 +8,11 @@ Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [modele 3D](#modele
 Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie [menu pliku w wiadomości](#pliki-w-wiadomości)
 wyświetla akcje bez pustych wierszy, niezależnie od formatowania wiadomości.
 
+Status gałęzi rozwojowej (2026-12-12). W karcie **Timeline** powiązanego PR
+**Fix this finding** dodaje jedną dyskusję i dostępny diff do szkicu wątku.
+Po pushu rozwiń wiersz pod uwagą, żeby [porównać poprawkę z kodem](github.md#poprawki-do-uwag).
+Potwierdzenie na tym urządzeniu pozostawia odpowiedź i zamknięcie dyskusji użytkownikowi.
+
 Status gałęzi rozwojowej (2026-12-09). Compact obniża pasek zakładek i nagłówek
 zadokowanego panelu oraz zmniejsza padding etykiet. [Układ nagłówka](#jeden-rząd-nagłówka-i-przepełnienie)
 

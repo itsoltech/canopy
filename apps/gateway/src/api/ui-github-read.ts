@@ -72,7 +72,8 @@ export function githubReadHandlers(
     listPullRequestChecks: (r) => read(r, "checks", checks),
     listPullRequestCheckJobs: (r) => read(r, "jobs", jobs),
     getPullRequestJobLog: (r) => read(r, "log", jobLog),
-    listPullRequestCommits: (r) => read(r, "commits", commits),
+    // Older projections (including conditional REST hits) have no finding IDs.
+    listPullRequestCommits: (r) => read(r, "commits-v2", commits),
     listPullRequestFiles: (r) => read(r, "files", files),
     getPullRequestDiff: (r) => read(r, "diff", diff),
     watchPullRequest: (r, c) => watchPullRequest(core.github.accounts.prs, r, c.signal),

@@ -16,7 +16,8 @@ export async function prepareContext(
   if (
     !["question", "explain", "findings"].includes(request.action) ||
     request.paths.length > 20 ||
-    request.findingIds.length > 20
+    request.findingIds.length > 20 ||
+    request.findingIds.includes("")
   )
     throw new ConnectError("Choose up to 20 files or findings", Code.InvalidArgument);
   const links = await accounts.prs.list(request.threadId);
@@ -52,9 +53,11 @@ export async function prepareContext(
       capturedAt: new Date(accounts.http.now()).toISOString(),
     }),
   );
-  file.add("description", snapshot.body);
   await contextContent(scope, request, file);
   await scope.fresh();
+
+  const selection = request.action === "findings" && request.findingIds.length > 0;
+  const label = selection ? "Selected findings and files" : contextScope(request.action);
 
   const attachment = await host.uploadAttachment(
     `github-pr-${scope.pr.number}-${scope.head.slice(0, 12)}.md`,
@@ -65,7 +68,7 @@ export async function prepareContext(
 
   return create(github.PullRequestContextResponseSchema, {
     attachment,
-    prompt: contextPrompt(request.action),
-    scope: `${scope.pr.repository_name} #${scope.pr.number} · ${scope.head.slice(0, 7)} · ${contextScope(request.action)} · ${new Date(accounts.http.now()).toISOString()}${file.omissions.length ? ` · ${file.omissions.length} omissions listed in attachment` : ""}`,
+    prompt: contextPrompt(request.action, selection),
+    scope: `${scope.pr.repository_name} #${scope.pr.number} · ${scope.head.slice(0, 7)} · ${label} · ${new Date(accounts.http.now()).toISOString()}${file.omissions.length ? ` · ${file.omissions.length} omissions listed in attachment` : ""}`,
   });
 }

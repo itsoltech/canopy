@@ -524,6 +524,8 @@ message PullRequestCommit {
   string sha = 1;
   string subject = 2;
   string author = 3;
+  // Untrusted review thread IDs from Canopy-Finding trailers. No resolution or access is implied.
+  repeated string finding_ids = 4;
 }
 message PullRequestCommitsPage {
   repeated PullRequestCommit commits = 1;

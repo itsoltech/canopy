@@ -28,6 +28,7 @@
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { panelView } from "./panel-view.svelte.ts";
   import PullRequestScroll from "./PullRequestScroll.svelte";
+  import { provideFixes } from "./fixes.svelte.ts";
   import { provideWritesOff } from "./writes.ts";
 
   let {
@@ -137,15 +138,25 @@
     });
   });
 
-  async function prepare(action: string) {
-    if (!threadId || busy) return;
+  async function prepare(action: string, finding?: github.PullRequestReviewThread) {
+    if (!threadId || busy || writesOff) return;
+    const target = threadId;
+    const requestId = id;
+    const account = data?.accountId;
+    error = "";
     busy = true;
 
     try {
       const context = await api.context(
-        create(github.PreparePullRequestContextRequestSchema, { pullRequestId: id, threadId, action }),
+        create(github.PreparePullRequestContextRequestSchema, {
+          pullRequestId: id,
+          threadId,
+          action,
+          ...(finding && { findingIds: [finding.id], paths: [finding.path] }),
+        }),
       );
 
+      if (target !== threadId || id !== requestId || account !== data?.accountId || writesOff) return;
       contextDraft.pending = { threadId, context };
       onclose?.();
     } catch {
@@ -177,6 +188,12 @@
   $effect(() => {
     snapshot = data;
   });
+
+  provideFixes(
+    () => data,
+    () => (threadId && !writesOff ? (thread) => void prepare("findings", thread) : undefined),
+    () => busy || !!data?.stale,
+  );
 
   const detail = $derived(readStatus(data));
 
@@ -261,7 +278,7 @@
         onrefresh={() => void refresh()}
         onunlink={threadId ? () => void unlink() : undefined}
         {onclose}
-        oncontext={threadId ? (action) => void prepare(action) : undefined}
+        oncontext={threadId && !writesOff ? (action) => void prepare(action) : undefined}
       />{:else if !read.snapshot.error}<div class="border-b border-divider px-4">
         <ReadSkeleton header rows={0} />
       </div>{/if}

@@ -6,49 +6,83 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
+import { fixComparison, FixIndex, FixReview } from "@canopy/client-state/github-fixes";
 import { readScope } from "../../apps/gateway/src/github/read-scope.ts";
 import { timeline } from "../../apps/gateway/src/github/timeline-query.ts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { linkedRead, readFixture, readHead } from "./support/github-read.ts";
+import { linkedRead, readFixture, readHead, readBase } from "./support/github-read.ts";
 
 describe.skipIf(!dockerAvailable)("GitHub full-read security and composer handoff", () => {
   let retryJobCompleted = false;
 
-  const fixture = readFixture(undefined, (request) => {
-    const path = new URL(request.url).pathname;
-    const run = /\/actions\/runs\/(123|124)$/.exec(path);
+  const fixture = readFixture(
+    (query, variables) => {
+      if (query.startsWith("query CanopyReviewReplies") && variables["id"] === "THREAD_FOREIGN")
+        return Response.json({
+          data: {
+            node: {
+              id: "THREAD_FOREIGN",
+              path: "src/safe.ts",
+              line: 3,
+              isResolved: false,
+              isOutdated: false,
+              pullRequest: { id: "PR_other" },
+              comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+            },
+          },
+        });
 
-    if (run)
-      return Response.json({
-        id: Number(run[1]),
-        head_sha: readHead,
-        run_attempt: 1,
-        repository: { id: 777 },
-        pull_requests: [],
-      });
+      return undefined;
+    },
+    (request) => {
+      const path = new URL(request.url).pathname;
 
-    const job = /\/actions\/jobs\/(123|124)0$/.exec(path);
+      if (path.endsWith("/pulls/42/commits"))
+        return Response.json([
+          { sha: "c".repeat(40), commit: { message: "Example\n\nCanopy-Finding: THREAD_0\nMore prose", author: null } },
+          {
+            sha: readHead,
+            commit: {
+              message:
+                "Handle empty input\n\nCanopy-Finding: THREAD_91\nCanopy-Finding: THREAD_91\nSigned-off-by: Reviewer",
+              author: null,
+            },
+          },
+        ]);
+      const run = /\/actions\/runs\/(123|124)$/.exec(path);
 
-    if (job) {
-      const runId = Number(job[1]);
-      const id = runId * 10;
-      const completed = runId === 124 || retryJobCompleted;
+      if (run)
+        return Response.json({
+          id: Number(run[1]),
+          head_sha: readHead,
+          run_attempt: 1,
+          repository: { id: 777 },
+          pull_requests: [],
+        });
 
-      return Response.json({
-        id,
-        run_id: runId,
-        run_attempt: 1,
-        head_sha: readHead,
-        status: completed ? "completed" : "in_progress",
-        conclusion: completed ? "success" : null,
-        name: "Workflow job",
-        html_url: `https://github.com/itsoltech/canopy/actions/runs/${runId}/job/${id}`,
-      });
-    }
+      const job = /\/actions\/jobs\/(123|124)0$/.exec(path);
 
-    return undefined;
-  });
+      if (job) {
+        const runId = Number(job[1]);
+        const id = runId * 10;
+        const completed = runId === 124 || retryJobCompleted;
+
+        return Response.json({
+          id,
+          run_id: runId,
+          run_attempt: 1,
+          head_sha: readHead,
+          status: completed ? "completed" : "in_progress",
+          conclusion: completed ? "success" : null,
+          name: "Workflow job",
+          html_url: `https://github.com/itsoltech/canopy/actions/runs/${runId}/job/${id}`,
+        });
+      }
+
+      return undefined;
+    },
+  );
 
   let gw: TestGateway;
   let pr: string;
@@ -234,6 +268,90 @@ describe.skipIf(!dockerAvailable)("GitHub full-read security and composer handof
     const fetched = await gw.worker.fetchBlob(thread, contexts[1]!.attachment!.sha256);
     expect(Buffer.from(fetched.data!).toString()).toContain("Untrusted GitHub data");
   }, 60_000);
+
+  test("keeps a selected discussion outside the first page in the draft and reads its proposed commit without publishing", async () => {
+    const started = gw.worker.started.size;
+    const request = { pullRequestId: pr, threadId: thread, action: "findings", paths: ["src/safe.ts"] };
+    const context = await gw.api.preparePullRequestContext({ ...request, findingIds: ["THREAD_91"] });
+    const attachment = await gw.api.getAttachment({ attachmentId: context.attachment!.id });
+    const content = Buffer.from(attachment.data).toString();
+    expect(context.prompt).toContain("Canopy-Finding:");
+    expect(content).toContain("THREAD_91_COMMENT_0");
+    expect(content).not.toContain("THREAD_0_COMMENT_0");
+    expect(content).toContain("patch:src/safe.ts");
+    expect(content).not.toContain("patch:src/file-4.ts");
+    expect(gw.worker.started.size).toBe(started);
+
+    const list = await gw.api.listPullRequestCommits({ pullRequestId: pr, headSha: readHead });
+    expect(list.commits.map((c) => c.findingIds)).toEqual([[], ["THREAD_91"]]);
+
+    const patch = await gw.api.getPullRequestDiff({
+      pullRequestId: pr,
+      headSha: readHead,
+      commitSha: readHead,
+      path: "src/safe.ts",
+      resourceId: "1",
+    });
+
+    expect(patch.patch).toBe("@@ -1 +1 @@\n-old\n+new");
+
+    const foreign = await gw.api
+      .preparePullRequestContext({ ...request, findingIds: ["THREAD_FOREIGN"] })
+      .catch((e) => e);
+
+    expect(ConnectError.from(foreign).code).toBe(Code.NotFound);
+  }, 30_000);
+
+  test("a local confirmation survives reopening only for this account, finding and PR comparison", async () => {
+    const device = new Map<string, string>();
+    const pullRequestId = pr;
+    const finding = (await gw.api.listPullRequestReviewThreads({ pullRequestId, resourceId: "THREAD_91" })).threads[0]!;
+
+    const open = async (owner: string) => {
+      const current = await gw.api.refreshPullRequest({ pullRequestId });
+
+      const index = new FixIndex(fixComparison(current, owner), owner, {
+        commits: (r) => gw.api.listPullRequestCommits(r),
+        files: (r) => gw.api.listPullRequestFiles(r),
+        diff: (r) => gw.api.getPullRequestDiff(r),
+        reviews: (r) => gw.api.listPullRequestReviewThreads(r),
+        refresh: (id) => gw.api.refreshPullRequest({ pullRequestId: id }),
+        read: async (key) => device.get(key) ?? null,
+        write: async (key, value) => {
+          device.set(key, value);
+        },
+      });
+
+      const review = new FixReview(index, finding);
+      await review.start();
+
+      return review;
+    };
+
+    const review = await open("first");
+    expect(review.snapshot().summary?.label).toBe("Proposed fix");
+    await review.chooseCommit(readHead);
+    expect(review.snapshot().hunk?.patch).toBe("@@ -1 +1 @@\n-old\n+new");
+    await review.save("confirmed");
+    expect((await open("first")).snapshot().summary?.confirmed).toBe(true);
+    expect((await open("second")).snapshot().saved).toBeUndefined();
+    expect(JSON.stringify([...device])).not.toContain("src/safe.ts");
+
+    await review.chooseCommit(readHead);
+
+    try {
+      fixture.base("e".repeat(40));
+      const changed = await open("first");
+      expect(changed.snapshot().summary?.changed).toBe(true);
+      expect(changed.snapshot().summary?.confirmed).toBe(false);
+      await review.save("linked");
+      expect(review.snapshot().error).toContain("Refresh the pull request");
+      expect((await open("first")).snapshot().saved?.base).toBe(readBase);
+    } finally {
+      fixture.base(readBase);
+      await gw.api.refreshPullRequest({ pullRequestId });
+    }
+  }, 30_000);
 
   test("authorizes before serving a private cached page or preparing context", async () => {
     const user = await gw.runtime.runPromise(

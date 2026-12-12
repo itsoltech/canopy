@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { useColors, useTypography } from "../../ui/theme";
 import { StatusIcon } from "./StatusIcon";
 import { ActivityHeader } from "./ActivityHeader";
+import { ReviewFix } from "./ReviewFix";
 import { ReviewThreadReply } from "./ReviewThreadReply";
 import { CommentActions } from "./CommentActions";
 import { prCommentCitation } from "@canopy/domain";
@@ -139,6 +140,7 @@ export function ReviewThread({
           onPress={() => void more()}
         />
       )}
+      <ReviewFix thread={thread} />
       <ReviewThreadReply key={`${snapshot.accountId}:${thread.id}`} snapshot={snapshot} resourceId={thread.id} />
       <ThreadResolution key={`${snapshot.accountId}:${thread.id}:resolve`} snapshot={snapshot} thread={data} />
     </View>

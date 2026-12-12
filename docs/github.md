@@ -5,6 +5,10 @@ odtwarzają strony GraphQL z SQLite, również po restarcie gatewaya. Starsze
 wyniki można przeglądać podczas odświeżania w tle.
 [Lista pull requestów projektów](#lista-pull-requestów-projektów)
 
+Status gałęzi rozwojowej (2026-12-12). Na karcie **Timeline** można
+[powiązać uwagę z poprawką](#poprawki-do-uwag) i ocenić fragment diffu
+w webie, Desktopie, na iOS i Androidzie.
+
 Status gałęzi rozwojowej (2026-12-11). **Retry** w selektorze **Link pull
 request** sprawdza aktualny dostęp w GitHub. Otwarty selektor robi to też po
 powrocie z **Manage access**. [Selektor repozytorium](#picker-repozytorium-przy-linkowaniu)
@@ -1606,6 +1610,49 @@ Każde pominięcie ma listę ID/ścieżek i powód. Nie pobieramy całego repo, 
 zewnętrznych URL ani logów. Brak uprawnień lub strony nie jest zastępowany domysłem modelu.
 Hash/SHA snapshotu zostaje w załączniku, aby późniejszy push nie zmieniał historii wysłanej tury.
 Fix nie oznacza zgody na komentarz, merge, push ani revert; działają obecne uprawnienia wątku.
+
+### Poprawki do uwag
+
+W PR otwartym z powiązanego wątku przy nierozwiązanej dyskusji w **Timeline**
+wybierz **Fix this finding**. To wariant **Fix findings in this thread**.
+Do szkicu trafia wybrana dyskusja z identyfikatorem i ścieżką oraz dostępny
+diff tego pliku. Gateway sprawdza powiązanie wątku z PR i pobiera dyskusję po ID,
+również spoza pierwszej strony. Nie dołącza pozostałych uwag ani checków.
+Jeśli nie może potwierdzić dyskusji lub zmieścić jej pierwszego komentarza,
+odmawia przygotowania szkicu. Skrócenie odpowiedzi i brak patcha podaje w pliku.
+
+Szkic prosi agenta, o ile ma już zgodę na commit, o osobny wpis
+`Canopy-Finding: <review-thread-id>` dla każdej uwagi, której dotyczy commit.
+Wpisy muszą kończyć opis commitu w bloku oddzielonym pustą linią. Po pushu
+gateway odczytuje do 20 unikalnych ID z tego bloku i zwraca je z commitami PR.
+Propozycję zobaczy każdy, kto ma dostęp do tego commitu i dyskusji. Sam wpis
+nie przyznaje uprawnień i nie świadczy o usunięciu problemu.
+
+- **No fix linked** pozwala ręcznie wskazać commit, plik i fragment diffu.
+  **Proposed fix** wskazuje najnowszy commit z ID dyskusji. **Earlier proposed fix**
+  oznacza, że na końcu gałęzi jest już inny commit. **Dismiss suggestion**
+  ukrywa bieżącą propozycję i starsze. Wybór ręczny nadal działa.
+- Po rozwinięciu Canopy pobiera pliki commitu i pokazuje zmianę względem
+  pierwszego rodzica. Podpowiada plik po ścieżce, również sprzed zmiany nazwy,
+  i fragment po numerach linii. Przy kilku możliwych fragmentach wybierz
+  **Diff hunk**. Bez dostępnego patcha nie można potwierdzić poprawki.
+  **Open discussion** i **Open diff on GitHub** prowadzą do komentarza i kodu.
+- **Link change** zapisuje wskazanie bez oceny. **Update link** zastępuje je
+  i usuwa wcześniejsze potwierdzenie. **Remove link** usuwa powiązanie.
+  **Confirm fix** zapisuje ocenę recenzenta dla bieżącej wersji. Przed zapisem
+  powiązania lub oceny klient ponownie sprawdza dyskusję, konto i oba SHA.
+- Po zmianie head, bazy lub treści pierwszego komentarza **Review fix again**
+  prosi o ponowną ocenę. Jeżeli po przepisaniu historii zapisanego commitu
+  nie ma w PR, pojawia się **Fix no longer in PR**. Przy niepełnej liście
+  (REST zwraca do 250 commitów) klient informuje o ograniczeniu. Nie stwierdza
+  wtedy, że commit usunięto. Nieaktualna migawka PR wymaga odświeżenia.
+
+Decyzja dotyczy jednego profilu przeglądarki lub sparowanego urządzenia,
+konta GitHub, rewizji dostępu, PR i dyskusji. Klient przechowuje stan, SHA
+i skróty danych uwagi, ścieżki oraz fragmentu, bez kodu i treści komentarzy.
+Wyczyszczenie danych aplikacji usuwa decyzje. Nie synchronizują się między
+urządzeniami. Odpowiedź (**Reply**) i zamknięcie dyskusji (**Resolve conversation**)
+wymagają osobnych działań z dotychczasową kontrolą wersji i uprawnień.
 
 ### Kit, stany i copy
 
