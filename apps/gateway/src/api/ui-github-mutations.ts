@@ -1,4 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { markReviewed } from "../github/index.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { githubClient } from "./github-client.ts";
@@ -14,6 +15,7 @@ export function githubMutationHandlers(
   | "updatePullRequestComment"
   | "deletePullRequestComment"
   | "setPullRequestFileViewed"
+  | "markPullRequestReviewed"
   | "addPullRequestReviewComment"
   | "submitPullRequestReview"
   | "discardPullRequestReview"
@@ -71,6 +73,7 @@ export function githubMutationHandlers(
     replyPullRequestReviewThread: action("reply"),
     updatePullRequestComment: action("update_comment"),
     deletePullRequestComment: action("delete_comment"),
+    markPullRequestReviewed: (r) => markReviewed(core.github.accounts.prs, r),
     setPullRequestFileViewed: action("viewed"),
     addPullRequestReviewComment: action("add_review_comment"),
     submitPullRequestReview: action("submit_review"),

@@ -137,7 +137,7 @@ export function githubMutationsStore(sql: SqlClient.SqlClient) {
           // Invalidate only this PR's mutable pages. Immutable patches keep their cache.
           yield* sql`UPDATE github_pr_cache SET expires_at=${databaseNow(sql)},etag='',generation=generation+1
           WHERE owner_user_id=${r.owner_user_id} AND account_id=${r.account_id}
-          AND (cache_key LIKE ${`viewed:${r.pull_request_id}:%`} OR cache_key=${`pending-header:${r.pull_request_id}`}
+          AND (cache_key LIKE ${`viewed:${r.pull_request_id}:%`} OR cache_key LIKE ${`pending-header:${r.pull_request_id}:%`}
           OR cache_key=(SELECT 'summary:'||repository_id||':'||number FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
           OR cache_key LIKE (SELECT 'pending:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})
           OR cache_key LIKE (SELECT 'timeline:'||repository_id||':'||number||':%' FROM github_pull_requests WHERE owner_user_id=${r.owner_user_id} AND id=${r.pull_request_id})

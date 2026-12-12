@@ -65,6 +65,7 @@ export const GATEWAY_RPC_POLICY = {
   listPullRequestFiles: forwardHome,
   listPullRequestCommits: forwardHome,
   getPullRequestDiff: forwardHome,
+  markPullRequestReviewed: forwardHome,
   preparePullRequestContext: forwardHome,
   preparePullRequestMutation: forwardHome,
   getPullRequestMutation: forwardHome,

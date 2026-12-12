@@ -67,6 +67,7 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
   retainOnInvalidation = false,
   cacheKey = "",
   active = true,
+  revalidate = false,
 ) {
   const { queries } = useSession();
   const key = `PullRequestPages:${id}:${cacheKey}`;
@@ -104,7 +105,7 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
     };
 
     // Reuse cached pages immediately on mount; invalidations refresh when changes arrive.
-    if (previous[at]) {
+    if (previous[at] && !revalidate) {
       setBusy(false);
       loading.current = false;
 
@@ -134,9 +135,9 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
       });
 
     return cleanup;
-  }, [load, queries, key, cacheKey]);
+  }, [load, queries, key, cacheKey, revalidate]);
 
-  async function read(next = false, refresh = false, reset = false) {
+  async function read(next = false, refresh = false, reset = false, positionIndex = index) {
     if (loading.current) return;
     const version = generation.current;
     controllerRef.current?.abort();
@@ -147,9 +148,9 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
     setError("");
 
     try {
-      const cursor = (next ? pages[index] : pages[index - 1])?.page?.nextCursor ?? "";
+      const cursor = (next ? pages[positionIndex] : pages[positionIndex - 1])?.page?.nextCursor ?? "";
       let updated = [...pages];
-      const { first, last } = pageRange(pages.length, index, next, reset, retainOnInvalidation);
+      const { first, last } = pageRange(pages.length, positionIndex, next, reset, retainOnInvalidation);
 
       for (let at = first; at <= last; at++) {
         const position =
@@ -165,12 +166,12 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
         updated = [...updated.slice(0, at), value, ...updated.slice(at + 1)];
         setPages(updated);
 
-        if (cacheKey) queries.set(key, { pages: updated, index: next ? index + 1 : index });
+        if (cacheKey) queries.set(key, { pages: updated, index: next ? positionIndex + 1 : positionIndex });
 
         if (!value.page?.nextCursor) break;
       }
 
-      if (next) setIndex(index + 1);
+      if (next) setIndex(positionIndex + 1);
     } catch {
       if (version === generation.current && !controller.signal.aborted) setError(PAGE_ERROR);
     } finally {
@@ -191,6 +192,8 @@ export function usePages<T extends { page?: github.PullRequestPageInfo }>(
     previous: index
       ? () => {
           setIndex(index - 1);
+
+          if (revalidate) void read(false, false, false, index - 1);
 
           if (cacheKey) queries.set(key, { pages, index: index - 1 });
         }

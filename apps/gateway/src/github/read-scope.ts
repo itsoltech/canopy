@@ -34,11 +34,19 @@ export async function readScope(
   const { mapping, row } = await repositories.selected(pr.repository_name);
   const access = await accounts.access.token(row.id);
 
-  if (snapshot.accountId !== row.id || snapshot.accessRevision !== BigInt(access.row.revision)) throw invalidCursor();
+  if (
+    snapshot.accountId !== row.id ||
+    snapshot.accessRevision !== BigInt(access.row.revision) ||
+    mapping.repository_id !== pr.repository_id ||
+    snapshot.summary?.ref?.id !== pr.id
+  )
+    throw invalidCursor();
   const head = snapshot.summary?.headSha ?? "";
 
   if ((request.headSha && request.headSha !== head) || (request.baseSha && request.baseSha !== snapshot.baseSha))
     throw changesUpdated();
+
+  if ((request.sinceReview || request.reviewedSha) && !["files", "diff"].includes(kind)) throw invalidCursor();
 
   const bind = (readKind: string, resource = request.resourceId) =>
     digest(
@@ -62,17 +70,7 @@ export async function readScope(
 
   const repoScope = { repositoryId: pr.repository_id, repositoryName: pr.repository_name };
 
-  const page = (next = "", partial = false, detail = "") =>
-    create(github.PullRequestPageInfoSchema, {
-      nextCursor: cursor(next),
-      headSha: head,
-      baseSha: snapshot.baseSha,
-      completeness: partial ? "partial" : "complete",
-      detail,
-      stale: snapshot.stale,
-      verifiedAt: timestampFromDate(new Date(accounts.http.now())),
-      snapshot: generation,
-    });
+  const page = pageInfo(snapshot, head, cursor, generation, () => accounts.http.now());
 
   async function validateAccess() {
     const current = await repositories.selected(pr.repository_name);
@@ -80,6 +78,7 @@ export async function readScope(
     if (
       current.row.id !== row.id ||
       current.row.revision !== row.revision ||
+      current.mapping.repository_id !== pr.repository_id ||
       current.mapping.revision !== mapping.revision
     )
       throw invalidCursor();
@@ -140,6 +139,7 @@ export async function readScope(
     pr,
     repoScope,
     snapshot,
+    mapping,
     row,
     binding,
     head,
@@ -205,7 +205,13 @@ function parseCursor(value: string, binding: string, sign: (text: string) => Uin
   }
 }
 
-const filterBinding = (r: github.PullRequestPageRequest) => [r.kind, r.author, r.oldestFirst, r.commitSha];
+const filterBinding = (r: github.PullRequestPageRequest) => [
+  r.kind,
+  r.author,
+  r.oldestFirst,
+  r.commitSha,
+  ...(r.sinceReview || r.reviewedSha ? [r.sinceReview, r.reviewedSha] : []),
+];
 
 export const jsonMessage = <D extends DescMessage>(schema: D, value: MessageShape<D>) =>
   Schema.decodeUnknownSync(Schema.JsonObject)(toJson(schema, value));
@@ -217,4 +223,24 @@ export function graphErrors(value: Schema.JsonObject) {
   if (denied) throw githubFailure(denied);
 
   return errors.length > 0;
+}
+
+function pageInfo(
+  snapshot: github.PullRequestSnapshot,
+  head: string,
+  cursor: (next: string) => string,
+  generation: string,
+  now: () => number,
+) {
+  return (next = "", partial = false, detail = "") =>
+    create(github.PullRequestPageInfoSchema, {
+      nextCursor: cursor(next),
+      headSha: head,
+      baseSha: snapshot.baseSha,
+      completeness: partial ? "partial" : "complete",
+      detail,
+      stale: snapshot.stale,
+      verifiedAt: timestampFromDate(new Date(now())),
+      snapshot: generation,
+    });
 }

@@ -3,9 +3,11 @@
   import { create } from "@bufbuild/protobuf";
   import { github } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
-  import { fileRows } from "@canopy/domain/github-read";
+  import { checkedFiles, fileRows, matchesFile, reviewFilter, sinceReviewFilter } from "@canopy/domain/github-read";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import CodeToolbar from "./CodeToolbar.svelte";
+  import ReviewCheckpoint from "./ReviewCheckpoint.svelte";
+  import { useWritesOff } from "./writes.ts";
   import CodeFile from "./CodeFile.svelte";
   import { PullRequestPages } from "./pages.svelte.ts";
   import { isLinkedOffline } from "./presentation.ts";
@@ -27,12 +29,13 @@
 
   let { snapshot, class: className }: { snapshot: github.PullRequestSnapshot; class?: ClassValue } = $props();
 
-  const saved = untrack(
-    () =>
-      queries.snapshot<CodeView>(
-        `CodeView:${snapshot.accountId}:${snapshot.accessRevision}:${snapshot.summary?.ref?.id}`,
-      ).data,
-  );
+  const writesOff = useWritesOff();
+  const id = $derived(snapshot.summary?.ref?.id ?? "");
+  const headSha = $derived(snapshot.summary?.headSha ?? "");
+  const baseSha = $derived(snapshot.baseSha);
+  const cacheScope = $derived(`${snapshot.accountId}:${snapshot.accessRevision}:${id}:${headSha}:${baseSha}`);
+
+  const saved = untrack(() => queries.snapshot<CodeView>(`CodeView:${cacheScope}`).data);
 
   let commit = $state(saved?.commit ?? "");
   let tree = $state(saved?.tree ?? false);
@@ -43,29 +46,15 @@
   let error = $state("");
   let version = 0;
   let viewedChanges = $state(new Map<string, string>());
-  const id = $derived(snapshot.summary?.ref?.id ?? "");
-  const headSha = $derived(snapshot.summary?.headSha ?? "");
-  const baseSha = $derived(snapshot.baseSha);
-  const cacheScope = $derived(`${snapshot.accountId}:${snapshot.accessRevision}:${id}:${headSha}:${baseSha}`);
-  const draft = $derived(new ReviewDraft(id, headSha, `ReviewDraft:${cacheScope}`));
-  let comparison = untrack(() => `${cacheScope}:${commit}`);
-
-  $effect(() => {
-    const next = `${cacheScope}:${commit}`;
-    untrack(() => {
-      if (comparison === next) return;
-      comparison = next;
-      close();
-    });
-  });
+  const comparing = $derived(commit === sinceReviewFilter);
 
   $effect(() =>
-    queries.set(`CodeView:${snapshot.accountId}:${snapshot.accessRevision}:${id}`, {
+    queries.set(`CodeView:${cacheScope}`, {
       commit,
       tree,
       collapsed,
-      selected,
-      patch,
+      selected: comparing ? undefined : selected,
+      patch: comparing ? undefined : patch,
     }),
   );
 
@@ -87,22 +76,39 @@
       pullRequestId: id,
       headSha,
       baseSha,
-      commitSha: commit,
+      ...reviewFilter(commit),
     }),
   );
 
   const pages = $derived.by(() => {
     const request = base;
+    const filter = commit;
 
     return new PullRequestPages(
-      (cursor, refresh) =>
-        api.page(
+      async (cursor, refresh) => {
+        const result = await api.page(
           "files",
           github.PullRequestFilesPageSchema,
           create(github.PullRequestPageRequestSchema, { ...request, cursor, refresh }),
-        ),
-      `files:${cacheScope}:${commit}`,
+        );
+
+        return checkedFiles(result, filter, request.headSha, request.baseSha);
+      },
+      comparing ? "" : `files:${cacheScope}:${commit}`,
     );
+  });
+
+  const reviewedSha = $derived(comparing ? (pages.current?.reviewedSha ?? "") : "");
+  const draft = $derived(new ReviewDraft(id, headSha, `ReviewDraft:${cacheScope}`));
+  let comparison = untrack(() => `${cacheScope}:${commit}:${reviewedSha}`);
+
+  $effect(() => {
+    const next = `${cacheScope}:${commit}:${reviewedSha}`;
+    untrack(() => {
+      if (comparison === next) return;
+      comparison = next;
+      close();
+    });
   });
 
   const commits = $derived(
@@ -134,6 +140,9 @@
 
   const options = $derived([
     { value: "", label: "All commits" },
+    ...(pages.current?.reviewedSha !== undefined || comparing
+      ? [{ value: sinceReviewFilter, label: "Since last review" }]
+      : []),
     ...commits.pages.flatMap((p) =>
       p.commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}` })),
     ),
@@ -145,7 +154,7 @@
     untrack(() => {
       const file = current?.files.find((f) => f.path === selected?.path);
 
-      if (!file || (patch && patch.page?.headSha !== current?.page?.headSha)) close();
+      if (!current || !file || (patch && !matchesFile(patch, file, current))) close();
       else selected = file;
     });
   });
@@ -219,10 +228,18 @@
       const value = await api.page(
         "diff",
         github.PullRequestDiffSchema,
-        create(github.PullRequestPageRequestSchema, { ...base, path: file.path, resourceId: String(file.sourcePage) }),
+        create(github.PullRequestPageRequestSchema, {
+          ...base,
+          reviewedSha,
+          path: file.path,
+          resourceId: String(file.sourcePage),
+        }),
       );
 
-      if (generation === version) patch = value;
+      if (generation !== version) return;
+
+      if (!pages.current || !matchesFile(value, file, pages.current)) throw new Error("The comparison changed.");
+      patch = value;
     } catch {
       if (generation === version) error = "Changes updated or unavailable. Refresh the files, then retry.";
     } finally {
@@ -249,12 +266,33 @@
     busy={commits.busy}
     error={commits.error}
     retry={() => void commits.read(false, true)}
-    viewed={pages.current?.viewedComplete ? `${viewedCount}/${pages.current.viewedTotal}` : "…"}
+    viewed={comparing && !files.length
+      ? ""
+      : pages.current?.viewedComplete
+        ? `${viewedCount}/${pages.current.viewedTotal}`
+        : "…"}
   />
-  {#if commit}<p class="py-2 text-sm/5 text-zinc-500 sm:text-xs/5">Changes against this commit’s first parent</p>{/if}
+  {#if commit && !comparing}
+    <p class="py-2 text-sm/5 text-zinc-500 sm:text-xs/5">Changes against this commit’s first parent</p>
+  {:else if pages.current?.reviewedSha !== undefined && (!writesOff() || comparing)}
+    {#key `${cacheScope}:${commit}`}
+      <ReviewCheckpoint
+        {snapshot}
+        files={pages.current}
+        disabled={!!writesOff() || pages.busy || !!pages.error}
+        filter={commit}
+        onfilter={(value) => (commit = value)}
+      />
+    {/key}
+  {/if}
+  {#if comparing && pages.current?.page?.detail && !pages.current.page.stale}
+    <p role="status" class="py-2 text-sm/5 text-amber-800 sm:text-xs/5 dark:text-amber-300">
+      {pages.current.page.detail}
+    </p>
+  {/if}
   {#if !pages.current && !pages.error}<ReadSkeleton />{/if}
   <ul role="list" class="min-w-0">
-    {#each rows as row (row.key)}
+    {#each rows as row (`${cacheScope}:${commit}:${reviewedSha}:${row.key}`)}
       {#if row.kind === "folder"}<li>
           <button
             type="button"
@@ -275,12 +313,12 @@
           file={row.file}
           {snapshot}
           {draft}
-          historical={!!commit}
+          historical={!!commit || !row.file.sourcePage || !!patch?.reviewedSha}
           stale={!!pages.current?.page?.stale}
           onstate={(path, state) => (viewedChanges = new Map(viewedChanges).set(path, state))}
           onsettled={() => pages.read(false, true)}
           active={selected?.path === row.file.path}
-          {patch}
+          patch={patch && pages.current && matchesFile(patch, row.file, pages.current) ? patch : undefined}
           {busy}
           {error}
           depth={row.depth}
@@ -291,12 +329,17 @@
     {/each}
   </ul>
   <PageControls
-    page={pages.current?.page}
+    page={comparing && !pages.current?.page?.stale ? undefined : pages.current?.page}
     retryLabel="Retry files"
     offlineShown={isLinkedOffline(snapshot)}
     busy={pages.busy}
     error={pages.error}
-    previous={pages.index ? () => pages.index-- : undefined}
+    previous={pages.index
+      ? () => {
+          pages.index--;
+          void pages.read();
+        }
+      : undefined}
     next={() => void pages.read(true)}
     retry={() => void pages.read(false, true)}
   />

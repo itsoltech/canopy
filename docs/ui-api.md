@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). W widoku [Code](github.md#zmiany-od-ostatniego-przeglądu) web i Desktop zapisują sprawdzoną wersję PR-u przez `POST /api/github/mark-reviewed`. BFF przekazuje żądanie do `MarkPullRequestReviewed`. Odczyty `files` i `diff` obsługują filtr `sinceReview`. Brak opcjonalnego `reviewedSha` na stronie plików oznacza starszy gateway. Klient ukrywa wtedy zapis i filtr, a wynik bez stanu porównania odrzuca w tym trybie.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 

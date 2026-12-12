@@ -84,6 +84,7 @@ service GatewayService {
   rpc ListPullRequestFiles(PullRequestPageRequest) returns (PullRequestFilesPage);
   rpc ListPullRequestCommits(PullRequestPageRequest) returns (PullRequestCommitsPage);
   rpc GetPullRequestDiff(PullRequestPageRequest) returns (PullRequestDiff);
+  rpc MarkPullRequestReviewed(MarkPullRequestReviewedRequest) returns (MarkPullRequestReviewedResponse);
   rpc PreparePullRequestContext(PreparePullRequestContextRequest) returns (PullRequestContextResponse);
   rpc PreparePullRequestMutation(PullRequestMutationRequest) returns (PullRequestMutationReceipt);
   rpc GetPullRequestMutation(PullRequestMutationRequestRef) returns (PullRequestMutationReceipt);

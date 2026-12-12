@@ -13,6 +13,7 @@ import {
   createSqliteSchemaV17,
   createSqliteSchemaV18,
   createSqliteSchemaV19,
+  createSqliteSchemaV20,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -83,6 +84,32 @@ test("v18 keeps existing recoveries and allows one worker update continuation pe
   expect(db.query("SELECT resume_reason FROM turns WHERE resumes_turn_id=? ORDER BY ordinal").values(source)).toEqual([
     ["provider_quota"],
     ["worker_update"],
+  ]);
+});
+
+test("v20 preserves existing pull requests without treating a cached head as reviewed", () => {
+  const path = join(directory("canopy-v20-upgrade-"), "gateway.sqlite");
+  const owner = randomUUID();
+  const pr = randomUUID();
+  const head = "0123456789abcdef".repeat(2) + "01234567";
+  {
+    using db = new Database(path, { create: true });
+    createSqliteSchemaV20(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+    db.query(`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at,summary)
+      VALUES(?,?,'42','org/repo',7,'PR_7',?,?)`).run(pr, owner, time, JSON.stringify({ headSha: head }));
+    upgradeSqliteSchema(db);
+    expect(db.query("SELECT id,summary->>'headSha',reviewed_sha FROM github_pull_requests").values()).toEqual([
+      [pr, head, ""],
+    ]);
+    db.query("UPDATE github_pull_requests SET reviewed_sha=? WHERE id=?").run(head, pr);
+  }
+
+  using reopened = new Database(path);
+  upgradeSqliteSchema(reopened);
+  expect(sqliteArchiveVersion(reopened)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(reopened.query("SELECT owner_user_id,id,reviewed_sha FROM github_pull_requests").values()).toEqual([
+    [owner, pr, head],
   ]);
 });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sinceReviewFilter } from "@canopy/domain/github-read";
   import type { ClassValue } from "svelte/elements";
   import { devicePreferences as device } from "#lib/features/settings/device-preferences.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -48,10 +49,15 @@
     class="w-[min(28rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)]"
   >
     {#snippet trigger(props)}<Button {...props} size="sm" variant="ghost" title="Commit filter"
-        ><span class="max-w-24 truncate"
-          >{#if commit}{commit.slice(0, 7)}{:else}All<span class="hidden @min-[400px]/code:inline">{" commits"}</span
-            >{/if}</span
-        ><Icon name="chevron-down" size="sm" /></Button
+        >{#if commit === sinceReviewFilter}
+          <span class="hidden @min-[400px]/code:inline">Since last review</span>
+          <span class="text-xs/4 @min-[400px]/code:hidden">Since review</span>
+        {:else if commit}
+          {commit.slice(0, 7)}
+        {:else}
+          <span>All<span class="hidden @min-[400px]/code:inline">{" commits"}</span></span>
+        {/if}
+        <Icon name="chevron-down" size="sm" /></Button
       >{/snippet}
     {#each options as option (option.value)}<MenuCheckItem
         checked={commit === option.value}
@@ -59,18 +65,20 @@
         ><span class="block truncate" title={option.label}>{option.label}</span></MenuCheckItem
       >{/each}
     {#if more}<MenuItem disabled={busy} onselect={more}>Load more commits</MenuItem>{/if}
-    {#if busy && options.length === 1}<div class="grid gap-2 px-2 py-2">
+    {#if busy && !options.some((option) => option.value && option.value !== sinceReviewFilter)}<div
+        class="grid gap-2 px-2 py-2"
+      >
         <Skeleton class="h-5 w-full" /><Skeleton class="h-5 w-3/4" />
       </div>{/if}
     {#if error}<p role="alert" class="px-2 py-1 text-xs/5 text-zinc-500">{error}</p>
       <MenuItem disabled={busy} onselect={retry}>Retry</MenuItem>{/if}
   </DropdownMenu>
   <p
-    class="flex min-w-0 flex-1 items-center text-xs whitespace-nowrap text-zinc-500 tabular-nums dark:text-zinc-400"
-    aria-label={`Files viewed: ${viewed}`}
+    class="flex min-w-0 flex-1 items-center gap-1 text-xs whitespace-nowrap text-zinc-500 tabular-nums dark:text-zinc-400"
+    aria-label={viewed ? `Files viewed: ${viewed}` : undefined}
     title={`Files: ${count}. Viewed applies to the whole pull request.`}
   >
-    <span class="shrink-0">{viewed}</span><span class="hidden @min-[400px]/code:inline">{" viewed"}</span>
+    {#if viewed}<span class="truncate">{viewed}</span><span class="hidden @min-[400px]/code:inline">viewed</span>{/if}
   </p>
   <div class="flex shrink-0 gap-0.5" role="group" aria-label="Diff display">
     <IconButton

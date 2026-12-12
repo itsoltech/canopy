@@ -19,6 +19,12 @@ const mutate = async (operation: string, r: github.PullRequestMutationRequest) =
     await post(operation, toJson(github.PullRequestMutationRequestSchema, r)),
   );
 
+export const markReviewed = async (request: github.MarkPullRequestReviewedRequest) =>
+  decode(
+    github.MarkPullRequestReviewedResponseSchema,
+    await post("mark-reviewed", toJson(github.MarkPullRequestReviewedRequestSchema, request)),
+  );
+
 export const mutations: MutationApi = {
   rerunPullRequestChecks: (r) => mutate("rerun-checks", r),
   cancelPullRequestCheckRun: (r) => mutate("cancel-run", r),

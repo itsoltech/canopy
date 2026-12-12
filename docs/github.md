@@ -1,5 +1,7 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-12, kod źródłowy). **Code** w webie, Desktopie i mobile pozwala oznaczyć sprawdzoną wersję PR-u i porównać ją z bieżącą po kolejnych pushach. [Zmiany od ostatniego przeglądu](#zmiany-od-ostatniego-przeglądu)
+
 Status (2026-12-12, kod źródłowy). Issues pokazuje powiązane z wątkiem pull requesty i ich CI. Odczyt historii nie uruchamia wykrywania PR-ów.
 
 Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
@@ -711,7 +713,7 @@ nagłówków (co najmniej `retry-after`, domyślnie 60 s). Zbiorczy odczyt wielu
 zachowuje wtedy aliasy, które GitHub zdążył zwrócić. Dla odczytu po błędzie sieci/5xx najwyżej
 dwa ponowienia (2 s, 8 s); potem stary snapshot i Retry. Nie ponawiamy automatycznie mutacji.
 `client_request_id` i zapisany fingerprint/wynik wzorujemy na `connectors/runtime.ts`.
-Każdy zapis, również Viewed, ma trwały receipt: prepared → in_flight → succeeded/failed/uncertain,
+Każdy zapis do GitHuba, również Viewed, ma trwały receipt: prepared → in_flight → succeeded/failed/uncertain,
 a operacja asynchroniczna także accepted do potwierdzenia wyniku. Request ID wiąże owner,
 klienta, konto, akcję, docelowe ID, parametry i oczekiwane SHA/rewizje; inny fingerprint jest błędem.
 Intent zapisujemy przed HTTP. Powtórzenie tego ID odczytuje receipt, nie wykonuje drugiego POST.
@@ -857,7 +859,7 @@ Sam UUID, GitHub node ID, repo ID lub URL nigdy nie jest uprawnieniem do odczytu
 | `github_accounts` | UUID, owner, host, GitHub user ID/login, nazwa, dom, auth kind, status, access revision; zaszyfrowana para tokenów albo FK do własnego PAT connectora, nigdy oba |
 | `github_installations`, `github_installation_repositories` | Owner + account + installation ID; właściciel instalacji, permissions, selected/all, suspended, repo ID i kanoniczna nazwa, czas weryfikacji. Wiersze instalacji powtarzają się per autoryzowany użytkownik |
 | `github_repository_accounts` | Owner + repo ID → zapamiętane konto i rewizja; automatyczny wybór według indeksu instalacji, opcjonalna zmiana przy kilku dopasowaniach |
-| `github_pull_requests`, `thread_pull_requests` | Kanoniczny PR: owner + host + repository ID + number/node ID. Relacja many-to-many: owner + thread + PR, `source=auto/manual`, evidence=branch/tool_output/product_create/agent_tool, branch/repo/SHA w chwili powiązania, created/last_seen, `unlinked_at` |
+| `github_pull_requests`, `thread_pull_requests` | Kanoniczny PR: owner + host + repository ID + number/node ID. Pole `reviewed_sha` przechowuje prywatny punkt przeglądu. Relacja many-to-many: owner + thread + PR, `source=auto/manual`, evidence=branch/tool_output/product_create/agent_tool, branch/repo/SHA w chwili powiązania, created/last_seen, `unlinked_at` |
 | `github_pr_cache` | Cache izolowany account/access revision; nagłówek, ETag, SHA, fetched/verified, completeness, strony timeline/review/files i podsumowania CI. `viewerViewedState` jest polem cache strony GraphQL plików, nie osobną tabelą stanu Canopy |
 | `github_mutation_receipts` | Owner/dom/account + request ID, akcja, fingerprint, oczekiwane SHA/rewizje, potwierdzenie użytkownika, stan, upstream ID/wynik i czasy. Dotyczy wszystkich mutacji; bez tokenów i surowego body |
 
@@ -1119,6 +1121,7 @@ Integracja używa istniejącego **`canopy.ui.v1.GatewayService`**, z wiadomości
 | `ListThreadPullRequests`, `LinkThreadPullRequest`, `UnlinkThreadPullRequest`, `RefreshPullRequest` | Thread ID + kanoniczna tożsamość PR; link zweryfikowany w gatewayu; tombstone atomowy |
 | `GetPullRequest`, `WatchPullRequest`, `ListPullRequestTimeline`, `ListPullRequestReviewThreads`, `ListPullRequestFiles`, `GetPullRequestDiff` | Nagłówek, checki, cursory i rewizje; patch tylko dla wskazanego pliku i SHA; prywatne pending review per konto |
 | `CreatePullRequestComment`, `ReplyPullRequestReviewThread`, `UpdatePullRequestComment`, `DeletePullRequestComment`, `SetPullRequestReviewThreadResolved` | Typ komentarza i upstream ID związane z PR; edycja/usunięcie tylko własnego komentarza; resolve/unresolve według aktualnych praw |
+| `MarkPullRequestReviewed` | Zapis aktualnego head SHA w domu PR-u po sprawdzeniu wersji, konta i poprzedniego punktu. Bez mutacji GitHuba |
 | `AddPullRequestReviewComment`, `SubmitPullRequestReview`, `DiscardPullRequestReview`, `SetPullRequestFileViewed` | Inline z path/startSide/startLine/endSide/endLine/commit OID, pending review ID oraz event Comment/Approve/Request changes; Viewed wywołuje GitHub |
 | `CreatePullRequest`, `SetPullRequestDraft`, `MergePullRequest`, `SetPullRequestAutoMerge`, `UpdatePullRequestBranch`, `SetPullRequestOpen` | Jawna akcja użytkownika, oczekiwany head/base i dozwolona metoda; create z thread ID; receipt również dla accepted/uncertain |
 | `UpdatePullRequestDetails`, `RequestPullRequestReviewers`, `SetPullRequestAssignees`, `SetPullRequestLabels` | Tytuł/opis z rewizją, walidowane request/re_request/remove z rozróżnieniem user/team, zmiana przypisań w obrębie jednego repo |
@@ -1217,6 +1220,21 @@ odpowiedzi do cache sprawdzamy rewizję PR. Po połączeniu wyników gateway pon
 oba SHA oraz powiązanie repozytorium z kontem, również przy trafieniu w cache.
 Zmiana SHA powoduje odpowiedź **Changes updated. Refresh the files.**
 [Pliki PR i ograniczenie API](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files).
+
+Filtr `since_review` pobiera pierwszą stronę [GitHub Compare](https://docs.github.com/en/rest/commits/commits#compare-two-commits)
+dla dwóch pełnych SHA. Początek pochodzi z rekordu PR-u, koniec z jego bieżącej wersji.
+Pierwsza strona zawiera łączną zmianę plików ze wszystkich commitów. Dalsze strony dotyczą
+tylko listy commitów. Gateway akceptuje diff wyłącznie dla `ahead`, gdy wspólny przodek
+jest dokładnie zapisaną wersją. Przy zmianie historii nie podstawia innego początku.
+Przy 300 plikach wynik jest potencjalnie obcięty. Jawne obcięcie, niepełny patch tekstowy
+i odpowiedź przekraczająca 2 MiB również oznaczają wynik częściowy.
+
+Porównanie nie przyjmuje dowolnych refów, filtra pojedynczego commitu ani kursora.
+Klucz cache obejmuje repozytorium, PR i oba porównywane SHA w ramach konta i jego rewizji.
+Przy otwarciu pliku klient powtarza `reviewed_sha` z listy. Gateway sprawdza jego zgodność
+z aktualnym zapisem, a także dostęp, head i base PR-u. Porównanie ma `source_page = 0`.
+Komentarz do linii wymaga strony zwykłego diffu (1–100), aktualnego SHA i prawidłowej
+kotwicy. Nagłówek szkicu review w cache jest związany z head SHA.
 
 Stan Viewed doczytujemy przez GraphQL `files { nodes { path viewerViewedState } }`, łącząc
 strony z REST po path i zweryfikowanej parze SHA, nigdy po indeksie strony. Inline przenosi
@@ -1514,6 +1532,25 @@ Szczegóły geometrii i lifecycle: [UI API](ui-api.md#moduły-workspaceu-wątku)
 Gutter Code ma **Add comment** oraz wybór początku/końca zakresu; unified i split zachowują
 te same kotwice. Dostępne są drag/Shift i równoważne sterowanie klawiaturą, także przy wrap/whitespace.
 
+### Zmiany od ostatniego przeglądu
+
+W **Code → All commits** przy pierwszej wizycie widać **No version marked in Canopy**.
+**Mark as reviewed** zapisuje wskazany obok head SHA tylko w Canopy. Otwarcie PR-u,
+rozwinięcie pliku, zmiana Viewed i wysłanie review na GitHub pozostawiają punkt bez zmian.
+Zapis jest wspólny dla urządzeń właściciela korzystających z tego samego domu PR-u.
+Gateway odświeża PR i weryfikuje wybrane konto oraz rewizję dostępu. Warunkowa aktualizacja
+w SQLite sprawdza też poprzedni punkt i bieżące SHA w nagłówku. Starsza karta nie nadpisze
+późniejszego przeglądu. Zapis wymaga połączenia i nie trafia do kolejki.
+
+Po pushu **Compare changes** lub filtr **Since last review** otwiera zakres od zapisanego
+SHA do obecnego head. Po kilku pushach widać końcową różnicę, więc cofnięte zmiany znikają.
+Identyczne SHA lub pusty diff dają **No new changes**. Po przepisaniu historii, utracie
+dostępu do commita przy nadal dostępnym PR-ze lub przekroczeniu limitu widok wyjaśnia
+przyczynę i oferuje **Show all commits**. Wynik częściowy zachowuje dostępne pliki.
+W tych stanach nowy punkt można ustawić po powrocie do zwykłego diffu.
+W porównaniu Viewed nadal opisuje pliki całego PR-u. Ścieżki bez stanu z GitHuba mają
+nieaktywny checkbox. Aby dodać komentarz do linii, wybierz ją ponownie w **All commits**.
+
 ### Viewed: stan GitHub
 
 Źródłem prawdy jest per-user `viewerViewedState` GitHub: `VIEWED`, `UNVIEWED`, `DISMISSED`.
@@ -1649,6 +1686,7 @@ workspace'em zachowują ekran trasy. Overflow otwiera arkusz akcji.
 Timeline i pliki korzystają z list wirtualnych, strony po 50/30, z jedną zakotwiczoną pozycją
 podczas doczytywania. Filtry i wybór commitu są arkuszami/pickerami, nie małymi desktopowymi menu.
 
+W **Code** filtr **Since last review** i zapis przez **Mark as reviewed** działają tak jak w §7.
 Diff domyślnie używa układu Stacked. Wiersze mają zwarte kolumny numerów starej i nowej
 wersji, tło zmiany obejmuje cały wiersz, a zawinięty kod zachowuje wyrównanie za numerami.
 Side by side pokazuje osobną kolumnę numerów dla każdej wersji. Tryb Automatic zawija

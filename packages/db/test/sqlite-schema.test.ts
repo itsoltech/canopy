@@ -84,6 +84,26 @@ describe("SQLite database baseline", () => {
     });
   });
 
+  test("pull requests accept only an empty review checkpoint or a lowercase 40-digit Git SHA", () => {
+    using db = new Database();
+    createSqliteSchema(db);
+    const owner = user(db);
+    const id = crypto.randomUUID();
+    db.query(`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
+      VALUES(?,?,'42','org/repo',7,'PR_7','2024-01-02T03:04:05.123456Z')`).run(id, owner);
+    expect(db.query("SELECT reviewed_sha FROM github_pull_requests").values()).toEqual([[""]]);
+    const mark = db.query("UPDATE github_pull_requests SET reviewed_sha=? WHERE id=?");
+    const head = "abcd1234".repeat(5);
+    mark.run(head, id);
+
+    for (const invalid of [head.slice(1), head + "0", head.toUpperCase(), "g" + head.slice(1)]) {
+      expect(() => mark.run(invalid, id)).toThrow("github_pull_requests_reviewed_sha_check");
+    }
+
+    expect(() => mark.run(null, id)).toThrow("NOT NULL constraint failed: github_pull_requests.reviewed_sha");
+    expect(db.query("SELECT reviewed_sha FROM github_pull_requests").values()).toEqual([[head]]);
+  });
+
   test("worker update interrupts belong to the turn and its owner independently of the outbox", () => {
     using db = new Database();
     createSqliteSchema(db);

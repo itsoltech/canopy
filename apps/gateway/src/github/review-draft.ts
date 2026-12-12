@@ -122,7 +122,7 @@ export async function reviewDraft(scope: ReadScope) {
   const result = await scope.prs.client.read(
     scope.row.id,
     {
-      key: `pending-header:${scope.pr.id}`,
+      key: `pending-header:${scope.pr.id}:${scope.head}`,
       path: "/graphql",
       query: REVIEW_DRAFT_QUERY,
       variables: { ...scope.variables, login: scope.row.login },

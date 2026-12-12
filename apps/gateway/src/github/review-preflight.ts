@@ -23,6 +23,7 @@ export async function verifyReviewAnchor(scope: MutationScope, r: github.PullReq
       create(github.PullRequestPageRequestSchema, {
         pullRequestId: r.pullRequestId,
         headSha: r.headSha,
+        baseSha: r.baseSha,
         path: r.path,
         resourceId: String(r.sourcePage),
       }),

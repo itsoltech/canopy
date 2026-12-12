@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-12, kod źródłowy). W zakładce **Code** przycisk **Mark as reviewed** zapisuje bieżący SHA w domu PR-u. Po kolejnych pushach **Compare changes** lub filtr **Since last review** otwiera [porównanie wersji](github.md#zmiany-od-ostatniego-przeglądu). Komentarze do linii są dostępne w **All commits**.
+
 Status gałęzi rozwojowej (2026-12-12). W **Settings → App updates** administrator
 może wybrać **Update now** przy lokalnym workerze, który czeka na zakończenie pracy.
 [Aktualizacja workera z przerwaniem pracy](#kanały-i-uruchamianie-aktualizacji)

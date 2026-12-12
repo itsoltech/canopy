@@ -80,6 +80,7 @@ const threadWork = new Set<string>([
   "updatePullRequestComment",
   "deletePullRequestComment",
   "setPullRequestFileViewed",
+  "markPullRequestReviewed",
   "addPullRequestReviewComment",
   "submitPullRequestReview",
   "setPullRequestReviewThreadResolved",

@@ -25,6 +25,7 @@ export interface PullRequestRow {
   repository_name: string;
   number: number;
   node_id: string;
+  reviewed_sha: string;
   refresh_detail: string;
   refreshed_at: Date | null;
 }
@@ -118,6 +119,7 @@ export function githubPullRequests(sql: SqlClient.SqlClient) {
       ON CONFLICT(owner_user_id,host,repository_id,number) DO UPDATE SET repository_name=excluded.repository_name,node_id=excluded.node_id RETURNING *`.pipe(
         githubRows(sql),
       ),
+    prMarkReviewed: markReviewed(sql),
     prLink: (
       owner: string,
       id: string,
@@ -156,6 +158,35 @@ export function githubPullRequests(sql: SqlClient.SqlClient) {
     ...githubPrList(sql),
     ...githubPrSummaries(sql),
   };
+}
+
+function markReviewed(sql: SqlClient.SqlClient) {
+  return (
+    owner: string,
+    pr: PullRequestRow,
+    row: AccountRow,
+    mappingRevision: bigint,
+    expected: string,
+    head: string,
+    base: string,
+  ) =>
+    Effect.gen(function* () {
+      // The forced read updates the cache even when a partial snapshot leaves the last known summary behind.
+      const updated = yield* sql`UPDATE github_pull_requests AS p SET reviewed_sha=${head}
+          WHERE p.owner_user_id=${owner} AND p.id=${pr.id} AND p.host=${row.host}
+            AND p.repository_id=${pr.repository_id} AND p.number=${pr.number} AND p.node_id=${pr.node_id}
+            AND p.reviewed_sha=${expected} AND EXISTS (
+              SELECT 1 FROM github_repository_accounts r JOIN github_accounts a
+                ON a.owner_user_id=r.owner_user_id AND a.id=r.account_id
+              JOIN github_pr_cache c ON c.owner_user_id=a.owner_user_id AND c.account_id=a.id
+                AND c.access_revision=a.revision AND c.cache_key='summary:'||p.repository_id||':'||p.number
+              WHERE r.owner_user_id=p.owner_user_id AND r.repository_id=p.repository_id
+                AND r.revision=CAST(${mappingRevision} AS BIGINT) AND a.id=${row.id}
+                AND a.status='connected' AND a.revision=CAST(${row.revision} AS BIGINT)
+                AND c.payload->'summary'->>'headSha'=${head} AND c.payload->>'baseSha'=${base}) RETURNING id`;
+
+      if (!updated.length) return yield* Effect.fail(conflict());
+    });
 }
 
 function linkPullRequest(

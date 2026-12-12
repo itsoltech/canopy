@@ -371,6 +371,9 @@ message PullRequestPageRequest {
   string resource_id = 9;
   string path = 10;
   bool refresh = 11;
+  // Files and diff only. The home supplies the start SHA, which the patch request must echo.
+  bool since_review = 12;
+  string reviewed_sha = 13;
 }
 message PullRequestPageInfo {
   string next_cursor = 1;
@@ -514,11 +517,16 @@ message PullRequestFilesPage {
   uint32 viewed_count = 3;
   uint32 viewed_total = 4;
   bool viewed_complete = 5;
+  // Absent on older gateways. Empty until the owner explicitly marks a version.
+  optional string reviewed_sha = 6;
+  // Empty for the regular diff. Otherwise first, unchanged, compared, rewritten, unavailable or limited.
+  string comparison_state = 7;
 }
 message PullRequestDiff {
   PullRequestFile file = 1;
   string patch = 2;
   PullRequestPageInfo page = 3;
+  string reviewed_sha = 4;
 }
 message PullRequestCommit {
   string sha = 1;
@@ -750,4 +758,17 @@ message ResolveProjectPullRequestResponse {
     string pull_request_id = 1;
     string external_url = 2;
   }
+}
+
+// A private marker at the home gateway. No GitHub review or Viewed mutation.
+message MarkPullRequestReviewedRequest {
+  string pull_request_id = 1;
+  string head_sha = 2;
+  string base_sha = 3;
+  string expected_reviewed_sha = 4;
+  string account_id = 5;
+  uint64 access_revision = 6;
+}
+message MarkPullRequestReviewedResponse {
+  string reviewed_sha = 1;
 }

@@ -1,4 +1,5 @@
-import type { github } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { github } from "@canopy/contracts";
 import type { PullRequestLook } from "./github-pr.ts";
 
 export const activityFilters = [
@@ -142,3 +143,91 @@ export function fileRows(
 
   return rows;
 }
+
+/** A filter value outside the SHA space. Never send it to GitHub as a commit. */
+export const sinceReviewFilter = "since-review";
+
+export function reviewFilter(filter: string) {
+  const sinceReview = filter === sinceReviewFilter;
+
+  return { sinceReview, commitSha: sinceReview ? "" : filter };
+}
+
+/** Older gateways can ignore a new request field. Never label their ordinary PR diff as a comparison. */
+export function checkedFiles(result: github.PullRequestFilesPage, filter: string, head: string, base: string) {
+  const comparing = filter === sinceReviewFilter;
+  const state = result.comparisonState;
+  const reviewed = result.reviewedSha;
+
+  if (
+    result.page?.headSha !== head ||
+    result.page.baseSha !== base ||
+    (comparing
+      ? reviewed === undefined ||
+        !["first", "unchanged", "compared", "rewritten", "unavailable", "limited"].includes(state) ||
+        (state === "first") !== !reviewed ||
+        (state === "compared") !== !!result.files.length ||
+        result.files.some((f) => f.sourcePage !== 0)
+      : !!state)
+  )
+    throw new Error("Refresh the pull request to load these files.");
+
+  return result;
+}
+
+export function matchesFile(
+  patch: github.PullRequestDiff,
+  file: github.PullRequestFile,
+  page: github.PullRequestFilesPage,
+) {
+  return (
+    !!patch.page &&
+    patch.page.headSha === page.page?.headSha &&
+    patch.page.baseSha === page.page.baseSha &&
+    patch.file?.path === file.path &&
+    patch.file.sourcePage === file.sourcePage &&
+    patch.reviewedSha === (page.comparisonState ? page.reviewedSha : "")
+  );
+}
+
+export function reviewStatus(state: string): string {
+  switch (state) {
+    case "first":
+      return "No version marked in Canopy";
+    case "unchanged":
+      return "No new changes";
+    case "rewritten":
+      return "The branch history changed";
+    case "unavailable":
+      return "Reviewed commit unavailable";
+    case "limited":
+      return "Comparison too large";
+    default:
+      return "";
+  }
+}
+
+export function canMarkReviewed(page: github.PullRequestFilesPage, filter: string) {
+  if (page.reviewedSha === undefined || page.reviewedSha === page.page?.headSha) return false;
+
+  return (
+    !filter ||
+    (filter === sinceReviewFilter &&
+      ["compared", "unchanged"].includes(page.comparisonState) &&
+      page.page?.completeness === "complete")
+  );
+}
+
+export function reviewCheckpointRequest(snapshot: github.PullRequestSnapshot, expectedReviewedSha: string) {
+  return create(github.MarkPullRequestReviewedRequestSchema, {
+    pullRequestId: snapshot.summary?.ref?.id ?? "",
+    headSha: snapshot.summary?.headSha ?? "",
+    baseSha: snapshot.baseSha,
+    expectedReviewedSha,
+    accountId: snapshot.accountId,
+    accessRevision: snapshot.accessRevision,
+  });
+}
+
+export const checkpointError = "Couldn’t confirm the reviewed version. Refresh the pull request, then retry.";
+export const checkpointHint = "Save this version in Canopy without submitting a GitHub review";

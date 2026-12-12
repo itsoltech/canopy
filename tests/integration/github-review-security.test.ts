@@ -106,6 +106,17 @@ describe.skipIf(!dockerAvailable)("GitHub full review security", () => {
 
     const foreignThread = [...fixture.threads.values()].find((t) => t.review === foreign)!;
     const before = fixture.writes;
+    const target = { pullRequestId: pr, headSha: snapshot.summary!.headSha, baseSha: snapshot.baseSha };
+    expect(await code(caller(server.url).listPullRequestFiles({ ...target, sinceReview: true }))).toBe(Code.NotFound);
+    expect(
+      await code(
+        caller(server.url).markPullRequestReviewed({
+          ...target,
+          accountId: snapshot.accountId,
+          accessRevision: snapshot.accessRevision,
+        }),
+      ),
+    ).toBe(Code.NotFound);
     expect(await code(caller(server.url).addPullRequestReviewComment(inline(), browser))).toBe(Code.NotFound);
     expect(await code(caller(server.url).getPullRequestReviewDraft({ pullRequestId: pr }, browser))).toBe(
       Code.NotFound,
@@ -231,6 +242,7 @@ describe.skipIf(!dockerAvailable)("GitHub full review security", () => {
       const api = caller(gw.grpcUrl, token);
 
       for (const invoke of [
+        () => api.markPullRequestReviewed({ pullRequestId: pr }, options),
         () => api.addPullRequestReviewComment(inline(), options),
         () => api.submitPullRequestReview(request("submit_review", { verdict: "APPROVE" }), options),
         () => api.discardPullRequestReview(request("discard_review", { resourceId: "REVIEW_1" }), options),

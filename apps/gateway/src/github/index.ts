@@ -27,6 +27,8 @@ export { searchGitHubMentions } from "./issue-mentions.ts";
 
 export { jobLog } from "./job-logs.ts";
 
+export { markReviewed } from "./mark-reviewed.ts";
+
 export { metadataPage } from "./metadata.ts";
 
 export { repositoryPullRequests } from "./picker.ts";

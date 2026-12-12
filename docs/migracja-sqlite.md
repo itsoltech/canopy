@@ -1,5 +1,7 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2026-12-12, kod źródłowy). Wersja 21 dodaje [kolumnę `github_pull_requests.reviewed_sha`](../packages/db/src/sqlite-schema/v21-pr-review-checkpoint.sql) do rekordu właściciela, hosta, repozytorium i PR-u. Nowa baza, aktualizacja oraz import z PostgreSQL zaczynają z pustym SHA. Zapisany wcześniej nagłówek PR-u nie oznacza przeglądu. Schemat dodaje kolumnę po załadowaniu danych źródłowych. [Punkt przeglądu](github.md#zmiany-od-ostatniego-przeglądu)
+
 Status (2026-12-12, kod źródłowy). Wersja 20 dodaje lokalny indeks `issue_thread_mentions`. Nowa baza, aktualizacja z wersji 19 i import z PostgreSQL odtwarzają go z zachowanych wzmianek w `turns.input` i `turn_steers.input`. Wyzwalacze aktualizują indeks w transakcji wiadomości, w tym po edycji kolejki, przewinięciu i przywróceniu rozmowy. Tabela nie ma osobnego źródła w PostgreSQL. [Historia pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
 
 Status (2026-12-12, kod źródłowy). Wersja 19 pozwala zakolejkować jedną kontynuację z powodem `worker_update` dla każdej przerwanej tury. Tabela `worker_update_interrupts` przechowuje powiązania tur z poleceniami aktualizacji i przerwania na czas obsługi aktualizacji przez gateway. Po migracji i po imporcie z PostgreSQL tabela jest pusta. [Schemat](../packages/db/src/sqlite-schema/v19-worker-update.sql) · [Test aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts)

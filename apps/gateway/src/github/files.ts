@@ -2,18 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
+import { file, projectFile, storedFile } from "./file-patch.ts";
 import { jsonMessage, type ReadScope } from "./read-scope.ts";
+import { reviewComparison, sinceReview } from "./review-comparison.ts";
 import { viewedFiles } from "./viewed.ts";
-
-const file = Schema.Struct({
-  filename: Schema.String,
-  previous_filename: Schema.optional(Schema.String),
-  status: Schema.String,
-  additions: Schema.Number,
-  deletions: Schema.Number,
-  patch: Schema.optional(Schema.String),
-  blob_url: Schema.String,
-});
 
 const commit = Schema.Struct({
   sha: Schema.String,
@@ -28,29 +20,7 @@ const pageNumber = (value: string) => {
   return n;
 };
 
-function patchState(f: typeof file.Type) {
-  const patch = f.patch;
-  const lines = patch?.split("\n") ?? [];
-
-  const oversized =
-    !!patch &&
-    (Buffer.byteLength(patch) > 262_144 ||
-      lines.length > 4000 ||
-      lines.filter((line) => line.startsWith("+")).length < f.additions ||
-      lines.filter((line) => line.startsWith("-")).length < f.deletions);
-
-  return oversized
-    ? "truncated"
-    : patch
-      ? "available"
-      : f.status === "renamed" && !f.additions && !f.deletions
-        ? "rename"
-        : !f.additions && !f.deletions
-          ? "binary"
-          : "unavailable";
-}
-
-function fileInfo(f: typeof file.Type & { patch_state: string }, page: number) {
+function fileInfo(f: typeof storedFile.Type, page: number) {
   return create(github.PullRequestFileSchema, {
     path: f.filename,
     previousPath: f.previous_filename ?? "",
@@ -113,11 +83,7 @@ async function rawFiles(scope: ReadScope, page: number) {
         if (!sha) await scope.fresh();
 
         return Schema.decodeUnknownSync(Schema.JsonObject)({
-          items: list.map((f) => {
-            const state = patchState(f);
-
-            return { ...f, patch: state === "available" ? (f.patch ?? "") : "", patch_state: state };
-          }),
+          items: list.map(projectFile),
           more: (headers.get("link") ?? "").includes('rel="next"'),
         });
       },
@@ -127,13 +93,13 @@ async function rawFiles(scope: ReadScope, page: number) {
 
   return Schema.decodeUnknownSync(
     Schema.Struct({
-      items: Schema.Array(Schema.Struct({ ...file.fields, patch_state: Schema.String })),
+      items: Schema.Array(storedFile),
       more: Schema.Boolean,
     }),
   )(result.payload);
 }
 
-export async function files(scope: ReadScope) {
+async function currentFiles(scope: ReadScope) {
   const page = pageNumber(scope.position);
   await commitAllowed(scope);
 
@@ -146,33 +112,53 @@ export async function files(scope: ReadScope) {
 
   await scope.fresh();
 
+  return {
+    items: raw.items,
+    page,
+    viewed,
+    comparisonState: "",
+    next: raw.more && !limited ? String(page + 1) : "",
+    detail: limited ? "Only the first 3000 files are available. Open on GitHub to see more." : "",
+  };
+}
+
+export async function files(scope: ReadScope) {
+  const { items, viewed, page, comparisonState, next, detail } = sinceReview(scope, "files")
+    ? await reviewComparison(scope, "files")
+    : await currentFiles(scope);
+
   return create(github.PullRequestFilesPageSchema, {
-    files: raw.items.map((f) => ({
+    files: items.map((f) => ({
       ...fileInfo(f, page),
-      viewerViewedState: viewed.states.get(f.filename) ?? "",
+      viewerViewedState: viewed?.states.get(f.filename) ?? "",
     })),
-    viewedCount: viewed.count,
-    viewedTotal: viewed.states.size,
-    viewedComplete: viewed.complete,
-    page: scope.page(
-      raw.more && !limited ? String(page + 1) : "",
-      limited,
-      limited ? "Only the first 3000 files are available. Open on GitHub to see more." : "",
-    ),
+    viewedCount: viewed?.count ?? 0,
+    viewedTotal: viewed?.states.size ?? 0,
+    viewedComplete: viewed?.complete ?? false,
+    reviewedSha: scope.pr.reviewed_sha,
+    comparisonState,
+    page: scope.page(next, !!detail || ["limited", "unavailable", "rewritten"].includes(comparisonState), detail),
   });
 }
 
-export async function diff(scope: ReadScope) {
+async function currentDiff(scope: ReadScope) {
   const page = pageNumber(scope.request.resourceId);
   await commitAllowed(scope);
   const raw = await rawFiles(scope, page);
   await scope.fresh();
-  const found = raw.items.find((f) => f.filename === scope.request.path);
+
+  return { page, items: raw.items };
+}
+
+export async function diff(scope: ReadScope) {
+  const { items, page } = sinceReview(scope, "diff") ? await reviewComparison(scope, "diff") : await currentDiff(scope);
+  const found = items.find((f) => f.filename === scope.request.path);
 
   if (!found) throw new ConnectError("File not found in this pull request", Code.NotFound);
 
   return create(github.PullRequestDiffSchema, {
     file: fileInfo(found, page),
+    reviewedSha: scope.request.sinceReview ? scope.pr.reviewed_sha : "",
     patch: found.patch ?? "",
     page: scope.page(
       "",

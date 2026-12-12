@@ -163,6 +163,8 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       await using source = readSource();
       await source`INSERT INTO users (id,email,display_name,role,created_at)
         VALUES (${owner.toUpperCase()}::uuid,'import@example.test','Import','user','2024-01-02T03:04:05.123456Z')`;
+      await source`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
+        VALUES(${Bun.randomUUIDv7()}::uuid,${owner}::uuid,'42','org/repo',7,'PR_7','2024-01-02T03:04:05.123456Z')`;
       await source`INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES(${worker}::uuid,${owner}::uuid,'worker',${owner.toUpperCase()})`;
       await source`INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at)
         VALUES(${command}::uuid,${worker}::uuid,'runBotTurn',${payload},'infinity')`;
@@ -281,6 +283,9 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT thread_id,account_id,issue_key FROM issue_thread_mentions").values()).toEqual([
         [thread, issueAccount, "APP-3"],
       ]);
+      expect(
+        db.query("SELECT owner_user_id,repository_id,number,reviewed_sha FROM github_pull_requests").values(),
+      ).toEqual([[owner, "42", 7, ""]]);
       expect(db.query("SELECT turn_id FROM worker_update_interrupts").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);

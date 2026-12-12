@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
-import { fileRows } from "@canopy/domain/github-read";
+import { fileRows, sinceReviewFilter } from "@canopy/domain/github-read";
 import { useContentPadding } from "../../ui/ScreenFrame";
 import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
@@ -12,12 +12,14 @@ import { CodeFileHeader, CodeFileDiff, CodeFolder } from "./CodeFile";
 import { ViewedCheckbox } from "./ViewedCheckbox";
 import { useViewedCount } from "./useViewedCount";
 import { useReviewDraft } from "./useReviewDraft";
+import { ReviewCheckpoint } from "./ReviewCheckpoint";
 import { ReviewBar } from "./ReviewBar";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { usePanelScroll } from "./panel-view";
 
 function CodeListHeader({
   header,
+  checkpoint,
   commitSha,
   commitAnchor,
   count,
@@ -27,6 +29,7 @@ function CodeListHeader({
   onCommit,
 }: {
   header: ReactNode;
+  checkpoint: ReactNode;
   commitSha: string;
   commitAnchor: PickerAnchor;
   count: string;
@@ -50,7 +53,10 @@ function CodeListHeader({
         onCommit={onCommit}
         viewed={viewed}
       />
-      {!!commitSha && <Text style={[type.meta, { color: c.muted }]}>Changes against this commit’s first parent</Text>}
+      {checkpoint}
+      {!!commitSha && commitSha !== sinceReviewFilter && (
+        <Text style={[type.meta, { color: c.muted }]}>Changes against this commit’s first parent</Text>
+      )}
     </View>
   );
 }
@@ -139,6 +145,29 @@ function useCodeTree(files: readonly github.PullRequestFile[], selectedPath: str
   return { tree, setTree, collapsed, sections, toggleFolder };
 }
 
+function useFileDiff(snapshot: github.PullRequestSnapshot, read: ReturnType<typeof useCodeRead>) {
+  const { commitSha, patch, busy, error, open } = read;
+  const draft = useReviewDraft(snapshot);
+
+  const renderItem = useCallback(
+    ({ item }: { item: github.PullRequestFile }) => (
+      <CodeFileDiff
+        file={item}
+        patch={patch}
+        busy={busy}
+        error={error}
+        onRetry={() => void open(item)}
+        snapshot={snapshot}
+        draft={draft}
+        historical={!!commitSha || !item.sourcePage || !!patch?.reviewedSha}
+      />
+    ),
+    [busy, commitSha, draft, error, open, patch, snapshot],
+  );
+
+  return { renderItem, draft };
+}
+
 export function PullRequestCode({
   snapshot,
   header,
@@ -151,20 +180,19 @@ export function PullRequestCode({
   const padding = useContentPadding();
   const scroll = usePanelScroll("code");
 
-  const { pages, commits, commitSha, setCommit, selected, patch, busy, error, open, toggle } = useCodeRead(
-    snapshot,
-    active,
-  );
+  const read = useCodeRead(snapshot, active);
+  const { pages, commits, commitSha, setCommit, selected, toggle } = read;
 
   const [picker, setPicker] = useState(false);
   const commitAnchor = usePickerAnchor();
   const pickerOpened = useRef(false);
 
   if (picker) pickerOpened.current = true;
+  const comparing = commitSha === sinceReviewFilter;
   const files = pages.current?.files ?? [];
   const { tree, setTree, collapsed, sections, toggleFolder } = useCodeTree(files, selected?.path);
   const viewed = useViewedCount(pages.current);
-  const draft = useReviewDraft(snapshot);
+  const { renderItem, draft } = useFileDiff(snapshot, read);
   const fileCount = commitSha ? `${files.length}${pages.current?.page?.nextCursor ? "+" : ""}` : String(snapshot.files);
 
   const refreshPages = useCallback(() => pages.read(false, true), [pages]);
@@ -195,22 +223,6 @@ export function PullRequestCode({
     ],
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: github.PullRequestFile }) => (
-      <CodeFileDiff
-        file={item}
-        patch={patch}
-        busy={busy}
-        error={error}
-        onRetry={() => void open(item)}
-        snapshot={snapshot}
-        draft={draft}
-        historical={!!commitSha}
-      />
-    ),
-    [busy, commitSha, draft, error, open, patch, snapshot],
-  );
-
   return (
     <>
       <ReviewBar snapshot={snapshot} draft={draft} />
@@ -228,11 +240,24 @@ export function PullRequestCode({
         ListHeaderComponent={
           <CodeListHeader
             header={header}
+            checkpoint={
+              (!commitSha || comparing) &&
+              pages.current?.reviewedSha !== undefined && (
+                <ReviewCheckpoint
+                  key={`${snapshot.summary?.headSha}:${commitSha}`}
+                  snapshot={snapshot}
+                  files={pages.current}
+                  filter={commitSha}
+                  disabled={pages.busy || !!pages.error}
+                  onFilter={setCommit}
+                />
+              )
+            }
             commitSha={commitSha}
             commitAnchor={commitAnchor}
             count={fileCount}
             tree={tree}
-            viewed={viewed.label}
+            viewed={comparing && !files.length ? "" : viewed.label}
             onTree={() => setTree(!tree)}
             onCommit={() => setPicker(true)}
           />
@@ -241,7 +266,7 @@ export function PullRequestCode({
         renderItem={renderItem}
         ListFooterComponent={
           <PageControls
-            page={pages.current?.page}
+            page={comparing && !pages.current?.page?.stale ? undefined : pages.current?.page}
             busy={pages.busy}
             error={pages.error}
             previous={pages.previous}
@@ -255,6 +280,7 @@ export function PullRequestCode({
           anchor={commitAnchor}
           open={picker}
           value={commitSha}
+          supportsReview={comparing || pages.current?.reviewedSha !== undefined}
           pages={commits}
           onClose={() => setPicker(false)}
           onSelect={(sha) => {

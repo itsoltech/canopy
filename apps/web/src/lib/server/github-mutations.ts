@@ -38,6 +38,12 @@ export async function githubMutation(
       ),
     );
 
+  if (operation === "mark-reviewed") {
+    const r = await readMessage(request, github.MarkPullRequestReviewedRequestSchema);
+
+    return encode(github.MarkPullRequestReviewedResponseSchema, await api.markPullRequestReviewed(r, options));
+  }
+
   if (operation === "mutation")
     return encode(
       github.PullRequestMutationReceiptSchema,

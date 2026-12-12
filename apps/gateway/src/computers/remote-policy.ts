@@ -72,6 +72,7 @@ export const GITHUB_LIFECYCLE_METHODS = new Set([
 
 export const GITHUB_REVIEW_METHODS = new Set([
   "GetPullRequestReviewDraft",
+  "MarkPullRequestReviewed",
   "AddPullRequestReviewComment",
   "SubmitPullRequestReview",
   "DiscardPullRequestReview",

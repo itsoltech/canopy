@@ -153,7 +153,7 @@ export function CodeFileDiff({
       )}
       {patch?.patch ? (
         <ReviewDiff
-          key={`${file.path}:${patch.page?.headSha}`}
+          key={`${file.path}:${patch.page?.headSha}:${patch.page?.baseSha}:${patch.reviewedSha}:${historical}`}
           patch={patch}
           file={file}
           snapshot={snapshot}
