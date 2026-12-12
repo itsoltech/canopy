@@ -27,6 +27,7 @@ import {
 import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { enqueueInitialGoal } from "./initial-codex-goal.ts";
 import { applyGoalState } from "./goals.ts";
 import { databaseNow, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
@@ -226,16 +227,22 @@ export const applySideEffects = (
     const body = event.body;
 
     switch (body.case) {
-      case "threadReady":
+      case "threadReady": {
         // Codex names the session it replaced after an empty rollout or a turn with a project credential.
-        yield* sql`
+        const [bound] = yield* sql<{ provider: string }>`
           UPDATE threads SET provider_thread_id = ${body.value.providerThreadId},
                              status = CASE WHEN status = 'creating' THEN 'idle' ELSE status END
            WHERE id = ${threadId}
              AND (provider_thread_id IS NULL OR provider_thread_id = ${body.value.replacesProviderThreadId || null})
+          RETURNING provider
         `;
 
+        if (bound?.provider === "codex" && source && !body.value.replacesProviderThreadId)
+          return { initialGoal: yield* enqueueInitialGoal(sql, threadId, source.workerId) };
+
         return;
+      }
+
       case "usageUpdated":
         if (body.value.contextUsage)
           yield* sql`UPDATE threads SET context_usage = ${JSON.stringify(toJson(ContextUsageSchema, body.value.contextUsage))}

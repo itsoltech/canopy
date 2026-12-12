@@ -128,7 +128,7 @@ const archivedThreads = (sql: SqlClient.SqlClient, ownerUserId: string, request:
     };
   });
 
-function threadSpec(row: ThreadRow, sqlite: boolean) {
+export function threadSpec(row: ThreadRow, sqlite: boolean) {
   const memoryEnabled = row.runtime === "worker" && row.project_kind === "project" && row.memory_audience === "";
 
   return create(ThreadSpecSchema, {

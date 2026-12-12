@@ -1,5 +1,7 @@
 # Cele (goals)
 
+Status (2026-12-12, kod źródłowy). W nowym wątku Codexa gateway czeka z wysłaniem pierwszego celu na identyfikator sesji. [Trwałość](#6-trwałość) opisuje kolejność zapisu i wysyłki. Dostępność w nightly, beta i stable zależy od [promocji wydań](release.md).
+
 Aktualizacja (2026-12-02). W klientach web i desktop pasek celu nad kompozytorem rozwija się tak samo jak panele zadań i kolejki. Szczegóły celu można otworzyć także przy zwiniętym kompozytorze, tak jak listę zadań.
 
 Grok i Antigravity nie obsługują natywnego ewaluatora celów. Ustawienie lub wznowienie celu wymaga zgodnego dostawcy. Cel wstrzymany po zmianie dostawcy można usunąć na aktualnym koncie. [Adapter Groka](grok-adapter.md).
@@ -106,7 +108,9 @@ sequenceDiagram
 
 ## 6. Trwałość
 
-- Cel w platformie żyje w PostgreSQL (`goals`, `native_state` = ostatni raport harnessu).
+- Gateway przechowuje cel w tabeli `goals`. Pole `native_state` zawiera ostatni raport harnessu.
+- Przy `/goal` w pierwszej wiadomości Codexa gateway zapisuje cel razem z poleceniem `CreateThread`. Potwierdzenie tego polecenia może dotrzeć przed zdarzeniem `thread_ready`. Dopiero przy pierwszym zapisie `provider_thread_id` gateway w tej samej transakcji dodaje do outboxa `SetGoal` z identyfikatorem sesji, treścią i budżetem aktualnego aktywnego celu. Jeśli właściciel w tym czasie wstrzyma lub usunie cel, gateway pomija wysyłkę. Jeśli zmieni cel, do workera trafia wyłącznie nowa treść.
+- Gdy po aktualizacji w outboxie czeka już komenda dla tego samego celu bez identyfikatora sesji, gateway zachowuje jej `command_id` i uzupełnia identyfikator sesji przy wysyłce. Po błędzie `CreateThread` oczekujący cel otrzymuje stan `blocked` i przyczynę błędu. [Test integracyjny](../tests/integration/initial-codex-goal.test.ts) obejmuje również restart gatewaya oraz ponowne zgłoszenie gotowości.
 - Archiwizacja wstrzymuje aktywny cel, unieważnia oczekujące komendy celu i
   zatrzymuje sesję harnessu; Codex przed zwolnieniem sesji dostaje natywną pauzę.
   Przywrócenie ani kolejna zwykła wiadomość nie wysyłają wznowienia celu.

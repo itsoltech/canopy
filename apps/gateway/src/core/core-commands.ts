@@ -212,6 +212,14 @@ async function deliverCommand(
   )
     return;
 
+  // An older outbox may still have a goal saved before the worker announced its session.
+  if (kind.case === "setGoal" && kind.value.thread && !kind.value.thread.providerThreadId) {
+    const thread = await coreRun(hostContext, (store) => store.thread(kind.value.threadId));
+
+    if (!thread.provider_thread_id || thread.worker_id !== workerId) return;
+    kind.value.thread.providerThreadId = thread.provider_thread_id;
+  }
+
   if (await refuseUnsupportedBot(hostContext, connection, command)) return;
 
   let legacyThrough: string | false | undefined;
@@ -404,8 +412,8 @@ async function commandFailed(
   switch (command.kind.case) {
     case "createThread": {
       const threadId = commandThreadSpec(command)?.threadId ?? "";
-      await coreRun(hostContext, (s) => s.setThreadStatus(threadId, "failed", `${result.errorCode}: ${reason}`));
       await coreBroadcastThread(hostContext, threadId);
+      await coreBroadcastGoal(hostContext, threadId);
 
       const failed = await hostContext[coreState].actions.run(
         AgentBusStore.use((s) =>

@@ -3,7 +3,7 @@ import { confirmProviderContext, receivedProviderContext } from "./provider-cont
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
 import { queueAdvisorFollowup, reportUnansweredReview } from "./advisor-followup.ts";
-import { TurnOutcome, UsageScope, type ThreadEvent, type ui } from "@canopy/contracts";
+import { TurnOutcome, UsageScope, type Command, type ThreadEvent, type ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent, resolveTurn } from "./ingest-events.ts";
@@ -50,6 +50,7 @@ export interface StoredEvent {
   readonly seq: bigint;
   readonly event: ThreadEvent;
   readonly interaction?: ui.Interaction;
+  readonly initialGoal?: Command | undefined;
   readonly advisorFollowupTurnId?: string | undefined;
   readonly quotaTurnIds?: readonly string[] | undefined;
 }
@@ -114,7 +115,7 @@ function appendWorkerEffects(
       yield* StoreHooks.use((h) => h.enqueueThreadFinish(sql, ownerId, event.turnId));
 
     if (!derive || (event.body.case !== "itemCompleted" && applied?.trigger !== "advisor_review")) {
-      stored.push({ threadId, seq, event, quotaTurnIds });
+      stored.push({ threadId, seq, event, quotaTurnIds, initialGoal: applied?.initialGoal });
 
       return seq;
     }
