@@ -1,0 +1,100 @@
+// Owner-only coordination on one gateway. No publishing or execution commands.
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+import "google/protobuf/empty.proto";
+
+message ReleaseResultRef {
+  string turn_id = 1;
+  string item_id = 2;
+  int64 last_seq = 3;
+}
+
+message ReleaseResult {
+  ReleaseResultRef ref = 1;
+  string preview = 2;
+  string completed_at = 3;
+}
+
+enum ReleaseEvidenceState {
+  RELEASE_EVIDENCE_STATE_UNSPECIFIED = 0;
+  RELEASE_EVIDENCE_STATE_MISSING = 1;
+  RELEASE_EVIDENCE_STATE_CURRENT = 2;
+  RELEASE_EVIDENCE_STATE_STALE = 3;
+  RELEASE_EVIDENCE_STATE_UNAVAILABLE = 4;
+}
+
+message ReleaseCondition {
+  string id = 1;
+  string requirement = 2;
+  string blocker = 3;
+  // Source fields are withheld when the project or thread is unavailable.
+  string project_id = 4;
+  string project_name = 5;
+  string thread_id = 6;
+  string thread_title = 7;
+  ReleaseEvidenceState state = 8;
+  ReleaseResult evidence = 9;
+  // Latest eligible answer, only if different from the selected evidence.
+  ReleaseResult candidate = 10;
+  string thread_blocker = 11;
+}
+
+message ReleasePlan {
+  string id = 1;
+  string name = 2;
+  string revision = 3;
+  repeated ReleaseCondition conditions = 4;
+  uint32 ready_count = 5;
+  bool can_confirm = 6;
+  // The last owner decision. Only effective while all conditions still hold.
+  int64 confirmed_ms = 7;
+  bool confirmed = 8;
+}
+
+message ReleasePlanEntry {
+  string id = 1;
+  string name = 2;
+}
+
+message ReleasePlans {
+  repeated ReleasePlanEntry entries = 1;
+  ReleasePlan selected = 2;
+}
+
+message GetReleasePlansRequest {
+  // Defaults to the most recently edited release.
+  string release_id = 1;
+}
+
+message SaveReleaseCondition {
+  // Empty to add a new condition.
+  string condition_id = 1;
+  string project_id = 2;
+  string thread_id = 3;
+  string requirement = 4;
+  string blocker = 5;
+}
+
+message SetReleaseEvidence {
+  string condition_id = 1;
+  // Omit to remove the selected result.
+  ReleaseResultRef result = 2;
+}
+
+message ChangeReleasePlanRequest {
+  // Both required except for create.
+  string release_id = 1;
+  string revision = 2;
+  oneof change {
+    string create = 3;
+    string rename = 4;
+    SaveReleaseCondition save_condition = 5;
+    string remove_condition = 6;
+    SetReleaseEvidence set_evidence = 7;
+    google.protobuf.Empty confirm = 8;
+    google.protobuf.Empty reopen = 9;
+    google.protobuf.Empty delete = 10;
+  }
+}

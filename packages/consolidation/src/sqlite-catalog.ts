@@ -30,6 +30,9 @@ const sqliteCoveredTables = new Set([
   "finish_policies",
   "finish_checks",
   "finish_budget_reservations",
+  // A release can span projects outside the transfer. Its evidence belongs to this gateway.
+  "release_plans",
+  "release_conditions",
   // Owner-wide activity belongs to the source backup, outside the selected threads.
   "owner_activity_days",
   "owner_activity_agents",

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web i Desktop obsługują [gotowość wspólnego wydania](#gotowość-wspólnego-wydania) przez dwie metody właściciela na gatewayu z SQLite.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
@@ -489,6 +491,16 @@ Sekcja Working uwzględnia ponownie pracujące wątki i ignoruje wyniki zakończ
 BFF materializuje overview, indeks wątków i ustawienia ze wspólnego strumienia gRPC,
 aktualizuje wczytane odczyty oraz dogrzewa ogony historii bez cyklicznych HTTP renderera.
 Opis dotyczy kodu, nie wdrożenia; dostępność kanałów według [release.md](release.md).
+
+## Gotowość wspólnego wydania
+
+Widok [Projects → Releases](threads.md#wspólne-wydanie-kilku-projektów) pod `/projects/releases` korzysta z `GET` i `POST /api/release-plans` z `Cache-Control: no-store`. [Kontrakt](../proto/canopy/ui/v1/release_plans.proto) rozszerza `GatewayService` o `GetReleasePlans` i `ChangeReleasePlan`. Obie metody mają politykę `localOnly`. Gateway sprawdza właściciela i włączenie modułu Threads. Metody nie są dostępne dla partnerów ani przez szynę agentów.
+
+Odczyt zwraca nazwy i identyfikatory wydań właściciela oraz szczegóły jednego z nich. Parametr `id` wybiera wydanie, a bez niego gateway wybiera ostatnio edytowane. [Model gotowości](../apps/gateway/src/release-plans/readiness.ts) przy każdym odczycie sprawdza dostęp do projektu, wątku i workera. Niedostępne źródło nie ujawnia nazwy, identyfikatorów ani fragmentów rozmowy. Podglądy przechodzą przez `noticePreview`. Zwykłe otwarcie odpowiedzi w aplikacji przekazuje cel nawigacji w pamięci, bez dodawania treści i identyfikatorów wiadomości do URL.
+
+Kandydatem jest końcowa tekstowa odpowiedź agenta w ostatniej widocznej, zakończonej turze tego wątku. Wpisy zagnieżdżone, komentarze robocze i historia odziedziczona po innym wątku nie są kandydatami. Gateway porównuje wskazany wynik z aktualnym według tury, identyfikatora wpisu i 64-bitowego `last_seq`. Nigdy sam nie zamienia dowodu na nowszy.
+
+[Zapis](../apps/gateway/src/release-plans/plans.ts) poza utworzeniem wymaga identyfikatora i rewizji. Gateway ponownie ocenia warunki w tej samej transakcji co zmiana. Przestarzała rewizja, podmieniony wynik i próba potwierdzenia pustego lub niegotowego wydania kończą się `FailedPrecondition`. Obce wydanie zachowuje się jak nieistniejące. Widok ponawia odczyt po powrocie na stronę, zmianach w przeglądzie wątków oraz co 15 sekund, gdy strona jest widoczna.
 
 ## Wyszukiwanie wiadomości projektu
 

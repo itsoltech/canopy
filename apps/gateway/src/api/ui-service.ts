@@ -43,6 +43,7 @@ import { threadPermissionHandlers } from "./ui-thread-permissions.ts";
 import { memoryHandlers } from "../memory/ui.ts";
 import { reflectionHandlers } from "../memory/reflection-ui.ts";
 import { projectAgentRolesHandlers } from "./ui-project-agent-roles.ts";
+import { releasePlanHandlers } from "./ui-release-plans.ts";
 import { pluginActivityHandlers } from "./ui-plugin-activity.ts";
 import { withLocalServicePolicy } from "./actor-policy.ts";
 import { domainUiRoutes, type UiHandlers } from "./ui-services.ts";
@@ -124,6 +125,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...botRoomHandlers(core),
       ...projectsHandlers(core),
       ...projectAgentRolesHandlers(core),
+      ...releasePlanHandlers(core),
       ...settingsHandlers(core),
       ...providersHandlers(core),
       ...attachmentsHandlers(core),

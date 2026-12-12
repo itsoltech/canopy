@@ -7,6 +7,7 @@
   import { useAddProject } from "#lib/features/projects/add/add-project.svelte.ts";
   import { listedProjects } from "#lib/features/projects/project-list.ts";
   import ProjectList from "#lib/features/projects/ProjectList.svelte";
+  import ReleaseLink from "#lib/features/release-plans/ReleaseLink.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
@@ -40,6 +41,7 @@
       action={addProject ? add : undefined}
     />
   {:else}
+    <ReleaseLink class="px-2" />
     <SearchField label="Search projects" placeholder="Search projects" bind:value={sidebarQueries.projects} />
     <SettingsGroup title="Projects" actions={addProject ? add : undefined}>
       <ProjectList variant="page" query={sidebarQueries.projects} />

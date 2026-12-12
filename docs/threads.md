@@ -1,5 +1,7 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-12, kod źródłowy). Właściciel może zebrać warunki [wspólnego wydania kilku projektów](#wspólne-wydanie-kilku-projektów) w Web i Desktopie. Dostępność w kanałach zależy od wydania aplikacji i gatewaya.
+
 Status (2026-12-12, kod źródłowy). W [szczegółach zgłoszenia](#historia-pracy-przy-zgłoszeniu) można wrócić do powiązanych wątków, również po archiwizacji.
 
 Status (2026-12-12, kod źródłowy). W webie i Desktopie można [wyszukać wypowiedź w projekcie](#wyszukiwanie-wiadomości-w-projekcie)
@@ -623,6 +625,27 @@ sekcjami Pinned, Needs attention i Working. Uśpienie rodzica obejmuje jego wąt
 boczne. Wątek boczny uśpiony osobno zostaje w **Snoozed** do własnego wybudzenia.
 Alerty są wyciszone przez cały okres uśpienia. Po wybudzeniu pozostają stan odczytu
 i oczekujące interakcje. [Powiadomienia](notifications.md#kiedy-powiadamiamy)
+
+## Wspólne wydanie kilku projektów
+
+W **Projects → Releases** właściciel zbiera wyniki dotyczące jednej wersji, np. testów API, aplikacji i instrukcji użytkownika. Wydanie służy wyłącznie do uzgodnienia gotowości. Canopy nie uruchamia tur, nie zmienia [celów](goals.md), nie tworzy tagów ani niczego nie publikuje.
+
+1. Wybierz **Create release** i wpisz nazwę. Gdy wydań jest kilka, wybór przy nazwie pozwala między nimi przechodzić.
+2. Przez **Add condition** opisz sprawdzalny warunek, wybierz projekt i istniejący wątek. Jeśli coś wymaga interwencji, wpisz powód w **Blocker**. Jedno wydanie mieści do 100 warunków.
+3. Otwórz **Latest answer** i oceń wynik w kontekście rozmowy. **Use as evidence** przypisuje tę konkretną odpowiedź. Samo zakończenie tury nie oznacza, że jej treść spełnia warunek.
+4. Po spełnieniu wszystkich warunków wybierz **Confirm readiness** i potwierdź decyzję w oknie z nazwą wydania. Widok pokazuje czas potwierdzenia. Użyj **Reopen release**, żeby wycofać decyzję i wrócić do edycji.
+
+| Stan | Co sprawdzić |
+|---|---|
+| **Missing evidence** | Brakuje wybranej odpowiedzi. Jeśli wątek nie zwrócił jeszcze wyniku, można go otworzyć z warunku. |
+| **Blocked** | Wątek pracuje, czeka na dane, zmienia historię, zakończył się błędem lub został przerwany. Ręczną blokadę można usunąć przez **Edit blocker** po rozwiązaniu problemu. |
+| **Outdated** | Wybrany wynik nadal można otworzyć przez **Selected answer**, ale nie jest już aktualny. Porównaj go z nowym i użyj **Replace evidence**. |
+| **Unavailable** | Źródło lub wskazana wersja odpowiedzi są niedostępne. Wybierz dostępny wynik albo zmień wątek przez **Edit condition**. |
+| **Ready** | Wybrany wynik jest aktualny i nic nie blokuje warunku. Licznik uwzględnia wyłącznie takie warunki. |
+
+Zmiana treści warunku lub jego źródła czyści dowód. Sama edycja blokady zachowuje wybór. Usunięcie warunku albo wydania pozostawia wątki i ich historię bez zmian. Nowa tura lub utrata dostępu do źródła cofa wcześniejsze potwierdzenie. Nawet jeśli źródło znów będzie dostępne, właściciel musi ponownie potwierdzić gotowość.
+
+Wymagany jest moduł **Threads**. Projekty mogą używać różnych workerów jednego gatewaya. Wydanie pomija archiwum, kopie z połączonych komputerów, rozmowy bez projektu i prywatne wątki botów. Powiązanie nie przekazuje treści między projektami ani agentom. [Odczyt i zapis wydania](ui-api.md#gotowość-wspólnego-wydania)
 
 ## Wyszukiwanie wiadomości w projekcie
 

@@ -22,6 +22,8 @@ export const GATEWAY_RPC_POLICY = {
   saveProjectAgentRole: forwardHome,
   importProjectAgentRole: forwardHome,
   deleteProjectAgentRole: forwardHome,
+  getReleasePlans: localOnly,
+  changeReleasePlan: localOnly,
   listMemoryNotes: localOnly,
   updateMemoryNote: localOnly,
   deleteMemoryNote: localOnly,

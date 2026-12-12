@@ -67,6 +67,10 @@ appear only as the literal name used by an external tool).
 | Decisions | open questions, forms and approvals for the owner | inbox, notifications |
 | module | Threads or Bots, which the owner can turn on or off | mode, product |
 | thread | a conversation with an agent in a project directory | chat, conversation (those are bot words), session |
+| release | a set of conditions the owner checks together across projects in Releases | deployment, rollout |
+| condition | a requirement linked to one thread in a release | gate, milestone |
+| evidence | the specific answer the owner selects for a condition | proof, sign-off |
+| blocker | a reason a condition cannot count as ready | impediment |
 | draft | an unsent prompt, including its citations, files and explicit choices; the `Drafts` tab lists prompts from other devices for the current composer | message in progress, synced prompt |
 | suggested reply | an optional user message proposed by the agent; clicking it sends its full text | quick action, command |
 | side thread | a thread branched off another thread | sub-thread, child thread, branch |

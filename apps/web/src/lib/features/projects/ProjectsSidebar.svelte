@@ -7,6 +7,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { useAddProject } from "./add/add-project.svelte.ts";
   import ProjectList from "./ProjectList.svelte";
+  import ReleaseLink from "#lib/features/release-plans/ReleaseLink.svelte";
 
   /** The Projects view's sidebar: search, the action that adds a project, and the projects of every linked computer. */
   let { header }: { header: Snippet } = $props();
@@ -28,5 +29,6 @@
 </div>
 
 <nav class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3" aria-label="Projects">
+  <ReleaseLink class="sidebar-row sidebar-row-padding" />
   <ProjectList variant="sidebar" query={sidebarQueries.projects} current={page.params.projectId} />
 </nav>

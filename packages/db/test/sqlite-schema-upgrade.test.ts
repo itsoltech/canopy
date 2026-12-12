@@ -13,6 +13,7 @@ import {
   createSqliteSchemaV17,
   createSqliteSchemaV18,
   createSqliteSchemaV19,
+  createSqliteSchemaV20,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -487,4 +488,37 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toHaveLength(1);
   db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
   expect(rows()).toEqual([]);
+});
+
+test("v20 upgrades in place and keeps release conditions local to their owner when the source disappears", () => {
+  using db = new Database();
+  createSqliteSchemaV20(db);
+  const { thread } = recoveryQueue(db, "interrupted");
+  const other = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?,'Other','user')").run(other, other);
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+
+  const id = randomUUID();
+  const foreign = randomUUID();
+  db.query(`INSERT INTO release_plans(id,owner_user_id,name,revision,updated_ms,confirmed_ms)
+    SELECT ?,owner_user_id,'API',?,100,100 FROM threads WHERE id=?`).run(id, randomUUID(), thread);
+  db.query("INSERT INTO release_plans(id,owner_user_id,name,revision,updated_ms) VALUES(?,?,'Other',?,100)").run(
+    foreign,
+    other,
+    randomUUID(),
+  );
+
+  const insert = db.query(`INSERT INTO release_conditions(id,owner_user_id,release_id,project_id,thread_id,requirement)
+    SELECT ?,coalesce(?,owner_user_id),?,project_id,id,'Build' FROM threads WHERE id=?`);
+
+  expect(() => insert.run(randomUUID(), other, foreign, thread)).toThrow("release_condition_owner");
+  expect(() => insert.run(randomUUID(), null, foreign, thread)).toThrow("FOREIGN KEY");
+  insert.run(randomUUID(), null, id, thread);
+  db.query("DELETE FROM turns WHERE thread_id=?").run(thread);
+  db.query("DELETE FROM threads WHERE id=?").run(thread);
+  expect(db.query("SELECT source_deleted FROM release_conditions").values()).toEqual([[1]]);
+  expect(db.query("SELECT confirmed_ms FROM release_plans WHERE id=?").values(id)).toEqual([[null]]);
+  db.query("DELETE FROM release_plans WHERE id=?").run(id);
+  expect(db.query("SELECT id FROM release_conditions").all()).toEqual([]);
 });
