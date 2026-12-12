@@ -1,6 +1,10 @@
 # Pomiar wydajności klientów
 
-Status gałęzi rozwojowej (2026-12-12). Web i Desktop pomijają budowanie zwiniętej
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki
+niezależnie od czasu życia szkicu. BFF usuwa oczekujące odczyty po upływie ich
+terminu również podczas dłuższej awarii gatewaya.
+
+Web i Desktop pomijają budowanie zwiniętej
 historii źródłowej i ograniczają odczyty BFF przy zmianie wątku oraz edycji szkicu.
 Klienci stosują limity pamięci również po zakończeniu odczytu w tle i po resecie kursora.
 
@@ -219,6 +223,11 @@ pochodna należy do efektu aktywnego przy jej utworzeniu i po jego zniszczeniu (
 z ekranu wątku) zwraca już tylko ostatnią wartość (`derived_inert`). Widok pokazywałby wtedy
 stare tury i stan pracy mimo działającego watcha. Takie pola to gettery nad `$state`
 z `lastResult` (`lib/shared/last-result.ts`).
+
+Szkic odczytuje limity załączników ze wspólnych ustawień bez zachowywania funkcji
+utworzonej w komponencie. Oczekującą wiadomość odczytuje przez getter. Po odłączeniu
+widoku historia przerywa odczyt strony i zwalnia kontroler oraz funkcję wznowienia.
+W ten sposób stan wątku może pozostać w LRU bez odwołań do zamkniętego edytora.
 
 Także callbacki gestów i operacje asynchroniczne mogą przeżyć swój widok.
 Nasłuchy na `window` usuwamy przy odmontowaniu oraz wymianie obsługiwanego stanu;
@@ -439,6 +448,10 @@ filtra działa natychmiast. Zmiana zapytania przerywa poprzedni odczyt aż do gR
 Przy pierwszym otwarciu wątku panel czeka do 250 ms na historię, która i tak
 unieważnia indeks artefaktów. Jeśli strumień się opóźnia, panel pobiera indeks
 niezależnie. Powrót do zapamiętanej historii nadal odświeża indeks.
+
+Odczyt czekający na pierwsze dane overview ma własny limit 10 s. Ponowienie
+połączenia w tym czasie zachowuje pierwotny termin. Po jego upływie BFF usuwa
+oczekujący odczyt, nawet jeśli gateway nadal jest niedostępny.
 
 BFF współdzieli jeden `WatchOverview(includeSnapshot: true)` między oknami i kartami
 danego procesu oraz celu gatewaya. Materializuje overview, indeks wątków i ustawienia;

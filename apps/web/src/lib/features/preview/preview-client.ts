@@ -81,12 +81,13 @@ export async function sendAgentPreviewInput(
 
 export async function acknowledgePreviewFrame(
   threadId: string,
-  event: AgentPreviewEvent,
+  previewId: string,
+  frameId: bigint,
   signal: AbortSignal,
 ): Promise<void> {
   const body = encode(
     ui.AckAgentPreviewRequestSchema,
-    create(ui.AckAgentPreviewRequestSchema, { threadId, previewId: event.previewId, frameId: event.frameId }),
+    create(ui.AckAgentPreviewRequestSchema, { threadId, previewId, frameId }),
   );
 
   await requestJson("POST", `/api/threads/${encodeURIComponent(threadId)}/preview/ack`, body, 10_000, signal);

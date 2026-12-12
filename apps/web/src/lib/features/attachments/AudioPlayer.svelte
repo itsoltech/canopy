@@ -49,6 +49,8 @@
 
     return () => {
       audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
 
       if (playing === audio) playing = undefined;
     };

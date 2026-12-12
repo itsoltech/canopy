@@ -20,7 +20,7 @@
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
   import { create } from "@bufbuild/protobuf";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { ComposerPermissionsState } from "./composer-permissions.svelte.ts";
   import ComposerPermissions from "./ComposerPermissions.svelte";
@@ -97,17 +97,11 @@
 
   // Keep the outgoing composer's draft alive while its keyed feed transitions out.
   let saved = $state.raw(
-    untrack(() =>
-      webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: thread.id }), () =>
-        limitsOf(settings?.attachmentLimits),
-      ),
-    ),
+    untrack(() => webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: thread.id }), draftLimits(settings))),
   );
 
   $effect.pre(() => {
-    saved = webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: thread.id }), () =>
-      limitsOf(settings?.attachmentLimits),
-    );
+    saved = webDrafts.get(create(ui.ComposerDraftTargetSchema, { threadId: thread.id }), draftLimits(settings));
   });
 
   const permissions = new ComposerPermissionsState(() => ({ thread, worker, running, runningTurn, saved, onturn }));

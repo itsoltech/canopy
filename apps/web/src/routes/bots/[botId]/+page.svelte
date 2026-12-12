@@ -28,7 +28,7 @@
   import FullAccessConfirm from "#lib/features/threads/components/FullAccessConfirm.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { botComposerDraft } from "#lib/features/bots/composer-draft.svelte.ts";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { watchBot } from "#lib/features/bots/watch.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -48,7 +48,7 @@
 
   let { data }: PageProps = $props();
   const settings = useSettings();
-  const composerDraft = $derived(botComposerDraft(data.bot.id, () => limitsOf(settings.attachmentLimits)));
+  const composerDraft = $derived(botComposerDraft(data.bot.id, draftLimits(settings)));
   const scopeId = $derived(data.bot.id);
   const lifetime = $derived({ botId: scopeId, active: true });
   const capabilities = useGatewayCapabilities();

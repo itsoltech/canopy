@@ -14,7 +14,7 @@
   import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
   import { prepareDraftForm, watchDraftForm } from "#lib/features/drafts/form.ts";
   import type { ClassValue } from "svelte/elements";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { effectiveEffort, type ModelOption } from "#lib/features/models/catalog.ts";
   import { supportedServiceTier } from "#lib/features/models/service-tier.ts";
@@ -51,7 +51,7 @@
         workspaceId: main.workspaceId,
         parentThreadId: main.id,
       }),
-      () => limitsOf(settings.attachmentLimits),
+      draftLimits(settings),
     ),
   );
 

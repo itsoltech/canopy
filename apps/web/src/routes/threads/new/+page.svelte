@@ -29,7 +29,7 @@
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
   import FileDropOverlay from "#lib/features/attachments/FileDropOverlay.svelte";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { NewThreadRole } from "#lib/features/agent-roles/new-thread-role.svelte.ts";
@@ -61,7 +61,7 @@
   const overview = useOverview();
   const capabilities = useGatewayCapabilities();
   const settings = useSettings();
-  const saved = $derived(webDrafts.get(newThreadDraftTarget, () => limitsOf(settings.attachmentLimits)));
+  const saved = $derived(webDrafts.get(newThreadDraftTarget, draftLimits(settings)));
   const pending = $derived(new URLSearchParams(saved.pendingForm));
   const pendingRequestId = $derived(pending.get("clientRequestId"));
 

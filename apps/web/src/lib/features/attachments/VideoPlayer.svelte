@@ -75,11 +75,8 @@
     return () => {
       stop();
       node.pause();
-
-      if (!lightbox) {
-        node.removeAttribute("src");
-        node.load();
-      }
+      node.removeAttribute("src");
+      node.load();
     };
   });
 

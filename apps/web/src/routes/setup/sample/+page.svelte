@@ -3,7 +3,7 @@
   import { create, toJsonString } from "@bufbuild/protobuf";
   import { PermissionMode, Provider, ui } from "@canopy/contracts";
   import { hasComposerContent } from "@canopy/domain/composer-drafts";
-  import { limitsOf } from "#lib/features/attachments/draft.svelte.ts";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
@@ -66,7 +66,7 @@
     if (workspace && scope && webDrafts.ready && webDrafts.scope === scope) {
       return webDrafts.get(
         create(ui.ComposerDraftTargetSchema, { projectId: workspace.projectId, workspaceId: workspace.id }),
-        () => limitsOf(settings.attachmentLimits),
+        draftLimits(settings),
       );
     }
 

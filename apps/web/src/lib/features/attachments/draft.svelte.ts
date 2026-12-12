@@ -63,6 +63,11 @@ export function limitsOf(limits: ui.AttachmentLimits | undefined): AttachmentLim
   };
 }
 
+// Drafts outlive their composers. Capture only the shared settings, never the component scope.
+export function draftLimits(settings: { readonly attachmentLimits: ui.AttachmentLimits | undefined } | undefined) {
+  return () => limitsOf(settings?.attachmentLimits);
+}
+
 const uploadFailure = (status: number): string =>
   status === 413 ? "The file is too large." : `Upload failed (${status}).`;
 

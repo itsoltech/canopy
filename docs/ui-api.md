@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop zwalniają zamknięte widoki wątków oraz przerywają pobieranie multimediów po usunięciu odtwarzacza. [Pamięć klientów](client-performance.md)
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop wykorzystują bieżący indeks wątków przy nawigacji, anulują zastąpione wyszukiwania archiwum i pomijają odświeżenia listy szkiców po własnych zapisach bez luki. Szczegóły w [opisie wydajności klientów](client-performance.md).
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop [pobierają pliki wątku](#pliki-wątku) z ograniczonym wyprzedzeniem. BFF oddziela ruch zakresów od interaktywnych wywołań gRPC.
@@ -2942,7 +2944,9 @@ suwak z poziomem w procentach i przyciskiem wyciszenia. W szkicu odtwarzacz otwi
 plakietce pliku. Rozpoczęcie odsłuchu wstrzymuje poprzednie nagranie.
 Oba odtwarzacze czekają na polecenie użytkownika. Film zaczyna wyciszony,
 audio z dźwiękiem. Zamknięcie, wyjście poza ekran lub ukrycie karty zatrzymuje
-odtwarzanie. Suwak pozwala wybrać fragment i pokazuje czas pod wskaźnikiem.
+odtwarzanie. Usunięcie odtwarzacza z widoku dodatkowo odłącza źródło i przerywa
+pobieranie danych, także podczas wczytywania metadanych.
+Suwak pozwala wybrać fragment i pokazuje czas pod wskaźnikiem.
 Strzałki na suwaku przewijają o 5 s, a z klawiszem Shift o 0,1 s.
 
 Dla widocznych nagrań do 10 minut odtwarzacz oblicza lokalnie szczytową amplitudę

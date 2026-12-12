@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status gałęzi rozwojowej (2026-12-12). Worker zwalnia poprzednie klatki podglądu
+okna na macOS w trakcie sesji. Do potwierdzenia odbioru klatki Web i Desktop
+przechowują tylko identyfikatory podglądu i klatki. [Obrazy i trwałość](#obrazy-i-trwałość)
+
 Status gałęzi rozwojowej (2026-12-12). Agent Desktop w podpisanej aplikacji
 Canopy Desktop na Windows x64 obsługuje [sterowanie oknem administratora](#sterowanie-oknem-administratora-na-windows).
 Właściciel zatwierdza dostęp do jednego okna w rozmowie. Windows osobno obsługuje UAC.
@@ -831,7 +835,9 @@ klatkę.
 
 Klatki Preview są przejściowe: nie tworzą itemu, outboxa, journala, lustra
 ani trwałej galerii. Przechwycenie przez ScreenCaptureKit przekazuje JPEG
-w pamięci. Backend CLI Desktop/Device tworzy prywatny katalog przechwytywania
+w pamięci. Każdy odczyt klatki osobno obsługuje anulowanie i zwalnia tę obsługę
+po zakończeniu. Zamknięcie podglądu przerywa wszystkie trwające odczyty.
+Backend CLI Desktop/Device tworzy prywatny katalog przechwytywania
 dopiero przy pierwszym zrzucie, w systemowym cache użytkownika workera
 (Linux respektuje bezwzględny `XDG_CACHE_HOME`). Nie używają współdzielonego
 katalogu tymczasowego, którego limit użytkownika może blokować zapis mimo
