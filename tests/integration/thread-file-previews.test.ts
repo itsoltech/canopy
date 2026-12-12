@@ -339,7 +339,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
   });
 
   test("a linked download resolves a same-turn hint and carries the exact binary beyond the preview limit", async () => {
-    const bytes = randomBytes(LIMIT + 123);
+    const bytes = randomBytes(4 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES + 123);
     const path = put("assets/download.bin", bytes);
     put("download.bin", "wrong file");
     const itemId = await turnItems(thread.id, ["Open `download.bin`", "cat assets/download.bin"]);
@@ -353,24 +353,30 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     expect(first.downloadChunk?.offset).toBe(0n);
     expect(first.content).toHaveLength(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
     const revision = first.downloadChunk!.revision;
-    const parts = [first.content];
 
-    for (let offset = first.content.length; offset < bytes.length; offset += THREAD_FILE_DOWNLOAD_CHUNK_BYTES) {
-      const chunk = await caller.api.readThreadFile({
-        threadId: q(),
-        path: first.path,
-        downloadRange: {
-          offset: BigInt(offset),
-          expectedRevision: revision,
-          maxBytes: 2 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
-        },
-      });
+    // A full download window shares one worker link and one computer link. Each reply must
+    // retain its own call id even when the small tail finishes before earlier ranges.
+    const parts = await Promise.all(
+      [1, 2, 3, 4].map(async (index) => {
+        const offset = index * THREAD_FILE_DOWNLOAD_CHUNK_BYTES;
 
-      expect(chunk).toMatchObject({ path, size: first.size, downloadChunk: { offset: BigInt(offset), revision } });
-      parts.push(chunk.content);
-    }
+        const chunk = await caller.api.readThreadFile({
+          threadId: q(),
+          path: first.path,
+          downloadRange: {
+            offset: BigInt(offset),
+            expectedRevision: revision,
+            maxBytes: 2 * THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+          },
+        });
 
-    expect(Buffer.concat(parts).equals(bytes)).toBe(true);
+        expect(chunk).toMatchObject({ path, size: first.size, downloadChunk: { offset: BigInt(offset), revision } });
+
+        return chunk.content;
+      }),
+    );
+
+    expect(Buffer.concat([first.content, ...parts]).equals(bytes)).toBe(true);
   });
 
   test("a linked range can probe the header, seek, and read fewer bytes at EOF", async () => {

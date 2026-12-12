@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status gałęzi rozwojowej (2026-12-12). Łącze używa wspólnych [okien odbioru HTTP/2](protocol.md#transport-http2). Odbiór odpowiedzi i anulowań działa także podczas oczekiwania na zapis czasu ostatniego kontaktu.
+
 Status (2026-12-09, kod źródłowy). Gateway przekazuje generowanie kształtu maskotki przez
 bezpośrednie połączenie do domu istniejącego bota albo na komputer jawnie wybranego workera.
 Generowanie z opisu używa `bot_mascot_generation_v1`, a żądanie z obrazem wymaga
@@ -883,6 +885,9 @@ i obsługiwanej funkcji. Istniejące pola/numery/znaczenia pozostają addytywne.
 Każda strona może inicjować połączenie, więc wystarczy jedna osiągalna strona. Możliwe są dwa
 równoczesne strumienie; utrata jednego nie oznacza niedostępności, jeżeli drugi nadal działa.
 Heartbeat co 5 s, brak odbioru przez 20 s zamyka strumień; transport dodatkowo używa HTTP/2 PING.
+Odbiór heartbeatu aktualizuje czas w pamięci od razu. Zapis `last_seen` działa
+w tle, najwyżej raz na 5 s i najwyżej jeden naraz na połączenie. Opóźniony
+zapis nie cofa nowszego czasu. Zamykanie usługi czeka na rozpoczęte zapisy.
 Reconnect próbuje znanych tras kolejno, z backoff 1–30 s i jitterem; po handshake zachowuje adresy
 ogłoszone przez partnera. Nie ma outboxu pracy ani zdalnych akcji w etapie 1.
 
@@ -979,6 +984,11 @@ to share its threads” (Settings → Linked computers: znaczek „Needs an upda
 wątkach kończy się tym samym komunikatem (`FAILED_PRECONDITION`).
 
 ### Wywołania przez łącze
+
+Przy rozwiązywaniu sufiksu identyfikatora gateway pobiera najwyżej dwa pasujące
+identyfikatory komputerów właściciela, z pominięciem roli `origin`. Wymaga
+dokładnie jednego dopasowania. Sprawdzenie bezpośredniego powiązania przy
+wywołaniu nie wymaga pobierania certyfikatu ani listy adresów partnera.
 
 `RemoteRequest {call_id, method, payload, more}` niesie wywołanie `canopy.ui.v1.GatewayService` (nazwa
 metody, binarny protobuf żądania), `RemoteResponse {call_id, payload, more, end, code, message}` kolejne

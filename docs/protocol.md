@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). [Transport HTTP/2](#transport-http2) używa większych okien odbioru w obu kierunkach. [Pobieranie plików wątku](#folder-i-pliki-wątku) obsługuje równoległe zakresy bez zmiany formatu wiadomości i wersji protokołu.
+
 Status gałęzi rozwojowej (2026-12-12). [Odczyt plików wątku](#folder-i-pliki-wątku) obsługuje podgląd siatek i animowanych scen 3D z rewizją i opcjonalną kompresją zakresów.
 
 Status gałęzi rozwojowej (2026-12-12). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
@@ -936,6 +938,15 @@ Starsze workery/komputery nie dostają ramek; capability linku trafia do
 
 ### Transport HTTP/2
 
+Wspólny klient gRPC, serwer procesu i listener Network access ustawiają okno
+odbioru HTTP/2 na 2 MiB zarówno dla strumienia (`initialWindowSize`), jak
+i całej sesji (`setLocalWindowSize`). Przy domyślnych 65 535 bajtach nadawca
+na długiej trasie wielokrotnie czekał na uzupełnienie okna w trakcie jednej
+porcji pliku. Zmiana samego okna sesji w Bun może zatrzymać uzupełnianie
+okna strumienia. Oba ustawienia stosujemy razem, również po ponownym połączeniu.
+Każda strona ogłasza swój limit niezależnie. Limity wielkości wiadomości,
+kolejek aplikacji i kredyt zdarzeń pozostają bez zmian.
+
 Gateway i worker używają ConnectRPC na `node:http2` w Bun; transport obsługuje h2c,
 TLS i interoperacyjność z `@grpc/grpc-js` na Node. Przy zamykaniu gateway najpierw
 wywołuje `WorkerLink.shutdown()`, potem wysyła GOAWAY przez `session.close()`,
@@ -1683,6 +1694,13 @@ liczby bajtów przerywa pobieranie. Gateway wysyła żądania zakresów tylko do
 z `thread_file_download_v1` i `thread_file_preview_v1`.
 BFF wymaga potwierdzenia obsługi zakresu od domu. Zmiana nie podnosi
 `WORKER_LINK_PROTOCOL`.
+
+Po ustaleniu rewizji [BFF może zlecić kilka zakresów równolegle](ui-api.md#pliki-wątku).
+Każdy odczyt ma własny identyfikator komendy i kontrolę właściciela.
+Gateway kończy odczyty bazy przed oczekiwaniem na workera. Anulowanie RPC
+zwalnia oczekujące zapytanie i jego timer. Worker może dokończyć wysłaną już
+komendę, a spóźniona odpowiedź nie trafia do kolejnego odczytu. Nietrwałe
+`ReadFile` pomija odczyt wyniku z dziennika workera.
 
 Podgląd modeli STL, OBJ, 3MF, GLB, glTF i FBX używa `ThreadFileRequest.omit_large_model_content`
 (8) i `FileRequest.omit_large_model_content` (12). Gateway przekazuje tę opcję

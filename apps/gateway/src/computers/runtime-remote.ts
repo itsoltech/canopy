@@ -143,7 +143,7 @@ export interface ComputersRemoteMethods {
   reachable(): string[];
   canCall(nodeId: string): boolean;
   computer(nodeId: string): Promise<ui.LinkedComputer | undefined>;
-  resolve(ref: string): Promise<PeerRow>;
+  resolve(ref: string): Promise<Pick<PeerRow, "node_id">>;
   remote(nodeId: string, method: DescMethod, request: Message, signal: AbortSignal): AsyncGenerator<Message>;
   unavailable(nodeId: string): Promise<ConnectError>;
   announce(state: string): Promise<void>;
@@ -187,11 +187,8 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
   },
 
   /** The linked computer of a qualified id's suffix. */
-  async resolve(this: LinkedComputers, ref: string): Promise<PeerRow> {
-    const peers =
-      ref.length === NODE_REF_LENGTH
-        ? (await this.store.computers()).filter((p) => p.relay_role !== "origin" && p.node_id.startsWith(ref))
-        : [];
+  async resolve(this: LinkedComputers, ref: string) {
+    const peers = ref.length === NODE_REF_LENGTH ? await this.store.matchingHomes(ref) : [];
 
     if (peers.length !== 1) throw new ConnectError("That computer is no longer linked", Code.NotFound);
 

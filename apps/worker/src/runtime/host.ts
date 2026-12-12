@@ -262,7 +262,7 @@ export class WorkerHost {
 
     if (!chunk.last) return;
     this.#ctx.state.fetches.delete(chunk.requestId);
-    fetch.resolve(new Uint8Array(Buffer.concat(fetch.chunks)));
+    fetch.resolve(Buffer.concat(fetch.chunks));
   }
 
   /** Previews an event points to, sent on `link` before the event (journal resend after Welcome). */

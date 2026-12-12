@@ -5,7 +5,7 @@ import { copyFile } from "node:fs/promises";
 import { create } from "@bufbuild/protobuf";
 import { bots, ui, computerLink as link } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import { qualifyId } from "@canopy/domain/computers";
+import { qualifyId, REMOTE_BOTS, REMOTE_THREADS } from "@canopy/domain/computers";
 import { tempDir } from "@canopy/testing";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { createSqliteSchema } from "../../packages/db/src/sqlite-schema/index.ts";
@@ -18,6 +18,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { eventually } from "./support/gateway.ts";
 import { SqlClient } from "effect/sql";
 import { home as readHome } from "../../apps/gateway/src/api/routed-home.ts";
+import { single } from "../../apps/gateway/src/api/routed-context.ts";
 import { botHistoryResetStore } from "../../apps/gateway/src/bots/store-history-reset.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { workerRecordRows } from "../../apps/gateway/src/api/worker-records.ts";
@@ -120,6 +121,100 @@ async function offlineThread(store: ComputerStore) {
 
   return thread;
 }
+
+test("qualified agent destinations require a unique home of this owner, excluding callback-only origins", async () => {
+  const { computers, core, store, bot, close } = home()();
+  const direct = "a".repeat(64);
+  const indirect = direct.slice(0, -1) + "b";
+  const target = qualifyId(bot, direct);
+
+  try {
+    computers.options.heartbeatMs = 60_000;
+    await computers.start();
+    await store.query(
+      `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint)
+       SELECT id,$1,'Other owner','','' FROM users WHERE id<>$2`,
+      [direct, store.owner],
+    );
+    await expect(core.linkedAgents.peer(target)).rejects.toThrow("no longer linked");
+
+    await store.query(
+      `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint,via_node_id,relay_role)
+       VALUES ($1,$2,'Home','','',NULL,''), ($1,$3,'Origin','','',$2,'origin')`,
+      [store.owner, direct, indirect],
+    );
+    expect(await core.linkedAgents.peer(target)).toBe(direct);
+    await store.query("UPDATE computer_peers SET relay_role='both' WHERE owner_user_id=$1 AND node_id=$2", [
+      store.owner,
+      indirect,
+    ]);
+    await expect(core.linkedAgents.peer(target)).rejects.toThrow("no longer linked");
+  } finally {
+    await close();
+  }
+});
+
+test("linked replies pass a heartbeat waiting for the local SQLite writer", async () => {
+  const a = home()();
+  const b = home()();
+
+  try {
+    for (const { computers } of [a, b]) {
+      // Send the heartbeat explicitly, with no background mirrors competing for the writer.
+      computers.options.heartbeatMs = 60_000;
+      computers.options.capabilities = [REMOTE_THREADS, REMOTE_BOTS];
+      await computers.start();
+    }
+
+    const nodeA = a.computers.hello().nodeId;
+    const nodeB = b.computers.hello().nodeId;
+    const pairing = await a.computers.createPairing(false);
+    await b.computers.pair(a.computers.addresses[0]!, pairing.code, false);
+
+    for (const [store, peer] of [
+      [a.store, nodeB],
+      [b.store, nodeA],
+    ] as const)
+      expect(
+        await eventually(
+          async () => (await store.peer(peer))?.status,
+          (s) => s === "connected",
+        ),
+      ).toBe("connected");
+    await a.store.query("UPDATE computer_peers SET last_seen=NULL WHERE owner_user_id=$1 AND node_id=$2", [
+      a.store.owner,
+      nodeB,
+    ]);
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const writer = a.core[coreState].actions.transaction(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+
+    try {
+      await Promise.race([entered.promise, writer]);
+      // The reply follows this frame on the same ordered mTLS stream.
+      b.computers.sendToPeer(nodeA, REMOTE_THREADS, { body: { case: "heartbeat", value: {} } });
+      const request = create(bots.GetBotRequestSchema, { botId: b.bot });
+
+      const result = await single<bots.GetBotResponse>(
+        a.computers.remote(nodeB, ui.GatewayService.method.getBot, request, AbortSignal.timeout(3000)),
+      );
+
+      expect(result.bot?.id).toBe(b.bot);
+    } finally {
+      release.resolve();
+      await writer;
+    }
+
+    expect(await eventually(async () => Boolean((await a.store.peer(nodeB))?.last_seen), Boolean)).toBe(true);
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+}, 15_000);
 
 test("pinned SQLite homes admit a linked bot turn for its owner and replay the same receipt after restart", async () => {
   const a = home()();

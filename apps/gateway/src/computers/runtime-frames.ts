@@ -315,7 +315,7 @@ async function receiveHandshake(
         return rpcMessages(admitted, registered(method, "home").id);
       },
       name: () => hostContext[computersState].names.get(nodeId) ?? "The other computer",
-      allowed: async () => Boolean(await hostContext.store.peer(nodeId)),
+      allowed: () => hostContext.store.hasPeer(nodeId),
       responseSignal: (method) =>
         method.parent.typeName === link.ConfigSyncService.typeName || ACP_REGISTRY_METHODS.has(method.name)
           ? (connection.configAccess?.signal ??

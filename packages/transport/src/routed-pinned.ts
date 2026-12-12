@@ -1,4 +1,4 @@
-import { Code, ConnectError, type Transport } from "@connectrpc/connect";
+import { Code, ConnectError, type Interceptor, type Transport } from "@connectrpc/connect";
 import { createGrpcClientTransport } from "./client.ts";
 import { pinnedCertificate } from "./pinned.ts";
 
@@ -44,7 +44,7 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
  * call on it reports Unavailable or a background probe prefers another. Each new connection of a route's
  * transport still checks the pin (client.ts), so reuse never sends the token to an unverified peer.
  */
-export function routedPinnedTransport(initial: PinnedRoutes, token?: string) {
+export function routedPinnedTransport(initial: PinnedRoutes, token?: string, interceptors: Interceptor[] = []) {
   const fingerprint = initial.fingerprint.toLowerCase();
 
   if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error("Use the full SHA-256 gateway fingerprint");
@@ -75,6 +75,7 @@ export function routedPinnedTransport(initial: PinnedRoutes, token?: string) {
             baseUrl: selected.address,
             ca: selected.certificate,
             fingerprint,
+            interceptors,
             connectTimeoutMs: 1500,
             // Without PINGs a session left half-open by sleep or a route change looks alive forever:
             // its streams stop silently and new ones queue on it. A failed PING ends the session.

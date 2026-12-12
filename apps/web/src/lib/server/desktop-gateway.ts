@@ -51,8 +51,8 @@ export function desktopGateway(routesJson: string, token: string) {
   const routes = fromJsonString(ui.MobileRoutesSchema, routesJson, { ignoreUnknownFields: true });
   const pools: ReturnType<typeof routedPinnedTransport>[] = [];
 
-  const transport = isolatedGatewayTransport(() => {
-    const pool = routedPinnedTransport(routes, token);
+  const transport = isolatedGatewayTransport((interceptors) => {
+    const pool = routedPinnedTransport(routes, token, interceptors);
     pools.push(pool);
 
     return pool.transport;

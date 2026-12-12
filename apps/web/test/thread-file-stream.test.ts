@@ -16,25 +16,40 @@ movie.set(Uint8Array.fromHex("000000186674797069736f6d0000020069736f6d6d703431")
 
 movie.fill(0xaf, size - 128);
 
-function source(bytes = movie, legacy = false) {
+type DelayedRange = PromiseWithResolvers<ui.ThreadFile> & {
+  file: ui.ThreadFile;
+  request: ui.ThreadFileRequest;
+  signal: AbortSignal;
+};
+
+function source(bytes = movie, legacy = false, delayed?: DelayedRange[]) {
   const reads: { offset: number; length: number; revision: string }[] = [];
 
   const api: Pick<Client<typeof ui.GatewayService>, "readThreadFile"> = {
-    async readThreadFile(request) {
-      const { downloadRange } = create(ui.ThreadFileRequestSchema, request);
+    readThreadFile(input, options) {
+      const request = create(ui.ThreadFileRequestSchema, input);
+      const { downloadRange } = request;
 
       if (!downloadRange) throw new Error("Expected a bounded read");
       const offset = Number(downloadRange.offset);
       const content = bytes.subarray(offset, offset + (legacy ? chunkSize : downloadRange.maxBytes));
       reads.push({ offset, length: content.length, revision: downloadRange.expectedRevision });
 
-      return create(ui.ThreadFileSchema, {
+      const file = create(ui.ThreadFileSchema, {
         path: "/workspace/clip.mp4",
         size: BigInt(bytes.length),
         resolution: FileResolution.FOUND,
         content,
         downloadChunk: { offset: downloadRange.offset, revision },
       });
+
+      if (!delayed || !offset) return Promise.resolve(file);
+
+      if (!options?.signal) throw new Error("Missing range cancellation signal");
+      const range = Promise.withResolvers<ui.ThreadFile>();
+      delayed.push({ ...range, file, request, signal: options.signal });
+
+      return range.promise;
     },
   };
 
@@ -135,19 +150,153 @@ test("a video filename cannot enable inline document content, and a changed revi
   await expect(response.arrayBuffer()).rejects.toThrow("file changed");
 });
 
-test("downloads preserve the entire original file and its attachment disposition", async () => {
-  const { api, reads } = source();
-  const request = new Request("http://localhost/download");
-  const check = await threadFileStream(api, target, request, "check");
-  expect(await check.json()).toEqual({});
-  expect(reads).toHaveLength(1);
+test("the download check requests one byte and accepts a full first chunk from older workers", async () => {
+  for (const legacy of [false, true]) {
+    const { api, reads } = source(movie, legacy);
+    const check = await threadFileStream(api, target, new Request("http://localhost/download?check=1"), "check");
+    expect(await check.json()).toEqual({});
+    expect(reads).toEqual([{ offset: 0, length: legacy ? chunkSize : 1, revision: "" }]);
+  }
+});
 
+test("downloads preserve the entire original file and its attachment disposition", async () => {
+  const { api } = source();
+  const request = new Request("http://localhost/download");
   const download = await threadFileStream(api, target, request, "download");
   expect(download.status).toBe(200);
   expect(download.headers.get("content-disposition")).toStartWith("attachment;");
   expect(download.headers.get("content-type")).toBe("application/octet-stream");
   expect(download.headers.get("content-length")).toBe(String(size));
   expect(Buffer.from(await download.arrayBuffer()).equals(movie)).toBe(true);
+});
+
+async function delayedDownload() {
+  const bytes = new Uint8Array(6 * chunkSize + 71);
+
+  for (let i = 0; i < bytes.length; i += chunkSize) bytes[i] = i / chunkSize;
+  const delayed: DelayedRange[] = [];
+  const { api, reads } = source(bytes, false, delayed);
+  const client = new AbortController();
+  const request = new Request("http://localhost/download", { signal: client.signal });
+  const response = await threadFileStream(api, target, request, "download");
+  const reader = response.body!.getReader();
+
+  return { reader, client, delayed, reads };
+}
+
+test("downloads refill four ranges only as the reader consumes them, in file order", async () => {
+  const { reader, delayed, reads } = await delayedDownload();
+  expect(reads).toHaveLength(1);
+  expect((await reader.read()).value?.[0]).toBe(0);
+  expect(delayed).toHaveLength(4);
+  expect(reads.slice(1)).toEqual([1, 2, 3, 4].map((i) => ({ offset: i * chunkSize, length: chunkSize, revision })));
+
+  // Later replies finish first. They cannot overtake the head or make room for more reads.
+  const head = reader.read();
+
+  for (const range of delayed.slice(1).reverse()) {
+    range.resolve(range.file);
+    await range.promise;
+  }
+
+  expect(delayed).toHaveLength(4);
+  delayed[0]!.resolve(delayed[0]!.file);
+  expect((await head).value?.[0]).toBe(1);
+  expect(delayed).toHaveLength(5);
+  expect((await reader.read()).value?.[0]).toBe(2);
+  expect(delayed).toHaveLength(6);
+  expect(delayed.at(-1)?.request).toMatchObject({
+    path: "/workspace/clip.mp4",
+    itemId: "",
+    downloadRange: { expectedRevision: revision, offset: BigInt(6 * chunkSize), maxBytes: 71 },
+  });
+
+  for (const range of delayed.slice(4).reverse()) range.resolve(range.file);
+
+  for (const i of [3, 4, 5, 6]) {
+    const { value } = await reader.read();
+    expect(value?.[0]).toBe(i);
+    expect(value?.length).toBe(i === 6 ? 71 : chunkSize);
+  }
+
+  expect((await reader.read()).done).toBe(true);
+  expect(reads).toHaveLength(7);
+});
+
+test("twelve buffered ranges across downloads still allow demand reads and cancellation restores capacity", async () => {
+  const bytes = new Uint8Array(6 * chunkSize + 71);
+  const downloads = Array.from({ length: 4 }, () => source(bytes));
+
+  const readers = await Promise.all(
+    downloads.map(async ({ api }) => {
+      const response = await threadFileStream(api, target, new Request("http://localhost/download"), "download");
+
+      return response.body!.getReader();
+    }),
+  );
+
+  try {
+    for (const reader of readers) await reader.read();
+    expect(downloads.map(({ reads }) => reads.length)).toEqual([5, 5, 5, 1]);
+    const fallback = readers[3]!;
+    expect((await fallback.read()).value?.length).toBe(chunkSize);
+    expect(downloads[3]!.reads).toHaveLength(2);
+
+    await readers[0]!.cancel();
+    expect((await fallback.read()).value?.length).toBe(chunkSize);
+    expect(downloads[3]!.reads).toHaveLength(7);
+  } finally {
+    await Promise.all(readers.map((reader) => reader.cancel()));
+  }
+});
+
+test("a reader cancellation or request abort stops all outstanding ranges, including a pending pull", async () => {
+  for (const fromRequest of [false, true]) {
+    const { reader, client, delayed } = await delayedDownload();
+    await reader.read();
+    const blocked = reader.read();
+
+    if (fromRequest) {
+      client.abort(new Error("Request closed"));
+      await expect(blocked).rejects.toThrow("Request closed");
+    } else {
+      await reader.cancel();
+      expect((await blocked).done).toBe(true);
+    }
+
+    expect(delayed).toHaveLength(4);
+
+    for (const range of delayed) {
+      expect(range.signal.aborted).toBe(true);
+      range.reject(new Error("Canceled RPC"));
+    }
+
+    await Promise.allSettled(delayed.map((range) => range.promise));
+  }
+});
+
+test("a failed or stale later range interrupts a stalled download and preserves the first error", async () => {
+  for (const stale of [false, true]) {
+    const { reader, delayed } = await delayedDownload();
+    await reader.read();
+    const blocked = reader.read();
+    const later = delayed[3]!;
+
+    if (stale) {
+      later.file.downloadChunk!.revision = "b".repeat(64);
+      later.resolve(later.file);
+    } else later.reject(new Error("Range unavailable"));
+
+    await expect(blocked).rejects.toThrow(stale ? "file changed" : "Range unavailable");
+    expect(delayed).toHaveLength(4);
+
+    for (const range of delayed.slice(0, 3)) {
+      expect(range.signal.aborted).toBe(true);
+      range.resolve(range.file);
+    }
+
+    await expect(reader.read()).rejects.toThrow(stale ? "file changed" : "Range unavailable");
+  }
 });
 
 test("a model stream checks the preview revision and advances by source bytes across gzip members", async () => {
