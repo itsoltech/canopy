@@ -28,18 +28,14 @@ import { ThreadWarmingController, useThreadWarmerInstance } from "./thread-warmi
 import { useSettleThread } from "./settle-thread";
 import { useLastUsedAgent } from "./last-used-agent";
 import { OverviewThreads, OverviewThreadsContext } from "./overview-threads";
+import { sameComputer, sameProject, sameWorker, upsertComputer, upsertProject, useOverviewRows } from "./overview-rows";
 
 const MAX_READ_CHANGES = 256;
 const unpairedThreads = new OverviewThreads();
 
-const upsertComputer = (rows: ui.LinkedComputer[], value: ui.LinkedComputer) => [
-  ...rows.filter((r) => r.nodeId !== value.nodeId),
-  value,
-];
-
 /** Keep stream metadata intact, and only apply the response while the original snooze is current. */
 function applyThreadSnooze(threads: OverviewThreads, before: ui.Thread, saved: ui.Thread) {
-  const row = threads.thread(before.id);
+  const row = threads.latestThread(before.id);
 
   if (!row || row.deletedAt || row.archivedAt || row.status === "archived" || row.snoozed !== before.snoozed) return;
 
@@ -114,13 +110,14 @@ function useLinkedReload(reload: (signal?: AbortSignal) => Promise<void>) {
 function useOverviewData() {
   const { client, archivedCache } = useSession();
   const [threadStore] = useState(() => new OverviewThreads());
+  useEffect(() => threadStore.stop, [threadStore]);
   const setThreads = threadStore.update;
   const { value: lastUsedAgent, receive: receiveLastUsedAgent, startRead: readLastUsedAgent } = useLastUsedAgent();
-  const [projects, setProjects] = useState<ui.Project[]>([]);
-  const [workers, setWorkers] = useState<ui.Worker[]>([]);
-  const [computers, setComputers] = useState<ui.LinkedComputer[]>([]);
+  const [projects, setProjects] = useOverviewRows(sameProject);
+  const [workers, setWorkers] = useOverviewRows(sameWorker);
+  const [computers, setComputers] = useOverviewRows(sameComputer);
   const [loaded, setLoaded] = useState(false);
-  const [linkedReads, setLinkedReads] = useState<Record<string, number>>({});
+  const [linkedReads, setLinkedReads] = useState(() => new Set<string>());
   const pending = useRef<ui.OverviewUpdate["change"][] | undefined>(undefined);
 
   useEffect(() => {
@@ -156,16 +153,15 @@ function useOverviewData() {
         setThreads((rows) => replaceComputerRows(rows, listed, nodeId));
       }
 
-      if (change.case === "thread") threadStore.upsert(change.value);
+      if (change.case === "thread") threadStore.receive(change.value);
 
-      if (change.case === "project")
-        setProjects((rows) => retainProjects([], upsertLinkedRows(rows, [change.value]), []));
+      if (change.case === "project") setProjects((rows) => upsertProject(rows, change.value));
 
       if (change.case === "worker") setWorkers((rows) => upsertLinkedRows(rows, [change.value]));
 
       if (change.case === "workerRemoved") setWorkers((rows) => rows.filter((r) => r.id !== change.value));
     },
-    [setThreads, threadStore],
+    [setThreads, threadStore, setComputers, setProjects, setWorkers],
   );
 
   const reload = useCallback(
@@ -203,7 +199,7 @@ function useOverviewData() {
         if (pending.current === changes) pending.current = undefined;
       }
     },
-    [client, readLastUsedAgent, applyRowChange, setThreads],
+    [client, readLastUsedAgent, applyRowChange, setThreads, setComputers, setProjects, setWorkers],
   );
 
   function applySnapshot(snapshot: ui.MobileOverviewSnapshot) {
@@ -232,8 +228,10 @@ function useOverviewData() {
   useOverviewEvents((update: ui.OverviewUpdate) => {
     const change = update.change;
 
+    // The archive tracks which linked reads have completed. Repeated reads still
+    // invalidate their own queries on the bus without refreshing every screen.
     if (change.case === "linkedReadCompleted")
-      setLinkedReads((revisions) => ({ ...revisions, [change.value]: (revisions[change.value] ?? 0) + 1 }));
+      setLinkedReads((seen) => (seen.has(change.value) ? seen : new Set(seen).add(change.value)));
 
     if (change.case === "linkedReadCompleted" && ["GetOverview", "ListThreads"].includes(change.value))
       scheduleLinkedReload();
@@ -288,7 +286,7 @@ function useOverviewState() {
       workers: availableWorkers,
       computers,
       loaded,
-      linkedReads,
+      linkedCount: linkedReads.size,
       stream,
       warming,
       setWarmQuery,
@@ -304,7 +302,7 @@ function useOverviewState() {
       availableWorkers,
       computers,
       loaded,
-      linkedReads,
+      linkedReads.size,
       stream,
       warming,
       reload,

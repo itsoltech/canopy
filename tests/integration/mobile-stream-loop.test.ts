@@ -116,6 +116,47 @@ describe("mobile stream reconnect loop", () => {
     expect(clock.sleeps).toEqual([25_000, 25_000]);
   });
 
+  test("suspension during a burst closes the iterator before pulling another frame", async () => {
+    const clock = new ManualClock();
+    const controller = new AbortController();
+    const received: number[] = [];
+    let pulled = 0;
+    let closed = false;
+    clock.sleep = async () => {
+      controller.abort();
+    };
+
+    await runStream({
+      signal: controller.signal,
+      recovery: new ConnectionRecovery(),
+      clock,
+      async *start() {
+        try {
+          while (pulled < 100) yield ++pulled;
+        } finally {
+          closed = true;
+        }
+      },
+      receive(value) {
+        received.push(value);
+        clock.current += 2;
+
+        return null;
+      },
+      failed(error) {
+        throw error;
+      },
+      started() {},
+      publish() {},
+      retryAt: () => 0,
+      planned: () => false,
+    });
+
+    expect(received).toEqual([1, 2, 3]);
+    expect(pulled).toBe(3);
+    expect(closed).toBe(true);
+  });
+
   test("during a planned gateway restart retries start 2.5 s after the previous attempt, ignoring cooldowns", async () => {
     const { done, clock, starts } = run(
       [["fail"], [{ elapse: 1000 }, "fail"], ["ready", { elapse: 4000 }, "fail"], ["fail"], ["stop"]],

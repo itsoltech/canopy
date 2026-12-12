@@ -7,7 +7,6 @@ import { collapsedArchivedThread, isArchivedSidebarThread } from "@canopy/client
 import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
-import { useVisibleOverviewThreads } from "../../state/overview-threads";
 import { styles, useColors } from "../../ui/theme";
 import { Chevron } from "../../ui/MotionViews";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
@@ -22,7 +21,7 @@ function useArchiveRevision(
   loaded: boolean,
   threads: readonly ui.Thread[],
   epoch: number,
-  linkedReads: Record<string, number>,
+  linkedCount: number,
   live: boolean,
 ) {
   // Status and activity of active threads leave the archive as it is: only changes that reach it fetch pages again.
@@ -43,10 +42,8 @@ function useArchiveRevision(
     mounted: false,
     sawLive: live,
     wasLive: live,
-    linkedCount: Object.keys(linkedReads).length,
+    linkedCount,
   });
-
-  const linkedCount = Object.keys(linkedReads).length;
 
   useEffect(() => {
     const state = stateRef.current;
@@ -77,9 +74,8 @@ function useArchiveRevision(
 export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThreads>) {
   const { client, archivedCache, online, epoch } = useSession();
   const device = useDevicePreferences();
-  const threads = useVisibleOverviewThreads();
-  const { projects, workers, stream, linkedReads, loaded } = useOverview();
-  const { current, activeThreadId, settings, projectName, query } = navigation;
+  const { projects, workers, stream, linkedCount, loaded } = useOverview();
+  const { threads, current, activeThreadId, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
   const projectsKey = settings.projectIds.join(",");
 
@@ -124,7 +120,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   );
 
   const live = stream.connection === "live";
-  const revision = useArchiveRevision(loaded, threads, epoch, linkedReads, live);
+  const revision = useArchiveRevision(loaded, threads, epoch, linkedCount, live);
   useEffect(() => {
     void pager.refresh(filter, expanded, String(revision));
   }, [pager, filter, expanded, revision]);

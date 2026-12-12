@@ -31,6 +31,7 @@ import { SidebarDragFeedback, SidebarOrderCell } from "./SidebarDragFeedback";
 
 const ThreadFlatList = Animated.createAnimatedComponent(FlatList<SidebarListEntry>);
 const sidebarEntryKey = (entry: SidebarListEntry) => entry.key;
+const EMPTY_DRAG_ITEMS: ReturnType<typeof dragItems> = {};
 const EMPTY_SIDES: readonly ui.Thread[] = [];
 
 function useSidebarListData(
@@ -42,6 +43,7 @@ function useSidebarListData(
   const { view } = useDevicePreferences();
   const { workingThreadsExpanded: workingOpen, groupByWorktree } = view;
   const { filtered, settings, choices } = navigation;
+  const custom = navigation.sortMode === "custom";
   const searching = Boolean(navigation.query.trim());
 
   const entries = useMemo(
@@ -51,10 +53,10 @@ function useSidebarListData(
 
   const natural = useMemo(
     () =>
-      filtered.pins.size === 0
+      !custom || filtered.pins.size === 0
         ? entries
         : sidebarEntries({ ...filtered, pins: new Set() }, settings, choices, workingOpen, { groupByWorktree }),
-    [entries, filtered, settings, choices, workingOpen, groupByWorktree],
+    [custom, entries, filtered, settings, choices, workingOpen, groupByWorktree],
   );
 
   const visible = useMemo(
@@ -63,8 +65,8 @@ function useSidebarListData(
   );
 
   const dragList = useMemo(
-    () => dragItems(visible, natural, settings.pinnedThreadIds),
-    [visible, natural, settings.pinnedThreadIds],
+    () => (custom ? dragItems(visible, natural, settings.pinnedThreadIds) : EMPTY_DRAG_ITEMS),
+    [visible, natural, settings.pinnedThreadIds, custom],
   );
 
   const archiveRows = useMemo(() => archivedEntries(archive), [archive.expanded, archive.visible, archive.roots]);

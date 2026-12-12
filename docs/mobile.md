@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). Podczas pracy wielu wątków telefon
+łączy zmiany na liście rozmów i oddaje czas na obsługę dotyku między partiami
+zdarzeń. Pytania, zgody i nowe wyniki omijają kolejkę odświeżania listy.
+
 Status gałęzi rozwojowej (2026-12-12). [Mobile release](#wydania-mobilne-testflight-i-ota)
 obsługuje bezpośrednie wywołanie przez bota publikującego Nightly. Ten sam mechanizm
 pozwala ponowić publikację mobilną dla wskazanego wydania.
@@ -2121,6 +2125,8 @@ chronią przed częściowym odczytem; uszkodzony wpis jest usuwany.
 Przez cały czas działania widocznej aplikacji overview wybiera do dogrzewania
 10 ostatnich korzeni według filtrów paska, wątki pracujące, nieobejrzane wyniki
 i przypięcia, łącznie najwyżej 16. Archiwum jest wykluczone.
+Telefon zbiera zmiany listy przez 500 ms, po czym ponownie wybiera wątki do
+dogrzewania. Otwarcie wątku od razu dodaje jego ID do obserwowanych.
 Ostatnie korzenie wybieramy według `Last activity` (ostatnia odpowiedź, a przy jej
 braku data utworzenia), również gdy lista pokazuje `Created` lub `Custom`.
 Ręczna kolejność i pozycja przypięcia nie zastępują recency; przypięcia dołączają
@@ -3247,6 +3253,23 @@ listy albo snapshot nie dotarł w ciągu 500 ms, telefon uruchamia `GetOverview`
 Po rozłączeniu odrzuca snapshot oczekujący na odbiór. Sparowany telefon ma **jedną** subskrypcję WatchOverview
 (`state/overview-bus.tsx`): overview, ustawienia i współdzielone odczyty słuchają tej samej
 szyny, więc gateway otwiera też tylko jedną zdalną subskrypcję na połączony komputer.
+
+Telefon przetwarza ramki w kolejności odbioru. Gdy w buforze czeka wiele ramek,
+pętla strumienia po około 5 ms pracy robi przerwę między ramkami, żeby JavaScript
+mógł obsłużyć m.in. dotyk. Czas obsługi pojedynczej ramki może przekroczyć ten próg.
+
+`OverviewThreads` zbiera zwykłe zmiany przez 200 ms od pierwszej zmiany.
+Kolejne zdarzenia nie przesuwają terminu. Dla każdego ID lista dostaje ostatni
+stan z tej partii. Przy pytaniu, prośbie o zgodę, nowym wyniku, zmianie stanu
+przeczytania, archiwizacji lub usunięciu wątku telefon od razu odświeża listę
+wraz z wcześniejszymi zmianami. Operacje użytkownika i scalanie snapshotów
+uwzględniają dane oczekujące w kolejce. Po pierwszym zdarzeniu sam wzrost
+numeru sekwencji nie przebudowuje listy. To samo dotyczy zużycia kontekstu
+i szczegółów statusu. Otwarta rozmowa ma własny `WatchThread`.
+Kontekst overview zachowuje poprzednią wartość, gdy gateway przysyła ponownie
+te same dane projektów, workerów i komputerów lub zmienia się tylko czas
+ostatniego kontaktu z komputerem albo z dostępnym lokalnym workerem.
+
 Przejście między sekcjami Settings niczego nie pobiera ponownie. Udany zapis formularza
 odczytuje ponownie tylko zasób tego formularza; projekty, workery i wątki przychodzą
 strumieniem. Postęp przenoszenia to wyłącznie GetMoves co 2 s (bez PreviewMove i overview),
