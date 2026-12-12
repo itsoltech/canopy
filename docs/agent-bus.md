@@ -1,6 +1,6 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
-Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`.
+Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`. W Codexie narzędzia nagrań są dostępne również po wznowieniu starszej sesji.
 
 Status (2026-12-03, kod źródłowy). Worker przekazuje `spawn_thread` z Codexa po zapisaniu zdarzenia rozpoczęcia tej samej tury i przekazaniu go do publikacji. Dotyczy to także tur rozpoczętych przez Codexa.
 
@@ -926,7 +926,7 @@ Worker wykonuje najwyżej dwa odczyty równocześnie, z limitem 20 s na każdy p
 
 W obu narzędziach `start` i `end` podaje się w sekundach od początku nagrania.
 Jeden odcinek może trwać do 60 s. Kolejne wywołania pozwalają obejrzeć inny fragment lub sprawdzić ruch z większą dokładnością.
-Codex zapisuje zestaw narzędzi przy zakładaniu sesji. Starsze sesje mogą wymagać nowego wątku.
+[Adapter Codexa](codex-adapter.md#załączniki-i-obrazy) udostępnia te trzy narzędzia przez prywatny MCP wątku, również przy wznowieniu i forku. Dostęp do nagrań działa niezależnie od włączenia szyny agentów.
 
 ### view_image
 

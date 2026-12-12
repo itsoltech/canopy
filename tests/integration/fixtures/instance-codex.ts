@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { isAgentBusTool, type JsonObject } from "@canopy/domain";
+import { isMediaTool } from "../../../apps/worker/src/media/index.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
 import { codexBotReply } from "./bot-reply.ts";
@@ -433,8 +434,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       !existsSync(join(dirname(process.env["INSTANCE_TRACE"]!), "release-attach"));
 
     const names = catalogs.get(params.threadId) ?? [];
+
     // The external connector is missing, but the platform's built-in tools still attach.
-    const attached = attachFailed ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name)) : names;
+    const attached = attachFailed
+      ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name) || isMediaTool(name))
+      : names;
 
     send({
       id,

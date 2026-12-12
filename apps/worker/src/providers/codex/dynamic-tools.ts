@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import type { v2 } from "@canopy/codex-protocol";
 import { AgentToolCallSchema, InteractionKind, InteractionRequestSchema, type ThreadSpec } from "@canopy/contracts";
 import { agentBusToolSpecs, agentBusToolsFor, isPlatformServer, PLATFORM_SERVER, viewImageSpec } from "@canopy/domain";
-import { isMediaTool, mediaSpecs, type MediaPart } from "../../media/index.ts";
+import { isMediaTool, type MediaPart } from "../../media/index.ts";
 import { Schema } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
 import type { JsonObject } from "@canopy/domain";
@@ -19,24 +19,22 @@ import type { CodexThreadContext, Entry } from "./thread-types.ts";
 export const CODEX_VIEW_IMAGE_TOOL = "view_image";
 export const CODEX_VIEW_IMAGE_NAMESPACE = PLATFORM_SERVER;
 
-function platformTools(viewImage: boolean, media: boolean): v2.DynamicToolSpec[] {
-  const specs = [...(viewImage ? [viewImageSpec()] : []), ...(media ? mediaSpecs(true) : [])];
+function imageTool(): v2.DynamicToolSpec {
+  const spec = viewImageSpec();
 
-  if (!specs.length) return [];
-
-  return [
-    {
-      type: "namespace",
-      name: CODEX_VIEW_IMAGE_NAMESPACE,
-      description: "Canopy platform tools.",
-      tools: specs.map((spec) => ({
+  return {
+    type: "namespace",
+    name: CODEX_VIEW_IMAGE_NAMESPACE,
+    description: "Canopy platform tools.",
+    tools: [
+      {
         type: "function",
         name: spec.name,
         description: spec.description,
         inputSchema: decodeJson(spec.inputSchema),
-      })),
-    },
-  ];
+      },
+    ],
+  };
 }
 
 function contentItem(part: MediaPart): v2.DynamicToolCallOutputContentItem {
@@ -63,13 +61,9 @@ export function codexAgentBusTools(depth: number): v2.DynamicToolSpec[] {
   }));
 }
 
-/** Dynamic tools of a new thread: the agent bus (when enabled) and local media readers. */
-export function dynamicTools(
-  spec: ThreadSpec,
-  viewImage: boolean,
-  media = false,
-): { dynamicTools?: v2.DynamicToolSpec[] } {
-  const tools = [...(spec.enableAgentBus ? codexAgentBusTools(spec.depth) : []), ...platformTools(viewImage, media)];
+/** Dynamic tools of a new thread: the agent bus (when enabled) and image viewer. */
+export function dynamicTools(spec: ThreadSpec, viewImage: boolean): { dynamicTools?: v2.DynamicToolSpec[] } {
+  const tools = [...(spec.enableAgentBus ? codexAgentBusTools(spec.depth) : []), ...(viewImage ? [imageTool()] : [])];
 
   return tools.length > 0 ? { dynamicTools: tools } : {};
 }
@@ -141,6 +135,7 @@ async function readLocalMedia(
     ) satisfies v2.DynamicToolCallResponse;
   }
 
+  // Sessions created with dynamic recording tools retain them across resumes and forks.
   if (isPlatformServer(call.namespace) && isMediaTool(call.tool) && options.readMedia) {
     try {
       const parts = await options.readMedia(

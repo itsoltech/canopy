@@ -12,6 +12,7 @@ import {
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer } from "effect";
+import { readMedia } from "../../media/index.ts";
 import { Journal } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexThreads } from "./threads.ts";
@@ -43,12 +44,12 @@ test("Codex uses the selected model's media capabilities for resume, steering an
     publish: (event) => events.push(event),
     interact: async () => create(InteractionResponseSchema),
     callTool: async () => create(AgentToolResultSchema, { isError: true }),
-    readMedia: async (_id, _name, _args, audio) => {
+    readMedia: async (_id, name, args, audio) => {
       calls.push(audio);
 
-      return audio
-        ? [{ type: "audio", mimeType: "audio/wav", base64: "AAAA" }]
-        : [{ type: "text", text: "unavailable" }];
+      if (!audio) return readMedia(name, args, { cwd: root, roots: [root] }, audio);
+
+      return [{ type: "audio", mimeType: "audio/wav", base64: "AAAA" }];
     },
   }).pipe(Layer.provide(Journal.layer(join(root, "journal.db"))));
 
@@ -69,6 +70,8 @@ test("Codex uses the selected model's media capabilities for resume, steering an
     ],
   });
 
+  const responses: string[] = [];
+
   await Effect.runPromise(
     Effect.gen(function* () {
       const threads = yield* CodexThreads;
@@ -78,7 +81,8 @@ test("Codex uses the selected model's media capabilities for resume, steering an
 
       for (const model of ["sound", ""]) {
         const turnId = crypto.randomUUID();
-        yield* threads.startTurn(spec, turnId, input, { model, effort: "" });
+        const nativeId = yield* threads.startTurn(spec, turnId, input, { model, effort: "" });
+        responses.push(join(root, `${nativeId}.json`));
         yield* threads.steer(spec.threadId, turnId, crypto.randomUUID(), input);
 
         while (!events.some((event) => event.turnId === turnId && event.body.case === "turnFinished"))
@@ -87,16 +91,18 @@ test("Codex uses the selected model's media capabilities for resume, steering an
     }).pipe(Effect.provide(layer), Effect.scoped, Effect.timeout("4 seconds")),
   );
 
-  expect(JSON.parse(readFileSync(join(root, "tools.json"), "utf8"))).toMatchObject([
-    {
-      type: "namespace",
-      name: "canopy",
-      tools: expect.arrayContaining([expect.objectContaining({ name: "listen_audio" })]),
-    },
-  ]);
+  expect(JSON.parse(readFileSync(join(root, "tools.json"), "utf8"))).toEqual(
+    expect.arrayContaining(["media_info", "listen_audio", "view_video"]),
+  );
+  expect(JSON.parse(readFileSync(responses[0]!, "utf8"))).toMatchObject({
+    result: { isError: false, content: [{ type: "audio", mimeType: "audio/wav", data: "AAAA" }] },
+  });
+  expect(JSON.parse(readFileSync(responses[1]!, "utf8"))).toMatchObject({
+    result: { isError: true, content: [{ type: "text", text: "The current model does not accept audio." }] },
+  });
 
-  const echoes = events.filter((event) => event.body.case === "itemCompleted");
-  expect(calls).toEqual([true, false]);
+  const echoes = events.filter((event) => event.body.case === "itemCompleted" && event.rawJson);
+  expect(calls).toEqual([true, true, false, false]);
   expect(echoes).toHaveLength(6);
 
   for (const event of [echoes[0]!, echoes[1]!, echoes[3]!, echoes[4]!]) {
