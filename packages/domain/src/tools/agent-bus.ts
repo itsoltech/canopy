@@ -141,6 +141,7 @@ const LOOKS = new Map<string, Look>(
       tried: "update the task list",
       icon: "queue-list",
     },
+    show_model: { doing: "Requesting a 3D view", done: "Requested a 3D view", tried: "request a 3D view", icon: "eye" },
     cancel_pr_watch: {
       doing: "Stopping a CI check watch",
       done: "Stopped a CI check watch",

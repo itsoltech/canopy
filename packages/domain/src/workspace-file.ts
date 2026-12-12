@@ -1,9 +1,10 @@
 import { FileResolution, type ThreadDirectoryPage, type ThreadFilesUpdate, type ui } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { isExactThreadFilePath, joinThreadPath } from "./thread-files.ts";
+import { FILE_EDIT_BYTES, isExactThreadFilePath, joinThreadPath } from "./thread-files.ts";
 import type { FilePosition } from "./file-references.ts";
 
-export const FILE_EDIT_BYTES = 400 * 1024;
+export { FILE_EDIT_BYTES };
+
 export const FILE_PREVIEW_BYTES = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -26,7 +27,13 @@ export interface WorkspaceFileApi {
     request: MessageInitShape<typeof ui.ListThreadDirectoryRequestSchema>,
     signal: AbortSignal,
   ): Promise<ThreadDirectoryPage>;
-  read(target: WorkspaceFileTarget, path: string, hash: string, signal: AbortSignal): Promise<ui.ThreadFile>;
+  read(
+    target: WorkspaceFileTarget,
+    path: string,
+    hash: string,
+    signal: AbortSignal,
+    includeModelSource?: boolean,
+  ): Promise<ui.ThreadFile>;
   write(
     target: WorkspaceFileTarget,
     path: string,
@@ -68,6 +75,7 @@ export class WorkspaceFile {
   watchStatus = "";
   stale = false;
   readOnlyReason = "";
+  includeModelSource = false;
 
   constructor(
     readonly target: WorkspaceFileTarget,
@@ -100,6 +108,7 @@ export class WorkspaceFile {
       !this.#rootChanged &&
       !this.readOnlyReason &&
       this.file?.sha256 &&
+      this.file.size === BigInt(this.bytes) &&
       !this.file.binary &&
       !this.file.truncated &&
       !this.file.readOnly &&
@@ -146,6 +155,7 @@ export class WorkspaceFile {
         selected ?? this.reloadPath,
         selected ? "" : (this.file?.sha256 ?? ""),
         read.signal,
+        this.includeModelSource,
       );
 
       if (read.signal.aborted) return;
@@ -220,7 +230,7 @@ export class WorkspaceFile {
     this.#refresh = controller;
 
     try {
-      const file = await this.api.read(this.target, this.reloadPath, "", controller.signal);
+      const file = await this.api.read(this.target, this.reloadPath, "", controller.signal, this.includeModelSource);
 
       if (controller.signal.aborted || this.file !== base) return;
 
@@ -232,6 +242,8 @@ export class WorkspaceFile {
       if (found) this.file = { ...base, readOnly: file.readOnly };
 
       if (found && file.sha256 && file.sha256 === base.sha256) {
+        if (file.modelRevision && file.modelRevision !== base.modelRevision)
+          this.file = { ...base, readOnly: file.readOnly, modelRevision: file.modelRevision };
         this.changedOnDisk = false;
         this.removedOnDisk = false;
         this.diskText = undefined;

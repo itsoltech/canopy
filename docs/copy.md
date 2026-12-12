@@ -92,6 +92,16 @@ appear only as the literal name used by an external tool).
 | alias | an alternate search term for a memory note | tag, keyword (in Memory) |
 | subagent | an agent started by another agent in a side thread | sub-agent, child agent |
 | model | the model an agent uses | engine, LLM |
+| 3D model | a file with geometry that opens in the 3D preview | asset, artifact |
+| Lighting | controls for shading, studio reflections, shadows and light intensity | light rig, shader |
+| Scene | the hierarchy of objects and bones in a 3D model | outliner |
+| Materials | the view with the model's colors and textures | textured mode |
+| Rig | the overlay showing bones and joints | armature |
+| Weights | the view showing how much a bone affects each vertex | weight paint |
+| animation clip | a named motion embedded in a 3D file | take |
+| CAD | an orthographic drawing with dimensions measured on the mesh | CAD editor |
+| Follow agent | the switch that lets the agent change the view in the 3D side panel | autoplay, live sync |
+| Target | the dimension the agent specified for comparison with the mesh | reference truth |
 | advisor | the model the main agent can ask for a second opinion | supervisor, watchdog |
 | speed | the provider's execution speed, such as Standard, Fast or Ultrafast | service tier (outside technical details) |
 | API equivalent | estimated value of token consumption at the model's API prices | actual charge, billed cost (for estimates) |

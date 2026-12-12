@@ -13,8 +13,8 @@ export const workspaceStore = new WorkspaceStore(
       fileMutation(async () => (await import("./watch-api.ts")).watchFiles(request, signal, receive)),
     listDirectory: async (request, signal) =>
       fileMutation(async () => (await import("./directory-api.ts")).listDirectory(request, signal)),
-    read: (target, path, hash, signal) =>
-      fileMutation(() => readFile(target.threadId, path, target.itemId, hash, signal)),
+    read: (target, path, hash, signal, includeModelSource) =>
+      fileMutation(() => readFile(target.threadId, path, target.itemId, hash, signal, includeModelSource)),
     write: (target, path, text, hash, root) => fileMutation(() => writeFile(target.threadId, path, text, hash, root)),
     remove: (target, path, hash, root) => fileMutation(() => deleteFile(target.threadId, path, hash, root)),
   },

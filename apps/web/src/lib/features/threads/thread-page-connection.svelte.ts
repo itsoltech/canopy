@@ -51,6 +51,19 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
 
   workspace.bindCheckout(() => thread);
 
+  const hiddenTurns = $derived(
+    new Set(view.ownTurns.filter((turn) => turn.withdrawn || turn.rewindId).map((turn) => turn.id)),
+  );
+
+  $effect(() => {
+    const panel = workspace.models;
+
+    if (!view.loaded || view.thread?.id !== panel.threadId) return;
+    const entries = view.ownEntries;
+    const hidden = hiddenTurns;
+    untrack(() => panel.sync(entries, hidden));
+  });
+
   const preparationRequestId = $derived(thread?.preparationRequestId);
   const readHandoff = threadCreationHandoff(() => ({ threadId: threadId(), requestId: preparationRequestId }));
   const handoff = $derived(readHandoff());

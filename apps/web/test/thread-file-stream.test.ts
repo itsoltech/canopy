@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
+import { gzipSync, gunzipSync } from "node:zlib";
 import type { Client } from "@connectrpc/connect";
 import { FileResolution, ui } from "@canopy/contracts";
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
@@ -147,4 +148,38 @@ test("downloads preserve the entire original file and its attachment disposition
   expect(download.headers.get("content-type")).toBe("application/octet-stream");
   expect(download.headers.get("content-length")).toBe(String(size));
   expect(Buffer.from(await download.arrayBuffer()).equals(movie)).toBe(true);
+});
+
+test("a model stream checks the preview revision and advances by source bytes across gzip members", async () => {
+  const part = { ...target, path: "./sample.stl" };
+  const { api, reads } = source();
+
+  const model: typeof api = {
+    async readThreadFile(request, options) {
+      const file = await api.readThreadFile(request, options);
+      file.path = "/workspace/sample.stl";
+
+      if (request.downloadRange?.acceptGzip && file.downloadChunk) {
+        file.downloadChunk.gzipOriginalBytes = file.content.length;
+        file.content = gzipSync(file.content);
+      }
+
+      return file;
+    },
+  };
+
+  const serve = (version: string) =>
+    threadFileStream(
+      model,
+      part,
+      new Request("http://localhost/model", { headers: { "if-match": `"${version}"` } }),
+      "model",
+    );
+
+  await expect(serve("b".repeat(64))).rejects.toMatchObject({ status: 412 });
+  const result = await serve(revision);
+  expect(result.headers.get("content-type")).toBe("application/gzip");
+  expect(result.headers.has("content-length")).toBe(false);
+  expect(gunzipSync(await result.bytes()).equals(movie)).toBe(true);
+  expect(reads.map((read) => read.offset)).toEqual([0, 0, chunkSize, 2 * chunkSize, 3 * chunkSize]);
 });

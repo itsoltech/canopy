@@ -3723,6 +3723,8 @@ message ThreadFileRequest {
   canopy.worker.v1.FileDownloadRange download_range = 6;
   // Podgląd bez download_range: zwróć metadane rozpoznanego wideo bez jego bajtów.
   bool omit_video_content = 7;
+  // Podgląd 3D pobiera modele powyżej limitu edycji osobnym strumieniem.
+  bool omit_large_model_content = 8;
 }
 
 message WriteThreadFileRequest {
@@ -3756,6 +3758,8 @@ message ThreadFile {
   string root_identity = 19;
   bool read_only = 20;
   canopy.worker.v1.FileDownloadChunk download_chunk = 21;
+  // Rewizja do porównania z pierwszą porcją strumienia modelu 3D. Nie uprawnia do zapisu.
+  string model_revision = 22;
 }
 
 message SwitchThreadBranchRequest {

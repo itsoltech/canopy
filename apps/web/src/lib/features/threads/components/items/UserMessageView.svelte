@@ -17,6 +17,9 @@
   import { hasPlatformNote } from "@canopy/domain";
   import AttachmentChip from "#lib/features/attachments/AttachmentChip.svelte";
   import MessageAttachments from "#lib/features/attachments/MessageAttachments.svelte";
+  import FileAvailability from "#lib/features/attachments/FileAvailability.svelte";
+  import MessageModel from "./MessageModel.svelte";
+  import { messageModels } from "./message-models.ts";
   import MessageQuotes from "#lib/features/quotes/MessageQuotes.svelte";
   import CitationChip from "#lib/features/quotes/CitationChip.svelte";
   import { withoutPlatformNote } from "#lib/features/mentions/editor.ts";
@@ -41,6 +44,7 @@
     message,
     note,
     pending = false,
+    itemId = "",
     files = [],
     quotes = [],
     details,
@@ -49,6 +53,7 @@
     message: Pick<UserMessage, "text" | "authorAgentId" | "attachments"> & { mentions?: UserMessage["mentions"] };
     note?: MessageNote | undefined;
     pending?: boolean;
+    itemId?: string;
     files?: readonly ui.Attachment[];
     quotes?: readonly ui.Quote[];
     details?: Snippet | undefined;
@@ -69,7 +74,9 @@
     new Set((shown?.mentions ?? []).flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : []))),
   );
 
-  const loose = $derived(files.filter((f) => !placed.has(f.id)));
+  const models = messageModels();
+  const attachedModels = $derived(pending || fromAgent ? [] : models.attachments(files));
+  const loose = $derived(files.filter((f) => !placed.has(f.id) && !attachedModels.includes(f)));
   const looseQuotes = $derived(quotes.filter((q) => q.start === undefined));
 
   const inline = $derived(
@@ -156,6 +163,16 @@
       </div>
     {/if}
     {@render attachmentCount()}
+    {#if !pending && !fromAgent}
+      {#each models.paths(shown?.mentions) as path (path)}
+        <MessageModel {path} {itemId} />
+      {/each}
+      {#each attachedModels as attachment (attachment.id)}
+        <FileAvailability entityId={attachment.id} name={attachment.name} class="w-full max-w-[42rem]">
+          <MessageModel path={attachment.name} {attachment} />
+        </FileAvailability>
+      {/each}
+    {/if}
   </div>
 {/if}
 

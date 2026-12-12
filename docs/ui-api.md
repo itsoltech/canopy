@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop wyświetlają siatki STL, OBJ i 3MF oraz sceny GLB, glTF i FBX w [karcie pliku](#pliki-wątku), w rozmowie i w bocznym panelu 3D. Większe modele z katalogu wątku korzystają ze strumienia z kontrolą rewizji.
+
 Status gałęzi rozwojowej (2026-12-12). Widoczne listy Issues i Pull requests
 odświeżają się w tle. Podczas pobierania kolejnych stron zachowują pozycję
 czytanego wiersza, jeśli nadal jest na liście.
@@ -4667,6 +4669,41 @@ nieprawidłowy zakres daje 416, a `HEAD` zwraca nagłówki całego pliku.
 `ETag` identyfikuje rewizję. Jeśli `If-Range` wskazuje starszą rewizję, BFF
 zwraca pełny strumień z kodem 200. Przy przewijaniu BFF czyta bezpośrednio
 od żądanego offsetu i kończy na ostatnim bajcie zakresu.
+
+Dla [modeli 3D](workspace.md#modele-3d) klient dodaje `omitLargeModelContent=1`
+do odczytu JSON. Do 400 KiB włącznie wykorzystuje otrzymaną treść. Dla większych
+plików pobiera metadane i otwiera `GET /api/threads/:id/files/model?path=&itemId=`.
+Odczyt używa tej samej ścieżki, uprawnień i kontroli porcji co pobieranie pliku.
+Nagłówek `If-Match` z `modelRevision` wiąże pierwszą porcję z metadanymi.
+Niezgodność daje 412. Zmiana w trakcie transmisji przerywa strumień.
+Limit modelu wynosi 64 MiB. Zwykłe pobieranie pliku zachowuje swoje limity.
+
+Podgląd w wiadomości uruchamia ten sam odczyt po wybraniu **Preview 3D**.
+Zachowuje kontekst wpisu agenta i ścisłą ścieżkę `./`. Powiadomienia z istniejącej
+obserwacji plików sygnalizują zmianę bez pobierania kolejnych wersji. Przejście
+do karty tego samego pliku pozwala ponownie wykorzystać siatkę lub plik główny sceny z pamięci
+po potwierdzeniu rewizji w tym samym wątku. Dla załączników widok używa
+strumienia `GET /api/attachments/:id` i obowiązujących uprawnień do załącznika.
+
+[Panel 3D](workspace.md#panel-3d-i-rysunek-wymiarowy) korzysta z tego samego
+odczytu. Narzędzie [`show_model`](agent-bus.md#podgląd-modelu-3d-show_model)
+przesyła w transkrypcie ścieżkę, ustawienia widoku, odtwarzania i opcjonalny plan.
+Dla otwartego modelu ruch kamery, przełączenie rzutu CAD i pomiary korzystają
+z geometrii klienta. Zmiana pliku lub `refresh: true` przy włączonym
+**Follow agent** inicjuje odczyt. Klient nie wysyła obliczonych wymiarów do agenta.
+
+Klient pobiera zasoby sceny osobnym `GET /api/threads/:id/files/download?path=…`.
+Buduje ścisłą ścieżkę względem katalogu odczytanego modelu. Pliki zależne
+mają własne rewizje. Limit 64 MiB obejmuje plik główny i dodatkowe zasoby.
+[Zasady importu i limity](workspace.md#zasoby-podglądu)
+
+BFF przekazuje skompresowane porcje STL, OBJ i glTF jako jeden plik `application/gzip`
+z wieloma członami gzip. Klient rozpakowuje je kolejno do bufora o rozmiarze
+źródła. Dla 3MF, GLB i FBX oraz starszego workera bez kompresji odpowiedź zawiera surowe
+bajty `application/octet-stream`. Oba warianty mają `private, no-store` i `nosniff`.
+Gdy klient ma już pełny plik z odczytu JSON, pomija żądanie strumienia.
+Przejście do źródła bez dostępnego początku tekstu używa odczytu JSON bez
+`omitLargeModelContent`.
 
 `Copy full path` oraz `Copy relative path` używają ścieżki z odczytu podglądu.
 Pełna ścieżka lub `~/…` może wskazywać plik spoza workspace; symlinki są rozwiązywane

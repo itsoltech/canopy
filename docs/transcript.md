@@ -1,5 +1,10 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie **Preview 3D**
+otwiera model STL, OBJ, 3MF, GLB, glTF lub FBX bezpośrednio pod wiadomością w wątku.
+Panel 3D może śledzić kamerę, animację i plan wymiarów agenta między turami.
+[Obsługa modeli 3D](workspace.md#modele-3d)
+
 Status (2026-12-04, kod źródłowy). Adaptery Codexa, Claude i ACP rozpoznają kod
 wyjścia polecenia jako wynik uruchomionego procesu. Szczegóły widoku opisuje
 [oś rozmowy](timeline-folding.md).
@@ -297,6 +302,27 @@ układ i pozycję przewijania rozmowy. Akcja działa tak samo jak w
 [rozmowach z botami](bots.md#7-ui-czatu). Pojawia się po zakończeniu
 strumieniowania, jeśli tabela lub kod zyskają co najmniej 2 rem szerokości.
 Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
+
+**Preview 3D** pojawia się pod gotową wiadomością agenta lub użytkownika.
+Widok korzysta z lokalnych odnośników rozpoznanych przez Markdown, również
+ze ścieżek w kodzie w tekście. Powtórzenie tej samej ścieżki w wiadomości
+daje jeden podgląd. Adresy internetowe i bloki kodu nie dodają podglądów.
+Wiadomości użytkownika obsługują też wzmianki `@` o plikach i załączone modele.
+Przewijanie historii nie uruchamia pobierania modeli. Rozwinięcie kolejnego
+podglądu zamyka poprzedni. Przejście do karty pliku, zwinięcie podglądu
+lub usunięcie wiersza z widoku kończy odczyt i zwalnia zasoby graficzne.
+Ręczne otwarcie podglądu, wybór kości i sterowanie animacją nie tworzą
+wpisów w transkrypcie. Załączony model korzysta tylko z osadzonych zasobów.
+
+Udane wywołanie [`show_model`](agent-bus.md#podgląd-modelu-3d-show_model)
+pojawi się wśród czynności agenta z możliwością obejrzenia modelu w rozmowie
+lub w panelu bocznym. Podgląd korzysta z ustawień dostępnych w chwili tego
+wywołania i z aktualnego pliku. Zakończone wywołania własnego wątku poza
+cofniętymi turami wyznaczają ostatni widok w nagłówku. Otwarty panel z włączonym
+**Follow agent** przyjmuje nowe polecenia według kolejności wpisów. Ponowne
+odebranie wpisu lub doczytanie starszej historii nie uruchamia odczytu pliku.
+Panel odtwarza stan z historii przy otwarciu widoku. W działającej scenie
+stosuje tylko nowe polecenia, więc np. obrót kamery nie cofa klipu.
 
 W web/desktop podczas oczekiwania na pierwszy snapshot widać szkielet rozmowy
 lub ekran przygotowania wątku. Dwusekundowy limit odtwarzania pozycji zaczyna

@@ -7,7 +7,7 @@
   import { anchorOnly } from "../Popover.svelte";
   import { longPress } from "../long-press.ts";
   import { tooltip } from "../tooltip.ts";
-  import { useFileLinks } from "./file-links.ts";
+  import { useFileLinks, useFileObserver } from "./file-links.ts";
 
   let {
     path,
@@ -17,6 +17,10 @@
   }: { path: string; title?: string | undefined; class?: ClassValue; children: Snippet } = $props();
 
   const files = useFileLinks();
+  const observe = useFileObserver();
+
+  if (observe) $effect(() => observe(path));
+
   let open = $state(false);
   const label = $derived(files?.revealLabel);
   const press = longPress(() => (open = true));

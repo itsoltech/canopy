@@ -6,6 +6,7 @@ import type { FileContentSchema, FileRequest } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { isWithin } from "../git/worktrees.ts";
 import { CommandError } from "../runtime/host-types.ts";
+import { streamModel } from "@canopy/domain/thread-files";
 import { sniff } from "@canopy/domain";
 import { fileChanged, type FileMutation } from "./file-mutation.ts";
 import { openFileMutation } from "./file-mutation-open.ts";
@@ -133,7 +134,7 @@ function readOnly(path: string): boolean {
 export function readThreadFile(
   path: string,
   maxBytes: number,
-  preview?: Pick<FileRequest, "includeBinary" | "omitVideoContent">,
+  preview?: Pick<FileRequest, "includeBinary" | "omitVideoContent" | "omitLargeModelContent">,
   pinned?: FileMutation,
 ): FileContentInit {
   const limit = Math.min(maxBytes > 0 ? maxBytes : DEFAULT_MAX_BYTES, DEFAULT_MAX_BYTES);
@@ -145,6 +146,7 @@ export function readThreadFile(
   const includeBinary = preview?.includeBinary && !(preview.omitVideoContent && detected.kind === "video");
   const text = detected.text && isUtf8(complete);
   const shown = text ? complete : head;
+  const omitModel = preview?.omitLargeModelContent && streamModel(path, BigInt(size));
 
   // A preview never hashes an unbounded file. A truncated read cannot authorize edits or deletion.
   const stat = pinned?.stat();
@@ -155,7 +157,7 @@ export function readThreadFile(
     size: BigInt(stat?.size ?? disk?.size ?? 0),
     modifiedMs: stat?.modified ?? BigInt(Math.trunc(disk?.mtimeMs ?? 0)),
     sha256: truncated ? "" : createHash("sha256").update(head).digest("hex"),
-    content: text || includeBinary ? shown : new Uint8Array(),
+    content: !omitModel && (text || includeBinary) ? shown : new Uint8Array(),
     mimeType: detected.mimeType,
     binary: !text,
     truncated,
