@@ -34,6 +34,8 @@ export interface LoadRequest {
 
 export interface TrackedFeedOptions<Row, Source, Filters> {
   initial: Filters;
+  /** Discard data that needs a fresh read when the last view closes. */
+  onrelease?: () => void;
   load: (
     filters: Filters,
     cursor: string,
@@ -194,7 +196,8 @@ export class TrackedFeed<Row, Source, Filters extends object> {
       this.#detach = undefined;
       clearTimeout(this.#timer);
 
-      if (this.#controller) this.#stale = true;
+      if (this.#controller || this.#options.onrelease) this.#stale = true;
+      this.#options.onrelease?.();
       this.#abort();
     };
   }

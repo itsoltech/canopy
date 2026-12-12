@@ -61,7 +61,9 @@
     issueKey && !chosen && listed === true && settled ? missingIssue(homeId, lookupPages < LOOKUP_PAGES) : undefined,
   );
 
-  const looking = $derived(missing === "more" && lookupPages < LOOKUP_PAGES);
+  // A silent refresh can retain a later page. Read it again before showing its thread history.
+  const retained = $derived(chosen && !issueMemory.histories.has(chosen.row) && !!feed.nextCursor && !feed.lastError);
+  const looking = $derived((missing === "more" || retained) && settled && lookupPages < LOOKUP_PAGES);
 
   // A chosen issue still being looked for; a failed read shows the list and its Retry instead.
   const pending = $derived(!!issueKey && !chosen && feed.status !== "error" && (!missing || looking));

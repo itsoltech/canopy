@@ -1,6 +1,7 @@
-import type { connectors, ui } from "@canopy/contracts";
+import { connectors, type ui } from "@canopy/contracts";
 import { OWNER_ISSUE_LIST_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY, splitId } from "@canopy/domain/computers";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { encode } from "#lib/shared/wire.ts";
 import { messageFields, sourceStateJson, timestampJson } from "./module-list-json.ts";
 import { moduleHomeJson, moduleHomeRefresh, moduleListHomes } from "./module-list-homes.ts";
 import { mergeModuleList } from "./module-list-pages.ts";
@@ -78,6 +79,7 @@ export async function listIssues(
       api.listIssues(
         {
           ...requestFilters,
+          includeThreads: true,
           ...moduleHomeRefresh(home, cursor, refresh, refreshSourceIds),
           homeId: home.homeId,
           cursor,
@@ -114,11 +116,12 @@ export async function listIssues(
 }
 
 function issueJson(message: connectors.IssueListItem) {
-  const { source, otherSources, workspaces, updatedAt, viewerIsAuthor, ...row } = messageFields(message);
+  const { source, otherSources, workspaces, updatedAt, viewerIsAuthor, threadHistory, ...row } = messageFields(message);
 
   return {
     ...row,
     viewerIsAuthor: viewerIsAuthor ?? null,
+    ...(threadHistory && { threadHistory: encode(connectors.IssueThreadHistorySchema, threadHistory) }),
     ...(source && { source: messageFields(source) }),
     otherSources: otherSources.map(messageFields),
     workspaces: workspaces.map((match) => {

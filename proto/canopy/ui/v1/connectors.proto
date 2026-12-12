@@ -2,6 +2,7 @@ syntax = "proto3";
 package canopy.ui.v1;
 
 import "google/protobuf/timestamp.proto";
+import "canopy/ui/v1/github.proto";
 import "canopy/ui/v1/module_lists.proto";
 import "canopy/worker/v1/worker_link.proto";
 
@@ -134,6 +135,8 @@ message ListIssuesRequest {
   string repository = 11; // canonical GitHub owner/name
   bool refresh = 12;
   repeated string refresh_source_ids = 13;
+  // Read current work for the returned page only. Never part of the stored snapshot.
+  bool include_threads = 14;
 }
 
 message IssueListSource {
@@ -173,6 +176,23 @@ message IssueListItem {
   string repository_name = 16;
   string repository_key = 17;
   optional bool viewer_is_author = 18;
+  IssueThreadHistory thread_history = 19;
+}
+
+message IssueThreadHistory {
+  repeated IssueThread threads = 1;
+  bool more = 2;
+}
+
+// Owner-visible metadata only. Archived threads open in their existing read-only view.
+message IssueThread {
+  string thread_id = 1;
+  string title = 2;
+  string status = 3;
+  string project_label = 4;
+  string branch = 5;
+  repeated PullRequestLink pull_requests = 6; // summary and freshness only
+  bool more_pull_requests = 7;
 }
 
 message IssueSourceStatus {

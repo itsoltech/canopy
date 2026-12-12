@@ -10,6 +10,7 @@ import type { IssueScope } from "./owner-issue-sources.ts";
 
 export interface IssueAccess {
   scope(owner: string, project: string, source: string): Promise<IssueScope>;
+  threads(owner: string, project: string, page: connectors.ListIssuesResponse): Promise<void>;
   connect(owner: string, id: string): Promise<IssueConnection>;
   audit(owner: string, accountId: string, tool: string, outcome: string): Promise<void>;
 }
