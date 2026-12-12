@@ -3,15 +3,7 @@ import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-acces
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import {
-  AgentTool,
-  AgentToolResultSchema,
-  InteractionKind,
-  InteractionRequestSchema,
-  type AgentToolCall,
-  type AgentToolResult,
-  ui,
-} from "@canopy/contracts";
+import { AgentTool, AgentToolResultSchema, type AgentToolCall, type AgentToolResult, ui } from "@canopy/contracts";
 import { Schema } from "effect";
 import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { coreRun } from "./core-broadcast.ts";
@@ -22,7 +14,8 @@ import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
 import { automationActivity } from "./automation-activity.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
-import { allowFullAccessPermission } from "./live-turn-permissions.ts";
+import { waitForAutomationApproval } from "./automation-approval.ts";
+import { rememberDesktopConsent, desktopScopeAllowed, desktopConsentContext } from "../store/desktop-consent.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
 import {
@@ -187,51 +180,6 @@ async function expirePermission(core: GatewayCore, request: AgentToolCall, lease
   if (expired) await corePublishInteraction(core, expired);
 }
 
-/** A fresh interaction binds one action to its thread, turn and previously inspected grant. */
-export async function waitForAutomationApproval(
-  core: GatewayCore,
-  request: AgentToolCall,
-  prompt: { toolName: string; input: JsonObject; permissionId: string; description?: string },
-  check: () => Promise<void>,
-): Promise<number | undefined> {
-  const interaction = await coreRun(core, (store) =>
-    store.recordInteraction(
-      create(InteractionRequestSchema, {
-        requestId: prompt.permissionId,
-        threadId: request.threadId,
-        turnId: request.turnId,
-        itemId: request.itemId,
-        kind: InteractionKind.PERMISSION,
-        toolName: prompt.toolName,
-        requestJson: JSON.stringify({
-          description: prompt.description ?? "Allow this automation action?",
-          input: prompt.input,
-        }),
-        expiresAt: request.expiresAt,
-      }),
-    ),
-  );
-
-  await check();
-  await corePublishInteraction(core, interaction);
-  await allowFullAccessPermission(core, interaction, true);
-  await core.bus.onInteraction(interaction);
-
-  for (;;) {
-    await check();
-    await allowFullAccessPermission(core, interaction, true);
-    const answer = await coreRun(core, (store) => store.interactionAnswer(interaction.requestId));
-
-    if (answer) {
-      if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
-
-      return answer.answeredAt;
-    }
-
-    await Bun.sleep(100);
-  }
-}
-
 function elevatedRequest(lease: Authorization, elevation: ElevatedAction): Authorization {
   const approval = leases.get(lease.connection)?.get(elevation.id);
 
@@ -290,7 +238,7 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
         throw new Error("This thread is using a routed Device reservation");
       ensureLive(core, lease);
 
-      if (elevation?.kind === "action") elevatedRequest(lease, elevation);
+      if (elevation?.kind === "action" && elevatedRequest(lease, elevation).elevation?.scoped) return true;
 
       return mode === "FULL_AUTO" || mode === "FULL_ACCESS";
     };
@@ -298,19 +246,22 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
     const automatic = await check();
     const prompt = elevation?.kind === "request" ? elevation : undefined;
     let grant: DesktopElevation | undefined;
+    let remember = false;
+    const { userId: owner, runtime } = core[coreState].options;
+    const desktop = prompt ? await runDatabase(runtime, desktopConsentContext(owner, workerId)) : undefined;
 
     if (prompt || !automatic) {
       // Elevation IDs are single-use in the store. Other actions get a fresh independent decision ID.
       const permissionId = prompt ? request.callId.toLowerCase() : Bun.randomUUIDv7();
 
-      const approvedAt = await waitForAutomationApproval(
+      const approval = await waitForAutomationApproval(
         core,
         request,
         {
           permissionId,
           toolName: prompt ? DESKTOP_ELEVATION_PERMISSION : `${label} · ${args.name}`,
           input,
-          ...(prompt && { description: prompt.description }),
+          ...(prompt && desktop && { description: prompt.description, desktop }),
         },
         async () => {
           // Only expire an interaction we actually inserted, never a conflicting request.
@@ -320,14 +271,24 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       );
 
       if (prompt) {
-        if (!approvedAt) throw new Error("Missing desktop approval time");
-        grant = { target: prompt.target, expires: approvedAt + ELEVATION_MS };
+        if (!approval.answeredAt) throw new Error("Missing desktop approval time");
+        const scoped = desktopScopeAllowed(approval.scope);
+        remember = scoped && !approval.automatic;
+        grant = { target: prompt.target, expires: approval.answeredAt + ELEVATION_MS, scoped };
       }
     }
 
     if (!(await check()) && !lease.permissionId) throw new Error("Automation now requires permission");
 
     if (grant && grant.expires <= Date.now()) throw new Error("Desktop elevation expired");
+
+    if (remember && desktop) {
+      await core[coreState].actions.transaction(async () => {
+        await core[coreState].actions.run(rememberDesktopConsent(desktop, request));
+        ensureLive(core, lease);
+      });
+      ensureLive(core, lease);
+    }
 
     const activity = automationActivity(request, workerId, args.tool, args.name, input);
 

@@ -17,7 +17,7 @@ import {
   initialDeviceRevision,
 } from "../store/device-sharing.ts";
 import { readTurnPermissions } from "../core/turn-permission-state.ts";
-import { waitForAutomationApproval } from "../core/automation-permissions.ts";
+import { waitForAutomationApproval } from "../core/automation-approval.ts";
 import type { GatewayCore } from "../core/core.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { DeviceChoice } from "./catalog.ts";
