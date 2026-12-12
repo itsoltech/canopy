@@ -107,7 +107,7 @@
       {/if}
       <SummaryRow>
         {#snippet mark()}<Icon name="computer-desktop" class={muted} />{/snippet}
-        <span class="truncate">{worker?.name ?? "Unknown worker"}</span>
+        <span class="wrap-anywhere whitespace-normal">{worker?.name ?? "Unknown worker"}</span>
         {#snippet aside()}<StatusDot tone={worker?.online ? "emerald" : "neutral"} />{worker?.online
             ? osLabel(worker.os)
             : "Offline"}{/snippet}
@@ -122,13 +122,16 @@
       {#if thread.worktree}
         <SummaryRow>
           {#snippet mark()}<Icon name="git-fork" class={muted} />{/snippet}
-          <code class="truncate font-mono" title={thread.worktree.path}>{headLabel(thread.worktree)}</code>
+          <code class="font-mono wrap-anywhere whitespace-normal" title={thread.worktree.path}
+            >{headLabel(thread.worktree)}</code
+          >
           {#snippet aside()}<span class="text-zinc-500">Worktree</span>{/snippet}
         </SummaryRow>
       {:else if thread.checkoutHead && project?.kind !== "scratch"}
         <SummaryRow>
           {#snippet mark()}<Icon name="git-fork" class={muted} />{/snippet}
-          <code class="truncate font-mono" title={headLabel(thread.checkoutHead)}>{headLabel(thread.checkoutHead)}</code
+          <code class="font-mono wrap-anywhere whitespace-normal" title={headLabel(thread.checkoutHead)}
+            >{headLabel(thread.checkoutHead)}</code
           >
         </SummaryRow>
       {/if}

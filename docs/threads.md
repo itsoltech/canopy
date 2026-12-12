@@ -4,7 +4,9 @@ Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu
 
 Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
 tytuły wątków są wyrównane do nazw grup. Krótkie wiersze pokazują skrót Archive lub Unarchive obok menu, z osobnymi polami kliknięcia.
-[Menu i archiwum](#filtr-menu-i-archiwum)
+Gałąź ma pierwszeństwo przed nazwą komputera. Gdy brakuje miejsca, zostaje ikona
+komputera, a pełną nazwę można odczytać w podglądzie. Wysokość wiersza się nie zmienia.
+[Wiersz wątku](#wiersz-wątku) · [Menu i archiwum](#filtr-menu-i-archiwum)
 
 Status gałęzi rozwojowej (2026-12-07). **Review in thread** na stronie
 pull requestu w webie i Desktopie otwiera nowy wątek z gotową wiadomością
@@ -441,25 +443,32 @@ W web i desktop akcja ustawia fokus w polu wiadomości także wtedy, gdy formula
 jest już otwarty. Jeśli w czasie oczekiwania użytkownik przeniesie fokus, pozostaje
 on w wybranym miejscu.
 
-Domyślny wiersz w sidebarze ma trzy linie o stałej wysokości: projekt ze statusem, tytuł oraz linię meta
-(komputer, miejsce, gałąź, znaczniki i znak dostawcy). Web/desktop i mobile liczą miejsce i gałąź tą samą
+Domyślny wiersz w sidebarze ma trzy linie o stałej wysokości. Pokazują kolejno projekt
+ze statusem, tytuł i metadane. W webie i Desktopie metadane zaczynają się od gałęzi.
+Gdy obok niej na komputer i katalog zostaje mniej niż 3,5 rem, widać tylko ikonę
+komputera. Nazwa pozostaje dostępna w podglądzie i dla czytników ekranu.
+Web/desktop i mobile liczą miejsce i gałąź tą samą
 funkcją (`threadRowPlace`, `packages/domain/src/git-heads.ts`):
 
 - **Gałąź** to bieżąca gałąź checkoutu ([worktrees.md](worktrees.md#bieżąca-gałąź)): `ThreadWorktree`
   albo `Thread.checkout_head`. Zmiana dociera jako zwykły przyrost `thread` w strumieniu overview, bez
   odpytywania i bez snapshotu. Odłączony HEAD pokazuje skrócony commit (tytuł i etykieta: „Detached at ‹commit›”).
-- **Lista zadań.** Niedokończona lista zadań wątku ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks))
-  jest pierwszym znacznikiem: pierścień postępu i „2/5”. Tooltip, etykieta dostępności i karta hover podają
+- **Lista zadań.** Niedokończoną listę zadań wątku ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks))
+  oznaczają pierścień postępu i „2/5”. W webie i Desktopie w trzywierszowych kartach z gałęzią
+  postęp stoi na końcu linii tytułu, przed ewentualnym oznaczeniem szkicu. W pozostałych
+  kartach jest pierwszym znacznikiem w metadanych. Tooltip, etykieta dostępności i karta hover podają
   bieżące zadanie. Skończona lista nie ma znacznika, bo status wątku mówi to samo.
 - **Każda wartość raz.** Worktree: miejscem jest gałąź, więc linia pokazuje tylko gałąź. Workspace:
-  katalog o nazwie projektu powtarza pierwszą linię, więc znika; inny katalog (podkatalog, inny klon) zostaje
-  przed gałęzią. Pełny katalog i gałąź pokazuje karta hover.
+  katalog o nazwie projektu powtarza pierwszą linię, więc znika. Inny katalog (podkatalog, inny klon)
+  widać przy nazwie komputera, gdy jest na to miejsce, oraz w podglądzie wątku.
 - **Bez gita** (katalog bez repozytorium, starszy worker, scratch) linia zostaje jak wcześniej: komputer
   i katalog, bez ikony i bez zastępczego tekstu.
-- Długa nazwa gałęzi traci **środek**: web skraca początek wielokropkiem i zostawia całe ostatnie
-  8 znaków (bez uciętych liter), mobile używa `ellipsizeMode="middle"`. Gałęzie mają zwykle prefiks typu
-  (`feat/`, `fix/`) i wyróżniający koniec, a wspólny bywa środek. Pełna nazwa jest w `title` na web (bez drugiego
-  tooltipa obok karty hover) i w etykiecie dostępności na mobile („Branch ‹nazwa›”).
+- Długa nazwa gałęzi traci **środek**. Web zostawia do ośmiu końcowych znaków.
+  Gdy w domyślnym wierszu na gałąź i miejsce zostaje mniej niż 8 rem, wielokropek
+  trafia na koniec nazwy. Mobile używa `ellipsizeMode="middle"`. Gałęzie mają zwykle prefiks typu
+  (`feat/`, `fix/`) i wyróżniający koniec, a wspólny bywa środek. W webie i Desktopie karta podglądu
+  po najechaniu lub ustawieniu fokusu pokazuje całą nazwę w tylu liniach, ile potrzeba.
+  Pełna nazwa jest też w `title` na webie i w etykiecie dostępności („Branch ‹nazwa›”).
 - **Pull requesty** podpięte do wątku stoją przed znakiem dostawcy: ikona stanu najnowszego PR (open, draft,
   merged, closed, w kolorach z `pullRequestLook`), jego numer i `+N` dla pozostałych. Dane to
   `Thread.newest_pull_request` i `Thread.pull_request_count` z overview, bez dodatkowych zapytań. Bez znanych
@@ -481,8 +490,8 @@ funkcją (`threadRowPlace`, `packages/domain/src/git-heads.ts`):
   (`last_user_turn_choices`), z domyślnym trybem wątku jako wartością zastępczą,
   tak samo jak zapisany wybór kompozytora. Etykieta, ikona i kolor używają tego
   samego trybu. Odczyt korzysta z metadanych overview, bez pobierania historii.
-- Komputer i katalog zajmują najwyżej 2/5 linii, gałąź resztę. Status w pierwszej linii i slot znaku
-  dostawcy mają stały rozmiar, więc zmiana stanu niczego nie przesuwa.
+- Status w pierwszej linii i znak dostawcy mają zarezerwowane miejsce. W wierszu z nazwą projektu
+  w webie i Desktopie znak dostawcy jest po prawej w ostatniej linii, gdzie po najechaniu pojawia się skrót archiwizacji.
 
 Web/desktop pod nagłówkiem projektu pomija jego nazwę i logo w kartach. Zostają dwie
 linie: tytuł ze statusem oraz metadane ze znakiem dostawcy. Ikona projektu pozostaje
@@ -626,7 +635,7 @@ Nieotwarty wątek ze szkicem (lokalnym lub z innego urządzenia) ma delikatne fi
 tło i obrys, także podczas najechania. Zapis, wysłanie lub usunięcie szkicu aktualizuje
 wyróżnienie bez odświeżania. Otwarty wątek zachowuje zwykłe zaznaczenie; bursztynowe
 wyróżnienie oczekującej interakcji ma pierwszeństwo. Wątki niedostępnego komputera
-zachowują przygaszony wygląd. Znacznik `Draft` w głównym wierszu nadal zajmuje stały slot.
+zachowują przygaszony wygląd. Znacznik `Draft` w głównym wierszu pojawia się na prawym końcu linii tytułu.
 
 Przycisk obok „Search threads” otwiera wyszukiwanie projektów i wybór wielu projektów.
 Filtr oraz przypięcia są wspólne dla urządzeń, zapisane w gateway.
