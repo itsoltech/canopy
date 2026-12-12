@@ -173,7 +173,8 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
     },
   );
 
-  const gw = await startScriptedSqliteTestGateway();
+  let now = Date.now();
+  const gw = await startScriptedSqliteTestGateway({ github: { now: () => now } });
 
   try {
     const account = await connectIssueMcp(gw, fake, "atlassian");
@@ -215,8 +216,15 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
     ]);
     expect(after.sources[1]?.status?.retryAt?.seconds).toBeGreaterThan(BigInt(Math.floor(Date.now() / 1000) + 35));
     expect(toJsonString(connectors.ListIssuesResponseSchema, after)).not.toContain(secret);
+    const calls = callCount;
     failSecond = false;
-    const first = await gw.api.listIssues({ limit: 1, sourceId: account.id });
+    now += 35_000;
+    const waiting = await gw.api.listIssues({ sourceId: account.id });
+    expect(waiting.items).toEqual(after.items);
+    expect(waiting.sources[1]?.status?.state).toBe("rate_limited");
+    expect(callCount).toBe(calls);
+    now += 11_000;
+    const first = await gw.api.listIssues({ limit: 1, sourceId: account.id, refresh: true });
     expect(first.nextCursor).toBeTruthy();
     onlyAlpha = true;
     expect(await prErrorCode(gw.api.listIssues({ limit: 1, sourceId: account.id, cursor: first.nextCursor }))).toBe(

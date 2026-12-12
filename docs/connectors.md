@@ -1,5 +1,9 @@
 # Konektory Canopy
 
+Status gałęzi rozwojowej (2026-12-12). Issues korzysta z zapisanych w SQLite
+stron GitHub podczas odświeżania w tle. Limit jednej witryny Jira nie usuwa
+wyników pozostałych. [Odświeżanie listy](#filtry-i-odświeżanie-listy-zgłoszeń)
+
 Status gałęzi rozwojowej (2026-12-07). Gateway udostępnia modułowi Issues odczyt
 kont właściciela z adapterami Linear, Jira i GitHub. Widok Issues w webie i
 Desktopie pokazuje te zgłoszenia i stan każdego konta. Kontrakt listy w wersji 2
@@ -861,7 +865,8 @@ połączenia prowadzi do Connectors albo, dla natywnego GitHub, do strony
 GitHub. Konto na połączonym komputerze trzeba połączyć ponownie w Canopy
 na tamtym komputerze. [Widok Issues](ui-api.md#widok-issues)
 
-Jeden dom ma osiem sekund na odczyt. Obsługuje maksymalnie 24 źródła, do 32
+Na pierwszej stronie dom czeka na źródła bez danych do 1 s. Przy wznowieniu
+kursora ma do 8 s na sprawdzenie dostępu. Obsługuje maksymalnie 24 źródła, do 32
 repozytoriów GitHub na źródło, 12 witryn Jira na konto i do ośmiu powiązanych
 projektów Linear na konto przy filtrowaniu po projekcie. Repozytoria aktywnych
 workspace'ów są sprawdzane przed pozostałymi repozytoriami instalacji. Migawka
@@ -919,7 +924,17 @@ przez 5 min. Nieświeży wynik wraca od razu z `stale` i `refreshing`, a jedno
 odświeżenie na zakres działa w tle. Przejściowy błąd zachowuje poprzednie dane
 z diagnozą. Utrata dostępu usuwa wszystkie widoki konta, a inny błąd tylko ten
 zakres. Źródło bez cache, którego odczyt nie zmieści się w budżecie domu,
-wraca jako `partial` z `refreshing`; klient czyta wtedy listę ponownie.
+wraca jako `partial` z `refreshing`. Klient czyta wtedy listę ponownie.
+Po przejściowym błędzie automatyczne odczyty tego samego zakresu korzystają
+z dostępnych wyników i diagnoz przez co najmniej 10 s lub do późniejszego
+`retryAt`. Przy odmowie dostępu wyniki z danego repozytorium znikają.
+
+Jeśli w pamięci nie ma wyniku, natywna lista GitHub odtwarza strony GraphQL
+z [cache SQLite](github.md#lista-pull-requestów-projektów) według bieżących
+filtrów i kursorów. Podczas pierwszego pobrania może już pokazać zweryfikowane
+strony, gdy pozostałe repozytoria jeszcze odpowiadają. Brak strony oznacza
+niepełny odczyt. Odpowiedzi konektorów MCP oraz wyniki wyszukiwania REST
+i filtra **Unassigned** pozostają w pamięci procesu.
 
 ### Sesje odczytu MCP list modułów
 

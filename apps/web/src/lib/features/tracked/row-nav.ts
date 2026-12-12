@@ -71,3 +71,41 @@ export function revealRow(list: HTMLElement, key: string, offset: number): boole
 
   return true;
 }
+
+/** Keep the row being read at the same height when newer groups arrive or a group above grows. */
+export function holdRow(list: HTMLElement, offsets: ReadonlyMap<string, number>) {
+  const scroller = scrollParent(list);
+
+  if (!scroller) return;
+  const edge = scroller.getBoundingClientRect().top;
+
+  const visible = rowsOf(list).filter((row) => {
+    const rect = row.getBoundingClientRect();
+
+    return (
+      rect.bottom > edge + 36 && rect.top < edge + scroller.clientHeight && offsets.has(row.dataset["rowKey"] ?? "")
+    );
+  });
+
+  const anchor =
+    visible.find((row) => row.matches(":focus-within, :hover")) ?? (scroller.scrollTop ? visible[0] : undefined);
+
+  const key = anchor?.dataset["rowKey"];
+
+  if (!anchor || !key) return;
+  const before = anchor.getBoundingClientRect().top;
+
+  return async () => {
+    const find = () => rowsOf(list).find((row) => row.dataset["rowKey"] === key);
+
+    if (!find()) {
+      // The window skipped over the anchor. Bring its estimated position back into the rendered range first.
+      scroller.scrollTop += list.getBoundingClientRect().top + (offsets.get(key) ?? 0) - before;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+
+    const row = find();
+
+    if (row && list.isConnected) scroller.scrollTop += row.getBoundingClientRect().top - before;
+  };
+}

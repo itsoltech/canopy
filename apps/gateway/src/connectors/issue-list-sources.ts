@@ -1,8 +1,10 @@
 import type { GitHubAccounts } from "../github/accounts.ts";
+import { MODULE_PAGE_MAX_AGE_MS } from "../github/module-list-cache.ts";
 import { waitForRead } from "../github/client.ts";
-import { nativeIssuePages } from "../github/issue-list.ts";
+import { nativeIssuePages, savedNativeIssues } from "../github/issue-list.ts";
 import { changedModuleList } from "../module-lists/snapshot.ts";
 import { diagnostic } from "../module-lists/diagnostics.ts";
+import { RepositoryFence, type SavedIssueFences } from "./issue-list-fences.ts";
 import type { IssueListFilters } from "./issue-list-filters.ts";
 import type { IssueAccess } from "./issue-list-validation.ts";
 import { githubMcpIssuePage } from "./issue-providers/github-list.ts";
@@ -10,7 +12,27 @@ import { jiraIssuePages } from "./issue-providers/jira-list.ts";
 import { linearIssuePages } from "./issue-providers/linear-list.ts";
 import { combineIssuePages, MAX_REPOSITORIES, type IssuePage } from "./issue-providers/list-common.ts";
 import { withIssueReader } from "./issue-read-transport.ts";
-import type { IssueSource } from "./owner-issue-sources.ts";
+import { issueScopeRevision, type IssueScope, type IssueSource } from "./owner-issue-sources.ts";
+
+export function hasSourceRotations(before: IssueScope, after: IssueScope, github: GitHubAccounts) {
+  return (
+    issueScopeRevision(before, false) === issueScopeRevision(after, false) &&
+    before.sources.every((source, i) => {
+      const current = after.sources[i];
+
+      return (
+        current &&
+        (current.revision === source.revision ||
+          (source.source.kind === "native" &&
+            github.access.rotated(source.source.accountId, source.revision, current.revision)))
+      );
+    })
+  );
+}
+
+export function sourceFingerprint(entry: IssueSource) {
+  return JSON.stringify([entry.source, entry.status, entry.login, entry.repositories, entry.selectedProjects]);
+}
 
 const nativeFilters = [
   "state",
@@ -31,6 +53,7 @@ export interface IssueSourceRead {
   check: () => Promise<void>;
   signal: AbortSignal;
   force: boolean;
+  background: boolean;
 }
 
 /** Provider and repository selection happen before any source or repository cap. */
@@ -74,6 +97,72 @@ export function combineSourcePages(pages: readonly IssuePage[]): IssuePage {
   };
 }
 
+function nativeAccount(entry: IssueSource) {
+  return {
+    id: entry.source.accountId,
+    login: entry.login,
+    repositories: entry.repositories.slice(0, MAX_REPOSITORIES),
+  };
+}
+
+function nativePage(entry: IssueSource, page: IssuePage): IssuePage {
+  return {
+    ...combineIssuePages([page, ...repositoryLimit(entry.repositories.length)]),
+    supportedFilters: nativeFilters,
+    ...(entry.login && { viewerKey: entry.login.toLowerCase(), viewerLabel: entry.login }),
+  };
+}
+
+export type SavedIssueSource = Awaited<ReturnType<typeof savedIssueSource>>;
+
+export async function savedIssueSource(
+  github: GitHubAccounts,
+  fences: SavedIssueFences,
+  read: Pick<IssueSourceRead, "entry" | "filters" | "signal" | "check">,
+  previous?: { fence: RepositoryFence; pages: IssuePage[]; verifiedAt: number },
+) {
+  const { entry, filters, check, signal } = read;
+
+  if (entry.source.kind !== "native") return;
+  const account = nativeAccount(entry);
+  const fence = new RepositoryFence(github.prs.client.memory, github.owner, account.id, account.repositories);
+  let held = false;
+
+  try {
+    // A refresh writes one SQLite page at a time. Keep the last complete view until the new chain settles.
+    if (previous && previous.fence.current() && github.http.now() - previous.verifiedAt <= MODULE_PAGE_MAX_AGE_MS) {
+      fences.hold(fence);
+      held = true;
+      const { verifiedAt, pages } = previous;
+
+      return {
+        pages,
+        fence,
+        incomplete: false,
+        meta: { stale: true, cachedAt: verifiedAt, verifiedAt, refreshing: true },
+      };
+    }
+
+    const saved = await savedNativeIssues(github, account, entry.revision, filters, check, signal);
+
+    if (!saved) return;
+
+    fences.hold(fence);
+    held = true;
+    const { verifiedAt } = saved;
+    const stale = github.http.now() - verifiedAt >= 30_000;
+
+    return {
+      fence,
+      incomplete: saved.incomplete,
+      pages: [nativePage(entry, saved.page)],
+      meta: { stale, cachedAt: verifiedAt, verifiedAt, refreshing: stale || saved.incomplete },
+    };
+  } finally {
+    if (!held) fence.release();
+  }
+}
+
 /** Reads one authorized source. Provider calls share one live MCP session for this collection run. */
 export async function readIssueSource(
   deps: { access: IssueAccess; github: GitHubAccounts },
@@ -83,24 +172,24 @@ export async function readIssueSource(
   const { source } = entry;
   const id = source.accountId;
   const now = () => deps.github.http.now();
-  const repositories = entry.repositories.slice(0, MAX_REPOSITORIES);
-  const limited = repositoryLimit(entry.repositories.length);
   await check();
   signal.throwIfAborted();
 
   if (source.kind === "native") {
     await waitForRead(deps.github.access.token(id), signal);
     await check();
-    const native = { id, login: entry.login, repositories };
-    const page = await nativeIssuePages(deps.github, native, filters, check, signal, force);
 
-    return [
-      {
-        ...combineIssuePages([page, ...limited]),
-        supportedFilters: nativeFilters,
-        ...(entry.login && { viewerKey: entry.login.toLowerCase(), viewerLabel: entry.login }),
-      },
-    ];
+    const page = await nativeIssuePages(
+      deps.github,
+      nativeAccount(entry),
+      filters,
+      check,
+      signal,
+      force,
+      read.background,
+    );
+
+    return [nativePage(entry, page)];
   }
 
   const connection = await waitForRead(deps.access.connect(owner, id), signal);
@@ -124,10 +213,10 @@ export async function readIssueSource(
         case "atlassian":
           return jiraIssuePages(reader, filters, now);
         case "github": {
-          const names = repositories.map((row) => row.name);
+          const names = entry.repositories.slice(0, MAX_REPOSITORIES).map((row) => row.name);
           const page = await githubMcpIssuePage(reader, filters, names, allProjects, now);
 
-          return [combineSourcePages([page, ...limited])];
+          return [combineSourcePages([page, ...repositoryLimit(entry.repositories.length)])];
         }
 
         default:
