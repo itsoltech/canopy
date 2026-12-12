@@ -10,6 +10,7 @@ import {
   customLocal,
   localServiceOnly,
   type RpcPolicy,
+  type CustomRoutes,
 } from "./gateway-rpc-policy-values.ts";
 
 /**
@@ -376,6 +377,7 @@ export const GATEWAY_RPC_POLICY = {
   listIssues: forwardHome,
   getNewThreadSuggestion: localOnly,
   searchThreads: localOnly,
+  searchProjectMessages: localOnly,
   markThreadSeen: forwardHome,
   setThreadRead: forwardHome,
   setThreadArchived: forwardHome,
@@ -400,10 +402,6 @@ export const GATEWAY_RPC_POLICY = {
   listImportLibrary: localOnly,
 } satisfies Record<keyof typeof ui.GatewayService.method, RpcPolicy>;
 
-export type CustomRoutedMethod = {
-  [K in keyof typeof GATEWAY_RPC_POLICY]: (typeof GATEWAY_RPC_POLICY)[K]["routing"] extends "customHome" | "customLocal"
-    ? K
-    : never;
-}[keyof typeof GATEWAY_RPC_POLICY];
+export type CustomRoutedMethod = CustomRoutes<typeof GATEWAY_RPC_POLICY>;
 
 export const gatewayRpcMethods = policyByMethod(GATEWAY_RPC_POLICY);

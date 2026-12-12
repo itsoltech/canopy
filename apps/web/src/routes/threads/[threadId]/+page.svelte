@@ -18,6 +18,7 @@
   import { providePageDirectory } from "#lib/features/threads/page-directory.svelte.ts";
   import { ThreadRewind, provideThreadRewind } from "#lib/features/threads/rewind-state.svelte.ts";
   import { retainTree, treeOf } from "#lib/features/threads/thread-tree.ts";
+  import { watchProjectMessage } from "#lib/features/threads/project-message-jump.svelte.ts";
   import { createItemReveal } from "#lib/features/threads/item-reveal.svelte.ts";
   import { syncWorkFolds, workHistoryReader } from "#lib/features/threads/thread-feed-effects.svelte.ts";
   import { threadFeedRows } from "#lib/features/threads/thread-feed-rows.svelte.ts";
@@ -210,6 +211,12 @@
     () => ({ view, folds, rewind, rows, feed, region: feedRegion, openHistory: () => (timeline.historyOpen = true) }),
   );
 
+  const positionSearch = watchProjectMessage(
+    () => view,
+    () => workspaceState.view.select("thread"),
+    revealItem,
+  );
+
   syncWorkFolds(() => ({ folds, view, reader: feed, preferences: device.values }));
 
   $effect.pre(() => {
@@ -324,7 +331,10 @@
             {showArtifact}
             onreveal={(id) => void revealItem(id)}
             ontogglehistory={() => (timeline.historyOpen = !timeline.historyOpen)}
-            onready={() => finishCreationHandoff(handoff, feed, view.ownTurns.length > 0)}
+            onready={() => {
+              positionSearch();
+              finishCreationHandoff(handoff, feed, view.ownTurns.length > 0);
+            }}
             bind:feed
             bind:atEnd={timeline.atEnd}
             bind:region={feedRegion}

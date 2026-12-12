@@ -1,5 +1,8 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie można [wyszukać wypowiedź w projekcie](#wyszukiwanie-wiadomości-w-projekcie)
+i przejść do niej także w starszej części rozmowy.
+
 Status (2026-12-05, kod źródłowy). Właściciel może włączyć dla projektu kontrolę kompletności wyniku ze sprostowaniem lub ograniczoną weryfikacją. [Kontrola zakończenia](finish-check.md)
 
 Status gałęzi rozwojowej (2026-12-12). W panelu Threads w webie i Desktopie
@@ -602,6 +605,27 @@ sekcjami Pinned, Needs attention i Working. Uśpienie rodzica obejmuje jego wąt
 boczne. Wątek boczny uśpiony osobno zostaje w **Snoozed** do własnego wybudzenia.
 Alerty są wyciszone przez cały okres uśpienia. Po wybudzeniu pozostają stan odczytu
 i oczekujące interakcje. [Powiadomienia](notifications.md#kiedy-powiadamiamy)
+
+## Wyszukiwanie wiadomości w projekcie
+
+Wpisz np. „90 sekund” w **Search threads** i wybierz **Search project messages**.
+Lista w panelu bocznym nadal filtruje tytuły i nazwy projektów. Dopiero otwarcie
+okna wyszukiwania wiadomości wysyła zapytanie o treść. W otwartym wątku można
+też wybrać **Thread actions → Search thread → Project**. **This thread** zachowuje
+dotychczasowe wyszukiwanie w bieżącym wątku.
+
+Wybierz jeden projekt na bieżącym gatewayu. Wyszukiwanie obejmuje wątki główne
+i boczne. **Include archived threads** dołącza archiwum, a **Load more** pobiera
+kolejną stronę. Każda pasująca wypowiedź pojawia się raz, z tytułem wątku,
+autorem (**You** albo **Agent**), datą i fragmentem wokół pierwszego trafienia.
+Fraza jest dosłowna, bez rozróżniania wielkości liter. Polskie znaki zachowują
+znaczenie, więc „ŁÓDŹ” pasuje do „Łódź”, a „Lodz” nie pasuje.
+
+Wybranie wyniku otwiera wątek, doładowuje potrzebne strony historii, rozwija
+odpowiedni fragment i wyróżnia wiadomość. Wspólny początek forków prowadzi
+do źródła, jeśli jest widoczne w tym zakresie, a w przeciwnym razie do jednego
+z widocznych forków. Po zmianie historii wynik może być już niedostępny.
+[Zakres treści i stronicowanie](ui-api.md#wyszukiwanie-wiadomości-projektu)
 
 ## Filtr, menu i archiwum
 

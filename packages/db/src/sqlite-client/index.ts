@@ -17,6 +17,8 @@ import { sqliteTransactionLevels } from "./transaction-levels.ts";
 import { ReadWorkerHost } from "./worker/host.ts";
 import { sqliteReadWorker } from "./read-worker.ts";
 
+export { messageExcerpt } from "./message-excerpt.ts";
+
 export { withReadSnapshot, withSqliteReadOffload } from "./read-worker.ts";
 
 export { detachSqliteLease } from "./lease-owner.ts";
