@@ -24,16 +24,19 @@ failed_jobs() {
 }
 
 rerun() {
-  local failed id conclusion name ignored current retry=0
+  local failed id conclusion name ignored step current retry=0
   failed=$(failed_jobs)
 
-  while IFS=$'\t' read -r id conclusion name ignored; do
+  while IFS=$'\t' read -r id conclusion name ignored step; do
     if [[ -z "$id" || "$name" == "$aggregate" ]]; then continue; fi
-    if [[ "$conclusion" != failure && "$conclusion" != timed_out ]] || [[ ! "$name" =~ $retryable ]]; then
+    # The client job also builds the selected clients. Retry only its test step.
+    if [[ "$conclusion" == failure || "$conclusion" == timed_out ]] &&
+       [[ "$name" =~ $retryable || ( "$name" == "checks / Affected client checks" && "$step" == "Run affected tests" ) ]]; then
+      retry=1
+    else
       echo "Job '$name' ended with $conclusion and is not retried automatically."
       return 0
     fi
-    retry=1
   done <<< "$failed"
 
   if (( ! retry )); then

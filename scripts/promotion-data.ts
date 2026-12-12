@@ -236,7 +236,7 @@ export function describeFailedRelease(repo: string, run: ReleaseAttempt, adapter
 }
 
 // Historical Release runs contained these four smoke jobs. New releases, including Intel,
-// require the exact revision's full Push CI in the Verified CI job.
+// require the exact revision's Push CI in the Verified CI job.
 function successfulLegacySmoke(jobs: JsonObject[]): boolean {
   return ["linux-x64", "linux-arm64", "darwin-arm64", "windows-x64"].every((target) =>
     jobs.some((job) => string(job["name"]).startsWith(`smoke (${target},`) && job["conclusion"] === "success"),

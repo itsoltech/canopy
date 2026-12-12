@@ -115,6 +115,8 @@ test("only a first attempt whose failures are all test jobs is retried, and only
   );
   expect(retried([job(2, "checks / Tests (3/12)", "timed_out")])).toBe(true);
   expect(retried([job(2, "checks / binary-smoke / Standalone (linux-x64)")])).toBe(true);
+  expect(retried([job(2, "checks / Affected client checks", "failure", "Run affected tests")])).toBe(true);
+  expect(retried([job(2, "checks / Affected client checks", "failure", "Build the Electron shell")])).toBe(false);
   // A deterministic check, a cancelled job or a run already retried keeps the failure for a person to read.
   expect(retried([job(2, "checks / Tests (3/12)"), job(3, "checks / Static checks")])).toBe(false);
   expect(retried([job(2, "checks / Web and Linux binaries")])).toBe(false);
