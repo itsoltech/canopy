@@ -156,6 +156,9 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
   });
 
   test("rejects a corrupt blob before fencing, then transfers and verifies the repaired source", async () => {
+    const thread = crypto.randomUUID();
+    const issueAccount = crypto.randomUUID();
+
     {
       await using source = readSource();
       await source`INSERT INTO users (id,email,display_name,role,created_at)
@@ -206,6 +209,27 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
         VALUES(${route}::uuid,${owner}::uuid,${bot}::uuid,${account}::uuid,'{-800}','{42}')`;
       await source`INSERT INTO telegram_channel_history(route_id,channel_id,message_id,author_id,author_name,text,provider_timestamp,update_id)
         VALUES(${route}::uuid,'-800',17,'42',repeat('🌱',256),repeat('ą',4096),'987',9007199254740993)`;
+      const project = crypto.randomUUID();
+
+      const input = JSON.stringify({
+        message: "#APP-3",
+        mentions: [
+          {
+            kind: "MENTION_KIND_ISSUE",
+            name: "APP-3",
+            source: issueAccount,
+            end: 6,
+            path: "https://linear.app/team/issue/APP-3",
+            issue: { provider: "linear", title: "Save drafts" },
+          },
+        ],
+      });
+
+      await source`INSERT INTO projects(id,name,slug,owner_user_id) VALUES(${project}::uuid,'Work','work',${owner}::uuid)`;
+      await source`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+        VALUES(${thread}::uuid,${project}::uuid,${thread}::uuid,${owner}::uuid,'main','gateway','openai','idle')`;
+      await source`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
+        VALUES(gen_random_uuid(),${thread}::uuid,1,'user','interrupted',${input}::text::jsonb,${owner}::uuid)`;
       await source`UPDATE blobs SET size_bytes=${body.length} WHERE sha256=${digest}`;
     }
 
@@ -254,6 +278,9 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     {
       using db = new Database(sqlitePath, { readonly: true });
       expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+      expect(db.query("SELECT thread_id,account_id,issue_key FROM issue_thread_mentions").values()).toEqual([
+        [thread, issueAccount, "APP-3"],
+      ]);
       expect(db.query("SELECT turn_id FROM worker_update_interrupts").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
