@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)
+
 Status gałęzi rozwojowej (2026-12-12). Nagrania audio zachowują `kind = file`
 i rozpoznany MIME. Worker może dołączyć krótkie nagrania bezpośrednio do
 wejścia obsługującego je modelu. [Załączniki w tekście](#załączniki-w-tekście)
@@ -1147,7 +1149,7 @@ Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do 
 
 **Katalog modeli.** Po każdej zastosowanej konfiguracji (i ponownie po połączeniu) worker wysyła `ModelCatalog`: dla każdej pary dostawca + profil listę `ModelInfo` (`id`, `resolved_model`, nazwa, `hidden`, `legacy`, `is_default`, `efforts`, `default_effort`) albo `detail`, gdy lista jest niepełna. Bez tury modelu:
 
-- Codex pobiera katalog konta przez `model/list` app-servera ze stronicowaniem i `includeHidden`. Przy ręcznym odświeżeniu natywnego profilu worker unieważnia pamięć podręczną katalogu CLI. Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą bez danych o wysiłku. [Adapter Codexa](codex-adapter.md)
+- Codex pobiera katalog konta przez `model/list` app-servera ze stronicowaniem i `includeHidden`. Przy ręcznym odświeżeniu natywnego profilu worker unieważnia pamięć podręczną katalogu CLI. Profil CLIProxyAPI dodatkowo pyta pośrednika (`GET /v1/models`): zostają modele katalogu, które pośrednik obsługuje, a jego pozostałe zgodne modele dochodzą do listy. Brakujące poziomy wysiłku worker pobiera z `GET /v1/models?client_version=<wersja CLI>` dla tego samego identyfikatora modelu. [Adapter Codexa](codex-adapter.md)
 - Claude: `Query.supportedModels()` zapytania bez promptu (Claude Code startuje i odpowiada na żądania sterujące, model nie jest wołany, ok. 0,5 s). Z profilem CLIProxyAPI Claude Code sam dołącza modele pośrednika (`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`).
 - Grok: ACP `initialize`, `_meta.modelState.availableModels`; nazwy i wysiłki pochodzą z CLI. Profil CLIProxyAPI przecina listę z `GET /v1/models` i dołącza pozostałe zgodne modele Grok bez zgadywania wysiłku.
 
