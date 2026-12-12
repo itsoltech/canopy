@@ -17,6 +17,7 @@
     session,
     more = 0,
     compact = false,
+    inComposer = true,
     disabled = false,
     note,
     class: className,
@@ -24,6 +25,7 @@
     session: QuestionSession;
     more?: number;
     compact?: boolean;
+    inComposer?: boolean;
     disabled?: boolean;
     note?: string;
     class?: ClassValue;
@@ -244,7 +246,7 @@
                 Dismiss cancels the request.{/if}
             </p>
             {#if disabled && note}<p class="text-sm/5 text-zinc-500 dark:text-zinc-400">{note}</p>{/if}
-            {#if session.interaction.asynchronous}
+            {#if inComposer && session.interaction.asynchronous}
               <Button
                 size="sm"
                 variant="ghost"

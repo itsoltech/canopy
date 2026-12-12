@@ -280,8 +280,16 @@ message GenerateBotMascotRequest {
 message GenerateBotMascotResponse {
   string shape = 1;
 }
-message GetBotRequest { string bot_id = 1; }
-message GetBotResponse { Bot bot = 1; }
+message GetBotRequest {
+  string bot_id = 1;
+  // Ask the bot's home for all pending owner cards, excluding thread projections.
+  bool include_pending_approvals = 2;
+}
+message GetBotResponse {
+  Bot bot = 1;
+  // Present even when empty on a live opt-in read. Offline mirrors and older gateways omit it.
+  PendingBotApprovals pending_approvals = 2;
+}
 message ListBotsRequest {
   bool include_archived = 430;
   // Linked thread agent discovering bots.
@@ -412,3 +420,4 @@ message DeleteBotMcpServerResponse {}
 message TestBotMcpServerRequest { string server_id = 1; }
 message BotMcpTool { string name = 1; string description = 2; bool read_only = 3; }
 message TestBotMcpServerResponse { repeated BotMcpTool tools = 1; }
+message PendingBotApprovals { repeated BotApproval approvals = 1; }

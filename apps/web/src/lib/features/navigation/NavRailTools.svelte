@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useShell } from "#lib/features/navigation/shell.ts";
   import { page } from "$app/state";
   import UpdatesIndicator from "#lib/features/desktop/UpdatesIndicator.svelte";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
@@ -30,6 +31,7 @@
     onOpenActivity,
   }: { placement?: Placement; onOpenUsage: () => void; onOpenActivity: () => void } = $props();
 
+  const shell = useShell();
   const footer = footerPopovers();
   const capabilities = useGatewayCapabilities();
   const overview = useOverview();
@@ -90,6 +92,9 @@
   </SidebarFooterPopover>
 {/if}
 <UpdatesIndicator panel={footer.updates} {placement} />
+{#if shell.openDecisions}
+  <IconButton icon="queue-list" label="Open decisions" tooltipOptions={tip} onclick={shell.openDecisions} />
+{/if}
 {#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
   <IconButton icon="calendar-days" label="Open activity" tooltipOptions={tip} onclick={onOpenActivity} />
 {/if}

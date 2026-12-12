@@ -5,6 +5,7 @@ import type { ViewId } from "./views.ts";
 /** Lets pages open the mobile navigation and toggle the desktop sidebar from their own top bar. */
 export interface Shell {
   openMenu(): void;
+  readonly openDecisions?: (() => void) | undefined;
   readonly sidebar?: SidebarLayout | undefined;
   /** Width available to the workspace once the sidebar reaches its target. */
   readonly workspaceWidth?: number;
