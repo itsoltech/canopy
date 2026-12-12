@@ -97,6 +97,7 @@ export function useComposerSettings(
   );
 
   return {
+    worker,
     instance,
     usage: worker?.providerInstances.find(
       (i) => instance && i.harness === instance.provider && i.id === (instance.profileId || "native"),
