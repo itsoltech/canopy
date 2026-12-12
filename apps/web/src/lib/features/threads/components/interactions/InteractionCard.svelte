@@ -1,6 +1,10 @@
 <script lang="ts">
   import { InteractionKind, type Item, type ui } from "@canopy/contracts";
-  import { elevatedInputPermission } from "@canopy/client-state/permission-request";
+  import {
+    desktopInputOptions,
+    desktopInputScopeLabel,
+    elevatedInputPermission,
+  } from "@canopy/client-state/permission-request";
   import { humanizeToolName } from "@canopy/domain/humanize";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -36,6 +40,7 @@
   const id = $props.id();
   let expired = $state(false);
   const elevated = $derived(elevatedInputPermission(interaction));
+  const showDesktopScopes = $derived(elevated?.scopes && !singleRequest);
 
   const title = $derived.by(() => {
     if (interaction.kind === InteractionKind.QUESTION) return "The agent has a question";
@@ -77,9 +82,11 @@
 <section
   class={[
     "rounded-xl bg-white shadow-lg ring-1 dark:bg-zinc-950 dark:shadow-none",
-    interaction.kind === InteractionKind.PERMISSION
-      ? "flex max-h-[min(65dvh,calc(100dvh-14rem))] min-h-0 flex-col"
-      : "p-4",
+    showDesktopScopes
+      ? "max-h-[max(12rem,min(72dvh,calc(100dvh-10rem)))] flex-col overflow-y-auto overscroll-contain [@media(min-height:31rem)]:flex"
+      : interaction.kind === InteractionKind.PERMISSION
+        ? "flex max-h-[min(65dvh,calc(100dvh-14rem))] min-h-0 flex-col"
+        : "p-4",
     interaction.routedTo === "parent"
       ? "ring-violet-500/40 dark:ring-violet-400/30"
       : "ring-amber-500/40 dark:ring-amber-400/30",
@@ -132,14 +139,25 @@
               icon="check"
               disabled={elevated?.complete === false}
               loading={busy}
-              onclick={() => respond({ allow: true })}>Allow</Button
+              onclick={() => respond({ allow: true })}>{elevated ? "Allow once" : "Allow"}</Button
             >
             <Button
               variant="danger"
               disabled={busy}
               onclick={() => respond({ allow: false, message: "Denied by the user" })}>Deny</Button
             >
-            {#if !elevated && !singleRequest}
+            {#if showDesktopScopes}
+              <fieldset class="col-span-2 grid min-w-0 grid-cols-2 gap-2">
+                <legend class="mb-1.5 w-full text-center text-sm/5 font-medium text-zinc-700 dark:text-zinc-300">
+                  {desktopInputScopeLabel}
+                </legend>
+                {#each desktopInputOptions as option (option.scope)}
+                  <Button disabled={busy} onclick={() => respond({ allow: true, desktopInputScope: option.scope })}>
+                    <span class="text-balance whitespace-normal">{option.label}</span>
+                  </Button>
+                {/each}
+              </fieldset>
+            {:else if !elevated && !singleRequest}
               <div class="col-span-2 grid">
                 <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
                   >Allow for this session</Button

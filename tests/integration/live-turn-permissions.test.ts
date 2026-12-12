@@ -474,7 +474,7 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     );
     expect(
       await failure(gw.api.answerInteraction({ requestId: prompt.requestId, allow: true, allowForSession: true })),
-    ).toContain("this turn only");
+    ).toContain("Session access is unavailable");
     expect((await desktop(scope, click, id)).isError).toBe(true);
     await gw.api.answerInteraction({ requestId: prompt.requestId, allow: true });
     expect(await result).toMatchObject({ isError: false, content: "desktop-elevation-approved-v1" });
@@ -503,6 +503,78 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     expect((await desktop(scope, press, id)).isError).toBe(true);
   }, 30_000);
 
+  async function nextTurn({ threadId, turnId }: { threadId: string; turnId: string }) {
+    gw.worker.finish(threadId, turnId);
+    expect(
+      (
+        await eventually(
+          () => gw.api.getThread({ threadId }),
+          (r) => r.thread?.status === "idle",
+        )
+      ).thread?.status,
+    ).toBe("idle");
+    const turn = (await gw.api.sendMessage({ threadId, text: "Next", clientRequestId: crypto.randomUUID() })).turn!;
+    expect(
+      (
+        await eventually(
+          () => gw.runtime.runPromise(GatewayStore.use((s) => s.runningTurn(threadId))),
+          (r) => r?.id === turn.id,
+        )
+      )?.id,
+    ).toBe(turn.id);
+
+    return { threadId, turnId: turn.id };
+  }
+
+  test("desktop consent follows the chosen turn or thread across apps, never another thread or a new worker grant", async () => {
+    await enableDesktop();
+    const scope = await running();
+    const other = { window_id: "w-555", app: "Other.exe", pid: 555, created: "133760088124123499" };
+    const first = crypto.randomUUID();
+    const initial = desktop(scope, request, first);
+    const prompt = await card(scope);
+    expect(JSON.parse(prompt.requestJson)).toMatchObject({ desktopInputScopes: true });
+    await gw.api.answerInteraction({
+      requestId: prompt.requestId,
+      allow: true,
+      desktopInputScope: ui.DesktopInputScope.TURN,
+    });
+    expect((await initial).content).toBe("desktop-elevation-approved-v1");
+    expect((await desktop(scope, click, first, other)).isError).toBe(true);
+    expect((await desktop(scope, click, first)).isError).toBe(false);
+    expect((await desktop(scope, end, first)).isError).toBe(false);
+    const second = crypto.randomUUID();
+    expect((await desktop(scope, request, second, other)).content).toBe("desktop-elevation-approved-v1");
+    expect((await desktop(scope, press, second, other)).isError).toBe(false);
+    expect(await pending(scope)).toEqual([]);
+    const next = await nextTurn(scope);
+    expect((await desktop(next, click, second, other)).isError).toBe(true);
+    const third = desktop(next, request, crypto.randomUUID());
+    await gw.api.answerInteraction({
+      requestId: (await card(next)).requestId,
+      allow: true,
+      desktopInputScope: ui.DesktopInputScope.THREAD,
+    });
+    expect((await third).content).toBe("desktop-elevation-approved-v1");
+    const later = await nextTurn(next);
+    const renewed = crypto.randomUUID();
+    expect((await desktop(later, request, renewed, other)).content).toBe("desktop-elevation-approved-v1");
+    expect((await desktop(later, click, renewed, other)).isError).toBe(false);
+    const another = await running();
+    const separate = desktop(another, request, crypto.randomUUID());
+    await gw.api.answerInteraction({ requestId: (await card(another)).requestId, allow: false });
+    expect((await separate).isError).toBe(true);
+    await change(later, PermissionMode.READ_ONLY);
+    expect((await desktop(later, request, crypto.randomUUID())).isError).toBe(true);
+    await change(later, PermissionMode.FULL_AUTO);
+
+    for (const enabled of [false, true])
+      await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled });
+    const after = desktop(later, request, crypto.randomUUID());
+    await gw.api.answerInteraction({ requestId: (await card(later)).requestId, allow: false });
+    expect((await after).isError).toBe(true);
+  }, 30_000);
+
   test("an owner approval during a switch to Read only cannot enable desktop input", async () => {
     await enableDesktop();
     const scope = await running(PermissionMode.FULL_ACCESS);
@@ -514,7 +586,11 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     await gate.received;
 
     try {
-      await gw.api.answerInteraction({ requestId: prompt.requestId, allow: true });
+      await gw.api.answerInteraction({
+        requestId: prompt.requestId,
+        allow: true,
+        desktopInputScope: ui.DesktopInputScope.THREAD,
+      });
     } finally {
       gate.complete();
       gate.restore();
@@ -524,6 +600,39 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     expect((await waiting).isError).toBe(true);
     await change(scope, PermissionMode.FULL_ACCESS);
     expect((await desktop(scope, press, id)).isError).toBe(true);
+    const again = desktop(scope, request, crypto.randomUUID());
+    await gw.api.answerInteraction({ requestId: (await card(scope)).requestId, allow: false });
+    expect((await again).isError).toBe(true);
+  }, 30_000);
+
+  test("revoking desktop access while a scoped answer is waiting prevents reuse after re-enabling", async () => {
+    await enableDesktop();
+    const scope = await running();
+    const waiting = desktop(scope, request, crypto.randomUUID());
+    const prompt = await card(scope);
+    const gate = hold();
+    const switching = change(scope, PermissionMode.FULL_AUTO);
+    await gate.received;
+
+    try {
+      await gw.api.answerInteraction({
+        requestId: prompt.requestId,
+        allow: true,
+        desktopInputScope: ui.DesktopInputScope.THREAD,
+      });
+
+      for (const enabled of [false, true])
+        await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled });
+    } finally {
+      gate.complete();
+      gate.restore();
+      await switching;
+    }
+
+    expect((await waiting).isError).toBe(true);
+    const again = desktop(scope, request, crypto.randomUUID());
+    await gw.api.answerInteraction({ requestId: (await card(scope)).requestId, allow: false });
+    expect((await again).isError).toBe(true);
   }, 30_000);
 
   test("desktop elevation respects Read only, grant withdrawal, the five-minute deadline and single-use IDs", async () => {

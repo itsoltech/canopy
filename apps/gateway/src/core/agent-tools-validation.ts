@@ -1,4 +1,5 @@
 import { AgentTool, type RunAgentTool } from "@canopy/contracts";
+import { Schema } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 export const AGENT_TOOLS = new Set([AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE]);
@@ -12,6 +13,34 @@ export const AGENT_TOOL_VERSIONS = new Map([
 export const AGENT_WORKER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPERATIONS = new Set(["open", "snapshot", "screenshot", "click", "fill", "type", "press", "close"]);
 const DEVICE_PLATFORMS = new Set(["ios", "android", "harmonyos", "vega", "macos", "linux", "web", "apple"]);
+
+const TOOLS = new Map([
+  [AgentTool.BROWSER, "agent-browser"],
+  [AgentTool.DESKTOP, "agent-desktop"],
+  [AgentTool.DEVICE, "agent-device"],
+]);
+
+const Arguments = Schema.fromJsonString(
+  Schema.Struct({
+    tool: Schema.Number,
+    name: Schema.String,
+    arguments: Schema.String,
+    elevationId: Schema.optionalKey(Schema.String),
+  }),
+);
+
+const inputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+
+export function parseAutomationArguments(argumentsJson: string) {
+  const args = Schema.decodeUnknownSync(Arguments)(argumentsJson);
+  const label = TOOLS.get(args.tool);
+
+  if (!label || !/^[a-zA-Z0-9_-]{1,200}$/.test(args.name) || args.arguments.length > 80_000)
+    throw new Error("Invalid automation arguments");
+  const input = inputOf(args.arguments);
+
+  return { args, label, input };
+}
 
 export function agentToolWorkerId(value: string): string {
   if (!AGENT_WORKER_ID.test(value)) throw new ConnectError("invalid worker id", Code.InvalidArgument);
