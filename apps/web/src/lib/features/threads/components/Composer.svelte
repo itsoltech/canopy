@@ -205,6 +205,10 @@
   }
 </script>
 
+{#snippet voiceBar()}
+  {#if voice.session && !hideMessage && !editing}<VoiceBar session={voice.session} />{/if}
+{/snippet}
+
 {#snippet voiceButton(unavailable: boolean)}
   {#if voice.session}
     <VoiceButton
@@ -252,7 +256,7 @@
     });
   }}
 >
-  {#if voice.session}<VoiceBar session={voice.session} class="mb-1" />{/if}
+  {#if voice.session && (hideMessage || editing)}<VoiceBar session={voice.session} standalone class="mb-2" />{/if}
   {#if top || status || showUsageWarning || (session && !session.done)}
     <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
       <ComposerTop decision={Boolean(answering)}>
@@ -309,7 +313,7 @@
     >
       <MessageComposer
         {thread}
-        voice={voiceButton}
+        voice={{ button: voiceButton, bar: voiceBar }}
         {worker}
         {running}
         {recoveryQueued}

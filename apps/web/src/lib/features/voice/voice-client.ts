@@ -1,5 +1,6 @@
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { CodexVoiceEventSchema, ui } from "@canopy/contracts";
+import { VoiceMeter } from "./voice-meter.ts";
 import { encode } from "#lib/shared/wire.ts";
 import { readServerEvents } from "#lib/shared/server-events.ts";
 
@@ -23,6 +24,7 @@ function microphoneError(cause: unknown): string {
 export class VoiceCall {
   readonly #controller = new AbortController();
   readonly #signal = this.#controller.signal;
+  readonly meter = new VoiceMeter(this.#signal);
   #microphone?: MediaStreamTrack;
   #timeout?: ReturnType<typeof setTimeout>;
   #connected = false;
@@ -81,6 +83,7 @@ export class VoiceCall {
     if (!track || track.readyState === "ended") return disconnected();
 
     this.#microphone = track;
+    this.meter.watch("mic", track);
     track.addEventListener("ended", disconnected, { signal });
 
     this.onconnecting();
@@ -124,6 +127,7 @@ export class VoiceCall {
       "track",
       ({ track }) => {
         track.addEventListener("ended", () => this.end(interrupted), { signal });
+        this.meter.watch("reply", track);
         speaker.srcObject = new MediaStream([track]);
         void speaker.play().catch(() => this.end("Canopy can’t play audio. Allow sound and try again."));
       },

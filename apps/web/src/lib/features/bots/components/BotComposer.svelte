@@ -137,7 +137,6 @@
   }
 </script>
 
-{#if voice.session}<VoiceBar session={voice.session} class="mb-2" />{/if}
 <BotMessageComposer
   bind:root={box}
   bind:value
@@ -150,7 +149,8 @@
     m.kind !== MentionKind.ISSUE && (m.kind !== MentionKind.ATTACHMENT || Boolean(files?.file(m.name)))}
   {sources}
   placeholder={disabled && disabledReason ? disabledReason : placeholder}
-  class={[disabled && "opacity-70", className]}
+  class={[disabled && "opacity-70", voice.session && voice.session.state !== "idle" && "relative isolate", className]}
+  expanded={!!voice.session && (voice.session.state !== "idle" || !!voice.session.error)}
   status={files?.notice ?? files?.blocker}
   plus={{
     label: "Attach files",
@@ -167,6 +167,7 @@
   }}
 >
   {#snippet top()}
+    {#if voice.session}<VoiceBar session={voice.session} class="-mx-1.5 -mt-1.5 mb-1.5" />{/if}
     <PluginPoint target="bots.composerBody" model={{ disabled, running, sending }} instance={quoteKey} preserveOriginal>
       {#snippet children()}{/snippet}
     </PluginPoint>

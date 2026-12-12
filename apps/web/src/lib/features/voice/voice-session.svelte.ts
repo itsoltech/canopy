@@ -9,9 +9,14 @@ export class VoiceSession {
   #trigger?: HTMLButtonElement;
   state = $state<"idle" | "permission" | "connecting" | "live">("idle");
   muted = $state(false);
+  connectedAt = $state(0);
   error = $state<string>();
 
   constructor(private readonly target: VoiceTarget) {}
+
+  get meter() {
+    return this.#call?.meter;
+  }
 
   start(trigger: HTMLButtonElement) {
     if (this.#call) return;
@@ -28,7 +33,10 @@ export class VoiceSession {
 
     const call = new VoiceCall(
       () => (this.state = "connecting"),
-      () => (this.state = "live"),
+      () => {
+        if (this.state !== "live") this.connectedAt = performance.now();
+        this.state = "live";
+      },
       (error) => {
         this.#call = undefined;
         current = undefined;

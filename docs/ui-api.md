@@ -1,6 +1,6 @@
 # API dla UI i architektura frontendu
 
-Status gałęzi rozwojowej (2026-12-12). Web i Desktop udostępniają [tryb głosowy](#tryb-głosowy) w rozmowach z Codexem.
+Status gałęzi rozwojowej (2026-12-12). W [trybie głosowym](#tryb-głosowy) w webie i Desktopie kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
@@ -2853,8 +2853,17 @@ kontekstu przeglądarki, zwykle HTTPS lub localhost. W Desktopie może też poja
 Aplikacja mobilna nie obsługuje tego trybu.
 
 Poczekaj na zakończenie bieżącego zadania. Jeśli szkic ma inne uprawnienia niż wątek, wybierz
-tryb uprawnień dla wątku. Po połączeniu **Mic on** oznacza aktywny mikrofon. **Mute** wycisza
-mikrofon, **Unmute** go włącza, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
+tryb uprawnień dla wątku. Po połączeniu w kompozytorze widać czas rozmowy i źródło dźwięku.
+**You** i turkusowa fala odpowiadają mikrofonowi. **Codex** i fioletowa fala oznaczają
+odpowiedź głosową agenta lub bota. Przy **Both** widać obie fale. Gdy zapada cisza,
+pasek pokazuje **Listening** lub **Mic muted**.
+
+**Mute** wycisza mikrofon. Wciąż słychać odpowiedzi i widać ich falę. **Unmute** włącza
+mikrofon, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
+Klient mierzy poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
+ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmowa działa
+bez wizualizacji poziomów.
+
 Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku kończy połączenie,
 a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.
 

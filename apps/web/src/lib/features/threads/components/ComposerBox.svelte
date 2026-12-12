@@ -103,6 +103,7 @@
     queueNext = false,
     controls,
     context,
+    header,
     drafts,
     meta,
     draft,
@@ -149,6 +150,7 @@
     queueNext?: boolean;
     controls?: Snippet;
     context?: Snippet;
+    header?: Snippet;
     drafts?: Snippet;
     meta?: Snippet;
     draft?: AttachmentDraft | undefined;
@@ -387,6 +389,7 @@
     bind:this={box}
     onbeforeinput={() => onexpand?.("typing")}
     onpointerdown={(event) => {
+      if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
       // Keep Send/Stop under the pointer until click; focusing them would start the overlay's resize.
       if (compact && (event.target as Element).closest("button")) {
         event.preventDefault();
@@ -420,6 +423,7 @@
             : "ring-zinc-950/10 group-has-focus-visible/composer:ring-accent dark:ring-white/10",
       ]}
     ></div>
+    {@render header?.()}
     <ComposerFold open={!compact}>
       {@render elements?.()}
     </ComposerFold>

@@ -92,7 +92,7 @@
     class: className,
   }: QueuedComposerProps & {
     thread: ui.Thread;
-    voice: Snippet<[boolean]>;
+    voice: { button: Snippet<[boolean]>; bar: Snippet };
     saved: WebComposerDraft;
     permissions: Snippet<[boolean]>;
     savingPermissions: boolean;
@@ -555,6 +555,7 @@
       </Alert>{/if}
     <ComposerBox
       bind:this={box}
+      header={voice.bar}
       shell
       {shellUnavailable}
       {compact}
@@ -637,7 +638,7 @@
         {/if}
       {/snippet}
       {#snippet context()}
-        {#if !selected.switching}{@render voice(
+        {#if !selected.switching}{@render voice.button(
             !composerAvailable || sending || savingPermissions || savingAdvisor || Boolean(sandboxRefusal),
           )}{/if}
         <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
