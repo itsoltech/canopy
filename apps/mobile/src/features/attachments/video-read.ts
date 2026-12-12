@@ -1,4 +1,5 @@
 import type { Client } from "@connectrpc/connect";
+import { attachmentAudioType } from "@canopy/domain/attachment-preview";
 import type { ui } from "@canopy/contracts";
 import { MAX_ATTACHMENT_FILE_BYTES, attachmentRange } from "@canopy/domain";
 
@@ -20,6 +21,7 @@ export type VideoApi = Pick<Client<typeof ui.GatewayService>, "getAttachment">;
 
 interface VideoMeta {
   mimeType: string;
+  playbackType: string;
   totalSize: bigint;
 }
 
@@ -69,15 +71,19 @@ export async function readVideoRequest(
     const fetched = await api.getAttachment({ attachmentId, metadataOnly: true }, { signal });
     const fetchedSize = Number(fetched.totalSize);
 
+    const playbackType = /^video\/(mp4|webm|quicktime)$/.test(fetched.mimeType)
+      ? fetched.mimeType
+      : attachmentAudioType({ name: fetched.attachment?.name ?? "", mimeType: fetched.mimeType });
+
     if (
-      !/^video\/(mp4|webm|quicktime)$/.test(fetched.mimeType) ||
+      !playbackType ||
       !Number.isSafeInteger(fetchedSize) ||
       fetchedSize < 1 ||
       fetchedSize > MAX_ATTACHMENT_FILE_BYTES ||
       fetched.data.length
     )
-      throw new Error("Update the computer to play this video, or save the file to open it in another app.");
-    meta = { mimeType: fetched.mimeType, totalSize: fetched.totalSize };
+      throw new Error("Update the computer to play this file, or save the file to open it in another app.");
+    meta = { playbackType, mimeType: fetched.mimeType, totalSize: fetched.totalSize };
     setCachedMeta(api, attachmentId, meta);
   }
 
@@ -86,7 +92,7 @@ export async function readVideoRequest(
   const range = header ? attachmentRange(header, size) : { start: 0, end: size - 1 };
 
   const headers = {
-    "Content-Type": meta.mimeType,
+    "Content-Type": meta.playbackType,
     "Content-Disposition": "inline",
     "Accept-Ranges": "bytes",
     "Cache-Control": "no-store",
@@ -120,7 +126,7 @@ export async function readVideoRequest(
       response.data.length !== limit ||
       response.mimeType !== meta.mimeType
     )
-      throw new Error("Could not load the video. Check the connection, then retry.");
+      throw new Error("Could not load the file. Check the connection, then retry.");
     offset += response.data.length;
     await write(0, {}, response.data, offset > range.end);
   }

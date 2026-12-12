@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
 import { hasPlatformNote } from "@canopy/domain/platform";
 import { withoutIds } from "@canopy/domain/humanize";
 import type { IconName } from "@canopy/ui/icons";
@@ -79,7 +80,12 @@ export function UserMessageView({
   const amber = useTone("amber").text;
   const agent = Boolean(fromAgent || sender || sourceThreadId || opening);
   const placed = new Set(mentions.flatMap((m) => (m.kind === MentionKind.ATTACHMENT ? [m.name] : [])));
-  const loose = attachments.filter((a) => !placed.has(a.id) || storedAttachmentKind(a) === "image");
+  const audioRef = useRef<((id: string) => void) | null>(null);
+
+  const loose = attachments.filter(
+    (a) => !placed.has(a.id) || storedAttachmentKind(a) === "image" || attachmentPreviewKind(a) === "audio",
+  );
+
   const body = !opening && !mentions.length && hasPlatformNote(text) ? withoutIds(text) : text;
 
   const actions = useMessageActions(body, agent ? "agent_message" : "text_selection", {
@@ -98,11 +104,16 @@ export function UserMessageView({
       <Icon name={opening ? "arrow-turn-down-right" : (note?.icon ?? "sparkles")} size={14} color={color} />
     ) : null;
 
-  const onAttachment = (id: string) => setSelected(attachments.find((file) => file.id === id));
+  const onAttachment = (id: string) => {
+    const file = attachments.find((item) => item.id === id);
+
+    if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
+    else setSelected(file);
+  };
 
   const hasContent = Boolean(body.trim() || quotes.length || onEdit);
 
-  const files = loose.length > 0 && <MessageAttachments files={loose} pending={pending} />;
+  const files = loose.length > 0 && <MessageAttachments audioRef={audioRef} files={loose} pending={pending} />;
   const content = <AgentText text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} />;
 
   const overlays = (

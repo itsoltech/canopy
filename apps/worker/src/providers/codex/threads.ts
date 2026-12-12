@@ -30,7 +30,6 @@ export { CodexThreadError, type CodexThreadsOptions, type InteractionInit } from
 
 export {
   codexAgentBusTools,
-  codexViewImageTool,
   isViewImageCall,
   CODEX_VIEW_IMAGE_TOOL,
   CODEX_VIEW_IMAGE_NAMESPACE,
@@ -252,6 +251,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     );
 
     const catalog = threadCatalog(ctx, instanceEffort);
+    ctx.mediaForModel = catalog.mediaForModel;
     const turnSettings = threadTurnSettings(ctx, catalog);
     const sessions = threadSessions(ctx);
 

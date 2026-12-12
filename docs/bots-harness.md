@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-12, kod źródłowy). Bot Codex odbiera nagrania z wiadomości i wyników MCP, jeśli model przyjmuje dźwięk. Przy włączonym **Files** może też analizować fragmenty nagrań z bieżącej wiadomości. [Obsługa nagrań](#obsługa-nagrań)
+
 Status (2026-12-08, kod źródłowy). Prywatne pytanie bota może czekać na odpowiedź po zakończeniu wywołania narzędzia. Gateway zapisuje kartę i uruchamia kolejną turę po decyzji właściciela. [Parkowane pytania i zgody](bots.md#parkowane-pytania-i-zgody)
 
 Status (2026-12-05, kod źródłowy). Wykonanie pokoju ma osobną sesję dla jego epoki, członkostwa bota i instancji dostawcy. Granica historii opinii pochodzi z chwili wysłania pytania. [Kontekst pokoju](pokoje-botow.md#kontekst-i-udostępnianie)
@@ -119,6 +121,33 @@ Device login i Proxy są równorzędne. Model oraz effort pochodzą z katalogu
 wybranego workera i instancji, łącznie z modelami własnymi. Alias Claude jest
 poprawnym wyborem harnessu; nie stosujemy do niego ograniczeń API. Zmiana wyglądu
 nie wymaga dostępnego workera ani zmiany modelu.
+
+## Obsługa nagrań
+
+Jeżeli katalog instancji Codexa wymienia `audio` w `input_modalities`, worker
+dołącza nagrania WAV, MP3, M4A, Ogg i WebM audio o rozmiarze do 2 MiB na plik
+jako `audio` z data URL. Typ wybiera na podstawie MIME, a dla starszych plików
+bez rozpoznanego typu może użyć rozszerzenia. Wyniki konektorów i `read_attachment`
+przekazują takie nagranie jako blok `audio` w odpowiedzi MCP po pobraniu
+i weryfikacji bajtów. Przy braku obsługi dźwięku pozostaje referencja do pliku.
+
+Bot Claude może pobierać klatki filmu. Bot Grok dobiera obsługę klatek i dźwięku
+według `promptCapabilities.image` i `promptCapabilities.audio` w ACP. Przy obsłudze
+audio otrzymuje też krótkie nagrania z wiadomości i wyników MCP.
+
+Przy włączonym **Files** i udostępnionym przez gateway narzędziu `read_attachment`
+serwer MCP Canopy może dodatkowo udostępnić `media_info`, `view_video` dla
+modeli obsługujących obraz i `listen_audio` dla modeli obsługujących dźwięk.
+Decydują typy nagrań załączonych do bieżącej wiadomości. Worker dekoduje
+fragment za pomocą FFmpeg i ffprobe. Model bez wejścia audio widzi tylko klatki filmu.
+
+Pole `path` tych narzędzi przyjmuje wyłącznie identyfikator nagrania z bieżącej
+wiadomości po weryfikacji przez `AttachmentFiles`. Worker przypisuje identyfikator
+do pliku tylko na czas tej tury. Ogranicza odczyt do katalogu danego załącznika
+i przed każdym dekodowaniem porównuje rozmiar i SHA-256 odczytanych bajtów
+z danymi gatewaya. Ścieżki hosta, pliki z historii i wyniki konektorów nie trafiają
+do listy dozwolonych identyfikatorów. Odczyt fragmentu już przekazanego nagrania
+odbywa się na workerze bez kolejnego żądania do gatewaya.
 
 ## Obrazy użytkownika
 
@@ -446,8 +475,8 @@ Codex: `model_catalog_json` zastępuje metadane modelu, a Codex wylicza z nich p
 kompakcji. Worker czyta prawdziwy wpis modelu przez `codex debug models` z tym samym
 plikiem wykonywalnym, środowiskiem i `CODEX_HOME` co app-server bota (`model/list` nie
 podaje okna). Katalog bota zachowuje okno, limit kompakcji i `truncation_policy` tego
-wpisu; bez limitu ustawia jawnie 90% okna, jak Codex. Zachowuje obsługę obrazu
-z metadanych modelu, żeby Codex przekazał modelowi obrazy z wiadomości i wyników
+wpisu; bez limitu ustawia jawnie 90% okna, jak Codex. Zachowuje obsługę obrazu i dźwięku
+z metadanych modelu, żeby Codex przekazał modelowi multimedia z wiadomości i wyników
 MCP. Bez metadanych modalności przyjmuje tekst i obraz, zgodnie z domyślnym
 zachowaniem Codexa. Bez wpisu (model tylko z proxy, błąd CLI) używa 128k okna
 i 100k limitu. Instrukcje bazowe są neutralne; prompt
@@ -492,8 +521,8 @@ narzędzi, `tool_mode` innego niż `direct`, multi-agenta, wyszukiwania narzędz
 node REPL, `model_messages` i responses-lite (schematy zostają w polu `tools`).
 Do tego wyłączenia wspólne z `codexTextOverrides`, read-only, sieć sandboxa wyłączona, approvals `never`,
 brak dokumentów projektu. Konfiguracja MCP zawiera wyłącznie serwer Canopy.
-Ten serwer ma `default_tools_approval_mode="approve"`: wywołanie przechodzi do
-gatewaya przy każdej polityce bota, także `safe` i `always`. Bez tego ustawienia
+Ten serwer ma `default_tools_approval_mode="approve"`. Wywołania narzędzi gatewaya
+trafiają do niego przy każdej polityce bota, także `safe` i `always`. Bez tego ustawienia
 Codex traktuje narzędzia bez adnotacji jako wymagające własnej zgody i przy
 `approvalPolicy="never"` odmawia przed wywołaniem MCP. Nie oznaczamy mutacji
 jako odczytów. `never` chroni izolację narzędzi natywnych; nie jest polityką bota

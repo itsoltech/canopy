@@ -97,7 +97,7 @@ export async function runAcpTurn(
     const prompt = await acpPrompt(
       spec.instructions,
       settings?.connectorNote ? { ...input, text: `${input.text}\n\n${settings.connectorNote}` } : input,
-      entry.client.capabilities?.agentCapabilities?.promptCapabilities?.image === true,
+      entry.client.capabilities?.agentCapabilities?.promptCapabilities,
     );
 
     if (settings?.advisorNote) prompt.unshift({ type: "text", text: settings.advisorNote });

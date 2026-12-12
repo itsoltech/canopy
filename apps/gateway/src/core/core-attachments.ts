@@ -8,7 +8,7 @@ import { AttachmentStore, toUiAttachment, type AttachmentRow, type StoredAttachm
 import { NotFound } from "../store/index.ts";
 import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInputJson } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
+import { ATTACHMENT_PREVIEW_BYTES, INLINE_AUDIO_TYPES } from "@canopy/domain/attachment-preview";
 import { previewBuffers } from "./preview-buffers.ts";
 import { acceptsPreview } from "../store/preview-policy.ts";
 import { workerBotAttachment } from "../bots/attachment-bytes.ts";
@@ -247,7 +247,8 @@ export const coreAttachmentsMethods: CoreAttachmentsMethods = {
     return create(ui.GetAttachmentResponseSchema, {
       attachment: toUiAttachment(row),
       data: blob.data,
-      mimeType: blob.mimeType,
+      // Deduplication may have kept a generic or video MIME from before audio recognition.
+      mimeType: !thumbnail && INLINE_AUDIO_TYPES.has(row.mime_type) ? row.mime_type : blob.mimeType,
       truncated: preview && !thumbnail && BigInt(row.size_bytes) > BigInt(blob.data.length),
       totalSize: blob.totalSize,
       offset: BigInt(offset),

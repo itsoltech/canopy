@@ -307,10 +307,17 @@ export function threadItem(raw: JsonValue | undefined): v2.ThreadItem | undefine
         tool: str(item["tool"]),
         arguments: item["arguments"] ?? null,
         status,
-        // Bot MCP image blocks are for the model. Recovery needs only the text and references.
+        // Bot MCP media blocks are for the model. Recovery needs only the text and references.
         result:
           isPlatformServer(server) && Array.isArray(decoded?.["content"])
-            ? { ...decoded, content: decoded["content"].filter((block) => jsonObject(block)?.["type"] !== "image") }
+            ? {
+                ...decoded,
+                content: decoded["content"].filter((block) => {
+                  const kind = jsonObject(block)?.["type"];
+
+                  return kind !== "image" && kind !== "audio";
+                }),
+              }
             : result,
         error: error
           ? {

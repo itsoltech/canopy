@@ -11,6 +11,7 @@
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import AudioPlayer from "./AudioPlayer.svelte";
   import Lightbox from "./Lightbox.svelte";
   import AttachmentContent from "./AttachmentContent.svelte";
   import AttachmentImage from "./AttachmentImage.svelte";
@@ -153,6 +154,14 @@
   });
 </script>
 
+{#snippet downloadLink()}
+  <a
+    class="rounded-md px-2 py-1.5 text-sm/5 font-medium focus-ring hover:bg-zinc-950/5 dark:hover:bg-white/5 desktop:cursor-default"
+    href={attachmentUrl(file, "download")}
+    download={file.name}>Download</a
+  >
+{/snippet}
+
 <Popover
   bind:open={hover}
   {anchor}
@@ -191,6 +200,10 @@
         {/if}
         <span class="relative flex items-center gap-2"><Icon name="play" />Play video</span>
       </button>
+    {:else if kind === "audio"}
+      <Button variant="ghost" size="sm" onclick={() => (open = true)}>
+        <Icon name="musical-note" />Open audio
+      </Button>
     {:else if kind === "image"}
       <AttachmentImage
         onload={imageLoaded}
@@ -221,6 +234,10 @@
     {detail}
     download={attachmentUrl(file, "download")}
   />
+{:else if kind === "audio"}
+  <Popover bind:open {anchor} label={file.name} placement="top-start">
+    {#key file.id}<AudioPlayer {file} />{/key}
+  </Popover>
 {:else if isText}
   <Dialog bind:open title={file.name} description={detail} size="output" fullscreen>
     <div class="grid min-w-0 gap-3">
@@ -245,11 +262,7 @@
         <span class="inline-flex size-8 items-center justify-center"
           >{#if text !== undefined}<CopyButton {text} label="Copy text" />{/if}</span
         >
-        <a
-          class="rounded-md px-2 py-1.5 text-sm/5 font-medium focus-ring hover:bg-zinc-950/5 dark:hover:bg-white/5 desktop:cursor-default"
-          href={attachmentUrl(file, "download")}
-          download={file.name}>Download</a
-        >
+        {@render downloadLink()}
       </div>
       <div class="max-h-[65dvh] min-w-0 scroll-stable overflow-auto overscroll-contain">
         <AttachmentContent {file} source={mode === "source"} {wrap} onload={(preview) => (text = preview.text)} />

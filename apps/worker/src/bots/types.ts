@@ -4,6 +4,7 @@ import type { ResolvedProfile } from "../providers/profiles.ts";
 import type { CodexBotAuthRoute } from "../providers/codex/bot-auth-route.ts";
 import type { CodexBotLogin, CodexBotLoginScope } from "../providers/codex/profile-auth.ts";
 import type { BotSession } from "./session.ts";
+import type { BotMedia } from "./media.ts";
 import type { BotContent } from "./images.ts";
 import type { BotSteering } from "./steering.ts";
 import type { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
@@ -31,6 +32,7 @@ export interface BotHarnessContext {
   executable: string;
   signal: AbortSignal;
   clientVersion: string;
+  media?: BotMedia;
   mcp: { url: string; headers: Record<string, string> };
   record(event: ThreadEventInit): Promise<void>;
   noteHarness(harness: TurnHarness): Promise<void>;

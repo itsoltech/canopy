@@ -2,7 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import { create } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
-  import { MAX_ATTACHMENT_FILE_MIB } from "@canopy/domain";
+  import { DEFAULT_ATTACHMENT_LIMITS, MAX_ATTACHMENT_FILE_MIB } from "@canopy/domain";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { encode } from "#lib/shared/wire.ts";
@@ -21,7 +21,12 @@
     { key: "files", label: "Files per message", max: 100 },
   ] as const;
 
-  let values = $state({ file: 20, message: 50, files: 10 });
+  let values = $state({
+    file: DEFAULT_ATTACHMENT_LIMITS.maxFileBytes / 1024 ** 2,
+    message: DEFAULT_ATTACHMENT_LIMITS.maxMessageBytes / 1024 ** 2,
+    files: DEFAULT_ATTACHMENT_LIMITS.maxFiles,
+  });
+
   let busy = $state(false);
   let error = $state("");
   let saved = $state(false);

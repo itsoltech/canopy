@@ -105,13 +105,15 @@ export function threadTurns(
 
       const cwd = spec.enableWorktreeSwitch && !spec.sandboxProfile ? codexThreadCwd(spec.cwd) : undefined;
 
+      const media = ctx.mediaForModel?.(chosen.model ?? "");
+
       const response = yield* codex
         .request("turn/start", {
           threadId: entry.codexId,
           ...(cwd && { cwd, runtimeWorkspaceRoots: [cwd] }),
           clientUserMessageId: turnId,
           input: [
-            ...codexUserInput(input),
+            ...codexUserInput(input, media),
             ...(settings?.connectorNote
               ? [{ type: "text" as const, text: settings.connectorNote, text_elements: [] }]
               : []),
@@ -126,6 +128,7 @@ export function threadTurns(
             Effect.sync(() => {
               if (advisorScope && entry.builtinReadScope && "sandboxPolicy" in chosen && response.turn.id)
                 entry.advisorReadTurn = { ...advisorScope, nativeId: response.turn.id };
+              Object.assign(entry, media);
               entry.serviceTier = chosen.serviceTier;
               const codexTurn = response.turn.id;
               entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);
@@ -207,7 +210,7 @@ function threadSteering(ctx: CodexThreadContext) {
           threadId: entry.codexId,
           expectedTurnId: codexTurn,
           clientUserMessageId: inputId,
-          input: codexUserInput(input),
+          input: codexUserInput(input, entry),
         })
         .pipe(
           Effect.mapError((error) =>

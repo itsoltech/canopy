@@ -22,7 +22,7 @@ import { ui } from "@canopy/contracts";
 
 import { SettingsStore } from "../store/index.ts";
 import type { WorkerLink } from "../worker-link/index.ts";
-import { DEFAULT_ATTACHMENT_LIMITS, type AttachmentLimits } from "@canopy/domain";
+import { DEFAULT_ATTACHMENT_LIMITS, DEFAULT_PUBLICATION_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import type { AgentBus } from "./agent-bus.ts";
 import type { BackgroundTasks } from "./background-tasks.ts";
 import { Hub } from "./hub.ts";
@@ -372,6 +372,14 @@ export class GatewayCore {
   }
 
   get attachmentLimits(): Promise<AttachmentLimits> {
+    return this.fileLimits(DEFAULT_ATTACHMENT_LIMITS);
+  }
+
+  get publicationLimits(): Promise<AttachmentLimits> {
+    return this.fileLimits(DEFAULT_PUBLICATION_LIMITS);
+  }
+
+  private fileLimits(fallback: AttachmentLimits): Promise<AttachmentLimits> {
     const { actions, options } = this[coreState];
 
     return actions.run(SettingsStore.use((s) => s.user(options.userId))).then((user) =>
@@ -381,7 +389,7 @@ export class GatewayCore {
             maxMessageBytes: Number(user.attachmentLimits.maxMessageBytes),
             maxFiles: user.attachmentLimits.maxFiles,
           }
-        : (options.attachmentLimits ?? DEFAULT_ATTACHMENT_LIMITS),
+        : (options.attachmentLimits ?? fallback),
     );
   }
 }

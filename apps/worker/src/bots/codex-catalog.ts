@@ -73,6 +73,8 @@ export function codexBotCatalog(model: string, effort: string, real: JsonObject 
   const window = isTokens(real?.["context_window"]) ? real["context_window"] : undefined;
   const limit = isTokens(real?.["auto_compact_token_limit"]) ? real["auto_compact_token_limit"] : undefined;
   const modalities = real?.["input_modalities"];
+  const images = !isModalities(modalities) || modalities.includes("image");
+  const audio = isModalities(modalities) && modalities.includes("audio");
 
   return {
     models: [
@@ -96,9 +98,8 @@ export function codexBotCatalog(model: string, effort: string, real: JsonObject 
         node_repl_disabled: true,
         // Responses-lite moves tool schemas into the input; keep the plain wire format the isolation test reads.
         use_responses_lite: false,
-        // Codex filters images from both messages and tool results when the catalog only allows text.
-        // Its default for models without modality metadata is text and images.
-        input_modalities: !isModalities(modalities) || modalities.includes("image") ? ["text", "image"] : ["text"],
+        // Codex filters both messages and tool results. Only opt in to audio on an explicit declaration.
+        input_modalities: ["text", ...(images ? ["image"] : []), ...(audio ? ["audio"] : [])],
         include_skills_usage_instructions: false,
         include_plugin_usage_instructions: false,
         include_apps_usage_instructions: false,

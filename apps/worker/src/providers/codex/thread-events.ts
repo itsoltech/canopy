@@ -98,6 +98,12 @@ export function threadEvents(ctx: CodexThreadContext) {
       if (yield* suppressNativeTurn(entry, notification)) return [];
       warnLateEvent(ctx, entry, notification);
 
+      if (notification.method === "thread/settings/updated")
+        Object.assign(entry, ctx.mediaForModel?.(notification.params.threadSettings.model));
+
+      if (notification.method === "model/rerouted" && !entry.finishedTurns.has(notification.params.turnId))
+        Object.assign(entry, ctx.mediaForModel?.(notification.params.toModel));
+
       // Stop/steer can race rollout reconciliation and journal enrichment. The provider has already ended.
       if (notification.method === "turn/completed") {
         entry.finishedTurns.add(notification.params.turn.id);

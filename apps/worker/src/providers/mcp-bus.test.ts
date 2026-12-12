@@ -76,7 +76,7 @@ test("a stdio-only ACP agent can call a thread tool and cancel another call thro
 }, 15_000);
 
 async function withPlatformMcp(
-  options: Pick<PlatformMcpOptions, "callTool" | "record" | "attachmentContent">,
+  options: Pick<PlatformMcpOptions, "callTool" | "record" | "attachmentContent" | "readMedia" | "mediaAudio">,
   run: (client: Client) => Promise<void>,
 ) {
   const bridge = platformMcp({
@@ -158,4 +158,42 @@ test("HTTP MCP keeps legacy connector text and ignores structured images for pla
       expect(await client.callTool({ name: "memory_search", arguments: { queries: ["fixture"] } })).toEqual(expected);
     },
   );
+});
+
+test("HTTP MCP returns synchronized audio only to capable agents and records only preview frames and text", async () => {
+  const events: ThreadEventInit[] = [];
+  const audio = { type: "audio", mimeType: "audio/wav", data: "UklGRg==" };
+
+  for (const mediaAudio of [false, true]) {
+    await withPlatformMcp(
+      {
+        mediaAudio,
+        callTool: async () => {
+          throw new Error("Local tools must stay on the worker");
+        },
+        readMedia: async () => [
+          { type: "text", text: "Frame at 0 s" },
+          { type: "image", base64: image.data, mimeType: image.mimeType },
+          { type: "audio", base64: audio.data, mimeType: audio.mimeType },
+        ],
+        record: async (event) => {
+          events.push(event);
+        },
+      },
+      async (client) => {
+        const tools = (await client.listTools()).tools.map((tool) => tool.name);
+
+        expect(tools.includes("listen_audio")).toBe(mediaAudio);
+        const result = await client.callTool({ name: "view_video", arguments: { path: "clip.mp4" } });
+
+        expect(result.content).toEqual([{ type: "text", text: "Frame at 0 s" }, image, ...(mediaAudio ? [audio] : [])]);
+        expect(events.at(-1)?.rawJson).toContain(image.data);
+        expect(JSON.stringify(events)).not.toContain(audio.data);
+        expect(events.at(-1)?.body).toMatchObject({
+          case: "itemCompleted",
+          value: { item: { content: { case: "toolCall", value: { name: "view_video", output: "Frame at 0 s" } } } },
+        });
+      },
+    );
+  }
 });

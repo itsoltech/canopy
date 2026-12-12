@@ -221,7 +221,10 @@ export class CodexRuntimes {
       },
       interact: (request) => this.ctx.ops.interact(request),
       callTool: this.ctx.ops.callTool,
-      viewImage: (threadId, path) => this.ctx.ops.viewImage(threadId, this.ctx.state.cwds.get(threadId) ?? "", path),
+      viewImage: (threadId, path, original) =>
+        this.ctx.ops.viewImage(threadId, this.ctx.state.cwds.get(threadId) ?? "", path, original),
+      readMedia: (threadId, name, args, audio) =>
+        this.ctx.ops.readMedia(threadId, this.ctx.state.cwds.get(threadId) ?? "", name, args, audio),
       localMcpServers: (tools, threadId, defaults) =>
         this.ctx.state.agentTools.localMcpServers(tools, threadId, defaults),
       recordEvent: (journal, threadId, init) => {

@@ -198,3 +198,54 @@ test.skipIf(!executable)(
   },
   30_000,
 );
+
+test("Claude SDK receives video frames without audio and forwards the original image option", async () => {
+  const image = { type: "image", data: "cGl4ZWxz", mimeType: "image/jpeg" };
+
+  const server = claudeBusServer({
+    threadId: "media-thread",
+    depth: 0,
+    agentBus: false,
+    turnId: () => "turn",
+    toolUseId: () => undefined,
+    callTool: async () => {
+      throw new Error("Local tools must stay on the worker");
+    },
+    readMedia: async (name, args, audio) => {
+      if (name === "media_info") throw new Error("Unreadable recording");
+
+      if (audio || name !== "view_video" || !args) throw new Error("Unexpected media request");
+
+      return [
+        { type: "text", text: "Frame at 0 s" },
+        { type: "image", base64: image.data, mimeType: image.mimeType },
+      ];
+    },
+    viewImage: async (path, original) => ({
+      ok: true,
+      base64: image.data,
+      mimeType: image.mimeType,
+      summary: original ? path : "scaled",
+    }),
+  });
+
+  const client = new Client({ name: "canopy-test", version: "1" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+  try {
+    await server.instance.connect(serverSide);
+    await client.connect(clientSide);
+    const tools = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(tools).not.toContain("listen_audio");
+    const clip = await client.callTool({ name: "view_video", arguments: { path: "clip.mp4" } });
+    expect(clip.content).toEqual([{ type: "text", text: "Frame at 0 s" }, image]);
+    const photo = await client.callTool({ name: "view_image", arguments: { path: "photo.jpg", original: true } });
+    expect(photo.content).toEqual([image, { type: "text", text: "photo.jpg" }]);
+    const info = await client.callTool({ name: "media_info", arguments: { path: "broken.mp4" } });
+    expect(info).toMatchObject({ isError: true, content: [{ type: "text", text: "Unreadable recording" }] });
+  } finally {
+    await client.close();
+    await server.instance.close();
+  }
+});

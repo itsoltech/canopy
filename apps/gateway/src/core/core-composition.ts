@@ -103,7 +103,7 @@ export function coreConnectorHost(
     github: core.github.accounts,
     messengerTransport: options.messengerTransport,
     log: options.log,
-    attachmentLimits: () => core.attachmentLimits,
+    attachmentLimits: () => core.publicationLimits,
     interaction: (interaction) =>
       corePublishInteraction(core, interaction).then(() => allowFullAccessPermission(core, interaction)),
     withTurnPermissionMutation: (threadId, perform) => withTurnPermissionMutation(runtime, threadId, perform),

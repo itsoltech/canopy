@@ -1,5 +1,7 @@
 # Dostęp sieciowy (Network access)
 
+Status (2026-12-12, kod źródłowy). Domyślny limit załącznika użytkownika wynosi 40 MiB. Zapisane limity właściciela pozostają w mocy.
+
 Status gałęzi rozwojowej (2026-12-11). Ogłoszenia dla telefonów oznaczają
 automatyczne adresy Tailscale. Podczas rozłączenia tunelu gateway podaje port,
 na którym telefon może ponowić próbę przez wcześniej zapisaną trasę.
@@ -181,8 +183,7 @@ pozostają w transporcie.
 
 Żądanie `GatewayService` na tym listenerze ma limit 42 MiB, z zapasem na pola
 protobuf wokół załącznika. Pozostałe usługi mają 32 MiB na wiadomość. Connect
-sprawdza limit przed interceptorami uwierzytelniania. Maksimum pliku w ustawieniach to 40 MiB, domyślnie
-20 MiB. Szczegóły limitów i odczytu: [ui-api.md](ui-api.md#załączniki).
+sprawdza limit przed interceptorami uwierzytelniania. Maksymalny i domyślny rozmiar pliku to 40 MiB. Szczegóły limitów i odczytu: [ui-api.md](ui-api.md#załączniki).
 
 Emisja nowego tokena dla desktopu wymaga zaproszenia z Settings → Devices.
 DesktopMigrationService zachowuje odczyt tras dla starszych klientów i kieruje

@@ -1,9 +1,11 @@
+import type { JsonValue } from "@canopy/domain";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { isWithin } from "../git/worktrees.ts";
 import type { InputAttachment } from "@canopy/contracts";
 import { AttachmentError } from "../attachments/files.ts";
+import { readMedia } from "../media/index.ts";
 import { ImageError, viewImage, type ViewImageResult } from "../images/index.ts";
 
 import { CommandError } from "./host-types.ts";
@@ -147,12 +149,18 @@ export class HostFiles {
     });
   }
 
+  async readMedia(threadId: string, cwd: string, name: string, args: JsonValue, audio: boolean) {
+    if (!cwd) throw new Error("The working directory is not available on this worker.");
+
+    return readMedia(name, args, { cwd, roots: [cwd, this.ctx.state.files.threadDir(threadId)] }, audio);
+  }
+
   /** view_image: an image from the thread's working directory or attachments, scaled for any model. */
-  async viewImage(threadId: string, cwd: string, path: string): Promise<ViewImageResult> {
+  async viewImage(threadId: string, cwd: string, path: string, original = false): Promise<ViewImageResult> {
     try {
       if (!cwd)
         return { ok: false, message: "view_image: the thread's working directory is not known on this worker yet" };
-      const image = await viewImage(path, { cwd, roots: [cwd, this.ctx.state.files.threadDir(threadId)] });
+      const image = await viewImage(path, { cwd, roots: [cwd, this.ctx.state.files.threadDir(threadId)] }, original);
       const scaled = image.width !== image.originalWidth || image.height !== image.originalHeight;
 
       return {

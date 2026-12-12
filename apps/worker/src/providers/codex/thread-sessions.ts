@@ -113,6 +113,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
         return yield* fail(spec.threadId, operation)({ message: "Codex returned a different session." });
 
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
+      Object.assign(entry, ctx.mediaForModel?.(resumed.model || spec.model));
       entry.advisorPolicy = advisorPolicy;
       entry.builtinReadScope = localReadScope(spec.cwd, resumed);
       delete entry.advisorReadTurn;
@@ -175,7 +176,7 @@ export function startThread(
     .request("thread/start", {
       ...params,
       experimentalRawEvents: true,
-      ...dynamicTools(spec, ctx.options.viewImage !== undefined),
+      ...dynamicTools(spec, ctx.options.viewImage !== undefined, ctx.options.readMedia !== undefined),
     })
     .pipe(
       Effect.mapError(fail(spec.threadId, operation)),

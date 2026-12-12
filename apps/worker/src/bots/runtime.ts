@@ -25,6 +25,7 @@ import { runGrokBot } from "./grok.ts";
 import { BotHarnessFailure } from "./types.ts";
 import { botFailureEvent } from "./failures.ts";
 import { providersOf, type ResolvedProfile } from "../providers/profiles.ts";
+import type { BotMedia } from "./media.ts";
 import { botImages } from "./images.ts";
 import { botConnectorMcp } from "./connector-mcp.ts";
 import { BotFileError, BotWorkspace, cleanupBotWorkspaces } from "./workspace.ts";
@@ -40,7 +41,7 @@ function botProvider(provider: Provider) {
   );
 }
 
-const imagesFor = (ctx: HostContext, input: RunBotTurn, roomDelta?: string) => (resumed: boolean) =>
+const imagesFor = (ctx: HostContext, input: RunBotTurn, media: BotMedia, roomDelta?: string) => (resumed: boolean) =>
   botImages(
     resumed && roomDelta
       ? {
@@ -51,6 +52,7 @@ const imagesFor = (ctx: HostContext, input: RunBotTurn, roomDelta?: string) => (
     resumed,
     ctx.state.files,
     (sha) => ctx.ops.fetchBlob(input.botId, sha, input.turnId),
+    media,
   );
 
 function sessionOptions(
@@ -126,7 +128,7 @@ function selectedCodexLogin(ctx: HostContext, profile: ResolvedProfile, admitted
   };
 }
 
-/** Hidden bot sessions own no project workspace and expose only gateway-executed MCP. */
+/** Hidden bot sessions own no project workspace. Canopy MCP reads media only from verified turn attachments. */
 export class BotTurns {
   readonly #active = new Map<
     string,
@@ -291,12 +293,10 @@ export class BotTurns {
       signal: abort.signal,
       executable: profile.runtime.executablePath || config[provider].executable || provider,
       clientVersion: this.ctx.state.options.clientVersion,
-      mcp:
-        "url" in bus.server
-          ? { url: bus.server.url, headers: Object.fromEntries(bus.server.headers.map((h) => [h.name, h.value])) }
-          : { url: "", headers: {} },
+      media: bus.media,
+      mcp: { url: bus.server.url, headers: Object.fromEntries(bus.server.headers.map((h) => [h.name, h.value])) },
       record,
-      content: imagesFor(this.ctx, input, session.roomDelta),
+      content: imagesFor(this.ctx, input, bus.media, session.roomDelta),
       noteHarness: (harness: Parameters<Journal["Service"]["noteHarness"]>[2]) =>
         this.ctx.state.options.runtime.runPromise(
           Journal.use((j) => j.noteHarness(input.botId, input.turnId, harness)),

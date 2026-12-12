@@ -47,7 +47,9 @@ async function botCodexLaunch(ctx: BotHarnessContext): Promise<CodexAppServerLau
   const base = { ...launch, env };
   const catalog = join(session.home, "bot-model.json");
   const entry = await codexModelEntry(base, input.model);
-  writeFileSync(catalog, JSON.stringify(codexBotCatalog(input.model, input.effort, entry)), { mode: 0o600 });
+  const modelCatalog = codexBotCatalog(input.model, input.effort, entry);
+  ctx.media?.configure(modelCatalog.models[0]!.input_modalities);
+  writeFileSync(catalog, JSON.stringify(modelCatalog), { mode: 0o600 });
 
   return {
     ...base,
@@ -99,7 +101,7 @@ function botThreadParams(ctx: BotHarnessContext) {
   };
 }
 
-async function imageInput(ctx: BotHarnessContext, resumed: boolean) {
+async function messageInput(ctx: BotHarnessContext, resumed: boolean) {
   const content = await ctx.content(resumed);
 
   return [
@@ -107,6 +109,10 @@ async function imageInput(ctx: BotHarnessContext, resumed: boolean) {
     ...content.images.map((image) => ({
       type: "image" as const,
       url: `data:${image.mimeType};base64,${Buffer.from(image.data).toString("base64")}`,
+    })),
+    ...(content.audio ?? []).map(({ mimeType, data }) => ({
+      type: "audio" as const,
+      url: `data:${mimeType};base64,${data}`,
     })),
   ];
 }
@@ -180,7 +186,7 @@ function codexBotProgram(ctx: BotHarnessContext, launch: CodexAppServerLaunch) {
     const turn = yield* server.request("turn/start", {
       threadId: id,
       serviceTier: input.serviceTier || "default",
-      input: yield* Effect.promise(() => imageInput(ctx, Boolean(resumed))),
+      input: yield* Effect.promise(() => messageInput(ctx, Boolean(resumed))),
       ...(input.effort && { effort: input.effort }),
       approvalPolicy: "never",
       sandboxPolicy: { type: "readOnly", networkAccess: false },

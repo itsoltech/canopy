@@ -8,27 +8,35 @@ import { GrokSessionCost } from "../providers/grok/consumed-usage.ts";
 import { GrokEventMapper } from "../providers/grok/mapping.ts";
 import { grokStopReason, grokTranscriptPath } from "../providers/grok/transcript.ts";
 import { BotHarnessFailure, type BotHarnessContext } from "./types.ts";
-import { inlineImages } from "../images/previews.ts";
+import { inlineToolMedia } from "../images/previews.ts";
 import { ItemStatus } from "@canopy/contracts";
 import { isString } from "../providers/json.ts";
 
-/** The CLI may echo MCP images in ACP tool updates. Leave their bytes out of Canopy's journal. */
-function withoutToolImages(update: SessionUpdate): SessionUpdate {
+/** The CLI may echo MCP images and audio in ACP tool updates. Leave their bytes out of Canopy's journal. */
+function withoutToolMedia(update: SessionUpdate): SessionUpdate {
   if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
-  const images = inlineImages(JSON.stringify(update), `:${update.toolCallId}`);
+  const parts = inlineToolMedia(JSON.stringify(update), `:${update.toolCallId}`, true);
 
-  if (!images.length) return update;
+  if (!parts.length) return update;
 
   const rawOutput = JSON.stringify(update.rawOutput, (_key, value: JsonValue) =>
     isString(value)
-      ? images.reduce((text, image) => (image.base64 ? text.replaceAll(image.base64, "[image omitted]") : text), value)
+      ? parts.reduce(
+          (text, part) =>
+            part.base64
+              ? text.replaceAll(part.base64, part.mimeType.startsWith("audio/") ? "[audio omitted]" : "[image omitted]")
+              : text,
+          value,
+        )
       : value,
   );
 
   return {
     ...update,
     ...(update.content && {
-      content: update.content.filter((block) => block.type !== "content" || block.content.type !== "image"),
+      content: update.content.filter(
+        (block) => block.type !== "content" || (block.content.type !== "image" && block.content.type !== "audio"),
+      ),
     }),
     ...(rawOutput !== undefined && { rawOutput: JSON.parse(rawOutput) }),
   };
@@ -76,6 +84,8 @@ export async function runGrokBot(ctx: BotHarnessContext): Promise<void> {
   try {
     signal.throwIfAborted();
     const info = await client.initialize();
+    const capabilities = info.agentCapabilities?.promptCapabilities;
+    ctx.media?.configure([...(capabilities?.image ? ["image"] : []), ...(capabilities?.audio ? ["audio"] : [])]);
     const hasImages = input.attachments.some((a) => a.kind === "image");
 
     if (hasImages && !info.agentCapabilities?.promptCapabilities?.image)
@@ -157,11 +167,12 @@ export async function runGrokBot(ctx: BotHarnessContext): Promise<void> {
         data: Buffer.from(image.data).toString("base64"),
         mimeType: image.mimeType,
       })),
+      ...(content.audio ?? []),
     ])) {
       if (event.type === "update") {
         signal.throwIfAborted();
 
-        for (const init of mapper.update(withoutToolImages(event.update))) await ctx.record(init);
+        for (const init of mapper.update(withoutToolMedia(event.update))) await ctx.record(init);
       } else if (event.type === "complete") {
         for (const init of await mapper.complete(event)) await ctx.record(init);
         signal.throwIfAborted();

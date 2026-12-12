@@ -5,6 +5,8 @@ które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Te
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z
 `ghcr.io/itsoltech/canopy-*` albo z GitHub Releases `itsoltech/canopy`.
 
+Status (2026-12-12, kod źródłowy). Obraz kontenera workera zawiera FFmpeg i ffprobe do [odczytu nagrań](agent-bus.md#odczyt-nagrań). Przy instalacji poza kontenerem dostarcza je administrator maszyny workera.
+
 Status (2026-12-03, kod źródłowy). Gateway zapisuje w logu awarie zadań w tle, m.in. odświeżania
 kont, publikacji zmian wątków i sprzątania po transferach. Wpis zawiera stały opis operacji oraz kod RPC,
 jeżeli jest znany. Przy powtarzającej się awarii tej samej operacji kolejny wpis pojawia się najwcześniej

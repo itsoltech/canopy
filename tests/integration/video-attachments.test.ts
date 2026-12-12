@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
@@ -25,6 +26,54 @@ describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF
 
     return attachmentResponse(gw.api, id, url, null, new Request(url.href, { headers, method }));
   }
+
+  async function nativeRead(id: string, range: string, method = "GET", signal = new AbortController().signal) {
+    const writes: { status: number; headers: Record<string, string>; data: Uint8Array; end: boolean }[] = [];
+
+    const write: VideoWrite = async (status, headers, data, end) => {
+      writes.push({ status, headers, data, end });
+    };
+
+    await readVideoRequest(gw.api, id, { serverId: "test", requestId: "test", method, range }, write, signal);
+
+    return writes;
+  }
+
+  test("audio keeps its file kind and supports seeks without trusting an audio extension", async () => {
+    // Mono signed 16-bit PCM, 8 kHz, with four samples.
+    const data = Buffer.from(
+      "524946462c00000057415645666d74201000000001000100401f0000803e00000200100064617461080000000000010002000300",
+      "hex",
+    );
+
+    // A previous upload on an older gateway left these same bytes with a generic MIME.
+    const hash = createHash("sha256").update(data).digest("hex");
+    await gw.runtime.runPromise(AttachmentStore.use((store) => store.putBlob(hash, data, "application/octet-stream")));
+    const file = (await gw.api.uploadAttachment({ name: "voice.dat", data })).attachment!;
+    expect(file).toMatchObject({ kind: "file", mimeType: "audio/wav", hasThumbnail: false });
+    const http = await read(file.id, { range: "bytes=46-49" });
+    expect(http.status).toBe(206);
+    expect(http.headers.get("content-disposition")).toStartWith("inline;");
+    expect(http.headers.get("content-type")).toBe("audio/wav");
+    expect(http.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await http.arrayBuffer())).toEqual(new Uint8Array([1, 0, 2, 0]));
+
+    const native = await nativeRead(file.id, "bytes=46-49");
+    expect(native[0]).toMatchObject({ status: 206, headers: { "Content-Type": "audio/wav" } });
+    expect(native[1]?.data).toEqual(new Uint8Array([1, 0, 2, 0]));
+
+    const download = await read(file.id, {}, "?download");
+    expect(download.headers.get("content-disposition")).toStartWith("attachment;");
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(data));
+
+    const fake = (await gw.api.uploadAttachment({ name: "voice.wav", data: Buffer.from("<html>fake</html>") }))
+      .attachment!;
+
+    const rejected = await read(fake.id);
+    expect(rejected.headers.get("content-disposition")).toStartWith("attachment;");
+    await rejected.arrayBuffer();
+    expect(await failure(nativeRead(fake.id, ""))).toContain("Update the computer");
+  });
 
   test("container bytes classify MP4, WebM and MOV, never disguised HTML or SVG", async () => {
     const mov = Buffer.from(mp4);
@@ -145,18 +194,6 @@ describe.skipIf(!dockerAvailable)("video attachments through the gateway and BFF
 
   test("native player reads use the authenticated gateway for seeks, denial and cancellation", async () => {
     const file = (await gw.api.uploadAttachment({ name: "native.mp4", data: mp4 })).attachment!;
-
-    async function nativeRead(id: string, range: string, method = "GET", signal = new AbortController().signal) {
-      const writes: { status: number; headers: Record<string, string>; data: Uint8Array; end: boolean }[] = [];
-
-      const write: VideoWrite = async (status, headers, data, end) => {
-        writes.push({ status, headers, data, end });
-      };
-
-      await readVideoRequest(gw.api, id, { serverId: "test", requestId: "test", method, range }, write, signal);
-
-      return writes;
-    }
 
     const partial = await nativeRead(file.id, "bytes=8-31");
     expect(partial[0]).toMatchObject({

@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). Nagranie można odtworzyć i przewijać
+po wykresie bezpośrednio w wiadomości. [Wybór i odtwarzanie plików](#wklejanie-i-upuszczanie)
+
 Status gałęzi rozwojowej (2026-12-11). Sparowany telefon zachowuje poznane
 adresy Tailscale laptopa na czas rozłączenia VPN. Po ponownym włączeniu tunelu
 może połączyć się przez sieć komórkową także po zamknięciu procesu aplikacji.
@@ -481,7 +484,8 @@ Sekcja **Snoozed** znajduje się tuż za aktywnymi wątkami, a **Archived** zamy
 Powiadomienia push mogą pokazywać podglądy odszyfrowywane na telefonie.
 Relay Canopy może aktywować się automatycznie po atestacji aplikacji.
 Aplikacja automatycznie ponawia atestację przed wygaśnięciem poświadczenia.
-W ustawieniach Network access można zwiększyć limit załącznika do 40 MiB na plik.
+Domyślny limit załączników to 40 MiB na plik i 100 MiB na wiadomość. Aplikacja
+stosuje limity z ustawień Network access po ich pobraniu.
 Na liście wątków stan pracy pokazuje etykietę „Working” z czasem, tak jak w web i desktop.
 W wiadomościach agenta i rozwiniętym rozumowaniu można zaznaczyć fragment do skopiowania lub zacytowania.
 Właściciel może potwierdzić Full access dla zadania uruchamiającego nowy wątek przy każdym wykonaniu.
@@ -3295,9 +3299,36 @@ Zamknięcie, utrata focusu trasy lub przejście aplikacji w tło zatrzymuje film
 Wejście przeglądarki i znikanie kontrolek uwzględniają systemowe ograniczenie ruchu.
 Share video (iOS) lub Save video (Android) pobiera oryginał dopiero po wybraniu akcji.
 
+W wątku **Files** pozwala wybrać także nagrania dźwiękowe i filmy. Załącznik audio
+zachowuje rodzaj `file`. Aplikacja rozpoznaje nagranie po MIME lub rozszerzeniu.
+Dotknięcie **Play audio** przy wiadomości lub nazwy nagrania w tekście uruchamia
+odtwarzanie z dźwiękiem w tej samej wiadomości. W szkicu dotknięcie przesłanego
+pliku otwiera osobny podgląd. Samo przewijanie rozmowy nie uruchamia odtwarzacza
+ani WebView. Wybranie kolejnego nagrania w rozmowie, zamknięcie odtwarzacza,
+opuszczenie ekranu lub przejście aplikacji w tło zwalnia strumień w wiadomości.
+Dostępność kodeków zależy od urządzenia. Jeśli odtwarzanie się nie uda, można
+spróbować ponownie, udostępnić plik na iOS lub zapisać go na Androidzie.
+Audio używa tego samego strumienia co filmy.
+
+Dla plików do 16 MiB o znanej długości do 10 minut odtwarzacz pokazuje przebieg
+nagrania. Dotknięcie lub przeciągnięcie palcem po wykresie wybiera czas,
+a puszczenie przesuwa odtwarzanie. Czytnik ekranu udostępnia regulację **Seek**
+co pięć sekund. Czas, pauza i wyciszenie pozostają widoczne.
+
+Metro kompiluje lokalny skrypt wykresu razem z analizą `@canopy/ui/audio-analysis`.
+Izolowany WebView uruchamia tylko skrypt o zgodnym skrócie CSP. Kolejne porcje
+po 128 KiB pobiera aplikacja przez przypięty `getAttachment` dla otwartego
+załącznika. WebView potwierdza odbiór porcji. Nie dostaje identyfikatora,
+adresu strumienia ani poświadczeń i nie ma dostępu do sieci. Dekodowanie
+w `OfflineAudioContext` (16 kHz) służy wyłącznie do obliczeń. Po przekazaniu
+do 2048 wartości szczytowych aplikacja zwalnia WebView i rysuje przebieg w SVG.
+Zamknięcie odtwarzacza anuluje transfer. Przy braku WebView, nieobsługiwanym kodeku,
+przekroczeniu limitu lub błędzie analizy pozostają natywne kontrolki
+i odtwarzanie strumieniowe.
+
 Natywny player nie dostaje tokenu urządzenia ani adresu gatewaya: lokalny moduł
 `canopy-media-stream` wiąże efemeryczny listener wyłącznie z `127.0.0.1` i losową
-ścieżką dostępu, ważną przez czas otwarcia przeglądarki, do 15 minut bezczynności.
+ścieżką dostępu, ważną przez czas otwarcia odtwarzacza, do 15 minut bezczynności.
 Każdy GET/HEAD i seek przechodzi przez istniejący przypięty transport `getAttachment`,
 z zachowaniem owner scope i routingu linked computers. Odczyty mają po 256 KiB,
 backpressure i anulowanie przy zamknięciu; maksymalnie cztery połączenia.

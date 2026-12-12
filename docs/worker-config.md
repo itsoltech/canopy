@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Status (2026-12-12, kod źródłowy). Odczyt fragmentów filmów i dźwięku wymaga programów `ffmpeg` i `ffprobe` w `PATH` procesu workera. Dotyczy też lokalnego workera Desktop. Po instalacji pakietu FFmpeg uruchom ponownie workera lub Desktop, jeśli zmieniła się ścieżka. Bez tych programów nadal działają obrazy i bezpośrednie przekazywanie małych nagrań do zgodnych modeli. [Narzędzia i limity](agent-bus.md#odczyt-nagrań)
+
 Status gałęzi rozwojowej (2026-12-11). W ustawieniach dostawcy można ponownie pobrać modele wybranej instancji na workerach online. [Modele w pickerach](#93-modele-w-pickerach)
 
 Aktualizacja (2026-12-05, kod źródłowy). Worker rozwija tyldę w katalogu logowania Claude i sprawdza ten sam magazyn poświadczeń, którego używa CLI. [Konfiguracja użytkownika Claude](#konfiguracja-użytkownika-claude)

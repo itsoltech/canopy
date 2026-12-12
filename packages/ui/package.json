@@ -8,6 +8,7 @@
     "./connector-marks": "./src/connector-marks.ts",
     "./icons": "./src/icons.ts",
     "./video-controls": "./src/video-controls.ts",
+    "./audio-analysis": "./src/audio-analysis.ts",
     "./agent-cursor": "./src/agent-cursor.ts",
     "./file-icons": "./src/file-icons.ts",
     "./acp-agent": "./src/acp-agent.ts",

@@ -5,7 +5,7 @@ import { pickDefaultEffort } from "../default-effort.ts";
 import { codexModel, codexProxyModels, proxyModels } from "../models.ts";
 import type { TurnSettings } from "../turn-input.ts";
 import { codexTurnPermissions } from "./permissions.ts";
-import { expireModelCache, modelRefreshDetail } from "./model-cache.ts";
+import { expireModelCache, modelRefreshDetail, originalImageModels } from "./model-cache.ts";
 
 import { CodexThreadError, fail, type CodexThreadContext } from "./thread-types.ts";
 
@@ -13,6 +13,17 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   const { options, codex } = ctx;
   // One instance process has its own account-aware catalog.
   let catalog: v2.Model[] | undefined;
+  let originals = new Set<string>();
+
+  const mediaForModel = (model: string) => {
+    const modalities = catalog?.find((m) => (m.model || m.id) === model)?.inputModalities;
+
+    return {
+      audioInput: modalities?.includes("audio") === true,
+      originalImage: modalities?.includes("image") === true && originals.has(model),
+    };
+  };
+
   const loading = Semaphore.makeUnsafe(1);
 
   const readCatalog = Effect.gen(function* () {
@@ -29,6 +40,7 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
       cursor = page.nextCursor;
     } while (cursor);
 
+    originals = yield* Effect.promise(() => originalImageModels(options.launch.env["CODEX_HOME"]));
     catalog = models;
 
     return models;
@@ -45,6 +57,7 @@ export function threadCatalog(ctx: CodexThreadContext, instanceEffort: Effect.Ef
   };
 
   return {
+    mediaForModel,
     loadCatalog,
     configuredEffort,
     listModels: Effect.fn("CodexThreads.listModels")(function* (profileId: string, refresh = false) {

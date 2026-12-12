@@ -1,5 +1,15 @@
 # Klient Agent Client Protocol na workerze
 
+Aktualizacja (2026-12-12, kod źródłowy). Po `initialize` worker udostępnia
+przez MCP `media_info` i `view_video` dla plików w katalogu pracy i załączników
+wątku. `view_image` przyjmuje `original: true`, gdy obraz mieści się w limicie
+bajtów. Klatki filmu mają znaczniki czasu, a do ośmiu klatek może trafić do
+podglądu wyniku. Tylko przy zadeklarowanej obsłudze audio
+(`promptCapabilities.audio` po normalizacji v1 lub v2) agent otrzymuje
+`listen_audio`, dźwięk filmu i osadzone w wiadomościach nagrania do 2 MiB
+(WAV, MP3, M4A, Ogg lub WebM audio). Dotyczy to też wiadomości w trakcie tury.
+Pozostałe nagrania są dostępne przez ścieżkę.
+
 Aktualizacja (2026-12-07, kod źródłowy). `@canopy/acp` obsługuje kierowanie wiadomości w trakcie trwającej tury (`steer`): w ACP v2 przez równoległy `session/prompt`, w ACP v1 z ogłoszonym `_meta.steering.supported` przez `_session/steering`, a dla adapterów włączających jawne `concurrentPromptSteer` (Antigravity) przez przekazanie aktywnego strumienia do kolejnego `session/prompt` z sumowaniem częściowego zużycia tokenów.
 
 Aktualizacja (2026-12-06, kod źródłowy). `session/prompt` nie ma domyślnego limitu czasu tury w ACP v1 ani v2: tura działa do zakończenia, błędu albo anulowania. Jawne `promptTimeoutMs` nadal wymusza twardy limit całej tury (np. dla krótkiej generacji tekstu), a żądania sterujące i anulowanie zachowują własne limity (`requestTimeoutMs`, `cancelTimeoutMs`).

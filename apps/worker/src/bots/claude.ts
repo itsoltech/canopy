@@ -103,7 +103,9 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
   const native = await openClaudeSession(ctx);
   const { resumed, id } = native;
   const webTools = input.webAccess ? ["WebSearch", "WebFetch"] : [];
-  const allowedTools = [...webTools, ...claudeBotTools(input.tools).map((t) => `mcp__canopy__${t.name}`)];
+  ctx.media?.configure(["text", "image"]);
+  const tools = [...claudeBotTools(input.tools), ...(ctx.media?.tools() ?? [])];
+  const allowedTools = [...webTools, ...tools.map((t) => `mcp__canopy__${t.name}`)];
   const content = await ctx.content(resumed);
   signal.throwIfAborted();
   const harness = botClaudeProcess();

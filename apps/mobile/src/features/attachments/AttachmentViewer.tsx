@@ -19,8 +19,9 @@ import { storedAttachmentKind } from "./attachment-display";
 
 export function AttachmentViewer({ file, onClose }: { file: ui.Attachment; onClose: () => void }) {
   const kind = storedAttachmentKind(file);
+  const audio = kind === "file" && attachmentPreviewKind(file) === "audio";
 
-  if (kind === "video") return <VideoSummary file={file} onClose={onClose} />;
+  if (kind === "video" || audio) return <VideoSummary file={file} audio={audio} onClose={onClose} />;
 
   return kind === "image" ? (
     <ImageViewer images={[{ key: file.id, source: { kind: "attachment", file }, name: file.name }]} onClose={onClose} />
