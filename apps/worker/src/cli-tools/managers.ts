@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
+import { macCodexSelection } from "./codex-standalone.ts";
 import type { Env } from "./shell-env.ts";
 
 /**
@@ -168,6 +169,8 @@ export function classify(spec: ManagedSpec, path: string, resolvedPath: string, 
   if (node) return node;
 
   if (windowsNative(spec, p, r, ctx)) return { method: CliInstallMethod.NATIVE };
+
+  if (spec.name === "codex" && macCodexSelection(p, r, ctx)) return { method: CliInstallMethod.NATIVE };
 
   if (/^(\/opt\/homebrew|\/home\/linuxbrew\/\.linuxbrew|\/usr\/local\/Homebrew)\//.test(r))
     return { method: CliInstallMethod.HOMEBREW };

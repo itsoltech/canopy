@@ -55,12 +55,17 @@ function managerOf(tools: RecipeTools, command: string, homes: readonly (string 
   return homes.map((dir) => dir && join(dir, exe)).find((p): p is string => Boolean(p && existsSync(p))) ?? null;
 }
 
-function nativeRecipe(cli: DiscoveredCli, version: string, posix: boolean): RecipePlan {
+function nativeRecipe(cli: DiscoveredCli, version: string, platform: NodeJS.Platform): RecipePlan {
   const { spec } = cli;
 
   if (spec.name === "claude") return { recipe: { kind: "run", argv: [cli.path, "install", version] } };
 
-  if (spec.name === "codex" && !posix)
+  if (spec.name === "codex" && platform === "darwin")
+    return {
+      recipe: { kind: "script", url: "https://chatgpt.com/codex/install.sh", args: ["--release", version] },
+    };
+
+  if (spec.name === "codex" && platform === "win32")
     return {
       recipe: {
         kind: "script",
@@ -70,7 +75,7 @@ function nativeRecipe(cli: DiscoveredCli, version: string, posix: boolean): Reci
       },
     };
 
-  if (spec.script && posix)
+  if (spec.script && platform !== "win32")
     return { recipe: { kind: "script", url: spec.script, args: version === "latest" ? [] : [version] } };
 
   return { managedBy: "you", detail: "No recipe for this platform yet." };
@@ -115,7 +120,7 @@ export function planRecipe(cli: DiscoveredCli, version: string, tools: RecipeToo
         detail: `Installed outside a known installer (${cli.resolvedPath || cli.path}). Update it the way you installed it.`,
       };
     case CliInstallMethod.NATIVE:
-      return nativeRecipe(cli, version, posix);
+      return nativeRecipe(cli, version, tools.platform);
     case CliInstallMethod.NPM: {
       const npm = npmOf(cli.owner);
 
