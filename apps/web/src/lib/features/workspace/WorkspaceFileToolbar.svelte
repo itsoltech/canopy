@@ -24,6 +24,7 @@
     local,
     preview,
     markdown,
+    model,
     rendered = $bindable(false),
     state,
     onkeep,
@@ -38,6 +39,7 @@
     local: boolean;
     preview: boolean;
     markdown: boolean;
+    model: boolean;
     rendered?: boolean;
     state: {
       path: string;
@@ -69,15 +71,15 @@
     <span class="text-muted select-text">{parent}</span><span class="font-medium select-text">{leaf}</span>
   </p>
   {#if notice}<FileNoticePill {notice} />{/if}
-  {#if markdown}
+  {#if markdown || model}
     <SegmentedChoice
       label="View"
       class="shrink-0"
-      disabled={state.text === undefined}
+      disabled={!model && state.text === undefined}
       bind:value={() => (rendered ? "rendered" : "source"), (value) => (rendered = value === "rendered")}
       options={[
         { value: "source", label: "Source" },
-        { value: "rendered", label: "Rendered" },
+        { value: "rendered", label: model ? "3D" : "Rendered" },
       ]}
     />
   {/if}

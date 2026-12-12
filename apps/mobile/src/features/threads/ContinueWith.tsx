@@ -6,6 +6,7 @@ import { ui } from "@canopy/contracts";
 import type { ThreadState } from "./ThreadScreen";
 import { ReplySendContext } from "../timeline/ReplySuggestions";
 import { MessageSwipeScope } from "../../ui/MessageSwipe";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { Button } from "../../ui/Button";
 import { EffortPickerSheet, ModelPickerSheet } from "../models/ModelPicker";
 import { speedLabel, SpeedPickerSheet } from "../models/SpeedPicker";
@@ -37,6 +38,7 @@ export function TimelineSendProvider({ state, children }: { state: ThreadState; 
 
 export function ContinueWith({ turnId }: { turnId: string }) {
   const { thread, sections, send } = useContext(ContinueWithContext);
+  const anchor = usePickerAnchor();
   const [source, setSource] = useState<ui.Thread>();
   const [modelKey, setModelKey] = useState("");
 
@@ -72,6 +74,7 @@ export function ContinueWith({ turnId }: { turnId: string }) {
   return (
     <View style={{ alignItems: "flex-start" }}>
       <Button
+        ref={anchor}
         title="Continue with…"
         disabled={!send}
         size="sm"
@@ -81,18 +84,20 @@ export function ContinueWith({ turnId }: { turnId: string }) {
           setSource(thread);
         }}
       />
-      <ModelPickerSheet
-        title="Continue with"
-        visible={visible}
-        onClose={() => setSource(undefined)}
-        sections={alternatives}
-        showProfile
-        value={modelKey}
-        onSelect={(model) => setModelKey(model.key)}
-        footer={
-          <ContinuationOptions key={selected?.key ?? ""} selected={selected} disabled={!send} confirm={confirm} />
-        }
-      />
+      <PickerAnchorContext value={anchor}>
+        <ModelPickerSheet
+          title="Continue with"
+          visible={visible}
+          onClose={() => setSource(undefined)}
+          sections={alternatives}
+          showProfile
+          value={modelKey}
+          onSelect={(model) => setModelKey(model.key)}
+          footer={
+            <ContinuationOptions key={selected?.key ?? ""} selected={selected} disabled={!send} confirm={confirm} />
+          }
+        />
+      </PickerAnchorContext>
     </View>
   );
 }
@@ -106,6 +111,8 @@ function ContinuationOptions({
   disabled: boolean;
   confirm: (effort: string, serviceTier: string) => void;
 }) {
+  const effortAnchor = usePickerAnchor();
+  const speedAnchor = usePickerAnchor();
   const [picker, setPicker] = useState<"effort" | "speed">();
   const [effort, setEffort] = useState(selected?.defaultEffort ?? "");
   const [tier, setTier] = useState("");
@@ -124,6 +131,7 @@ function ContinuationOptions({
     >
       {Boolean(selected?.efforts.length) && (
         <ComposerPill
+          triggerRef={effortAnchor}
           icon="light-bulb"
           title={effortLabel(effort)}
           accessibilityLabel={`Reasoning effort: ${effortLabel(effort)}`}
@@ -132,6 +140,7 @@ function ContinuationOptions({
       )}
       {Boolean(selected?.serviceTiers.length) && (
         <ComposerPill
+          triggerRef={speedAnchor}
           icon="bolt"
           title={speedLabel(selected, tier)}
           accessibilityLabel={`Speed: ${speedLabel(selected, tier)}`}
@@ -144,20 +153,24 @@ function ContinuationOptions({
         disabled={!selected || disabled}
         onPress={() => confirm(effort, tier)}
       />
-      <EffortPickerSheet
-        visible={picker === "effort"}
-        onClose={() => setPicker(undefined)}
-        choice={selected}
-        value={effort}
-        onSelect={setEffort}
-      />
-      <SpeedPickerSheet
-        visible={picker === "speed"}
-        onClose={() => setPicker(undefined)}
-        choice={selected}
-        value={tier}
-        onSelect={setTier}
-      />
+      <PickerAnchorContext value={effortAnchor}>
+        <EffortPickerSheet
+          visible={picker === "effort"}
+          onClose={() => setPicker(undefined)}
+          choice={selected}
+          value={effort}
+          onSelect={setEffort}
+        />
+      </PickerAnchorContext>
+      <PickerAnchorContext value={speedAnchor}>
+        <SpeedPickerSheet
+          visible={picker === "speed"}
+          onClose={() => setPicker(undefined)}
+          choice={selected}
+          value={tier}
+          onSelect={setTier}
+        />
+      </PickerAnchorContext>
     </View>
   );
 }

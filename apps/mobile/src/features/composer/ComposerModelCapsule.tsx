@@ -1,3 +1,4 @@
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import { Pressable, Text, View } from "react-native";
 import type { PermissionMode, Provider, SandboxProfileBinding } from "@canopy/contracts";
 import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
@@ -24,11 +25,13 @@ export interface ComposerModel {
 }
 
 export function ComposerModelCapsule({
+  ref,
   model,
   disabled = false,
   iconOnly = false,
   onPress,
 }: {
+  ref?: PickerAnchor;
   model: ComposerModel;
   disabled?: boolean;
   /** Only the provider mark, for a single-line toolbar that also shows context use. */
@@ -57,6 +60,7 @@ export function ComposerModelCapsule({
   return (
     <Skeleton loading={loading} style={{ maxWidth: "100%", minWidth: 44, flexShrink: 1 }}>
       <Pressable
+        ref={ref}
         accessibilityRole="button"
         accessibilityLabel={[label, ...summary].join(", ")}
         accessibilityState={{ disabled }}

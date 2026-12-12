@@ -145,6 +145,9 @@ function threadSpec(row: ThreadRow, sqlite: boolean) {
       row.runtime === "worker"
         ? "When asked to show screenshots or how changes look, use show_images to publish representative local images with descriptive alt text. view_image inspects an image for you; it does not show it to the user. Use show_video to publish a local recording for playback in the thread. Publish before deleting the source files and confirm delivery only after the tool succeeds. Local Markdown images are copied only after the message finishes; keep those files until the turn ends. Bare paths remain file previews, and remote image URLs are not loaded automatically. If the publication tool is unavailable in an older thread, say so and ask the user to start a new thread."
         : undefined,
+      row.runtime === "worker" && sqlite
+        ? "For a live 3D walkthrough of STL, OBJ, 3MF, GLB, glTF or FBX files, use show_model when available. Verify the file yourself. Send camera changes as you explain the model and use refresh:true after edits. The tool records the request without checking the file or reporting measurements."
+        : undefined,
       memoryEnabled ? MEMORY_GUIDANCE : undefined,
       row.settings.instructions,
       row.settings.agentRoleInstructions,

@@ -10,6 +10,7 @@ import {
   createSqliteSchemaV7,
   createSqliteSchemaV8,
   createSqliteSchemaV16,
+  createSqliteSchemaV17,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -150,9 +151,11 @@ test("v7 opens provider usage for Antigravity and preserves saved quota, activit
   ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
 });
 
-test("v5 upgrades with existing bus receipts and opens the allowlist only for plugin proposals", () => {
+test.each([5, 17])("v%i upgrades preserve bus receipts and enforce the updated tool allowlist", (version) => {
   using db = new Database(":memory:");
-  createSqliteSchemaV5(db);
+
+  if (version === 5) createSqliteSchemaV5(db);
+  else createSqliteSchemaV17(db);
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
@@ -169,14 +172,20 @@ test("v5 upgrades with existing bus receipts and opens the allowlist only for pl
       .run(randomUUID(), thread, tool, time);
 
   store("list_threads");
-  expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+
+  if (version === 5) expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+  expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
 
   upgradeSqliteSchema(db);
   store("propose_plugin");
+  store("show_model");
+  db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool='show_model'");
   expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
+  expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
   expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
     ["list_threads"],
     ["propose_plugin"],
+    ["show_model"],
   ]);
 });
 

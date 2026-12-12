@@ -106,7 +106,7 @@ export function AdvisorScopeRows({
           { value: "selected", label: advisorCopy.scopeSelected },
         ]}
       />
-      {value && (
+      {shown && (
         <SettingSelectRow
           title={advisorCopy.scopeSelected}
           description={count ? undefined : advisorCopy.scopeEmpty}
@@ -114,29 +114,30 @@ export function AdvisorScopeRows({
           expanded={!!draft}
           disabled={disabled}
           onPress={() => {
-            const opened = { projectIds: [...value.projectIds], noProject: value.noProject };
+            const opened = { projectIds: [...shown.projectIds], noProject: shown.noProject };
             setInitial(opened);
             setDraft(opened);
           }}
-        />
+        >
+          <PickerSheet
+            title={advisorCopy.scopeTitle}
+            visible={!!draft}
+            onClose={close}
+            search={advisorCopy.scopeSearch}
+            selected={checked}
+            onSelect={toggle}
+            sections={[
+              {
+                options: [
+                  { value: NO_PROJECT, label: advisorCopy.scopeNone, description: "Threads started outside a project" },
+                  ...projects.map((p) => ({ value: p.id, label: p.name, keywords: p.aliases.join(" ") })),
+                  ...unknown.map((id) => ({ value: UNKNOWN + id, label: advisorCopy.scopeUnavailable })),
+                ],
+              },
+            ]}
+          />
+        </SettingSelectRow>
       )}
-      <PickerSheet
-        title={advisorCopy.scopeTitle}
-        visible={!!draft}
-        onClose={close}
-        search={advisorCopy.scopeSearch}
-        selected={checked}
-        onSelect={toggle}
-        sections={[
-          {
-            options: [
-              { value: NO_PROJECT, label: advisorCopy.scopeNone, description: "Threads started outside a project" },
-              ...projects.map((p) => ({ value: p.id, label: p.name, keywords: p.aliases.join(" ") })),
-              ...unknown.map((id) => ({ value: UNKNOWN + id, label: advisorCopy.scopeUnavailable })),
-            ],
-          },
-        ]}
-      />
     </>
   );
 }

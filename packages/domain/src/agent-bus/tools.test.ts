@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { ItemSchema, ItemStatus } from "@canopy/contracts";
 import { Result } from "effect";
 import type { JsonObject } from "../json.ts";
 import { agentBusToolSpecs } from "./tool-specs.ts";
 import { AGENT_BUS_TOOLS, decodeAgentBusCall, type AgentBusArgs } from "./tools.ts";
 import { agentBusToolsFor } from "./policy.ts";
+import { modelViewOf } from "./model.ts";
 
 const THREAD = "0196f0c1-0000-7000-8000-000000000000";
 
@@ -108,6 +111,7 @@ describe("tool sets per level", () => {
       "schedule_wakeup",
       "send_message",
       "show_images",
+      "show_model",
       "show_video",
       "stop_background_task",
       "update_tasks",
@@ -119,7 +123,57 @@ describe("tool sets per level", () => {
   });
 });
 
+test("replayed preview requests require valid arguments and a successful top-level show_model receipt", () => {
+  const call = { toolName: "show_model", argumentsJson: '{"path":"./part.obj"}', resultJson: '{"updated":true}' };
+  const item = create(ItemSchema, { status: ItemStatus.COMPLETED, content: { case: "agentBusCall", value: call } });
+  expect(modelViewOf(item)).toEqual({ path: "./part.obj" });
+  expect(modelViewOf({ ...item, parentItemId: "nested" })).toBeUndefined();
+  expect(modelViewOf({ ...item, status: ItemStatus.FAILED })).toBeUndefined();
+
+  for (const change of [
+    { isError: true },
+    { toolName: "update_tasks" },
+    { resultJson: "{}" },
+    { resultJson: '{"updated":"true"}' },
+    { argumentsJson: '{"path":"/part.stl"}' },
+    { argumentsJson: '{"path":"./part.stl","zoom":20}' },
+    { argumentsJson: '{"path":"./part.stl","thread_id":"other"}' },
+  ]) {
+    const changed = create(ItemSchema, {
+      status: ItemStatus.COMPLETED,
+      content: { case: "agentBusCall", value: { ...call, ...change } },
+    });
+
+    expect(modelViewOf(changed)).toBeUndefined();
+  }
+});
+
 describe("decodeAgentBusCall", () => {
+  test("model previews accept only bounded measurements and exact paths in the current workspace", () => {
+    const path = "./part.stl";
+    const check = { axis: "x", label: "Bore", x: 0, y: 1, z: 2, expected: 6 };
+
+    for (const invalid of ["part.stl", "/tmp/part.obj", "./../part.stl", "./.git/part.3mf", "./part.zip"])
+      expect(failure("show_model", { path: invalid })).toContain("exact ./ path");
+
+    expect(failure("show_model", { path, thread_id: THREAD })).toContain("excess property");
+    expect(failure("show_model", { path, expected: { x: 1, extra: 2 } })).toContain("excess property");
+    expect(failureOf("show_model", '{"path":"./part.obj","expected":{"z":1e309}}')).toContain("finite");
+    expect(failure("show_model", { path, tolerance: -1 })).toContain("tolerance");
+    expect(failure("show_model", { path, azimuth: -361 })).toContain("azimuth");
+    expect(failure("show_model", { path, elevation: 91 })).toContain("elevation");
+    expect(failure("show_model", { path, zoom: 0.24 })).toContain("zoom");
+    const scene = "./walk.glb";
+    expect(failure("show_model", { path: scene, animation: { speed: 0 } })).toContain("speed");
+    expect(failure("show_model", { path: scene, animation: { time: -1 } })).toContain("time");
+    expect(failure("show_model", { path: scene, animation: { url: "remote" } })).toContain("excess property");
+    expect(failure("show_model", { path: scene, hidden: Array(65).fill("hand") })).toContain("hidden");
+    expect(failure("show_model", { path: scene, intensity: 4 })).toContain("intensity");
+    expect(failure("show_model", { path, caption: "a".repeat(161) })).toContain("caption");
+    expect(failure("show_model", { path, checks: [{ ...check, label: "x".repeat(49) }] })).toContain("label");
+    expect(failure("show_model", { path, checks: Array.from({ length: 7 }, () => check) })).toContain("checks");
+  });
+
   test("switch_worktree accepts one destination, with an optional bounded continuation", () => {
     for (const args of [
       { branch: "feat/über" },

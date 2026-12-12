@@ -140,7 +140,7 @@ export function UserMessageView({
       >
         {files}
         {hasContent && (
-          <Pressable {...actions.trigger} disabled={!actions.available}>
+          <Pressable {...actions.trigger} ref={undefined} disabled={!actions.available}>
             {content}
           </Pressable>
         )}

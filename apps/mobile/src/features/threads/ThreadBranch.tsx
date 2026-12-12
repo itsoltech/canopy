@@ -1,3 +1,4 @@
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import type { GitRef, ui } from "@canopy/contracts";
@@ -26,6 +27,7 @@ function ThreadBranchPicker({ thread, reason }: { thread: ui.Thread; reason: str
   const label = head ? headLabel(head) : "Unknown branch";
   const upstream = thread.worktree ? distinctUpstream(thread.worktree.branch, thread.worktree.baseRef) : "";
   const [refs, setRefs] = useState<GitRef[]>([]);
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -83,6 +85,7 @@ function ThreadBranchPicker({ thread, reason }: { thread: ui.Thread; reason: str
   return (
     <View style={{ gap: 4 }}>
       <ThreadPanelLine
+        ref={anchor}
         icon="git-fork"
         trailing={busy ? "arrow-path" : "chevron-down"}
         label={`Switch branch, ${label}`}
@@ -108,6 +111,7 @@ function ThreadBranchPicker({ thread, reason }: { thread: ui.Thread; reason: str
         </Text>
       ) : null}
       <PickerSheet
+        anchor={anchor}
         title="Switch branch"
         note={upstream ? `Started from ${upstream}` : undefined}
         visible={open && !reason}

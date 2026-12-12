@@ -5,6 +5,7 @@ import type { IconName } from "@canopy/ui/icons";
 import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Segmented } from "../../ui/Segmented";
 import { styles, useColors } from "../../ui/theme";
 import { PreviewEditor, type PreviewEditorKind } from "./PreviewEditor";
@@ -48,6 +49,8 @@ export function PreviewToolbar({
 }) {
   const c = useColors();
   const [sheet, setSheet] = useState<"source" | "commands">();
+  const sourceAnchor = usePickerAnchor();
+  const commandsAnchor = usePickerAnchor();
   const browser = tool === AgentTool.BROWSER;
   const target = preview.targets.find((entry) => entry.id === targetId);
   const closeSheet = () => setSheet(undefined);
@@ -89,6 +92,8 @@ export function PreviewToolbar({
             live={live}
             compact={compact}
             sourceOpen={sheet === "source"}
+            sourceAnchor={sourceAnchor}
+            commandsAnchor={commandsAnchor}
             onSource={() => setSheet("source")}
             onMore={() => setSheet("commands")}
             onEdit={onEdit}
@@ -96,6 +101,7 @@ export function PreviewToolbar({
         )}
       </View>
       <PickerSheet
+        anchor={sourceAnchor}
         title="Preview source"
         visible={visible && sheet === "source"}
         onClose={closeSheet}
@@ -119,6 +125,7 @@ export function PreviewToolbar({
         onSelect={chooseTarget}
       />
       <PreviewCommandSheet
+        anchor={commandsAnchor}
         tool={tool}
         input={preview.input}
         live={live}
@@ -130,12 +137,14 @@ export function PreviewToolbar({
 }
 
 function PreviewCommandSheet({
+  anchor,
   tool,
   input,
   live,
   visible,
   onClose,
 }: {
+  anchor: PickerAnchor;
   tool: AgentTool;
   input: (value: AgentPreviewInput) => void;
   live: boolean;
@@ -146,6 +155,7 @@ function PreviewCommandSheet({
 
   return (
     <PickerSheet
+      anchor={anchor}
       title="More controls"
       visible={visible}
       onClose={onClose}
@@ -175,6 +185,8 @@ function PreviewToolbarRows({
   live,
   compact,
   sourceOpen,
+  sourceAnchor,
+  commandsAnchor,
   onSource,
   onMore,
   onEdit,
@@ -185,6 +197,8 @@ function PreviewToolbarRows({
   live: boolean;
   compact: boolean;
   sourceOpen: boolean;
+  sourceAnchor: PickerAnchor;
+  commandsAnchor: PickerAnchor;
   onSource: () => void;
   onMore: () => void;
   onEdit: (value: PreviewEditorKind) => void;
@@ -197,6 +211,7 @@ function PreviewToolbarRows({
     <View style={compact ? [styles.row, { gap: 12 }] : { gap: 2 }}>
       <View style={[styles.row, { gap: 6, minWidth: 0, flex: compact ? 1 : undefined }]}>
         <ToolbarField
+          ref={sourceAnchor}
           label="Choose preview source"
           value={browser ? source.label : targetLabel || source.label}
           icon={source.icon}
@@ -263,7 +278,13 @@ function PreviewToolbarRows({
         </View>
         <View style={[styles.row, { gap: 4 }]}>
           <IconButton icon="keyboard" label="Type text" disabled={!live} onPress={() => onEdit("text")} />
-          <IconButton icon="ellipsis-horizontal" label="Show more controls" disabled={!live} onPress={onMore} />
+          <IconButton
+            ref={commandsAnchor}
+            icon="ellipsis-horizontal"
+            label="Show more controls"
+            disabled={!live}
+            onPress={onMore}
+          />
         </View>
       </View>
     </View>
@@ -271,6 +292,7 @@ function PreviewToolbarRows({
 }
 
 function ToolbarField({
+  ref,
   label,
   value,
   icon,
@@ -280,6 +302,7 @@ function ToolbarField({
   disabled,
   onPress,
 }: {
+  ref?: PickerAnchor;
   label: string;
   value: string;
   icon?: IconName;
@@ -293,6 +316,7 @@ function ToolbarField({
 
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${value}`}
       accessibilityState={{ disabled, expanded }}

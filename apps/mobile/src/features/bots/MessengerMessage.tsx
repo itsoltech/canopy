@@ -6,6 +6,7 @@ import { messengerHeader, messengerPreview, type ChatMessageView } from "@canopy
 import { connectorMarks } from "@canopy/ui/connector-marks";
 import { useAnchoredToggle } from "../../ui/feed-anchor";
 import { Icon } from "../../ui/Icon";
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import { Chevron } from "../../ui/MotionViews";
 import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 import { TimelineDisclosure } from "../timeline/TimelineDisclosure";
@@ -14,12 +15,14 @@ import { TimelineDisclosure } from "../timeline/TimelineDisclosure";
 export const OpenMessengerMessages = createContext<Set<string> | null>(null);
 
 export function MessengerMessage({
+  ref,
   width = "100%",
   direction,
   message,
   onActions,
   children,
 }: {
+  ref: PickerAnchor;
   width?: ViewStyle["width"];
   direction: NonNullable<ChatMessageView["messengerDirection"]>;
   message: ChatMessageView;
@@ -56,6 +59,7 @@ export function MessengerMessage({
     >
       <Animated.View ref={header} collapsable={false}>
         <Pressable
+          ref={ref}
           accessibilityRole="button"
           accessibilityLabel={[title, open ? context : author, preview].filter(Boolean).join(". ")}
           accessibilityState={{ expanded: open }}

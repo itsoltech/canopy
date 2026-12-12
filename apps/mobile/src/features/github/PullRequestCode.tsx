@@ -3,6 +3,7 @@ import { SectionList, StyleSheet, Text, View } from "react-native";
 import type { github } from "@canopy/contracts";
 import { fileRows } from "@canopy/domain/github-read";
 import { useContentPadding } from "../../ui/ScreenFrame";
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { useCodeRead } from "./useCodeRead";
 import { PageControls } from "./PageControls";
@@ -18,6 +19,7 @@ import { usePanelScroll } from "./panel-view";
 function CodeListHeader({
   header,
   commitSha,
+  commitAnchor,
   count,
   tree,
   viewed,
@@ -26,6 +28,7 @@ function CodeListHeader({
 }: {
   header: ReactNode;
   commitSha: string;
+  commitAnchor: PickerAnchor;
   count: string;
   tree: boolean;
   viewed: string;
@@ -38,7 +41,15 @@ function CodeListHeader({
   return (
     <View style={{ gap: 12 }}>
       {header}
-      <CodeToolbar commit={commitSha} count={count} tree={tree} onTree={onTree} onCommit={onCommit} viewed={viewed} />
+      <CodeToolbar
+        commit={commitSha}
+        commitAnchor={commitAnchor}
+        count={count}
+        tree={tree}
+        onTree={onTree}
+        onCommit={onCommit}
+        viewed={viewed}
+      />
       {!!commitSha && <Text style={[type.meta, { color: c.muted }]}>Changes against this commit’s first parent</Text>}
     </View>
   );
@@ -146,6 +157,7 @@ export function PullRequestCode({
   );
 
   const [picker, setPicker] = useState(false);
+  const commitAnchor = usePickerAnchor();
   const pickerOpened = useRef(false);
 
   if (picker) pickerOpened.current = true;
@@ -217,6 +229,7 @@ export function PullRequestCode({
           <CodeListHeader
             header={header}
             commitSha={commitSha}
+            commitAnchor={commitAnchor}
             count={fileCount}
             tree={tree}
             viewed={viewed.label}
@@ -239,6 +252,7 @@ export function PullRequestCode({
       />
       {pickerOpened.current && (
         <CommitFilter
+          anchor={commitAnchor}
           open={picker}
           value={commitSha}
           pages={commits}

@@ -116,6 +116,20 @@
           <MenuItem icon="magnifying-glass" onselect={onsearch}>Search thread</MenuItem>
         </DropdownMenu>
       </div>{/if}
+    {#if workspaceState.models.latest && !worktreeRemoved}
+      {@const modelLabel = workspaceState.models.opened ? "Close 3D side panel" : "Show agent’s 3D model"}
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={modelLabel}
+        aria-pressed={workspaceState.models.opened}
+        onclick={() => {
+          if (workspaceState.models.opened) workspaceState.panelOpen = false;
+          else workspaceState.panelMode = "model";
+        }}
+        {@attach tooltip(modelLabel, { placement: "bottom" })}>3D</Button
+      >
+    {/if}
     <WorkspaceFilesToggle
       pressed={workspaceState.wide ? workspaceState.filesOpen && workspaceState.panelMode === "files" : undefined}
       onclick={ontogglefiles}

@@ -36,6 +36,7 @@ export function usePanelScroll(section: string, observe?: (event: NativeSyntheti
 
   return {
     contentOffset: { x: 0, y: initial },
+    keyboardShouldPersistTaps: "handled" as const,
     scrollEventThrottle: 32,
     onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       observe?.(event);

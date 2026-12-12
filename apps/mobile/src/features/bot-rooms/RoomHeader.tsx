@@ -6,6 +6,7 @@ import { Sheet } from "../../ui/components";
 import { Text } from "react-native";
 import { useColors, useTypography } from "../../ui/theme";
 import { PickerSheet } from "../../ui/Picker";
+import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
 import { ChatIdentityHeader } from "../navigation/ChatIdentityHeader";
 import { RoomHeaderAvatars } from "./RoomHeaderAvatars";
 import { useFinishAccess } from "./finish-read";
@@ -34,6 +35,7 @@ export function RoomHeader({
   const colors = useColors();
   const type = useTypography();
   const [panel, setPanel] = useState("");
+  const anchor = usePickerAnchor();
   const policy = useFinishAccess().read;
   const members = room ? ["You", ...room.members.map((member) => memberLabel(member, room.members))].join(", ") : "";
   const close = () => setPanel("");
@@ -41,6 +43,7 @@ export function RoomHeader({
   return (
     <>
       <ChatIdentityHeader
+        ref={anchor}
         name={room?.name ?? "Group"}
         label={room ? `View group details for ${room.name}` : "Group"}
         loading={!room && loading}
@@ -51,11 +54,12 @@ export function RoomHeader({
       {room && (
         <>
           {room.archived ? (
-            <Sheet title={room.name} visible={panel === "menu"} onClose={close}>
-              <Text style={[type.body, { color: colors.text }]}>{members}</Text>
-            </Sheet>
+            <PickerPopover anchor={anchor} title={room.name} visible={panel === "menu"} onClose={close}>
+              <Text style={[type.body, { color: colors.text, padding: 8 }]}>{members}</Text>
+            </PickerPopover>
           ) : (
             <PickerSheet
+              anchor={anchor}
               title={room.name}
               visible={panel === "menu"}
               onClose={close}

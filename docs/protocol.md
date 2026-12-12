@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). [Odczyt plików wątku](#folder-i-pliki-wątku) obsługuje podgląd siatek i animowanych scen 3D z rewizją i opcjonalną kompresją zakresów.
+
 Status gałęzi rozwojowej (2026-12-12). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
 korzysta z `authorize_local_automation`. Po zgodzie właściciela gateway zwraca
 `desktop-elevation-approved-v1` w `AgentToolResult.content`. Zwykła odpowiedź
@@ -1681,6 +1683,22 @@ liczby bajtów przerywa pobieranie. Gateway wysyła żądania zakresów tylko do
 z `thread_file_download_v1` i `thread_file_preview_v1`.
 BFF wymaga potwierdzenia obsługi zakresu od domu. Zmiana nie podnosi
 `WORKER_LINK_PROTOCOL`.
+
+Podgląd modeli STL, OBJ, 3MF, GLB, glTF i FBX używa `ThreadFileRequest.omit_large_model_content`
+(8) i `FileRequest.omit_large_model_content` (12). Gateway przekazuje tę opcję
+workerowi z obsługą pobierania. Dla modelu powyżej 400 KiB worker pomija wtedy
+treść podglądu, zachowując metadane oraz zwykłe zasady wyznaczania `sha256`
+i `truncated`. Pole `FileContent.model_revision` (21) / `ThreadFile.model_revision`
+(22) identyfikuje wersję tak jak pierwsza porcja pobierania. Pozwala odrzucić
+nieaktualny podgląd również dla pliku bez hasha. Nie uprawnia do mutacji.
+
+`FileDownloadRange.accept_gzip` (4) pozwala workerowi skompresować porcję.
+`FileDownloadChunk.gzip_original_bytes` (3) podaje liczbę bajtów źródłowych
+w pojedynczym członie gzip. Zero oznacza zwykłą porcję, także u starszego
+workera. Offset, limit, rewizja i rozmiar pliku nadal dotyczą oryginału.
+BFF sprawdza długość i ciągłość zakresów, a dla gzip także nagłówek,
+rozmiar w stopce i spójność kodowania kolejnych porcji.
+Rozszerzenie jest addytywne i nie zmienia `WORKER_LINK_PROTOCOL`.
 
 ## CLI dostawców
 

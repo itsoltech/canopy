@@ -5,6 +5,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import WorkspaceFiles from "./WorkspaceFiles.svelte";
+  import ModelSidePanel from "./ModelSidePanel.svelte";
   import WorkspacePreview from "./WorkspacePreview.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
 
@@ -49,13 +50,14 @@
   });
 
   $effect(() => {
-    if (open || sheet) used = true;
+    if (!open && !sheet) return;
+    used = true;
 
-    if (used && workspace.panelMode === "files") filesUsed = true;
+    if (workspace.panelMode === "files") filesUsed = true;
 
-    if (used && workspace.panelMode === "preview") previewUsed = true;
+    if (workspace.panelMode === "preview") previewUsed = true;
 
-    if (used && workspace.panelMode === "diff") diffUsed = true;
+    if (workspace.panelMode === "diff") diffUsed = true;
   });
 </script>
 
@@ -78,6 +80,7 @@
           { value: "files", label: "Files" },
           { value: "diff", label: "Diff" },
           { value: "preview", label: "Preview" },
+          { value: "model", label: "3D" },
         ]}
       />
       <IconButton
@@ -89,6 +92,9 @@
     </div>
     <div class="workspace-panel-views min-h-0 flex-1 border-t border-divider">
       {#if unavailable}<EmptyState title="Worktree removed" description={unavailable} />{:else}
+        {#if active && workspace.panelMode === "model"}
+          {#key workspace.models}<ModelSidePanel panel={workspace.models} />{/key}
+        {/if}
         <div
           class="h-full min-h-0"
           class:hidden={workspace.panelMode !== "diff"}
@@ -155,7 +161,7 @@
 {:else}
   <Dialog
     bind:open={() => sheet, (value) => (workspace.panelOpen = value)}
-    title="Files, diff and preview"
+    title="Files, diff, preview and 3D"
     bare
     fullscreen
   >

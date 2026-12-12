@@ -1,3 +1,4 @@
+import type { PickerAnchor } from "../../ui/PickerPopover";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { IconButton } from "../../ui/Button";
@@ -6,6 +7,7 @@ import { useColors, useTypography } from "../../ui/theme";
 import { ChatHeaderFrame, inlineChatIdentity as inlineProfile, useChatHeaderGlass } from "./ChatHeaderFrame";
 
 export function ChatIdentityHeader({
+  ref,
   name,
   label,
   onPress,
@@ -14,6 +16,7 @@ export function ChatIdentityHeader({
   fallbackAction,
   subtitle,
 }: {
+  ref?: PickerAnchor;
   name: string;
   label: string;
   onPress: () => void;
@@ -36,6 +39,7 @@ export function ChatIdentityHeader({
         <Skeleton style={inlineProfile ? layout.inlinePlaceholder : layout.placeholder} />
       ) : (
         <Pressable
+          ref={ref}
           disabled={!renderAvatar}
           accessibilityRole={renderAvatar ? "button" : "header"}
           accessibilityLabel={label}

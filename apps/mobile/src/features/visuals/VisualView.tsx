@@ -8,6 +8,7 @@ import { FullScreenViewer } from "../../ui/FullScreenViewer";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { useViewportVisibility } from "../../ui/viewport";
 import { VisualSummary } from "../timeline/items/VisualSummary";
+import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { VisualActions } from "./VisualActions";
 import { useVisualLifecycle } from "./useVisualLifecycle";
 import { useVisualTheme } from "./visual-theme";
@@ -40,6 +41,8 @@ function InteractiveVisual({ visual }: { visual: Visual }) {
   const showing = viewport.visible && appActive;
   const [selected, setSelected] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const inlineAnchor = usePickerAnchor();
+  const fullAnchor = usePickerAnchor();
   const [actions, setActions] = useState(false);
   const version = selected || visual.version;
   const session = useVisualSession(visual.visualId, version);
@@ -69,16 +72,18 @@ function InteractiveVisual({ visual }: { visual: Visual }) {
     setFullscreen(true);
   }
 
-  // Inside the full-screen modal while it is open, so the sheet presents above it.
+  // Inside the full-screen modal while it is open, so the menu shares its native window.
   const menu = (
-    <VisualActions
-      visual={visual}
-      version={version}
-      versions={response?.versions ?? [visual.version]}
-      visible={actions}
-      onClose={() => setActions(false)}
-      onSelectVersion={setSelected}
-    />
+    <PickerAnchorContext value={fullscreen ? fullAnchor : inlineAnchor}>
+      <VisualActions
+        visual={visual}
+        version={version}
+        versions={response?.versions ?? [visual.version]}
+        visible={actions}
+        onClose={() => setActions(false)}
+        onSelectVersion={setSelected}
+      />
+    </PickerAnchorContext>
   );
 
   const webView = (full: boolean) =>
@@ -109,6 +114,7 @@ function InteractiveVisual({ visual }: { visual: Visual }) {
     >
       <View ref={session.header} collapsable={false}>
         <VisualHeader
+          anchor={inlineAnchor}
           title={shown.title}
           version={version}
           onFullscreen={openFullscreen}
@@ -130,7 +136,14 @@ function InteractiveVisual({ visual }: { visual: Visual }) {
         <FullScreenViewer
           title={shown.title}
           onClose={() => setFullscreen(false)}
-          actions={<IconButton icon="ellipsis-horizontal" label="Visual actions" onPress={() => setActions(true)} />}
+          actions={
+            <IconButton
+              ref={fullAnchor}
+              icon="ellipsis-horizontal"
+              label="Visual actions"
+              onPress={() => setActions(true)}
+            />
+          }
         >
           <View style={{ flex: 1 }}>
             {appActive && webView(true)}
@@ -148,6 +161,7 @@ function InteractiveVisual({ visual }: { visual: Visual }) {
 }
 
 function VisualHeader({
+  anchor,
   title,
   version,
   onFullscreen,
@@ -156,6 +170,7 @@ function VisualHeader({
   title: string;
   version: number;
   onFullscreen: () => void;
+  anchor: PickerAnchor;
   onActions: () => void;
 }) {
   const c = useColors();
@@ -177,7 +192,7 @@ function VisualHeader({
       </Text>
       <Text style={[type.small, { color: c.muted, fontVariant: ["tabular-nums"] }]}>Version {version}</Text>
       <IconButton icon="arrows-pointing-out" label="Open full screen" size="sm" onPress={onFullscreen} />
-      <IconButton icon="ellipsis-horizontal" label="Visual actions" size="sm" onPress={onActions} />
+      <IconButton ref={anchor} icon="ellipsis-horizontal" label="Visual actions" size="sm" onPress={onActions} />
     </View>
   );
 }

@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { TurboModuleRegistry, type PressableProps } from "react-native";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { markdownText } from "@canopy/domain/markdown";
+import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { TextActions } from "../viewers/TextActions";
 import { useQuotePassage } from "../quotes/QuoteAction";
 
@@ -22,6 +23,7 @@ export function useMessageActions(
     at,
   }: { enabled?: boolean; onEdit?: () => void; author?: string; at?: Timestamp } = {},
 ) {
+  const anchor = usePickerAnchor();
   const [menuText, setMenuText] = useState<string>();
   const [menuOpened, setMenuOpened] = useState(false);
   const [selecting, setSelecting] = useState<string>();
@@ -41,8 +43,9 @@ export function useMessageActions(
     afterDismiss.current = action;
   }
 
-  const trigger: PressableProps = available
+  const trigger: PressableProps & { ref?: PickerAnchor } = available
     ? {
+        ref: anchor,
         accessibilityLabel: plain || "Message with attachments",
         accessibilityHint: "Long press for message actions",
         accessibilityActions: [{ name: "longpress", label: "Message actions" }],
@@ -61,20 +64,22 @@ export function useMessageActions(
     menu: (
       <>
         {menuOpened && (
-          <TextActions
-            text={menuText ?? ""}
-            visible={menuText !== undefined}
-            onClose={() => setMenuText(undefined)}
-            onReply={reply && (() => defer(reply))}
-            onEdit={onEdit && (() => defer(onEdit))}
-            onQuote={quote.available ? () => defer(quote.open) : undefined}
-            onSelectText={canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
-            onDismiss={() => {
-              const next = afterDismiss.current;
-              afterDismiss.current = undefined;
-              next?.();
-            }}
-          />
+          <PickerAnchorContext value={anchor}>
+            <TextActions
+              text={menuText ?? ""}
+              visible={menuText !== undefined}
+              onClose={() => setMenuText(undefined)}
+              onReply={reply && (() => defer(reply))}
+              onEdit={onEdit && (() => defer(onEdit))}
+              onQuote={quote.available ? () => defer(quote.open) : undefined}
+              onSelectText={canSelect && plain ? () => defer(() => setSelecting(plain)) : undefined}
+              onDismiss={() => {
+                const next = afterDismiss.current;
+                afterDismiss.current = undefined;
+                next?.();
+              }}
+            />
+          </PickerAnchorContext>
         )}
         {selecting !== undefined && (
           <Suspense fallback={null}>

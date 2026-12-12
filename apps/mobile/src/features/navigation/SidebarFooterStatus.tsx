@@ -5,6 +5,7 @@ import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
 import { applyProviderLimits } from "@canopy/domain/provider-limit-display";
 import { usageSummary, usageSummaryNotes } from "@canopy/domain/usage-summary";
 import { useAppearance } from "../../state/appearance";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { Icon } from "../../ui/Icon";
 import { useSettingsResource } from "../settings/resource";
 import { styles, useColors } from "../../ui/theme";
@@ -20,6 +21,7 @@ const statusGap = 4;
 export function SidebarFooterStatus({ workers, stream }: { workers: readonly ui.Worker[]; stream: StreamState }) {
   const c = useColors();
   const { user } = useAppearance();
+  const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
   const [statusWidth, setStatusWidth] = useState(0);
   const minute = useTimeLabel((now) => String(Math.floor(now / 60_000)), true);
@@ -68,6 +70,7 @@ export function SidebarFooterStatus({ workers, stream }: { workers: readonly ui.
       {showLimits && (
         <>
           <Pressable
+            ref={anchor}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityState={{ expanded: open }}
@@ -105,6 +108,7 @@ export function SidebarFooterStatus({ workers, stream }: { workers: readonly ui.
             ))}
           </Pressable>
           <UsageSummarySheet
+            anchor={anchor}
             open={open}
             onClose={() => setOpen(false)}
             rows={rows}

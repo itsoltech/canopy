@@ -2564,6 +2564,8 @@ message FileRequest {
   FileDownloadRange download_range = 10;
   // Podgląd bez download_range: pomiń bajty rozpoznanego wideo także przy include_binary.
   bool omit_video_content = 11;
+  // Podgląd 3D pobiera modele powyżej limitu edycji osobnym strumieniem.
+  bool omit_large_model_content = 12;
 }
 
 message FileDownloadRange {
@@ -2572,11 +2574,15 @@ message FileDownloadRange {
   string expected_revision = 2;
   // Górna granica liczby bajtów od offsetu. Domyślna (0) i maksymalna porcja to 1 MiB.
   uint32 max_bytes = 3;
+  // Klient przyjmuje pojedynczy strumień gzip na porcję. Offset i limit dotyczą źródła.
+  bool accept_gzip = 4;
 }
 
 message FileDownloadChunk {
   uint64 offset = 1;
   string revision = 2;
+  // Liczba bajtów przed kompresją gzip. Zero oznacza surową porcję.
+  uint32 gzip_original_bytes = 3;
 }
 
 message WriteFile {
@@ -2608,6 +2614,8 @@ message FileContent {
   string root_identity = 18;
   bool read_only = 19;
   FileDownloadChunk download_chunk = 20;
+  // Rewizja do porównania z pierwszą porcją strumienia modelu 3D. Nie uprawnia do zapisu.
+  string model_revision = 21;
 }
 
 enum FileResolution {

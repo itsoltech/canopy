@@ -135,7 +135,6 @@ export function ModelPickerSheet<T extends PickerModel>({
       title={title}
       closeOnSelect={closeOnSelect}
       footer={footer}
-      focusOnSearchResults={instanceTabs}
       visible={visible}
       onClose={() => {
         setInstance(undefined);

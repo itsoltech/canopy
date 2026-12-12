@@ -1,8 +1,12 @@
+import { PickerAnchorContext, PickerPopover, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
+import { WorkerPickerSheet } from "./WorkerPickerSheet";
+import { ProjectPicker } from "./NewThreadPickers";
+import type { useNewThread } from "./useNewThread";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { GitRefs, ui } from "@canopy/contracts";
+import type { GitRefs } from "@canopy/contracts";
 import { headLabel, shortWorktreePath } from "@canopy/domain/git-heads";
-import { Notice, Sheet } from "../../ui/components";
+import { Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { PickerRow } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
@@ -17,69 +21,37 @@ import type { WorkspaceChoice, WorkspaceDraft } from "./useWorkspaceDraft";
 
 type ModeTab = "checkout" | "new" | "existing";
 
-interface BranchAction {
-  branchLoading: boolean;
-  onOpenBranches: () => void;
-}
+type State = ReturnType<typeof useNewThread>;
 
 export function NewThreadWorkspaceSheet({
+  anchor,
+  state,
   visible,
   onClose,
-  project,
-  worker,
-  workerOnline,
-  draft,
-  onOpenProject,
-  onOpenWorker,
-  branchLoading,
-  onOpenBranches,
 }: {
+  anchor: PickerAnchor;
+  state: State;
   visible: boolean;
   onClose: () => void;
-  project: ui.Project | undefined;
-  worker: ui.Worker | undefined;
-  workerOnline: boolean;
-  draft: WorkspaceDraft;
-  onOpenProject: () => void;
-  onOpenWorker: () => void;
-} & BranchAction) {
-  const busy = draft.branchSwitch.busy;
+}) {
+  const draft = state.workspaceDraft;
   const feedback = draft.branchSwitch.feedback;
 
   return (
-    <Sheet title="Workspace and branch" visible={visible} onClose={onClose} snap compact>
-      {visible && (
-        <>
-          <WorkspaceTargetRows
-            project={project}
-            worker={worker}
-            workerOnline={workerOnline}
-            busy={busy}
-            onOpenProject={onOpenProject}
-            onOpenWorker={onOpenWorker}
-          />
-          {feedback && (
-            <View>
-              <Notice error={feedback.error}>{feedback.message}</Notice>
-              {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
-            </View>
-          )}
-          <WorkspaceGitBody key={draft.workspaceKey} {...{ draft, onClose, branchLoading, onOpenBranches }} />
-        </>
+    <PickerPopover title="Workspace and branch" anchor={anchor} visible={visible} onClose={onClose}>
+      <WorkspaceTargetRows state={state} />
+      {feedback && (
+        <View>
+          <Notice error={feedback.error}>{feedback.message}</Notice>
+          {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
+        </View>
       )}
-    </Sheet>
+      <WorkspaceGitBody key={draft.workspaceKey} draft={draft} onClose={onClose} />
+    </PickerPopover>
   );
 }
 
-function WorkspaceGitBody({
-  draft,
-  onClose,
-  branchLoading,
-  onOpenBranches,
-}: {
-  draft: WorkspaceDraft;
-  onClose: () => void;
-} & BranchAction) {
+function WorkspaceGitBody({ draft, onClose }: { draft: WorkspaceDraft; onClose: () => void }) {
   const c = useColors();
   const type = useTypography();
   const [query, setQuery] = useState("");
@@ -87,7 +59,7 @@ function WorkspaceGitBody({
   const readonly = draft.branchSwitch.busy || !draft.canPick;
   const hasWorktrees = draft.worktrees.length > 0;
   const activeTab = browseWorktrees && hasWorktrees ? "existing" : draft.choice.kind;
-  const checkout = <CheckoutBranchSection draft={draft} loading={branchLoading} onOpen={onOpenBranches} />;
+  const checkout = <CheckoutBranchSection draft={draft} onSwitch={onClose} />;
 
   function selectTab(next: ModeTab) {
     if (readonly || next === activeTab) return;
@@ -159,21 +131,13 @@ function WorkspaceGitBody({
   );
 }
 
-function WorkspaceTargetRows({
-  project,
-  worker,
-  workerOnline,
-  busy,
-  onOpenProject,
-  onOpenWorker,
-}: {
-  project: ui.Project | undefined;
-  worker: ui.Worker | undefined;
-  workerOnline: boolean;
-  busy: boolean;
-  onOpenProject: () => void;
-  onOpenWorker: () => void;
-}) {
+function WorkspaceTargetRows({ state }: { state: State }) {
+  const { project, worker, workspace, workers } = state;
+  const workerOnline = state.workerPresence.online;
+  const busy = state.workspaceDraft.branchSwitch.busy;
+  const [picker, setPicker] = useState<"project" | "worker">();
+  const projectAnchor = usePickerAnchor();
+  const workerAnchor = usePickerAnchor();
   const c = useColors();
   const type = useTypography();
 
@@ -184,7 +148,8 @@ function WorkspaceTargetRows({
         accessibilityLabel={project ? `Choose project, ${project.name}` : "Choose a project"}
         accessibilityState={{ disabled: busy }}
         disabled={busy}
-        onPress={onOpenProject}
+        ref={projectAnchor}
+        onPress={() => setPicker("project")}
         style={({ pressed }) => [
           styles.row,
           {
@@ -209,7 +174,8 @@ function WorkspaceTargetRows({
         }
         accessibilityState={{ disabled: busy }}
         disabled={busy}
-        onPress={onOpenWorker}
+        ref={workerAnchor}
+        onPress={() => setPicker("worker")}
         style={({ pressed }) => [
           styles.row,
           {
@@ -229,6 +195,19 @@ function WorkspaceTargetRows({
         </Text>
         <Icon name="chevron-up-down" size={14} color={c.faint} />
       </Pressable>
+      <PickerAnchorContext value={projectAnchor}>
+        <ProjectPicker state={state} visible={picker === "project"} onClose={() => setPicker(undefined)} />
+      </PickerAnchorContext>
+      <PickerAnchorContext value={workerAnchor}>
+        <WorkerPickerSheet
+          visible={picker === "worker"}
+          onClose={() => setPicker(undefined)}
+          project={project}
+          workers={picker === "worker" ? workers : []}
+          value={workspace?.id}
+          onSelect={state.pickWorkspace}
+        />
+      </PickerAnchorContext>
     </ThreadPanelSection>
   );
 }

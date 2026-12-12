@@ -3,6 +3,7 @@ import type { ui } from "@canopy/contracts";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadSearchSheet } from "./ThreadSearchSheet";
 import { ThreadActionControls, type ThreadMenuAction } from "./ThreadActionControls";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { ThreadHeaderMenu } from "./ThreadHeaderMenu";
 import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
@@ -41,6 +42,7 @@ export function ThreadHeader({
   readOnly?: boolean;
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
+  const menuAnchor = usePickerAnchor();
   const [search, setSearch] = useState<boolean>();
   const sidebar = useOverviewThread(thread?.id);
 
@@ -89,15 +91,17 @@ export function ThreadHeader({
             syncStatus={noticeVisible ? undefined : syncStatus}
             menu={
               actionThread ? (
-                <ThreadActionControls
-                  thread={actionThread}
-                  readOnly={readOnly}
-                  onSideThread={onSideThread}
-                  onGoal={onGoal}
-                  goalOpen={goalOpen}
-                >
-                  {menu}
-                </ThreadActionControls>
+                <PickerAnchorContext value={menuAnchor}>
+                  <ThreadActionControls
+                    thread={actionThread}
+                    readOnly={readOnly}
+                    onSideThread={onSideThread}
+                    onGoal={onGoal}
+                    goalOpen={goalOpen}
+                  >
+                    {menu}
+                  </ThreadActionControls>
+                </PickerAnchorContext>
               ) : (
                 menu()
               )

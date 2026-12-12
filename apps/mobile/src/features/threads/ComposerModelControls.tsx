@@ -1,3 +1,4 @@
+import { PickerAnchorContext } from "../../ui/PickerPopover";
 import { Provider, type ui } from "@canopy/contracts";
 import { ComposerModelCapsule } from "../composer/ComposerModelCapsule";
 import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
@@ -28,6 +29,7 @@ export function ComposerControls({
 
   return (
     <ComposerModelCapsule
+      ref={state.modelAnchor}
       model={{
         name: current?.name,
         profile: showProfile && current ? section?.profileName : undefined,
@@ -53,24 +55,26 @@ export function ComposerPickers({ state, sandbox }: { state: State; sandbox?: ui
   const { picker, setPicker, section, current, serviceTier, permissionMode, update } = state;
 
   return (
-    <ComposerAgentSheet
-      worker={state.worker}
-      visible={picker === "model"}
-      onClose={() => setPicker(null)}
-      sections={state.sections}
-      choice={current}
-      onModel={state.pickModel}
-      effort={state.effort}
-      canResetEffort={state.canResetEffort}
-      onEffort={(effort) => update({ effort })}
-      serviceTier={serviceTier}
-      inheritedServiceTier={state.inheritedServiceTier}
-      hasConfiguredSpeed={section?.provider !== Provider.ACP && state.hasConfiguredSpeed}
-      onSpeed={(next) => update({ serviceTier: next })}
-      permission={permissionMode}
-      provider={state.permissionProvider}
-      sandbox={sandbox}
-      onPermission={(mode) => update({ permissionMode: mode })}
-    />
+    <PickerAnchorContext value={state.modelAnchor}>
+      <ComposerAgentSheet
+        worker={state.worker}
+        visible={picker === "model"}
+        onClose={() => setPicker(null)}
+        sections={state.sections}
+        choice={current}
+        onModel={state.pickModel}
+        effort={state.effort}
+        canResetEffort={state.canResetEffort}
+        onEffort={(effort) => update({ effort })}
+        serviceTier={serviceTier}
+        inheritedServiceTier={state.inheritedServiceTier}
+        hasConfiguredSpeed={section?.provider !== Provider.ACP && state.hasConfiguredSpeed}
+        onSpeed={(next) => update({ serviceTier: next })}
+        permission={permissionMode}
+        provider={state.permissionProvider}
+        sandbox={sandbox}
+        onPermission={(mode) => update({ permissionMode: mode })}
+      />
+    </PickerAnchorContext>
   );
 }

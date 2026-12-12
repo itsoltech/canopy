@@ -5,17 +5,21 @@ import { useDevicePreferences } from "../settings/device-preferences";
 import { useProjectDetails } from "../computers/project-details";
 import type { useSidebarThreads } from "./useSidebarThreads";
 
+import type { PickerAnchor } from "../../ui/PickerPopover";
+
 interface PickerVisibility {
+  anchor: PickerAnchor;
   visible: boolean;
   onClose: () => void;
 }
 
-export function SidebarSort({ visible, onClose }: PickerVisibility) {
+export function SidebarSort({ anchor, visible, onClose }: PickerVisibility) {
   const device = useDevicePreferences();
   const { threadSortMode } = device.view;
 
   return (
     <PickerSheet
+      anchor={anchor}
       title="Sort threads"
       visible={visible}
       onClose={onClose}
@@ -32,6 +36,7 @@ export function SidebarSort({ visible, onClose }: PickerVisibility) {
 }
 
 export function SidebarProjectFilter({
+  anchor,
   choices,
   projectAway,
   setProjectId,
@@ -47,6 +52,7 @@ export function SidebarProjectFilter({
 
   return (
     <PickerSheet
+      anchor={anchor}
       title="Filter by project"
       visible={visible}
       onClose={onClose}

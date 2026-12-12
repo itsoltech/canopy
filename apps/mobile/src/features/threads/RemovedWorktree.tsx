@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Button, Notice, Sheet } from "../../ui/components";
+import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { SelectField } from "../../ui/Picker";
 import { useColors, useTypography } from "../../ui/theme";
 import { RefPickerSheet } from "../new-thread/WorkspacePickers";
@@ -26,6 +27,7 @@ export function RemovedWorktree({ thread }: { thread: ui.Thread }) {
 }
 
 function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeContinuation> }) {
+  const anchor = usePickerAnchor();
   const [picker, setPicker] = useState(false);
   const [details, setDetails] = useState(false);
   const c = useColors();
@@ -35,56 +37,57 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
   const pickingBase = picker && !disabled && !state.attempted;
 
   return (
-    <>
-      <Sheet
-        title="Continue in a new worktree"
-        visible={state.visible && !pickingBase}
-        onClose={() => {
-          if (!state.busy) state.setVisible(false);
-        }}
-        snap
-      >
-        <Notice>A new thread receives an excerpt of this thread’s history. The source thread stays unchanged.</Notice>
-        <Notice>Canopy does not restore local uncommitted files.</Notice>
-        <SelectField
-          label="Base branch"
-          value={state.baseRef || "Choose a base branch"}
-          disabled={disabled || state.attempted || !state.refs}
-          onPress={() => setPicker(true)}
-        />
-        {state.loading && <Notice>Loading base branches…</Notice>}
-        {state.reason && <Notice>{state.reason}</Notice>}
-        {state.failure && <Notice error>{state.failure}</Notice>}
-        {!!state.details && (
-          <Button
-            title={details ? "Hide details" : "Show details"}
-            variant="ghost"
-            onPress={() => setDetails((value) => !value)}
-          />
-        )}
-        {details && !!state.details && (
-          <Text selectable style={[type.meta, { color: c.muted }]}>
-            {state.details}
-          </Text>
-        )}
-        {!!state.failure && !state.attempted && (
-          <Button title="Reload branches" variant="ghost" disabled={disabled} onPress={state.reload} />
-        )}
-        <Button
-          title={state.attempted ? "Retry continuation" : "Create worktree"}
-          variant="primary"
-          busy={state.busy}
-          disabled={disabled || !state.baseRef || (!state.attempted && !state.refs)}
-          onPress={state.start}
-        />
-      </Sheet>
-      <RefPickerSheet
-        visible={state.visible && pickingBase}
-        onClose={() => setPicker(false)}
-        refs={state.refs}
-        value={state.baseRef}
-        onSelect={state.setBaseRef}
+    <Sheet
+      title="Continue in a new worktree"
+      visible={state.visible}
+      onClose={() => {
+        if (!state.busy) state.setVisible(false);
+      }}
+      snap
+    >
+      <Notice>A new thread receives an excerpt of this thread’s history. The source thread stays unchanged.</Notice>
+      <Notice>Canopy does not restore local uncommitted files.</Notice>
+      <SelectField
+        ref={anchor}
+        label="Base branch"
+        value={state.baseRef || "Choose a base branch"}
+        disabled={disabled || state.attempted || !state.refs}
+        onPress={() => setPicker(true)}
       />
-    </>
+      {state.loading && <Notice>Loading base branches…</Notice>}
+      {state.reason && <Notice>{state.reason}</Notice>}
+      {state.failure && <Notice error>{state.failure}</Notice>}
+      {!!state.details && (
+        <Button
+          title={details ? "Hide details" : "Show details"}
+          variant="ghost"
+          onPress={() => setDetails((value) => !value)}
+        />
+      )}
+      {details && !!state.details && (
+        <Text selectable style={[type.meta, { color: c.muted }]}>
+          {state.details}
+        </Text>
+      )}
+      {!!state.failure && !state.attempted && (
+        <Button title="Reload branches" variant="ghost" disabled={disabled} onPress={state.reload} />
+      )}
+      <Button
+        title={state.attempted ? "Retry continuation" : "Create worktree"}
+        variant="primary"
+        busy={state.busy}
+        disabled={disabled || !state.baseRef || (!state.attempted && !state.refs)}
+        onPress={state.start}
+      />
+      <PickerAnchorContext value={anchor}>
+        <RefPickerSheet
+          visible={state.visible && pickingBase}
+          onClose={() => setPicker(false)}
+          refs={state.refs}
+          value={state.baseRef}
+          onSelect={state.setBaseRef}
+        />
+      </PickerAnchorContext>
+    </Sheet>
   );
 }

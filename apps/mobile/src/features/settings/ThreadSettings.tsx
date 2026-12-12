@@ -181,7 +181,15 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
             expanded={picker === "workspace"}
             onPress={() => setPicker("workspace")}
             disabled={disabled}
-          />
+          >
+            <DefaultWorkspacePicker
+              projects={available}
+              visible={picker === "workspace"}
+              onClose={close}
+              value={defaults.workspaceId ?? ""}
+              onSelect={(workspaceId) => change({ workspaceId })}
+            />
+          </SettingSelectRow>
           <SettingSelectRow
             title="Agent"
             description="Use the last agent and model settings, or set a default."
@@ -192,7 +200,9 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
             expanded={picker === "agent"}
             onPress={() => setPicker("agent")}
             disabled={disabled}
-          />
+          >
+            <DefaultAgentPicker visible={picker === "agent"} onClose={close} defaults={defaults} onChange={change} />
+          </SettingSelectRow>
           {!useLastAgent && !!defaults.provider && (
             <DefaultModels disabled={disabled} value={defaults} onChange={save} />
           )}
@@ -204,7 +214,15 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
             expanded={picker === "permission"}
             onPress={() => setPicker("permission")}
             disabled={disabled}
-          />
+          >
+            <PermissionPickerSheet
+              provider={defaults.useLastAgent ? undefined : defaults.provider}
+              visible={picker === "permission"}
+              onClose={close}
+              value={defaults.permissionMode}
+              onSelect={(permissionMode) => change({ permissionMode })}
+            />
+          </SettingSelectRow>
         </SettingsGroup>
       </DefaultResets>
       <SettingsGroup title={advisorCopy.label} description={advisorCopy.groupHint}>
@@ -222,21 +240,6 @@ function NewThreadSettings({ settings }: { settings: Settings }) {
           />
         )}
       </SettingsGroup>
-      <DefaultWorkspacePicker
-        projects={available}
-        visible={picker === "workspace"}
-        onClose={close}
-        value={defaults.workspaceId ?? ""}
-        onSelect={(workspaceId) => change({ workspaceId })}
-      />
-      <DefaultAgentPicker visible={picker === "agent"} onClose={close} defaults={defaults} onChange={change} />
-      <PermissionPickerSheet
-        provider={defaults.useLastAgent ? undefined : defaults.provider}
-        visible={picker === "permission"}
-        onClose={close}
-        value={defaults.permissionMode}
-        onSelect={(permissionMode) => change({ permissionMode })}
-      />
     </>
   );
 }

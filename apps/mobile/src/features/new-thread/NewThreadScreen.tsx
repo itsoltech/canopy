@@ -1,3 +1,4 @@
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
@@ -36,7 +37,7 @@ import { ChatHeaderFrame, useChatHeaderGlass } from "../navigation/ChatHeaderFra
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { startsWithShellCommand } from "../threads/sandbox";
 import { FailureDetails } from "./FailureDetails";
-import { NewThreadDock, type NewThreadSheetKind } from "./NewThreadDock";
+import { NewThreadDock, type NewThreadMenu } from "./NewThreadDock";
 import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
 import { NewThreadHero } from "./NewThreadHero";
 import { NewThreadSheets } from "./NewThreadSheets";
@@ -114,7 +115,7 @@ export function NewThreadScreen() {
   const state = useNewThread();
   const insets = useContentStyleInsets();
   const composer = useNewThreadMotion(state.busy);
-  const [picker, setPicker] = useState<NewThreadSheetKind | null>(null);
+  const [picker, setPicker] = useState<NewThreadMenu>();
   const { project, message } = state;
 
   const locked = state.initialLoading || state.busy || Boolean(message.persistent?.pendingCreate);
@@ -131,7 +132,7 @@ export function NewThreadScreen() {
           project={project}
           loading={state.initialLoading}
           disabled={state.initialLoading || state.workspaceDraft.branchSwitch.busy}
-          onPickProject={() => setPicker("project")}
+          onPickProject={(anchor) => setPicker({ kind: "project", anchor })}
         />
       }
     >
@@ -164,7 +165,7 @@ export function NewThreadScreen() {
                   state={state}
                   writing={composer.motion.writing}
                   hidden={composer.focused || locked}
-                  onOpenAgentOptions={() => setPicker("agent")}
+                  onOpenAgentOptions={(anchor) => setPicker({ kind: "agent", anchor })}
                   agentOptionsDisabled={state.workspaceDraft.branchSwitch.busy}
                 />
               )}
@@ -202,13 +203,14 @@ export function NewThreadScreen() {
         </DropZone>
       </ChatKeyboard>
 
-      <NewThreadSheets
-        state={state}
-        picker={picker}
-        open={setPicker}
-        close={() => setPicker(null)}
-        advisorDisabled={advisorDisabled}
-      />
+      {picker && (
+        <NewThreadSheets
+          state={state}
+          picker={picker}
+          close={() => setPicker({ ...picker, kind: null })}
+          advisorDisabled={advisorDisabled}
+        />
+      )}
     </ChatScreenFrame>
   );
 }
@@ -222,11 +224,12 @@ function NewThreadHeader({
   project: ui.Project | undefined;
   loading: boolean;
   disabled: boolean;
-  onPickProject: () => void;
+  onPickProject: (anchor: PickerAnchor) => void;
 }) {
   const c = useColors();
   const type = useTypography();
   const glass = useChatHeaderGlass();
+  const anchor = usePickerAnchor();
 
   return (
     <ChatHeaderFrame backLabel="Back to threads">
@@ -238,7 +241,8 @@ function NewThreadHeader({
         accessibilityState={{ disabled, busy: loading }}
         disabled={disabled}
         hitSlop={4}
-        onPress={onPickProject}
+        ref={anchor}
+        onPress={() => onPickProject(anchor)}
         style={({ pressed }) => [headerStyles.capsule, glass, pressed && { backgroundColor: c.inset }]}
       >
         {loading ? (

@@ -1,3 +1,4 @@
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PickerSheet } from "../../ui/Picker";
@@ -37,6 +38,7 @@ export function SendButtons({
   unavailable: boolean;
 }) {
   const split = Boolean(running && alternate && onSend);
+  const anchor = usePickerAnchor();
   const [menu, setMenu] = useState(false);
   const selection = useRef<"steer" | "queue" | undefined>(undefined);
   const { onSendMenu } = useComposerMotion();
@@ -44,6 +46,7 @@ export function SendButtons({
 
   const actions = split ? (
     <SplitSend
+      anchor={anchor}
       primary={primary}
       onSend={onSend}
       onAlternate={alternate}
@@ -62,6 +65,7 @@ export function SendButtons({
     <>
       {actions}
       <PickerSheet
+        anchor={anchor}
         title="How to send"
         visible={menu}
         onClose={() => setMenu(false)}
@@ -144,6 +148,7 @@ function SendAction({
 }
 
 function SplitSend({
+  anchor,
   primary,
   onSend,
   onAlternate,
@@ -155,6 +160,7 @@ function SplitSend({
   onSend: (() => void) | undefined;
   onAlternate: (() => void) | undefined;
   busy: boolean | undefined;
+  anchor: PickerAnchor;
   onMore: () => void;
   unavailable: boolean;
 }) {
@@ -199,6 +205,7 @@ function SplitSend({
       </View>
       <Pressable
         accessibilityRole="button"
+        ref={anchor}
         accessibilityLabel="More ways to send"
         disabled={unavailable}
         onPress={onMore}

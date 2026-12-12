@@ -1,5 +1,6 @@
 import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { useState } from "react";
+import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { ThreadActionsSheet } from "../threads/ThreadActionsSheet";
 import { useLayout } from "../../state/layout";
 import type { ui } from "@canopy/contracts";
@@ -57,6 +58,7 @@ export function SidebarThread(props: SidebarThreadProps) {
   } = props;
 
   const c = useColors();
+  const anchor = usePickerAnchor();
   const [actions, setActions] = useState<boolean>();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -85,6 +87,7 @@ export function SidebarThread(props: SidebarThreadProps) {
         accessibilityRole="button"
         accessibilityLabel={`${thread.title || "Untitled thread"}${agent?.label ? `, ${agent.label}` : ""}, ${snoozed ? "Snoozed" : (statusLabel ?? threadRowLabel(thread))}${place.branchLabel ? `, ${place.branchLabel}` : ""}${pullRequests ? `, ${pullRequests.label}` : ""}${tasks ? `, ${threadTasksLabel(tasks)}` : ""}${home.away ? `, ${home.reason}` : ""}${unread ? ", Unread" : ""}`}
         accessibilityState={{ selected: active }}
+        ref={reorder ? undefined : anchor}
         onPress={() => void layout.openThread(thread.id)}
         onLongPress={reorder ? undefined : () => setActions(true)}
         onFocus={snoozed ? () => setFocused(true) : undefined}
@@ -138,6 +141,7 @@ export function SidebarThread(props: SidebarThreadProps) {
               away={home.away}
               dimmed={snoozed && !emphasized && !pressed}
               statusLabel={snoozed ? undefined : statusLabel}
+              actionsAnchor={anchor}
               onActions={() => setActions(true)}
             />
             <SidebarUnread unread={unread} />
@@ -145,12 +149,14 @@ export function SidebarThread(props: SidebarThreadProps) {
         )}
       </Pressable>
       {actions !== undefined && (
-        <ThreadActionsSheet
-          thread={thread}
-          visible={actions}
-          onClose={() => setActions(false)}
-          onReorder={reorder ? (direction) => ordering?.move(thread.id, direction) : undefined}
-        />
+        <PickerAnchorContext value={anchor}>
+          <ThreadActionsSheet
+            thread={thread}
+            visible={actions}
+            onClose={() => setActions(false)}
+            onReorder={reorder ? (direction) => ordering?.move(thread.id, direction) : undefined}
+          />
+        </PickerAnchorContext>
       )}
     </>
   );
@@ -193,8 +199,15 @@ function SidebarThreadContent({
   away,
   dimmed,
   statusLabel,
+  actionsAnchor,
   onActions,
-}: SidebarThreadProps & { away: boolean; dimmed: boolean; statusLabel: string | undefined; onActions: () => void }) {
+}: SidebarThreadProps & {
+  away: boolean;
+  dimmed: boolean;
+  statusLabel: string | undefined;
+  actionsAnchor: PickerAnchor;
+  onActions: () => void;
+}) {
   const c = useColors("sidebar-list");
   const type = useSidebarTypography();
   const overview = useOverview();
@@ -258,6 +271,7 @@ function SidebarThreadContent({
         {reorder && (
           <IconButton
             icon="ellipsis-horizontal"
+            ref={actionsAnchor}
             label="Thread actions"
             onPress={onActions}
             size={groupedProject ? "sm" : "md"}

@@ -1,3 +1,4 @@
+import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Pressable, View } from "react-native";
 import { Provider } from "@canopy/contracts";
 import { Icon } from "../../ui/Icon";
@@ -14,27 +15,11 @@ import type { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
 
-export type NewThreadSheetKind =
-  | "project"
-  | "workspace-project"
-  | "branch"
-  | "worker"
-  | "workspace"
-  | "role"
-  | "model"
-  | "agent-model"
-  | "advisor"
-  | "agent";
+export type NewThreadMenu = { kind: "project" | "model" | "agent" | "workspace" | null; anchor: PickerAnchor };
 
-export function NewThreadDock({
-  state,
-  onPick,
-  onCreate,
-}: {
-  state: State;
-  onPick: (next: NewThreadSheetKind | null) => void;
-  onCreate: () => void;
-}) {
+type PickMenu = (menu: NewThreadMenu) => void;
+
+export function NewThreadDock({ state, onPick, onCreate }: { state: State; onPick: PickMenu; onCreate: () => void }) {
   const { message } = state;
   const locked = state.busy || Boolean(message.persistent?.pendingCreate);
 
@@ -74,19 +59,21 @@ export function NewThreadDock({
   );
 }
 
-function NewThreadToolbar({ state, onPick }: { state: State; onPick: (next: NewThreadSheetKind | null) => void }) {
+function NewThreadToolbar({ state, onPick }: { state: State; onPick: PickMenu }) {
   const c = useColors();
   const { role } = state;
+  const anchor = usePickerAnchor();
   const waitingForBranch = state.workspaceDraft.branchSwitch.busy;
   const showOptions = hasNewThreadAgentOptions(state);
   const activeOverrides = hasActiveAgentOverrides(state);
 
   return (
     <>
-      <NewThreadModelButton state={state} disabled={waitingForBranch} onPress={() => onPick("model")} />
+      <NewThreadModelButton state={state} disabled={waitingForBranch} onPick={onPick} />
 
       {showOptions && (
         <Pressable
+          ref={anchor}
           accessibilityRole="button"
           accessibilityLabel="Open agent options"
           accessibilityHint={
@@ -99,7 +86,7 @@ function NewThreadToolbar({ state, onPick }: { state: State; onPick: (next: NewT
           accessibilityState={{ disabled: waitingForBranch }}
           disabled={waitingForBranch}
           hitSlop={6}
-          onPress={() => onPick("agent")}
+          onPress={() => onPick({ kind: "agent", anchor })}
           style={({ pressed }) => ({
             width: 36,
             height: 36,
@@ -134,7 +121,8 @@ function NewThreadToolbar({ state, onPick }: { state: State; onPick: (next: NewT
   );
 }
 
-function NewThreadModelButton({ state, disabled, onPress }: { state: State; disabled: boolean; onPress: () => void }) {
+function NewThreadModelButton({ state, disabled, onPick }: { state: State; disabled: boolean; onPick: PickMenu }) {
+  const anchor = usePickerAnchor();
   const { selected, serviceTier } = state;
 
   const instance =
@@ -147,6 +135,7 @@ function NewThreadModelButton({ state, disabled, onPress }: { state: State; disa
 
   return (
     <ComposerModelCapsule
+      ref={anchor}
       model={{
         name: selected?.name,
         profile: selected?.provider === Provider.ACP ? instance?.profileName : undefined,
@@ -157,12 +146,13 @@ function NewThreadModelButton({ state, disabled, onPress }: { state: State; disa
         speed: speed && speed !== "default" ? { value: speed, label: speedLabel(selected, serviceTier) } : undefined,
       }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => onPick({ kind: "model", anchor })}
     />
   );
 }
 
-function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: (next: NewThreadSheetKind) => void }) {
+function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: PickMenu }) {
+  const anchor = usePickerAnchor();
   const { worker, workspaceDraft } = state;
   const workerOnline = state.workerPresence.online;
   const busy = workspaceDraft.branchSwitch.busy;
@@ -177,8 +167,9 @@ function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: (nex
   ].filter(Boolean);
 
   return (
-    <ComposerEnvironment compact={state.busy}>
+    <ComposerEnvironment compact={state.busy} keepWhileWriting>
       <ComposerWorkerButton
+        ref={anchor}
         name={worker?.name ?? "Choose a worker"}
         status={worker && !workerOnline ? state.workerPresence.status : undefined}
         branch={branch}
@@ -188,7 +179,7 @@ function NewThreadEnvironmentRow({ state, onPick }: { state: State; onPick: (nex
         label={["Choose workspace and branch", ...placement].join(", ")}
         onPress={() => {
           workspaceDraft.refresh();
-          onPick("workspace");
+          onPick({ kind: "workspace", anchor });
         }}
       />
     </ComposerEnvironment>

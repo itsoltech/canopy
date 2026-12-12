@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
 import { create, toJson } from "@bufbuild/protobuf";
 import { FileResolution, ItemSchema, ItemStatus, type ui } from "@canopy/contracts";
@@ -303,6 +304,38 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     const preview = await caller.api.readThreadFile({ ...target, omitVideoContent: true });
     expect(preview).toMatchObject({ mimeType: "video/mp4", size: BigInt(large.length), truncated: true, sha256: "" });
     expect(preview.content).toHaveLength(0);
+  });
+
+  test("a linked model streams compressed ranges at source offsets without a duplicate preview", async () => {
+    const target = { threadId: q(), path: "./part.OBJ" };
+    const source = Buffer.from("v 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 2 3\n".repeat(75_000));
+    put("part.OBJ", source);
+    const preview = await caller.api.readThreadFile({ ...target, omitLargeModelContent: true });
+    expect(preview).toMatchObject({ binary: false, size: BigInt(source.length), truncated: true });
+    expect(preview.content).toHaveLength(0);
+    const first = await caller.api.readThreadFile({ ...target, downloadRange: { acceptGzip: true } });
+    expect(first.downloadChunk?.revision).toBe(preview.modelRevision);
+    expect(first.downloadChunk?.gzipOriginalBytes).toBe(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+    expect(first.content.byteLength).toBeLessThan(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+    expect(gunzipSync(first.content).equals(source.subarray(0, THREAD_FILE_DOWNLOAD_CHUNK_BYTES))).toBe(true);
+    const offset = BigInt(THREAD_FILE_DOWNLOAD_CHUNK_BYTES);
+
+    const next = await caller.api.readThreadFile({
+      ...target,
+      downloadRange: { acceptGzip: true, offset, expectedRevision: first.downloadChunk!.revision, maxBytes: 123 },
+    });
+
+    expect(next.downloadChunk).toMatchObject({ offset, gzipOriginalBytes: 123 });
+    expect(gunzipSync(next.content).equals(source.subarray(Number(offset), Number(offset) + 123))).toBe(true);
+    const plain = await caller.api.readThreadFile({ ...target, downloadRange: { maxBytes: 123 } });
+    expect(plain.content).toEqual(new Uint8Array(source.subarray(0, 123)));
+    const resolved = { threadId: q(), path: preview.path };
+    const metadata = await caller.api.readThreadFile({ ...resolved, omitLargeModelContent: true });
+    const data = await caller.api.readThreadFile({ ...resolved, downloadRange: { acceptGzip: true, maxBytes: 258 } });
+    expect(data.downloadChunk?.revision).toBe(metadata.modelRevision);
+    expect(gunzipSync(data.content).equals(source.subarray(0, 258))).toBe(true);
+    put("part.OBJ", "v 1 2 3\n");
+    expect(text(await caller.api.readThreadFile({ ...target, omitLargeModelContent: true }))).toBe("v 1 2 3\n");
   });
 
   test("a linked download resolves a same-turn hint and carries the exact binary beyond the preview limit", async () => {

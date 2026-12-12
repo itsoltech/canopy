@@ -4,6 +4,7 @@ import type { ui } from "@canopy/contracts";
 import { proxyAutomaticPlanLabel, proxyPlanOptions } from "@canopy/domain/proxy-capacity";
 import { useSession } from "../../state/session";
 import { PickerSheet, SelectField } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
 
 export function ProxyPlanPicker({
@@ -18,6 +19,7 @@ export function ProxyPlanPicker({
   const { client } = useSession();
   const c = useColors();
   const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
 
@@ -48,6 +50,8 @@ export function ProxyPlanPicker({
       <View style={[styles.row, { flexWrap: "wrap" }]}>
         <View style={{ flex: 1, minWidth: 0, maxWidth: 240 }}>
           <SelectField
+            ref={anchor}
+            expanded={open}
             hideLabel
             label="Account plan"
             value={options.find((option) => option.value === value)?.label ?? "Automatic"}
@@ -68,6 +72,7 @@ export function ProxyPlanPicker({
         </Text>
       ) : null}
       <PickerSheet
+        anchor={anchor}
         title="Account plan"
         visible={open}
         onClose={() => setOpen(false)}
