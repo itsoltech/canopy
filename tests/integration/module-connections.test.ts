@@ -329,6 +329,12 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
       );
 
       await modules("threads");
+
+      // The pending permission may already have sent a notice from the same thread.
+      const threadMessages = async () =>
+        (await read(owner.id)).messages.filter((m) => m.senderId === threadId).map((m) => m.id);
+
+      const beforeFinish = await threadMessages();
       expect((await read(owner.id)).approvals.some((a) => a.requestId === requestId)).toBe(false);
       expect((await suite.gw.api.listThreadApprovals({ threadId })).approvals).toEqual([]);
       expect(await failure(suite.gw.api.answerBotApproval({ approvalId: requestId, approve: true }))).toContain(
@@ -346,10 +352,11 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
       expect(cross.isError).toBe(true);
       expect(cross.content).toContain("Enable both");
       worker.finish(threadId, turnId, "Private completion");
-      await eventually(snapshot, (s) => s.turns[0]?.status === "completed");
+      const finished = await eventually(snapshot, (s) => s.turns[0]?.status === "completed");
+      expect(finished.turns[0]?.status).toBe("completed");
       await modules("threads", "bots");
       await suite.current.bots.run((s) => s.deliver(suite.gw.userId));
-      expect((await read(owner.id)).messages.some((m) => m.senderId === threadId)).toBe(false);
+      expect(await threadMessages()).toEqual(beforeFinish);
     } finally {
       worker.holdTurns = false;
       await modules("threads", "bots");

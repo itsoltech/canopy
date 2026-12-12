@@ -162,9 +162,9 @@ describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
     expect(
       (await f.read(bot.id)).messages.some((m) => m.kind === "event" && m.text.includes(`Sent ${file.name} to`)),
     ).toBe(true);
+    await f.waitForThreadReport(bot.id, target.id);
     await f.tool(bot.id, "list_attachments");
 
-    // The forwarded thread's completion can append a separate FIXTURE_OK reply after the listing.
     const listing = await eventually(
       async () =>
         (await f.read(bot.id)).messages.find(

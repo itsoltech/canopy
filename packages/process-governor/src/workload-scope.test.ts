@@ -79,7 +79,14 @@ test.skipIf(!supported)(
       expect(await scope.running()).toBe(true);
       await scope.signal("SIGKILL");
       expect((await output.read()).done).toBe(true);
-      expect(await scope.running()).toBe(false);
+      // EOF can precede the kernel marking the last process as stopped.
+      const deadline = performance.now() + 5_000;
+
+      while (await scope.running()) {
+        if (performance.now() >= deadline) throw new Error("Workload still running after SIGKILL");
+        await Bun.sleep(10);
+      }
+
       expect(unrelated.exitCode).toBeNull();
       expect(unrelated.signalCode).toBeNull();
     } finally {

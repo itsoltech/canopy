@@ -60,6 +60,21 @@ async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixt
       10_000,
     );
 
+  // Forwarding queues a separate report. The bot can be idle before that report arrives.
+  const waitForThreadReport = async (id: string, threadId: string) => {
+    const reported = await eventually(
+      async () => {
+        const chat = await read(id);
+
+        return !chat.working && chat.messages.some((m) => m.senderId === threadId);
+      },
+      Boolean,
+      10_000,
+    );
+
+    if (!reported) throw new Error("Bot did not finish handling the forwarded thread's report");
+  };
+
   const tool = (id: string, name: string, args: JsonObject = {}) =>
     send(id, `TOOL:${name}\nARGS:${JSON.stringify(args)}`);
 
@@ -89,6 +104,7 @@ async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixt
     read,
     send,
     settled,
+    waitForThreadReport,
     tool,
     executable,
   };
