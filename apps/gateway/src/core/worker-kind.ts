@@ -1,5 +1,6 @@
 import { BOT_READ_ATTACHMENT_TOOL } from "@canopy/domain";
 import {
+  CODEX_VOICE_CAPABILITY,
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   BOT_OPERATION_RECOVERY_CAPABILITY,
   BOT_ROOMS_CAPABILITY,
@@ -58,6 +59,8 @@ export function compatibleWorkerKind(kind: OutboundKind, capabilities: readonly 
 function botCommandSupported(command: Command, capabilities: readonly string[]): boolean {
   if (command.kind.case !== "runBotTurn") return true;
   const input = command.kind.value;
+
+  if (input.voiceSessionId && !capabilities.includes(CODEX_VOICE_CAPABILITY)) return false;
 
   if (input.room && !capabilities.includes(BOT_ROOMS_CAPABILITY)) return false;
 

@@ -10,8 +10,9 @@ import type { GatewayCore } from "./core.ts";
 async function botTurnDispatchable(hostContext: GatewayCore, command: Command) {
   const { actions, options } = hostContext[coreState];
   const draining = options.relocation?.draining;
+  const requireLease = draining || (command.kind.case === "runBotTurn" && !!command.kind.value.voiceSessionId);
 
-  if (!(await actions.run(BotStore.use((s) => s.harnessDispatchable(command.commandId, draining))))) {
+  if (!(await actions.run(BotStore.use((s) => s.harnessDispatchable(command.commandId, requireLease))))) {
     if (!draining)
       await actions.run(
         GatewayStore.use((s) => s.commandDone(command.commandId, false, { errorCode: "TURN_NOT_RUNNING" })),
@@ -53,9 +54,19 @@ export async function admitBotCommandDelivery(core: GatewayCore, command: Comman
     return;
   }
 
+  const input = command.kind.case === "runBotTurn" ? command.kind.value : undefined;
+
+  const live = () =>
+    !input?.voiceSessionId ||
+    (core.link.connections.get(connection.workerId) === connection &&
+      connection.voiceWatches.has(input.voiceSessionId) &&
+      core.bots.voice.live(input.turnId, connection.workerId, input.voiceSessionId));
+
   if (
     !(await botTurnDispatchable(core, command)) ||
-    !(await core[coreState].actions.run(GatewayStore.use((s) => s.sendPending(command, () => true))))
+    !live() ||
+    !(await core[coreState].actions.run(GatewayStore.use((s) => s.sendPending(command, live)))) ||
+    !live()
   )
     throw new Error("Bot command is no longer deliverable");
 }

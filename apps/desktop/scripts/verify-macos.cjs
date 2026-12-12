@@ -47,7 +47,7 @@ for (const entry of readdirSync(directory, { withFileTypes: true })) {
 
 if (!applications.length) throw new Error("No packaged macOS applications found");
 
-function verifyJit(path) {
+function verifyEntitlements(path, microphone) {
   const result = spawnSync("codesign", ["--display", "--verbose=4", "--entitlements", ":-", path], {
     encoding: "utf8",
   });
@@ -61,6 +61,12 @@ function verifyJit(path) {
     if (!new RegExp(`<key>com\\.apple\\.security\\.cs\\.${key}</key>\\s*<true\\s*/>`).test(details))
       throw new Error(`Missing ${key} entitlement: ${path}`);
   }
+
+  const audioInput = /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\s*\/>/.test(details);
+
+  if (audioInput !== microphone) throw new Error(`Unexpected microphone entitlement: ${path}`);
+
+  if (details.includes("com.apple.security.device.camera")) throw new Error(`Unexpected camera entitlement: ${path}`);
 }
 
 for (const application of applications) {
@@ -81,13 +87,21 @@ for (const application of applications) {
     if (machOArchitectures(binary).join() !== process.arch)
       throw new Error(`macOS app contains a non-${process.arch} Mach-O: ${binary}`);
   execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", application], { stdio: "inherit" });
-  verifyJit(application);
+  verifyEntitlements(application, true);
+
+  const description = execFileSync(
+    "plutil",
+    ["-extract", "NSMicrophoneUsageDescription", "raw", "-o", "-", join(application, "Contents/Info.plist")],
+    { encoding: "utf8" },
+  );
+
+  if (!description.trim()) throw new Error("Missing macOS microphone usage description");
   const binaries = machOFiles(join(application, "Contents/Resources/runtime"));
 
   if (!binaries.length) throw new Error("No Mach-O runtime binaries found");
 
   for (const binary of binaries) execFileSync("codesign", ["--verify", "--strict", binary], { stdio: "inherit" });
-  verifyJit(join(application, "Contents/Resources/runtime/bun"));
+  verifyEntitlements(join(application, "Contents/Resources/runtime/bun"), false);
 
   if (process.env.CANOPY_MAC_SIGNED === "true") {
     execFileSync(

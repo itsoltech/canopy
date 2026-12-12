@@ -15,6 +15,9 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import BotAvatar from "./BotAvatar.svelte";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
+  import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import BotMessageComposer from "./BotMessageComposer.svelte";
   import RoundButton from "./RoundButton.svelte";
   import type { AttachmentDraft } from "#lib/features/attachments/draft.svelte.ts";
@@ -34,6 +37,7 @@
     value = $bindable(""),
     mentions = $bindable([]),
     botId,
+    voiceEnabled = false,
     quoteKey,
     placeholder = "Message",
     disabled = false,
@@ -51,6 +55,7 @@
     value?: string;
     mentions?: Mention[];
     botId: string;
+    voiceEnabled?: boolean;
     quoteKey: string;
     placeholder?: string;
     disabled?: boolean;
@@ -66,6 +71,7 @@
     class?: ClassValue;
   } = $props();
 
+  const voice = useVoiceSession("bot", () => (voiceEnabled ? botId : undefined));
   let box = $state<HTMLDivElement>();
   let editor = $state<EditorControls>();
   let intake = $state<ReturnType<typeof BotImageIntake>>();
@@ -143,7 +149,8 @@
     m.kind !== MentionKind.ISSUE && (m.kind !== MentionKind.ATTACHMENT || Boolean(files?.file(m.name)))}
   {sources}
   placeholder={disabled && disabledReason ? disabledReason : placeholder}
-  class={[disabled && "opacity-70", className]}
+  class={[disabled && "opacity-70", voice.session && voice.session.state !== "idle" && "relative isolate", className]}
+  expanded={!!voice.session && (voice.session.state !== "idle" || !!voice.session.error)}
   status={files?.notice ?? files?.blocker}
   plus={{
     label: "Attach files",
@@ -160,6 +167,7 @@
   }}
 >
   {#snippet top()}
+    {#if voice.session}<VoiceBar session={voice.session} class="-mx-1.5 -mt-1.5 mb-1.5" />{/if}
     <PluginPoint target="bots.composerBody" model={{ disabled, running, sending }} instance={quoteKey} preserveOriginal>
       {#snippet children()}{/snippet}
     </PluginPoint>
@@ -188,6 +196,8 @@
             onclick={onstop}
           />
         </div>
+      {:else if voice.session}
+        <VoiceButton session={voice.session} disabled={disabled || sending} />
       {/if}
     </div>
   {/snippet}

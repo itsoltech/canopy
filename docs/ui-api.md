@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status gałęzi rozwojowej (2026-12-12). W [trybie głosowym](#tryb-głosowy) w webie i Desktopie kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
+
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
 wynoszą 40 MiB na plik i 100 MiB na wiadomość. [Załączniki](#załączniki)
@@ -2842,6 +2844,32 @@ samej transakcji co zapis wiadomości. Retry z tym samym `client_request_id`
 zwraca tę samą turę, również po związaniu plików. Nieudana wysyłka zostawia szkic.
 Limity są wspólne z wątkami i ponownie sprawdzane przy wysłaniu. Nowe operacje
 przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
+
+### Tryb głosowy
+
+W istniejącym wątku Codexa lub w prywatnym czacie z botem Codex wybierz **Start voice mode**
+przy polu wiadomości i zezwól na dostęp do mikrofonu. W webie potrzebujesz WebRTC i bezpiecznego
+kontekstu przeglądarki, zwykle HTTPS lub localhost. W Desktopie może też pojawić się pytanie systemowe.
+Aplikacja mobilna nie obsługuje tego trybu.
+
+Poczekaj na zakończenie bieżącego zadania. Jeśli szkic ma inne uprawnienia niż wątek, wybierz
+tryb uprawnień dla wątku. Po połączeniu w kompozytorze widać czas rozmowy i źródło dźwięku.
+**You** i turkusowa fala odpowiadają mikrofonowi. **Codex** i fioletowa fala oznaczają
+odpowiedź głosową agenta lub bota. Przy **Both** widać obie fale. Gdy zapada cisza,
+pasek pokazuje **Listening** lub **Mic muted**.
+
+**Mute** wycisza mikrofon. Wciąż słychać odpowiedzi i widać ich falę. **Unmute** włącza
+mikrofon, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
+Klient mierzy poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
+ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmowa działa
+bez wizualizacji poziomów.
+
+Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku kończy połączenie,
+a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.
+
+`POST /api/voice` otwiera strumień SSE nad `WatchCodexVoice`. Klient przesyła ofertę SDP
+i odbiera odpowiedź bez automatycznych ponowień. Dźwięk płynie przez WebRTC do usługi głosowej.
+Dane logowania dostawcy pozostają po stronie workera. [Wymagania usługi](codex-adapter.md#rozmowy-głosowe)
 
 ### Załączniki
 

@@ -1,7 +1,6 @@
-import { requireMigrationReview } from "#lib/shared/server-sqlite-migration.ts";
+import { readServerEvents } from "#lib/shared/server-events.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
 import { confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 import {
   ui,
@@ -22,7 +21,7 @@ const MAX_EVENT_BYTES = 3 * 1024 * 1024;
 export type PreviewEventHandler = (event: AgentPreviewEvent) => void;
 
 /**
- * The preview stream is a POST because the target scope is protobuf JSON rather than URL state. Keep the parser here
+ * The preview stream is a POST because the target scope is protobuf JSON rather than URL state. Decode each event here
  * so the panel only deals with decoded events and can abort the stream when it leaves the viewport.
  */
 export async function watchAgentPreview(
@@ -42,9 +41,12 @@ export async function watchAgentPreview(
   if (!response.body) throw new Error("The preview stream did not return a body.");
 
   const confirmed = confirmDevicePreview(request);
-  await readEvents(
-    response.body,
-    (event) => {
+  await readServerEvents(response.body, signal, {
+    maxEventBytes: MAX_EVENT_BYTES,
+    interrupted: "The preview connection was interrupted.",
+    onmessage(data) {
+      const event = fromJsonString(AgentPreviewEventSchema, data, { ignoreUnknownFields: true });
+
       if (!confirmed(event))
         throw new ConnectError("The preview did not confirm the selected device.", Code.Unimplemented);
 
@@ -58,8 +60,7 @@ export async function watchAgentPreview(
 
       onmessage(event);
     },
-    signal,
-  );
+  });
 }
 
 export async function sendAgentPreviewInput(
@@ -89,79 +90,6 @@ export async function acknowledgePreviewFrame(
   );
 
   await requestJson("POST", `/api/threads/${encodeURIComponent(threadId)}/preview/ack`, body, 10_000, signal);
-}
-
-async function readEvents(
-  body: ReadableStream<Uint8Array>,
-  onmessage: PreviewEventHandler,
-  signal: AbortSignal,
-): Promise<void> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  const lines: string[] = [];
-  const fragments: string[] = [];
-  let size = 0;
-
-  try {
-    while (!signal.aborted) {
-      const { value, done } = await reader.read();
-
-      // EOF without an empty line is an interrupted event, even if its JSON happens to be complete.
-      if (done) return;
-
-      // Inspect each byte just once. Re-scanning accumulated base64 text per network packet
-      // stalls large frames, and limiting a whole read rejects valid events delivered together.
-      for (let offset = 0; offset < value.length;) {
-        const newline = value.indexOf(10, offset);
-        const end = newline < 0 ? value.length : newline;
-        size += end - offset + Number(newline >= 0);
-
-        if (size > MAX_EVENT_BYTES) throw new Error("The preview frame exceeded the stream limit.");
-
-        fragments.push(decoder.decode(value.subarray(offset, end), { stream: newline < 0 }));
-
-        if (newline < 0) break;
-        offset = newline + 1;
-        const line = fragments.join("").replace(/\r$/, "");
-        fragments.length = 0;
-
-        if (line) lines.push(line);
-        else {
-          handleBlock(lines, onmessage);
-          lines.length = 0;
-          size = 0;
-        }
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-}
-
-function handleBlock(lines: readonly string[], onmessage: PreviewEventHandler): void {
-  const kind = lines
-    .find((line) => line.startsWith("event:"))
-    ?.slice(6)
-    .trim();
-
-  if (kind === "server-sqlite-migration") {
-    requireMigrationReview();
-    throw new ConnectError("Review the server database migration, then retry.", Code.FailedPrecondition);
-  }
-
-  if (kind === "away") throw new ConnectError("The preview connection was interrupted.", Code.Unavailable);
-
-  if (kind === "heartbeat" || kind === "ready") return;
-
-  const data = lines.flatMap((line) => (line.startsWith("data:") ? [line.slice(5).trimStart()] : [])).join("\n");
-
-  if (kind === "failure")
-    throw new ConnectError("The preview connection was interrupted.", readThreadWatchFailure(data).code);
-
-  if (!data || data === "{}") return;
-
-  onmessage(fromJsonString(AgentPreviewEventSchema, data, { ignoreUnknownFields: true }));
 }
 
 export function previewScope(tool: AgentTool, target?: AgentPreviewTarget): RunAgentTool {

@@ -16,6 +16,7 @@ import { readHarnessRecord, reconcileEvents } from "../providers/reconcile.ts";
 import { CommandError, type CommandOutput } from "../runtime/host-types.ts";
 import type { UsageObserver } from "../runtime/usage-limits.ts";
 import type { HostContext } from "../runtime/host-context.ts";
+import type { VoiceCall } from "../runtime/voice-call.ts";
 import { botSession } from "./session.ts";
 import { runClaudeBot } from "./claude.ts";
 import type { CodexBotAuthRoute } from "../providers/codex/bot-auth-route.ts";
@@ -134,6 +135,7 @@ export class BotTurns {
     string,
     {
       abort: AbortController;
+      signal: AbortSignal;
       done: Promise<void>;
       workspace?: BotWorkspace;
       files?: boolean;
@@ -161,12 +163,12 @@ export class BotTurns {
   async botFile(input: BotFileOperation): Promise<CommandOutput> {
     const turn = this.#active.get(`${input.botId}/${input.turnId}`);
 
-    if (!turn?.files || !turn.workspace || turn.abort.signal.aborted || turn.busy)
+    if (!turn?.files || !turn.workspace || turn.signal.aborted || turn.busy)
       throw new CommandError("BOT_FILES_UNAVAILABLE", "Bot files are unavailable for this turn.", false);
     turn.busy = true;
 
     try {
-      return await this.#files.execute(turn.workspace, input, turn.abort.signal);
+      return await this.#files.execute(turn.workspace, input, turn.signal);
     } catch (error) {
       throw new CommandError(
         "BOT_FILE_REFUSED",
@@ -184,21 +186,32 @@ export class BotTurns {
 
     if (this.#active.has(key)) return {};
 
-    if ([...this.#active.keys()].some((k) => k.startsWith(`${input.botId}/`)))
+    const voice = input.voiceSessionId ? this.ctx.state.voice.bot(input.voiceSessionId, input.botId) : undefined;
+
+    if ([...this.#active.keys()].some((k) => k.startsWith(`${input.botId}/`))) {
+      voice?.close();
       throw new CommandError("BUSY", "Bot already has an active turn", false);
+    }
+
     const abort = new AbortController();
+    const signal = voice ? AbortSignal.any([abort.signal, voice.signal]) : abort.signal;
     const closed = Promise.withResolvers<void>();
     // Reserve before the first await: Stop may arrive while journal admission or images are loading.
-    this.#active.set(key, { abort, done: closed.promise });
+    this.#active.set(key, { abort, signal, done: closed.promise });
 
-    try {
-      return await this.#start(input, commandId, abort, () => {
-        this.#active.delete(key);
-        closed.resolve();
-      });
-    } catch (error) {
+    const finish = () => {
+      voice?.close();
       this.#active.delete(key);
       closed.resolve();
+    };
+
+    try {
+      if (voice && (input.provider !== Provider.CODEX || input.room || input.conversationId))
+        throw new CommandError("INVALID_ARGUMENT", "Voice requires a private Codex bot conversation.", false);
+
+      return await this.#start(input, commandId, abort, finish, voice);
+    } catch (error) {
+      finish();
       throw error;
     }
   }
@@ -207,7 +220,7 @@ export class BotTurns {
 
     const status =
       active &&
-      !active.abort.signal.aborted &&
+      !active.signal.aborted &&
       input.text.trim() &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.inputId)
         ? (active.steering?.submit(input.inputId, input.text) ?? "unsupported")
@@ -220,6 +233,7 @@ export class BotTurns {
     commandId: string,
     abort: AbortController,
     closed: () => void,
+    voice?: VoiceCall,
   ): Promise<CommandOutput> {
     if (this.ctx.state.closing) throw new CommandError("WORKER_DRAINING", "worker is stopping", false);
     const config = this.ctx.state.config;
@@ -240,10 +254,11 @@ export class BotTurns {
       );
     const session = botSession(input, sessionOptions(this.ctx, config, profile, provider));
 
-    const codexLogin =
-      provider === "codex" && session.linkLogin && selectedCodexLogin(this.ctx, profile, config, abort.signal);
-
     const active = this.#active.get(`${input.botId}/${input.turnId}`)!;
+
+    const codexLogin =
+      provider === "codex" && session.linkLogin && selectedCodexLogin(this.ctx, profile, config, active.signal);
+
     active.workspace = session.workspace;
     active.files = input.files;
     const release = session.workspace.hold();
@@ -251,7 +266,7 @@ export class BotTurns {
 
     const record = this.#recordTurn(input, usage);
 
-    const bus = botConnectorMcp(this.ctx.ops, input, abort.signal, session.usedTool);
+    const bus = botConnectorMcp(this.ctx.ops, input, active.signal, session.usedTool);
 
     try {
       const started = await this.ctx.state.options.runtime.runPromise(
@@ -274,7 +289,7 @@ export class BotTurns {
       throw error;
     }
 
-    const steering = provider === "grok" || input.room ? undefined : new BotSteering(session, record);
+    const steering = provider === "grok" || input.room || voice ? undefined : new BotSteering(session, record);
 
     if (steering) active.steering = steering;
 
@@ -282,6 +297,7 @@ export class BotTurns {
       pricing: this.ctx.state.pricing,
       xaiPricing: this.ctx.state.xaiPricing,
       ...(steering && { steering }),
+      ...(voice && { voice }),
       onUsage: usage?.report,
       usageSnapshot: this.ctx.state.usage.get(`${input.provider}/${profile.id}`)?.snapshot,
       input: session.permissionNotice
@@ -331,6 +347,8 @@ export class BotTurns {
             record,
             error instanceof Error ? error : new Error(String(error)),
           );
+
+          if (!abort.signal.aborted) voice?.close(true);
         },
       )
       .catch(() => this.ctx.ops.log("bots: harness journal failed"))

@@ -14,8 +14,7 @@ import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
 import { storedBotQuestions } from "./ask-user.ts";
-import { isJsonObject } from "./json.ts";
-import { storedBotProjectScope } from "./project-scope.ts";
+import { botConfiguration } from "./configuration.ts";
 import { threadReplyExcerpt } from "./thread-notice.ts";
 
 export interface WakeupRow {
@@ -76,16 +75,7 @@ export interface ApprovalRow {
   note?: string;
 }
 
-export function botConfiguration(row: Pick<BotRow, "configuration">) {
-  const value = row.configuration;
-
-  if (!isJsonObject(value)) return fromJson(bots.BotConfigurationSchema, value);
-  const { projectScope: _scope, project_scope: _legacyScope, ...rest } = value;
-  const configuration = fromJson(bots.BotConfigurationSchema, rest);
-  configuration.projectScope = storedBotProjectScope(value);
-
-  return configuration;
-}
+export { botConfiguration };
 
 function botConfigurationView(value: JsonValue) {
   const configuration = botConfiguration({ configuration: value });

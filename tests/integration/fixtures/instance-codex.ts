@@ -10,11 +10,12 @@ import { codexBotReply } from "./bot-reply.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
 import { decodeJsonObject, jsonObject } from "../../../apps/worker/src/providers/json.ts";
 import { HttpMcp, httpTools } from "./instance-mcp.ts";
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/provider-errors.ts";
 import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
 import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
+import { instanceCodexVoice } from "./instance-codex-voice.ts";
 import { startUpdateBackgroundJobs } from "./instance-codex-update-background.ts";
 
 let usagePercent = 20;
@@ -283,7 +284,9 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (goals.handle(id, request.method, params)) continue;
 
-  if (request.method === "initialize") send({ id, result: { userAgent: "instance-fixture" } });
+  if (request.method === "initialize") send({ id, result: { userAgent: "canopy-worker/0.177.3 (Linux)" } });
+  else if (request.method === "thread/realtime/start" || request.method === "thread/realtime/stop")
+    instanceCodexVoice(id, request.method, params, send, notify);
   else if (request.method === "account/read" && quotaFixture)
     send({ id, result: { account: { type: "chatgpt", email: "codex@example.test", planType: "plus" } } });
   else if (request.method === "config/read")
@@ -385,7 +388,24 @@ for await (const line of createInterface({ input: process.stdin })) {
     workspaces.set(session, { cwd: params.cwd, server });
     catalogs.set(session, await httpTools(server));
     recordProbe("codex", request.method, session, params.modelProvider);
-    send({ id, result: { thread: { id: session, path: null } } });
+
+    const type = Match.value(String(params.sandbox)).pipe(
+      Match.when("workspace-write", () => "workspaceWrite"),
+      Match.when("danger-full-access", () => "dangerFullAccess"),
+      Match.orElse(() => "readOnly"),
+    );
+
+    send({
+      id,
+      result: {
+        thread: { id: session, path: null },
+        approvalPolicy: params.approvalPolicy,
+        sandbox: {
+          type,
+          networkAccess: request.method === "thread/resume" && process.env["PROFILE_PROBE"] === "unexpected-network",
+        },
+      },
+    });
   } else if (request.method === "skills/list" && process.env["PROFILE_PROBE"] === "mention-catalog") {
     const cwd = params.cwds[0];
     recordProbe("codex", "skills/list", cwd);

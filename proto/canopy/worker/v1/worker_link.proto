@@ -83,6 +83,7 @@ message WorkerMessage {
     AgentToolsReport agent_tools_report = 821;
     AgentToolProgress agent_tool_progress = 822;
     AgentPreviewEvent agent_preview = 823;
+    CodexVoiceEvent codex_voice = 825;
     // Ephemeral completion of an admitted local automation call on this same link.
     LocalAutomationFinished local_automation_finished = 824;
     // Bieżąca gałąź checkoutów wątków (capability "git_heads", docs/worktrees.md).
@@ -123,10 +124,27 @@ message GatewayMessage {
     NetworkRoutes network_routes = 802;
     AgentEnvironmentDesired agent_environment = 820;
     AgentPreviewCommand agent_preview = 823;
+    CodexVoiceCommand codex_voice = 825;
     HeartbeatEcho heartbeat_echo = 850;
     canopy.ui.v1.DiagnosticsLogSourceCommand diagnostics_log_command = 851;
     canopy.ui.v1.DiagnosticsWorkerTraceRequest diagnostics_trace_command = 852;
   }
+}
+
+// codex_voice_v1. Link-scoped signaling only. Never persist SDP or send it in a durable command.
+message CodexVoiceCommand {
+  string session_id = 1;
+  string action = 2; // start | heartbeat | stop
+  string sdp = 3;
+  ThreadSpec thread = 4;
+  string bot_id = 5;
+}
+
+message CodexVoiceEvent {
+  string session_id = 1;
+  string state = 2; // connecting | answer | closed | error | heartbeat
+  string sdp = 3;
+  string detail = 4;
 }
 
 message NetworkRoutes {
@@ -1302,6 +1320,8 @@ message RunBotTurn {
   BotConversationSession shared_session = 19;
   // bot_rooms_v2. Room work is isolated from private and messenger sessions.
   BotRoomSource room = 20;
+  // References an existing, ephemeral call on this exact worker link.
+  string voice_session_id = 21;
 }
 
 message BotRoomSource {

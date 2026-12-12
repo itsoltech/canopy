@@ -1,5 +1,7 @@
 # Adapter Codex (app-server)
 
+Status gałęzi rozwojowej (2026-12-12). Web i Desktop obsługują [rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex.
+
 Status gałęzi rozwojowej (2026-12-12). Worker wycenia odpowiedzi modeli takich
 jak `gpt-6.3-astra` również wtedy, gdy plik ze stawkami tekstowymi zawiera
 mnożniki audio i Batch. [Wycena odpowiedzi](#szacunek-równowartości-api-openai)
@@ -299,6 +301,39 @@ przy wysłaniu tury, zachowany także po zmianie ustawień wątku. Wartości nat
 To atrybucja żądanej szybkości, nie dowód rzeczywistego poziomu rozliczeń.
 Odzyskiwanie nie zgaduje tego pola z bieżących ustawień; brakujące dane może
 uzupełnić tylko trwały zapis pierwotnej tury.
+
+## Rozmowy głosowe
+
+[Przewodnik po app-serverze](https://developers.openai.com/codex/app-server/) opisuje sesje i tury.
+Rozmowa korzysta z eksperymentalnego [protokołu Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)
+i [obsługi WebRTC oraz delegowania zadań](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/tests/suite/v2/realtime_conversation.rs).
+Worker wymaga Codex CLI od 0.164.0. Dostęp zależy od konta i usługi obsługującej Realtime.
+Obsługa plików audio przez model tekstowy nie przesądza o dostępności rozmów.
+
+1. Worker ładuje wątek w wybranej instancji Codexa. Przed rozmową odświeża ustawienia
+   otwartej sesji, bo poprzednia tura mogła używać innych uprawnień. Sprawdza politykę
+   zatwierdzania i piaskownicę zwróconą przez Codexa. Obowiązuje zapisany tryb wątku
+   lub jego zweryfikowany profil piaskownicy.
+2. Worker przekazuje ofertę klienta przez `thread/realtime/start` z `outputModality: "audio"`
+   i transportem `webrtc`. Odpowiedź `thread/realtime/sdp` wraca do klienta.
+   WebRTC przenosi dźwięk bezpośrednio między klientem i usługą. App-server wybiera model
+   głosowy i utrzymuje osobne połączenie WebSocket do obsługi rozmowy.
+   Dla CLIProxyAPI worker ustawia oba [adresy Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_conversation.rs)
+   na bazę API tej instancji. Pośrednik musi obsłużyć zarówno `POST /v1/realtime/calls`,
+   jak i WebSocket `/v1/realtime`.
+3. Worker ustawia `includeStartupContext: false`, bo [automatyczny kontekst Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_context.rs)
+   może obejmować inne lokalne sesje i pliki. Model głosowy otrzymuje instrukcję,
+   żeby zlecać pracę i pytania o historię agentowi w bieżącym wątku.
+   Codex sam uruchamia te tury. W wątku Canopy widać ich narzędzia, pytania o zgodę i wyniki.
+   [Bot](bots-harness.md#rozmowa-głosowa) korzysta z własnej izolowanej sesji.
+4. Zdarzenia `thread/realtime/transcript/done` tworzą w historii osobne wypowiedzi
+   użytkownika i asystenta. Canopy nie nagrywa rozmowy. Worker pomija surowe zdarzenia
+   Realtime w dzienniku. Przy rozłączeniu wywołuje `thread/realtime/stop` i czeka do 4 s
+   na `thread/realtime/closed`. Opcja `flushTranscriptTailOnSessionEnd` pozwala Codexowi
+   dopisać końcówkę rozmowy. Po braku potwierdzenia zamknięcia ponowne połączenie
+   z tym samym identyfikatorem sesji wymaga nowego procesu app-servera.
+
+[Obsługa w interfejsie](ui-api.md#tryb-głosowy) · [Sygnalizacja i czas życia połączenia](protocol.md#połączenia-głosowe-codexa)
 
 ## Załączniki i obrazy
 

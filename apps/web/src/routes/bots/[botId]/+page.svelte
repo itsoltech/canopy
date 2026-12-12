@@ -294,6 +294,7 @@
         {composerDraft}
         {history}
         {conversation}
+        voiceEnabled={config.provider === Provider.CODEX}
         {entries}
         me={{ id: "me", kind: "user", name: "You" }}
         {directory}

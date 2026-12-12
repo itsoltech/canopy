@@ -1,11 +1,18 @@
 import { backgroundFailure } from "../background-failure.ts";
 import type { BotRuntimeOptions } from "./runtime-options.ts";
 import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
-import { botModelContext, botModelReply, endSupersededTrigger, TriggerSuperseded } from "./runtime-reply.ts";
+import {
+  failBotTurn,
+  botModelContext,
+  botModelReply,
+  endSupersededTrigger,
+  TriggerSuperseded,
+} from "./runtime-reply.ts";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { BotHistoryChanged } from "./harness-admission.ts";
-import { classifyFailure, ProviderFailure, safeFailureDetail } from "@canopy/domain";
+import { BotVoice, voiceConfiguration } from "./runtime-voice.ts";
+import { isVoiceTurn } from "./store-voice.ts";
 import { botApprovalContext } from "./approval-context.ts";
 import { Effect, Schema } from "effect";
 import { Invalid, NotFound } from "../store/store.ts";
@@ -27,6 +34,7 @@ export type { BotRuntimeOptions } from "./runtime-options.ts";
 export class BotsRuntime {
   readonly #options: BotRuntimeOptions;
   readonly #model: BotModel;
+  readonly voice: BotVoice;
   readonly harnessTools: HarnessTools;
   readonly #active = new Map<string, { turn: BotTurn; abort: AbortController; done: Promise<void> }>();
   readonly #waiting = new Set<string>();
@@ -39,6 +47,7 @@ export class BotsRuntime {
   #wakeAgain = false;
   constructor(options: BotRuntimeOptions) {
     this.#options = options;
+    this.voice = new BotVoice(this, options);
     this.harnessTools = new HarnessTools(
       options,
       this.run.bind(this),
@@ -48,6 +57,16 @@ export class BotsRuntime {
     );
     this.#model =
       options.model ?? options.harness ?? (() => Promise.reject(new Error("Bot worker runtime is unavailable")));
+  }
+  get #hasCapacity(): boolean {
+    return this.#active.size - this.#waiting.size < 4;
+  }
+  voiceWorker(botId: string): Promise<string> {
+    return this.voice.worker(botId);
+  }
+  async startVoice(botId: string, workerId: string, sessionId: string, signal: AbortSignal): Promise<void> {
+    if (!this.#hasCapacity) throw new Invalid("The bot queue is busy.");
+    await this.voice.start(botId, workerId, sessionId, AbortSignal.any([signal, this.#shutdown.signal]));
   }
   now(): Date {
     return this.#options.now?.() ?? new Date();
@@ -124,7 +143,7 @@ export class BotsRuntime {
       await this.run((s) => s.deliver(this.#options.userId));
       await this.run((s) => s.deliverRoutines(this.#options.userId, this.now()));
 
-      while (this.#active.size - this.#waiting.size < 4 && !this.stopping && !this.#options.draining?.()) {
+      while (this.#hasCapacity && !this.stopping && !this.#options.draining?.()) {
         const turn = await this.run((s) => s.claim(this.#options.userId, this.now()));
 
         if (!turn) break;
@@ -175,12 +194,13 @@ export class BotsRuntime {
         return;
       }
 
+      const voice = isVoiceTurn(turn) ? this.voice.claim(turn, abort) : undefined;
       const { input, guidance, messages } = await botModelContext(this, this.#options, turn, abort);
 
       if (this.#options.model && input.ownerAccess && (turn.hops || turn.conversation_id))
         await this.run((s) => s.admitModelContext(turn));
 
-      const config = input.configuration;
+      const config = voice ? voiceConfiguration(input.configuration, voice, input.ownerAccess) : input.configuration;
       const step = { options: this.#options, run: this.run.bind(this) };
 
       for (;;) {
@@ -221,6 +241,8 @@ export class BotsRuntime {
 
         const reply = await this.#reply(turn.bot_id, {
           ...input,
+          configuration: config,
+          ...(voice && { voiceSessionId: voice.sessionId }),
           ...(conversation && { conversation }),
           // A snapshot: model implementations may keep their input, and the loop appends to its own list.
           messages: [...messages],
@@ -234,6 +256,12 @@ export class BotsRuntime {
             .filter(Boolean)
             .join("\n\n"),
         });
+
+        if (voice) {
+          await this.run((s) => s.finishVoice(turn));
+
+          return;
+        }
 
         if (reply.calls.length > 32 || reply.text.length > 100_000)
           throw new Error("Model response exceeds bot limits");
@@ -249,33 +277,14 @@ export class BotsRuntime {
         await this.run((s) => s.checkpoint(turn, messages));
       }
     } catch (error) {
-      if (abort.signal.aborted && this.stopping) await this.run((s) => s.release(turn));
+      if (isVoiceTurn(turn)) await this.run((s) => s.finishVoice(turn));
+      else if (abort.signal.aborted && this.stopping) await this.run((s) => s.release(turn));
       else if (error instanceof BotHistoryChanged) await this.run((s) => s.refreshBotHistory(turn));
       else if (error instanceof TriggerSuperseded) await endSupersededTrigger(this, turn, error);
       else if (turn.handoff_configuration) throw error;
-      else {
-        const known =
-          error instanceof Error &&
-          (error instanceof ProviderFailure || /limit reached|incomplete response/.test(error.message))
-            ? error
-            : undefined;
-
-        const errorCode = classifyFailure(known?.message ?? "", error instanceof ProviderFailure ? error.code : "");
-        const errorSource = error instanceof ProviderFailure ? error.source : "platform";
-
-        // The stored reason is shown in the chat; logs contain only closed diagnostic categories.
-        if (!abort.signal.aborted) this.#options.log?.(`bots: turn failed source ${errorSource} class ${errorCode}`);
-        await this.run((s) =>
-          s.finish(
-            turn,
-            abort.signal.aborted ? "interrupted" : "failed",
-            known ? safeFailureDetail(known.message) : "Bot could not finish this turn",
-            errorCode,
-            errorSource,
-          ),
-        ).catch(backgroundFailure("Could not record the bot turn outcome", this.#options.log));
-      }
+      else await failBotTurn(this, this.#options, turn, abort, error instanceof Error ? error : undefined);
     } finally {
+      if (isVoiceTurn(turn)) this.voice.release(turn.id);
       clearInterval(heartbeat);
 
       if (deadline) clearTimeout(deadline);

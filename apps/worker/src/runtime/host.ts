@@ -5,6 +5,7 @@ import type {
   AgentToolResult,
   BlobChunk,
   Command,
+  CodexVoiceCommand,
   InteractionResponse,
   ThreadEvent,
   ThreadLifecycle,
@@ -163,7 +164,12 @@ export class WorkerHost {
       this.#ctx.remoteDevices,
     );
   }
+  voice(command: CodexVoiceCommand, link: GatewayLink) {
+    this.#ctx.state.voice.accept(this.#ctx, link, command);
+  }
+
   setUpdateDraining(value: boolean, fenceNativeTurns = false): void {
+    if (value) this.#ctx.state.voice.close();
     this.#ctx.state.updateDraining = value;
     this.#ctx.state.updateNativeTurnFence = value && fenceNativeTurns;
   }
@@ -232,18 +238,11 @@ export class WorkerHost {
     if (!this.#ctx.ops.detachGateway(link)) return;
     this.#ctx.remoteDevices.detach(link);
 
-    // These transient commands can only report to the link that requested them.
-    for (const abort of this.#ctx.state.generationRequests.values()) abort.abort();
+    this.#ctx.state.cancelLinkRequests();
     this.previews.detach(link);
     this.#ctx.state.imageExports.close();
     void this.#ctx.ops.closeClones();
     void this.#ctx.ops.closeDirectories();
-
-    // The redelivered StartTurn asks again on the next link.
-    for (const [id, fetch] of this.#ctx.state.fetches) {
-      this.#ctx.state.fetches.delete(id);
-      fetch.reject(new AttachmentError("the gateway link closed while an attachment was on its way", false));
-    }
   }
 
   /** A chunk of an attachment the worker asked for (FetchBlob). */
@@ -444,6 +443,7 @@ export class WorkerHost {
   }
 
   async close(): Promise<void> {
+    this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
     await this.#ctx.advisors.close();
     await this.#ctx.remoteDevices.close();

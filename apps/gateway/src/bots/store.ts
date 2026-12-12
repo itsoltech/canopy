@@ -14,6 +14,7 @@ import { botConfig } from "./store-config.ts";
 import { botQueue } from "./store-queue.ts";
 import { botMethods, botSelfUpdate } from "./store-bots.ts";
 import { botConversation, botMcp } from "./store-conversation.ts";
+import { botVoiceStore } from "./store-voice.ts";
 import { botApprovals, botTurns } from "./store-turns.ts";
 import { botDeliveries, botWakeups } from "./store-wakeups.ts";
 import { botHarnessStore } from "./store-harness.ts";
@@ -113,6 +114,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     ...botDrafts(sql, core),
     ...botMcp(sql, core),
     ...turns,
+    ...botVoiceStore(sql, core),
     ...botApprovals(sql, core),
     ...botParked(sql, core),
     refreshBotHistory: (turn: import("./types.ts").BotTurn) => refreshBotHistory(sql, access, turn),

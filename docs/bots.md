@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-12, kod źródłowy). Właściciel może rozmawiać głosowo z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
+
 Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
 
 Status (2026-12-08, kod źródłowy). Gdy prywatny raport od agenta proponuje aktualizację zgłoszenia rozpoczętego na Slacku, bot może przygotować odpowiedź w oryginalnym wątku. Właściciel zatwierdza tekst i miejsce wysyłki na karcie w Canopy. [Połączenie z wątkami](#połączenie-z-wątkami)
@@ -597,6 +599,28 @@ Jeśli trwa prywatna tura obsługująca steer, gateway próbuje dostarczyć powi
 w jej trakcie. W pozostałych przypadkach bot otrzymuje je w osobnej turze z kolejki.
 Taka tura nie publikuje odpowiedzi w czacie. Zmiana reakcji przez bota aktualizuje
 wiadomość właściciela bez uruchamiania kolejnej tury.
+
+## Rozmowa głosowa z botem Codex
+
+Połączenie można rozpocząć, gdy bot jest wolny. Gateway sprawdza właściciela,
+stan modułu Bots, konfigurację bota i dostępność jego instancji Codexa na
+workerze z `codex_voice_v1`. Przy wyborze automatycznym obowiązują te same
+preferencje co w czacie tekstowym. Po potwierdzeniu gotowości przez workera
+gateway zapisuje wejście **Voice call** i kolejkuje jedną turę właściciela na
+cały czas połączenia. Bot korzysta z historii, pamięci, narzędzi i reguł zgód
+prywatnego czatu. Wiadomości tekstowe wysłane podczas połączenia czekają
+w kolejce na swoją turę. Grupy i komunikatory nie mogą inicjować połączeń.
+
+Gateway zapisuje ukończone wypowiedzi właściciela i bota jako osobne wiadomości
+w historii. Powtórzenie zdarzenia `bot_voice_transcript` z dziennika workera
+nie powiela wiadomości. W trwałym poleceniu `RunBotTurn` połączenie wskazuje
+wyłącznie `voice_session_id`. Dane negocjacji WebRTC przechodzą osobnym,
+nietrwałym kanałem.
+
+Po rozłączeniu gateway od razu blokuje start polecenia i czeka krótko na
+ostatnie wypowiedzi i wynik tury. Po restarcie zamyka osieroconą turę przy
+przejęciu jej dzierżawy. Zachowuje odebrane wypowiedzi i zwalnia kolejkę.
+Kolejne połączenie wymaga nowego wywołania przez właściciela.
 
 ## Kolejne wiadomości w prywatnym czacie
 

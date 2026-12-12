@@ -669,3 +669,107 @@ test("pending bot commands keep their ordered tool versions across SQLite upgrad
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a private voice turn keeps both sides of the call once and fences its command on lease recovery", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "canopy-bot-voice-"));
+  const file = join(dir, "gateway.sqlite");
+  const runtime = open(file);
+  const owner = Bun.randomUUIDv7();
+  const worker = Bun.randomUUIDv7();
+  const bot = Bun.randomUUIDv7();
+  const turnId = Bun.randomUUIDv7();
+
+  try {
+    using db = new Database(file, { create: true });
+    createSqliteSchema(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@test','Owner','user')").run(owner);
+    db.query("INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES(?,'Worker',?,?)").run(
+      worker,
+      worker,
+      owner,
+    );
+    db.query(
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES(?,?,'create',?,'codex','native')",
+    ).run(bot, owner, JSON.stringify({ provider: "PROVIDER_CODEX", providerInstance: "native", workerId: worker }));
+
+    const enqueue = (user: string, id: string, signal = new AbortController().signal) =>
+      runtime.runPromise(BotStore.use((store) => store.enqueueVoice(user, bot, worker, id, signal)));
+
+    await expect(enqueue(Bun.randomUUIDv7(), turnId)).rejects.toThrow("bot not found");
+    await expect(enqueue(owner, turnId, AbortSignal.abort())).rejects.toThrow("This call has ended");
+    await enqueue(owner, turnId);
+    await expect(enqueue(owner, Bun.randomUUIDv7())).rejects.toThrow("Wait for the bot to finish");
+
+    const spoken = (role: string, text: string, journalSeq: bigint, id: string = turnId) =>
+      create(ThreadEventSchema, {
+        eventId: Bun.randomUUIDv7(),
+        threadId: bot,
+        turnId: id,
+        journalSeq,
+        body: { case: "notice", value: { code: "bot_voice_transcript", dataJson: JSON.stringify({ role, text }) } },
+      });
+
+    await runtime.runPromise(
+      BotStore.use((s) =>
+        Effect.gen(function* () {
+          const call = (yield* s.claim(owner))!;
+          expect(call.id).toBe(turnId);
+          expect(yield* s.memoryAccess(owner, call)).toMatchObject({
+            ownerInput: true,
+            ownerAccess: true,
+            messagingTurn: true,
+          });
+          yield* s.harnessCommand(
+            call,
+            worker,
+            create(CommandSchema, {
+              commandId: turnId,
+              kind: { case: "runBotTurn", value: { botId: bot, turnId, voiceSessionId: Bun.randomUUIDv7() } },
+            }),
+          );
+          const first = spoken("user", "What's next?", 1n);
+          yield* s.harnessEvent(worker, "journal", first);
+          yield* s.harnessEvent(worker, "journal", first);
+          yield* s.harnessEvent(worker, "journal", spoken("assistant", "Send the draft.", 2n));
+          const queued = yield* s.submitInput(owner, bot, "Keep going", "voice:ordinary", { steer: true });
+          expect(queued.steer).toBeUndefined();
+
+          yield* s.release(call);
+          const recovered = (yield* s.claim(owner))!;
+          expect(recovered.id).toBe(turnId);
+          yield* s.finishVoice(recovered);
+          expect(yield* s.harnessCommandFailure(turnId)).toEqual({ errorCode: "TURN_NOT_RUNNING" });
+          yield* s.harnessEvent(worker, "journal", spoken("user", "Too late", 3n));
+
+          const next = (yield* s.claim(owner))!;
+          expect(next.id).toBe(queued.id);
+          yield* s.harnessCommand(
+            next,
+            worker,
+            create(CommandSchema, {
+              commandId: next.id,
+              kind: { case: "runBotTurn", value: { botId: bot, turnId: next.id } },
+            }),
+          );
+          yield* s.harnessEvent(worker, "journal", spoken("user", "Not a voice turn", 4n, next.id));
+          const timeline = yield* s.conversation(owner, bot);
+          expect(timeline.messages.map((m) => [m.senderId, m.text])).toEqual([
+            ["user", "Voice call"],
+            ["user", "What's next?"],
+            [bot, "Send the draft."],
+            ["user", "Keep going"],
+          ]);
+          expect((yield* s.history(next)).map((m) => [m.role, m.text])).toEqual([
+            ["user", "Voice call"],
+            ["user", "What's next?"],
+            ["assistant", "Send the draft."],
+            ["user", "Keep going"],
+          ]);
+        }),
+      ),
+    );
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,5 @@
 import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.ts";
+import type { VoiceCall } from "../../runtime/voice-call.ts";
 import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
 import { Context, Effect, Layer, Stream } from "effect";
@@ -49,6 +50,7 @@ export { withUserMentions } from "./thread-registry.ts";
 export class CodexThreads extends Context.Service<
   CodexThreads,
   {
+    voice(spec: ThreadSpec, call: VoiceCall): Effect.Effect<void, Error>;
     readAccount(): Effect.Effect<{ email: string; plan: string } | undefined, CodexThreadError>;
     /** Reads credentials from this instance's app-server for a local isolated bot. */
     botLogin(destination: CodexBotAuthRoute, scope?: CodexBotLoginScope): Effect.Effect<CodexBotLogin, Error>;
@@ -189,6 +191,10 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     // One consumer, in order, for every notification of every loaded thread.
     yield* Effect.forkScoped(
       codex.notifications.pipe(
+        // Only final speech belongs in the conversation. SDP and media never reach the journal.
+        Stream.filter(
+          ({ method }) => !method.startsWith("thread/realtime/") || method === "thread/realtime/transcript/done",
+        ),
         Stream.runForEach((notification) => {
           if (notification.method === "account/updated") {
             return Effect.sync(usage.accountChanged).pipe(
@@ -256,6 +262,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     const sessions = threadSessions(ctx);
 
     return CodexThreads.of({
+      voice: threadVoice(ctx, sessions),
       readAccount: usage.readAccount,
       botLogin,
       prepareProvider: (spec, candidate) => prepareCodexProvider(ctx, spec, candidate),
@@ -286,4 +293,36 @@ function runningTurn(entry: Entry | undefined) {
     !!entry &&
     (entry.pendingTurns.length > 0 || [...entry.codexToPlatform.keys()].some((turn) => !entry.finishedTurns.has(turn)))
   );
+}
+
+function threadVoice(
+  ctx: CodexThreadContext,
+  sessions: ReturnType<typeof threadSessions>,
+): CodexThreads["Service"]["voice"] {
+  return (spec, call) =>
+    Effect.gen(function* () {
+      if (call.signal.aborted) return;
+      const previous = ctx.byPlatform.get(spec.threadId);
+
+      if (
+        previous &&
+        (runningTurn(previous) || previous.mapper.backgroundTasks.length || previous.codexId !== spec.providerThreadId)
+      )
+        return yield* Effect.fail(new Error("Finish the current task before starting a voice call."));
+      const loaded = yield* sessions.ensureLoaded(spec);
+
+      if (call.signal.aborted) return;
+      // A prior turn can have changed model and permissions. Restore the thread's current policy.
+      const entry = previous === loaded ? yield* sessions.reconfigure(spec, loaded) : loaded;
+
+      if (
+        call.signal.aborted ||
+        ctx.byPlatform.get(spec.threadId) !== entry ||
+        entry.sandboxProfileInvalid ||
+        !entry.voicePermissionsConfirmed ||
+        runningTurn(entry)
+      )
+        return;
+      yield* call.run(ctx.codex, entry.codexId);
+    });
 }

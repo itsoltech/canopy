@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status gałęzi rozwojowej (2026-12-12). Prywatny bot Codex może prowadzić [rozmowę głosową](#rozmowa-głosowa).
+
 Status (2026-12-12, kod źródłowy). Bot Codex odbiera nagrania z wiadomości i wyników MCP, jeśli model przyjmuje dźwięk. Przy włączonym **Files** może też analizować fragmenty nagrań z bieżącej wiadomości. [Obsługa nagrań](#obsługa-nagrań)
 
 Status (2026-12-08, kod źródłowy). Prywatne pytanie bota może czekać na odpowiedź po zakończeniu wywołania narzędzia. Gateway zapisuje kartę i uruchamia kolejną turę po decyzji właściciela. [Parkowane pytania i zgody](bots.md#parkowane-pytania-i-zgody)
@@ -121,6 +123,19 @@ Device login i Proxy są równorzędne. Model oraz effort pochodzą z katalogu
 wybranego workera i instancji, łącznie z modelami własnymi. Alias Claude jest
 poprawnym wyborem harnessu; nie stosujemy do niego ograniczeń API. Zmiana wyglądu
 nie wymaga dostępnego workera ani zmiany modelu.
+
+## Rozmowa głosowa
+
+Jedna [rozmowa z właścicielem](bots.md#rozmowa-głosowa-z-botem-codex) zajmuje jedną turę bota.
+Worker wznawia lub tworzy izolowaną sesję Codexa i sprawdza tryb tylko do odczytu bez dostępu
+do sieci z piaskownicy. Narzędzia bota zachowują reguły dostępu gatewaya. Worker wprowadza
+kontekst prywatnego czatu przez `thread/inject_items` jako dane użytkownika. Do instrukcji
+modelu głosowego trafiają instrukcje bota i zasady prowadzenia rozmowy.
+
+[Sesja Realtime](codex-adapter.md#rozmowy-głosowe) może zlecić Codexowi kilka zadań.
+Worker sumuje zużycie ich tur i przekazuje ukończone wypowiedzi do historii prywatnego czatu.
+Jeśli Codex zgłosi problem z zapisem końcówki rozmowy, następna tura odbuduje kontekst
+z historii zachowanej w gatewayu.
 
 ## Obsługa nagrań
 

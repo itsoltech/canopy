@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, systemPreferences, Tray } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { monitorPower } from "./power-events.ts";
 import { registerWorkspaceClose, requestWorkspaceQuit } from "./workspace-close.ts";
@@ -24,6 +24,7 @@ import { updateDesktopMenus } from "./desktop-menu.ts";
 import { AppRoutes } from "./app-routes.ts";
 import { registerAppRouteIpc, showAppRoute } from "./app-route-ipc.ts";
 import { createDesktopWindow, isTrustedDesktopEvent, windowSizeLimits } from "./desktop-window.ts";
+import { attachWindowPermissions } from "./window-permissions.ts";
 import { registerHtmlViewer } from "./html-viewer-launcher.ts";
 import { flushWindowPlacement, windowPlacement } from "./window-state.ts";
 import { DocumentPolicy } from "./document-policy.ts";
@@ -94,6 +95,7 @@ const webSession = new DesktopWebSession(() => setupOrigin);
 const policy = new DocumentPolicy(webSession);
 const appRoutes = new AppRoutes();
 const previews = new PreviewWindows(iconPath, quitGuard, () => openRoute("/settings/agent-tools"));
+const mainContents = () => (quitting || controllerExited ? undefined : windowContents(window));
 const appContents = () => [windowContents(window), windowContents(settingsWindow), ...previews.contents()];
 
 function rpc(action: string, args: ControllerArguments = {}) {
@@ -337,11 +339,7 @@ function startController() {
 }
 
 function registerIpc() {
-  previews.register(
-    authorize,
-    () => windowContents(window),
-    () => status,
-  );
+  previews.register(authorize, mainContents, () => status);
   registerHtmlViewer(authorize);
   registerFontsIpc(authorize, () => status.webUrl);
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
@@ -433,12 +431,15 @@ async function start() {
   sendUsagePing();
   registerIpc();
   window = createWindow(true);
-  webSession.attach(window.webContents.session, appContents);
+  const session = window.webContents.session;
+  const mac = process.platform === "darwin" ? systemPreferences : undefined;
+  attachWindowPermissions(session, setupOrigin, () => status, mainContents, mac);
+  webSession.attach(session, appContents);
   await policy.prepare(`${setupOrigin}/desktop`);
 
   if (quitting) return;
 
-  policy.attach(window.webContents.session, () => [setupOrigin, status.webUrl]);
+  policy.attach(session, () => [setupOrigin, status.webUrl]);
   tray = new Tray(nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 }));
   tray.on("click", showMain);
   app.setAsDefaultProtocolClient(identity.scheme);

@@ -34,6 +34,7 @@
     beforeSend,
     top,
     status,
+    expanded = false,
     keepEditorFocus = false,
     onkeydowncapture,
     class: className,
@@ -47,6 +48,7 @@
     beforeSend?: Snippet;
     top?: Snippet;
     status?: string | undefined;
+    expanded?: boolean;
     keepEditorFocus?: boolean;
     onkeydowncapture?: (event: KeyboardEvent) => void;
     class?: ClassValue;
@@ -75,7 +77,7 @@
   bind:this={root}
   role="group"
   aria-label={groupLabel}
-  data-expanded={multiline || undefined}
+  data-expanded={multiline || expanded || undefined}
   {onkeydowncapture}
   class={[
     "grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 rounded-[1.75rem] bg-white p-1.5 shadow-sm ring-1 ring-zinc-950/10 transition-[border-radius] duration-(--duration-fast) ease-(--ease-smooth-out) has-focus-visible:ring-zinc-950/20 data-expanded:items-end data-expanded:rounded-2xl motion-reduce:transition-none dark:bg-zinc-900 dark:shadow-none dark:ring-white/10 dark:has-focus-visible:ring-white/20",

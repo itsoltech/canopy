@@ -331,6 +331,7 @@ export const GATEWAY_RPC_POLICY = {
   refreshAgentTools: workerSetting,
   runAgentTool: workerSetting,
   setAgentToolEnabled: workerSetting,
+  watchCodexVoice: forwardHome,
   watchAgentPreview: forwardHome,
   ackAgentPreview: forwardHome,
   sendAgentPreviewInput: forwardHome,

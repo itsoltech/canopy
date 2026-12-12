@@ -6,6 +6,9 @@
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
+  import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
+  import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
+  import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import ComposerTop from "./ComposerTop.svelte";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import MessageComposer from "./MessageComposer.svelte";
@@ -80,6 +83,16 @@
 
   const settings = useSettings();
   const catalogs = useModelCatalog();
+
+  const voice = useVoiceSession("thread", () =>
+    thread.provider === Provider.CODEX &&
+    thread.runtime === "worker" &&
+    thread.workerId &&
+    thread.providerThreadId &&
+    !thread.pendingProviderSelection
+      ? thread.id
+      : undefined,
+  );
 
   // Keep the outgoing composer's draft alive while its keyed feed transitions out.
   let saved = $state.raw(
@@ -192,6 +205,28 @@
   }
 </script>
 
+{#snippet voiceBar()}
+  {#if voice.session && !hideMessage && !editing}<VoiceBar session={voice.session} />{/if}
+{/snippet}
+
+{#snippet voiceButton(unavailable: boolean)}
+  {#if voice.session}
+    <VoiceButton
+      session={voice.session}
+      disabled={disabled || unavailable || worker?.online === false || permissions.busy}
+      reason={permissions.scope === "message"
+        ? "Voice mode uses thread permissions. Choose a permission mode for this thread first."
+        : undefined}
+      busy={running ||
+        thread.status === "running" ||
+        thread.status === "waiting_input" ||
+        thread.turnStarting ||
+        thread.backgroundTasks > 0}
+      class="pointer-coarse:mx-2.5"
+    />
+  {/if}
+{/snippet}
+
 {#snippet permissionControl(compact: boolean)}
   <ComposerPermissions
     state={permissions}
@@ -221,6 +256,7 @@
     });
   }}
 >
+  {#if voice.session && (hideMessage || editing)}<VoiceBar session={voice.session} standalone class="mb-2" />{/if}
   {#if top || status || showUsageWarning || (session && !session.done)}
     <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
       <ComposerTop decision={Boolean(answering)}>
@@ -277,6 +313,7 @@
     >
       <MessageComposer
         {thread}
+        voice={{ button: voiceButton, bar: voiceBar }}
         {worker}
         {running}
         {recoveryQueued}

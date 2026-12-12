@@ -49,6 +49,7 @@ import { WorkerSsh } from "./worker-ssh.ts";
 import { CliTools } from "./cli-tools.ts";
 import { type AgentTools, coreAgentToolsMethods, type CoreAgentToolsMethods } from "./agent-tools.ts";
 import { createCoreAgentTools } from "./automation-composition.ts";
+import { CodexVoice } from "./codex-voice.ts";
 import { AgentPreviews } from "./agent-previews.ts";
 import { ProviderAccounts } from "./provider-accounts.ts";
 import { ProviderUsage } from "./provider-usage.ts";
@@ -228,6 +229,7 @@ export class GatewayCore {
   /** Provider CLIs on the owner's workers: reports, latest versions, installs (docs/provider-cli.md). */
   readonly cli: CliTools;
   readonly agentTools: AgentTools;
+  readonly voice = new CodexVoice(this);
   readonly agentPreviews: AgentPreviews;
   readonly environment: AgentEnvironment;
 

@@ -18,6 +18,7 @@ export interface BotRuntimeOptions {
   connectors: ConnectorsRuntime;
   model?: BotModel;
   harness?: BotModel;
+  voiceWorker?: (config: bots.BotConfiguration) => Promise<string>;
   deliverInterrupt?: (workerId: string) => Promise<void>;
   deliverSteer?: (input: BotSteerDelivery) => Promise<boolean>;
   settingsChanged?: (settings: ui.UserSettings) => void;

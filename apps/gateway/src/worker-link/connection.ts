@@ -20,6 +20,7 @@ import {
   type NetworkRouteStatus,
   type ThreadFilesUpdate,
   type AgentPreviewEvent,
+  type CodexVoiceEvent,
 } from "@canopy/contracts";
 import type { AsyncChannel } from "@canopy/transport";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
@@ -65,6 +66,7 @@ export class WorkerConnection {
   readonly hello: Hello;
   readonly threadLifecycle = new Map<string, boolean>();
   readonly fileWatches = new Map<string, (update?: ThreadFilesUpdate) => void>();
+  readonly voiceWatches = new Map<string, (event?: CodexVoiceEvent) => void>();
   readonly previewWatches = new Map<string, (event?: AgentPreviewEvent) => void>();
   registrationEpoch: bigint | undefined;
   projectSecretLeasesReady = false;
@@ -396,6 +398,12 @@ export class WorkerConnection {
       });
     }
 
+    if (message.payload.case === "codexVoice") {
+      this.voiceWatches.get(message.payload.value.sessionId)?.(message.payload.value);
+
+      return;
+    }
+
     if (message.payload.case === "agentPreview") {
       this.previewWatches.get(message.payload.value.previewId)?.(message.payload.value);
 
@@ -488,6 +496,9 @@ export class WorkerConnection {
 
     for (const close of this.previewWatches.values()) close();
     this.previewWatches.clear();
+
+    for (const close of this.voiceWatches.values()) close();
+    this.voiceWatches.clear();
     this.#markClosed();
   }
 }

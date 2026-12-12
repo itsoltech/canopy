@@ -24,6 +24,7 @@ export const BOT_WORKER_REMOVED = "BOT_WORKER_REMOVED";
 
 import { storageEvent } from "../store/event-text.ts";
 import { withEventQuarantine } from "../store/event-quarantine.ts";
+import { storeVoiceTranscript } from "./store-voice.ts";
 import { settleChatSteer } from "./store-chat-steer.ts";
 import { harnessReplyText, needsHarnessItemReplay, updateHarnessItems } from "./harness-items.ts";
 
@@ -103,11 +104,15 @@ export const settleRemovedWorker = (sql: SqlClient.SqlClient, turnId: string, wo
 
 const steerNotice = Schema.decodeUnknownSync(Schema.Struct({ input_id: Schema.String }));
 
-function settleSteerNotice(sql: SqlClient.SqlClient, event: ThreadEvent, externalOwner?: string) {
+function settleHarnessNotice(sql: SqlClient.SqlClient, event: ThreadEvent, externalOwner?: string) {
   return Effect.gen(function* () {
     const body = event.body;
 
-    if (body.case !== "notice" || !["bot_steer_applied", "bot_steer_dropped"].includes(body.value.code)) return;
+    if (body.case !== "notice") return;
+
+    if (body.value.code === "bot_voice_transcript") return yield* storeVoiceTranscript(sql, event);
+
+    if (!["bot_steer_applied", "bot_steer_dropped"].includes(body.value.code)) return;
 
     // A malformed notice cannot acknowledge the steer.
     const input = yield* Effect.try({
@@ -335,7 +340,7 @@ export function botHarnessStore(sql: SqlClient.SqlClient, access: BotAccess) {
               return true;
             }
 
-            yield* settleSteerNotice(sql, event, turn?.conversation_id ? bot?.owner_user_id : undefined);
+            yield* settleHarnessNotice(sql, event, turn?.conversation_id ? bot?.owner_user_id : undefined);
 
             const items = yield* projectReply(sql, row.items, event);
             const text = harnessReplyText(items);

@@ -113,21 +113,24 @@ const botWork = new Set<string>([
   "setBotTriggerEnabled",
 ] satisfies (keyof UiHandlers)[]);
 
-function workModule(method: string): ModuleId | undefined {
+function workModule(method: string, request?: Message): ModuleId | undefined {
+  if (method === "watchCodexVoice")
+    return isMessage(request, ui.WatchCodexVoiceRequestSchema) && request.botId ? "bots" : "threads";
+
   if (threadWork.has(method)) return "threads";
 
   return botWork.has(method) ? "bots" : undefined;
 }
 
-export function moduleStreamSignal(core: GatewayCore, method: string, signal: AbortSignal) {
-  const module = workModule(method);
+export function moduleStreamSignal(core: GatewayCore, method: string, signal: AbortSignal, request?: Message) {
+  const module = workModule(method, request);
 
   return module ? AbortSignal.any([signal, core[coreState].moduleStreams[module].signal]) : signal;
 }
 
 /** `userId` is the user whose module settings apply: the caller, or the owner for a linked computer. */
 export async function requireModuleWork(core: GatewayCore, userId: string, method: string, request: Message) {
-  const module = workModule(method);
+  const module = workModule(method, request);
 
   if (!module) return;
 
@@ -180,7 +183,7 @@ export function guardModuleWork(core: GatewayCore, handlers: UiHandlers): UiHand
             return unary(handle, request, context);
           }
         : async function* (request, context) {
-            const signal = moduleStreamSignal(core, method.localName, context.signal);
+            const signal = moduleStreamSignal(core, method.localName, context.signal, request);
             await requireModuleWork(core, actorUserId(core, context), method.localName, request);
             signal.throwIfAborted();
             yield* stream(handle, request, { ...context, signal });

@@ -11,6 +11,21 @@ interface TurnPermissions {
   sandboxPolicy: v2.SandboxPolicy;
 }
 
+/** Native realtime delegations inherit session settings without a Canopy turn/start override. */
+export function confirmsVoicePermissions(
+  mode: PermissionMode,
+  response: Pick<v2.ThreadStartResponse, "approvalPolicy" | "sandbox">,
+) {
+  const expected = codexTurnPermissions(mode);
+  const sandbox = response.sandbox;
+
+  return (
+    response.approvalPolicy === expected.approvalPolicy &&
+    sandbox?.type === expected.sandboxPolicy.type &&
+    (sandbox.type === "dangerFullAccess" || (sandbox.type !== "externalSandbox" && sandbox.networkAccess === false))
+  );
+}
+
 /**
  * Platform permission modes -> Codex approval policy + sandbox.
  *
