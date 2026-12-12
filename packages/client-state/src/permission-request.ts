@@ -1,4 +1,4 @@
-import { InteractionKind, type InteractionPrompt } from "@canopy/contracts";
+import { InteractionKind, ui, type InteractionPrompt } from "@canopy/contracts";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { num, objectOf, parseObject, str } from "@canopy/domain/json";
 
@@ -16,7 +16,27 @@ export function permissionSubject(toolName: string, elevated: ElevatedInputPermi
   return subjects.get(toolName) ?? humanizeToolName(toolName);
 }
 
-/** Match the tool before decoding so missing details can never expose a session grant. */
+export const desktopInputOptions = [
+  { scope: ui.DesktopInputScope.TURN, label: "Allow for this turn" },
+  { scope: ui.DesktopInputScope.THREAD, label: "Always allow in this thread" },
+];
+
+export const desktopInputScopeLabel = "All apps on this computer";
+
+export function desktopInputAttribution(prompt: InteractionPrompt) {
+  if (prompt.toolName !== elevatedInputTool || prompt.outcome !== "allowed") return;
+  const response = parseObject(prompt.responseJson);
+  const scope = response["desktopInputScope"];
+
+  if (scope !== ui.DesktopInputScope.TURN && scope !== ui.DesktopInputScope.THREAD) return;
+  const period = scope === ui.DesktopInputScope.TURN ? "turn" : "thread";
+
+  return response["automatic"] === true
+    ? `allowed by your ${period} approval`
+    : `you allowed all apps for this ${period}`;
+}
+
+/** Older gateways only support one window. Incomplete requests can only be denied. */
 export function elevatedInputPermission(prompt: Pick<InteractionPrompt, "kind" | "toolName" | "requestJson">) {
   if (prompt.kind !== InteractionKind.PERMISSION || prompt.toolName !== elevatedInputTool) return;
 
@@ -28,7 +48,14 @@ export function elevatedInputPermission(prompt: Pick<InteractionPrompt, "kind" |
   const title = "Allow control of this app?";
 
   if (!app.trim() || !Number.isSafeInteger(pid) || pid <= 0 || !description.trim()) {
-    return { title, before: "", target: "", after: "Canopy couldn’t read the request details.", complete: false };
+    return {
+      title,
+      before: "",
+      target: "",
+      after: "Canopy couldn’t read the request details.",
+      complete: false,
+      scopes: false,
+    };
   }
 
   const target = `“${app}” (PID ${pid})`;
@@ -41,6 +68,7 @@ export function elevatedInputPermission(prompt: Pick<InteractionPrompt, "kind" |
     target,
     after: index < 0 ? `\n${description}` : description.slice(index + target.length),
     complete: true,
+    scopes: request["desktopInputScopes"] === true,
   };
 }
 

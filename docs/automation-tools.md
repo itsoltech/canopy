@@ -10,7 +10,8 @@ przechowują tylko identyfikatory podglądu i klatki. [Obrazy i trwałość](#ob
 
 Status gałęzi rozwojowej (2026-12-12). Agent Desktop w podpisanej aplikacji
 Canopy Desktop na Windows x64 obsługuje [sterowanie oknem administratora](#sterowanie-oknem-administratora-na-windows).
-Właściciel zatwierdza dostęp do jednego okna w rozmowie. Windows osobno obsługuje UAC.
+Właściciel zatwierdza dostęp do jednego okna albo do wszystkich aplikacji na tym
+komputerze na czas tury lub wątku. Windows osobno obsługuje UAC.
 Dostępność w wydaniach określają [zasady wydań](release.md) i GitHub Releases.
 
 Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
@@ -287,6 +288,7 @@ turę i jej `turn_id`, stan archiwizacji/cofania, aktualny grant oraz wygaśnię
 | `FULL_AUTO` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 | `FULL_ACCESS` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 
+Osobne zasady dotyczą [sterowania oknem administratora](#sterowanie-oknem-administratora-na-windows).
 Odpowiedź odmowna wraca do modelu jako błąd i nie jest ponawiana automatycznie.
 `FULL_AUTO` i `FULL_ACCESS` nie omijają przełącznika workera ani kontroli
 właściciela, tury i wygaśnięcia.
@@ -314,22 +316,38 @@ agentowi, jak poprosić o dostęp. Żadna akcja nie ponawia się automatycznie.
 2. Gateway sprawdza aktualny grant, wątek, turę i połączenie. W trybie
    `READ_ONLY` odrzuca prośbę. W pozostałych trybach, także `FULL_AUTO` i
    `FULL_ACCESS`, decyzja należy do właściciela. Agent nadrzędny, bot i zmiana
-   trybu tury nie mogą wyrazić tej zgody. **Allow** obejmuje współdzieloną mysz
-   i klawiaturę dla tego okna również przy wyłączonym domyślnym sterowaniu fizycznym.
-   Nie zmienia ustawień pozostałych narzędzi ani przyszłych tur.
-3. Po **Allow** Windows obsługuje podniesienie uprawnień osobnego procesu
+   trybu tury nie mogą wyrazić tej zgody. Obejmuje ona współdzieloną mysz i klawiaturę
+   również przy wyłączonym domyślnym sterowaniu fizycznym.
+   - **Allow once** dotyczy jednej prośby o dostęp do podanego okna. **Deny** ją odrzuca.
+   - **Allow for this turn** zatwierdza też kolejne prośby dla wszystkich aplikacji
+     na tym komputerze do końca bieżącej tury.
+   - **Always allow in this thread** rozszerza ten sam wybór na kolejne tury tego
+     wątku. Zgody nie dziedziczą inne wątki, w tym wątki boczne i forki.
+3. Po uzyskaniu zgody Windows obsługuje podniesienie uprawnień osobnego procesu
    **Canopy Desktop Input**. Monit UAC wymaga lokalnej decyzji użytkownika.
    Agent nie obsługuje chronionego pulpitu. Odrzucenie kończy próbę.
 4. Użytkownik pozostawia zatwierdzone okno na pierwszym planie. Agent używa
    `desktop_screenshot` do obserwacji, `desktop_elevated_click` do pojedynczego,
    podwójnego lub prawego kliknięcia (piksele fizyczne od lewego górnego rogu okna)
    i `desktop_elevated_press` do klawiszy i skrótów, np. `ctrl+o`, `down`, `enter`.
-   Działa dotychczasowa kontrola każdego wywołania, w tym zgody w trybach
-   `ASK` i `ACCEPT_EDITS`. Inne okno, także nowy dialog, wymaga odrębnej zgody.
+   Przy **Allow once** obowiązują zwykłe pytania o akcje w trybach `ASK` i
+   `ACCEPT_EDITS`. Przy zgodzie na turę lub wątek Canopy nie pyta ponownie
+   o kliknięcia i skróty klawiaturowe w zatwierdzonym oknie. Zasady dla
+   pozostałych narzędzi pozostają bez zmian.
+   Każde następne okno, także nowy dialog, wymaga nowego wywołania. Gateway
+   sprawdza jego zakres i zapisuje automatyczną decyzję w historii bez kolejnego pytania.
 5. Użytkownik może wybrać **Stop** na pulpicie workera lub zatrzymać turę.
-   Agent kończy dostęp przez `desktop_end_elevated_input`. Uprawnienie wygasa
+   Agent kończy dostęp przez `desktop_end_elevated_input`. Dostęp do okna wygasa
    po pięciu minutach od decyzji lub wcześniej z końcem tury albo połączenia.
-   Cofnięcie grantu workera unieważnia zgodę także po ponownym włączeniu narzędzia.
+   **Stop** zachowuje zapamiętane zgody. Aby je unieważnić dla wszystkich wątków
+   na tym komputerze, wyłącz Agent Desktop na workerze. Ponowne włączenie
+   narzędzia ich nie przywraca.
+
+Gateway zapisuje w ustawieniach wątku odwołanie do odpowiedzi właściciela,
+identyfikator workera i rewizję jego grantu. Robi to po ponownym sprawdzeniu
+aktywnej tury. Przy kolejnych prośbach sprawdza oryginalną decyzję, jej zakres,
+właściciela, wątek i grant. Po ponownym połączeniu nadal może zastosować zgodę
+w tym zakresie. Nigdy nie odtwarza poprzedniego połączenia z oknem.
 
 **Ryzyko.** Działania wewnątrz aplikacji mogą mieć skutki administracyjne.
 Windows dostarcza `SendInput` do wspólnego strumienia zdarzeń. Proces sprawdza

@@ -1,7 +1,11 @@
 <script lang="ts">
   import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
   import { parseObject } from "#lib/shared/json.ts";
-  import { elevatedInputPermission, permissionSubject } from "@canopy/client-state/permission-request";
+  import {
+    desktopInputAttribution,
+    elevatedInputPermission,
+    permissionSubject,
+  } from "@canopy/client-state/permission-request";
   import { isEmptyNode, structureJson } from "#lib/shared/structure.ts";
   import StatusBadge from "#lib/shared/ui/StatusBadge.svelte";
   import PermissionRequest from "../interactions/PermissionRequest.svelte";
@@ -63,7 +67,7 @@
         <span class="shrink-0">answered by</span>
         <ThreadLink threadId={prompt.answeredByThreadId} fallback="Parent agent" />
       {:else if prompt.answeredByUserId}
-        answered by you
+        {desktopInputAttribution(prompt) ?? "answered by you"}
       {:else}
         <span class="text-violet-700 dark:text-violet-400">for the parent agent</span>
       {/if}

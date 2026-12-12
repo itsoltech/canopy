@@ -133,7 +133,13 @@ export function saveDeviceSharing(edit: SharingEdit) {
 /** A real change of local Device access also invalidates remote leases and outstanding owner edits. */
 export function saveToolEnabled(owner: string, workerId: string, tool: AgentTool, enabled: boolean) {
   const key = String(tool);
-  const revision = tool === AgentTool.DEVICE ? { deviceGrantRevision: crypto.randomUUID() } : {};
+
+  const revision =
+    tool === AgentTool.DEVICE
+      ? { deviceGrantRevision: crypto.randomUUID() }
+      : tool === AgentTool.DESKTOP
+        ? { desktopGrantRevision: crypto.randomUUID() }
+        : {};
 
   return SqlClient.SqlClient.use((sql) =>
     sql.withTransaction(

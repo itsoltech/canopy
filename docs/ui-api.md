@@ -39,7 +39,7 @@ Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można wybrać gło
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kartę **Allow control of this app?**
 z nazwą programu, PID i ostrzeżeniem o sterowaniu myszą i klawiaturą.
 [Zgoda na sterowanie oknem administratora](automation-tools.md#sterowanie-oknem-administratora-na-windows)
-zawsze wymaga odpowiedzi właściciela.
+może obejmować jedno okno lub wszystkie aplikacje na tym komputerze w turze albo wątku.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
@@ -3820,8 +3820,13 @@ opis przy akcjach wyjaśnia różnicę. Zgoda utrzymuje Allow, Deny i Allow for 
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
-Wyjątkiem jest `agent-desktop · desktop_request_elevated_input`. Dostępne są
-wyłącznie **Allow** i **Deny**. Brak danych aplikacji blokuje **Allow**.
+Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
+i **Deny**. W [kolejce decyzji](execution.md#kolejka-decyzji-właściciela) to jedyne
+opcje. W wątku, jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
+on this computer** można też wybrać **Allow for this turn** lub **Always allow in
+this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
+(`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
+Historia odróżnia wybór właściciela od kolejnych automatycznych zgód.
 Gdy czeka kilka zgód lub formularzy, widoczny jest licznik i jedno żądanie;
 Previous i Next request pozwalają przejrzeć pozostałe bez rozstrzygania bieżącego.
 

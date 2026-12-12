@@ -16,7 +16,11 @@ korzysta z `authorize_local_automation`. Po zgodzie właściciela gateway zwraca
 starszego gatewaya nie uruchamia UAC. Worker przekazuje identyfikator zaakceptowanego
 wywołania w `elevationId` obok `tool`, `name` i `arguments` przy każdym kolejnym
 poleceniu sterowania i przy zakończeniu. Gateway wiąże go z żywym łączem, turą,
-wątkiem i tożsamością okna. Zapisanej decyzji nie można odtworzyć po restarcie.
+wątkiem i tożsamością okna. Po restarcie identyfikator traci ważność.
+Gdy właściciel wybrał zgodę na turę lub wątek, gateway może zatwierdzić nową
+prośbę na tym samym workerze bez kolejnego pytania. Każda prośba ma własny
+identyfikator i wymaga osobnego potwierdzenia UAC. Zakres zgody pozostaje
+w gatewayu i nie trafia do pola `allow_for_session` harnessu.
 
 Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
 
