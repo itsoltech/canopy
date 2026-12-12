@@ -245,6 +245,7 @@ service ThreadService {
   rpc DeleteThread(DeleteThreadRequest) returns (DeleteThreadResponse);
   rpc RestoreThread(RestoreThreadRequest) returns (ListThreadsResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
+  rpc SearchProjectMessages(SearchProjectMessagesRequest) returns (SearchProjectMessagesResponse);
   rpc ListMentionCatalog(ListMentionCatalogRequest) returns (ListMentionCatalogResponse);
   rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
   rpc ReorderQueuedTurns(ReorderQueuedTurnsRequest) returns (ReorderQueuedTurnsResponse);

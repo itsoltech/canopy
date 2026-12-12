@@ -59,17 +59,7 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
       Effect.gen(function* () {
         if (summary && !summary.admitPayload(key.length)) return;
 
-        // One selected entity, assembled from the same bounded reads used by stored thread fields.
-        const data = yield* Effect.promise(async () => {
-          if (key.length <= 24 * 1024) return fields.bytes(key.start, key.length);
-          const out = new Uint8Array(key.length);
-
-          for (let at = 0; at < key.length; at += 24 * 1024) {
-            out.set(await fields.bytes(key.start + at, Math.min(24 * 1024, key.length - at)), at);
-          }
-
-          return out;
-        });
+        const data = yield* Effect.promise(() => fields.entity(key));
 
         if (key.kind === "steer") return snapshotSteer(fromBinary(ui.SteerSchema, data));
 

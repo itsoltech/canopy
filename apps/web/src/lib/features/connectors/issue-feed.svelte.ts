@@ -38,12 +38,15 @@ class IssueMemory {
   repositories = $state.raw<readonly string[]>([]);
   capabilities = $state.raw<IssueCapabilities>();
   opened = $state.raw<IssueRow>();
+  // Only from this read. Older rows may outlive their thread grants in the list or the filter cache.
+  histories = $state.raw(new Map<IssueRow, IssueRow["threadHistory"]>());
 
   clear() {
     this.accounts = [];
     this.repositories = [];
     this.capabilities = undefined;
     this.opened = undefined;
+    this.histories = new Map();
   }
 }
 
@@ -155,10 +158,20 @@ export const issueRowKey = (row: Pick<IssueRow, "homeId" | "canonicalKey">) => `
 /** The Issues view's list, shared by its sidebar and its narrow page. */
 export const issueFeed = new TrackedFeed<IssueRow, IssueSourceEntry, IssueQuery>({
   initial: ISSUE_FILTERS,
+  onrelease: () => {
+    issueMemory.histories = new Map();
+  },
   load: async (filters, cursor, signal, request) => {
     const page = await api.listIssues(filters, cursor, signal, supported(request));
 
     if (signal.aborted) return page;
+    const histories = new Map(cursor ? issueMemory.histories : []);
+    page.items = page.items.map(({ threadHistory, ...row }) => {
+      histories.set(row, threadHistory);
+
+      return row;
+    });
+    issueMemory.histories = histories;
     recordCatalogue(page, filters, cursor);
 
     if (!filters.projectId && filters.provider === "all" && !filters.repository && !cursor)

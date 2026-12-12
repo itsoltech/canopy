@@ -12,6 +12,9 @@
   import { newThreadVoice } from "../new-thread-voice.svelte.ts";
   import ComposerTop from "./ComposerTop.svelte";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
+  import { useReportDraft } from "#lib/features/preview/report-draft.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { useThreadDirectory } from "../thread-directory.ts";
   import MessageComposer from "./MessageComposer.svelte";
   import ComposerUsageWarning from "./ComposerUsageWarning.svelte";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
@@ -167,6 +170,42 @@
   const folded = $derived(compact && !editing && active?.asynchronous !== false);
   const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
 
+  const reports = useReportDraft();
+  const gateway = useGatewayCapabilities();
+  const directory = useThreadDirectory();
+  let message = $state<MessageComposer>();
+
+  $effect(() => {
+    const scope = gateway?.clientPreferencesScope;
+    const threadId = thread.id;
+    const workerId = worker?.id;
+
+    if (!scope || !workerId || directory.currentId !== threadId) return;
+
+    return reports?.connect(
+      { scope, threadId, workerId },
+      () => {
+        if (directory.currentId !== threadId || worker?.id !== workerId || gateway?.clientPreferencesScope !== scope)
+          return;
+
+        if (
+          editing ||
+          hideMessage ||
+          disabled ||
+          directory.replySuggestions?.sending ||
+          connection?.composerAvailable === false
+        )
+          return;
+
+        return saved;
+      },
+      () => {
+        onexpand?.();
+        message?.focusEnd();
+      },
+    );
+  });
+
   const forMessage = $derived(composerModelThread(thread));
   const targetProvider = $derived(saved.choices.provider || forMessage.provider);
 
@@ -308,6 +347,7 @@
       preserveOriginal
     >
       <MessageComposer
+        bind:this={message}
         {thread}
         voice={{ button: voiceButton, bar: voiceBar }}
         {worker}

@@ -1,5 +1,11 @@
 # Retencja danych bazy
 
+Status (2026-12-12, kod źródłowy). [Wyszukiwanie wiadomości projektu](ui-api.md#wyszukiwanie-wiadomości-projektu)
+czyta istniejące projekcje i zapisane historie przeniesionych wątków na żądanie.
+Nie tworzy trwałego indeksu ani dodatkowej kopii wypowiedzi. Usunięty wątek
+znika z listy celów od razu, także przed fizycznym sprzątaniem. Nadal dostępny
+fork może zachować własny widoczny początek rozmowy.
+
 Status (2026-12-12, kod źródłowy). Gateway zapisuje w pamięci połączenia
 postęp [sprzątania plików workera](#pliki-workera-po-purge) i pomija
 zakończone zakresy przy kolejnych sprawdzeniach.

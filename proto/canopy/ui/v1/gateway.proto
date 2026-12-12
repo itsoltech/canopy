@@ -471,6 +471,8 @@ service GatewayService {
   rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
   rpc GetNewThreadSuggestion(GetNewThreadSuggestionRequest) returns (GetNewThreadSuggestionResponse);
   rpc SearchThreads(SearchThreadsRequest) returns (SearchThreadsResponse);
+  // Visible conversation text within one project on this gateway.
+  rpc SearchProjectMessages(SearchProjectMessagesRequest) returns (SearchProjectMessagesResponse);
   // Stan przeczytania (sekcja na końcu pliku): użytkownik widział wątek do zdarzenia up_to_seq (ostatnia wiadomość
   // agenta była na ekranie); Thread.unseen_result gaśnie na wszystkich urządzeniach (OverviewUpdate.thread).
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
@@ -3882,4 +3884,35 @@ message ListThreadArtifactsRequest {
 // Bounded batches of published manifests, newest first across the visible history.
 message ListThreadArtifactsResponse {
   repeated canopy.worker.v1.Item items = 1;
+}
+
+message SearchProjectMessagesRequest {
+  string project_id = 1;
+  // Literal, case-insensitive phrase. 1–256 characters after trimming.
+  string query = 2;
+  bool include_archived = 3;
+  // Defaults to 20, at most 50.
+  uint32 limit = 4;
+  string page_token = 5;
+}
+
+message ProjectMessageMatch {
+  // Open this visible thread. A fork can retain a message no longer visible in its source.
+  string thread_id = 1;
+  string thread_title = 2;
+  bool archived = 3;
+  string turn_id = 4;
+  string item_id = 5;
+  string source_thread_id = 6;
+  bool agent = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+  // Plain text, with the original casing of the match.
+  string before = 9;
+  string match = 10;
+  string after = 11;
+}
+
+message SearchProjectMessagesResponse {
+  repeated ProjectMessageMatch matches = 1;
+  string next_page_token = 2;
 }

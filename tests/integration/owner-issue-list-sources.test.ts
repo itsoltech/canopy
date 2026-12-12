@@ -11,7 +11,15 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { projectPrRepository, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { readFixture } from "./support/github-read.ts";
 import { issueBrowseGraph } from "./support/github-issue-graph.ts";
-import { connectIssueMcp, issueMcp, issueTime, linearMcp, linearRow, linearTool } from "./support/owner-issues.ts";
+import {
+  connectIssueMcp,
+  issueStart,
+  issueMcp,
+  issueTime,
+  linearMcp,
+  linearRow,
+  linearTool,
+} from "./support/owner-issues.ts";
 
 const githubTool = { name: "search_issues", args: { query: "string", perPage: "number", page: "integer" } };
 
@@ -87,12 +95,24 @@ test("the native GitHub result wins, preserves both workspace choices and falls 
       query: `is:issue repo:${projectPrRepository} is:open sort:updated-desc`,
     });
 
+    const issue = page.items[0]!;
+    const one = (await gw.api.createThread(issueStart(issue))).thread!.id;
+    const two = (await gw.api.createThread(issueStart(issue, issue.otherSources[0]))).thread!.id;
+    const both = await gw.api.listIssues({ state: "open", projectId: placement.projectId, includeThreads: true });
+    expect(both.items[0]?.threadHistory?.threads.map((thread) => thread.threadId).sort()).toEqual([one, two].sort());
     failing = true;
     const cached = await gw.api.listIssues({ state: "open", projectId: placement.projectId });
     expect(cached.items.map(({ title }) => title)).toEqual(["Native issue"]);
     expect(graph.requests).toHaveLength(1);
 
-    const fallback = await gw.api.listIssues({ state: "open", projectId: placement.projectId, refresh: true });
+    const fallback = await gw.api.listIssues({
+      state: "open",
+      projectId: placement.projectId,
+      refresh: true,
+      includeThreads: true,
+    });
+
+    expect(fallback.items[0]?.threadHistory?.threads.map((thread) => thread.threadId)).toEqual([two]);
     expect(fallback.items.map(({ title }) => title)).toEqual(["MCP issue"]);
     expect(fallback.items[0]?.canonicalKey).toBe(page.items[0]?.canonicalKey);
     const nativeStatus = fallback.sources.find((source) => source.source?.accountId === native)?.status;
@@ -178,6 +198,12 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
 
   try {
     const account = await connectIssueMcp(gw, fake, "atlassian");
+    const { projectId } = await prWorkspace(gw, "/repo/jira");
+    await gw.api.setConnectorAccess({
+      accountId: account.id,
+      expectedRevision: account.revision,
+      projectIds: [projectId],
+    });
     secret = fake.tokens[0]!;
 
     const before = await gw.api.listIssues({
@@ -203,6 +229,16 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
       })),
     );
 
+    const thread = (await gw.api.createThread(issueStart(before.items[0]!))).thread!.id;
+
+    const scoped = await gw.api.listIssues({
+      sourceId: account.id,
+      assignee: "me",
+      query: 'hello" OR project = OTHER',
+      includeThreads: true,
+    });
+
+    expect(scoped.items.map((row) => row.threadHistory?.threads.map((t) => t.threadId))).toEqual([[thread], []]);
     failSecond = true;
     const after = await gw.api.listIssues({ sourceId: account.id });
     expect(fake.calls.at(-1)?.args).toMatchObject({

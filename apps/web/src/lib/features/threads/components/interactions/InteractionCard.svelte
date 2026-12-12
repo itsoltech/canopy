@@ -21,7 +21,15 @@
     interaction,
     related,
     parent,
-  }: { interaction: ui.Interaction; related: Item | undefined; parent?: ui.Thread | undefined } = $props();
+    send = answerInteraction,
+    singleRequest = false,
+  }: {
+    interaction: ui.Interaction;
+    related: Item | undefined;
+    parent?: ui.Thread | undefined;
+    singleRequest?: boolean;
+    send?: typeof answerInteraction;
+  } = $props();
 
   let busy = $state(false);
   let error = $state<string | undefined>(undefined);
@@ -46,11 +54,12 @@
   });
 
   async function respond(answer: Parameters<typeof answerInteraction>[1]) {
+    if (busy || expired) return;
     busy = true;
     error = undefined;
 
     try {
-      await answerInteraction(interaction.requestId, answer);
+      await send(interaction.requestId, answer);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
 
@@ -130,7 +139,7 @@
               disabled={busy}
               onclick={() => respond({ allow: false, message: "Denied by the user" })}>Deny</Button
             >
-            {#if !elevated}
+            {#if !elevated && !singleRequest}
               <div class="col-span-2 grid">
                 <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
                   >Allow for this session</Button

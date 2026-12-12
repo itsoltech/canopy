@@ -1,5 +1,7 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2026-12-12, kod źródłowy). Wersja 20 dodaje lokalny indeks `issue_thread_mentions`. Nowa baza, aktualizacja z wersji 19 i import z PostgreSQL odtwarzają go z zachowanych wzmianek w `turns.input` i `turn_steers.input`. Wyzwalacze aktualizują indeks w transakcji wiadomości, w tym po edycji kolejki, przewinięciu i przywróceniu rozmowy. Tabela nie ma osobnego źródła w PostgreSQL. [Historia pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
+
 Status (2026-12-12, kod źródłowy). Wersja 19 pozwala zakolejkować jedną kontynuację z powodem `worker_update` dla każdej przerwanej tury. Tabela `worker_update_interrupts` przechowuje powiązania tur z poleceniami aktualizacji i przerwania na czas obsługi aktualizacji przez gateway. Po migracji i po imporcie z PostgreSQL tabela jest pusta. [Schemat](../packages/db/src/sqlite-schema/v19-worker-update.sql) · [Test aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts)
 
 Status (2026-12-12, kod źródłowy). Wersja 18 dodaje `show_model` do listy narzędzi dozwolonych przy zapisie i aktualizacji wywołań szyny agentów. [Schemat](../packages/db/src/sqlite-schema/v18-show-model.sql) · [Test aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts)

@@ -84,6 +84,18 @@
   let detailsLayout = $state<ReturnType<typeof BotDetailsLayout>>();
   let chatView = $state<ReturnType<typeof ChatView>>();
   let detailsToggle: HTMLButtonElement | undefined;
+  let revealed: typeof page.url | undefined;
+
+  $effect(() => {
+    const url = page.url;
+    const id = url.searchParams.get("request");
+    const view = chatView;
+
+    if (!id || revealed === url || !view || !history.live || !snapshot.approvals.some((a) => a.id === id)) return;
+
+    revealed = url;
+    void tick().then(() => view.reveal(id));
+  });
 
   function closeDetails() {
     detailsLayout?.close();

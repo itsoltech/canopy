@@ -52,6 +52,8 @@ describe.skipIf(!dockerAvailable)("suspending and resuming the owner's Bots modu
       );
 
       expect(proposal.approvals[0]?.status).toBe("pending");
+      const open = await suite.gw.api.getBot({ botId: waiting.id, includePendingApprovals: true });
+      expect(open.pendingApprovals?.approvals.map((a) => a.id)).toEqual([proposal.approvals[0]!.id]);
       await send(bot.id, "Hold me");
       const signal = await started.promise;
       await send(bot.id, "First queued input");
@@ -61,6 +63,10 @@ describe.skipIf(!dockerAvailable)("suspending and resuming the owner's Bots modu
       expect(signal.aborted).toBe(true);
       expect((await read(bot.id)).working).toBe(false);
       expect((await read(waiting.id)).approvals[0]?.status).toBe("expired");
+      expect((await suite.gw.api.getBot({ botId: waiting.id })).bot?.id).toBe(waiting.id);
+      expect(await failure(suite.gw.api.getBot({ botId: waiting.id, includePendingApprovals: true }))).toContain(
+        "Enable Bots",
+      );
       expect(await failure(send(bot.id, "Refuse new input"))).toContain("Enable Bots");
       release.resolve();
       await restart();

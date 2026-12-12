@@ -1,5 +1,9 @@
 # Obrazy, filmy i interaktywne visuals w odpowiedziach
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie użytkownik może
+[dołączyć oznaczoną klatkę Preview](automation-tools.md#zgłaszanie-błędu-z-preview)
+do własnego szkicu.
+
 Status (2026-12-06, kod źródłowy). Canopy Desktop osadza interaktywny
 `render_html` jako natywny widok Chromium w miejscu karty. Obie formy
 podglądu i zakres blokady DNS opisuje [§9](#desktop-osobna-sesja).
@@ -133,7 +137,10 @@ Trzy ścieżki obrazu mają różną trwałość:
    `agent-browser`, a Desktop/Device ze współdzielonych, anulowalnych pętli
    zrzutów, bez transmisji wideo. Zamknięcie podglądu usuwa klatki; nie ma
    itemu, outboxa, journala, lustra ani trwałej galerii. Settings służy
-   instalacji, statusowi i grantom.
+   instalacji, statusowi i grantom. Gdy użytkownik wybierze `Report a bug`
+   i zatwierdzi `Add to draft`, powstaje zwykły załącznik szkicu z naniesionymi
+   oznaczeniami i trwałymi zasłonami. Agent dostaje ten PNG dopiero po wysłaniu
+   wiadomości przez użytkownika. Źródłowa klatka pozostaje przejściowa.
 2. **MCP używany przez model** zwraca upstreamowe bloki z limitem mostka 6 MiB i
    zachowuje ich MIME. Wynik trafia do transcriptu providera i journala, a
    obrazy są kopiowane do workerowego `PreviewStore` przed zapisaniem zdarzenia.

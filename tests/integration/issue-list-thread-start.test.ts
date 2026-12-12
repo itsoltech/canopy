@@ -1,15 +1,16 @@
 import { expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
-import { MentionSchema, Provider, ui } from "@canopy/contracts";
-import { issueMention, mentionPlaceholder } from "@canopy/domain";
+import { GatewayStore } from "@canopy/gateway/store";
+import { SqlClient } from "effect/sql";
+import { connectGitHub, githubPrFixture } from "./support/github-pr.ts";
 import { Code } from "@connectrpc/connect";
 import { eventually } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { prErrorCode } from "./support/github-project-prs.ts";
-import { connectIssueMcp, issueProject, linearMcp, linearRow } from "./support/owner-issues.ts";
+import { connectIssueMcp, issueProject, issueStart, linearMcp, linearRow } from "./support/owner-issues.ts";
 
 test("a listed issue can start a thread through its source and current workspace grant", async () => {
-  const gw = await startScriptedSqliteTestGateway();
+  const github = githubPrFixture();
+  const gw = await startScriptedSqliteTestGateway({ github: github.options });
   const fake = linearMcp([linearRow(1)]);
 
   try {
@@ -39,33 +40,18 @@ test("a listed issue can start a thread through its source and current workspace
       sourceId: initial.id,
       reason: "linear_project",
     });
-    const source = [row!.source, ...row!.otherSources].find((candidate) => candidate?.sourceId === match?.sourceId)!;
+    const request = () => issueStart(row!);
 
-    const mention = issueMention(
-      create(ui.IssueSearchMatchSchema, {
-        accountId: source.accountId,
-        provider: source.provider,
-        key: row!.key,
-        title: row!.title,
-        url: row!.url,
-        description: row!.description,
-        status: row!.status,
-        accountLabel: source.label,
-      }),
-    );
+    const history = async () =>
+      (await api.listIssues({ sourceId: initial.id, includeThreads: true })).items[0]!.threadHistory!.threads;
 
-    const text = mentionPlaceholder(mention);
-
-    const request = () => ({
-      projectId: match!.workspace!.projectId,
-      workspaceId: match!.workspace!.workspaceId,
-      provider: Provider.CODEX,
-      initialMessage: text,
-      initialMentions: [create(MentionSchema, { ...mention, end: text.length })],
-      clientRequestId: crypto.randomUUID(),
-    });
-
-    const started = await api.createThread(request());
+    expect(row!.threadHistory).toBeUndefined();
+    const plain = (await api.createThread({ ...request(), initialMessage: row!.url, initialMentions: [] })).thread!.id;
+    expect(await history()).toEqual([]);
+    const start = request();
+    const started = await api.createThread(start);
+    const threadId = started.thread!.id;
+    expect((await api.createThread(start)).thread?.id).toBe(threadId);
     expect(started.thread?.workspaceId).toBe(workspaceId);
 
     const delivered = await eventually(
@@ -74,12 +60,57 @@ test("a listed issue can start a thread through its source and current workspace
     );
 
     expect(delivered?.text).toContain(row!.url);
-    expect(delivered?.mentions[0]?.issue).toEqual(mention.issue);
+    expect(delivered?.mentions[0]?.issue).toEqual(start.initialMentions[0]?.issue);
     const search = await api.searchIssues({ scope: { workspaceId }, query: "LIN-1" });
     expect(search.issues[0]).toMatchObject({ key: row!.key, url: row!.url, accountId: initial.id });
 
+    expect((await history()).map((thread) => thread.threadId)).toEqual([threadId]);
+
+    const message = {
+      text: start.initialMessage,
+      mentions: start.initialMentions,
+      clientRequestId: crypto.randomUUID(),
+    };
+
+    const sent = (await api.sendMessage({ threadId: plain, ...message })).turn!;
+
+    const completed = await eventually(
+      () => gw.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(plain, [sent.id]))),
+      (turns) => turns[0]?.status === "completed",
+    );
+
+    expect(completed[0]?.status).toBe("completed");
+    await api.sendMessage({ threadId, ...message, clientRequestId: crypto.randomUUID() });
+    const accountId = await connectGitHub(gw, github);
+    await api.setGitHubRepositoryAccount({ repositoryName: "itsoltech/canopy", accountId });
+    const linked = await api.linkThreadPullRequest({ threadId, url: "https://github.com/itsoltech/canopy/pull/42" });
+    const ref = linked.links[0]!.summary!.ref!;
+    await api.setThreadArchived({ threadId: plain, archived: true });
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`INSERT INTO checkout_heads(workspace_id,branch) VALUES(${workspaceId},'fix/issue')`,
+      ),
+    );
+    const threads = await history();
+    expect(threads[0]?.branch).toBe("fix/issue");
+    expect(threads.map((thread) => thread.threadId)).toEqual([threadId, plain]);
+    expect(threads[1]).toMatchObject({ status: "archived", pullRequests: [] });
+    expect(threads[0]!.pullRequests[0]?.summary).toMatchObject({ ref, checksState: "failure", checksCount: 16 });
+    await api.unlinkThreadPullRequest({ threadId, pullRequestId: ref.id, expectedRevision: linked.revision });
+    expect((await history())[0]?.pullRequests).toEqual([]);
+    await api.linkThreadPullRequest({
+      threadId,
+      url: "https://github.com/itsoltech/canopy/pull/43",
+      expectedRevision: (await api.listThreadPullRequests({ threadId })).revision,
+    });
+    expect((await history())[0]?.pullRequests[0]?.summary?.state).toBe("merged");
+    await api.disconnectGitHubAccount({ accountId });
+    expect((await history())[0]?.pullRequests).toEqual([]);
+    await api.deleteThread({ threadId: plain });
+    expect((await history()).map((thread) => thread.threadId)).toEqual([threadId]);
     await api.setConnectorAccess({ accountId: initial.id, expectedRevision: granted.revision, allProjects: false });
-    expect((await api.listIssues({})).items[0]?.workspaces).toEqual([]);
+    expect(await history()).toEqual([]);
+    expect((await api.listIssues({ sourceId: initial.id })).items[0]?.workspaces).toEqual([]);
     expect(await prErrorCode(api.createThread(request()))).toBe(Code.InvalidArgument);
     expect((await api.searchIssues({ scope: { workspaceId }, query: "LIN-1" })).issues).toEqual([]);
 
@@ -89,9 +120,10 @@ test("a listed issue can start a thread through its source and current workspace
     expect(await prErrorCode(api.searchIssues({ scope: { workspaceId }, query: "LIN-1" }))).toBe(
       Code.FailedPrecondition,
     );
-    expect((await api.listIssues({})).items.map((item) => item.key)).toEqual(["LIN-1"]);
+    expect((await api.listIssues({ sourceId: initial.id })).items.map((item) => item.key)).toEqual(["LIN-1"]);
   } finally {
     await gw.close();
     await fake.close();
+    await github.close();
   }
 }, 30_000);

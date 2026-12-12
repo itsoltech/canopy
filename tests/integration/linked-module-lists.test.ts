@@ -24,6 +24,7 @@ import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import {
   connectIssueMcp,
   issueMcp,
+  issueStart,
   issueProject,
   linearMcp,
   linearRow,
@@ -635,6 +636,13 @@ test("Issues merge tied rows in both directions and fence remote source and proj
 
     const projectId = qualifyId(remote.projectId, b.nodeId);
     const sourceId = qualifyId(remote.account.id, b.nodeId);
+    const remoteIssue = () => a.gateway.api.listIssues({ homeId: b.homeId, projectId, sourceId, includeThreads: true });
+    const row = (await remoteIssue()).items[0]!;
+    const started = (await a.gateway.api.createThread(issueStart(row))).thread!;
+    expect(started.workspaceId).toBe(qualifyId(remote.workspaceId, b.nodeId));
+    expect((await remoteIssue()).items[0]?.threadHistory?.threads.map((thread) => thread.threadId)).toEqual([
+      started.id,
+    ]);
     const before = fakeA.calls.length;
     expect((await page(a, sessionA, "", projectId, sourceId)).items.map((row) => row.key)).toEqual(["LIN-2", "LIN-4"]);
     const remoteCalls = fakeB.calls.length;

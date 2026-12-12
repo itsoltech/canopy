@@ -10,6 +10,9 @@
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
+  import ProjectMessageResults from "#lib/features/threads/components/ProjectMessageResults.svelte";
+  import Dialog from "#lib/shared/ui/Dialog.svelte";
+  import SearchField from "#lib/shared/ui/SearchField.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
@@ -31,6 +34,20 @@
   const capabilities = useGatewayCapabilities();
   const addProject = useAddProject();
   const query = $derived(sidebarQueries.threads);
+  let messagesOpen = $state(false);
+  let phrase = $state("");
+
+  const searchProjectId = $derived.by(() => {
+    const local = overview.ownProjects;
+    const filtered = local.filter((p) => settings.sidebar.projectIds.includes(p.id));
+
+    if (filtered.length === 1) return filtered[0]!.id;
+
+    return (
+      local.find((p) => p.id === currentProjectId)?.id ?? local.find((p) => p.kind !== "scratch")?.id ?? local[0]?.id
+    );
+  });
+
   const allowWorkers = $derived(capabilities?.archiveWorkerFilter === true);
   const workerIds = $derived(allowWorkers ? devicePreferences.view.workerIds : []);
 
@@ -104,7 +121,27 @@
 </div>
 
 <nav class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3" aria-label="Threads">
+  {#if query.trim() && capabilities?.methods?.includes("SearchProjectMessages") && searchProjectId}
+    <button
+      type="button"
+      class="sidebar-row-padding flex min-h-10 w-full items-center gap-2 rounded-lg text-left text-base font-medium text-brand-700 focus-ring hover:bg-zinc-950/5 sm:min-h-8 sm:text-sm dark:text-brand-300 dark:hover:bg-white/5"
+      onclick={() => {
+        phrase = query;
+        messagesOpen = true;
+      }}
+    >
+      <Icon name="chat-bubble-left-right" />
+      Search project messages
+    </button>
+  {/if}
   <PluginPoint target="navigation.sidebar" model={{ section: "threads" }}>
     <SidebarThreads {currentThreadId} {workerIds} {query} />
   </PluginPoint>
 </nav>
+
+<Dialog bind:open={messagesOpen} title="Search project messages">
+  <div class="space-y-3">
+    <SearchField name="query" label="Search messages" placeholder="Enter a phrase" bind:value={phrase} data-autofocus />
+    <ProjectMessageResults query={phrase} initialProjectId={searchProjectId} onchoose={() => (messagesOpen = false)} />
+  </div>
+</Dialog>

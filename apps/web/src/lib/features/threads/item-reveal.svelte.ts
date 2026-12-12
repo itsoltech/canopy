@@ -3,6 +3,7 @@ import type { Item } from "@canopy/contracts";
 import { highlightCitation } from "#lib/shared/ui/highlight-citation.ts";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { loadItemContent } from "./components/items/lazy-content.ts";
+import type { MessageTarget } from "./project-message-jump.svelte.ts";
 import type { FeedRow } from "./feed.ts";
 import { itemContents } from "./item-content-cache.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
@@ -45,6 +46,53 @@ async function revealNested(row: HTMLElement, path: TimelineEntry[], signal: Abo
   return element;
 }
 
+function flashRow(context: ItemRevealContext, key: string) {
+  const row = context.region?.querySelector<HTMLElement>(`article[data-key="${CSS.escape(key)}"]`);
+
+  if (row) highlightCitation(row);
+
+  return Boolean(row);
+}
+
+function visibleTurn(view: ThreadState, target: MessageTarget) {
+  return view.turns.find(
+    (t) =>
+      t.id === target.turnId &&
+      (t.fromThreadId || target.threadId) === target.sourceThreadId &&
+      !t.withdrawn &&
+      !t.rewindId &&
+      t.status !== "queued",
+  );
+}
+
+async function revealInput(read: () => ItemRevealContext, target: MessageTarget, signal: AbortSignal) {
+  const { view, openHistory } = read();
+  await view.history.loadUntil(() => view.turns.some((t) => t.id === target.turnId), signal);
+
+  if (signal.aborted) return true;
+  const turn = visibleTurn(view, target);
+
+  if (!turn) return false;
+
+  if (turn.inherited) openHistory();
+  await tick();
+
+  if (signal.aborted) return true;
+  const { rows, feed } = read();
+
+  const match = rows.find((entry) => {
+    if (entry.kind !== "timeline") return false;
+    const row = entry.row;
+
+    return row.kind === "input" ? row.turn.id === turn.id : row.kind === "item" && row.inputOf?.id === turn.id;
+  });
+
+  if (!match || !(await feed?.reveal(match.key))) return false;
+  await tick();
+
+  return signal.aborted || flashRow(read(), match.key);
+}
+
 /** Older pages, work folds and virtual rows can each be needed to reach an item.
  * A later jump or a thread change cancels the earlier request without surfacing a missing-source error.
  */
@@ -57,17 +105,28 @@ export function createItemReveal(threadId: () => string, read: () => ItemRevealC
     return () => current?.abort();
   });
 
-  async function revealItem(itemId: string, source?: "artifact"): Promise<boolean> {
+  async function revealItem(itemId: string, source?: "artifact" | MessageTarget): Promise<boolean> {
     current?.abort();
     current = new AbortController();
     const { signal } = current;
     const id = threadId();
     const { view, folds, rewind, openHistory } = read();
 
+    const search = source && source !== "artifact" ? source : undefined;
+
+    if (search && !itemId) return revealInput(read, search, signal);
+
     // Artifacts belong to this thread. A fork can inherit an item with the same provider-issued id.
     const find = () =>
-      view.ownEntries.find((entry) => entry.id === itemId) ??
-      (source === "artifact" ? undefined : view.inheritedEntries.find((entry) => entry.id === itemId));
+      search
+        ? view.entries.find(
+            (entry) =>
+              entry.id === itemId &&
+              entry.turnId === search.turnId &&
+              (entry.fromThreadId || id) === search.sourceThreadId,
+          )
+        : (view.ownEntries.find((entry) => entry.id === itemId) ??
+          (source === "artifact" ? undefined : view.inheritedEntries.find((entry) => entry.id === itemId)));
 
     await view.history.loadUntil(() => {
       const entry = find();
@@ -81,7 +140,7 @@ export function createItemReveal(threadId: () => string, read: () => ItemRevealC
     if (signal.aborted) return true;
     const entry = find();
 
-    if (!entry) return false;
+    if (!entry || (search?.turnId && !visibleTurn(view, search))) return false;
     const path = itemPath(entry.inherited ? view.inheritedEntries : view.ownEntries, entry);
     const top = path[0]!;
 
@@ -131,10 +190,10 @@ export function createItemReveal(threadId: () => string, read: () => ItemRevealC
     if (signal.aborted) return true;
 
     // Some user-input rows render directly, without an ItemNodeView wrapper.
-    if (!element) return source !== "artifact" && path.length === 1;
+    if (!element) return source !== "artifact" && path.length === 1 && (!search || flashRow(read(), target.key));
     let destination = element;
 
-    if (source === "artifact" && entry.item.content.case === "agentMessage") {
+    if (source && entry.item.content.case === "agentMessage") {
       // The Markdown image can be below the retained text preview of a large message.
       if (entry.contentRef && !itemContents.get(id, entry.contentRef)) {
         try {
@@ -145,7 +204,7 @@ export function createItemReveal(threadId: () => string, read: () => ItemRevealC
         }
       }
 
-      destination = element.querySelector<HTMLElement>("[data-inline-image]") ?? element;
+      if (source === "artifact") destination = element.querySelector<HTMLElement>("[data-inline-image]") ?? element;
     }
 
     if (signal.aborted) return true;

@@ -1,5 +1,9 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-12, kod źródłowy). W webie i Desktopie okno **Decisions** zbiera
+otwarte pytania i zgody skierowane do właściciela, również z wątków bocznych
+i prywatnych rozmów z botami.
+
 Status (2026-12-04, kod źródłowy). Po aktualizacji binarnego workera wątek otrzymuje wpis systemowy z powodem zatrzymania jego zadań w tle.
 
 Status: **częściowo zaimplementowane** (2026-11-20). Gateway może raz wznowić rozmowę po potwierdzonym OOM usługi workera. Wyłączenie modułu Threads zatrzymuje wykonanie wątków właściciela. Na `dev` notatki zadań w tle
@@ -196,7 +200,7 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 
 - Adresat zależy od `threads.interaction_route`: użytkownik albo, dla wątków bocznych tworzonych przez agenta, agent wątku głównego ([agent-bus.md](agent-bus.md#4-interakcje-w-wątkach-bocznych)). Użytkownik może odpowiedzieć zawsze.
 - Gateway zapisuje `interaction_requests`, dodaje item `interaction_prompt` na oś czasu i powiadamia UI. Odpowiedź (kto, kiedy, co) trafia do tabeli i na oś czasu.
-- Czas oczekiwania: zgody, pytania i formularze nie mają własnego terminu odpowiedzi ani automatycznej odmowy po upływie czasu. Czekają do odpowiedzi albo zakończenia tury lub zatrzymania wątku. Limity wykonania harnessu są odrębne (np. Grok ACP ma domyślnie 30 minut na cały `session/prompt`).
+- Natywne interakcje bez terminu odpowiedzi czekają do odpowiedzi, zakończenia tury lub zatrzymania wątku. Jeśli źródło przekazuje termin, gateway sprawdza go przy zapisie odpowiedzi. Limity wykonania harnessu są odrębne (np. Grok ACP ma domyślnie 30 minut na cały `session/prompt`).
 - Zerwanie sieci nie kończy oczekującej interakcji, gdy tura nadal działa w tym samym procesie workera, także podczas długiej przerwy i po sweep/settle gateway. Worker przechowuje prośbę w pamięci i ponawia ją po `Welcome` z tym samym `request_id`. Gateway deduplikuje prośbę i item osi czasu; zapisaną odpowiedź odsyła ponownie, a worker stosuje ją raz. Dotyczy to także odpowiedzi udzielonej podczas rozłączenia i utraconej przed doręczeniem.
 - Po restarcie workera oczekujące **natywne** interakcje zabitego procesu dostają `expired`. Jeśli dostawca wznowi turę (`recovery`), zapyta ponownie. Pytania platformy pozostają `pending`; odpowiedź trafia do wznowionego wywołania albo nowej tury `agent_bus`, także po długim wyłączeniu workera.
 - `ask_user` przyjmuje 1–4 pytania z chipem tematu, tekstem, rodzajem (jedna/wiele opcji lub tekst), opisami opcji i opcjonalną rekomendacją. Odpowiedź na każde pytanie to wybrane etykiety, własny tekst albo jawne pominięcie. Odrzucenie całego zestawu synchronicznego daje `dismissed`.
@@ -204,6 +208,26 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 - **Async (`wait: false`):** model dostaje od razu id zestawu i pracuje dalej. Odpowiedź jest steerem do trwającej tury lub nową turą, gdy poprzednia się skończyła; `hops` tury pytającej + 1. Trwały outbox i fallback steera chronią odpowiedź przed restartem. `get_answers` pozwala sprawdzić stan we własnym wątku.
 - Ten sam formularz obsługuje `request_user_input_async` Codexa. Użytkownik może wybrać sugerowaną odpowiedź, wpisać własną lub pominąć pytanie. W aplikacji mobilnej otwiera formularz przez **Answer questions** nad polem wiadomości. Gateway wiąże go z identyfikatorem wiadomości i tury, a odpowiedź dostarcza tak samo jak dla `ask_user(wait: false)`.
 - UI ma wspólny panel pytań nad kompozytorem (także dla pytań natywnych). Sync włącza „Needs input”, async wyświetla informację o dalszej pracy i przełącznik między odpowiedzią a zwykłą wiadomością. Oś czasu zachowuje pytania, odpowiedzi i ich autora.
+
+### Kolejka decyzji właściciela
+
+**Open decisions** na dole paska nawigacji lub w palecie poleceń (Mod+K)
+otwiera listę bieżących spraw. **Blocking work** zbiera zgody, formularze i pytania,
+na które czeka wykonawca. **Starts a new run** zawiera [zaparkowane karty botów](bots.md#parkowane-pytania-i-zgody).
+**Optional questions** to pytania wątków z `wait: false`. W obrębie grupy pierwszeństwo
+ma najbliższy termin, a potem najdłuższe oczekiwanie. Przy braku terminu UI pokazuje
+tylko czas oczekiwania.
+
+Okno sprawdza adresata każdej prośby. Interakcje skierowane do rodzica pozostają
+w jego panelu. Obowiązują bieżące uprawnienia i stan modułów. Wyniki pracy,
+powiadomienia i stan przeczytania są niezależne od tej listy. Osobne formularze
+przekazywania sekretów pozostają w wątku.
+
+**Review next** przechodzi do następnej sprawy bez wysyłania odpowiedzi.
+**Open thread** i **Open chat** prowadzą do źródła. Po wysłaniu, wygaśnięciu,
+odwołaniu lub odpowiedzi na innym urządzeniu formularz znika i użytkownik sam
+wybiera kolejną sprawę. Każda decyzja dotyczy jednej prośby. Reguły bota
+i zgoda na całą sesję pozostają dostępne w źródle.
 
 ## 7. Limity i zasoby
 

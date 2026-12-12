@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { answerCard, approvalAnswer, questionAnswer } from "./card-answer.ts";
 import { bots, ui, type Mention } from "@canopy/contracts";
 import type { ChatEntry } from "@canopy/domain/bot-chat";
 import { canAnswerBotApproval } from "@canopy/client-state/bot-snapshot";
@@ -161,21 +161,15 @@ export class BotChatRequests {
     });
   };
 
-  private async reply(id: string, body: { approve: boolean; answer: string; ruleOptionId?: string }, mark: string) {
+  private async reply(request: bots.AnswerBotApprovalRequest, mark: string) {
+    const id = request.approvalId;
     const { canAct, snapshot, live, view } = this.read();
 
     if (!canAct || !canAnswerBotApproval(snapshot, id, live)) return;
     this.answering = { ...this.answering, [id]: mark };
 
     try {
-      await requestJson(
-        "POST",
-        `/api/bot-approvals/${id}`,
-        encode(
-          bots.AnswerBotApprovalRequestSchema,
-          create(bots.AnswerBotApprovalRequestSchema, { approvalId: id, ...body }),
-        ),
-      );
+      await answerCard(request);
     } catch (cause) {
       if (!view.active) return;
       this.connection = cause instanceof Error ? cause.message : "Could not send your answer";
@@ -195,21 +189,11 @@ export class BotChatRequests {
   answer = (id: string, option: string) => {
     const question = this.read().snapshot.approvals.find((a) => a.id === id);
 
-    if (option === "discard") return this.reply(id, { approve: false, answer: "" }, option);
-
-    const text = option.startsWith("text:")
-      ? option.slice(5)
-      : (question?.options[Number(option.replace("option:", ""))] ?? "");
-
-    return this.reply(id, { approve: true, answer: text }, option);
+    if (question) return this.reply(questionAnswer(question, option), option);
   };
 
-  approve = (id: string, choice: ApprovalAnswer) => {
-    if (choice.approve)
-      return this.reply(id, { approve: true, answer: "", ruleOptionId: choice.ruleOptionId }, "approve");
-
-    return this.reply(id, { approve: false, answer: choice.edited ?? "" }, choice.edited ? "edit" : "discard");
-  };
+  approve = (id: string, choice: ApprovalAnswer) =>
+    this.reply(approvalAnswer(id, choice), choice.approve ? "approve" : choice.edited ? "edit" : "discard");
 
   retry = async () => {
     this.retrying = true;
