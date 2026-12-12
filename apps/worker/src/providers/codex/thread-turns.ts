@@ -32,10 +32,10 @@ function additionalTurnContext(settings?: TurnSettings) {
 // Start buffering before the RPC. Exit reconciliation waits for the response and its buffered notifications.
 function bufferUntilBound(entry: Entry, record: ReturnType<typeof threadEvents>["record"]) {
   const admission = Promise.withResolvers<void>();
-  entry.pendingTurns.push(admission.promise);
+  entry.pendingTurns.add(admission.promise);
 
   return Effect.gen(function* () {
-    entry.pendingTurns.splice(entry.pendingTurns.indexOf(admission.promise), 1);
+    entry.pendingTurns.delete(admission.promise);
     yield* record(entry).pipe(Effect.ignore);
   }).pipe(Effect.ensuring(Effect.sync(admission.resolve)));
 }

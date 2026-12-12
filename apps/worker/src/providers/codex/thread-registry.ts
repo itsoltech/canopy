@@ -62,7 +62,7 @@ export function registerThread(
     cwd: spec.cwd,
     codexId,
     mapper,
-    pendingTurns: [],
+    pendingTurns: new Set(),
     pendingNotifications: [],
     turnStartPublication: new TurnStartPublication(),
     recording: Semaphore.makeUnsafe(1),

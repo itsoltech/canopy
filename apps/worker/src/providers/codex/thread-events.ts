@@ -175,7 +175,7 @@ export function threadEvents(ctx: CodexThreadContext) {
         Effect.gen(function* () {
           if (notification) entry.pendingNotifications.push(notification);
 
-          if (entry.pendingTurns.length > 0) return [];
+          if (entry.pendingTurns.size > 0) return [];
           const pending = entry.pendingNotifications.splice(0);
 
           const recorded = yield* Effect.forEach(pending, (next) =>
@@ -214,7 +214,7 @@ export function threadExit(ctx: CodexThreadContext) {
       for (const entry of byPlatform.values()) {
         // The RPC response can be the final frame. Its continuation also drains any events
         // that arrived before we knew which provider turn belonged to this command.
-        if (entry.pendingTurns.length) yield* Effect.promise(() => Promise.all(entry.pendingTurns));
+        if (entry.pendingTurns.size) yield* Effect.promise(() => Promise.all(entry.pendingTurns));
         yield* entry.recording.withPermit(Effect.void);
         entry.turnStartPublication.close();
       }

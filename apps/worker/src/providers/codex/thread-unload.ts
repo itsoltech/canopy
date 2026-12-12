@@ -97,7 +97,7 @@ export function releaseCodexPlacement(ctx: CodexThreadContext, spec: ThreadSpec,
       return yield* blocked("The Codex session changed before the worktree switch.");
 
     if (
-      entry.pendingTurns.length ||
+      entry.pendingTurns.size ||
       entry.mapper.backgroundTasks.length ||
       [...entry.codexToPlatform.keys()].some((id) => !entry.finishedTurns.has(id))
     )

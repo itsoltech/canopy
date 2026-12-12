@@ -94,7 +94,7 @@ export interface Entry {
   readonly codexId: string;
   readonly mapper: CodexEventMapper;
   /** Pending turn/start bindings, including the release of their buffered notifications. */
-  readonly pendingTurns: Promise<void>[];
+  readonly pendingTurns: Set<Promise<void>>;
   /** Notifications wait for admission to bind command turns, without blocking other threads. */
   readonly pendingNotifications: ServerNotification[];
   readonly turnStartPublication: TurnStartPublication;

@@ -87,7 +87,7 @@ const announceThread = (ctx: CodexThreadContext, entry: Entry, replaces = "") =>
 
 function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Entry, operation = "connectors") {
   return Effect.gen(function* () {
-    if (entry.pendingTurns.length || [...entry.codexToPlatform.keys()].some((id) => !entry.finishedTurns.has(id)))
+    if (entry.pendingTurns.size || [...entry.codexToPlatform.keys()].some((id) => !entry.finishedTurns.has(id)))
       return yield* new CodexThreadError({
         threadId: spec.threadId,
         operation,
