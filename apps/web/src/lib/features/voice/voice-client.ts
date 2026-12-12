@@ -1,5 +1,7 @@
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { CodexVoiceEventSchema, ui } from "@canopy/contracts";
+import type { CodexVoice } from "@canopy/domain/codex-voices";
+import { selectRealtimeVoice } from "./realtime-voice.ts";
 import { VoiceMeter } from "./voice-meter.ts";
 import { encode } from "#lib/shared/wire.ts";
 import { readServerEvents } from "#lib/shared/server-events.ts";
@@ -28,11 +30,13 @@ export class VoiceCall {
   #microphone?: MediaStreamTrack;
   #timeout?: ReturnType<typeof setTimeout>;
   #connected = false;
+  #muted = false;
 
   constructor(
     private readonly onconnecting: () => void,
     private readonly onlive: () => void,
     private readonly onend: (error?: string) => void,
+    private readonly voice?: CodexVoice,
   ) {}
 
   end(error?: string) {
@@ -43,7 +47,9 @@ export class VoiceCall {
   }
 
   mute(muted: boolean) {
-    if (this.#microphone) this.#microphone.enabled = !muted;
+    this.#muted = muted;
+
+    if (this.#microphone) this.#microphone.enabled = !muted && (!this.voice || this.#connected);
   }
 
   #watchConnection() {
@@ -83,6 +89,8 @@ export class VoiceCall {
     if (!track || track.readyState === "ended") return disconnected();
 
     this.#microphone = track;
+    // Realtime can start responding immediately. Send silence until the chosen voice is ready.
+    this.mute(this.#muted);
     this.meter.watch("mic", track);
     track.addEventListener("ended", disconnected, { signal });
 
@@ -90,13 +98,13 @@ export class VoiceCall {
     this.#watchConnection();
 
     try {
-      const peer = this.#createPeer();
+      const { peer, answer } = this.#createPeer();
       peer.addTrack(track, stream);
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
 
       if (signal.aborted || !offer.sdp) return this.end(connectionFailed);
-      await this.#signalOffer(target, offer.sdp, peer);
+      await this.#signalOffer(target, offer.sdp, answer);
     } catch {
       return this.end(this.#connected ? interrupted : connectionFailed);
     }
@@ -114,6 +122,18 @@ export class VoiceCall {
     channel.addEventListener("error", () => this.end(interrupted), { signal });
 
     const speaker = new Audio();
+    let voiceReady = !this.voice;
+    speaker.muted = !voiceReady;
+
+    const connected = () => {
+      if (this.#connected || !voiceReady || peer.connectionState !== "connected") return;
+      this.#connected = true;
+      this.mute(this.#muted);
+      speaker.muted = false;
+      this.#watchConnection();
+      this.onlive();
+    };
+
     signal.addEventListener(
       "abort",
       () => {
@@ -139,22 +159,36 @@ export class VoiceCall {
       () => {
         const state = peer.connectionState;
 
-        if (state === "connected") {
-          this.#connected = true;
-          this.#watchConnection();
-          this.onlive();
-        } else if (state === "closed" || state === "failed" || state === "disconnected") this.end(interrupted);
+        if (state === "connected") connected();
+        else if (state === "closed" || state === "failed" || state === "disconnected") this.end(interrupted);
       },
       { signal },
     );
 
-    return peer;
+    const answer = (sdp: string, voice: string) => {
+      if (this.voice && this.voice !== voice) {
+        selectRealtimeVoice(
+          channel,
+          this.voice,
+          signal,
+          () => {
+            voiceReady = true;
+            connected();
+          },
+          () => this.end("Codex couldn’t use this voice. Choose Default and start voice mode again."),
+        );
+      } else voiceReady = true;
+
+      void peer.setRemoteDescription({ type: "answer", sdp }).catch(() => this.end(connectionFailed));
+    };
+
+    return { peer, answer };
   }
 
-  async #signalOffer(target: VoiceTarget, sdp: string, peer: RTCPeerConnection) {
+  async #signalOffer(target: VoiceTarget, sdp: string, answer: (sdp: string, voice: string) => void) {
     const signal = this.#signal;
 
-    const request = create(ui.WatchCodexVoiceRequestSchema, { ...target, sdp });
+    const request = create(ui.WatchCodexVoiceRequestSchema, { ...target, sdp, voice: this.voice ?? "" });
 
     const response = await fetch("/api/voice", {
       method: "POST",
@@ -174,8 +208,7 @@ export class VoiceCall {
         if (event.state === "heartbeat" && this.#connected) this.#watchConnection();
         else if (event.state === "error") this.end(event.detail || connectionFailed);
         else if (event.state === "closed") this.end(event.detail || undefined);
-        else if (event.state === "answer")
-          void peer.setRemoteDescription({ type: "answer", sdp: event.sdp }).catch(() => this.end(connectionFailed));
+        else if (event.state === "answer") answer(event.sdp, event.voice);
       },
     });
   }

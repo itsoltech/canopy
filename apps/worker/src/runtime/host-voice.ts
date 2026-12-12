@@ -1,4 +1,5 @@
 import { Provider, type CodexVoiceCommand, type ThreadSpec } from "@canopy/contracts";
+import { codexVoice } from "@canopy/domain/codex-voices";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import type { HostContext } from "./host-context.ts";
 import { CommandError } from "./host-types.ts";
@@ -46,11 +47,11 @@ export class HostVoice {
 
     if (action !== "start" || existing) return;
 
-    const send = (state: string, answer = "") => {
+    const send = (state: string, answer = "", voice = "") => {
       if (ctx.state.link !== link) return;
 
       try {
-        link.send({ case: "codexVoice", value: { sessionId, state, sdp: answer } });
+        link.send({ case: "codexVoice", value: { sessionId, state, sdp: answer, voice } });
       } catch {
         this.#sessions.get(sessionId)?.call.close(true);
       }
@@ -74,7 +75,7 @@ export class HostVoice {
       this.#sessions.delete(sessionId);
     };
 
-    const call = new VoiceCall(sessionId, sdp, send, release);
+    const call = new VoiceCall(sessionId, sdp, send, release, codexVoice(command.voice));
     const lease = setTimeout(() => call.close(true), 15000);
     this.#sessions.set(sessionId, { call, target, botId, claimed: false, lease });
     send("connecting");

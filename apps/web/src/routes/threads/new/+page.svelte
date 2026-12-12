@@ -360,7 +360,7 @@
                 disabled={!webDrafts.ready || busy || saved.locked || !blockers.canSend}
                 reason={empty ? blockers.reason : "Clear the draft before starting voice mode."}
                 onstart={(trigger) => creation?.startVoice(trigger)}
-                class="pointer-coarse:mx-2.5"
+                class="pointer-coarse:mr-1.5 pointer-coarse:ml-2.5"
               />
             {/if}
           {/snippet}

@@ -20,12 +20,13 @@ async function nextEvent(stream: AsyncIterator<CodexVoiceEvent>) {
   }
 }
 
-async function answered(stream: AsyncIterator<CodexVoiceEvent>) {
+async function answered(stream: AsyncIterator<CodexVoiceEvent>, voice = "") {
   const connecting = await nextEvent(stream);
   expect(connecting).toMatchObject({ state: "connecting", sdp: "" });
   expect(connecting.sessionId).not.toBe("");
   expect(await nextEvent(stream)).toMatchObject({
     state: "answer",
+    voice,
     sessionId: connecting.sessionId,
     sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:voice-answer\r\n",
   });
@@ -68,18 +69,29 @@ test("Codex voice keeps native delegations in the thread and stops the same sess
   const call = new AbortController();
 
   try {
-    await f.save(Provider.CODEX, "voice");
+    await f.save(Provider.CODEX, "voice-0.173");
     const { id: threadId, providerThreadId } = await f.thread(Provider.CODEX);
+
+    const unsupported = await Array.fromAsync(
+      f.gw.api.watchCodexVoice({ threadId, sdp, voice: "alloy" }, { timeoutMs: 3_000 }),
+    );
+
+    expect(unsupported).toMatchObject([
+      { state: "error", detail: expect.stringContaining("doesn’t support this voice") },
+    ]);
     const journal = observeJournal(f.dir);
     const watch = new AbortController();
     const thread = await followThread(f.gw.api.watchThread({ threadId }, { signal: watch.signal }), watch);
 
     const stream = f.gw.api
-      .watchCodexVoice({ threadId, sdp }, { signal: call.signal, timeoutMs: 15_000 })
+      .watchCodexVoice({ threadId, sdp, voice: "juniper" }, { signal: call.signal, timeoutMs: 15_000 })
       [Symbol.asyncIterator]();
 
     try {
-      await answered(stream);
+      await answered(stream, "juniper");
+      expect(f.records()).toContainEqual(
+        expect.objectContaining({ event: "voice/juniper", session: providerThreadId }),
+      );
       await thread.until((snapshot) => snapshot.turns.some((turn) => turn.status === "completed"));
       expect(thread.state.turns).toMatchObject([{ trigger: "provider", status: "completed" }]);
 
@@ -127,10 +139,12 @@ test("a private Codex bot call records only spoken messages and releases the cha
     const journal = observeJournal(f.dir);
 
     const stream = f.gw.api
-      .watchCodexVoice({ botId, sdp }, { signal: call.signal, timeoutMs: 10_000 })
+      .watchCodexVoice({ botId, sdp, voice: "ember" }, { signal: call.signal, timeoutMs: 10_000 })
       [Symbol.asyncIterator]();
 
     const sessionId = await answered(stream);
+    // The newer CLI leaves the per-call choice to the WebRTC client.
+    expect(f.records().some((record) => record.event.startsWith("voice/"))).toBe(false);
     expect(await nextEvent(stream)).toMatchObject({ state: "closed", sessionId, sdp: "" });
     expect((await stream.next()).done).toBe(true);
     const chat = await f.settled(botId);

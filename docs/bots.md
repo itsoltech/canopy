@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-12, kod źródłowy). Właściciel może rozmawiać głosowo z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
+Status (2026-12-12, kod źródłowy). Właściciel może wybrać głos i rozmawiać z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
 
 Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
 
@@ -601,6 +601,9 @@ Taka tura nie publikuje odpowiedzi w czacie. Zmiana reakcji przez bota aktualizu
 wiadomość właściciela bez uruchamiania kolejnej tury.
 
 ## Rozmowa głosowa z botem Codex
+
+Menu [**Choose voice**](ui-api.md#tryb-głosowy) przy mikrofonie zmienia głos odpowiedzi
+na tym urządzeniu. Wybór jest wspólny dla botów Codex i wątków Codexa.
 
 Połączenie można rozpocząć, gdy bot jest wolny. Gateway sprawdza właściciela,
 stan modułu Bots, konfigurację bota i dostępność jego instancji Codexa na

@@ -287,8 +287,10 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (goals.handle(id, request.method, params)) continue;
 
-  if (request.method === "initialize") send({ id, result: { userAgent: "canopy-worker/0.177.3 (Linux)" } });
-  else if (request.method === "thread/realtime/start" || request.method === "thread/realtime/stop")
+  if (request.method === "initialize") {
+    const version = process.env["PROFILE_PROBE"] === "voice-0.173" ? "0.173.0" : "0.177.3";
+    send({ id, result: { userAgent: `canopy-worker/${version} (Linux)` } });
+  } else if (request.method === "thread/realtime/start" || request.method === "thread/realtime/stop")
     instanceCodexVoice(id, request.method, params, send, notify);
   else if (request.method === "account/read" && quotaFixture)
     send({ id, result: { account: { type: "chatgpt", email: "codex@example.test", planType: "plus" } } });

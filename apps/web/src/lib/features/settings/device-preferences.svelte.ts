@@ -1,4 +1,5 @@
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
+import { codexVoices } from "@canopy/domain/codex-voices";
 import { localFontFamily } from "@canopy/ui/fonts";
 import {
   DeviceViewPreferences,
@@ -9,6 +10,7 @@ import {
 
 /** Values are strings at the storage boundary; only declared choices are accepted. */
 export const deviceChoices = {
+  codexVoice: ["default", ...codexVoices],
   attachmentMarkdown: ["rendered", "source"],
   threadNotifications: ["off", "notifications", "sound"],
   botNotifications: ["off", "notifications", "sound"],
@@ -50,6 +52,7 @@ export const deviceChoices = {
 export type DeviceKey = keyof typeof deviceChoices;
 
 export const deviceDefaults: Record<DeviceKey, string> = {
+  codexVoice: "default",
   attachmentMarkdown: "rendered",
   threadNotifications: "off",
   botNotifications: "off",

@@ -86,6 +86,7 @@
     "./mentions": "./src/mentions/index.ts",
     "./provider-accounts": "./src/provider-accounts.ts",
     "./harnesses": "./src/harnesses.ts",
+    "./codex-voices": "./src/codex-voices.ts",
     "./provider-usage": "./src/provider-usage.ts",
     "./provider-usage-resets": "./src/provider-usage-resets.ts",
     "./provider-limit-display": "./src/provider-limit-display.ts",

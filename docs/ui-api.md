@@ -5,7 +5,7 @@ odświeżają się w tle. Podczas pobierania kolejnych stron zachowują pozycję
 czytanego wiersza, jeśli nadal jest na liście.
 [Wspólny układ list](#wspólny-układ-list-pull-requests-i-issues)
 
-Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można rozpocząć nowy wątek Codexa w [trybie głosowym](#tryb-głosowy) bez wysyłania wiadomości tekstowej. Kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można wybrać głos Codexa i rozpocząć nowy wątek w [trybie głosowym](#tryb-głosowy) bez wysyłania wiadomości tekstowej. Kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kartę **Allow control of this app?**
 z nazwą programu, PID i ostrzeżeniem o sterowaniu myszą i klawiaturą.
@@ -2857,6 +2857,12 @@ przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 
 ### Tryb głosowy
 
+Przed rozmową otwórz **Choose voice** strzałką obok mikrofonu. Wybierz Arbor, Breeze,
+Cove, Ember, Juniper, Maple, Sol, Spruce lub Vale. **Default** przywraca głos domyślny Codexa.
+Sam wybór nie włącza mikrofonu. Canopy zapamiętuje go w lokalnym profilu klienta
+dla kolejnych rozmów w wątkach i prywatnych czatach z botami Codex.
+Żeby zmienić głos w trakcie rozmowy, zakończ ją i wybierz głos przed ponownym połączeniem.
+
 W **New thread** wybierz model Codexa i przy pustym polu wiadomości kliknij **Start voice mode**.
 Tekst, załączniki, wzmianki i cytaty w szkicu blokują ten przycisk. Canopy tworzy wątek
 z wybranymi ustawieniami bez pierwszej tury. Gdy Codex jest gotowy, Canopy prosi o dostęp
@@ -2887,7 +2893,9 @@ Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku ko�
 a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.
 
 `POST /api/voice` otwiera strumień SSE nad `WatchCodexVoice`. Klient przesyła ofertę SDP
-i odbiera odpowiedź bez automatycznych ponowień. Dźwięk płynie przez WebRTC do usługi głosowej.
+i opcjonalny głos, a odpowiedź odbiera bez automatycznych ponowień. Dźwięk płynie przez WebRTC
+do usługi głosowej. Przy wybranym głosie klient czeka z wysyłaniem dźwięku z mikrofonu
+na potwierdzenie wyboru. Jeśli usługa go nie potwierdzi, można ponowić próbę z **Default**.
 Dane logowania dostawcy pozostają po stronie workera. [Wymagania usługi](codex-adapter.md#rozmowy-głosowe)
 
 ### Załączniki
