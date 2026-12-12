@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import DisabledControlHint from "#lib/shared/ui/DisabledControlHint.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
@@ -6,19 +7,31 @@
 
   let {
     session,
+    onstart,
+    takeStart,
     disabled,
     busy = false,
     reason,
     class: className,
   }: {
-    session: VoiceSession;
+    takeStart?: () => boolean;
     disabled: boolean;
     busy?: boolean;
     reason?: string | undefined;
     class?: ClassValue;
-  } = $props();
+  } & (
+    | { session: VoiceSession; onstart?: never }
+    | { session?: never; onstart: (trigger: HTMLButtonElement) => void }
+  ) = $props();
 
-  const active = $derived(session.state !== "idle");
+  const active = $derived(session && session.state !== "idle");
+  const unavailable = $derived(disabled || active || busy || !!reason);
+
+  function startWhenReady(trigger: HTMLButtonElement) {
+    if (!session || !takeStart || unavailable) return;
+
+    if (takeStart()) untrack(() => session?.start(trigger));
+  }
 </script>
 
 <DisabledControlHint
@@ -28,8 +41,9 @@
   <IconButton
     icon="microphone"
     label="Start voice mode"
-    disabled={disabled || active || busy || !!reason}
+    disabled={unavailable}
+    {@attach startWhenReady}
     class={[active && "invisible", className]}
-    onclick={(event) => session.start(event.currentTarget)}
+    onclick={(event) => (session ? session.start(event.currentTarget) : onstart?.(event.currentTarget))}
   />
 </DisabledControlHint>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ThreadCreation } from "../thread-creation.svelte.ts";
+  import { newThreadVoice } from "../new-thread-voice.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
   import { fullAutoAvailable, permissionKey } from "../labels.ts";
@@ -7,6 +8,7 @@
   import ComposerContextRow from "./ComposerContextRow.svelte";
   import PermissionPicker from "./PermissionPicker.svelte";
   import WorkerHoverCard from "#lib/features/overview/WorkerHoverCard.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
   import PillText from "#lib/shared/ui/PillText.svelte";
 
   let { job }: { job: ThreadCreation } = $props();
@@ -27,7 +29,13 @@
         placeholder="Starting thread…"
         blockedReason="Wait for thread preparation to finish."
       >
-        {#snippet drafts()}<span></span>{/snippet}
+        {#snippet drafts()}
+          {#if newThreadVoice.waitingFor(job)}
+            <div class="flex justify-end">
+              <Button size="sm" variant="ghost" onclick={newThreadVoice.cancel}>Cancel voice mode</Button>
+            </div>
+          {/if}
+        {/snippet}
         {#snippet controls()}<PillText class="flex-1 text-right">{job.model || "Agent"}</PillText>{/snippet}
         {#snippet meta()}
           <ComposerContextRow>

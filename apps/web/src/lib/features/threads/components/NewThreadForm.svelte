@@ -57,19 +57,15 @@
   } = $props();
 
   const capabilities = useGatewayCapabilities();
-</script>
 
-<form
-  method="POST"
-  action="?/createThread"
-  class="grid gap-3 [anchor-name:--conversation-composer]"
-  use:enhance={({ cancel, formData }) => {
-    cancel();
+  function start(formData: FormData) {
     if (blocked || busy || draft.preparing || (permissions.shellUnavailable && draft.text.startsWith("!"))) return;
+
     if (permissions.provider === Provider.ACP && draft.choices.sandboxProfile) {
       draft.selectSandboxPermissions(PermissionMode[permissions.mode], undefined);
       formData.set("composerContent", toJsonString(ui.ComposerDraftContentSchema, draft.outgoing()));
     }
+
     busy = true;
     const remembered = projectId;
     void threadCreations
@@ -80,6 +76,23 @@
       .catch(() => {
         busy = false;
       });
+  }
+
+  export function startVoice(trigger: HTMLButtonElement) {
+    if (!trigger.form || draft.locked || permissions.provider !== Provider.CODEX) return;
+    const formData = new FormData(trigger.form);
+    formData.set("startMode", "voice");
+    start(formData);
+  }
+</script>
+
+<form
+  method="POST"
+  action="?/createThread"
+  class="grid gap-3 [anchor-name:--conversation-composer]"
+  use:enhance={({ cancel, formData }) => {
+    cancel();
+    start(formData);
   }}
 >
   <input type="hidden" name="projectId" value={projectId} />

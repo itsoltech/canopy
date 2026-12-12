@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { onMount, onDestroy, untrack } from "svelte";
   import { threadCache } from "#lib/features/threads/thread-cache.ts";
+  import { newThreadVoice } from "#lib/features/threads/new-thread-voice.svelte.ts";
   import { newThreadComposerFocus } from "#lib/features/threads/new-thread-composer-focus.ts";
   import { botCache } from "#lib/features/bots/cache.ts";
   import { MediaQuery } from "svelte/reactivity";
@@ -84,6 +85,7 @@
   }
 
   onDestroy(() => {
+    newThreadVoice.cancel();
     threadCache.clear();
     botCache.clear();
   });
@@ -293,6 +295,7 @@
     const activation =
       navigation.type === "link" && navigation.to?.route.id === "/threads/new" ? navigation.event : undefined;
 
+    newThreadVoice.navigate(navigation);
     newThreadComposerFocus.navigate(activation, navigation.complete);
 
     // A link clicked during an in-flight navigation can skip beforeNavigate.

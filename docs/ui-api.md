@@ -1,6 +1,6 @@
 # API dla UI i architektura frontendu
 
-Status gałęzi rozwojowej (2026-12-12). W [trybie głosowym](#tryb-głosowy) w webie i Desktopie kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można rozpocząć nowy wątek Codexa w [trybie głosowym](#tryb-głosowy) bez wysyłania wiadomości tekstowej. Kompozytor pokazuje, kto mówi. Fale i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
@@ -2846,6 +2846,15 @@ Limity są wspólne z wątkami i ponownie sprawdzane przy wysłaniu. Nowe operac
 przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 
 ### Tryb głosowy
+
+W **New thread** wybierz model Codexa i przy pustym polu wiadomości kliknij **Start voice mode**.
+Tekst, załączniki, wzmianki i cytaty w szkicu blokują ten przycisk. Canopy tworzy wątek
+z wybranymi ustawieniami bez pierwszej tury. Gdy Codex jest gotowy, Canopy prosi o dostęp
+do mikrofonu. Po odmowie możesz ponowić próbę w tym samym wątku.
+
+Podczas przygotowania wątku **Cancel voice mode** anuluje samo połączenie. Automatyczny
+start wygasa po 45 sekundach, a także po opuszczeniu widoku, ukryciu karty, odświeżeniu
+strony lub rozpoczęciu pisania. Wznowienie tworzenia wątku nie włącza mikrofonu.
 
 W istniejącym wątku Codexa lub w prywatnym czacie z botem Codex wybierz **Start voice mode**
 przy polu wiadomości i zezwól na dostęp do mikrofonu. W webie potrzebujesz WebRTC i bezpiecznego
