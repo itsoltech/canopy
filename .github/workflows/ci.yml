@@ -22,23 +22,39 @@ jobs:
     name: Select checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      scope: ${{ github.event_name != 'pull_request' && 'full' || steps.changes.outputs.scope }}
+      scope: ${{ steps.changes.outputs.scope }}
       web: ${{ steps.changes.outputs.web }}
       desktop: ${{ steps.changes.outputs.desktop }}
-      extra_tests: ${{ steps.changes.outputs.extra_tests }}
+      base: ${{ steps.changes.outputs.base }}
     steps:
       - uses: actions/checkout@v5
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
-      - id: changes
-        if: github.event_name == 'pull_request'
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+      - id: baseline
+        if: github.event_name == 'push'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: bash .github/scripts/select-checks.sh
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ github.ref_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          if ! base=$(timeout 120s bash .github/scripts/verify-push-ci.sh --find-base); then
+            echo "::warning::Could not read Push CI history. Running full CI."
+            base=
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || steps.baseline.outputs.base }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bun scripts/select-checks.ts
 
   static:
     name: Static checks
@@ -79,11 +95,11 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-bun
       - run: docker pull --quiet postgres:17
-      - name: Tests affected by the PR
+      - name: Run affected tests
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          EXTRA_TESTS: ${{ needs.changes.outputs.extra_tests }}
-        run: bun scripts/test-affected.ts "$BASE"
+          BASE: ${{ needs.changes.outputs.base }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bun run test:affected --ci
       - name: Build the web UI used by browsers and desktop
         if: needs.changes.outputs.web == 'true'
         run: bun scripts/build-web.ts
@@ -265,16 +281,18 @@ jobs:
       check-ios-simulator: ${{ contains(github.event.pull_request.body, '[x] Run the iOS simulator test') }}
 
   push-native:
-    if: github.event_name == 'push'
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.scope == 'full'
     uses: ./.github/workflows/native-checks.yml
 
   binary-smoke:
-    needs: builds
-    if: github.event_name == 'push'
+    needs: [changes, builds]
+    if: github.event_name == 'push' && needs.changes.outputs.scope == 'full'
     uses: ./.github/workflows/binary-smoke.yml
 
   artifact-smoke:
-    if: github.event_name == 'push'
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.scope == 'full'
     uses: ./.github/workflows/artifact-smoke.yml
 
   check:
@@ -309,11 +327,10 @@ jobs:
           test "$TESTS" = "$expected_full"
           test "$BUILDS" = "$expected_full"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$SCOPE" = full
             test "$NATIVE" = skipped
-            test "$PUSH_NATIVE" = success
-            test "$BINARY_SMOKE" = success
-            test "$ARTIFACT_SMOKE" = success
+            test "$PUSH_NATIVE" = "$expected_full"
+            test "$BINARY_SMOKE" = "$expected_full"
+            test "$ARTIFACT_SMOKE" = "$expected_full"
           else
             test "$NATIVE" = "$expected_full"
             test "$PUSH_NATIVE" = skipped

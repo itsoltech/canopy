@@ -10,7 +10,7 @@
   import { drawing, projections, type Projection, type Check } from "./drawing.ts";
   import { measureSpans, type Span } from "./measure.ts";
   import { formatSize } from "@canopy/domain";
-  import { MODEL_PREVIEW_BYTES } from "@canopy/domain/thread-files";
+  import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import Switch from "#lib/shared/ui/Switch.svelte";

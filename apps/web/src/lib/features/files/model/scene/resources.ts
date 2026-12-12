@@ -1,4 +1,5 @@
-import { MODEL_PREVIEW_BYTES, validExactThreadFilePath } from "@canopy/domain/thread-files";
+import { validExactThreadFilePath } from "@canopy/domain/thread-files";
+import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
 import { check, ModelLimit } from "../geometry.ts";
 import type { ModelFile, ModelTarget } from "../load.ts";
 import { readBytes } from "../read.ts";

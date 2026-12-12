@@ -1,5 +1,5 @@
 import type { WebGLRenderer } from "three";
-import { MODEL_PREVIEW_BYTES } from "@canopy/domain/thread-files";
+import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
 import { ModelLimit } from "../geometry.ts";
 import type { Resource, SceneData, SceneFormat } from "./types.ts";
 

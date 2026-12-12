@@ -5,7 +5,7 @@ zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
 testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisania i przeglądu
 testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI oraz
-dobór lokalnych kontroli do zachowań, na które wpływa zmiana.
+dobór lokalnych kontroli, w tym testów klientów przez `test:affected`.
 
 Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.
 
@@ -113,6 +113,21 @@ Na współdzielonym workerze wykonuj zasobochłonne kontrole po kolei. Po sprawd
 zatrzymaj własne procesy. Gdy brakuje odpowiedniego środowiska albo zasobów,
 wykonaj najbliższą dostępną kontrolę i podaj w opisie PR, który scenariusz
 pozostaje do sprawdzenia. Z tą informacją możesz otworzyć PR.
+
+Dla [zmian klientów obsługiwanych przez CI](release.md#workflowy-github-actions)
+możesz podejrzeć wybrane pliki testowe, a potem uruchomić je przez `check:tmp` z root repo.
+
+```sh
+bun run test:affected --list
+bun run test:affected
+```
+
+Domyślną bazą jest wspólny przodek z lokalnym `origin/dev`. Porównanie uwzględnia
+też zmiany w indeksie i katalogu roboczym oraz nowe pliki poza regułami ignorowania.
+Aby sprawdzić tylko zmiany bez commita, podaj `HEAD`, np. `bun run test:affected --list HEAD`.
+Gdy zmiana wymaga pełnego CI, polecenie wskazuje przyczynę i nie uruchamia całego
+zestawu lokalnie. Bez `--list` zwraca wtedy kod 1. Dla samej dokumentacji lub braku
+zmian kończy się powodzeniem bez uruchamiania testów.
 
 `check:tmp` uruchamia testy i kontroluje sprzątanie zasobów. Przy potrzebie lokalnej
 weryfikacji wybranych testów uruchom z root repo np.:

@@ -2,12 +2,8 @@ import { error, json } from "@sveltejs/kit";
 import type { Client } from "@connectrpc/connect";
 import { FileResolution, type ui } from "@canopy/contracts";
 import { attachmentRange, videoType } from "@canopy/domain";
-import {
-  isExactThreadFilePath,
-  MODEL_PREVIEW_BYTES,
-  modelFormat,
-  THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
-} from "@canopy/domain/thread-files";
+import { isExactThreadFilePath, modelFormat, THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
+import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
 import { fileDisposition } from "./files.ts";
 
 type FileApi = Pick<Client<typeof ui.GatewayService>, "readThreadFile">;

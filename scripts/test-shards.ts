@@ -7,8 +7,8 @@ import type { JsonObject, JsonValue } from "@canopy/domain";
 const root = resolve(import.meta.dir, "..");
 export const shardCount = 12;
 
-function testFiles(): string[] {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
+export function testFiles(cwd = root): string[] {
+  const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd });
 
   if (tracked.exitCode !== 0) throw new Error("Could not discover test files");
 

@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-12, kod źródłowy). CI dobiera testy także dla modułów TypeScript
+interfejsu web i testów web. Lokalnie tę samą listę pokazuje [`test:affected`](contributing.md#lokalna-kontrola).
+Push CI wyznacza zakres od ostatniego udanego przebiegu na tej samej gałęzi.
+
 Status (2026-12-12, kod źródłowy). Release ogranicza liczbę wywołań `codesign` przy
 [pakowaniu macOS](desktop.md#podpisywanie-macos-i-gatekeeper) i pomija ponowną kompresję
 archiwów Desktop w Actions. [Pomiar czasu wydania](#oczekiwane-czasy)
@@ -77,7 +81,7 @@ CI dla PR-ów dobiera testy mobile, interfejsu web i powłoki Electron według z
 Release ponawia pakowanie macOS i Windows po błędzie. Beta publikuje zgodne OTA
 i pomija build oraz wysyłkę iOS do TestFlight. Kod sprawdza rewizję
 Release przed checkoutem źródeł, a podpisywanie i publikacja działają na artefaktach
-w środowiskach chronionych. Push CI wykonuje smoke binariów i obrazów bez sekretów podpisu.
+w środowiskach chronionych. Pełne Push CI wykonuje smoke binariów i obrazów bez sekretów podpisu.
 Konfigurację środowisk utrzymuje maintainer.
 
 Jedna wersja dla wszystkich aplikacji (gateway, worker, web, desktop, mobile, relay push). Wersję wyznacza
@@ -397,20 +401,28 @@ nadrzędnej nawet wtedy, gdy reguła rozwiązywania zależności zmieni wersję
 w lockfile. `release.config.mjs` publikuje artefakty przez plugin GitHuba.
 
 Workflow **Push CI** (`.github/workflows/push-ci.yml`) działa po pushu na chronioną
-gałąź wydania. Każdy push do `dev`, także po squash merge, uruchamia pełne CI dla
-końcowego SHA. Na `next` workflow szuka przebiegu dla tego samego SHA na `dev`.
-Na `main` sprawdza najpierw `dev`, potem `next`. Jeśli znajdzie wcześniejszy
-przebieg, pomija ponowne testowanie. SHA bez wcześniejszego przebiegu, np. po
-scaleniu hotfixa, przechodzi pełne CI na gałęzi, na którą trafił.
+gałąź wydania. Przy promocji tego samego SHA na `next` korzysta z jego przebiegu na
+`dev`, a na `main` szuka go najpierw na `dev`, potem na `next`. Release nadal wymaga
+udanego wyniku dla dokładnego SHA. Promocja z pominiętymi jobami nie stanowi
+samodzielnej podstawy do zawężenia testów kolejnego pushu.
 
-Push CI korzysta z `.github/workflows/ci.yml`. Ten sam workflow obsługuje PR-y
-z zakresem wybranym według zmienionych plików. W pełnym przebiegu działają następujące joby.
+Gdy push wymaga własnego CI, [`verify-push-ci.sh --find-base`](../.github/scripts/verify-push-ci.sh)
+szuka najnowszego wcześniejszego Push CI na **tej samej gałęzi** w tym repozytorium.
+Wymaga sukcesu workflow i joba `checks / Typecheck, tests, builds` oraz sprawdza
+w Git, czy bieżący commit zawiera wskazaną rewizję w swojej historii.
+Wybrany SHA trafia do selektora i do joba testów. Porównanie drzew obejmuje
+także zmiany z pushów, które jeszcze trwają, nie przeszły lub zostały anulowane.
+Gdy drzewa są identyczne, wystarczą kontrole statyczne, w tym tytuł commita.
+Brak potwierdzonej bazy, błąd API lub przekroczenie czasu wyszukiwania oznacza pełne CI.
+
+Push CI i PR-y korzystają z tych samych reguł wyboru w `.github/workflows/ci.yml`.
+W pełnym przebiegu działają następujące joby.
 
 - `static` sprawdza `gen:check`, typy, lint, format i podział plików testowych. Przy pushu sprawdza też tytuł scalonego commita przez commitlint.
-- Osiem jobów `tests` uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
+- Dwanaście jobów `tests` uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
 - `builds` kompiluje web i binaria. W Push CI `push-native` uruchamia testy źródłowe na macOS i Windows równolegle z kompilacją.
 
-Push CI uruchamia smoke artefaktów dla tego samego SHA.
+Pełne Push CI uruchamia smoke artefaktów dla tego samego SHA.
 
 - **Binaria.** `binary-smoke.yml` pobiera artefakt z `builds`. Na linux-x64, linux-arm64, darwin-arm64,
   darwin-x64 i windows-x64 smoke sprawdza `--version` gatewaya i workera, eksport obrazu
@@ -426,7 +438,8 @@ Końcowy job **Typecheck, tests, builds** wymaga powodzenia wszystkich wybranych
 W pełnym przebiegu pobiera też raporty shardów i sprawdza, czy każdy plik testowy wystąpił dokładnie raz.
 Workflow **Push CI recovery** (`.github/workflows/push-ci-recovery.yml`) raz ponawia nieudane
 joby pierwszej próby Push CI na `dev`, `next` lub `main`, jeśli wszystkie należą do testów:
-shardy `Tests`, `push-native`, `binary-smoke` albo `artifact-smoke`. Błąd statycznych checków,
+shardy `Tests`, krok `Run affected tests` w `Affected client checks`, `push-native`,
+`binary-smoke` albo `artifact-smoke`. Błąd statycznych checków,
 buildów, anulowany job albo druga nieudana próba zostają czerwone do decyzji maintainera.
 Gdy ponowienie przejdzie, workflow dopisuje komentarz do otwartego issue **Flaky tests in Push CI**
 (albo zakłada nowe). Komentarz podaje SHA, link do pierwszej próby, nieudane joby i ich pierwsze nieudane kroki.
@@ -434,24 +447,31 @@ Z pobranego logu odczytuje unikalne nazwy testów z linii `(fail)` Buna.
 Jeśli pobranie logu się nie uda, komentarz podaje ten stan osobno.
 Po naprawieniu zgłoszonych przyczyn zamknij issue. Następny udany retry otworzy nowe.
 
-PR zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
+PR lub push zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
 pomija testy i buildy; statyczne checki nadal działają.
 
 Dla zmian w poniższych obszarach CI uruchamia `static` i jeden job `Affected client checks`.
-Zakresy można łączyć w jednym PR i dołączać do nich dokumentację.
+Zakresy można łączyć i dołączać do nich dokumentację.
 
 | Zmienione pliki | Sprawdzenia klienta |
 | --- | --- |
-| Komponenty Svelte i CSS w `apps/web/src/` oraz TypeScript w `apps/web/src/lib/shared/ui/` | Build interfejsu wspólnego dla przeglądarki i Electronu. |
+| Komponenty Svelte i CSS w `apps/web/src/` oraz TypeScript w `apps/web/src/lib/features/` i `apps/web/src/lib/shared/` poza katalogami `server/` i plikami `*.server.ts`, `*.worker.ts`, `*.d.ts` | Build interfejsu wspólnego dla przeglądarki i Electronu. |
+| `apps/web/test/**/*.test.ts` | Zmienione testy i testy zależne. Sam test web nie wymaga buildu. |
 | TypeScript powłoki w `apps/desktop/src/`, testy `apps/desktop/test/*.test.ts` i `tests/integration/desktop-*.test.ts` | Build powłoki Electron. Zmiana `desktop-main.ts` uruchamia też test tożsamości kanału, który czyta ten plik z dysku. |
 | `apps/mobile/`, testy integracyjne `mobile-*.test.ts` i `*-mobile.test.ts`, skrypty wersjonowania i publikacji mobile oraz ich testy i fixture EAS | Zestaw mobilny i test tożsamości kanału sprawdzający m.in. konfigurację Expo. |
 
-W każdym z tych zakresów `bun test --changed` przez `check:tmp` dobiera testy po
-importach ze wszystkich workspace’ów względem bazy PR-a. Jawnie uruchomione testy
-są wyłączone z tego przebiegu. Dla zmian źródeł TS/Svelte CI dołącza testy, które
-czytają pliki aplikacji z dysku i sprawdzają reguły dostępu do modeli oraz do sekretów BFF.
-Przykładowo zmiana koloru w `shared/ui/button.ts` uruchamia build web. CI pomija wtedy
-shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
+[`select-checks.ts`](../scripts/select-checks.ts) ustala zakres PR-a lub pushu.
+[`test-affected.ts`](../scripts/test-affected.ts) zaczyna od tej samej listy plików
+testowych co pełne CI. Odczytuje importy przez `Bun.Transpiler`, a ścieżki względne,
+aliasy takie jak `#lib` i eksporty pakietów `@canopy/*` rozwiązuje przez `Bun.resolveSync`.
+Od zmienionych plików przechodzi wstecz do wszystkich testów zależnych bezpośrednio
+lub pośrednio. Dolicza wejścia procesów pomocniczych BFF i synchronizacji oraz testy
+czytające pliki z dysku, m.in. kontrolę dostępu do modeli i sekretów BFF.
+Cała lista bez duplikatów trafia do jednego `check:tmp`. Błąd odczytu grafu blokuje job.
+
+Przykładowo poprawka samego limitu w `apps/web/src/lib/shared/model-preview.ts`
+uruchamia testy zasobów modelu i strumieniowania pliku, obie kontrole źródeł oraz build web.
+CI pomija wtedy shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
 Kontroler desktopu, katalog `runtime/` i punkty wejścia procesów gatewaya i workera, pakowanie, kod natywny, wspólne
 pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia kodu wybierają pełne CI.
 Kontroler uruchamia osobne procesy i ładuje gotowy BFF. Te zależności wykraczają poza graf importów.
@@ -469,7 +489,7 @@ więc oba filmy korzystają na stronie z tych samych napisów WebVTT. Kadry star
 `canopy-demo-poster.webp` i `canopy-demo-mobile-poster.webp` są dostępne pod tą samą ścieżką co filmy.
 Zmiany `.github/**` zawsze wymagają całości, również przy rozszerzeniu `.md`.
 Zakres PR-a liczymy od wspólnego przodka z gałęzią bazową. Porównanie obejmuje oba końce rename.
-Błąd odczytu zmian blokuje PR.
+Błąd odczytu zmian w Git blokuje CI.
 Testy live są opt-in (`CANOPY_LIVE`, prywatne klucze) i nie mają sekretów w CI.
 Nowy push do PR anuluje jego poprzedni przebieg, łącznie z shardami. Przebiegi CI
 po pushu na chronioną gałąź są niezależne. Bun, cache pakietów i zamrożoną instalację
@@ -532,7 +552,7 @@ bez osobnego przybliżania reguł commitów lub porównywania wyłącznie plikó
 
 | Zdarzenie / ref | Zachowanie |
 | --- | --- |
-| push do `dev` | pełne CI dla SHA pushu |
+| push do `dev` | CI dla SHA pushu ze sprawdzeniami dobranymi od ostatniego udanego Push CI na `dev` |
 | udany Push CI po pushu do `dev` | Release fallback po 30 minutach sprawdza, czy harmonogram objął najnowszy SHA z udanym Push CI |
 | schedule na domyślnej gałęzi `dev` | plan, a dla nowego nightly weryfikacja wyniku CI i budowa wydania |
 | dispatch na `dev` | wydanie od razu, przez tę samą bramkę; wymagany `expected_sha` z historii gałęzi |
