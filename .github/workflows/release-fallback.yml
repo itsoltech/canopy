@@ -2,6 +2,12 @@
 name: Release fallback
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Full Release run to check for promotion
+        required: true
+        type: string
   workflow_run:
     workflows: [Push CI, Release]
     branches: [dev, next]
@@ -59,45 +65,20 @@ jobs:
   published:
     if: >-
       github.ref_protected && github.ref == 'refs/heads/dev' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.path == '.github/workflows/release.yml' &&
-      github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.path == '.github/workflows/release.yml' &&
+        github.event.workflow_run.conclusion == 'success'))
     permissions:
       actions: read
-    outputs:
-      branch: ${{ steps.channel.outputs.branch }}
-    steps:
-      - name: Check for a full publication
-        id: publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --jq '
-            .jobs[] | select(.name == "publish-desktop" and .conclusion == "success") | .id')
-          if [[ -n "$published" ]]; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@v5
-        if: steps.publication.outputs.published == 'true'
-        with:
-          name: release-revision
-          path: ${{ runner.temp }}/release-revision
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-      - id: channel
-        if: steps.publication.outputs.published == 'true'
-        run: |
-          branch=$(cat "$RUNNER_TEMP/release-revision/release-branch")
-          case "$branch" in
-            dev|next) echo "branch=$branch" >> "$GITHUB_OUTPUT" ;;
-          esac
+    uses: ./.github/workflows/release-revision.yml
+    with:
+      run_id: ${{ inputs.release_run_id || format('{0}', github.event.workflow_run.id) }}
 
   promotion:
     needs: published
-    if: needs.published.outputs.branch != ''
+    if: >-
+      needs.published.outputs.scope == 'full' &&
+      (needs.published.outputs.branch == 'dev' || needs.published.outputs.branch == 'next')
     environment:
       name: ${{ needs.published.outputs.branch == 'dev' && 'beta-delay' || 'stable-delay' }}
       deployment: false

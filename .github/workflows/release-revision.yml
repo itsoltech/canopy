@@ -1,0 +1,94 @@
+# Resolve the published revision before either consumer checks out code or starts a timer.
+name: Published release revision
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+    outputs:
+      sha:
+        value: ${{ jobs.revision.outputs.sha }}
+      branch:
+        value: ${{ jobs.revision.outputs.branch }}
+      scope:
+        value: ${{ jobs.revision.outputs.scope }}
+
+permissions:
+  actions: read
+
+jobs:
+  revision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+      branch: ${{ steps.revision.outputs.branch }}
+      scope: ${{ steps.revision.outputs.scope }}
+    steps:
+      - name: Verify the source Release and publication jobs
+        id: publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          # The last Release job can still be finishing its dispatches.
+          while :; do
+            info=$(gh api "$run")
+            jq -e --arg repo "$GITHUB_REPOSITORY" '
+              .path == ".github/workflows/release.yml" and .head_repository.full_name == $repo and
+              (.event | IN("push", "schedule", "workflow_dispatch")) and
+              (.head_branch | IN("dev", "next", "main") or test("^v[0-9]+[.][0-9]+[.][0-9]+$"))
+            ' <<< "$info" >/dev/null
+            if [[ $(jq -r .status <<< "$info") == completed ]]; then break; fi
+            sleep 5
+          done
+          if [[ $(jq -r .conclusion <<< "$info") != success ]]; then
+            echo "::error::Release $RUN_ID did not succeed."
+            exit 1
+          fi
+          green=$(gh api --paginate "$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')
+          if ! grep -Fxq release <<< "$green"; then
+            echo "Release $RUN_ID skipped version reservation."
+            exit 0
+          fi
+          # A delivered workflow_run must not duplicate the explicit dispatch.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]] && grep -Fxq notify-consumers <<< "$green"; then
+            echo "Release $RUN_ID already dispatched its consumers."
+            exit 0
+          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          if grep -Fxq publish-desktop <<< "$green"; then echo "desktop=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v5
+        if: steps.publication.outputs.published == 'true'
+        with:
+          name: release-revision
+          path: ${{ runner.temp }}/release-revision
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - id: revision
+        if: steps.publication.outputs.published == 'true'
+        env:
+          DESKTOP_PUBLISHED: ${{ steps.publication.outputs.desktop || 'false' }}
+          ORIGINAL_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          revision="$RUNNER_TEMP/release-revision"
+          sha=$(cat "$revision/release-sha")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          # Only legacy workflow_run artifacts can predate channel and scope metadata.
+          branch=$ORIGINAL_BRANCH
+          scope=full
+          if [[ -f "$revision/release-branch" || -z "$ORIGINAL_BRANCH" ]]; then branch=$(cat "$revision/release-branch"); fi
+          if [[ -f "$revision/release-scope" || -z "$ORIGINAL_BRANCH" ]]; then scope=$(cat "$revision/release-scope"); fi
+          [[ "$branch" =~ ^(dev|next|main|v[0-9]+[.][0-9]+[.][0-9]+)$ ]]
+          case "$scope:$branch:$DESKTOP_PUBLISHED" in
+            full:*:true|mobile-only:dev:false) ;;
+            *) echo 'The release scope does not match the completed publication jobs.'; exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
