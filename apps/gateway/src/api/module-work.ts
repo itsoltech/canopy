@@ -100,6 +100,7 @@ const threadWork = new Set<string>([
 
 const botWork = new Set<string>([
   "createBot",
+  "getBot",
   "generateBotMascot",
   "createBotRoom",
   "postBotRoomMessage",
@@ -133,6 +134,9 @@ export async function requireModuleWork(core: GatewayCore, userId: string, metho
   const module = workModule(method, request);
 
   if (!module) return;
+
+  // Ordinary bot metadata remains available in settings while Bots is off.
+  if (isMessage(request, bots.GetBotRequestSchema) && !request.includePendingApprovals) return;
 
   // Attaching an existing directory to a project is available through Settings.
   if (method === "addProject" && isMessage(request, ui.AddProjectRequestSchema) && request.source.case !== "clone")

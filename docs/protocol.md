@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-w-api-ui) może zwrócić powiązane wątki. Kontrakt workera pozostaje bez zmian.
+
 Status (2026-12-12, kod źródłowy). Po zakończeniu sprzątania worker zwalnia
 przypisania katalogu, dostawcy i instancji wątku. Zmiana zachowuje format
 wiadomości i wersję protokołu.
@@ -1981,4 +1983,12 @@ Kursor i migawka obowiązują dla jednej kombinacji właściciela, połączenia 
 filtrów przez pięć minut. Wznowienie sprawdza aktualny dostęp do witryn Jira
 oraz tożsamość repozytoriów zwracanych przez natywne źródła GitHub.
 Wygaśnięcie lub zmiana zwraca `FailedPrecondition`.
+
+`ListIssuesRequest.include_threads` (14) włącza `IssueListItem.thread_history`
+(19). Gateway dołącza historię do kopii zwracanej strony po scaleniu źródeł.
+Odczytuje ją na nowo także przy wznowieniu kursora. `IssueThreadHistory`
+zawiera do 10 wątków, najpierw aktywne, w każdej grupie ostatnio zmienione
+na początku. `IssueThread` zawiera do 5 dostępnych `PullRequestLink` z polami
+`summary` i `stale`. `more` i `more_pull_requests` oznaczają skróconą listę.
+Starszy klient domyślnie nie żąda historii, a starszy gateway pomija to pole.
 [Lista Issues](ui-api.md#lista-issues)

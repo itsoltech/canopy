@@ -25,13 +25,22 @@
     interaction,
     related,
     parent,
-  }: { interaction: ui.Interaction; related: Item | undefined; parent?: ui.Thread | undefined } = $props();
+    send = answerInteraction,
+    singleRequest = false,
+  }: {
+    interaction: ui.Interaction;
+    related: Item | undefined;
+    parent?: ui.Thread | undefined;
+    singleRequest?: boolean;
+    send?: typeof answerInteraction;
+  } = $props();
 
   let busy = $state(false);
   let error = $state<string | undefined>(undefined);
   const id = $props.id();
   let expired = $state(false);
   const elevated = $derived(elevatedInputPermission(interaction));
+  const showDesktopScopes = $derived(elevated?.scopes && !singleRequest);
 
   const title = $derived.by(() => {
     if (interaction.kind === InteractionKind.QUESTION) return "The agent has a question";
@@ -50,11 +59,12 @@
   });
 
   async function respond(answer: Parameters<typeof answerInteraction>[1]) {
+    if (busy || expired) return;
     busy = true;
     error = undefined;
 
     try {
-      await answerInteraction(interaction.requestId, answer);
+      await send(interaction.requestId, answer);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
 
@@ -72,7 +82,7 @@
 <section
   class={[
     "rounded-xl bg-white shadow-lg ring-1 dark:bg-zinc-950 dark:shadow-none",
-    elevated?.scopes
+    showDesktopScopes
       ? "max-h-[max(12rem,min(72dvh,calc(100dvh-10rem)))] flex-col overflow-y-auto overscroll-contain [@media(min-height:31rem)]:flex"
       : interaction.kind === InteractionKind.PERMISSION
         ? "flex max-h-[min(65dvh,calc(100dvh-14rem))] min-h-0 flex-col"
@@ -136,7 +146,7 @@
               disabled={busy}
               onclick={() => respond({ allow: false, message: "Denied by the user" })}>Deny</Button
             >
-            {#if elevated?.scopes}
+            {#if showDesktopScopes}
               <fieldset class="col-span-2 grid min-w-0 grid-cols-2 gap-2">
                 <legend class="mb-1.5 w-full text-center text-sm/5 font-medium text-zinc-700 dark:text-zinc-300">
                   {desktopInputScopeLabel}
@@ -147,7 +157,7 @@
                   </Button>
                 {/each}
               </fieldset>
-            {:else if !elevated}
+            {:else if !elevated && !singleRequest}
               <div class="col-span-2 grid">
                 <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
                   >Allow for this session</Button

@@ -161,7 +161,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
   return entries;
 }
 
-function questionView(a: bots.BotApproval): QuestionView {
+export function questionView(a: bots.BotApproval): QuestionView {
   const options = a.options.map((label, index) => ({ id: `option:${index}`, label }));
   const chosen = options.find((o) => o.label === a.answer);
 

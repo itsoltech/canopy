@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-12, kod źródłowy). **Decisions** w webie i Desktopie udostępnia
+wszystkie oczekujące karty właściciela z prywatnego czatu bota, również
+kilka pytań tego samego bota.
+
 Status (2026-12-12, kod źródłowy). Powiadomienia CI dołączone do trwającej
 tury nie blokują już pytań ani raportu dla bota, który zlecił pracę z komunikatora.
 [Połączenie z wątkami](#połączenie-z-wątkami)
@@ -2674,6 +2678,13 @@ workera i instancji; własne modele są jawnie konfigurowane w Settings → Prov
 Nie ma mapowania nazw na modele API ani ograniczenia botów Groka do instancji proxy.
 
 ### Zgody, pytania i edycja
+
+[Kolejka decyzji](execution.md#kolejka-decyzji-właściciela) korzysta z tych samych
+formularzy pytań i zgód co prywatny czat. Pokazuje kontekst źródła karty bez
+pobierania wiadomości z rozmów zewnętrznych. Zgoda wątku widoczna także w czacie
+bota trafia na listę raz, z wątku. Dla kart bota klient ustawia `bot_approvals_only`
+w `AnswerBotApproval`. Powtórne rozstrzygnięcie zwraca zapisany wynik, bez ponownego
+wykonania akcji lub wznowienia pracy. **Open chat** przewija do wybranej karty.
 
 Karta zgody: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
 cel akcji i pola z etykietami. Krótkie wartości są obok etykiety; wielowierszowe lub

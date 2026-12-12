@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
+Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
+
+Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
+
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
@@ -1258,6 +1263,24 @@ subagenta w wątku rodzica. Każdy snapshot zastępuje zestaw oczekujących inte
 tego subagenta i zawiera wyłącznie powiązane elementy potrzebne do zatwierdzenia
 komendy lub zmiany pliku. Pole `Thread.has_pending_requests` (1090) pozwala klientowi
 otworzyć subskrypcję także dla pytania asynchronicznego podczas pracy subagenta.
+
+Okno **Decisions** wybiera źródła z bieżącego indeksu wątków i zsynchronizowanej
+listy botów. Otwiera najwyżej cztery odczyty równocześnie, reaguje na zmiany
+indeksu i ponawia odczyt widocznej kolejki co 5 s. W ten sposób wykrywa także
+rozstrzygnięcie starszej karty, gdy najnowsza pozostaje bez zmian. Obie trasy
+BFF zwracają odpowiedzi `private, no-store`.
+
+- `GET /api/threads/:threadId/requests` odczytuje pierwszą migawkę
+  `WatchThread(requests_only: true)` i zamyka strumień. Przepuszcza tylko
+  oczekujące interakcje z `routed_to = human` oraz związane z nimi szczegóły zgód.
+- `GET /api/bots/:botId/requests` ustawia `GetBotRequest.include_pending_approvals`
+  (pole 2). `GetBotResponse.pending_approvals` (pole 2) zawiera `PendingBotApprovals`
+  z listą kart aktywnego bota dla właściciela. Pusta lista oznacza brak kart.
+  Brak pola na starszym gatewayu lub w lustrze offline oznacza niedostępny odczyt.
+
+Formularze korzystają z `AnswerInteraction` i `AnswerBotApproval`. Po utracie
+dostępu lub błędzie odczytu UI ukrywa nieaktualne formularze. Po niepewnym
+wyniku zapisu klient sprawdza stan bez automatycznego ponowienia odpowiedzi.
 
 Nowe web/desktop/mobile ustawiają `WatchThreadRequest.sequence` (811). Pierwszy
 odczyt to ograniczone okno: 24 ostatnie tury i do 128 itemów, maksymalnie 512 KiB
@@ -3720,7 +3743,8 @@ pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer inst
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
 Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
-i **Deny**. Jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
+i **Deny**. W [kolejce decyzji](execution.md#kolejka-decyzji-właściciela) to jedyne
+opcje. W wątku, jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
 on this computer** można też wybrać **Allow for this turn** lub **Always allow in
 this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
 (`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
@@ -4914,7 +4938,7 @@ i powtarzalne `refreshSourceId`. Odpowiedź ma dodatkowo `listContractVersion`,
   (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
   `assigneeKey`, `assigneeLabel`, `authorKey`, `authorLabel`, `repositoryName`,
   `repositoryKey`, opcjonalne `viewerIsAuthor`, `source`, `otherSources[]`,
-  `workspaces[]` i `homeId`.
+  `workspaces[]`, `homeId` i opcjonalne `threadHistory` z [kontraktu ListIssues](protocol.md#lista-zgłoszeń-w-api-ui).
 - Źródło składa się z `sourceId`, `accountId`, `provider` (`linear`, `atlassian`,
   `github`), `kind` (`mcp`, `native`), `label`, `tenantKey` i `tenantLabel`.
   Dopasowanie workspace'u ma `sourceId`, `reason` (`repository`, `linear_project`,
@@ -5046,8 +5070,14 @@ szeroka strona bez wyboru pokazuje wtedy **Issues may be missing** z grupami
 diagnoz i ich akcjami, a przy samych filtrach **No issues match these filters**
 z **Clear filters**.
 
-Wybór otwiera `IssueDetail`: tytuł, status, przypisanie, czas aktualizacji,
-opis jako zwykły tekst, sekcję **Start a thread** z workspace'ami z
+Wybór otwiera `IssueDetail`. Pod tytułem, statusem, przypisaniem, czasem
+aktualizacji i opisem pojawia się **Linked threads**, jeśli są dostępne
+[powiązane wątki](threads.md#historia-pracy-przy-zgłoszeniu).
+BFF prosi o historię na każdej stronie. Widok przechowuje ją osobno od
+zapamiętanych filtrów i wierszy. Po wyjściu z Issues usuwa ją, po powrocie
+odczytuje ponownie. Nie pokazuje historii dla wiersza zachowanego po błędzie.
+
+Dalej widać sekcję **Start a thread** z workspace'ami z
 `workspaces[]` (jeden wiersz na workspace z powodami dopasowania; worker
 offline, nieznany projekt, wyłączone Threads albo konto lub komputer
 zgłoszenia, których ostatni odczyt nie objął, blokują wiersz z podanym

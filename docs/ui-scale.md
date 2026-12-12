@@ -16,10 +16,10 @@ Status (2026-12-05, kod źródłowy). Gdy w webie lub desktopie dane zmienią ro
 lub położenie otwieranego panelu, jego animowane tło płynnie dociera do aktualnych
 krawędzi w zaplanowanym czasie. Dotyczy to m.in. listy w „Link pull request”.
 
-Status gałęzi rozwojowej (2026-12-07). W webie i Desktopie nawigację prowadzi
+Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie nawigację prowadzi
 szyna o szerokości 48 px przy lewej krawędzi. U góry ma widoki (Threads, Bots,
 Connectors, Issues, Pull requests, Projects, Skills, Mod+1…7), u dołu skróty narzędzi:
-stan połączenia, limity dostawców, Workers, Updates, Activity, Usage i Settings.
+stan połączenia, limity dostawców, Workers, Updates, Decisions, Activity, Usage i Settings.
 Wskaźniki zależne od stanu (stan połączenia przy lokalnym gatewayu, limity dostawców
 bez aktywnych danych oraz Workers przy jednym workerze) nie zajmują miejsca, gdy są
 ukryte — leżą nad stałymi skrótami zakotwiczonymi do dołu szyny, więc pojawiając się

@@ -10,6 +10,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import ShellNavigation from "#lib/features/navigation/ShellNavigation.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
+  import DecisionsDialog from "#lib/features/decisions/DecisionsDialog.svelte";
   import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
   import { applyViewGeometry } from "#lib/features/settings/appearance.ts";
   import { SettingsState, provideSettings } from "#lib/features/settings/settings-state.svelte.ts";
@@ -72,6 +73,7 @@
 
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
+  let decisions = $state<ReturnType<typeof DecisionsDialog>>();
   let activityOpen = $state(false);
 
   function openUsage() {
@@ -272,6 +274,9 @@
   });
 
   provideShell({
+    get openDecisions() {
+      return decisions?.show;
+    },
     openMenu: () => (menuOpen = true),
     sidebar,
     get workspaceWidth() {
@@ -456,6 +461,9 @@
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
 {#key capabilities.clientPreferencesScope}
+  {#if (threadsEnabled && capabilities.supportsMethod("WatchThread")) || (botsEnabled && capabilities.supportsMethod("GetBot"))}
+    <DecisionsDialog bind:this={decisions} closeMenu={() => (menuOpen = false)} />
+  {/if}
   <ActivityDialog bind:open={activityOpen} />
 {/key}
 

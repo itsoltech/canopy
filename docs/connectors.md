@@ -1,5 +1,7 @@
 # Konektory Canopy
 
+Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-właściciela) może dołączyć historię pracy z bieżącymi uprawnieniami kont i projektów.
+
 Status gałęzi rozwojowej (2026-12-12). Issues korzysta z zapisanych w SQLite
 stron GitHub podczas odświeżania w tle. Limit jednej witryny Jira nie usuwa
 wyników pozostałych. [Odświeżanie listy](#filtry-i-odświeżanie-listy-zgłoszeń)
@@ -858,6 +860,19 @@ wyboru konta i projektu w `threadSuggestions`, a Jira z grantu konta dla projekt
 Wybór zgłoszenia i workspace'u przekazuje identyfikator konta źródła do wzmianki.
 Przy tworzeniu wątku gateway sprawdza aktualny dostęp przez `checkIssueAccess`.
 [Wzmianki](ui-api.md#wzmianki)
+
+Historia korzysta tylko ze źródeł bieżącego wiersza, również z `otherSources`,
+które zwróciły dane bez znacznika `stale`. Gateway porównuje dostawcę, konto,
+klucz i adres zgłoszenia. Nazwa repozytorium i host GitHub, witryna Jira
+oraz przestrzeń Linear rozróżniają identyczne numery. Zmiana końcowego
+fragmentu adresu Linear pochodzącego od tytułu nie zrywa powiązania.
+
+Wątek musi należeć do właściciela i mieć dostępny projekt, workspace i workera.
+Dla konektora nadal musi obowiązywać grant tego projektu, a dla natywnego
+GitHub wybór tego konta dla repozytorium workspace'u. Filtr projektu zawęża
+również historię. Po utracie dostępu do projektu samo zgłoszenie może pozostać
+na liście. Wyłączenie Threads ukrywa historię. Odczyt nie wysyła do trackera
+informacji o wątkach i nie pobiera treści wiadomości.
 
 Widok Issues pokazuje stan źródeł w pasku stanu pod listą, pogrupowany według
 przyczyny i działania. Konto do ponownego

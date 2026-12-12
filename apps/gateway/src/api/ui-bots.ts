@@ -5,6 +5,8 @@ import { type GatewayCore } from "../core/core.ts";
 import { connectorGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { actorUserId } from "./actor.ts";
+import { PLAIN } from "./routed-context.ts";
+import { Invalid } from "../store/errors.ts";
 import { summarizeBotConversation } from "../core/bot-conversation-summary.ts";
 import { generateBotMascot } from "../core/bot-mascot-generation.ts";
 import { listBotSummaries } from "../core/bot-execution.ts";
@@ -64,8 +66,6 @@ export function botsHandlers(
 
     unarchiveBot: (r) =>
       guard(async () => create(bots.GetBotResponseSchema, { bot: await core.bots.archive(r.botId, false) })),
-
-    getBot: (r) => guard(async () => create(bots.GetBotResponseSchema, { bot: await core.bots.get(r.botId) })),
 
     getBotProviderInstances: (r) =>
       guard(async () => {
@@ -162,6 +162,7 @@ function botInputHandlers(
   core: GatewayCore,
 ): Pick<
   UiHandlers,
+  | "getBot"
   | "generateBotMascot"
   | "summarizeBotConversation"
   | "sendBotMessage"
@@ -170,6 +171,15 @@ function botInputHandlers(
   | "saveBotDraft"
 > {
   return {
+    getBot: (r, context) =>
+      guard(async () => {
+        if (!r.includePendingApprovals) return create(bots.GetBotResponseSchema, { bot: await core.bots.get(r.botId) });
+
+        if (!PLAIN.test(r.botId)) throw new Invalid("Invalid bot ID");
+
+        return core.bots.run((s) => s.botWithPendingApprovals(actorUserId(core, context), r.botId));
+      }),
+
     generateBotMascot: (r, context) =>
       guard(async () =>
         create(bots.GenerateBotMascotResponseSchema, {
