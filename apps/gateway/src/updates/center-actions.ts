@@ -2,6 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
 import type { GatewayCore } from "../core/core.ts";
+import { forceWorkerUpdate } from "./force-worker.ts";
 import { requestComputerUpdate } from "./linked.ts";
 
 /**
@@ -12,6 +13,15 @@ export async function manageUpdateRun(
   core: GatewayCore,
   request: ui.ManageUpdatesRequest,
 ): Promise<false | { planned: ui.UpdatesSnapshot | undefined }> {
+  if (request.action === "force_worker") {
+    await forceWorkerUpdate(core, request);
+
+    return { planned: undefined };
+  }
+
+  if (request.force && (request.action === "worker" || request.action === "all"))
+    throw new ConnectError("Confirm the waiting worker update before interrupting threads.", Code.InvalidArgument);
+
   // Older clients keep these actions. New clients use distinct names so an older gateway fails closed.
   const action = request.action.replace(/^canopy_/, "");
 

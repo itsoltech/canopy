@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-12, kod źródłowy). Gateway wiąże przerwania z konkretną aktualizacją workera i po jej powodzeniu może zakolejkować jedną kontynuację wątku użytkownika.
+
 Status gałęzi rozwojowej (2026-12-12). Worker zapisuje przyjęcie polecenia przez Codexa przed powiadomieniem o starcie. Po restarcie workera gateway może też odblokować kolejkę starszego wątku w stanie „Starting”. [Start po awarii](#34-start-po-awarii)
 
 Status (2026-12-06, kod źródłowy). Gdy w buforze workera czeka kilka kolejnych potwierdzeń `EventAck`, worker usuwa potwierdzone zdarzenia w jednej transakcji SQLite. Paczka obejmuje najwyżej 32 potwierdzenia i kończy się przed następną ramką innego rodzaju. Dopiero po zatwierdzeniu transakcji worker zwalnia miejsce w oknie wysyłki.
@@ -250,6 +252,25 @@ sequenceDiagram
 - **Zaimplementowane dziś** (bez czekania na tury): `DRAINING`, oznaczenie dziennika `beginShutdown`, następnie zatrzymanie runtime'ów dostawców przy działającym łączu (`WorkerHost.shutdown`). Od oznaczenia dziennika każdy końcowy raport zadania w tle (także wysłany przez harness w trakcie zamykania) jest normalizowany **przed zapisem** do `interrupted`, `worker_shutdown` z czasem końca. Raporty nie mogą wygrać z późniejszym przeglądem otwartych zadań i nadać notatce ogólnego powodu `stopped`. Zdarzenia są wysyłane i potwierdzane (`flush`, do 3 s), dopiero potem łącze się zamyka. Komendy, które przyjdą w tym czasie, zostają bez odpowiedzi (gateway trzyma je w outboxie dla następnego procesu, np. turę notatki o zatrzymanych zadaniach; [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania)).
 
 - Po rozpoczęciu zamykania worker nie stosuje nowej konfiguracji, także gdy wykrywanie CLI zaczęło się wcześniej. Spóźniony wynik nie uruchamia ponownie cyklicznych sprawdzeń CLI. Po ponownym połączeniu konfigurację stosuje nowy proces.
+
+#### Wznowienie po aktualizacji workera
+
+Gateway w jednej transakcji SQLite oznacza oczekujące polecenie jako potwierdzone,
+przechodzi rekurencyjnie od aktywnych wątków workera do ich potomków właściciela
+i zapisuje `interruptTurn` z id każdej aktywnej tury w outboksie. Tabela
+`worker_update_interrupts` wiąże je z poleceniem aktualizacji. Ponowienie żądania
+nie zmienia tego zbioru. Przerwanie subagenta nie budzi równocześnie przerwanego
+rodzica dodatkowym powiadomieniem. Zwykłe Stop wycofuje zgodę na kontynuację.
+
+Centrum aktualizacji rozlicza te wpisy również po restarcie gatewaya. Wymaga
+potwierdzenia przerwania, zdarzenia końca tury i udanego powrotu workera
+na wersji docelowej tego samego polecenia. Błąd, zmiana polecenia albo upływ
+35 minut od wysłania przerwania wykluczają wznowienie. Wstawienie tury
+`recovery` z `resume_reason=worker_update` i usunięcie wpisu są atomowe.
+Indeks unikalny chroni przed drugim wznowieniem tej samej tury.
+Tak jak przy OOM, przed dodaniem wiadomości i przy starcie gateway sprawdza sesję
+dostawcy, uprawnienia, cel, nowszą pracę i stan wątku. Agent ma sprawdzić wyniki
+wcześniejszych działań oraz stan subagentów przed kontynuacją zadania.
 
 ### 3.4 Start po awarii
 

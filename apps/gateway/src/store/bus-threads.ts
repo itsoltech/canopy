@@ -105,6 +105,9 @@ const spawn = (
 
       if (!parent) return yield* Effect.fail(new Invalid("Parent thread not found."));
 
+      if (isSqlite(sql) && (yield* sql`SELECT 1 FROM worker_update_interrupts WHERE turn_id=${source.turnId}`).length)
+        return yield* Effect.fail(new Invalid("A worker update interrupted this turn."));
+
       if (threadSandbox(parent)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
 
       if (!canDelegateWithAgentRole(parent.settings))

@@ -44,7 +44,6 @@ export async function prepareWorkerUpdate(
   persistence: Pick<UpdatePersistence, "workers" | "saveCommand">,
   mirror: ReleaseMirror,
   workerId: string,
-  force: boolean,
   allowDowngrade: boolean,
 ): Promise<update.UpdateCommand | undefined> {
   // Auto-update on Hello and Update all share one command, including when their earlier reads raced.
@@ -77,7 +76,6 @@ export async function prepareWorkerUpdate(
     id: crypto.randomUUID(),
     version,
     manifestJson: JSON.stringify(manifest),
-    force,
     allowDowngrade,
     maxIdleWaitSeconds: 30 * 60,
     preferGatewayMirror: true,

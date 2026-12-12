@@ -31,7 +31,7 @@
 
   const error = $derived(
     (updates.readable &&
-      (updates.cancelError || updates.error || (!updates.gatewayTransition && snapshot?.checkError))) ||
+      (updates.actionError || updates.error || (!updates.gatewayTransition && snapshot?.checkError))) ||
       "",
   );
 </script>

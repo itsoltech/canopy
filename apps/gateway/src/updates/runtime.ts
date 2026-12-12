@@ -333,7 +333,7 @@ export class GatewayUpdates {
           continue;
 
         try {
-          const command = await this.#queue(worker.id, request.force, request.allowDowngrade);
+          const command = await this.#queue(worker.id, request.allowDowngrade);
 
           if (command) this.service.push(worker.id, command);
         } catch (error) {
@@ -429,7 +429,7 @@ export class GatewayUpdates {
     if (this.#commands.has(workerId)) return this.#commands.get(workerId)!;
 
     const promise = workerCommandOnHello(this.options.persistence, this.service.options.mirror, hello, () =>
-      this.#queue(workerId, false, false),
+      this.#queue(workerId, false),
     )
       .catch((cause: unknown) => {
         this.options.log?.(
@@ -444,14 +444,14 @@ export class GatewayUpdates {
 
     return promise;
   }
-  #queue(workerId: string, force: boolean, allowDowngrade: boolean): Promise<update.UpdateCommand | undefined> {
+  #queue(workerId: string, allowDowngrade: boolean): Promise<update.UpdateCommand | undefined> {
     const pending = this.#queuing.get(workerId);
 
     if (pending) return pending;
 
     const { mirror } = this.service.options;
 
-    const command = prepareWorkerUpdate(this.options.persistence, mirror, workerId, force, allowDowngrade).finally(() =>
+    const command = prepareWorkerUpdate(this.options.persistence, mirror, workerId, allowDowngrade).finally(() =>
       this.#queuing.delete(workerId),
     );
 

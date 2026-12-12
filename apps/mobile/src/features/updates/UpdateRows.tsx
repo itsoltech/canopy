@@ -8,6 +8,7 @@ import {
   binaryUpdateDetail,
   binaryUpdateStatus,
   gatewayRowTarget,
+  gatewayUpdateLifecycle,
   isUpdateStatus,
   updateInProgress,
   updateTargetKey,
@@ -165,7 +166,7 @@ function workerStatus(
 
 function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: string; nodeId: string }) {
   const c = useColors();
-  const { rowStatus, failedStep, active, snapshot, manage } = useUpdates();
+  const { rowStatus, failedStep, active, pending, optimistic, snapshot, manage } = useUpdates();
 
   const homeOnline =
     !nodeId || snapshot?.computers.some((computer) => computer.nodeId === nodeId && computer.presence === "connected");
@@ -183,6 +184,15 @@ function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: st
         const app = worker.desktop && currentRemoteUpdate(worker.desktop);
         const connected = homeOnline && (app?.connected ?? worker.connected);
         const request = workerAction(worker, home, !!nodeId);
+
+        const canInterrupt =
+          !nodeId &&
+          !app &&
+          home.admin &&
+          worker.connected &&
+          worker.installKind === "binary" &&
+          worker.state === "waiting_idle" &&
+          !!worker.forceUpdateCommandId;
 
         const key = app
           ? updateTargetKey({ kind: "desktop", workerId: worker.workerId })
@@ -242,7 +252,27 @@ function WorkerRows({ home, name, nodeId }: { home: ui.UpdatesSnapshot; name: st
                 />
               )
             }
-          />
+          >
+            {canInterrupt && (
+              <Button
+                title="Update now"
+                label={`Update “${worker.name}” now`}
+                size="sm"
+                busy={pending === "force_worker" && !!optimistic?.rows.has(key)}
+                disabled={!!pending || gatewayUpdateLifecycle(home.gatewayState)}
+                onPress={() =>
+                  void manage(
+                    {
+                      action: "force_worker",
+                      workerId: worker.workerId,
+                      workerUpdateCommandId: worker.forceUpdateCommandId,
+                    },
+                    key,
+                  )
+                }
+              />
+            )}
+          </UpdateRow>
         );
       })}
     </View>

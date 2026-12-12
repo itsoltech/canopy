@@ -76,8 +76,8 @@
       />{/if}
   </header>
   <div class="min-h-0 scroll-py-1 scroll-stable overflow-y-auto overscroll-contain px-3">
-    {#if updates.cancelError}<p class="py-2 text-xs/5 text-rose-600 dark:text-rose-400" role="alert">
-        {updates.cancelError}
+    {#if updates.actionError}<p class="py-2 text-xs/5 text-rose-600 dark:text-rose-400" role="alert">
+        {updates.actionError}
       </p>{/if}
     <UpdateRows {updates} {app} compact {restartInFooter} />
     <CliUpdatesSummary workers={workers ?? snapshot?.cliWorkers ?? []} {updates} compact />

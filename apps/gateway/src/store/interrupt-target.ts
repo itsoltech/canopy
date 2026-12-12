@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 import { NotFound } from "./errors.ts";
 import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { DISPATCHED } from "./turn-select.ts";
-import { WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { WORKER_RESTARTED } from "./worker-recovery.ts";
 
 /** Same thread lock as finish ingestion and queue admission. The caller persists the interrupt before releasing it. */
 export function interruptTarget(owner: string, threadId: string) {
@@ -15,9 +15,12 @@ export function interruptTarget(owner: string, threadId: string) {
 
     if (!thread) return yield* Effect.fail(new NotFound("thread not found"));
 
-    if (isSqlite(sql))
+    if (isSqlite(sql)) {
+      // Stop also cancels a follow-up that is still waiting for the update to finish.
+      yield* sql`DELETE FROM worker_update_interrupts WHERE owner_user_id=${owner} AND thread_id=${threadId}`;
       yield* sql`UPDATE finish_checks SET state='cancelled',decision='stopped'
       WHERE owner_user_id=${owner} AND kind='thread' AND actor_id=${threadId} AND state IN ('queued','checking','reacting')`;
+    }
 
     if (!thread.worker_id) return;
 

@@ -617,6 +617,8 @@ message ManageUpdatesRequest {
   // Required for app: the user confirmed that this gateway's computer will restart.
   bool confirm_restart = 8;
   uint32 update_step_index = 9; // retry_step or canopy_retry_step: index in the current owner-scoped run
+  // Required with confirm_restart to interrupt work for one waiting binary update.
+  string worker_update_command_id = 10;
 }
 message WorkerUpdate {
   string worker_id = 1;
@@ -634,6 +636,8 @@ message WorkerUpdate {
   string target_version = 11;
   // Percentage of the binary received, when the worker reports it.
   optional uint32 download_progress = 12;
+  // Only for a waiting update that an administrator can accelerate here.
+  string force_update_command_id = 13;
 }
 message UpdatesSnapshot {
   string gateway_version = 1;

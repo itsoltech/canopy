@@ -1,16 +1,24 @@
 import { databaseNow, isSqlite } from "./storage-sql.ts";
-import { WORKER_OOM_CONTINUATION } from "@canopy/domain";
+import { WORKER_OOM_CONTINUATION, WORKER_UPDATE_CONTINUATION } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 /** Provisional end recorded from Hello.running_turns, before replay of the worker journal. */
 export const WORKER_RESTARTED = "worker restarted";
 
-/** The caller holds the thread lock, both when recording the OOM and when claiming the queued start. */
-function recoverableSource(sql: SqlClient.SqlClient, threadId: string, turnId: string, recoveryId: string) {
+type RecoveryReason = "worker_oom" | "worker_update";
+
+/** Checked both when queueing a continuation and when claiming its start. */
+function recoverableSource(
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  turnId: string,
+  recoveryId: string,
+  reason: RecoveryReason,
+) {
   return sql`SELECT u.* FROM turns u JOIN threads t ON t.id = u.thread_id
     WHERE u.thread_id = ${threadId} AND u.id = ${turnId}
-      AND u.trigger = 'user' AND u.status = 'interrupted' AND u.interrupt_source = 'system'
+      AND u.trigger = 'user' AND u.status = 'interrupted' AND u.interrupt_source = ${reason === "worker_update" ? "user" : "system"}
       AND u.rewind_id IS NULL AND ${isSqlite(sql) ? sql`json_type(u.input,'$.shellCommand') IS NULL` : sql`NOT (u.input ? 'shellCommand')`}
       AND u.provider=t.provider AND u.provider_profile_id=coalesce(nullif(t.provider_profile_id,''),'native')
       AND u.provider_session_id = t.provider_thread_id AND t.provider_thread_id <> ''
@@ -19,7 +27,8 @@ function recoverableSource(sql: SqlClient.SqlClient, threadId: string, turnId: s
       AND coalesce(t.settings->>'branchNote', '') = ''
       AND u.permission_mode = coalesce(nullif(t.settings->>'permissionMode',''), 'ASK')
       AND (u.goal_id IS NULL OR EXISTS (SELECT 1 FROM goals g WHERE g.id = u.goal_id AND g.status = 'active'))
-      AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id = u.id AND c.kind = 'interruptTurn')
+      AND (SELECT count(*) FROM worker_commands c WHERE c.turn_id = u.id AND c.kind = 'interruptTurn')
+          = ${reason === "worker_update" ? 1 : 0}
       AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id AND c.kind = 'unloadThread'
         AND (c.status IN ('pending','delivered') OR c.created_at >= u.started_at))
       AND NOT EXISTS (SELECT 1 FROM turns q WHERE q.thread_id = t.id AND q.id <> ${recoveryId}
@@ -33,24 +42,41 @@ function recoverableSource(sql: SqlClient.SqlClient, threadId: string, turnId: s
         AND c.direction = 'incoming' AND c.target_kind = 'thread' AND c.target_id = t.id AND c.target_turn_id = u.id)`;
 }
 
-export function queueOomRecovery(sql: SqlClient.SqlClient, threadId: string, turnId: string) {
+export function queueWorkerRecovery(
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  turnId: string,
+  reason: RecoveryReason,
+) {
+  const text = reason === "worker_update" ? WORKER_UPDATE_CONTINUATION : WORKER_OOM_CONTINUATION;
+
+  const conflict =
+    reason === "worker_update"
+      ? sql`ON CONFLICT (resumes_turn_id) WHERE trigger = 'recovery' AND resume_reason = 'worker_update' DO NOTHING`
+      : sql`ON CONFLICT (resumes_turn_id) WHERE trigger = 'recovery' AND resume_reason = 'worker_oom' DO NOTHING`;
+
   const id = Bun.randomUUIDv7();
 
-  return sql`INSERT INTO turns (id, thread_id, ordinal, trigger, resumes_turn_id, resume_reason,
+  return sql<{ id: string }>`INSERT INTO turns (id, thread_id, ordinal, trigger, resumes_turn_id, resume_reason,
       input, model, effort, service_tier, permission_mode, thread_permission_mode, goal_id)
-    SELECT ${id}, u.thread_id, u.ordinal + 1, 'recovery', u.id, 'worker_oom',
-      ${JSON.stringify({ text: WORKER_OOM_CONTINUATION })}, u.model, u.effort,
+    SELECT ${id}, u.thread_id, u.ordinal + 1, 'recovery', u.id, ${reason},
+      ${JSON.stringify({ text })}, u.model, u.effort,
       u.service_tier, u.permission_mode, u.thread_permission_mode, u.goal_id
-    FROM (${recoverableSource(sql, threadId, turnId, id)}) u WHERE TRUE
-    ON CONFLICT (resumes_turn_id) WHERE trigger = 'recovery' AND resume_reason = 'worker_oom' DO NOTHING`;
+    FROM (${recoverableSource(sql, threadId, turnId, id, reason)}) u WHERE TRUE
+    ${conflict} RETURNING id`;
 }
 
 /** The original input, session, owner permissions or goal may have been superseded while the gateway was down. */
-export function cancelStaleOomRecovery(threadId: string, sourceId: string, recoveryId: string) {
+export function cancelStaleWorkerRecovery(
+  threadId: string,
+  sourceId: string,
+  recoveryId: string,
+  reason: RecoveryReason,
+) {
   return SqlClient.SqlClient.use((sql) =>
     sql`UPDATE turns AS r SET status = 'cancelled', completed_at = ${databaseNow(sql)}
       WHERE r.id = ${recoveryId} AND r.status = 'queued' AND NOT EXISTS (
-        SELECT 1 FROM (${recoverableSource(sql, threadId, sourceId, recoveryId)}) u
+        SELECT 1 FROM (${recoverableSource(sql, threadId, sourceId, recoveryId, reason)}) u
         WHERE u.permission_mode = r.permission_mode AND u.provider_session_id = r.provider_session_id
           AND u.goal_id IS NOT DISTINCT FROM r.goal_id) RETURNING id`.pipe(Effect.map((rows) => rows.length > 0)),
   );

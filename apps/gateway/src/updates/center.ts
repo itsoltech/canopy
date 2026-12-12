@@ -26,6 +26,7 @@ import { needsRetry, reconcileStoppedRun } from "./stopped-run.ts";
 const UPDATE_TIMEOUT_MS = 35 * 60_000;
 
 export interface UpdateCenterOptions {
+  resumeThreads?(): Promise<void>;
   read(): Promise<ui.UpdateRun | undefined>;
   write(run: ui.UpdateRun, departure?: ui.GatewayDeparture): Promise<void>;
   snapshot(): Promise<ui.UpdatesSnapshot>;
@@ -140,6 +141,7 @@ export class UpdateCenter {
   /** `planned`: a snapshot read moments ago in the same operation, so the first launch does not read it again. */
   tick(planned?: ui.UpdatesSnapshot) {
     return (this.ticking ??= this.serialize(async () => {
+      await this.options.resumeThreads?.().catch(backgroundFailure("Could not resume interrupted threads"));
       const run = await this.readRun();
 
       if (run?.state !== "running") return;

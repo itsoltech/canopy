@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
+
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
 również agentów zarchiwizowanych wcześniej osobno.
@@ -3550,6 +3552,18 @@ z tego samego originu po otwarciu sekcji. To statyczny plik dystrybucji, także 
 połączeniu desktopu ze zdalnym gatewayem. Wyszukiwanie filtruje listę po nazwie,
 wersji i oznaczeniu licencji. Nazwy plików i pełna treść licencji oraz plików notice
 są renderowane jako zwykły tekst dopiero po rozwinięciu danego pakietu.
+
+### Przyspieszenie aktualizacji workera
+
+`GetUpdates` udostępnia administratorowi `WorkerUpdate.force_update_command_id`
+dla oczekującej aktualizacji połączonego workera binarnego tego gatewaya.
+Po potwierdzeniu klient wysyła do `ManageUpdates` akcję `force_worker`,
+`worker_id`, zapamiętany `worker_update_command_id` i `confirm_restart=true`.
+BFF używa istniejącego `POST /api/updates`. Gateway sprawdza oba połączenia,
+właściciela, rolę, wersję, stan i id polecenia. Stara zgoda nie obejmuje kolejnej
+próby. Flaga `force` w akcjach `worker` i `all` jest odrzucana.
+Starszy gateway nie udostępnia tej akcji. Protokół `canopy.update.v1` pozostaje bez zmian.
+[Update now](updates.md#update-now)
 
 ### Anulowanie aktualizacji Canopy
 

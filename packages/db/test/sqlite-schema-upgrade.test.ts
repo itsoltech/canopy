@@ -11,6 +11,7 @@ import {
   createSqliteSchemaV8,
   createSqliteSchemaV16,
   createSqliteSchemaV17,
+  createSqliteSchemaV18,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -19,24 +20,20 @@ import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
 
-test("v9 keeps queued messages and allows a distinct quota continuation", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV8(db);
-  db.exec(sqliteV9);
-  db.exec("PRAGMA user_version=9");
+function recoveryQueue(db: Database, status: "failed" | "interrupted") {
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
   const source = randomUUID();
-  const recovery = randomUUID();
   db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
   db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
   db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
     VALUES(?, ?, ?, ?, 'main','gateway','openai','idle')`).run(thread, project, thread, owner);
   db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
-    VALUES(?,?,1,'user','failed','{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
+    VALUES(?,?,1,'user',?,'{}',?),(?,?,3,'user','queued','{"text":"Queued prompt"}',?)`).run(
     source,
     thread,
+    status,
     owner,
     randomUUID(),
     thread,
@@ -46,6 +43,16 @@ test("v9 keeps queued messages and allows a distinct quota continuation", () => 
   const insert = db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,resumes_turn_id,resume_reason)
     VALUES(?, ?, ?, 'recovery','queued','{}', ?, ?)`);
 
+  return { insert, thread, source };
+}
+
+test("v9 keeps queued messages and allows a distinct quota continuation", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV8(db);
+  db.exec(sqliteV9);
+  db.exec("PRAGMA user_version=9");
+  const { insert, thread, source } = recoveryQueue(db, "failed");
+  const recovery = randomUUID();
   expect(sqliteArchiveVersion(db)).toBe(9);
   expect(() => insert.run(recovery, thread, 2, source, "provider_quota")).toThrow("turns_provider_not_queued");
   upgradeSqliteSchema(db);
@@ -56,6 +63,25 @@ test("v9 keeps queued messages and allows a distinct quota continuation", () => 
     ["failed", "{}"],
     ["queued", "{}"],
     ["queued", '{"text":"Queued prompt"}'],
+  ]);
+});
+
+test("v18 keeps existing recoveries and allows one worker update continuation per interrupted turn", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV18(db);
+  const { insert, thread, source } = recoveryQueue(db, "interrupted");
+  insert.run(randomUUID(), thread, 2, source, "provider_quota");
+  const resume = (reason: string | null, ordinal: number) => insert.run(randomUUID(), thread, ordinal, source, reason);
+  expect(() => resume("worker_update", 4)).toThrow("turns_provider_not_queued");
+
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  resume("worker_update", 4);
+  expect(() => resume("worker_update", 5)).toThrow("UNIQUE constraint failed: turns.resumes_turn_id");
+  expect(() => resume(null, 5)).toThrow("turns_provider_not_queued");
+  expect(db.query("SELECT resume_reason FROM turns WHERE resumes_turn_id=? ORDER BY ordinal").values(source)).toEqual([
+    ["provider_quota"],
+    ["worker_update"],
   ]);
 });
 

@@ -6,13 +6,42 @@ import type { UpdateRequest } from "./model";
 import { appUpdateAvailable } from "@canopy/domain/release/update-plan";
 
 /** The same guard runs before showing confirmation and just before sending the confirmed action. */
-export function confirmAppUpdate(
+export function confirmUpdate(
   request: UpdateRequest,
   snapshot: ui.UpdatesSnapshot | undefined,
   threads: readonly ui.Thread[],
   send: (confirmed: UpdateRequest) => void,
   blocked: (message: string) => void,
 ): boolean {
+  if (request.action === "force_worker") {
+    const worker = snapshot?.workers.find((item) => item.workerId === request.workerId);
+
+    if (
+      !snapshot?.admin ||
+      !worker?.forceUpdateCommandId ||
+      worker.forceUpdateCommandId !== request.workerUpdateCommandId
+    ) {
+      blocked("This update is no longer available. Check the worker’s current status.");
+
+      return true;
+    }
+
+    if (request.confirmRestart) return false;
+
+    confirm({
+      title: "Update now?",
+      description: [
+        "By default, Canopy waits for active work to finish.",
+        `Updating now interrupts active threads on “${worker.name}”. It also interrupts their nested subagents, even on other workers. Unfinished changes may remain.`,
+        "After a successful update, Canopy automatically sends a follow-up to eligible interrupted threads. It asks agents to check progress before continuing.",
+      ].join("\n\n"),
+      confirm: "Update now",
+      action: () => send({ ...request, confirmRestart: true }),
+    });
+
+    return true;
+  }
+
   const bulk =
     request.action === "update_all" &&
     snapshot?.run?.state !== "running" &&

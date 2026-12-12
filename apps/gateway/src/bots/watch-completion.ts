@@ -2,7 +2,7 @@ import { timeAfter, isSqlite, databaseNow, rowLock, uuidSet } from "./storage.ts
 import { Effect } from "effect";
 import type { SqlClient, Statement } from "effect/sql";
 import { canReportBotTurn, noUnscopedInteractionInput } from "./report-origin.ts";
-import { WORKER_RESTARTED } from "../store/worker-oom-recovery.ts";
+import { WORKER_RESTARTED } from "../store/worker-recovery.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import type { BotTurn } from "./types.ts";

@@ -1,4 +1,5 @@
-import { queueOomRecovery, WORKER_RESTARTED } from "./worker-oom-recovery.ts";
+import { supersedeUpdateNotification } from "./worker-update-interrupt.ts";
+import { queueWorkerRecovery, WORKER_RESTARTED } from "./worker-recovery.ts";
 import { queueQuotaRecovery } from "./quota-recovery.ts";
 import { UNCONFIRMED_MODULE_STEER } from "./module-steers.ts";
 import { clone, create, fromJsonString, toJson } from "@bufbuild/protobuf";
@@ -302,7 +303,10 @@ export const applySideEffects = (
            RETURNING trigger
         `;
 
-        if (oom && changed.length) yield* queueOomRecovery(sql, threadId, event.turnId);
+        if (oom && changed.length) yield* queueWorkerRecovery(sql, threadId, event.turnId, "worker_oom");
+
+        if (end.status === "interrupted" && end.interruptSource === "user")
+          yield* supersedeUpdateNotification(sql, event.turnId);
         // Any end leaves the thread usable (idle); the turn keeps the outcome. A late end of a turn the gateway
         // already closed (e.g. worker restart) must not idle a newer running turn.
         yield* sql`

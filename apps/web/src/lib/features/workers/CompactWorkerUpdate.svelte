@@ -4,6 +4,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import WorkerRestartConfirmation from "./WorkerRestartConfirmation.svelte";
+  import WorkerUpdateNow from "./WorkerUpdateNow.svelte";
   import UpdateItem from "./UpdateItem.svelte";
   import { workerCurrent } from "./compact-updates.ts";
   import { appRowTarget, appUpdateTarget } from "@canopy/domain/release/update-plan";
@@ -59,6 +60,18 @@
 
   const failed = $derived(worker.state === "failed" || desktop?.phase === "failed");
   const external = $derived(worker.installKind !== "binary" && !desktop);
+
+  const canInterrupt = $derived(
+    !blocked &&
+      !nodeId &&
+      !linked &&
+      !desktop &&
+      !external &&
+      !!snapshot?.admin &&
+      worker.connected &&
+      worker.state === "waiting_idle" &&
+      !!worker.forceUpdateCommandId,
+  );
 
   const reason = $derived(
     desktop
@@ -129,7 +142,11 @@
   class={[!connected && !inProgress && "opacity-50", className]}
 >
   {#snippet action()}
-    {#if !blocked && status === "failed" && step < 0 && (!linked || !desktop) && (failed || actionable)}
+    {#if canInterrupt}
+      {#key worker.forceUpdateCommandId}
+        <WorkerUpdateNow {worker} {updates} {hint} />
+      {/key}
+    {:else if !blocked && status === "failed" && step < 0 && (!linked || !desktop) && (failed || actionable)}
       <IconButton
         icon="repeat"
         size="sm"

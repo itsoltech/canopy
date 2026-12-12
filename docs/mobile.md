@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). W **Settings → App updates** administrator
+może wybrać **Update now** przy lokalnym workerze, który czeka na zakończenie pracy.
+[Aktualizacja workera z przerwaniem pracy](#kanały-i-uruchamianie-aktualizacji)
+
 Status gałęzi rozwojowej (2026-12-12). Wybór modelu, projektu i workera otwiera
 się przy przycisku i zachowuje klawiaturę oraz pozycję kursora w szkicu.
 Tego samego przejścia używają m.in. filtry i akcje wątków, listy w zasobniku,
@@ -1824,6 +1828,16 @@ Instrukcja instalacji lub rozwijany powód błędu pojawia się pod wersjami.
 Aktualizacja telefonu ma osobną akcję w swoim wierszu. Gdy plan opróżni się
 przed wysłaniem **Update Canopy**, aplikacja odświeża stan po odpowiedzi gatewaya.
 App updates pokazuje postęp i szczegóły przebiegu oraz pozwala ponowić błędne kroki.
+
+Domyślnie worker czeka na zakończenie aktywnej pracy. Administrator widzi **Update now**
+także podczas zbiorczej aktualizacji Canopy, jeśli gateway udostępnia
+`forceUpdateCommandId` dla lokalnego workera w stanie `waiting_idle`. Potwierdzenie
+dotyczy tylko tego polecenia. **Cancel** pozostawia aktualizację w trybie oczekiwania.
+**Update now** przerywa aktywne wątki workera wraz z zagnieżdżonymi subagentami,
+również na innych workerach. W katalogach roboczych mogą pozostać niedokończone zmiany.
+Po udanej aktualizacji Canopy automatycznie wysyła wiadomość do tych przerwanych
+wątków, które mogą wznowić pracę. Prosi agentów o sprawdzenie postępów przed kontynuacją.
+
 W **Workers → Agent CLIs** można zmienić harmonogram sprawdzania i przejść do raportów konkretnego workera. Wiersz pokazuje nazwę profilu, znak agenta, metodę instalacji i wersje. Szczegóły błędu i wyjście instalatora są rozwijane osobno dla każdej instalacji. **Update all** przy nazwie agenta obejmuje dostępne instalacje tego produktu. **Update all CLIs** przekazuje dokładny identyfikator workera, profilu ACP, źródła i docelową wersję z każdego wybranego raportu. Obie akcje zbiorcze obejmują natywny CLI tylko wtedy, gdy trasa obsługuje aktualizację wyłącznie do nowszej wersji. Na starszym workerze można użyć pojedynczego **Update**. Dla Pi ekran rozpisuje wersje silnika i adaptera. Restart własnej
 aplikacji komputera w ramach **Update Canopy** wymaga takiego samego potwierdzenia jak
 indywidualna aktualizacja. To zmiana JS/TS bez nowych modułów,

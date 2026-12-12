@@ -5,7 +5,7 @@ import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { updatesRunning, type UpdateRequest } from "./model";
 import { useOverviewThreadStore } from "../../state/overview-threads";
-import { confirmAppUpdate } from "./confirmation";
+import { confirmUpdate } from "./confirmation";
 import { useUpdateNotices } from "./use-update-notices";
 import { bulkUpdatesAvailable, plannedUpdateRun } from "@canopy/domain/release/update-plan";
 import {
@@ -48,7 +48,8 @@ function expected(request: UpdateRequest, snapshot: ui.UpdatesSnapshot | undefin
 /** Web: UpdatesState.run / rowStatus / failedStep. Each row's state from the run and the user's last action. */
 function useRunRows(snapshot: ui.UpdatesSnapshot | undefined, optimistic: Optimistic | undefined, pending: string) {
   // The run rows follow: the gateway's while it runs, otherwise the one just requested.
-  const run = snapshot?.run?.state === "running" ? snapshot.run : (optimistic?.run ?? snapshot?.run);
+  const reportedRun = snapshot?.run;
+  const run = reportedRun?.state === "running" ? reportedRun : (optimistic?.run ?? reportedRun);
   const statuses = useMemo(() => runStatuses(run), [run]);
   const active = !!pending || run?.state === "running" || gatewayUpdateLifecycle(snapshot?.gatewayState);
 
@@ -60,12 +61,12 @@ function useRunRows(snapshot: ui.UpdatesSnapshot | undefined, optimistic: Optimi
 
   const failedStep = useCallback(
     (key: string) =>
-      snapshot?.run && ["failed", "blocked"].includes(snapshot.run.state)
-        ? snapshot.run.steps.findIndex(
+      reportedRun && ["failed", "blocked"].includes(reportedRun.state)
+        ? reportedRun.steps.findIndex(
             (step) => ["failed", "blocked"].includes(step.state) && updateTargetKey(step) === key,
           )
         : -1,
-    [snapshot?.run],
+    [reportedRun],
   );
 
   return useMemo(() => ({ run, active, rowStatus, failedStep }), [run, active, rowStatus, failedStep]);
@@ -75,10 +76,10 @@ function useUpdateGeneration() {
   const { client } = useSession();
   const generation = useRef(0);
   useEffect(() => {
-    generation.current++;
+    const current = ++generation.current;
 
     return () => {
-      generation.current++;
+      generation.current = current + 1;
     };
   }, [client]);
 
@@ -169,7 +170,7 @@ function UpdateRouteObserver({
 function useManageUpdates({
   snapshot,
   setSnapshot,
-  snapshotRevision,
+  snapshotRevision: snapshotRevisionRef,
   generation,
   reload,
 }: {
@@ -186,19 +187,26 @@ function useManageUpdates({
   const [error, setError] = useState("");
   const [details, setDetails] = useState("");
   const running = useRef(false);
+  const latestSnapshot = useRef(snapshot);
+  useEffect(() => {
+    latestSnapshot.current = snapshot;
+  }, [snapshot]);
 
   const manage = useCallback(
-    async (request: UpdateRequest, target = "") => {
-      if (!client || running.current || gatewayUpdateLifecycle(snapshot?.gatewayState)) return;
+    async function manageUpdate(request: UpdateRequest, target = "") {
+      // The dialog keeps the original command. Polling can replace it before the user confirms.
+      const currentSnapshot = request.action === "force_worker" ? latestSnapshot.current : snapshot;
+
+      if (!client || running.current || gatewayUpdateLifecycle(currentSnapshot?.gatewayState)) return;
       const current = generation.current;
 
       if (
-        confirmAppUpdate(
+        confirmUpdate(
           request,
-          snapshot,
+          currentSnapshot,
           threads.snapshot(),
           (confirmed) => {
-            if (current === generation.current) void manage(confirmed, target);
+            if (current === generation.current) void manageUpdate(confirmed, target);
           },
           (message) => {
             setError(message);
@@ -208,7 +216,7 @@ function useManageUpdates({
       )
         return;
       running.current = true;
-      snapshotRevision.current++;
+      snapshotRevisionRef.current++;
       setPending(request.action || "update");
       setOptimistic(expected(request, snapshot, target));
       setError("");
@@ -222,7 +230,7 @@ function useManageUpdates({
             : await client.api.manageUpdates({ ...request, action }, { timeoutMs: 150_000 });
 
         if (value && current === generation.current) {
-          snapshotRevision.current++;
+          snapshotRevisionRef.current++;
           setSnapshot(canopyUpdateSnapshot(value));
         }
 
@@ -238,7 +246,7 @@ function useManageUpdates({
           failure.rawMessage.startsWith("No updates Canopy can install");
 
         if ((emptyPlan || controlMessage) && current === generation.current) {
-          snapshotRevision.current++;
+          snapshotRevisionRef.current++;
           const refreshed = await reload();
 
           if (refreshed && gatewayUpdateLifecycle(refreshed.gatewayState)) return;
@@ -263,7 +271,7 @@ function useManageUpdates({
         }
       }
     },
-    [client, generation, reload, snapshot, setSnapshot, snapshotRevision, threads],
+    [client, generation, reload, snapshot, setSnapshot, snapshotRevisionRef, threads],
   );
 
   const dismissError = useCallback(() => {
