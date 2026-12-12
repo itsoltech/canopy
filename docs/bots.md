@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-12, kod źródłowy). Powiadomienia CI dołączone do trwającej
+tury nie blokują już pytań ani raportu dla bota, który zlecił pracę z komunikatora.
+[Połączenie z wątkami](#połączenie-z-wątkami)
+
 Status (2026-12-12, kod źródłowy). Właściciel może wybrać głos i rozmawiać z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
 
 Status (2026-12-12, kod źródłowy). Boty analizują klatki filmów, a przy obsłudze audio w Codexie i Groku także dźwięk. [Szkice i załączniki w rozmowie](#szkice-i-załączniki-w-rozmowie)
@@ -515,6 +519,13 @@ i raport od bezpośredniego subagenta dziedziczą pochodzenie obserwowanej tury,
 jeżeli ta uruchomiła subagenta w tym samym zakresie odbiorców, a wszystkie jego
 tury i wiadomości sterujące do chwili odpowiedzi pochodziły wyłącznie z tej
 obserwowanej tury, bez innych wejść ani treści z interakcji.
+
+Powiadomienie o checkach PR dołączone do trwającej tury wątku lub jego
+bezpośredniego subagenta zachowuje dotychczasowy zakres odbiorców. Gateway
+potwierdza w `pr_check_notes`, że wysyła lub dostarczył tę notatkę przez
+ten sam `steer` w tym samym wątku. Pozostałe wejścia sprawdza osobno.
+Jeśli CI uruchomi osobną turę po zakończeniu pracy, obserwacja zleconej
+tury jej nie obejmuje.
 
 Właściciel może w prywatnym czacie polecić botowi obserwowanie wskazanego
 lokalnego wątku przez `subscribe_thread`. Subskrypcja jest wyzwalaczem

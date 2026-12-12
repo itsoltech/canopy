@@ -73,6 +73,13 @@ const checkVisibility = SqlClient.SqlClient.use((sql) =>
         sql`SELECT 1 WHERE ${canReportBotTurn(sql, sql`${thread}`, sql`${turn}`, { requireSingleOrigin: true })}`;
 
       expect(yield* report()).toHaveLength(1);
+      // A platform note without a matching CI delivery cannot inherit the conversation from its label.
+      const note = crypto.randomUUID();
+      yield* sql`INSERT INTO turn_steers(id,thread_id,turn_id,input,status,background_note)
+        VALUES(${note},${thread},${turn},'{"sourceKind":"pr_checks"}','accepted',true)`;
+      expect(yield* report()).toHaveLength(0);
+      yield* sql`UPDATE turn_steers SET status='dropped' WHERE id=${note}`;
+      expect(yield* report()).toHaveLength(1);
       yield* sql`UPDATE bot_tool_calls SET result='{"completion":"unavailable"}' WHERE id=${second.call}`;
       expect(yield* report()).toHaveLength(0);
       yield* sql`UPDATE bot_tool_calls SET result='{}' WHERE id=${second.call}`;
