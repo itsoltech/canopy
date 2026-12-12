@@ -35,6 +35,28 @@ function prepareServiceInvocation(db: Database, serviceInvocation: string) {
     db.query("UPDATE open_turns SET service_invocation = '' WHERE service_invocation = ?").run(serviceInvocation);
 }
 
+function harnessWriter(db: Database) {
+  const upsertHarness = db.query(
+    `INSERT INTO turn_harness (thread_id, turn_id, harness, transcript, session_id, start_offset, provider_turn)
+     VALUES ($thread, $turn, $harness, $transcript, $session, $offset, $provider_turn)
+     ON CONFLICT (thread_id, turn_id) DO UPDATE SET harness = excluded.harness, transcript = excluded.transcript,
+       session_id = excluded.session_id, start_offset = min(turn_harness.start_offset, excluded.start_offset),
+       provider_turn = CASE WHEN excluded.provider_turn <> '' THEN excluded.provider_turn ELSE turn_harness.provider_turn END`,
+  );
+
+  return function saveHarness(threadId: string, turnId: string, harness: TurnHarness) {
+    upsertHarness.run({
+      thread: threadId,
+      turn: turnId,
+      harness: harness.harness,
+      transcript: harness.transcript,
+      session: harness.sessionId,
+      offset: harness.offset,
+      provider_turn: harness.providerTurn,
+    });
+  };
+}
+
 export function turnTracking(
   db: Database,
   attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>,
@@ -120,13 +142,16 @@ export function turnTracking(
     "SELECT item, done FROM turn_items WHERE thread_id = $thread AND turn_id = $turn ORDER BY rowid",
   );
 
-  const upsertHarness = db.query(
-    `INSERT INTO turn_harness (thread_id, turn_id, harness, transcript, session_id, start_offset, provider_turn)
-     VALUES ($thread, $turn, $harness, $transcript, $session, $offset, $provider_turn)
-     ON CONFLICT (thread_id, turn_id) DO UPDATE SET harness = excluded.harness, transcript = excluded.transcript,
-       session_id = excluded.session_id, start_offset = min(turn_harness.start_offset, excluded.start_offset),
-       provider_turn = CASE WHEN excluded.provider_turn <> '' THEN excluded.provider_turn ELSE turn_harness.provider_turn END`,
-  );
+  const saveHarness = harnessWriter(db);
+
+  // The RPC can be the last frame before a process restart. Record the admission before
+  // releasing buffered notifications, without inventing a turnStarted event.
+  const admit = db.transaction((thread: string, turn: string, harness?: TurnHarness) => {
+    if (!insertStarted.run({ thread, turn }).changes) return;
+    insertTurn.run({ thread, turn, invocation: serviceInvocation });
+
+    if (harness) saveHarness(thread, turn, harness);
+  });
 
   return {
     trackTurn,
@@ -159,18 +184,10 @@ export function turnTracking(
         insertInterrupt.run({ thread: threadId, turn: turnId });
       }),
     ),
+    admitTurn: (threadId: string, turnId: string, harness?: TurnHarness) =>
+      attempt("admitTurn", () => admit(threadId, turnId, harness)),
     noteHarness: Effect.fn("Journal.noteHarness")((threadId: string, turnId: string, harness: TurnHarness) =>
-      attempt("noteHarness", () => {
-        upsertHarness.run({
-          thread: threadId,
-          turn: turnId,
-          harness: harness.harness,
-          transcript: harness.transcript,
-          session: harness.sessionId,
-          offset: harness.offset,
-          provider_turn: harness.providerTurn,
-        });
-      }),
+      attempt("noteHarness", () => saveHarness(threadId, turnId, harness)),
     ),
   };
 }

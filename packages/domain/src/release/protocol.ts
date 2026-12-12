@@ -184,3 +184,6 @@ export const FINISH_CHECK_CAPABILITY = "finish_check_v1";
 
 /** Ephemeral WebRTC signaling with Codex app-server. */
 export const CODEX_VOICE_CAPABILITY = "codex_voice_v1";
+
+/** First connection after journal recovery, before this worker process has accepted commands. */
+export const WORKER_COLD_START = "worker_cold_start_v1";

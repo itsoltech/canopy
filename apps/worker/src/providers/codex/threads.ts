@@ -2,7 +2,7 @@ import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.t
 import type { VoiceCall } from "../../runtime/voice-call.ts";
 import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, Stream } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
 import { Journal } from "../../journal/index.ts";
 import type { ModelInit } from "../models.ts";
@@ -180,16 +180,9 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     let processing = 0;
     const scope = yield* Effect.scope;
     const settleAfterExit = threadExit(ctx);
-    // Interrupted (before the process is killed) when the runtime closes on purpose.
-    yield* Effect.forkScoped(
-      codex.exited.pipe(
-        Effect.tap(() => Effect.promise(() => ctx.projectSecrets?.close() ?? Promise.resolve())),
-        Effect.flatMap(settleAfterExit),
-        Effect.ignore,
-      ),
-    );
+
     // One consumer, in order, for every notification of every loaded thread.
-    yield* Effect.forkScoped(
+    const consumer = yield* Effect.forkScoped(
       codex.notifications.pipe(
         // Only final speech belongs in the conversation. SDP and media never reach the journal.
         Stream.filter(
@@ -239,6 +232,16 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
               )
             : Effect.void;
         }),
+      ),
+    );
+
+    // Let the last notifications finish journaling before reconciling this process's remaining turns.
+    yield* Effect.forkScoped(
+      codex.exited.pipe(
+        Effect.tap(() => Effect.promise(() => ctx.projectSecrets?.close() ?? Promise.resolve())),
+        Effect.tap(() => Fiber.await(consumer)),
+        Effect.flatMap(settleAfterExit),
+        Effect.ignore,
       ),
     );
 

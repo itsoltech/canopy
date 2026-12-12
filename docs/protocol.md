@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
+
 Status gałęzi rozwojowej (2026-12-12). Worker zgłasza `codex_voice_v1` dla [połączeń głosowych Codexa](#połączenia-głosowe-codexa).
 
 Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)

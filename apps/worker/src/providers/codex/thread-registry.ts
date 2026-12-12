@@ -21,7 +21,6 @@ export function registerThread(
   const { id: codexId, path: rolloutPath } = response.thread;
   const { byPlatform, byCodex } = ctx;
   const platformId = spec.threadId;
-  const pendingTurns: string[] = [];
   const codexToPlatform = new Map<string, string>();
   const platformToCodex = new Map<string, string>();
   const commandTurns = new Set<string>();
@@ -63,7 +62,7 @@ export function registerThread(
     cwd: spec.cwd,
     codexId,
     mapper,
-    pendingTurns,
+    pendingTurns: [],
     pendingNotifications: [],
     turnStartPublication: new TurnStartPublication(),
     recording: Semaphore.makeUnsafe(1),

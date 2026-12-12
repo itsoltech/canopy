@@ -7,6 +7,7 @@ import { Effect, ManagedRuntime, Result } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { configureWorkloadMemory } from "@canopy/process-governor";
 import { WorkerState } from "@canopy/contracts";
+import { WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { workerCapabilities } from "./capabilities.ts";
 import { defaultConfigPath, defaultDataDir, loadLocalConfig } from "@canopy/domain/worker-local-config";
@@ -356,6 +357,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 // Reconnect loop: exponential backoff with jitter, 1 s -> 60 s (docs/protocol.md).
 // A Drain from the gateway replaces the backoff with the delay it asks for.
 let backoffMs = 1_000;
+let coldStart = true;
 
 while (!stopping.signal.aborted) {
   workerDiagnostics.record(110, 1);
@@ -376,10 +378,10 @@ while (!stopping.signal.aborted) {
         networkRouteStatus: networkRoute.status(),
         host: { hostname: hostname(), os: process.platform, arch: process.arch, workerVersion: WORKER_VERSION },
         state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
-        capabilities: workerCapabilities({
-          localWorker,
-          fullAccess: local.full_access !== false,
-        }),
+        capabilities: [
+          ...workerCapabilities({ localWorker, fullAccess: local.full_access !== false }),
+          ...(coldStart ? [WORKER_COLD_START] : []),
+        ],
         worktreesRoot: host.worktreesRoot,
         attachmentsRoot: host.attachmentsRoot,
         scratchRoot: join(dataDir, "scratch"),
@@ -391,6 +393,8 @@ while (!stopping.signal.aborted) {
         ...(await runtime.runPromise(journalHello())),
       },
     });
+
+    coldStart = false;
 
     if (startup) await startup.confirm(stopping.signal);
 

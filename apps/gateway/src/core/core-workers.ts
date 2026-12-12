@@ -4,6 +4,7 @@ import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { moduleDisabledMessage } from "../store/module-access.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type InteractionRequest } from "@canopy/contracts";
+import { WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { type WorkerConnection, createWorkerLink } from "../worker-link/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
@@ -95,16 +96,17 @@ async function workerConnected(hostContext: GatewayCore, connection: WorkerConne
 
 export async function coreServe(hostContext: GatewayCore, connection: WorkerConnection): Promise<void> {
   const { workerId } = connection;
-  const ingest = ingestQueue(hostContext, connection);
 
   const epoch = await coreRun(hostContext, (s) =>
     s.workerConnected(workerId, hostContext[coreState].options.instanceId, connection.hello),
   );
 
   connection.registrationEpoch = epoch;
+  const { queue: ingest, recover } = ingestQueue(hostContext, connection, epoch);
 
   try {
     await workerConnected(hostContext, connection);
+    await recover();
 
     for await (const message of connection.messages) {
       switch (message.payload.case) {
@@ -253,6 +255,47 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
 
 export { coreIngest };
 
-function ingestQueue(host: GatewayCore, connection: WorkerConnection) {
-  return new WorkerIngestQueue(connection, (events, fallback) => coreIngest(host, connection, events, fallback));
+function ingestQueue(host: GatewayCore, connection: WorkerConnection, epoch: bigint) {
+  const { hello, workerId } = connection;
+  const pending = new Map<string, { through: bigint; turnId: string }>();
+
+  const settle = (turnIds: string[]) =>
+    coreEndLostTurns(host, { workerId, turnIds, coldStartEpoch: epoch, reason: WORKER_RESTARTED });
+
+  // A reconnect alone cannot rule out a live turn between turn/start and turn/started.
+  async function recover() {
+    if (!hello.capabilities.includes(WORKER_COLD_START) || !hello.capabilities.includes("running_turns")) return;
+    const candidates = await coreRun(host, (store) => store.unstartedCodexTurns(workerId, hello.journalId, epoch));
+
+    if (!candidates.length) return;
+    const running = new Set(hello.runningTurns.map(({ turnId }) => turnId));
+    const replay = new Map(hello.threads.map(({ threadId, lastSeq }) => [threadId, lastSeq]));
+    const lost: string[] = [];
+
+    for (const turn of candidates) {
+      if (running.has(turn.id)) continue;
+      const through = replay.get(turn.thread_id);
+
+      if (through && through > BigInt(turn.acked)) pending.set(turn.thread_id, { through, turnId: turn.id });
+      else lost.push(turn.id);
+    }
+
+    if (lost.length) await settle(lost);
+  }
+
+  const queue = new WorkerIngestQueue(connection, async (events, fallback) => {
+    const failure = await coreIngest(host, connection, events, fallback);
+    // Only recheck the original command, after the last journal entry advertised at startup.
+    const last = events.at(-1);
+    const candidate = last && pending.get(last.threadId);
+
+    if (!failure && last && candidate && last.journalSeq >= candidate.through) {
+      pending.delete(last.threadId);
+      await settle([candidate.turnId]).catch(coreBackgroundFailure(host, "Could not reconcile a Codex start"));
+    }
+
+    return failure;
+  });
+
+  return { recover, queue };
 }

@@ -153,7 +153,9 @@ export class Journal extends Context.Service<
       beginShutdown(updating?: boolean): Effect.Effect<number, JournalError>;
       pendingUpdateShutdown(): Effect.Effect<boolean, JournalError>;
       finishUpdateShutdown(): Effect.Effect<void, JournalError>;
-      /** Turns whose turn_started is journaled and whose turn_finished is not, with their harness record and items. */
+      /** Persist an accepted command even when the harness has yet to announce its start. */
+      admitTurn: ReturnType<typeof turnTracking>["admitTurn"];
+      /** Admitted or started turns without a journaled end, with their harness record and items. */
       openTurns(): Effect.Effect<ReadonlyArray<OpenTurn>, JournalError>;
       /** Durable admission receipt, retained after turn end and transcript ACK. */
       hasStartedTurn(threadId: string, turnId: string): Effect.Effect<boolean, JournalError>;
@@ -287,6 +289,7 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
     ...providerSwitchJournal(db, attempt),
     ...commandTracking(db, attempt),
+    admitTurn: turns.admitTurn,
     hasStartedTurn: turns.hasStartedTurn,
     wasInterrupted: turns.wasInterrupted,
     ...retryContext(db, attempt),

@@ -8,7 +8,9 @@ import {
   PermissionMode,
   Provider,
   ThreadSpecSchema,
+  TurnEndSource,
   TurnOrigin,
+  TurnOutcome,
   UserInputSchema,
   type AgentToolCall,
   type InteractionRequest,
@@ -379,6 +381,49 @@ test("Codex binds a prompt to its RPC response across native wake-ups and late e
       ),
       Effect.scoped,
     ),
+  );
+});
+
+test.each([
+  { prompt: "LIMIT_BEFORE_START", code: "process_exit" },
+  { prompt: "LIMIT_AT_EXIT", code: "usageLimitExceeded" },
+])("Codex exit settles an accepted command before turn/started once with $code", async ({ prompt, code }) => {
+  const events: ThreadEvent[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      const journal = yield* Journal;
+      const earlier = Bun.randomUUIDv7();
+      yield* threads.create(thread);
+      yield* threads.startTurn(thread, earlier, create(UserInputSchema, { text: "First request" }));
+      yield* finished(events, earlier);
+
+      const input = create(UserInputSchema, { text: prompt });
+      const accepted = yield* threads.startTurn(thread, turnId, input);
+      const own = () => events.filter((event) => event.turnId === turnId);
+
+      while (!own().some((event) => event.body.case === "notice")) yield* Effect.sleep("5 millis");
+      expect(own().map((event) => event.body.case)).toEqual(["notice"]);
+      expect(threads.running(thread.threadId)).toBe(true);
+      expect(yield* threads.startTurn(thread, turnId, input)).toBe(accepted);
+      expect(yield* journal.openTurns()).toMatchObject([{ threadId: thread.threadId, turnId }]);
+
+      // The fixture exits on this independent RPC, after we observed the admission and diagnostic.
+      yield* threads.listModels("native").pipe(Effect.ignore);
+
+      while (!threads.failure() || threads.running(thread.threadId)) yield* Effect.sleep("5 millis");
+      expect(own().map((event) => event.body.case)).toEqual(["notice", "turnFinished"]);
+      expect(own().at(-1)?.body.value).toMatchObject({
+        outcome: TurnOutcome.FAILED,
+        source: TurnEndSource.HARNESS,
+        errorCode: code,
+      });
+      expect(events.filter((event) => event.turnId === earlier && event.body.case === "turnFinished")).toHaveLength(1);
+      expect(yield* journal.openTurns()).toEqual([]);
+      expect(yield* journal.hasStartedTurn(thread.threadId, turnId)).toBe(true);
+    }).pipe(Effect.provide(fixture(events, [])), Effect.scoped, Effect.timeout("5 seconds")),
   );
 });
 

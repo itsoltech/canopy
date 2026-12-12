@@ -13,12 +13,14 @@ import {
   TurnEndSource,
   TurnOutcome,
 } from "@canopy/contracts";
+import { SqlClient } from "effect/sql";
+import { SERVICE_TIERS_CAPABILITY, WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { openScriptedSqliteTestGateway, startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-async function thread(gateway: ScriptedTestGateway) {
-  const projectId = (await gateway.api.createProject({ name: "Quota recovery" })).project!.id;
+async function thread(gateway: ScriptedTestGateway, name = "Quota recovery") {
+  const projectId = (await gateway.api.createProject({ name })).project!.id;
 
   const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo" }))
     .workspace!.id;
@@ -367,6 +369,139 @@ test("manual renewal also releases a prompt that never started", async () => {
 
     expect(done[0]).toMatchObject({ id: queued.id, status: "completed" });
     expect(gateway.worker.inputs.get(threadId)).toEqual(["Review after the reset"]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+async function acceptedBeforeStart(gateway: ScriptedTestGateway, threadId: string) {
+  gateway.worker.handlers.set("startTurn", (_, reply) => reply(true));
+  const original = await send(gateway, threadId, "Continue");
+
+  const receipt = () =>
+    gateway.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql<{ status: string }>`SELECT status FROM worker_commands WHERE turn_id=${original.id} AND kind='startTurn'`,
+      ),
+    );
+
+  expect((await eventually(receipt, (rows) => rows[0]?.status === "completed"))[0]?.status).toBe("completed");
+  gateway.worker.handlers.delete("startTurn");
+  expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(true);
+
+  return original.id;
+}
+
+test("a quota end without turnStarted releases Starting and holds later prompts until reset", async () => {
+  let now = Math.floor(Date.now() / 1000) * 1000;
+  const reset = now + 60_000;
+  const gateway = await startScriptedSqliteTestGateway({ quotaClock: () => now });
+
+  try {
+    const threadId = await thread(gateway);
+    const original = await acceptedBeforeStart(gateway, threadId);
+    const first = await send(gateway, threadId, "Review");
+    const second = await send(gateway, threadId, "Summarize");
+    const end = reportFailure(gateway, threadId, original, reset);
+    gateway.worker.link.send({ case: "threadEvent", value: end });
+    const read = () => turns(gateway, threadId);
+    const held = await eventually(read, (rows) => Boolean(rows[1]?.quota_wait_until));
+    expect(held[1]?.quota_wait_until).toBeTruthy();
+    expect(held.map((row) => [row.id, row.status])).toEqual([
+      [original, "failed"],
+      [first.id, "queued"],
+      [second.id, "queued"],
+    ]);
+    expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(false);
+    expect(gateway.worker.inputs.get(threadId)).toBeUndefined();
+
+    now = reset + 1000;
+    await Promise.all([gateway.core.usage.pumpDue(), gateway.core.usage.pumpDue()]);
+    expect((await eventually(read, (rows) => rows[2]?.status === "completed"))[2]?.status).toBe("completed");
+    expect(gateway.worker.inputs.get(threadId)).toEqual(["Review", "Summarize"]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+test("only a cold worker releases a lost Codex admission and pending journal results take precedence", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  let worker = gateway.worker;
+
+  const reconnect = async (capabilities: string[], threads: { threadId: string; lastSeq: bigint }[] = []) => {
+    worker.link.close();
+    expect(
+      await eventually(
+        async () => gateway.core.online.has(gateway.workerId),
+        (online) => !online,
+      ),
+    ).toBe(false);
+    worker = await gateway.connect(gateway.workerId, gateway.workerCredential, undefined, {
+      resumeJournal: true,
+      hello: { capabilities, threads },
+    });
+  };
+
+  try {
+    const threadId = await thread(gateway);
+    const replay = await thread(gateway, "Pending outcome");
+    const diagnostic = await thread(gateway, "Pending notice");
+    const original = await acceptedBeforeStart(gateway, threadId);
+    const recorded = await acceptedBeforeStart(gateway, replay);
+    const missing = await acceptedBeforeStart(gateway, diagnostic);
+    const queued = await send(gateway, threadId, "Next");
+    const capabilities = ["running_turns", SERVICE_TIERS_CAPABILITY];
+    await reconnect(capabilities);
+    // An ACK on this link comes after the gateway has processed Hello.
+    const marker = worker.emit(threadId, original, { case: "notice", value: { message: "Waiting" } });
+    expect(
+      await eventually(
+        async () => worker.acks.get(threadId),
+        (seq) => seq === marker.journalSeq,
+      ),
+    ).toBe(marker.journalSeq);
+    expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(true);
+    expect(worker.inputs.get(threadId)).toBeUndefined();
+
+    const pending = [replay, diagnostic].map((id) => ({
+      threadId: id,
+      lastSeq: worker.link.welcome.persisted.find((cursor) => cursor.threadId === id)!.lastSeq + 1n,
+    }));
+
+    await reconnect([...capabilities, WORKER_COLD_START], pending);
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[1]?.status === "completed",
+    );
+
+    expect(done.map((row) => [row.id, row.status])).toEqual([
+      [original, "interrupted"],
+      [queued.id, "completed"],
+    ]);
+    expect(worker.inputs.get(threadId)).toEqual(["Next"]);
+    expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(false);
+    expect((await gateway.api.getThread({ threadId: replay })).thread?.turnStarting).toBe(true);
+    expect((await gateway.api.getThread({ threadId: diagnostic })).thread?.turnStarting).toBe(true);
+    worker.emit(diagnostic, missing, { case: "notice", value: { message: "Waiting" } });
+    expect(
+      (
+        await eventually(
+          () => turns(gateway, diagnostic),
+          (rows) => rows[0]?.status === "interrupted",
+        )
+      )[0]?.status,
+    ).toBe("interrupted");
+    worker.emit(replay, recorded, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
+    expect(
+      (
+        await eventually(
+          () => turns(gateway, replay),
+          (rows) => rows[0]?.status === "completed",
+        )
+      )[0]?.status,
+    ).toBe("completed");
   } finally {
     await gateway.close();
   }

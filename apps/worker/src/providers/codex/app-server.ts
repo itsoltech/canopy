@@ -144,6 +144,23 @@ function accountUpdates() {
   };
 }
 
+/** Drain the final stdout frames. A descendant can keep the pipe open after the server has died. */
+function readServerOutput(
+  peer: JsonRpcPeer,
+  notifications: PubSub.PubSub<ServerNotification | null>,
+  exited: Promise<number | null>,
+) {
+  return Effect.promise(() => peer.run()).pipe(
+    Effect.raceFirst(Effect.promise(() => exited).pipe(Effect.andThen(Effect.sleep("1 second")))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        peer.close(new RpcClosedError("codex app-server closed its output"));
+        PubSub.endUnsafe(notifications, null);
+      }),
+    ),
+  );
+}
+
 export class CodexAppServer extends Context.Service<
   CodexAppServer,
   {
@@ -169,7 +186,7 @@ export class CodexAppServer extends Context.Service<
 
   static readonly open = (options: CodexAppServerOptions) =>
     Effect.gen(function* () {
-      const notifications = yield* PubSub.unbounded<ServerNotification>();
+      const notifications = yield* PubSub.unbounded<ServerNotification | null>();
       const accounts = accountUpdates();
       const stderr: string[] = [];
       let backgroundScope: BackgroundProcessScopeSource | undefined;
@@ -256,7 +273,7 @@ export class CodexAppServer extends Context.Service<
         },
       );
 
-      yield* Effect.forkScoped(Effect.promise(() => peer.run()));
+      yield* Effect.forkScoped(readServerOutput(peer, notifications, proc.exited));
 
       const call = (method: string, params: InitializeParams | CodexMethods[keyof CodexMethods]["params"]) =>
         Effect.tryPromise({
@@ -304,7 +321,7 @@ export class CodexAppServer extends Context.Service<
               return result as CodexMethods[M]["result"];
             }),
           ),
-        notifications: Stream.fromPubSub(notifications),
+        notifications: Stream.takeWhile(Stream.fromPubSub(notifications), (event) => event !== null),
         onAccountUpdated: accounts.subscribe,
         stderrTail: () => stderr.slice(-50).join("\n"),
         exited: Effect.promise(() => proc.exited),

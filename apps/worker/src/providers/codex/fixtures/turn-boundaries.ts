@@ -11,6 +11,7 @@ let instructions = "";
 const nativeAnswer = Promise.withResolvers<JsonObject>();
 const spawnAnswer = Promise.withResolvers<JsonObject>();
 let agentBus = false;
+let exitOnCatalogRead: (() => void) | undefined;
 
 function turn(id: string, status = "inProgress"): JsonObject {
   return { id, status, items: [], error: null };
@@ -71,6 +72,18 @@ async function start(id: JsonObject[string], params: JsonObject) {
   }
 
   if (!early) send({ id, result: { turn: turn(turnId) } });
+
+  if (text === "LIMIT_BEFORE_START" || text === "LIMIT_AT_EXIT") {
+    const error = { message: "Usage limit reached", codexErrorInfo: "usageLimitExceeded" };
+    notify("error", { threadId, turnId, willRetry: false, error });
+    exitOnCatalogRead = () => {
+      if (text === "LIMIT_AT_EXIT") notify("turn/completed", { threadId, turn: { ...turn(turnId, "failed"), error } });
+      process.stdout.end(() => process.exit(1));
+    };
+
+    return;
+  }
+
   notify("turn/started", { threadId, turn: turn(turnId) });
 
   if (early) {
@@ -196,7 +209,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, result: {} });
       break;
     case "model/list":
-      send({ id, result: { data: [], nextCursor: null } });
+      if (exitOnCatalogRead) exitOnCatalogRead();
+      else send({ id, result: { data: [], nextCursor: null } });
       break;
     case "mcpServerStatus/list":
       send({

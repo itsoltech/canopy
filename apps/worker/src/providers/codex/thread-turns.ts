@@ -8,10 +8,10 @@ import { SteerError, type TurnSettings } from "../turn-input.ts";
 import { codexThreadCwd } from "./thread-params.ts";
 import { codexUserInput } from "./input.ts";
 
-import { CodexThreadError, fail, type CodexThreadContext } from "./thread-types.ts";
+import { CodexThreadError, fail, type CodexThreadContext, type Entry } from "./thread-types.ts";
 import type { threadSessions } from "./thread-sessions.ts";
 import type { threadTurnSettings } from "./thread-catalog.ts";
-import { threadEvents } from "./thread-events.ts";
+import { threadEvents, turnHarness } from "./thread-events.ts";
 import { refreshCodexConnectors } from "./connector-mcp.ts";
 import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
 
@@ -27,6 +27,25 @@ function additionalTurnContext(settings?: TurnSettings) {
       ...(priorContext && { "canopy.priorConversation": { kind: "untrusted" as const, value: priorContext } }),
     },
   };
+}
+
+// Start buffering before the RPC. Exit reconciliation waits for the response and its buffered notifications.
+function bufferUntilBound(entry: Entry, record: ReturnType<typeof threadEvents>["record"]) {
+  const admission = Promise.withResolvers<void>();
+  entry.pendingTurns.push(admission.promise);
+
+  return Effect.gen(function* () {
+    entry.pendingTurns.splice(entry.pendingTurns.indexOf(admission.promise), 1);
+    yield* record(entry).pipe(Effect.ignore);
+  }).pipe(Effect.ensuring(Effect.sync(admission.resolve)));
+}
+
+function admitCommand(ctx: CodexThreadContext, entry: Entry, turnId: string, providerTurn: string) {
+  const harness = entry.rolloutPath ? turnHarness(entry, providerTurn, entry.rolloutPath) : undefined;
+
+  return ctx.journal
+    .admitTurn(entry.platformId, turnId, harness)
+    .pipe(Effect.mapError(fail(entry.platformId, "record admission")));
 }
 
 export function threadTurns(
@@ -97,8 +116,6 @@ export function threadTurns(
           operation: "turn/start",
           message: "The loaded Codex session lost its verified sandbox profile.",
         });
-      // record() buffers notifications until the response binds this accepted choice to its native turn.
-      entry.pendingTurns.push(turnId);
 
       if (input.mentions.length > 0 || settings?.connectorNote)
         entry.mentions.set(turnId, { text: input.text, mentions: input.mentions });
@@ -138,12 +155,8 @@ export function threadTurns(
               entry.platformToCodex.set(turnId, codexTurn);
             }),
           ),
-          Effect.ensuring(
-            Effect.gen(function* () {
-              entry.pendingTurns.splice(entry.pendingTurns.indexOf(turnId), 1);
-              yield* record(entry).pipe(Effect.ignore);
-            }),
-          ),
+          Effect.tap(({ turn }) => admitCommand(ctx, entry, turnId, turn.id)),
+          Effect.ensuring(bufferUntilBound(entry, record)),
         );
 
       return response.turn.id;
