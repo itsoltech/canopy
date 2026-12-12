@@ -2,7 +2,7 @@ import { FileResolution } from "@canopy/contracts";
 
 export const THREAD_FILE_DOWNLOAD_CHUNK_BYTES = 1024 * 1024;
 export const FILE_EDIT_BYTES = 400 * 1024;
-export const MODEL_PREVIEW_BYTES = 64 * 1024 * 1024;
+export const MODEL_PREVIEW_BYTES = 100 * 1024 * 1024;
 
 const modelFormats = ["stl", "obj", "3mf", "glb", "gltf", "fbx"] as const;
 
