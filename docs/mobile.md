@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-12). [Mobile release](#wydania-mobilne-testflight-i-ota)
+obsługuje bezpośrednie wywołanie przez bota publikującego Nightly. Ten sam mechanizm
+pozwala ponowić publikację mobilną dla wskazanego wydania.
+
 Status gałęzi rozwojowej (2026-12-12). W **Settings → App updates** administrator
 może wybrać **Update now** przy lokalnym workerze, który czeka na zakończenie pracy.
 [Aktualizacja workera z przerwaniem pracy](#kanały-i-uruchamianie-aktualizacji)
@@ -1701,15 +1705,19 @@ nawet jeżeli sam obraz AVD jest już zainstalowany.
 
 ## Wydania mobilne: TestFlight i OTA
 
-Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) działa po zakończeniu
+Workflow `Mobile release` (`.github/workflows/mobile-testflight.yml`) obsługuje wydania
 `Release` (`dev` → `nightly`, `next` → `beta`, `main` i stabilne tagi → `stable`).
-Sprawdza sukces joba `release` przez API (`actions: read`) i tag dokładnie na źródłowym SHA.
-Przed checkoutem pobiera SHA i zakres publikacji z artefaktu `release-revision` tego konkretnego przebiegu.
+Zwykle uruchamia go zdarzenie `workflow_run`. Przy wydaniu zleconym przez bota końcowy
+job Release przekazuje bezpośrednio `release_run_id` do Mobile release na `dev`.
+W obu przypadkach przed checkoutem workflow potwierdza sukces całego Release i joba `release`
+przez API (`actions: read`). Pobiera SHA, gałąź i zakres z artefaktu `release-revision`
+tego konkretnego przebiegu. Po checkoucie sprawdza tag dokładnie na źródłowym SHA.
 Dla pełnego wydania wymaga sukcesu `publish-desktop`. Nightly wyłącznie mobilne rusza po rezerwacji
 tagu i ma numer dostępny w Expo. [Zasady zakresu wydań](release.md#wydania-aplikacji-mobilnej)
 Uwzględnia to ręczny `expected_sha` Release, który może różnić się od `workflow_run.head_sha`.
-Cykl Release bez nowej publikacji pomija EAS oraz instalację zależności. Ręczny dispatch wymaga
-wydanego HEAD na gałęzi wydania lub tagu; `force` omija tylko sprawdzenie zmienionych ścieżek,
+Cykl Release bez nowej publikacji pomija EAS oraz instalację zależności. Ręczny dispatch na `dev`
+z `release_run_id` powtarza te same kontrole dla wskazanego Release. Bez tego parametru wymaga
+wydanego HEAD na gałęzi wydania lub tagu. Opcja `force` omija tylko sprawdzenie zmienionych ścieżek,
 nie zgodność runtime, kanał ani deduplikację. Nie wysyła nieotagowanych commitów.
 
 Planner `scripts/mobile-release.sh` porównuje commit z ostatnim ukończonym buildem iOS lub

@@ -9,6 +9,10 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
+      release_run_id:
+        description: Use the published revision from this Release run (on dev only). Leave empty for the selected ref.
+        required: false
+        type: string
       force:
         description: Release even if nothing the mobile app uses changed
         required: false
@@ -19,84 +23,43 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: mobile-release
-  cancel-in-progress: false
-
 env:
   # Keep in sync with mise.toml.
   BUN_VERSION: 1.4.5
   EAS_CLI: eas-cli@27.4.1
 
 jobs:
-  release:
+  published:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event))
+      github.ref_protected && github.ref == 'refs/heads/dev' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.release_run_id != '') ||
+       github.event.workflow_run.conclusion == 'success')
+    uses: ./.github/workflows/release-revision.yml
+    with:
+      run_id: ${{ inputs.release_run_id || format('{0}', github.event.workflow_run.id) }}
+
+  release:
+    needs: published
+    if: >-
+      !cancelled() && !failure() &&
+      (needs.published.outputs.sha != '' || (github.event_name == 'workflow_dispatch' && inputs.release_run_id == ''))
+    concurrency:
+      group: mobile-release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      HEAD_SHA: ${{ needs.published.outputs.sha || github.sha }}
     steps:
-      - id: released
-        if: github.event_name == 'workflow_run'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?per_page=100")
-          if jq -e 'any(.[].jobs[]; .name == "release" and .conclusion == "success")' <<< "$jobs" > /dev/null; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            desktop=$(jq -r 'any(.[].jobs[]; .name == "publish-desktop" and .conclusion == "success")' <<< "$jobs")
-            echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
-          else
-            echo "Release skipped version reservation; nothing to ship."
-          fi
-      - uses: actions/download-artifact@v5
-        if: steps.released.outputs.published == 'true'
-        with:
-          name: release-revision
-          path: ${{ runner.temp }}/release-revision
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Use the exact released commit, including manual expected_sha
-        if: steps.released.outputs.published == 'true'
-        env:
-          DESKTOP_PUBLISHED: ${{ steps.released.outputs.desktop }}
-        run: |
-          revision="$RUNNER_TEMP/release-revision"
-          sha=$(cat "$revision/release-sha")
-          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then echo 'Invalid released revision'; exit 1; fi
-          echo "HEAD_SHA=$sha" >> "$GITHUB_ENV"
-          branch=
-          # New runs record the channel branch separately from the workflow ref used for recovery.
-          if [ -f "$revision/release-branch" ]; then
-            branch=$(cat "$revision/release-branch")
-            case "$branch" in
-              dev|next|main|v[0-9]*.[0-9]*.[0-9]*) echo "RELEASE_BRANCH=$branch" >> "$GITHUB_ENV" ;;
-              *) echo 'Invalid released branch'; exit 1 ;;
-            esac
-          fi
-          # Historical artifacts predate the scope field and retain their original publication gate.
-          if [ -f "$revision/release-scope" ]; then
-            scope=$(cat "$revision/release-scope")
-            case "$scope:$branch:$DESKTOP_PUBLISHED" in
-              full:*:true|mobile-only:dev:false) ;;
-              *) echo 'The release scope does not match the completed publication jobs.'; exit 1 ;;
-            esac
-          fi
       - uses: actions/checkout@v5
-        if: github.event_name == 'workflow_dispatch' || steps.released.outputs.published == 'true'
         with:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
       - id: version
-        if: github.event_name == 'workflow_dispatch' || steps.released.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_BRANCH: ${{ env.RELEASE_BRANCH || github.event.workflow_run.head_branch || github.ref_name }}
+          RELEASE_BRANCH: ${{ needs.published.outputs.branch || github.ref_name }}
         run: |
           case "$RELEASE_BRANCH" in
             dev) channel=nightly; profile=production; pattern='v*-nightly.*' ;;

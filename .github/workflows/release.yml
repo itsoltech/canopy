@@ -565,3 +565,28 @@ jobs:
     permissions:
       contents: write
       packages: write
+
+  # Releases dispatched by GITHUB_TOKEN can finish without any downstream workflow_run events.
+  # Dispatch only after the last jobs, so the consumers can verify this run's final conclusion.
+  notify-consumers:
+    needs: [plan, release, publish-desktop, release-index, backmerge, nightly-hygiene]
+    if: >-
+      !cancelled() && !failure() &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' &&
+      needs.release.outputs.published == 'true' &&
+      (needs.plan.outputs.scope == 'mobile-only' || needs.publish-desktop.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start Mobile release and schedule the promotion check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.release.outputs.channel }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
+        run: |
+          gh workflow run mobile-testflight.yml --repo "$GITHUB_REPOSITORY" --ref dev -f release_run_id="$GITHUB_RUN_ID"
+          if [[ "$SCOPE" == full && "$CHANNEL" != stable ]]; then
+            gh workflow run release-fallback.yml --repo "$GITHUB_REPOSITORY" --ref dev -f release_run_id="$GITHUB_RUN_ID"
+          fi

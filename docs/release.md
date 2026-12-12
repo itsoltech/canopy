@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-12, kod źródłowy). Gdy bot uruchamia Release przez `workflow_dispatch`,
+ostatni job przekazuje numer przebiegu do [Mobile release](#wydania-aplikacji-mobilnej).
+Po pełnym nightly lub becie zleca też Release fallback sprawdzenie promocji po okresie obserwacji.
+
 Status (2026-12-12, kod źródłowy). CI dobiera testy także dla modułów TypeScript
 interfejsu web i testów web. Lokalnie tę samą listę pokazuje [`test:affected`](contributing.md#lokalna-kontrola).
 Push CI wyznacza zakres od ostatniego udanego przebiegu na tej samej gałęzi.
@@ -614,8 +618,10 @@ wyłącznie tag wydania i notes, bez force i bez pushu gałęzi. Dla pełnego wy
 ukryty draft z tym samym tytułem, notatkami i flagą prerelease, wskazujący przypięty SHA.
 Artefakt Actions `release-revision` przekazuje ten SHA, gałąź kanału i zakres wydania do osobnego workflow Mobile release.
 Promocja korzysta z SHA i gałęzi kanału.
-`workflow_run.head_sha` może być inne przy dispatchu starszego commita. Mobile pobiera artefakt
-wyłącznie z zakończonego przebiegu z zielonym jobem `release`, przed swoim checkoutem.
+`workflow_run.head_sha` może być inne przy dispatchu starszego commita. Przed checkoutem Mobile
+i przed ustawieniem opóźnienia promocji wspólny workflow `release-revision.yml` sprawdza
+repozytorium, ścieżkę workflow, zdarzenie i gałąź źródłowego Release. Czeka na sukces całego
+przebiegu i pobiera artefakt tylko po udanym jobie `release`.
 Promocja rozpoznaje również recovery dispatch uruchomiony z nowszym toolingiem na `dev`
 dla starszego SHA na `next`: czyta `release-sha` i `release-branch` z artefaktu tego konkretnego
 przebiegu, zamiast przypisywać mu `head_sha`/`head_branch` refa dispatchu. Nie wymaga odczytu inputs API.
@@ -1412,9 +1418,23 @@ obserwacji. Publikacja stable wymaga dokładnego SHA bety tej samej wersji bazow
 
 ### Wydania aplikacji mobilnej
 
-Po zakończeniu `Release` workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie
-kanały (`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
+Workflow `Mobile release` (`mobile-testflight.yml`) obsługuje wszystkie kanały
+(`dev` → `nightly`, `next` → `beta`, `main`/stabilny tag → `stable`). Wymaga sukcesu
 joba `release` i właściwego tagu na SHA. Dla pełnego wydania wymaga też udanego `publish-desktop`.
+
+Po harmonogramie, pushu i ręcznym uruchomieniu Release wyzwalaczem jest `workflow_run`.
+Po wywołaniu Release przez bota z `GITHUB_TOKEN` GitHub może pominąć to zdarzenie.
+Dlatego przy takiej publikacji końcowy job `notify-consumers` wywołuje Mobile release na `dev`
+z parametrem `release_run_id`. Po pełnym nightly lub becie wywołuje też Release fallback
+z tym samym numerem. Oba workflowy czekają na wynik Release i odczytują jego artefakt
+`release-revision`. Jeśli GitHub dostarczy również `workflow_run`, sukces `notify-consumers`
+powstrzymuje drugie uruchomienie publikacji i timera. Przebieg bez rezerwacji wersji
+nie wywołuje żadnego z tych zadań.
+
+Pominiętą publikację mobilną można ponowić niezależnie od Desktopu poleceniem
+`gh workflow run mobile-testflight.yml --ref dev -f release_run_id="$RELEASE_RUN_ID"`.
+Podaj ID udanego przebiegu Release z dostępnym artefaktem zawierającym SHA, gałąź i zakres.
+Nadal obowiązują filtr zmian, zgodność runtime i sprawdzanie historii EAS.
 
 Jeśli różnica względem najnowszego pełnego Nightly w historii ogranicza się do zmian w `apps/mobile/`
 i ewentualnie `docs/mobile.md`, `Release` po Verified CI rezerwuje tag oraz notes bez tworzenia
