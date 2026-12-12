@@ -49,9 +49,21 @@ test("catalog single-flights unknown models, persists daily freshness, misses an
     expect(paths).toHaveLength(2);
     expect(cache.get("absent")).toBeUndefined();
     status = 200;
-    await cache.prepare("another"); // A 404 does not block an unrelated valid model.
+    text = "schema = 3";
+    await cache.prepare("unsupported");
+    expect(paths.at(-1)).toBe("/providers/openai/models/unsupported.toml");
+    cache = new OpenAiPricingCatalog(root, options);
+    text = openAiPriceFixture;
+    await cache.prepare("unsupported");
+    expect(cache.get("unsupported")).toBeUndefined();
+    await cache.prepare("another"); // A model-specific failure cannot block the rest of the catalog.
     expect(cache.get("another")).toBeDefined();
-    expect(paths).toHaveLength(3);
+    expect(paths).toHaveLength(4);
+
+    now += 3_600_000;
+    await Promise.all([cache.prepare("absent"), cache.prepare("absent"), cache.prepare("fixture")]);
+    expect(paths.slice(4)).toEqual(["/providers/openai/models/absent.toml"]);
+    expect(cache.get("absent")?.rates.cost.text.input.price).toBe(2);
 
     now += DAY + 1;
     status = 503;
@@ -60,7 +72,7 @@ test("catalog single-flights unknown models, persists daily freshness, misses an
     cache = new OpenAiPricingCatalog(root, options);
     await cache.prepare("fixture");
     await cache.prepare("new-model");
-    expect(paths).toHaveLength(4);
+    expect(paths).toHaveLength(6);
     expect(cache.get("fixture")?.hash).toBe(first?.hash);
     now += 300_001;
     status = 200;
@@ -72,7 +84,7 @@ test("catalog single-flights unknown models, persists daily freshness, misses an
     await Promise.all(
       ["../fixture", "openrouter/fixture", "openai/fixture", "fixture?other=1"].map((id) => cache.prepare(id)),
     );
-    expect(paths).toHaveLength(5);
+    expect(paths).toHaveLength(7);
   } finally {
     await server.stop(true);
   }
@@ -104,6 +116,8 @@ test("invalid schema, foreign provider and oversized files cannot replace a cach
     for (const invalid of [
       "not toml",
       openAiPriceFixture.replace("openai/fixture", "foreign/fixture"),
+      openAiPriceFixture.replace("text = 2, audio", "text = -1, audio"),
+      openAiPriceFixture.replace("batch = { equals = true }", "batch = { equals = false }"),
       "x".repeat(256_001),
     ]) {
       now += DAY + 1;

@@ -1,5 +1,11 @@
 # Statystyki użycia Canopy
 
+Status (2026-12-12, kod źródłowy). Worker odczytuje stawki tekstowe dla
+`gpt-6.3-astra` i innych modeli, których cennik w models.dev zawiera też
+mnożniki audio i Batch. Jeśli w katalogu brakuje modelu, worker sprawdza
+go ponownie przy pierwszym użyciu po upływie godziny.
+[Wycena odpowiedzi Codexa](codex-adapter.md#szacunek-równowartości-api-openai)
+
 Status (2026-12-04, kod źródłowy). Aplikacja mobilna otwiera **Activity** z ikony
 kalendarza obok **Usage**. Raport pokazuje sumy oraz statyczną mozaikę dziennych
 tur z całego okresu, ułożoną w dwa pasy. [Activity na iOS i Androidzie](mobile.md#statystyki-aktywności)
@@ -144,10 +150,13 @@ do wybranego modelu: po reroutingu mogłoby to ponownie rozliczyć zużycie
 już zapisane pod rzeczywistym modelem. Bez dowodu modelu obsługującego wywołanie
 takie zużycie pozostaje poza agregatami. Brak raportu nie oznacza zera.
 
-Worker utrzymuje trwałe lokalne cache cenników OpenAI, xAI, Google i Anthropic
-z models.dev i współdzieli odświeżenia w toku. Nieznany model może
-wywołać odświeżenie z cooldownem. Nowy cennik służy kolejnym obserwacjom:
-wcześniejsze odpowiedzi zachowują swoje ceny i nie są przeliczane wstecz.
+Worker zapisuje lokalnie cenniki OpenAI, xAI, Google i Anthropic z models.dev
+i współdzieli pobrania w toku. Przy pierwszym użyciu modelu sprawdza jego
+stawkę. Przy kolejnym użyciu ponawia sprawdzenie, jeśli od udanego pobrania
+minęła doba lub od odpowiedzi HTTP 404 minęła godzina. Dodanie modelu do
+katalogu w obsługiwanym formacie nie wymaga aktualizacji Canopy.
+Nowe stawki dotyczą kolejnych odpowiedzi. Worker zachowuje wcześniejsze
+wyceny i nie przelicza historii.
 Gateway nie pobiera cenników i przechowuje wynik obliczenia workera. Koszt zgłoszony
 i szacunek mają niezależne pokrycie; późniejszy raport jednego nie usuwa drugiego.
 
