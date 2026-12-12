@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-12, kod źródłowy). Na obu architekturach macOS podpis aplikacji
+i frameworka obejmuje [statyczne zasoby web i pakiety danych Electrona](#podpisywanie-macos-i-gatekeeper)
+bez osobnego wywołania `codesign` dla każdego z tych plików.
+
 Status gałęzi rozwojowej (2026-12-12). Paczka Windows x64 zawiera
 `CanopyDesktopInput.exe`. Tylko ten pomocniczy proces może poprosić Windows o
 podniesienie uprawnień do [sterowania zatwierdzonym oknem](automation-tools.md#sterowanie-oknem-administratora-na-windows).
@@ -1438,6 +1442,15 @@ oraz uprawnienia aplikacji i środowiska Bun po podpisaniu.
 Bun oraz natywne moduły sharp/libvips. Usługi JS, PG i CLI nie dodają kolejnych
 kopii runtime do aplikacji. Symlinki wskazują na podpisane pliki; rozszerzenie i bit executable
 nie decydują o wykryciu. Nic nie jest zmieniane po podpisaniu.
+
+Przed podpisaniem `afterPack` ustawia `mac.signIgnore` dla skompresowanych plików
+(`.br`, `.gz`), fontów (`.woff`, `.woff2`, `.ttf`) i obrazów (`.png`, `.ico`, `.icns`)
+w `Contents/Resources/runtime/web/` oraz plików `.pak` w zasobach `Electron Framework.framework`.
+Filtr obejmuje też ścieżki przez dowiązania do bieżącej wersji frameworka.
+Dzięki temu `@electron/osx-sign` nie zamawia osobnego znacznika czasu dla każdego zasobu.
+Ich sumy chroni podpis aplikacji lub frameworka. Jeśli filtr pasuje do pliku Mach-O,
+pakowanie kończy się błędem. Weryfikacja całej aplikacji przez `codesign --verify --deep --strict`
+i kontrola poszczególnych binariów pozostają obowiązkowe.
 
 Pobrany PostgreSQL jest osobnym procesem potomnym, nie biblioteką ładowaną przez
 hardened Bun. Jego podpis ad-hoc nie wymaga dziedziczenia Developer ID ani uprawnień

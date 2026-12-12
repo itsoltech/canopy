@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-12, kod źródłowy). Release ogranicza liczbę wywołań `codesign` przy
+[pakowaniu macOS](desktop.md#podpisywanie-macos-i-gatekeeper) i pomija ponowną kompresję
+archiwów Desktop w Actions. [Pomiar czasu wydania](#oczekiwane-czasy)
+
 Status (2026-12-12, kod źródłowy). Gdy GitHub pomija godzinowe harmonogramy,
 **Release fallback** uruchamia nightly po udanym Push CI i ponawia ocenę promocji
 po pełnej publikacji nightly lub bety. [Konfiguracja opóźnień](#opóźnienia-w-release-fallback)
@@ -861,17 +865,21 @@ pobrania Electron/electron-builder w jobach desktop; warstwy obrazów w cache GH
 Bundla web nie współdzielimy między jobami desktop: osobny job buildu opóźniłby start macOS
 (ścieżka krytyczna desktopu) bardziej, niż oszczędza (~1 min na runner).
 
+Akcja `upload-artifact` używa `compression-level: 0` dla archiwów `runtime-*` i `desktop-*`.
+Runtime jest już w `tar.gz`, a instalatory i archiwa aktualizacji mają własną kompresję.
+Format plików w wydaniu pozostaje bez zmian.
+
 ### Oczekiwane czasy
 
-W [nightly z 26 listopada 2026](https://github.com/itsoltech/canopy/actions/runs/45785393747)
-przygotowanie draftu z artefaktami serwera zajęło 8 min 44 s od startu, a cały workflow
-39 min 8 s. Pakowanie dla Intela czekało 2 min 25 s na runtime Windows. Od podpisywania
-aplikacji dla Intela do końca notaryzacji minęło 17 min 51 s.
-Na podstawie czasów z [wcześniejszego](https://github.com/itsoltech/canopy/actions/runs/45777282242)
-i [późniejszego](https://github.com/itsoltech/canopy/actions/runs/45794390282) nightly, start pakowania
-każdego celu po jego własnym buildzie skróciłby ścieżkę do publikacji w tych trzech przebiegach
-o około 2,5–4 minuty przy tych samych czasach pakowania. Wpływ osobnego cache i rzeczywisty
-czas publikacji po zmianie wymagają pomiaru kolejnego przebiegu na GitHubie.
+Mediana czasu siedmiu pełnych wydań z 10–12 grudnia 2026 przed optymalizacją podpisywania
+wyniosła 38 minut. W każdym z nich publikacja czekała najdłużej na pakiet macOS x64.
+W wydaniach [0.16.0-nightly.1](https://github.com/itsoltech/canopy/actions/runs/48953041455) i
+[0.16.0-nightly.2](https://github.com/itsoltech/canopy/actions/runs/48966641896) od początku podpisywania
+do znacznika czasu podpisu głównej aplikacji Intel minęło odpowiednio około 14 i 8 minut.
+Po podpisaniu do komunikatu o powodzeniu notaryzacji upłynęło jeszcze około 9 i 5 minut.
+Aby ocenić efekt zmiany, porównuj krok `Package` na obu architekturach i czas do
+`publish-desktop`. Czas oczekiwania na Apple i dostępność runnerów są zmienne.
+
 Merge do `dev` czeka na cykl godzinowy lub dispatch, a nowy przebieg dodatkowo na zakończenie
 całego aktywnego nightly. Ręczny dispatch omija oczekiwanie na cron, ale nie blokadę przebiegów.
 
