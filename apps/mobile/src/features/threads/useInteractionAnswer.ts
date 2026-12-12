@@ -3,7 +3,10 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 
-type Response = Pick<ui.AnswerInteractionRequest, "allow" | "allowForSession" | "message" | "answerJson" | "cancelled">;
+type Response = Pick<
+  ui.AnswerInteractionRequest,
+  "allow" | "allowForSession" | "desktopInputScope" | "message" | "answerJson" | "cancelled"
+>;
 
 export function useInteractionAnswer(interaction: ui.Interaction) {
   const { client, online, expired } = useSession();

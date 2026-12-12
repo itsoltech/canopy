@@ -14,6 +14,7 @@ Pełne formularze, szczegóły i potwierdzenia nadal mają osobne okna.
 
 Status gałęzi rozwojowej (2026-12-12). Właściciel może w rozmowie na telefonie zatwierdzić
 [sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows).
+Może wybrać jedno okno albo wszystkie aplikacje na czas tury lub wątku.
 Monit UAC wymaga osobnego potwierdzenia na komputerze workera.
 
 Status gałęzi rozwojowej (2026-12-12). Nagranie można odtworzyć i przewijać
@@ -2809,8 +2810,12 @@ ważność i kontrakt odpowiedzi. Oś czasu pokazuje odpowiedzi, pominięcia i o
 Ten sam arkusz obsługuje zgody: Allow, Deny oraz Allow for this session przez
 `AnswerInteraction.allow_for_session`, egzekwowane przez gateway i harness.
 Pokazuje pełną komendę, katalog albo proponowaną zmianę z dostępnego itemu.
-Wyjątkiem jest `agent-desktop · desktop_request_elevated_input`. Dostępne są
-wyłącznie **Allow** i **Deny**. Brak danych aplikacji blokuje **Allow**.
+Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
+i **Deny**. Jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
+on this computer** można też wybrać **Allow for this turn** lub **Always allow in
+this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
+(`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
+Historia odróżnia wybór właściciela od kolejnych automatycznych zgód.
 Formularze MCP obsługują płaski schemat string/number/integer/boolean, wymagane
 pola, Submit i Decline. Pytania nie mają osobnego limitu liczby kroków ani listy
 dozwolonych nazw narzędzi: używają dokładnie parsera web, także dla prostego promptu.

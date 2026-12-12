@@ -22,6 +22,7 @@ type Target = typeof target.Type;
 export interface DesktopElevation {
   readonly target: Target;
   readonly expires: number;
+  readonly scoped: boolean;
 }
 
 export interface ElevatedAction {
@@ -55,9 +56,9 @@ export function desktopElevation(
       target: parsed,
       description:
         `The agent wants to control “${parsed.app}” (PID ${parsed.pid}) as administrator. ` +
-        "It shares your physical mouse and keyboard. A focus change or shortcut can affect other apps. " +
-        "Access lasts up to 5 minutes during this turn. Confirm the Windows UAC prompt on that computer. " +
-        "To end access, click Stop on the Windows desktop or stop this turn.",
+        "The agent shares your mouse and keyboard. Shortcuts and focus changes can affect other apps. " +
+        "Each connection lasts up to 5 minutes. Confirm the Windows UAC prompt on that computer. " +
+        "Click Stop on the Windows desktop to end the connection.",
     };
   }
 

@@ -156,7 +156,14 @@ export async function answerThreadSecret(
 
 export async function answerInteraction(
   requestId: string,
-  answer: { allow?: boolean; allowForSession?: boolean; message?: string; answerJson?: string; cancelled?: boolean },
+  answer: {
+    allow?: boolean;
+    allowForSession?: boolean;
+    desktopInputScope?: ui.DesktopInputScope;
+    message?: string;
+    answerJson?: string;
+    cancelled?: boolean;
+  },
 ): Promise<void> {
   await post(`/api/interactions/${encodeURIComponent(requestId)}`, answer);
 }

@@ -9,6 +9,7 @@ import type { RequestHandler } from "./$types";
 const Body = Schema.Struct({
   allow: Schema.optionalKey(Schema.Boolean),
   allowForSession: Schema.optionalKey(Schema.Boolean),
+  desktopInputScope: Schema.optionalKey(Schema.Literals([ui.DesktopInputScope.TURN, ui.DesktopInputScope.THREAD])),
   message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
   answerJson: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))),
   cancelled: Schema.optionalKey(Schema.Boolean),

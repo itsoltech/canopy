@@ -14,6 +14,9 @@ export * from "./approval-options.ts";
 
 export * from "./notices.ts";
 
+/** Limits a turn to creating one routine. The client request ID grants no permissions. */
+export const ROUTINE_REQUEST_PREFIX = "routine-request:";
+
 export const learnFromConversation = {
   label: "Learn from this conversation",
   prompt:

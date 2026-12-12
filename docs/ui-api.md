@@ -12,6 +12,9 @@ dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu si�
 
 Status (2026-12-12, kod źródłowy). Web, Desktop i mobile potwierdzają przerwanie tur dla jednego oczekującego polecenia aktualizacji workera.
 
+Status (2026-12-12, kod źródłowy). Web i Desktop wysyłają [prośbę o rutynę z cytatem](#szkice-i-załączniki-botów)
+bez zmiany szkicu wiadomości właściciela.
+
 Status (2026-12-12, kod źródłowy). BFF usuwa zarchiwizowane rodziny wątków
 z migawki paska bocznego. Po przywróceniu rodzica gateway ponownie przesyła
 również agentów zarchiwizowanych wcześniej osobno.
@@ -34,7 +37,7 @@ Status gałęzi rozwojowej (2026-12-12). W webie i Desktopie można wybrać gło
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kartę **Allow control of this app?**
 z nazwą programu, PID i ostrzeżeniem o sterowaniu myszą i klawiaturą.
 [Zgoda na sterowanie oknem administratora](automation-tools.md#sterowanie-oknem-administratora-na-windows)
-zawsze wymaga odpowiedzi właściciela.
+może obejmować jedno okno lub wszystkie aplikacje na tym komputerze w turze albo wątku.
 
 Status gałęzi rozwojowej (2026-12-12). Web i Desktop pokazują kompaktowy odtwarzacz
 z przebiegiem nagrania i pionową regulacją głośności w wiadomości. Domyślne limity wysyłania
@@ -2900,6 +2903,26 @@ obsługiwanych wiadomościach. `BotMessage.reactions` zawiera wybrane emoji.
 
 ### Szkice i załączniki botów
 
+**Turn into routine** otwiera osobne okno w prywatnym czacie. `PreviewSchedule`
+oblicza następny termin dla pięciopolowego crona i strefy IANA. Klient pokazuje
+go w wybranej strefie, pomija spóźnione odpowiedzi i odświeża podgląd po upływie
+terminu. Wysyłka czeka na prawidłowy podgląd i dostępność rozmowy.
+
+**Send request** wysyła `SendBotMessage` z jednym cytatem `agent_message_markdown`
+ze wskazaniem bota i odpowiedzi. Pomija `draft_revision`, wzmianki i załączniki.
+Wartość `client_request_id` ma przedrostek `routine-request:` i skrót SHA-256
+identyfikatorów bota i odpowiedzi, tekstu prośby oraz identyfikatora poprzedniej
+identycznej prośby (pusty przy pierwszym wysłaniu). Ponowienie po utracie
+potwierdzenia trafia do tej samej tury. Gdy historia pokazuje już taką prośbę,
+nowa wymaga zaznaczenia **Send this request again**.
+
+Przedrostek wyłącznie ogranicza liczbę utworzeń. W transakcji narzędzia po
+sprawdzeniu właściciela gateway łączy `bot_tool_calls` z `bot_routines` po ID
+i odrzuca drugie utworzenie w tej samej turze, także po usunięciu pierwszej rutyny.
+Zwykłe wiadomości zachowują możliwość zlecenia kilku rutyn. Starszy gateway
+obsłuży wiadomość i jej ponowienie, ale nie ograniczy różnych wywołań narzędzia.
+[Obsługa w czacie](bots.md#rutyna-z-odpowiedzi-bota)
+
 W czacie bota web/desktop można wysłać kolejną wiadomość w trakcie odpowiedzi
 przyciskiem „Send” albo klawiszem Enter na klawiaturze fizycznej. Obie akcje
 korzystają z `POST /api/bots/:id/messages` (`SendBotMessage`). Gateway
@@ -3770,8 +3793,13 @@ opis przy akcjach wyjaśnia różnicę. Zgoda utrzymuje Allow, Deny i Allow for 
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
-Wyjątkiem jest `agent-desktop · desktop_request_elevated_input`. Dostępne są
-wyłącznie **Allow** i **Deny**. Brak danych aplikacji blokuje **Allow**.
+Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
+i **Deny**. W [kolejce decyzji](execution.md#kolejka-decyzji-właściciela) to jedyne
+opcje. W wątku, jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
+on this computer** można też wybrać **Allow for this turn** lub **Always allow in
+this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
+(`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
+Historia odróżnia wybór właściciela od kolejnych automatycznych zgód.
 Gdy czeka kilka zgód lub formularzy, widoczny jest licznik i jedno żądanie;
 Previous i Next request pozwalają przejrzeć pozostałe bez rozstrzygania bieżącego.
 

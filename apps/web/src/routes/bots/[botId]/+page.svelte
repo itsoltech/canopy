@@ -13,6 +13,7 @@
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import type { ApprovalPolicy } from "#lib/features/bots/components/ApprovalCard.svelte";
+  import RoutineDialog from "#lib/features/bots/components/RoutineDialog.svelte";
   import BotSummaryDialog from "#lib/features/bots/components/BotSummaryDialog.svelte";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
@@ -71,6 +72,7 @@
   });
 
   let ruleDialog = $state(false);
+  let routineDialog = $state<ReturnType<typeof RoutineDialog>>();
   let summaryDialog = $state<ReturnType<typeof BotSummaryDialog>>();
 
   $effect(() => {
@@ -278,6 +280,13 @@
 </Dialog>
 <div class="flex h-full min-h-0 flex-col">
   {#key data.bot.id}
+    <RoutineDialog
+      bind:this={routineDialog}
+      {bot}
+      {snapshot}
+      disabled={!canAct || chat.sending || composerDraft.sending}
+      onsend={chat.requestRoutine}
+    />
     <BotSummaryDialog
       bind:this={summaryDialog}
       botId={bot.id}
@@ -324,6 +333,7 @@
         composerDisabledReason={home.reason}
         loading={!history.snapshot}
         syncing={!history.live}
+        onroutine={home.reason ? undefined : (message) => routineDialog?.show(message)}
         onreact={canAct ? chat.setReaction : undefined}
         onanswer={canAct ? chat.answer : undefined}
         onapprove={canAct ? chat.approve : undefined}
