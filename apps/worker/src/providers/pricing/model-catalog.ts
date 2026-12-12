@@ -10,6 +10,7 @@ type PricingProvider = "openai" | "xai" | "google" | "anthropic";
 type CatalogOptions = { source?: string; now?: () => number };
 
 const DAY = 86_400_000;
+const MISSING_MODEL_RETRY = 3_600_000;
 const MAX_MODELS = 256;
 const MAX_BYTES = 256_000;
 
@@ -112,7 +113,7 @@ export class ModelPricingCatalog {
       if (!response.ok) await response.body?.cancel();
 
       if (response.status === 404) {
-        entry.retryAt = this.#now() + DAY;
+        entry.retryAt = this.#now() + MISSING_MODEL_RETRY;
         this.#cooldown = 0;
 
         return;
@@ -120,6 +121,8 @@ export class ModelPricingCatalog {
 
       if (!response.ok) throw new Error("catalog unavailable");
       const text = await boundedText(response);
+      // An unsupported price file backs off only this model. Other models can still refresh.
+      this.#cooldown = 0;
 
       const candidate: Entry = {
         id,
@@ -130,7 +133,6 @@ export class ModelPricingCatalog {
 
       this.#freeze(candidate);
       this.#entries.set(id, candidate);
-      this.#cooldown = 0;
     } catch {
       // A missing or broken catalog never fails inference; last-good rates remain usable.
     } finally {
@@ -155,6 +157,8 @@ export class ModelPricingCatalog {
           entry.text = undefined;
         }
 
+        // Older caches kept missing models for a full day.
+        if (!entry.frozen) entry.retryAt = Math.min(entry.retryAt, this.#now() + MISSING_MODEL_RETRY);
         this.#entries.set(entry.id, entry);
       }
     } catch {

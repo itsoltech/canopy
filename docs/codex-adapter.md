@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Status gałęzi rozwojowej (2026-12-12). Worker wycenia odpowiedzi modeli takich
+jak `gpt-6.3-astra` również wtedy, gdy plik ze stawkami tekstowymi zawiera
+mnożniki audio i Batch. [Wycena odpowiedzi](#szacunek-równowartości-api-openai)
+
 Status gałęzi rozwojowej (2026-12-12). Dla modeli CLIProxyAPI bez poziomów rozumowania w lokalnym katalogu Codexa worker sprawdza katalog pośrednika dla wersji uruchomionego CLI. [Katalog modeli](protocol.md#modele-effort-i-steer)
 
 Status gałęzi rozwojowej (2026-12-12). Adapter przekazuje krótkie nagrania
@@ -477,23 +481,28 @@ cennik, brakujące modele i cooldown także po restarcie. To wycena tokenów wed
 API OpenAI, nie rachunek za subskrypcję ani deklaracja kosztu proxy. Kwota
 `usageMetadata.amount` pozostaje niezależnym `reportedCostUsd`.
 
-Przed mapowaniem własnej `rawResponse/completed` adapter przygotowuje cennik
+Przed obsługą własnej odpowiedzi `rawResponse/completed` lub bieżącego licznika
+`thread/tokenUsage/updated` adapter przygotowuje cennik
 dokładnego identyfikatora modelu. Pobiera wyłącznie pliki TOML z katalogu
 `providers/openai/models/` w repozytorium [models.dev](https://github.com/anomalyco/models.dev),
 bez szukania modelu u innych dostawców i bez zgadywania aliasów. Jedno pobranie
 jest współdzielone między równoległymi wywołaniami; cały cache ma najwyżej 256 modeli,
-a odpowiedź HTTP limit 256 kB i timeout 4 s. Świeże ceny i brak modelu są ważne
-dobę. Odświeżanie jest leniwe; błąd HTTP, parsowania lub sieci daje pięciominutowy
-cooldown, zapisany przed żądaniem. Błąd nigdy nie przerywa tury. W tym czasie
-oraz podczas awarii dostępne są ostatnie poprawne ceny. Katalog nie jest pobierany
-przy każdym wywołaniu modelu ani przy licznikach odzyskanych z historii.
+a odpowiedź HTTP limit 256 kB i timeout 4 s. Worker ponawia sprawdzenie przy
+kolejnym użyciu modelu po dobie od pobrania cen lub po godzinie od HTTP 404.
+Błąd parsowania wstrzymuje próby tylko dla danego modelu na pięć minut.
+Pozostałe błędy HTTP i awarie sieci wstrzymują pobieranie dla całego dostawcy
+na pięć minut. Worker zapisuje termin kolejnej próby przed żądaniem.
+Błąd nie przerywa tury. Ostatnie poprawne ceny pozostają dostępne również
+podczas awarii. Liczniki odzyskane z historii nie wywołują pobrania.
 
 Obsługiwany jest schemat 2: ceny tekstowego wejścia i wyjścia, odczyt cache,
 zapis cache oraz nadpisania `when.context.gt`. Próg dotyczy wejścia jednej
 odpowiedzi, nigdy sumy całej tury. Tokeny cache są podzbiorami wejścia; reasoning
 jest już częścią wyjścia i nie jest doliczany drugi raz. Codex nie przekazuje TTL
 zapisu cache: jeżeli stawki zapisu zależą od TTL (np. `30m` i `12h`), odpowiedź
-z zapisami pozostaje bez szacunku. Nie zgadujemy mnożników regionalnych.
+z zapisami pozostaje bez szacunku. Z mnożników obejmujących kilka typów
+tokenów worker odczytuje `factor.text`. Pomija stawki dla zadań wsadowych
+(`batch.equals = true`) i dopłaty regionalne.
 Obsługiwane mnożniki `service_tier` pochodzą z katalogu; `fast` mapuje się na
 `priority` wyłącznie na potrzeby wyceny. Natywne identyfikatory `fast`, `priority`,
 `ultrafast` i `default` zachowują osobną tożsamość w żądaniach i agregatach.
