@@ -9,7 +9,7 @@ import { sqliteReviewSnapshot } from "../src/migration/consolidation-sqlite-revi
 import { consolidationReviewSchema } from "../src/migration/consolidation-target-state.ts";
 import type { JoinRequest } from "@canopy/domain/cutover-protocol";
 import { handleCutoverTarget } from "../src/migration/cutover-target.ts";
-import { seedHistoricalJoin, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
+import { seedHistoricalJoin, seedPackedEvent, verifyHistoricalJoin } from "./support/sqlite-consolidation-history.ts";
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -255,6 +255,7 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       operationId,
     );
 
+    const raw = await seedPackedEvent(source, thread);
     const command = await completedBotCommand(source, bot);
     const roomWork = seedRoomWork(source, bot, command.commandId);
     const roomCheck = seedRoomCheck(source, bot, roomWork.room, roomWork.job);
@@ -416,7 +417,14 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
     expect(result?.owner_user_id).toBe(target.owner);
     expect(decryptSecret(target.key, result!.ciphertext)).toBe("generated join fixture");
     expect(() => decryptSecret(source.key, result!.ciphertext)).toThrow();
-    expect(db.query("SELECT canopy_sha256(data) AS hash FROM blobs").get()).toEqual({ hash });
+    expect(db.query("SELECT canopy_sha256(data) AS hash FROM blobs WHERE sha256=?").get(hash)).toEqual({ hash });
+    expect(
+      db
+        .query(`SELECT s.raw FROM thread_event_sources s JOIN thread_events e USING(thread_id,seq)
+      WHERE s.thread_id=? AND s.seq=1 AND e.raw IS NULL AND e.raw_bytes IS NOT NULL
+        AND json_array_length(e.raw_images)=1`)
+        .values(thread),
+    ).toEqual([[raw]]);
     expect(db.query("SELECT id,name FROM projects").all()).toEqual([{ id: target.project, name: "Source" }]);
     expect(db.query("SELECT owner_user_id,scope_key,aliases FROM agent_memory_notes").get()).toEqual({
       owner_user_id: target.owner,
