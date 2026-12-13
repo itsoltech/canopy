@@ -1,3 +1,5 @@
+import { registerPackedBytes } from "./packed-bytes.ts";
+import { registerStoredImages } from "./stored-images.ts";
 import { messageExcerpt } from "../sqlite-client/message-excerpt.ts";
 import { applyRawRefs, restoreEventRaw } from "./transcript-raw.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -154,6 +156,8 @@ export function registerSqliteSchemaFunctions(db: Database, currentSetting?: (na
   db.function("thread_creation_order", deterministic, threadCreationOrder);
   db.function("thread_order_integer", deterministic, threadOrderInteger);
   registerThreadFunctions(db, threadOrderInteger);
+  registerPackedBytes(db);
+  registerStoredImages(db);
   registerSqliteReplication(db);
   registered.add(db);
 }

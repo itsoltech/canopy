@@ -1,5 +1,7 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2026-12-13, kod źródłowy). Wersja 22 dodaje kolumny do bezstratnej kompresji zdarzeń i replikacji oraz lokalną kolejkę pracy. Aktualizacja i import z PostgreSQL zakładają kolejkę dla zachowanych wątków. Gateway przepisuje treść partiami podczas pracy. Numer migracji PostgreSQL pozostaje równy 0246. [Schemat](../packages/db/src/sqlite-schema/v22-storage.sql) · [Test wznowienia](../apps/gateway/test/sqlite-storage-compaction.test.ts) · [Kompresja](database-retention.md#kompresja-w-sqlite)
+
 Status (2026-12-13, kod źródłowy). Wersja 21 dodaje kolumnę `threads.policy_paused_turn_id`. Gateway zapisuje w niej identyfikator nieudanej tury, po której wstrzymał automatyczne uruchamianie kolejnych tur do czasu otrzymania nowej wiadomości od właściciela. Nowe wątki oraz wątki po aktualizacji z wersji 20 lub imporcie z PostgreSQL mają w tej kolumnie `NULL`. [Schemat](../packages/db/src/sqlite-schema/v21-policy-pause.sql) · [Test aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts)
 
 Status (2026-12-12, kod źródłowy). Wersja 20 dodaje lokalny indeks `issue_thread_mentions`. Nowa baza, aktualizacja z wersji 19 i import z PostgreSQL odtwarzają go z zachowanych wzmianek w `turns.input` i `turn_steers.input`. Wyzwalacze aktualizują indeks w transakcji wiadomości, w tym po edycji kolejki, przewinięciu i przywróceniu rozmowy. Tabela nie ma osobnego źródła w PostgreSQL. [Historia pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)

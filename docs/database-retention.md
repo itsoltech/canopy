@@ -1,5 +1,7 @@
 # Retencja danych bazy
 
+Status (2026-12-13, kod źródłowy). SQLite w wersji schematu 22 przechowuje powtarzające się obrazy przez odwołania do blobów i stosuje Zstandard do treści zdarzeń i replikacji. [Przebieg kompresji](#kompresja-w-sqlite) · [Dostępność w wydaniach](release.md)
+
 Status (2026-12-12, kod źródłowy). [Wyszukiwanie wiadomości projektu](ui-api.md#wyszukiwanie-wiadomości-projektu)
 czyta istniejące projekcje i zapisane historie przeniesionych wątków na żądanie.
 Nie tworzy trwałego indeksu ani dodatkowej kopii wypowiedzi. Usunięty wątek
@@ -183,6 +185,48 @@ korzysta z indeksu właściciela i ID, więc po znalezieniu kandydata kończy od
 Oba zapytania sprawdzają wiek pierwszego zdarzenia po kursorze przez indeks
 `(thread_id, seq)`. Gdy to zdarzenie jest jeszcze świeże, kompakcja czeka na
 upływ godziny od jego zapisu, również gdy późniejszy wpis ma starszą datę.
+
+## Kompresja w SQLite
+
+Przy aktualizacji schematu gateway zakłada po jednym wpisie w
+`thread_storage_compaction` dla każdego zachowanego wątku. Nowe zdarzenia
+z co najmniej 1024 bajtami `raw` dodają pracę do tej samej kolejki. Nowy wpis
+czeka minutę, aby worker zdążył dostarczyć podglądy. Zadanie działa przy
+włączonym module Threads. Wybiera jeden wątek właściciela, pomija usunięte
+wątki i kończy pracę nad wątkiem przy purge. Operuje na maksymalnie 128
+wierszach z budżetem 512 KiB na partię. Większy rekord przetwarza osobno,
+a rekordy ponad 32 MiB pozostawia w dotychczasowym formacie.
+
+Każda partia zapisuje treść i kursor w jednej transakcji. Po restarcie
+gateway wznawia pracę od skrótu treści, pary epoka i numer wpisu dziennika
+lub numeru zdarzenia. Błąd zapisu wycofuje partię i odracza ten wątek o pięć
+minut. Kolejna partia rusza po 250 ms, a przy braku pracy zadanie sprawdza
+kolejkę co pięć sekund. Zakończenie migracji zwalnia strony do ponownego
+użycia przez SQLite. Fizyczne zmniejszenie pliku wymaga osobnego
+[odzyskania miejsca](deploy.md) przy wyłączonym gatewayu.
+
+Gateway rozpoznaje kanoniczne base64 PNG, JPEG, GIF i WebP w JSON-ie.
+Przed usunięciem powtórzonych znaków sprawdza SHA-256, rozmiar, bajty
+i powiązanie z tym samym wątkiem. Uwzględnia zweryfikowane podglądy,
+chronioną historię i załączniki. Dla załącznika utrwala
+`thread_blobs.retained_history` bez nadawania dostępu do podglądu.
+Zachowuje przedrostki URI i zapisuje pozycje oraz skróty w `raw_images`.
+Obraz bez potwierdzonej kopii pozostaje w treści. Po odtworzeniu gateway
+porównuje zapis z wejściem przed zatwierdzeniem partii. Wiersze notice
+zachowują dotychczasową postać. Widok `thread_event_storage` odtwarza
+`raw` z `raw_storage` lub zwraca dotychczasowy tekst, a `thread_event_sources`
+dodatkowo rozwiązuje `raw_payload_refs`. Do odczytu obu widoków potrzebne
+są funkcje SQLite gatewaya. Projekcje, `payload`, sekwencje i potwierdzenia
+pozostają bez zmian.
+
+Nowe duże wyniki i publikowane wpisy dziennika replikacji przechodzą
+kompresję przy zapisie. Format CPZ1 dzieli dane na niezależne ramki
+Zstandard poziomu 3 po 64 KiB z sumami kontrolnymi. Próg wejścia wynosi
+1024 bajty, minimalna oszczędność po uwzględnieniu indeksu ramek wynosi
+64 bajty. Pole `original_bytes` (dla zdarzeń `raw_bytes`) wskazuje rozmiar
+przed kompresją. `NULL` oznacza bajty bez kompresji. Hashe, pozycje
+zakresów i budżet odpowiedzi dotyczą oryginalnych bajtów. Przy pobieraniu
+fragmentu dużego wyniku gateway rozpakowuje tylko potrzebne ramki.
 
 ## Nieużywane uploady i bloby
 

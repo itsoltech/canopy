@@ -30,6 +30,7 @@ import sqliteV18 from "./v18-show-model.sql" with { type: "text" };
 import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
 import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
 import sqliteV21 from "./v21-policy-pause.sql" with { type: "text" };
+import sqliteV22 from "./v22-storage.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
@@ -60,13 +61,14 @@ export {
   sqliteV19,
   sqliteV20,
   sqliteV21,
+  sqliteV22,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 21;
+export const SQLITE_SCHEMA_VERSION = 22;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -101,8 +103,33 @@ const v17 = { ...v16, version: 17, derived: v16.derived + "\n" + sqliteV17 };
 const v18 = { ...v17, version: 18, derived: v17.derived + "\n" + sqliteV18 };
 const v19 = { ...v18, version: 19, derived: v18.derived + "\n" + sqliteV19 };
 const v20 = { ...v19, version: 20, derived: v19.derived + "\n" + sqliteV20 };
-const current = { ...v20, version: SQLITE_SCHEMA_VERSION, derived: v20.derived + "\n" + sqliteV21 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, current];
+const v21 = { ...v20, version: 21, derived: v20.derived + "\n" + sqliteV21 };
+const current = { ...v21, version: SQLITE_SCHEMA_VERSION, derived: v21.derived + "\n" + sqliteV22 };
+
+const schemas = [
+  v1,
+  v2,
+  v3,
+  v4,
+  v5,
+  v6,
+  v7,
+  v8,
+  v9,
+  v10,
+  v11,
+  v12,
+  v13,
+  v14,
+  v15,
+  v16,
+  v17,
+  v18,
+  v19,
+  v20,
+  v21,
+  current,
+];
 
 type Schema = typeof current;
 
@@ -126,6 +153,7 @@ const internal = new Set([
   "slack_topics_search",
   // Pending interrupts belong to the gateway that issued the worker update.
   "worker_update_interrupts",
+  "thread_storage_compaction",
 ]);
 
 export function isSqliteSchemaInternalTable(name: string) {
@@ -334,6 +362,10 @@ export function createSqliteSchemaV19(db: Database) {
 
 export function createSqliteSchemaV20(db: Database) {
   createSchema(db, v20);
+}
+
+export function createSqliteSchemaV21(db: Database) {
+  createSchema(db, v21);
 }
 
 export function createSqliteSchemaV12(db: Database) {

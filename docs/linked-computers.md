@@ -1,5 +1,7 @@
 # Połączone komputery
 
+Status (2026-12-13, kod źródłowy). [Konsolidacja](#konsolidacja-dodatkowego-komputera) w schemacie SQLite v22 przenosi [skompresowane zdarzenia](database-retention.md#kompresja-w-sqlite) razem z odwołaniami do obrazów i ich treścią. Kolejka kompresji pozostaje lokalna dla każdej instalacji.
+
 Status gałęzi rozwojowej (2026-12-12). Łącze używa wspólnych [okien odbioru HTTP/2](protocol.md#transport-http2). Odbiór odpowiedzi i anulowań działa także podczas oczekiwania na zapis czasu ostatniego kontaktu.
 
 Status (2026-12-09, kod źródłowy). Gateway przekazuje generowanie kształtu maskotki przez
