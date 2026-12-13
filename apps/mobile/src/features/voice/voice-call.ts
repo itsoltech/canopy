@@ -7,8 +7,9 @@ import type { MediaStream, MediaStreamTrack, RTCPeerConnection } from "react-nat
 export type VoiceTarget = { threadId: string; botId?: never } | { botId: string; threadId?: never };
 
 export type VoiceState =
-  | { phase: "idle"; error?: string; microphone?: boolean }
-  | { phase: "permission" | "connecting" }
+  | { phase: "idle"; error?: string; microphone?: boolean; retry?: { muted: boolean } }
+  | { phase: "permission" }
+  | { phase: "connecting"; muted: boolean }
   | { phase: "live"; connectedAt: number; muted: boolean; peer: RTCPeerConnection };
 
 const interrupted = "Voice mode disconnected. Check your connection and try again.";
@@ -25,7 +26,8 @@ export class VoiceCall {
   #mic?: MediaStreamTrack;
   #timeout?: ReturnType<typeof setTimeout>;
   #subscription?: ReturnType<typeof AppState.addEventListener>;
-  #live?: Extract<VoiceState, { phase: "live" }>;
+  #call?: Extract<VoiceState, { phase: "connecting" | "live" }>;
+  #answered = false;
 
   constructor(private readonly update: (state: VoiceState) => void) {}
 
@@ -39,14 +41,19 @@ export class VoiceCall {
     this.#stream?.release();
 
     if (current === this.#controller.signal) current = undefined;
-    this.update({ phase: "idle", error, microphone });
+    const retry = error && this.#answered && this.#call ? { muted: this.#call.muted } : undefined;
+    this.update({ phase: "idle", error, microphone, retry });
   }
 
   toggleMute() {
-    if (!this.#live || !this.#mic || this.#controller.signal.aborted) return;
-    this.#live = { ...this.#live, muted: !this.#live.muted };
-    this.#mic.enabled = !this.#live.muted;
-    this.update(this.#live);
+    if (!this.#call || !this.#mic || this.#controller.signal.aborted) return;
+    this.#call = { ...this.#call, muted: !this.#call.muted };
+    this.#mic.enabled = this.#call.phase === "live" && !this.#call.muted;
+    this.update(this.#call);
+  }
+
+  get #live() {
+    return this.#call?.phase === "live";
   }
 
   #watchConnection() {
@@ -72,7 +79,7 @@ export class VoiceCall {
     }
   }
 
-  async start(api: Client<typeof ui.GatewayService>, target: VoiceTarget, voice?: CodexVoice) {
+  async start(api: Client<typeof ui.GatewayService>, target: VoiceTarget, voice?: CodexVoice, muted = false) {
     if (current) return this.end("Voice mode is already on. End the other call first.");
 
     if (AppState.currentState !== "active") return this.end();
@@ -110,7 +117,8 @@ export class VoiceCall {
       this.#mic = mic;
       mic.enabled = false;
       mic.onended = () => this.end("Your microphone disconnected. Connect it and try again.");
-      this.update({ phase: "connecting" });
+      this.#call = { phase: "connecting", muted };
+      this.update(this.#call);
       this.#watchConnection();
       const peer = new rtc.RTCPeerConnection({ iceServers: [] });
       this.#peer = peer;
@@ -130,7 +138,10 @@ export class VoiceCall {
 
         if (event.state === "closed") return this.end(event.detail || undefined);
 
-        if (event.state === "answer") await peer.setRemoteDescription({ type: "answer", sdp: event.sdp });
+        if (event.state === "answer") {
+          this.#answered = true;
+          await peer.setRemoteDescription({ type: "answer", sdp: event.sdp });
+        }
 
         if (event.state === "heartbeat" && this.#live) this.#watchConnection();
       }
@@ -156,11 +167,12 @@ export class VoiceCall {
 
       if (state === "closed" || state === "failed" || state === "disconnected") return disconnect();
 
-      if (state !== "connected" || this.#live) return;
-      mic.enabled = true;
-      this.#live = { phase: "live", connectedAt: Date.now(), muted: false, peer };
+      if (state !== "connected" || this.#call?.phase !== "connecting") return;
+      const { muted } = this.#call;
+      mic.enabled = !muted;
+      this.#call = { phase: "live", connectedAt: Date.now(), muted, peer };
       this.#watchConnection();
-      this.update(this.#live);
+      this.update(this.#call);
     };
   }
 }

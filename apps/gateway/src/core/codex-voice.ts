@@ -156,7 +156,14 @@ export class CodexVoice {
     let answered = false;
     const deadline = setTimeout(() => fail("Codex took too long to connect. Try again."), 45000);
     worker.voiceWatches.set(sessionId, (event) => {
-      if (!event || event.state === "error") return fail();
+      if (!event) return fail();
+
+      if (event.state === "error") {
+        if (answered && event.detail === "sideband_timeout")
+          return fail("The Codex voice service timed out. Try again in a moment.");
+
+        return fail();
+      }
 
       if (event.state === "closed") {
         emit("closed");

@@ -17,6 +17,8 @@ const offer = Schema.decodeUnknownSync(
   }),
 );
 
+let timeoutPending = process.env["PROFILE_PROBE"] === "voice-timeout";
+
 export function instanceCodexVoice(
   id: number,
   method: string,
@@ -44,6 +46,18 @@ export function instanceCodexVoice(
     threadId,
     sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:voice-answer\r\n",
   });
+
+  if (timeoutPending) {
+    timeoutPending = false;
+    notify("thread/realtime/error", {
+      threadId,
+      message: "unexpected status 504 Gateway Timeout: realtime websocket handshake failed (private details)",
+    });
+    notify("thread/realtime/closed", { threadId, reason: "error" });
+
+    return;
+  }
+
   notify("thread/realtime/transcript/done", { threadId, role: "user", text: "Check my tasks" });
 
   // Codex delegates to the backing thread without a client turn/start RPC.

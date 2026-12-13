@@ -192,3 +192,37 @@ test("Codex voice refuses to delegate when the resumed session grants unexpected
     await f.close();
   }
 }, 20_000);
+
+test("a Codex sideband timeout after SDP releases the call for an explicit retry", async () => {
+  const f = await startSqliteInstanceFixture();
+  const retry = new AbortController();
+
+  try {
+    await f.save(Provider.CODEX, "voice-timeout");
+    const { id: threadId } = await f.thread(Provider.CODEX);
+    const first = f.gw.api.watchCodexVoice({ threadId, sdp }, { timeoutMs: 10_000 })[Symbol.asyncIterator]();
+    const sessionId = await answered(first);
+    expect(await nextEvent(first)).toMatchObject({
+      state: "error",
+      sessionId,
+      detail: "The Codex voice service timed out. Try again in a moment.",
+      sdp: "",
+    });
+    expect((await first.next()).done).toBe(true);
+    expect(f.records().filter((record) => record.event === "thread/realtime/start")).toHaveLength(1);
+
+    const next = f.gw.api
+      .watchCodexVoice({ threadId, sdp }, { signal: retry.signal, timeoutMs: 10_000 })
+      [Symbol.asyncIterator]();
+
+    try {
+      expect(await answered(next)).not.toBe(sessionId);
+      expect(f.records().filter((record) => record.event === "thread/realtime/start")).toHaveLength(2);
+    } finally {
+      retry.abort();
+      await next.return?.();
+    }
+  } finally {
+    await f.close();
+  }
+}, 25_000);

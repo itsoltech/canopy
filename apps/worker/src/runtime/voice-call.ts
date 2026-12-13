@@ -18,11 +18,12 @@ export class VoiceCall {
   readonly signal = this.#end.signal;
   readonly #stopped = Promise.withResolvers<void>();
   #answered = false;
+  #failure?: "sideband_timeout";
 
   constructor(
     readonly id: string,
     readonly offer: string,
-    readonly send: (state: string, sdp?: string, voice?: CodexVoice) => void,
+    readonly send: (state: string, sdp?: string, voice?: CodexVoice, detail?: "sideband_timeout") => void,
     readonly release: () => void,
     readonly voice?: CodexVoice,
   ) {}
@@ -32,7 +33,9 @@ export class VoiceCall {
     this.#end.abort();
     this.#stopped.resolve();
     this.release();
-    this.send(failed || !this.#answered ? "error" : "closed");
+
+    if (failed || !this.#answered) this.send("error", undefined, undefined, this.#failure);
+    else this.send("closed");
   }
 
   run(server: CodexAppServer["Service"], threadId: string, options: VoiceOptions = {}) {
@@ -84,8 +87,18 @@ export class VoiceCall {
                       : Deferred.succeed(done, undefined),
                   ),
                 );
-              case "thread/closed":
               case "thread/realtime/error":
+                // Codex exposes the WebSocket status only in prose. Never forward provider text.
+                if (
+                  this.#answered &&
+                  /^unexpected status 504 Gateway Timeout: realtime websocket handshake failed\b/iu.test(
+                    event.params.message,
+                  )
+                )
+                  this.#failure = "sideband_timeout";
+
+                return fail;
+              case "thread/closed":
                 return fail;
               default:
                 return Effect.void;

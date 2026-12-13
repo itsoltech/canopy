@@ -43,7 +43,8 @@ export function useVoiceCall(kind: "thread" | "bot", id: string | undefined) {
     });
 
     call.current = next;
-    void next.start(api, target, selectable ? codexVoice(device.values.codexVoice) : undefined);
+    const muted = state.phase === "idle" && state.retry?.muted;
+    void next.start(api, target, selectable ? codexVoice(device.values.codexVoice) : undefined, muted);
   }
 
   return {

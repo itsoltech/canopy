@@ -34,10 +34,20 @@ export function BotComposer({
   const enabled = config?.provider === Provider.CODEX && !bot?.archived;
   const voice = useVoiceCall("bot", enabled ? bot?.id : undefined);
 
+  const voiceButton = (retry = false) =>
+    enabled && !voice.active && !running ? (
+      <BotVoiceButton
+        config={config}
+        session={voice}
+        retry={retry}
+        disabled={disabled || busy || stopping || !message.loaded}
+      />
+    ) : null;
+
   return (
     <>
       {message.error && <Button title="Load saved draft" variant="ghost" size="sm" onPress={message.reloadDraft} />}
-      <VoiceBar session={voice} />
+      <VoiceBar session={voice} retry={voiceButton(true)} />
       <AttachmentChips files={draft.files.files} onRemove={draft.remove} />
       {draft.files.blocker ? <Notice>{draft.files.blocker}</Notice> : null}
       <PasteTarget draft={draft.files} disabled={disabled || busy || !message.loaded}>
@@ -62,13 +72,9 @@ export function BotComposer({
                 busy={stopping}
                 onPress={onStop}
               />
-            ) : enabled && !voice.active ? (
-              <BotVoiceButton
-                config={config}
-                session={voice}
-                disabled={disabled || busy || stopping || !message.loaded}
-              />
-            ) : null
+            ) : (
+              voiceButton()
+            )
           }
           canSend={!draft.files.blocker && message.loaded}
           shellCommands={false}
@@ -85,16 +91,19 @@ export function BotComposer({
 function BotVoiceButton({
   config,
   session,
+  retry,
   disabled,
 }: {
   config: bots.BotConfiguration;
   session: VoiceSession;
+  retry: boolean;
   disabled: boolean;
 }) {
   const worker = useOverview().workers.find((entry) => entry.id === config.workerId);
 
   return (
     <VoiceButton
+      retry={retry}
       selectable={canChooseVoice(worker, config.providerInstance)}
       disabled={disabled || !session.ready || worker?.online === false}
       start={session.start}
