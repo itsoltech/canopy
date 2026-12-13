@@ -1,5 +1,8 @@
 # Status kont dostawców
 
+Status gałęzi rozwojowej (2026-12-13). W webie i Desktopie podgląd **Provider limits**
+pokazuje tempo zużycia w układach **Provider rings** i **Grouped bars**.
+
 Status gałęzi rozwojowej (2026-12-08). W webie i Desktopie **Settings → Providers → Limits**
 pokazuje domyślny układ **Provider rings** jako pierwszą opcję, a **Grouped bars** jako drugą.
 W układzie pierścieni każdy dostawca z odczytem dla wskaźnika ma osobny skrót z własną ikoną
@@ -435,6 +438,17 @@ widać jego procent lub stan, jeśli podpis się mieści. Paski są statyczne.
 Czytnik ekranu podaje numer konta, okres i wartość segmentu. Dla Antigravity
 czyta okres i ogólny wynik nad paskiem.
 
+W webie i Desktopie pionowa kreska na segmencie wskazuje, ile limitu konta
+pozostałoby przy równomiernym zużyciu do resetu. Podpis pod paskiem porównuje
+wynik z nagłówka z tym poziomem w punktach procentowych, tak jak w
+[szczegółach konta proxy](proxies.md#konta-upstream-management-api-cliproxyapi).
+Najechanie na podpis lub przejście do niego klawiaturą pokazuje docelowy procent.
+Dla puli proxy każde konto ma własny termin resetu, a cel całej puli uwzględnia
+te same wagi planów co pozostały limit. Gdy któregoś z tych celów nie da się
+obliczyć, podgląd pomija podpis puli i zachowuje kreski kont ze znanym celem.
+Brak długości okna, reset poza oknem albo blokada przez inny limit wykluczają
+obliczenie tempa dla tego odczytu.
+
 Ukośne kreski oznaczają plan bez limitu 5 h (**No limit**), przerywany obrys oznacza
 brak aktualnego odczytu (**No reading**), a pusty jednolity tor i **0%** — wyczerpany limit.
 Wiersz 5 h pojawia się, gdy przynajmniej jedno konto dostawcy ma aktualny odczyt 5 h
@@ -443,8 +457,8 @@ Kliknięcie kompaktowego wskaźnika otwiera Settings → Providers, gdzie sekcja
 poszczególnych kont używanych proxy. Limity bezpośrednie są w statusie instancji
 ([proxies.md](proxies.md#konta-upstream-management-api-cliproxyapi)). Dostawca bez odczytu
 nie ma wiersza. Brak danych ukrywa przycisk, zachowując miejsce. Minione okna nie podnoszą
-alarmu. Dane pochodzą wyłącznie z przyrostowego overview; zegar aktualizuje tylko
-etykiety i wygasanie okien. Instancje proxy nie dają mierników planu.
+alarmu. Dane pochodzą wyłącznie z przyrostowego overview. Wspólny zegar aktualizuje
+etykiety, tempo i wygasanie okien. Instancje proxy nie dają mierników planu.
 Odczyt `ListProxies` nie wywołuje proxy; gateway sprawdza używane proxy co minutę
 (pierwszy raz ~15 s po starcie), a zmiana dociera do klientów przez overview. Bez odczytu i z samym proxy przycisk pokazuje ikonę połączenia zamiast pasków.
 Zmiana mobile obejmuje tylko JS, bez zależności i konfiguracji natywnej.
