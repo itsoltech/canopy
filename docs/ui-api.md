@@ -10,7 +10,7 @@ Status (2026-12-13, kod źródłowy). Na [iOS i Androidzie](mobile.md) menu **To
 otwiera kolejkę decyzji, plan dnia, wyszukiwanie wiadomości projektu, Issues i Pull requests.
 Aplikacja wywołuje RPC gatewaya bezpośrednio. Plan dnia zapisuje lokalnie.
 
-Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Androida obsługują [tryb głosowy](#tryb-głosowy) w nowych i istniejących wątkach oraz w prywatnym czacie z botem Codex. Wybór głosu zależy od wersji CLI. Na telefonie potrzebny jest nowy build z WebRTC i zgoda na przesyłanie dźwięku.
+Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Androida obsługują [tryb głosowy](#tryb-głosowy) w nowych i istniejących wątkach oraz w prywatnym czacie z botem Codex. Na telefonie można wyciszyć mikrofon podczas łączenia i ponowić próbę po błędzie kanału sterującego. Wybór głosu zależy od wersji CLI. Na telefonie potrzebny jest nowy build z WebRTC i zgoda na przesyłanie dźwięku.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
@@ -3051,7 +3051,7 @@ połączenia. Ponownie wybierz mikrofon w kompozytorze.
 Poczekaj na zakończenie bieżącego zadania. Jeśli szkic ma inne uprawnienia niż wątek, wybierz
 tryb uprawnień dla wątku. Po połączeniu w kompozytorze widać czas rozmowy i źródło dźwięku.
 **You** oznacza mikrofon, **Codex** odpowiedź agenta lub bota, a **Both** oba źródła
-jednocześnie. W webie i Desktopie odpowiadają im turkusowa i fioletowa fala. Gdy zapada cisza,
+jednocześnie. Mikrofonowi odpowiada turkusowa fala, a odpowiedzi Codexa fioletowa. Gdy zapada cisza,
 pasek pokazuje **Listening** lub **Mic muted**.
 
 **Mute** wycisza mikrofon. Wciąż słychać odpowiedzi i widać ich falę. **Unmute** włącza
@@ -3059,8 +3059,12 @@ mikrofon, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel
 Web i Desktop mierzą poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
 ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmowa działa
 bez wizualizacji poziomów. Na telefonie poziomy pochodzą z lokalnych statystyk
-WebRTC. Zielony pasek pokazuje sygnał mikrofonu, a fioletowy odpowiedź Codexa.
-Przy ograniczonym ruchu zostają same etykiety i czas rozmowy.
+WebRTC. Przy ograniczonym ruchu zamiast fal widać etykiety, czas i statyczną poświatę.
+
+Jeśli po odpowiedzi SDP usługa zwróci HTTP 504 przy otwieraniu WebSocketu,
+gateway informuje o przekroczeniu czasu. Po błędzie na tym etapie na telefonie
+można wybrać **Retry call**, gdy wątek lub bot znów jest dostępny. Telefon sprawdza
+zgodę i uprawnienia, tworzy nową ofertę WebRTC i zachowuje wyciszenie mikrofonu.
 
 Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku kończy połączenie,
 a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.

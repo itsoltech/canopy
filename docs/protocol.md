@@ -29,7 +29,7 @@ w gatewayu i nie trafia do pola `allow_for_session` harnessu.
 
 Status gałęzi rozwojowej (2026-12-12). Po odtworzeniu dziennika worker zgłasza `worker_cold_start_v1` w `Hello` do pierwszego udanego połączenia. Po odebraniu `Welcome` pomija tę flagę w kolejnych połączeniach procesu. Wraz z `running_turns` umożliwia to [rozliczenie poleceń Codexa przyjętych bez zdarzenia startu](durability.md#34-start-po-awarii). Starsze pary zachowują dotychczasowe zasady.
 
-Status gałęzi rozwojowej (2026-12-13). [Połączenia głosowe Codexa](#połączenia-głosowe-codexa) używają Realtime V3. Sygnalizacja między gatewayem a workerem zachowuje format i flagę `codex_voice_v1`.
+Status gałęzi rozwojowej (2026-12-13). [Połączenia głosowe Codexa](#połączenia-głosowe-codexa) używają Realtime V3. Sygnalizacja między gatewayem a workerem rozróżnia błąd 504 kanału sterującego. Zachowuje format i flagę `codex_voice_v1`.
 
 Status gałęzi rozwojowej (2026-12-12). Worker uzupełnia brakujące poziomy rozumowania modeli Codexa z katalogu CLIProxyAPI. [Modele, effort i steer](#modele-effort-i-steer)
 
@@ -1210,6 +1210,11 @@ ustawienia Codexa bez zmian. Jeśli worker ustawił głos przy tworzeniu sesji, 
 jego nazwę w `answer.voice`. Gateway przekazuje ją tylko wtedy, gdy zgadza się z żądaniem.
 Przy braku potwierdzenia klient zachowuje głos sesji. Realtime V3 nie pozwala
 zmienić go po zestawieniu połączenia.
+
+Po odpowiedzi SDP worker może zwrócić `error` z kodem `sideband_timeout` w polu
+`detail`, jeśli usługa zwróciła HTTP 504 podczas otwierania WebSocketu Realtime.
+Gateway zamienia kod na komunikat dla użytkownika. Przy innych błędach workera
+zachowuje ogólny komunikat i pomija otrzymane szczegóły.
 
 Na odpowiedź SDP gateway czeka do 45 s. Co 4 s ponownie sprawdza cel i łącze,
 odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozmowę

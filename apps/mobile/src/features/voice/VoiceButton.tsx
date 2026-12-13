@@ -18,10 +18,12 @@ const sections = [
 
 export function VoiceButton({
   selectable,
+  retry = false,
   disabled,
   start,
 }: {
   selectable: boolean;
+  retry?: boolean;
   disabled: boolean;
   start: (selectable: boolean) => void;
 }) {
@@ -50,16 +52,27 @@ export function VoiceButton({
 
   return (
     <>
-      <IconButton
-        ref={anchor}
-        icon="microphone"
-        iconSize={19}
-        size="sm"
-        style={{ width: 36, height: 36, borderRadius: 18 }}
-        label={selectable ? "Choose voice" : "Start voice mode"}
-        disabled={blocked}
-        onPress={() => (selectable ? setOpen(true) : begin())}
-      />
+      {retry ? (
+        <Button
+          size="sm"
+          title="Retry call"
+          style={{ borderRadius: 20 }}
+          disabled={blocked}
+          onPress={begin}
+          reserveTouchTarget
+        />
+      ) : (
+        <IconButton
+          ref={anchor}
+          icon="microphone"
+          iconSize={19}
+          size="sm"
+          style={{ width: 36, height: 36, borderRadius: 18 }}
+          label={selectable ? "Choose voice" : "Start voice mode"}
+          disabled={blocked}
+          onPress={() => (selectable ? setOpen(true) : begin())}
+        />
+      )}
       {asking && (
         <VoiceConsentDialog
           onDismiss={(agreed) => {
@@ -70,7 +83,7 @@ export function VoiceButton({
           }}
         />
       )}
-      {selectable && (
+      {selectable && !retry && (
         <PickerSheet
           anchor={anchor}
           visible={open && visible}

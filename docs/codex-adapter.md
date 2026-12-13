@@ -3,7 +3,7 @@
 Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
 po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
 
-Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają w webie, Desktopie, na iOS i Androidzie z Realtime V3 przez WebRTC, również przez zgodne proxy.
+Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają w webie, Desktopie, na iOS i Androidzie z Realtime V3 przez WebRTC, również przez zgodne proxy. Worker rozpoznaje przekroczenie czasu przy otwieraniu kanału sterującego po odpowiedzi SDP.
 
 Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
 rozlicza również polecenia przyjęte przez `turn/start`, dla których nie dotarło
@@ -350,6 +350,10 @@ Przy nieznanej wersji CLI oraz od wersji 0.174 klient pomija wybór bez kasowani
    na bazę API tej instancji. Pośrednik musi obsłużyć `POST /v1/live` i WebSocket
    `/v1/live/{call_id}` oraz przekazać nagłówek `OpenAI-Alpha` na obu trasach.
    Sama obsługa `/v1/responses` nie potwierdza zgodności z trybem głosowym.
+   Odpowiedź SDP może nadejść przed otwarciem WebSocketu. Jeśli potem
+   `thread/realtime/error` zgłasza HTTP 504 przy uzgadnianiu tego połączenia,
+   worker [sygnalizuje przekroczenie czasu](protocol.md#połączenia-głosowe-codexa).
+   Nie przekazuje treści błędu dostawcy ani nie wznawia rozmowy.
 3. Worker ustawia `includeStartupContext: false`, bo [automatyczny kontekst Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_context.rs)
    może obejmować inne lokalne sesje i pliki. Model głosowy otrzymuje instrukcję,
    żeby zlecać pracę i pytania o historię agentowi w bieżącym wątku.

@@ -1,5 +1,12 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-13). W [trybie głosowym](ui-api.md#tryb-głosowy)
+na iOS i Androidzie fala i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
+Na wąskim ekranie fala zajmuje osobny wiersz nad przyciskami.
+**Mute** działa już podczas łączenia. Jeśli po otrzymaniu odpowiedzi WebRTC
+wystąpi błąd, **Retry call** rozpoczyna nowe połączenie i zachowuje wyciszenie mikrofonu.
+Aplikacja nie ponawia połączeń samoczynnie.
+
 Status gałęzi rozwojowej (2026-12-13). Między paskiem akcji zakończonej tury
 a kolejną wiadomością lub powiadomieniem na osi czasu jest 12 dp odstępu.
 Nagłówek tury zajmuje miejsce tylko wtedy, gdy pokazuje datę, cel lub powód
@@ -54,7 +61,6 @@ Dopiero wtedy Canopy prosi o systemowy dostęp do mikrofonu, jeśli jest potrzeb
 **Cancel** zamyka okno bez rozpoczynania rozmowy. Zgodę można wycofać przez
 **Settings → General → Device → Privacy → Codex voice conversations → Withdraw consent**.
 Przy następnej próbie Canopy zapyta ponownie. Uprawnienie systemowe pozostaje bez zmian.
-Rozmowę można wyciszyć lub zakończyć.
 Przejście aplikacji w tło kończy połączenie.
 
 W ręcznym Preview przeglądarki, pulpitu lub urządzenia wybierz **More controls → Report a bug**,

@@ -47,11 +47,11 @@ export class HostVoice {
 
     if (action !== "start" || existing) return;
 
-    const send = (state: string, answer = "", voice = "") => {
+    const send = (state: string, answer = "", voice = "", detail = "") => {
       if (ctx.state.link !== link) return;
 
       try {
-        link.send({ case: "codexVoice", value: { sessionId, state, sdp: answer, voice } });
+        link.send({ case: "codexVoice", value: { sessionId, state, sdp: answer, voice, detail } });
       } catch {
         this.#sessions.get(sessionId)?.call.close(true);
       }

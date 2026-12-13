@@ -45,27 +45,33 @@ export function useThreadVoice({
     !thread.turnStarting &&
     !thread.backgroundTasks;
 
+  function button(retry = false) {
+    if (!eligible || intent || session.active || thread?.status === "running") return null;
+
+    return (
+      <VoiceButton
+        selectable={selectable}
+        retry={retry}
+        disabled={!available}
+        start={() => {
+          if (mismatch) {
+            Alert.alert(
+              "Voice mode uses thread permissions",
+              "Choose the thread’s permission mode in the composer and try again.",
+            );
+
+            return;
+          }
+
+          session.start(selectable);
+        }}
+      />
+    );
+  }
+
   return {
     close: session.close,
-    button:
-      eligible && !intent && !session.active && thread.status !== "running" ? (
-        <VoiceButton
-          selectable={selectable}
-          disabled={!available}
-          start={() => {
-            if (mismatch) {
-              Alert.alert(
-                "Voice mode uses thread permissions",
-                "Choose the thread’s permission mode in the composer and try again.",
-              );
-
-              return;
-            }
-
-            session.start(selectable);
-          }}
-        />
-      ) : null,
+    button: button(),
     bar: intent ? (
       <PendingVoice
         intent={intent}
@@ -74,7 +80,7 @@ export function useThreadVoice({
         start={() => session.start(selectable)}
       />
     ) : (
-      <VoiceBar session={session} />
+      <VoiceBar session={session} retry={button(true)} />
     ),
   };
 }
