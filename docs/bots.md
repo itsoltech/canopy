@@ -1,5 +1,8 @@
 # Boty
 
+Status (2026-12-13, kod źródłowy). Przy [wysyłce wiadomości do wątku](#wysyłanie-wiadomości-do-wątków-projektu)
+bot dowiaduje się o archiwizacji przed pytaniem o zgodę, jeśli może odczytać wątek.
+
 Status (2026-12-13, kod źródłowy). [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex) używa Realtime V3. Dostępność wyboru głosu zależy od wersji CLI bota.
 
 Status (2026-12-12, kod źródłowy). **Decisions** w webie i Desktopie udostępnia
@@ -459,6 +462,15 @@ Dotyczy to również ustawienia **All projects**, wątków innego bota oraz izol
 tur po automatycznym raporcie. Gateway sprawdza rzeczywisty projekt celu przed
 przygotowaniem zgody i ponownie w transakcji wysyłki. Cofnięcie dostępu blokuje
 kolejne wysyłki, w tym akcje czekające na wykonanie po zgodzie właściciela.
+
+Wiadomość do zarchiwizowanego wątku lokalnego wymaga najpierw jego przywrócenia.
+Gateway sprawdza stan wątku przed pytaniem o zgodę i ponownie przy wysyłce.
+Jeśli bieżąca tura może odczytać wątek, `send_message` informuje o archiwizacji.
+Przy samym prawie do wysyłania tekstu w projekcie bot dostaje ogólną odmowę
+bez informacji o stanie wątku. Przy odmowie odczytu `get_thread` i `read_thread`
+informują o ograniczeniu bieżącej tury bez sugerowania, że trzeba założyć kolejny wątek.
+Prywatna rutyna właściciela i wiadomość ze Slacka
+mogą mieć [różne uprawnienia](#uprawnienia-bota-w-różnych-turach).
 
 Przy wysyłce tekstu w ramach projektu osobny zakres odbiorców nie wymaga
 dodatkowej zgody. Nadal obowiązują polityka zgód bota i globalny budżet kroków

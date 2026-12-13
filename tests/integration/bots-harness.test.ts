@@ -195,7 +195,7 @@ describe("bots through official worker harnesses", () => {
           {
             type: "text",
             text: JSON.stringify({
-              error: "Choose a thread delegated from this conversation, or start a new thread here.",
+              error: "This run cannot send to that thread. Ask the owner to check its status and access.",
             }),
           },
         ],
