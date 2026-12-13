@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import Animated, { interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { inputTypography, TextInput } from "../../ui/TextInput";
 import { styles, useColors } from "../../ui/theme";
 import type { ComposerBoxProps } from "../threads/ComposerBox";
@@ -38,8 +38,6 @@ export function ComposerInput({
   const customPlaceholder = Boolean(badges || inline);
   useKeyboardBlur(input);
 
-  const lines = useSharedValue(0);
-
   const expand = () => {
     onExpand?.();
     input.current?.focus();
@@ -53,19 +51,15 @@ export function ComposerInput({
     if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
 
     const writingRoom = room.get() * writing.get() * t;
-    const padTop = interpolate(t, [0, 1], [10, expandedPadding.top]);
-    const padBottom = interpolate(t, [0, 1], [10, expandedPadding.bottom]);
     const max = interpolate(t, [0, 1], [compactInputHeight, 160]);
     const min = interpolate(t, [0, 1], [compactInputHeight, composerGeometry.input]);
 
-    const natural = Math.min(max, Math.max(min, lines.get() + padTop + padBottom));
-
     return {
-      minHeight: natural + writingRoom,
+      minHeight: min + writingRoom,
       maxHeight: max + writingRoom,
       paddingRight: interpolate(t, [0, 1], [sendInset, 16]),
-      paddingTop: padTop,
-      paddingBottom: padBottom,
+      paddingTop: interpolate(t, [0, 1], [10, expandedPadding.top]),
+      paddingBottom: interpolate(t, [0, 1], [10, expandedPadding.bottom]),
     };
   });
 
@@ -76,12 +70,12 @@ export function ComposerInput({
     >
       {compact && pending.length ? <ComposerPending items={pending} onExpand={expand} /> : null}
       <View style={{ flex: 1, minWidth: 0, justifyContent: inline ? "center" : undefined }}>
-        {/* The field keeps its intrinsic height; the remaining writing room still accepts taps. */}
-        <Pressable accessible={false} focusable={false} onPress={expand} style={{ position: "absolute", inset: 0 }} />
+        {inline && (
+          <Pressable accessible={false} focusable={false} onPress={expand} style={{ position: "absolute", inset: 0 }} />
+        )}
         <TextInput
           nativeID={nativeID}
           ref={input}
-          onContentSizeChange={inline ? undefined : (event) => lines.set(event.nativeEvent.contentSize.height)}
           accessibilityLabel={label}
           accessibilityHint={customPlaceholder && placeholder !== label ? placeholder : undefined}
           accessibilityElementsHidden={compact}
@@ -108,7 +102,8 @@ export function ComposerInput({
           style={[
             styles.body,
             {
-              // Stretching to fill the writing room can feed that height back through onContentSizeChange.
+              // Keep the text's intrinsic height as the flex basis so new lines use the spare room first.
+              flexGrow: inline ? 0 : 1,
               flexShrink: 1,
               paddingHorizontal: 0,
               paddingVertical: inline ? 6 : 0,

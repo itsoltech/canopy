@@ -1,5 +1,5 @@
 import { type ComponentRef, type ReactNode, type RefObject } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type ViewStyle } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { Skeleton } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
@@ -10,7 +10,7 @@ import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { ComposerInput } from "../composer/ComposerInput";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
-import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, SPLIT_SEND_WIDTH } from "./SendButtons";
+import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, sendPadding, SPLIT_SEND_WIDTH } from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";
 
 export interface ComposerBadges {
@@ -68,6 +68,16 @@ export interface ComposerBoxProps {
   canSend?: boolean;
 }
 
+// Native gesture handlers need the whole touch area inside the parent bounds.
+const toolbarSend = {
+  position: "absolute",
+  ...sendPadding,
+  end: 10 - sendPadding.paddingEnd,
+  gap: 0,
+} satisfies ViewStyle;
+
+const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd };
+
 export function ComposerBox({
   text,
   onChange,
@@ -121,7 +131,7 @@ export function ComposerBox({
 
   // The send buttons follow the toolbar's fold; writing keeps both in place (UI thread).
   const sendPosition = useAnimatedStyle(() => ({
-    bottom: interpolate(progress.get(), [0, 1], [4, 10]),
+    bottom: interpolate(progress.get(), [0, 1], [4, 10]) - sendPadding.paddingVertical,
   }));
 
   return (
@@ -172,9 +182,7 @@ export function ComposerBox({
         <Animated.View
           style={[
             styles.row,
-            inline
-              ? { padding: 6, gap: 12, flexShrink: 0 }
-              : [{ position: "absolute", right: 10, gap: 4 }, sendPosition],
+            inline ? { padding: 6, gap: 12, flexShrink: 0 } : [toolbarSend, alternate && splitSend, sendPosition],
           ]}
         >
           {beforeSend}

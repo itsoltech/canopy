@@ -1,5 +1,6 @@
 import type { PickerAnchor } from "../../ui/PickerPopover";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import type { PermissionMode, Provider, SandboxProfileBinding } from "@canopy/contracts";
 import { compactEffortName, compactModelName } from "@canopy/domain/model-name";
 import { Icon } from "../../ui/Icon";
