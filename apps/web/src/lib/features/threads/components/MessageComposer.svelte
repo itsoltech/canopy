@@ -577,7 +577,9 @@
       {sending}
       {stopping}
       onstop={running ? interrupt : undefined}
-      oncontinue={recoveryQueued || (saved.locked && !sending) ? undefined : () => void send("continue")}
+      oncontinue={thread.policyPausedTurnId || recoveryQueued || (saved.locked && !sending)
+        ? undefined
+        : () => void send("continue")}
       queueNext={running && queueOnly}
       onqueue={running && !queueOnly ? () => void send("queue") : undefined}
       {primary}

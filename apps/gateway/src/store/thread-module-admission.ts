@@ -7,7 +7,7 @@ import { goalRows, type GoalRow } from "./goals.ts";
 import { lockedOwnerModule, ownerModule, lockModuleAdmission } from "./module-access.ts";
 import { expiredSwitch } from "./provider-switch-expiry.ts";
 import type { ThreadRow } from "./rows.ts";
-import { databaseNow, rowLock } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 
 export function lockThreadsModule(owner: string) {
   return SqlClient.SqlClient.use((sql) => lockedOwnerModule(sql, owner, "threads"));
@@ -24,11 +24,13 @@ export function readQueueAdmission(owner: string, threadId: string) {
 
     return yield* sql<{
       provider_thread_id: string | null;
+      policy_paused_turn_id: string | null;
       resume_goal: boolean;
       provider_goal: boolean;
       expired_switch: boolean;
     }>`
-      SELECT t.provider_thread_id, (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerGoalReady(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)})) AS provider_goal, EXISTS (${expiredSwitch(sql, threadId)}) AS expired_switch, EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id
+      SELECT t.provider_thread_id,${isSqlite(sql) ? sql`t.policy_paused_turn_id` : sql`NULL AS policy_paused_turn_id`},
+        (EXISTS (${finishedGoalControl(sql)}) OR EXISTS (${providerGoalReady(sql)}) OR EXISTS (${providerBudgetAdjustment(sql)})) AS provider_goal, EXISTS (${expiredSwitch(sql, threadId)}) AS expired_switch, EXISTS (SELECT 1 FROM goals g WHERE g.thread_id = t.id
         AND ${pausedModuleGoal(sql)}) AS resume_goal
       FROM threads t WHERE t.id = ${threadId} AND t.owner_user_id = ${owner}
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
@@ -49,7 +51,7 @@ export function claimResumedGoal(thread: ThreadRow) {
     const resumed = (yield* sql<GoalRow>`UPDATE goals AS g SET status = 'active', resume_after_module_enable = FALSE,
         updated_at = ${databaseNow(sql)} FROM threads t WHERE t.id = ${thread.id} AND t.id = g.thread_id
         AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.rewind_pending_id IS NULL
-        AND t.provider_thread_id IS NOT NULL AND ${pausedModuleGoal(sql)}
+        ${isSqlite(sql) ? sql`AND t.policy_paused_turn_id IS NULL` : sql``} AND t.provider_thread_id IS NOT NULL AND ${pausedModuleGoal(sql)}
         AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = t.id AND c.kind = 'unloadThread'
           AND c.status IN ('pending','delivered'))
         AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running')

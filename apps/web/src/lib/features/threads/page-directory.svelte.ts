@@ -1,5 +1,6 @@
 import type { MessageOptions } from "./api.ts";
 import { Provider, type ui } from "@canopy/contracts";
+import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
 import { turnQuoteTime } from "#lib/features/quotes/inline.ts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
 import { provideThreadDirectory } from "./thread-directory.ts";
@@ -57,6 +58,19 @@ export function providePageDirectory(
       return source().view.turns.findLast(
         (turn) => !turn.rewindId && !turn.withdrawn && (turn.status !== "queued" || turn.dispatched),
       )?.id;
+    },
+    get policyReview() {
+      const { view } = source();
+      const paused = view.thread?.policyPausedTurnId ?? "";
+      const text = () => policyReviewText(view.ownTurns, view.steers, paused);
+
+      return {
+        text: text(),
+        reports: policyReports(view.ownTurns),
+        hasMore: view.hasMore,
+        load: (signal: AbortSignal) =>
+          view.history.loadUntil(() => view.thread?.policyPausedTurnId !== paused || Boolean(text()), signal),
+      };
     },
     thread: lookup,
     awaiting: (id) =>

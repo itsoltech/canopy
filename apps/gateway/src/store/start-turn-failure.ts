@@ -1,3 +1,5 @@
+import { classifyFailure } from "@canopy/domain/failures";
+import { pauseForPolicy } from "./policy-pause.ts";
 import { withSqlTransaction } from "./transaction.ts";
 import { toJson } from "@bufbuild/protobuf";
 import { type Command, CommandResultSchema, type CommandResult } from "@canopy/contracts";
@@ -31,6 +33,13 @@ export function saveStartFailure(
           ? yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${start.turnId} AND trigger='advisor_review'
               AND status IN ('queued','running')`.pipe(turnRows(sql))
           : [];
+
+      if (
+        threadId &&
+        source === "harness" &&
+        classifyFailure(result.errorMessage, result.errorCode) === "policy_rejection"
+      )
+        yield* pauseForPolicy(sql, threadId, start.turnId);
 
       const failed = yield* store.failTurn(
         start.turnId,

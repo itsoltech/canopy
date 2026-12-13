@@ -278,6 +278,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
     {
       using db = new Database(sqlitePath, { readonly: true });
       expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+      expect(db.query("SELECT policy_paused_turn_id FROM threads WHERE id=?").values(thread)).toEqual([[null]]);
       expect(db.query("SELECT thread_id,account_id,issue_key FROM issue_thread_mentions").values()).toEqual([
         [thread, issueAccount, "APP-3"],
       ]);

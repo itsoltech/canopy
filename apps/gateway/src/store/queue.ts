@@ -1,6 +1,6 @@
 import { checkoutReserved } from "./checkout-commands.ts";
 import { bindTurnAttachments } from "./attachments.ts";
-import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { turnRows } from "./turn-record.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
@@ -8,7 +8,7 @@ import { steerRows } from "./steer-select.ts";
 import type { SteerRow } from "./steers.ts";
 import { Invalid, NotFound, type TurnRow } from "./store.ts";
 import { lockedOwnerModule } from "./module-access.ts";
-import { DISPATCHED, PREPARED_SWITCH, queuePositions } from "./turn-select.ts";
+import { DISPATCHED, policyAdmission, PREPARED_SWITCH, queuePositions } from "./turn-select.ts";
 import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
 
 /**
@@ -302,6 +302,7 @@ export class QueueStore extends Context.Service<
 
               const next = {
                 ...input,
+                ...(turn.input.policyResumeOf && input.humanAuthored && { policyResumeOf: turn.input.policyResumeOf }),
                 ...(turn.input.providerSelection && { providerSelection: turn.input.providerSelection }),
               };
 
@@ -344,16 +345,18 @@ export class QueueStore extends Context.Service<
 
               if (!owned.length) return undefined;
 
-              const head = yield* sql<{ id: string }>`SELECT u.id FROM turns u
-                  WHERE u.thread_id = ${threadId} AND u.id = ${turnId} AND u.status = 'queued' AND u.revision = ${revision} AND NOT ${sql.literal(DISPATCHED)}
-                    AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id=u.thread_id AND (t.rewind_pending_id IS NOT NULL OR t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.transfer_pending_id IS NOT NULL OR ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}))
+              const head = yield* sql<{ id: string }>`SELECT u.id FROM turns u JOIN threads t ON t.id=u.thread_id
+                  WHERE ${policyAdmission(sql)} AND u.thread_id = ${threadId} AND u.id = ${turnId} AND u.status = 'queued' AND u.revision = ${revision} AND NOT ${sql.literal(DISPATCHED)}
+                    AND t.rewind_pending_id IS NULL AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.transfer_pending_id IS NULL
+                    AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}
                     AND NOT EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id = u.thread_id
                       AND c.kind = 'unloadThread' AND c.status IN ('pending', 'delivered'))
                     AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = u.thread_id AND r.status = 'running')
                     AND NOT EXISTS (SELECT 1 FROM turns other WHERE other.thread_id=u.thread_id AND other.id<>u.id
                       AND other.status='queued' AND EXISTS (SELECT 1 FROM worker_commands c WHERE c.turn_id=other.id
                         AND (c.status IN ('pending','delivered') OR c.status='completed')))
-                    AND (${sql.literal(PREPARED_SWITCH)} OR NOT EXISTS (SELECT 1 FROM turns q WHERE q.thread_id = u.thread_id AND q.status = 'queued' AND q.ordinal < u.ordinal AND q.rewind_id IS NULL))`;
+                    AND (${sql.literal(PREPARED_SWITCH)} OR NOT EXISTS (SELECT 1 FROM turns q WHERE q.thread_id = u.thread_id AND q.status = 'queued' AND q.ordinal < u.ordinal AND q.rewind_id IS NULL
+                      ${isSqlite(sql) ? sql`AND (t.policy_paused_turn_id IS NULL OR q.input->>'policyResumeOf'=t.policy_paused_turn_id)` : sql``}))`;
 
               if (!head[0]) return undefined;
 

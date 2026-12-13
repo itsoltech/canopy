@@ -1,5 +1,8 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-13, kod źródłowy). Gateway zapisuje [pauzę po odrzuceniu prośby](#pauza-po-odrzuceniu-prośby)
+i czeka na nową wiadomość właściciela. Raporty wątków bocznych pozostają dostępne.
+
 Status (2026-12-13, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie **Decisions** zbiera
 otwarte pytania i zgody skierowane do właściciela, również z wątków bocznych
 i prywatnych rozmów z botami. W webie i Desktopie widoczność kolejki zależy od ustawień urządzenia.
@@ -92,6 +95,32 @@ Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, 
 - Gateway ponownie sprawdza brak działającej tury pod blokadą przy przyjęciu czoła kolejki. Jeżeli harness mimo to odmówi startu z powodu już działającej tury, gateway atomowo zastępuje odrzuconą komendę nową i ponawia ją co sekundę. Zachowuje tę samą turę, pozycję, wejście, źródło i pierwotny termin komendy; nie tworzy błędu tury. Dotyczy wszystkich `StartTurn`, w tym celów, harmonogramów, szyny agentów i kontynuacji zadań w tle.
 - Oczekujący start korzysta ze stanu `ThreadLifecycle`: worker sprawdza zamknięcie wątku po oczekiwaniu i ponownie przed wejściem do harnessu. Przerwanie wysłanego już startu zostawia trwałą blokadę tej tury, także po ponownym otwarciu wątku i restarcie workera.
 - Wejście użytkownika w trakcie tury domyślnie czeka jako następna tura. **Wstrzyknięcie do tury w toku** to świadoma akcja (`SteerTurn`): Claude dokleja wiadomość do strumienia wejścia, Codex `turn/steer`.
+
+### Pauza po odrzuceniu prośby
+
+Jeśli harness odrzuci start tury lub zakończy ją błędem z powodu zasad dostawcy
+(`policy_rejection`), gateway SQLite zapisuje w tej samej transakcji identyfikator
+odrzuconej tury w `threads.policy_paused_turn_id`. Tura pozostaje w historii jako
+`failed`. Samo `other`, `Invalid prompt`, HTTP 400 lub 403 nie wystarcza do pauzy.
+Zwykła odpowiedź modelu i ostrzeżenia w trakcie tury nie zmieniają stanu kolejki.
+
+Pauza dotyczy kolejki tego wątku. Przeżywa restart gatewaya. Wątki boczne mogą
+dokończyć pracę. Raporty, pobudki platformy i wcześniejsze wiadomości pozostają
+w kolejce. Gateway nie ponawia odrzuconej prośby ani nie wybiera innego modelu.
+Po cofnięciu historii obejmującym odrzuconą turę gateway usuwa jej pauzę.
+
+Nowa wiadomość tekstowa właściciela dostaje pod blokadą wątku identyfikator
+bieżącej pauzy w `input.policyResumeOf` i pierwszeństwo przed oczekującą pracą.
+Jeśli przed odmową użytkownik zakolejkował zmianę dostawcy, najpierw musi usunąć
+ją z kolejki, żeby nowa wiadomość nie trafiła do innego dostawcy niż wybrany.
+Powtórne dostarczenie starej wiadomości, komenda powłoki i wiadomość od agenta
+nie wznawiają kolejki. Gateway sprawdza uprawnienie do wznowienia przy wyborze
+tury i ponownie przed jej uruchomieniem. Zdejmuje pauzę przy trwałym zapisie
+`StartTurn`. W tej samej transakcji dołącza oczekujące raporty jako notatki
+platformy przed tekstem właściciela i wycofuje ich osobne tury jako `consumed`.
+Dołącza całe raporty w kolejności kolejki do 32 000 znaków treści. Nadmiarowe
+raporty i pozostałe wejścia czekają na zwykłe dostarczenie po wznowieniu.
+[Widok użytkownika](ui-api.md#wstrzymanie-pracy-po-odmowie-dostawcy)
 
 ### Przerwanie
 

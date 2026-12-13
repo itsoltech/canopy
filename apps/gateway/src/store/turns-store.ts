@@ -115,8 +115,12 @@ const enqueueTurn = (
         return yield* Effect.fail(new Invalid("message is empty"));
 
       // Serialize ordinal allocation and admission with queue edits and dispatch.
-      const admission = yield* sql<{ rewind_pending_id: string | null; transfer_pending_id: string | null }>`
-            SELECT rewind_pending_id, transfer_pending_id FROM threads WHERE id = ${threadId} AND owner_user_id=${userId} ${rowLock(sql)}`;
+      const admission = yield* sql<{
+        policy_paused_turn_id?: string | null;
+        rewind_pending_id: string | null;
+        transfer_pending_id: string | null;
+      }>`
+            SELECT ${isSqlite(sql) ? sql`policy_paused_turn_id,` : sql``} rewind_pending_id, transfer_pending_id FROM threads WHERE id = ${threadId} AND owner_user_id=${userId} ${rowLock(sql)}`;
 
       if (!admission[0]) return yield* Effect.fail(new NotFound("thread not found"));
 
@@ -126,12 +130,15 @@ const enqueueTurn = (
       if (admission[0]?.transfer_pending_id) return yield* Effect.fail(new Invalid(TRANSFER_BUSY));
       const id = Bun.randomUUIDv7();
 
+      const pause = !linked && input?.humanAuthored && admission[0].policy_paused_turn_id;
+      const message = pause ? { ...input, policyResumeOf: pause } : (input ?? { text });
+
       const rows = yield* insertTurn(
         sql,
         sql`
                   INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input, model, effort, service_tier, permission_mode, linked_call_id, hops, provider_switch)
                   SELECT ${id}, ${threadId}, coalesce(max(ordinal), 0) + 1, ${linked ? "linked_agent" : "user"}, ${linked ? null : userId},
-                         ${clientRequestId || null}, ${JSON.stringify(input ?? { text })}, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}, ${linked?.hops ?? 0}, ${providerSwitch ? JSON.stringify(providerSwitch) : null}
+                         ${clientRequestId || null}, ${JSON.stringify(message)}, ${model}, ${effort}, ${serviceTier}, ${permissionMode}, ${linked?.callId ?? null}, ${linked?.hops ?? 0}, ${providerSwitch ? JSON.stringify(providerSwitch) : null}
                     FROM turns WHERE thread_id = ${threadId}
                   ON CONFLICT (thread_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING`,
       );
@@ -145,15 +152,28 @@ const enqueueTurn = (
         );
       }
 
-      if (providerSwitch?.continueTurnId) {
+      // Quota continuations reuse the original turn's files. Fresh owner messages bind their own.
+      if (!providerSwitch?.continueTurnId) yield* bindTurnAttachments(sql, userId, threadId, id, attachments);
+
+      // During quota or worker delays the first fresh owner message keeps its place.
+      const firstResume =
+        pause &&
+        !(yield* sql`SELECT 1 FROM turns u
+        WHERE u.thread_id=${threadId} AND u.id<>${id} AND u.status='queued' AND u.rewind_id IS NULL
+          AND u.input->>'policyResumeOf'=${pause} LIMIT 1`).length;
+
+      if (firstResume && input?.providerSelection)
+        return yield* Effect.fail(
+          new Invalid("A provider change is waiting in the paused queue. Remove it before sending a new message."),
+        );
+
+      if (firstResume || providerSwitch?.continueTurnId) {
         const reboundTurnIds = yield* prioritizeContinuation(sql, threadId, id, providerSwitch);
 
         const updated = yield* one(yield* sql<TurnRow>`SELECT * FROM turns WHERE id=${id}`.pipe(turnRows(sql)), "turn");
 
         return { ...updated, reboundTurnIds };
       }
-
-      yield* bindTurnAttachments(sql, userId, threadId, id, attachments);
 
       return rows[0];
     }),

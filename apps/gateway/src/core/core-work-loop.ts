@@ -1,3 +1,4 @@
+import { resumePolicyQueue } from "../store/policy-pause.ts";
 import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
 import { withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
@@ -144,9 +145,10 @@ export async function corePumpQueued(hostContext: GatewayCore, threadId: string)
     }
   }
 
-  if (state.resume_goal) await resumeModuleGoal(hostContext, await coreRun(hostContext, (s) => s.thread(threadId)));
+  if (!state.policy_paused_turn_id && state.resume_goal)
+    await resumeModuleGoal(hostContext, await coreRun(hostContext, (s) => s.thread(threadId)));
 
-  if (state.provider_goal) await resumeProviderGoal(hostContext, threadId);
+  if (!state.policy_paused_turn_id && state.provider_goal) await resumeProviderGoal(hostContext, threadId);
 
   if (!state.provider_thread_id) {
     await recoverThreadCreation(hostContext, threadId);
@@ -205,6 +207,7 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
   const models = (await coreProfileModels(hostContext, { thread })).models;
 
   let stored: { command: Command; change: Effect.Success<ReturnType<typeof recordTurnModelChange>> } | undefined;
+  let consumedReports: string[] = [];
   let rejected = false;
   let rejectedGoal = false;
   let quotaWaiting = false;
@@ -267,17 +270,20 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
                 return;
               }
 
+              const resumed = current.policy_paused_turn_id ? yield* resumePolicyQueue(inputTurn) : undefined;
+              consumedReports = resumed?.ids ?? [];
+              const admitted = resumed?.turn ?? inputTurn;
               const priorContext = current.provider_binding_id ? yield* turnStartContext(turn, models, model) : "";
 
               const command = startTurnCommand(
                 spec,
-                inputTurn,
+                admitted,
                 hostContext[coreState].options.userId,
                 priorContext,
                 settings,
               );
 
-              yield* applyBranchNote(threadId, turn, command, current.settings.branchNote);
+              yield* applyBranchNote(threadId, admitted, command, current.settings.branchNote);
 
               if (
                 model !== (turn.model ?? "") ||
@@ -323,6 +329,8 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
 
     return quotaWaiting;
   }
+
+  for (const id of consumedReports) await coreBroadcastTurn(hostContext, threadId, id);
 
   if (stored.change) publishStoredEvent(hostContext, threadId, stored.change);
   await coreBroadcastTurn(hostContext, threadId, turn.id);
