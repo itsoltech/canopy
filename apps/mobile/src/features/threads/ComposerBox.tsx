@@ -77,7 +77,7 @@ const toolbarSend = {
   gap: 12,
 } satisfies ViewStyle;
 
-const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd };
+const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd, gap: 0 };
 
 export function ComposerBox({
   text,
