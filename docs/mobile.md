@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-14). Po odpowiedzi na pytanie wątku bocznego
+lub po jego wygaśnięciu aplikacja pomija [wycofane powiadomienie dla rodzica](agent-bus.md)
+także w historii zapisanej na telefonie przez starszą wersję. Anulowane powiadomienie
+nie zasłania już ostatniej aktywności pracującego wątku.
+
 Status gałęzi rozwojowej (2026-12-13). W [trybie głosowym](ui-api.md#tryb-głosowy)
 na iOS i Androidzie fala i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
 Na wąskim ekranie fala zajmuje osobny wiersz nad przyciskami.

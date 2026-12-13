@@ -342,8 +342,6 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
                        answer_delivery = CASE WHEN question_call_id IS NOT NULL THEN 'pending' ELSE NULL END
                  WHERE id = ${requestId} RETURNING *`.pipe(interactionRows(sql));
 
-            // The parent agent no longer needs the turn that would have asked it.
-            yield* sql`UPDATE turns SET status = 'cancelled', completed_at = ${databaseNow(sql)} WHERE interaction_request_id = ${requestId} AND status = 'queued'`;
             const row = yield* one(rows, "interaction");
             yield* writeInteractionTimeline(sql, row);
 

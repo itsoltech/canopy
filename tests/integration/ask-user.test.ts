@@ -10,6 +10,7 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { followThread } from "./support/thread-watch.ts";
 
 const questions = [
   {
@@ -83,7 +84,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ watchProbeMs: 100 });
     projectId = (await gw.api.createProject({ name: "Questions" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo", label: "" }))
       .workspace!.id;
@@ -586,27 +587,45 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       }),
     );
 
-    await gw.api.answerInteraction({ requestId: second.question_set_id, answerJson });
+    const abort = new AbortController();
+    const finalCallId = Bun.randomUUIDv7();
+
+    const parent = await followThread(
+      gw.api.watchThread({ threadId: source.threadId, sequence: true, pageSize: 24 }, { signal: abort.signal }),
+      abort,
+    );
+
+    const forwarded = (snapshot: ui.ThreadSnapshot, id: string) =>
+      snapshot.turns.find((turn) => turn.interactionRequestId === id);
+
+    try {
+      expect(forwarded(parent.state, callId)?.withdrawn).toBe("consumed");
+      expect(forwarded(parent.state, second.question_set_id)).toMatchObject({ status: "queued", withdrawn: "" });
+      await gw.api.answerInteraction({ requestId: second.question_set_id, answerJson });
+      await parent.until((snapshot) => forwarded(snapshot, second.question_set_id)?.status === "cancelled");
+      expect(forwarded(parent.state, second.question_set_id)?.withdrawn).toBe("consumed");
+      expect(parent.state.turns.find((turn) => turn.id === source.turnId)?.status).toBe("running");
+
+      const finalQuestion = gw.worker.callTool({
+        threadId: child.thread_id,
+        turnId: child.turn_id,
+        callId: finalCallId,
+        tool: "ask_user",
+        args: { questions, wait: true },
+      });
+
+      await parent.until((snapshot) => forwarded(snapshot, finalCallId)?.status === "queued");
+      gw.worker.finish(child.thread_id, child.turn_id);
+      expect(json(await finalQuestion).status).toBe("expired");
+      await parent.until((snapshot) => forwarded(snapshot, finalCallId)?.status === "cancelled");
+      expect(forwarded(parent.state, finalCallId)?.withdrawn).toBe("consumed");
+    } finally {
+      await parent.close();
+    }
+
     expect(
       await query("SELECT answered_by FROM interaction_requests WHERE id = $1::uuid", second.question_set_id),
     ).toEqual([{ answered_by: gw.userId }]);
-
-    const finalCallId = Bun.randomUUIDv7();
-
-    const finalQuestion = gw.worker.callTool({
-      threadId: child.thread_id,
-      turnId: child.turn_id,
-      callId: finalCallId,
-      tool: "ask_user",
-      args: { questions, wait: true },
-    });
-
-    await eventually(
-      () => pending(child.thread_id),
-      (r) => r.some((q) => q.requestId === finalCallId),
-    );
-    gw.worker.finish(child.thread_id, child.turn_id);
-    expect(json(await finalQuestion).status).toBe("expired");
 
     const lateParentAnswer = await gw.worker.callTool({
       ...source,

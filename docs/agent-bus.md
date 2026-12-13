@@ -1,5 +1,10 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-14, kod źródłowy). Gdy pytanie wątku bocznego zostanie rozstrzygnięte
+lub wygaśnie przed wysłaniem powiadomienia do workera rodzica, gateway wycofuje
+powiadomienie z kolejki (`cancelled`, `withdrawn = consumed`). Oś czasu rodzica
+pomija ten wpis. Bieżąca tura rodzica trwa dalej, a wynik pozostaje w historii wątku bocznego.
+
 Status (2026-12-13, kod źródłowy). Podczas [pauzy po odrzuceniu prośby](execution.md#pauza-po-odrzuceniu-prośby)
 raporty subagentów czekają na nową wiadomość właściciela i nie budzą rodzica.
 
