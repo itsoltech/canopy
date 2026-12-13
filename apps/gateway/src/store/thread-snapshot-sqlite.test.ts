@@ -121,10 +121,13 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(item?.item?.content.value).not.toEqual(full.items[0]?.item?.content.value);
 
     const saved = db
-      .query<{ data: Uint8Array }, [string]>("SELECT data FROM thread_replication_content WHERE thread_id=?")
+      .query<{ data: Uint8Array; original_bytes: number }, [string]>(
+        "SELECT canopy_unpack(data,original_bytes) AS data,original_bytes FROM thread_replication_content WHERE thread_id=?",
+      )
       .all(fork);
 
     expect(saved).toHaveLength(1);
+    expect(saved[0]?.original_bytes).toBe(bytes.length);
     expect(Buffer.from(saved[0]!.data).equals(bytes)).toBe(true);
 
     const page = await runtime.runPromise(

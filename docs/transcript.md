@@ -1,5 +1,7 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-13, kod źródłowy). SQLite od wersji schematu 22 współdzieli identyczne obrazy w obrębie wątku i kompresuje surowy JSON dostawcy. Pełny JSON zwraca widok `thread_event_sources`. [Kompresja i odtwarzanie](database-retention.md#kompresja-w-sqlite)
+
 Status (2026-12-12, kod źródłowy). [Wyszukiwanie w projekcie](threads.md#wyszukiwanie-wiadomości-w-projekcie)
 korzysta z treści rozmów zapisanych przed wdrożeniem i po nim.
 
@@ -270,7 +272,7 @@ powiększa `raw_json`. Niepoprawne, niekanoniczne base64, zewnętrzne URL-e,
 nieobsługiwane typy, obrazy ponad limit oraz błąd dekodowania lub zapisu pozostawiają
 obraz inline. Kilka wyników tej samej komórki zachowuje pełny dotychczasowy tekst
 i zebrane referencje obrazów. Oryginalny rollout harnessu pozostaje bez zmian;
-optymalizacja obejmuje nowe zdarzenia, bez przepisywania zapisanej historii.
+transformacja workera obejmuje nowe zdarzenia. Gateway SQLite osobno przetwarza także zachowaną historię.
 
 Worker sprząta pliki cache starsze niż siedem dni po odtworzeniu stanu przy starcie
 i potem co godzinę, również bez połączenia z gatewayem. Nowe i ponownie używane
@@ -383,7 +385,8 @@ i niesparowane surogaty przez U+FFFD. Nie usuwa spacji Unicode ani zakończeń l
   PostgreSQL sprawdza dokładną reprezentację JSONB przed zapisem referencji,
   w tym precyzję i skalę liczb. `thread_event_raw(raw,payload,raw_payload_refs)`
   odtwarza pełny JSON dostawcy z zachowaniem metadanych i nieznanych pól.
-- Zdarzenia z obrazami, notice i bez mapowania zachowują pełny `raw`. Wiersze po
+- Ten etap pomija zdarzenia z obrazami, notice i bez mapowania. W SQLite widok
+  `thread_event_sources` odtwarza również JSON po kompresji i deduplikacji obrazów. Wiersze po
   purge nie są kompaktowane; kursor `thread_transcript_compaction` omija już
   sprawdzone stare wiersze i nie pozwala, by nieredukowalny obraz blokował późniejszy
   tekst.

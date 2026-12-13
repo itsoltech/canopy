@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { clientWindowKeys } from "../store/client-window-keys.ts";
 import { prepareRangeClock } from "./range-clock.ts";
+import { saveRangeContent } from "./range-content-write.ts";
 import { compactRangeRecord } from "./range-content.ts";
 import { contentHash, leaseRangeRecords, retainCurrentContent } from "./range-leases.ts";
 import { projectRange } from "./range-projection.ts";
@@ -91,9 +92,7 @@ export function clientWindowSnapshot(store: RangeSourceStore, input: ui.WatchThr
         for (const record of ordered) {
           const compact = compactRangeRecord(record);
 
-          if (compact.content)
-            yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-      VALUES(${input.threadId},${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
+          if (compact.content) yield* saveRangeContent(sql, input.threadId, compact.content);
           records.push(compact.record);
           sizes.set(compact.record, compact.data.length);
         }

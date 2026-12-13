@@ -37,8 +37,13 @@ const indexContent = (sql: SqlClient.SqlClient, thread: string) =>
           : sql`FROM thread_replication_journal e WHERE e.thread_id=${thread}
             AND e.payload IS NOT NULL AND NOT e.content_indexed`;
 
+      const payload =
+        sqlite && table === "thread_replication_journal"
+          ? sql`canopy_unpack(e.payload,e.original_bytes)`
+          : sql`e.payload`;
+
       const rows = yield* sql<{ id: string; payload: Uint8Array }>`
-        SELECT CAST(e.${sql.literal(ident)} AS text) AS id,e.payload ${source} LIMIT 64 ${lock}`;
+        SELECT CAST(e.${sql.literal(ident)} AS text) AS id,${payload} AS payload ${source} LIMIT 64 ${lock}`;
 
       for (const row of rows) {
         // Malformed retained payloads still surface as DataLoss on replay. Do

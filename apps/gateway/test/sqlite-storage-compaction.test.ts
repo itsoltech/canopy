@@ -1,0 +1,168 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
+import { tempDir } from "@canopy/testing";
+import { createSqliteSchema, createSqliteSchemaV21 } from "../../../packages/db/src/sqlite-schema/index.ts";
+import { upgradeSqliteSchema } from "../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { compactStorage } from "../src/maintenance/storage-compaction.ts";
+import { pruneStorage } from "../src/maintenance/storage.ts";
+
+const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+const old = "2001-02-03T04:05:06.123456Z";
+
+function setup(db: Database) {
+  const owner = randomUUID();
+  const thread = randomUUID();
+  const project = randomUUID();
+  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'owner@example.test','Owner','user')").run(owner);
+  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Test','test',?)").run(project, owner);
+  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,last_seq)
+    VALUES(?,?,?,?,'main','gateway','openai',9007199254740995)`).run(thread, project, thread, owner);
+
+  return { owner, thread };
+}
+
+function event(db: Database, thread: string, raw: string, seq: bigint) {
+  db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,raw,occurred_at)
+    VALUES(?,?,?,'worker','provider_raw','{}',?,?)`).run(thread, seq, randomUUID(), raw, old);
+}
+
+function legacyReplication(db: Database, thread: string, owner: string, data: Buffer) {
+  const epoch = randomUUID();
+  db.query("INSERT INTO thread_replication_sources(thread_id) VALUES(?)").run(thread);
+  db.query("INSERT INTO thread_replication_clock(thread_id,owner_user_id,epoch) VALUES(?,?,?)").run(
+    thread,
+    owner,
+    epoch,
+  );
+  db.query("INSERT INTO thread_replication_content(thread_id,sha256,data) VALUES(?,?,?)").run(
+    thread,
+    digest(data),
+    data,
+  );
+  db.query(`INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,payload)
+    VALUES(?,?,9007199254740994,'item','large',?)`).run(thread, epoch, data);
+}
+
+// Reopen the database between every batch. Transaction-local state cannot advance the scan.
+function step(file: string, owner: string) {
+  return Effect.runPromise(compactStorage(owner).pipe(Effect.provide(sqliteLayer(file, { existing: true }))));
+}
+
+test("v21 resumes storage migration after restart and keeps the original event, journal and range bytes", async () => {
+  const file = join(tempDir("canopy-storage-"), "gateway.sqlite");
+  const data = Buffer.from("range content".repeat(13000));
+  const large = JSON.stringify({ text: "a".repeat(540000) });
+  const small = '{"n":9007199254740997, "decimal":1.2300, "text":"' + "large".repeat(600) + '"}';
+  using db = new Database(file, { create: true });
+  createSqliteSchemaV21(db);
+  const { thread, owner } = setup(db);
+  legacyReplication(db, thread, owner, data);
+  event(db, thread, large, 9007199254740993n);
+  event(db, thread, small, 9007199254740994n);
+  upgradeSqliteSchema(db);
+  expect(db.query("SELECT raw IS NOT NULL FROM thread_events").values()).toEqual([[1], [1]]);
+  expect(await step(file, randomUUID())).toBe(false);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, owner)).toBe(true);
+  expect(db.query("SELECT CAST(event_seq AS TEXT) FROM thread_storage_compaction").values()).toEqual([
+    ["9007199254740993"],
+  ]);
+  expect(await step(file, owner)).toBe(true);
+  expect(await step(file, owner)).toBe(false);
+  expect(db.query("SELECT raw IS NULL, length(raw_storage)<raw_bytes FROM thread_events").values()).toEqual([
+    [1, 1],
+    [1, 1],
+  ]);
+  expect(db.query("SELECT raw FROM thread_event_sources ORDER BY seq").values()).toEqual([[large], [small]]);
+  expect(
+    db.query("SELECT original_bytes,canopy_unpack(data,original_bytes)=? FROM thread_replication_content").values(data),
+  ).toEqual([[data.length, 1]]);
+  expect(
+    db
+      .query("SELECT original_bytes,canopy_unpack(payload,original_bytes)=? FROM thread_replication_journal")
+      .values(data),
+  ).toEqual([[data.length, 1]]);
+
+  // Damage only the last frame. Reading the first chunk must not touch the corrupt suffix.
+  const packed = db.query<{ data: Uint8Array }, []>("SELECT data FROM thread_replication_content").get()!.data;
+  const last = packed.length - 1;
+  packed[last] = packed[last]! ^ 1;
+  db.query("UPDATE thread_replication_content SET data=?").run(packed);
+  const read = db.query("SELECT canopy_unpack_range(data,original_bytes,?,1024)=? FROM thread_replication_content");
+  expect(read.values(0, data.subarray(0, 1024))).toEqual([[1]]);
+  expect(() => read.values(data.length - 1024, data.subarray(-1024))).toThrow("Invalid packed bytes frame");
+});
+
+test("only exact images belonging to the event thread become references and survive blob collection", async () => {
+  const file = join(tempDir("canopy-images-"), "gateway.sqlite");
+  using db = new Database(file, { create: true });
+  createSqliteSchema(db);
+  const { thread, owner } = setup(db);
+  const image = () => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(4096)]);
+
+  const attached = image(),
+    unrelated = image(),
+    missing = image();
+
+  const turn = randomUUID();
+
+  for (const data of [attached, unrelated])
+    db.query("INSERT INTO blobs(sha256,size_bytes,mime_type,data,created_at) VALUES(?,?,'image/png',?,?)").run(
+      digest(data),
+      data.length,
+      data,
+      old,
+    );
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,author_user_id)
+    VALUES(?,?,1,'user','queued','{}',?)`).run(turn, thread, owner);
+  db.query(`INSERT INTO attachments(id,owner_user_id,sha256,name,mime_type,kind,size_bytes,thread_id,turn_id)
+    VALUES(?,?,?,'a.png','image/png','image',?,?,?)`).run(
+    randomUUID(),
+    owner,
+    digest(attached),
+    attached.length,
+    thread,
+    turn,
+  );
+  const encoded = attached.toString("base64");
+
+  const raw = JSON.stringify({
+    prefix: "🍃",
+    items: ["data:image/png;base64," + encoded, encoded, unrelated.toString("base64"), missing.toString("base64")],
+  });
+
+  event(db, thread, raw, 1n);
+  db.exec("UPDATE thread_storage_compaction SET ready_at=''");
+  db.exec(
+    "CREATE TRIGGER reject_storage BEFORE UPDATE OF raw_storage ON thread_events BEGIN SELECT RAISE(ABORT,'rollback'); END",
+  );
+  expect(await step(file, owner)).toBe("deferred");
+  expect(db.query("SELECT 1 FROM thread_blobs").values()).toEqual([]);
+  expect(db.query("SELECT raw FROM thread_events").values()).toEqual([[raw]]);
+  db.exec("DROP TRIGGER reject_storage; UPDATE thread_storage_compaction SET ready_at=''");
+  expect(await step(file, owner)).toBe(true);
+  expect(db.query("SELECT verified,retained_history,sha256 FROM thread_blobs").values()).toEqual([
+    [0, 1, digest(attached)],
+  ]);
+  expect(
+    db
+      .query("SELECT json_array_length(raw_images),length(raw_storage)<? FROM thread_events")
+      .values(2 * encoded.length + 256),
+  ).toEqual([[2, 1]]);
+  db.exec("DELETE FROM attachments");
+  await Effect.runPromise(
+    SqlClient.SqlClient.use((sql) => sql.withTransaction(pruneStorage(sql, owner))).pipe(
+      Effect.provide(sqliteLayer(file, { existing: true })),
+    ),
+  );
+  expect(db.query("SELECT sha256 FROM blobs").values()).toEqual([[digest(attached)]]);
+  expect(db.query("SELECT raw FROM thread_event_sources").values()).toEqual([[raw]]);
+  db.exec("UPDATE blobs SET data=zeroblob(size_bytes)");
+  expect(() => db.query("SELECT raw FROM thread_event_sources").values()).toThrow("Invalid stored event image");
+});

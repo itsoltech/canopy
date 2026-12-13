@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { ComputerStore } from "./store.ts";
 import { projectRange } from "./range-projection.ts";
+import { saveRangeContent } from "./range-content-write.ts";
 import { compactRangeRecord } from "./range-content.ts";
 import { rangeResult } from "./range-effects.ts";
 import { prepareRangeClock } from "./range-clock.ts";
@@ -74,9 +75,7 @@ export function readThreadRange(
             for (const projection of projections) {
               const compact = compactRangeRecord(projection);
 
-              if (compact.content)
-                yield* sql`INSERT INTO thread_replication_content(thread_id,sha256,data)
-          VALUES(${cursor.threadId},${compact.content.sha256},${compact.content.data}) ON CONFLICT DO NOTHING`;
+              if (compact.content) yield* saveRangeContent(sql, cursor.threadId, compact.content);
               sealed.set(projection.seq, { record: compact.record, size: compact.data.length });
               writes.push({
                 seq: projection.seq.toString(),
@@ -87,7 +86,12 @@ export function readThreadRange(
 
             if (isSqlite(sql)) {
               for (const w of writes)
-                yield* sql`UPDATE thread_replication_journal SET payload=${w.payload},content_sha256=${w.hash},content_indexed=true
+                yield* sql`WITH input(data) AS (VALUES (${w.payload})), packed AS MATERIALIZED (
+                    SELECT data,canopy_pack(data) AS encoded FROM input
+                  ) UPDATE thread_replication_journal
+                    SET (payload,original_bytes)=(SELECT coalesce(encoded,data),
+                      CASE WHEN encoded IS NOT NULL THEN length(data) END FROM packed),
+                      content_sha256=${w.hash},content_indexed=true
                     WHERE thread_id=${cursor.threadId} AND epoch=${clock.epoch} AND seq=${w.seq} AND payload IS NULL`;
             } else if (writes.length)
               yield* sql`UPDATE thread_replication_journal j SET payload=decode(p.payload,'base64'),content_sha256=p.hash,content_indexed=true
