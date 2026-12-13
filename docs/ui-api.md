@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-13, kod źródłowy). Web i Desktop pokazują [wstrzymanie pracy po odmowie dostawcy](#wstrzymanie-pracy-po-odmowie-dostawcy) i pozwalają przejrzeć własną wiadomość przed wysłaniem nowej.
+
 Status (2026-12-13, kod źródłowy). Na [iOS i Androidzie](mobile.md) menu **Tools**
 otwiera kolejkę decyzji, plan dnia, wyszukiwanie wiadomości projektu, Issues i Pull requests.
 Aplikacja wywołuje RPC gatewaya bezpośrednio. Plan dnia zapisuje lokalnie.
@@ -3305,6 +3307,29 @@ pozostawiając pliki i zatrzymane zadania bez zmian. „Edit message” odzyskuj
 z trwałej operacji także po ponownym otwarciu wątku. Cytat ze schowanej historii
 rozwija jej grupę przed przewinięciem. Gateway egzekwuje wszystkie ograniczenia;
 szczegóły i zweryfikowane możliwości harnessów: [threads.md](threads.md).
+
+### Wstrzymanie pracy po odmowie dostawcy
+
+Gdy dostawca odrzuca żądanie ze względu na zasady korzystania z usługi,
+`Turn.error_class` ma wartość `policy_rejection`. Wątek pozostaje w stanie `idle`.
+Pole `Thread.policy_paused_turn_id` wskazuje turę ze statusem `failed`, przy której
+Web i Desktop pokazują bursztynowy komunikat **Work paused**. Komunikat pozostaje
+przy tej turze, nawet gdy w kolejce są raporty agentów albo próba rozpoczęcia
+kolejnej tury się nie powiodła. Panele nad kompozytorem nadal pokazują
+nieukończone zadania i aktywnych subagentów.
+
+**Review request** rozwija ostatnią wiadomość użytkownika sprzed pauzy,
+także gdy trafiła do agenta w trakcie tury. W razie potrzeby
+klient pobiera starsze strony historii. Pomija raporty agentów, notatki platformy
+i wiadomości czekające w kolejce. Podgląd nie zmienia szkicu i niczego nie wysyła.
+Osobny przycisk z liczbą oczekujących raportów (np. **View 2 reports**) rozwija
+nazwy nadawców i treść raportów (`message_text`) jako zwykły tekst do skopiowania.
+**Show details** pokazuje oczyszczone szczegóły błędu dostawcy.
+
+Podczas pauzy pusty kompozytor nie oferuje **Continue**. Użytkownik może wysłać
+nową wiadomość także wtedy, gdy raporty czekają w kolejce. Po wyczyszczeniu pola
+`policy_paused_turn_id` odmowa pozostaje w historii bez komunikatu o trwającej
+pauzie. Przy takiej odmowie nie ma akcji **Retry**.
 
 ### Kolejka
 

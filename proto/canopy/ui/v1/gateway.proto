@@ -976,6 +976,8 @@ message Thread {
   ThreadTasks tasks = 1110;
   // Slug of the project role whose instructions were captured for this thread.
   string agent_role = 1111;
+  // Failed turn holding automatic dispatch until the owner sends a new message.
+  string policy_paused_turn_id = 1112;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;

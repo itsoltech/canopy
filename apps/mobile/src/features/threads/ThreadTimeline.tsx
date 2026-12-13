@@ -1,3 +1,4 @@
+import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
@@ -116,7 +117,26 @@ function useTimelineData(state: ThreadState) {
     [provider, loginCommand, proxy, foldChoices, groupChoices],
   );
 
-  return { directory, context, lookup };
+  const pausedId = thread?.policyPausedTurnId;
+  const turns = pausedId ? snapshot?.turns : undefined;
+  const { steers } = lookup;
+
+  const review = useMemo(
+    () => (pausedId && turns ? policyReviewText(turns, steers, pausedId) : ""),
+    [turns, steers, pausedId],
+  );
+
+  const earlier =
+    pausedId && !review && (snapshot?.historyHasMore || snapshot?.historyItemsHasMore) ? state.history : undefined;
+
+  const contextFor = useMemo(() => {
+    if (!pausedId || !turns) return () => context;
+    const paused = { ...context, policyReview: { text: review, earlier, reports: policyReports(turns) } };
+
+    return (turn: ui.Turn) => (turn.id === pausedId && !turn.inherited && !turn.rewindId ? paused : context);
+  }, [context, review, earlier, pausedId, turns]);
+
+  return { directory, contextFor, lookup };
 }
 
 /** Native anchoring/follow-state changes may update the list wrapper without rendering unchanged turns. */
@@ -203,7 +223,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     creation?.preparationAnchor ? { x: 0, y: following.initialOffset } : undefined,
   );
 
-  const { directory, context, lookup } = useTimelineData(state);
+  const { directory, contextFor, lookup } = useTimelineData(state);
   const anchor = useFeedAnchor(following);
   const rewind = useRewindTimeline(turns);
   const latestFirst = useMemo(() => (staging ? [] : [...rewind.shown].reverse()), [rewind.shown, staging]);
@@ -251,7 +271,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     contentStyle,
     contentOffset,
     directory,
-    context,
+    contextFor,
     lookup,
     anchor,
     rewind,
@@ -276,7 +296,7 @@ export function ThreadTimeline({
 }) {
   const { turns, following, snapshot, creation } = state;
   const model = useTimelineListModel(state, composer);
-  const { staging, directory, context, lookup, rewind, entries, days, arrival, preparation, memory } = model;
+  const { staging, directory, contextFor, lookup, rewind, entries, days, arrival, preparation, memory } = model;
   const snapshotThreadId = snapshot?.thread?.id;
   const { highlight } = model.jump;
 
@@ -311,7 +331,7 @@ export function ThreadTimeline({
           notices={lookup.noticesFor(item.id)}
           steers={lookup.steers}
           tasks={lookup.tasks}
-          context={context}
+          context={contextFor(item)}
           directory={directory}
           newDay={days.has(item)}
           historical={index !== 0}
@@ -320,7 +340,7 @@ export function ThreadTimeline({
         />
       </RewindGroup>
     ),
-    [turns, rewind, state.rewind, directory, entries, lookup, context, days, creation, arrival, highlight],
+    [turns, rewind, state.rewind, directory, entries, lookup, contextFor, days, creation, arrival, highlight],
   );
 
   const listEmpty = useMemo(() => (staging ? <ThreadPreparationRow job={staging} /> : undefined), [staging]);

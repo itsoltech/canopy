@@ -2,6 +2,7 @@ import { codexLoginProblem } from "./codex-login-problems.ts";
 
 /** Stable failure classes shared by gateway inference, harnesses and clients. */
 export const FAILURE_CODES = [
+  "policy_rejection",
   "auth_required",
   "cli_missing",
   "model_unavailable",
@@ -27,6 +28,15 @@ export function classifyFailure(message: string, code = ""): FailureCode {
 
   if (code === "PROVIDER_UNAVAILABLE" && (message === "disabled" || message === "disabled in configuration"))
     return "provider_disabled";
+
+  // Generic invalid prompts, permission errors and HTTP 400/403 alone are not policy decisions.
+  if (
+    /^(?:content_policy_violation|contentPolicyViolation|safety_policy_violation)$/i.test(code) ||
+    /\b(?:content_policy_violation|safety_policy_violation)\b|\b(?:your )?(?:prompt|request) was flagged as potentially violating (?:our|the) usage policy\b/i.test(
+      message,
+    )
+  )
+    return "policy_rejection";
 
   if (codexLoginProblem(message)) return "configuration";
   const text = `${code.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)} ${message}`;

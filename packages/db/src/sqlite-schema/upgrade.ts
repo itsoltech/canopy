@@ -19,6 +19,7 @@ import {
   sqliteV18,
   sqliteV19,
   sqliteV20,
+  sqliteV21,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -97,7 +98,9 @@ export function upgradeSqliteSchema(db: Database) {
 
     if (version < 19) db.exec(sqliteV19);
 
-    db.exec(sqliteV20);
+    if (version < 20) db.exec(sqliteV20);
+
+    db.exec(sqliteV21);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

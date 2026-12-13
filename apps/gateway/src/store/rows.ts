@@ -106,6 +106,7 @@ export interface ThreadRow {
   pending_interactions?: bigint | number;
   has_pending_requests?: boolean;
   /** Joined from the outbox: a queued turn has been dispatched. */
+  policy_paused_turn_id?: string | null;
   turn_starting?: boolean;
   last_activity_at?: Date | null;
   /** Joined: status of the open goal, running background tasks. */
@@ -195,6 +196,8 @@ export interface TurnRow {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    /** Owner message admitted after this specific policy rejection. */
+    policyResumeOf?: string;
     roomDelegatingBotId?: string;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
     /** Highest mode granted to the agent that queued its own continuation. */

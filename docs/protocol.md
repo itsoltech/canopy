@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-13, kod źródłowy). W API UI pole `Thread.policy_paused_turn_id`
+(1112) wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
+Pusta wartość oznacza brak pauzy lub starszy gateway. Format wiadomości workera
+i wersja protokołu pozostają bez zmian.
+
 Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-w-api-ui) może zwrócić powiązane wątki. Kontrakt workera pozostaje bez zmian.
 
 Status (2026-12-12, kod źródłowy). Po zakończeniu sprzątania worker zwalnia

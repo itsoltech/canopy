@@ -1,7 +1,13 @@
+import type { ui } from "@canopy/contracts";
+import { ownMessage, waitingTurn } from "@canopy/domain/queue";
 import { classifyFailure, type FailureCode } from "@canopy/domain/failures";
 import { codexLoginProblem } from "@canopy/domain/codex-login-problems";
 
+export const policyPauseExplanation =
+  "The provider flagged a request under its usage policy. Your work is saved. Review your request and send a new message to continue.";
+
 const explanations: Record<FailureCode, string> = {
+  policy_rejection: "The provider flagged a request under its usage policy.",
   auth_required: "Your provider login was rejected or has expired.",
   cli_missing:
     "The agent CLI is missing or does not start on this worker. Install it, or fix its path in provider settings.",
@@ -49,4 +55,67 @@ export function failurePresentation(message: string, code: string, proxy: boolea
     ].includes(kind),
     proxy: proxy && ["auth_required", "configuration", "network", "provider_unavailable"].includes(kind),
   };
+}
+
+/** Result notifications have no place in the composer's queue of editable owner messages. */
+export function policyReports(turns: readonly ui.Turn[]): ui.Turn[] {
+  return turns.filter((turn) => !turn.inherited && !turn.rewindId && turn.sourceKind === "report" && waitingTurn(turn));
+}
+
+/** Review the owner's last input up to the paused turn, which can itself be an automatic report. */
+export function policyReviewText(turns: readonly ui.Turn[], steers: readonly ui.Steer[], pausedTurnId: string): string {
+  if (!pausedTurnId) return "";
+  const paused = turns.find((turn) => turn.id === pausedTurnId && !turn.inherited && !turn.rewindId);
+
+  if (!paused || paused.status !== "failed" || paused.withdrawn) return "";
+
+  // Steers arrive in creation order. Only delivered messages actually joined the turn.
+  const delivered = new Map<string, ui.Steer>();
+
+  for (const steer of steers) {
+    if (
+      steer.status === "delivered" &&
+      !steer.sourceThreadId &&
+      !steer.sender &&
+      !steer.backgroundItemIds.length &&
+      !steer.prChecks.length &&
+      steer.shellCommand === undefined
+    )
+      delivered.set(steer.turnId, steer);
+  }
+
+  let latest: ui.Turn | undefined;
+
+  for (const turn of turns) {
+    if (
+      turn.inherited ||
+      turn.rewindId ||
+      turn.withdrawn ||
+      turn.status === "queued" ||
+      turn.status === "cancelled" ||
+      turn.ordinal > paused.ordinal ||
+      (latest && turn.ordinal <= latest.ordinal)
+    )
+      continue;
+
+    if (delivered.has(turn.id) || (ownMessage(turn) && turn.shellCommand === undefined)) latest = turn;
+  }
+
+  if (!latest) return "";
+  const steer = delivered.get(latest.id);
+  const message = steer ?? latest;
+  // Content-only messages may have a platform note with file paths in inputText.
+  const body = steer?.text ?? latest.messageText;
+
+  if (body) return body;
+
+  if (message.quotes.length || message.attachments.length)
+    return [
+      ...message.quotes.flatMap((quote) => [quote.text, quote.comment]),
+      ...message.attachments.map((file) => file.name),
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+  return steer || latest.platformNote ? "" : latest.inputText;
 }

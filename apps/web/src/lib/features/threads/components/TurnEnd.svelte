@@ -8,6 +8,7 @@
   import SignInConfirm from "#lib/features/providers/SignInConfirm.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import FailureNotice from "#lib/features/failures/FailureNotice.svelte";
+  import PolicyPause from "./PolicyPause.svelte";
   import ContinueWithProvider from "./ContinueWithProvider.svelte";
   import ThreadModelDialog from "./ThreadModelDialog.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -36,6 +37,9 @@
   const thread = $derived(directory.thread(directory.currentId));
   const worker = $derived(thread ? overview.worker(thread.workerId) : undefined);
   const historical = $derived(directory.latestTurnId !== undefined && directory.latestTurnId !== turn.id);
+
+  // A later message can fail before dispatch while the original pause still applies.
+  const policyPaused = $derived(!turn.inherited && !turn.rewindId && thread?.policyPausedTurnId === turn.id);
 
   const instance = $derived(
     worker?.providerInstances.find(
@@ -177,7 +181,9 @@
 </script>
 
 <div class="grid gap-1" data-shown={turnReveal.shows(turn.id) || undefined}>
-  {#if turn.status === "failed"}
+  {#if turn.status === "failed" && policyPaused}
+    <PolicyPause {turn} />
+  {:else if turn.status === "failed"}
     <FailureNotice
       message={turn.error}
       code={turn.errorCode}

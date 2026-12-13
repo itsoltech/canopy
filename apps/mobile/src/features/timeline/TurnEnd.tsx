@@ -8,7 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { font, styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { ContinueWith } from "../threads/ContinueWith";
-import { FailureNotice } from "./FailureNotice";
+import { FailureNotice, type PolicyReview } from "./FailureNotice";
 import { CopyAction } from "../viewers/copy-action";
 import { ForkAction } from "./ForkAction";
 import { QuoteAction } from "../quotes/QuoteAction";
@@ -49,12 +49,14 @@ export function TurnEnd({
   provider,
   loginCommand,
   proxy,
+  policyReview,
   historical,
 }: {
   turn: ui.Turn;
   provider: Provider | undefined;
   loginCommand: string;
   proxy: boolean;
+  policyReview?: PolicyReview | undefined;
   historical: boolean;
 }) {
   const c = useColors();
@@ -69,6 +71,7 @@ export function TurnEnd({
         classification={turn.errorClass}
         source={turn.errorSource}
         historical={historical}
+        policyReview={policyReview}
         usageAction={!historical && !turn.inherited && !turn.rewindId && <ContinueWith turnId={turn.id} />}
         proxy={proxy}
         authHint={

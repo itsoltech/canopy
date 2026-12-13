@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
+  createSqliteSchema,
   createSqliteSchemaV1,
   createSqliteSchemaV5,
   createSqliteSchemaV6,
@@ -13,6 +14,7 @@ import {
   createSqliteSchemaV17,
   createSqliteSchemaV18,
   createSqliteSchemaV19,
+  createSqliteSchemaV20,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -46,6 +48,30 @@ function recoveryQueue(db: Database, status: "failed" | "interrupted") {
 
   return { insert, thread, source };
 }
+
+test.each([
+  { schema: "fresh", create: createSqliteSchema },
+  { schema: "v20", create: createSqliteSchemaV20 },
+])("$schema threads start unpaused and retain a policy pause across restart", ({ create }) => {
+  const path = join(directory("canopy-policy-pause-"), "gateway.sqlite");
+  let expectedTurn: string;
+  {
+    using db = new Database(path, { create: true });
+    create(db);
+    const { thread, source } = recoveryQueue(db, "failed");
+    upgradeSqliteSchema(db);
+    expect(db.query("SELECT policy_paused_turn_id FROM threads WHERE id=?").values(thread)).toEqual([[null]]);
+    db.query("UPDATE threads SET policy_paused_turn_id=? WHERE id=?").run(source, thread);
+    expectedTurn = source;
+  }
+
+  using db = new Database(path, { readwrite: true });
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  const pause = db.query("SELECT policy_paused_turn_id FROM threads");
+  expect(pause.values()).toEqual([[expectedTurn]]);
+  db.query("UPDATE threads SET policy_paused_turn_id=NULL WHERE policy_paused_turn_id=?").run(expectedTurn);
+  expect(pause.values()).toEqual([[null]]);
+});
 
 test("v9 keeps queued messages and allows a distinct quota continuation", () => {
   using db = new Database(":memory:");

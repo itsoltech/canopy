@@ -57,11 +57,18 @@ export const steerTarget = (sql: SqlClient.SqlClient, threadId: string) =>
     Effect.map((rows) => rows[0]),
   );
 
+// A pre-existing user message or an automatic wake-up cannot acknowledge a later rejection.
+export const policyAdmission = (sql: SqlClient.SqlClient) =>
+  !isSqlite(sql)
+    ? sql`TRUE`
+    : sql`(t.policy_paused_turn_id IS NULL OR
+  (u.trigger='user' AND u.author_user_id=t.owner_user_id AND u.input->>'policyResumeOf'=t.policy_paused_turn_id))`;
+
 /** Nothing else starts while a dispatched turn waits for turn_started. */
 export const nextTurn = (sql: SqlClient.SqlClient, threadId: string) =>
   sql<TurnRow>`
     SELECT u.* FROM turns u JOIN threads t ON t.id = u.thread_id
-     WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL
+     WHERE u.thread_id = ${threadId} AND u.status = 'queued' AND t.provider_thread_id IS NOT NULL AND ${policyAdmission(sql)}
        AND NOT ${checkoutReserved(sql, sql`t.worker_id`, sql`t.cwd`)}
        AND t.status IN ('idle', 'interrupted', 'failed') AND t.deleted_at IS NULL AND t.archived_at IS NULL
        AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL

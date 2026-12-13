@@ -40,6 +40,7 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
         ? shownTaskList(
             snapshot.items.flatMap(({ item, turnId, inherited }) => (item ? [{ item, turnId, inherited }] : [])),
             snapshot.turns,
+            snapshot.thread?.policyPausedTurnId,
           )
         : undefined,
     [snapshot],
