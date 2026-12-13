@@ -4,9 +4,18 @@ import { dayKey } from "@canopy/domain/format";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
 import { waitingTurn } from "@canopy/domain/queue";
 
+/** Older snapshots lack the withdrawal marker on cancelled, unsent requests to the parent. */
+export function turnWithdrawal(turn: ui.Turn) {
+  if (turn.withdrawn) return turn.withdrawn;
+
+  return turn.trigger === "interaction" && turn.status === "cancelled" && !turn.startedAt && !turn.dispatched
+    ? "consumed"
+    : "";
+}
+
 /** The timeline's turns. Queued messages wait in the tray's queue; a turn shows once the gateway starts it. */
 export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
-  const all = orderThreadTurns(snapshot?.turns.filter((t) => !t.withdrawn) ?? []);
+  const all = orderThreadTurns(snapshot?.turns.filter((t) => !turnWithdrawal(t)) ?? []);
   const known = new Set(all.map((turn) => `${turn.fromThreadId}:${turn.id}`));
   const turns = all.filter((turn) => !waitingTurn(turn));
   const sequences = new Map<string, bigint>();

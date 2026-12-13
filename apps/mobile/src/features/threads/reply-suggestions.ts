@@ -1,5 +1,6 @@
 import { ItemStatus, type ui } from "@canopy/contracts";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
+import { turnWithdrawal } from "./thread-turns";
 
 /** Only the last completed top-level answer supplies a turn's reply group. */
 export function turnReplySource(turn: ui.Turn, entries: readonly ui.TimelineItem[]) {
@@ -33,7 +34,7 @@ export function activeReplySource(snapshot: ui.ThreadSnapshot | undefined) {
     return undefined;
 
   const turn = orderThreadTurns(
-    snapshot.turns.filter((row) => !row.rewindId && !["consumed", "steered"].includes(row.withdrawn)),
+    snapshot.turns.filter((row) => !row.rewindId && !["consumed", "steered"].includes(turnWithdrawal(row))),
   ).at(-1);
 
   if (!turn || turn.inherited || (turn.fromThreadId && turn.fromThreadId !== thread.id)) return undefined;
