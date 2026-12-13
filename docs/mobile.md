@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-13). Między paskiem akcji zakończonej tury
+a kolejną wiadomością lub powiadomieniem na osi czasu jest 12 dp odstępu.
+Nagłówek tury zajmuje miejsce tylko wtedy, gdy pokazuje datę, cel lub powód
+rozpoczęcia tury.
+
 Status gałęzi rozwojowej (2026-12-13). Gdy dostawca odrzuca żądanie ze względu
 na zasady korzystania z usługi, telefon pokazuje **Work paused** przy turze
 wskazanej przez gateway w `Thread.policyPausedTurnId`. Nad kompozytorem nadal

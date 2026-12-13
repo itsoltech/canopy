@@ -161,9 +161,7 @@ export function TimelineTurn({
   return (
     <ReplyMessageContext.Provider value={replies.context}>
       <View style={{ gap: 12, paddingBottom: 12 }}>
-        <View style={{ marginBottom: -8 }}>
-          <TurnStart turn={turn} newDay={newDay} />
-        </View>
+        <TurnStart turn={turn} newDay={newDay} />
         {modelChanges.map((row) => (
           <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
         ))}
