@@ -76,8 +76,9 @@ kompozytora rozpoznają dotyk natywnie (`Pressable` z React Native Gesture Handl
 Wysyłanie, rozwinięcie menu **Steer / Queue**, wybór modelu i dodawanie załączników
 nie wymagają przejęcia obsługi dotyku od pola tekstowego przez JavaScript.
 Okrągły przycisk wysyłania ma obszar dotyku 48 × 48 dp przy średnicy 36 dp.
-Strzałka otwiera menu bez wysyłania wiadomości. Przytrzymanie głównej akcji
-nadal wybiera drugi sposób wysyłania.
+W przycisku **Steer / Queue** obie części przylegają do separatora, dzięki
+czemu zostaje miejsce na etykietę obok ikony. Strzałka otwiera menu bez
+wysyłania wiadomości. Przytrzymanie głównej akcji wybiera drugi sposób wysyłania.
 
 Status gałęzi rozwojowej (2026-12-12). Podczas pracy wielu wątków telefon
 łączy zmiany na liście rozmów i oddaje czas na obsługę dotyku między partiami
