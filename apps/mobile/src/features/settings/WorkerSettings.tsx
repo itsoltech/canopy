@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { useOpenSettingsSection } from "./navigation";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { cliUpdateCount } from "@canopy/domain/release/cli-updates";
 import { useTimeLabel } from "../../ui/time";
 import { AccountConfigNotices } from "./AccountConfigNotices";
 import { useLocalSearchParams, useRoute } from "expo-router";
@@ -318,7 +319,7 @@ function WorkerCard({
           ? presence.status
           : "Disconnected";
 
-  const updates = worker.cliTools.filter((tool) => tool.action === "update").length;
+  const updates = cliUpdateCount(worker);
   const route = worker.networkRouteStatus;
 
   const connection =

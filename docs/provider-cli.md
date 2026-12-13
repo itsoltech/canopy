@@ -1,6 +1,8 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Stan kodu na 2026-12-12. Canopy rozpoznaje domyślną instalację Codex Standalone na macOS i po wykryciu nowszej wersji udostępnia **Update**. Dostępność w wydaniach zależy od promocji opisanych w [release.md](release.md).
+Stan kodu na 2026-12-13. Podsumowania i liczniki aktualizacji CLI obejmują tylko workery online. Ostatni raport odłączonego workera pozostaje w jego szczegółach. Dostępność w wydaniach zależy od promocji opisanych w [release.md](release.md).
+
+Canopy rozpoznaje domyślną instalację Codex Standalone na macOS i oba układy plików oficjalnego instalatora na Windows. Po wykryciu nowszej wersji udostępnia **Update**.
 
 Agent CLIs obejmuje natywny program Antigravity i obsługiwane instalacje skonfigurowanych agentów ACP. Przy pobieraniu manifestu Antigravity worker może przejść z niedostępnego adresu IPv6 na IPv4 lub odwrotnie. Worker sprawdza wydania i po wybraniu **Update** aktualizuje instalację wskazaną przez właściciela. W web i Electronie pojedyncza aktualizacja ma ikonę pobierania. Podpowiedź wskazuje CLI i komputer. Agent zapisany pod własną nazwą zachowuje ją po aktualizacji. [Profile ACP](configured-acp.md) · [Dystrybucje i instalacja](acp-registry.md)
 
@@ -20,6 +22,12 @@ Groka (`grok`) i Antigravity (`agy`) Canopy pokazuje zainstalowaną wersję, spo
 aktualizację. Właściciel może uruchomić instalację lub aktualizację dla jednego
 workera albo wybrać „Update all” dla dostawcy. Instalację i pierwsze logowanie do Antigravity
 opisuje [adapter Antigravity](antigravity-adapter.md).
+
+W popoverze Updates w web i Electronie przy nazwie workera widać jego system operacyjny.
+**View CLIs by worker** otwiera **Settings → Workers → Agent CLIs**. Lista **Agent CLIs by worker**
+pokazuje stan połączenia i system każdego workera. Po wybraniu workera można sprawdzić także
+wersje CLI, które nie wymagają aktualizacji. Raport dotyczy instalacji na wybranym workerze,
+nawet jeśli panel jest otwarty na innym komputerze.
 
 W popoverze Updates w web i Electronie oraz w App updates na telefonie sekcja aktualizacji agentów
 pozwala sprawdzić wydania, uruchomić jedno **Update** lub wybrać **Update all CLIs**.
@@ -248,7 +256,10 @@ pliku wydania pomija ten mechanizm. Worker uruchamia oficjalny instalator bez in
 i sprawdza wersję pod tym samym poleceniem. Przy nieudanej aktualizacji przywraca również
 poprzedni cel linku `current`. Instalacje z Homebrew nadal aktualizuje się w Homebrew.
 
-Windows: Canopy Desktop przekazuje systemową zmienną `OS` do workera, a worker do `powershell.exe`.
+Na Windows domyślny launcher Codex Standalone może prowadzić do `bin/codex.exe` lub bezpośrednio
+do `codex.exe` w katalogu wydania dla Windows x64 lub ARM64. W obu przypadkach worker używa
+instalatora PowerShell. Wybranie pliku z katalogu wydania zamiast launchera pozostawia aktualizacje
+użytkownikowi. Canopy Desktop przekazuje systemową zmienną `OS` do workera, a worker do `powershell.exe`.
 Oficjalny instalator Codex Standalone sam sprawdza, czy zmienna ma wartość `Windows_NT`.
 Claude bez instalacji pokazuje polecenie PowerShell (`irm https://claude.ai/install.ps1 | iex`); skrypty
 bash nie działają. Przepisy macOS i Windows nie były sprawdzone na prawdziwych maszynach.

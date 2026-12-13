@@ -100,9 +100,17 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
   };
 }
 
+/** Offline reports stay in the worker inventory, outside update summaries and their badges. */
+export const cliUpdateCount = (worker: ui.Worker): number =>
+  worker.online ? worker.cliTools.filter((item) => item.action === "update").length : 0;
+
+export const hasCliUpdates = (workers: readonly ui.Worker[]): boolean =>
+  workers.some((worker) => cliUpdateCount(worker) > 0);
+
 /** Quick actions use the exact reports shown on this gateway, including independent profiles on the same worker. */
 export function cliUpdateRows(workers: readonly ui.Worker[]) {
   return workers
+    .filter((worker) => worker.online)
     .flatMap((worker) =>
       worker.cliTools.flatMap((item) => {
         const tool = item.tool;

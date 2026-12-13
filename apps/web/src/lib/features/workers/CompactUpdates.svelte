@@ -80,7 +80,7 @@
         {updates.actionError}
       </p>{/if}
     <UpdateRows {updates} {app} compact {restartInFooter} />
-    <CliUpdatesSummary workers={workers ?? snapshot?.cliWorkers ?? []} {updates} compact />
+    <CliUpdatesSummary workers={workers ?? snapshot?.cliWorkers ?? []} {updates} {onclose} compact />
     {#if snapshot}<SkillUpdatesSummary skills={snapshot.skillUpdates} compact {onclose} />{/if}
   </div>
   <footer class="flex min-h-11 shrink-0 items-center gap-3 border-t border-divider px-3 py-1 text-xs/4 text-muted">

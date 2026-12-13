@@ -129,12 +129,20 @@ function windowsNative(spec: ManagedSpec, path: string, resolved: string, ctx: C
   const codexHome = trim(ctx.env?.["CODEX_HOME"] ?? `${ctx.home}/.codex`)?.toLowerCase();
   const releases = `${codexHome}/packages/standalone/releases/`;
 
+  if (
+    spec.name !== "codex" ||
+    !local ||
+    p !== `${local}/programs/openai/codex/bin/codex.exe` ||
+    !r.startsWith(releases)
+  )
+    return false;
+
+  // The installer links the public bin directory to current/bin (package) or current (platform archive).
+  const target = r.slice(releases.length);
+
   return (
-    spec.name === "codex" &&
-    Boolean(local) &&
-    p === `${local}/programs/openai/codex/bin/codex.exe` &&
-    r.startsWith(releases) &&
-    /^[^/]+\/bin\/codex\.exe$/.test(r.slice(releases.length))
+    /^[^/]+\/bin\/codex\.exe$/.test(target) ||
+    /^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?-(?:x86_64|aarch64)-pc-windows-msvc\/codex\.exe$/.test(target)
   );
 }
 
