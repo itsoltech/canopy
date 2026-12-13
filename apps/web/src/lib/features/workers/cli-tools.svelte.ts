@@ -4,12 +4,9 @@ import { checkCliTargets, cliInstallRequest, cliRowKey, type CliCheckTarget } fr
 import { requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 
-export { cliLabel, methodLabel } from "@canopy/domain/release/cli-updates";
+export { cliLabel, hasCliUpdates, methodLabel } from "@canopy/domain/release/cli-updates";
 
 export const sentence = (text: string): string => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
-
-export const hasCliUpdates = (workers: readonly ui.Worker[]): boolean =>
-  workers.some((w) => w.cliTools.some((t) => t.action === "update"));
 
 /** Shared between the worker settings, Agent CLIs and the desktop popover. */
 export class CliActions {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { workerStatus } from "#lib/features/overview/workers.ts";
   import { onMount } from "svelte";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
   import { formatTime } from "#lib/shared/format.ts";
@@ -227,7 +228,9 @@
       {#each records.workers as worker (worker.id)}
         <SettingsRow
           title={worker.name}
-          description={records.readOnly(worker.id) || worker.hostname}
+          description={[workerStatus(worker), records.readOnly(worker.id) || worker.hostname]
+            .filter(Boolean)
+            .join(" · ")}
           href={`/settings/workers/${encodeURIComponent(worker.id)}#topic-agent-clis`}
         />
       {/each}

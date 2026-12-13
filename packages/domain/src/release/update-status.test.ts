@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
+import { cliInstallRequest, cliProductGroups, cliUpdateRows, hasCliUpdates } from "./cli-updates.ts";
 import { bulkUpdatesAvailable, plannedUpdateRun } from "./update-plan.ts";
 import {
   binaryUpdateStatus,
@@ -54,6 +55,36 @@ function fleet() {
     ],
   });
 }
+
+test("CLI quick actions ignore cached errors and updates until the worker reconnects", () => {
+  const local = fleet().cliWorkers[0]!;
+  local.cliTools[0]!.upgradeOnlySupported = true;
+
+  const peer = create(ui.WorkerSchema, {
+    id: "peer",
+    nodeId: "linked",
+    online: false,
+    cliTools: [
+      { tool: { provider: Provider.CODEX, versionError: "Unavailable" }, latest: { error: "Check failed" } },
+      local.cliTools[0]!,
+    ],
+  });
+
+  const workers = [peer, local];
+  const rows = cliUpdateRows(workers);
+  expect(rows.map((row) => row.worker.id)).toEqual(["w1"]);
+  const targets = cliProductGroups(rows).flatMap((group) => group.targets);
+  expect(targets.map(({ worker, item }) => cliInstallRequest(worker, item, true))).toEqual([
+    { workerId: "w1", provider: Provider.CLAUDE, version: "1.1.0", upgradeOnly: true },
+  ]);
+
+  local.online = false;
+  expect(cliUpdateRows(workers)).toEqual([]);
+  expect(hasCliUpdates(workers)).toBe(false);
+  peer.online = true;
+  expect(hasCliUpdates(workers)).toBe(true);
+  expect(cliUpdateRows(workers).map((row) => row.tool.provider)).toEqual([Provider.CLAUDE, Provider.CODEX]);
+});
 
 describe("shared Update all planner", () => {
   test("clients predict only Canopy updates even when the gateway reports CLI updates", () => {
