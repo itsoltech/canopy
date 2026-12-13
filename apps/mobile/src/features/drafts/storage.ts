@@ -1,3 +1,4 @@
+import { ReviewLinks } from "../trackers/review-links";
 import { Directory, File, Paths } from "expo-file-system";
 import { requireNativeModule } from "expo";
 import { Platform } from "react-native";
@@ -47,9 +48,10 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
     () => Crypto.randomUUID(),
   );
 
-  const recordFiles = records
-    .list()
-    .filter((record): record is File => record instanceof File && record.name.endsWith(".json"));
+  const files = records.list();
+  const reviewLinks = new ReviewLinks(new File(records, "review-links"));
+  const restored = files.some((entry) => entry.name === "review-links") ? reviewLinks.restore() : undefined;
+  const recordFiles = files.filter((record): record is File => record instanceof File && record.name.endsWith(".json"));
 
   const readResults = await Promise.all(
     recordFiles.map(async (record) => {
@@ -83,5 +85,7 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
 
   if (previousTarget && (await local.checkpoint())) local.remove(previousTarget);
 
-  return new MobileDrafts(local, session.deviceId, session.deviceName);
+  await restored;
+
+  return new MobileDrafts(local, session.deviceId, session.deviceName, reviewLinks);
 }

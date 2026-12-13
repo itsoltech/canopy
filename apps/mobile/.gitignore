@@ -22,7 +22,9 @@ expo-env.d.ts
 .metro-health-check*
 /src/features/licenses/notices.generated.json
 /src/features/workspace/markdown-preview.generated.json
+/src/features/models3d/model.generated.json
 /src/features/attachments/audio-plot.generated.json
+/src/features/preview/report.generated.json
 
 # debug
 npm-debug.*

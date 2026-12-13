@@ -3,7 +3,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { todayPlan } from "#lib/features/today/plan.svelte.ts";
   import { formatDateTime } from "#lib/shared/ui/date-time.ts";
-  import { maxTarget, type PlanEntry } from "#lib/features/today/plan.ts";
+  import { maxTarget, type PlanEntry } from "@canopy/client-state/today-plan";
   import { planStorageError, remaining } from "#lib/features/today/priorities.ts";
   import PriorityRow from "#lib/features/today/PriorityRow.svelte";
   import { reorder } from "#lib/shared/ui/motion.ts";

@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, View } from "react-native";
+import { modelFormat } from "@canopy/domain/thread-files";
+import { FileModel } from "../models3d/FileModel";
 import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/Segmented";
@@ -51,6 +53,30 @@ function useFileAvailability(document: FileDocument, removed: boolean) {
   }, [document, worker?.nodeId, worker?.online, thread?.worktree?.removedAt, removed]);
 }
 
+function useFileModel(document: FileDocument, name: string) {
+  const [showModel, setShowModel] = useState(!document.dirty && !document.position);
+  const position = document.positionRevision;
+  useEffect(() => {
+    if (position) setShowModel(false);
+  }, [position]);
+
+  if (!document.file || !modelFormat(name)) return { displaying: false };
+  const displaying = document.file.binary || showModel;
+
+  const toggle = document.file.binary ? null : (
+    <Button
+      size="sm"
+      title={displaying ? "View source" : "Preview 3D"}
+      onPress={() => {
+        Keyboard.dismiss();
+        setShowModel(!displaying);
+      }}
+    />
+  );
+
+  return { displaying, toggle };
+}
+
 export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps) {
   useSyncExternalStore(view.store.subscribe, view.store.getVersion);
   const document = tab.document;
@@ -75,6 +101,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
 
   const viewer = workspaceFileState(view, tab, setConfirmation);
   const name = fileName(document.path);
+  const { displaying, toggle } = useFileModel(document, name);
   const markdown = isMarkdownFile(name);
   const rendered = viewer.editable && markdown && mode === "rendered";
 
@@ -95,9 +122,10 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
         onDiscard={() => (document.dirty ? setConfirmation("discard") : document.discard())}
         onDelete={() => setConfirmation("delete")}
       />
-      {markdown && viewer.editable ? (
+      {toggle}
+      {!displaying && markdown && viewer.editable ? (
         <Segmented options={FILE_MODES} value={mode} onChange={changeMode} />
-      ) : document.editable ? (
+      ) : !displaying && document.editable ? (
         <Button
           size="sm"
           title={mode === "source" ? "Keep editing" : "Preview changes"}
@@ -108,13 +136,16 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
     </View>
   );
 
-  const textView = document.file && !document.file.binary && !viewer.editable;
+  const textView = !displaying && document.file && !document.file.binary && !viewer.editable;
 
-  const preview = rendered ? (
-    <WorkspaceMarkdown text={viewer.draft} document={document} />
-  ) : mode === "source" && (document.editable || (markdown && viewer.editable)) ? (
-    <WorkspaceText document={document} draft={viewer.draft} />
-  ) : undefined;
+  const preview =
+    displaying && document.file ? (
+      <FileModel document={document} file={document.file} />
+    ) : rendered ? (
+      <WorkspaceMarkdown text={viewer.draft} document={document} />
+    ) : mode === "source" && (document.editable || (markdown && viewer.editable)) ? (
+      <WorkspaceText document={document} draft={viewer.draft} />
+    ) : undefined;
 
   return (
     <View style={{ flex: 1, ...padding }}>

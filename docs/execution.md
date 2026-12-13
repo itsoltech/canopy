@@ -1,6 +1,6 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
-Status (2026-12-12, kod źródłowy). W webie i Desktopie okno **Decisions** zbiera
+Status (2026-12-13, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie **Decisions** zbiera
 otwarte pytania i zgody skierowane do właściciela, również z wątków bocznych
 i prywatnych rozmów z botami.
 
@@ -211,9 +211,12 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 
 ### Kolejka decyzji właściciela
 
-**Open decisions** na dole paska nawigacji lub w palecie poleceń (Mod+K)
-otwiera listę bieżących spraw. **Blocking work** zbiera zgody, formularze i pytania,
-na które czeka wykonawca. **Starts a new run** zawiera [zaparkowane karty botów](bots.md#parkowane-pytania-i-zgody).
+W webie i Desktopie **Open decisions** na dole paska nawigacji lub w palecie
+poleceń (Mod+K) otwiera listę bieżących spraw. Na iOS i Androidzie tę samą
+listę otwiera **Tools → Open decisions** na pasku bocznym.
+
+**Blocking work** zbiera zgody, formularze i pytania, na które czeka wykonawca.
+**Starts a new run** zawiera [zaparkowane karty botów](bots.md#parkowane-pytania-i-zgody).
 **Optional questions** to pytania wątków z `wait: false`. W obrębie grupy pierwszeństwo
 ma najbliższy termin, a potem najdłuższe oczekiwanie. Przy braku terminu UI pokazuje
 tylko czas oczekiwania.
@@ -227,7 +230,16 @@ przekazywania sekretów pozostają w wątku.
 **Open thread** i **Open chat** prowadzą do źródła. Po wysłaniu, wygaśnięciu,
 odwołaniu lub odpowiedzi na innym urządzeniu formularz znika i użytkownik sam
 wybiera kolejną sprawę. Każda decyzja dotyczy jednej prośby. Reguły bota
-i zgoda na całą sesję pozostają dostępne w źródle.
+i zgody obejmujące całą turę, sesję lub wątek pozostają dostępne w źródle.
+
+Arkusz mobilny korzysta ze wspólnego przeglądu wątków i listy botów. Pobiera
+pierwszy stan `WatchThread(requests_only)` oraz karty `GetBot(include_pending_approvals)`
+z najwyżej czterech źródeł naraz. Formularze wątków wysyłają `AnswerInteraction`,
+a karty botów `AnswerBotApproval` z `bot_approvals_only`. Na karcie zgody bota
+**Edit → Send edits** odrzuca proponowaną akcję i zwraca botowi poprawki.
+Zmiana sprawy w otwartym arkuszu zachowuje szkic. Po utracie dostępu do źródła
+arkusz ukrywa jego formularze.
+W tle i po zamknięciu arkusza telefon przestaje odświeżać kolejkę.
 
 ## 7. Limity i zasoby
 

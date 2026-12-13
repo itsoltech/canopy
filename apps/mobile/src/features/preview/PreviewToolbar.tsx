@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { AgentTool, type AgentPreviewInput, type AgentPreviewTarget } from "@canopy/contracts";
+import { Pressable, Text, TurboModuleRegistry, View } from "react-native";
+import { AgentTool, type AgentPreviewTarget } from "@canopy/contracts";
 import type { IconName } from "@canopy/ui/icons";
 import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -11,6 +11,8 @@ import { styles, useColors } from "../../ui/theme";
 import { PreviewEditor, type PreviewEditorKind } from "./PreviewEditor";
 import { previewCommands, sendPreviewInputs } from "./preview-commands";
 import type { useAgentPreview } from "./useAgentPreview";
+
+const supportsReport = TurboModuleRegistry.get("RNCWebViewModule") !== null;
 
 const sources = [
   { value: String(AgentTool.BROWSER), label: "Browser", icon: "globe-alt" },
@@ -127,7 +129,7 @@ export function PreviewToolbar({
       <PreviewCommandSheet
         anchor={commandsAnchor}
         tool={tool}
-        input={preview.input}
+        preview={preview}
         live={live}
         visible={visible && sheet === "commands"}
         onClose={closeSheet}
@@ -139,14 +141,14 @@ export function PreviewToolbar({
 function PreviewCommandSheet({
   anchor,
   tool,
-  input,
+  preview,
   live,
   visible,
   onClose,
 }: {
   anchor: PickerAnchor;
   tool: AgentTool;
-  input: (value: AgentPreviewInput) => void;
+  preview: ReturnType<typeof useAgentPreview>;
   live: boolean;
   visible: boolean;
   onClose: () => void;
@@ -161,6 +163,11 @@ function PreviewCommandSheet({
       onClose={onClose}
       sections={[
         {
+          options: supportsReport
+            ? [{ value: "report", label: "Report a bug", icon: "pencil-square", disabled: !live || !preview.canReport }]
+            : [],
+        },
+        {
           options: more.map((command) => ({
             value: command.label,
             label: command.label,
@@ -170,9 +177,10 @@ function PreviewCommandSheet({
         },
       ]}
       onSelect={(label) => {
+        if (live && label === "report") return preview.startReport();
         const command = more.find((entry) => entry.label === label);
 
-        if (live && command) sendPreviewInputs(input, command.inputs);
+        if (live && command) sendPreviewInputs(preview.input, command.inputs);
       }}
     />
   );

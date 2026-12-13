@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DailyPlan, planKey } from "../../apps/web/src/lib/features/today/plan.ts";
+import { DailyPlan, planKey } from "@canopy/client-state/today-plan";
 import { gatewayPreferencesScope } from "../../apps/web/src/lib/server/client-preferences.ts";
 
 test("the daily plan reopens in order on the same desktop and carries only unfinished threads across local midnight", () => {

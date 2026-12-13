@@ -1,0 +1,93 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { IconButton, Button } from "../../ui/components";
+import { PickerSheet } from "../../ui/Picker";
+import { usePickerAnchor } from "../../ui/PickerPopover";
+import { useVisibility } from "../../ui/viewport";
+import { deviceChoices, useDevicePreferences } from "../settings/device-preferences";
+
+const sections = [
+  {
+    options: deviceChoices.codexVoice.map((value) => ({
+      value,
+      label: value.charAt(0).toUpperCase() + value.slice(1),
+    })),
+  },
+];
+
+export function VoiceButton({
+  selectable,
+  disabled,
+  start,
+}: {
+  selectable: boolean;
+  disabled: boolean;
+  start: (selectable: boolean) => void;
+}) {
+  const device = useDevicePreferences();
+  const anchor = usePickerAnchor();
+  const [open, setOpen] = useState(false);
+  const requested = useRef<ReturnType<typeof AppState.addEventListener> | undefined>(undefined);
+  const visible = useVisibility();
+  const blocked = disabled || !device.loaded || !visible;
+
+  useLayoutEffect(
+    () => () => {
+      requested.current?.remove();
+      requested.current = undefined;
+    },
+    [visible, selectable],
+  );
+
+  return (
+    <>
+      <IconButton
+        ref={anchor}
+        icon="microphone"
+        iconSize={19}
+        size="sm"
+        style={{ width: 36, height: 36, borderRadius: 18 }}
+        label={selectable ? "Choose voice" : "Start voice mode"}
+        disabled={blocked}
+        onPress={() => (selectable ? setOpen(true) : start(false))}
+      />
+      {selectable && (
+        <PickerSheet
+          anchor={anchor}
+          visible={open && visible}
+          title="Choose voice"
+          value={device.values.codexVoice}
+          sections={sections}
+          closeOnSelect={false}
+          onSelect={(value) => device.set("codexVoice", value)}
+          onClose={() => setOpen(false)}
+          onDismiss={() => {
+            if (!requested.current) return;
+            requested.current.remove();
+            requested.current = undefined;
+
+            if (!blocked && AppState.currentState === "active") start(true);
+          }}
+          footer={
+            <Button
+              title="Start voice mode"
+              icon="microphone"
+              variant="primary"
+              disabled={blocked}
+              onPress={() => {
+                // Leaving the app during the dismiss transition must not arm a call on return.
+                requested.current?.remove();
+                requested.current = AppState.addEventListener("change", (state) => {
+                  if (state === "active") return;
+                  requested.current?.remove();
+                  requested.current = undefined;
+                });
+                setOpen(false);
+              }}
+            />
+          }
+        />
+      )}
+    </>
+  );
+}

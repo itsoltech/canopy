@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { View } from "react-native";
 import type { ui } from "@canopy/contracts";
+import { useSession } from "../../state/session";
+import { TodaySheet } from "../today/TodaySheet";
 import { Button, Field } from "../../ui/components";
 import { Overlay } from "../../ui/Overlay";
 import type { PickerSection } from "../../ui/Picker";
@@ -10,7 +12,7 @@ import { ThreadSnoozeSheet } from "./ThreadSnoozeSheet";
 import { ItemComputerMove } from "../settings/ItemComputerMove";
 import type { SidebarMove } from "../navigation/sidebar-order";
 
-export type ThreadMenuAction = ThreadAction | "move" | "snooze" | "wake" | SidebarMove;
+export type ThreadMenuAction = ThreadAction | "today" | "move" | "snooze" | "wake" | SidebarMove;
 
 function reorderOptions(enabled: boolean): PickerSection<ThreadMenuAction> {
   return {
@@ -47,6 +49,33 @@ function snoozeOptions(thread: ui.Thread, enabled: boolean): PickerSection<Threa
   return thread.snoozed ? [change, { value: "wake", label: "Wake thread", icon: "sun" }] : [change];
 }
 
+const idle = () => () => {};
+
+function useThreadPriority(id: string) {
+  const { today } = useSession();
+  const [open, setOpen] = useState(false);
+
+  const added = useSyncExternalStore(today?.subscribe ?? idle, () =>
+    today?.snapshot().plan.entries.some((item) => item.id === id),
+  );
+
+  function select() {
+    if (!today) return;
+    const { status } = today.snapshot();
+
+    if (added || status !== "ready") {
+      setOpen(true);
+
+      return;
+    }
+
+    today.change({ action: "add", id });
+    toast("Added to today", { label: "View plan", run: () => setOpen(true) });
+  }
+
+  return { added, open, select, close: () => setOpen(false) };
+}
+
 /** Shared by header and sidebar rows. The caller supplies only actions specific to the open screen. */
 export function ThreadActionControls({
   thread,
@@ -60,6 +89,7 @@ export function ThreadActionControls({
   children: (sections: PickerSection<ThreadMenuAction>[], select: (action: ThreadMenuAction) => void) => ReactNode;
 }) {
   const state = useThreadActions(thread);
+  const priority = useThreadPriority(thread.id);
   const [rename, setRename] = useState(false);
   const [move, setMove] = useState(false);
   const [snooze, setSnooze] = useState<"open" | "closed">();
@@ -69,10 +99,16 @@ export function ThreadActionControls({
   const snoozing = useThreadSnooze(thread, snoozeDisabled);
   const disabled = state.disabled || state.busy || snoozing.busy;
 
-  const sections = actionSections({ thread, onReorder, onSideThread, onGoal, goalOpen }, state, canSnooze);
+  const sections = actionSections(
+    { thread, onReorder, onSideThread, onGoal, goalOpen },
+    state,
+    canSnooze,
+    priority.added,
+  );
 
   function select(action: ThreadMenuAction) {
-    if (action === "rename") {
+    if (action === "today") priority.select();
+    else if (action === "rename") {
       setTitle(thread.title);
       setRename(true);
     } else if (action === "snooze") setSnooze("open");
@@ -99,6 +135,7 @@ export function ThreadActionControls({
         })),
         select,
       )}
+      {priority.open && <TodaySheet onClose={priority.close} />}
       <RenameThread state={state} visible={rename} title={title} setTitle={setTitle} onClose={() => setRename(false)} />
       {snooze && (
         <ThreadSnoozeSheet
@@ -121,6 +158,7 @@ function actionSections(
   { thread, onReorder, onSideThread, onGoal, goalOpen }: ThreadActionProps,
   { archived, pinned, canGenerateTitle }: ReturnType<typeof useThreadActions>,
   canSnooze: boolean,
+  inPlan: boolean | undefined,
 ): PickerSection<ThreadMenuAction>[] {
   return [
     reorderOptions(!!onReorder),
@@ -150,6 +188,12 @@ function actionSections(
     },
     {
       options: [
+        {
+          value: "today",
+          label: inPlan ? "Manage priority" : "Add to today",
+          icon: "calendar-days",
+          disabled: archived && !inPlan,
+        },
         { value: "pin", label: pinned ? "Unpin thread" : "Pin thread", icon: "star" },
         { value: "rename", label: "Rename thread", icon: "pencil-square", disabled: archived },
         ...(!thread.nodeId

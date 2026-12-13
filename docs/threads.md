@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-13, kod źródłowy). iOS i Android obsługują plan dnia,
+wyszukiwanie wiadomości projektu, rozpoczynanie pracy ze zgłoszenia i PR-u
+oraz powrót do powiązanych wątków przez [menu Tools](mobile.md).
+
 Status (2026-12-12, kod źródłowy). W [szczegółach zgłoszenia](#historia-pracy-przy-zgłoszeniu) można wrócić do powiązanych wątków, również po archiwizacji.
 
 Status (2026-12-12, kod źródłowy). W webie i Desktopie można [wyszukać wypowiedź w projekcie](#wyszukiwanie-wiadomości-w-projekcie)
@@ -626,6 +630,13 @@ i oczekujące interakcje. [Powiadomienia](notifications.md#kiedy-powiadamiamy)
 
 ## Priorytety na dziś
 
+Na telefonie przytrzymaj wątek albo użyj menu w nagłówku rozmowy.
+**Add to today** dodaje wątek do lokalnej listy. **Manage priority** i
+**Tools → Open today’s plan** otwierają plan dla wszystkich projektów.
+Zasady kolejności, dat i dziennego celu są wspólne dla wszystkich klientów.
+Telefon zapisuje identyfikatory i stan planu w prywatnym pliku dla danego
+parowania. Usunięcie parowania usuwa ten plik.
+
 Status (2026-12-12, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
 wątków łączy osobiste priorytety ze wszystkich projektów. Filtry projektu i workera
 nie zawężają planu. Wpisanie frazy w wyszukiwarce wątków czasowo chowa sekcję.
@@ -651,6 +662,11 @@ Plan pozostaje w profilu przeglądarki lub Desktopu dla danego gatewaya.
 [Zapis i dostępność wątków](ui-api.md#lokalny-plan-dnia)
 
 ## Wyszukiwanie wiadomości w projekcie
+
+Na iOS i Androidzie użyj **Tools → Search project messages** albo w otwartym
+wątku wybierz **Search thread → Project**. Starszy gateway bez
+`SearchProjectMessages` zachowuje wyszukiwanie w pojedynczej rozmowie.
+Poniższy opis skrótów na pasku bocznym dotyczy webu i Desktopu.
 
 Wpisz np. „90 sekund” w **Search threads** i wybierz **Search project messages**.
 Lista w panelu bocznym nadal filtruje tytuły i nazwy projektów. Dopiero otwarcie

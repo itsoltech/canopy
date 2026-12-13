@@ -1,3 +1,8 @@
+import { Provider, type bots } from "@canopy/contracts";
+import { useOverview } from "../../state/overview";
+import { VoiceBar } from "../voice/VoiceBar";
+import { VoiceButton } from "../voice/VoiceButton";
+import { canChooseVoice, useVoiceCall, type VoiceSession } from "../voice/useVoiceCall";
 import { ComposerBox } from "../threads/ComposerBox";
 import type { useBotMessage } from "./useBotMessage";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
@@ -5,7 +10,7 @@ import { PasteTarget } from "../attachments/FileIntake";
 import { Button, IconButton, Notice } from "../../ui/components";
 
 export function BotComposer({
-  name,
+  bot,
   message,
   compact,
   disabled,
@@ -14,7 +19,7 @@ export function BotComposer({
   onExpand,
   onStop,
 }: {
-  name: string;
+  bot?: bots.Bot;
   message: ReturnType<typeof useBotMessage>;
   compact: boolean;
   disabled: boolean;
@@ -24,10 +29,15 @@ export function BotComposer({
   onStop: () => void;
 }) {
   const { draft, quotes, busy } = message;
+  const name = bot?.configuration?.name;
+  const config = bot?.configuration;
+  const enabled = config?.provider === Provider.CODEX && !bot?.archived;
+  const voice = useVoiceCall("bot", enabled ? bot?.id : undefined);
 
   return (
     <>
       {message.error && <Button title="Load saved draft" variant="ghost" size="sm" onPress={message.reloadDraft} />}
+      <VoiceBar session={voice} />
       <AttachmentChips files={draft.files.files} onRemove={draft.remove} />
       {draft.files.blocker ? <Notice>{draft.files.blocker}</Notice> : null}
       <PasteTarget draft={draft.files} disabled={disabled || busy || !message.loaded}>
@@ -42,7 +52,7 @@ export function BotComposer({
           files={quotes.length + draft.files.files.length}
           attachment={<AttachButton draft={draft.files} disabled={disabled || busy || !message.loaded} hitSlop={6} />}
           beforeSend={
-            running && (
+            running && !voice.active ? (
               <IconButton
                 icon="stop"
                 label="Stop reply"
@@ -52,7 +62,13 @@ export function BotComposer({
                 busy={stopping}
                 onPress={onStop}
               />
-            )
+            ) : enabled && !voice.active ? (
+              <BotVoiceButton
+                config={config}
+                session={voice}
+                disabled={disabled || busy || stopping || !message.loaded}
+              />
+            ) : null
           }
           canSend={!draft.files.blocker && message.loaded}
           shellCommands={false}
@@ -63,5 +79,25 @@ export function BotComposer({
         />
       </PasteTarget>
     </>
+  );
+}
+
+function BotVoiceButton({
+  config,
+  session,
+  disabled,
+}: {
+  config: bots.BotConfiguration;
+  session: VoiceSession;
+  disabled: boolean;
+}) {
+  const worker = useOverview().workers.find((entry) => entry.id === config.workerId);
+
+  return (
+    <VoiceButton
+      selectable={canChooseVoice(worker, config.providerInstance)}
+      disabled={disabled || !session.ready || worker?.online === false}
+      start={session.start}
+    />
   );
 }

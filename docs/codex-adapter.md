@@ -3,7 +3,7 @@
 Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
 po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
 
-Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają z Realtime V3 przez WebRTC, również przez zgodne proxy.
+Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają w webie, Desktopie, na iOS i Androidzie z Realtime V3 przez WebRTC, również przez zgodne proxy.
 
 Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
 rozlicza również polecenia przyjęte przez `turn/start`, dla których nie dotarło
@@ -327,8 +327,10 @@ Worker jawnie wybiera `version: "v3"` w `thread/realtime/start`.
 wysyła wtedy `OpenAI-Alpha: quicksilver=v2` przy tworzeniu rozmowy i otwieraniu WebSocketu.
 Pominięcie wersji przy WebRTC wybiera V1, a Realtime V2 nie obsługuje tego transportu.
 Canopy udostępnia dziewięć głosów z listy `voices.v3` zwracanej przez
-`thread/realtime/listVoices`. Wybór dotyczy jednej sesji
-i nie zmienia ustawień konta. **Default** pomija wybór głosu.
+`thread/realtime/listVoices`. Klient zapamiętuje wybór lokalnie na urządzeniu
+i wysyła go przy starcie każdej zgodnej sesji. Worker stosuje go tylko w tej sesji.
+Ustawienia konta pozostają bez zmian. **Default** pomija wybór głosu.
+Przy nieznanej wersji CLI oraz od wersji 0.174 klient pomija wybór bez kasowania preferencji.
 
 - W Codex CLI od 0.164 do 0.173 worker podaje `voice` w [żądaniu startu](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs).
 - Od [0.174](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)

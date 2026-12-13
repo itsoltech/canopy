@@ -48,7 +48,8 @@ export interface ComposerBoxProps {
   pending?: readonly ComposerPendingItem[];
   /** Bot chats keep their one-row pill when expanded; long drafts still grow. */
   inline?: boolean;
-  /** An action alongside Send while the bot is answering. */
+  /** Replace the disabled Send action while the draft is empty. */
+  emptyAction?: ReactNode;
   beforeSend?: ReactNode;
   onExpand?: () => void;
   /** Keep the toolbar on one non-wrapping row when secondary options live in a sheet. */
@@ -73,7 +74,7 @@ const toolbarSend = {
   position: "absolute",
   ...sendPadding,
   end: 10 - sendPadding.paddingEnd,
-  gap: 0,
+  gap: 12,
 } satisfies ViewStyle;
 
 const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd };
@@ -98,6 +99,7 @@ export function ComposerBox({
   pending,
   inline = false,
   beforeSend,
+  emptyAction,
   onExpand,
   singleLine = false,
   stableSend = false,
@@ -186,17 +188,21 @@ export function ComposerBox({
           ]}
         >
           {beforeSend}
-          <SendButtons
-            hitSlop={inline ? 6 : undefined}
-            alternate={alternate}
-            primary={primary}
-            onSend={stop ? onStop : onSend}
-            stop={stop}
-            running={running}
-            disabled={stop ? unavailable : disabled}
-            busy={busy}
-            unavailable={unavailable}
-          />
+          {empty && !stop && emptyAction ? (
+            emptyAction
+          ) : (
+            <SendButtons
+              hitSlop={inline ? 6 : undefined}
+              alternate={alternate}
+              primary={primary}
+              onSend={stop ? onStop : onSend}
+              stop={stop}
+              running={running}
+              disabled={stop ? unavailable : disabled}
+              busy={busy}
+              unavailable={unavailable}
+            />
+          )}
         </Animated.View>
       </View>
     </View>

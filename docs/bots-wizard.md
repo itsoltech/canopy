@@ -1,6 +1,6 @@
 # Tworzenie bota i edycja wyglądu
 
-Status (2026-12-09, kod źródłowy). W webie i Desktopie kreator i edycja wyglądu przyjmują obraz referencyjny do generowania kształtu. Podgląd używa tych samych kolorów, oczu i animacji co gotowy awatar.
+Status (2026-12-13, kod źródłowy). W webie, Desktopie, na iOS i Androidzie kreator i edycja wyglądu przyjmują obraz referencyjny do generowania kształtu. Podgląd używa tych samych kolorów, oczu i animacji co gotowy awatar.
 
 Status (2026-12-07, kod źródłowy). Maskotki mają kierunkowe światło z góry po lewej i głębszy cień po przeciwnej stronie. W kreatorze i edycji kontur nadal płynnie przechodzi w wybrany kształt. Gdy dostępny jest model dla automatycznego wyboru workera, nowy bot może użyć go bez otwierania ustawień modelu.
 
@@ -82,7 +82,13 @@ Podczas tworzenia większy podgląd maskotki znajduje się nad polem nazwy. Edyc
 
 W webie i Desktopie **Shape** przełącza między **Presets** i **Generate**. **Add reference image** dołącza jeden obraz PNG, JPEG lub WebP do 5 MiB. Formularz pokazuje miniaturę i nazwę pliku oraz pozwala wymienić lub usunąć obraz. **Generate shape** przyjmuje opis, sam obraz albo oba naraz i pokazuje wynik w podglądzie. Można go wygenerować ponownie, wybrać kształt z palety lub zmienić kolor. **Cancel** zatrzymuje oczekiwanie, a zapis używa aktualnego podglądu.
 
-W aplikacji mobilnej **Generate mascot** otwiera osobny podgląd kształtu generowanego z opisu. **Use mascot** przenosi go do formularza. Zmiana trafia do konfiguracji dopiero przy utworzeniu bota lub zapisie ustawień.
+Na iOS i Androidzie **Generate mascot** otwiera osobny podgląd. **Add reference image**
+pozwala wybrać jeden obraz ze zdjęć lub plików. Aplikacja sprawdza rozmiar (do 5 MiB)
+i format (PNG, JPEG lub WebP) na podstawie zawartości. Przy miniaturze i nazwie pliku
+można wymienić lub usunąć obraz. **Generate** używa opisu, obrazu lub obu naraz.
+Zmiana opisu lub obrazu czyści poprzedni podgląd. **Use mascot** przenosi wybrany
+kształt do formularza. Zmiana trafia do konfiguracji dopiero przy utworzeniu bota
+lub zapisie ustawień.
 
 Tworzenie używa dostawcy, instancji, modelu i workera z bieżącego szkicu. Edycja używa zapisanej konfiguracji bota. W webie i Desktopie przed generowaniem trzeba zapisać zmiany modelu lub workera. Niedostępny worker nie blokuje wyboru kształtu z palety. [Wykonanie generowania](bots.md#generowanie-kształtu-maskotki)
 

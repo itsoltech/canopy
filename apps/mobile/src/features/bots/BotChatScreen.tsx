@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { View } from "react-native";
 import { useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
-import { bots } from "@canopy/contracts";
+import { bots, type ui } from "@canopy/contracts";
 import { botChatStep } from "@canopy/client-state/bot-chat-activity";
 import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
@@ -39,6 +39,8 @@ import { DropZone } from "../attachments/FileIntake";
 import { botComposerState } from "./composer-state";
 import { BotComposerDock, type BotComposerBridge } from "./BotComposerDock";
 import { BotChatFeed } from "./BotChatFeed";
+import { RoutineAction } from "./ChatMessageActions";
+import { RoutineRequestSheet } from "./RoutineRequestSheet";
 
 export type BotConversationState = ReturnType<typeof useBotConversation>;
 
@@ -125,6 +127,15 @@ function currentActivity(conversation: bots.BotConversation | undefined, waiting
   return { label, state, active: state === "working" || state === "typing" };
 }
 
+function useChatActivity(bot: bots.Bot | undefined, step: ReturnType<typeof currentActivity>) {
+  const { label, state, active } = step ?? {};
+
+  return useMemo(
+    () => (bot && label && state ? { bot: botParticipant(bot), text: label, state, active: !!active } : undefined),
+    [bot, label, state, active],
+  );
+}
+
 function useBotConversation(id: string, rule: string) {
   const chat = useBotChat(id);
   const { threadsEnabled } = useAppearance();
@@ -141,7 +152,9 @@ function useBotConversation(id: string, rule: string) {
   const connected = stream.connection === "live" && !home.away;
   const live = connected && !bot?.archived;
   const { visible, onViewableItemsChanged } = useBotViewport();
-  const reading = connected && !chat.details && !rule;
+  const [routine, setRoutine] = useState<ui.Quote>();
+  const routineAction = useMemo(() => ({ botId: id, open: setRoutine }), [id]);
+  const reading = connected && !chat.details && !rule && !routine;
   useBotRead(conversation, reading && following.atBottom, visible);
 
   const composerState = useMemo(() => botComposerState(chat.client, id), [chat.client, id]);
@@ -190,6 +203,7 @@ function useBotConversation(id: string, rule: string) {
   const arrival = useArrivals(rowIds, Boolean(conversation), { newestFirst: true });
 
   const composer = useFloatingComposer(following, hasDraft);
+  const { expand } = composer;
 
   const setReaction = useMemo(
     () =>
@@ -206,10 +220,10 @@ function useBotConversation(id: string, rule: string) {
 
   const reply = useCallback(
     (value: ChatMessageView) => {
-      composer.expand();
+      expand();
       composerBridge.current?.reply(value);
     },
-    [composer.expand],
+    [expand],
   );
 
   const dropDraft = useMemo(
@@ -224,13 +238,7 @@ function useBotConversation(id: string, rule: string) {
     [],
   );
 
-  const activity = useMemo(
-    () =>
-      step && conversation?.bot
-        ? { bot: botParticipant(conversation.bot), text: step.label, state: step.state, active: step.active }
-        : undefined,
-    [step?.label, step?.state, step?.active, conversation?.bot],
-  );
+  const activity = useChatActivity(conversation?.bot, step);
 
   return {
     chat,
@@ -239,6 +247,9 @@ function useBotConversation(id: string, rule: string) {
     delegatedThreads,
     live,
     composerState,
+    routine,
+    routineAction,
+    setRoutine,
     composerBridge,
     dropDraft,
     busy,
@@ -263,9 +274,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
   const { chat, home, bot, live, busy, draftLoaded, composer } = state;
   const { conversation, following, setDetails } = chat;
   const detailsVisible = chat.details || !!rule;
-  const detailsOpened = useRef(detailsVisible);
+  const [detailsOpened, setDetailsOpened] = useState(detailsVisible);
 
-  if (detailsVisible) detailsOpened.current = true;
+  if (detailsVisible && !detailsOpened) setDetailsOpened(true);
 
   if (!chat.session) return <Redirect href="/pair" />;
 
@@ -292,7 +303,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               <OpenMessengerMessages.Provider value={openMessages}>
                 <BotQuestionDraftProvider approvals={state.approvals}>
                   <MessageSwipeScope>
-                    <BotChatFeed state={state} />
+                    <RoutineAction value={live && chat.online && !busy ? state.routineAction : undefined}>
+                      <BotChatFeed state={state} />
+                    </RoutineAction>
                   </MessageSwipeScope>
                 </BotQuestionDraftProvider>
               </OpenMessengerMessages.Provider>
@@ -300,7 +313,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
             <BotComposerDock
               id={id}
               composerState={state.composerState}
-              botName={bot?.configuration?.name ?? ""}
+              bot={bot}
               live={live}
               online={chat.online}
               hasConversation={Boolean(conversation)}
@@ -319,7 +332,16 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           </View>
         </DropZone>
       </ChatKeyboard>
-      {detailsOpened.current && (
+      {state.routine && (
+        <RoutineRequestSheet
+          source={state.routine}
+          conversation={conversation}
+          disabled={!live || busy}
+          onClose={() => state.setRoutine(undefined)}
+          onSent={following.resumeFollowing}
+        />
+      )}
+      {detailsOpened && (
         <BotDetailsPanel
           bot={bot}
           conversation={conversation}

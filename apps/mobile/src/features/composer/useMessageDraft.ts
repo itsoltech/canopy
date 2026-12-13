@@ -63,8 +63,12 @@ export function useMessageDraft(
   };
 
   const files = useAttachmentDraft(
-    (file) => {
-      const placed = insertMention(current.current, selection.current, {
+    (file, appendText) => {
+      const value = current.current;
+      const text = appendText === undefined ? value.text : `${value.text}${value.text ? "\n\n" : ""}${appendText}\n`;
+      const range = appendText === undefined ? selection.current : { start: text.length, end: text.length };
+
+      const placed = insertMention({ ...value, text }, range, {
         kind: MentionKind.ATTACHMENT,
         name: file.key,
         label: file.name,
@@ -72,6 +76,8 @@ export function useMessageDraft(
 
       selection.current = { start: placed.caret, end: placed.caret };
       apply(placed.value);
+
+      if (appendText !== undefined) composerSelection.setCaret(placed.caret);
     },
     {
       current: options.files,

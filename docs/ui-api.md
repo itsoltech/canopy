@@ -1,6 +1,10 @@
 # API dla UI i architektura frontendu
 
-Status (2026-12-13, kod źródłowy). Web i Desktop pokazują wybór głosu w [trybie głosowym](#tryb-głosowy) tylko dla instancji Codexa obsługujących ten wybór przy starcie rozmowy.
+Status (2026-12-13, kod źródłowy). Na [iOS i Androidzie](mobile.md) menu **Tools**
+otwiera kolejkę decyzji, plan dnia, wyszukiwanie wiadomości projektu, Issues i Pull requests.
+Aplikacja wywołuje RPC gatewaya bezpośrednio. Plan dnia zapisuje lokalnie.
+
+Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Androida obsługują [tryb głosowy](#tryb-głosowy) w nowych i istniejących wątkach oraz w prywatnym czacie z botem Codex. Wybór głosu zależy od wersji CLI. Na telefonie potrzebny jest nowy build z WebRTC.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
@@ -2267,6 +2271,12 @@ Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](w
 
 ## Lokalny plan dnia
 
+Status (2026-12-13, kod źródłowy). Aplikacja mobilna używa wspólnego modelu
+`@canopy/client-state/today-plan`. Zapisuje plan w prywatnym pliku przypisanym
+do parowania. Usunięcie parowania usuwa plik. Gdy plan jest otwarty, dla wpisów
+spoza aktywnego indeksu aplikacja kolejno wywołuje `GetThread`, aby można było
+otworzyć również wątki z archiwum. Po zamknięciu planu przerywa odczyt.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop przechowują [priorytety na dziś](threads.md#priorytety-na-dziś)
 w `localStorage` pod kluczem `canopy:daily-plan:v1:<clientPreferencesScope>`.
 Zakres połączenia jest taki jak dla lokalnych preferencji widoku. Plan nie synchronizuje
@@ -2973,14 +2983,17 @@ przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 ### Tryb głosowy
 
 Jeżeli wybrana instancja na workerze zgłasza Codex CLI od 0.164 do 0.173, przed rozmową
-otwórz **Choose voice** strzałką obok mikrofonu. Wybierz Arbor, Breeze,
+otwórz **Choose voice** strzałką obok mikrofonu w webie i Desktopie lub przyciskiem
+mikrofonu na telefonie. Wybierz Arbor, Breeze,
 Cove, Ember, Juniper, Maple, Sol, Spruce lub Vale. **Default** przywraca głos domyślny Codexa.
 Sam wybór nie włącza mikrofonu. Canopy zapamiętuje go w lokalnym profilu klienta
 dla kolejnych rozmów w wątkach i prywatnych czatach z botami Codex.
+Na telefonie zatwierdź rozpoczęcie rozmowy przez **Start voice mode**.
 Od wersji 0.174 lub gdy wersja jest nieznana, przy mikrofonie nie ma menu wyboru.
 Rozmowa używa głosu domyślnego. Zapisany wybór pozostaje dostępny dla zgodnych instancji.
 
-W **New thread** wybierz model Codexa i przy pustym polu wiadomości kliknij **Start voice mode**.
+W **New thread** wybierz model Codexa i przy pustym polu wiadomości użyj mikrofonu.
+Na telefonie zastępuje on nieaktywny przycisk wysyłania.
 Tekst, załączniki, wzmianki i cytaty w szkicu blokują ten przycisk. Canopy tworzy wątek
 z wybranymi ustawieniami bez pierwszej tury. Gdy Codex jest gotowy, Canopy prosi o dostęp
 do mikrofonu. Po odmowie możesz ponowić próbę w tym samym wątku.
@@ -2992,24 +3005,34 @@ strony lub rozpoczęciu pisania. Wznowienie tworzenia wątku nie włącza mikrof
 W istniejącym wątku Codexa lub w prywatnym czacie z botem Codex wybierz **Start voice mode**
 przy polu wiadomości i zezwól na dostęp do mikrofonu. W webie potrzebujesz WebRTC i bezpiecznego
 kontekstu przeglądarki, zwykle HTTPS lub localhost. W Desktopie może też pojawić się pytanie systemowe.
-Aplikacja mobilna nie obsługuje tego trybu.
+Na iOS i Androidzie zezwól aplikacji Canopy na dostęp do mikrofonu. Android
+na czas pytania o zgodę wstrzymuje aplikację. Canopy otwiera mikrofon dopiero
+po uzyskaniu zgody i powrocie na pierwszy plan. Po odmowie **Open settings**
+otwiera ustawienia systemowe aplikacji. Powrót z ustawień nie uruchamia
+połączenia. Ponownie wybierz mikrofon w kompozytorze.
 
 Poczekaj na zakończenie bieżącego zadania. Jeśli szkic ma inne uprawnienia niż wątek, wybierz
 tryb uprawnień dla wątku. Po połączeniu w kompozytorze widać czas rozmowy i źródło dźwięku.
-**You** i turkusowa fala odpowiadają mikrofonowi. **Codex** i fioletowa fala oznaczają
-odpowiedź głosową agenta lub bota. Przy **Both** widać obie fale. Gdy zapada cisza,
+**You** oznacza mikrofon, **Codex** odpowiedź agenta lub bota, a **Both** oba źródła
+jednocześnie. W webie i Desktopie odpowiadają im turkusowa i fioletowa fala. Gdy zapada cisza,
 pasek pokazuje **Listening** lub **Mic muted**.
 
 **Mute** wycisza mikrofon. Wciąż słychać odpowiedzi i widać ich falę. **Unmute** włącza
 mikrofon, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
-Klient mierzy poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
+Web i Desktop mierzą poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
 ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmowa działa
-bez wizualizacji poziomów.
+bez wizualizacji poziomów. Na telefonie poziomy pochodzą z lokalnych statystyk
+WebRTC. Zielony pasek pokazuje sygnał mikrofonu, a fioletowy odpowiedź Codexa.
+Przy ograniczonym ruchu zostają same etykiety i czas rozmowy.
 
 Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku kończy połączenie,
 a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.
+Na telefonie przejście aplikacji do tła kończy rozmowę. Wznowienie aplikacji
+nie włącza mikrofonu.
 
-`POST /api/voice` otwiera strumień SSE nad `WatchCodexVoice`. Klient przesyła ofertę SDP
+W webie i Desktopie `POST /api/voice` otwiera strumień SSE nad `WatchCodexVoice`.
+Aplikacja mobilna wywołuje ten sam RPC bezpośrednio przez Connect na sparowanym
+gatewayu z przypiętym certyfikatem. Klient przesyła ofertę SDP
 i opcjonalny głos, a odpowiedź odbiera bez automatycznych ponowień. Dźwięk płynie przez WebRTC
 do usługi głosowej. Mikrofon pozostaje wyciszony do zestawienia połączenia.
 Dane logowania dostawcy pozostają po stronie workera. [Wymagania usługi](codex-adapter.md#rozmowy-głosowe)

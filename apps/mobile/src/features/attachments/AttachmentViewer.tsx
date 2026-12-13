@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { modelFormat } from "@canopy/domain/thread-files";
+import { ModelPreview } from "../models3d/ModelPreview";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { MAX_ATTACHMENT_FILE_BYTES, MAX_ATTACHMENT_FILE_MIB } from "@canopy/domain";
@@ -30,24 +32,66 @@ export function AttachmentViewer({ file, onClose }: { file: ui.Attachment; onClo
   );
 }
 
+function SaveFile({
+  file,
+  data,
+  disabled,
+  failed,
+}: {
+  file: ui.Attachment;
+  data?: Uint8Array;
+  disabled: boolean;
+  failed: (message: string) => void;
+}) {
+  const { client } = useSession();
+  const [busy, setBusy] = useState(false);
+  const { id, mimeType } = file;
+
+  async function save() {
+    if (!client || busy) return;
+    setBusy(true);
+
+    try {
+      const bytes = data ?? (await client.api.getAttachment({ attachmentId: id })).data;
+
+      if (bytes.length > MAX_ATTACHMENT_FILE_BYTES) throw new Error("File too large");
+      await exportFile(file.name, bytes, mimeType);
+    } catch {
+      failed("Could not export the file. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button
+      title={Platform.OS === "android" ? "Save file" : "Share file"}
+      busy={busy}
+      disabled={disabled || !client}
+      onPress={() => void save()}
+      size="sm"
+    />
+  );
+}
+
 function FileViewer({ file, onClose }: { file: ui.Attachment; onClose: () => void }) {
   const { client } = useSession();
   const c = useColors();
   const [data, setData] = useState<Uint8Array>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [text, setText] = useState<string>();
   const [truncated, setTruncated] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const kind = attachmentPreviewKind(file);
+  const model = useMemo(() => (modelFormat(file.name) ? { attachment: file } : undefined), [file]);
   const previewable = kind === "text" || kind === "markdown";
   const tooLarge = file.sizeBytes > BigInt(MAX_ATTACHMENT_FILE_BYTES);
   const { id, mimeType } = file;
   const connection = useAttachmentConnection(id);
 
   useEffect(() => {
-    if (!client || tooLarge) return;
+    if (!client || tooLarge || model) return;
     const controller = new AbortController();
     setError("");
     setText(undefined);
@@ -84,33 +128,21 @@ function FileViewer({ file, onClose }: { file: ui.Attachment; onClose: () => voi
       });
 
     return () => controller.abort();
-  }, [client, id, mimeType, tooLarge, retry, previewable, file, connection]);
+  }, [client, id, mimeType, tooLarge, retry, previewable, file, connection, model]);
 
-  async function save() {
-    if (!client || busy) return;
-    setBusy(true);
+  const action = <SaveFile file={file} data={data} disabled={(!loaded && !model) || tooLarge} failed={setError} />;
 
-    try {
-      const bytes = data ?? (await client.api.getAttachment({ attachmentId: id })).data;
-
-      if (bytes.length > MAX_ATTACHMENT_FILE_BYTES) throw new Error("File too large");
-      await exportFile(file.name, bytes, mimeType);
-    } catch {
-      setError("Could not export the file. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const action = (
-    <Button
-      title={Platform.OS === "android" ? "Save file" : "Share file"}
-      busy={busy}
-      disabled={!loaded || tooLarge}
-      onPress={() => void save()}
-      size="sm"
-    />
-  );
+  if (model && !tooLarge)
+    return (
+      <FullScreenViewer title={file.name} onClose={onClose} actions={action}>
+        {error && (
+          <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
+            {error}
+          </Text>
+        )}
+        <ModelPreview key={connection} source={model} />
+      </FullScreenViewer>
+    );
 
   if (text !== undefined && !error)
     return (

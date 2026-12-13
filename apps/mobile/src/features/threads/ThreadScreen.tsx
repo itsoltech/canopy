@@ -36,7 +36,7 @@ import { useThreadStop } from "./useThreadStop";
 import { useMobileOpening } from "../settings/client-diagnostics";
 import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { WorkspaceContext } from "../workspace/context";
+import { ThreadWorkspace } from "../models3d/ThreadModels";
 import { WorkspaceFile } from "../workspace/WorkspaceFile";
 import { VisibilityScope } from "../../ui/viewport";
 import { WorkspaceModule } from "../workspace/WorkspaceModule";
@@ -300,7 +300,7 @@ export function ThreadScreen({ id }: { id: string }) {
   if (!session) return <Redirect href="/pair" />;
 
   return (
-    <WorkspaceContext.Provider value={workspace}>
+    <ThreadWorkspace key={id} workspace={workspace} snapshot={state.worktreeRemoved ? undefined : snapshot}>
       <ChatScreenFrame
         blurContent={false}
         header={
@@ -382,7 +382,7 @@ export function ThreadScreen({ id }: { id: string }) {
         <ThreadSheets state={state} sheet={sheet} onClose={() => setSheet(null)} />
         {!state.worktreeRemoved && <RewindSheet state={state.rewind} />}
       </ChatScreenFrame>
-    </WorkspaceContext.Provider>
+    </ThreadWorkspace>
   );
 }
 

@@ -1,11 +1,15 @@
 import { FILE_PREVIEW_BYTES, type WorkspaceFileTarget } from "@canopy/domain/workspace-file";
+import type { Resource } from "./scene/types.ts";
+// oxlint-disable-next-line import/default -- Vite creates the default worker constructor for ?worker imports.
+import MeshWorker from "./model.worker.ts?worker";
 import type { ui } from "@canopy/contracts";
 import { geometryBytes, type StaticFormat, type Geometry, type ModelSource, type PreviewReply } from "./geometry.ts";
 
 export type ModelTarget = WorkspaceFileTarget | ui.Attachment;
 
-export type ModelFile = Pick<ui.ThreadFile, "size" | "sha256"> &
-  Partial<Pick<ui.ThreadFile, "relativePath" | "modelRevision" | "modifiedMs" | "content" | "truncated" | "binary">>;
+export type ModelFile = Pick<ui.ThreadFile, "size" | "sha256"> & { readResource?: Resource } & Partial<
+    Pick<ui.ThreadFile, "relativePath" | "modelRevision" | "modifiedMs" | "content" | "truncated" | "binary">
+  >;
 
 // Only the most recent, modest preview can stay warm across source/tab switches.
 // Closing the file releases the weak key. Never persist model bytes or parsed geometry.
@@ -85,7 +89,7 @@ export function loadModel(
   };
 
   return new Promise((resolve) => {
-    const worker = new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module" });
+    const worker = new MeshWorker();
     const timer = setTimeout(() => finish({ error: "transfer" }), 90_000);
     const cancel = () => finish({ error: "transfer" });
 
@@ -103,6 +107,9 @@ export function loadModel(
 
     worker.onerror = () => finish({ error: "invalid" });
     signal.addEventListener("abort", cancel, { once: true });
-    worker.postMessage(source);
+
+    // The local WebView owns a fresh model buffer. The web editor still needs its source bytes.
+    if (file.readResource && bytes?.buffer instanceof ArrayBuffer) worker.postMessage(source, [bytes.buffer]);
+    else worker.postMessage(source);
   });
 }

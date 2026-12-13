@@ -47,7 +47,7 @@ export const fileSize = (bytes: number) =>
  * Limits are checked before the upload, as the web composer does.
  */
 export function useAttachmentDraft(
-  onAdd?: (file: DraftFile) => void,
+  onAdd?: (file: DraftFile, appendText?: string) => void,
   options: {
     current?: { current: DraftFile[] };
     keepAlive?: boolean;
@@ -91,29 +91,22 @@ export function useAttachmentDraft(
   const patch = (key: string, change: Partial<DraftFile>) =>
     apply((rows) => rows.map((f) => (f.key === key ? { ...f, ...change } : f)));
 
-  async function upload(picked: Picked) {
-    if (options.locked?.()) return discard(picked);
+  function upload(picked: Picked, appendText?: string): string | undefined {
+    if (options.locked?.() || (!mounted.current && !options.keepAlive)) {
+      discard(picked);
 
-    // A system picker can return after its composer has gone away.
-    if (!mounted.current && !options.keepAlive) return discard(picked);
+      return "The draft is unavailable. Reopen Preview and try again.";
+    }
 
     const key = Crypto.randomUUID();
-    const total = current.current.reduce((sum, f) => sum + f.size, 0) + picked.size;
+    const error = pickedFileError(picked, current.current, max, options.imagesOnly);
 
-    const error =
-      options.imagesOnly &&
-      !(
-        picked.kind === "image" &&
-        (/^image\/(png|jpeg|gif|webp)$/.test(picked.mimeType ?? "") || /\.(png|jpe?g|gif|webp)$/i.test(picked.name))
-      )
-        ? "Attach a PNG, JPEG, GIF or WebP image."
-        : current.current.length >= max.maxFiles
-          ? `Attach up to ${max.maxFiles} files.`
-          : picked.size > max.maxFileBytes
-            ? `Files can be up to ${fileSize(max.maxFileBytes)}.`
-            : total > max.maxMessageBytes
-              ? `A message can carry up to ${fileSize(max.maxMessageBytes)}.`
-              : undefined;
+    // A generated image and its accompanying text must go into the draft together.
+    if (appendText !== undefined) {
+      if (!client || pairingSignal.aborted) return "The draft is unavailable. Reopen Preview and try again.";
+
+      if (error) return `${error} Check the files in the draft and try again.`;
+    }
 
     const file: DraftFile = {
       key,
@@ -128,13 +121,20 @@ export function useAttachmentDraft(
     };
 
     apply((rows) => [...rows, file]);
-    onAdd?.(file);
+    onAdd?.(file, appendText);
 
     if (error || !client) {
       if (!file.previewUri) discard(picked);
 
       return;
     }
+
+    void transfer(file, picked);
+  }
+
+  async function transfer(file: DraftFile, picked: Picked) {
+    if (!client) return;
+    const { key } = file;
 
     try {
       const data = picked.data ?? new Uint8Array(await read(picked));
@@ -178,6 +178,8 @@ export function useAttachmentDraft(
     pickFiles: () => pickFiles(upload, options.imagesOnly),
     pasteImage: () => pasteImage(upload),
     addIntake,
+    appendPng: (name: string, data: Uint8Array, text: string) =>
+      upload({ name, data, size: data.byteLength, kind: "image", mimeType: "image/png" }, text),
     /** The largest file the gateway takes: native pastes and drops copy nothing bigger. */
     maxFileBytes: max.maxFileBytes,
     imagesOnly: options.imagesOnly,
@@ -190,6 +192,29 @@ export function useAttachmentDraft(
     /** Why the message cannot go yet. */
     blocker: attachmentBlocker(files),
   };
+}
+
+function pickedFileError(
+  picked: Picked,
+  rows: DraftFile[],
+  max: typeof DEFAULT_ATTACHMENT_LIMITS,
+  imagesOnly?: boolean,
+) {
+  const total = rows.reduce((sum, f) => sum + f.size, 0) + picked.size;
+
+  return imagesOnly &&
+    !(
+      picked.kind === "image" &&
+      (/^image\/(png|jpeg|gif|webp)$/.test(picked.mimeType ?? "") || /\.(png|jpe?g|gif|webp)$/i.test(picked.name))
+    )
+    ? "Attach a PNG, JPEG, GIF or WebP image."
+    : rows.length >= max.maxFiles
+      ? `Attach up to ${max.maxFiles} files.`
+      : picked.size > max.maxFileBytes
+        ? `Files can be up to ${fileSize(max.maxFileBytes)}.`
+        : total > max.maxMessageBytes
+          ? `A message can carry up to ${fileSize(max.maxMessageBytes)}.`
+          : undefined;
 }
 
 function replaceFiles(rows: DraftFile[], next: DraftFile[], locked = false) {

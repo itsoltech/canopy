@@ -16,14 +16,20 @@ import { newDays } from "./thread-turns";
 import { TimelineEntries } from "./timeline-entries";
 import type { ThreadState } from "./ThreadScreen";
 import { mobileFeedLayout } from "../settings/client-diagnostics";
-import { ThreadScrollItems, ThreadScrollParent, ThreadScrollTarget } from "../../ui/thread-scroll-items";
+import {
+  ThreadScrollItems,
+  ThreadScrollParent,
+  ThreadScrollTarget,
+  ThreadScrollHighlight,
+} from "../../ui/thread-scroll-items";
 import { scrollTurnKey, useThreadScrollMemory } from "./useThreadScrollMemory";
+import { useProjectMessageJump } from "./project-message-jump";
 import { useThreadHistoryScroll } from "./useThreadHistoryScroll";
 import { RewindGroup, useRewindTimeline } from "./rewind-timeline";
 import { useThreadSeen } from "./useThreadSeen";
 import { TimelineSendProvider } from "./ContinueWith";
 import type { NoticeState } from "@canopy/domain/turn-notices";
-import { ThreadPreparationRow } from "../new-thread/ThreadPreparationRow";
+import { hasInitialMessage, ThreadPreparationRow } from "../new-thread/ThreadPreparationRow";
 import { usePreparationAnchor } from "../new-thread/usePreparationAnchor";
 import { useThreadTimelineStyle } from "./timeline-layout";
 import { TimelineLookup } from "./timeline-lookup";
@@ -125,6 +131,7 @@ const TimelineCell = memo(
     directory,
     newDay,
     historical,
+    highlight,
     entering,
   }: {
     turn: ui.Turn;
@@ -136,6 +143,7 @@ const TimelineCell = memo(
     directory: TimelineDirectory;
     newDay: boolean;
     historical: boolean;
+    highlight: string | undefined;
     entering: ReturnType<typeof useMotion>["rise"]["entering"];
   }) {
     const sourceId = turn.fromThreadId || directory.currentId;
@@ -145,16 +153,18 @@ const TimelineCell = memo(
       <ArrivingCell entering={entering}>
         <TimelineDirectoryProvider value={cellDirectory}>
           <ThreadScrollParent.Provider value={scrollTurnKey(turn)}>
-            <TimelineTurn
-              turn={turn}
-              entries={entries}
-              notices={notices}
-              steers={steers}
-              tasks={tasks}
-              context={context}
-              newDay={newDay}
-              historical={historical}
-            />
+            <ThreadScrollHighlight.Provider value={highlight}>
+              <TimelineTurn
+                turn={turn}
+                entries={entries}
+                notices={notices}
+                steers={steers}
+                tasks={tasks}
+                context={context}
+                newDay={newDay}
+                historical={historical}
+              />
+            </ThreadScrollHighlight.Provider>
           </ThreadScrollParent.Provider>
         </TimelineDirectoryProvider>
       </ArrivingCell>
@@ -170,13 +180,20 @@ const TimelineCell = memo(
     before.context === after.context &&
     before.directory === after.directory &&
     before.newDay === after.newDay &&
+    before.highlight === after.highlight &&
     before.historical === after.historical,
 );
 
 const EMPTY_ENTRIES: readonly ui.TimelineItem[] = [];
 
+function releasePreparation(creation: ThreadState["creation"]) {
+  if (creation) creation.preparationAnchor = undefined;
+}
+
 function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<ui.Turn>>) {
-  const { turns, following, snapshot, creation } = state;
+  const { turns, following, snapshot } = state;
+  // Voice-only threads have no prompt to stage. Speech can arrive before any numbered turn.
+  const creation = state.creation && hasInitialMessage(state.creation) ? state.creation : undefined;
   const first = turns.find((turn) => turn.ordinal > 0);
   const staging = first ? undefined : creation;
   const initial = Boolean(creation && !turns.some((turn) => turn.ordinal > 1));
@@ -201,7 +218,8 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     Boolean(creation?.preparationAnchor),
   );
 
-  useThreadSeen(state, memory.positioned);
+  const jump = useProjectMessageJump(state, latestFirst, memory, composer.restoreReading);
+  useThreadSeen(state, memory.positioned && !jump.pending);
 
   const onScroll = useThreadHistoryScroll(memory.onScroll, () => {
     if (memory.positioned && !following.anchoring.get()) void state.history.load();
@@ -211,12 +229,10 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const visible = staging || memory.positioned || (creation && !memory.target);
 
   useEffect(() => {
-    if (!initial && creation) creation.preparationAnchor = undefined;
+    if (!initial || jump.pending) releasePreparation(creation);
 
-    return () => {
-      if (creation) creation.preparationAnchor = undefined;
-    };
-  }, [creation, initial]);
+    return () => releasePreparation(creation);
+  }, [creation, initial, jump.pending]);
 
   const turnKeys = useMemo(() => latestFirst.map(scrollTurnKey), [latestFirst]);
   const arrival = useArrivals(turnKeys, Boolean(snapshot), { newestFirst: true });
@@ -241,6 +257,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     rewind,
     latestFirst,
     memory,
+    jump,
     preparation,
     visible,
     arrival,
@@ -261,6 +278,7 @@ export function ThreadTimeline({
   const model = useTimelineListModel(state, composer);
   const { staging, directory, context, lookup, rewind, entries, days, arrival, preparation, memory } = model;
   const snapshotThreadId = snapshot?.thread?.id;
+  const { highlight } = model.jump;
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -297,11 +315,12 @@ export function ThreadTimeline({
           directory={directory}
           newDay={days.has(item)}
           historical={index !== 0}
+          highlight={highlight?.parent === scrollTurnKey(item) ? highlight.row : undefined}
           entering={creation && item.ordinal === 1 ? undefined : arrival(scrollTurnKey(item))}
         />
       </RewindGroup>
     ),
-    [turns, rewind, state.rewind, directory, entries, lookup, context, days, creation, arrival],
+    [turns, rewind, state.rewind, directory, entries, lookup, context, days, creation, arrival, highlight],
   );
 
   const listEmpty = useMemo(() => (staging ? <ThreadPreparationRow job={staging} /> : undefined), [staging]);
@@ -337,8 +356,13 @@ export function ThreadTimeline({
                 CellRendererComponent={FeedAnchorCell}
                 contentOffset={model.contentOffset}
                 onScroll={preparation.onScroll}
-                onTouchStart={preparation.onTouchStart}
-                onScrollToIndexFailed={memory.onScrollToIndexFailed}
+                onTouchStart={model.jump.pending ? model.jump.cancel : preparation.onTouchStart}
+                onScrollToIndexFailed={
+                  model.jump.pending
+                    ? ({ index, averageItemLength }) =>
+                        following.list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+                    : memory.onScrollToIndexFailed
+                }
                 onViewableItemsChanged={memory.onViewableItemsChanged}
                 composerInset={following.composerInset}
                 followingEnd={following.atBottom}

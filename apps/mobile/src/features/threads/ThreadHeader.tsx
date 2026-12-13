@@ -1,3 +1,4 @@
+import { useThreadModels } from "../models3d/ThreadModels";
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { useOverviewThread } from "../../state/overview-threads";
@@ -9,7 +10,7 @@ import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
 import { ConnectionBanner, type StreamState } from "../navigation/ConnectionStatus";
 
-type NavigationAction = "details" | "search" | "files" | "preview";
+type NavigationAction = "details" | "search" | "files" | "preview" | "model";
 
 export function ThreadHeader({
   thread,
@@ -42,6 +43,8 @@ export function ThreadHeader({
   readOnly?: boolean;
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
+  const models = useThreadModels();
+  const latest = models?.history.at(-1);
   const menuAnchor = usePickerAnchor();
   const [search, setSearch] = useState<boolean>();
   const sidebar = useOverviewThread(thread?.id);
@@ -61,6 +64,9 @@ export function ThreadHeader({
       ...(onPreview
         ? [{ value: "preview" as const, label: "Open preview", icon: "eye" as const, disabled: removed }]
         : []),
+      ...(latest
+        ? [{ value: "model" as const, label: "Open 3D model", icon: "square-2-stack" as const, disabled: removed }]
+        : []),
       { value: "search", label: "Search thread", icon: "magnifying-glass" },
     ],
   };
@@ -73,7 +79,9 @@ export function ThreadHeader({
           if (action === "details") onDetails();
           else if (action === "files") onFiles();
           else if (action === "preview") onPreview?.();
-          else if (action === "search") setSearch(true);
+          else if (action === "model") {
+            if (latest) models?.open(latest);
+          } else if (action === "search") setSearch(true);
           else select?.(action);
         }}
       />
@@ -111,6 +119,7 @@ export function ThreadHeader({
       </ConnectionBanner>
       {search !== undefined && (
         <ThreadSearchSheet
+          thread={thread}
           visible={search}
           turns={turns}
           items={snapshot?.items ?? []}

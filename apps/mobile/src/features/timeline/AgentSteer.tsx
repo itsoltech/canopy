@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
 import Animated from "react-native-reanimated";
 import type { ui } from "@canopy/contracts";
@@ -7,6 +7,7 @@ import { IconButton } from "../../ui/Button";
 import { Chevron } from "../../ui/MotionViews";
 import { useAnchoredToggle } from "../../ui/feed-anchor";
 import { styles, useTypography } from "../../ui/theme";
+import { useMessageDisclosure } from "../../ui/thread-scroll-items";
 import { useTone } from "../../ui/tone";
 import { BotSender, LocalBotSender, SenderDetails } from "./SenderLabel";
 import { TimelineDisclosure } from "./TimelineDisclosure";
@@ -35,7 +36,7 @@ export function AgentSteer({
   onActions?: (() => void) | undefined;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useMessageDisclosure();
   const { header, toggle } = useAnchoredToggle();
   const type = useTypography();
   const violet = useTone("violet");

@@ -1028,6 +1028,9 @@ dla jednego linku. Lokalne `Open in default app` działa tylko przy istniejącym
 
 ### Modele 3D
 
+Status gałęzi rozwojowej (2026-12-13). Web, Desktop, iOS i Android korzystają
+z tego samego podglądu siatek i scen. Dostępność w wydaniach zależy od kanału.
+
 Po powiadomieniu o zmianie karta pliku ponownie sprawdza dostęp i metadane.
 Jeśli źródło, wersja i parametry podglądu pozostały takie same, zachowuje
 bieżącą scenę i kamerę. Jawne przeładowanie nadal odświeża pliki towarzyszące,
@@ -1036,10 +1039,19 @@ w obrębie pojedynczego importu, także gdy import kończy się błędem.
 
 Pliki `.stl` (binarne i ASCII), `.obj`, `.3mf`, `.glb`, `.gltf` i `.fbx` otwiera się w **Files**
 lub przez link z wiadomości agenta, np. `[gear.stl](./gear.stl)`.
-Web i Desktop używają tej samej karty. Natywne aplikacje mobilne zachowują
-dotychczasową obsługę tekstu i plików binarnych.
+Na telefonie link otwiera model w karcie pliku. Dla tekstu **View source**
+pokazuje źródło, a **Preview 3D** pozwala obejrzeć również niezapisane zmiany.
+Link do linii otwiera tekst. Dotknięcie załącznika otwiera jego zapisaną wersję
+na pełnym ekranie z akcją zapisu lub udostępnienia.
 
-W [rozmowie](transcript.md#6-frontend) **Preview 3D** rozwija model pod
+Na iOS i Androidzie **Preview 3D** przy udanym wywołaniu `show_model` otwiera
+widok z tego miejsca rozmowy. **Open 3D model** w menu wątku otwiera ostatni
+widok agenta. W obu przypadkach **Follow agent** działa na pełnym ekranie
+i kończy się po jego zamknięciu. **Refresh model** ponownie pobiera model
+z plikami towarzyszącymi. Widok pliku korzysta z istniejącej obserwacji zmian
+w **Files**. Wczytanie historii nie otwiera podglądu.
+
+Na webie i Desktopie w [rozmowie](transcript.md#6-frontend) **Preview 3D** rozwija model pod
 wiadomością, a **Hide preview** zamyka go. Zwykłe kliknięcie linku nadal
 otwiera plik zgodnie z ustawieniem urządzenia. Dla ścieżek z wiadomości
 Canopy odczytuje bieżącą wersję z dysku. Po kolejnym zapisie w katalogu wątku
@@ -1136,6 +1148,14 @@ biblioteki MTL i obrazy. Pomija ścieżki bezwzględne, przejścia przez `..`
 i adresy sieciowe. Załączniki muszą zawierać wszystkie zasoby. Zmiana samej
 tekstury wymaga odświeżenia modelu. Brak tekstury może pozostawić widoczną
 geometrię, a brak wymaganego bufora uniemożliwia otwarcie sceny.
+
+Na telefonie Metro dołącza lokalny podgląd wraz z dekoderami i kodem workera.
+Izolowany WebView uruchamia skrypt sprawdzony przez CSP, bez połączeń z siecią
+i dostępu do plików urządzenia. Klient natywny pobiera dane przez sparowane
+połączenie, weryfikuje rewizję kolejnych zakresów i ścieżki zasobów względem
+katalogu modelu. Przekazuje po jednym fragmencie do 128 KiB i czeka na
+potwierdzenie. Zamknięcie lub przejście aplikacji do tła przerywa odczyt
+i zwalnia WebView. Po powrocie do aplikacji widoczny model ładuje się ponownie.
 
 Web Worker czyta STL, OBJ i 3MF, sprawdza granice i przekazuje bufory
 geometrii bez kopiowania. Limit siatki indeksowanej wynosi 1 500 000

@@ -7,7 +7,8 @@ import { create } from "@bufbuild/protobuf";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
-import { RequestCountdown } from "../../ui/RequestCountdown";
+import { RequestHeader } from "../../ui/RequestHeader";
+import { ApprovalReview } from "./ApprovalReview";
 import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
@@ -29,6 +30,7 @@ export function approvalOrigin(approval: bots.BotApproval) {
 type ApprovalCardProps = {
   approval: bots.BotApproval;
   readOnly?: boolean;
+  singleRequest?: boolean;
   onAnswer?: ((request: bots.AnswerBotApprovalRequest) => Promise<bots.AnswerBotApprovalResponse>) | undefined;
 };
 
@@ -65,7 +67,7 @@ function useApprovalResponse({ approval, readOnly = false, onAnswer }: ApprovalC
   return { answer, setAnswer, busy, error, late, respond };
 }
 
-export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalCardProps) {
+export function ApprovalCard({ approval, readOnly = false, onAnswer, singleRequest }: ApprovalCardProps) {
   const c = useColors();
   const { answer, setAnswer, busy, error, late, respond } = useApprovalResponse({ approval, readOnly, onAnswer });
   const question = approval.kind === "question";
@@ -107,34 +109,48 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
       </ApprovalFrame>
     );
 
+  const review = singleRequest && !question && !expired && !readOnly;
+
+  const actions = (
+    <ApprovalActions
+      expired={expired}
+      question={question}
+      busy={busy}
+      readOnly={readOnly}
+      canSend={!question || Boolean(answer.trim())}
+      respond={(approve) => void respond(approve, approve ? answer : "")}
+    />
+  );
+
   return (
     <ApprovalFrame>
-      <View style={styles.row}>
-        <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
-        <Text numberOfLines={1} style={[styles.label, { flex: 1, color: c.text }]}>
-          {question ? "Question" : "Approval required"}
-        </Text>
-        <RequestCountdown expiresAt={approval.expiresAt} pending={!expired} style={{ textAlign: "right" }} />
-      </View>
-      {!question && (
+      <RequestHeader expiresAt={approval.expiresAt} pending={!expired}>
+        <View style={styles.row}>
+          <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
+          <Text style={[styles.label, { flex: 1, color: c.text }]}>{question ? "Question" : "Approval required"}</Text>
+        </View>
+      </RequestHeader>
+      {!singleRequest && !question && (
         <BotApprovalPolicy
           botId={approval.botId}
           disabled={readOnly || busy || approval.status !== "pending" || expired}
         />
       )}
       {origin}
-      <Text selectable style={[styles.body, { color: c.text }]}>
-        {approval.prompt}
-      </Text>
+      {!review && (
+        <Text selectable style={[styles.body, { color: c.text }]}>
+          {approval.prompt}
+        </Text>
+      )}
       {question && !expired && (
         <Animated.View exiting={rise.exiting} style={{ gap: 12 }}>
           {approval.options.map((o) => (
-            <Button key={o} title={o} busy={busy} disabled={readOnly} onPress={() => void respond(true, o)} />
+            <Button key={o} multiline title={o} busy={busy} disabled={readOnly} onPress={() => void respond(true, o)} />
           ))}
           <Field label="Your answer" value={answer} onChangeText={setAnswer} editable={!readOnly} multiline />
         </Animated.View>
       )}
-      {error ? <Notice error>{error}</Notice> : null}
+      {!review && error ? <Notice error>{error}</Notice> : null}
       {late && <Notice>This request expired. No answer was sent.</Notice>}
       {approval.threadId && (
         <Button
@@ -142,21 +158,20 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer }: ApprovalC
           onPress={() => router.push({ pathname: "/thread/[id]", params: { id: approval.threadId } })}
         />
       )}
-      {!expired && approval.ruleOptions.length > 0 && (
+      {!singleRequest && !expired && approval.ruleOptions.length > 0 && (
         <ApprovalRulePicker
           approval={approval}
           disabled={readOnly || busy}
           onSelect={(id) => void respond(true, "", id)}
         />
       )}
-      <ApprovalActions
-        expired={expired}
-        question={question}
-        busy={busy}
-        readOnly={readOnly}
-        canSend={!question || Boolean(answer.trim())}
-        respond={(approve) => void respond(approve)}
-      />
+      {review ? (
+        <ApprovalReview approval={approval} busy={busy} error={error} onEdit={(text) => void respond(false, text)}>
+          {actions}
+        </ApprovalReview>
+      ) : (
+        actions
+      )}
     </ApprovalFrame>
   );
 }
@@ -218,6 +233,7 @@ function ApprovalActions({
             <Button
               variant="primary"
               title={question ? "Send answer" : "Approve"}
+              multiline
               disabled={readOnly || !canSend}
               busy={busy}
               onPress={() => respond(true)}

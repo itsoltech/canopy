@@ -7,6 +7,7 @@ export function TextActions({
   visible,
   onClose,
   onReply,
+  onRoutine,
   onQuote,
   onDismiss,
   onEdit,
@@ -17,6 +18,7 @@ export function TextActions({
   visible: boolean;
   onClose: () => void;
   onReply?: (() => void) | undefined;
+  onRoutine?: (() => void) | undefined;
   onQuote?: (() => void) | undefined;
   onDismiss?: (() => void) | undefined;
   onEdit?: (() => void) | undefined;
@@ -37,6 +39,9 @@ export function TextActions({
           options: [
             ...(onEdit ? [{ value: "edit", label: "Edit from here", icon: "arrow-uturn-left" as const }] : []),
             ...(onReply ? [{ value: "reply", label: "Reply", icon: "arrow-uturn-left" as const }] : []),
+            ...(onRoutine
+              ? [{ value: "routine", label: "Turn into routine", icon: "arrow-path-rounded-square" as const }]
+              : []),
             { value: "copy", label: "Copy message", icon: "clipboard-document" as const },
             ...(onSelectText ? [{ value: "select", label: "Select text", icon: "document-text" as const }] : []),
             ...(onQuote ? [{ value: "quote", label: "Quote passage", icon: "chat-bubble-left-right" as const }] : []),
@@ -46,6 +51,7 @@ export function TextActions({
       onSelect={(action) => {
         if (action === "edit") onEdit?.();
         else if (action === "reply") onReply?.();
+        else if (action === "routine") onRoutine?.();
         else if (action === "quote") onQuote?.();
         else if (action === "select") onSelectText?.();
         else void copy();

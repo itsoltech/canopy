@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import { modelViewOf, showModel, type ModelView } from "@canopy/domain/model-view";
+import { modelViewOf, showModel, resolveModelView, type ModelRequest, type ModelView } from "@canopy/domain/model-view";
 import type { TimelineEntry } from "#lib/features/threads/thread-types.ts";
 import type { ModelTarget } from "./load.ts";
 
@@ -23,110 +23,6 @@ function request(entry: TimelineEntry) {
   if (!requests.has(entry)) requests.set(entry, modelViewOf(entry.item));
 
   return requests.get(entry);
-}
-
-type ModelRequest = { id: string; seq: bigint; view: ModelView };
-
-function mergeScene(previous: ModelView, next: ModelView): ModelView {
-  const { rig, shadows, studio, intensity, select, isolate, hidden, animation } = next;
-  const { time, ...player } = previous.animation ?? {};
-  const seek = animation?.clip === undefined || animation.clip === player.clip;
-
-  return {
-    ...previous,
-    ...(rig !== undefined && { rig }),
-    ...(studio !== undefined && { studio }),
-    ...(shadows !== undefined && { shadows }),
-    ...(intensity !== undefined && { intensity }),
-    ...(select !== undefined && { select }),
-    ...(isolate !== undefined && { isolate }),
-    ...(hidden && { hidden }),
-    ...(animation && { animation: { ...player, ...(seek && time !== undefined && { time }), ...animation } }),
-    focus: next.focus ?? false,
-  };
-}
-
-// Recover the plan for this exact path, including a refresh followed by a camera move in one batch.
-function resolve(history: readonly ModelRequest[], index: number, after = -1n) {
-  const last = history[index]!.view;
-  const path = last.path;
-  let mode: ModelView["mode"];
-  let view: ModelView["view"];
-  let projection: ModelView["view"];
-  let lighting: boolean | undefined;
-  let azimuth: number | undefined;
-  let elevation: number | undefined;
-  let zoom: number | undefined;
-  let expected: ModelView["expected"];
-  let checks: ModelView["checks"];
-  let unit: ModelView["unit"];
-  let tolerance: number | undefined;
-  let refreshAt = -1n;
-  let scene: ModelView = { path };
-
-  for (let i = 0; i <= index; i++) {
-    const { view: next, seq } = history[i]!;
-
-    if (next.path !== path || seq <= after) continue;
-    scene = mergeScene(scene, next);
-    expected = next.expected ?? expected;
-    checks = next.checks ?? checks;
-    unit = next.unit ?? unit;
-    tolerance = next.tolerance ?? tolerance;
-
-    if (next.refresh) refreshAt = seq;
-    lighting = next.lighting ?? lighting;
-
-    const orbit =
-      next.view === "iso" || next.azimuth !== undefined || next.elevation !== undefined || next.zoom !== undefined;
-
-    mode = next.mode ?? (mode === "cad" && orbit ? "solid" : mode);
-
-    if (mode === "cad") {
-      if (next.mode) projection = "top";
-
-      if (next.view && next.view !== "iso") projection = next.view;
-      continue;
-    }
-
-    if (next.view) {
-      view = next.view;
-      azimuth = elevation = undefined;
-    }
-
-    zoom = next.zoom ?? zoom;
-    azimuth = next.azimuth ?? azimuth;
-    elevation = next.elevation ?? elevation;
-  }
-
-  const plan: ModelView = {
-    path,
-    ...(expected && { expected }),
-    ...(checks && { checks }),
-    ...(unit && { unit }),
-    ...(tolerance !== undefined && { tolerance }),
-  };
-
-  const camera =
-    mode === "cad"
-      ? { ...(projection && { view: projection }) }
-      : {
-          ...(view && { view }),
-          ...(zoom !== undefined && { zoom }),
-          ...(azimuth !== undefined && { azimuth }),
-          ...(elevation !== undefined && { elevation }),
-        };
-
-  const command: ModelView = {
-    ...scene,
-    ...plan,
-    ...camera,
-    ...(mode && { mode }),
-    ...(lighting !== undefined && { lighting }),
-    ...(last.caption && { caption: last.caption }),
-  };
-
-  return { command, plan, refreshAt };
 }
 
 /** A page-local selection. Neither restoring a workspace nor reading its history can start a transfer. */
@@ -168,7 +64,7 @@ export class ModelPanel {
       return;
     }
 
-    const { command, refreshAt } = resolve(history, history.length - 1);
+    const { command, refreshAt } = resolveModelView(history, history.length - 1);
     this.latest = command;
     this.#refreshAt = refreshAt;
 
@@ -181,13 +77,13 @@ export class ModelPanel {
   plan(path: string) {
     const index = this.#history.findLastIndex((entry) => entry.view.path === path);
 
-    return index >= 0 ? resolve(this.#history, index).plan : undefined;
+    return index >= 0 ? resolveModelView(this.#history, index).plan : undefined;
   }
 
   historical(id: string) {
     const index = this.#history.findIndex((entry) => entry.id === id);
 
-    return index >= 0 ? resolve(this.#history, index).command : undefined;
+    return index >= 0 ? resolveModelView(this.#history, index).command : undefined;
   }
 
   open(source: ModelTarget, command?: ModelView) {
@@ -216,7 +112,7 @@ export class ModelPanel {
     else if (this.#refreshAt > this.#readThrough) this.refresh++;
     else if (live) {
       // A camera move must not restart the clip or reapply an earlier seek.
-      this.change = resolve(this.#history, this.#history.length - 1, this.#readThrough).command;
+      this.change = resolveModelView(this.#history, this.#history.length - 1, this.#readThrough).command;
     }
 
     this.#readThrough = this.#cursor;

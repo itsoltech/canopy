@@ -2,6 +2,7 @@ import { View } from "react-native";
 import { useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
+import { BOT_MASCOT_REFERENCE_IMAGE } from "@canopy/domain/bot-mascot";
 import { useSession } from "../../state/session";
 import { useBotList, useKnownBots } from "../../state/bot-list";
 import { Button, Notice, Sheet } from "../../ui/components";
@@ -84,6 +85,7 @@ export function BotSettings({
   const valid = !home.away && !nameIssue && !!color && !!config.model && !!config.provider;
   const availability = online ? home.reason : "You’re offline. Reconnect to save changes.";
   const canGenerateMascot = !bot.nodeId || home.capabilities?.includes("bot_mascot_generation_v1");
+  const allowReference = !bot.nodeId || !!home.capabilities?.includes(BOT_MASCOT_REFERENCE_IMAGE);
 
   async function save() {
     if (!client || !online || !valid || saving.current || managementAction) return;
@@ -148,7 +150,7 @@ export function BotSettings({
         onChange={setConfig}
         disabled={blocked}
         nameIssue={nameIssue}
-        generation={canGenerateMascot ? { bot, issue: home.reason } : undefined}
+        generation={canGenerateMascot ? { bot, allowReference, issue: home.reason } : undefined}
       />
       <View>
         <BotSettingsFields

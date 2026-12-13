@@ -39,6 +39,7 @@ export function PreviewStage({
         inspecting={inspecting}
         input={preview.input}
         imageFailed={preview.imageFailed}
+        onPaint={preview.painted}
       />
     );
   }

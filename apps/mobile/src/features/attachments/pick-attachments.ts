@@ -19,7 +19,7 @@ export interface Picked {
   temporary?: boolean;
 }
 
-type Upload = (picked: Picked) => Promise<void>;
+type Upload = (picked: Picked) => void;
 
 export async function pasteImage(upload: Upload) {
   const image = await clipboardImage();

@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { DeviceViewPreferences, deviceViewDefaults, type DeviceViewValues } from "@canopy/client-state/device-view";
 import type { ThreadScrollPosition } from "@canopy/client-state/thread-scroll";
+import { codexVoices } from "@canopy/domain/codex-voices";
 import { mobileFontFamilies } from "./mobile-fonts";
 import { useSession } from "../../state/session";
 import { loadDeviceView, saveDeviceView } from "../../storage/device-view";
@@ -10,6 +11,7 @@ import { useDeviceAppearance } from "./use-device-appearance";
 
 // Device preferences never enter account settings or overwrite another client's choices.
 export const deviceChoices = {
+  codexVoice: ["default", ...codexVoices],
   attachmentMarkdown: ["rendered", "source"],
   inAppNotifications: ["on", "off"],
   timeFormat: ["system", "12h", "24h"],
@@ -35,6 +37,7 @@ export const deviceChoices = {
 export type DeviceKey = keyof typeof deviceChoices;
 
 export const deviceDefaults: Record<DeviceKey, string> = {
+  codexVoice: "default",
   attachmentMarkdown: "rendered",
   inAppNotifications: "on",
   timeFormat: "system",

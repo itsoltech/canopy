@@ -97,7 +97,8 @@
       canvas,
       async (renderer) => {
         started = true;
-        const reading = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
+        // Native reads have their own per-range deadlines, including on WebViews without AbortSignal.any.
+        const reading = model.readResource ? signal : AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
         const cached = text === undefined && cachedModel(source, model);
         const bytes = cached instanceof Uint8Array ? cached : await sceneBytes(model, path, text, reading);
         const data = await importScene(type, bytes, resources(source, model, reading, bytes.length), renderer, reading);

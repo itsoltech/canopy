@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-13, kod źródłowy). [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex) używa Realtime V3. Dostępność wyboru głosu zależy od wersji CLI bota.
+Status (2026-12-13, kod źródłowy). [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex) działa w prywatnym czacie w webie, Desktopie, na iOS i Androidzie przez Realtime V3. Dostępność wyboru głosu zależy od wersji CLI bota.
 
 Status (2026-12-12, kod źródłowy). **Decisions** w webie i Desktopie udostępnia
 wszystkie oczekujące karty właściciela z prywatnego czatu bota, również
@@ -10,7 +10,7 @@ Status (2026-12-12, kod źródłowy). Powiadomienia CI dołączone do trwającej
 tury nie blokują już pytań ani raportu dla bota, który zlecił pracę z komunikatora.
 [Połączenie z wątkami](#połączenie-z-wątkami)
 
-Status (2026-12-12, kod źródłowy). W webie i Desktopie właściciel może przygotować
+Status (2026-12-13, kod źródłowy). W webie, Desktopie, na iOS i Androidzie właściciel może przygotować
 [rutynę na podstawie odpowiedzi bota](#rutyna-z-odpowiedzi-bota) w prywatnym czacie.
 
 Status (2026-12-12, kod źródłowy). Właściciel może wybrać głos i rozmawiać z botem Codex w prywatnym czacie w webie i Desktopie. [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex)
@@ -23,7 +23,7 @@ Status (2026-12-08, kod źródłowy). Pytania zadane bezpośrednio w prywatnym c
 
 Status (2026-12-08, kod źródłowy). W webie, Desktopie, na iOS i Androidzie awatar bota jest wyrównany do dolnej krawędzi dymka. [UI czatu](#7-ui-czatu)
 
-Status (2026-12-09, kod źródłowy). Właściciel może wygenerować własny kontur maskotki w kreatorze i ustawieniach bota. Web i Desktop przyjmują także obraz referencyjny. Generowanie używa wybranej instancji i modelu bota. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
+Status (2026-12-13, kod źródłowy). W webie, Desktopie, na iOS i Androidzie można wygenerować kontur maskotki z opisu, obrazu referencyjnego lub obu naraz. Kreator i ustawienia bota używają wybranej instancji i modelu. [Kreator](bots-wizard.md) · [Generowanie kształtu maskotki](#generowanie-kształtu-maskotki)
 
 Status (2026-12-08, kod źródłowy). W prywatnym czacie karta pytania lub zgody
 pozostaje nad odpowiedzią już podczas strumieniowania, tak jak w zapisanej
@@ -624,7 +624,11 @@ wiadomość właściciela bez uruchamiania kolejnej tury.
 
 Menu [**Choose voice**](ui-api.md#tryb-głosowy) przy mikrofonie pojawia się dla
 instancji Codex CLI od 0.164 do 0.173. Wybór jest wspólny dla botów Codex i wątków
-Codexa na tym urządzeniu. Nowsze instancje używają głosu domyślnego.
+Codexa na tym urządzeniu. Przy nowszej lub nieznanej wersji CLI bot używa
+głosu domyślnego. Na telefonie przycisk mikrofonu otwiera wybór głosu, jeśli
+bot go obsługuje. Wybierz głos i naciśnij **Start voice mode**. Przy głosie
+domyślnym bez menu przycisk mikrofonu bezpośrednio rozpoczyna połączenie.
+Wyjście z czatu lub przeniesienie aplikacji do tła kończy rozmowę.
 
 Połączenie można rozpocząć, gdy bot jest wolny. Gateway sprawdza właściciela,
 stan modułu Bots, konfigurację bota i dostępność jego instancji Codexa na
@@ -1736,15 +1740,19 @@ usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez
 ### Rutyna z odpowiedzi bota
 
 Przy zapisanej odpowiedzi tekstowej w prywatnym czacie wybierz **More → Turn into routine**.
-Na ekranie dotykowym przytrzymaj odpowiedź. Akcja pomija odpowiedzi w trakcie pisania,
-wiadomości z komunikatorów i rozmowy archiwalne. Szkic zawiera cytat z początku
+Na ekranie dotykowym, również w aplikacjach na iOS i Androida, przytrzymaj odpowiedź
+i wybierz **Turn into routine** w menu wiadomości. Akcja pomija odpowiedzi w trakcie
+pisania, wiadomości z komunikatorów i rozmowy archiwalne. Szkic zawiera cytat z początku
 odpowiedzi jako przykład. Doprecyzuj zadanie, źródło aktualnych danych i warunek
 powiadomienia w Canopy. Wybierz godzinę, strefę czasową oraz powtarzanie codziennie,
 w dni robocze lub w wybrany dzień tygodnia. Początkowo formularz proponuje codzienny
 raport o 9:00 w strefie urządzenia i powiadomienie po każdym przebiegu.
 
-**Preview request** pokazuje pełny tekst prośby. Zamknięcie okna porzuca wyłącznie
-szkic rutyny. Dopiero **Send request** upoważnia bota do utworzenia rutyny przez
+Po zmianie harmonogramu formularz sprawdza następny termin w wybranej strefie.
+**Preview request** pokazuje pełny tekst prośby. Zamknięcie formularza, wysyłka
+i jej ponowienie pozostawiają szkic wiadomości w czacie bez zmian. Jeśli w historii
+widać już tę samą prośbę z tym samym cytatem, ponowna wysyłka wymaga zaznaczenia
+**Send this request again**. Dopiero **Send request** upoważnia bota do utworzenia rutyny przez
 `create_routine`. Narzędzie nie pyta ponownie o zgodę na utworzenie. Cytat nie udziela
 uprawnień, a kolejne przebiegi korzystają z aktualnych reguł bota bez jednorazowych
 zgód z wcześniejszej rozmowy. Warunek powiadomienia jest instrukcją dla bota.
@@ -2742,6 +2750,10 @@ Sama utrata łącza lub wiek prośby nie wygaszają zgody.
 ### Generowanie kształtu maskotki
 
 `GenerateBotMascot` przyjmuje opis do 400 znaków i opcjonalnie jeden obraz PNG, JPEG lub WebP do 5 MiB. Z obrazem opis może być pusty. Dla nowego bota klient przesyła wybór modelu ze szkicu, a dla istniejącego identyfikator bota. Gateway sprawdza właściciela i wybiera połączonego workera z włączoną instancją. Worker uruchamia jednorazowe `GenerateText` z wybraną instancją, modelem i poziomem rozumowania.
+
+Na iOS i Androidzie wybór obrazu wymaga obsługi `ClientCapabilities.bot_mascot_reference_image`.
+Dla bota na połączonym komputerze aplikacja sprawdza też `bot_mascot_reference_image_v1`
+na łączu z jego domem. Bez obsługi obrazu nadal można użyć opisu, jeśli dostępne jest generowanie tekstowe.
 
 Worker skaluje obraz, usuwa metadane i przekazuje go jako wejście wizualne do izolowanej sesji. Obsługa wymaga modelu przyjmującego obrazy. W Groku obraz jest dostępny dla instancji natywnej z CLI, które zgłasza obsługę obrazów przez ACP. Po skalowaniu potrzeba co najmniej 8 pikseli na każdym boku i 512 pikseli łącznie. Instancja Groka przez proxy przyjmuje opis. Canopy nie zapisuje obrazu w konfiguracji bota ani w jego rozmowie. Sesja działa bez narzędzi i bez treści rozmowy bota. Zużycie wchodzi do statystyk dostawcy.
 

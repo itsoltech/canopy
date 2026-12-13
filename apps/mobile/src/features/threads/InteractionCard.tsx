@@ -10,13 +10,21 @@ import { parseObject, str } from "@canopy/domain/json";
 import { Button, Notice } from "../../ui/components";
 import { RequestCountdown } from "../../ui/RequestCountdown";
 import { styles, useColors, useTypography } from "../../ui/theme";
-import { useInteractionAnswer } from "./useInteractionAnswer";
+import { useInteractionAnswer, type SubmitInteraction } from "./useInteractionAnswer";
 import { ElicitationForm } from "./ElicitationForm";
 import { ElevatedInputDetails } from "./ElevatedInputDetails";
 
-export function InteractionCard({ interaction, related }: { interaction: ui.Interaction; related?: Item }) {
+export function InteractionCard({
+  interaction,
+  related,
+  singleRequest,
+}: {
+  interaction: ui.Interaction;
+  related?: Item;
+  singleRequest?: SubmitInteraction;
+}) {
   const c = useColors();
-  const answer = useInteractionAnswer(interaction);
+  const answer = useInteractionAnswer(interaction, singleRequest);
   const permission = interaction.kind === InteractionKind.PERMISSION;
   const elevated = elevatedInputPermission(interaction);
 
@@ -49,7 +57,7 @@ export function InteractionCard({ interaction, related }: { interaction: ui.Inte
             disabled={answer.disabled}
             onPress={() => void answer.respond({ allow: false, message: "Denied by the user" })}
           />
-          {elevated?.scopes && (
+          {!singleRequest && elevated?.scopes && (
             <>
               <Text style={[styles.label, { color: c.text }]}>{desktopInputScopeLabel}</Text>
               {desktopInputOptions.map((option) => (
@@ -62,7 +70,7 @@ export function InteractionCard({ interaction, related }: { interaction: ui.Inte
               ))}
             </>
           )}
-          {!elevated && (
+          {!singleRequest && !elevated && (
             <Button
               title="Allow for this session"
               disabled={answer.disabled}

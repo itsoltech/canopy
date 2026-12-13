@@ -9,12 +9,15 @@ import { useSession } from "../../state/session";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
 import { useSettingsResource } from "../settings/resource";
 import { MascotAvatar } from "./BotAvatar";
+import { MascotReferencePicker, type MascotReference } from "./MascotReferencePicker";
 
 type ModelSelection = Pick<bots.BotConfiguration, "provider" | "providerInstance" | "workerId" | "model" | "effort">;
 
 type GenerationTarget = { botId: string } | ModelSelection;
 
-export type MascotGeneration = ({ draft: ModelSelection } | { bot: bots.Bot }) & { issue?: string | undefined };
+export type MascotGeneration = ({ draft: ModelSelection } | { bot: bots.Bot; allowReference: boolean }) & {
+  issue?: string | undefined;
+};
 
 function modelSelection(config: ModelSelection) {
   const { provider, providerInstance, workerId, model, effort } = config;
@@ -46,7 +49,17 @@ export function BotMascotGenerator({
   const config = "draft" in generation ? generation.draft : generation.bot.configuration;
   const model = config && modelSelection(config);
   const target = bot ? { botId: bot.id } : model;
-  const scope = JSON.stringify([session?.deviceId, bot?.id, model, modelSelection(current), current.shape]);
+  const allowReference = capabilities.botMascotReferenceImage && ("draft" in generation || generation.allowReference);
+
+  const scope = JSON.stringify([
+    session?.deviceId,
+    bot?.id,
+    model,
+    modelSelection(current),
+    current.shape,
+    allowReference,
+  ]);
+
   const description = modelDescription(model?.model, !!bot);
   const issue = generation.issue || (bot && !model?.model ? "Save a model for this bot to generate a mascot." : "");
 
@@ -66,6 +79,7 @@ export function BotMascotGenerator({
         <MascotGenerationSheet
           key={scope}
           target={target}
+          allowReference={allowReference}
           color={current.color}
           description={description}
           issue={issue}
@@ -85,8 +99,22 @@ function modelDescription(model: string | undefined, saved: boolean) {
   return saved ? `Uses ${name} from the bot’s saved settings.` : `Uses ${name}.`;
 }
 
-function generationFailure(cause: unknown) {
-  switch (ConnectError.from(cause).code) {
+function generationFailure(cause: unknown, withImage: boolean) {
+  const error = ConnectError.from(cause);
+
+  if (withImage) {
+    switch (error.rawMessage) {
+      case "Could not read the reference image. Choose a different image.":
+      case "The reference image is too small for Grok. Choose a larger image.":
+      case "Choose a native Grok instance or remove the reference image.":
+      case "Update the Grok CLI or remove the reference image.":
+      case "Update the worker to generate a shape from an image.":
+      case "Could not generate a shape from the image. Try again with a model that supports images.":
+        return error.rawMessage;
+    }
+  }
+
+  switch (error.code) {
     case Code.Unimplemented:
       return "Mascot generation is unavailable. Update Canopy on the bot’s computer.";
     case Code.DeadlineExceeded:
@@ -128,7 +156,7 @@ function useMascotRequest(target: GenerationTarget) {
     setShape("");
   }
 
-  async function generate(prompt: string) {
+  async function generate(prompt: string, referenceImage?: Uint8Array) {
     if (!client || !online || request.current) return;
     const active = new AbortController();
     request.current = active;
@@ -137,7 +165,7 @@ function useMascotRequest(target: GenerationTarget) {
 
     try {
       const { shape: generated } = await client.api.generateBotMascot(
-        { ...target, prompt },
+        { ...target, prompt, referenceImage },
         { signal: active.signal, timeoutMs: mascotGenerationTimeoutMs },
       );
 
@@ -146,7 +174,7 @@ function useMascotRequest(target: GenerationTarget) {
       if (parseCustomMascotShape(generated)) setShape(generated);
       else setError("Could not preview this mascot. Try a simpler description.");
     } catch (cause) {
-      if (request.current === active) setError(generationFailure(cause));
+      if (request.current === active) setError(generationFailure(cause, !!referenceImage));
     } finally {
       if (request.current === active) {
         request.current = null;
@@ -160,6 +188,7 @@ function useMascotRequest(target: GenerationTarget) {
 
 function MascotGenerationSheet({
   target,
+  allowReference,
   color,
   description,
   issue,
@@ -168,6 +197,7 @@ function MascotGenerationSheet({
   onPick,
 }: {
   target: GenerationTarget;
+  allowReference: boolean;
   color: string;
   description: string;
   issue?: string | undefined;
@@ -176,9 +206,11 @@ function MascotGenerationSheet({
   onPick: (shape: string) => void;
 }) {
   const [prompt, setPrompt] = useState("");
+  const [reference, setReference] = useState<MascotReference>();
+  const [reading, setReading] = useState(false);
   const { online, connected, busy, error, shape, clearPreview, generate, stop } = useMascotRequest(target);
   const problem = online ? issue : "You’re offline. Reconnect to generate a mascot.";
-  const canGenerate = connected && !problem && !disabled && !!prompt.trim();
+  const canGenerate = connected && !problem && !disabled && !reading && !!(prompt.trim() || reference);
 
   function close() {
     stop();
@@ -195,9 +227,9 @@ function MascotGenerationSheet({
         <Button
           title="Use mascot"
           variant="primary"
-          disabled={!shape || busy || disabled}
+          disabled={!shape || busy || disabled || reading}
           onPress={() => {
-            if (!shape || busy || disabled) return;
+            if (!shape || busy || disabled || reading) return;
             onPick(shape);
             close();
           }}
@@ -205,7 +237,7 @@ function MascotGenerationSheet({
       }
     >
       <Field
-        label="Describe your mascot"
+        label={reference ? "Describe your mascot (optional)" : "Describe your mascot"}
         placeholder="A sleepy fox with pointed ears"
         multiline
         maxLength={maxMascotPromptLength}
@@ -218,6 +250,18 @@ function MascotGenerationSheet({
           clearPreview();
         }}
       />
+      {allowReference && (
+        <MascotReferencePicker
+          disabled={busy || disabled}
+          reading={reading}
+          onReading={setReading}
+          value={reference}
+          onChange={(value) => {
+            setReference(value);
+            clearPreview();
+          }}
+        />
+      )}
       {description ? <Notice>{description}</Notice> : null}
       {problem ? <Notice>{problem}</Notice> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
@@ -229,7 +273,7 @@ function MascotGenerationSheet({
           onPress={() => {
             if (!canGenerate) return;
             void KeyboardController.dismiss();
-            void generate(prompt.trim());
+            void generate(prompt.trim(), reference?.data);
           }}
         />
         {busy && <Button title="Stop" label="Stop generation" variant="ghost" onPress={stop} />}

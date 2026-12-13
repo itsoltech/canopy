@@ -4,53 +4,16 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMotion } from "./motion";
 import { styles, useColors } from "./theme";
+import { toast, subscribe, snapshot, clear, remove, type Toast } from "./toast-store";
 
-interface Toast {
-  id: number;
-  text: string;
-  action?: { label: string; run: () => void | Promise<void>; failure?: string };
-}
-
-let sequence = 0;
-let current: readonly Toast[] = [];
-const listeners = new Set<() => void>();
-
-function publish(next: readonly Toast[]) {
-  current = next;
-
-  for (const listener of listeners) listener();
-}
-
-export function toast(text: string, action?: Toast["action"]) {
-  const entry = { id: ++sequence, text, action };
-  publish([...current, entry]);
-  const timer = setTimeout(dismiss, 8000);
-
-  function dismiss() {
-    clearTimeout(timer);
-    remove(entry.id);
-  }
-
-  return dismiss;
-}
-
-function remove(id: number) {
-  if (current.some((item) => item.id === id)) publish(current.filter((item) => item.id !== id));
-}
+export { toast };
 
 export function ToastHost() {
   const insets = useSafeAreaInsets();
 
-  const entries = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
+  const entries = useSyncExternalStore(subscribe, snapshot);
 
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
-
-  useEffect(() => () => publish([]), []);
+  useEffect(() => clear, []);
 
   return (
     <View

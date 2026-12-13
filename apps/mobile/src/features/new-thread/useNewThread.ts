@@ -1,8 +1,9 @@
+import { emptyVoiceDraft, requestVoice } from "../voice/new-thread-voice";
 import { availablePermission } from "../threads/permissions";
 import { useCallback, useRef, useState } from "react";
 import { create as createMessage } from "@bufbuild/protobuf";
 import { router, useFocusEffect } from "expo-router";
-import { PermissionMode, ui, type AdvisorConfig } from "@canopy/contracts";
+import { PermissionMode, Provider, ui, type AdvisorConfig } from "@canopy/contracts";
 import { advisorSections } from "../advisor/advisor";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
@@ -269,10 +270,19 @@ function useNewThreadSubmit(
     }, []),
   );
 
-  async function create(fold: () => Promise<void>) {
+  async function create(fold: () => Promise<void>, voice = false) {
     if (leaving.current || !threadCreations || !request || blocked || message.persistent?.preparing) return;
 
     if (workspaceDraft.branchSwitch.isSwitching()) return;
+
+    if (
+      voice &&
+      (request.provider !== Provider.CODEX ||
+        !emptyVoiceDraft(message) ||
+        message.persistent.locked ||
+        message.persistent.reconciling)
+    )
+      return;
     setError("");
     const outgoing = message.outgoing();
 
@@ -295,6 +305,7 @@ function useNewThreadSubmit(
       return;
     }
 
+    const cancelVoice = voice ? requestVoice(job, threadCreations) : undefined;
     leaving.current = true;
     setBusy(true);
     rememberThreadProject(request.projectId);
@@ -304,6 +315,7 @@ function useNewThreadSubmit(
     } finally {
       if (focused.current) router.replace({ pathname: "/thread-starting/[id]", params: { id: job.id } });
       else {
+        cancelVoice?.();
         leaving.current = false;
         setBusy(false);
       }

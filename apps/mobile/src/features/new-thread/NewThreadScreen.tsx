@@ -197,7 +197,11 @@ export function NewThreadScreen() {
             accessory={<NewThreadNotices state={state} />}
           >
             <SkeletonScope loading={state.initialLoading}>
-              <NewThreadDock state={state} onPick={setPicker} onCreate={() => void state.create(composer.fold)} />
+              <NewThreadDock
+                state={state}
+                onPick={setPicker}
+                onCreate={(voice) => void state.create(composer.fold, voice)}
+              />
             </SkeletonScope>
           </FloatingComposer>
         </DropZone>
