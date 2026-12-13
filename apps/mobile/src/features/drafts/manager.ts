@@ -1,3 +1,4 @@
+import type { ReviewLinks } from "../trackers/review-links";
 import type { ui } from "@canopy/contracts";
 import { ComposerLocalStore, composerTargetKey } from "@canopy/domain/composer-drafts";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
@@ -72,6 +73,7 @@ export class MobileDrafts {
     }
   }
   async close() {
+    await this.reviewLinks.close();
     await this.local.dispose();
     this.#live.clear();
   }
@@ -92,6 +94,7 @@ export class MobileDrafts {
     readonly local: ComposerLocalStore,
     readonly deviceId: string,
     readonly deviceName: string,
+    readonly reviewLinks: ReviewLinks,
   ) {}
   flush() {
     return this.local.checkpoint();

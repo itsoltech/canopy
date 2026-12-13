@@ -17,10 +17,19 @@ type PreviewApi = Pick<ReturnType<typeof mobileClient>["api"], "watchAgentPrevie
 
 export type PreviewFrame = Pick<
   AgentPreviewEvent,
-  "previewId" | "targetId" | "frameId" | "width" | "height" | "mode" | "cursor"
+  "previewId" | "targetId" | "frameId" | "width" | "height" | "viewportWidth" | "viewportHeight" | "mode" | "cursor"
 > & { firstFrameId: bigint };
 
+export interface FrameImage {
+  frame: PreviewFrame;
+  uri: string;
+}
+
+export type PreviewReportFrame = FrameImage & { controller: AbortController };
+
 export interface PreviewSnapshot {
+  canReport?: boolean;
+  report?: PreviewReportFrame | undefined;
   state: string;
   detail: string;
   notice: string;
@@ -42,6 +51,8 @@ export class NativePreviewSession {
   #controller = new AbortController();
   #previewId = "";
   #queue: PreviewInputQueue;
+  #painted: FrameImage | undefined;
+  #waiting: AgentPreviewEvent | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -99,7 +110,51 @@ export class NativePreviewSession {
     }
   }
 
+  painted(image: FrameImage): void {
+    const current = this.#snapshot.frame;
+
+    if (
+      !current ||
+      this.#snapshot.report ||
+      image.frame.previewId !== current.previewId ||
+      image.frame.firstFrameId !== current.firstFrameId
+    )
+      return;
+    this.#painted = image;
+
+    if (this.#snapshot.canReport) return;
+    this.#snapshot = { ...this.#snapshot, canReport: true };
+    this.changed(this.#snapshot);
+  }
+
+  startReport(): void {
+    if (!this.#painted || this.#snapshot.report || !this.#snapshot.canReport) return;
+    const report = { ...this.#painted, controller: new AbortController() };
+    this.#snapshot = { ...this.#snapshot, report };
+    this.changed(this.#snapshot);
+  }
+
+  cancelReport(): void {
+    if (!this.#snapshot.report) return;
+    const waiting = this.#waiting;
+    this.#snapshot = { ...this.#snapshot };
+    this.#forgetImage(this.#snapshot);
+
+    if (waiting) this.#setFrame(this.#snapshot, waiting);
+    this.changed(this.#snapshot);
+  }
+
+  #forgetImage(snapshot: PreviewSnapshot) {
+    this.#painted = undefined;
+    this.#waiting = undefined;
+    snapshot.report?.controller.abort();
+    snapshot.report = undefined;
+    snapshot.canReport = false;
+  }
+
   input(input: AgentPreviewInput): void {
+    if (this.#snapshot.report) return;
+
     if (this.#snapshot.state === "ready" || this.#snapshot.state === "frame") this.#queue.push(input);
   }
 
@@ -119,7 +174,12 @@ export class NativePreviewSession {
       const browser = this.scope.tool === AgentTool.BROWSER;
       const changedTarget = snapshot.targetId !== event.targetId && (!browser || Boolean(snapshot.targetId));
 
-      if (changedTarget || (event.state === "ready" && !event.targetId && !browser)) {
+      if (
+        changedTarget ||
+        (event.state === "ready" && !event.targetId && !browser) ||
+        (snapshot.frame && snapshot.frame.previewId !== event.previewId)
+      ) {
+        this.#forgetImage(snapshot);
         snapshot.frame = undefined;
         snapshot.uri = undefined;
       }
@@ -137,6 +197,10 @@ export class NativePreviewSession {
       snapshot.targetId = event.targetId;
       snapshot.url = event.url;
       snapshot.title = event.title;
+    } else if (snapshot.report) {
+      this.#forgetImage(snapshot);
+      snapshot.frame = undefined;
+      snapshot.uri = undefined;
     }
 
     if (event.data.byteLength) {
@@ -153,22 +217,36 @@ export class NativePreviewSession {
         return;
       }
 
-      const { previewId, targetId, frameId, width, height, mode, cursor } = event;
-      snapshot.frame = {
-        previewId,
-        targetId,
-        frameId,
-        width,
-        height,
-        mode,
-        cursor,
-        firstFrameId: snapshot.frame?.firstFrameId ?? frameId,
-      };
-      snapshot.uri = `data:${event.mimeType};base64,${base64Encode(event.data)}`;
+      // Keep consuming the watch for revocations and target changes, without decoding frames under the editor.
+      if (snapshot.report) {
+        this.#waiting = event;
+        this.#snapshot = snapshot;
+
+        return;
+      }
+
+      this.#setFrame(snapshot, event);
     }
 
     this.#snapshot = snapshot;
     this.changed(snapshot);
+  }
+
+  #setFrame(snapshot: PreviewSnapshot, event: AgentPreviewEvent) {
+    const { previewId, targetId, frameId, width, height, viewportWidth, viewportHeight, mode, cursor } = event;
+    snapshot.frame = {
+      previewId,
+      targetId,
+      frameId,
+      width,
+      height,
+      viewportWidth,
+      viewportHeight,
+      mode,
+      cursor,
+      firstFrameId: snapshot.frame?.firstFrameId ?? frameId,
+    };
+    snapshot.uri = `data:${event.mimeType};base64,${base64Encode(event.data)}`;
   }
 
   imageFailed(frame: PreviewFrame): void {
@@ -204,5 +282,6 @@ export class NativePreviewSession {
     this.#release();
     this.#controller.abort();
     this.#snapshot = { ...this.#snapshot, state: "idle", notice: "", frame: undefined, uri: undefined };
+    this.#forgetImage(this.#snapshot);
   }
 }

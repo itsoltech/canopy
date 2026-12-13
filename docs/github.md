@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-13, kod źródłowy). Na iOS i Androidzie w menu **Tools**
+można przeglądać zgłoszenia i pull requesty projektów, otworzyć powiązany
+wątek lub zacząć nowy. [Listy na telefonie](#listy-na-telefonie)
+
 Status (2026-12-12, kod źródłowy). Issues pokazuje powiązane z wątkiem pull requesty i ich CI. Odczyt historii nie uruchamia wykrywania PR-ów.
 
 Status gałęzi rozwojowej (2026-12-12). Listy Pull requests i Issues
@@ -1683,6 +1687,41 @@ oraz modułów Expo. Tokeny GitHub pozostają w gatewayu; SecureStore telefonu
 przechowuje credential Canopy. Przy kolejnych zmianach możliwość aktualizacji OTA
 zależy od zgodności runtime i fingerprintu natywnego; zmiana natywna wymaga nowego buildu.
 Poller działa w gatewayu; aplikacja mobilna w tle nie utrzymuje odpytywania.
+
+### Listy na telefonie
+
+**Tools → Browse issues** i **Tools → Browse pull requests** otwierają
+arkusze nad bieżącym ekranem. Telefon czyta listę przez Connect ze sparowanego
+gatewaya i maksymalnie czterech dostępnych połączonych komputerów.
+Każdy komputer ma osobny kursor. **Load more** pobiera następną stronę
+z każdego komputera, który ma dalsze wyniki. Zmiana filtrów lub wyszukiwania
+anuluje poprzedni odczyt. Telefon zapamiętuje filtry w pamięci podręcznej
+osobno dla parowania, bez zapytania i historii pracy. **Check status**
+pokazuje problemy z dostępem oraz źródła, z których brakuje wyników.
+
+Szczegóły zgłoszenia pokazują dostępne konta i workspace’y, a w **Linked
+threads** także stan pracy, gałąź i powiązane PR-y z wynikiem CI.
+**Continue** wraca do rozmowy, a **View thread** otwiera wątek archiwalny.
+**Start thread** dopisuje do szkicu nowego wątku wzmiankę przez konto
+dopasowane do workspace’u. Gdy nie ma dopasowania, **Choose project**
+wstawia edytowalny tekst. Powiązanie ze zgłoszeniem powstaje po wysłaniu
+wzmianki. [Historia pracy przy zgłoszeniu](threads.md#historia-pracy-przy-zgłoszeniu)
+
+Po wybraniu PR-u telefon wywołuje `ResolveProjectPullRequest`. Dla pozycji
+z konektora MCP proponuje **Open on GitHub**, a dla natywnej pokazuje
+ekran PR-u w arkuszu. **Open thread** pozwala przejść do powiązanej
+rozmowy. **Review in thread** otwiera szkic w wybranym workspace’ie
+repozytorium. Dla lokalnego PR-u z kontem wstawia wzmiankę, w pozostałych
+przypadkach adres. Zamiar powiązania PR-u jest zapisany przy lokalnych
+szkicach parowania i wygasa po dobie. Po potwierdzeniu utworzenia wątku,
+także przy odzyskiwaniu wysyłki, telefon linkuje PR tylko wtedy, gdy zgadza
+się szkic, identyfikator żądania i workspace repozytorium, a wysłana wiadomość
+nadal zawiera wzmiankę lub dokładny adres PR-u. Błąd linkowania nie cofa
+utworzenia wątku. Można wtedy użyć **Link pull request** w panelu wątku.
+
+Przy wyłączonym module Threads obie listy pozostają dostępne. Szczegóły PR-u
+mają wtedy podsumowanie, opis, checki i odnośnik do GitHuba. Telefon nie
+otwiera strumienia PR-u ani akcji zapisu.
 
 ## 9. Bezpieczeństwo i audyt
 

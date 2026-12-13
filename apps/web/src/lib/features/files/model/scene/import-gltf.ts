@@ -104,8 +104,13 @@ function bindResources(parser: GLTFParser, json: ReturnType<typeof checkGltf>, a
 export async function loadGltf(bytes: Uint8Array<ArrayBuffer>, assets: SceneAssets, renderer: WebGLRenderer) {
   const loader = new GLTFLoader(assets.manager);
   const { signal } = assets;
-  const cancelled = Promise.withResolvers<never>();
-  const abort = () => cancelled.reject(signal.reason);
+  // Older system WebViews do not have Promise.withResolvers.
+  let abort: () => void = () => {};
+
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+  });
+
   let draco: Draco | undefined;
   let basis: KTX2Loader | undefined;
 
@@ -153,7 +158,7 @@ export async function loadGltf(bytes: Uint8Array<ArrayBuffer>, assets: SceneAsse
       return { root: model.scene, clips: model.animations };
     });
 
-    return await Promise.race([parsed, cancelled.promise]);
+    return await Promise.race([parsed, cancelled]);
   } finally {
     signal.removeEventListener("abort", abort);
 

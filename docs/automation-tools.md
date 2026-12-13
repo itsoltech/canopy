@@ -1,6 +1,7 @@
 # Narzędzia automatyzacji agentów
 
-Status (2026-12-12, kod źródłowy). W webie i Desktopie ręczny Preview pozwala
+Status (2026-12-13, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie
+ręczny Preview pozwala
 [zgłosić błąd ze zrzutem](#zgłaszanie-błędu-z-preview) z Browser, Desktop lub Device.
 Oznaczony obraz trafia do szkicu po potwierdzeniu przez użytkownika.
 
@@ -856,10 +857,18 @@ klatkę.
 ## Zgłaszanie błędu z Preview
 
 W ręcznym Preview przycisk `Report a bug` staje się dostępny po narysowaniu
-pierwszej klatki. Otwiera edytor z kopią całego aktualnego obrazu. Rozmiar
-obrazu i dostępne wymiary viewportu pochodzą z tej samej klatki, nawet jeśli
-kolejna jest już w drodze. Podczas edycji klient wstrzymuje rysowanie i ACK
-kolejnej klatki. Gesty i klawisze w edytorze nie sterują zdalnym celem.
+pierwszej klatki. Na iOS i Androidzie wybierz `More controls` → `Report a bug`
+na dolnym pasku. Edytor pokazuje cały obraz, także po powiększeniu fragmentu
+w Preview. Rozmiar obrazu i dostępne wymiary viewportu pochodzą z tej samej
+klatki, nawet jeśli kolejna jest już w drodze. Gesty i klawisze w edytorze
+nie sterują zdalnym celem.
+
+Podczas edycji web i Desktop wstrzymują rysowanie i ACK kolejnej klatki.
+Mobile zachowuje potwierdzenia przy odbiorze gRPC i śledzi zmiany celu
+oraz dostępu. Z kolejnych klatek przechowuje tylko ostatnią do pokazania po
+anulowaniu edycji. Zrzut i oznaczenia pozostają w pamięci. Odizolowany WebView
+bez dostępu do sieci ani plików rysuje oznaczenia i tworzy PNG tym samym
+kodem co web i Desktop.
 
 1. W trybie `Highlight` przeciągnij myszą lub palcem wokół problemu. Możesz
    zaznaczyć kilka miejsc. Z klawiatury ustaw punkt strzałkami i naciśnij Enter
@@ -870,6 +879,12 @@ kolejnej klatki. Gesty i klawisze w edytorze nie sterują zdalnym celem.
 3. Opcjonalnie wpisz uwagę w `What went wrong?` (do 1000 znaków).
    Po zaznaczeniu problemu wybierz `Add to draft`. Sprawdź zrzut w szkicu
    przed wysłaniem wiadomości. `Cancel` wraca do Preview bez zmiany szkicu.
+
+Na telefonie `Add to draft` dopisuje opis, uwagę i załącznik do szkicu
+bieżącego wątku, również przy zaznaczonym tekście. Aplikacja zamyka Preview
+i pokazuje rozmowę. Wysłanie wiadomości wymaga osobnego potwierdzenia.
+Zablokowany szkic, polecenie powłoki lub przekroczenie limitu załączników
+zatrzymuje dodawanie bez zmiany szkicu.
 
 Utrata dostępu, zatrzymanie podglądu lub zmiana celu unieważniają edycję.
 Błąd tworzenia PNG zatrzymuje dodawanie. Klient nigdy nie używa w zamian

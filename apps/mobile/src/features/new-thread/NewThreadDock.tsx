@@ -10,6 +10,9 @@ import { ComposerDockSurface, ComposerEnvironment, ComposerWorkerButton } from "
 import { ComposerModelCapsule } from "../composer/ComposerModelCapsule";
 import { DraftActions } from "../drafts/DraftActions";
 import { effectiveSpeed, speedLabel } from "../models/SpeedPicker";
+import { VoiceButton } from "../voice/VoiceButton";
+import { canChooseVoice } from "../voice/useVoiceCall";
+import { emptyVoiceDraft } from "../voice/new-thread-voice";
 import { ComposerBox } from "../threads/ComposerBox";
 import { hasActiveAgentOverrides, hasNewThreadAgentOptions } from "./NewThreadAgentSheet";
 import type { useNewThread } from "./useNewThread";
@@ -20,7 +23,15 @@ export type NewThreadMenu = { kind: "project" | "model" | "agent" | "workspace" 
 
 type PickMenu = (menu: NewThreadMenu) => void;
 
-export function NewThreadDock({ state, onPick, onCreate }: { state: State; onPick: PickMenu; onCreate: () => void }) {
+export function NewThreadDock({
+  state,
+  onPick,
+  onCreate,
+}: {
+  state: State;
+  onPick: PickMenu;
+  onCreate: (voice?: boolean) => void;
+}) {
   const { message } = state;
   const locked = state.busy || Boolean(message.persistent?.pendingCreate);
 
@@ -36,7 +47,16 @@ export function NewThreadDock({ state, onPick, onCreate }: { state: State; onPic
             text={message.value.text}
             onChange={message.setText}
             badges={message.badges}
-            onSend={onCreate}
+            onSend={() => onCreate()}
+            emptyAction={
+              state.selected?.provider === Provider.CODEX && !locked && emptyVoiceDraft(message) ? (
+                <VoiceButton
+                  selectable={canChooseVoice(state.worker, state.selected.profileId)}
+                  disabled={state.sendBlocked || message.persistent.locked || message.persistent.reconciling}
+                  start={() => onCreate(true)}
+                />
+              ) : undefined
+            }
             disabled={state.sendBlocked}
             busy={state.busy}
             readonly={Boolean(message.persistent?.pendingCreate)}

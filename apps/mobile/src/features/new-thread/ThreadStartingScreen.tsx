@@ -7,6 +7,7 @@ import { Button, EmptyState } from "../../ui/components";
 import { useOverview } from "../../state/overview";
 import { ThreadHeaderBar } from "../threads/ThreadHeaderBar";
 import { PreparationConversation } from "./PreparationConversation";
+import { openVoiceThread } from "../voice/new-thread-voice";
 import { useThreadCreation } from "./useThreadCreation";
 
 export function ThreadStartingScreen({ id }: { id: string }) {
@@ -22,9 +23,11 @@ export function ThreadStartingScreen({ id }: { id: string }) {
   }, [id, threadCreations]);
 
   useEffect(() => {
-    if (session && focused && pathname === `/thread-starting/${id}` && threadId)
+    if (session && focused && pathname === `/thread-starting/${id}` && threadId) {
+      openVoiceThread(job);
       router.replace({ pathname: "/thread/[id]", params: { id: threadId, preparation: "1" } });
-  }, [session, focused, pathname, id, threadId]);
+    }
+  }, [session, focused, pathname, id, threadId, job]);
 
   if (!session) return <Redirect href="/pair" />;
 

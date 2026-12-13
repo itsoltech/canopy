@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { ChatMessageView } from "@canopy/domain/bot-chat";
+import type { ui } from "@canopy/contracts";
+import { routineSource, type ChatMessageView } from "@canopy/domain/bot-chat";
 import { botReactionOptions } from "@canopy/domain/bot-reactions";
 import { Icon } from "../../ui/Icon";
 import { toast } from "../../ui/Toast";
@@ -8,6 +9,9 @@ import { styles, useColors } from "../../ui/theme";
 import { TextActions } from "../viewers/TextActions";
 
 export type SetMessageReaction = (messageId: string, emoji: string, active: boolean) => Promise<void>;
+
+/** Only the private conversation can present a routine from a saved reply. */
+export const RoutineAction = createContext<{ botId: string; open: (source: ui.Quote) => void } | undefined>(undefined);
 
 export function ChatMessageActions({
   message,
@@ -25,11 +29,23 @@ export function ChatMessageActions({
   onSetReaction?: SetMessageReaction | undefined;
 }) {
   const [saving, setSaving] = useState(false);
-  const opened = useRef(visible);
+  const [opened, setOpened] = useState(visible);
+  const routine = useContext(RoutineAction);
+  const pendingRoutine = useRef<ui.Quote | undefined>(undefined);
 
-  if (visible) opened.current = true;
+  if (visible && !opened) setOpened(true);
   const reactions = message.reactions;
   const setReaction = !mine && reactions ? onSetReaction : undefined;
+
+  const canSchedule =
+    visible &&
+    routine &&
+    !mine &&
+    message.senderId === routine.botId &&
+    !message.messengerDirection &&
+    !message.delivery &&
+    !message.id.startsWith("stream:") &&
+    message.text.trim();
 
   async function toggle(emoji: string) {
     if (!setReaction || !reactions || saving) return;
@@ -67,12 +83,26 @@ export function ChatMessageActions({
           })}
         </View>
       ) : null}
-      {opened.current && (
+      {opened && (
         <TextActions
           text={message.text || message.quotes?.map((q) => q.text).join("\n\n") || ""}
           visible={visible}
           onClose={onClose}
           onReply={onReply}
+          onRoutine={
+            canSchedule && routine
+              ? () => {
+                  pendingRoutine.current = routineSource(routine.botId, message);
+                }
+              : undefined
+          }
+          onDismiss={() => {
+            setOpened(false);
+            const source = pendingRoutine.current;
+            pendingRoutine.current = undefined;
+
+            if (source && routine?.botId === source.sourceThreadId) routine.open(source);
+          }}
           header={
             visible &&
             setReaction &&

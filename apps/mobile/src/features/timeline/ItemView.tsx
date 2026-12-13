@@ -9,6 +9,7 @@ import { styles, useColors } from "../../ui/theme";
 import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
 import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
+import { ModelRequestAction } from "../models3d/ThreadModels";
 import { AgentBusCallView } from "./items/AgentBusCallView";
 import { BackgroundTaskView } from "./items/BackgroundTaskView";
 import { ChecklistView } from "./items/ChecklistView";
@@ -108,7 +109,10 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       view = tasks ? (
         <ChecklistView title="Tasks" steps={tasks.steps} status={item.status} />
       ) : (
-        <AgentBusCallView call={content.value} status={item.status} />
+        <>
+          <AgentBusCallView call={content.value} status={item.status} />
+          {content.value.toolName === "show_model" && <ModelRequestAction itemId={item.itemId} />}
+        </>
       );
       break;
     }

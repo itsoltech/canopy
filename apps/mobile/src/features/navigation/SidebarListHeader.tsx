@@ -9,11 +9,13 @@ import Animated, {
 import { useContentInsets } from "../../ui/ScreenFrame";
 import { useColors } from "../../ui/theme";
 import { ConnectionBanner } from "./ConnectionStatus";
+import { SidebarTools } from "./SidebarTools";
 import { SidebarBackdrop } from "./SidebarBrand";
 import { sidebarListInset } from "./sidebar-scale";
 
 /** The scroll view docks one brand row above the visible pane so the toolbar pins at its safe edge. */
 export function useSidebarListHeader(
+  threadQuery: string,
   renderControls: (beforeSwitch: (searchFocused: boolean) => void, focusSearch: boolean) => ReactNode,
 ) {
   const insets = useContentInsets();
@@ -49,7 +51,9 @@ export function useSidebarListHeader(
   const header = (
     <Animated.View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={headerStyle}>
       <View onLayout={(event) => setControlsHeight(event.nativeEvent.layout.height)}>
-        <View style={{ height: brandHeight }} />
+        <View style={{ height: brandHeight, alignItems: "flex-end", justifyContent: "center", paddingRight: 8 }}>
+          <SidebarTools query={threadQuery} />
+        </View>
         {renderControls(beforeSwitch, start.focusSearch)}
       </View>
       <ConnectionBanner />

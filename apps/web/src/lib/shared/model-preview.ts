@@ -1,1 +1,1 @@
-export const MODEL_PREVIEW_BYTES = 100 * 1024 * 1024;
+export { MODEL_PREVIEW_BYTES } from "@canopy/domain/thread-files";

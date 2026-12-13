@@ -7,7 +7,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { scheduleOnUI } from "react-native-worklets";
 import { styles, useColors } from "../../ui/theme";
 import type { Point, Size } from "../attachments/image-zoom";
-import type { PreviewFrame } from "./preview-session";
+import type { FrameImage, PreviewFrame } from "./preview-session";
 import { PreviewCursor } from "./PreviewCursor";
 import { usePreviewGestures } from "./preview-gestures";
 import { usePreviewZoom } from "./preview-zoom";
@@ -19,6 +19,7 @@ export function PreviewCanvas({
   inspecting,
   input,
   imageFailed,
+  onPaint,
 }: {
   frame?: PreviewFrame;
   uri?: string;
@@ -26,6 +27,7 @@ export function PreviewCanvas({
   inspecting: boolean;
   input: (value: AgentPreviewInput) => void;
   imageFailed: (frame: PreviewFrame) => void;
+  onPaint: (image: FrameImage) => void;
 }) {
   const c = useColors();
 
@@ -39,6 +41,7 @@ export function PreviewCanvas({
         inspecting={inspecting}
         input={input}
         imageFailed={imageFailed}
+        onPaint={onPaint}
       />
     );
   }
@@ -59,6 +62,7 @@ function PreviewImage({
   inspecting,
   input,
   imageFailed,
+  onPaint,
 }: {
   frame: PreviewFrame;
   uri: string;
@@ -66,10 +70,15 @@ function PreviewImage({
   inspecting: boolean;
   input: (value: AgentPreviewInput) => void;
   imageFailed: (frame: PreviewFrame) => void;
+  onPaint: (image: FrameImage) => void;
 }) {
   const c = useColors();
   const { displayed, loading, failed, loaded, rejected } = useFramePresentation(frame, uri, imageFailed);
   const painted = displayed?.uri === uri ? frame : displayed?.frame;
+  useLayoutEffect(() => {
+    if (displayed && painted) onPaint({ uri: displayed.uri, frame: painted });
+  }, [displayed, painted, onPaint]);
+
   const [fitted, setFitted] = useState<Size>({ width: 0, height: 0 });
   const control = enabled && !failed && painted?.width === frame.width && painted.height === frame.height;
   const model = usePreviewZoom(painted?.width ?? frame.width, painted?.height ?? frame.height);
@@ -157,11 +166,6 @@ function PreviewImage({
       </View>
     </GestureDetector>
   );
-}
-
-interface FrameImage {
-  frame: PreviewFrame;
-  uri: string;
 }
 
 /** Keep the painted native Image mounted while a second one loads. New arrivals replace only the waiting candidate. */

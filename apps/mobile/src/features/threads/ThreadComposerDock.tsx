@@ -40,7 +40,7 @@ export function ThreadComposerDock({
   visible,
   state,
   composer,
-  bridge,
+  bridge: bridgeRef,
   accessory,
   tray,
 }: {
@@ -59,8 +59,8 @@ export function ThreadComposerDock({
   useContextDraft(id, message, state.setError);
 
   useLayoutEffect(() => {
-    bridge.current = { message, quotes };
-  }, [bridge, message, quotes]);
+    bridgeRef.current = { message, quotes };
+  }, [bridgeRef, message, quotes]);
 
   return (
     <FloatingComposer
@@ -121,6 +121,7 @@ function ThreadComposer({
           compact={composer.compact}
           onExpand={composer.expand}
           thread={state.thread}
+          creation={state.creation}
           state={state.settings}
           worker={state.worker}
           message={message}

@@ -1,6 +1,8 @@
 import { Text, View } from "react-native";
 import { Provider, ui } from "@canopy/contracts";
 import type { ComposerPick } from "@canopy/client-state/composer-choices";
+import { useThreadVoice } from "../voice/useThreadVoice";
+import type { ThreadCreation } from "../new-thread/thread-creations";
 import { ComposerBox } from "./ComposerBox";
 import { styles, useColors } from "../../ui/theme";
 import { useAppearance } from "../../state/appearance";
@@ -26,6 +28,7 @@ import { hasRoleMentions, ROLE_MENTIONS_OFF, type RoleScope } from "../agent-rol
 
 export function MessageComposer({
   thread,
+  creation,
   worker,
   state,
   message,
@@ -41,6 +44,7 @@ export function MessageComposer({
   onExpand,
 }: {
   thread?: ui.Thread;
+  creation?: ThreadCreation;
   worker?: ui.Worker;
   state: ReturnType<typeof useComposerSettings>;
   message: MessageDraft;
@@ -61,6 +65,7 @@ export function MessageComposer({
   const sandbox = thread?.sandboxProfile;
   const readonly = Boolean(message.persistent?.pendingSend);
   const locked = Boolean(disabled || busy || message.persistent?.locked || message.persistent?.reconciling);
+  const voice = useThreadVoice({ thread, worker, state, message, creation, locked });
   // @roles written while roles were on, in a thread where they are off now: the gateway would refuse them.
   const rolesOff = !roles && hasRoleMentions(message.value.mentions);
 
@@ -77,6 +82,7 @@ export function MessageComposer({
         <View>
           {message.persistent && <DraftActions draft={message.persistent} disabled={disabled || busy} />}
           <ComposerDockSurface>
+            {voice.bar}
             <ComposerBox
               stableSend
               singleLine
@@ -89,15 +95,21 @@ export function MessageComposer({
               onChange={message.setText}
               badges={message.badges}
               shellUnavailable={sandbox ? sandboxShellUnavailable : undefined}
-              onSend={() => send(thread?.status === "running" ? primary : ui.MessageDelivery.QUEUE, state.override)}
+              beforeSend={voice.button}
+              onSend={() => {
+                voice.close();
+                send(thread?.status === "running" ? primary : ui.MessageDelivery.QUEUE, state.override);
+              }}
               onAlternate={
                 sandbox || state.queueOnly
                   ? undefined
-                  : () =>
+                  : () => {
+                      voice.close();
                       send(
                         primary === ui.MessageDelivery.QUEUE ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
                         state.override,
-                      )
+                      );
+                    }
               }
               primary={primary === ui.MessageDelivery.QUEUE ? "queue" : "steer"}
               onStop={stop}

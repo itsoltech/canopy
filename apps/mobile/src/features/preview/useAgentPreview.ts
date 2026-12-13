@@ -4,7 +4,13 @@ import { RunAgentToolSchema, type AgentPreviewInput, type AgentPreviewTarget, ty
 import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
-import { emptyPreview, NativePreviewSession, type PreviewFrame, type PreviewSnapshot } from "./preview-session";
+import {
+  emptyPreview,
+  NativePreviewSession,
+  type FrameImage,
+  type PreviewFrame,
+  type PreviewSnapshot,
+} from "./preview-session";
 
 export function useAgentPreview({
   threadId,
@@ -103,6 +109,7 @@ export function useAgentPreview({
   const shown = current?.connection === connection ? current : undefined;
   const input = useCallback((value: AgentPreviewInput) => shown?.session.input(value), [shown?.session]);
   const imageFailed = useCallback((frame: PreviewFrame) => shown?.session.imageFailed(frame), [shown?.session]);
+  const painted = useCallback((image: FrameImage) => shown?.session.painted(image), [shown?.session]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   const recover = useEffectEvent(() => {
@@ -115,6 +122,9 @@ export function useAgentPreview({
     ...(connection ? (shown?.snapshot ?? emptyPreview("connecting")) : emptyPreview()),
     input,
     imageFailed,
+    painted,
+    startReport: () => shown?.session.startReport(),
+    cancelReport: () => shown?.session.cancelReport(),
     retry,
   };
 }

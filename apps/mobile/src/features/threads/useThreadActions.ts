@@ -17,7 +17,7 @@ export type ThreadAction = "side" | "goal" | "pin" | "rename" | "regenerate" | "
 type CommitOptions = { requireConfirmation?: boolean };
 
 export function useThreadActions(thread: ui.Thread) {
-  const { client, online, drafts } = useSession();
+  const { client, online, drafts, today } = useSession();
   const appearance = useAppearance();
   const { settleThread } = useOverview();
   const home = useComputerHome(thread.nodeId);
@@ -69,7 +69,10 @@ export function useThreadActions(thread: ui.Thread) {
       } else if (action === "delete") {
         const result = await client.api.deleteThread({ threadId: thread.id });
 
-        for (const deletedId of result.threadIds) drafts?.removeThread(deletedId);
+        for (const deletedId of result.threadIds) {
+          drafts?.removeThread(deletedId);
+          today?.remove(deletedId);
+        }
 
         const { pathname: path, id } = getCurrentRoute();
 

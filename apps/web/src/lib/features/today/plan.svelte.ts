@@ -1,5 +1,5 @@
 import { subscribeTime } from "#lib/shared/ticker.ts";
-import { DailyPlan, localDay, planKey, type PlanChange } from "./plan.ts";
+import { DailyPlan, localDay, planKey, type PlanChange } from "@canopy/client-state/today-plan";
 
 class TodayPlan {
   #key = $state("");

@@ -159,6 +159,7 @@ export class MobileThreadCreations {
   }
   reconnect() {
     if (this.#closed) return;
+    this.drafts.reviewLinks.reconnect(this.api);
 
     for (const entry of this.drafts.local.list()) {
       if (!entry.pendingCreate.length || !entry.draft?.target) continue;
@@ -198,6 +199,7 @@ export class MobileThreadCreations {
   #completed(job: CreationJob, threadId: string) {
     if (this.#closed) return;
     job.threadId = threadId;
+    this.drafts.reviewLinks.complete(this.api, job.request, threadId);
     job.confirmed = true;
     job.done = true;
     job.uncertain = false;

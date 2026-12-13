@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Keyboard, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,24 +15,19 @@ import type { PreviewEditorKind } from "./PreviewEditor";
 import { PreviewToolbar } from "./PreviewToolbar";
 import { useAgentPreview } from "./useAgentPreview";
 
-export function PreviewSheet({
-  threadId,
-  worker,
-  projectId,
-  visible,
-  offline,
-  onClose,
-}: {
+const PreviewReport = lazy(() => import("./PreviewReport"));
+
+interface PreviewProps {
   threadId: string;
   worker?: ui.Worker;
   projectId?: string | undefined;
-  visible: boolean;
   offline: boolean;
   onClose: () => void;
-}) {
-  if (!visible) return null;
+  onReport: (png: Uint8Array, text: string) => string | undefined;
+}
 
-  return <PreviewBody threadId={threadId} worker={worker} projectId={projectId} offline={offline} onClose={onClose} />;
+export function PreviewSheet({ visible, ...props }: PreviewProps & { visible: boolean }) {
+  return visible ? <PreviewBody {...props} /> : null;
 }
 
 function usePreviewSource(
@@ -82,19 +77,7 @@ function usePreviewSource(
   return { tool, setTool, target, setTarget, item, preview, live, failed, targetId, bound, allowed, unavailable };
 }
 
-function PreviewBody({
-  threadId,
-  worker,
-  projectId,
-  offline,
-  onClose,
-}: {
-  threadId: string;
-  worker?: ui.Worker;
-  projectId?: string | undefined;
-  offline: boolean;
-  onClose: () => void;
-}) {
+function PreviewBody({ threadId, worker, projectId, offline, onClose, onReport }: PreviewProps) {
   const { width, height } = useWindowDimensions();
   const compact = height < 500 && width >= 600;
   const [controls, setControls] = useState(true);
@@ -117,79 +100,96 @@ function PreviewBody({
     void KeyboardController.dismiss();
   }
 
+  const report = preview.report;
+
+  function close() {
+    if (report) preview.cancelReport();
+    else onClose();
+  }
+
   return (
     <FullScreenViewer
-      title="Preview"
-      closeLabel="Close preview"
+      title={report ? "Report a bug" : "Preview"}
+      closeLabel={report ? "Cancel report" : "Close preview"}
       supportedOrientations={["portrait", "landscape"]}
-      onClose={onClose}
+      onClose={close}
       onRequestClose={() => {
         if (Keyboard.isVisible() || KeyboardController.isVisible() || TextInput.State.currentlyFocusedInput()) {
           Keyboard.dismiss();
           void KeyboardController.dismiss();
         } else if (editing) closeEditor();
-        else onClose();
+        else close();
       }}
       actions={
-        <PreviewHeaderActions
-          status={
-            <PreviewStatus
-              unavailable={unavailable}
-              allowed={allowed}
-              failed={failed}
-              live={live}
-              frame={Boolean(preview.frame)}
-              inspecting={inspecting}
-            />
-          }
-          inspecting={inspecting}
-          canInspect={Boolean(preview.frame)}
-          controls={controls}
-          onInspect={() => setInspecting((value) => !value)}
-          onToggleControls={() => {
-            closeEditor();
-            setControls((value) => !value);
-          }}
-        />
+        !report && (
+          <PreviewHeaderActions
+            status={
+              <PreviewStatus
+                unavailable={unavailable}
+                allowed={allowed}
+                failed={failed}
+                live={live}
+                frame={Boolean(preview.frame)}
+                inspecting={inspecting}
+              />
+            }
+            inspecting={inspecting}
+            canInspect={Boolean(preview.frame)}
+            controls={controls}
+            onInspect={() => setInspecting((value) => !value)}
+            onToggleControls={() => {
+              closeEditor();
+              setControls((value) => !value);
+            }}
+          />
+        )
       }
     >
       <PreviewLayout>
-        <View style={{ flex: 1, minHeight: 0 }}>
-          <PreviewStage
-            preview={preview}
-            unavailable={unavailable}
-            allowed={allowed}
-            failed={failed}
-            enabled={Boolean(item?.enabled)}
-            live={live}
-            inspecting={inspecting}
-            chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
-          />
-          <PreviewNotice text={preview.notice} />
-        </View>
-        <PreviewToolbar
-          preview={preview}
-          tool={tool}
-          targetId={targetId}
-          computer={bound || target?.deviceWorkerId ? undefined : worker?.name}
-          live={live}
-          compact={compact}
-          visible={controls}
-          editing={editing}
-          editorScope={editorScope}
-          onEdit={(kind) => setEditor({ kind, scope: editorScope })}
-          onCloseEditor={closeEditor}
-          onToolChange={(value) => {
-            if (value === tool) return;
-            setEditor(undefined);
-            setTool(value);
-            setTarget(undefined);
-          }}
-          onTargetChange={(value) => {
-            setEditor(undefined);
-            setTarget(value);
-          }}
-        />
+        {report ? (
+          <Suspense fallback={null}>
+            <PreviewReport report={report} tool={tool} onCancel={close} onReport={onReport} onAdded={onClose} />
+          </Suspense>
+        ) : (
+          <>
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <PreviewStage
+                preview={preview}
+                unavailable={unavailable}
+                allowed={allowed}
+                failed={failed}
+                enabled={Boolean(item?.enabled)}
+                live={live}
+                inspecting={inspecting}
+                chooseDevice={target?.deviceLeaseId ? () => setTarget(undefined) : undefined}
+              />
+              <PreviewNotice text={preview.notice} />
+            </View>
+            <PreviewToolbar
+              preview={preview}
+              tool={tool}
+              targetId={targetId}
+              computer={bound || target?.deviceWorkerId ? undefined : worker?.name}
+              live={live}
+              compact={compact}
+              visible={controls}
+              editing={editing}
+              editorScope={editorScope}
+              onEdit={(kind) => setEditor({ kind, scope: editorScope })}
+              onCloseEditor={closeEditor}
+              onToolChange={(value) => {
+                if (value === tool) return;
+                setEditor(undefined);
+                setTool(value);
+                setTarget(undefined);
+              }}
+              onTargetChange={(value) => {
+                setEditor(undefined);
+                setTarget(value);
+              }}
+            />
+          </>
+        )}
       </PreviewLayout>
     </FullScreenViewer>
   );

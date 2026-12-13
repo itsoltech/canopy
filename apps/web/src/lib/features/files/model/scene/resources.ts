@@ -1,4 +1,4 @@
-import { validExactThreadFilePath } from "@canopy/domain/thread-files";
+import { modelResourcePath } from "@canopy/domain/thread-files";
 import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
 import { check, ModelLimit } from "../geometry.ts";
 import type { ModelFile, ModelTarget } from "../load.ts";
@@ -20,7 +20,15 @@ export async function sceneBytes(file: ModelFile, src: string, draft: string | u
 
   if (file.size > BigInt(MODEL_PREVIEW_BYTES)) throw new ModelLimit();
 
-  if (!file.truncated && file.content?.length === Number(file.size)) return new Uint8Array(file.content);
+  if (!file.truncated && file.content?.length === Number(file.size)) {
+    const { content } = file;
+
+    if (file.readResource && content.buffer instanceof ArrayBuffer)
+      return new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+
+    return new Uint8Array(content);
+  }
+
   const headers = new Headers();
 
   if (file.modelRevision) headers.set("if-match", '"' + file.modelRevision + '"');
@@ -34,18 +42,6 @@ export async function sceneBytes(file: ModelFile, src: string, draft: string | u
   }
 }
 
-// Only exact workspace reads in the model directory or its descendants.
-// Attachments and out-of-workspace files must carry all their own data.
-function resourcePath(base: string, name: string) {
-  check(name.length <= 4096 && !/%(?:2f|5c)/i.test(name));
-  const relative = decodeURIComponent(name).replace(/^\.\//, "");
-  check(/\.(?:bin|mtl|png|jpe?g|webp|avif|bmp|tga|ktx2|dds)$/i.test(relative));
-  const path = base.slice(0, base.lastIndexOf("/") + 1) + relative;
-  check(validExactThreadFilePath(base) && validExactThreadFilePath(path));
-
-  return path;
-}
-
 /** One short-lived, deduplicated fetch queue per import. Charge the root and all sidecars together. */
 export function resources(
   target: ModelTarget,
@@ -54,6 +50,7 @@ export function resources(
   rootSize = Number(file.size),
   request: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Resource {
+  if (file.readResource) return file.readResource;
   const pending = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
   const slots: Promise<void>[] = Array.from({ length: 4 }, () => Promise.resolve());
   let available = MODEL_PREVIEW_BYTES - rootSize;
@@ -81,7 +78,8 @@ export function resources(
   return async (name) => {
     check("threadId" in target);
     const base = file.relativePath ? "./" + file.relativePath.replaceAll("\\", "/") : target.path;
-    const path = resourcePath(base, name);
+    const path = modelResourcePath(base, name);
+    check(path !== undefined);
     const found = pending.get(path);
 
     if (found) return found;

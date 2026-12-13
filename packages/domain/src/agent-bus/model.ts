@@ -107,5 +107,113 @@ export function modelViewOf(item: Item): ModelView | undefined {
   if (call.toolName !== showModel.name || call.isError || parseObject(call.resultJson)["updated"] !== true)
     return undefined;
 
-  return Option.getOrUndefined(decodeView(call.argumentsJson));
+  return parseModelView(call.argumentsJson);
+}
+
+export function parseModelView(json: string): ModelView | undefined {
+  return Option.getOrUndefined(decodeView(json));
+}
+
+export type ModelRequest = { id: string; seq: bigint; view: ModelView };
+
+function mergeScene(previous: ModelView, next: ModelView): ModelView {
+  const { rig, shadows, studio, intensity, select, isolate, hidden, animation } = next;
+  const { time, ...player } = previous.animation ?? {};
+  const seek = animation?.clip === undefined || animation.clip === player.clip;
+
+  return {
+    ...previous,
+    ...(rig !== undefined && { rig }),
+    ...(studio !== undefined && { studio }),
+    ...(shadows !== undefined && { shadows }),
+    ...(intensity !== undefined && { intensity }),
+    ...(select !== undefined && { select }),
+    ...(isolate !== undefined && { isolate }),
+    ...(hidden && { hidden }),
+    ...(animation && { animation: { ...player, ...(seek && time !== undefined && { time }), ...animation } }),
+    focus: next.focus ?? false,
+  };
+}
+
+// Recover the plan for this exact path, including a refresh followed by a camera move in one batch.
+export function resolveModelView(history: readonly ModelRequest[], index: number, after = -1n) {
+  const last = history[index]!.view;
+  const path = last.path;
+  let mode: ModelView["mode"];
+  let view: ModelView["view"];
+  let projection: ModelView["view"];
+  let lighting: boolean | undefined;
+  let azimuth: number | undefined;
+  let elevation: number | undefined;
+  let zoom: number | undefined;
+  let expected: ModelView["expected"];
+  let checks: ModelView["checks"];
+  let unit: ModelView["unit"];
+  let tolerance: number | undefined;
+  let refreshAt = -1n;
+  let scene: ModelView = { path };
+
+  for (let i = 0; i <= index; i++) {
+    const { view: next, seq } = history[i]!;
+
+    if (next.path !== path || seq <= after) continue;
+    scene = mergeScene(scene, next);
+    expected = next.expected ?? expected;
+    checks = next.checks ?? checks;
+    unit = next.unit ?? unit;
+    tolerance = next.tolerance ?? tolerance;
+
+    if (next.refresh) refreshAt = seq;
+    lighting = next.lighting ?? lighting;
+
+    const orbit =
+      next.view === "iso" || next.azimuth !== undefined || next.elevation !== undefined || next.zoom !== undefined;
+
+    mode = next.mode ?? (mode === "cad" && orbit ? "solid" : mode);
+
+    if (mode === "cad") {
+      if (next.mode) projection = "top";
+
+      if (next.view && next.view !== "iso") projection = next.view;
+      continue;
+    }
+
+    if (next.view) {
+      view = next.view;
+      azimuth = elevation = undefined;
+    }
+
+    zoom = next.zoom ?? zoom;
+    azimuth = next.azimuth ?? azimuth;
+    elevation = next.elevation ?? elevation;
+  }
+
+  const plan: ModelView = {
+    path,
+    ...(expected && { expected }),
+    ...(checks && { checks }),
+    ...(unit && { unit }),
+    ...(tolerance !== undefined && { tolerance }),
+  };
+
+  const camera =
+    mode === "cad"
+      ? { ...(projection && { view: projection }) }
+      : {
+          ...(view && { view }),
+          ...(zoom !== undefined && { zoom }),
+          ...(azimuth !== undefined && { azimuth }),
+          ...(elevation !== undefined && { elevation }),
+        };
+
+  const command: ModelView = {
+    ...scene,
+    ...plan,
+    ...camera,
+    ...(mode && { mode }),
+    ...(lighting !== undefined && { lighting }),
+    ...(last.caption && { caption: last.caption }),
+  };
+
+  return { command, plan, refreshAt };
 }

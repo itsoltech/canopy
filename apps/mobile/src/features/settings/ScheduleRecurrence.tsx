@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import timeZones from "@canopy/ui/timezones";
@@ -29,18 +29,11 @@ export function ScheduleRecurrence({
 }) {
   const resource = useSettingsResource("ListSchedules", (api) => api.listSchedules({}));
   const [ends, setEnds] = useState(until ? "until" : maxRuns ? "count" : "never");
-  const zones = [...new Set([timezone, "UTC", ...timeZones])];
 
   return (
     <ResourceState resource={resource}>
       <SchedulePattern cron={cron} onChange={setCron} />
-      <SettingChoice
-        title="Time zone"
-        value={timezone}
-        search="Search time zones"
-        options={zones.map((value) => ({ value, label: value }))}
-        onChange={setTimezone}
-      />
+      <ScheduleTimezone timezone={timezone} onChange={setTimezone} />
       <SettingChoice
         title="Ends"
         value={ends}
@@ -116,6 +109,32 @@ function SchedulePreview({
   );
 }
 
+export function ScheduleTimezone({
+  timezone,
+  onChange,
+  disabled = false,
+}: {
+  timezone: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const zones = useMemo(
+    () => [...new Set([timezone, "UTC", ...timeZones])].map((value) => ({ value, label: value })),
+    [timezone],
+  );
+
+  return (
+    <SettingChoice
+      title="Time zone"
+      value={timezone}
+      search="Search time zones"
+      options={zones}
+      onChange={onChange}
+      disabled={disabled}
+    />
+  );
+}
+
 function initialPattern(cron: string) {
   const [minute = "0", hour = "9", day, month, weekday = "1"] = cron.split(" ");
   const simple = /^\d+$/.test(minute) && day === "*" && month === "*";
@@ -157,7 +176,17 @@ function expression(value: Pattern) {
   return `${Number(time[2])} ${Number(time[1])} * * ${value.frequency === "weekdays" ? "1-5" : value.frequency === "weekly" ? value.weekday : "*"}`;
 }
 
-function SchedulePattern({ cron, onChange }: { cron: string; onChange: (value: string) => void }) {
+export function SchedulePattern({
+  cron,
+  onChange,
+  routine = false,
+  disabled = false,
+}: {
+  cron: string;
+  onChange: (value: string) => void;
+  routine?: boolean;
+  disabled?: boolean;
+}) {
   const [value, setValue] = useState(() => initialPattern(cron));
 
   const change = (patch: Partial<Pattern>) => {
@@ -171,20 +200,29 @@ function SchedulePattern({ cron, onChange }: { cron: string; onChange: (value: s
       <SettingChoice
         title="How often"
         value={value.frequency}
+        disabled={disabled}
         onChange={(frequency) => change({ frequency })}
         options={[
-          { value: "hourly", label: "Every hour" },
+          ...(!routine ? [{ value: "hourly", label: "Every hour" }] : []),
           { value: "daily", label: "Every day" },
           { value: "weekdays", label: "Weekdays" },
           { value: "weekly", label: "Every week" },
-          { value: "custom", label: "Custom (cron)" },
+          ...(!routine ? [{ value: "custom", label: "Custom (cron)" }] : []),
         ]}
       />
       {value.frequency === "custom" ? (
-        <Field label="Cron" value={cron} onChangeText={onChange} autoCapitalize="none" autoCorrect={false} />
+        <Field
+          label="Cron"
+          value={cron}
+          editable={!disabled}
+          onChangeText={onChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       ) : value.frequency === "hourly" ? (
         <Field
           label="At minute"
+          editable={!disabled}
           value={value.minute}
           onChangeText={(minute) => change({ minute })}
           keyboardType="number-pad"
@@ -192,7 +230,8 @@ function SchedulePattern({ cron, onChange }: { cron: string; onChange: (value: s
         />
       ) : (
         <Field
-          label="At"
+          label={routine ? "Time (24-hour)" : "At"}
+          editable={!disabled}
           value={value.time}
           onChangeText={(time) => change({ time })}
           placeholder="09:00"
@@ -203,6 +242,7 @@ function SchedulePattern({ cron, onChange }: { cron: string; onChange: (value: s
       {value.frequency === "weekly" && (
         <SettingChoice
           title="On"
+          disabled={disabled}
           value={value.weekday}
           onChange={(weekday) => change({ weekday })}
           options={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(

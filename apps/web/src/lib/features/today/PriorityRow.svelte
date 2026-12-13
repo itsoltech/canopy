@@ -11,7 +11,7 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import PriorityActions from "./PriorityActions.svelte";
-  import type { PlanEntry } from "./plan.ts";
+  import type { PlanEntry } from "@canopy/client-state/today-plan";
   import { todayPlan } from "./plan.svelte.ts";
 
   let {

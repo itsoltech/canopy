@@ -1,5 +1,51 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-13). Menu **Tools** (trzy kropki obok nazwy
+Canopy na górze listy rozmów) otwiera dodatkowe narzędzia w arkuszach.
+Zakładki Threads i Bots oraz ustawienia projektów i konektorów pozostają na swoich miejscach.
+Opis dotyczy kodu źródłowego. Rozmowy głosowe wymagają nowego buildu z natywnym WebRTC.
+Na obu platformach Canopy pyta o zgodę na przesyłanie dźwięku przed pierwszą rozmową.
+
+- **Open decisions** zbiera [pytania i zgody](execution.md#kolejka-decyzji-właściciela)
+  z wątków, wątków bocznych i prywatnych rozmów z botami. Można odpowiadać
+  w kolejce lub przejść do rozmowy.
+- **Open today’s plan** otwiera [plan dnia](threads.md#priorytety-na-dziś).
+  Wybierz **Add to today** w menu wątku. W planie możesz zmieniać kolejność,
+  oznaczać sprawy jako ukończone, przekładać je na jutro i ustawić dzienny cel.
+  Aplikacja przechowuje plan lokalnie dla danego parowania i usuwa go po usunięciu
+  parowania. Plan nie synchronizuje się między urządzeniami.
+- **Search project messages** przejmuje frazę z wyszukiwarki wątków.
+  Wybierz jeden projekt na bieżącym gatewayu i opcjonalnie dołącz archiwum.
+  Dotknięcie wyniku otwiera wątek przy [pasującej wiadomości](threads.md#wyszukiwanie-wiadomości-w-projekcie).
+  W rozmowie możesz też wybrać **Search thread → Project**.
+- **Browse issues** i **Browse pull requests** pokazują zgłoszenia i PR-y
+  z dostępnych źródeł. Ze szczegółów możesz przygotować nowy wątek przez
+  **Start thread** lub **Review in thread**. W zgłoszeniu zobaczysz też
+  [powiązane rozmowy i ich PR-y](threads.md#historia-pracy-przy-zgłoszeniu).
+  Przy wyłączonym module Threads pozostają listy, bez akcji wątków.
+
+W nowym i otwartym wątku Codexa oraz w prywatnym czacie z botem Codex
+przycisk mikrofonu uruchamia [tryb głosowy](ui-api.md#tryb-głosowy).
+Jeśli instancja obsługuje wybór głosu, najpierw otwiera się **Choose voice**.
+W nowym wątku zacznij od pustego szkicu. Przed pierwszą rozmową dla danego parowania
+**Voice conversations with Codex** wyjaśnia, dokąd trafia dźwięk i co pozostaje w historii.
+**Agree and continue** pozwala przesyłać dźwięk do skonfigurowanej usługi głosowej Codexa.
+Dopiero wtedy Canopy prosi o systemowy dostęp do mikrofonu, jeśli jest potrzebny.
+**Cancel** zamyka okno bez rozpoczynania rozmowy. Zgodę można wycofać przez
+**Settings → General → Device → Privacy → Codex voice conversations → Withdraw consent**.
+Przy następnej próbie Canopy zapyta ponownie. Uprawnienie systemowe pozostaje bez zmian.
+Rozmowę można wyciszyć lub zakończyć.
+Przejście aplikacji w tło kończy połączenie.
+
+W ręcznym Preview przeglądarki, pulpitu lub urządzenia wybierz **More controls → Report a bug**,
+oznacz fragmenty obrazu, zasłoń prywatne dane i dodaj notatkę. **Add to draft**
+dołącza gotowy obraz do szkicu. Wysyłkę zatwierdzasz osobno. [Modele 3D](workspace.md#modele-3d)
+można oglądać w plikach i z poziomu rozmowy, także z widokiem wskazanym przez agenta.
+
+W prywatnym czacie przytrzymaj zapisaną odpowiedź bota i wybierz **Turn into routine**,
+aby przygotować [prośbę o cykliczne zadanie](bots.md#rutyna-z-odpowiedzi-bota).
+W generatorze maskotki **Add reference image** pozwala podać obraz jako wzór kształtu.
+
 Status gałęzi rozwojowej (2026-12-13). W otwartym wątku kolejne linie szkicu
 najpierw wypełniają miejsce po schowanym wierszu środowiska. Dopiero potem
 kompozytor rośnie, a po osiągnięciu maksymalnej wysokości tekst przewija się

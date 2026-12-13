@@ -333,7 +333,7 @@ function SidebarLists({ state, header }: { state: ReturnType<typeof useSidebarSt
 function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }) {
   const insets = useContentStyleInsets();
 
-  const header = useSidebarListHeader((beforeSwitch, focusSearch) => (
+  const header = useSidebarListHeader(state.queries.threads, (beforeSwitch, focusSearch) => (
     <SidebarControls state={state} beforeSwitch={beforeSwitch} focusSearch={focusSearch} />
   ));
 

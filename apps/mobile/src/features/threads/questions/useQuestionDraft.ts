@@ -4,6 +4,7 @@ import type { ui } from "@canopy/contracts";
 import type { UserAnswer } from "@canopy/domain";
 import { currentAnswer } from "@canopy/domain/questions";
 import { answerQuestions, mobileQuestions } from "../../../api/questions";
+import type { SubmitInteraction } from "../useInteractionAnswer";
 import { useSession } from "../../../state/session";
 
 interface Draft {
@@ -44,7 +45,11 @@ function answerError(failure: ConnectError): Pick<Draft, "ended" | "error"> {
 }
 
 /** Drafts live above the single sheet: closing it, messaging and switching requests retain every step. */
-export function useQuestionDraft(interaction: ui.Interaction | undefined, pendingIds: string[]) {
+export function useQuestionDraft(
+  interaction: ui.Interaction | undefined,
+  pendingIds: string[],
+  sendInteraction?: SubmitInteraction,
+) {
   const { client, online, expired } = useSession();
   const pending = pendingIds.join(",");
   const [store, setStore] = useState<{ pending: string; drafts: Record<string, Draft> }>({ pending, drafts: {} });
@@ -106,7 +111,9 @@ export function useQuestionDraft(interaction: ui.Interaction | undefined, pendin
     );
 
     try {
-      await answerQuestions(client.api, interaction, answers, dismissed);
+      const send = () => answerQuestions(client.api, interaction, answers, dismissed);
+
+      await (sendInteraction ? sendInteraction(send) : send());
       patch({ done: true, dismissed });
     } catch (failure) {
       const e = ConnectError.from(failure);

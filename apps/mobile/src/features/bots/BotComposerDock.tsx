@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from "react";
-import type { ChatMessageView } from "@canopy/domain/bot-chat";
+import type { bots } from "@canopy/contracts";
+import type { BotTimelineRow, ChatMessageView } from "@canopy/domain/bot-chat";
 import { Notice } from "../../ui/components";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import type { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -7,7 +8,6 @@ import type { BotComposerState } from "./composer-state";
 import { BotComposer } from "./BotComposer";
 import { BotMentionSuggestions } from "./BotMentionSuggestions";
 import { useBotMessage } from "./useBotMessage";
-import type { BotTimelineRow } from "@canopy/domain/bot-chat";
 
 export interface BotComposerBridge {
   readonly reply: (message: ChatMessageView) => void;
@@ -23,7 +23,7 @@ export interface BotComposerBridge {
 export function BotComposerDock({
   id,
   composerState,
-  botName,
+  bot,
   live,
   online,
   hasConversation,
@@ -37,11 +37,11 @@ export function BotComposerDock({
   homeAway,
   homeName,
   homeStatus,
-  bridge,
+  bridge: bridgeRef,
 }: {
   id: string;
   composerState: BotComposerState;
-  botName: string;
+  bot?: bots.Bot;
   live: boolean;
   online: boolean;
   hasConversation: boolean;
@@ -57,11 +57,11 @@ export function BotComposerDock({
   homeStatus: string;
   bridge: RefObject<BotComposerBridge | null>;
 }) {
-  const message = useBotMessage(id, live, onSend, botName || "Bot", composerState);
+  const message = useBotMessage(id, live, onSend, bot?.configuration?.name || "Bot", composerState);
   const { draft, busy, error, setError } = message;
 
   useLayoutEffect(() => {
-    bridge.current = {
+    bridgeRef.current = {
       reply: message.reply,
       appendLearnPrompt(prompt: string) {
         if (!draft.value.text.endsWith(prompt)) draft.appendText(prompt);
@@ -69,7 +69,7 @@ export function BotComposerDock({
       maxFileBytes: draft.files.maxFileBytes,
       addIntake: draft.files.addIntake,
     };
-  }, [bridge, message.reply, draft]);
+  }, [bridgeRef, message.reply, draft]);
 
   return (
     <FloatingComposer
@@ -94,7 +94,7 @@ export function BotComposerDock({
         </Notice>
       )}
       <BotComposer
-        name={botName}
+        bot={bot}
         message={message}
         compact={composer.compact}
         onExpand={composer.expand}

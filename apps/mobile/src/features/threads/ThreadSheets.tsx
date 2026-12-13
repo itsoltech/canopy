@@ -6,6 +6,8 @@ import { QueueEditor } from "./QueuedMessage";
 import type { ThreadState } from "./ThreadScreen";
 import { TimelineDirectoryProvider, type TimelineDirectory } from "../timeline/directory";
 import { PreviewSheet } from "../preview/PreviewSheet";
+import { startsWithShellCommand } from "./sandbox";
+import { useWorkspace } from "../workspace/context";
 import { WorkspaceFiles } from "../workspace/WorkspaceFiles";
 
 export function ThreadSheets({
@@ -18,6 +20,7 @@ export function ThreadSheets({
   onClose: () => void;
 }) {
   const { snapshot, thread } = state;
+  const workspace = useWorkspace();
 
   const opened = useRef({
     details: false,
@@ -81,7 +84,29 @@ export function ThreadSheets({
           worker={state.worker}
           projectId={thread && !thread.nodeId ? thread.projectId : undefined}
           visible={previewVisible}
-          offline={state.home.away || Boolean(thread?.archivedAt || thread?.deletedAt)}
+          offline={state.home.away || state.archived || Boolean(thread?.deletedAt)}
+          onReport={(png, text) => {
+            const message = state.composerBridge.current?.message;
+
+            if (
+              state.blocked ||
+              thread?.import?.mode === "history" ||
+              !message ||
+              message.persistent !== state.draft ||
+              state.draft.locked ||
+              state.draft.reconciling ||
+              state.draft.local.closed
+            )
+              return "The draft is unavailable. Open the message editor in this thread and try again.";
+
+            if (startsWithShellCommand(state.draft.value.current.text))
+              return "Shell commands can’t include images. Finish the command before adding a report.";
+            const error = message.files.appendPng("preview.png", png, text);
+
+            if (!error) workspace?.select("thread");
+
+            return error;
+          }}
           onClose={onClose}
         />
       )}

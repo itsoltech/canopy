@@ -5,8 +5,18 @@ import { useSession } from "../../state/session";
 import { Button, Notice } from "../../ui/components";
 import { TurnDay } from "../timeline/TurnStart";
 import { UserMessageView } from "../timeline/UserMessageView";
+import { PendingVoice, useVoiceIntent } from "../voice/new-thread-voice";
 import { ThreadPreparation } from "./ThreadPreparation";
 import type { ThreadCreation } from "./thread-creations";
+
+export function hasInitialMessage(job: ThreadCreation) {
+  return Boolean(
+    job.request.initialMessage ||
+    job.attachments.length ||
+    job.request.initialQuotes.length ||
+    job.request.initialMentions.length,
+  );
+}
 
 /** Accept FlatList's inversion style and keep its empty row's layout separate from the viewport. */
 export function ThreadPreparationRow({ job, style }: Pick<ViewProps, "style"> & { job: ThreadCreation }) {
@@ -17,22 +27,27 @@ export function ThreadPreparationRow({ job, style }: Pick<ViewProps, "style"> & 
       <View style={{ marginBottom: -8, minHeight: 20 }}>
         <TurnDay date={date} />
       </View>
-      <UserMessageView
-        pending
-        text={job.request.initialMessage}
-        attachments={job.attachments}
-        mentions={job.request.initialMentions}
-        quotes={job.request.initialQuotes}
-      />
+      {hasInitialMessage(job) && (
+        <UserMessageView
+          pending
+          text={job.request.initialMessage}
+          attachments={job.attachments}
+          mentions={job.request.initialMentions}
+          quotes={job.request.initialQuotes}
+        />
+      )}
     </View>
   );
 }
 
 /** Render below the prompt in a separate cell so progress changes don't resize the prompt's native anchor. */
 export function ThreadPreparationProgress({ job }: { job: ThreadCreation }) {
+  const voice = useVoiceIntent(job, true);
+
   return (
     <View style={{ gap: 16, paddingTop: 16, paddingBottom: 12 }}>
       <ThreadPreparation job={job} staging />
+      {voice && <PendingVoice intent={voice} />}
       <PreparationRecovery job={job} />
     </View>
   );
