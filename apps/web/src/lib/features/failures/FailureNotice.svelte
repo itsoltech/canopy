@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { safeFailureDetail } from "@canopy/domain";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
-  import CopyButton from "#lib/shared/ui/CopyButton.svelte";
+  import FailureDetails from "./FailureDetails.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import { failurePresentation } from "@canopy/client-state/failure-presentation";
   import { usageFailureHeading } from "@canopy/domain/provider-usage";
@@ -50,10 +49,6 @@
   } = $props();
 
   const failure = $derived(failurePresentation(message, code, proxy, classification));
-
-  const details = $derived(
-    safeFailureDetail([source && `Source: ${source}`, code && `Code: ${code}`, message].filter(Boolean).join("\n")),
-  );
 </script>
 
 <div class="grid min-w-0 gap-2 text-base/6 sm:text-sm/6">
@@ -65,7 +60,7 @@
     {#if failure.kind === "auth_required" && !proxy && authHint}
       <p class="text-zinc-600 dark:text-zinc-400">{authHint}</p>
     {/if}
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2 empty:hidden">
       {#if failure.kind === "usage_limit"}{@render continuation?.()}{/if}
       {#if failure.model && onchangemodel}<Button size="sm" onclick={onchangemodel}>Change model</Button>{/if}
       {#if failure.kind === "auth_required" && !proxy && onsignin}
@@ -76,15 +71,17 @@
         >
       {/if}
       {#if failure.proxy}<ButtonLink size="sm" variant="ghost" href="/settings/proxies">Check proxy</ButtonLink>{/if}
-      {#if onretry}<Button size="sm" loading={retrying} disabled={retryDisabled} onclick={onretry}>Retry</Button>{/if}
+      {#if onretry && failure.kind !== "policy_rejection"}<Button
+          size="sm"
+          loading={retrying}
+          disabled={retryDisabled}
+          onclick={onretry}>Retry</Button
+        >{/if}
       {#if onchangeworker}<Button size="sm" variant="ghost" onclick={onchangeworker}>Change worker</Button>{/if}
     </div>
   {/if}
   <Disclosure class="min-w-0 text-zinc-500 dark:text-zinc-400">
     {#snippet summary()}Show details{/snippet}
-    <div class="flex min-w-0 items-start gap-2 py-2">
-      <pre class="min-w-0 flex-1 font-mono break-words whitespace-pre-wrap select-text">{details}</pre>
-      <CopyButton text={details} label="Copy error details" />
-    </div>
+    <FailureDetails {message} {code} {source} class="py-2" />
   </Disclosure>
 </div>

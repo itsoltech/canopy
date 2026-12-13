@@ -1,6 +1,6 @@
 # Model danych gatewaya
 
-Status (2026-12-12, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 19. Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+Status (2026-12-13, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 21. Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
 
 Gateway aktualizuje istniejącą bazę SQLite w wersji 1 po sprawdzeniu jej tożsamości i katalogu. Zatrzymuje się, jeśli poprzedni gateway nadal posiada blokadę pliku. Zmiany kont Atlassian, historii kanałów Telegram i wpisów rozmów botów zatwierdza w jednej transakcji razem z numerem schematu. Błąd pozostawia bazę w wersji 1 do ponowienia aktualizacji. `migrate --sqlite-status` pozwala sprawdzić tożsamość bez aktualizacji schematu. [Aktualizacja SQLite](../packages/db/src/sqlite-schema/upgrade.ts)
 

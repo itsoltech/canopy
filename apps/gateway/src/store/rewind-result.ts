@@ -105,6 +105,12 @@ export const completeRewind = (sql: SqlClient.SqlClient, commandId: string, resu
         provider_thread_id=CASE WHEN ${ok} THEN ${native ?? null} ELSE provider_thread_id END,
       title_context=CASE WHEN ${ok && !restore} THEN '' ELSE title_context END,
       title_revision=title_revision+CASE WHEN ${ok && !restore} THEN 1 ELSE 0 END,
+      ${
+        isSqlite(sql)
+          ? sql`policy_paused_turn_id=CASE WHEN EXISTS (SELECT 1 FROM turns u WHERE u.id=threads.policy_paused_turn_id
+        AND u.rewind_id IS NOT NULL) THEN NULL ELSE policy_paused_turn_id END,`
+          : sql``
+      }
       rewind_pending_id=NULL,last_seq=${seq},status=CASE WHEN ${ok} THEN 'idle' ELSE status END
       WHERE id=${row.thread_id}`;
 

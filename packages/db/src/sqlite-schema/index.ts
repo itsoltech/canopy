@@ -29,6 +29,7 @@ import sqliteV17 from "./v17-room-replies.sql" with { type: "text" };
 import sqliteV18 from "./v18-show-model.sql" with { type: "text" };
 import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
 import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
+import sqliteV21 from "./v21-policy-pause.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
@@ -58,13 +59,14 @@ export {
   sqliteV18,
   sqliteV19,
   sqliteV20,
+  sqliteV21,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 20;
+export const SQLITE_SCHEMA_VERSION = 21;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -98,8 +100,9 @@ const v16 = { ...v15, version: 16, derived: v15.derived + "\n" + sqliteV16 };
 const v17 = { ...v16, version: 17, derived: v16.derived + "\n" + sqliteV17 };
 const v18 = { ...v17, version: 18, derived: v17.derived + "\n" + sqliteV18 };
 const v19 = { ...v18, version: 19, derived: v18.derived + "\n" + sqliteV19 };
-const current = { ...v19, version: SQLITE_SCHEMA_VERSION, derived: v19.derived + "\n" + sqliteV20 };
-const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, current];
+const v20 = { ...v19, version: 20, derived: v19.derived + "\n" + sqliteV20 };
+const current = { ...v20, version: SQLITE_SCHEMA_VERSION, derived: v20.derived + "\n" + sqliteV21 };
+const schemas = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, current];
 
 type Schema = typeof current;
 
@@ -327,6 +330,10 @@ export function createSqliteSchemaV18(db: Database) {
 
 export function createSqliteSchemaV19(db: Database) {
   createSchema(db, v19);
+}
+
+export function createSqliteSchemaV20(db: Database) {
+  createSchema(db, v20);
 }
 
 export function createSqliteSchemaV12(db: Database) {

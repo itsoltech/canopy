@@ -1,5 +1,6 @@
 import { supersedeUpdateNotification } from "./worker-update-interrupt.ts";
 import { queueWorkerRecovery, WORKER_RESTARTED } from "./worker-recovery.ts";
+import { pauseForPolicy, policyRejection } from "./policy-pause.ts";
 import { queueQuotaRecovery } from "./quota-recovery.ts";
 import { UNCONFIRMED_MODULE_STEER } from "./module-steers.ts";
 import { clone, create, fromJsonString, toJson } from "@bufbuild/protobuf";
@@ -290,6 +291,10 @@ export const applySideEffects = (
           (status = 'interrupted' AND interrupt_source = 'system' AND interrupt_reason = ${WORKER_RESTARTED} AND last_seq IS NULL))`
           : sql``;
 
+        const policy = source && end.errorSource === "harness" && policyRejection(body.value);
+
+        if (policy) yield* pauseForPolicy(sql, threadId, event.turnId);
+
         const changed = yield* sql<{ trigger: string }>`
           UPDATE turns SET status = ${end.status}, last_seq = ${seq}, completed_at = ${databaseNow(sql)},
                            provider_turn_ref = coalesce(${body.value.providerTurnRef || null}, provider_turn_ref),
@@ -316,7 +321,7 @@ export const applySideEffects = (
         `;
 
         const quotaTurnIds =
-          source && changed.length && end.errorSource === "harness" && body.value.errorCode
+          !policy && source && changed.length && end.errorSource === "harness" && body.value.errorCode
             ? yield* queueQuotaRecovery(sql, threadId, event.turnId, body.value.errorCode)
             : undefined;
 

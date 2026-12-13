@@ -14,6 +14,7 @@ import type { WorkGroupChoices } from "@canopy/domain/work-group-choices";
 import { isTurnResultNotice, type NoticeState } from "@canopy/domain/turn-notices";
 import { ShellMessage } from "../../ui/ShellMessage";
 import { useDevicePreferences } from "../../state/preferences";
+import type { PolicyReview } from "./FailureNotice";
 import { TurnDetails, TurnEnd } from "./TurnEnd";
 import { TurnInput } from "./TurnInput";
 import { TurnStart } from "./TurnStart";
@@ -33,6 +34,8 @@ export interface TurnContext {
   readonly provider: Provider | undefined;
   /** The thread's instance connects through a proxy: its failures cannot name the user's plan. */
   readonly proxy: boolean;
+  /** Present only on the actively paused turn. */
+  readonly policyReview?: PolicyReview;
   /** Per timeline, so virtual cell remounts retain manual choices without persisting them to disk. */
   readonly foldChoices: Map<string, ReadonlyMap<number, WorkFoldChoice>>;
   readonly groupChoices: WorkGroupChoices;
@@ -304,6 +307,7 @@ function TurnFooter({
         turn={turn}
         provider={context.provider}
         proxy={context.proxy}
+        policyReview={context.policyReview}
         historical={historical}
       />
       <QuoteItem.Provider value={itemId}>

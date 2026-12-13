@@ -25,13 +25,13 @@ const PG_LIST_SETTINGS = `(t.list_settings || jsonb_strip_nulls(jsonb_build_obje
     'sandboxProfile', t.settings->'sandboxProfile', 'agentRole', t.settings->'agentRole')) ||
     CASE WHEN t.settings ? 'advisor' THEN jsonb_build_object('advisor', t.settings->'advisor') ELSE '{}'::jsonb END) AS settings`;
 
-const SQLITE_LIST_SETTINGS = `CASE WHEN json_type(t.settings,'$.advisor') IS NULL THEN
+const SQLITE_LIST_SETTINGS = `t.policy_paused_turn_id,CASE WHEN json_type(t.settings,'$.advisor') IS NULL THEN
   json_patch(t.list_settings,json_object('sandboxProfile',t.settings->'sandboxProfile','agentRole',t.settings->'agentRole'))
   ELSE json_set(json_patch(t.list_settings,json_object('sandboxProfile',t.settings->'sandboxProfile','agentRole',t.settings->'agentRole')),
     '$.advisor',t.settings->'advisor') END AS settings`;
 
 const SQLITE_THREAD_TASKS = `(SELECT json_object('item', json(m.content), 'later',json((
-  SELECT json_group_array(u.status) FROM turns o JOIN turns u ON u.thread_id=o.thread_id AND u.ordinal>o.ordinal
+  SELECT json_group_array(CASE WHEN u.id=t.policy_paused_turn_id THEN 'running' ELSE u.status END) FROM turns o JOIN turns u ON u.thread_id=o.thread_id AND u.ordinal>o.ordinal
   WHERE o.id=m.turn_id AND u.rewind_id IS NULL)))
   FROM thread_items m WHERE m.thread_id=t.id AND m.parent_item_id IS NULL AND m.turn_id IS NOT NULL AND (
     m.type='todo_list' OR m.type='plan' OR (m.type='agent_bus_call' AND m.content->'agentBusCall'->>'toolName'='update_tasks')

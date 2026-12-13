@@ -12,6 +12,13 @@ export interface ThreadDirectory {
   readonly sendBlockedReason?: string | undefined;
   /** Latest visible turn, excluding messages still waiting in the queue. */
   readonly latestTurnId?: string;
+  /** The owner's last request at the pause, possibly on an older page. */
+  readonly policyReview?: {
+    text: string;
+    reports: readonly ui.Turn[];
+    hasMore: boolean;
+    load(signal: AbortSignal): Promise<void>;
+  };
   readonly replySuggestions?: ReplySuggestionsState;
   replySource?(turnId: string): { itemId: string; text: string } | undefined;
   isReplySource?(itemId: string): boolean;

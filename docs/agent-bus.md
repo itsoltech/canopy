@@ -1,5 +1,8 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-13, kod źródłowy). Podczas [pauzy po odrzuceniu prośby](execution.md#pauza-po-odrzuceniu-prośby)
+raporty subagentów czekają na nową wiadomość właściciela i nie budzą rodzica.
+
 Status gałęzi rozwojowej (2026-12-12). [`show_model`](#podgląd-modelu-3d-show_model) zapisuje w wątku ustawienia widoku 3D, animacji i plan pomiarów. Web i Desktop mogą śledzić te zmiany podczas pracy agenta. Dostępność w kanałach wynika z [promocji wydań](release.md).
 
 Status (2026-12-12, kod źródłowy). Worker udostępnia narzędzia do [odczytu nagrań](#odczyt-nagrań) i opcję oryginalnego rozmiaru w `view_image`. W Codexie narzędzia nagrań są dostępne również po wznowieniu starszej sesji.
@@ -307,6 +310,7 @@ każdego zadania od razu po wykonaniu.
 - **Kiedy panel jest widoczny** (`shownTaskList`): lista z najnowszej tury, a niedokończona także
   podczas kolejnych tur w toku. Znika, gdy zacznie się nowa tura po skończonej liście albo gdy
   późniejsza tura zakończy się bez aktualizacji niedokończonej listy. Tury w kolejce i anulowane się nie liczą.
+  Tura, która właśnie wstrzymuje kolejkę po odmowie dostawcy, zachowuje niedokończoną listę.
 - **Web/desktop** (`features/threads/tasks`): panel w stosie nad kompozytorem, między celem a subagentami.
   Zwinięty pokazuje pierścień postępu, bieżące zadanie (albo „All tasks done”) i „3 of 7 done”;
   rozwinięty całą listę, przewiniętą do bieżącego zadania. Znacznik zadania (`t-task-mark` w `motion.css`)
@@ -658,6 +662,11 @@ Agent może napisać do **dowolnego wątku tego samego właściciela**, jak czł
 Na żywo: `tests/integration/platform-subagents.live.test.ts` — Codex (`gpt-6.1-sol`) i Claude na prośbę „użyj subagenta” wołają `spawn_thread`, dziecko jest wątkiem bocznym widocznym w UI API, jego wynik wraca do rodzica; brak natywnych narzędzi subagentów.
 
 ### Asynchroniczność
+
+Podczas [pauzy po odmowie dostawcy](execution.md#pauza-po-odrzuceniu-prośby)
+gateway zapisuje raport w kolejce `agent_bus`. Właściciel może go przeczytać
+przed wznowieniem. Raport dołączony do nowej wiadomości właściciela nie uruchamia
+dodatkowej tury.
 
 - `send_message` bez `delivery`: do rodzica/przodka lub potomka z trwającą turą — steer; do bezczynnego celu, rodzeństwa lub innego drzewa — kolejka. Jawne `delivery: "queue"` zachowuje kolejkę; jawne `"steer"` próbuje wejść do aktywnej tury niezależnie od relacji. Odmowa albo koniec tury zachowuje istniejący fallback kolejki. Doprecyzowanie nie jest tracone, jeśli nie zdąży wejść do tury.
 - Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).

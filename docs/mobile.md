@@ -1,5 +1,20 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-13). Gdy dostawca odrzuca żądanie ze względu
+na zasady korzystania z usługi, telefon pokazuje **Work paused** przy turze
+wskazanej przez gateway w `Thread.policyPausedTurnId`. Nad kompozytorem nadal
+widać postęp niedokończonych zadań i aktywnych subagentów. Jeśli w kolejce
+czekają raporty, przycisk z ich liczbą (np. **View 2 reports**) rozwija listę
+nadawców i treść raportów. Tekst można zaznaczyć i skopiować.
+
+**Review request** rozwija ostatnią własną wiadomość użytkownika do tej tury
+włącznie. Uwzględnia wiadomości dostarczone przez **Steer**, pomija raporty
+i w razie potrzeby doczytuje wcześniejszą historię. Podgląd nie zmienia szkicu
+ani niczego nie wysyła. **Show details** odsłania szczegóły błędu. Aby wznowić
+pracę, użytkownik wysyła nową wiadomość w kompozytorze, także gdy w kolejce
+czekają raporty. Po wznowieniu przy odrzuconej turze zostaje przyczyna błędu
+bez informacji o trwającej pauzie i bez przycisku ponowienia.
+
 Status gałęzi rozwojowej (2026-12-13). Menu **Tools** (trzy kropki obok nazwy
 Canopy na górze listy rozmów) otwiera dodatkowe narzędzia w arkuszach.
 Zakładki Threads i Bots oraz ustawienia projektów i konektorów pozostają na swoich miejscach.

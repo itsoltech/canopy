@@ -102,15 +102,16 @@ export function prioritizeContinuation(
   sql: SqlClient.SqlClient,
   threadId: string,
   turnId: string,
-  intent: ProviderSwitchIntent,
+  intent?: ProviderSwitchIntent,
 ) {
   return Effect.gen(function* () {
-    const superseded = isSqlite(sql)
-      ? yield* sql<{ id: string }>`UPDATE turns AS u SET status='cancelled', completed_at=${databaseNow(sql)}
+    const superseded =
+      intent?.continueTurnId && isSqlite(sql)
+        ? yield* sql<{ id: string }>`UPDATE turns AS u SET status='cancelled', completed_at=${databaseNow(sql)}
         WHERE u.thread_id=${threadId} AND u.status='queued' AND u.trigger='recovery'
           AND u.resume_reason='provider_quota' AND u.resumes_turn_id=${intent.continueTurnId}
           AND NOT ${sql.literal(DISPATCHED)} RETURNING id`
-      : [];
+        : [];
 
     const rows = yield* sql<{ id: string; ordinal: number }>`
       SELECT u.id,u.ordinal FROM turns u WHERE u.thread_id=${threadId} AND u.status='queued'
@@ -120,11 +121,15 @@ export function prioritizeContinuation(
     const rebound = rows.filter((row) => row.id !== turnId).map((row) => row.id);
     const ids = [turnId, ...rebound];
     yield* sql`UPDATE turns SET ordinal=-ordinal WHERE thread_id=${threadId} AND id IN (${uuidSet(sql, ids)})`;
-    const binding = JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
 
-    const selection = isSqlite(sql)
-      ? sql`json_set(u.input,'$.providerSelection',json(${binding}))`
-      : sql`jsonb_set(u.input,'{providerSelection}',${binding}::jsonb)`;
+    const binding =
+      intent && JSON.stringify({ provider: intent.provider, profileId: intent.profileId, bindingId: turnId });
+
+    const selection = !binding
+      ? sql`u.input`
+      : isSqlite(sql)
+        ? sql`json_set(u.input,'$.providerSelection',json(${binding}))`
+        : sql`jsonb_set(u.input,'{providerSelection}',${binding}::jsonb)`;
 
     yield* sql`UPDATE turns AS u SET ordinal=o.ordinal, revision=u.revision + CASE WHEN u.id=${turnId} THEN 0 ELSE 1 END, input=CASE WHEN u.id=${turnId} THEN u.input ELSE ${selection} END
       FROM (${queuePositions(
