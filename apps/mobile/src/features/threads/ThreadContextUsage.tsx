@@ -1,7 +1,8 @@
 import { useState, type ComponentProps } from "react";
 import { AnimatedNumber } from "../../ui/AnimatedNumber";
 import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import Svg, { Circle } from "react-native-svg";
 import type { ContextUsage } from "@canopy/contracts";
 import { useDevicePreferences } from "../settings/device-preferences";

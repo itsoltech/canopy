@@ -1,5 +1,18 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-13). W otwartym wątku kolejne linie szkicu
+najpierw wypełniają miejsce po schowanym wierszu środowiska. Dopiero potem
+kompozytor rośnie, a po osiągnięciu maksymalnej wysokości tekst przewija się
+wewnątrz pola.
+
+Status gałęzi rozwojowej (2026-12-13). Na iOS i Androidzie przyciski paska
+kompozytora rozpoznają dotyk natywnie (`Pressable` z React Native Gesture Handler).
+Wysyłanie, rozwinięcie menu **Steer / Queue**, wybór modelu i dodawanie załączników
+nie wymagają przejęcia obsługi dotyku od pola tekstowego przez JavaScript.
+Okrągły przycisk wysyłania ma obszar dotyku 48 × 48 dp przy średnicy 36 dp.
+Strzałka otwiera menu bez wysyłania wiadomości. Przytrzymanie głównej akcji
+nadal wybiera drugi sposób wysyłania.
+
 Status gałęzi rozwojowej (2026-12-12). Podczas pracy wielu wątków telefon
 łączy zmiany na liście rozmów i oddaje czas na obsługę dotyku między partiami
 zdarzeń. Pytania, zgody i nowe wyniki omijają kolejkę odświeżania listy.
@@ -2498,11 +2511,12 @@ Wszystkie części kompozytora
 czytają jedną wartość postępu (`ComposerMotionContext`): `ComposerFold` animuje własną
 przyciętą wysokość i przezroczystość, a pole tekstowe i przycisk wysyłania swoje rozmiary
 i położenie (tokeny `motion.slow` / `motion.medium`, `smoothOut`); ograniczenie ruchu
-przełącza od razu. Wysokość tekstu jest mierzona niezależnie od dodatkowego miejsca
-przekazywanego polu podczas pisania: natywny `TextInput` nie rozciąga się do jego
-wypełnienia, a pusta przestrzeń nadal przyjmuje tapnięcie ustawiające fokus. Rozmiar pola
-w wątku wynika z bieżącej wysokości tekstu oraz miejsca zwolnionego przez zwinięte
-kontrolki. Skrócenie szkicu zmniejsza pole również po ponownym ustawieniu fokusu.
+przełącza od razu. W wątku natywny `TextInput` wypełnia dostępną przestrzeń.
+Zwinięcie wiersza środowiska zwiększa minimalną i maksymalną wysokość pola
+o wysokość tego wiersza. Pomiędzy tymi granicami rozmiar wynika z układu tekstu,
+łącznie z automatycznym zawijaniem. Kompozytor nie ustawia wysokości na podstawie
+`onContentSizeChange`, więc kolejne otwarcia klawiatury nie dodają ponownie
+tego samego miejsca. Skrócenie szkicu zmniejsza pole również po ponownym ustawieniu fokusu.
 W prywatnym czacie lista oddaje miejsce po usunięciu wierszy już podczas pisania.
 Na Androidzie `keyboardDidHide` kończy pisanie także po pominiętym zdarzeniu strumienia
 klatek klawiatury. Androidowe pole tekstowe nie przyjmuje animowanych rozmiarów, więc

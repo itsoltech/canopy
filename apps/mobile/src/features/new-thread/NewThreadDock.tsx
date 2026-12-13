@@ -1,5 +1,6 @@
 import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
 import { Provider } from "@canopy/contracts";
 import { Icon } from "../../ui/Icon";
 import { useColors } from "../../ui/theme";
