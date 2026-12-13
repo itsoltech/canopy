@@ -438,10 +438,15 @@ Aktualizacja (2026-11-24): instrukcje parowania telefonu i wyboru relaya uwzglę
 Status (2026-11-24): lista Files używa tych samych ikon typów plików co web
 i desktop, dobieranych po nazwie lub rozszerzeniu.
 
-Status (2026-11-24): na listach Threads i Bots wiersz z nazwą Canopy przewija się razem
-z listą. Czytnik ekranu może odczytać widoczną nazwę aplikacji i etykietę kanału.
-Przełączenie między Threads i Bots od razu pokazuje wybraną listę, a widoczna część wiersza
-z logo i nazwą Canopy zachowuje krycie.
+Status gałęzi rozwojowej (2026-12-13). Logo, nazwa Canopy i etykieta kanału
+wydania przesuwają się w tym samym tempie co lista Threads lub Bots. Gdy zakładki
+się zatrzymują, cały wiersz przewija się dalej pod ikonami paska stanu aż za
+górną krawędź ekranu. Działa to również na krótkich listach.
+Na iOS i Androidzie 12 lub nowszym wiersz rozmywa się ku górze
+tak jak wiadomości w wątkach i czatach z botami. Na starszym Androidzie
+zasłania go gradient. Czytnik ekranu może odczytać widoczną nazwę aplikacji
+i etykietę kanału. Przełączenie między Threads i Bots od razu pokazuje wybraną
+listę i zachowuje stopień zwinięcia nagłówka.
 Przełącznik modułu, wyszukiwarka i akcje listy zatrzymują się pod paskiem stanu.
 Gradient i drzewo pozostają na miejscu przy pociągnięciu listy w dół i zanikają
 w miarę chowania nazwy. Lista zaczyna się bezpośrednio pod kontrolkami lub widocznym banerem połączenia.

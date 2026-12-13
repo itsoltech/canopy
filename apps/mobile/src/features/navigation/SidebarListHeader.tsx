@@ -7,9 +7,9 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useContentInsets } from "../../ui/ScreenFrame";
-import { styles, useColors } from "../../ui/theme";
+import { useColors } from "../../ui/theme";
 import { ConnectionBanner } from "./ConnectionStatus";
-import { SidebarBrand, SidebarBackdrop } from "./SidebarBrand";
+import { SidebarBackdrop } from "./SidebarBrand";
 import { sidebarListInset } from "./sidebar-scale";
 
 /** The scroll view docks one brand row above the visible pane so the toolbar pins at its safe edge. */
@@ -28,14 +28,17 @@ export function useSidebarListHeader(
   const scroll = useAnimatedScrollHandler((event) => offset.set(event.contentOffset.y));
   const listTop = useDerivedValue(() => headerHeight + Math.max(0, brandHeight - offset.get()));
 
-  const collapsed = useDerivedValue(() => Math.max(0, Math.min(brandHeight, offset.get())));
+  // The tabs dock at the safe edge. The brand keeps scrolling to the top of the screen.
+  const brandTravel = brandHeight + insets.top;
+  const brandOffset = useDerivedValue(() => Math.min(brandTravel, offset.get()));
+  const collapsed = useDerivedValue(() => Math.max(0, Math.min(brandHeight, brandOffset.get())));
 
-  // Rows only pass behind the header once the brand has fully scrolled away.
+  // Rows start passing behind the controls as soon as the tabs dock.
   const headerStyle = useAnimatedStyle(() => ({
     backgroundColor: collapsed.get() >= brandHeight ? c.sidebar : "transparent",
   }));
 
-  // A fresh list opens at its first rows with the same amount of brand visible.
+  // Keep the toolbar in place without scrolling the new list's first row behind it.
   function beforeSwitch(searchFocused: boolean) {
     setStart({
       y: collapsed.get(),
@@ -46,12 +49,7 @@ export function useSidebarListHeader(
   const header = (
     <Animated.View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={headerStyle}>
       <View onLayout={(event) => setControlsHeight(event.nativeEvent.layout.height)}>
-        <View
-          onLayout={(event) => setBrandHeight(event.nativeEvent.layout.height)}
-          style={[styles.row, { minHeight: 48, paddingLeft: 16, paddingRight: 8 }]}
-        >
-          <SidebarBrand />
-        </View>
+        <View style={{ height: brandHeight }} />
         {renderControls(beforeSwitch, start.focusSearch)}
       </View>
       <ConnectionBanner />
@@ -59,8 +57,17 @@ export function useSidebarListHeader(
   );
 
   return {
-    backdrop: <SidebarBackdrop controlsHeight={controlsHeight} brandHeight={brandHeight} collapsed={collapsed} />,
+    backdrop: (
+      <SidebarBackdrop
+        controlsHeight={controlsHeight}
+        brandHeight={brandHeight}
+        collapsed={collapsed}
+        brandOffset={brandOffset}
+        onBrandHeight={setBrandHeight}
+      />
+    ),
     brandHeight,
+    brandTravel,
     offset,
     listTop,
     listProps: {
@@ -84,7 +91,7 @@ export function useSidebarListHeader(
         paddingTop: brandHeight,
         // Short lists can scroll the full brand away.
         paddingBottom: insets.bottom + 8 + brandHeight,
-        minHeight: viewportHeight + brandHeight,
+        minHeight: viewportHeight + brandTravel,
       },
     },
   };

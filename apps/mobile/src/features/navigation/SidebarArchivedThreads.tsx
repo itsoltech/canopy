@@ -227,12 +227,11 @@ export function SidebarArchiveFooter({ archive, header }: { archive: ArchivedThr
 
 function SidebarCollapsedArchive({ archive, header }: { archive: ArchivedThreads; header: SidebarListHeader }) {
   const space = useSharedValue(0);
-  const { brandHeight, offset } = header;
+  const { brandTravel, offset } = header;
 
-  // Short lists include an extra brand height so the toolbar can dock. Keep the archive above the footer
-  // through that scroll, using only the spare space between it and the preceding threads.
+  // Offset the spare scroll range on short lists without overlapping the preceding threads.
   const position = useAnimatedStyle(() => ({
-    transform: [{ translateY: -Math.min(space.get(), Math.max(0, brandHeight - offset.get())) }],
+    transform: [{ translateY: -Math.min(space.get(), Math.max(0, brandTravel - offset.get())) }],
   }));
 
   return (
