@@ -349,7 +349,7 @@ function SidebarContent({ state }: { state: ReturnType<typeof useSidebarState> }
           overflow: "hidden",
         }}
       >
-        {/* Only the docking space is clipped. The brand stays inside its native cell for hit testing and accessibility. */}
+        {/* Only the list is clipped here. The brand behind it can travel through the status bar. */}
         <View style={{ flex: 1, marginTop: -header.brandHeight }}>
           <SidebarLists state={state} header={header} />
         </View>

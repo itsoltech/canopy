@@ -13,16 +13,19 @@ const Target = hasAndroidChatBlur
   ? requireNativeView<ViewProps & { blurHeight: number }>("CanopyHeaderBlur", "ChatBlurTarget")
   : undefined;
 
-export function ChatBlurTarget({ children }: { children: ReactNode }) {
+export function ChatBlurTarget({ children, sidebar = false }: { children: ReactNode; sidebar?: boolean }) {
   const { top } = useContentInsets();
-  const { background } = useColors();
+  const colors = useColors();
 
   if (!Target) return children;
 
   return (
-    <Target style={styles.fill} blurHeight={top + headerFadeDistance}>
-      {/* One opaque child supplies message and canvas colors to the blur, including the gaps between bubbles. */}
-      <View collapsable={false} style={[styles.fill, { backgroundColor: background }]}>
+    <Target style={styles.fill} blurHeight={sidebar ? top : top + headerFadeDistance}>
+      {/* The blur needs an opaque canvas, including gaps between items. */}
+      <View
+        collapsable={false}
+        style={[styles.fill, { backgroundColor: sidebar ? colors.sidebar : colors.background }]}
+      >
         {children}
       </View>
     </Target>
