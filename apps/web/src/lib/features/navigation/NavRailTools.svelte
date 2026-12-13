@@ -25,11 +25,7 @@
    * the persistent tools so hiding them leaves no blank holes and showing them grows upward without shifting the
    * tools below. Summary panels open at `placement`: to the right of the rail, their bottom edge at the trigger.
    */
-  let {
-    placement = "right-end",
-    onOpenUsage,
-    onOpenActivity,
-  }: { placement?: Placement; onOpenUsage: () => void; onOpenActivity: () => void } = $props();
+  let { placement = "right-end", onOpenUsage }: { placement?: Placement; onOpenUsage: () => void } = $props();
 
   const shell = useShell();
   const footer = footerPopovers();
@@ -95,8 +91,8 @@
 {#if shell.openDecisions}
   <IconButton icon="queue-list" label="Open decisions" tooltipOptions={tip} onclick={shell.openDecisions} />
 {/if}
-{#if capabilities?.supportsMethod("GetOwnerActivity") ?? true}
-  <IconButton icon="calendar-days" label="Open activity" tooltipOptions={tip} onclick={onOpenActivity} />
+{#if shell.openActivity}
+  <IconButton icon="calendar-days" label="Open activity" tooltipOptions={tip} onclick={shell.openActivity} />
 {/if}
 {#if capabilities?.supports("/usage") ?? true}
   <SidebarFooterPopover panel={footer.usage} label="Usage" {placement}>

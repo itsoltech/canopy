@@ -24,7 +24,6 @@
     currentThreadId,
     currentProjectId,
     onOpenUsage,
-    onOpenActivity,
   }: {
     shell: ShellView;
     sidebar: SidebarLayout;
@@ -33,7 +32,6 @@
     currentThreadId?: string | undefined;
     currentProjectId?: string | undefined;
     onOpenUsage: () => void;
-    onOpenActivity: () => void;
   } = $props();
 
   // Choosing a view in the drawer keeps it open until it closes or the user acts in the sidebar.
@@ -55,7 +53,7 @@
 
 {#if wide}
   <div class="flex shrink-0 max-lg:hidden">
-    <NavRail view={shell.view} routeView={shell.routeView} {onOpenUsage} {onOpenActivity} />
+    <NavRail view={shell.view} routeView={shell.routeView} {onOpenUsage} />
   </div>
   {#if shell.hasSidebar}
     <SidebarColumn {sidebar}>
@@ -72,7 +70,6 @@
         drawer
         onchoose={(view) => shell.holdDrawer(view)}
         {onOpenUsage}
-        {onOpenActivity}
       />
       <div class="min-w-0 flex-1 border-l border-divider" {@attach releaseOnUse}>
         <ViewSidebar view={shell.view} {currentThreadId} {currentProjectId} />
@@ -86,7 +83,6 @@
       labelled
       onchoose={(view) => shell.holdDrawer(view)}
       {onOpenUsage}
-      {onOpenActivity}
     />
   {/if}
 </Drawer>

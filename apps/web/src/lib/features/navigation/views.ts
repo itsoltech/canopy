@@ -37,6 +37,15 @@ export const views: Readonly<Record<ViewId, ViewDefinition>> = {
   skills: define("skills", "Skills", "sparkles", "/skills"),
 };
 
+/** Hiding a link leaves the view reachable from commands, shortcuts and direct links. */
+export const optionalRailViews = [
+  { view: views.connectors, preference: "showConnectors" },
+  { view: views.issues, preference: "showIssues" },
+  { view: views["pull-requests"], preference: "showPullRequests" },
+  { view: views.projects, preference: "showProjects" },
+  { view: views.skills, preference: "showSkills" },
+] as const;
+
 /** Development pages that preview a view's content. */
 const devPages = new Map<string, ViewId>([
   ["/dev/tool-calls", "threads"],

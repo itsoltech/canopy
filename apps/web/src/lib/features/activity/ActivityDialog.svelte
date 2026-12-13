@@ -17,7 +17,8 @@
     type Metric,
   } from "@canopy/client-state/owner-activity";
 
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { closeMenu }: { closeMenu: () => void } = $props();
+  let open = $state(false);
   let report = $state.raw<ui.GetOwnerActivityResponse>();
   let metric = $state<Metric>("turns");
   let selected = $state(0);
@@ -26,6 +27,11 @@
   const activeDay = $derived(report?.days[selected]);
   const calendar = $derived(activityCalendar(report?.days ?? [], metric));
   const metricLabel = $derived(metrics.find(({ key }) => key === metric)?.label ?? "");
+
+  export function show() {
+    closeMenu();
+    open = true;
+  }
 
   async function load(signal: AbortSignal) {
     report = undefined;

@@ -1,5 +1,10 @@
 # Wygląd i pełne palety
 
+Status (2026-12-13, kod źródłowy). W webie i Desktopie **Settings → Appearance → Navigation**
+pozwala wybrać widoki i narzędzia w szynie i szufladzie. Domyślnie wszystkie widoki
+i **Activity** są włączone, a **Decisions** jest wyłączone. **Reset appearance**
+przywraca ten wybór. [Ustawienia nawigacji](ui-api.md#widoczność-narzędzi-i-widoków)
+
 Status (2026-11-23): web, desktop i mobile używają zróżnicowanej palety
 oznaczeń nowych i zapisanych projektów. Appearance jest lokalne dla profilu
 przeglądarki, instalacji desktopowej i instalacji mobilnej, również po ponownym uruchomieniu.

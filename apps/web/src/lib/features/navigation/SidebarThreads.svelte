@@ -253,7 +253,7 @@
 
 <div class={["flex min-h-full min-w-0 flex-col", className]}>
   <SidebarOrderFeedback {ordering} />
-  {#if !query.trim()}<SidebarToday {currentThreadId} class="pb-1" />{/if}
+  {#if devicePreferences.values.showToday === "on" && !query.trim()}<SidebarToday {currentThreadId} class="pb-1" />{/if}
   {#if filtered.roots.length === 0 && filtered.snoozed.length === 0}
     <div class="sidebar-row-padding grid justify-items-start gap-2 py-2">
       <p class="text-sm/6 text-pretty text-zinc-500 dark:text-zinc-400">

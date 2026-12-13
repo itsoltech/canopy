@@ -5,15 +5,16 @@
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import NavRailItem from "./NavRailItem.svelte";
   import NavRailTools from "./NavRailTools.svelte";
   import { viewMemory } from "./view-memory.svelte.ts";
   import { viewStatus } from "./view-status.ts";
-  import { viewIds, views, type ViewId } from "./views.ts";
+  import { optionalRailViews, viewIds, views, type ViewId } from "./views.ts";
 
   /**
-   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the seven
+   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the visible
    * views start directly with compact top padding, followed by the tools at the bottom. Below any top strip the views
    * and tools scroll together, so in a short window the tools never cover a view.
    * `routeView`: the view of the current route; `view`: the one highlighted (the remembered view on routes without
@@ -27,7 +28,6 @@
     labelled = false,
     onchoose,
     onOpenUsage,
-    onOpenActivity,
   }: {
     view: ViewId;
     routeView: ViewId | undefined;
@@ -35,11 +35,19 @@
     labelled?: boolean;
     onchoose?: ((view: ViewId) => void) | undefined;
     onOpenUsage: () => void;
-    onOpenActivity: () => void;
   } = $props();
 
   const overview = useOverview();
   const settings = useSettings();
+
+  const visibleViews = $derived(
+    viewIds.filter((id) => {
+      const choice = optionalRailViews.find(({ view }) => view.id === id);
+
+      return !choice || devicePreferences.values[choice.preference] === "on";
+    }),
+  );
+
   const channelGradient = sidebarIdentity[releaseChannel(CANOPY_VERSION)].gradient;
 
   // Unread bot messages and running executions mark the Bots item.
@@ -88,7 +96,7 @@
         !labelled && "items-center pointer-coarse:gap-3",
       ]}
     >
-      {#each viewIds as id (id)}
+      {#each visibleViews as id (id)}
         <NavRailItem
           definition={views[id]}
           href={hrefOf(id)}
@@ -110,7 +118,7 @@
         labelled ? "flex-wrap" : "mx-(--rail-padding) flex-col items-center",
       ]}
     >
-      <NavRailTools placement={labelled ? "top-start" : "right-end"} {onOpenUsage} {onOpenActivity} />
+      <NavRailTools placement={labelled ? "top-start" : "right-end"} {onOpenUsage} />
     </div>
   </div>
 </div>

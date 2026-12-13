@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-13, kod źródłowy). Web i Desktop zapisują lokalnie
+[widoczność narzędzi i widoków](#widoczność-narzędzi-i-widoków) wybraną
+w **Threads → Thread list** oraz **Appearance → Navigation**.
+
 Status (2026-12-13, kod źródłowy). Na [iOS i Androidzie](mobile.md) menu **Tools**
 otwiera kolejkę decyzji, plan dnia, wyszukiwanie wiadomości projektu, Issues i Pull requests.
 Aplikacja wywołuje RPC gatewaya bezpośrednio. Plan dnia zapisuje lokalnie.
@@ -2268,6 +2272,30 @@ zaczyna przeniesienie w tle, a `GetThreadTransfer(id)` zwraca jego stan i postę
 i dostępność. Lista łączy git z rejestrem; wybór odkrytego id rejestruje wpis jako zewnętrzny
 dopiero przy tworzeniu wątku. Wpisy zewnętrzne są tylko do odczytu w ustawieniach.
 Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](worktrees.md#worktree-utworzone-poza-canopy).
+
+## Widoczność narzędzi i widoków
+
+W webie i Desktopie wszystkie widoki na pasku nawigacji oraz **Activity** są
+domyślnie włączone. Domyślnie wyłączone są **Today** i **Decisions**.
+Zmiany widać od razu we wszystkich kartach tego samego profilu i originu
+(`DevicePreferences`, zdarzenia `storage`). Ustawienia widoczności nie zmieniają
+ustawień konta Threads i Bots ani pracy agentów.
+
+**Settings → Threads → Thread list → Sidebar** zawiera przełącznik **Today**.
+Wyłączenie go ukrywa [plan dnia](#lokalny-plan-dnia) i akcje planowania w menu
+wątku. Plan nadal uwzględnia usunięcia wątków.
+
+**Settings → Appearance → Navigation** zawiera dwie grupy. **Reset appearance**
+przywraca domyślne ustawienia obu grup i pozostawia wybór Today bez zmian.
+
+- **Views** steruje widocznością Connectors, Issues, Pull requests, Projects i Skills
+  w szynie i szufladzie. Ukrycie skrótu pozostawia otwartą stronę na miejscu.
+  Bezpośrednie linki, paleta poleceń i skróty klawiaturowe (domyślnie Mod+3…7)
+  nadal działają z zachowaniem przypisań.
+- **Optional tools** steruje narzędziami dostępnymi dla włączonych modułów
+  i bieżącego gatewaya. Wyłączenie **Decisions** ukrywa kolejkę i jej polecenie
+  w palecie. Pytania i zgody pozostają w rozmowach. Wyłączenie **Activity**
+  ukrywa kalendarz aktywności, a zbieranie statystyk działa dalej.
 
 ## Lokalny plan dnia
 

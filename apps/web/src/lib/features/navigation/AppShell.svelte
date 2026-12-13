@@ -53,6 +53,7 @@
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import GatewayCompatibility from "#lib/features/desktop/GatewayCompatibility.svelte";
   import { useDesktopStatus } from "#lib/features/desktop/desktop-status.svelte.ts";
+  import { availableTools } from "#lib/features/settings/optional-tools.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
@@ -74,16 +75,11 @@
   let { children }: { children: Snippet } = $props();
   let usageOpen = $state(false);
   let decisions = $state<ReturnType<typeof DecisionsDialog>>();
-  let activityOpen = $state(false);
+  let activity = $state<ReturnType<typeof ActivityDialog>>();
 
   function openUsage() {
     menuOpen = false;
     usageOpen = true;
-  }
-
-  function openActivity() {
-    menuOpen = false;
-    activityOpen = true;
   }
 
   onDestroy(() => {
@@ -125,6 +121,7 @@
 
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
+  const tools = $derived(availableTools(settings, capabilities));
   const firstRun = $derived(firstRunView(page.url, overview, capabilities));
   const showIntroduction = $derived(threadsEnabled && firstRun === "intro");
   const setupRoute = $derived(page.url.pathname === "/setup" || page.url.pathname.startsWith("/setup/"));
@@ -274,6 +271,9 @@
   });
 
   provideShell({
+    get openActivity() {
+      return activity?.show;
+    },
     get openDecisions() {
       return decisions?.show;
     },
@@ -384,7 +384,6 @@
       currentThreadId={page.params.threadId}
       {currentProjectId}
       onOpenUsage={openUsage}
-      onOpenActivity={openActivity}
     />
   {/if}
 
@@ -461,10 +460,12 @@
 <WorkspaceExit />
 <UsageDialog bind:open={usageOpen} />
 {#key capabilities.clientPreferencesScope}
-  {#if (threadsEnabled && capabilities.supportsMethod("WatchThread")) || (botsEnabled && capabilities.supportsMethod("GetBot"))}
+  {#if settings.loaded && tools.showDecisions && devicePreferences.values.showDecisions === "on"}
     <DecisionsDialog bind:this={decisions} closeMenu={() => (menuOpen = false)} />
   {/if}
-  <ActivityDialog bind:open={activityOpen} />
+  {#if tools.showActivity && devicePreferences.values.showActivity === "on"}
+    <ActivityDialog bind:this={activity} closeMenu={() => (menuOpen = false)} />
+  {/if}
 {/key}
 
 <style>
