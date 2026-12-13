@@ -3,7 +3,7 @@
 Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
 po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
 
-Status gałęzi rozwojowej (2026-12-12). Web i Desktop obsługują [rozmowy głosowe](#rozmowy-głosowe) z wyborem głosu w wątkach i prywatnych czatach z botami Codex.
+Status gałęzi rozwojowej (2026-12-13). [Rozmowy głosowe](#rozmowy-głosowe) w wątkach i prywatnych czatach z botami Codex korzystają z Realtime V3 przez WebRTC, również przez zgodne proxy.
 
 Status gałęzi rozwojowej (2026-12-12). Po zakończeniu procesu Codexa worker
 rozlicza również polecenia przyjęte przez `turn/start`, dla których nie dotarło
@@ -322,18 +322,19 @@ i [obsługi WebRTC oraz delegowania zadań](https://github.com/openai/codex/blob
 Worker wymaga Codex CLI od 0.164.0. Dostęp zależy od konta i usługi obsługującej Realtime.
 Obsługa plików audio przez model tekstowy nie przesądza o dostępności rozmów.
 
-WebRTC korzysta domyślnie z Realtime V1. Canopy udostępnia dziewięć głosów z listy
-`voices.v1` zwracanej przez `thread/realtime/listVoices`. Wybór dotyczy jednej sesji
-i nie zmienia ustawień konta. **Default** pomija wybór głosu na obu ścieżkach.
+Worker jawnie wybiera `version: "v3"` w `thread/realtime/start`.
+[Codex](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/realtime_conversation.rs)
+wysyła wtedy `OpenAI-Alpha: quicksilver=v2` przy tworzeniu rozmowy i otwieraniu WebSocketu.
+Pominięcie wersji przy WebRTC wybiera V1, a Realtime V2 nie obsługuje tego transportu.
+Canopy udostępnia dziewięć głosów z listy `voices.v3` zwracanej przez
+`thread/realtime/listVoices`. Wybór dotyczy jednej sesji
+i nie zmienia ustawień konta. **Default** pomija wybór głosu.
 
 - W Codex CLI od 0.164 do 0.173 worker podaje `voice` w [żądaniu startu](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs).
 - Od [0.174](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)
-  app-server nie przyjmuje tego pola. Klient prosi o zmianę `audio.output.voice` przez
-  `session.update` w kanale WebRTC `oai-events`. Wymaga to obsługi aktualizacji przez usługę
-  Realtime. Klient czeka do 15 s na `session.updated` z wybraną nazwą, ponieważ
-  [początkowa aktualizacja Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/codex-api/src/endpoint/realtime_websocket/methods_v1.rs)
-  może wskazywać inny głos. Błąd wyboru, brak potwierdzenia lub późniejsza zmiana głosu
-  przez usługę kończy próbę i pozwala wrócić do **Default**.
+  app-server nie przyjmuje tego pola. Worker uruchamia rozmowę z głosem domyślnym.
+  Klient nie wysyła `session.update` przez kanał danych WebRTC. W Realtime V3
+  próba zmiany głosu po starcie kończy rozmowę błędem `immutable_field_update`.
 
 1. Worker ładuje wątek w wybranej instancji Codexa. Przed rozmową odświeża ustawienia
    otwartej sesji, bo poprzednia tura mogła używać innych uprawnień. Sprawdza politykę
@@ -344,8 +345,9 @@ i nie zmienia ustawień konta. **Default** pomija wybór głosu na obu ścieżka
    WebRTC przenosi dźwięk bezpośrednio między klientem i usługą. App-server wybiera model
    głosowy i utrzymuje osobne połączenie WebSocket do obsługi rozmowy.
    Dla CLIProxyAPI worker ustawia oba [adresy Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_conversation.rs)
-   na bazę API tej instancji. Pośrednik musi obsłużyć zarówno `POST /v1/realtime/calls`,
-   jak i WebSocket `/v1/realtime`.
+   na bazę API tej instancji. Pośrednik musi obsłużyć `POST /v1/live` i WebSocket
+   `/v1/live/{call_id}` oraz przekazać nagłówek `OpenAI-Alpha` na obu trasach.
+   Sama obsługa `/v1/responses` nie potwierdza zgodności z trybem głosowym.
 3. Worker ustawia `includeStartupContext: false`, bo [automatyczny kontekst Codexa](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/realtime_context.rs)
    może obejmować inne lokalne sesje i pliki. Model głosowy otrzymuje instrukcję,
    żeby zlecać pracę i pytania o historię agentowi w bieżącym wątku.

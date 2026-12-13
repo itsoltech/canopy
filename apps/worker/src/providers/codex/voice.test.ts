@@ -22,7 +22,7 @@ const codex = Bun.which("codex");
 
 // Exercise both independent realtime routes with a real app-server and only local fake services.
 test.skipIf(!codex)(
-  "Codex sends the voice offer and sideband to the selected proxy and omits machine context",
+  "Codex uses Quicksilver v2 for both proxy routes and omits machine context",
   async () => {
     const root = temp("canopy-codex-voice-");
     const home = join(root, "home");
@@ -30,6 +30,7 @@ test.skipIf(!codex)(
 
     const offers: string[] = [];
     const sides: string[] = [];
+    const protocols: (string | null)[] = [];
     const answers: string[] = [];
     const transcripts: string[] = [];
 
@@ -41,27 +42,27 @@ test.skipIf(!codex)(
 
         if (server.upgrade(request)) {
           sides.push(url.pathname);
+          protocols.push(request.headers.get("openai-alpha"));
 
           return;
         }
 
-        if (url.pathname === "/v1/realtime/calls") {
+        if (request.method === "POST" && url.pathname === "/v1/live") {
+          protocols.push(request.headers.get("openai-alpha"));
           offers.push(await request.text());
 
-          return new Response("v=local-answer\r\n", { headers: { Location: "/v1/realtime/calls/rtc_fixture" } });
+          return new Response("v=local-answer\r\n", { headers: { Location: "/v1/live/rtc_fixture" } });
         }
 
         return Response.json({ data: [] });
       },
       websocket: {
-        message(ws, data) {
-          if (!data.toString().includes("session.update")) return;
-          ws.send(JSON.stringify({ type: "session.updated", session: { id: "local" } }));
+        open(ws) {
+          ws.send(JSON.stringify({ type: "session.started", session: { id: "local" } }));
           ws.send(
             JSON.stringify({
-              type: "conversation.item.input_audio_transcription.completed",
-              item_id: "test",
-              transcript: "spoken",
+              type: "turn.done",
+              turn: { id: "test", role: "user", transcript: "spoken" },
             }),
           );
         },
@@ -126,7 +127,8 @@ test.skipIf(!codex)(
       expect(offers).toHaveLength(1);
       expect(offers[0]).toContain("v=local-offer");
       expect(offers[0]).not.toContain("unrelated history");
-      expect(sides).toContain("/v1/realtime");
+      expect(sides).toEqual(["/v1/live/rtc_fixture"]);
+      expect(protocols).toEqual(["quicksilver=v2", "quicksilver=v2"]);
       expect(answers).toEqual(["v=local-answer\r\n"]);
       expect(transcripts).toEqual(["spoken"]);
     } finally {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { VoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import type { ClassValue } from "svelte/elements";
   import { create } from "@bufbuild/protobuf";
   import { MentionKind, ui, type Mention } from "@canopy/contracts";
@@ -37,7 +38,7 @@
     value = $bindable(""),
     mentions = $bindable([]),
     botId,
-    voiceEnabled = false,
+    voiceMode,
     quoteKey,
     placeholder = "Message",
     disabled = false,
@@ -55,7 +56,7 @@
     value?: string;
     mentions?: Mention[];
     botId: string;
-    voiceEnabled?: boolean;
+    voiceMode?: VoiceMode | undefined;
     quoteKey: string;
     placeholder?: string;
     disabled?: boolean;
@@ -71,7 +72,7 @@
     class?: ClassValue;
   } = $props();
 
-  const voice = useVoiceSession("bot", () => (voiceEnabled ? botId : undefined));
+  const voice = useVoiceSession("bot", () => (voiceMode ? botId : undefined));
   let box = $state<HTMLDivElement>();
   let editor = $state<EditorControls>();
   let intake = $state<ReturnType<typeof BotImageIntake>>();
@@ -185,8 +186,9 @@
   {/snippet}
   {#snippet beforeSend()}
     <div class="grid h-9 min-w-9 place-items-center sm:h-8 sm:min-w-8">
-      {#if voice.session}
+      {#if voice.session && voiceMode}
         <VoiceButton
+          mode={voiceMode}
           session={voice.session}
           disabled={disabled || sending || running}
           class={["col-start-1 row-start-1", running && "invisible"]}

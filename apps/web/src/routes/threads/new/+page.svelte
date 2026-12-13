@@ -22,6 +22,7 @@
   import { effectiveDefaults } from "#lib/features/settings/thread-defaults.ts";
   import { useNewThreadPlacement } from "#lib/features/projects/new-thread-placement.svelte.ts";
   import ProjectPicker from "#lib/features/projects/ProjectPicker.svelte";
+  import { codexVoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
   import ComposerBox from "#lib/features/threads/components/ComposerBox.svelte";
   import NewThreadHeading from "#lib/features/threads/components/NewThreadHeading.svelte";
@@ -357,6 +358,7 @@
           {#snippet context()}
             {#if permissions.provider === Provider.CODEX && capabilities?.supportsMethod("WatchCodexVoice") !== false}
               <VoiceButton
+                mode={codexVoiceMode(worker, selected?.profileId)}
                 disabled={!webDrafts.ready || busy || saved.locked || !blockers.canSend}
                 reason={empty ? blockers.reason : "Clear the draft before starting voice mode."}
                 onstart={(trigger) => creation?.startVoice(trigger)}
