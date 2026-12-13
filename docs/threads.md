@@ -637,9 +637,13 @@ Zasady kolejności, dat i dziennego celu są wspólne dla wszystkich klientów.
 Telefon zapisuje identyfikatory i stan planu w prywatnym pliku dla danego
 parowania. Usunięcie parowania usuwa ten plik.
 
-Status (2026-12-12, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
+Status (2026-12-13, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
 wątków łączy osobiste priorytety ze wszystkich projektów. Filtry projektu i workera
 nie zawężają planu. Wpisanie frazy w wyszukiwarce wątków czasowo chowa sekcję.
+
+**Today** jest domyślnie wyłączone. Włącz je w **Settings → Threads → Thread list → Sidebar**,
+aby zobaczyć sekcję i akcje w menu wątku. Po ponownym włączeniu widać
+zapisany plan na bieżący dzień i cel dzienny.
 
 W menu pojedynczego aktywnego wątku wybierz **Add to today**. Menu jest dostępne
 również w nagłówku wątku na szerokim ekranie. Po przytrzymaniu wiersza na ekranie

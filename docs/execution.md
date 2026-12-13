@@ -5,7 +5,7 @@ i czeka na nową wiadomość właściciela. Raporty wątków bocznych pozostają
 
 Status (2026-12-13, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie **Decisions** zbiera
 otwarte pytania i zgody skierowane do właściciela, również z wątków bocznych
-i prywatnych rozmów z botami.
+i prywatnych rozmów z botami. W webie i Desktopie widoczność kolejki zależy od ustawień urządzenia.
 
 Status (2026-12-04, kod źródłowy). Po aktualizacji binarnego workera wątek otrzymuje wpis systemowy z powodem zatrzymania jego zadań w tle.
 
@@ -249,6 +249,10 @@ listę otwiera **Tools → Open decisions** na pasku bocznym.
 **Optional questions** to pytania wątków z `wait: false`. W obrębie grupy pierwszeństwo
 ma najbliższy termin, a potem najdłuższe oczekiwanie. Przy braku terminu UI pokazuje
 tylko czas oczekiwania.
+
+W webie i Desktopie kolejka jest domyślnie ukryta. Włącz **Decisions** w
+**Settings → Appearance → Navigation → Optional tools**, aby otwierać ją na tym urządzeniu. Niezależnie od tego ustawienia można odpowiadać
+bezpośrednio w wątkach i rozmowach z botami.
 
 Okno sprawdza adresata każdej prośby. Interakcje skierowane do rodzica pozostają
 w jego panelu. Obowiązują bieżące uprawnienia i stan modułów. Wyniki pracy,

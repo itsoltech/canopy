@@ -55,7 +55,7 @@
           {@render priorities(todayPlan.today, "Today")}
         {:else}
           <p class="sidebar-row-padding py-1 text-sm/5 text-pretty text-muted">
-            Choose “Add to today” in a thread’s menu.
+            To list your priorities here, choose “Add to today” in a thread’s menu.
           </p>
         {/if}
         {#each future as [day, entries] (day)}

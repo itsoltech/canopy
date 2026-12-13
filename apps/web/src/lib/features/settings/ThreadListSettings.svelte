@@ -5,6 +5,7 @@
   import Select from "#lib/shared/ui/Select.svelte";
   import Switch from "#lib/shared/ui/Switch.svelte";
   import { devicePreferences as device } from "./device-preferences.svelte.ts";
+  import DeviceChoiceRow from "./DeviceChoiceRow.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
   import { useSettings } from "./settings-state.svelte.ts";
 
@@ -83,6 +84,15 @@
         />
       </div>{/snippet}
   </PreferenceRow>
+  <DeviceChoiceRow
+    preference="showToday"
+    title="Today"
+    description="Choose threads from any project for your daily plan in the sidebar."
+    options={[
+      { value: "on", label: "On" },
+      { value: "off", label: "Off" },
+    ]}
+  />
   <PreferenceRow
     title="Working section"
     description="Group running and monitoring threads in a collapsible section."

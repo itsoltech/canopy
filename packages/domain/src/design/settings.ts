@@ -300,15 +300,23 @@ function accessibilitySection(modules: readonly string[]): SettingsSection {
 
 export const motionSettingsKeywords = "animations speed timing transitions fast standard slow reduced motion";
 
-/** Web and desktop share the Motion topic. Desktop has additional sections for app features. */
+export const navigationSettingsKeywords =
+  "show hide navigation rail views connectors issues pull requests projects skills optional tools decisions questions approvals activity calendar";
+
+export const threadListSettingsKeywords = "sidebar grouping sorting worktree today daily target plan priorities";
+
+/** Web and desktop share the same topics. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
   return settingsSections.flatMap((section) => {
     if (rendererDestinations.some(({ legacyHref }) => legacyHref === section.href)) return [];
 
+    if (section.href === "/settings/threads")
+      return [{ ...section, keywords: `${section.keywords} ${threadListSettingsKeywords}` }];
+
     if (section.href === "/settings/appearance") {
       const appearance = {
         ...section,
-        keywords: `${section.keywords} ${motionSettingsKeywords}`,
+        keywords: `${section.keywords} ${motionSettingsKeywords} ${navigationSettingsKeywords}`,
       };
 
       return client === "desktop" ? [appearance, accessibilitySection(modules)] : [appearance];
