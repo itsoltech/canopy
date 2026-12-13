@@ -33,7 +33,7 @@
         "expo-camera",
         {
           "cameraPermission": "Allow Canopy to scan a pairing QR code.",
-          "microphonePermission": "Allow Canopy to use your microphone for voice calls with Codex.",
+          "microphonePermission": "Canopy uses your microphone so you can ask Codex questions and give instructions during live voice conversations.",
           "recordAudioAndroid": true
         }
       ],
@@ -42,7 +42,7 @@
         {
           "photosPermission": "Allow Canopy to attach photos to your messages.",
           "cameraPermission": "Allow Canopy to scan a pairing QR code and take photos for your messages.",
-          "microphonePermission": "Allow Canopy to use your microphone for voice calls with Codex."
+          "microphonePermission": "Canopy uses your microphone so you can ask Codex questions and give instructions during live voice conversations."
         }
       ],
       ["expo-secure-store", { "faceIDPermission": false }]

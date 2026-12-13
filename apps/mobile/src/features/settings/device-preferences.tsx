@@ -236,7 +236,28 @@ function readPreferences(raw: string | null): Record<DeviceKey, string> {
   return result;
 }
 
+// The provider remounts on pairing changes. Never carry consent in global device defaults.
+const voiceConsentVersion = "codex-voice-v1";
+
+function useVoiceConsent() {
+  const { session, rememberVoiceConsent } = useSession();
+  const deviceId = session?.deviceId;
+  const [granted, setGranted] = useState(session?.voiceConsentVersion === voiceConsentVersion);
+
+  const change = useCallback(
+    async (allow: boolean) => {
+      if (!deviceId) throw new Error("Missing pairing");
+      await rememberVoiceConsent(deviceId, allow ? voiceConsentVersion : undefined);
+      setGranted(allow);
+    },
+    [deviceId, rememberVoiceConsent],
+  );
+
+  return useMemo(() => ({ granted, change }), [granted, change]);
+}
+
 function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAppearance>) {
+  const voiceConsent = useVoiceConsent();
   const view = useDeviceView(scope);
   const [values, setValues] = useState({ ...deviceDefaults });
   const [loaded, setLoaded] = useState(false);
@@ -305,6 +326,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
   return useMemo(
     () => ({
       ...view,
+      voiceConsent,
       appearance,
       values,
       loaded,
@@ -312,7 +334,7 @@ function useDeviceState(scope: string, appearance: ReturnType<typeof useDeviceAp
       set,
       reset,
     }),
-    [view, appearance, values, loaded, error, set, reset],
+    [view, voiceConsent, appearance, values, loaded, error, set, reset],
   );
 }
 

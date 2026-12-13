@@ -4,7 +4,7 @@ Status (2026-12-13, kod źródłowy). Na [iOS i Androidzie](mobile.md) menu **To
 otwiera kolejkę decyzji, plan dnia, wyszukiwanie wiadomości projektu, Issues i Pull requests.
 Aplikacja wywołuje RPC gatewaya bezpośrednio. Plan dnia zapisuje lokalnie.
 
-Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Androida obsługują [tryb głosowy](#tryb-głosowy) w nowych i istniejących wątkach oraz w prywatnym czacie z botem Codex. Wybór głosu zależy od wersji CLI. Na telefonie potrzebny jest nowy build z WebRTC.
+Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Androida obsługują [tryb głosowy](#tryb-głosowy) w nowych i istniejących wątkach oraz w prywatnym czacie z botem Codex. Wybór głosu zależy od wersji CLI. Na telefonie potrzebny jest nowy build z WebRTC i zgoda na przesyłanie dźwięku.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
@@ -2991,6 +2991,13 @@ dla kolejnych rozmów w wątkach i prywatnych czatach z botami Codex.
 Na telefonie zatwierdź rozpoczęcie rozmowy przez **Start voice mode**.
 Od wersji 0.174 lub gdy wersja jest nieznana, przy mikrofonie nie ma menu wyboru.
 Rozmowa używa głosu domyślnego. Zapisany wybór pozostaje dostępny dla zgodnych instancji.
+
+Na telefonie przed pierwszym użyciem w danym parowaniu Canopy pyta o zgodę na
+przesyłanie dźwięku do skonfigurowanej usługi głosowej Codexa. Dotyczy to również
+telefonów z przyznanym już uprawnieniem do mikrofonu. W historii zostaje transkrypcja,
+a Canopy nie przechowuje nagrań. Zgoda obejmuje wątki i prywatne rozmowy z botami.
+Klient zapisuje wersję zgody lokalnie w SecureStore razem z parowaniem.
+[Wycofanie zgody](mobile.md) lub usunięcie parowania usuwa ten zapis.
 
 W **New thread** wybierz model Codexa i przy pustym polu wiadomości użyj mikrofonu.
 Na telefonie zastępuje on nieaktywny przycisk wysyłania.

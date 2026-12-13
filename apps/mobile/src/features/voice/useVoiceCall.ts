@@ -31,10 +31,10 @@ export function useVoiceCall(kind: "thread" | "bot", id: string | undefined) {
   }, []);
 
   useFocusEffect(useCallback(() => close, [close]));
-  useLayoutEffect(() => close, [id, api, visible, close]);
+  useLayoutEffect(() => close, [id, api, visible, close, device.voiceConsent.granted]);
 
   function start(selectable: boolean) {
-    if (!id || !api || !visible || !online || call.current) return;
+    if (!id || !api || !visible || !online || call.current || !device.voiceConsent.granted) return;
     const target = kind === "bot" ? { botId: id } : { threadId: id };
 
     const next = new VoiceCall((update) => {

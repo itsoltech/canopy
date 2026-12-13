@@ -4,6 +4,7 @@ Status gałęzi rozwojowej (2026-12-13). Menu **Tools** (trzy kropki obok nazwy
 Canopy na górze listy rozmów) otwiera dodatkowe narzędzia w arkuszach.
 Zakładki Threads i Bots oraz ustawienia projektów i konektorów pozostają na swoich miejscach.
 Opis dotyczy kodu źródłowego. Rozmowy głosowe wymagają nowego buildu z natywnym WebRTC.
+Na obu platformach Canopy pyta o zgodę na przesyłanie dźwięku przed pierwszą rozmową.
 
 - **Open decisions** zbiera [pytania i zgody](execution.md#kolejka-decyzji-właściciela)
   z wątków, wątków bocznych i prywatnych rozmów z botami. Można odpowiadać
@@ -26,7 +27,14 @@ Opis dotyczy kodu źródłowego. Rozmowy głosowe wymagają nowego buildu z naty
 W nowym i otwartym wątku Codexa oraz w prywatnym czacie z botem Codex
 przycisk mikrofonu uruchamia [tryb głosowy](ui-api.md#tryb-głosowy).
 Jeśli instancja obsługuje wybór głosu, najpierw otwiera się **Choose voice**.
-W nowym wątku zacznij od pustego szkicu. Rozmowę można wyciszyć lub zakończyć.
+W nowym wątku zacznij od pustego szkicu. Przed pierwszą rozmową dla danego parowania
+**Voice conversations with Codex** wyjaśnia, dokąd trafia dźwięk i co pozostaje w historii.
+**Agree and continue** pozwala przesyłać dźwięk do skonfigurowanej usługi głosowej Codexa.
+Dopiero wtedy Canopy prosi o systemowy dostęp do mikrofonu, jeśli jest potrzebny.
+**Cancel** zamyka okno bez rozpoczynania rozmowy. Zgodę można wycofać przez
+**Settings → General → Device → Privacy → Codex voice conversations → Withdraw consent**.
+Przy następnej próbie Canopy zapyta ponownie. Uprawnienie systemowe pozostaje bez zmian.
+Rozmowę można wyciszyć lub zakończyć.
 Przejście aplikacji w tło kończy połączenie.
 
 W ręcznym Preview przeglądarki, pulpitu lub urządzenia wybierz **More controls → Report a bug**,

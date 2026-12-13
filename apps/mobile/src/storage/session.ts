@@ -14,6 +14,7 @@ export interface DeviceSession extends MobileConnection {
   lastThreadProjectId?: string;
   moduleOrder?: string;
   mobilePush?: MobilePushPreference;
+  voiceConsentVersion?: string;
   pendingServerMigration?: ServerMigrationNotice;
   token: string;
 }
@@ -40,6 +41,7 @@ function isDeviceSession(value: unknown): value is DeviceSession {
         "docker" in value.pendingServerMigration &&
         typeof value.pendingServerMigration.docker === "boolean")) &&
     (!("mobilePush" in value) || value.mobilePush === "on" || value.mobilePush === "off") &&
+    (!("voiceConsentVersion" in value) || typeof value.voiceConsentVersion === "string") &&
     "gatewayUrl" in value &&
     typeof value.gatewayUrl === "string" &&
     "deviceId" in value &&
@@ -175,6 +177,19 @@ export class SessionPersistence {
 
       if (!current || current.deviceId !== deviceId || current.mobilePush === mobilePush) return;
       const next = { ...current, mobilePush };
+      await saveSession(next);
+      this.#current = next;
+    });
+
+  rememberVoiceConsent = (deviceId: string, version: string | undefined) =>
+    this.#serial(async () => {
+      const current = this.#current;
+
+      if (!current || current.deviceId !== deviceId) throw new Error("Pairing changed");
+      const next = { ...current };
+
+      if (version) next.voiceConsentVersion = version;
+      else delete next.voiceConsentVersion;
       await saveSession(next);
       this.#current = next;
     });

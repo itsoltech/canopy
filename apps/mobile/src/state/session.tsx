@@ -225,6 +225,7 @@ function useSessionState() {
     () => ({
       rememberModules,
       rememberMobilePush: persistence.rememberMobilePush,
+      rememberVoiceConsent: persistence.rememberVoiceConsent,
       rememberServerMigration: persistence.rememberServerMigration,
       threadCreations,
       ...threadPlacement,
