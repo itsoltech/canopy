@@ -3,7 +3,8 @@
   import { usagePace, usageReset, usageWindowLabel } from "@canopy/domain/provider-usage";
   import { usageTone } from "@canopy/domain/sidebar-usage";
   import type { ClassValue } from "svelte/elements";
-  import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import UsagePaceLabel from "./UsagePaceLabel.svelte";
+  import UsagePaceMarker from "./UsagePaceMarker.svelte";
 
   let {
     window,
@@ -18,8 +19,6 @@
   const left = $derived(window.reached ? 0 : window.usedPercent !== undefined ? 100 - window.usedPercent : undefined);
   const pace = $derived(showPace ? usagePace(window, now) : undefined);
 
-  const targetLabel = $derived(pace ? `Steady-use target: ${number.format(pace.expectedLeft)}% left` : undefined);
-
   const tone = $derived(
     window.reached || left === 0
       ? "danger"
@@ -28,14 +27,6 @@
           ? "warning"
           : "neutral"
         : usageTone(window.usedPercent ?? 0),
-  );
-
-  const paceLabel = $derived(
-    !pace || pace.difference === 0
-      ? "On pace"
-      : pace.difference < 0
-        ? `Ahead of pace · ${number.format(-pace.difference)} pp`
-        : `Spare capacity · ${number.format(pace.difference)} pp`,
   );
 </script>
 
@@ -68,28 +59,9 @@
           ]}
           style:width={`${left}%`}
         ></div>
-        {#if pace}<div
-            aria-hidden="true"
-            class="absolute -top-1 h-3 w-px bg-zinc-700 dark:bg-zinc-200"
-            style:left={`${pace.expectedLeft}%`}
-          ></div>{/if}
+        {#if pace}<UsagePaceMarker expectedLeft={pace.expectedLeft} />{/if}
       </div>
     </div>
   {/if}
-  {#if pace}
-    <div id={descriptionId} class="min-h-5 tabular-nums">
-      <p class="sr-only">{targetLabel}</p>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- Keyboard focus reveals the exact target on the meter. -->
-      <p
-        tabindex="0"
-        {@attach tooltip(targetLabel)}
-        class={[
-          "w-fit rounded-sm whitespace-nowrap focus-ring",
-          pace.difference < 0 ? "text-amber-700 dark:text-amber-400" : "text-zinc-500 dark:text-zinc-400",
-        ]}
-      >
-        {paceLabel}
-      </p>
-    </div>
-  {/if}
+  {#if pace}<UsagePaceLabel {pace} id={descriptionId} class="min-h-5" />{/if}
 </div>

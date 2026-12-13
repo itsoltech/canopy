@@ -3,6 +3,7 @@
   import { percentLeftText, type SummarySegment, type SummaryWindow } from "@canopy/domain/usage-summary";
   import { clock } from "#lib/shared/clock.svelte.ts";
   import UsageAccountSegment from "./UsageAccountSegment.svelte";
+  import UsagePaceLabel from "./UsagePaceLabel.svelte";
 
   let {
     segments,
@@ -25,7 +26,7 @@
 <div class="min-w-0">
   <div class="flex items-baseline justify-between gap-2 text-sm/5 sm:text-xs/5">
     <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-      <span class="font-medium">{period}</span>
+      <span class="min-w-0 font-medium wrap-anywhere">{period}</span>
       {#if reset}<span class="text-zinc-500 dark:text-zinc-400">{reset}</span>{/if}
     </span>
     <span
@@ -45,4 +46,7 @@
       <UsageAccountSegment {segment} {index} {period} showValue={showValues} />
     {/each}
   </div>
+  {#if reading?.pace}
+    <UsagePaceLabel pace={reading.pace} placement="bottom-start" class="text-sm/5 sm:text-xs/4" />
+  {/if}
 </div>

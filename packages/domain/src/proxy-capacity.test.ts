@@ -83,7 +83,12 @@ describe("proxy subscription capacity", () => {
     )[0]!;
 
     expect(group.excluded).toBe(4);
-    expect(group.windows.find((w) => w.key === "seven_day")).toMatchObject({ total: 7, remaining: 0.8, reporting: 3 });
+    expect(group.windows.find((w) => w.key === "seven_day")).toMatchObject({
+      total: 7,
+      remaining: 0.8,
+      reporting: 3,
+      pace: undefined,
+    });
     expect(group.windows.find((w) => w.key === "five_hour")).toMatchObject({ total: 1, remaining: 0, reporting: 1 });
     expect(proxyCapacityGroups([missing], now)[0]?.windows).toEqual([]);
   });
@@ -169,19 +174,26 @@ describe("proxy subscription capacity", () => {
     expect(supportedProxyAccounts([unsupported])).toEqual([]);
     expect(proxyCapacityGroups([unsupported], now)).toEqual([]);
 
+    const work = account("a", Plan.MAX_5X, 50);
+    const home = account("a", Plan.ULTRA, 0);
+    work.windows[0]!.resetsAt = timestampFromMs(now + 42 * 3_600_000);
+    home.windows[0]!.resetsAt = timestampFromMs(now + 105 * 3_600_000);
+
     const proxies = [
-      proxy("One", [{ ...account("a", Plan.MAX_5X, 50), label: "Work" }, unsupported]),
-      proxy("Two", [{ ...account("a", Plan.ULTRA, 0), label: "Home" }]),
+      proxy("One", [{ ...work, label: "Work" }, unsupported]),
+      proxy("Two", [{ ...home, label: "Home" }]),
     ];
 
     const rows = usageSummary([], proxies, now);
     const glance = usageSummaryGlance(rows, now);
     expect(glance).toHaveLength(1);
     expect(glance[0]?.percentLeft).toBeCloseTo(83.333333);
+    // A quarter of the week remains on Work and 62.5% on Home. The larger plan counts twice.
+    expect(rows[0]?.window?.pace).toEqual({ expectedLeft: 50, difference: 33 });
     // One bar per account across proxies, largest plan first, each filled to what it has left.
     expect(rows[0]?.segments).toEqual([
-      { units: 10, noLimit: false, percentLeft: 100 },
-      { units: 5, noLimit: false, percentLeft: 50 },
+      { units: 10, noLimit: false, percentLeft: 100, expectedLeft: 62.5 },
+      { units: 5, noLimit: false, percentLeft: 50, expectedLeft: 25 },
     ]);
     expect(rows[0]?.fiveHourPlaceholder.map((segment) => [segment.units, segmentValueText(segment)])).toEqual([
       [10, "No limit"],
