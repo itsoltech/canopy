@@ -143,7 +143,7 @@ test("a private Codex bot call records only spoken messages and releases the cha
       [Symbol.asyncIterator]();
 
     const sessionId = await answered(stream);
-    // The newer CLI leaves the per-call choice to the WebRTC client.
+    // Newer CLIs start with the default voice even if an older client requests a choice.
     expect(f.records().some((record) => record.event.startsWith("voice/"))).toBe(false);
     expect(await nextEvent(stream)).toMatchObject({ state: "closed", sessionId, sdp: "" });
     expect((await stream.next()).done).toBe(true);

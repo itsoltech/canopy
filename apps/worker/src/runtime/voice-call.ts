@@ -1,4 +1,4 @@
-import type { CodexVoice } from "@canopy/domain/codex-voices";
+import { supportsCodexVoiceSelection, type CodexVoice } from "@canopy/domain/codex-voices";
 import { Deferred, Effect, Stream } from "effect";
 import type { CodexAppServer } from "../providers/codex/app-server.ts";
 
@@ -45,8 +45,7 @@ export class VoiceCall {
       if (this.signal.aborted) return;
 
       if (unsettled.get(server)?.has(threadId)) return yield* Effect.fail(unavailable());
-      // Codex 0.174 removed the per-call voice field. The WebRTC client handles selection there.
-      const voice = Bun.semver.satisfies(version, "<0.174.0") ? this.voice : undefined;
+      const voice = supportsCodexVoiceSelection(version) ? this.voice : undefined;
       let rejected = false;
       const done = yield* Deferred.make<void, Error>();
       const closed = yield* Deferred.make<void>();
@@ -100,6 +99,8 @@ export class VoiceCall {
         .request("thread/realtime/start", {
           threadId,
           voiceSessionId: this.id,
+          // WebRTC defaults to V1. Only Realtime V3 sends OpenAI-Alpha: quicksilver=v2.
+          version: "v3",
           ...(voice && { voice }),
           outputModality: "audio",
           transport: { type: "webrtc", sdp: this.offer },

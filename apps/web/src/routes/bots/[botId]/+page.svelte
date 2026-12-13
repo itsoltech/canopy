@@ -38,6 +38,8 @@
   import { decode } from "#lib/shared/wire.ts";
   import type { PageProps } from "./$types";
   import Alert from "#lib/shared/ui/Alert.svelte";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { codexVoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import { useBotHome } from "#lib/features/bots/home.svelte.ts";
   import MovedBotNotice from "#lib/features/bots/components/MovedBotNotice.svelte";
   import { nodeRef, splitId } from "@canopy/domain/computers";
@@ -54,6 +56,7 @@
   const lifetime = $derived({ botId: scopeId, active: true });
   const capabilities = useGatewayCapabilities();
   const catalogs = useModelCatalog();
+  const overview = useOverview();
   const history = watchBot(() => data.bot.id);
   const emptySnapshot = create(bots.BotConversationSchema);
 
@@ -315,7 +318,9 @@
         {composerDraft}
         {history}
         {conversation}
-        voiceEnabled={config.provider === Provider.CODEX}
+        voiceMode={config.provider === Provider.CODEX
+          ? codexVoiceMode(overview.worker(config.workerId), config.providerInstance)
+          : undefined}
         {entries}
         me={{ id: "me", kind: "user", name: "You" }}
         {directory}

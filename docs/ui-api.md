@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-13, kod źródłowy). Web i Desktop pokazują wybór głosu w [trybie głosowym](#tryb-głosowy) tylko dla instancji Codexa obsługujących ten wybór przy starcie rozmowy.
+
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
@@ -2970,11 +2972,13 @@ przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 
 ### Tryb głosowy
 
-Przed rozmową otwórz **Choose voice** strzałką obok mikrofonu. Wybierz Arbor, Breeze,
+Jeżeli wybrana instancja na workerze zgłasza Codex CLI od 0.164 do 0.173, przed rozmową
+otwórz **Choose voice** strzałką obok mikrofonu. Wybierz Arbor, Breeze,
 Cove, Ember, Juniper, Maple, Sol, Spruce lub Vale. **Default** przywraca głos domyślny Codexa.
 Sam wybór nie włącza mikrofonu. Canopy zapamiętuje go w lokalnym profilu klienta
 dla kolejnych rozmów w wątkach i prywatnych czatach z botami Codex.
-Żeby zmienić głos w trakcie rozmowy, zakończ ją i wybierz głos przed ponownym połączeniem.
+Od wersji 0.174 lub gdy wersja jest nieznana, przy mikrofonie nie ma menu wyboru.
+Rozmowa używa głosu domyślnego. Zapisany wybór pozostaje dostępny dla zgodnych instancji.
 
 W **New thread** wybierz model Codexa i przy pustym polu wiadomości kliknij **Start voice mode**.
 Tekst, załączniki, wzmianki i cytaty w szkicu blokują ten przycisk. Canopy tworzy wątek
@@ -3007,8 +3011,7 @@ a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zost
 
 `POST /api/voice` otwiera strumień SSE nad `WatchCodexVoice`. Klient przesyła ofertę SDP
 i opcjonalny głos, a odpowiedź odbiera bez automatycznych ponowień. Dźwięk płynie przez WebRTC
-do usługi głosowej. Przy wybranym głosie klient czeka z wysyłaniem dźwięku z mikrofonu
-na potwierdzenie wyboru. Jeśli usługa go nie potwierdzi, można ponowić próbę z **Default**.
+do usługi głosowej. Mikrofon pozostaje wyciszony do zestawienia połączenia.
 Dane logowania dostawcy pozostają po stronie workera. [Wymagania usługi](codex-adapter.md#rozmowy-głosowe)
 
 ### Załączniki

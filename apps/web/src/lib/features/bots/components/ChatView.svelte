@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { VoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import { tick, untrack, type Snippet } from "svelte";
   import type { bots, Mention, ui } from "@canopy/contracts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
@@ -48,7 +49,7 @@
     onstop,
     composerDraft,
     composerDisabledReason,
-    voiceEnabled = false,
+    voiceMode,
     exchangeHref,
     onsend,
     onanswer,
@@ -88,7 +89,7 @@
     composerDraft?: BotComposerDraft | undefined;
     /** Set when you cannot write right now (e.g. the bot is unavailable); shown in the box. */
     composerDisabledReason?: string | undefined;
-    voiceEnabled?: boolean;
+    voiceMode?: VoiceMode | undefined;
     exchangeHref?: ((segment: ExchangeSegment) => string) | undefined;
     onsend: (
       text: string,
@@ -314,7 +315,7 @@
                   }
                 }
                 botId={conversation.id}
-                voiceEnabled={voiceEnabled && direct && !conversation.archived}
+                voiceMode={direct && !conversation.archived ? voiceMode : undefined}
                 {quoteKey}
                 placeholder={conversation.bots.length === 1 ? `Message ${conversation.bots[0]!.name}` : "Message"}
                 sending={sending || composerDraft?.sending}

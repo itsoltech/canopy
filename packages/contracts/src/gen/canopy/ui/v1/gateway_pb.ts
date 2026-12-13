@@ -11287,7 +11287,7 @@ export type WatchCodexVoiceRequest = Message<"canopy.ui.v1.WatchCodexVoiceReques
   sdp: string;
 
   /**
-   * Optional Realtime V1 voice. Empty keeps the Codex default.
+   * Optional Codex voice. Empty keeps the default for this session.
    *
    * @generated from field: string voice = 4;
    */

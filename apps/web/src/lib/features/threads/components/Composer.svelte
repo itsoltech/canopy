@@ -6,6 +6,7 @@
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
+  import { codexVoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import VoiceButton from "#lib/features/voice/VoiceButton.svelte";
   import VoiceBar from "#lib/features/voice/VoiceBar.svelte";
   import { useVoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
@@ -246,6 +247,7 @@
 {#snippet voiceButton(unavailable: boolean)}
   {#if voice.session}
     <VoiceButton
+      mode={codexVoiceMode(worker, thread.providerProfileId)}
       session={voice.session}
       takeStart={() => thread.status === "idle" && newThreadVoice.take(thread.id)}
       disabled={disabled || unavailable || worker?.online === false || permissions.busy}

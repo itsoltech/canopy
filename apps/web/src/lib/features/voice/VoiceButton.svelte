@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { codexVoice } from "@canopy/domain/codex-voices";
+  import type { VoiceMode } from "./realtime-voice.ts";
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { deviceChoices, devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -11,6 +13,7 @@
 
   let {
     session,
+    mode,
     onstart,
     takeStart,
     disabled,
@@ -18,6 +21,7 @@
     reason,
     class: className,
   }: {
+    mode: VoiceMode;
     takeStart?: () => boolean;
     disabled: boolean;
     busy?: boolean;
@@ -36,10 +40,15 @@
     return voice.charAt(0).toUpperCase() + voice.slice(1);
   }
 
+  function start(trigger: HTMLButtonElement) {
+    if (session) session.start(trigger, mode === "selectable" ? codexVoice(selected) : undefined);
+    else onstart?.(trigger);
+  }
+
   function startWhenReady(trigger: HTMLButtonElement) {
     if (!session || !takeStart || unavailable) return;
 
-    if (takeStart()) untrack(() => session?.start(trigger));
+    if (takeStart()) untrack(() => start(trigger));
   }
 </script>
 
@@ -53,27 +62,29 @@
       label="Start voice mode"
       disabled={unavailable}
       {@attach startWhenReady}
-      onclick={(event) => (session ? session.start(event.currentTarget) : onstart?.(event.currentTarget))}
+      onclick={(event) => start(event.currentTarget)}
     />
   </DisabledControlHint>
-  <DropdownMenu label="Codex voice" placement="top-start" sheet>
-    {#snippet trigger(props)}
-      <IconButton
-        {...props}
-        icon="chevron-down"
-        size="xs"
-        class="pointer-coarse:mr-1.5"
-        label="Choose voice"
-        aria-description={voiceName(selected)}
-        disabled={active}
-      />
-    {/snippet}
-    <MenuGroup label="Codex voice">
-      {#each deviceChoices.codexVoice as voice (voice)}
-        <MenuCheckItem checked={voice === selected} onselect={() => devicePreferences.set("codexVoice", voice)}>
-          {voiceName(voice)}
-        </MenuCheckItem>
-      {/each}
-    </MenuGroup>
-  </DropdownMenu>
+  {#if mode === "selectable"}
+    <DropdownMenu label="Codex voice" placement="top-start" sheet>
+      {#snippet trigger(props)}
+        <IconButton
+          {...props}
+          icon="chevron-down"
+          size="xs"
+          class="pointer-coarse:mr-1.5"
+          label="Choose voice"
+          aria-description={voiceName(selected)}
+          disabled={active}
+        />
+      {/snippet}
+      <MenuGroup label="Codex voice">
+        {#each deviceChoices.codexVoice as voice (voice)}
+          <MenuCheckItem checked={voice === selected} onselect={() => devicePreferences.set("codexVoice", voice)}>
+            {voiceName(voice)}
+          </MenuCheckItem>
+        {/each}
+      </MenuGroup>
+    </DropdownMenu>
+  {/if}
 </div>

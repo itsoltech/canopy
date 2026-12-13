@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-13, kod źródłowy). [Rozmowa głosowa z botem Codex](#rozmowa-głosowa-z-botem-codex) używa Realtime V3. Dostępność wyboru głosu zależy od wersji CLI bota.
+
 Status (2026-12-12, kod źródłowy). **Decisions** w webie i Desktopie udostępnia
 wszystkie oczekujące karty właściciela z prywatnego czatu bota, również
 kilka pytań tego samego bota.
@@ -620,8 +622,9 @@ wiadomość właściciela bez uruchamiania kolejnej tury.
 
 ## Rozmowa głosowa z botem Codex
 
-Menu [**Choose voice**](ui-api.md#tryb-głosowy) przy mikrofonie zmienia głos odpowiedzi
-na tym urządzeniu. Wybór jest wspólny dla botów Codex i wątków Codexa.
+Menu [**Choose voice**](ui-api.md#tryb-głosowy) przy mikrofonie pojawia się dla
+instancji Codex CLI od 0.164 do 0.173. Wybór jest wspólny dla botów Codex i wątków
+Codexa na tym urządzeniu. Nowsze instancje używają głosu domyślnego.
 
 Połączenie można rozpocząć, gdy bot jest wolny. Gateway sprawdza właściciela,
 stan modułu Bots, konfigurację bota i dostępność jego instancji Codexa na
