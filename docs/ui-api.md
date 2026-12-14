@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-14, kod źródłowy). Web i Desktop uruchamiają [Discord voice](bots.md#kanał-głosowy-discorda) z zapisanej trasy bota Codex.
+
 Status (2026-12-14, kod źródłowy). [Pule workerów](worker-pools.md) udostępniają właścicielowi `ListWorkerPools`, `SaveWorkerPoolPolicy`, `PreviewPoolWorkspace`, `RequestPoolWorker` i `ManagePoolWorker`. Gateway odrzuca te operacje z połączonych komputerów. Klienci odczytują stan z bieżącej listy przydziałów. Żądanie przydziału zawiera UUID klienta, skrót z podglądu oraz dla puli z kreatora `pool_revision` z listy pul.
 
 Gdy `WorkerPoolsSnapshot.adapters` zawiera `boat-fork`, kreator udostępnia [automatyczne przygotowanie Boat](worker-pool-drivers.md#boat). Tylko w puli zarządzanej przez Canopy z `driver=boat` wartość `WorkerPool.image` równa `canopy:auto` wybiera ten tryb. Dwukropek wyklucza kolizję z nazwą migawki. Pole `run_setup` musi pozostać wyłączone. Starszy gateway odrzuci taką wartość obrazu.
@@ -3025,6 +3027,13 @@ Limity są wspólne z wątkami i ponownie sprawdzane przy wysłaniu. Nowe operac
 przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 
 ### Tryb głosowy
+
+Dla [kanału głosowego Discorda](bots.md#kanał-głosowy-discorda) pole
+`ListBotMessengerRoutesResponse.discord_voice_available` potwierdza gotowość
+workera i zgodność wersji CLI. Dostęp konta do usługi sprawdza dopiero połączenie.
+Panel **Discord voice** otwiera strumień `POST /api/voice` bez dostępu do mikrofonu
+urządzenia. Zamknięcie panelu lub wyjście z widoku kończy strumień.
+[Pola żądania i zdarzenia](protocol.md#połączenia-głosowe-codexa)
 
 Jeżeli wybrana instancja na workerze zgłasza Codex CLI od 0.164 do 0.173, przed rozmową
 otwórz **Choose voice** strzałką obok mikrofonu w webie i Desktopie lub przyciskiem

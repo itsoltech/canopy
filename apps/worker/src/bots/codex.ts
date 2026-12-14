@@ -20,8 +20,15 @@ import { botPrompt } from "./session.ts";
 import type { VoiceCall } from "../runtime/voice-call.ts";
 import { CODEX_SQLITE_HOME, hasExplicitCodexSqliteHome } from "./codex-sqlite-home.ts";
 
-async function botCodexLaunch(ctx: BotHarnessContext, signal: AbortSignal): Promise<CodexAppServerLaunch> {
+type BotLaunch = Pick<BotHarnessContext, "profile" | "executable" | "media"> & {
+  input: Pick<BotHarnessContext["input"], "model" | "effort" | "webAccess">;
+  session: Pick<BotHarnessContext["session"], "home" | "codexSqliteHome" | "linkLogin"> & { transient?: true };
+};
+
+export async function botCodexLaunch(ctx: BotLaunch, signal: AbortSignal): Promise<CodexAppServerLaunch> {
   const { input, session } = ctx;
+  // Hide host skills even during the launcher's preflight directory scan.
+  const isolated = session.transient ? isolatedHomeEnvironment(session.home) : undefined;
 
   const launch = codexAppServerLaunch(
     [ctx.profile],
@@ -29,20 +36,23 @@ async function botCodexLaunch(ctx: BotHarnessContext, signal: AbortSignal): Prom
     ctx.executable,
     undefined,
     session.home,
-    ctx.profile.env,
+    { ...ctx.profile.env, ...isolated },
     // Bot isolation owns CLI configuration; instance launch flags may enable local tools or MCP servers.
     [],
   );
 
-  const env: NodeJS.ProcessEnv = { ...launch.env, ...isolatedHomeEnvironment(session.home, launch.env) };
+  const env: NodeJS.ProcessEnv = { ...launch.env, ...(isolated ?? isolatedHomeEnvironment(session.home, launch.env)) };
 
-  if (session.codexSqliteHome && session.codexSqliteHome !== session.home && !hasExplicitCodexSqliteHome(env)) {
+  if (
+    session.transient ||
+    (session.codexSqliteHome && session.codexSqliteHome !== session.home && !hasExplicitCodexSqliteHome(env))
+  ) {
     for (const key of Object.keys(env)) if (key.toUpperCase() === CODEX_SQLITE_HOME) delete env[key];
     // Codex's explicit config takes precedence over its environment fallback.
     env[CODEX_SQLITE_HOME] = session.codexSqliteHome;
   }
 
-  if (ctx.profile.kind === "native" && session.linkLogin) {
+  if (session.transient || (ctx.profile.kind === "native" && session.linkLogin)) {
     // The selected profile resolves environment credentials too. Only its approved RPC result enters the bot.
     for (const key of Object.keys(env))
       if (["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"].includes(key.toUpperCase())) delete env[key];
@@ -50,7 +60,8 @@ async function botCodexLaunch(ctx: BotHarnessContext, signal: AbortSignal): Prom
 
   const base = { ...launch, env };
   const catalog = join(session.home, "bot-model.json");
-  const entry = await codexModelEntry(base, input.model, undefined, signal);
+  // Only durable sessions need instance-specific compaction thresholds.
+  const entry = session.transient ? undefined : await codexModelEntry(base, input.model, undefined, signal);
   signal.throwIfAborted();
   const modelCatalog = codexBotCatalog(input.model, input.effort, entry);
   ctx.media?.configure(modelCatalog.models[0]!.input_modalities);
@@ -61,6 +72,8 @@ async function botCodexLaunch(ctx: BotHarnessContext, signal: AbortSignal): Prom
     command: [
       ...base.command,
       ...codexTextOverrides(catalog),
+      // ChatGPT accounts enable a native image tool even with an empty tool catalog.
+      ...(session.transient ? ["-c", "features.image_generation=false"] : []),
       "-c",
       `web_search=${JSON.stringify(input.webAccess ? "live" : "disabled")}`,
       "-c",

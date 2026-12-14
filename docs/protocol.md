@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). [Połączenia głosowe Codexa](#połączenia-głosowe-codexa) rozróżniają sesje Discorda przez nową flagę `discord_voice_v1`. Zmiany pól są addytywne.
+
 Status (2026-12-13, kod źródłowy). Dzięki `docker_pool_host_v1` gateway może zlecić [obsługę puli Docker](#host-puli-docker) stałemu workerowi. Rozszerzenie zachowuje `WORKER_LINK_PROTOCOL = 1`. Dostępność w kanałach opisują [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). [Pule workerów](worker-pools.md) dodają operację `WorkspaceCopyOperation.pool_snapshot` oraz wynik `pool_preview`. Przy klonowaniu przez SSH worker docelowy otrzymuje paczkę Git z jednym commitem i kończy operacją `pool_clone_finish` (12). Starszy worker nie opublikuje paczki jako zwykłego workspace’u. Zaktualizuj obraz puli przed użyciem klonowania. Weryfikacja powrotu używa `ThreadTransferInspect.verify_pool_checkout` i `ThreadTransferSummary.checkout_sha256`. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Brak obsługi migawki zatrzymuje eksport, a brak potwierdzenia po powrocie blokuje automatyczne usunięcie.
@@ -1230,12 +1232,12 @@ Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do 
 
 Strumień `WatchCodexVoice` wskazuje jeden cel przez `thread_id` albo `bot_id`.
 Gateway sprawdza właściciela, moduł, dostawcę i dostępność workera. Jedno połączenie zajmuje
-jeden wątek lub prywatny czat bota. Worker może obsłużyć do czterech takich połączeń naraz.
+jeden wątek lub bota. Worker może obsłużyć do czterech takich połączeń naraz.
 
 Gateway przypisuje losowy `session_id` do bieżącego WorkerLink. `CodexVoiceCommand`
 przenosi `start` z ofertą SDP i opcjonalnym polem `voice` z żądania, `heartbeat` i `stop`. `CodexVoiceEvent` zwraca
 `connecting`, `answer` z odpowiedzią SDP, `closed` lub `error`. Ramki są ulotne.
-Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie bota `RunBotTurn`
+Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie prywatnej rozmowy bota `RunBotTurn`
 wiąże turę z połączeniem przez `voice_session_id`. Worker przyjmie je tylko raz
 dla aktywnej sesji tego bota na tym samym łączu.
 
@@ -1256,6 +1258,17 @@ Na odpowiedź SDP gateway czeka do 45 s. Co 4 s ponownie sprawdza cel i łącze,
 odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozmowę
 po 15 s bez odnowienia. Zamknięcie strumienia, utrata łącza lub zmiana przypisania
 kończy rozmowę. Ponowne połączenie wymaga nowej oferty.
+
+Dla [Discorda](bots.md#kanał-głosowy-discorda) klient przesyła `bot_id`, `discord_route_id`,
+`discord_channel_id` i `discord_owner_id`. Pola `thread_id`, `sdp` i `voice` muszą być puste.
+Gateway wymaga obu flag `codex_voice_v1` i `discord_voice_v1`. Sam tworzy ofertę WebRTC
+i wysyła `discord_start` z profilem, modelem i kontekstem kanału. Odpowiedź SDP
+pozostaje w gatewayu. Dopiero po zestawieniu WebRTC i szyfrowania DAVE gateway
+przekazuje do UI stan `ready`. Aktualizacje `discord_context` zawierają dane uczestników
+lub wskazówki o aktywnych mówcach. Worker nie przyjmie tej sesji jako celu
+`RunBotTurn`. Dźwięk płynie między Discordem, gatewayem i usługą głosową poza
+WorkerLink. Token Discorda pozostaje w gatewayu. Dzierżawa sesji i zasady
+rozłączania są takie same jak w połączeniach prywatnych.
 
 [Szczegóły adaptera Codex](codex-adapter.md#rozmowy-głosowe) · [Kolejka bota](bots.md#rozmowa-głosowa-z-botem-codex)
 

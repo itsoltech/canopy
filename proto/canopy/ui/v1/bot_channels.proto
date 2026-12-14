@@ -53,7 +53,11 @@ message BotMessengerRoute {
   optional bool channel_context = 11;
 }
 message ListBotMessengerRoutesRequest { string bot_id = 1; }
-message ListBotMessengerRoutesResponse { repeated BotMessengerRoute routes = 1; }
+message ListBotMessengerRoutesResponse {
+  repeated BotMessengerRoute routes = 1;
+  // Voice support on the selected worker. Realtime account access is checked when connecting.
+  bool discord_voice_available = 2;
+}
 message SaveBotMessengerRouteRequest { BotMessengerRoute route = 1; }
 message SaveBotMessengerRouteResponse { BotMessengerRoute route = 1; }
 message DeleteBotMessengerRouteRequest { string route_id = 1; }

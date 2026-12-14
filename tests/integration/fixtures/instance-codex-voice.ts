@@ -1,6 +1,6 @@
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
-import { recordProbe } from "./instance-probe.ts";
+import { recordInput, recordProbe } from "./instance-probe.ts";
 
 const target = Schema.decodeUnknownSync(Schema.Struct({ threadId: Schema.String }));
 
@@ -33,6 +33,15 @@ export function instanceCodexVoice(
     send({ id, result: {} });
     notify("thread/realtime/transcript/done", { threadId, role: "user", text: "Thank you" });
     notify("thread/realtime/closed", { threadId, reason: null });
+
+    return;
+  }
+
+  if (params["flushTranscriptTailOnSessionEnd"] === false) {
+    const prompt = Schema.decodeUnknownSync(Schema.String)(params["prompt"]);
+    recordInput("codex", [{ type: "voice", text: prompt }]);
+    // Keep negotiation open until Discord membership changes.
+    send({ id, result: {} });
 
     return;
   }

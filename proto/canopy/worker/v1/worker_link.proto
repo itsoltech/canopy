@@ -134,16 +134,21 @@ message GatewayMessage {
 // codex_voice_v1. Link-scoped signaling only. Never persist SDP or send it in a durable command.
 message CodexVoiceCommand {
   string session_id = 1;
-  string action = 2; // start | heartbeat | stop
+  string action = 2; // start | heartbeat | stop | discord_start | discord_context
   string sdp = 3;
   ThreadSpec thread = 4;
   string bot_id = 5;
   string voice = 6; // Requested output voice on start only.
+  // Ephemeral Discord calls never use a private bot turn or workspace.
+  string discord_profile_id = 7;
+  string discord_model = 8;
+  string discord_prompt = 9;
+  string discord_context = 10;
 }
 
 message CodexVoiceEvent {
   string session_id = 1;
-  string state = 2; // connecting | answer | closed | error | heartbeat
+  string state = 2; // connecting | answer | closed | error | heartbeat | ready (Discord UI only)
   string sdp = 3;
   string detail = 4;
   string voice = 5; // On answer, the voice set at session creation. Empty leaves selection to the client.
