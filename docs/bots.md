@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-14, kod źródłowy). Właściciel może zaprosić bota Codex na [kanał głosowy Discorda](#kanał-głosowy-discorda) z webu lub Desktopu. Rozmowa ma osobny kontekst i nie daje dostępu do narzędzi.
+
 Status (2026-12-13, kod źródłowy). Przy [wysyłce wiadomości do wątku](#wysyłanie-wiadomości-do-wątków-projektu)
 bot dowiaduje się o archiwizacji przed pytaniem o zgodę, jeśli może odczytać wątek.
 
@@ -649,7 +651,7 @@ preferencje co w czacie tekstowym. Po potwierdzeniu gotowości przez workera
 gateway zapisuje wejście **Voice call** i kolejkuje jedną turę właściciela na
 cały czas połączenia. Bot korzysta z historii, pamięci, narzędzi i reguł zgód
 prywatnego czatu. Wiadomości tekstowe wysłane podczas połączenia czekają
-w kolejce na swoją turę. Grupy i komunikatory nie mogą inicjować połączeń.
+w kolejce na swoją turę. Grupy i komunikatory nie mogą inicjować prywatnych połączeń.
 
 Gateway zapisuje ukończone wypowiedzi właściciela i bota jako osobne wiadomości
 w historii. Powtórzenie zdarzenia `bot_voice_transcript` z dziennika workera
@@ -661,6 +663,43 @@ Po rozłączeniu gateway od razu blokuje start polecenia i czeka krótko na
 ostatnie wypowiedzi i wynik tury. Po restarcie zamyka osieroconą turę przy
 przejęciu jej dzierżawy. Zachowuje odebrane wypowiedzi i zwalnia kolejkę.
 Kolejne połączenie wymaga nowego wywołania przez właściciela.
+
+## Kanał głosowy Discorda
+
+1. Połącz konto Discord Bot w **Connectors → Messaging**. Bot potrzebuje uprawnień
+   **View Channel**, **Connect** i **Speak** na zwykłym kanale głosowym serwera.
+2. W ustawieniach bota Codex otwórz **Messengers**. Zapisz trasę Discorda z ID kanału
+   w **Channel IDs** oraz własnym ID i identyfikatorami wszystkich uczestników w
+   **Allowed author IDs**. Te same listy obowiązują dla włączonych opcji wiadomości tekstowych.
+3. Poinformuj wszystkich o przekazywaniu dźwięku i danych uczestników do Codexa,
+   uzyskaj ich zgodę i dołącz do kanału. W **Message routes → Discord voice** wskaż
+   kanał i własne konto. Wybierz **Join channel**. Żeby zakończyć rozmowę, wybierz
+   **Leave channel** lub zamknij panel. Samo przełączenie okna do Discorda nie kończy rozmowy.
+
+Opcja wymaga dostępnego workera z obsługą głosu na Discordzie, włączonej instancji
+Codexa i CLI od 0.177.4. Codex sprawdza dostęp do Realtime podczas łączenia.
+Model bota obsługuje zaplecze rozmowy, a model głosowy dobiera Codex. Obsługa plików
+audio w katalogu modeli nie określa dostępności Realtime. Canopy nie wymaga osobnego
+klucza do transkrypcji ani syntezy. Obowiązują limity konta i ewentualne opłaty
+dostawcy lub skonfigurowanego proxy.
+
+Gateway potrzebuje ruchu UDP w obie strony. Obsługuje szyfrowanie DAVE
+z transportem AES-GCM po stronie Discorda i publiczny adres IPv4 usługi WebRTC.
+Przy braku zgodnego połączenia kończy próbę. Nie przechodzi na płatne API mowy.
+
+Gateway obsługuje jedną rozmowę na konto Discord Bot. Sprawdza obecność wskazanego
+właściciela i listę dozwolonych osób. Kończy rozmowę po wyjściu właściciela, wejściu
+osoby spoza listy, przeniesieniu bota lub utracie połączenia. Ponawia kontrolę
+trasy, konta i konfiguracji bota co 4 s. Po rozłączeniu trzeba ponownie wybrać kanał.
+
+Bot zna swoją nazwę, serwer, kanał, konto właściciela i uczestników. Wskazanie
+właściciela służy wyłącznie jako kontekst. Gateway aktualizuje listę osób
+(do 20 nazw w jednym zestawieniu) i podaje ID aktywnych mówców. Miksuje maksymalnie
+osiem osób mówiących jednocześnie. Przy opóźnieniu lub nakładaniu głosów model może
+pomylić autorów. Głos nie potwierdza tożsamości ani zgody na działanie.
+[Osobna sesja Codexa](bots-harness.md#rozmowa-głosowa) nie dostaje prywatnej
+historii, instrukcji ani narzędzi bota. Canopy nie utrwala nagrania ani transkryptu
+tej rozmowy. Wiadomości tekstowe nadal działają według zapisanej trasy.
 
 ## Kolejne wiadomości w prywatnym czacie
 
@@ -898,7 +937,7 @@ zwykłe wiadomości w grupie, musi być jej administratorem albo mieć wyłączo
 prywatności przez BotFather. Po zmianie trybu prywatności dodaj bota ponownie
 do grupy. Telegram nie zgłasza botom usunięć wiadomości.
 
-Discord działa przez gateway WebSocket z intencjami Guilds, Guild Messages, Direct
+Discord działa przez gateway WebSocket z intencjami Guilds, Guild Voice States, Guild Messages, Direct
 Messages i Message Content. Gateway potwierdza sekwencję zdarzenia dopiero po jego
 zapisaniu. Po rozłączeniu wznawia sesję, a Discord powtarza niezapisane zdarzenia.
 Zdarzenia zapisuje po kolei, a ramki sterujące (heartbeat, jego potwierdzenie,

@@ -23,6 +23,7 @@ import {
   bunRuntimeNotice,
 } from "../../../scripts/open-source-licenses.ts";
 import { sqliteReadWorkerPlugin } from "../../../scripts/sqlite-read-worker.ts";
+import { discordVoiceBundle } from "../../../scripts/build-binaries.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
 import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "../../../scripts/macos-sqlite.ts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
@@ -150,6 +151,8 @@ const claudeSdkExports = Object.keys(await import("@anthropic-ai/claude-agent-sd
   (name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name),
 );
 
+const voice = await discordVoiceBundle(target);
+
 async function buildSidecar(name: string, entry: string) {
   const build = await Bun.build({
     entrypoints: [resolve(desktop, entry)],
@@ -168,7 +171,7 @@ async function buildSidecar(name: string, entry: string) {
     sourcemap: "none",
     plugins: [
       noAgentClis,
-      ...(name === "gateway" ? [await sqliteReadWorkerPlugin(target)] : []),
+      ...(name === "gateway" ? [await sqliteReadWorkerPlugin(target), voice.plugin] : []),
       ...(name === "gateway" && sqlite ? [macSqlitePlugin({ kind: "desktop", path: sqlite.name })] : []),
       {
         name: "desktop-native-modules",
@@ -242,6 +245,7 @@ electron.files.push({
 
 const notices = [
   [bunRuntimeNotice()],
+  voice.notices,
   readNotices(readFileSync(desktopLicenses, "utf8")),
   [electron, ...externalPackages.map((name) => installedNotice("apps/desktop", name))],
   [installedNotice("apps/desktop", "@anthropic-ai/claude-agent-sdk")],

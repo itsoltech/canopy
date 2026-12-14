@@ -1,9 +1,10 @@
 import { supportsCodexVoiceSelection, type CodexVoice } from "@canopy/domain/codex-voices";
-import { Deferred, Effect, Stream } from "effect";
+import { Deferred, Effect, Queue, Stream } from "effect";
 import type { CodexAppServer } from "../providers/codex/app-server.ts";
 
 interface VoiceOptions {
   prompt?: string;
+  discordContext?: Queue.Dequeue<string>;
   onTranscript?: (role: string, text: string) => Promise<void>;
 }
 
@@ -12,7 +13,31 @@ interface VoiceOptions {
 const unsettled = new WeakMap<CodexAppServer["Service"], Set<string>>();
 const unavailable = () => new Error("Codex voice mode is unavailable.");
 
-/** The browser owns media. No realtime notification belongs in the raw thread journal. */
+export function codexVoiceVersion(server: CodexAppServer["Service"]) {
+  return /^[^\s/]+\/(\d+\.\d+\.\d+)(?:\s|$)/u.exec(server.userAgent)?.[1];
+}
+
+// Realtime V3 maps appendText to session.context.append without requesting speech.
+function relayContext(
+  server: CodexAppServer["Service"],
+  threadId: string,
+  context: Queue.Dequeue<string>,
+  answered: Deferred.Deferred<void>,
+) {
+  const append = Queue.take(context).pipe(
+    Effect.flatMap((text) =>
+      server.request("thread/realtime/appendText", { threadId, role: "user", text }).pipe(Effect.timeout("5 seconds")),
+    ),
+  );
+
+  return Deferred.await(answered).pipe(
+    Effect.timeout("30 seconds"),
+    Effect.andThen(Effect.forever(append)),
+    Effect.mapError(unavailable),
+  );
+}
+
+/** The WebRTC peer owns media. No realtime notification belongs in the raw thread journal. */
 export class VoiceCall {
   readonly #end = new AbortController();
   readonly signal = this.#end.signal;
@@ -41,7 +66,7 @@ export class VoiceCall {
   run(server: CodexAppServer["Service"], threadId: string, options: VoiceOptions = {}) {
     return Effect.gen({ self: this }, function* () {
       // Older versions can ignore includeStartupContext and attach unrelated local sessions.
-      const version = /^[^\s/]+\/(\d+\.\d+\.\d+)(?:\s|$)/u.exec(server.userAgent)?.[1];
+      const version = codexVoiceVersion(server);
 
       if (!version || !Bun.semver.satisfies(version, ">=0.164.0")) return yield* Effect.fail(unavailable());
 
@@ -52,6 +77,7 @@ export class VoiceCall {
       let rejected = false;
       const done = yield* Deferred.make<void, Error>();
       const closed = yield* Deferred.make<void>();
+      const answered = yield* Deferred.make<void>();
       const fail = Deferred.fail(done, unavailable());
       yield* Effect.forkScoped(server.exited.pipe(Effect.andThen(fail)));
       yield* Effect.forkScoped(
@@ -66,7 +92,7 @@ export class VoiceCall {
                 this.#answered = true;
                 this.send("answer", event.params.sdp, voice);
 
-                return Effect.void;
+                return Deferred.succeed(answered, undefined);
               case "thread/realtime/transcript/done": {
                 const { role, text } = event.params;
                 const record = options.onTranscript;
@@ -118,7 +144,7 @@ export class VoiceCall {
           outputModality: "audio",
           transport: { type: "webrtc", sdp: this.offer },
           includeStartupContext: false,
-          flushTranscriptTailOnSessionEnd: true,
+          flushTranscriptTailOnSessionEnd: !options.discordContext,
           prompt:
             options.prompt ??
             "Speak in the user's language. Delegate requests for work, repository information and prior conversation to the Codex agent in this thread. Wait for its result before reporting success. Never read credentials aloud.",
@@ -131,7 +157,11 @@ export class VoiceCall {
           ),
           Effect.timeout("30 seconds"),
           Effect.mapError(unavailable),
-          Effect.andThen(Deferred.await(done)),
+          Effect.andThen(
+            options.discordContext
+              ? Effect.raceFirst(Deferred.await(done), relayContext(server, threadId, options.discordContext, answered))
+              : Deferred.await(done),
+          ),
         );
 
       yield* Effect.raceFirst(

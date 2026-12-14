@@ -445,6 +445,7 @@ export class WorkerHost {
   async close(): Promise<void> {
     this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
+    await this.#ctx.state.voice.drain();
     await this.#ctx.advisors.close();
     await this.#ctx.remoteDevices.close();
     await this.#previewCleanup.stop();

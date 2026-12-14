@@ -1,6 +1,6 @@
 <script lang="ts">
   import { create } from "@bufbuild/protobuf";
-  import { bots, ui } from "@canopy/contracts";
+  import { bots, Provider, ui } from "@canopy/contracts";
   import { untrack } from "svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
@@ -317,7 +317,17 @@
         <SettingsSection title="Messengers">
           {#if bot.nodeId}
             <p class="text-zinc-500 dark:text-zinc-400">Manage messenger accounts and routes on {home.name}.</p>
-          {:else}<BotMessengers botId={bot.id} />{/if}
+          {:else}
+            {#key bot.id}
+              <BotMessengers
+                botId={bot.id}
+                voiceEnabled={open &&
+                  !bot.archived &&
+                  bot.configuration?.provider === Provider.CODEX &&
+                  capabilities?.supportsMethod("WatchCodexVoice") !== false}
+              />
+            {/key}
+          {/if}
         </SettingsSection>
         <SettingsSection title="Danger zone" description="Archiving keeps the conversation and settings.">
           <div class="flex flex-wrap gap-2">

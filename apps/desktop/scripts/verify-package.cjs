@@ -78,6 +78,12 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     if (!existsSync(join(runtime, `canopy-${name}.js`))) throw new Error(`Packaged sidecar missing: ${name}`);
   }
 
+  // Bun emits DAVE next to the gateway. Recovery builds can predate the voice addon.
+  for (const file of readdirSync(preparedRuntime)) {
+    if (file.endsWith(".node") && !existsSync(join(runtime, file)))
+      throw new Error(`Packaged sidecar addon missing: ${file}`);
+  }
+
   if (existsSync(join(runtime, "postgres")))
     throw new Error("Keep the PostgreSQL upgrade runtime out of the application package");
   const pin = JSON.parse(readFileSync(join(runtime, "postgres.json"), "utf8"));

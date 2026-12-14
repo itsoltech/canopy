@@ -1,6 +1,6 @@
 import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { Match } from "effect";
-import { isDeepStrictEqual } from "node:util";
+import { selectedCodexLogin } from "./codex-auth.ts";
 import { classifyFailure } from "@canopy/domain";
 import {
   Provider,
@@ -19,8 +19,6 @@ import type { HostContext } from "../runtime/host-context.ts";
 import type { VoiceCall } from "../runtime/voice-call.ts";
 import { botSession } from "./session.ts";
 import { runClaudeBot } from "./claude.ts";
-import type { CodexBotAuthRoute } from "../providers/codex/bot-auth-route.ts";
-import type { CodexBotLoginScope } from "../providers/codex/profile-auth.ts";
 import { runCodexBot } from "./codex.ts";
 import { runGrokBot } from "./grok.ts";
 import { BotHarnessFailure } from "./types.ts";
@@ -86,46 +84,6 @@ function sessionOptions(
         secureStorageDir: ctx.state.deviceHomes.claudeSecureStorage ?? sourceHome,
       }),
     linkLogin: profile.kind === "native" && (runtime.ownLogin === true || config[provider].linkDeviceLogin),
-  };
-}
-
-function selectedCodexLogin(ctx: HostContext, profile: ResolvedProfile, admitted: AppliedConfig, signal: AbortSignal) {
-  const key = `codex/${profile.id}`;
-  const generation = ctx.state.loginGenerations.get(key);
-
-  const checkProfile = () => {
-    signal.throwIfAborted();
-    const config = ctx.state.config;
-
-    const current = config?.profiles.find((p) => p.config.id === profile.id && providersOf(p.config).includes("codex"));
-
-    if (
-      ctx.state.loginGenerations.get(key) !== generation ||
-      !config?.codex.enabled ||
-      profile.kind !== "native" ||
-      !isDeepStrictEqual(current?.resolved, profile) ||
-      !(profile.runtime.ownLogin || config.codex.linkDeviceLogin) ||
-      (!profile.runtime.executablePath && admitted.codex.executable !== config.codex.executable)
-    )
-      throw new BotHarnessFailure("connection_changed");
-  };
-
-  return async (destination: CodexBotAuthRoute, scope?: CodexBotLoginScope) => {
-    checkProfile();
-
-    const login = await ctx.ops.runCodex(
-      Provider.CODEX,
-      (threads) => {
-        checkProfile();
-
-        return threads.botLogin(destination, scope);
-      },
-      ctx.ops.codexGroupOf(profile.id),
-    );
-
-    checkProfile();
-
-    return login;
   };
 }
 

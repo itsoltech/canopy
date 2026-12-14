@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-14, kod źródłowy). Web i Desktop uruchamiają [Discord voice](bots.md#kanał-głosowy-discorda) z zapisanej trasy bota Codex.
+
 Status (2026-12-13, kod źródłowy). Web i Desktop pokazują [wstrzymanie pracy po odmowie dostawcy](#wstrzymanie-pracy-po-odmowie-dostawcy) i pozwalają przejrzeć własną wiadomość przed wysłaniem nowej.
 
 Status (2026-12-13, kod źródłowy). Web i Desktop zapisują lokalnie
@@ -3011,6 +3013,13 @@ Limity są wspólne z wątkami i ponownie sprawdzane przy wysłaniu. Nowe operac
 przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 
 ### Tryb głosowy
+
+Dla [kanału głosowego Discorda](bots.md#kanał-głosowy-discorda) pole
+`ListBotMessengerRoutesResponse.discord_voice_available` potwierdza gotowość
+workera i zgodność wersji CLI. Dostęp konta do usługi sprawdza dopiero połączenie.
+Panel **Discord voice** otwiera strumień `POST /api/voice` bez dostępu do mikrofonu
+urządzenia. Zamknięcie panelu lub wyjście z widoku kończy strumień.
+[Pola żądania i zdarzenia](protocol.md#połączenia-głosowe-codexa)
 
 Jeżeli wybrana instancja na workerze zgłasza Codex CLI od 0.164 do 0.173, przed rozmową
 otwórz **Choose voice** strzałką obok mikrofonu w webie i Desktopie lub przyciskiem

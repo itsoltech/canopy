@@ -37,7 +37,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     draining: () => options.relocation?.draining || (core.updates?.draining ?? false),
     connectors: core.connectors,
     harness: (input) => runBotHarness(core, input),
-    voiceWorker: (config) => voiceBotWorker(core, config),
+    voiceWorker: (config, discord) => voiceBotWorker(core, config, discord),
     deliverInterrupt: (workerId) => coreRedeliver(core, workerId),
     deliverSteer: (input) => deliverBotSteer(core, input),
     settingsChanged: (settings) =>

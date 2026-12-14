@@ -20,6 +20,10 @@ export class BotVoice {
   ) {}
 
   async worker(botId: string): Promise<string> {
+    return (await this.destination(botId, false)).workerId;
+  }
+
+  async destination(botId: string, discord: boolean) {
     if (
       this.runtime.stopping ||
       this.options.draining?.() ||
@@ -31,7 +35,7 @@ export class BotVoice {
 
     const config = await this.runtime.run((s) => s.voiceConfig(this.options.userId, botId));
 
-    return this.options.voiceWorker(config);
+    return { workerId: await this.options.voiceWorker(config, discord), config };
   }
 
   async start(botId: string, workerId: string, sessionId: string, signal: AbortSignal) {

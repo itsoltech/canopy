@@ -88,6 +88,12 @@ export function botChannelHandlers(
         const routes = await state.actions.run(MessengerStore.use((s) => s.routes(owner(context), r.botId)));
 
         return create(ui.ListBotMessengerRoutesResponseSchema, {
+          discordVoiceAvailable:
+            routes.length > 0 &&
+            (await core.bots.voice.destination(r.botId, true).then(
+              () => true,
+              () => false,
+            )),
           routes: routes.map((route) => create(ui.BotMessengerRouteSchema, route)),
         });
       }),

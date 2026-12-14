@@ -28,6 +28,10 @@ export class MessengerRuntime {
     return this.#host.userId;
   }
 
+  discordPresence(accountId: string) {
+    return this.#accounts.get(accountId)?.discordPresence;
+  }
+
   openAccountSession(account: MessengerAccount, lease: AccountLease, credentials: MessengerCredentials) {
     return new MessengerAccountSession(this, this.#host, account, lease, credentials);
   }
